@@ -5,7 +5,8 @@
 //! spec "Updates over the mesh", the install); from then on it feeds the
 //! watchdog the loader started for its trial, which runs on until the next
 //! reset (nRF52840 Product Specification, WDT: once started it cannot be
-//! stopped). An image is staged on the external flash through the
+//! stopped), and on a boot with none starts one of its own ([`watchdog`]).
+//! An image is staged on the external flash through the
 //! console (`console.rs`, `stage`) or the phone link ([`Phone`];
 //! `ble.rs`), or gathered over the mesh (`mesh`), and all commit and
 //! reboot through the same functions here ([`commit`], [`reboot`]), so
@@ -137,7 +138,7 @@ pub fn external() -> &'static External {
 }
 
 /// What the image's trial tells the tasks that wait on it, one signal for
-/// each waiter: [`watchdog`] and the update over the mesh wait for the
+/// each waiter: [`feed`] and the update over the mesh wait for the
 /// image to be kept, [`trial`] for it to be on trial and then for a node
 /// heard.
 struct Trial {
@@ -399,28 +400,96 @@ pub async fn trial(internal: &'static crate::store::SharedFlash) {
     }
 }
 
-/// Feed the watchdog, if the loader started one, from the confirmation on:
-/// twice a period, so that one late wakeup still passes. Not before: the
-/// loader's watchdog is what ends a trial whose image hangs.
-pub async fn watchdog(dog: Peri<'static, peripherals::WDT>) {
-    TRIAL.kept_for_watchdog.wait().await;
-    let Some(config) = wdt::Config::try_new(&dog) else {
-        return;
+/// The watchdog's configuration, the loader's for a trial
+/// (`bark-loader/src/main.rs`), so that a loader that finds this one
+/// running after a soft reset takes it as its own: embassy-boot's
+/// `WatchdogFlash` waits for a running watchdog of any other configuration
+/// to run out. Its timeout, [`bark_image::TRIAL_SECONDS`], is the one every
+/// boot after an update runs with in any case, as nothing stops a watchdog
+/// but a reset (Product Specification, WDT). It counts while the processor
+/// sleeps, so that its timeout is the time a person waits; and pauses
+/// while a debugger halts it, so that a person stepping through the code
+/// is not reset.
+fn config() -> wdt::Config {
+    let mut c = wdt::Config::default();
+    c.timeout_ticks = bark_fw_logic::watchdog::crv(bark_image::TRIAL_SECONDS);
+    c.action_during_sleep = wdt::SleepConfig::Run;
+    c.action_during_debug_halt = wdt::HaltConfig::Pause;
+    c
+}
+
+// The longest the feeding task can wait for the processor is the
+// console's `commit`, which hashes a staged image in one call: 7.4 s over
+// the external flash's bus and the SHA-256 beside it. Every other stretch
+// between two awaits is under a few seconds (README, "Hangs and faults").
+const _: () = assert!(bark_fw_logic::watchdog::holds(
+    bark_fw_logic::watchdog::crv(bark_image::TRIAL_SECONDS),
+    bark_image::boot::time::bus_us(bark_image::layout::ACTIVE.len as u64)
+));
+
+/// The watchdog as the boot found it.
+pub enum Watchdog {
+    /// Running already: the loader's for a trial, or one started before a
+    /// soft reset, which runs on through it.
+    Running(Peri<'static, peripherals::WDT>, wdt::Config),
+    /// Started now, by this boot.
+    Started(wdt::WatchdogHandle),
+    /// None, as the watchdog refused to start: never, as no watchdog ran.
+    None,
+}
+
+/// The watchdog, started if none runs; once, at boot, after the
+/// 32.768 kHz clock has its source, which a running watchdog holds
+/// (`bark_image::lfclk`). One running is left untouched, as the driver
+/// would feed it: a trial ends 600 s after the loader's last feed.
+pub fn watchdog(dog: Peri<'static, peripherals::WDT>) -> Watchdog {
+    if let Some(running) = wdt::Config::try_new(&dog) {
+        return Watchdog::Running(dog, running);
+    }
+    match wdt::Watchdog::try_new::<_, 1>(dog, config()) {
+        Ok((_, [handle])) => Watchdog::Started(handle),
+        Err(_) => Watchdog::None,
+    }
+}
+
+/// Feed the watchdog twice in each timeout from a task of the executor every
+/// other task runs on, so that a task that never yields starves it too
+/// and the watchdog resets the node. One the boot found running is fed
+/// only once the image is kept: the loader's watchdog is what ends a trial
+/// whose image hangs.
+pub async fn feed(dog: Watchdog) {
+    use bark_fw_logic::watchdog::{feed, feed_every_us, Feed};
+    if feed(matches!(dog, Watchdog::Running(..))) == Feed::OnceKept {
+        TRIAL.kept_for_watchdog.wait().await;
+    }
+    let (mut handle, crv) = match dog {
+        Watchdog::Started(handle) => (handle, config().timeout_ticks),
+        // The configuration read back is the running one, so this cannot
+        // fail but for handles this image does not know.
+        Watchdog::Running(dog, running) => {
+            let crv = running.timeout_ticks;
+            match wdt::Watchdog::try_new::<_, 1>(dog, running) {
+                Ok((_, [handle])) => (handle, crv),
+                Err(_) => {
+                    log::error!("watchdog: runs with handles this image does not know");
+                    return;
+                }
+            }
+        }
+        Watchdog::None => {
+            log::error!("watchdog: refused to start");
+            return;
+        }
     };
-    // The timeout is (CRV + 1) / 32 768 s (Product Specification, WDT).
-    let period = Duration::from_hz(32_768) * (config.timeout_ticks + 1);
-    // The configuration read back is the running one, so this cannot fail.
-    let Ok((_dog, [mut handle])) = wdt::Watchdog::try_new::<_, 1>(dog, config) else {
-        log::error!("update: the watchdog runs with handles this image does not know");
-        return;
-    };
+    let every = Duration::from_micros(feed_every_us(crv));
     log::info!(
-        "update: feeding the watchdog every {} s",
-        period.as_secs() / 2
+        "watchdog: {} s, fed every {} s",
+        2 * every.as_secs(),
+        every.as_secs()
     );
     loop {
         handle.pet();
-        Timer::after(period / 2).await;
+        Timer::after(every).await;
     }
 }
 

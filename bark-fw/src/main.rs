@@ -288,7 +288,9 @@ async fn main(spawner: Spawner) {
     let lf_found = Some(clocks.lf_found);
     log_boot(hex, lf_found, reset, previous_panic, previous_fault);
     spawner.spawn(touch_task().expect("spawned once"));
-    spawner.spawn(watchdog(p.WDT).expect("spawned once"));
+    // After the 32.768 kHz clock's probe, as the watchdog holds the clock.
+    let dog = update::watchdog(p.WDT);
+    spawner.spawn(watchdog(dog).expect("spawned once"));
     let battery = battery::Battery::new(embassy_nrf::saadc::Saadc::new(
         p.SAADC,
         Irqs,
@@ -803,10 +805,10 @@ async fn touch_task() {
     timed!(TOUCH, touch::run()).await
 }
 
-/// The watchdog of an image on trial (`update.rs`).
+/// The watchdog's feeding (`update::feed`).
 #[embassy_executor::task]
-async fn watchdog(dog: embassy_nrf::Peri<'static, peripherals::WDT>) {
-    timed!(WATCHDOG, update::watchdog(dog)).await
+async fn watchdog(dog: update::Watchdog) {
+    timed!(WATCHDOG, update::feed(dog)).await
 }
 
 /// The radio's start, logged.
