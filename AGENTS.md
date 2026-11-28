@@ -60,13 +60,13 @@ that also holds the plan:
 Until a node or an app build goes to someone outside the project, every board and
 phone is updated together and nobody speaks an older form.
 
-- **Stay at 1**, as they promise compatibility: the format of packets on the air, and
-  the phone link's version and `oldest`. A build that claims a later version tests the
-  rule on purpose (roadmap D208).
+- **Stays at 1**, as it promises compatibility: the format of packets on the air. A
+  build that claims a later version tests the rule on purpose (roadmap D208).
 - **Keep counting**, as they order builds or meet what a device kept itself: the
   firmware image's version, the app's build number, the layouts of stored data on the
-  phone and on the node, and the link's attribute table, of which a bonded phone
-  keeps a copy.
+  phone and on the node, and the phone link's version, raised with every change to
+  its table of characteristics, of which a bonded phone keeps a copy; each side's
+  `oldest` is its own version.
 
 After the first deployment, a change an older node or app cannot follow goes out in
 two releases: the first understands the new form and does not send it, the second
