@@ -219,17 +219,40 @@ const _notBonded = {
   androidAuthFail,
 };
 
-/// Whether a bonded phone's first read failed because the node no longer
-/// holds its bond: an error of [_notBonded], or the link closed under it.
-bool bondRefused(Object e, {required bool closed}) {
+/// The reasons, as Android reports a link's end, that say the node would
+/// not take the phone's key: authentication failure and key missing
+/// (Bluetooth Core Specification 5.3, Vol 1 Part F §2), and
+/// [androidAuthFail]. A node that holds no bond for the phone ends its link
+/// with the first (spec "Phone link", The removed phone). These are HCI
+/// reasons, not ATT errors: 8 here is a supervision timeout.
+const _keyRefused = {0x05, 0x06, androidAuthFail};
+
+/// Whether a bonded phone's failure, `e`, on a link that ended with the
+/// reason `end`, if it ended, says the node no longer holds its bond: a
+/// read refused with an error of [_notBonded], or a link ended for a
+/// reason of [_keyRefused]. A timeout, a link lost or ended for any other
+/// reason, or Android's catch-all 133 says nothing of the bond: a node that
+/// hangs or goes out of reach keeps its pairing.
+bool bondRefused(Object e, {int? end}) {
   final code = _attCode(e);
-  return closed || (code != null && _notBonded.contains(code));
+  return (code != null && _notBonded.contains(code)) ||
+      (end != null && _keyRefused.contains(end));
 }
+
+/// How long a failed set-up or first read waits for Android to report the
+/// link's end, with its reason. An end fails the operation under way and
+/// is reported just after it, both of one event in Android's stack; the
+/// wait only bounds a link still up after its operation failed, as one
+/// to a node that hangs. A choice, short beside a connect.
+const Duration _endWait = Duration(seconds: 1);
 
 class BleLink implements NodeLink {
   final String deviceId;
   final _closed = Completer<void>();
-  StreamSubscription<bool>? _connection;
+
+  /// The reason Android gave for the link's end, if it ended and gave one.
+  int? _endReason;
+  StreamSubscription<BleConnectionChange>? _connection;
   StreamSubscription<AvailabilityState>? _adapter;
 
   BleLink._(this.deviceId);
@@ -245,14 +268,14 @@ class BleLink implements NodeLink {
   /// with a node it joins as a guest (`links.dart`).
   ///
   /// Throws [NotOurs] for a node, `name`, that no longer holds the
-  /// phone's bond: one that ends the link it took before the app has
-  /// read it while the phone holds a bond for it, as the node does when
-  /// the phone's key is not its bond's ([setUpRefused]); one whose first
-  /// read it refuses ([_probe]); or one whose bond the phone no longer
-  /// has though it `hadBond`, as Android may drop a bond whose key the
-  /// node refused. Throws [NotPaired] for a pairing that did not
-  /// complete, and [LinkEnded] for a link without a bond that ended as it
-  /// was set up.
+  /// phone's bond, and only where Android says so ([bondRefused]): one
+  /// that refuses the key of a bond the phone holds for it as the link is
+  /// set up ([setUpRefused]) or at its first read ([_probe]); or one whose
+  /// bond the phone no longer has though it `hadBond`, as Android may drop
+  /// a bond whose key the node refused. Throws [NotPaired] for a pairing
+  /// that did not complete, and [LinkEnded] for a link that ended as it
+  /// was set up, for no reason of the bond's: the pairing stays, and the
+  /// next connect tries again.
   static Future<(BleLink, int)> connect(
     String deviceId, {
     required String name,
@@ -270,9 +293,12 @@ class BleLink implements NodeLink {
         android: AndroidConnectionOptions(closeGattOnDetach: true),
       ),
     );
-    link._connection = UniversalBle.connectionStream(deviceId).listen((up) {
-      if (!up && !link._closed.isCompleted) link._closed.complete();
-    });
+    link._connection = UniversalBle.connectionChangeStream(deviceId)
+        .listen((c) {
+          if (c.isConnected || link._closed.isCompleted) return;
+          link._endReason = c.nativeErrorCode;
+          link._closed.complete();
+        });
     // Android reports no end of the link when its Bluetooth is switched
     // off: the link stayed up for the app, whose writes then failed with
     // characteristicNotFound until it was restarted (bench, 2026-11-07).
@@ -287,9 +313,10 @@ class BleLink implements NodeLink {
       await UniversalBle.discoverServices(deviceId);
       mtu = await UniversalBle.requestMtu(deviceId, attMtu);
     } catch (e) {
-      final ended = link._closed.isCompleted;
+      final ended = await link._ended();
+      final end = link._endReason;
       await link.close();
-      if (!guest && await setUpRefused(deviceId, hadBond: hadBond)) {
+      if (!guest && await setUpRefused(deviceId, e, end, hadBond: hadBond)) {
         throw NotOurs(name);
       }
       if (ended) throw LinkEnded(name);
@@ -343,44 +370,67 @@ class BleLink implements NodeLink {
 
   /// Whether Android lists a bond with the node; false where it cannot
   /// say.
-  static Future<bool> bonded(String deviceId) async {
-    try {
-      return await UniversalBle.isPaired(deviceId) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
+  static Future<bool> bonded(String deviceId) async =>
+      await _bondState(deviceId) ?? false;
 
   /// Far longer than the bond's removal takes, and short beside the
   /// person's wait for the pairing dialog.
   static const _forgetWait = Duration(seconds: 2);
   static const _forgetStep = Duration(milliseconds: 100);
 
-  /// Whether a link that came up and failed before the app read the node
-  /// failed for the phone's bond: the phone holds one for the node, by
-  /// Android's word or `hadBond`. A bonded Android phone encrypts the link
-  /// with its key as soon as it connects; a node that holds another bond
-  /// ends the link at once, authentication failure, which Android reports
-  /// as the connection's status 5 and fails the MTU request or the
-  /// discovery under way with 133, its catch-all GATT error (bench,
-  /// 2026-11-06). A link that never came up fails in
-  /// [UniversalBle.connect] instead and is a plain failure to connect.
+  /// Whether a link that came up and failed, by `e`, before the app read
+  /// the node, and ended with the reason `end` if it ended, failed for the
+  /// phone's bond. A bonded Android phone encrypts the link with its key as
+  /// soon as it connects; a node that holds no bond for it ends the link at
+  /// once, authentication failure, which Android reports as the
+  /// connection's status 5 and fails the MTU request or the discovery
+  /// under way with 133, its catch-all GATT error (bench, 2026-11-06). So
+  /// it is the bond's where the phone holds one, by Android's word or
+  /// `hadBond`, and [bondRefused] says so of the failure; or where the
+  /// phone `hadBond` and Android lists none now, as it may drop a bond
+  /// whose key the node refused. A failure with neither, as a timeout or
+  /// a link lost, is a plain failure to connect, and so is a link that
+  /// never came up, which fails in [UniversalBle.connect] instead.
   static Future<bool> setUpRefused(
-    String deviceId, {
+    String deviceId,
+    Object e,
+    int? end, {
     required bool hadBond,
   }) async {
-    return hadBond || await bonded(deviceId);
+    final bond = await _bondState(deviceId);
+    if (hadBond && bond == false) return true;
+    return (hadBond || bond == true) && bondRefused(e, end: end);
+  }
+
+  /// Whether Android lists a bond with the node, or null where it cannot
+  /// say.
+  static Future<bool?> _bondState(String deviceId) async {
+    try {
+      return await UniversalBle.isPaired(deviceId);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// A bonded phone's first read, which shows whether the node still
-  /// holds its bond: [NotOurs] if not.
+  /// holds its bond: [NotOurs] if not, by [bondRefused], and [LinkEnded]
+  /// for a link that ended under it for another reason.
   Future<void> _probe(String name) async {
     try {
       await _read(Uuids.node);
     } catch (e) {
-      if (bondRefused(e, closed: _closed.isCompleted)) throw NotOurs(name);
+      final ended = await _ended();
+      if (bondRefused(e, end: _endReason)) throw NotOurs(name);
+      if (ended) throw LinkEnded(name);
       rethrow;
     }
+  }
+
+  /// Whether the link has ended, waiting at most [_endWait] for Android to
+  /// report an end after an operation failed.
+  Future<bool> _ended() async {
+    await _closed.future.timeout(_endWait, onTimeout: () {});
+    return _closed.isCompleted;
   }
 
   Future<Uint8List> _read(String c) =>

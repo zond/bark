@@ -505,11 +505,20 @@ void main() {
     // Insufficient authentication, insufficient encryption, Android's
     // authentication failure.
     for (final status in [0x05, 0x0F, 0x89]) {
-      expect(bondRefused(read(status), closed: false), isTrue);
+      expect(bondRefused(read(status)), isTrue);
     }
-    // Any other failure is not the bond's, unless the link closed under it.
-    expect(bondRefused(read(0x85), closed: false), isFalse);
-    expect(bondRefused(StateError('timeout'), closed: false), isFalse);
-    expect(bondRefused(StateError('timeout'), closed: true), isTrue);
+    // A link ended for authentication failure, a key missing, or
+    // Android's authentication failure.
+    for (final end in [0x05, 0x06, 0x89]) {
+      expect(bondRefused(read(0x85), end: end), isTrue);
+    }
+    // Any other failure is not the bond's, nor a link that ended for
+    // another reason: a supervision timeout, the node's or the phone's end,
+    // Android's catch-all.
+    expect(bondRefused(read(0x85)), isFalse);
+    expect(bondRefused(StateError('timeout')), isFalse);
+    for (final end in [0x08, 0x13, 0x16, 0x85]) {
+      expect(bondRefused(StateError('timeout'), end: end), isFalse);
+    }
   });
 }

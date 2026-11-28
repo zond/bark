@@ -1835,8 +1835,11 @@ stack").
 ([phones](#phones)) encrypts the link with its old key as it connects, and
 the node ends the link with authentication failure (error code 0x05, Vol 1
 Part F). A link that a phone holding a bond for the node loses before its
-first read tells the app that the node is no longer the person's; the app
-says so and offers to pair again.
+first read for that reason, or for a key missing, tells the app that the
+node is no longer the person's; the app says so and offers to pair again.
+A link lost or ended for any other reason, or a request that times out,
+is a failed connect: the phone keeps its bond and tries again, as a node
+that hangs or goes out of reach still holds the phone's record.
 
 ### The service
 

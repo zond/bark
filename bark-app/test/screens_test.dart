@@ -1471,6 +1471,39 @@ void main() {
     app.disposeWithNode();
   });
 
+  testWidgets('a paired node whose link is lost as it is set up: said, and '
+      'still yours; the next tap connects without pairing', (t) async {
+    final app = await model(t);
+    app.fakeNode = FakeNode(now: app.now, sodium: sodium, app: app.me.identity);
+    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.links.stopLooking();
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    await t.pump();
+    final ble = app.fakeBle!..losesLinks.add(fakeDevice);
+    final row = find.text('ID FA4E00000001');
+    await t.tap(row);
+    await t.pumpAndSettle();
+    expect(
+      find.textContaining('The link to ID FA4E00000001 ended.'),
+      findsOneWidget,
+    );
+    expect(find.text('This node is no longer yours'), findsNothing);
+    expect(find.text('Does not know this phone'), findsNothing);
+    expect(app.session.nodes.lost, isEmpty);
+    expect(ble.bonds, {fakeDevice});
+
+    ble.losesLinks.clear();
+    await t.tap(row);
+    await t.pumpAndSettle();
+    expect(app.session.connected, isTrue);
+    expect(ble.pairings, 0);
+
+    await t.pumpWidget(const SizedBox());
+    await app.session.disconnect();
+    await t.pump();
+    app.disposeWithNode();
+  });
+
   testWidgets('Settings lists the paired nodes, the home first, each with '
       'how it stands, and Unpair on the one connected; the line\'s help '
       'says why', (t) async {

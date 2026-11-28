@@ -184,20 +184,38 @@ class FakeNodes extends UniversalBlePlatform {
   /// the bench, 2026-11-10, 0.2 s after the phone connected.
   final Set<String> endsLinks = {};
 
+  /// The devices that go out of reach as the link is set up: Android ends
+  /// it at its supervision timeout, HCI reason 0x08.
+  final Set<String> losesLinks = {};
+
+  /// The devices whose node hangs as the link is set up: the link stays
+  /// up, and the MTU request times out.
+  final Set<String> hangs = {};
+
   /// The devices that end the link right after the app's first read of
   /// Node, which needs no encryption.
   final Set<String> endsAfterNode = {};
 
-  /// A node that holds another phone's bond ends a bonded phone's link
-  /// at once, as [RefusingNode] does, and so does one of [endsLinks];
-  /// otherwise the link is the fake's.
+  /// A node that holds no bond for a bonded phone ends its link at once,
+  /// authentication failure, as [RefusingNode] does; one of [endsLinks]
+  /// ends it too, as the node's host does, and one of [losesLinks] is
+  /// lost; one of [hangs] never answers; otherwise the link is the fake's.
   @override
   Future<int> requestMtu(String deviceId, int expectedMtu) async {
     final n = nodes[deviceId]!;
-    if ((bonds.contains(deviceId) && !n.paired) ||
-        endsLinks.contains(deviceId)) {
+    if (hangs.contains(deviceId)) {
+      throw TimeoutException('requestMtu', const Duration(seconds: 10));
+    }
+    final end = bonds.contains(deviceId) && !n.paired
+        ? 0x05
+        : endsLinks.contains(deviceId)
+        ? 0x13
+        : losesLinks.contains(deviceId)
+        ? 0x08
+        : null;
+    if (end != null) {
       _up.remove(deviceId);
-      updateConnection(deviceId, false, 'status 5', null, 5);
+      updateConnection(deviceId, false, 'status $end', null, end);
       throw UniversalBleException(
         code: UniversalBleErrorCode.failed,
         message: 'Failed to change MTU',

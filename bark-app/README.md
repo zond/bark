@@ -536,10 +536,16 @@ every later connection is encrypted without a code. When a phone paired
 with the node has removed this one (Phones at the node, below), the
 node holds no key for this one: it
 ends the link as soon as the phone asks to encrypt with its old key,
-which fails the MTU request (Android's status 133, the connection's 5);
-a refused first read, or a bond Android has dropped after such a
-failure, count the same. A link that never comes up is a plain failure
-to connect. The app then says "This node is
+which fails the MTU request (Android's status 133, the connection's 5,
+authentication failure); a link ended for a key missing (6), a first
+read refused for want of authentication or encryption, or a bond
+Android has dropped after such a failure, count the same. Only these
+do: a link that never comes up, one lost or ended for another reason
+(a supervision timeout, 8, or the node's own end, 0x13), or a request
+that times out, as at a node that hangs, is a plain failure to connect,
+and the app keeps the pairing and tries again. Android reports the end
+just after the failure it causes, so the app waits up to a second for
+its reason. For a refusal the app says "This node is
 no longer yours", "ID … no longer knows this phone. Pair again with the
 code on its screen.", with **Not now** and **Pair again**, which forgets the
 phone's old bond, scans until it sees the node again (about ten seconds
