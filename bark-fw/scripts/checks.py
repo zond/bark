@@ -181,7 +181,7 @@ class Finding:
 # test_checks.py holds this list to the format string in node.rs.
 DRIVER_FIELDS = (
     "events frames failed failed_header failed_crc failed_timeout held radio_errors recoveries sniffs "
-    "longest_handle_us longest_away_us empty_readies own_readies resets configured cold_starts tcxo_us "
+    "longest_handle_us longest_away_us empty_readies own_readies stuck_wakeups resets configured cold_starts tcxo_us "
     "tcxo_errors restarts restart_us restart_errors stack_used unserved pieces_taken update"
 ).split()
 DRIVER_TAIL = "utc_s offset_min from battery_left_min drain_relay drain_sleepy".split()
@@ -345,6 +345,21 @@ def radio(log: Log) -> list[Finding]:
                 out.append(Finding("radio", FAIL, log.name, f"message {int(m.group(1)):08x} dropped, {m.group(2)}", x.n))
         for k, (v, n) in worst.items():
             out.append(Finding("radio", FAIL, log.name, f"{k}={v}", n))
+    return out
+
+
+def core(log: Log) -> list[Finding]:
+    """A wakeup the core still asked for once it had handled it: the
+    driver's `stuck_wakeups` above zero in a boot (it counts from the
+    boot), at the first line that shows it (`docs/core-interface.md`,
+    "Time")."""
+    out = []
+    for boot in log.boots:
+        for x in boot.lines:
+            f = driver_fields(x.text)
+            if f and int(f.get("stuck_wakeups", "0")) > 0:
+                out.append(Finding("core", FAIL, log.name, f"stuck_wakeups={f['stuck_wakeups']}", x.n))
+                break
     return out
 
 
@@ -650,6 +665,7 @@ def standing(
     for log in logs:
         out += resets(log, None if asked is None else asked.get(log.name, []))
         out += radio(log)
+        out += core(log)
         out += stack(log, (rooms or {}).get(log.name))
         out += polls(log)
         out += gaps(log, end, log.name in silent_at_end)

@@ -1157,7 +1157,9 @@ say. Both pictures label both at their left edge, in 1-pixel text on
 the margin nearer each, after an arrow pointing at the button: `REBOOT`
 at the top, and at the bottom what the user button does there: on the
 code `INFO`, the press that shows the lines, and on the lines the role
-a hold would give, `SLEEP (3s)` or `WAKE (3s)`. A hold flips the role
+a hold would give, `SLEEP (3s)` or `WAKE (3s)`; a relay that flushes
+what it holds before it turns sleepy shows as sleepy, with `WAKE (3s)`,
+as a hold then turns it relay again (roadmap D252). A hold flips the role
 from the code too, which the code does not say. The screen says nothing
 of a forced role. The board's touch pad is
 not used: it read differently from board to board, and on one not at
@@ -2214,6 +2216,7 @@ whose fields are, in order:
 | `longest_handle_us` | the core's longest step |
 | `longest_away_us` | the longest the loop was away from a radio left listening |
 | `empty_readies`, `own_readies` | wakes of the loop that gave the driver nothing, and those for the application's own turn |
+| `stuck_wakeups` | wakeups the core still asked for once it had handled them, each held back a second (`bark_driver::STUCK_WAKEUP_HOLD`); any is a fault of the core |
 | `resets`, `configured` | radio resets after the one at boot, and times the whole configuration was sent |
 | `cold_starts`, `tcxo_us`, `tcxo_errors` | starts of the oscillator from cold, their delay now and the starts that failed |
 | `restarts`, `restart_us`, `restart_errors` | the same of its restarts within a millisecond of stopping |

@@ -42,6 +42,10 @@ and any one fails the run:
 
 - a reset the scenario did not ask for;
 - a radio error, or a message dropped;
+- a wakeup the protocol core still asked for once it had handled it
+  (`stuck_wakeups`, `core-interface.md`, Time): the board's driver holds
+  it back, and a core without the driver's guard would starve every other
+  task (found 2026-11-28);
 - a heartbeat skipped for a busy channel while no other board sent there,
   unless each of the board's checks before it read the channel: that is
   noise the board measured;

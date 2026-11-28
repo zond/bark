@@ -34,7 +34,7 @@ def uptimes(host0: float, board0: float, n: int, every: float = 10.0) -> list[tu
 
 DRIVER = (
     "driver events=22 frames=0 failed=0 failed_header=0 failed_crc=0 failed_timeout=0 held=0 radio_errors={e} "
-    "recoveries=0 sniffs=0 longest_handle_us=488 longest_away_us=214 empty_readies=0 own_readies=0 resets=0 "
+    "recoveries=0 sniffs=0 longest_handle_us=488 longest_away_us=214 empty_readies=0 own_readies=0 stuck_wakeups=0 resets=0 "
     "configured=1 cold_starts=0 tcxo_us=500 tcxo_errors=0 restarts=0 restart_us=0 restart_errors=0 "
     "stack_used={s} unserved=0 pieces_taken=0 update=idle"
 )
@@ -168,6 +168,17 @@ class Radio(unittest.TestCase):
     def test_a_message_given_back_is_not_dropped(self):
         log = board_log("x", [(0.0, 1.0, "Dropped { msg_id: MsgId(3735928559), reason: GivenBack }")])
         self.assertEqual(checks.radio(log), [])
+
+
+class Core(unittest.TestCase):
+    def test_a_stuck_wakeup_fails_at_its_first_line(self):
+        stuck = DRIVER.format(e=0, s=1000).replace("stuck_wakeups=0", "stuck_wakeups={}")
+        log = board_log("x", [(0.0, 10.0, stuck.format(0)), (10.0, 20.0, stuck.format(3)), (20.0, 30.0, stuck.format(9))])
+        got = [(f.line, f.what) for f in checks.core(log)]
+        self.assertEqual(got, [(2, "stuck_wakeups=3")])
+
+    def test_none_in_a_quiet_log(self):
+        self.assertEqual(checks.core(fixture("clean.log")), [])
 
 
 class Stack(unittest.TestCase):

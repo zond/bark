@@ -407,9 +407,11 @@ impl Gps {
 
     /// When a sleepy node's next search is due of its own accord: anchorless,
     /// once a delivery TTL (spec "Sleepy nodes alone"); without a place,
-    /// when the back-off ends.
+    /// when the back-off ends; never at a map point, where none starts
+    /// (spec "Position", the map point), as a time due that starts nothing
+    /// stays due.
     fn sleepy_at(&self, s: &Situation, delivery_ttl: Duration) -> Option<Instant> {
-        if self.until > 0 {
+        if self.until > 0 || s.map_point {
             return None;
         }
         if Self::searches_anchored(s.placed) {

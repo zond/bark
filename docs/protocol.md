@@ -73,13 +73,16 @@ is addressed to its ID.
 **A forced role.** Holding the button
 ([screen and buttons](#screen-and-buttons)) flips the role: a relay turns
 sleepy, leaving as at its low battery ([sleepy nodes](#sleepy-nodes)); a
-sleepy node turns relay at once; each hold flips again. The forced role
+sleepy node turns relay at once, and so does a relay still leaving,
+whatever began its leave; each hold flips again. The forced role
 overrides the grace, the carried flag and the battery's high level until
 external power next changes; then the rules above decide again, at once.
 
-A sleepy node the button turns relay then sends a burst
+A sleepy or leaving node the button turns relay then sends a burst
 ([heartbeat](#heartbeat)): the person asks whether anyone is in reach,
-and as a sleepy node it heard its anchor alone. Every relay in reach
+and as a sleepy node it heard its anchor alone. A leaving node so turned
+keeps what it has not handed on and relays it on; its heartbeats no
+longer carry the leaving flag, the first at once (roadmap D252). Every relay in reach
 answers it, so it knows them within 16.1 s: the burst's last slot is at
 most 13 burst gaps after the turn, and an answer comes within its
 lateness, its airtime and a burst gap. One still in its first rotation is
@@ -401,7 +404,7 @@ with an update's section 26 bytes, 22.08 ms
 |---|---|
 | interval | fixed per node, from the last byte b of its ID: T = 5 s + 10 s × b / 256, mean 10 s (roadmap D47, D230) |
 | first heartbeat | at a random time within T after boot |
-| **burst** | the first 13 slots after boot, and after the button turns a sleepy node relay ([nodes](#nodes)), a burst gap of 1.1 s apart, each with the anchorless flag; every slot after, T after the one before |
+| **burst** | the first 13 slots after boot, and after the button turns a sleepy or leaving node relay ([nodes](#nodes)), a burst gap of 1.1 s apart, each with the anchorless flag; every slot after, T after the one before |
 | channel | `k ← (k + 1) mod 13` every slot, from a random start, whether the heartbeat went or not |
 | **rotation** | 13 heartbeats: ≈130 s, at most 13 × 15 s = 195 s |
 | lateness | none early; at most 872.8 ms after its slot: a full frame with the long preamble, 372.8 ms, the ACK timeout, 100 ms, and two backoffs of 200 ms. A check held for a reception in progress waits at most that frame |
@@ -444,7 +447,7 @@ neighbour times a relay's slots only by heartbeats without the anchorless
 flag. Burst gap: a backoff of 200 ms, the lateness 872.8 ms and the
 airtime 14.4 ms, 1087.2 ms.
 
-After the button turns a sleepy node relay, the burst's first slot is a
+After the button turns a sleepy or leaving node relay, the burst's first slot is a
 burst gap after the turn, on a random channel as at boot. The node's
 heartbeat at the change (below) is under way by then, since nothing holds
 the radio longer than the lateness, and goes first. Only the burst's
@@ -467,7 +470,8 @@ channel that heartbeat names, at a random time within 0–200 ms of it:
 A node in its first rotation does not answer.
 
 **A heartbeat at a change.** A node, sleepy or not, heartbeats once when
-its sleepy or carried flag changes or its map point is cleared; a relay
+its sleepy or carried flag changes, the button ends its flush to turn
+sleepy, or its map point is cleared; a relay
 also when a map point is set or its place moves to a fix it takes
 ([position](#position); roadmap D71, D72). That heartbeat:
 
@@ -1395,7 +1399,9 @@ The curve has no term for temperature (open item O24).
 nothing by position, and flushes its delivery queue
 ([delivery](#delivery)), listening all the time until each message has had
 its attempt, or for a delivery TTL at most; a carried relay has flushed
-already, at its first far fix. Then it is sleepy, carried or fixed as it
+already, at its first far fix. A hold of the button ends the flush
+([nodes](#nodes)): the node relays again, and what it flushed stays
+queued. Then it is sleepy, carried or fixed as it
 was. It takes the strongest relay it knows as its anchor and listens a
 rotation, as at a first choice ([relay choice](#relay-choice)), or is
 anchorless with none.
@@ -2530,7 +2536,7 @@ protocol needs this of them:
 | | |
 |---|---|
 | by default | a QR code of the project's page, `zond.github.io/bark`, and the node's ID under it |
-| beside each button | what it does: `REBOOT` at the reset button; at the user button `INFO` on the code and, on the node's state, the role a hold would give, `SLEEP (3s)` or `WAKE (3s)` |
+| beside each button | what it does: `REBOOT` at the reset button; at the user button `INFO` on the code and, on the node's state, the role a hold would give, `SLEEP (3s)` or `WAKE (3s)`; a relay flushing to turn sleepy shows as sleepy, as a hold turns it relay |
 | while a phone pairs | `PAIR CODE` and the passkey, drawn as soon as the pairing asks for it ([pairing](#pairing)), until the pairing ends or is abandoned |
 | while a change to the phones waits | `CONFIRM` and its code ([phones](#phones)), at most 30 s |
 | after a pairing refused for want of room | `PHONES FULL`, 30 s |

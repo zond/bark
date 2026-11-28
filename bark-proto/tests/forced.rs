@@ -195,24 +195,23 @@ fn each_flip_turns_the_role_and_keeps_it_forced() {
     assert_eq!(forced, [true, false, true, false]);
 }
 
-/// A relay that leaves is a relay still: a flip keeps it turning sleepy,
-/// now forced.
+/// A hold on a relay that leaves to turn sleepy, here because it is
+/// carried on battery, turns it relay again at once, as one on a node
+/// already sleepy does, and the carried flag no longer turns it
+/// (roadmap D252).
 #[test]
-fn a_leaving_relay_flips_to_sleepy() {
+fn a_leaving_relay_flips_to_relay() {
     let r = 0;
     let mut h = pair(57, Some(LEVELS));
     power(&mut h, r, false);
     battery(&mut h, r, LEVELS.high_mv + 300);
     carry(&mut h, r);
     assert!(h.nodes[r].core.leaving() || h.nodes[r].core.sleepy());
-    let leaving = h.nodes[r].core.leaving();
     force(&mut h, r);
-    let want = if leaving {
-        Forced::Sleepy
-    } else {
-        Forced::Relay
-    };
-    assert_eq!(h.nodes[r].core.forced(), Some(want));
+    assert_eq!(h.nodes[r].core.forced(), Some(Forced::Relay));
+    assert!(relaying(&h, r));
+    h.run_for(secs(600));
+    assert!(relaying(&h, r), "the carried flag does not turn it");
 }
 
 /// A node with no room for a relay's mail is never forced to relay.

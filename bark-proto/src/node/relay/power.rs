@@ -111,14 +111,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// A person holds the button: the node flips its role, and is forced
-    /// until the power changes (spec "Nodes").
+    /// until the power changes (spec "Nodes"). A relay that leaves to turn
+    /// sleepy turns relay again, whatever began its leave (roadmap D252).
     pub(super) fn force(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         if self.stage == Stage::Off {
             return;
         }
         let external = self.battery.on_usb();
         let booting = self.stage == Stage::Booting;
-        let sleepy = !self.sleepy();
+        let sleepy = !self.sleepy() && !self.leaving();
         if sleepy {
             match self.mode {
                 Mode::Relay(Power::Leaving(_)) | Mode::Sleepy(_) => {}
@@ -157,7 +158,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                         ends: Some(ends),
                     }));
                 }
-                _ => self.mode = Mode::Relay(power),
+                // Leaving: its leave ends. It keeps what it had not handed
+                // on and relays it on; its heartbeats stop saying it leaves,
+                // the first at once.
+                Mode::Relay(_) => {
+                    let under_way = self.beat_under_way();
+                    self.mode = Mode::Relay(power);
+                    self.changed();
+                    self.burst_after_force(now, under_way);
+                }
             }
         }
         self.battery.force(Some(if sleepy {
