@@ -38,6 +38,24 @@ expressed in the core, it does not go in the firmware either.
 
 The protocol core does not allocate and has no external routing dependency.
 
+## Changing the protocol
+
+The user clears every change to the protocol before it is built. A change is made in
+this order, and each step is written down as it is done, in a dated note in `docs/`
+that also holds the plan:
+
+1. Write the change as a list: for each thing, how it is and how it will be.
+2. Read every section of the specification the change reaches; then change the
+   specification, so that it reads as if written with the change from the start.
+3. Have agents review the specification's change, set to break it and to edit it hard,
+   apart from each other. Weigh what they find; correct; review again after a large
+   correction.
+4. Read the code the change reaches and plan its change: the shape the code should
+   have, not the smallest diff.
+5. Agents build, each in its own checkout. Review their work, then have other agents
+   review it adversarially, before it lands.
+6. Run the simulations before anything reaches `main`, then the boards and a phone.
+
 ## Versions before the first deployment
 
 Until a node or an app build goes to someone outside the project, the numbers that promise
