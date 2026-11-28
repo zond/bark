@@ -1735,6 +1735,8 @@ mod tests {
                 format: crate::wire::FORMAT,
                 map_point: false,
                 leaving: false,
+                ping: false,
+                regular: false,
                 id: NodeId::from_u64(7),
                 short: at.short(),
             };
@@ -1862,6 +1864,8 @@ mod tests {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: crate::ids::NodeId::from_u64(at.short().0 as u64),
             short: at.short(),
         };
@@ -1935,6 +1939,8 @@ mod tests {
                 format: crate::wire::FORMAT,
                 map_point: false,
                 leaving: false,
+                ping: false,
+                regular: false,
                 id: NodeId::from_u64(n),
                 short: at.short(),
             };
@@ -2018,6 +2024,8 @@ mod tests {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: NodeId::from_u64(7),
             short: at.short(),
         };
@@ -2121,6 +2129,8 @@ mod tests {
                     format: crate::wire::FORMAT,
                     map_point: false,
                     leaving: false,
+                    ping: false,
+                    regular: false,
                     id: NodeId::from_u64(rng.range(1, 1 << 40) << 8 | i),
                     short: at.short(),
                 };

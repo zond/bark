@@ -124,6 +124,8 @@ mod tests {
             anchorless: false,
             carried: i % 7 == 2,
             leaving: i % 4 == 3,
+            ping: false,
+            regular: false,
             home: Channel::new((i % 13) as u8).unwrap(),
             format: crate::wire::FORMAT,
             map_point: i.is_multiple_of(3),

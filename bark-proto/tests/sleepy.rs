@@ -1069,6 +1069,8 @@ fn heartbeats_out_of_slot_do_not_move_the_watch() {
         format: bark_proto::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: relay.id(),
         short: relay.config().position.short(),
     };

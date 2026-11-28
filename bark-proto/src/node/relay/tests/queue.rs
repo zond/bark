@@ -33,6 +33,8 @@ fn heard_at(r: &mut Relay, id: NodeId, at: Position, now: Instant) {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id,
         short: at.short(),
     };

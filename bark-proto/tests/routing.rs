@@ -1564,6 +1564,8 @@ fn a_carried_neighbour_is_a_next_hop_only_while_fresh() {
         format: bark_proto::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: w_id,
         short: position(&h, w).short(),
     };

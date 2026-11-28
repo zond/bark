@@ -86,6 +86,8 @@ const ANCHORLESS: u8 = 0x02;
 const CARRIED: u8 = 0x04;
 const MAP_POINT: u8 = 0x08;
 const LEAVING: u8 = 0x10;
+const PING: u8 = 0x20;
+const REGULAR: u8 = 0x40;
 const HEARTBEAT_POS: usize = HEARTBEAT_ID + ID_LEN;
 /// HEARTBEAT length.
 pub const HEARTBEAT_LEN: usize = HEARTBEAT_POS + SHORT_LEN;
@@ -259,7 +261,7 @@ const _: () = assert!(
 pub struct Heartbeat {
     /// Sleepy (spec "Nodes").
     pub sleepy: bool,
-    /// Anchorless: the sender knows no node that holds mail
+    /// Anchorless: the sender is a sleepy node in anchorless mode
     /// (spec "Sleepy nodes alone").
     pub anchorless: bool,
     /// Carried: the sender moves (spec "Nodes").
@@ -273,6 +275,12 @@ pub struct Heartbeat {
     pub map_point: bool,
     /// Leaving: the sender is about to leave the air.
     pub leaving: bool,
+    /// Ping: a burst's heartbeat, which asks the relays in reach to answer
+    /// on the channel it names (spec "Heartbeat").
+    pub ping: bool,
+    /// Regular: the heartbeat is in its sender's slot, and times them
+    /// (spec "Heartbeat").
+    pub regular: bool,
     /// The sender.
     pub id: NodeId,
     /// The sender's position in short form; [`Heartbeat::position`]
@@ -605,7 +613,9 @@ impl Packet<'_> {
                     | flag(h.anchorless, ANCHORLESS)
                     | flag(h.carried, CARRIED)
                     | flag(h.map_point, MAP_POINT)
-                    | flag(h.leaving, LEAVING);
+                    | flag(h.leaving, LEAVING)
+                    | flag(h.ping, PING)
+                    | flag(h.regular, REGULAR);
                 put(buf, HEARTBEAT_ID, &h.id.0);
                 put(buf, HEARTBEAT_POS, &h.short.0.to_be_bytes());
                 Ok(HEARTBEAT_LEN)
@@ -746,6 +756,8 @@ impl<'a> Packet<'a> {
                 format: b[VERSION],
                 map_point: flags & MAP_POINT != 0,
                 leaving: flags & LEAVING != 0,
+                ping: flags & PING != 0,
+                regular: flags & REGULAR != 0,
                 id: get_id(b, HEARTBEAT_ID),
                 short: get_short(b, HEARTBEAT_POS),
             }));
@@ -962,11 +974,13 @@ mod tests {
             format: u8,
             map_point: bool,
             leaving: bool,
+            ping: bool,
+            regular: bool,
             id in id(),
             position in position(),
         ) {
             // Every heartbeat is read, whatever format its sender speaks.
-            let hb = Heartbeat { sleepy, anchorless, carried, home, format, map_point, leaving, id, short: position.short() };
+            let hb = Heartbeat { sleepy, anchorless, carried, home, format, map_point, leaving, ping, regular, id, short: position.short() };
             round_trip(&Packet::Heartbeat(hb));
             prop_assert_eq!(Packet::Heartbeat(hb).sender(), Some(id));
             prop_assert_eq!(hb.position(position), position);
@@ -1244,13 +1258,15 @@ mod tests {
         let mut hb = [0u8; HEARTBEAT_LEN];
         hb[FIRST] = HEARTBEAT_BIT;
         hb[VERSION] = FORMAT;
-        for flags in [0x00, 0x08, 0x10, 0xe0, 0xf8] {
+        for flags in [0x00, 0x08, 0x10, 0x20, 0x40, 0x80, 0xe0, 0xf8] {
             hb[HEARTBEAT_FLAGS] = flags;
             let Ok(Packet::Heartbeat(h)) = Packet::decode(&hb) else {
                 panic!("{flags:#x}")
             };
             assert_eq!(h.map_point, flags & MAP_POINT != 0, "{flags:#x}");
             assert_eq!(h.leaving, flags & LEAVING != 0, "{flags:#x}");
+            assert_eq!(h.ping, flags & PING != 0, "{flags:#x}");
+            assert_eq!(h.regular, flags & REGULAR != 0, "{flags:#x}");
             assert!(!h.sleepy && !h.anchorless && !h.carried, "{flags:#x}");
         }
     }
@@ -1305,6 +1321,8 @@ mod tests {
             format: FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: NodeId([1, 2, 3, 4, 5, 6]),
             short: ShortName(0x0708_090a),
         };
@@ -1337,6 +1355,14 @@ mod tests {
                 0x10,
                 Heartbeat {
                     leaving: true,
+                    ..hb
+                },
+            ),
+            (0x20, Heartbeat { ping: true, ..hb }),
+            (
+                0x40,
+                Heartbeat {
+                    regular: true,
                     ..hb
                 },
             ),

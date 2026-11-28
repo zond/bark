@@ -1116,6 +1116,8 @@ mod tests {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id(i),
             short: pos(i).short(),
         };

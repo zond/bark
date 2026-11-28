@@ -802,6 +802,8 @@ fn a_deaf_radio_drops_every_frame_of_its_node() {
             format: bark_proto::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id,
             short: Position::default().short(),
         }))
@@ -1187,6 +1189,8 @@ fn a_relay_runs_through_the_loop() {
         format: bark_proto::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: bark_proto::NodeId([6; 6]),
         short: other.short(),
     });

@@ -110,6 +110,8 @@ fn a_sleepy_node_keeps_no_heard_table() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: other,
         short: config.position.short(),
     };
@@ -169,6 +171,8 @@ fn the_first_frame_heard_is_told_once() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id,
         short: config.position.short(),
     };
@@ -378,6 +382,8 @@ fn the_first_choice_ends_without_the_anchor() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: anchor,
             short: config.position.short(),
         };
@@ -1096,6 +1102,8 @@ fn waiting_entries_keep_arrival_order_through_bans() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: id_of(b),
         short: b.short(),
     };
@@ -1226,6 +1234,8 @@ fn a_message_that_waited_keeps_its_turn() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(p),
             short: p.short(),
         };
@@ -1359,6 +1369,8 @@ fn the_offer_keeps_the_mark() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: id_of(d_pos),
         short: d_pos.short(),
     };
@@ -1451,6 +1463,8 @@ fn an_answer_to_another_sender_is_not_ours() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: id_of(d_pos),
         short: d_pos.short(),
     };
@@ -1588,6 +1602,8 @@ fn a_neighbour_that_answers_stays_live() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(d_pos),
             short: d_pos.short(),
         }),
@@ -1681,6 +1697,8 @@ fn with_every_neighbour_banned() -> (Relay, Instant, Position) {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(at),
             short: at.short(),
         };
@@ -2090,6 +2108,8 @@ fn handing_to_the_nearer(text: &[u8]) -> (Relay, Instant, MsgId, Position, Posit
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(p),
             short: p.short(),
         };
@@ -2139,6 +2159,8 @@ fn hear_neighbour(r: &mut Relay, now: &mut Instant, id: NodeId, alone: bool) {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id,
         short: p.short(),
     };
@@ -2492,6 +2514,8 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: f,
         short: f_pos.short(),
     });
@@ -2605,6 +2629,8 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: other,
             short: config.position.short(),
         };
@@ -2701,6 +2727,8 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: d,
         short: d_pos.short(),
     };
@@ -2768,6 +2796,8 @@ fn a_message_waiting_for_a_ban_goes_to_a_better_newcomer_at_once() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: id_of(at),
         short: at.short(),
     };
@@ -3060,6 +3090,8 @@ fn handing_between_with(
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(p),
             short: p.short(),
         })
@@ -3298,6 +3330,8 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: c,
             short: c_pos.short(),
         };
@@ -3393,6 +3427,8 @@ fn own_refused(lats: &[i32], bans: u8) -> (Relay, Instant, Vec<(Instant, Frame)>
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(at(k)),
             short: at(k).short(),
         };
@@ -3582,6 +3618,8 @@ fn neighbour_counts_tell_heard_strong_and_proven() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(at),
             short: at.short(),
         };
@@ -3766,6 +3804,8 @@ fn returning_to(
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: s,
             short: me.short(),
         };
@@ -3945,6 +3985,8 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: s,
         short: r.config.position.short(),
     };
@@ -4347,6 +4389,8 @@ fn with_two_neighbours() -> (Relay, Instant, NodeId, NodeId) {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(at),
             short: at.short(),
         };
@@ -4613,6 +4657,8 @@ fn first_hop_among(
             format: crate::wire::FORMAT,
             map_point: false,
             leaving,
+            ping: false,
+            regular: false,
             id: id_of(at(k)),
             short: at(k).short(),
         };
@@ -4760,6 +4806,8 @@ fn first_hand_over_from(
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(at(k)),
             short: at(k).short(),
         };
@@ -5012,6 +5060,8 @@ fn a_flush_ends_the_burst_at_its_start() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: node,
         short: me.short(),
     };
@@ -5057,6 +5107,8 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: node,
         short: me.short(),
     };
@@ -5191,6 +5243,8 @@ fn an_answer_to_a_burst_keeps_the_reply_reserve() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: name(5),
             short: me.short(),
         };

@@ -298,6 +298,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             format: crate::wire::FORMAT,
             map_point: self.motion.map_point(),
             leaving: self.leaving_air(),
+            ping: false,
+            regular: false,
             id: self.id,
             short: self.address().short(),
         };
