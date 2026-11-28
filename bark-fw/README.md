@@ -2214,6 +2214,7 @@ whose fields are, in order:
 | `longest_handle_us` | the core's longest step |
 | `longest_away_us` | the longest the loop was away from a radio left listening |
 | `empty_readies`, `own_readies` | wakes of the loop that gave the driver nothing, and those for the application's own turn |
+| `stuck_wakeups` | wakeups the core still asked for once it had handled them, each held back a second (`bark_driver::STUCK_WAKEUP_HOLD`); any is a fault of the core |
 | `resets`, `configured` | radio resets after the one at boot, and times the whole configuration was sent |
 | `cold_starts`, `tcxo_us`, `tcxo_errors` | starts of the oscillator from cold, their delay now and the starts that failed |
 | `restarts`, `restart_us`, `restart_errors` | the same of its restarts within a millisecond of stopping |

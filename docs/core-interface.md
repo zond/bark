@@ -37,6 +37,13 @@ instant it calls `handle(Event::Wakeup, now)`. Late is allowed; early is not. Th
 all its own deadlines internally and exposes only the earliest, so there is one timer per
 core and no timer identifiers cross the boundary.
 
+Once it has handled a wakeup at `now`, the core asks for none at or before `now`: a time
+due that its wakeup does not move on would be due again at once, for ever. The firmware's
+driver takes such a wakeup as the core's fault and delivers it again only
+`bark_driver::STUCK_WAKEUP_HOLD`, one second, later each time, counts it and logs it, so
+that its loop still gives the processor to the board's other tasks; the protocol tests'
+harness fails a core that does it (`bark-proto/tests/common`).
+
 Boot: the first `handle` call a core receives is `Event::Wakeup`, delivered at start
 whatever `next_wakeup()` says. The core's first rotation (spec "Channel at boot") starts
 there. The driver then reports the power at once, at the same instant (§4); until it does,

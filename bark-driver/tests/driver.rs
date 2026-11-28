@@ -14,7 +14,7 @@ use std::task::Poll;
 
 use bark_driver::{
     App, Clock, Driver, Gps, Heard, Kept, Outgoing, Radio, Ready, Request, KEPT_FOR, MAX_AIRTIME,
-    RSSI_DWELL,
+    RSSI_DWELL, STUCK_WAKEUP_HOLD,
 };
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::update::{Image, Piece};
@@ -552,6 +552,8 @@ struct Scripted {
     /// it does in any case.
     accepts: bool,
     accepts_from: Option<Instant>,
+    /// Its first wakeup stays due once handled, as a faulty core's would.
+    stays: bool,
 }
 
 impl Scripted {
@@ -567,6 +569,7 @@ impl Scripted {
             beyond: Vec::new(),
             accepts: false,
             accepts_from: None,
+            stays: false,
         }
     }
 }
@@ -591,7 +594,10 @@ impl Core for Scripted {
                 "boot".into()
             }
             Event::Wakeup => {
-                let due = self.wakeups.pop_front().expect("a wakeup was due");
+                let due = match self.stays {
+                    true => *self.wakeups.front().expect("a wakeup was due"),
+                    false => self.wakeups.pop_front().expect("a wakeup was due"),
+                };
                 assert!(now >= due, "woken at {now:?}, before {due:?}");
                 if self.send.contains(&due) {
                     emit(Action::Transmit(frame(ch(5), b"out")));
@@ -676,6 +682,30 @@ fn wakeups_fire_when_due() {
             ]
         );
     }
+}
+
+/// A wakeup the core still asks for once it has handled it is delivered
+/// again only [`STUCK_WAKEUP_HOLD`] later, each time, and counted: the loop
+/// waits between, so that the rest of the board runs
+/// (`docs/core-interface.md`, "Time").
+#[test]
+fn a_wakeup_that_stays_due_is_held_back() {
+    let world = World::default();
+    let mut core = Scripted::new(ch(3), &[at_ms(5)]);
+    core.stays = true;
+    let mut d = driver(core, &world, Duration::ZERO);
+    let hold = STUCK_WAKEUP_HOLD.as_micros();
+    run_bounded(&mut d, &world, at_ms(5) + STUCK_WAKEUP_HOLD.mul(3), 6);
+    let wakeups: Vec<u64> = seen(&d)
+        .into_iter()
+        .filter(|(_, s)| *s == "wakeup")
+        .map(|(t, _)| t)
+        .collect();
+    assert_eq!(
+        wakeups,
+        [5_000, 5_000 + hold, 5_000 + 2 * hold, 5_000 + 3 * hold]
+    );
+    assert_eq!(d.stats().stuck_wakeups, 4);
 }
 
 /// A frame heard on the resting channel reaches the core when it ends, with

@@ -67,9 +67,19 @@ const ALL_CHANNELS: u16 = (1 << CHANNELS) - 1;
 /// gave (spec "Sleepy nodes") and below a reading's noise.
 pub const BATTERY_EVERY: Duration = Duration::from_secs(60);
 
-/// How often an empty readiness is logged: it can recur at every event, so
-/// once a minute shows the fault without filling the log.
-pub const EMPTY_READY_LOG_EVERY: Duration = Duration::from_secs(60);
+/// How often a fault of the core or the application that can recur at
+/// every event is logged, an empty readiness or a stuck wakeup: once a
+/// minute shows it without filling the log.
+pub const FAULT_LOG_EVERY: Duration = Duration::from_secs(60);
+
+/// How late a wakeup that stays due is delivered again
+/// (`docs/core-interface.md`, "Time"): a core that asks, after a wakeup,
+/// for a time not after it would be woken again at once, for ever, and
+/// the loop would never give the executor back. Held this long, it keeps
+/// the processor a thousandth of the time at most, as a step takes under
+/// a millisecond (`longest_handle_us`, `bark-fw/README.md`), and the
+/// core's other deadlines, which the same wakeup serves, run this late.
+pub const STUCK_WAKEUP_HOLD: Duration = Duration::from_secs(1);
 
 /// What the radio found after [`Radio::wait`] returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -400,6 +410,9 @@ pub struct Stats {
     pub own_readies: u32,
     /// Pieces the application could not fill, not sent ([`App::serve`]).
     pub unserved: u32,
+    /// Wakeups the core still asked for once it had handled them, against
+    /// its contract: each held back by [`STUCK_WAKEUP_HOLD`].
+    pub stuck_wakeups: u32,
     /// Times the radio was brought back as at boot because every channel
     /// read busy ([`BusyRun`]).
     pub recoveries: u32,
@@ -468,6 +481,11 @@ pub struct Driver<C, R, K, A> {
     app_empty: bool,
     /// When an empty readiness was last logged.
     empty_logged: Option<Instant>,
+    /// The core's next wakeup stayed due after it was handled: none is
+    /// delivered before this.
+    stuck_until: Option<Instant>,
+    /// When a stuck wakeup was last logged.
+    stuck_logged: Option<Instant>,
     /// Where the core wants the radio to listen.
     resting: Option<Channel>,
     /// Until when the core lets the radio receive duty-cycled
@@ -518,6 +536,8 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
             fix_dropped: false,
             app_empty: false,
             empty_logged: None,
+            stuck_until: None,
+            stuck_logged: None,
             resting: None,
             sniff_until: None,
             listening: None,
@@ -611,9 +631,10 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
         }
 
         let wake = self.core.next_wakeup();
+        let wake_at = wake.map(|w| self.stuck_until.map_or(w, |t| w.max(t)));
         let hold_end = self.held_since.map(|t| t + MAX_AIRTIME);
         let deadline = earlier(
-            earlier(earlier(wake, hold_end), self.radio_due()),
+            earlier(earlier(wake_at, hold_end), self.radio_due()),
             earlier(self.battery_at, self.keep_at),
         );
         let clock = &self.clock;
@@ -644,7 +665,11 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
             Either3::First(()) => {
                 self.keep(start).await?;
                 match wake {
-                    Some(w) if start >= w => self.deliver(Event::Wakeup).await,
+                    Some(w) if start >= w => {
+                        let r = self.deliver(Event::Wakeup).await;
+                        self.check_stuck(start);
+                        r
+                    }
                     _ => self.listen_resting().await,
                 }
             }
@@ -663,6 +688,27 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
             self.stats.longest_away = self.stats.longest_away.max(away);
         }
         result
+    }
+
+    /// After a wakeup handled at `at`: a next wakeup not after it is a
+    /// core's fault, held back by [`STUCK_WAKEUP_HOLD`] and logged at most
+    /// once a minute; the hold ends once the core moves its wakeup on.
+    fn check_stuck(&mut self, at: Instant) {
+        let Some(w) = self.core.next_wakeup().filter(|&w| w <= at) else {
+            self.stuck_until = None;
+            return;
+        };
+        self.stuck_until = Some(at + STUCK_WAKEUP_HOLD);
+        self.stats.stuck_wakeups += 1;
+        if self.stuck_logged.is_none_or(|t| at >= t + FAULT_LOG_EVERY) {
+            self.stuck_logged = Some(at);
+            log::warn!(
+                "core: its wakeup at {} us stays due after it was handled at {} us; held back {} ms",
+                w.as_micros(),
+                at.as_micros(),
+                STUCK_WAKEUP_HOLD.as_micros() / 1000
+            );
+        }
     }
 
     /// Whether `action` must wait for the packet being received: a check that
@@ -799,10 +845,7 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
         if !gave {
             self.app_empty = true;
             self.stats.empty_readies += 1;
-            if self
-                .empty_logged
-                .is_none_or(|t| now >= t + EMPTY_READY_LOG_EVERY)
-            {
+            if self.empty_logged.is_none_or(|t| now >= t + FAULT_LOG_EVERY) {
                 self.empty_logged = Some(now);
                 log::warn!("app said ready but offered nothing");
             }
