@@ -1453,8 +1453,8 @@ sleepy node shows 54 days.
 
 ### Relay choice
 
-**First choice.** A sleepy node takes as its anchor the first fixed relay
-it hears, at once ([nodes](#nodes)); while its boot's burst runs
+**First choice.** A sleepy node without an anchor takes the first fixed
+relay it hears, at once ([nodes](#nodes)); while its boot's burst runs
 ([heartbeat](#heartbeat)) it takes none, and once the answers are in, the
 strongest it has heard. The node then stays awake a worst-case rotation
 and takes the strongest relay it heard, without the margin below (roadmap
