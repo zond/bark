@@ -1157,7 +1157,9 @@ say. Both pictures label both at their left edge, in 1-pixel text on
 the margin nearer each, after an arrow pointing at the button: `REBOOT`
 at the top, and at the bottom what the user button does there: on the
 code `INFO`, the press that shows the lines, and on the lines the role
-a hold would give, `SLEEP (3s)` or `WAKE (3s)`. A hold flips the role
+a hold would give, `SLEEP (3s)` or `WAKE (3s)`; a relay that flushes
+what it holds before it turns sleepy shows as sleepy, with `WAKE (3s)`,
+as a hold then turns it relay again (roadmap D252). A hold flips the role
 from the code too, which the code does not say. The screen says nothing
 of a forced role. The board's touch pad is
 not used: it read differently from board to board, and on one not at

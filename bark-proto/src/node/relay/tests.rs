@@ -5038,6 +5038,135 @@ fn a_flush_ends_the_burst_at_its_start() {
     assert!(!hbs.is_empty() && hbs.iter().all(|h| !h.1), "{hbs:?}");
 }
 
+/// A relay turned relay on battery by the button, past its first
+/// rotation, holding a message for a sleepy node it has heard, whose flush
+/// the bucket holds back: a hold makes it leave, and it stays leaving.
+fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId) {
+    use crate::ids::MsgId;
+    use crate::tables::delivery::Queued;
+    let (mut r, pending) = forced_alone(seed, now);
+    let until = *now + crate::node::burst_gap(&r.config).mul(20);
+    drive_from(&mut r, now, until, pending);
+    let node = NodeId([7; 6]);
+    let me = r.config.position;
+    let hb = Heartbeat {
+        sleepy: true,
+        anchorless: false,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        id: node,
+        short: me.short(),
+    };
+    hear(&mut r, now, &Packet::Heartbeat(hb));
+    let id = MsgId::of(me, node, b"held");
+    let mut record = crate::tables::records::Record::new(id, None, (0, 0), *now);
+    record.set_arrived();
+    let at = r.record_place().unwrap();
+    r.records.put(at, record);
+    r.delivery
+        .push(Queued::new(id, me, node, b"held", *now).unwrap());
+    let spend = r.radio.budget().available(*now) - Duration::from_millis(300);
+    r.radio.budget_mut().record(spend, *now);
+    let mut pending = Vec::new();
+    r.handle(Event::App(AppCommand::ForceRole), *now, &mut |a| {
+        pending.push(a)
+    });
+    assert!(r.leaving());
+    assert_eq!(r.forced(), Some(Forced::Sleepy));
+    let until = *now + Duration::from_secs(5);
+    drive_from(&mut r, now, until, pending);
+    assert!(r.leaving(), "the flush is held");
+    (r, id)
+}
+
+/// A hold on a relay that leaves to turn sleepy ends the leave at once
+/// (spec "Nodes"; roadmap D252): a relay forced so, it keeps the message
+/// it had not handed on, its next heartbeat no longer says it leaves, and
+/// it bursts as a sleepy node the button turns relay does; no wakeup of
+/// the flush stays behind. Another hold leaves again.
+#[test]
+fn a_hold_ends_a_leave() {
+    let mut now = Instant::ZERO;
+    let (mut r, id) = leaving_with_mail(13, &mut now);
+    let mut pending = Vec::new();
+    let mut traces = Vec::new();
+    r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| match a {
+        Action::Trace(t) => traces.push(t),
+        a => pending.push(a),
+    });
+    assert!(!r.leaving() && !r.sleepy());
+    assert_eq!(r.forced(), Some(Forced::Relay));
+    assert!(r.bursting());
+    assert_eq!(traces, [Trace::Forced { sleepy: false }]);
+    assert!(r.delivery.iter().any(|q| q.msg_id == id), "kept");
+    let turned = now;
+    let gap = crate::node::burst_gap(&r.config);
+    let sent = drive_from(&mut r, &mut now, turned + gap.mul(14), pending);
+    assert!(
+        r.next_wakeup().is_none_or(|t| t > now),
+        "no wakeup stays due"
+    );
+    let hbs: Vec<(Instant, Heartbeat)> = sent
+        .iter()
+        .filter_map(|(t, f)| match Packet::decode(&f.bytes[..f.len as usize]) {
+            Ok(Packet::Heartbeat(hb)) => Some((*t, hb)),
+            _ => None,
+        })
+        .collect();
+    assert!(hbs.iter().all(|(_, hb)| !hb.leaving), "{hbs:?}");
+    assert!(
+        !hbs[0].1.anchorless && hbs[0].0 < turned + gap,
+        "the change first: {hbs:?}"
+    );
+    assert_eq!(
+        hbs.iter().filter(|(_, hb)| hb.anchorless).count(),
+        crate::radio::CHANNELS as usize
+    );
+    // The relay it is now does not turn sleepy when the flush's end comes.
+    let flush = r.config.delivery_ttl;
+    drive(&mut r, &mut now, turned + flush + Duration::from_secs(60));
+    assert!(!r.leaving() && !r.sleepy());
+    assert!(r.delivery.iter().any(|q| q.msg_id == id), "still kept");
+    let mut pending = Vec::new();
+    r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| {
+        pending.push(a)
+    });
+    assert!(r.leaving() || r.sleepy());
+    assert_eq!(r.forced(), Some(Forced::Sleepy));
+}
+
+/// A hold ends a leave the battery did not begin, as one the button
+/// began: a fixed relay whose grace on battery ended; but one whose
+/// battery is low stays leaving, as a flip to relay is not taken then
+/// (spec "Nodes").
+#[test]
+fn a_hold_ends_a_leave_but_a_low_battery_s() {
+    use crate::node::BatteryLevels;
+    for low in [false, true] {
+        let mut now = Instant::ZERO;
+        let (mut r, _) = leaving_with_mail(17, &mut now);
+        // As if the leave had other causes: the force over, and for the
+        // second the battery low.
+        r.battery.force(None);
+        if low {
+            r.config.battery = Some(BatteryLevels::DESIGN);
+            r.handle(
+                Event::App(AppCommand::Battery { millivolts: 3000 }),
+                now,
+                &mut |_| {},
+            );
+            assert!(r.battery.low());
+        }
+        assert!(r.leaving());
+        r.handle(Event::App(AppCommand::ForceRole), now, &mut |_| {});
+        assert_eq!(r.leaving(), low, "low {low}");
+        assert_eq!(r.forced(), (!low).then_some(Forced::Relay), "low {low}");
+    }
+}
+
 /// An answer to a relay's burst is given up, not held, when the bucket
 /// would not keep the reply reserve after it (spec "Heartbeat").
 #[test]

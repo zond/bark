@@ -618,7 +618,9 @@ fn guest_item(tag: u8, after: u32, b: &mut [u8]) -> usize {
 
 /// What the e-paper shows of `core` now (`display.rs`, `bark-screen`):
 /// the status the node tells a neighbour that asks
-/// (spec "Neighbour status"), so that the two agree.
+/// (spec "Neighbour status"), so that the two agree; but a relay that
+/// leaves to turn sleepy shows as sleepy, the role it is turning to, with
+/// the hold that turns it relay again (spec "Screen and buttons").
 fn screen(core: &Role, now: Instant) -> bark_screen::State {
     use bark_proto::status::Battery as Told;
     use bark_screen::Battery;
@@ -632,7 +634,7 @@ fn screen(core: &Role, now: Instant) -> bark_screen::State {
     bark_screen::State {
         starting: core.booting(),
         placed: s.placed,
-        sleepy: s.sleepy,
+        sleepy: s.sleepy || core.leaving(),
         anchored: s.anchored,
         carried: s.carried,
         battery,
