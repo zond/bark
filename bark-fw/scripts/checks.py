@@ -264,7 +264,7 @@ def gaps(log: Log, end: float | None = None, silent_at_end: bool = False) -> lis
 # 1200-baud touch through touch.rs.
 REBOOT = re.compile(r"^reboot$")
 TOUCH = re.compile(r"^touch: 1200 baud")
-PANIC = re.compile(r"^previous boot panicked")
+PANIC = re.compile(r"^previous boot (panicked|faulted)")
 # How long after an action of the host that resets a board its next boot
 # may come: the bootloader's copy and reset, and a swap of the loader's,
 # about 50 s (bark-fw/README.md, "Updates"), with room.
@@ -296,7 +296,7 @@ def resets(log: Log, asked: list[float] | None = None) -> list[Finding]:
     `reboot`, or an action of the host that resets the board, in `asked`,
     its host times, within RESET_AFTER_S. Without `asked`, a log not
     written by the runner, the 1200-baud touch counts as asked. A panic
-    is never asked for."""
+    or a fault is never asked for."""
     out = []
     for prev, boot in zip(log.boots, log.boots[1:]):
         first = boot.lines[0]

@@ -68,6 +68,11 @@ pub enum Command<'a> {
     Status,
     /// Drop what the node keeps of images other than its own, and reboot.
     Forget,
+    /// Keep the processor in thread mode for ever, so that no task runs,
+    /// for the watchdog to end.
+    Spin,
+    /// Fault, for the fault handler to record and reset.
+    Fault,
 }
 
 /// A message's payload as it was typed, checked.
@@ -97,7 +102,7 @@ impl Payload<'_> {
 
 /// The commands, for a line that is none of them.
 pub const HELP: &str = "commands: text <id> <lat> <lon> <words> | payload <address> <hex> | \
-power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | flip | reboot | status | forget";
+power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | flip | reboot | status | forget | spin | fault";
 
 pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
     let line = line.trim();
@@ -139,6 +144,8 @@ pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
         "reboot" => Command::Reboot,
         "status" => Command::Status,
         "forget" => Command::Forget,
+        "spin" => Command::Spin,
+        "fault" => Command::Fault,
         _ => return Err(HELP),
     };
     match args.next() {
@@ -395,6 +402,8 @@ mod tests {
         assert_eq!(parse("status"), Ok(Command::Status));
         assert_eq!(parse("forget"), Ok(Command::Forget));
         assert_eq!(parse("flip"), Ok(Command::Flip));
+        assert_eq!(parse("spin"), Ok(Command::Spin));
+        assert_eq!(parse("fault"), Ok(Command::Fault));
         for line in [
             "power",
             "power mains",
@@ -409,6 +418,7 @@ mod tests {
             "carrier 3 1801",
             "reboot now",
             "forget all",
+            "spin 10",
             "home 3",
             "",
         ] {

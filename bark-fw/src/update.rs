@@ -592,8 +592,13 @@ const LOG_DRAIN: Duration =
 /// host.
 pub async fn reboot() -> ! {
     log::info!("reboot");
-    Timer::after(LOG_DRAIN).await;
+    drained().await;
     cortex_m::peripheral::SCB::sys_reset()
+}
+
+/// Wait for the log to reach the host ([`LOG_DRAIN`]).
+pub async fn drained() {
+    Timer::after(LOG_DRAIN).await
 }
 
 #[cfg(not(feature = "console"))]

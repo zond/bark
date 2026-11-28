@@ -86,6 +86,8 @@ enum Then {
     Nothing,
     Reboot,
     Forget,
+    Spin,
+    Fault,
 }
 
 /// Takes what the host types, and carries out each command as its line
@@ -109,6 +111,8 @@ pub async fn host_input(data: &[u8]) {
             Then::Nothing => {}
             Then::Reboot => crate::update::reboot().await,
             Then::Forget => forget().await,
+            Then::Spin => spin().await,
+            Then::Fault => fault().await,
         }
     }
 }
@@ -125,6 +129,27 @@ async fn forget() {
         }
         Err(why) => log::warn!("bench: forget refused: {}", why),
     }
+}
+
+/// Stop every task, as a task that never yields does, once the log has
+/// reached the host: the watchdog's to end (README, "Hangs and faults").
+async fn spin() -> ! {
+    log::warn!("bench: spinning, every task stopped, until the watchdog resets the node");
+    crate::update::drained().await;
+    loop {
+        cortex_m::asm::nop();
+    }
+}
+
+/// Fault once the log has reached the host: a read past the end of RAM,
+/// a bus fault, and should that read pass, an undefined instruction. The
+/// next boot logs the handler's record (`fault.rs`).
+async fn fault() -> ! {
+    log::warn!("bench: faulting");
+    crate::update::drained().await;
+    // SAFETY: none; the read is meant to fault.
+    unsafe { core::ptr::read_volatile(bark_image::layout::RAM.end() as *const u32) };
+    cortex_m::asm::udf()
 }
 
 /// Carries out `line`, all but what it leaves to be awaited.
@@ -169,12 +194,18 @@ fn execute(line: &str) -> Then {
                 log::info!("bench: flipping the role");
                 crate::button::hold();
             }
-            Command::Reboot | Command::Status | Command::Forget => {}
+            Command::Reboot
+            | Command::Status
+            | Command::Forget
+            | Command::Spin
+            | Command::Fault => {}
         }
     });
     match command {
         Command::Reboot => return Then::Reboot,
         Command::Forget => return Then::Forget,
+        Command::Spin => return Then::Spin,
+        Command::Fault => return Then::Fault,
         Command::Status => status(),
         _ => WAKE.signal(()),
     }
