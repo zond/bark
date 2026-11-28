@@ -13,7 +13,9 @@
 //! `docs/core-interface.md`, "Radio", rule 1). When the radio is free the
 //! first ready job in `JOBS` starts. While a hand-over waits for its ACK only
 //! an owed reply uses the radio: the others could take the node off its home
-//! channel, where the ACK arrives.
+//! channel, where the ACK arrives. While its burst runs only a reply and the
+//! heartbeat do, and a hand-over that waits for its ACK, for the same reason:
+//! the answers come on the home channel (spec "Heartbeat").
 
 mod anchor;
 mod battery;
@@ -655,6 +657,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Fire what is due at `now`.
     fn fire(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        if self.burst_over_due(now) {
+            self.burst_over(now, emit);
+        }
         if self.boot.due(now) {
             self.finish_boot(now, emit);
         }
@@ -692,6 +697,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn due_at(&self) -> Option<Instant> {
         let jobs = JOBS.iter().filter_map(|&job| self.ready_at(job));
         [
+            self.burst_ends(),
             self.boot.next_wakeup(),
             self.listen.next_wakeup(),
             self.radio.sweep.move_at(),
@@ -733,9 +739,21 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
+    /// Whether the burst holds `job` off the radio (spec "Heartbeat").
+    fn burst_holds(&self, job: Job) -> bool {
+        match job {
+            Job::Reply | Job::Heartbeat => false,
+            Job::HandOver => !self.awaiting_ack(),
+            Job::Sweep | Job::Update | Job::Status => true,
+        }
+    }
+
     /// Start `job` if it is ready; none but the reply and the hand-over
     /// while an ACK is awaited.
     fn start_job(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
+        if self.burst_runs(now) && self.burst_holds(job) {
+            return false;
+        }
         match job {
             Job::Reply => self.start_reply(now, emit),
             Job::Heartbeat => {
@@ -753,15 +771,23 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// otherwise. The ACK wait counts even while an owed reply holds the
     /// radio.
     fn ready_at(&self, job: Job) -> Option<Instant> {
+        let at = self.ready_of_its_own(job)?;
+        if self.burst_holds(job) {
+            return self.after_burst(at);
+        }
+        Some(at)
+    }
+
+    fn ready_of_its_own(&self, job: Job) -> Option<Instant> {
         let free = self.radio.idle();
         match job {
             // Owed, a reply is ready at once: a time past is now.
             Job::Reply => (free && self.radio.replies.pending()).then_some(Instant::ZERO),
             Job::Heartbeat => {
-                if !free || self.awaiting_ack() || !self.heartbeats() {
+                if !free || self.awaiting_ack() {
                     return None;
                 }
-                Some(self.heartbeat_ready_at())
+                self.heartbeat_ready_at()
             }
             Job::HandOver => {
                 let flight = self.flight_wake().filter(|_| self.awaiting_ack() || free);
@@ -878,6 +904,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             AppCommand::Block { index, ok } => self.spread.block_done(index, ok, now),
             AppCommand::Rejected(version) => self.spread.rejected(&self.config, version, now),
             AppCommand::Ask { neighbour } => self.ask(neighbour, now),
+            AppCommand::Scan => self.scan(now),
             AppCommand::Drain(on) => self.drain(on, now),
             AppCommand::SetPosition { position } => {
                 // A sleepy node's position is no news, but a change of

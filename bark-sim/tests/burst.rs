@@ -1,22 +1,18 @@
-//! A sleepy node the button turns relay bursts (roadmap D246; spec
-//! "Heartbeat", "Nodes"): it knows the relays in reach within the bound.
-//! One turned by its power does not.
+//! A sleepy node the button turns relay bursts (roadmap D246, D254; spec
+//! "Heartbeat", "Nodes"): it knows the relays in reach when the burst has
+//! run. One turned by its power does not.
 
-use bark_proto::node::{burst_gap, heartbeat_lag};
+use bark_proto::node::{answer_window, burst_tail, BURST_CLEAR};
 use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::wire::HEARTBEAT_LEN;
-use bark_proto::{Config, Duration, Instant, CHANNELS};
+use bark_proto::{Config, Duration, Instant};
 use bark_sim::scenario::{RoleSpec, ScriptAction};
 use bark_sim::{Scenario, Sim};
 
-/// From the turn to the last answer to the burst: its first slot is a
-/// burst gap after the turn and its 13th 12 more, it may go its lateness
-/// late and is on the air its airtime, and an answer comes within a burst
-/// gap of its end (spec "Heartbeat": burst gap, lateness): 16.11 s.
+/// From the turn to the last answer: the burst on a clear band and the
+/// time it runs after its last heartbeat (spec "Heartbeat"): 3.98 s.
 fn bound() -> Duration {
-    let c = Config::default();
-    let airtime = time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
-    burst_gap(&c).mul(CHANNELS as u64 + 1) + heartbeat_lag(&c) + airtime
+    BURST_CLEAR + burst_tail(&Config::default())
 }
 
 fn at(s: f64) -> Instant {
@@ -63,26 +59,41 @@ fn ring(seed: u64, action: ScriptAction) -> Scenario {
 }
 
 /// The chance that one of two relays that cannot hear each other loses
-/// its answer to the other's at the node: each answers at a random time
-/// within the 200 ms backoff of hearing the same heartbeat, and the two
-/// overlap when they start within an airtime, 14.4 ms, of each other:
-/// 2a/T - (a/T)², 0.139.
+/// its answer to the other's at the node: each answers at a random time in
+/// the 2 600 ms window after the ping it heard, all on the node's home
+/// channel, and the two overlap when they start within an airtime,
+/// 14.4 ms, of each other: 2a/T - (a/T)², 0.011. The pings they heard
+/// went within 247 ms of each other, which moves their windows that much
+/// at most.
 fn overlap() -> f64 {
     let a = time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).as_micros() as f64;
-    let t = Config::default().lbt_backoff_max.as_micros() as f64;
+    let (from, to) = answer_window(&Config::default());
+    let t = (to - from).as_micros() as f64;
     2.0 * a / t - (a / t).powi(2)
 }
 
-/// Over seeds 1 to 20, the node woken by the button knows within the
-/// bound every relay whose home no other relay of the ring shares, and
-/// each relay answers it once. Relays that share a home answer the same
-/// heartbeat of the burst and may collide: of those, no more are missed
-/// than twice the rate `overlap` gives. Without the burst it heard the
-/// relays only as their rotations came to its channel: up to 195 s.
+/// Whether relay `i`, which hears the node alone, heard a heartbeat of it
+/// from `from` to `to` s, by the trace in `file`.
+fn heard(sim: &Sim, file: &std::path::Path, i: u32, from: f64, to: f64) -> bool {
+    let line = format!("{}: rx ", sim.label(i));
+    std::fs::read_to_string(file).unwrap().lines().any(|l| {
+        let t = l.split(' ').next().unwrap().parse::<f64>().unwrap();
+        t >= from && t < to && l.contains(&line) && l.contains("HEARTBEAT")
+    })
+}
+
+/// Over seeds 1 to 20, the node woken by the button knows the relays of
+/// the ring when its burst has run, and each relay that heard its ping
+/// answers it once. A relay off its home channel at the ping, sending its
+/// own heartbeat or taking a reading, misses it, a few in a hundred. The
+/// relays cannot hear each other, so two answers may collide at the node:
+/// no more are missed than twice the rate `overlap` gives. Without the
+/// burst it heard the relays only as their rotations came to its channel:
+/// up to 195 s.
 #[test]
 fn the_button_wakes_a_node_that_knows_its_relays_within_the_bound() {
     let limit = bound().as_micros() as f64 / 1e6;
-    let (mut missed, mut expected) = (0usize, 0.0);
+    let (mut missed, mut expected, mut deaf) = (0usize, 0.0, 0);
     for seed in 1..=20 {
         let sc = ring(seed, ScriptAction::Hold);
         let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -95,28 +106,32 @@ fn the_button_wakes_a_node_that_knows_its_relays_within_the_bound() {
         assert!(sim.relay(s).sleepy());
         let anchor = sim.relay(s).anchor().map(|a| a.id);
         assert_eq!(anchor, Some(sim.node_id(relays[0])));
-        let homes: Vec<_> = relays.iter().map(|&r| sim.relay(r).home()).collect();
         sim.run_until(at(1500.0 + limit));
         assert!(!sim.relay(s).sleepy());
-        for (k, &r) in relays.iter().enumerate() {
-            let sharing = homes.iter().filter(|&&h| h == homes[k]).count() - 1;
-            if sharing == 0 {
-                assert!(knows(&sim, s, r), "seed {seed}: {}", sim.label(r));
-            } else if !knows(&sim, s, r) {
-                missed += 1;
-            }
-            expected += 1.0 - (1.0 - overlap()).powi(sharing as i32);
-        }
+        let known: Vec<bool> = relays.iter().map(|&r| knows(&sim, s, r)).collect();
         sim.run();
-        for &r in &relays {
+        let burst_ends = 1500.0 + BURST_CLEAR.as_micros() as f64 / 1e6;
+        for (k, &r) in relays.iter().enumerate() {
+            let pinged = heard(&sim, &file, r, 1500.0, burst_ends);
+            let answered = answers(&sim, &file, r, 1500.0);
             assert_eq!(
-                answers(&sim, &file, r, 1500.0),
-                1,
+                answered,
+                usize::from(pinged),
                 "seed {seed}: {}",
                 sim.label(r)
             );
+            if !pinged {
+                deaf += 1;
+                continue;
+            }
+            if !known[k] {
+                missed += 1;
+            }
+            expected += 1.0 - (1.0 - overlap()).powi(relays.len() as i32 - 1);
         }
     }
+    println!("{deaf} missed the ping, {missed} answers lost, {expected:.2} expected");
+    assert!(deaf <= 4, "{deaf} of 120 missed the ping");
     assert!(
         missed as f64 <= 2.0 * expected,
         "{missed} missed, {expected:.2} expected"

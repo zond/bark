@@ -78,7 +78,7 @@ pub struct UpdateRun {
     /// Such pieces to such relays, and those that came within a pace of
     /// one from another such sender.
     foreign: [u64; 2],
-    /// What became of the pieces due after anchors' slot heartbeats.
+    /// What became of the pieces due after anchors' regular heartbeats.
     slots: std::collections::BTreeMap<String, u64>,
     /// The blocks each node holds.
     pub has: std::collections::HashSet<(u32, u8)>,
@@ -377,7 +377,7 @@ impl UpdateRun {
         *self.opens.entry((early, why)).or_default() += 1;
     }
 
-    /// What became of a piece due after a slot heartbeat.
+    /// What became of a piece due after a regular heartbeat.
     pub fn slot_piece(&mut self, o: bark_proto::SlotPiece) {
         *self.slots.entry(format!("{o:?}")).or_default() += 1;
     }
@@ -608,7 +608,7 @@ impl UpdateRun {
             self.paced[0], self.paced[1]
         );
         let all: u64 = self.slots.values().sum();
-        let _ = write!(out, "# pieces due after a slot heartbeat: {all}");
+        let _ = write!(out, "# pieces due after a regular heartbeat: {all}");
         for (k, n) in &self.slots {
             let _ = write!(
                 out,
@@ -842,7 +842,7 @@ impl Sim {
                 let me = self.relays[node as usize].id();
                 let cores = &self.relays;
                 // A sleepy node listens only for its anchor's piece right
-                // after the anchor's slot heartbeat.
+                // after the anchor's regular heartbeat.
                 let slot = u.after_home_beat(node, self.now);
                 let targets = table
                     .live(self.clocks[node as usize].local(self.now))
@@ -893,7 +893,7 @@ impl Sim {
                             if u.has.contains(&(s, block)) {
                                 Some("has the block")
                             } else if !heard_beat {
-                                Some("missed the slot heartbeat")
+                                Some("missed the regular heartbeat")
                             } else if anchor_says <= first {
                                 Some("anchor's section says it holds nothing more")
                             } else {

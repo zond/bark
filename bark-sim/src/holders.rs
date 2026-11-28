@@ -26,7 +26,7 @@ impl Sim {
     /// A trace of `node`'s core.
     pub(crate) fn holders_trace(&mut self, node: u32, t: &Trace) {
         match *t {
-            Trace::HeartbeatSkipped { channel } => {
+            Trace::HeartbeatSkipped { channel, .. } => {
                 let r = &self.relays[node as usize];
                 if r.sleepy() && r.anchor().is_some() && channel == r.home() {
                     let id = key(r.id());

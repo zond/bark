@@ -364,9 +364,12 @@ impl Sim {
         let index = 1 << 63 | (row as u64) << 32 | node as u64;
         let seed = stream_seed(self.seed, Purpose::CoreSeed, index);
         let r = &mut self.relays[i];
+        // A reboot of its own into the image begins no burst
+        // (spec "Heartbeat").
         let config = Config {
             stored: self.stored[i],
             version: image.map_or(r.config().version, |im| im.version),
+            restarted: true,
             ..*r.config()
         };
         *r = Relay::new(config, seed);

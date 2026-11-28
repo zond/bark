@@ -318,7 +318,7 @@ pub struct Summary {
     /// How soon nodes switched on took part, by what switched them on and
     /// their role (`boots.rs`).
     pub boots: Vec<crate::boots::BootRow>,
-    /// Airtime of the first rotations' heartbeats and of answers.
+    /// Airtime of the bursts' heartbeats and of answers.
     pub boot_airtime: crate::metrics::BootAirtime,
     /// How often nodes asked to keep their state across a reboot.
     pub store_writes: StoreWrites,
@@ -1094,7 +1094,7 @@ impl Summary {
             let share = |x: u64, of: u64| 100.0 * x as f64 / of.max(1) as f64;
             let _ = writeln!(
                 s,
-                "first rotations' heartbeats {:.1} s ({:.2} % of all airtime), answers {:.1} s ({:.2} %); in the first minute {:.2} % and {:.2} % of {:.1} s",
+                "bursts' heartbeats {:.1} s ({:.2} % of all airtime), answers {:.1} s ({:.2} %); in the first minute {:.2} % and {:.2} % of {:.1} s",
                 a.burst_us[0] as f64 / 1e6,
                 share(a.burst_us[0], a.all_us[0]),
                 a.answer_us[0] as f64 / 1e6,

@@ -9,7 +9,6 @@
 use super::{Mode, Node, Power, Sleep, Stage};
 use crate::drain::Running;
 use crate::event::{Action, AppEvent, Trace};
-use crate::node::heartbeat_interval;
 use crate::tables::send_queue::{Outgoing, State};
 use crate::time::{Duration, Instant};
 
@@ -79,7 +78,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // Nobody depends on a node that boots, so its mode follows
             // each report.
             if turns {
-                self.radio.beacon.burst(0);
+                self.burst_now(now);
+            } else if was {
+                self.begin_slots(now);
             }
             self.mode = match (turns, was) {
                 (true, true) => self.mode,
@@ -110,71 +111,72 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// A person holds the button: the node flips its role, and is forced
-    /// until the power changes (spec "Nodes"). A relay that leaves to turn
-    /// sleepy turns relay again, whatever began its leave (roadmap D252).
-    pub(super) fn force(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+    /// The role a hold of the button gives now, if one would be taken
+    /// (spec "Nodes", "Screen and buttons"): sleepy for a relay that is not
+    /// leaving, else relay, but not for a node built only to be sleepy nor
+    /// on battery at its low level (roadmap D252).
+    pub fn hold(&self) -> Option<Forced> {
         if self.stage == Stage::Off {
+            return None;
+        }
+        if !self.sleepy() && !self.leaving() {
+            return Some(Forced::Sleepy);
+        }
+        let low = !self.battery.on_usb() && self.battery.low();
+        (Self::can_relay() && !low).then_some(Forced::Relay)
+    }
+
+    /// A person holds the button: the node takes the role [`Self::hold`]
+    /// gives, forced until the power changes (spec "Nodes").
+    pub(super) fn force(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        let Some(role) = self.hold() else {
             return;
-        }
-        let external = self.battery.on_usb();
+        };
         let booting = self.stage == Stage::Booting;
-        let sleepy = !self.sleepy() && !self.leaving();
-        if sleepy {
-            match self.mode {
-                Mode::Relay(Power::Leaving(_)) | Mode::Sleepy(_) => {}
-                // Nobody depends on a node that boots (`power`).
-                Mode::Relay(_) if booting => {
-                    self.radio.beacon.burst(0);
-                    self.mode = Mode::Sleepy(Sleep::new(false));
-                }
-                Mode::Relay(_) => self.leave(now),
+        match role {
+            // Nobody depends on a node that boots (`power`).
+            Forced::Sleepy if booting => {
+                self.mode = Mode::Sleepy(Sleep::new(false));
+                self.burst_now(now);
             }
-        } else {
-            if !Self::can_relay() || (!external && self.battery.low()) {
-                return;
-            }
-            let power = if external {
-                Power::External
-            } else {
-                Power::Battery(now)
-            };
-            // The person asks who is in reach: the burst answers
-            // (roadmap D246).
-            match self.mode {
-                Mode::Sleepy(_) if !booting => {
-                    let under_way = self.beat_under_way();
-                    self.turn_relay(power, now, emit);
-                    self.burst_after_force(now, under_way);
-                }
-                Mode::Sleepy(_) => {
+            Forced::Sleepy => self.leave(now),
+            Forced::Relay => {
+                let power = if self.battery.on_usb() {
+                    Power::External
+                } else {
+                    Power::Battery(now)
+                };
+                let slots = !self.sleepy();
+                match self.mode {
                     // A relay in its first rotation, which is a relay's.
-                    self.mode = Mode::Relay(power);
-                    let ends = self.boot_end(self.boot.from());
-                    self.boot.ends_at(ends);
-                    self.burst_after_force(now, None);
-                    emit(Action::App(AppEvent::Boot {
-                        relays: self.relays_known(now),
-                        ends: Some(ends),
-                    }));
+                    Mode::Sleepy(_) if booting => {
+                        self.mode = Mode::Relay(power);
+                        let ends = self.boot_end(self.boot.from());
+                        self.boot.ends_at(ends);
+                        emit(Action::App(AppEvent::Boot {
+                            relays: self.relays_known(now),
+                            ends: Some(ends),
+                        }));
+                    }
+                    Mode::Sleepy(_) => self.turn_relay(power, now, emit),
+                    // Leaving: its leave ends. It keeps what it had not
+                    // handed on and relays it on, and its slots.
+                    Mode::Relay(_) => self.mode = Mode::Relay(power),
                 }
-                // Leaving: its leave ends. It keeps what it had not handed
-                // on and relays it on; its heartbeats stop saying it leaves,
-                // the first at once.
-                Mode::Relay(_) => {
-                    let under_way = self.beat_under_way();
-                    self.mode = Mode::Relay(power);
-                    self.changed();
-                    self.burst_after_force(now, under_way);
+                // The person asks who is in reach: the burst, which ends
+                // one that runs, says the change in its last heartbeat,
+                // and a node that had no slots begins them after it.
+                self.end_burst(now);
+                self.begin_burst(now);
+                if !slots {
+                    self.begin_slots(now);
                 }
             }
         }
-        self.battery.force(Some(if sleepy {
-            Forced::Sleepy
-        } else {
-            Forced::Relay
+        self.battery.force(Some(role));
+        emit(Action::Trace(Trace::Forced {
+            sleepy: role == Forced::Sleepy,
         }));
-        emit(Action::Trace(Trace::Forced { sleepy }));
     }
 
     pub(super) fn battery_read(&mut self, raw_mv: u16, now: Instant, emit: &mut dyn FnMut(Action)) {
@@ -282,13 +284,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// The flush before the turn to sleepy begins, and the burst ends. It
-    /// lasts a delivery TTL at most: held up longer by the duty cap or a
-    /// busy channel, a node with a low battery would listen until it is
-    /// flat.
+    /// The flush before the turn to sleepy begins, and the burst ends
+    /// (spec "Heartbeat"). It lasts a delivery TTL at most: held up longer
+    /// by the duty cap or a busy channel, a node with a low battery would
+    /// listen until it is flat.
     fn leave(&mut self, now: Instant) {
         self.forwarding.feed_due = true;
-        self.radio.beacon.burst(0);
+        self.end_burst(now);
         self.mode = Mode::Relay(Power::Leaving(now));
     }
 
@@ -314,12 +316,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         self.unwatch();
         self.neighbours.pin(None);
-        // Its slots at a random phase, as at boot, without the first
-        // rotation's burst: its neighbours know it.
-        let interval = heartbeat_interval(self.id, &self.config);
-        let at = now + self.rng.duration(Duration::ZERO, interval);
-        self.radio.beacon.beat(at, 0);
-        self.radio.beacon.burst(0);
+        self.begin_slots(now);
         self.radio.sweep.restart(now);
         emit(Action::Listen(self.home));
         emit(Action::Trace(Trace::Role { sleepy: false }));

@@ -4,9 +4,9 @@
 //!
 //! The radio may receive duty-cycled (`docs/core-interface.md`, "Radio",
 //! rule 10) whenever the node has nothing under way and is neither in a
-//! window nor listening to watch, choose or check its anchor, until it next
-//! needs the radio. With [`Config::sleepy_listens`], a research switch, it
-//! never does.
+//! window, nor in its burst, nor listening to watch, choose or check its
+//! anchor, until it next needs the radio. With [`Config::sleepy_listens`],
+//! a research switch, it never does.
 
 use super::{Anchor, Node, Stage};
 use crate::event::{Action, Trace};
@@ -92,10 +92,6 @@ impl Listen {
         self.awake_until = self.awake_until.max(t);
     }
 
-    pub(super) fn watching(&self) -> bool {
-        self.watch_at.is_some()
-    }
-
     pub(super) fn watch_at(&self) -> Option<Instant> {
         self.watch_at
     }
@@ -124,12 +120,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Whether the radio may receive duty-cycled at `now`. Only a node with
     /// an anchor has windows: one without is always sent the long preamble.
+    /// Its burst's answers come with the ordinary preamble.
     pub(super) fn may_sniff(&self, now: Instant) -> bool {
         let window = self.anchored_sleepy() && now < self.listen.awake_until;
         self.sleepy()
             && !self.config.sleepy_listens
             && self.stage == Stage::Running
             && !window
+            && !self.burst_runs(now)
             && self.listen.choosing.is_none()
             && self.listen.rescan_ends.is_none()
             && self.radio_free()
@@ -173,10 +171,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.listen.watch_at.is_none() {
             self.set_misses(0);
             match self.neighbours.by_id(a.id) {
-                // Its last heartbeat heard was of its burst, in no slot
-                // (spec "Heartbeat"): it watches from the next it hears,
-                // awake while it chooses, and else listening a rotation.
-                Some((_, n)) if n.anchorless => {
+                // No regular heartbeat of it heard (spec "Relay choice"):
+                // it watches from the first it hears, awake while it
+                // chooses, and else listening a rotation.
+                Some((_, n)) if !n.slotted => {
                     if self.listen.choosing.is_none() {
                         self.check_anchor(now, emit);
                     }
@@ -208,15 +206,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// A heartbeat of the anchor outside its slots was heard: the anchor
-    /// is alive, and the time its next is expected stays as it was.
-    pub(super) fn anchor_alive(&mut self) {
-        if self.listen.rescan_ends.is_some() && self.anchor_holds_mail() {
-            self.anchored();
-        }
-        self.set_misses(0);
-    }
-
     pub(super) fn set_misses(&mut self, misses: u8) {
         if let Some(s) = self.sleep_mut() {
             s.misses = misses;
@@ -231,9 +220,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .is_none_or(|n| n.holds_mail())
     }
 
-    /// The anchor's heartbeat that started at `now` was heard. A heartbeat
-    /// may come late behind its slot, never early, so the time expected is
-    /// kept from the earliest heard, moved later only by the clocks' drift.
+    /// The anchor's regular heartbeat that started at `now` was heard. A
+    /// heartbeat may come late behind its slot, never early, so the time
+    /// expected is kept from the earliest heard in the watch, moved later
+    /// only by the clocks' drift; one heard outside it sets it afresh.
     pub(super) fn anchor_heard(&mut self, now: Instant) {
         let Some(a) = self.anchor() else { return };
         if self.listen.rescan_ends.is_some() && self.anchor_holds_mail() {

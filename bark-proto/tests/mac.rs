@@ -41,21 +41,18 @@ fn rotation(c: &Config) -> Duration {
     c.heartbeat_max.mul(CHANNELS as u64)
 }
 
-/// A relay's first rotation goes a burst gap a heartbeat (spec "Heartbeat"),
-/// so each lands on the other's home within its burst, at most an interval
-/// for its first slot and twelve gaps and a lag after boot, unless that one
-/// heartbeat arrives while the receiver is off its home channel: twelve
-/// sweep readings of 0.7 ms a second here, ≈1 % of heartbeats, since this
-/// medium loses a frame to any overlap and ignores the preamble the modem
-/// can lock on after a short gap (spec "Busy estimate"). Then it takes the
-/// next rotation.
+/// A relay switched on bursts at its first heartbeat (spec "Heartbeat"),
+/// so each hears the other's ping on its home, or the answer to its own,
+/// within an interval for that heartbeat, the burst on a clear band and the
+/// time its answers take, unless both arrive while the receiver is off its
+/// home channel: twelve sweep readings of 0.7 ms a second here, ≈1 % of
+/// frames, since this medium loses a frame to any overlap and ignores the
+/// preamble the modem can lock on after a short gap
+/// (spec "Busy estimate"). Then it takes the next rotation.
 #[test]
 fn two_relays_discover_each_other_in_their_first_burst() {
     let c = Config::default();
-    let burst = c.heartbeat_max
-        + bark_proto::node::burst_gap(&c).mul(CHANNELS as u64 - 1)
-        + bark_proto::node::heartbeat_lag(&c)
-        + time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
+    let burst = c.heartbeat_max + bark_proto::node::BURST_CLEAR + bark_proto::node::burst_tail(&c);
     let mut worst = Duration::ZERO;
     let mut total = Duration::ZERO;
     let mut late = 0;
@@ -145,13 +142,36 @@ fn sweep_reads_one_channel_at_a_time_spread_over_the_interval() {
     }
 }
 
+/// A relay switched on sends its burst, from the channel after its home
+/// round to its home, one heartbeat after another, then its slots, a
+/// heartbeat interval after the burst's last and each a channel on
+/// (spec "Heartbeat").
 #[test]
 fn heartbeat_rotates_through_every_channel_in_order() {
     let c = Config::default();
     let mut h = Harness::new(vec![relay(0.0, 7)]);
     let end = Instant::ZERO + c.boot_listen + rotation(&c).mul(2);
     h.run_until(end, |_| false);
-    let sent = &h.nodes[0].sent;
+    let interval = bark_proto::node::heartbeat_interval(h.nodes[0].core.id(), &c);
+    let home = h.nodes[0].core.home();
+    let (burst, sent) = h.nodes[0].sent.split_at(CHANNELS as usize);
+    let mut on = home;
+    for (k, (t, f)) in burst.iter().enumerate() {
+        on = on.next();
+        assert_eq!(f.channel, on, "{k}");
+        let Ok(Packet::Heartbeat(hb)) = Packet::decode(f.payload()) else {
+            panic!("not a heartbeat")
+        };
+        assert!(hb.ping && !hb.regular && !hb.anchorless);
+        assert!(t.since(burst[0].0) < bark_proto::node::BURST_CLEAR);
+    }
+    assert_eq!(on, home, "its home last");
+    let after = sent[0].0.since(burst[CHANNELS as usize - 1].0);
+    // Give or take a check and the radio's start, each a few milliseconds.
+    assert!(
+        after.as_micros().abs_diff(interval.as_micros()) <= 5000,
+        "{after:?}"
+    );
     assert!(
         sent.len() >= 2 * CHANNELS as usize,
         "{} heartbeats",
@@ -166,27 +186,26 @@ fn heartbeat_rotates_through_every_channel_in_order() {
             r#"k ← k + 1 (spec "Heartbeat")"#
         );
         let gap = t1.since(t0);
-        // Its own fixed interval, from its ID, and a burst gap in its
-        // first rotation; the listen-before-talk checks on an idle channel
-        // take about the same time each.
-        let interval = bark_proto::node::heartbeat_interval(h.nodes[0].core.id(), &c);
+        // Its own fixed interval, from its ID; the listen-before-talk
+        // checks on an idle channel take about the same time each.
         assert!(interval >= c.heartbeat_min && interval < c.heartbeat_max);
-        let first = sent.iter().position(|s| s.0 == t0).unwrap() < CHANNELS as usize - 1;
-        let want = match first {
-            true => bark_proto::node::burst_gap(&c),
-            false => interval,
-        };
         assert!(
-            gap.as_micros().abs_diff(want.as_micros()) <= 1000,
-            "{gap:?} against {want:?}"
+            gap.as_micros().abs_diff(interval.as_micros()) <= 1000,
+            "{gap:?} against {interval:?}"
         );
         let Ok(Packet::Heartbeat(hb)) = Packet::decode(f0.payload()) else {
             panic!("not a heartbeat")
         };
         let me = h.nodes[0].core.config().position;
         assert_eq!(
-            (hb.home, hb.id, hb.position(me), hb.sleepy),
-            (h.nodes[0].core.home(), h.nodes[0].core.id(), me, false)
+            (hb.home, hb.id, hb.position(me), hb.sleepy, hb.regular),
+            (
+                h.nodes[0].core.home(),
+                h.nodes[0].core.id(),
+                me,
+                false,
+                true
+            )
         );
         assert_eq!(f0.len as usize, HEARTBEAT_LEN);
     }
@@ -281,9 +300,10 @@ fn a_busy_home_moves_and_announces_on_the_old_channel() {
             matches!(t, Trace::HomeChannelMoved { .. }) && h.nodes[0].core.home() != old
         })
     };
-    // The estimate must first cross 5 %, then hold for the dwell, then the
-    // random wait: well within dwell + wait + a few minutes.
-    let limit = jam_at + c.move_dwell + c.move_wait_max + secs(120);
+    // The estimate must first cross 5 %, which at 30 % on takes up to half
+    // its 30-minute window as the home readings fall on the carrier's
+    // phases, then hold for the dwell, then the random wait.
+    let limit = jam_at + c.move_dwell + c.move_wait_max + secs(900);
     assert!(h.run_until(limit, moved), "no move");
     let (moved_at, new) = (h.now, h.nodes[0].core.home());
     assert_ne!(new, old);

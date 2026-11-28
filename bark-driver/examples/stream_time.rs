@@ -118,7 +118,7 @@ fn run(neighbours: usize) -> (Vec<Call>, u64) {
                 map_point: false,
                 leaving: false,
                 ping: false,
-                regular: false,
+                regular: true,
                 id: NodeId::from_u64(pos.short().0 as u64),
                 short: pos.short(),
             });

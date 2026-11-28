@@ -166,6 +166,10 @@ pub enum AppCommand<'a> {
         /// The neighbour.
         neighbour: NodeId,
     },
+    /// Ask who is in reach: begin a burst, which the relays in reach
+    /// answer, unless one runs or the node has no place (spec "Heartbeat",
+    /// "The neighbour map").
+    Scan,
     /// Take no message from now, `true`, so that what the node holds
     /// drains before it reboots into a staged image; or take them again,
     /// `false` (spec "Updates over the mesh"). While draining,
@@ -407,7 +411,7 @@ pub enum Action {
     Serve(Frame),
 }
 
-/// What became of the piece due after a slot heartbeat ([`Trace::SlotPiece`]).
+/// What became of the piece due after a regular heartbeat ([`Trace::SlotPiece`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotPiece {
     /// It went.
@@ -431,7 +435,7 @@ pub enum SlotPiece {
 /// A protocol event worth recording, emitted where it happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trace {
-    /// What became of the piece due after this relay's slot heartbeat
+    /// What became of the piece due after this relay's regular heartbeat
     /// (spec "Updates over the mesh").
     SlotPiece(SlotPiece),
     /// The home channel changed (spec "Channel at boot", "Channel moves").
@@ -445,6 +449,9 @@ pub enum Trace {
     HeartbeatSkipped {
         /// The channel it was for.
         channel: Channel,
+        /// It was in its slot: only such skips count toward the reset of
+        /// a radio that reads every channel busy (spec "Heartbeat").
+        regular: bool,
     },
     /// A status frame found its channel busy and was given up (spec
     /// "Neighbour status").
@@ -612,11 +619,11 @@ pub enum Trace {
     /// The `Action::Transmit` that follows is a heartbeat for a change of
     /// the node's flags or map point (spec "Heartbeat").
     Changed,
-    /// The `Action::Transmit` that follows is a relay's answer to a node
-    /// that knows no relay (spec "Heartbeat").
+    /// The `Action::Transmit` that follows is a relay's answer to a ping
+    /// or to a node in anchorless mode (spec "Heartbeat").
     Answer,
-    /// The `Action::Transmit` that follows is a heartbeat of the node's
-    /// boot burst (spec "Heartbeat").
+    /// The `Action::Transmit` that follows is a heartbeat of a burst
+    /// (spec "Heartbeat").
     Burst,
     /// A fixed relay's grace on battery ended; it turns sleepy (spec
     /// "Sleepy nodes").

@@ -1,7 +1,8 @@
 //! Radio-model tests, driven by scripted driver-level actions so they hold
 //! whatever the protocol cores do. Sleepy nodes (placed as leaves) are
-//! used throughout, kept in a first rotation of a day: there a sleepy node
-//! that hears no relay never transmits, and with the sweep slowed to one
+//! used throughout, booted as by a reboot of their own, which sends no
+//! burst, and kept in a first rotation of a day: there a sleepy node that
+//! hears no relay never transmits, and with the sweep slowed to one
 //! reading a day it does not leave its channel either.
 
 use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
@@ -33,6 +34,7 @@ fn curve_trio(t1_dbm: f64, t2_dbm: f64) -> Scenario {
         .script(0.0, "R", ScriptAction::Listen, Some(3));
     sc.protocol.sweep_interval_ms = Some(13 * DAY_MS);
     sc.protocol.boot_listen_ms = Some(DAY_MS);
+    sc.protocol.restarted = Some(true);
     sc
 }
 

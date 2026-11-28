@@ -196,7 +196,7 @@ mod tests {
         r.neighbours.refused(id, now + s(30));
         // Its slots are known: one was heard 100 s before.
         let home = r.home;
-        r.neighbours.beat_heard(id, home, now - s(100));
+        r.neighbours.slot_heard(id, home, now - s(100));
         let rssi = r.neighbours.get(id).unwrap().rssi;
         record(&mut r, 1, now - s(50));
         let kept = taken(&r, now);

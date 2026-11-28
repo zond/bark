@@ -3803,6 +3803,10 @@ impl Sim {
                 self.deliver(node, Event::App(AppCommand::ForceRole));
             }
             ScriptAction::Hold => {}
+            ScriptAction::Scan if self.nodes[node as usize].alive => {
+                self.deliver(node, Event::App(AppCommand::Scan));
+            }
+            ScriptAction::Scan => {}
             ScriptAction::Sniff => self.apply(node, Action::Sniff(self.end), true),
             ScriptAction::Listen => self.listen(node, channel.expect("validated")),
             ScriptAction::Lbt => self.apply(node, Action::Lbt(channel.expect("validated")), true),
@@ -3957,9 +3961,11 @@ impl Sim {
         let index = (st.restarts as u64) << 32 | node as u64;
         let seed = stream_seed(self.seed, Purpose::CoreSeed, index);
         let r = &mut self.relays[node as usize];
-        // The flash survives: the core gets back what it kept.
+        // The flash survives: the core gets back what it kept. A scripted
+        // restart is a person's, by the power or the reset button.
         let config = Config {
             stored: self.stored[node as usize],
+            restarted: false,
             ..*r.config()
         };
         *r = Relay::new(config, seed);

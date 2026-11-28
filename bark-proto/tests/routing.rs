@@ -61,8 +61,8 @@ fn discover(h: &mut Harness<Relay>, pairs: &[(usize, usize)]) {
     assert!(found, "neighbours not discovered");
     let c = Config::default();
     let burst = c.heartbeat_max
-        + bark_proto::node::burst_gap(&c).mul(bark_proto::CHANNELS as u64)
-        + bark_proto::node::heartbeat_lag(&c);
+        + bark_proto::node::heartbeat_lag(&c).mul(bark_proto::CHANNELS as u64)
+        + bark_proto::node::burst_tail(&c);
     let quiet = h.now.max(Instant::ZERO + burst);
     h.run_until(quiet, |_| false);
 }
@@ -1565,7 +1565,7 @@ fn a_carried_neighbour_is_a_next_hop_only_while_fresh() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        regular: true,
         id: w_id,
         short: position(&h, w).short(),
     };

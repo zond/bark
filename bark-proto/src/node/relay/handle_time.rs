@@ -118,7 +118,7 @@ impl Bench {
                 map_point: false,
                 leaving: false,
                 ping: false,
-                regular: false,
+                regular: true,
                 id,
                 short: pos.short(),
             }),

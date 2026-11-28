@@ -69,14 +69,15 @@ pub struct Neighbour {
     /// the consecutive rotations of its beats in which one was heard here,
     /// up to [`BEATS`] ([`Neighbour::stays_anchorless`]).
     pub beats: u8,
-    /// When its last heartbeat heard in a slot started, or a slot of its
+    /// When its last regular heartbeat heard started, or a slot of its
     /// that passed unheard, and on which channel
-    /// ([`Neighbours::next_beat`]).
+    /// ([`Neighbours::next_beat`]); of a sleepy one, which has no slots,
+    /// when its last beat started.
     pub beat_at: Instant,
     /// See `beat_at`.
     pub beat_on: Channel,
-    /// Whether `beat_at` is from a heartbeat heard in a slot, not from a
-    /// burst, which is in no slot, so that its slots can be timed.
+    /// Whether `beat_at` is from its regular heartbeat, so that its slots
+    /// can be timed: not since it was heard sleepy or in a burst.
     pub slotted: bool,
     /// How long the radio had been away from listening, in all, when the
     /// window of its next heartbeat on this channel opened: what it is
@@ -611,9 +612,9 @@ impl Neighbours {
         }
     }
 
-    /// A heartbeat of `id` in one of its slots was heard on channel `on`,
-    /// starting at `now`.
-    pub fn beat_heard(&mut self, id: NodeId, on: Channel, now: Instant) {
+    /// A regular heartbeat of `id`, in one of its slots, was heard on
+    /// channel `on`, starting at `now`.
+    pub fn slot_heard(&mut self, id: NodeId, on: Channel, now: Instant) {
         if let Some(n) = self.entry_mut(id) {
             n.beat_at = now;
             n.beat_on = on;
@@ -622,8 +623,19 @@ impl Neighbours {
         }
     }
 
-    /// A heartbeat of `id`'s burst was heard: it has just switched on, and
-    /// its slots are not known until one is heard (spec "Heartbeat").
+    /// A beat of the sleepy node `id` was heard on channel `on`, starting
+    /// at `now`: it times no slot.
+    pub fn beat_heard(&mut self, id: NodeId, on: Channel, now: Instant) {
+        if let Some(n) = self.entry_mut(id) {
+            n.beat_at = now;
+            n.beat_on = on;
+            n.slotted = false;
+            n.away_base = None;
+        }
+    }
+
+    /// A heartbeat of `id`'s burst was heard: its slots are not known until
+    /// its next regular heartbeat (spec "Heartbeat").
     pub fn burst_heard(&mut self, id: NodeId) {
         if let Some(n) = self.entry_mut(id) {
             n.slotted = false;
@@ -666,16 +678,14 @@ impl Neighbours {
         n.beat_at + interval.mul(steps as u64)
     }
 
-    /// The next answer due to a neighbour whose last heartbeat had the
-    /// anchorless flag (spec "Heartbeat", "Sleepy nodes alone"): the
-    /// `k`-th, counted from 0, `k` × `every` after the start of its last
-    /// heartbeat, for the first `answers` to a sleepy one, and once to
-    /// one that listens all the time. Its ID, its home, where it listens,
-    /// and when. The answers end long before the entry expires, so expiry
-    /// is not checked.
+    /// The next answer due to a neighbour in anchorless mode (spec
+    /// "Heartbeat", "Sleepy nodes alone"): the `k`-th, counted from 0,
+    /// `k` × `every` after the start of its last beat, for the first
+    /// `answers`. Its ID, its home, where it listens, and when. The answers
+    /// end long before the entry expires, so expiry is not checked.
     pub fn answer_due(&self, every: Duration, answers: u8) -> Option<(NodeId, Channel, Instant)> {
         self.iter()
-            .filter(|n| n.anchorless && n.answered < if n.sleepy { answers } else { 1 })
+            .filter(|n| n.alone() && n.answered < answers)
             .map(|n| (n.id, n.home, n.beat_at + every.mul(n.answered as u64)))
             .min_by_key(|&(_, _, at)| at)
     }
@@ -1161,7 +1171,7 @@ mod tests {
         let (hb, p) = hb(1, 0);
         t.heard(&hb, p, -90, &plane(), Instant::ZERO);
         let at = Instant::from_micros(7_000_000);
-        t.beat_heard(id(1), Channel::new(3).unwrap(), at);
+        t.slot_heard(id(1), Channel::new(3).unwrap(), at);
         let n = *t.get(id(1)).unwrap();
         let interval = Duration::from_secs(10);
         let next = |c| Neighbours::next_beat(&n, interval, Channel::new(c).unwrap());
