@@ -1,0 +1,266 @@
+//! What a reset leaves for the next boot to log (`bark-fw/README.md`,
+//! "Hangs and faults"): the causes the chip records, and the record the
+//! fault handler writes (`src/fault.rs`).
+
+use core::fmt;
+
+/// The causes the nRF52840 records for the resets since the register was
+/// last cleared, a set of bits (Product Specification, POWER, RESETREAS);
+/// none is a power-on or brown-out reset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cause(pub u32);
+
+const CAUSES: [(u32, &str); 9] = [
+    (1 << 0, "pin"),
+    (1 << 1, "watchdog"),
+    (1 << 2, "software"),
+    (1 << 3, "lockup"),
+    (1 << 16, "off-gpio"),
+    (1 << 17, "off-lpcomp"),
+    (1 << 18, "debug"),
+    (1 << 19, "off-nfc"),
+    (1 << 20, "off-vbus"),
+];
+
+impl fmt::Display for Cause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut named = CAUSES.iter().filter(|(bit, _)| self.0 & bit != 0);
+        match named.next() {
+            None => f.write_str("power-on")?,
+            Some((_, name)) => f.write_str(name)?,
+        }
+        for (_, name) in named {
+            write!(f, "+{name}")?;
+        }
+        let known = CAUSES.iter().fold(0, |m, (bit, _)| m | bit);
+        match self.0 & !known {
+            0 => Ok(()),
+            other => write!(f, "+0x{other:x}"),
+        }
+    }
+}
+
+/// A fault as its handler found it: the exception taken, what the
+/// processor stacked as it took it, and the fault status registers
+/// (Armv7-M Architecture Reference Manual, B1.5.6 and B3.2.15 to B3.2.18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fault {
+    /// The exception's number, VECTACTIVE: 3 for HardFault.
+    pub exception: u32,
+    /// The stacked PC, LR and xPSR; zero where no frame was read.
+    pub pc: u32,
+    pub lr: u32,
+    pub xpsr: u32,
+    pub cfsr: u32,
+    pub hfsr: u32,
+    /// The addresses, which mean something only when the CFSR's
+    /// MMARVALID and BFARVALID say so.
+    pub mmfar: u32,
+    pub bfar: u32,
+}
+
+/// Words of a kept record: a mark, the fields, and a check.
+pub const WORDS: usize = 10;
+
+/// The record's first word, and with the check what keeps the RAM a
+/// power-on leaves from reading as one.
+const MARK: u32 = u32::from_le_bytes(*b"bark");
+
+const MMARVALID: u32 = 1 << 7;
+const BFARVALID: u32 = 1 << 15;
+
+/// The CFSR's bits and the HFSR's, by their names in the Armv7-M
+/// Architecture Reference Manual, B3.2.15 and B3.2.16.
+const CFSR_BITS: [(u32, &str); 19] = [
+    (1 << 0, "IACCVIOL"),
+    (1 << 1, "DACCVIOL"),
+    (1 << 3, "MUNSTKERR"),
+    (1 << 4, "MSTKERR"),
+    (1 << 5, "MLSPERR"),
+    (MMARVALID, "MMARVALID"),
+    (1 << 8, "IBUSERR"),
+    (1 << 9, "PRECISERR"),
+    (1 << 10, "IMPRECISERR"),
+    (1 << 11, "UNSTKERR"),
+    (1 << 12, "STKERR"),
+    (1 << 13, "LSPERR"),
+    (BFARVALID, "BFARVALID"),
+    (1 << 16, "UNDEFINSTR"),
+    (1 << 17, "INVSTATE"),
+    (1 << 18, "INVPC"),
+    (1 << 19, "NOCP"),
+    (1 << 24, "UNALIGNED"),
+    (1 << 25, "DIVBYZERO"),
+];
+const HFSR_BITS: [(u32, &str); 3] = [
+    (1 << 1, "VECTTBL"),
+    (1 << 30, "FORCED"),
+    (1 << 31, "DEBUGEVT"),
+];
+
+impl Fault {
+    /// The record as it is kept.
+    pub const fn words(&self) -> [u32; WORDS] {
+        let mut w = [
+            MARK,
+            self.exception,
+            self.pc,
+            self.lr,
+            self.xpsr,
+            self.cfsr,
+            self.hfsr,
+            self.mmfar,
+            self.bfar,
+            0,
+        ];
+        w[WORDS - 1] = check(&w);
+        w
+    }
+
+    /// The fault a kept record holds, if `w` is one.
+    pub fn read(w: &[u32; WORDS]) -> Option<Fault> {
+        if w[0] != MARK || w[WORDS - 1] != check(w) {
+            return None;
+        }
+        Some(Fault {
+            exception: w[1],
+            pc: w[2],
+            lr: w[3],
+            xpsr: w[4],
+            cfsr: w[5],
+            hfsr: w[6],
+            mmfar: w[7],
+            bfar: w[8],
+        })
+    }
+}
+
+/// The words before the last folded, inverted so that a record of zeros
+/// fails it.
+const fn check(w: &[u32; WORDS]) -> u32 {
+    let mut c = 0;
+    let mut i = 0;
+    while i < WORDS - 1 {
+        c ^= w[i].rotate_left(i as u32);
+        i += 1;
+    }
+    !c
+}
+
+fn bits(f: &mut fmt::Formatter<'_>, value: u32, names: &[(u32, &str)]) -> fmt::Result {
+    for (bit, name) in names {
+        if value & bit != 0 {
+            write!(f, " {name}")?;
+        }
+    }
+    Ok(())
+}
+
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.exception {
+            2 => f.write_str("NMI")?,
+            3 => f.write_str("HardFault")?,
+            4 => f.write_str("MemManage")?,
+            5 => f.write_str("BusFault")?,
+            6 => f.write_str("UsageFault")?,
+            11 => f.write_str("SVCall")?,
+            12 => f.write_str("DebugMonitor")?,
+            14 => f.write_str("PendSV")?,
+            15 => f.write_str("SysTick")?,
+            n if n >= 16 => write!(f, "interrupt {} unhandled", n - 16)?,
+            n => write!(f, "exception {n}")?,
+        }
+        write!(
+            f,
+            " pc=0x{:08x} lr=0x{:08x} xpsr=0x{:08x} cfsr=0x{:08x}",
+            self.pc, self.lr, self.xpsr, self.cfsr
+        )?;
+        bits(f, self.cfsr, &CFSR_BITS)?;
+        write!(f, " hfsr=0x{:08x}", self.hfsr)?;
+        bits(f, self.hfsr, &HFSR_BITS)?;
+        if self.cfsr & MMARVALID != 0 {
+            write!(f, " mmfar=0x{:08x}", self.mmfar)?;
+        }
+        if self.cfsr & BFARVALID != 0 {
+            write!(f, " bfar=0x{:08x}", self.bfar)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_causes_are_named() {
+        let s = |bits| Cause(bits).to_string();
+        assert_eq!(s(0), "power-on");
+        assert_eq!(s(1 << 1), "watchdog");
+        assert_eq!(s(1 << 2 | 1 << 3), "software+lockup");
+        assert_eq!(s(1 << 0 | 1 << 8), "pin+0x100");
+    }
+
+    const BUS: Fault = Fault {
+        exception: 3,
+        pc: 0x0001_2345,
+        lr: 0x0001_0001,
+        xpsr: 0x6100_0000,
+        cfsr: 1 << 9 | BFARVALID,
+        hfsr: 1 << 30,
+        mmfar: 0xE000_EDF8,
+        bfar: 0x2004_0000,
+    };
+
+    #[test]
+    fn a_kept_record_reads_back() {
+        assert_eq!(Fault::read(&BUS.words()), Some(BUS));
+    }
+
+    #[test]
+    fn what_is_not_a_record_is_not_read() {
+        assert_eq!(Fault::read(&[0; WORDS]), None);
+        assert_eq!(Fault::read(&[u32::MAX; WORDS]), None);
+        // A record cleared at its boot, as `fault.rs` clears it.
+        let mut w = BUS.words();
+        w[0] = 0;
+        assert_eq!(Fault::read(&w), None);
+        // Any one word changed.
+        for i in 1..WORDS {
+            let mut w = BUS.words();
+            w[i] ^= 1 << 5;
+            assert_eq!(Fault::read(&w), None, "word {i}");
+        }
+    }
+
+    #[test]
+    fn a_fault_names_its_bits_and_valid_addresses() {
+        assert_eq!(
+            BUS.to_string(),
+            "HardFault pc=0x00012345 lr=0x00010001 xpsr=0x61000000 cfsr=0x00008200 \
+             PRECISERR BFARVALID hfsr=0x40000000 FORCED bfar=0x20040000"
+        );
+        let undefined = Fault {
+            cfsr: 1 << 16,
+            ..BUS
+        };
+        assert_eq!(
+            undefined.to_string(),
+            "HardFault pc=0x00012345 lr=0x00010001 xpsr=0x61000000 cfsr=0x00010000 \
+             UNDEFINSTR hfsr=0x40000000 FORCED"
+        );
+        let stray = Fault {
+            exception: 16 + 7,
+            pc: 0,
+            lr: 0,
+            xpsr: 0,
+            cfsr: 0,
+            hfsr: 0,
+            ..BUS
+        };
+        assert!(stray
+            .to_string()
+            .starts_with("interrupt 7 unhandled pc=0x00000000"));
+    }
+}

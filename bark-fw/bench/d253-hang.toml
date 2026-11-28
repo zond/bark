@@ -1,0 +1,66 @@
+# A hung node and a faulted one come back by themselves (roadmap D253;
+# bark-fw/README.md, "Hangs and faults"):
+#
+# - `spin` keeps the processor from every task, as a task that never
+#   yields does; the watchdog, fed every 300 s, resets the board within
+#   its 600 s, and the next boot logs the watchdog as the reset's cause;
+# - `fault` reads past the end of RAM; the fault handler records the fault
+#   and resets at once, and the next boot logs the record.
+
+about = "a hung board is reset by the watchdog, a faulted one by its handler"
+# The spin at 60 s, the watchdog's reset by 660 s, the boot by 720 s; the
+# fault at 780 s and its boot within a minute.
+duration_s = 900.0
+
+[[boards]]
+name = "A"
+
+[[actions]]
+at_s = 60.0
+board = "A"
+do = "say"
+command = "spin"
+name = "spin"
+expect = '^bench: spinning'
+expect_s = 10.0
+
+[[actions]]
+at_s = 780.0
+board = "A"
+do = "say"
+command = "fault"
+name = "fault"
+expect = '^bench: faulting'
+expect_s = 10.0
+
+[checks]
+skip = { reset = "the scenario resets the board on purpose, by its watchdog and by its fault handler; the conditions below check both", gap = "a spinning board logs nothing until its watchdog resets it" }
+
+[[pass]]
+board = "A"
+# The boot's line, or the first report's, which a host that reopened the
+# port late still reads (src/boot.rs).
+line = '^(reset: watchdog$|boot: .* reset=watchdog\b)'
+after = "spin"
+within_s = 720.0
+why = "the watchdog reset the spinning board"
+
+[[pass]]
+board = "A"
+line = '^previous boot faulted: HardFault pc=0x[0-9a-f]{8} .*\bcfsr=0x[0-9a-f]{8}.* hfsr=0x[0-9a-f]{8}'
+after = "fault"
+within_s = 120.0
+why = "the fault was recorded and logged at the next boot"
+
+[[pass]]
+board = "A"
+line = '^(reset: software$|boot: .* reset=software\b)'
+after = "fault"
+within_s = 120.0
+why = "the handler reset the board"
+
+[[pass]]
+board = "A"
+line = '^previous boot panicked'
+absent = true
+why = "no panic"

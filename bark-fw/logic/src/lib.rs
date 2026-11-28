@@ -14,4 +14,6 @@ pub mod given_back;
 pub mod install;
 pub mod line;
 pub mod link;
+pub mod reset;
 pub mod store;
+pub mod watchdog;

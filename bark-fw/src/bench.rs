@@ -17,7 +17,7 @@ use core::cell::{Cell, RefCell};
 
 use bark_driver::sx1262::{LbtRead, LbtTiming, Start, Sx1262};
 use bark_driver::{tcxo, Clock, Driver, Outgoing, Ready, Request};
-use bark_fw_logic::bench::{parse, Command, Power, ResetCause, LINE};
+use bark_fw_logic::bench::{parse, Command, Power, LINE};
 use bark_fw_logic::given_back::{why_text, Sender};
 use bark_fw_logic::line::Line;
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
@@ -81,14 +81,13 @@ static TYPED: Mutex<ThreadModeRawMutex, RefCell<Line<LINE>>> =
 /// The driver's transmit power after the last step, for the status.
 static TX_DBM: Mutex<ThreadModeRawMutex, Cell<Option<i8>>> = Mutex::new(Cell::new(None));
 
-/// What the chip recorded of the resets before this boot, read once.
-static RESET: Mutex<ThreadModeRawMutex, Cell<Option<u32>>> = Mutex::new(Cell::new(None));
-
 /// What a command leaves to be awaited once its line is read.
 enum Then {
     Nothing,
     Reboot,
     Forget,
+    Spin,
+    Fault,
 }
 
 /// Takes what the host types, and carries out each command as its line
@@ -112,6 +111,8 @@ pub async fn host_input(data: &[u8]) {
             Then::Nothing => {}
             Then::Reboot => crate::update::reboot().await,
             Then::Forget => forget().await,
+            Then::Spin => spin().await,
+            Then::Fault => fault().await,
         }
     }
 }
@@ -128,6 +129,27 @@ async fn forget() {
         }
         Err(why) => log::warn!("bench: forget refused: {}", why),
     }
+}
+
+/// Stop every task, as a task that never yields does, once the log has
+/// reached the host: the watchdog's to end (README, "Hangs and faults").
+async fn spin() -> ! {
+    log::warn!("bench: spinning, every task stopped, until the watchdog resets the node");
+    crate::update::drained().await;
+    loop {
+        cortex_m::asm::nop();
+    }
+}
+
+/// Fault once the log has reached the host: a read past the end of RAM,
+/// a bus fault, and should that read pass, an undefined instruction. The
+/// next boot logs the handler's record (`fault.rs`).
+async fn fault() -> ! {
+    log::warn!("bench: faulting");
+    crate::update::drained().await;
+    // SAFETY: none; the read is meant to fault.
+    unsafe { core::ptr::read_volatile(bark_image::layout::RAM.end() as *const u32) };
+    cortex_m::asm::udf()
 }
 
 /// Carries out `line`, all but what it leaves to be awaited.
@@ -172,12 +194,18 @@ fn execute(line: &str) -> Then {
                 log::info!("bench: flipping the role");
                 crate::button::hold();
             }
-            Command::Reboot | Command::Status | Command::Forget => {}
+            Command::Reboot
+            | Command::Status
+            | Command::Forget
+            | Command::Spin
+            | Command::Fault => {}
         }
     });
     match command {
         Command::Reboot => return Then::Reboot,
         Command::Forget => return Then::Forget,
+        Command::Spin => return Then::Spin,
+        Command::Fault => return Then::Fault,
         Command::Status => status(),
         _ => WAKE.signal(()),
     }
@@ -187,19 +215,6 @@ fn execute(line: &str) -> Then {
 /// What the 10 s line does not carry: the reset that started this boot,
 /// and what the bench told the node.
 fn status() {
-    let reset = RESET.lock(|r| {
-        let bits = r.get().unwrap_or_else(|| {
-            let power = embassy_nrf::pac::POWER;
-            let bits = power.resetreas().read().0;
-            // Written ones clear, so that the next boot reads its own.
-            power
-                .resetreas()
-                .write_value(embassy_nrf::pac::power::regs::Resetreas(bits));
-            bits
-        });
-        r.set(Some(bits));
-        bits
-    });
     let (power, floor) = ASKED.lock(|a| {
         let a = a.borrow();
         (a.power, a.tcxo_floor)
@@ -207,7 +222,7 @@ fn status() {
     let tx_dbm = TX_DBM.lock(Cell::get);
     log::info!(
         "bench: status reset={} power={:?} tx_dbm={:?} tcxo_floor_us={:?} stack_used={} of {}",
-        ResetCause(reset),
+        crate::fault::cause(),
         power,
         tx_dbm,
         floor.map(|f| f.as_micros()),
