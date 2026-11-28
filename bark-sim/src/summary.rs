@@ -48,6 +48,8 @@ pub struct AppSummary {
     /// Messages given back to their origin's application that it did not
     /// offer again, by why: busy past its patience, or no way.
     pub lost_given_back: WhyCounts,
+    /// Messages held by a node that was restarted or removed.
+    pub lost_died: u64,
     /// Messages given back to their applications, by why (events).
     pub given_back: WhyCounts,
     /// What became of the returns to sleepy parents
@@ -374,6 +376,7 @@ impl Sim {
         });
         let (mut lost_dropped, mut unaccounted) = (DropCounts::default(), 0);
         let mut lost_given_back = WhyCounts::default();
+        let mut lost_died = 0;
         let (mut in_flight, mut unreachable) = (0, 0);
         let mut lost_at = BTreeMap::new();
         for (_, f, reachable) in self.messages() {
@@ -381,6 +384,7 @@ impl Sim {
             match f {
                 Fate::Dropped { reason, .. } => lost_dropped.add(reason),
                 Fate::GivenBack { why, .. } => lost_given_back.add(why),
+                Fate::Died { .. } => lost_died += 1,
                 Fate::Unaccounted => unaccounted += 1,
                 Fate::InFlight => in_flight += 1,
                 Fate::Delivered => {}
@@ -485,6 +489,7 @@ impl Sim {
                 drops: m.app.drops,
                 lost_dropped,
                 lost_given_back,
+                lost_died,
                 given_back: m.app.given_back,
                 returns: {
                     let (at_end, lost) = self.returns_at_end();
@@ -744,6 +749,7 @@ impl Sim {
             Fate::GivenBack { node, why } => {
                 Some(format!("{}: given back {why:?}", self.label(node)))
             }
+            Fate::Died { node } => Some(format!("{}: died with it", self.label(node))),
             Fate::Delivered | Fate::Unaccounted | Fate::InFlight => None,
         }
     }
@@ -839,12 +845,13 @@ impl Summary {
         let _ = writeln!(
             s,
             "messages: {} originated, {} delivered ({:.1}%), {} dropped, {} given back, \
-             {} in flight, {} unaccounted; {lat}",
+             {} died with their node, {} in flight, {} unaccounted; {lat}",
             a.originated,
             a.delivered,
             100.0 * a.delivery_ratio,
             a.lost_dropped.total(),
             a.lost_given_back.total(),
+            a.lost_died,
             a.in_flight,
             a.unaccounted
         );

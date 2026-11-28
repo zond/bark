@@ -363,6 +363,13 @@ pub enum Fate {
         /// Why.
         why: Why,
     },
+    /// Held by a core when its node was restarted or removed, which
+    /// keeps nothing of what it held (spec "Overload waits": a message
+    /// ends when a node holding it dies).
+    Died {
+        /// Where.
+        node: u32,
+    },
 }
 
 /// The tag a node's application sends a text of the traffic model with
@@ -3056,7 +3063,7 @@ impl Sim {
         for f in self.kept_messages(at) {
             out[match f {
                 Fate::Delivered => 0,
-                Fate::Dropped { .. } | Fate::GivenBack { .. } => 1,
+                Fate::Dropped { .. } | Fate::GivenBack { .. } | Fate::Died { .. } => 1,
                 Fate::InFlight => 2,
                 Fate::Unaccounted => 3,
             }] += 1;
@@ -3218,6 +3225,7 @@ impl Sim {
                 Fate::GivenBack { node, why } => {
                     ("given_back", node.to_string(), format!("{why:?}"))
                 }
+                Fate::Died { node } => ("died", node.to_string(), String::new()),
             };
             let latency = r.latency_s.map(|l| format!("{l:.6}")).unwrap_or_default();
             let taken = r.taken_s.map(|l| format!("{l:.6}")).unwrap_or_default();
@@ -3831,7 +3839,19 @@ impl Sim {
     /// Power a node off for good: its excursion, transmission, reception
     /// and timers end now.
     pub fn remove(&mut self, node: u32) {
+        self.died_holding(node);
         self.power_off(node, "removed");
+    }
+
+    /// What `node`'s core holds dies with it, if it is alive.
+    fn died_holding(&mut self, node: u32) {
+        if !self.nodes[node as usize].alive {
+            return;
+        }
+        let held: Vec<MsgId> = self.relays[node as usize].holding().collect();
+        for id in held {
+            self.mark_ended(id, Fate::Died { node });
+        }
     }
 
     /// Power on a node that has been off since the start: it boots.
@@ -3954,6 +3974,7 @@ impl Sim {
         if !self.nodes[node as usize].alive {
             return;
         }
+        self.died_holding(node);
         self.power_off(node, "restarted");
         let st = &mut self.nodes[node as usize];
         st.alive = true;
