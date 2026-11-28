@@ -47,12 +47,16 @@ import 'package:universal_ble/universal_ble.dart';
 
 import 'update_test.dart' show imageFile;
 
-/// Connects, then fails the MTU request with 133 and drops the link, as
-/// a bonded Android phone saw it from a node that held another bond.
+/// Connects, then fails the MTU request with 133 and drops the link with
+/// the reason `end`, by default authentication failure, as a bonded
+/// Android phone saw it from a node that held another bond; with `end`
+/// null the link stays up and the request times out, as at a node that
+/// hangs.
 class RefusingNode extends UniversalBlePlatform {
   /// Whether Android lists a bond with the node.
   final bool bonded;
-  RefusingNode({required this.bonded});
+  final int? end;
+  RefusingNode({required this.bonded, this.end = 0x05});
 
   @override
   Future<void> connect(
@@ -79,7 +83,11 @@ class RefusingNode extends UniversalBlePlatform {
 
   @override
   Future<int> requestMtu(String deviceId, int expectedMtu) async {
-    updateConnection(deviceId, false, 'status 5', null, 5);
+    final end = this.end;
+    if (end == null) {
+      throw TimeoutException('requestMtu', const Duration(seconds: 10));
+    }
+    updateConnection(deviceId, false, 'status $end', null, end);
     throw UniversalBleException(
       code: UniversalBleErrorCode.failed,
       message: 'Failed to change MTU',
@@ -229,6 +237,44 @@ void main() {
       BleLink.connect(device, name: 'bark-7572482fc367', hadBond: true),
       throwsA(isA<NotOurs>()),
     );
+  });
+
+  test('a bonded phone whose key the node refuses as missing: no longer '
+      'ours', () async {
+    UniversalBle.setInstance(RefusingNode(bonded: true, end: 0x06));
+    await expectLater(
+      BleLink.connect(device, name: 'bark-7572482fc367', hadBond: true),
+      throwsA(isA<NotOurs>()),
+    );
+  });
+
+  test('a bonded phone\'s link lost, ended or timed out as it is set up '
+      'says nothing of the bond: a plain failure', () async {
+    // Supervision timeout, the node's end, the phone's own end, and
+    // Android's catch-all.
+    for (final end in [0x08, 0x13, 0x16, 0x85]) {
+      UniversalBle.setInstance(RefusingNode(bonded: true, end: end));
+      await expectLater(
+        BleLink.connect(device, name: 'bark-7572482fc367', hadBond: true),
+        throwsA(isA<LinkEnded>()),
+        reason: 'end $end',
+      );
+    }
+  });
+
+  test('a bonded phone\'s link to a node that hangs: the request times out, '
+      'and that is all', () {
+    fakeAsync((async) {
+      UniversalBle.setInstance(RefusingNode(bonded: true, end: null));
+      Object? failed;
+      BleLink.connect(
+        device,
+        name: 'bark-7572482fc367',
+        hadBond: true,
+      ).then<void>((_) {}, onError: (Object e) => failed = e);
+      async.elapse(const Duration(seconds: 2));
+      expect(failed, isA<TimeoutException>());
+    });
   });
 
   test('without a scan the connect fails; once seen, it pairs', () async {
@@ -405,6 +451,44 @@ void main() {
         expect(app.session.connected, isFalse);
         expect(app.links.lookingFor, isNull);
         expect(ble.scans, scans);
+      });
+    });
+
+    test('a paired node that hangs or is lost as the link is set up keeps '
+        'its pairing, and the search tries it again', () {
+      run((async, app, ble) {
+        async.elapse(const Duration(seconds: 1));
+        expect(app.session.connected, isTrue);
+        final name = nodeName(FakeNode.id);
+        for (final fail in [ble.hangs, ble.losesLinks]) {
+          fail.add(paired);
+          ble.drop(paired);
+          async.elapse(lookRound * 3);
+          expect(app.session.connected, isFalse);
+          expect(app.session.nodes.lost, isEmpty);
+          expect(app.session.nodes[name]!.own, isTrue);
+          expect(app.links.pairAgain, isNull);
+          expect(ble.bonds, {paired});
+          final tries = ble.connects.length;
+          fail.clear();
+          async.elapse(lookRound);
+          expect(app.session.connected, isTrue);
+          expect(ble.connects.length, greaterThan(tries));
+        }
+        expect(ble.pairings, 0);
+      });
+    });
+
+    test('a paired node the person forgot in Bluetooth settings, as when it '
+        'will not connect: no longer theirs, with Pair again', () {
+      run((async, app, ble) {
+        async.elapse(const Duration(seconds: 1));
+        ble
+          ..bonds.clear()
+          ..drop(paired);
+        async.elapse(lookRound);
+        expect(app.session.nodes.lost, contains(nodeName(FakeNode.id)));
+        expect(app.links.pairAgain, isNotNull);
       });
     });
 
