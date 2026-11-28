@@ -1,7 +1,5 @@
 //! The bench build's commands on the serial port (`bark-fw/README.md`,
-//! "Bench build"), parsed, and the reset cause its status gives.
-
-use core::fmt;
+//! "Bench build"), parsed.
 
 use bark_app_layer::Address;
 use bark_proto::radio::Channel;
@@ -252,42 +250,6 @@ fn micro_degrees(word: &str, limit: i64) -> Option<i64> {
     Some(if negative { -micro } else { micro })
 }
 
-/// The causes the nRF52840 records for the resets since the register was
-/// last cleared, a set of bits (Product Specification, POWER, RESETREAS);
-/// none is a power-on or brown-out reset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResetCause(pub u32);
-
-const RESET_CAUSES: [(u32, &str); 9] = [
-    (1 << 0, "pin"),
-    (1 << 1, "watchdog"),
-    (1 << 2, "software"),
-    (1 << 3, "lockup"),
-    (1 << 16, "off-gpio"),
-    (1 << 17, "off-lpcomp"),
-    (1 << 18, "debug"),
-    (1 << 19, "off-nfc"),
-    (1 << 20, "off-vbus"),
-];
-
-impl fmt::Display for ResetCause {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut named = RESET_CAUSES.iter().filter(|(bit, _)| self.0 & bit != 0);
-        match named.next() {
-            None => f.write_str("power-on")?,
-            Some((_, name)) => f.write_str(name)?,
-        }
-        for (_, name) in named {
-            write!(f, "+{name}")?;
-        }
-        let known = RESET_CAUSES.iter().fold(0, |m, (bit, _)| m | bit);
-        match self.0 & !known {
-            0 => Ok(()),
-            other => write!(f, "+0x{other:x}"),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,14 +414,5 @@ mod tests {
         ] {
             assert!(parse(line).is_err(), "{line}");
         }
-    }
-
-    #[test]
-    fn reset_causes_are_named() {
-        let s = |bits| ResetCause(bits).to_string();
-        assert_eq!(s(0), "power-on");
-        assert_eq!(s(1 << 1), "watchdog");
-        assert_eq!(s(1 << 2 | 1 << 3), "software+lockup");
-        assert_eq!(s(1 << 0 | 1 << 8), "pin+0x100");
     }
 }

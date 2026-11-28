@@ -24,6 +24,8 @@ pub struct Facts {
     pub gps: &'static str,
     /// The debug port's read-out protection as found (`protect.rs`).
     pub protection: Option<crate::protect::State>,
+    /// The causes of the reset that started the boot (`fault.rs`).
+    pub reset: Option<bark_fw_logic::reset::Cause>,
 }
 
 static FACTS: Mutex<CriticalSectionRawMutex, Cell<Facts>> = Mutex::new(Cell::new(Facts {
@@ -32,6 +34,7 @@ static FACTS: Mutex<CriticalSectionRawMutex, Cell<Facts>> = Mutex::new(Cell::new
     controller: None,
     gps: "rest",
     protection: None,
+    reset: None,
 }));
 
 /// Note a fact.
@@ -97,6 +100,9 @@ impl fmt::Display for Facts {
         write!(f, " gps={}", self.gps)?;
         if let Some(p) = self.protection {
             write!(f, " {p}")?;
+        }
+        if let Some(r) = self.reset {
+            write!(f, " reset={r}")?;
         }
         let slot = bark_image::layout::ACTIVE.len;
         write!(

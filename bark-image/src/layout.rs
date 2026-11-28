@@ -208,22 +208,39 @@ const RAM_END: u32 = 0x2004_0000;
 /// at `0x20000008`, and the bootloader calls into the MBR on every reset.
 const MBR_RAM: u32 = 8;
 
+/// Where the RAM for `.data`, `.bss` and the stack starts, in the
+/// firmware and the loader alike; what lies below it outlives a reset.
+const KEPT_END: u32 = 0x2000_0400;
+
+/// Bytes of the record a fault leaves for the next boot: ten words
+/// (`bark-fw-logic`, `reset::Fault`, whose build checks the two agree).
+const FAULT_LEN: u32 = 10 * 4;
+
 /// Where a panic message waits for the next boot (`panic-persist` in
 /// `bark-fw`): below every other use of RAM. The bootloader's RAM starts at
 /// `0x20007F7C`, so a soft reset through it leaves this intact, as the
 /// boards' logs show (`previous boot panicked`, 2026-11-13).
 pub const PANIC_DUMP: Region = Region {
     start: RAM_START + MBR_RAM,
-    len: 0x400 - MBR_RAM,
+    len: KEPT_END - FAULT_LEN - (RAM_START + MBR_RAM),
+};
+
+/// Where the firmware's fault handler leaves its record for the next boot,
+/// beside the panic message and kept the same way (`bark-fw/src/fault.rs`).
+pub const FAULT: Region = Region {
+    start: PANIC_DUMP.end(),
+    len: FAULT_LEN,
 };
 
 /// RAM for `.data`, `.bss` and the stack, in the firmware and the loader
 /// alike. The board's bootloader does not enable the SoftDevice on a boot
 /// to the application, so all of it is ours.
 pub const RAM: Region = Region {
-    start: PANIC_DUMP.end(),
-    len: RAM_END - PANIC_DUMP.end(),
+    start: KEPT_END,
+    len: RAM_END - KEPT_END,
 };
+
+const _: () = assert!(FAULT.end() == RAM.start && FAULT.start.is_multiple_of(4));
 
 // Each protected region is what the ACL takes: page-aligned, at most half
 // the flash (Product Specification, ACL).

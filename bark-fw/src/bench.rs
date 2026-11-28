@@ -17,7 +17,7 @@ use core::cell::{Cell, RefCell};
 
 use bark_driver::sx1262::{LbtRead, LbtTiming, Start, Sx1262};
 use bark_driver::{tcxo, Clock, Driver, Outgoing, Ready, Request};
-use bark_fw_logic::bench::{parse, Command, Power, ResetCause, LINE};
+use bark_fw_logic::bench::{parse, Command, Power, LINE};
 use bark_fw_logic::given_back::{why_text, Sender};
 use bark_fw_logic::line::Line;
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
@@ -80,9 +80,6 @@ static TYPED: Mutex<ThreadModeRawMutex, RefCell<Line<LINE>>> =
 
 /// The driver's transmit power after the last step, for the status.
 static TX_DBM: Mutex<ThreadModeRawMutex, Cell<Option<i8>>> = Mutex::new(Cell::new(None));
-
-/// What the chip recorded of the resets before this boot, read once.
-static RESET: Mutex<ThreadModeRawMutex, Cell<Option<u32>>> = Mutex::new(Cell::new(None));
 
 /// What a command leaves to be awaited once its line is read.
 enum Then {
@@ -187,19 +184,6 @@ fn execute(line: &str) -> Then {
 /// What the 10 s line does not carry: the reset that started this boot,
 /// and what the bench told the node.
 fn status() {
-    let reset = RESET.lock(|r| {
-        let bits = r.get().unwrap_or_else(|| {
-            let power = embassy_nrf::pac::POWER;
-            let bits = power.resetreas().read().0;
-            // Written ones clear, so that the next boot reads its own.
-            power
-                .resetreas()
-                .write_value(embassy_nrf::pac::power::regs::Resetreas(bits));
-            bits
-        });
-        r.set(Some(bits));
-        bits
-    });
     let (power, floor) = ASKED.lock(|a| {
         let a = a.borrow();
         (a.power, a.tcxo_floor)
@@ -207,7 +191,7 @@ fn status() {
     let tx_dbm = TX_DBM.lock(Cell::get);
     log::info!(
         "bench: status reset={} power={:?} tx_dbm={:?} tcxo_floor_us={:?} stack_used={} of {}",
-        ResetCause(reset),
+        crate::fault::cause(),
         power,
         tx_dbm,
         floor.map(|f| f.as_micros()),

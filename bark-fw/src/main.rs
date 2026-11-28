@@ -43,6 +43,7 @@ mod console;
 mod discharge;
 mod display;
 mod ext_flash;
+mod fault;
 #[cfg(not(feature = "console"))]
 mod gps;
 #[cfg(not(feature = "console"))]
@@ -256,8 +257,10 @@ async fn main(spawner: Spawner) {
     embassy_nrf::pac::NVMC
         .icachecnf()
         .write(|w| w.set_cacheen(true));
-    // Read before anything else can panic and overwrite it.
+    // Read before anything else can panic or fault and overwrite them.
     let previous_panic = panic_persist::get_panic_message_utf8();
+    let previous_fault = fault::previous();
+    let reset = fault::read_cause();
     #[cfg(not(feature = "console"))]
     stack::paint();
     // Mutable for the seed's borrow of the generator in the node build.
@@ -283,7 +286,7 @@ async fn main(spawner: Spawner) {
     let lf_found = None;
     #[cfg(not(feature = "console"))]
     let lf_found = Some(clocks.lf_found);
-    log_boot(hex, lf_found, previous_panic);
+    log_boot(hex, lf_found, reset, previous_panic, previous_fault);
     spawner.spawn(touch_task().expect("spawned once"));
     spawner.spawn(watchdog(p.WDT).expect("spawned once"));
     let battery = battery::Battery::new(embassy_nrf::saadc::Saadc::new(
@@ -485,11 +488,14 @@ fn start_usb_and_log(
 }
 
 /// The banner, the read-out protection, the 32.768 kHz clock's source the
-/// node build found, and the previous boot's panic.
+/// node build found, the last reset's causes, and the previous boot's
+/// panic or fault.
 fn log_boot(
     hex: &[u8; 2 * NodeId::LEN],
     lf_found: Option<lfclk::Found>,
+    reset: bark_fw_logic::reset::Cause,
     previous_panic: Option<&str>,
+    previous_fault: Option<bark_fw_logic::reset::Fault>,
 ) {
     let serial = core::str::from_utf8(hex).expect("hex digits are ASCII");
     log::info!(
@@ -515,8 +521,14 @@ fn log_boot(
     if let Some(found) = lf_found {
         log_lfclk(found);
     }
+    log::info!("reset: {}", reset);
+    #[cfg(not(feature = "console"))]
+    boot::note(|f| f.reset = Some(reset));
     if let Some(msg) = previous_panic {
         log::error!("previous boot panicked: {}", msg);
+    }
+    if let Some(fault) = previous_fault {
+        log::error!("previous boot faulted: {}", fault);
     }
 }
 
