@@ -1,4 +1,4 @@
-# A hung node and a faulted one come back by themselves (roadmap D252;
+# A hung node and a faulted one come back by themselves (roadmap D253;
 # bark-fw/README.md, "Hangs and faults"):
 #
 # - `spin` keeps the processor from every task, as a task that never

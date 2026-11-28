@@ -10,8 +10,8 @@ Verified and unverified, below). It starts behind a loader of its own,
 which swaps in a staged image, from the phone, the mesh or the console,
 and swaps it back if it does not confirm itself (Updates, below). The
 firmware blinks the green LED at 1 Hz while on USB, logs over USB CDC-ACM (a banner with the firmware version
-and constants from `bark-proto`, the previous boot's panic message if
-there was one, an uptime line every 10 s while on USB), shows the
+and constants from `bark-proto`, the causes of the last reset, the
+previous boot's panic message or fault if there was one, an uptime line every 10 s while on USB), shows the
 board's node ID on the e-paper (Display, below), powers up the
 SX1262 at bark's modulation (SF5, 125 kHz, CR 4/5, CRC on, private sync
 word, the receiver set for the 927-symbol long preamble) and then does
@@ -241,6 +241,14 @@ Unverified, in the order they will fail if wrong:
   Product Specification, ACL).
 - The watchdog: started by the loader for a trial, it resets a firmware
   that never confirms, or hangs, after 600 s.
+- The watchdog of a boot without a trial, and the fault handler: a
+  board told `spin` is reset by the watchdog within 600 s and logs
+  `reset: watchdog`; told `fault`, it resets at once and logs `previous
+  boot faulted: ...` (Hangs and faults, below; `bench/d253-hang.toml`).
+  That a loader takes the firmware's running watchdog as its own, so
+  that an update's swap starts without a wait.
+- That the board's bootloader, waiting for a UF2, feeds a running
+  watchdog, as its source does, so that a board kept there stays there.
 - That a clock the watchdog holds on the RC oscillator moves to the
   crystal when started on it, as it moves the other way at the
   bootloader's start, and that with a crystal that does not start the
@@ -366,8 +374,9 @@ On the external flash, in sectors of 4 KiB:
 | tables | `0x1F8000` | 32 KiB, 8 sectors | the neighbour table and message records the node keeps across a reboot into an image gathered over the mesh, 25 248 bytes at most, given back to the core after it, aged by the swap's length, then erased (Updates, below; roadmap D180) |
 
 RAM, 256 KiB: `0x20000000..0x20000008` is left to the MBR;
-`0x20000008..0x20000400` holds a panic message for the next boot
-(`panic-persist`), below the RAM of the loader and the bootloader; the
+`0x20000008..0x200003D8` holds a panic message for the next boot
+(`panic-persist`) and `0x200003D8..0x20000400` a fault's record (Hangs
+and faults, below), below the RAM of the loader and the bootloader; the
 firmware and the loader each use the rest.
 
 ## Build and package
@@ -631,7 +640,8 @@ s` and resets itself. From the confirmation on it feeds the watchdog
 twice a period, since a started watchdog cannot be stopped before a
 reset (Product Specification, WDT); not before, so the loader's 600 s
 still ends a trial. An image that hangs before then is reset by the
-watchdog; one that panics resets itself through `panic-persist`, and the
+watchdog; one that panics resets itself through `panic-persist`, one
+that faults through its fault handler (Hangs and faults, below), and the
 watchdog runs on through that soft reset (Product Specification, POWER,
 reset behaviour); either way the loader swaps the previous image back,
 which logs `update: the new image did not confirm itself` and, before
@@ -642,6 +652,7 @@ logs `update: version N given up: never gathered again`
 version, and so never serves it; a later release has a higher one.
 
 **The clock under the watchdog.** The watchdog runs from the trial on,
+or from the first boot that starts its own (Hangs and faults, below),
 through every soft reset, until a reset of another kind: a power cut, the
 reset button or the watchdog's own (Product Specification, POWER, reset
 behaviour). While it runs, the 32.768 kHz clock cannot be stopped. The
@@ -1611,6 +1622,98 @@ worked out from the bus and the datasheets):
 The bench build times every task's polls and every interrupt, once a
 minute and over each check without a reading (Bench build, below).
 
+## Hangs and faults
+
+A node that stops comes back by itself, with no one to press its reset
+button: a watchdog resets it once every task has stopped, and a fault
+resets it at once. Each boot logs why the last one ended (roadmap D253).
+
+**The watchdog** runs in every boot. The loader starts it for a trial
+(Updates, above); a boot that finds none running starts its own, with
+the loader's settings, once the 32.768 kHz clock has its source, which a
+running watchdog holds (Updates, "The clock under the watchdog"). Only a
+reset other than a soft one stops it (Product Specification, WDT;
+POWER, reset behaviour), so it runs on through every soft reset, and a
+loader that finds it running takes it as its own: embassy-boot's
+`WatchdogFlash` would wait for a watchdog of other settings to run out.
+
+| | |
+|---|---|
+| timeout | 600 s, `bark_image::TRIAL_SECONDS`, which a trial needs (Updates) and which every boot after an update runs with in any case, as nothing changes a running watchdog |
+| counting | on while the processor sleeps, so that the timeout is real time; paused while a debugger halts the processor |
+| fed | every 300 s, half the timeout, so that a feed a whole period late still holds, by a task of its own on the executor every task runs on (Tasks and the stack) |
+| from | at once, if this boot started it; else once the image is kept, as before, so that a trial still ends 600 s after the loader's last feed |
+| cost | a feed wakes the processor for some tens of µs; at 100 µs and the 6.3 mA it draws running from flash on the LDO (Product Specification, CPU, I<sub>CPU1</sub>), 0.63 µC each 300 s, 2 nA, a 300 000th of a sleepy node's 0.59 mA (spec "Sleepy nodes"). The watchdog counts the 32.768 kHz clock the embassy clock runs on anyway; the Product Specification gives it no current of its own |
+
+A boot whose radio does not start never keeps its image (`node_radio`),
+so a watchdog it found running is never fed: it resets the node after
+600 s, its reset stops it, and the next boot starts its own and feeds it
+at once.
+
+It catches the executor kept from its tasks, since the feeding task then
+starves with the others: a task whose poll never returns, as one that
+loops for ever, and an interrupt that never returns or comes again
+without end. It does not catch a task that waits for ever while the
+executor sleeps, or tasks that wake each other without end while each
+poll returns: the feeding task still runs then, and so do the button and
+the phone link.
+
+Nothing legitimate keeps the feeding task waiting anywhere near the
+300 s left after its period. In the node the longest stretch without an
+await is the phone link's key pair, 286 ms, once a boot (Work beside the
+radio, above), and at boot the mailbox's read of its ring, about 2 s;
+the console's `commit` hashes a staged image in one call, 7.4 s over
+the external flash's bus at the 1 Mbit/s measured
+(`bark_image::boot::time::bus_us`) and the SHA-256 beside it, the bus's
+part of which `update.rs` checks against the timeout. The waits that
+keep the processor on purpose are milliseconds: `Clock::hold` and the
+wait for the radio's BUSY under `Chip::hold`, which
+`radio::BUSY_TIMEOUT` bounds; the internal flash's erases through
+the MPSL, in parts of 10 ms; a page erase through the NVMC at boot,
+85 ms (Product Specification, NVMC). The e-paper's refresh is awaited.
+The 32.768 kHz clock's probe, up to 1 s, comes before the watchdog
+starts, or within a trial. In the swap the loader feeds the watchdog at
+each flash operation; its longest stretch without one is the image's
+hash, 7.4 s.
+
+The board's bootloader feeds a running watchdog while it waits for a
+UF2 (its `bootloader.c`, read in its source of 2026-11, not checked
+against the boards' 0.6.1), so a board the bench keeps there stays there.
+
+**Faults.** The fault handler (`src/fault.rs`) writes a record of ten
+words to `0x200003D8..0x20000400` (`bark_image::layout::FAULT`), RAM
+that a reset and the bootloader leave as it is, and resets the chip: the
+exception's number, the PC, LR and xPSR the processor stacked as it took
+it, and the fault status registers, CFSR, HFSR, MMFAR and BFAR
+(Armv7-M Architecture Reference Manual, B3.2.15 to B3.2.18). MemManage,
+BusFault and UsageFault are not enabled and so come as a HardFault;
+every other exception and any interrupt without a handler come to the
+default handler, which records its number and resets the same way. The
+handlers allocate nothing and need of the stack only the frame the
+processor stacked and some tens of bytes of their own: a fault while
+stacking the frame, on a stack pointer gone
+wrong, locks the processor up, and the chip resets itself and records a
+lockup. The next boot logs the record once and clears it:
+
+```
+previous boot faulted: HardFault pc=0x00012345 lr=0x00010001 xpsr=0x61000000 cfsr=0x00008200 PRECISERR BFARVALID hfsr=0x40000000 FORCED bfar=0x20040000
+```
+
+the CFSR's and HFSR's bits by their names in the manual, MMFAR and BFAR
+only when the CFSR says they hold an address. The PC names the
+instruction in the ELF of the build that faulted
+(`llvm-addr2line -e target/thumbv7em-none-eabihf/release/bark-fw 0x12345`).
+A panic resets the same way, through `panic-persist`, and its message is
+logged as `previous boot panicked: ...`.
+
+**The reset's cause.** Every boot reads the chip's record of what reset
+it (Product Specification, POWER, RESETREAS), logs it as `reset:
+<causes>` beside the banner and as `reset=<causes>` in the first
+report's `boot:` line, and clears it, as the register keeps every cause
+until it is cleared: `pin` for the reset button, `watchdog`, `software`
+for a reboot, a panic or a fault, `lockup`, `debug`, an `off-` wake, or
+`power-on` for none, joined with `+` when more than one is set.
+
 ## Radio power
 
 At boot the firmware holds NRESET low, drives P0.13 (`PWR_EN`) and P0.12
@@ -1747,7 +1850,9 @@ command is echoed as `bench> <line>`, and what it does is logged in
 | `tcxo <us>` | a floor under the oscillator's cold delay (Radio driver, below), clamped to the 250..4 000 µs the boot's search probes, logged `bench: tcxo floor <us> us`: whenever the search or a probe below has set the delay lower, it is raised to the floor at the next step, logged `bench: cold starts take <floor> us, the floor, not <us>`. An error still steps it up. `tcxo 250` lifts the floor |
 | `carrier <k> <seconds>` | transmit on k for up to 1 800 s, twice the longest a relay's move takes (spec "Channel moves"): two-byte frames, a bench frame's first two bytes (Console, above), each behind the longest preamble that ends in time, back to back. The node does nothing else meanwhile. A bench-only transmission: it keeps to no duty cycle (spec "Regulatory limits") |
 | `reboot` | reset, once the log has reached the host |
-| `status` | `reset`, the causes the chip recorded for the reset before this boot (nRF52840 Product Specification, POWER, RESETREAS: `pin`, `watchdog`, `software`, `lockup`, `debug`, an `off-` wake, or `power-on` for none), read at the first `status` of a boot and cleared; the `power` told; `tx_dbm`; `tcxo_floor_us`; `stack_used` of the stack's size |
+| `status` | `reset`, the causes of the reset that started this boot, as the boot read them (Hangs and faults, above); the `power` told; `tx_dbm`; `tcxo_floor_us`; `stack_used` of the stack's size |
+| `spin` | keep the processor in a loop, so that no task runs, as a task that never yields does, once `bench: spinning, every task stopped, until the watchdog resets the node` has reached the host; the watchdog resets the node within 600 s (Hangs and faults, above) |
+| `fault` | log `bench: faulting`, then read past the end of RAM, a bus fault, and should that read pass, run an undefined instruction; the fault handler records the fault and resets the node at once |
 | `forget` | drop what the node keeps of images other than its own, the image it gathers over the mesh and the versions it gave up (Updates), so that a bench run can use the versions an earlier run used; logged `bench: forgot the image gathered and the versions given up`, then a reboot, as the core keeps the image it was told to gather until it starts again. It waits for the update over the mesh to open its store after a boot. Refused, `bench: forget refused: <why>`, while the staged slot holds an image to swap in or the phone's update holds it |
 
 The rest the bench's checks read is in the node's own lines: the radio's
