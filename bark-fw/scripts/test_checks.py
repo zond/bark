@@ -170,6 +170,17 @@ class Radio(unittest.TestCase):
         self.assertEqual(checks.radio(log), [])
 
 
+class Core(unittest.TestCase):
+    def test_a_stuck_wakeup_fails_at_its_first_line(self):
+        stuck = DRIVER.format(e=0, s=1000).replace("stuck_wakeups=0", "stuck_wakeups={}")
+        log = board_log("x", [(0.0, 10.0, stuck.format(0)), (10.0, 20.0, stuck.format(3)), (20.0, 30.0, stuck.format(9))])
+        got = [(f.line, f.what) for f in checks.core(log)]
+        self.assertEqual(got, [(2, "stuck_wakeups=3")])
+
+    def test_none_in_a_quiet_log(self):
+        self.assertEqual(checks.core(fixture("clean.log")), [])
+
+
 class Stack(unittest.TestCase):
     def test_under_the_floor_that_packing_guarantees(self):
         got = checks.stack(fixture("stack-high.log"))

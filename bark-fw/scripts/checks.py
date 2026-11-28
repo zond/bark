@@ -348,6 +348,21 @@ def radio(log: Log) -> list[Finding]:
     return out
 
 
+def core(log: Log) -> list[Finding]:
+    """A wakeup the core still asked for once it had handled it: the
+    driver's `stuck_wakeups` above zero in a boot (it counts from the
+    boot), at the first line that shows it (`docs/core-interface.md`,
+    "Time")."""
+    out = []
+    for boot in log.boots:
+        for x in boot.lines:
+            f = driver_fields(x.text)
+            if f and int(f.get("stuck_wakeups", "0")) > 0:
+                out.append(Finding("core", FAIL, log.name, f"stuck_wakeups={f['stuck_wakeups']}", x.n))
+                break
+    return out
+
+
 def stack(log: Log, room: int | None = None) -> list[Finding]:
     """The stack's free room below its margin: the stack's room, from the
     board's image (`room`, scripts/uf2.py's `check_stack`) or else the
@@ -650,6 +665,7 @@ def standing(
     for log in logs:
         out += resets(log, None if asked is None else asked.get(log.name, []))
         out += radio(log)
+        out += core(log)
         out += stack(log, (rooms or {}).get(log.name))
         out += polls(log)
         out += gaps(log, end, log.name in silent_at_end)
