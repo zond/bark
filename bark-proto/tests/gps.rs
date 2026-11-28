@@ -7,7 +7,7 @@ mod common;
 use bark_proto::gps::{BACKOFF, SEARCH_LIMIT};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::wire::Packet;
-use bark_proto::{AppCommand, Config, Instant, Position, Relay};
+use bark_proto::{AppCommand, Channel, Config, Instant, Position, Relay, Stored};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -144,4 +144,51 @@ fn a_search_under_way_ends_at_an_anchor() {
     h.run_until(at(4 * 3600), |_| false);
     assert_eq!(searches(&h, 1, Instant::ZERO).len(), 2);
     assert!(h.nodes[1].core.anchor().is_some());
+}
+
+/// A sleepy node alone at a map point, kept across its reboot, with no
+/// battery levels, as the bench's board was (2026-11-28).
+fn alone_at_a_map_point(seed: u64) -> Harness<Relay> {
+    let stored = Stored {
+        home: Channel::new(8).expect("in the plan"),
+        place: pos(0.0),
+        carried: false,
+        map_point: true,
+        anchor: None,
+        relay: true,
+        battery_scale: None,
+        drain: None,
+        still_hours: 0,
+    };
+    let config = Config {
+        placed: false,
+        battery: None,
+        stored: Some(stored),
+        ..Config::default()
+    };
+    Harness::powered(vec![(Relay::new(config, seed), false)])
+}
+
+/// At a map point a sleepy node without an anchor starts no search, and
+/// asks for no wakeup to start one: past its two boot rotations, or
+/// turned sleepy by the button after its first rotation as a relay, it
+/// sleeps (spec "Position", the map point). The harness fails a core that
+/// keeps asking for a time already reached.
+#[test]
+fn an_anchorless_node_at_a_map_point_starts_no_search() {
+    let mut h = alone_at_a_map_point(1);
+    h.run_until(at(1200), |_| false);
+    assert!(h.nodes[0].core.sleepy());
+    assert!(searches(&h, 0, Instant::ZERO).is_empty());
+
+    let mut h = alone_at_a_map_point(2);
+    // Relay in its first rotation, sleepy, relay again, and sleepy after
+    // that rotation has ended.
+    for s in [22, 47, 55, 205] {
+        h.run_until(at(s), |_| false);
+        h.command(0, AppCommand::ForceRole);
+    }
+    assert!(h.nodes[0].core.sleepy());
+    h.run_until(at(1200), |_| false);
+    assert!(searches(&h, 0, Instant::ZERO).is_empty());
 }
