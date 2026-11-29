@@ -416,7 +416,7 @@ class FakeNodes extends UniversalBlePlatform {
       case Uuids.neighbours:
         await n.setNeighboursFrom(value.single);
       case Uuids.ask:
-        await n.ask(value);
+        await (value.isEmpty ? n.ping() : n.ask(value));
       default:
         throw UnimplementedError(characteristic);
     }

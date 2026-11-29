@@ -457,9 +457,26 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   what it means for the person, all in `lib/ui/fact_help.dart`. Its power, neighbours and version
   come from its answer (below); before one, what it is comes from its
   heartbeats. This node's own sheet says the same of it from its
-  status, its neighbours counted from the table read. The map reads Neighbours when it opens, at every
-  status the node gives, and when the refresh button is pressed. When
-  it opens, when refreshed and when a neighbour's details are opened, it
+  status, its neighbours counted from the table read. The map reads Neighbours when it opens, and
+  again at every status the node gives, read or notified, as Status is
+  notified at every change and a neighbour's flags, place and signal
+  change without its counts moving. A read asked for while one runs
+  brings one more after it, so that a change that came during the first
+  is seen. A neighbour's "last heard" runs on from the read, its age
+  plus the time since. The refresh button, **Look for nearby nodes**,
+  has the node send a burst, an empty write to Ask, which the relays in
+  reach answer within about 4 s (spec "Heartbeat", the burst); each
+  answer the node hears changes its status, and so the table is read.
+  Once the node has taken the write, the button is a spinner for 5 s and
+  takes no tap: a relay answers one burst a heartbeat interval, 5 to
+  15 s, so 5 s is the soonest any could answer again. A timer then reads
+  the table once the burst has run, and only then are the neighbours
+  asked: the node holds asks until its burst has run, and the app would
+  count one sent sooner unanswered and send it again. A node with no
+  place sends no burst, so for one the app writes none, shows no
+  spinner, and reads and asks at once, as it does when the write fails.
+  When it opens, when a refresh's asks go and when a
+  neighbour's details are opened, it
   also asks, through Ask, what its own screen shows: every neighbour, or
   the one opened. A neighbour that answers has its role under its marker
   in its screen's words, and its details the rows its answer gives, the
@@ -1614,7 +1631,9 @@ a phone (Trying it).
    too.
 4. A node with a GPS fix or a map point shows "Placed: yes" and an
    address, and **Nearby nodes** draws it with the relays it hears, each line's
-   colour its link's quality. Without one, Settings under **Home node**
+   colour its link's quality. **Look for nearby nodes** on the map turns
+   to a spinner for 5 s, and a relay in reach that the node did not know
+   appears on the map within about 4 s. Without one, Settings under **Home node**
    says "This node has no place yet"; set one under **This node**,
    **Place**, typed or by **Use this phone's location**: Status changes
    to placed and map point. A text names the node's address only once it
