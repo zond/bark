@@ -6,21 +6,48 @@ use core::fmt;
 
 /// The causes the nRF52840 records for the resets since the register was
 /// last cleared, a set of bits (Product Specification, POWER, RESETREAS);
-/// none is a power-on or brown-out reset.
+/// none is a power-on or brown-out reset, which clears the register.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cause(pub u32);
 
+/// RESETREAS's bits (Product Specification, POWER): the reset pin, the
+/// watchdog, a soft reset (SYSRESETREQ), a lockup, and the wakes from
+/// System OFF.
+const PIN: u32 = 1 << 0;
+const WATCHDOG: u32 = 1 << 1;
+const SOFTWARE: u32 = 1 << 2;
+const LOCKUP: u32 = 1 << 3;
+
 const CAUSES: [(u32, &str); 9] = [
-    (1 << 0, "pin"),
-    (1 << 1, "watchdog"),
-    (1 << 2, "software"),
-    (1 << 3, "lockup"),
+    (PIN, "pin"),
+    (WATCHDOG, "watchdog"),
+    (SOFTWARE, "software"),
+    (LOCKUP, "lockup"),
     (1 << 16, "off-gpio"),
     (1 << 17, "off-lpcomp"),
     (1 << 18, "debug"),
     (1 << 19, "off-nfc"),
     (1 << 20, "off-vbus"),
 ];
+
+impl Cause {
+    /// The boot is a reboot of the node's own, which begins no burst
+    /// (spec "Heartbeat"; `bark_proto::Config::own_reboot`): a soft
+    /// reset, which the firmware asks for to reboot into a new image or
+    /// its bootloader, after a panic or a fault, and the loader and the
+    /// board's bootloader after a swap or a UF2; the watchdog; or a
+    /// lockup. Not a power-on or brown-out, which leaves no bit; nor the
+    /// reset button, the pin; nor a wake from System OFF, which the
+    /// firmware never enters, so only a person or the power can end it.
+    ///
+    /// The bits gather until a boot clears them, which every boot does
+    /// first thing (`fault.rs`). So one of the node's own beside the pin's
+    /// is a reset loop that began at the button, or a UF2 copied after a
+    /// double press: either way not a person's boot alone.
+    pub const fn own(self) -> bool {
+        self.0 & (WATCHDOG | SOFTWARE | LOCKUP) != 0
+    }
+}
 
 impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -192,6 +219,28 @@ impl fmt::Display for Fault {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reboot_of_its_own_is_told_from_a_persons_boot() {
+        // Power-on or brown-out, the reset button, a wake from System OFF.
+        for bits in [0, PIN, 1 << 16, 1 << 18, 1 << 20, PIN | 1 << 20] {
+            assert!(!Cause(bits).own(), "{}", Cause(bits));
+        }
+        // A reboot it asked for, into a new image or after a panic or a
+        // fault, and the loader's or the bootloader's after it; the
+        // watchdog; a lockup; and any of them after the button's.
+        for bits in [
+            SOFTWARE,
+            WATCHDOG,
+            LOCKUP,
+            WATCHDOG | SOFTWARE,
+            LOCKUP | SOFTWARE,
+            PIN | SOFTWARE,
+            PIN | WATCHDOG,
+        ] {
+            assert!(Cause(bits).own(), "{}", Cause(bits));
+        }
+    }
 
     #[test]
     fn reset_causes_are_named() {

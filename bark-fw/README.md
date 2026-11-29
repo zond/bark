@@ -54,8 +54,8 @@ a board that leaves the bench; off, each costs nothing (`size`).
 it takes images signed by the bench key as well as the project's
 (Updates, below), writes the codes its screen shows for a pairing or a
 removal to its log (Phone link, below), and is the one build that takes
-`BARK_DISCHARGE_BENCH` (below), a bench loader (Updates, below) and the
-console's `cut`. Without it none of these is there, so that no image
+`BARK_DISCHARGE_BENCH` and `BARK_PERSON_BOOT` (below), a bench loader
+(Updates, below) and the console's `cut`. Without it none of these is there, so that no image
 leaves the bench with them by mistake; any other value fails the
 build. `scripts/bench.py` sets it, and the
 released console is built with it.
@@ -68,6 +68,15 @@ for any other value. The node logs `bench build: DISCHARGE BENCH ..`
 after its `node id=` line, and its screen says `DISCHARGE BENCH` in
 place of the image's line and of the ID under the code, so that the
 board is not taken for a node.
+
+`BARK_PERSON_BOOT=1` at build time, in a bench-only node image, takes
+every boot for one by power-on or the reset button, which bursts (Hangs
+and faults, "The reset's cause", below). The bench starts its boards
+by soft resets alone, the 1200-baud touch and the UF2's copy, which are
+the node's own, and has no hand on the button or the power. The build
+fails without `BARK_BENCH_ONLY=1` or for any other value; the node logs
+`bench build: boot taken for a person's (BARK_PERSON_BOOT)` after its
+`stored` line.
 
 `BARK_ADV_INTERVAL_MS=<ms>` at build time sets the phone link's
 advertising interval, a multiple of 5 ms from 20 to 10 240, in place of
@@ -247,6 +256,13 @@ Unverified, in the order they will fail if wrong:
   boot faulted: ...` (Hangs and faults, below; `bench/d253-hang.toml`).
   That a loader takes the firmware's running watchdog as its own, so
   that an update's swap starts without a wait.
+- The reset's cause as the boot reads it (Hangs and faults, "The reset's
+  cause"): `power-on` after the cell or USB comes, `pin` after the reset
+  button, so that neither the board's bootloader nor the loader clears
+  the register or resets the chip on the way; and `software` after a
+  UF2's copy, a reboot into a new image and the loader's swap. Then that
+  a relay booted by the button bursts, 13 `Burst` lines within a second,
+  and one rebooted into a new image does not.
 - That the board's bootloader, waiting for a UF2, feeds a running
   watchdog, as its source does, so that a board kept there stays there.
 - That a clock the watchdog holds on the RC oscillator moves to the
@@ -1713,6 +1729,22 @@ report's `boot:` line, and clears it, as the register keeps every cause
 until it is cleared: `pin` for the reset button, `watchdog`, `software`
 for a reboot, a panic or a fault, `lockup`, `debug`, an `off-` wake, or
 `power-on` for none, joined with `+` when more than one is set.
+
+From it the node tells a reboot of its own from a person's boot, as the
+core asks (`Config::own_reboot`): a boot by power-on or the reset
+button sends a burst, a reboot of its own does not (spec "Heartbeat").
+Its own is any boot whose causes hold `software`, `watchdog` or
+`lockup` (`bark_fw_logic::reset::Cause::own`). A soft reset is how the
+firmware reboots into a new image or into its bootloader, and resets
+after a panic or a fault, and how the loader and the board's bootloader
+start an image after a swap or a UF2 copy. Since every boot clears the
+causes before anything can reset it again, one of those beside `pin` is
+a reset loop begun at the button, or a UF2 copied after a double tap: a
+reboot of its own all the same. `power-on`, `pin`, `debug` and the
+`off-` wakes are a person's: the firmware never enters System OFF, so
+only a person or the power wakes a board from it. The node logs `booted
+by a reboot of its own` or `booted by power-on or the reset button`
+after its `stored` line.
 
 ## Radio power
 
