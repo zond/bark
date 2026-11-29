@@ -1884,6 +1884,7 @@ command is echoed as `bench> <line>`, and what it does is logged in
 | `payload <address> <hex>` | send the bytes, two hex digits each, up to a whole payload, to the address, 26 hex digits as the app writes one (spec "Addresses"); otherwise as `text`, and one of either waits at a time. The phone test's board sends the app's sealed message so |
 | `power <usb\|battery\|real>` | the power the core is told it is on from now on, `real` what USB detection says; the node then turns sleepy or relay by its own rules. The LED, the crystal, the update's battery check and the phone's status still follow the real supply |
 | `flip` | the role flipped, as a long press of the button flips it: a relay on the bench's USB turns sleepy, and stays so until its power changes or it reboots |
+| `scan` | ask who is in reach, as a phone's empty write to Ask does, logged `bench: asking who is in reach`: the node bursts, each heartbeat after a `Burst` line, and the relays in reach answer within 4 s, each answer after an `Answer` line at its sender (spec "Heartbeat"). Unless a burst runs, the node has no place or it flushes to turn sleepy |
 | `txpower <dbm>` | the transmit power, clamped to −9..10 dBm, from the next frame |
 | `tcxo <us>` | a floor under the oscillator's cold delay (Radio driver, below), clamped to the 250..4 000 µs the boot's search probes, logged `bench: tcxo floor <us> us`: whenever the search or a probe below has set the delay lower, it is raised to the floor at the next step, logged `bench: cold starts take <floor> us, the floor, not <us>`. An error still steps it up. `tcxo 250` lifts the floor |
 | `carrier <k> <seconds>` | transmit on k for up to 1 800 s, twice the longest a relay's move takes (spec "Channel moves"): two-byte frames, a bench frame's first two bytes (Console, above), each behind the longest preamble that ends in time, back to back. The node does nothing else meanwhile. A bench-only transmission: it keeps to no duty cycle (spec "Regulatory limits") |
@@ -1956,8 +1957,8 @@ the longest. The tasks are `update`, `phone` (the phone link's host),
 under 250 µs holds the radio up by no more than its bound.
 
 `txpower`, `tcxo` and `carrier` run in the node's loop between two of the
-driver's steps; `text`, `payload` and `power` reach the core at its next
-step.
+driver's steps; `text`, `payload`, `power` and `scan` reach the core at
+its next step.
 
 The home channel cannot be pinned at run time: the core takes
 `Config::home_override` only as it starts, and pinning it later needs a
