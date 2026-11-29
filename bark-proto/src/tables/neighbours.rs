@@ -546,26 +546,20 @@ impl Neighbours {
                 let anchorless = hb.anchorless && hb.sleepy;
                 let (min, max) = self.params.anchorless_rotations();
                 let gap = now.since(n.beat_at);
+                let alone = n.alone();
                 // A burst asks for answers to the ping alone: of an
                 // anchorless node it is no beat, counted for its rotations
                 // or answered with the long preamble (spec "Heartbeat",
                 // "Beats").
-                let beat = anchorless && !hb.ping;
-                let turns_alone = anchorless && !n.alone();
-                n.beats = if hb.ping && turns_alone {
-                    0
-                } else if hb.ping && anchorless {
-                    n.beats
-                } else if beat && (turns_alone || n.beats == 0) {
-                    1
-                } else if beat && gap < min {
+                n.beats = match (anchorless, hb.ping) {
+                    (true, true) if !alone => 0,
+                    (true, true) => n.beats,
+                    (true, false) if !alone || n.beats == 0 => 1,
                     // On this channel twice in one rotation: no new one.
-                    n.beats
-                } else if beat && gap > max {
+                    (true, false) if gap < min => n.beats,
                     // A rotation missed: not consecutive.
-                    1
-                } else {
-                    (n.beats + 1).min(BEATS)
+                    (true, false) if gap > max => 1,
+                    _ => (n.beats + 1).min(BEATS),
                 };
                 n.sleepy = hb.sleepy;
                 n.carried = hb.carried;
