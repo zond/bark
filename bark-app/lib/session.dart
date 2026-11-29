@@ -1288,6 +1288,41 @@ class Session extends ChangeNotifier {
     if (again.isEmpty) _askLater();
   }
 
+  /// How long a burst runs on a clear band: its 13 heartbeats, 247 ms, and
+  /// the 3 734.2 ms after the last within which the relays in reach answer
+  /// (spec "Heartbeat", the burst). On a busy band it runs longer.
+  static const burstRuns = Duration(microseconds: 247000 + 3734200);
+
+  /// A relay answers one burst a heartbeat interval at most, and the
+  /// shortest interval is 5 s (spec "Heartbeat"): a burst sooner after
+  /// the last would bring no answer from the relays that gave one.
+  static const pingEvery = Duration(seconds: 5);
+
+  /// A burst was asked for within [pingEvery].
+  bool get pinging => _pingOver != null;
+  Timer? _pingOver;
+
+  /// Has the node begin a burst (spec "Phone link", Ask), which it begins
+  /// only if it has a place; none within [pingEvery] of the last. Whether
+  /// it asked.
+  Future<bool> ping() async {
+    final link = _owned('Ask');
+    if (pinging) return false;
+    _pingOver = Timer(pingEvery, () {
+      _pingOver = null;
+      notifyListeners();
+    });
+    notifyListeners();
+    await link.ping();
+    note('Ask: a burst');
+    return true;
+  }
+
+  void _stopPing() {
+    _pingOver?.cancel();
+    _pingOver = null;
+  }
+
   /// Ends every series of asks: the person stopped looking.
   void stopAsking() {
     _asks.stop();
@@ -1355,6 +1390,7 @@ class Session extends ChangeNotifier {
     _asks.clear();
     _askedAt = null;
     _askAgain?.cancel();
+    _stopPing();
     note('Disconnected');
     notifyListeners();
   }
@@ -1794,6 +1830,7 @@ class Session extends ChangeNotifier {
     _retry?.cancel();
     _fetchOver?.cancel();
     _askAgain?.cancel();
+    _stopPing();
     for (final s in _subs) {
       s.cancel();
     }

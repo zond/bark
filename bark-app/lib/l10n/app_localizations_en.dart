@@ -1458,6 +1458,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mapReadAgain => 'Read again';
 
   @override
+  String get mapLooking => 'Looking for nearby nodes…';
+
+  @override
   String get mapNotConnected =>
       'Not connected to a node: connect to see its neighbours.';
 

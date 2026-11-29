@@ -401,6 +401,7 @@
   "factPairedWithThis": "med den här telefonen",
   "mapShowMe": "Visa var jag är",
   "mapReadAgain": "Läs igen",
+  "mapLooking": "Letar efter noder i närheten…",
   "mapNotConnected": "Inte ansluten till en nod: anslut för att se dess grannar.",
   "mapGuest": "Ansluten som gäst: bara telefonen som är parkopplad med noden ser dess grannar.",
   "mapReadFailed": "Det gick inte att läsa grannarna: {error}",

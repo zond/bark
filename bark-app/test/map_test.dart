@@ -7,7 +7,10 @@
 // those without an answer in the last 10 s, and the answers drawn in the
 // words of the neighbours' screens. A node's sheet asks it alone, by the
 // same rule, and says while it has no answer that it is asked or did
-// not answer. Last, nodes a finger cannot tell apart: one marker with
+// not answer. A refresh has the node send a burst, on a relay and on a
+// sleepy node alike: the table is read as each answer moves the node's
+// counts, at no other status, and the asks wait until the burst has run;
+// a node with no place sends none, and the map stays as it was. Last, nodes a finger cannot tell apart: one marker with
 // their count, which lists them.
 
 import 'dart:io';
@@ -277,6 +280,14 @@ void main() {
     return app;
   }
 
+  /// The fake's table changed as a test set it, which moves none of its
+  /// counts: its status notified, and the table read again, as a refresh's
+  /// burst would.
+  void changed(AppModel app) {
+    app.fakeNode!.changed();
+    app.session.readNeighbours();
+  }
+
   Future<void> shut(WidgetTester t, AppModel app) async {
     await t.pumpWidget(const SizedBox());
     await app.session.disconnect();
@@ -440,9 +451,149 @@ void main() {
     await t.tap(find.byTooltip('Read again'));
     await t.pump();
     expect(find.text('FIXED RELAY'), findsNWidgets(2));
+    // Asked once the refresh's burst has run.
+    await t.pump(Session.burstRuns);
     await t.pump(FakeNode.answerAfter);
     expect(fake.asked.length, 2 * list.length + 2);
     expect(find.text('RELAY NO PLACE'), findsNWidgets(4));
+    await shut(t, app);
+    debugPrint = print;
+  });
+
+  /// A relay `n` that was not in the fake's table, `north` metres from it.
+  Neighbour newRelay(int n, double north) => Neighbour(
+    [0xfa, 0x4e, 0, 0, 2, n],
+    Position.fromDegrees(
+      FakeNode.gps.latDeg + north / 111195,
+      FakeNode.gps.lonDeg,
+    ),
+    rssiDdbm: -900,
+    ageS: 0,
+  );
+
+  Finder marker(Neighbour n) => find.byWidgetPredicate(
+    (w) => w is Icon && w.semanticLabel == nodeLabel(n.id),
+  );
+
+  for (final sleepy in [false, true]) {
+    testWidgets('a refresh on a ${sleepy ? 'sleepy node' : 'relay'}: a '
+        'burst, the table read as the relays answer and once it has run, '
+        'then the asks; no second burst within 5 s', (t) async {
+      final print = debugPrint;
+      debugPrint = (_, {wrapWidth}) {};
+      final app = await openMap(
+        t,
+        make: (now, me) =>
+            FakeNode(now: now, sodium: sodium, app: me)..sleepy = sleepy,
+      );
+      final fake = app.fakeNode!;
+      final near = newRelay(1, 200);
+      final far = newRelay(2, -400);
+      for (final n in [near, far]) {
+        fake.statuses[hex(n.id)] = const NeighbourStatus(placed: true);
+      }
+      fake.answersToPing.addAll([
+        (const Duration(seconds: 1), near),
+        (const Duration(milliseconds: 2500), far),
+      ]);
+      await t.pump(FakeNode.answerAfter);
+      final before = fake.asked.length;
+      // Asked since, but the one that never answers, whose series goes on.
+      List<String> askedSince() => [
+        for (final id in fake.asked.sublist(before))
+          if (fake.statuses.containsKey(id)) id,
+      ];
+
+      await t.tap(find.byTooltip('Read again'));
+      await t.pump();
+      expect(fake.pings, 1);
+      // The control says the refresh is under way, and takes no tap.
+      expect(find.byTooltip('Read again'), findsNothing);
+      expect(find.byTooltip('Looking for nearby nodes\u2026'), findsOneWidget);
+      await t.tap(find.byTooltip('Looking for nearby nodes\u2026'));
+      await t.pump();
+      expect(fake.pings, 1);
+
+      // Each answer moves the node's counts, and the map reads the table.
+      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+      expect(marker(near), findsOneWidget);
+      expect(marker(far), findsNothing);
+      await t.pump(const Duration(milliseconds: 1500));
+      await t.pump();
+      expect(marker(far), findsOneWidget);
+      // None asked while the burst runs, as the node begins no ask then.
+      expect(askedSince(), isEmpty);
+
+      // Once it has run, the new ones are asked; those that answered
+      // within 10 s are not.
+      await t.pump(Session.burstRuns - const Duration(milliseconds: 2500));
+      await t.pump();
+      expect(askedSince(), [hex(near.id), hex(far.id)]);
+
+      // A refresh again once 5 s have passed is a second burst.
+      await t.pump(Session.pingEvery - Session.burstRuns);
+      await t.pump();
+      expect(find.byTooltip('Looking for nearby nodes\u2026'), findsNothing);
+      await t.tap(find.byTooltip('Read again'));
+      await t.pump();
+      expect(fake.pings, 2);
+      await t.pump(Session.pingEvery);
+      await shut(t, app);
+      debugPrint = print;
+    });
+  }
+
+  testWidgets('a refresh on a node with no place: no burst, the map as it '
+      'was, and the asks after', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    final app = await openMap(
+      t,
+      make: (now, me) =>
+          FakeNode(now: now, sodium: sodium, app: me)..fixed = false,
+    );
+    final fake = app.fakeNode!;
+    final near = newRelay(1, 200);
+    fake.answersToPing.add((const Duration(seconds: 1), near));
+    final table = app.session.neighbours!.list.length;
+    await t.pump(FakeNode.answerAfter);
+    await t.pump(Asks.fresh);
+    final before = fake.asked.length;
+    await t.tap(find.byTooltip('Read again'));
+    await t.pump();
+    // The node answered the write, and sent nothing.
+    expect(fake.pings, 1);
+    await t.pump(Session.burstRuns);
+    await t.pump();
+    expect(marker(near), findsNothing);
+    expect(app.session.neighbours!.list.length, table);
+    expect(find.textContaining('failed'), findsNothing);
+    // The neighbours shown asked again, their answers now old.
+    expect(fake.asked.length, greaterThan(before));
+    await t.pump(Session.pingEvery);
+    await shut(t, app);
+    debugPrint = print;
+  });
+
+  testWidgets('the map reads the table again when the node\'s counts move, '
+      'and at no other status', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    final app = await openMap(t);
+    final fake = app.fakeNode!;
+    await t.pump(FakeNode.answerAfter);
+    final reads = fake.tableReads;
+    fake.changed();
+    await t.pump();
+    expect(fake.tableReads, reads);
+    // The fake hears its first relay a quarter of its first rotation in.
+    await t.pump(FakeNode.firstRotation ~/ (FakeNode.relaysHeard + 1));
+    await t.pump();
+    expect(fake.tableReads, reads + 1);
+    fake.loseNeighbours();
+    await t.pump();
+    expect(fake.tableReads, reads + 2);
     await shut(t, app);
     debugPrint = print;
   });
@@ -691,7 +842,7 @@ void main() {
       anchor: true,
     );
     fake.sleepy = true;
-    fake.changed();
+    changed(app);
     await t.pump(FakeNode.answerAfter);
     // With no place of its own, it is drawn at its address, where others
     // reach it.
@@ -726,7 +877,7 @@ void main() {
       rssiDdbm: a.rssiDdbm,
       ageS: a.ageS,
     );
-    fake.changed();
+    changed(app);
     await t.pump(FakeNode.answerAfter);
     await t.pumpAndSettle();
     expect(
@@ -842,7 +993,7 @@ void main() {
         ),
       ),
     );
-    fake.changed();
+    changed(app);
     await t.pump(FakeNode.answerAfter);
     Finder icon(String label) =>
         find.byWidgetPredicate((w) => w is Icon && w.semanticLabel == label);
@@ -968,7 +1119,7 @@ void main() {
       ageS: a.ageS,
       anchor: true,
     );
-    fake.changed();
+    changed(app);
     await t.pumpAndSettle();
     final youDot = find.byWidgetPredicate(
       (w) => w is Semantics && w.properties.label == 'You',

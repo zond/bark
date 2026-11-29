@@ -560,6 +560,9 @@ class BleLink implements NodeLink {
   Future<void> ask(List<int> id) => _write(Uuids.ask, encodeAsk(id));
 
   @override
+  Future<void> ping() => _write(Uuids.ask, encodePing());
+
+  @override
   Future<UpdateProgress> readUpdate() async =>
       UpdateProgress.decode(await _read(Uuids.update));
 

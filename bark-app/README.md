@@ -457,9 +457,19 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   what it means for the person, all in `lib/ui/fact_help.dart`. Its power, neighbours and version
   come from its answer (below); before one, what it is comes from its
   heartbeats. This node's own sheet says the same of it from its
-  status, its neighbours counted from the table read. The map reads Neighbours when it opens, at every
-  status the node gives, and when the refresh button is pressed. When
-  it opens, when refreshed and when a neighbour's details are opened, it
+  status, its neighbours counted from the table read. The map reads Neighbours when it opens, and
+  again at a status whose count of relays or of neighbours, or whose
+  address, has moved: Status is notified at every change, so the map
+  needs no timer of its own, and a status that moves neither, a battery
+  reading or the inbox, reads nothing. The refresh button has the node
+  send a burst, an empty write to Ask, which the relays in reach answer
+  within about 4 s (spec "Heartbeat", the burst); each answer heard moves
+  the node's counts and so is read. The button then shows a spinner for
+  5 s, the shortest heartbeat interval, within which a relay answers no
+  second burst, and takes no tap. A node with no place sends no burst
+  and the map stays as it was. When it opens, when a refresh's burst has
+  run (about 4 s, since the node begins no ask while it runs) and when a
+  neighbour's details are opened, it
   also asks, through Ask, what its own screen shows: every neighbour, or
   the one opened. A neighbour that answers has its role under its marker
   in its screen's words, and its details the rows its answer gives, the
@@ -1614,7 +1624,9 @@ a phone (Trying it).
    too.
 4. A node with a GPS fix or a map point shows "Placed: yes" and an
    address, and **Nearby nodes** draws it with the relays it hears, each line's
-   colour its link's quality. Without one, Settings under **Home node**
+   colour its link's quality. The map's refresh button turns to a
+   spinner for 5 s, and a relay in reach that the node did not know
+   appears on the map within about 4 s. Without one, Settings under **Home node**
    says "This node has no place yet"; set one under **This node**,
    **Place**, typed or by **Use this phone's location**: Status changes
    to placed and map point. A text names the node's address only once it

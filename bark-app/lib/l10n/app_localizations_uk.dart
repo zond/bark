@@ -1483,6 +1483,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mapReadAgain => 'Зчитати знову';
 
   @override
+  String get mapLooking => 'Шукаємо вузли поблизу…';
+
+  @override
   String get mapNotConnected =>
       'Немає підключення до вузла: підключіться, щоб побачити його сусідів.';
 

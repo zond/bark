@@ -1,10 +1,12 @@
 // The paired node and the neighbours it knows on a street map, a line to
 // each coloured by the link's quality (spec "Phone link", Neighbours).
-// Read when the screen opens, at every status the node gives and when
-// the person asks. When it opens, when the person asks and when they
-// open a neighbour's sheet, each neighbour without a fresh answer is also
-// asked what its own screen shows, and asked again while it does not
-// answer (spec "Phone link", Ask; [Asks]), and its marker says it in
+// Read when the screen opens and when the node's counts or place move.
+// The person's refresh first has the node send a burst, which the relays
+// in reach answer within seconds (spec "Phone link", The neighbour map).
+// When the screen opens, once a refresh's burst has run, and when the
+// person opens a neighbour's sheet, each neighbour without a fresh answer
+// is also asked what its own screen shows, and asked again while it does
+// not answer (spec "Phone link", Ask; [Asks]), and its marker says it in
 // those words. Nodes too close on the screen for a finger to choose share
 // one marker, which lists them.
 
@@ -365,16 +367,39 @@ class _MapScreenState extends State<MapScreen> {
   /// connection asks again.
   Object? _askedOn;
 
+  /// Of the status last seen, what moves when the table does: the link,
+  /// the counts of relays and of neighbours, and the node's place, which
+  /// the table carries too.
+  Object? _seenKey;
+
+  /// Ends the person's refresh once the burst it asked for has run.
+  Timer? _burst;
+
   @override
   void initState() {
     super.initState();
-    _seen = _s.statusSeen.listen((_) => _read());
+    _seenKey = _keyOf(_s.status);
+    _seen = _s.statusSeen.listen(_onStatus);
     _readGps();
+    _read();
+  }
+
+  Object? _keyOf(Status? s) => s == null
+      ? null
+      : (_s.link, s.relays, s.heard, s.address.lat, s.address.lon);
+
+  /// Reads the table again when the status says it changed, and at no
+  /// other status, as each read is several round trips of the link.
+  void _onStatus(Status s) {
+    final key = _keyOf(s);
+    if (key == _seenKey) return;
+    _seenKey = key;
     _read();
   }
 
   @override
   void dispose() {
+    _burst?.cancel();
     _seen?.cancel();
     // Asked only while a person looks.
     _s.stopAsking();
@@ -399,10 +424,26 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  Future<void> _refresh() {
-    _ask = true;
+  /// Has the node send a burst, then, once it has run and the answers are
+  /// in, reads the table and asks the neighbours on it; at once if the
+  /// node could not be asked for one. The reads between come with the
+  /// node's counts ([_onStatus]).
+  Future<void> _refresh() async {
+    if (_s.pinging) return;
     _readGps();
     if (_you != null) _showMe();
+    try {
+      if (!await _s.ping()) return;
+    } catch (e) {
+      _s.note('Ask: $e');
+      return _again();
+    }
+    _burst?.cancel();
+    _burst = Timer(Session.burstRuns, _again);
+  }
+
+  Future<void> _again() {
+    _ask = true;
     return _read();
   }
 
@@ -424,11 +465,20 @@ class _MapScreenState extends State<MapScreen> {
             icon: const Icon(Icons.person_pin_circle),
             onPressed: _showMe,
           ),
-          IconButton(
-            tooltip: tr.mapReadAgain,
-            icon: const Icon(Icons.refresh),
-            onPressed: _readable ? _refresh : null,
-          ),
+          _s.pinging
+              ? IconButton(
+                  tooltip: tr.mapLooking,
+                  icon: const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  onPressed: null,
+                )
+              : IconButton(
+                  tooltip: tr.mapReadAgain,
+                  icon: const Icon(Icons.refresh),
+                  onPressed: _readable ? _refresh : null,
+                ),
         ],
       ),
       body: SafeArea(top: false, child: _body(context)),

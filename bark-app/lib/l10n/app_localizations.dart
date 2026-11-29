@@ -2367,6 +2367,12 @@ abstract class AppLocalizations {
   /// **'Read again'**
   String get mapReadAgain;
 
+  /// The tooltip of the map's refresh button while the node asks the nodes in reach to answer, a few seconds.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for nearby nodes…'**
+  String get mapLooking;
+
   /// No description provided for @mapNotConnected.
   ///
   /// In en, this message translates to:

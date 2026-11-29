@@ -9,7 +9,8 @@
 // fetch as the spec's "Mailbox" says. Around it stand a few neighbours,
 // one of each link quality and of each kind a map draws apart, all but
 // one answering an ask with a status of their own, though a share of
-// asks is lost as on a loaded channel. It takes
+// asks is lost as on a loaded channel; the relays a test names answer its
+// burst, if it has a place. It takes
 // a firmware update as the node does, and comes back from its reboot
 // running the new version, which hears no one unless a test says so, so
 // that the app's warning of a node that hears no one can be seen. Public
@@ -998,9 +999,13 @@ class FakeNode implements NodeLink {
     ),
   );
 
+  /// How many times the table was read from its first slot.
+  int tableReads = 0;
+
   @override
   Future<void> setNeighboursFrom(int slot) => _answer(() {
     _neighboursFrom = slot & 0xff;
+    if (_neighboursFrom == 0) tableReads++;
   });
 
   /// A page as the node builds it; ages run on from those in the table
@@ -1442,6 +1447,37 @@ class FakeNode implements NodeLink {
     );
   });
 
+  /// How many bursts the app asked for.
+  int pings = 0;
+
+  /// The relays that answer a burst, each with how long after the app's
+  /// ask its answer is heard, within the burst's run of about 4 s; a test
+  /// may set it. Each joins the table, and Status's counts, as it is heard.
+  final List<(Duration, Neighbour)> answersToPing = [];
+
+  /// Begins a burst only with a place, as the node does; the write is
+  /// answered either way.
+  @override
+  Future<void> ping() => _answer(() {
+    pings++;
+    if (!fixed && _mapPoint == null) return;
+    for (final (after, n) in answersToPing) {
+      _after(after, () => _hear(n));
+    }
+  });
+
+  /// Takes `n` into the table, in the first free slot, and counts it.
+  void _hear(Neighbour n) {
+    if (neighbours.values.any((m) => hex(m.id) == hex(n.id))) return;
+    var slot = 0;
+    while (neighbours.containsKey(slot)) {
+      slot++;
+    }
+    neighbours[slot] = n;
+    _heard++;
+    _relays++;
+  }
+
   @override
   Stream<Status> get statusNotified => _pairedPhone.status.stream;
 
@@ -1742,6 +1778,8 @@ class FakeGuest implements NodeLink {
   Future<void> subscribeAsk() => _bonded();
   @override
   Future<void> ask(List<int> id) => _bonded();
+  @override
+  Future<void> ping() => _bonded();
   @override
   Future<void> setPhonesFrom(int slot) => _bonded();
   @override
