@@ -698,28 +698,20 @@ seen the packet ([the ACK](#the-ack)).
 5. Wait for the ACK on the home channel, timeout 100 ms. An ACK that takes
    the packet ends the hand-over: the neighbour has the message and is
    tried ([message records](#message-records)). An ACK that has seen it
-   ends it without a take: the neighbour is tried and the message chooses
-   its next hop at once.
+   ends it without a take ([the ACK](#the-ack)).
 6. On timeout: wait ([retry wait](#retry-wait)) and retry, up to 3
    attempts; an ACK that comes before the retry still answers. Then the
    hand-over has failed: count a failure against the neighbour and ban it
    ([bans](#bans)). The message keeps its place, untried at that
    neighbour, and is routed again with three fresh attempts
-   ([next hop](#next-hop)). While the neighbour ranks first, the message
-   waits for its ban and offers itself again; it goes elsewhere once the
-   neighbour is demoted ([neighbour table](#neighbour-table)) or has left
-   the table, and a forward whose failure leaves the neighbour demoted
-   counts it tried while queued here ([next hop](#next-hop)). A return
-   whose failed hand-over leaves its parent demoted or out of the table
-   is dropped ([return to parent](#return-to-parent)); the delivery queue keeps a
-   delivery whatever its hand-over does
-   ([delivery queue](#delivery-queue)). (Roadmap D89, D102, D106.)
+   ([next hop](#next-hop)). A return: [return to parent](#return-to-parent).
+   The delivery queue keeps a delivery whatever its hand-over does
+   ([delivery queue](#delivery-queue)). (Roadmap D34, D36, D89, D102,
+   D106.)
 
 **An attempt is a transmission.** A busy channel never moves a message to
-another neighbour, nor ends a return. What moves a message: a seen answer
-(step 5), a refusal ([bans](#bans)), its neighbour demoted or gone, or a
-better one come (step 6). A busy channel holds the message until it
-clears; the duty cycle cap does not bound that wait (roadmap D89, D96,
+another neighbour, nor ends a return: it holds the message until it
+clears, and the duty cycle cap does not bound that wait (roadmap D89, D96,
 D111).
 
 **Format.** A DATA goes in the newest format both speak: to a neighbour in
@@ -760,11 +752,9 @@ no copy of, and did not hand to the sender
 but its record. The sender acts as if the receiver had returned the
 message at once: the receiver is tried, the count it recorded is spent
 ([hop count](#hop-count)), and the message chooses its next hop at once.
-Nothing is banned, no failure is counted. A return answered seen is
-dropped ([return to parent](#return-to-parent)). A seen ACK is paid from
-the heartbeat reserve; a receiver that cannot afford it stays silent. A
-lost seen ACK costs a retry, answered seen again
-([receiving DATA](#receiving-data) case 3) (roadmap D89, D90).
+Nothing is banned, no failure is counted. A seen ACK is paid from the
+heartbeat reserve; a receiver that cannot afford it stays silent (roadmap
+D89, D90).
 
 **A take is final when the ACK has gone out.** The receiver decides on
 reception whether it takes or refuses, but acts on a packet it takes, into
@@ -782,17 +772,14 @@ packet the owed reply answers is answered by that reply (roadmap D29).
 #### Bans
 
 A neighbour that refuses a packet or fails a hand-over is **banned**: no
-forward or return goes to it until the ban ends. A message whose next hop
-it is waits for it, unless the neighbour refused that message
-([next hop](#next-hop)).
+forward or return goes to it until the ban ends ([next hop](#next-hop)).
 
 **A refusal bans for the wait it asks.** An ACK that refuses, answering
 the outstanding hand-over: no failure is counted, the neighbour is not
 tried, and its ban becomes the wait asked, in place of any ban it had. The
 message keeps its place in the send queue and is routed again with three
-fresh attempts: round the refuser while the ban lasts, to the next
-candidate at once, waiting for the ban only where no other is left
-(roadmap D110). A node's own application's message does the same, waiting
+fresh attempts, round the refuser ([next hop](#next-hop), Refusers;
+roadmap D110). A node's own application's message does the same, waiting
 longer where no other is left, as below (roadmap D115). A refused return
 goes on as a forward. A refused delivery waits the told wait and keeps the
 transmissions it has made.
@@ -834,9 +821,7 @@ place, rounded up to a code, places at least a ban apart. The wait told:
 failed hand-over in a row is 1.58 s doubled k − 1 times, up to 61 s; a
 longer ban the neighbour already has stands. An answer from the neighbour
 resets its failure count ([neighbour table](#neighbour-table); roadmap
-D42, D106). A failure does not count the neighbour as tried (roadmap D34,
-D36). The message waits for the neighbour until three silences in a row
-demote it ([hand-over](#hand-over) step 6; [bounds](#bounds)).
+D42, D106).
 
 **A node's own message doubles its wait too.** Where no other candidate is
 left, a node's own application's message waits after its k-th refusal in a
@@ -1212,13 +1197,9 @@ answers any copy that comes later as one that has arrived
 gives its own message back, no way, when it is returned to it, whatever
 other neighbours it hears.
 
-A message whose next hop is banned is neither returned nor dropped: it
-waits ([overload waits](#overload-waits)); a node's own application's
-message as in [bans](#bans). A return whose hand-over fails is routed again
-as any message, and is dropped once the failure leaves its parent demoted
-or out of the table ([hand-over](#hand-over) step 6). A parent that
-refuses the return has not failed, and a busy channel is no attempt
-([hand-over](#hand-over) step 2, roadmap D111).
+A return whose hand-over fails is routed again as any message, and is
+dropped once the failure leaves its parent demoted or out of the table
+([hand-over](#hand-over) step 6).
 
 #### Hop count
 
