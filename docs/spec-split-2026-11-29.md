@@ -1,0 +1,58 @@
+# The specification split: the plan and its record, 2026-11-29
+
+Phase 1 of `docs/good-order-2026-11-29.md`. No rule changes: every sentence that
+states what a node, a phone or a host must do keeps its meaning. The steps are
+written down here as they are done.
+
+## The change, as a list
+
+| thing | how it is | how it will be |
+|---|---|---|
+| the specification | one file, `docs/protocol.md`, 3 107 lines | three: `docs/protocol.md`, the radio; `docs/phone-link.md`, the phone; `docs/usb.md`, the host on USB |
+| what a node does that no other device depends on | in the specification and again in `bark-fw/README.md` | once, in `docs/node.md`, and the firmware's README refers to it |
+| a citation from code or another document | `spec "Heading"`, checked against one file | the same words, checked against the three files together, whose headings are unique across them |
+| a link between two of the files | none: all links are inside one file | `[text](phone-link.md#heading)`, checked |
+| the app's citations in Dart | not checked | checked like the rest |
+
+### Where each section goes
+
+**`docs/protocol.md`, the radio: what two nodes must agree on.** Summary; Hardware;
+Nodes; Regulatory limits; Physical layer; Channel plan; Home channel selection;
+Position; Heartbeat; Neighbours; Forwarding; Sleepy nodes; Updates over the mesh, as
+far as frames and what a node answers; Capacity and sizing; What the protocol omits;
+Packet formats; Open items; Sources.
+
+**`docs/phone-link.md`, the phone: what a node and a phone must agree on, and what
+two phones must.** Phone link with all its parts; the payload; Mailbox. The three are
+one state machine around a phone's record, so they stay together.
+
+**`docs/usb.md`, the host: what a node shows a computer on its USB port.** The
+serial port and its line format; the reset into the bootloader at 1 200 baud; the
+bootloader's drive and the UF2 it takes; the bench build's and the console's
+commands by reference. Today this is in `bark-fw/README.md` alone.
+
+**`docs/node.md`, the node's own business.** Screen and buttons; the battery's
+calibration, curve and time left; when a relay's GPS runs; how an image is packed,
+when a node installs it and what it carries across; stored state and its pages; the
+Rust stack and RAM. Nothing here binds another device: a node that did these
+differently would still interoperate.
+
+### What stays as it is in this phase
+
+The wording inside a moved section, but for its links. Saying each thing once, the
+three faults and the words with two senses are the steps after the move, each its
+own commit, so that the move can be checked as a move.
+
+## The steps
+
+1. This list. Done 2026-11-29.
+2. The citation test reads every specification file, links between them, and Dart.
+3. The move: sections cut and pasted whole, links mended, nothing reworded. Checked
+   by comparing the sorted paragraphs before and after: the same set, but for links.
+4. What is not protocol moves to `docs/node.md`; the README's copies become
+   references.
+5. `docs/usb.md` is written from the README's sections.
+6. Each thing once: the repetitions and the arguing go, section by section.
+7. The three faults mended; the words with two senses given one.
+8. Agents review the result, one set to break it and one to edit it hard, apart.
+9. The simulations are not run: no code changes. CI's checks are.
