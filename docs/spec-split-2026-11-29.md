@@ -64,8 +64,9 @@ own commit, so that the move can be checked as a move.
 6. Each thing once: the repetitions and the arguing go, section by section.
 7. The three faults mended; the words with two senses given one. The faults, done
    2026-11-29: a sleepy node's days on a cell are given once, in `node.md`, from the
-   measured 767 mAh; a return is dropped once its hand-over has failed and its parent
-   is not in the table, as the code does; the duty-cycled receive's cycle says which
+   measured 767 mAh; a return to a parent no longer in the table is sent, on the
+   channel in the record, and dropped only once its hand-over has failed, as the code
+   does; the duty-cycled receive's cycle says which
    beat period it was derived for and that no node has it, with open item O26, since
    deriving it again changes what is sent. The words, done 2026-11-29:
    "anchorless" alone is the heartbeat's flag, and the way a sleepy node works with

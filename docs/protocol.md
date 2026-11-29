@@ -1211,8 +1211,8 @@ other neighbours it hears.
 A message whose next hop is banned is neither returned nor dropped: it
 waits ([overload waits](#overload-waits)); a node's own application's
 message as in [bans](#bans). A return whose hand-over fails is routed again
-as any message while its parent is in the table, and is dropped once the
-parent is not ([hand-over](#hand-over) step 6). A parent that
+as any message, and is dropped once the failure leaves its parent demoted
+or out of the table ([hand-over](#hand-over) step 6). A parent that
 refuses the return has not failed, and a busy channel is no attempt
 ([hand-over](#hand-over) step 2, roadmap D111).
 
@@ -1279,8 +1279,9 @@ A message ends only:
 - when its search runs out of neighbours and comes back to its origin,
   which gives it back to its application
   ([return to parent](#return-to-parent));
-- when a return's parent is demoted or gone ([hand-over](#hand-over)
-  step 6), or answers it seen ([the ACK](#the-ack));
+- when a return's hand-over fails and leaves its parent demoted or out of
+  the table ([return to parent](#return-to-parent)), or its parent answers
+  it seen ([the ACK](#the-ack));
 - when it is given back to its application, busy or for no neighbour
   ([addresses](#addresses));
 - when a return to a sleepy parent finds no place, no holder or no window
