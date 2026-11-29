@@ -71,10 +71,13 @@ first, and a paired one their name too, so the node hands them their mail.
 - `ask <id> <neighbour>`: asks the neighbour for its status through the
   node, three times at most, as the app does, and prints its answer,
   `gps_cn0` and its age among it, as `status` prints them.
-- `scan <id>`: asks who is in reach of the node, as the app's reload of
+- `ping <id>`: asks who is in reach of the node, as the app's reload of
   the map does: the node sends a burst of heartbeats, which the relays in
-  reach answer (protocol.md, "Heartbeat"). Four seconds later, when the
-  answers are in, it prints the node's neighbours as `neighbours` does.
+  reach answer (protocol.md, "Heartbeat"). It prints the node's
+  neighbours as `neighbours` does, as the table stands about 4 s after
+  the ask, when the answers are in. A node with no place, one already
+  bursting or one turning sleepy begins no burst, and the table is then
+  as it was.
 - `clock <id>`: the node's time, its UTC offset and where its time came
   from. Every command here gives the node this computer's time first,
   as the app does at every connection.

@@ -42,10 +42,10 @@ const CONNECT_TRIES: usize = 2;
 const ASK_WAIT: Duration = Duration::from_secs(2);
 const ASK_ROUNDS: usize = 3;
 
-/// How long a scan waits after its write before it reads the neighbours:
+/// How long a ping waits after its write before it reads the neighbours:
 /// a burst on a clear band and the time after its last heartbeat until
 /// every answer is in, 247 + 3 734.2 ms (spec "Heartbeat").
-pub const SCAN_WAIT: Duration = Duration::from_micros(
+pub const PING_WAIT: Duration = Duration::from_micros(
     bark_proto::node::BURST_CLEAR.as_micros()
         + bark_proto::node::burst_tail(&bark_proto::Config::DEFAULT).as_micros(),
 );
@@ -545,7 +545,7 @@ pub fn neighbour<L: Link>(l: &mut L, sel: &Select) -> Result<NodeId> {
 /// Asks who is in reach of the node (spec "The neighbour map", Ask): it
 /// bursts, and the relays in reach answer it; the neighbour table `wait`
 /// after the write.
-pub fn scan_node<L: Link>(l: &mut L, wait: Duration) -> Result<(Header, Vec<Neighbour>)> {
+pub fn ping<L: Link>(l: &mut L, wait: Duration) -> Result<(Header, Vec<Neighbour>)> {
     l.write(Char::Ask, Ask::Scan.encode())?;
     std::thread::sleep(wait);
     neighbours(l)
@@ -1177,14 +1177,14 @@ mod tests {
         let e = ask(&mut l, id(0xbb00_0000_0001)).unwrap_err();
         assert!(e.to_string().contains("did not answer"), "{e}");
         assert_eq!(radio.nodes[0].borrow().bursts, 0);
-        let (_, list) = scan_node(&mut l, Duration::ZERO).unwrap();
+        let (_, list) = ping(&mut l, Duration::ZERO).unwrap();
         assert_eq!(list.len(), 30);
         assert_eq!(radio.nodes[0].borrow().bursts, 1);
     }
 
     #[test]
-    fn a_scan_waits_for_the_answers_of_a_burst() {
-        assert_eq!(SCAN_WAIT, Duration::from_micros(3_981_200));
+    fn a_ping_waits_for_the_answers_of_a_burst() {
+        assert_eq!(PING_WAIT, Duration::from_micros(3_981_200));
     }
 
     /// A record changes only with the code the node shows: a home is
