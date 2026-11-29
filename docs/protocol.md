@@ -151,9 +151,13 @@ duty-cycled: a sleepy node outside its windows
 ([sleepy nodes alone](#sleepy-nodes-alone)). The long preamble goes only
 on:
 
-- DATA to a sleepy node outside its window;
-- the beats of a node without an anchor, and a relay's answers to them;
-- a sleepy node's beats to its neighbours in anchorless mode.
+- DATA and status frames ([neighbour status](#neighbour-status)) to a
+  sleepy node outside its window, and to a node in anchorless mode at any
+  time;
+- the beats of a node in anchorless mode, and a relay's answers to them;
+- a sleepy node's beats to its neighbours in anchorless mode;
+- a return that a node in anchorless mode sends to a parent no longer in
+  its table ([return to parent](#return-to-parent)).
 
 The SX1262 receives duty-cycled itself (datasheet §13.1.7,
 SetRxDutyCycle): receive for `rx`, about 1 ms to save and restore state,
@@ -356,9 +360,8 @@ time.
 ## Heartbeat
 
 Every node heartbeats. This section is a relay's where it does not say
-otherwise; a sleepy node's heartbeats are rarer ([beats](#beats)), and in
-anchorless mode they carry the long preamble
-([sleepy nodes alone](#sleepy-nodes-alone)).
+otherwise; a sleepy node's heartbeats are rarer ([beats](#beats),
+[sleepy nodes alone](#sleepy-nodes-alone)).
 
 A heartbeat ([packet formats](#packet-formats)): the packet's kind, the
 node's home channel, the newest format it speaks, its flags, its ID
