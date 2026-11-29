@@ -447,14 +447,14 @@ gone the node sends nothing else but ACKs, answers to asks
 ([neighbour status](#neighbour-status)) and a heartbeat whose slot comes, and between the checks of one
 that waits it listens on its home channel.
 
-**Answers.** A relay past its first rotation, neither carried nor leaving
+**Answers.** A relay, neither carried nor leaving
 ([packet formats](#packet-formats)), answers a heartbeat with one of its
 own, without an update's section, on the channel that heartbeat names:
 
 | heartbeat heard | answer |
 |---|---|
 | with the ping flag | ordinary preamble, at a random time from 247 ms, a burst on a clear band, to 2 847 ms, 13 backoffs of 200 ms more, after it; one such answer a heartbeat interval at most, and only if the bucket keeps the reply reserve after it ([duty cycle cap](#duty-cycle-cap)). A relay owes one such answer at a time: of the pings it has heard, the one whose answer is due first |
-| with the anchorless flag and without ping | long preamble, at a random time within 200 ms of it and again 60 s later, for two of the node's beat periods ([sleepy nodes alone](#sleepy-nodes-alone)) |
+| with the anchorless flag and without ping | once the relay is past its first rotation ([channel at boot](#channel-at-boot)): long preamble, at a random time within 200 ms of it and again 60 s later, for two of the node's beat periods ([sleepy nodes alone](#sleepy-nodes-alone)) |
 
 A burst **runs** from its first heartbeat to 3 734.2 ms after its last:
 2 847 ms, an answer's lateness 872.8 ms and its airtime 14.4 ms. While it
