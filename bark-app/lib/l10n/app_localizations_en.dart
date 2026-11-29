@@ -946,6 +946,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String sessionConfirmLate(String error) {
+    return 'The node did not confirm a message in time: $error';
+  }
+
+  @override
   String sessionConfirmRefused(String error) {
     return 'The node refused the inbox confirmation: $error';
   }

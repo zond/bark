@@ -18,6 +18,7 @@ import 'fake_node.dart';
 
 import 'package:bark_app/link.dart';
 import 'package:bark_app/node_link.dart';
+import 'package:bark_app/session.dart' show confirmTries;
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium.dart';
@@ -438,8 +439,9 @@ void main() {
   });
 
   test('a guest is told nothing of a fault reading its inbox, the link '
-      'staying up after it: a read that fails, a keep that fails, a 0x13 '
-      'to a later confirmation; the paired phone is told', () {
+      'staying up after it: a read that fails, a keep that fails, the same '
+      'message read again after its confirmation was answered 0x13; the '
+      'paired phone is told', () {
     run((async, paired, guest, node) {
       node.deliver(payloadFor(tagOf(guest), 1));
       node.deliver(payloadFor(tagOf(guest), 2));
@@ -480,6 +482,94 @@ void main() {
       node.deliver(payloadFor(tagOf(paired), 3));
       async.flushMicrotasks();
       expect(paired.session.notice?.text, contains('refused the inbox'));
+    });
+  });
+
+  test('a 0x13 to a later confirmation, as when another phone of the '
+      'person confirmed the message first: read on, the rest read in the '
+      'same drain, nothing told', () {
+    run((async, paired, guest, node) {
+      for (var n = 1; n <= 3; n++) {
+        node.deliver(payloadFor(tagOf(guest), n));
+      }
+      node.confirmedFirst = true;
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(readOf(guest, node), [1, 2, 3]);
+      expect(got(guest), [1, 2, 3]);
+      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.notice, isNull);
+
+      final before = paired.session.received.length;
+      node.deliver(payloadFor(tagOf(paired), 4));
+      node.deliver(payloadFor(tagOf(paired), 5));
+      node.confirmedFirst = true;
+      node.deliver(payloadFor(tagOf(paired), 6));
+      async.flushMicrotasks();
+      expect(paired.session.received.skip(before).map((r) => r.payload[2]), [
+        4,
+        5,
+        6,
+      ]);
+      expect(paired.session.inFlight, isFalse);
+      expect(paired.session.notice, isNull);
+    });
+  });
+
+  test('a confirmation answered 0x0E once or twice: read and confirmed '
+      'again, the rest read in the same drain, nothing shown twice, '
+      'nothing told', () {
+    run((async, paired, guest, node) {
+      for (final times in [1, 2]) {
+        final before = paired.session.received.length;
+        node.slowConfirms = times;
+        node.deliver(payloadFor(tagOf(paired), 10 + times));
+        node.deliver(payloadFor(tagOf(paired), 20 + times));
+        async.flushMicrotasks();
+        expect(paired.session.received.skip(before).map((r) => r.payload[2]), [
+          10 + times,
+          20 + times,
+        ]);
+        expect(paired.session.notice, isNull);
+      }
+      expect(paired.session.status?.inbox, 0);
+      for (var n = 1; n <= 2; n++) {
+        node.deliver(payloadFor(tagOf(guest), n));
+      }
+      node.slowConfirms = 2;
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(readOf(guest, node), [1, 1, 1, 2]);
+      expect(got(guest), [1, 2]);
+      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.notice, isNull);
+    });
+  });
+
+  test('a confirmation answered 0x0E every time: the drain stops after '
+      '$confirmTries tries; the paired phone is told the node did not '
+      'confirm in time, a guest is told nothing', () {
+    run((async, paired, guest, node) {
+      node.alwaysSlow = true;
+      node.deliver(payloadFor(tagOf(guest), 1));
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(readOf(guest, node), List.filled(confirmTries, 1));
+      expect(got(guest), [1]);
+      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.notice, isNull);
+      expect(
+        logOf(guest),
+        contains(startsWith('The node did not confirm a message in time')),
+      );
+
+      node.deliver(payloadFor(tagOf(paired), 2));
+      async.flushMicrotasks();
+      expect(paired.session.received.last.payload[2], 2);
+      expect(
+        paired.session.notice?.text,
+        startsWith('The node did not confirm a message in time'),
+      );
     });
   });
 

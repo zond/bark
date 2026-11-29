@@ -959,6 +959,11 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
+  String sessionConfirmLate(String error) {
+    return 'Noden bekräftade inte ett meddelande i tid: $error';
+  }
+
+  @override
   String sessionConfirmRefused(String error) {
     return 'Noden avvisade bekräftelsen av inkorgen: $error';
   }
