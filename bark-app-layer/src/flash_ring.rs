@@ -15,10 +15,15 @@ use crate::mailbox::{Ring, SLOTS_PER_PAGE, SLOT_LEN};
 /// alike.
 pub const PAGE_LEN: u32 = 4096;
 
-/// Ops queued at most. A step of the node queues at most four (a message's
-/// erase and write, a confirmation's mark and a reply's), and the driver
-/// drains them before the next step, so six is room.
+/// Ops queued at most. A step of the node queues at most three (a
+/// message's erase and write, and a reply's mark), and the driver drains
+/// them before the next step; a phone's confirmation queues its marks
+/// only while more than those three are free ([`Ring::has_room`]), so six
+/// is room.
 pub const OPS: usize = 6;
+
+/// Ops a step of the node queues at most (see [`OPS`]).
+const STEP_OPS: usize = 3;
 
 /// A region's flash, read when asked; offsets from its start.
 pub trait Region {
@@ -147,12 +152,10 @@ impl<R: Region> Ring for FlashRing<R> {
         self.queued_over(at, out);
     }
 
-    fn read_byte(&self, slot: u32, at: usize) -> u8 {
+    fn read_at(&self, slot: u32, at: usize, out: &mut [u8]) {
         let at = Self::slot_offset(slot) + at as u32;
-        let mut b = [0u8; 1];
-        self.ring.read(at, &mut b);
-        self.queued_over(at, &mut b);
-        b[0]
+        self.ring.read(at, out);
+        self.queued_over(at, out);
     }
 
     fn write(&mut self, slot: u32, bytes: &[u8; SLOT_LEN]) {
@@ -177,6 +180,10 @@ impl<R: Region> Ring for FlashRing<R> {
         self.push(Op::Erase {
             offset: PAGE_LEN * page,
         });
+    }
+
+    fn has_room(&self) -> bool {
+        self.ops.iter().filter(|o| o.is_none()).count() > STEP_OPS
     }
 
     fn written(&self, slot: u32) -> bool {
