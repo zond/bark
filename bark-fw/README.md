@@ -1371,16 +1371,26 @@ served by a task of its own (`slot`), so that its future lies in static
 storage and the stack holds one poll at a time; one slot advertises at a
 time. A guest's link ends 30 s after it began, and a second guest's as
 soon as it writes Recipient while one is up. Node, Status, Send, Inbox,
-Given back, Recipient and Guest have no permission in the attribute
+Given back and Recipient have no permission in the attribute
 table, as the host cannot tell a public node from another, and
 `allowed` refuses them on a link that is no record's while the node is
 not public, as the host refused them before. The node's loop puts every
 message for its application into the ring (`src/node.rs`, `Placing`)
-and confirms it to the core once it is written; each paired phone's
-Inbox reads its own person's from it, and a guest's read of Inbox asks
-the node for the oldest item after the number it wrote to Guest
-(`for_tag`). Whose turn it is at the one message the node holds, and so
-whose Ready is set, is `bark_link::turn::Turn`, which `src/ble.rs` tells
+and confirms it to the core once it is written. Every phone reads and
+confirms its own from it the same way, by its recipient tag, from its
+place: a paired phone's the last its record says it confirmed, a guest's
+kept for its link alone, before the oldest item as the link begins
+(`Reader` in `src/ble.rs`). A read gives the oldest of the phone's items
+after its place, a paired phone's kept found as its count is, a guest's
+looked for; a write of an ID is looked for among them, oldest first, and
+found confirms it and those before it: a paired phone's bits of them are
+cleared and its record's last confirmed moves, through the node's loop,
+which publishes its count before the write is answered; a guest's place
+moves, and nothing else. An ID not found is answered 0x13. Both looks go
+a slot at a time in the link's task (`src/mailbox.rs`, `find`, `clear`;
+Work beside the radio, below), and the log says `ble: confirm id=...
+record=Some(0) item=Some(12)`, the item confirmed or `None`. Whose turn
+it is at the one message the node holds, and so whose Ready is set, is `bark_link::turn::Turn`, which `src/ble.rs` tells
 of each link and each Send out of turn, an ask (spec "Phone link",
 Sending). Each message the node hands the core carries a tag naming its
 sender, a record's phone, the guest's link, the mailbox, the message
@@ -1454,9 +1464,8 @@ Every node keeps every message for its application in a ring on the
 external flash, 64 sectors of 16 slots of 256 bytes, the oldest sector
 erased when the ring is full (spec "Mailbox", "Phone link",
 Receiving; `bark-image/src/layout.rs`; `bark_app_layer::mailbox`,
-`flash_ring`, `src/mailbox.rs`). Each paired phone's Inbox reads its
-own person's from the ring, by the tag its record keeps, after the last
-it confirmed; a guest reads its own by tag after the number it keeps. A
+`flash_ring`, `src/mailbox.rs`). Each phone's Inbox reads its own from
+the ring, by its tag, after its place (Phone link, above). A
 slot's mark is a byte, a bit for each of the eight records, written set
 for the records whose tag the item carries when a reply can carry it; a
 fetch that opens under one record's mailbox key is answered with a
@@ -1465,7 +1474,10 @@ again, through the core's one application send
 slot, the phone's own message first (`src/node.rs`, `LinkApp::take`),
 the rounds of several records in turn. An item sent to a record, or
 confirmed by its phone, has that record's bit cleared, a program of
-one byte without an erase; it stays in the ring. A record claims
+one byte without an erase; it stays in the ring. A phone that confirms
+an item past others of its own has their bits cleared too, a mark at a
+time, each queued only while the queue keeps room for what a step of the
+node queues (`flash_ring::OPS`), so that none is lost. A record claims
 nothing from before it was made. The keys and what each record has read
 and fetched are kept with the records (Phone link, above). A fetch's
 command, the owner's, runs on the records as the fetch is taken, the
@@ -1474,8 +1486,8 @@ which waits, as every first reply does, for the records to be on flash
 (`src/phones.rs` `fetched`, `bark_app_layer::command`; spec "Mailbox",
 The owner's commands).
 
-The mailbox reads a slot when asked, about a millisecond on the
-external flash's bus, and never waits on a write: its writes and erases
+The mailbox reads a slot when asked, 2.1 ms on the external flash's
+bus, and never waits on a write: its writes and erases
 are queued and done by a task of their own, on the external flash with
 the executor free while the chip erases (10 ms) or programs a slot, in
 16 parts of 16 bytes (Work beside the radio, below). A read that meets
@@ -1628,8 +1640,9 @@ worked out from the bus and the datasheets):
 | the end of the running image's hash at boot (`update/mesh.rs`, `finish`): the last block, the table's own entry, the firmware's hash | some ten blocks of SHA-256, up to 2.7 ms, worked out | once a boot |
 | the GPS's line on a first fix whose satellites give no C/N0 | about 0.3 ms, worked out | once a search, only on a sky that gives none |
 | the MPSL's interrupt (RTC0) | 10.6 ms, measured, once as a board finished its image | most likely an erase part of the internal flash (below) |
-| the mailbox's reads (`mailbox.rs`, `Ring::read`), from the phone link's task, `home_now` | 4 ms for an item, up to 63 ms after a page erase; a read during a write waits it out, up to 12 ms | the ring reads blocking through `bark-app-layer`; parts there are a larger change |
+| the mailbox's reads (`mailbox.rs`, `Ring::read`), from the phone link's task, `home_now` and a paired phone's Inbox | 2.1 ms for an item, up to 63 ms after a page erase; a read during a write waits it out, up to 12 ms | the ring reads blocking through `bark-app-layer`; parts there are a larger change |
 | the same reads from the radio's own task between its steps | as above | they delay its next step, not its reading inside a CAD |
+| a phone's look through the ring for its next item or an ID it confirms (`mailbox.rs`, `find`, `clear`), from the phone link's task | a slot a step, at most a tag byte and an ID's four bytes, or a mark and a number's three: 158 µs (`bark_image::ext_flash::read_us`), within the bound; the slot found checked whole, 2.1 ms, as the mailbox's reads above | each slot is a step of its own; a guest's first write looks through up to the 1 024 slots once a link, some 160 ms of the bus in 1 024 steps |
 | the MPSL's flash timeslots for the internal flash (`store.rs`) | 41 µs a word written, 328 µs a record; an erase in nine parts of 10 ms, a length fixed in `nrf_mpsl::Flash` | the processor stops while the internal flash writes, inside the MPSL's interrupt: no task can shorten it, and it can make a reading inside a CAD late |
 | the phone link's pairing, P-256 in software | tens of ms | once a pairing |
 | the core's `handle` on a relay whose send queue and neighbour table are full and every neighbour banned: every queued message routed over every live neighbour, at each event while no hand-over is under way and nothing may go | 48 µs on the host with 39 + 64 queued and 64 neighbours, so some 24 ms here, where a call takes about 500 times as long; 6 µs, some 3 ms, with 3 neighbours. A received DATA takes at most 2.9 µs, some 1.5 ms, and the choice when one may go 1.5 µs, some 0.75 ms (2026-11-17, roadmap D231, `bark-proto/src/node/relay/handle_time.rs`) | to know that none may go, the choice routes every message; nothing kept yet says it without routing |
