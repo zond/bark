@@ -128,7 +128,7 @@ and its characteristics in the order of this table:
 | Node | `28bc0002-…` | read | version(1) oldest(1) id(6) image(4) room(1) | 13 |
 | Status | `28bc0003-…` | read, notify | flags(1) address(7) battery(2) relays(1) heard(1) boot_left(2) installing(2) inbox(1) phones(1) gps(1) gps_age(1) | 20 |
 | Send | `28bc0004-…` | write | dst_pos(7) dst_id(6) payload(0–224) | 13–237 |
-| Inbox | `28bc0005-…` | read | msg_id(4) payload(0–224), empty when none; a guest's: number(3) msg_id(4) payload(0–224) | 0, 4–228, 7–231 |
+| Inbox | `28bc0005-…` | read | msg_id(4) payload(0–224), empty when none | 0, 4–228 |
 | | | write | msg_id(4) | 4 |
 | Given back | `28bc0006-…` | read, notify | msg_id(4) wait(2) why(1), empty when none | 0, 7 |
 | Map point | `28bc0007-…` | write | 0 to clear; 1 then position(7) to set | 1, 8 |
@@ -144,7 +144,6 @@ and its characteristics in the order of this table:
 | Recipient | `28bc000d-…` | write | tag(1) version(1) oldest(1) name(0–32) | 3–35 |
 | Public | `28bc000e-…` | read | public(1) | 1 |
 | | | write | 0 private, 1 public, 2 unpair | 1 |
-| Guest | `28bc000f-…` | write | number(3) | 3 |
 | Ask | `28bc0010-…` | write | id(6) to ask that neighbour; empty to begin a burst | 0, 6 |
 | | | read, notify | id(6) status(18), empty when none | 0, 24 |
 | Phones | `28bc0011-…` | write | 0 then slot(1) to read from; 1 for a code; 2 then number(2) what(1) code(3) to remove | 2, 1, 7 |
@@ -269,8 +268,16 @@ has none.
 
 Inbox reads the oldest of the phone's messages after the last it
 confirmed, with the message ID it arrived with, as stored. The app writes
-the ID back, which confirms it; a write of another ID is answered 0x13
-([public nodes](#public-nodes), [mailbox](#mailbox); roadmap D168).
+an ID back, which confirms that message and every one of the phone's
+before it; an ID that is none of the phone's messages after the last it
+confirmed is answered 0x13
+([mailbox](#mailbox); roadmap D168).
+
+The node keeps a paired phone's place in its record ([pairing](#pairing)),
+and a guest's for its link only ([public nodes](#public-nodes)): a guest
+starts before the oldest message the ring holds, and its app first writes
+the ID of the last message it took from this node, if it has one. The node
+looks for a written ID among the phone's messages from the newest back.
 
 ### Settings
 
@@ -406,8 +413,9 @@ An app and a node serve each other when each side's version is at least
 the other's oldest. When they do not, the node answers Recipient's write
 with the ATT error 0x82, incompatible, and ends the link, and the app
 tells the person which side to update (roadmap D177). This specification
-is link version 1, and each side's oldest is its own version (roadmap
-D188).
+is link version 2, and each side's oldest is its own version (roadmap
+D188). The UUID `28bc000f-…`, a characteristic of version 1, is not used
+again.
 
 A later version may add characteristics and append fields to the values
 the node writes: Node, Status, Given back, Clock, Home, Update, Ask, and
@@ -450,7 +458,7 @@ On a public node:
 - *The advertisement* holds, in place of the service's UUID, the public
   node's, `28bc1001-a1b8-4893-9537-2ee3559d7644`, which no attribute has.
   The scan response is the same.
-- *Node, Status, Send, Inbox, Given back, Recipient and Guest* take any
+- *Node, Status, Send, Inbox, Given back and Recipient* take any
   link, encrypted or not, and so do the subscriptions to Status and Given
   back. Map point, Clock, Home, Neighbours, Update, Image, Public, Ask and
   Phones stay the paired phones'.
@@ -463,12 +471,9 @@ On a public node:
   closed at once. Made private, the node closes the guest's link.
 - *A guest's messages* are those in the ring with its tag, whatever their
   marks say ([mailbox](#mailbox), The ring), a record's tag or not; a
-  guest's reading clears no bit. A guest writes to Guest the number of the
-  last item it took, 0 at first; an Inbox read gives the oldest item after
-  it with the guest's tag: its number, the message ID it arrived with and
-  the payload, or nothing. A number above the newest item's counts as 0.
-  The guest keeps the number, per node; a write to Inbox on its link is
-  answered 0x13.
+  guest's reading clears no bit. It reads and confirms them as a paired
+  phone does ([receiving](#receiving)), and its app keeps, for each node,
+  the ID of the last it took.
 
 ### Phones
 
