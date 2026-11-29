@@ -1967,3 +1967,38 @@ fn a_sleeping_node_keeps_its_anchor_through_its_bursts() {
         "{late:?}"
     );
 }
+
+/// A sleeping node's beat that falls due while it watches for its anchor's
+/// heartbeat goes when the watch has closed, never inside it: over hours of
+/// beats and watches, on seeds where some fell due in one, no beat starts
+/// in a watch (spec "Beats", "Relay choice").
+#[test]
+fn a_beat_waits_for_the_watch() {
+    for seed in [151, 153, 155, 157] {
+        let (r, s) = (0, 1);
+        let mut h = Harness::powered(vec![node(0.0, false, seed), node(50.0, true, seed + 1)]);
+        h.link(r, s);
+        h.run_until(at(1000), |_| false);
+        assert!(h.nodes[s].core.anchor().is_some(), "seed {seed}");
+        h.run_until(at(1000 + 8 * 3600), |_| false);
+        // Each watch from when it opened to when it heard the heartbeat or
+        // closed without.
+        let watched: Vec<(Instant, Instant)> = h.nodes[s]
+            .traces
+            .iter()
+            .filter_map(|(t, x)| match x {
+                Trace::AnchorWatch { listened, .. } => Some((*t - *listened, *t)),
+                _ => None,
+            })
+            .collect();
+        assert!(watched.len() > 100, "seed {seed}");
+        let sent = beats(&h, s);
+        for (from, to) in &watched {
+            let inside: Vec<_> = sent.iter().filter(|b| b.0 >= *from && b.0 < *to).collect();
+            assert!(
+                inside.is_empty(),
+                "seed {seed}: {inside:?} in {from:?}..{to:?}"
+            );
+        }
+    }
+}

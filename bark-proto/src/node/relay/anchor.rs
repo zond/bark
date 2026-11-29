@@ -133,9 +133,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             && self.listen.choosing.is_none()
             && self.listen.rescan_ends.is_none()
             && self.radio_free()
-            && !self
-                .watch()
-                .is_some_and(|(from, to)| now >= from && now < to)
+            && self.watching(now).is_none()
     }
 
     /// When a sleepy node next needs its radio of its own accord: its
@@ -157,6 +155,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             at - drift.mul(3),
             at + drift + heartbeat_lag(&self.config) + airtime,
         ))
+    }
+
+    /// The watch for the anchor's heartbeat, if it is open at `now`.
+    pub(super) fn watching(&self, now: Instant) -> Option<(Instant, Instant)> {
+        self.watch().filter(|&(from, to)| now >= from && now < to)
     }
 
     /// Follow the anchor's heartbeat, expected a rotation after the last;

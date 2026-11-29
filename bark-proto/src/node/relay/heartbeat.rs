@@ -717,6 +717,20 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 return false;
             }
         }
+        let beat = matches!(
+            self.radio.beacon.current,
+            Some((_, Beat::Sleepy | Beat::Reach))
+        );
+        if let Some((_, to)) = self.watching(now).filter(|_| beat) {
+            // A beat due, or waiting for its channel, while the node
+            // watches for its anchor's heartbeat goes when the watch has
+            // closed (spec "Beats").
+            let b = &mut self.radio.beacon;
+            b.current = None;
+            b.busy_checks = 0;
+            b.next_at = b.next_at.max(to);
+            return false;
+        }
         let f = self.heartbeat_frame_at(now);
         let airtime = mac::airtime(&f);
         let ping_answer = matches!(self.radio.beacon.current, Some((_, Beat::PingAnswer(_))));
