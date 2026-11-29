@@ -285,6 +285,9 @@ pub enum Request {
     /// Ask this neighbour for its status (`AppCommand::Ask`); its answer
     /// comes back to [`App::message`] as `AppEvent::Status`.
     Ask(NodeId),
+    /// Ask who is in reach: begin a burst, which the relays in reach
+    /// answer (`AppCommand::Scan`).
+    Scan,
     /// A person at the node forces the other role
     /// (`AppCommand::ForceRole`).
     ForceRole,
@@ -921,6 +924,7 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
                     self.deliver(Event::App(AppCommand::Ask { neighbour }))
                         .await?
                 }
+                Request::Scan => self.deliver(Event::App(AppCommand::Scan)).await?,
                 Request::ForceRole => self.deliver(Event::App(AppCommand::ForceRole)).await?,
                 Request::Drain(on) => self.deliver(Event::App(AppCommand::Drain(on))).await?,
             }

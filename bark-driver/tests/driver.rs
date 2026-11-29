@@ -1911,9 +1911,9 @@ fn an_update_goes_between_the_core_and_the_application() {
     );
 }
 
-/// The application's ask reaches the core as a command, and a
-/// neighbour's status the core hands reaches the application
-/// (`docs/core-interface.md`, "Application").
+/// The application's ask, of a neighbour or of who is in reach, reaches
+/// the core as a command, and a neighbour's status the core hands reaches
+/// the application (`docs/core-interface.md`, "Application").
 #[test]
 fn a_status_goes_between_the_core_and_the_application() {
     let world = World::default();
@@ -1933,13 +1933,20 @@ fn a_status_goes_between_the_core_and_the_application() {
     run_until(&mut d, &world, at_ms(100));
     assert_eq!(d.app().messages, [told]);
     d.app_mut().push_request(Request::Ask(neighbour));
+    d.app_mut().push_request(Request::Scan);
     step(&mut d, &world);
     let asked: Vec<&str> = seen(&d)
         .into_iter()
         .map(|(_, s)| s)
         .filter(|s| s.starts_with("App"))
         .collect();
-    assert_eq!(asked, [format!("App(Ask {{ neighbour: {neighbour:?} }})")]);
+    assert_eq!(
+        asked,
+        [
+            format!("App(Ask {{ neighbour: {neighbour:?} }})"),
+            "App(Scan)".into()
+        ]
+    );
 }
 
 /// A piece frame goes with the bytes the application wrote into it; one

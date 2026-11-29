@@ -420,7 +420,8 @@ section also tells as the version run, and the battery, the last
 `AppCommand::Battery` reading, which the core keeps. `Status::gathering` is the
 image the core gathers, its version and blocks, the blocks held from the first and the
 pieces of the next, all zero when none (roadmap D158). `bark-driver` takes the
-application's ask as `Request::Ask` and hands the answer to `App::message`.
+application's ask as `Request::Ask`, and its scan as `Request::Scan`, and hands the
+answer to `App::message`.
 
 `AppEvent::Boot { relays, ends }` tells the application how the node's first rotation goes
 (spec "Channel at boot", "Phone link"): at boot, with no relay known and when the rotation
