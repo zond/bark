@@ -163,8 +163,7 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   comes by itself", through Inbox: paired there, or as a guest there, as
   after a restore or an unpairing, at each errand, as a node gives a
   guest every item of its ring with the guest's tag, those its own
-  record keeps for it among them (`bark-app-layer` `mailbox.rs`,
-  `for_tag`).
+  record keeps for it among them (spec "Phone link", Public nodes).
   A contact who gave the person a home (A home given, below) shows as a
   card, "Ann gave you a home at ID …", with an info button, **Not now**,
   which drops it, and **Use it**.
@@ -597,9 +596,9 @@ update the firmware, and Settings and the map hide those: Android may
 start a pairing by itself when the node refuses a read for want of the
 bond. On every connection, a paired phone's or a guest's, the app first
 writes the person's recipient tag
-at that node to Recipient. A public node keeps every message that is
-not its paired phones' in its ring, with the tag it carries, whether or not
-its guest is there, until the ring wraps; it keeps nothing for a guest
+at that node to Recipient. A node keeps every message in its ring, with
+the tag it carries, whether or not its phone is there, until the ring
+wraps; it keeps nothing for a guest
 beyond its link. A guest reads and confirms its messages through Inbox
 as a paired phone does, but the node keeps its place for that link
 alone, so the app keeps, for each public node, the ID of the last
