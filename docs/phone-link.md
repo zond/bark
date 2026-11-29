@@ -270,8 +270,10 @@ Inbox reads the oldest of the phone's messages after the last it
 confirmed, with the message ID it arrived with, as stored. The app writes
 the ID of one of those messages, and the node, which looks for it among
 them from the oldest on, confirms it and every one of the phone's before
-it. An ID not among them is answered 0x13 and changes nothing
-([mailbox](#mailbox); roadmap D168).
+it. An ID not among them is answered 0x13 and changes nothing. A
+confirmation the node cannot finish in time is answered 0x0E, unlikely
+error (Vol 3 Part F §3.4.1.1), the phone's place not moved: the phone
+reads and confirms again ([mailbox](#mailbox); roadmap D168).
 
 The node keeps a paired phone's place, the last message it confirmed, in
 its record ([pairing](#pairing)), and a guest's for its link only
