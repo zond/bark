@@ -45,7 +45,7 @@ pub(super) struct Listen {
     /// When the first choice of anchor is made (spec "Relay choice").
     choosing: Option<Instant>,
     /// When the anchor's next heartbeat is expected on this channel, and
-    /// from when it expected the last.
+    /// from when the clocks' drift is reckoned: when it expected the last.
     watch_at: Option<Instant>,
     watch_base: Instant,
     /// Until when it listens after its beat or a message it took.
@@ -224,8 +224,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let interval = heartbeat_interval(a.id, &self.config);
         let rotation = interval.mul(CHANNELS as u64);
         let steps = (self.home.index() + CHANNELS - from.index()) % CHANNELS;
-        // `at` is a whole number of rotations after the time expected.
-        self.listen.watch_at = Some(at - rotation + interval.mul(steps as u64));
+        // `at` is a whole number of rotations after the time expected. The
+        // watch comes earlier, but the time expected may be as far off as
+        // for the one it replaces: it keeps that one's margins, which a
+        // watch a full rotation on would exceed.
+        let back = rotation - interval.mul(steps as u64);
+        self.listen.watch_at = Some(at - back);
+        self.listen.watch_base = self.listen.watch_base - back;
         while self.watch().is_some_and(|(_, to)| now >= to) {
             self.listen.watch_at = self.listen.watch_at.map(|t| t + rotation);
         }

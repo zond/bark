@@ -1198,10 +1198,8 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
     // The heartbeat that named the move times nothing: the node expects
     // the next regular one on its new channel from the time it expected
     // the last, and checks its anchor never. The first watch there comes a
-    // few slots on, and its early margin, three times the drift over that
-    // span, may be less than the drift the time expected was moved by
-    // over the rotation before; the rest come a rotation apart, and all
-    // are heard (spec "Relay choice", asleep).
+    // few slots on, the rest a rotation apart, and all are heard (spec
+    // "Relay choice", asleep).
     h.unjam(r, old);
     h.run_until(followed + c.boot_listen.mul(4), |_| false);
     let watches: Vec<bool> = h.nodes[s]
@@ -1214,7 +1212,7 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
         })
         .collect();
     assert!(
-        watches.len() >= 3 && watches[1..].iter().all(|&w| w),
+        watches.len() >= 3 && watches.iter().all(|&w| w),
         "{watches:?}"
     );
     assert!(!h.nodes[s]
