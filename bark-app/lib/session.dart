@@ -511,11 +511,15 @@ class Session extends ChangeNotifier {
   /// new or changed; `{"state": {…}}` the nodes, [stopped] and
   /// [reactionsUsed]. The messages' own forms are [Outgoing.toJson] and
   /// [Received.toJson], which an identity file carries too ([Messages]).
-  static const version = 4;
+  ///
+  /// A node's record keeps since 5 the ID of the last message kept from
+  /// it as a guest; 4 kept an item number in the node's ring, which [load]
+  /// reads as no ID ([NodeRecord.lastKept]).
+  static const version = 5;
 
   /// The versions whose messages are in this app's forms: a file of 3
-  /// differs only in how it is laid out.
-  static const messagesRead = {3, version};
+  /// differs only in how it is laid out, one of 4 in a node's record.
+  static const messagesRead = {3, 4, version};
 
   /// Each message's number in the file.
   final _keys = Expando<int>();
@@ -538,6 +542,7 @@ class Session extends ChangeNotifier {
       version,
       _replay,
       older: {3: (j) => (messages: messagesOf(j), state: _stateOf(j))},
+      olderLogs: {4},
     );
     if (r == null) return;
     final (:messages, :state) = r.value;
