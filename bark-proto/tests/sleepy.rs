@@ -338,8 +338,9 @@ fn sleepy_nodes_alone_meet_and_route() {
         .sent
         .iter()
         .all(|(_, f)| match Packet::decode(f.payload()) {
-            // Its burst at boot, which nobody answered.
-            Ok(Packet::Heartbeat(hb)) if hb.ping => !hb.anchorless && !long(f),
+            // Its burst at boot, which nobody answered, with no anchor and
+            // the ordinary preamble.
+            Ok(Packet::Heartbeat(hb)) if hb.ping => hb.anchorless && !long(f),
             Ok(Packet::Heartbeat(hb)) => hb.anchorless && long(f),
             _ => true,
         });

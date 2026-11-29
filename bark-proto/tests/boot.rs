@@ -334,7 +334,9 @@ fn a_sleepy_node_alone_is_anchorless_after_its_first_rotation() {
 /// A sleepy node switched on beside three relays takes none while its
 /// burst runs, though it hears their answers, and takes the strongest
 /// when the burst has run, then stays awake a rotation as after any first
-/// choice (spec "Relay choice").
+/// choice (spec "Relay choice"). Its burst says it has no anchor, with the
+/// ordinary preamble, and is answered as a ping alone: no relay answers it
+/// with the long preamble (spec "Heartbeat", "Packet formats").
 #[test]
 fn a_sleepy_node_s_boot_takes_the_strongest_after_its_burst() {
     let s = 3;
@@ -363,6 +365,24 @@ fn a_sleepy_node_s_boot_takes_the_strongest_after_its_burst() {
     assert_eq!(h.nodes[s].core.anchor().unwrap().id, strongest);
     assert!(!h.nodes[s].core.booting());
     assert_eq!(h.nodes[s].core.home(), h.nodes[1].core.home());
+    let pings: Vec<_> = heartbeats_of(&h, s, at(400))
+        .into_iter()
+        .filter(|b| b.4)
+        .collect();
+    assert!(
+        pings
+            .iter()
+            .all(|b| b.1 == SLEEPY | ANCHORLESS && b.3 == MIN_PREAMBLE_SYMBOLS),
+        "{pings:?}"
+    );
+    h.run_until(at(600), |_| false);
+    for r in 0..3 {
+        let long = heartbeats(&h, r, at(400))
+            .into_iter()
+            .filter(|b| b.3 == LONG_PREAMBLE_SYMBOLS)
+            .count();
+        assert_eq!(long, 0, "relay {r}");
+    }
 }
 
 /// A sleepy node switched on beside a relay still in its first rotation is

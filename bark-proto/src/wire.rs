@@ -261,8 +261,8 @@ const _: () = assert!(
 pub struct Heartbeat {
     /// Sleepy (spec "Nodes").
     pub sleepy: bool,
-    /// Anchorless: the sender is a sleepy node in anchorless mode
-    /// (spec "Sleepy nodes alone").
+    /// Anchorless: the sender is a sleepy node with no anchor, in
+    /// anchorless mode (spec "Sleepy nodes alone") or not.
     pub anchorless: bool,
     /// Carried: the sender moves (spec "Nodes").
     pub carried: bool,

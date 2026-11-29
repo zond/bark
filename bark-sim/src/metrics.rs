@@ -791,8 +791,8 @@ pub struct TypeAirtime {
     /// HEARTBEAT of a node that is not sleepy, with the short preamble:
     /// in its slot, of its burst, or its answer to one.
     pub heartbeat_us: u64,
-    /// HEARTBEAT of a sleepy node, not in anchorless mode, with the short
-    /// preamble: a beat, or one of its burst.
+    /// HEARTBEAT of a sleepy node with the short preamble: a beat, or one
+    /// of its burst, with an anchor or without.
     pub beat_us: u64,
     /// HEARTBEAT of a sleepy node with an anchor, with the long preamble,
     /// to its anchorless neighbours (spec "Beats").
@@ -824,7 +824,9 @@ impl TypeAirtime {
         use bark_proto::wire::Packet;
         let long = preamble >= bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
         let c = match p {
-            Some(Packet::Heartbeat(h)) if h.anchorless && h.sleepy => &mut self.anchorless_us,
+            Some(Packet::Heartbeat(h)) if h.anchorless && h.sleepy && long => {
+                &mut self.anchorless_us
+            }
             Some(Packet::Heartbeat(h)) if h.sleepy && long => &mut self.reach_us,
             Some(Packet::Heartbeat(h)) if h.sleepy => &mut self.beat_us,
             Some(Packet::Heartbeat(_)) if long => &mut self.answer_us,

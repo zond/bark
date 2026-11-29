@@ -67,7 +67,8 @@ pub struct Neighbour {
     pub carried: bool,
     /// Heartbeats heard from it, up to [`BEATS`]; of an anchorless one,
     /// the consecutive rotations of its beats in which one was heard here,
-    /// up to [`BEATS`] ([`Neighbour::stays_anchorless`]).
+    /// up to [`BEATS`] ([`Neighbour::stays_anchorless`]), 0 while none has
+    /// been, as when its burst said it anchorless.
     pub beats: u8,
     /// When its last regular heartbeat heard started, or a slot of its
     /// that passed unheard, and on which channel
@@ -542,24 +543,36 @@ impl Neighbours {
                 n.format = hb.format;
                 n.map_point = hb.map_point;
                 n.leaving = hb.leaving;
-                n.sleepy = hb.sleepy;
-                n.carried = hb.carried;
                 let anchorless = hb.anchorless && hb.sleepy;
                 let (min, max) = self.params.anchorless_rotations();
                 let gap = now.since(n.beat_at);
-                n.beats = if anchorless && !n.alone() {
+                // A burst asks for answers to the ping alone: of an
+                // anchorless node it is no beat, counted for its rotations
+                // or answered with the long preamble (spec "Heartbeat",
+                // "Beats").
+                let beat = anchorless && !hb.ping;
+                let turns_alone = anchorless && !n.alone();
+                n.beats = if hb.ping && turns_alone {
+                    0
+                } else if hb.ping && anchorless {
+                    n.beats
+                } else if beat && (turns_alone || n.beats == 0) {
                     1
-                } else if anchorless && gap < min {
+                } else if beat && gap < min {
                     // On this channel twice in one rotation: no new one.
                     n.beats
-                } else if anchorless && gap > max {
+                } else if beat && gap > max {
                     // A rotation missed: not consecutive.
                     1
                 } else {
                     (n.beats + 1).min(BEATS)
                 };
+                n.sleepy = hb.sleepy;
+                n.carried = hb.carried;
                 n.anchorless = hb.anchorless;
-                n.answered = 0;
+                if !hb.ping {
+                    n.answered = 0;
+                }
                 n.unanswered = false;
                 n.last_heard = now;
                 n.rssi = average(n.rssi, rssi);
@@ -688,11 +701,12 @@ impl Neighbours {
     /// The next answer due to a neighbour in anchorless mode (spec
     /// "Heartbeat", "Sleepy nodes alone"): the `k`-th, counted from 0,
     /// `k` × `every` after the start of its last beat, for the first
-    /// `answers`. Its ID, its home, where it listens, and when. The answers
-    /// end long before the entry expires, so expiry is not checked.
+    /// `answers`. Its ID, its home, where it listens, and when; none before
+    /// its first anchorless beat. The answers end long before the entry
+    /// expires, so expiry is not checked.
     pub fn answer_due(&self, every: Duration, answers: u8) -> Option<(NodeId, Channel, Instant)> {
         self.iter()
-            .filter(|n| n.alone() && n.answered < answers)
+            .filter(|n| n.alone() && n.beats > 0 && n.answered < answers)
             .map(|n| (n.id, n.home, n.beat_at + every.mul(n.answered as u64)))
             .min_by_key(|&(_, _, at)| at)
     }
@@ -1305,6 +1319,53 @@ mod tests {
         assert!(!beat(&mut t, 1200), "anchorless again: once");
         assert!(!beat(&mut t, 1900), "a rotation missed");
         assert!(beat(&mut t, 2400));
+    }
+
+    /// An anchorless node's burst, its heartbeats with the anchorless and
+    /// ping flags, is no beat: it counts for no rotation of its beats, owes
+    /// no answer with the long preamble, and leaves the answers to its last
+    /// beat as they were; an entry it turns anchorless owes none until its
+    /// first beat (spec "Heartbeat", "Beats").
+    #[test]
+    fn an_anchorless_burst_is_no_beat() {
+        let mut t = Neighbours::new(params());
+        let ch0 = Channel::new(0).unwrap();
+        let ping = |t: &mut Neighbours, i: i32, s: u64| {
+            let (hb, p) = hb(i, 0);
+            let hb = Heartbeat {
+                sleepy: true,
+                anchorless: true,
+                ping: true,
+                ..hb
+            };
+            t.heard(&hb, p, -80, &plane(), at(s));
+        };
+        let every = Duration::from_secs(60);
+        hear_anchorless(&mut t, 0, -80, at(0));
+        t.beat_heard(id(0), ch0, at(0));
+        t.answer_sent(id(0), at(0), every);
+        let due = t.answer_due(every, 20);
+        assert_eq!(due.map(|d| d.2), Some(at(60)));
+        ping(&mut t, 0, 30);
+        ping(&mut t, 0, 400);
+        assert_eq!(t.answer_due(every, 20), due, "the answers to its beat");
+        assert_eq!(t.get(id(0)).unwrap().beats, 1, "no rotation counted");
+        hear_anchorless(&mut t, 0, -80, at(450));
+        assert_eq!(t.get(id(0)).unwrap().beats, 2, "its beat counts");
+        // A sleepy node with an anchor, heard to burst without one; node 0
+        // owes no more.
+        t.answer_sent(id(0), at(3000), every);
+        hear_sleepy(&mut t, 1, -80, at(0));
+        hear_sleepy(&mut t, 1, -80, at(200));
+        t.beat_heard(id(1), ch0, at(200));
+        ping(&mut t, 1, 300);
+        let n = *t.get(id(1)).unwrap();
+        assert!(n.alone() && !n.stays_anchorless() && n.beats == 0);
+        assert_eq!(t.answer_due(every, 20), None);
+        hear_anchorless(&mut t, 1, -80, at(320));
+        t.beat_heard(id(1), ch0, at(320));
+        assert_eq!(t.get(id(1)).unwrap().beats, 1, "its first beat");
+        assert_eq!(t.answer_due(every, 20), Some((id(1), ch0, at(320))));
     }
 
     /// Hear sleepy node `i`'s beat, the sleepy bit alone: it has an anchor.

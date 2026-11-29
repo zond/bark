@@ -228,11 +228,12 @@ pub(super) enum Beat {
     Change,
 }
 
-/// How long a heartbeat of `len` bytes heard was on the air. A relay's
-/// answer to an anchorless node also has the long preamble, but cannot be
-/// told from its other heartbeats.
+/// How long a heartbeat of `len` bytes heard was on the air: the long
+/// preamble on an anchorless node's but its burst's. A relay's answer to an
+/// anchorless node also has the long preamble, but cannot be told from its
+/// other heartbeats.
 fn heartbeat_airtime(hb: &Heartbeat, len: usize) -> Duration {
-    let preamble = if hb.anchorless && hb.sleepy {
+    let preamble = if hb.anchorless && hb.sleepy && !hb.ping {
         LONG_PREAMBLE_SYMBOLS
     } else {
         MIN_PREAMBLE_SYMBOLS
@@ -580,9 +581,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let sleepy = self.sleepy();
         let hb = Heartbeat {
             sleepy,
-            // A burst is answered with the ordinary preamble: its sender
-            // listens.
-            anchorless: self.anchorless() && beat != Beat::Burst,
+            // True of every heartbeat, a burst's too, booting or not
+            // (spec "Packet formats").
+            anchorless: sleepy && !anchored,
             carried: self.motion.carried(),
             home: self.home,
             format: crate::wire::FORMAT,

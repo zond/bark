@@ -102,8 +102,9 @@ fn knows(h: &Harness<Relay>, i: usize, id: NodeId) -> bool {
 }
 
 /// The burst in `hbs`: 13 heartbeats with the ping flag, ordinary
-/// preamble, no section and never the anchorless flag, one on each channel
-/// from the one after `home` round to `home`, none with the regular flag.
+/// preamble, no section, one on each channel from the one after `home`
+/// round to `home`, none with the regular flag. Its other flags are the
+/// sender's, alike on each.
 /// On a clear band they go one after another, within [`BURST_CLEAR`].
 fn check_burst(hbs: &[Sent], home: Channel, clear: bool) -> Vec<Sent> {
     let burst: Vec<Sent> = hbs.iter().filter(|b| b.ping).copied().collect();
@@ -112,7 +113,11 @@ fn check_burst(hbs: &[Sent], home: Channel, clear: bool) -> Vec<Sent> {
     for b in &burst {
         on = on.next();
         assert_eq!(b.channel, on, "{burst:?}");
-        assert!(!b.regular && !b.anchorless, "{b:?}");
+        assert!(!b.regular, "{b:?}");
+        assert_eq!(
+            (b.sleepy, b.anchorless, b.carried),
+            (burst[0].sleepy, burst[0].anchorless, burst[0].carried)
+        );
         assert_eq!(b.preamble, MIN_PREAMBLE_SYMBOLS);
         assert_eq!(b.len, HEARTBEAT_LEN, "no section");
     }
@@ -717,7 +722,7 @@ fn the_app_begins_a_burst() {
 }
 
 /// The app asks on a node in anchorless mode: its burst has the ordinary
-/// preamble and no anchorless flag, its beats before and after the long
+/// preamble and the anchorless flag, its beats before and after the long
 /// preamble and the flag (spec "Heartbeat", "Packet formats").
 #[test]
 fn the_app_bursts_on_an_anchorless_node() {
@@ -730,7 +735,7 @@ fn the_app_bursts_on_an_anchorless_node() {
     h.run_until(t0 + secs(300), |_| false);
     let home = h.nodes[s].core.home();
     let burst = check_burst(&heartbeats(&h, s, t0), home, true);
-    assert!(burst.iter().all(|b| b.sleepy));
+    assert!(burst.iter().all(|b| b.sleepy && b.anchorless));
     let hbs = heartbeats(&h, s, Instant::ZERO);
     let beats: Vec<_> = hbs.iter().filter(|b| !b.ping).collect();
     assert!(beats.iter().any(|b| b.at > t0), "{hbs:?}");
