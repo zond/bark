@@ -28,6 +28,8 @@ pub mod text;
 #[cfg(test)]
 extern crate std;
 #[cfg(test)]
+mod drift;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod vectors;

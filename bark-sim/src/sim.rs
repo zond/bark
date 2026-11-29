@@ -3708,6 +3708,8 @@ impl Sim {
                 true
             }
             Kept::Refused => true,
+            // A ring in RAM writes at once, so its queue is never full.
+            Kept::Busy => unreachable!("a ring in RAM is never busy"),
         }
     }
 
