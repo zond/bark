@@ -1436,13 +1436,16 @@ tag=Some(5a) kept` for each message kept, `ble: a second guest in slot
 1, closed`, and `ble: the guest in slot 1 closed after its time`.
 
 Ask asks a neighbour for
-its status (spec "Neighbour status", "Phone link", Ask; roadmap D157,
-D158). The phone's write of an ID goes to the core as
+its status (spec "Neighbour status", "The neighbour map", Ask; roadmap
+D157, D158). The phone's write of an ID goes to the core as
 `bark_driver::Request::Ask`; the core sends the ask, and the answer
 comes back as `AppEvent::Status`, which the node keeps as Ask's value
 and notifies to every paired phone (`told_status` in `src/ble.rs`). The
 log says `ble: ask [..]` for the write and `status of [..]: Status {
-.. }` for each answer.
+.. }` for each answer. An empty write asks who is in reach: it goes to
+the core as `bark_driver::Request::Scan`, and the node bursts unless a
+burst runs, it has no place or it flushes to turn sleepy (spec
+"Heartbeat"; roadmap D254); the log says `ble: scan`.
 
 A link costs 5.9 KB of static RAM, taken from the stack: the
 controller's 2 434 B, the host's 1 200 B and its slot's task, about

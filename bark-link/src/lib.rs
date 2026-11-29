@@ -872,23 +872,32 @@ impl<'a> GuestItem<'a> {
     }
 }
 
-/// Ask, write: ask this neighbour for its status (spec "Neighbour status").
+/// Ask, write (spec "The service", "The neighbour map").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ask(pub NodeId);
+pub enum Ask {
+    /// Ask this neighbour for its status (spec "Neighbour status"): its ID.
+    Neighbour(NodeId),
+    /// Ask who is in reach: the node bursts (spec "Heartbeat"). Empty.
+    Scan,
+}
 
 impl Ask {
-    /// Bytes in the value.
-    pub const LEN: usize = ID;
+    /// The most bytes in the value.
+    pub const MAX_LEN: usize = ID;
 
     /// The value.
-    pub fn encode(&self) -> [u8; Self::LEN] {
-        self.0 .0
+    pub fn encode(&self) -> &[u8] {
+        match self {
+            Ask::Neighbour(id) => &id.0,
+            Ask::Scan => &[],
+        }
     }
 
     /// Take a written value whole.
     pub fn decode(b: &[u8]) -> Result<Ask, Malformed> {
         match b.len() {
-            Self::LEN => Ok(Ask(node_id(b))),
+            0 => Ok(Ask::Scan),
+            ID => Ok(Ask::Neighbour(node_id(b))),
             _ => Err(Malformed::Length),
         }
     }

@@ -540,7 +540,7 @@ pub fn neighbour<L: Link>(l: &mut L, sel: &Select) -> Result<NodeId> {
 pub fn ask<L: Link>(l: &mut L, id: NodeId) -> Result<Answer> {
     l.subscribe(Char::Ask)?;
     for _ in 0..ASK_ROUNDS {
-        l.write(Char::Ask, &Ask(id).encode())?;
+        l.write(Char::Ask, Ask::Neighbour(id).encode())?;
         let until = std::time::Instant::now() + ASK_WAIT;
         loop {
             let left = until.saturating_duration_since(std::time::Instant::now());

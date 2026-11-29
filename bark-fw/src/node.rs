@@ -223,6 +223,10 @@ impl App for LinkApp<'_> {
                 log::info!("ble: ask {:02x?}", id.0);
                 Some((Request::Ask(id), true))
             }
+            Link::Scan => {
+                log::info!("ble: scan");
+                Some((Request::Scan, true))
+            }
             Link::Send { .. }
             | Link::Confirm(_)
             | Link::Clock(_)
