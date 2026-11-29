@@ -217,7 +217,10 @@ async fn work() {
                 }
             };
             if !ok {
-                log::error!("mailbox: the flash did not take {:?}; the ring follows it", op);
+                log::error!(
+                    "mailbox: the flash did not take {:?}; the ring follows it",
+                    op
+                );
             }
             with(|m| m.op_done(ok));
             // A page whose erase failed is read again, a slot a step.
