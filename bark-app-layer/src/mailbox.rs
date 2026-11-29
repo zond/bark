@@ -48,6 +48,18 @@ const _: () = assert!(PAYLOAD_AT + MAX_PAYLOAD <= MARK_AT);
 pub const PEOPLE: usize = 8;
 const _: () = assert!(PEOPLE == RECORDS);
 
+/// Slots of the index a step of a search or a confirmation looks
+/// through at most, a quarter of the node's ring: some 50 µs on the node,
+/// so that with the one read of the flash it may add a step stays within
+/// the bound on a stretch of work (`bark-fw/README.md`, "Work beside the
+/// radio").
+const LOOK: u32 = 256;
+
+/// Slots a ring has at most: the node's, 64 pages of 16
+/// (`bark_image::layout::external::MAILBOX`), each kept in RAM by its
+/// [`Index`].
+pub const MAX_SLOTS: usize = 1024;
+
 /// The flash a mailbox keeps its items in: pages of [`SLOTS_PER_PAGE`]
 /// slots, erased to `0xFF` a page at a time. The firmware backs it with
 /// flash, the simulator and the tests with RAM.
@@ -76,6 +88,10 @@ pub trait Ring {
     fn written(&self, _slot: u32) -> bool {
         true
     }
+    /// Whether a write of byte `at` of slot `slot` is still only queued.
+    fn pending(&self, _slot: u32, _at: usize) -> bool {
+        false
+    }
     /// Whether a mark may be queued now beside what a step of the node
     /// queues: a ring that writes later than asked has a queue of its own
     /// to keep room in (`flash_ring::FlashRing`).
@@ -96,6 +112,62 @@ fn whole(b: &[u8; SLOT_LEN]) -> Option<(u32, usize)> {
     let len = usize::from(b[NUMBER_LEN]);
     let n = be(&b[..NUMBER_LEN]);
     (slot_check(b) == check && len <= MAX_PAYLOAD && n != 0).then_some((n, len))
+}
+
+/// What the mailbox keeps in RAM of each slot as the flash holds it:
+/// whether it holds a whole item, and of one with a recipient tag the
+/// tag and the mark. Read from every slot at boot and kept with each
+/// write, so that the looks for a phone's items, a person's count and a
+/// fetch's unsent items read the external flash only for an ID or an item
+/// they then take, as it is slow to read (`bark-fw/README.md`, "Work
+/// beside the radio").
+struct Index {
+    held: [u32; MAX_SLOTS / 32],
+    tagged: [u32; MAX_SLOTS / 32],
+    tag: [u8; MAX_SLOTS],
+    mark: [u8; MAX_SLOTS],
+}
+
+impl Index {
+    const EMPTY: Index = Index {
+        held: [0; MAX_SLOTS / 32],
+        tagged: [0; MAX_SLOTS / 32],
+        tag: [0; MAX_SLOTS],
+        mark: [0; MAX_SLOTS],
+    };
+
+    fn bit(bits: &[u32], s: u32) -> bool {
+        bits[s as usize / 32] & 1 << (s % 32) != 0
+    }
+
+    fn put(bits: &mut [u32], s: u32, on: bool) {
+        let b = 1 << (s % 32);
+        match on {
+            true => bits[s as usize / 32] |= b,
+            false => bits[s as usize / 32] &= !b,
+        }
+    }
+
+    /// Slot `s` holds the whole slot `b`, or with none nothing.
+    fn keep(&mut self, s: u32, b: Option<&[u8; SLOT_LEN]>) {
+        let len = b.map_or(0, |b| usize::from(b[NUMBER_LEN]));
+        Self::put(&mut self.held, s, b.is_some());
+        Self::put(&mut self.tagged, s, len > seal::RECIPIENT_AT);
+        if let Some(b) = b {
+            self.tag[s as usize] = b[PAYLOAD_AT + seal::RECIPIENT_AT];
+            self.mark[s as usize] = b[MARK_AT];
+        }
+    }
+
+    fn held(&self, s: u32) -> bool {
+        Self::bit(&self.held, s)
+    }
+
+    /// The recipient tag of the item in slot `s`, if it holds one with a
+    /// tag.
+    fn tag(&self, s: u32) -> Option<u8> {
+        Self::bit(&self.tagged, s).then_some(self.tag[s as usize])
+    }
 }
 
 /// What a payload delivered to the node was.
@@ -271,13 +343,11 @@ pub struct Outgoing {
     pub person: usize,
 }
 
-/// A person's oldest unread item and the count of them.
+/// A person's unread items counted: those with their tag after the last
+/// they confirmed, as far as `upto`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Unread {
-    /// The item's number and the message ID it arrived with.
-    first: Option<(u32, MsgId)>,
     count: u32,
-    /// The newest item looked at.
     upto: u32,
 }
 
@@ -286,6 +356,10 @@ struct Unread {
 /// it, or the first, as a guest reads it (spec "Receiving").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Search {
+    /// The person whose search it is, their place and record's number,
+    /// for their confirmation ([`Mailbox::confirming`]); none for a
+    /// guest's.
+    person: Option<(usize, u16)>,
     /// The phone's recipient tag: its items are those with it.
     tag: u8,
     /// The message ID looked for; none for the first of the items.
@@ -299,11 +373,24 @@ impl Search {
     /// that arrived with `id`, or with none the first.
     pub fn new(tag: u8, after: u32, id: Option<MsgId>) -> Search {
         Search {
+            person: None,
             tag,
             id,
             next: after.saturating_add(1),
         }
     }
+}
+
+/// An item a [`Search`] found: its number, the message ID it arrived with
+/// and its payload's length in the buffer handed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// The item's number.
+    pub number: u32,
+    /// The message ID it arrived with.
+    pub msg_id: MsgId,
+    /// Its payload's length.
+    pub len: usize,
 }
 
 /// A person's confirmation of one of their items and every one of theirs
@@ -320,6 +407,10 @@ pub struct Confirming {
     next: u32,
     /// The item confirmed.
     upto: u32,
+    /// The slot of the last mark it queued: its last confirmed moves only
+    /// once that is on the flash, so that a power cut cannot leave the
+    /// record moved and a bit set that a fetch would send by.
+    queued: Option<u32>,
 }
 
 /// Where work done a few slots at a time stands.
@@ -327,8 +418,9 @@ pub struct Confirming {
 pub enum Step<T> {
     /// More to look at.
     Going,
-    /// A mark is to be cleared and the ring has no room for it now: the
-    /// same again once its writes have gone.
+    /// A mark is to be cleared and the ring has no room for it now, or
+    /// marks it cleared are not yet on the flash: the same again once the
+    /// ring's writes have gone.
     Waiting,
     /// Done, with what it found.
     Done(T),
@@ -348,9 +440,10 @@ pub struct Mailbox<R: Ring> {
     in_flight: Option<InFlight>,
     /// The highest number kept; 0 before any.
     newest: u32,
-    /// Each person's oldest unread item, its number and ID, and the count
-    /// of them, while nothing has changed since: found by reading each
-    /// later item's tag, which the node's loop asks for at every step.
+    index: Index,
+    /// Each person's count of their unread items, kept as items come,
+    /// go and are confirmed, and counted again from the index when their
+    /// record changes; the node's loop asks for it at every step.
     unread: [Cell<Option<Unread>>; PEOPLE],
 }
 
@@ -366,16 +459,23 @@ impl<R: Ring> Mailbox<R> {
             turn: PEOPLE - 1,
             in_flight: None,
             newest: 0,
+            index: Index::EMPTY,
             unread: Default::default(),
         };
+        assert!(m.slots() as usize <= MAX_SLOTS);
         // A whole slot counts only in its own place: one that is not, left
         // by a ring of another size, would set the newest number past slots
         // that are not erased, and the next item written over one of them
-        // would fail its check.
+        // would fail its check. One in place is of the ring's last lap, as
+        // each page is erased before its first slot is written again.
+        let mut b = [0u8; SLOT_LEN];
         for s in 0..m.slots() {
-            if let Some((n, _)) = m.slot(s).filter(|&(n, _)| m.slot_of(n) == s) {
+            m.ring.read(s, &mut b);
+            let kept = whole(&b).filter(|&(n, _)| m.slot_of(n) == s);
+            if let Some((n, _)) = kept {
                 m.newest = m.newest.max(n);
             }
+            m.index.keep(s, kept.map(|_| &b));
         }
         m
     }
@@ -422,50 +522,54 @@ impl<R: Ring> Mailbox<R> {
         self.people[i]
     }
 
-    /// The oldest of person `i`'s items their phone has not confirmed: its
-    /// number, the message ID it arrived with and its length in `out`
-    /// (spec "Receiving").
-    pub fn unread(&self, i: usize, out: &mut [u8; MAX_PAYLOAD]) -> Option<(u32, MsgId, usize)> {
-        let (n, _) = self.unread_of(i).first?;
-        self.message(n, out).map(|(id, l)| (n, id, l))
-    }
-
-    /// The number and the message ID of person `i`'s oldest unread item,
-    /// without reading it.
-    pub fn unread_head(&self, i: usize) -> Option<(u32, MsgId)> {
-        self.unread_of(i).first
-    }
-
     /// Person `i`'s items their phone has not confirmed.
     pub fn unread_count(&self, i: usize) -> u32 {
-        self.unread_of(i).count
-    }
-
-    /// Person `i`'s oldest unread item and the count of them.
-    /// Items written since it was last found are looked at then.
-    fn unread_of(&self, i: usize) -> Unread {
+        let Some((p, tag)) = self.people[i].and_then(|p| Some((p, p.tag?))) else {
+            return 0;
+        };
         let shown = self.shown();
         let mut u = self.unread[i].get().unwrap_or(Unread {
-            first: None,
             count: 0,
-            upto: 0,
+            upto: p.read,
         });
-        if u.upto == shown {
-            return u;
+        let from = (u.upto + 1).max(p.read + 1);
+        u.count += self.count_tagged(tag, from, shown);
+        u.upto = u.upto.max(shown);
+        self.unread[i].set(Some(u));
+        u.count
+    }
+
+    /// The items with `tag` from `from` to `to` the ring holds, counted
+    /// from the index.
+    fn count_tagged(&self, tag: u8, from: u32, to: u32) -> u32 {
+        let mut c = 0;
+        self.each_slot(from, to, |_, s| {
+            c += u32::from(self.index.tag(s) == Some(tag));
+            false
+        });
+        c
+    }
+
+    /// `f` with each item's number and slot from `from` to `to` that the
+    /// ring can hold, oldest first, until it says to stop; the number it
+    /// stopped at.
+    fn each_slot(&self, from: u32, to: u32, mut f: impl FnMut(u32, u32) -> bool) -> Option<u32> {
+        let from = from.max(self.lowest());
+        if from > to {
+            return None;
         }
-        if let Some(t) = self.people[i].and_then(|p| p.tag.map(|t| (t, p.read))) {
-            let (tag, read) = t;
-            let from = (read + 1).max(self.lowest()).max(u.upto + 1);
-            for n in (from..=shown).filter(|&n| self.holds(n, tag)) {
-                if u.first.is_none() {
-                    u.first = Some((n, self.id_of(n)));
-                }
-                u.count += 1;
+        let slots = self.slots();
+        let mut s = self.slot_of(from);
+        for n in from..=to {
+            if f(n, s) {
+                return Some(n);
+            }
+            s += 1;
+            if s == slots {
+                s = 0;
             }
         }
-        u.upto = shown;
-        self.unread[i].set(Some(u));
-        u
+        None
     }
 
     /// The newest item a phone may read: the newest whose slot is
@@ -481,27 +585,6 @@ impl<R: Ring> Mailbox<R> {
         n
     }
 
-    /// Whether the ring holds item `n` whole and for `tag`: its tag byte
-    /// first, which rules most items out at the cost of a byte, then the
-    /// slot, since an erased one reads tag 0xFF.
-    fn holds(&self, n: u32, tag: u8) -> bool {
-        self.tag_of(n) == tag && self.whole(n)
-    }
-
-    /// Whether the ring holds item `n` whole, with a recipient tag.
-    fn whole(&self, n: u32) -> bool {
-        self.slot(self.slot_of(n))
-            .is_some_and(|(got, len)| got == n && len > seal::RECIPIENT_AT)
-    }
-
-    /// The recipient tag item `n` carries, read from its slot alone.
-    fn tag_of(&self, n: u32) -> u8 {
-        let mut b = [0u8];
-        self.ring
-            .read_at(self.slot_of(n), PAYLOAD_AT + seal::RECIPIENT_AT, &mut b);
-        b[0]
-    }
-
     /// The message ID item `n` arrived with, read from its slot alone.
     fn id_of(&self, n: u32) -> MsgId {
         let mut b = [0u8; 4];
@@ -509,110 +592,121 @@ impl<R: Ring> Mailbox<R> {
         MsgId(u32::from_be_bytes(b))
     }
 
-    /// The number item `n`'s slot holds, read from it alone.
-    fn number_at(&self, n: u32) -> u32 {
-        let mut b = [0u8; NUMBER_LEN];
-        self.ring.read_at(self.slot_of(n), 0, &mut b);
-        be(&b)
-    }
-
     /// Person `i`'s search for `id`, or with none their first item, among
     /// their items after the last they confirmed; none without a tag.
     pub fn search_of(&self, i: usize, id: Option<MsgId>) -> Option<Search> {
         let p = self.people[i]?;
-        Some(Search::new(p.tag?, p.read, id))
-    }
-
-    /// Look at up to `slots` more of `s`'s items, oldest first, as far as
-    /// the newest a phone may read: done with the item's number once
-    /// found, with none once past it. An item is told by its tag byte and
-    /// then its ID's four bytes before its slot is checked whole, as the
-    /// flash is slow to read; a message stored twice is found at the older.
-    pub fn search(&self, s: &mut Search, slots: u32) -> Step<Option<u32>> {
-        let shown = self.shown();
-        // Items the ring no longer holds are none of anyone's.
-        s.next = s.next.max(self.lowest());
-        for _ in 0..slots {
-            if s.next > shown {
-                break;
-            }
-            let n = s.next;
-            s.next += 1;
-            if self.tag_of(n) == s.tag && s.id.is_none_or(|id| self.id_of(n) == id) && self.whole(n)
-            {
-                return Step::Done(Some(n));
-            }
-        }
-        match s.next > shown {
-            true => Step::Done(None),
-            false => Step::Going,
-        }
-    }
-
-    /// Person `i`'s confirmation of item `n`, one of theirs after the last
-    /// they confirmed ([`Mailbox::search_of`]); none if `n` is not after
-    /// it.
-    pub fn confirming(&self, i: usize, n: u32) -> Option<Confirming> {
-        let p = self.people[i]?;
-        (n > p.read && n <= self.shown()).then_some(Confirming {
-            person: i,
-            number: p.number,
-            next: p.read + 1,
-            upto: n,
+        Some(Search {
+            person: Some((i, p.number)),
+            ..Search::new(p.tag?, p.read, id)
         })
     }
 
-    /// Look at up to `items` more of `c`'s items, clearing the person's
-    /// bit of each whose bit is set, so that no fetch of theirs sends
-    /// what their phone has; done once past the item confirmed, or once
-    /// the person is no longer the one who confirmed. A mark is read
-    /// first, then the number its slot holds, so that a bit is cleared
-    /// only in the slot of its own item.
-    pub fn clear(&mut self, c: &mut Confirming, items: u32) -> Step<()> {
+    /// Look at the next of `s`'s items, oldest first, as far as the newest a
+    /// phone may read: done with the item found, its payload in `out`, or
+    /// with none once past the newest. The index rules out the items
+    /// without the tag; of one with it, a step reads its ID's four bytes,
+    /// and then, if it is the one, the slot whole, which it hands back, so
+    /// that nothing between the look and the read can take it. A message
+    /// stored twice is found at the older.
+    pub fn search(&self, s: &mut Search, out: &mut [u8; MAX_PAYLOAD]) -> Step<Option<Found>> {
+        let shown = self.shown();
+        let from = s.next.max(self.lowest());
+        let to = shown.min(from.saturating_add(LOOK - 1));
+        let next = self.each_slot(from, to, |_, slot| self.index.tag(slot) == Some(s.tag));
+        let Some(n) = next else {
+            s.next = to.saturating_add(1);
+            return match to >= shown {
+                true => Step::Done(None),
+                false => Step::Going,
+            };
+        };
+        s.next = n + 1;
+        if s.id.is_some_and(|id| self.id_of(n) != id) {
+            return Step::Going;
+        }
+        match self.message(n, out) {
+            Some((msg_id, len)) if s.id.is_none_or(|id| id == msg_id) => Step::Done(Some(Found {
+                number: n,
+                msg_id,
+                len,
+            })),
+            _ => Step::Going,
+        }
+    }
+
+    /// The confirmation of item `n`, which person search `s` found
+    /// ([`Mailbox::search_of`]); none if `s` is a guest's, if the person
+    /// is no longer the one who searched, or if `n` is not after the last
+    /// they confirmed.
+    pub fn confirming(&self, s: &Search, n: u32) -> Option<Confirming> {
+        let (i, number) = s.person?;
+        let p = self.people[i].filter(|p| p.number == number)?;
+        (n > p.read && n <= self.shown()).then_some(Confirming {
+            person: i,
+            number,
+            next: p.read + 1,
+            upto: n,
+            queued: None,
+        })
+    }
+
+    /// Clear the person's bit of the next of `c`'s items whose bit is set,
+    /// found by the index, so that no fetch of theirs sends what their
+    /// phone has; done once none is left and the marks it queued are on
+    /// the flash, or once the person is no longer the one who confirmed.
+    pub fn clear(&mut self, c: &mut Confirming) -> Step<()> {
         let Some(p) = self.people[c.person].filter(|p| p.number == c.number) else {
             return Step::Done(());
         };
-        // A bit from before the record was made is another's, and those
-        // the ring no longer holds are gone.
-        c.next = c.next.max(p.from + 1).max(self.lowest());
         let bit = 1 << c.person;
-        for _ in 0..items {
-            if c.next > c.upto {
-                break;
+        // A bit from before the record was made is another's.
+        let from = c.next.max(p.from + 1).max(self.lowest());
+        let to = c.upto.min(from.saturating_add(LOOK - 1));
+        let next = self.each_slot(from, to, |_, s| {
+            self.index.held(s) && self.index.mark[s as usize] & bit != 0
+        });
+        let Some(n) = next else {
+            c.next = to.saturating_add(1);
+            if to < c.upto {
+                return Step::Going;
             }
-            let n = c.next;
-            let s = self.slot_of(n);
-            let mut mark = [0u8];
-            self.ring.read_at(s, MARK_AT, &mut mark);
-            if mark[0] & bit != 0 && self.number_at(n) == n {
-                if !self.ring.has_room() {
-                    return Step::Waiting;
-                }
-                self.ring.clear(s, MARK_AT, bit);
-            }
-            c.next += 1;
+            return match c.queued.is_some_and(|s| self.ring.pending(s, MARK_AT)) {
+                true => Step::Waiting,
+                false => Step::Done(()),
+            };
+        };
+        if !self.ring.has_room() {
+            return Step::Waiting;
         }
-        match c.next > c.upto {
-            true => Step::Done(()),
-            false => Step::Going,
-        }
+        let s = self.slot_of(n);
+        self.ring.clear(s, MARK_AT, bit);
+        self.index.mark[s as usize] &= !bit;
+        c.queued = Some(s);
+        c.next = n + 1;
+        Step::Going
     }
 
     /// The person of `c` has its item and every one of theirs before it,
     /// their bits of them cleared ([`Mailbox::clear`]): their last
     /// confirmed moves to it, for their record to keep. Whether it moved.
     pub fn confirm_read(&mut self, c: Confirming) -> bool {
-        if c.next <= c.upto {
+        let queued = c.queued.is_some_and(|s| self.ring.pending(s, MARK_AT));
+        if c.next <= c.upto || queued {
             return false;
         }
-        let Some(p) = self.people[c.person]
-            .as_mut()
-            .filter(|p| p.number == c.number && p.read < c.upto)
+        let Some(p) = self.people[c.person].filter(|p| p.number == c.number && p.read < c.upto)
         else {
             return false;
         };
-        p.read = c.upto;
-        self.unread[c.person].set(None);
+        if let (Some(tag), Some(mut u)) = (p.tag, self.unread[c.person].get()) {
+            u.count -= self.count_tagged(tag, p.read + 1, u.upto.min(c.upto));
+            u.upto = u.upto.max(c.upto);
+            self.unread[c.person].set(Some(u));
+        }
+        if let Some(p) = self.people[c.person].as_mut() {
+            p.read = c.upto;
+        }
         true
     }
 
@@ -629,17 +723,8 @@ impl<R: Ring> Mailbox<R> {
         self.newest.saturating_sub(self.slots() - 1).max(1)
     }
 
-    /// The number and the payload's length in slot `s`, if it holds a
-    /// whole item.
-    fn slot(&self, s: u32) -> Option<(u32, usize)> {
-        let mut b = [0u8; SLOT_LEN];
-        self.ring.read(s, &mut b);
-        whole(&b)
-    }
-
     /// Whether item `n` is in the ring, person `i`'s and not yet sent to
-    /// them. The mark is read first: most slots a batch passes over are
-    /// not.
+    /// them, by the index.
     fn is_unsent(&self, i: usize, n: u32) -> bool {
         let Some(p) = self.people[i] else {
             return false;
@@ -648,15 +733,15 @@ impl<R: Ring> Mailbox<R> {
             return false;
         }
         let s = self.slot_of(n);
-        let mut mark = [0u8];
-        self.ring.read_at(s, MARK_AT, &mut mark);
-        mark[0] & (1 << i) != 0 && self.slot(s).is_some_and(|(got, _)| got == n)
+        self.index.held(s) && self.index.mark[s as usize] & (1 << i) != 0
     }
 
     /// Clears person `i`'s bit of item `n`, if it is set.
     fn mark(&mut self, i: usize, n: u32) {
         if self.is_unsent(i, n) {
-            self.ring.clear(self.slot_of(n), MARK_AT, 1 << i);
+            let s = self.slot_of(n);
+            self.ring.clear(s, MARK_AT, 1 << i);
+            self.index.mark[s as usize] &= !(1 << i);
         }
     }
 
@@ -680,8 +765,7 @@ impl<R: Ring> Mailbox<R> {
 
     /// The oldest number the ring still holds, 0 when it holds none.
     pub fn oldest(&self) -> u32 {
-        (self.lowest()..=self.newest)
-            .find(|&n| self.item(n, &mut [0u8; MAX_PAYLOAD]).is_some())
+        self.each_slot(1, self.newest, |_, s| self.index.held(s))
             .unwrap_or(0)
     }
 
@@ -720,10 +804,7 @@ impl<R: Ring> Mailbox<R> {
         let n = self.newest + 1;
         let s = self.slot_of(n);
         if s.is_multiple_of(SLOTS_PER_PAGE) {
-            self.ring.erase(s / SLOTS_PER_PAGE);
-            for u in &self.unread {
-                u.set(None);
-            }
+            self.forget_page(n, s);
         }
         // An item no reply can carry, as a reply delivered here, is read
         // only at the node, as a guest's is.
@@ -741,10 +822,33 @@ impl<R: Ring> Mailbox<R> {
         // The check reads the mark as erased.
         b[MARK_AT] = mark;
         self.ring.write(s, &b);
+        self.index.keep(s, Some(&b));
         self.newest = n;
         // Each person whose tag it carries has one more unread once it is
-        // written ([`Mailbox::shown`]), found then ([`Mailbox::unread_of`]).
+        // written ([`Mailbox::shown`]), counted then.
         Arrival::Kept(n)
+    }
+
+    /// Erase the page whose first slot `s` item `n` is to take: the items
+    /// it held, a lap before, leave the index and each person's count.
+    fn forget_page(&mut self, n: u32, s: u32) {
+        for (p, u) in self.people.iter().zip(&self.unread) {
+            let (Some(p), Some(mut c)) = (p, u.get()) else {
+                continue;
+            };
+            for k in 0..SLOTS_PER_PAGE {
+                let gone = (n + k).checked_sub(self.slots()).filter(|&m| m >= 1);
+                let counted = gone.is_some_and(|m| m > p.read && m <= c.upto);
+                if counted && p.tag.is_some() && self.index.tag(s + k) == p.tag {
+                    c.count -= 1;
+                }
+            }
+            u.set(Some(c));
+        }
+        for k in 0..SLOTS_PER_PAGE {
+            self.index.keep(s + k, None);
+        }
+        self.ring.erase(s / SLOTS_PER_PAGE);
     }
 
     /// A fetch: taken by the first person whose key opens it, a home's
