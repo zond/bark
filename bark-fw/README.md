@@ -1205,10 +1205,10 @@ The cost on battery: a full refresh holds BUSY high for 2 s (the
 board's label). The panel's current during a refresh is not in the
 repository's notes, nor its datasheet; taking 10 mA, an assumption to
 be replaced by a measurement with `scripts/measure.md`, a refresh is
-20 mAs, 5.6 µAh, of the 850 mAh cell (spec "Hardware") one part in
-150 000. The screen draws when a person acts, two pictures a press, and
+20 mAs, 5.6 µAh, of the 767 mAh cell (node.md "The battery") one part in
+137 000. The screen draws when a person acts, two pictures a press, and
 for a pairing; twenty presses a day cost 40 × 5.6 µAh = 224 µAh a day,
-0.009 mA on average, under 1.5 % of a sleepy node's 0.65 mA
+0.009 mA on average, 1.6 % of a sleepy node's 0.59 mA
 (`docs/battery-role-2026-10-25.md`). A node whose button nobody presses draws its
 code once at boot and then nothing. On USB the energy is the charger's.
 Between refreshes the controller is in deep sleep, holding the picture

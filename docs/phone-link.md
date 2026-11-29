@@ -95,9 +95,8 @@ A pairing that is not authenticated (Just Works), or that does not bond,
 changes nothing, and the node closes its link.
 
 **Links.** Each paired phone keeps its link while in reach. The node takes
-a link for each paired phone and one more: nine at most, 5.9 KB of static
-RAM each, 52.9 KB (roadmap D150, D168; `bark-fw/README.md`, "Tasks and the
-stack").
+a link for each paired phone and one more: nine at most (roadmap D150,
+D168; their memory: `bark-fw/README.md`, "Tasks and the stack").
 
 **The removed phone.** A phone whose bond the node no longer holds
 ([phones](#phones)) encrypts the link with its old key as it connects, and
@@ -386,7 +385,7 @@ reboot the node refuses is answered with the ATT error 0x81, refused:
 |---|---|
 | 1, header | not a header the node reads |
 | 2, version | not above the version the node runs |
-| 3, busy | a swap is asked for already: reboot first |
+| 3, busy | a swap is asked for already, or an image gathered over the mesh is being staged: reboot first |
 | 4, incomplete | not every byte is held |
 | 5, hash | the bytes do not hash to the header's hashes, of the image and of its block table, and are forgotten |
 | 6, battery | on battery at or below the low level ([implementation notes](node.md#implementation-notes)); the image stays staged |

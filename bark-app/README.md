@@ -2,7 +2,7 @@
 
 A plain Android messaging app over a bark node: it talks to the node
 over Bluetooth LE with every part of the phone link, and seals what it
-sends end to end (`docs/protocol.md`, "Phone link", "Mailbox";
+sends end to end (`docs/phone-link.md`, "Phone link", "Mailbox";
 `docs/phone-link-2026-11-05.md`, `docs/app-layer-2026-11-05.md`). It
 is a prototype for the bench, not the app people will carry.
 
@@ -1155,7 +1155,7 @@ installing version N, back in about a minute", and the search waits
 for it as for a node the phone updated (above), but only for 55 s
 (`swapAway`), from a reboot into an image of 227 pages
 to the node back on the bench, 2026-11-06, the loader's hash and swap
-of about 47 s by the datasheets (`bark-fw/README.md`, "Updates") and
+of 51.6 to 59.0 s by the datasheets (`bark-fw/README.md`, "Updates") and
 the boot, and then the first of the two rounds that call a node out of
 reach, as a round with the screen off may miss it. Meanwhile it looks
 for that node alone: it connects to no other paired node and no public
