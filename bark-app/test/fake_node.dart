@@ -1008,10 +1008,20 @@ class FakeNode implements NodeLink {
     if (_neighboursFrom == 0) tableReads++;
   });
 
+  /// How long after a read of Neighbours its page arrives, built as the
+  /// read reached the node, as over a slow link; a test may set it.
+  Duration pageAfter = Duration.zero;
+
   /// A page as the node builds it; ages run on from those in the table
   /// and start again every heartbeat interval, 10 s.
   @override
-  Future<NeighbourPage> readNeighbours() => _answer(() {
+  Future<NeighbourPage> readNeighbours() async {
+    final page = await _page();
+    if (pageAfter > Duration.zero) await Future<void>.delayed(pageAfter);
+    return page;
+  }
+
+  Future<NeighbourPage> _page() => _answer(() {
     final slots = neighbours.keys.where((k) => k >= _neighboursFrom).toList()
       ..sort();
     final next = slots.length > NeighbourPage.perPage
@@ -1455,10 +1465,14 @@ class FakeNode implements NodeLink {
   /// may set it. Each joins the table, and Status's counts, as it is heard.
   final List<(Duration, Neighbour)> answersToPing = [];
 
+  /// The error the empty Ask's write fails with, if a test sets one.
+  Object? pingFails;
+
   /// Begins a burst only with a place, as the node does; the write is
   /// answered either way.
   @override
   Future<void> ping() => _answer(() {
+    if (pingFails case final e?) throw e;
     pings++;
     if (!fixed && _mapPoint == null) return;
     for (final (after, n) in answersToPing) {

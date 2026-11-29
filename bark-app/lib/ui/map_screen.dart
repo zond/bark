@@ -1,6 +1,6 @@
 // The paired node and the neighbours it knows on a street map, a line to
 // each coloured by the link's quality (spec "Phone link", Neighbours).
-// Read when the screen opens and when the node's counts or place move.
+// Read when the screen opens and at every status the node gives.
 // The person's refresh first has the node send a burst, which the relays
 // in reach answer within seconds (spec "Phone link", The neighbour map).
 // When the screen opens, once a refresh's burst has run, and when the
@@ -367,33 +367,14 @@ class _MapScreenState extends State<MapScreen> {
   /// connection asks again.
   Object? _askedOn;
 
-  /// Of the status last seen, what moves when the table does: the link,
-  /// the counts of relays and of neighbours, and the node's place, which
-  /// the table carries too.
-  Object? _seenKey;
-
   /// Ends the person's refresh once the burst it asked for has run.
   Timer? _burst;
 
   @override
   void initState() {
     super.initState();
-    _seenKey = _keyOf(_s.status);
-    _seen = _s.statusSeen.listen(_onStatus);
+    _seen = _s.statusSeen.listen((_) => _read());
     _readGps();
-    _read();
-  }
-
-  Object? _keyOf(Status? s) => s == null
-      ? null
-      : (_s.link, s.relays, s.heard, s.address.lat, s.address.lon);
-
-  /// Reads the table again when the status says it changed, and at no
-  /// other status, as each read is several round trips of the link.
-  void _onStatus(Status s) {
-    final key = _keyOf(s);
-    if (key == _seenKey) return;
-    _seenKey = key;
     _read();
   }
 
@@ -425,13 +406,16 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   /// Has the node send a burst, then, once it has run and the answers are
-  /// in, reads the table and asks the neighbours on it; at once if the
-  /// node could not be asked for one. The reads between come with the
-  /// node's counts ([_onStatus]).
+  /// in, reads the table and asks the neighbours on it: the node begins no
+  /// ask while its burst runs, and the app would count one sent then
+  /// unanswered and send it again. The answers in between move the node's
+  /// status, which reads the table. A node with no place sends no burst,
+  /// so it is read and asked at once, as when the write fails.
   Future<void> _refresh() async {
     if (_s.pinging) return;
     _readGps();
     if (_you != null) _showMe();
+    if (!(_s.status?.placed ?? false)) return _again();
     try {
       if (!await _s.ping()) return;
     } catch (e) {
@@ -475,7 +459,7 @@ class _MapScreenState extends State<MapScreen> {
                   onPressed: null,
                 )
               : IconButton(
-                  tooltip: tr.mapReadAgain,
+                  tooltip: tr.mapLookNearby,
                   icon: const Icon(Icons.refresh),
                   onPressed: _readable ? _refresh : null,
                 ),
@@ -642,7 +626,7 @@ class _MapScreenState extends State<MapScreen> {
     final app = widget.app;
     _Spot neighbour(Neighbour m) {
       final said = _s.answers[hex(m.id)];
-      final look = _NeighbourMarker(m, t, own, said);
+      final look = _NeighbourMarker(m, t, own, said, _s.now());
       return _Spot(
         _placed(m.position) ? _at(m.position) : own!,
         width: said == null
@@ -714,6 +698,7 @@ class _MapScreenState extends State<MapScreen> {
       table,
       placed ? _at(table.own) : null,
       said,
+      _s.now(),
     );
     final facts = look.facts();
     final sleepy = said?.sleepy ?? n.sleepy;
@@ -994,7 +979,10 @@ class _NeighbourMarker {
 
   /// What it answered when asked, if it did.
   final NeighbourStatus? said;
-  const _NeighbourMarker(this.n, this.t, this.own, this.said);
+
+  /// The time it is drawn at, by which its age runs on from the read.
+  final DateTime now;
+  const _NeighbourMarker(this.n, this.t, this.own, this.said, this.now);
 
   static const size = 40.0;
   static const _label = 14.0;
@@ -1052,7 +1040,7 @@ class _NeighbourMarker {
         Icons.schedule,
         FactKind.lastHeard,
         tr.factLastHeardName,
-        secondsAgo(n.ageS),
+        secondsAgo(n.ageS + now.difference(t.at).inSeconds),
       ),
       if (far != null)
         Fact(

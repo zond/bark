@@ -1455,7 +1455,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mapShowMe => 'Show where I am';
 
   @override
-  String get mapReadAgain => 'Read again';
+  String get mapLookNearby => 'Look for nearby nodes';
 
   @override
   String get mapLooking => 'Looking for nearby nodes…';
