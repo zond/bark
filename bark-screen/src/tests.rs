@@ -83,6 +83,7 @@ fn a_sleepy_carried_node_on_battery() {
         both_ways: 2,
         phone: Phone::Private,
         getting: None,
+        hold: Some(Hold::Relay),
     };
     assert_eq!(
         texts(&state, 12),
@@ -307,7 +308,10 @@ fn every_line_fits_and_is_drawable() {
 /// white outside them but for the buttons' labels in the margins.
 #[test]
 fn the_picture_is_the_lines() {
-    let state = State::default();
+    let state = State {
+        hold: Some(Hold::Sleepy),
+        ..State::default()
+    };
     let mut p = Picture::white();
     draw(&mut p, Face::Lines, &FIXED, &state, 3, CLOCKS[0]);
     let rows: Vec<usize> = lines(&FIXED, &state, 3, CLOCKS[0])
@@ -459,30 +463,41 @@ fn the_code_s_line() {
 }
 
 /// Beside each button, what it does: the reset button reboots; the user
-/// button shows the node's state from the code and, held, flips the role
-/// from the lines.
+/// button shows the node's state from the code and, held, gives the role
+/// the core names from the lines, or has no label there where a hold would
+/// not be taken.
 #[test]
 fn the_buttons_labelled() {
-    let label = |face, state: State| labels(face, &state).map(|(t, _)| t);
-    assert_eq!(
-        label(Face::Lines, State::default()),
-        ["REBOOT", "SLEEP (3s)"]
-    );
+    let label = |face, state: State| labels(face, &state).map(|(t, _)| t).collect::<Vec<_>>();
+    let relay = State {
+        hold: Some(Hold::Sleepy),
+        ..State::default()
+    };
+    assert_eq!(label(Face::Lines, relay), ["REBOOT", "SLEEP (3s)"]);
     let sleepy = State {
         sleepy: true,
-        battery: Battery::Low,
+        hold: Some(Hold::Relay),
         ..State::default()
     };
     assert_eq!(label(Face::Lines, sleepy), ["REBOOT", "WAKE (3s)"]);
-    assert_eq!(label(Face::Code, State::default()), ["REBOOT", "INFO"]);
-    assert_eq!(label(Face::Code, sleepy), ["REBOOT", "INFO"]);
+    // On battery at its low level a hold is not taken.
+    let low = State {
+        sleepy: true,
+        battery: Battery::Low,
+        hold: None,
+        ..State::default()
+    };
+    assert_eq!(label(Face::Lines, low), ["REBOOT"]);
+    for state in [relay, sleepy, low] {
+        assert_eq!(label(Face::Code, state), ["REBOOT", "INFO"]);
+    }
     for face in [Face::Code, Face::Lines] {
-        for (t, _) in labels(face, &State::default()) {
+        for (t, _) in labels(face, &relay) {
             assert!(t.bytes().all(|c| glyph(c).is_some()));
         }
         // At the left edge, in the margins.
         let mut p = Picture::white();
-        draw(&mut p, face, &FIXED, &State::default(), 3, CLOCKS[1]);
+        draw(&mut p, face, &FIXED, &relay, 3, CLOCKS[1]);
         for top in [REBOOT_TOP, ROLE_TOP] {
             let rows = top..top + GLYPH_HEIGHT * LABEL_SCALE;
             let left = (0..WIDTH).find(|&x| rows.clone().any(|y| p.black(x, y)));
@@ -492,6 +507,11 @@ fn the_buttons_labelled() {
             std::fs::write(path, crate::qr::tests::pbm(&p)).unwrap();
         }
     }
+    // With no hold taken, nothing beside the user button on the lines.
+    let mut p = Picture::white();
+    draw(&mut p, Face::Lines, &FIXED, &low, 3, CLOCKS[1]);
+    let rows = ROLE_TOP..ROLE_TOP + GLYPH_HEIGHT * LABEL_SCALE;
+    assert!(!(0..WIDTH).any(|x| rows.clone().any(|y| p.black(x, y))));
     // On the code nothing but a label is beside one, and the labels are
     // out of the code's quiet zone.
     let mut only = Picture::white();

@@ -49,7 +49,9 @@ at_s = 420.0
 board = "B"
 do = "on"
 
-# B's burst reaches A within 13 burst gaps of its boot (spec "Heartbeat").
+# B, back by a UF2's copy, a reboot of its own, sends no burst: its first
+# heartbeat comes within an interval of its boot, 15 s at most (spec
+# "Heartbeat").
 [[actions]]
 at_s = 520.0
 board = "A"

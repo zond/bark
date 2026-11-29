@@ -48,6 +48,8 @@ pub struct FakeNode {
     pub neighbours: Vec<Neighbour>,
     /// The neighbours that answer an ask, and what they say.
     pub answers: Vec<(NodeId, bark_proto::status::Status)>,
+    /// The bursts asked of it by empty writes to Ask.
+    pub bursts: usize,
     pub clock: Option<Clock>,
     /// The ring: each item's number, the message ID it arrived with and its
     /// payload (spec "Mailbox", The ring).
@@ -98,6 +100,7 @@ impl FakeNode {
             floor_dbm: -110,
             neighbours: Vec::new(),
             answers: Vec::new(),
+            bursts: 0,
             clock: None,
             ring: Vec::new(),
             confirmed: 0,
@@ -662,16 +665,18 @@ impl Link for FakeLink {
                     }
                 }
             },
-            Char::Ask => {
-                let Ask(id) = taken(Ask::decode(v))?;
-                let answer = n.answers.iter().find(|a| a.0 == id);
-                if let (Some(&(from, status)), true) =
-                    (answer, self.subscribed.contains(&Char::Ask))
-                {
-                    self.queue
-                        .push_back((Char::Ask, Answer { from, status }.encode().to_vec()));
+            Char::Ask => match taken(Ask::decode(v))? {
+                Ask::Neighbour(id) => {
+                    let answer = n.answers.iter().find(|a| a.0 == id);
+                    if let (Some(&(from, status)), true) =
+                        (answer, self.subscribed.contains(&Char::Ask))
+                    {
+                        self.queue
+                            .push_back((Char::Ask, Answer { from, status }.encode().to_vec()));
+                    }
                 }
-            }
+                Ask::Scan => n.bursts += 1,
+            },
             _ => return Err(Error::Other(format!("the fake does not write {c:?}"))),
         }
         Ok(())

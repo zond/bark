@@ -6,21 +6,53 @@ use core::fmt;
 
 /// The causes the nRF52840 records for the resets since the register was
 /// last cleared, a set of bits (Product Specification, POWER, RESETREAS);
-/// none is a power-on or brown-out reset.
+/// none is a power-on or brown-out reset, which clears the register.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cause(pub u32);
 
+/// RESETREAS's bits (Product Specification, POWER): the reset pin, the
+/// watchdog, a soft reset (SYSRESETREQ), a lockup, and the wakes from
+/// System OFF.
+const PIN: u32 = 1 << 0;
+const WATCHDOG: u32 = 1 << 1;
+const SOFTWARE: u32 = 1 << 2;
+const LOCKUP: u32 = 1 << 3;
+
 const CAUSES: [(u32, &str); 9] = [
-    (1 << 0, "pin"),
-    (1 << 1, "watchdog"),
-    (1 << 2, "software"),
-    (1 << 3, "lockup"),
+    (PIN, "pin"),
+    (WATCHDOG, "watchdog"),
+    (SOFTWARE, "software"),
+    (LOCKUP, "lockup"),
     (1 << 16, "off-gpio"),
     (1 << 17, "off-lpcomp"),
     (1 << 18, "debug"),
     (1 << 19, "off-nfc"),
     (1 << 20, "off-vbus"),
 ];
+
+impl Cause {
+    /// The boot is a reboot of the node's own, which begins no burst
+    /// (spec "Heartbeat"; `bark_proto::Config::own_reboot`): a soft
+    /// reset, which the firmware asks for to reboot into a new image or
+    /// its bootloader, and after a panic or a fault, and which the board's
+    /// bootloader makes after a UF2 copy and the loader after a swap that
+    /// failed; the watchdog; or a lockup. The loader jumps to the image
+    /// after a swap, so an update's bit is the firmware's own. Not a
+    /// power-on or brown-out, which leaves no bit; nor the reset button,
+    /// the pin; nor a wake from System OFF, which the firmware never
+    /// enters, so only a person or the power can end it.
+    ///
+    /// Every boot clears the bits first thing (`fault.rs`), so a reset
+    /// loop begun at the button reads `pin` at its first boot and the
+    /// loop's own bit after. `pin` reads beside a soft reset only when
+    /// the bootloader or the loader reset the chip after the pin and
+    /// before the firmware ran: a UF2 copied after a double tap, or a
+    /// press of the button to leave the bootloader after a 1200-baud
+    /// touch. Such a boot is taken for the node's own, and does not burst.
+    pub const fn own(self) -> bool {
+        self.0 & (WATCHDOG | SOFTWARE | LOCKUP) != 0
+    }
+}
 
 impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -192,6 +224,29 @@ impl fmt::Display for Fault {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reboot_of_its_own_is_told_from_a_persons_boot() {
+        // Power-on or brown-out, the reset button, a wake from System OFF.
+        for bits in [0, PIN, 1 << 16, 1 << 18, 1 << 20, PIN | 1 << 20] {
+            assert!(!Cause(bits).own(), "{}", Cause(bits));
+        }
+        // A reboot it asked for, into a new image or after a panic or a
+        // fault, and the bootloader's or the loader's soft reset; the
+        // watchdog; a lockup; and a soft reset after the button's, before
+        // the firmware ran.
+        for bits in [
+            SOFTWARE,
+            WATCHDOG,
+            LOCKUP,
+            WATCHDOG | SOFTWARE,
+            LOCKUP | SOFTWARE,
+            PIN | SOFTWARE,
+            PIN | WATCHDOG,
+        ] {
+            assert!(Cause(bits).own(), "{}", Cause(bits));
+        }
+    }
 
     #[test]
     fn reset_causes_are_named() {

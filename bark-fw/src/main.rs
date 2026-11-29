@@ -190,6 +190,14 @@ const _: () = assert!(
     "BARK_SURVEY needs --features console"
 );
 
+// Taking every boot for a person's is a node image's: the console has
+// no core to tell, and would ignore it.
+#[cfg(feature = "console")]
+const _: () = assert!(
+    option_env!("BARK_PERSON_BOOT").is_none(),
+    "BARK_PERSON_BOOT is a node image's, not the console's"
+);
+
 /// The node's ID: the low 48 bits of the 64-bit factory device ID, all 32
 /// of DEVICEID[0] and the low 16 of DEVICEID[1] (nRF52840 Product
 /// Specification, FICR DEVICEID; spec "Node identity"). The same at every
@@ -346,7 +354,7 @@ async fn main(spawner: Spawner) {
             green: board.leds.green,
             user: board.buttons.user,
         };
-        start_node(spawner, clocks, chip, parts, battery, hex);
+        start_node(spawner, clocks, chip, parts, battery, hex, reset);
     }
 }
 
@@ -657,6 +665,7 @@ fn start_node(
     board: NodeBoard,
     battery: battery::Battery<'static>,
     hex: &'static [u8; 2 * NodeId::LEN],
+    reset: bark_fw_logic::reset::Cause,
 ) {
     let mpsl = clocks.mpsl;
     spawner.spawn(blink(board.green, mpsl).expect("spawned once"));
@@ -671,7 +680,7 @@ fn start_node(
     // radio has raised the rail its ring's flash is on (`node_radio`).
     spawner.spawn(mailbox::run().expect("spawned once"));
     utc::init(utc::ppm(clocks.lf_found.source), offset_min);
-    let config = node::config(stored);
+    let config = node::config(stored, reset);
     let core = node::core(config, clocks.seed);
     // Its flash writes in a task of their own (`store.rs`).
     spawner.spawn(store::run(store).expect("spawned once"));

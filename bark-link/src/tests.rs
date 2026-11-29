@@ -210,7 +210,8 @@ fn vectors() {
     // hearing 5, 3 strong, 2 proven, its GPS's satellites at 23 dB-Hz
     // 24 minutes ago, running version 0x01020304, gathering version 14 of 31 blocks,
     // holding 14 and 40 pieces of the next.
-    assert_eq!(Ask(to).encode(), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(Ask::Neighbour(to).encode(), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(Ask::Scan.encode(), []);
     let answer = Answer {
         from: to,
         status: bark_proto::status::Status {
@@ -320,6 +321,11 @@ fn writes_are_taken_only_whole() {
     assert_eq!(
         Clock::decode(&[0, 0, 0, 0, 0xfd, 0x2f]),
         Err(Malformed::Value)
+    );
+    assert_eq!(Ask::decode(&[]), Ok(Ask::Scan));
+    assert_eq!(
+        Ask::decode(&[1, 2, 3, 4, 5, 6]),
+        Ok(Ask::Neighbour(NodeId([1, 2, 3, 4, 5, 6])))
     );
     assert_eq!(Ask::decode(&[0; 5]), Err(Malformed::Length));
     assert_eq!(Ask::decode(&[0; 7]), Err(Malformed::Length));

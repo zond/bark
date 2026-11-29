@@ -314,6 +314,7 @@ mod node {
             both_ways: 0,
             phone: bark_screen::Phone::Unpaired,
             getting: None,
+            hold: None,
         },
         phone: bark_screen::Phone::Unpaired,
         over: Over {

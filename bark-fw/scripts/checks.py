@@ -412,7 +412,10 @@ class HostClock:
         return board + min(near)
 
 
-SKIPPED = re.compile(r"^HeartbeatSkipped \{ channel: Channel\((\d+)\) \}")
+# The core's trace of a heartbeat skipped as busy, in its slot or not
+# (bark-proto event.rs, `Trace::HeartbeatSkipped`): a burst's waits on a
+# busy channel as a slot's does.
+SKIPPED = re.compile(r"^HeartbeatSkipped \{ channel: Channel\((\d+)\), regular: (?:true|false) \}")
 # A bench build's line as each transmission ends, its channel and its
 # airtime (bark-fw/src/bench.rs, `Logged`).
 TX = re.compile(r"^tx ch=(\d+) airtime_us=(\d+)$")

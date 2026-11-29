@@ -1,0 +1,149 @@
+# A sleepy node switched on beside a relay asks who is in reach (roadmap
+# D254, spec "Heartbeat", "Relay choice"):
+#
+# - booted by power-on or the reset button, with a place and no anchor
+#   stored, it bursts, the relay answers, and it takes the relay as its
+#   anchor; that it takes none until the burst has run is the core's
+#   tests' to show (bark-proto tests/boot.rs,
+#   `a_sleepy_node_s_boot_takes_the_strongest_after_its_burst`), as no
+#   condition here can order one line after another;
+# - asked again, as a phone's reload of the map asks, it bursts as a
+#   sleepy node, and the relay answers;
+# - the relay asked bursts too, and the sleepy node answers nothing.
+#
+# S is built to report battery whatever USB says, so it is sleepy from
+# its boot and still logs (docs/bringup-2026-11-06.md, "A sleepy node"),
+# and to take every boot for a person's (BARK_PERSON_BOOT): the bench
+# reboots it by a soft reset, which is a reboot of its own and bursts not
+# (bark-fw/README.md, "Hangs and faults"). Told it is on USB first, S
+# relays and keeps no anchor, so that its boot chooses one afresh.
+
+about = "a sleepy node's boot beside a relay: it bursts, the relay answers, and it takes the relay as anchor"
+duration_s = 300.0
+
+[[boards]]
+name = "A"
+place_m = 0.0
+
+[[boards]]
+name = "S"
+place_m = 0.0
+env = { BARK_ON_BATTERY = "1", BARK_PERSON_BOOT = "1" }
+
+# A relay keeps no anchor: the store that follows says `anchor: None`.
+[[actions]]
+at_s = 60.0
+board = "S"
+do = "say"
+command = "power usb"
+expect = '^bench: power Usb'
+
+[[actions]]
+at_s = 90.0
+board = "S"
+do = "say"
+command = "reboot"
+name = "boot"
+
+[[pass]]
+board = "S"
+line = "^bench build: boot taken for a person's"
+after = "boot"
+within_s = 20.0
+why = "S took its boot for a person's"
+
+# The burst at boot: 13 heartbeats back to back, 247 ms on a clear band;
+# the boot itself takes a few seconds.
+[[pass]]
+board = "S"
+line = '^Burst$'
+after = "boot"
+within_s = 20.0
+count = 13
+why = "S burst at its boot"
+
+# `Answer` is the core's line before any answer, to a ping or to an
+# anchorless beat; S, booted without an anchor, sends no anchorless beat
+# for its first two rotations, so here it is the ping's.
+[[pass]]
+board = "A"
+line = '^Answer$'
+after = "boot"
+within_s = 25.0
+why = "the relay answered the burst"
+
+# Its first rotation ends as it takes an anchor, 3 734.2 ms after the
+# burst's last heartbeat, and it keeps the anchor (spec "Relay choice").
+[[pass]]
+board = "S"
+line = '^boot relays=1 first_rotation_left_s=None$'
+after = "boot"
+within_s = 25.0
+why = "S ended its first rotation with the relay heard"
+
+[[pass]]
+board = "S"
+line = '^store Stored \{.*anchor: Some\(Anchor \{ id: NodeId\(\[${A.id_dec}\]\)'
+after = "boot"
+within_s = 30.0
+why = "S took the relay as its anchor"
+
+[[pass]]
+board = "S"
+line = '^Role \{ sleepy: false'
+after = "boot"
+absent = true
+why = "S stays sleepy"
+
+# A sleepy node asked, as by the app's reload of the map: a burst, and the
+# relay's answer within 4 s, its last a heartbeat interval or more ago.
+# A sleeping node's burst waits until its watch for its anchor's
+# heartbeat has closed, up to about 2 s, so its 13 heartbeats come
+# within 4 s of the command, not 2. A's `Answer` is the ping's: S has an
+# anchor and sends no anchorless beat.
+[[actions]]
+at_s = 200.0
+board = "S"
+do = "say"
+command = "scan"
+name = "sleepy_scan"
+expect = '^bench: asking who is in reach'
+
+[[pass]]
+board = "S"
+line = '^Burst$'
+after = "sleepy_scan"
+within_s = 4.0
+count = 13
+why = "the sleepy node burst when asked"
+
+[[pass]]
+board = "A"
+line = '^Answer$'
+after = "sleepy_scan"
+within_s = 7.0
+why = "the relay answered the sleepy node's burst"
+
+# A relay asked: a burst, which a sleepy node does not answer.
+[[actions]]
+at_s = 260.0
+board = "A"
+do = "say"
+command = "scan"
+name = "relay_scan"
+expect = '^bench: asking who is in reach'
+
+[[pass]]
+board = "A"
+line = '^Burst$'
+after = "relay_scan"
+within_s = 2.0
+count = 13
+why = "the relay burst when asked"
+
+[[pass]]
+board = "S"
+line = '^Answer$'
+after = "relay_scan"
+absent = true
+why = "a sleepy node answers no burst"
