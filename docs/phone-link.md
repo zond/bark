@@ -234,17 +234,16 @@ seconds left of a wait, rounded up, and why, and notifies it:
 | 2 | no way | 0 |
 
 The value is that phone's own: the node's record of a message says which
-phone sent it ([message records](protocol.md#message-records)), so one that comes
-back long after is given to the right phone. It is the last message given
+phone sent it ([message records](protocol.md#message-records)). It is the last message given
 back and stays until the node takes another message from that phone; an
 earlier one it replaces unread stays, to its app, taken. A paired phone
 reads it when it next links, unless the node has rebooted since, which
-forgets it. A message given back to a guest whose link has ended is
-dropped, as is one the node kept across a reboot into a new image
+forgets it. No phone is told of a message given back to a guest whose
+link has ended, nor of one the node kept across a reboot into a new image
 ([updates over the mesh](protocol.md#updates-over-the-mesh)), whose sender it does
-not keep. So a message given back and not read, replaced by a later one,
-forgotten at a reboot, or a guest's that came back after its link, stays
-with its app as taken.
+not keep: that one the node offers again itself, unless it came back for
+no way. A message whose give-back its app never reads stays with the app
+as taken.
 
 The app finds the message by its ID among those it sent, computing each
 one's as the node does, and tells the person why:
@@ -254,11 +253,9 @@ one's as the node does, and tells the person why:
   wait is over, after no neighbour once Status says ready or counts a
   neighbour heard;
 - no way: it offers it again only on the person's word, and as a message
-  with another ID: the relays that searched the first keep their records
-  of it ([message records](protocol.md#message-records)) and would take it for one
-  they have had. A text goes again whole, as a new text with a new `sent`
-  ([the payload](#the-payload)); a receiver that did get the first shows
-  both (roadmap D126, D244).
+  with another ID ([message records](protocol.md#message-records)). A text goes
+  again whole, as a new text with a new `sent`
+  ([the payload](#the-payload); roadmap D126, D244).
 
 The person may give up a message given back for any reason.
 
@@ -637,9 +634,10 @@ the receiver has verified is dropped. Payloads are not padded.
 - The address is that of the node the sender's phone is connected to or
   was last; included until the contact has answered a message that carried
   it and whenever it changes.
-- The app sends nothing by itself: a reaction is sent by the person's
-  choice, and a text is sent again only when the person says so (roadmap
-  D126).
+- The app makes no message by itself: a reaction is sent by the person's
+  choice, and a text the node took is sent again only when the person says
+  so (roadmap D126). A message given back busy or for no neighbour was not
+  taken, and the app offers it again ([sending](#sending)).
 - A reaction names the text by its first part's `sent`; the newest by its
   message's `sent` stands. A reader drops a message whose reaction is no
   character, more than one, or longer than the bound (roadmap D185, D187).
