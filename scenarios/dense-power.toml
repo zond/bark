@@ -151,3 +151,18 @@ walkers = true
 fraction = 0.2
 usb_s = 7200.0
 battery_s = 1800.0
+
+# Every node reads its battery, as every board does: a fixed relay on
+# battery relays until its battery is low (spec "Sleepy nodes"). The cell
+# and its currents as in grid-down.toml.
+[battery]
+on = true
+capacity_mah = 767.0
+charge_ma = 500.0
+cell = [0.8, 1.0]
+charge_on_usb = [0.9, 1.0]
+charge_on_battery = [0.2, 1.0]
+gain_error = 0.03
+relay_ua = 12.0
+sleepy_ua = 12.0
+read_s = 60.0
