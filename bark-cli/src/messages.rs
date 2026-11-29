@@ -123,8 +123,8 @@ fn told(state: &State, id: MsgId, o: &Opened) -> String {
 }
 
 /// Reads every message waiting for this person at the node `sel` names,
-/// opens it and keeps what it says, then confirms it, as a paired phone
-/// does, or as a guest moves on the number of the last item taken
+/// opens it and keeps what it says, then confirms it; as a guest, it
+/// keeps the ID of the last it kept from the node and writes it first
 /// (spec "Receiving", "Public nodes"). A line for each, and one for a
 /// message the node gave back.
 pub fn inbox<T: Transport>(
@@ -147,16 +147,15 @@ pub fn inbox<T: Transport>(
         lines.push(told(state, id, &o));
         state.save()
     };
-    if owned {
-        phone::inbox(&mut l, &mut |id, p| keep(state, id, p))?;
-    } else {
-        let mut after = state.ring(n.id);
-        phone::inbox_guest(&mut l, &mut after, &mut |id, p, number| {
-            keep(state, id, p)?;
-            state.set_ring(n.id, number);
-            state.save()
-        })?;
-    }
+    // A guest's place is kept for its link alone: the next link reads on
+    // from the last it kept. A paired phone's the node keeps.
+    let last = (!owned).then(|| state.ring(n.id)).flatten();
+    phone::inbox(&mut l, last, &mut |id, p| {
+        if !owned {
+            state.set_ring(n.id, id);
+        }
+        keep(state, id, p)
+    })?;
     if lines.is_empty() {
         lines.push("inbox empty".into());
     }
@@ -401,10 +400,34 @@ mod tests {
             lines[0].contains("from \"Friend\"") && lines[0].contains("\"hello\""),
             "{lines:?}"
         );
-        assert_eq!(state.ring(node), 2);
+        assert_eq!(state.ring(node), Some(MsgId(0x22)));
         assert!(state.contacts[0].has_mine);
         let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
         assert_eq!(lines, ["inbox empty"]);
+    }
+
+    /// A guest writes the ID it kept from the node first: found, it reads
+    /// on from there; not, as from a ring that began again, it reads from
+    /// the oldest, and keeps the ID of the last it read (spec "Public
+    /// nodes").
+    #[test]
+    fn a_guest_reads_on_from_the_id_it_kept() {
+        let (mut radio, mut state) = at_node();
+        let node = NodeId::from_u64(0xfa4e_0000_0001);
+        let first = from_friend(&mut state, node, "one");
+        let second = from_friend(&mut state, node, "two");
+        radio.nodes[0].borrow_mut().ring = vec![(1, MsgId(0x11), first), (2, MsgId(0x22), second)];
+        state.set_ring(node, MsgId(0x11));
+        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("\"two\""), "{lines:?}");
+        assert_eq!(state.ring(node), Some(MsgId(0x22)));
+        // Nothing of this computer's confirmed in the node's records.
+        assert_eq!(radio.nodes[0].borrow().confirmed, 0);
+        state.set_ring(node, MsgId(0x99));
+        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(state.ring(node), Some(MsgId(0x22)));
     }
 
     #[test]

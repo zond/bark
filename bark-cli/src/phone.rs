@@ -776,13 +776,23 @@ pub fn given_back<L: Link>(l: &mut L) -> Result<Option<bark_link::GivenBack>> {
 /// reads that a node answering wrong would make endless.
 const RING: usize = 1024;
 
-/// A paired phone's messages, oldest first: each read from Inbox, kept by
+/// The phone's messages, oldest first: each read from Inbox, kept by
 /// `keep`, then confirmed by its ID, the app's word that it has it
-/// (spec "Receiving"). How many.
+/// (spec "Receiving"). A guest first writes `last`, the ID of the last
+/// message it kept from this node, if it has one: found, it reads on from
+/// there, and answered 0x13, from the oldest (spec "Public nodes"). How
+/// many.
 pub fn inbox<L: Link>(
     l: &mut L,
+    last: Option<MsgId>,
     keep: &mut dyn FnMut(MsgId, &[u8]) -> Result<()>,
 ) -> Result<usize> {
+    if let Some(id) = last {
+        match l.write(Char::Inbox, &bark_link::Confirm(id).encode()) {
+            Ok(()) | Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED)) => {}
+            Err(e) => return Err(e),
+        }
+    }
     for n in 0..RING {
         let v = l.read(Char::Inbox)?;
         let Some(m) = bark_link::Message::decode(&v)
@@ -792,32 +802,6 @@ pub fn inbox<L: Link>(
         };
         keep(m.msg_id, m.payload)?;
         l.write(Char::Inbox, &bark_link::Confirm(m.msg_id).encode())?;
-    }
-    Ok(RING)
-}
-
-/// Keeps a ring item: its message ID, its payload and its number.
-pub type KeepItem<'a> = dyn FnMut(MsgId, &[u8], u32) -> Result<()> + 'a;
-
-/// A guest's messages: the ring's items with its tag after the number it
-/// took last, `after`, each read by writing that number to Guest, kept by
-/// `keep`, and the number moved on (spec "Public nodes"). How many.
-pub fn inbox_guest<L: Link>(l: &mut L, after: &mut u32, keep: &mut KeepItem<'_>) -> Result<usize> {
-    for n in 0..RING {
-        l.write(Char::Guest, &bark_link::After(*after).encode())?;
-        let v = l.read(Char::Inbox)?;
-        let Some(item) = bark_link::GuestItem::decode(&v)
-            .map_err(|_| Error::Other("the node's Inbox value is malformed".into()))?
-        else {
-            return Ok(n);
-        };
-        // The number written read again would be read for ever; any other
-        // is taken, as a node whose ring began again counts from 0.
-        if item.number == *after {
-            return Err(Error::Other(format!("the node gave item {after} again")));
-        }
-        keep(item.msg_id, item.payload, item.number)?;
-        *after = item.number;
     }
     Ok(RING)
 }

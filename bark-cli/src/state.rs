@@ -7,8 +7,11 @@
 //! - `me`: the person ([`Me::save`]); it holds the seed every key comes
 //!   from, so it is written readable by its owner alone;
 //! - `contacts`: a line for each contact ([`Contact::save`]);
-//! - `rings`: a line for each node read as a guest, its ID and the number
-//!   of the last item taken (spec "Public nodes").
+//! - `rings`: a line for each node read as a guest, its ID and the
+//!   message ID of the last message kept from it, in hex (spec "Public
+//!   nodes").
+
+use bark_proto::MsgId;
 
 use std::path::{Path, PathBuf};
 
@@ -18,8 +21,14 @@ use crate::link::{id_of_name, id_text, Error, Result};
 use crate::person::{random, Contact, Me};
 use crate::phone::Select;
 
-/// The layout of each file; a later one counts on.
-const LAYOUT: u32 = 1;
+/// The layout of file `name`; a later one counts on.
+fn layout(name: &str) -> u32 {
+    match name {
+        // 2: a message ID, not an item's number.
+        "rings" => 2,
+        _ => 1,
+    }
+}
 
 /// A node this tool is paired with.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,8 +44,8 @@ pub struct State {
     pub paired: Vec<Paired>,
     pub me: Option<Me>,
     pub contacts: Vec<Contact>,
-    /// The number of the last ring item taken as a guest, by node.
-    pub rings: Vec<(NodeId, u32)>,
+    /// The message ID of the last message kept as a guest, by node.
+    pub rings: Vec<(NodeId, MsgId)>,
 }
 
 /// `$XDG_DATA_HOME/bark`, else `~/.local/share/bark` (the XDG Base
@@ -67,7 +76,7 @@ fn read(dir: &Path, name: &str) -> Result<Vec<String>> {
         Err(e) => return Err(fail("reading", &path, e)),
     };
     let mut lines = text.lines();
-    if lines.next() != Some(&format!("{name} {LAYOUT}")) {
+    if lines.next() != Some(&format!("{name} {}", layout(name))) {
         return Err(fail("reading", &path, "not a layout this tool reads"));
     }
     Ok(lines.filter(|l| !l.is_empty()).map(String::from).collect())
@@ -88,7 +97,7 @@ fn write(dir: &Path, name: &str, body: &str, private: bool) -> Result<()> {
         .mode(mode)
         .open(&new)
         .map_err(|e| fail("writing", &new, e))?;
-    f.write_all(format!("{name} {LAYOUT}\n{body}").as_bytes())
+    f.write_all(format!("{name} {}\n{body}", layout(name)).as_bytes())
         .map_err(|e| fail("writing", &new, e))?;
     std::fs::rename(&new, &path).map_err(|e| fail("writing", &path, e))
 }
@@ -129,7 +138,7 @@ impl State {
         for line in read(dir, "rings")? {
             let parsed = line
                 .split_once(' ')
-                .and_then(|(id, n)| Some((node_of(id)?, n.parse().ok()?)));
+                .and_then(|(id, m)| Some((node_of(id)?, MsgId(u32::from_str_radix(m, 16).ok()?))));
             state.rings.push(parsed.ok_or_else(|| bad("rings", &line))?);
         }
         Ok(state)
@@ -154,7 +163,7 @@ impl State {
         let rings: String = self
             .rings
             .iter()
-            .map(|(id, n)| format!("{} {n}\n", id_text(*id)))
+            .map(|(id, m)| format!("{} {:08x}\n", id_text(*id), m.0))
             .collect();
         write(dir, "rings", &rings, false)
     }
@@ -219,14 +228,14 @@ impl State {
         }
     }
 
-    /// The number of the last ring item taken at `node` as a guest.
-    pub fn ring(&self, node: NodeId) -> u32 {
-        self.rings.iter().find(|r| r.0 == node).map_or(0, |r| r.1)
+    /// The message ID of the last message kept at `node` as a guest.
+    pub fn ring(&self, node: NodeId) -> Option<MsgId> {
+        self.rings.iter().find(|r| r.0 == node).map(|r| r.1)
     }
 
-    pub fn set_ring(&mut self, node: NodeId, after: u32) {
+    pub fn set_ring(&mut self, node: NodeId, last: MsgId) {
         self.rings.retain(|r| r.0 != node);
-        self.rings.push((node, after));
+        self.rings.push((node, last));
     }
 }
 
@@ -245,7 +254,7 @@ mod tests {
         });
         let card = s.me().unwrap().card();
         s.contacts.push(Contact::of_card("Pal", &card).unwrap());
-        s.set_ring(NodeId::from_u64(7), 12);
+        s.set_ring(NodeId::from_u64(7), MsgId(0x0102_03a4));
         s.save().unwrap();
         let s = State::load(&dir).unwrap();
         assert_eq!(s.paired.len(), 1);
@@ -255,7 +264,7 @@ mod tests {
         );
         assert!(s.me.is_some());
         assert_eq!(s.contact("pal").unwrap(), 0);
-        assert_eq!(s.ring(NodeId::from_u64(7)), 12);
+        assert_eq!(s.ring(NodeId::from_u64(7)), Some(MsgId(0x0102_03a4)));
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(dir.join("me"))
             .unwrap()
