@@ -3321,7 +3321,8 @@ impl Sim {
             .iter()
             .enumerate()
             .filter(|(i, _)| alive(*i))
-            .flat_map(|(_, r)| r.holding());
+            // A DATA taken by an ACK still on the air at the end.
+            .flat_map(|(_, r)| r.holding().chain(r.taking()));
         let waiting = self
             .offers
             .iter()

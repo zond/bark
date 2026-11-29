@@ -537,6 +537,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .chain(self.delivery.iter().map(|q| q.msg_id))
     }
 
+    /// The messages whose DATA an ACK this node owes or sends takes: the
+    /// node acts on each once the ACK has gone out (spec "The ACK").
+    pub fn taking(&self) -> impl Iterator<Item = MsgId> + '_ {
+        self.radio.replies.takes()
+    }
+
     /// Whether this relay has a record of message `id`
     /// (spec "Message records").
     pub fn knows(&self, id: MsgId) -> bool {

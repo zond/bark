@@ -2409,7 +2409,8 @@ fn a_return_from_the_node_handed_to_is_taken_without_a_slot() {
 }
 
 /// A node, sleepy or not, that receives a DATA for itself answers it at
-/// once and hands it to its application when the ACK has gone out.
+/// once and hands it to its application when the ACK has gone out; the
+/// ACK takes it meanwhile.
 #[test]
 fn a_message_for_this_node_is_taken_when_its_ack_has_gone_out() {
     use crate::event::AppEvent;
@@ -2461,6 +2462,10 @@ fn a_message_for_this_node_is_taken_when_its_ack_has_gone_out() {
         assert!(
             matches!(pending.as_slice(), [Action::Transmit(f)] if f.channel == d.sender_home),
             "external {external}: the ACK at once: {pending:?}"
+        );
+        assert!(
+            r.taking().any(|m| m == d.msg_id()),
+            "external {external}: taken by the ACK under way"
         );
         let mut got = Vec::new();
         let until = now + Duration::from_millis(200);
