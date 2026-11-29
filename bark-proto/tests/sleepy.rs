@@ -2002,3 +2002,89 @@ fn a_beat_waits_for_the_watch() {
         }
     }
 }
+
+/// Checking its anchor, a node keeps it at the listen's end if it heard
+/// any heartbeat of it in the listen, a burst's too, though a stronger
+/// relay is heard, and listens on to the end; with none heard it takes the
+/// other relay. The anchor's regular heartbeat ends the listen at once
+/// (spec "Relay choice").
+#[test]
+fn checking_the_anchor() {
+    use std::{cell::Cell, rc::Rc};
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Heard {
+        Nothing,
+        Burst,
+        Regular,
+    }
+    for heard in [Heard::Nothing, Heard::Burst, Heard::Regular] {
+        let (r, q, s) = (0, 1, 2);
+        let mut h = Harness::powered(vec![
+            node(0.0, false, 161),
+            node(300.0, false, 162),
+            node(50.0, true, 163),
+        ]);
+        h.link(r, s);
+        h.link(q, s);
+        h.set_rssi(r, s, -80);
+        h.set_rssi(q, s, -100);
+        h.run_until(at(1000), |_| false);
+        let rid = h.nodes[r].core.id();
+        assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
+        // R's regular heartbeats stop reaching S, which checks it; Q grows
+        // stronger meanwhile, but less than the margin to switch.
+        let block = Rc::new(Cell::new(true));
+        let b = block.clone();
+        h.lose = Some(Box::new(move |_, from, to, bytes| {
+            let regular = matches!(Packet::decode(bytes), Ok(Packet::Heartbeat(hb)) if hb.regular);
+            b.get() && from == r && to == s && regular
+        }));
+        h.set_rssi(q, s, -75);
+        let t0 = h.now;
+        let checking = |h: &Harness<Relay>| {
+            h.nodes[s]
+                .traces
+                .iter()
+                .any(|(t, x)| *t >= t0 && *x == Trace::AnchorCheck)
+        };
+        assert!(h.run_until(t0 + secs(1000), checking), "{heard:?}");
+        let tc = h.now;
+        let listen = Config::default().boot_listen;
+        match heard {
+            Heard::Nothing => {}
+            Heard::Burst => {
+                h.run_until(tc + secs(20), |_| false);
+                h.command(r, AppCommand::Scan);
+            }
+            Heard::Regular => block.set(false),
+        }
+        let regular_at = |h: &Harness<Relay>| {
+            h.nodes[s]
+                .received
+                .iter()
+                .find_map(|(t, f)| match Packet::decode(f) {
+                    Ok(Packet::Heartbeat(hb)) if *t > tc && hb.id == rid && hb.regular => Some(*t),
+                    _ => None,
+                })
+        };
+        h.run_until(tc + listen + secs(5), |h| regular_at(h).is_some());
+        if heard == Heard::Regular {
+            let t = regular_at(&h).expect("its heartbeat");
+            h.run_until(t + secs(10), |_| false);
+            assert!(
+                sniffed(&h, s, t, t + secs(10)) > Duration::ZERO,
+                "ended at once"
+            );
+            assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
+            continue;
+        }
+        assert!(regular_at(&h).is_none());
+        assert_eq!(
+            sniffed(&h, s, tc, tc + listen - secs(1)),
+            Duration::ZERO,
+            "{heard:?}"
+        );
+        let kept = h.nodes[s].core.anchor().map(|a| a.id) == Some(rid);
+        assert_eq!(kept, heard == Heard::Burst, "{heard:?}");
+    }
+}
