@@ -2726,6 +2726,74 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
     assert_eq!(sleepy, hear(true, true));
 }
 
+/// A sleeping node sends nothing while it watches for its anchor's
+/// heartbeat: a burst the application begins in the watch, and a change
+/// heartbeat, go once it has closed, and no wakeup is left in the past
+/// meanwhile (spec "Beats").
+#[test]
+fn a_burst_or_a_change_waits_for_the_watch() {
+    let config = Config {
+        boot_listen: Duration::from_secs(1),
+        ..Config::default()
+    };
+    for change in [false, true] {
+        let mut r = Relay::new(config, 6);
+        let mut now = Instant::ZERO;
+        let pending = on_battery(&mut r);
+        drive_from(
+            &mut r,
+            &mut now,
+            Instant::ZERO + Duration::from_secs(5),
+            pending,
+        );
+        let hb = Heartbeat {
+            sleepy: false,
+            anchorless: false,
+            carried: false,
+            home: r.home(),
+            format: crate::wire::FORMAT,
+            map_point: false,
+            leaving: false,
+            ping: false,
+            regular: true,
+            id: name(77),
+            short: config.position.short(),
+        };
+        hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+        assert!(r.anchored_sleepy());
+        let (from, to) = r.watch().expect("it watches its anchor");
+        drive(&mut r, &mut now, from);
+        assert!(now <= from);
+        now = from + Duration::from_millis(1);
+        let mut pending = Vec::new();
+        let mut keep = |a: Action| {
+            if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
+                pending.push(a);
+            }
+        };
+        if change {
+            r.changed();
+            r.handle(Event::Wakeup, now, &mut keep);
+        } else {
+            r.handle(Event::App(AppCommand::Scan), now, &mut keep);
+        }
+        assert!(pending.is_empty(), "change {change}: {pending:?}");
+        let wake = r.next_wakeup().expect("a wakeup");
+        assert!(
+            wake >= to,
+            "change {change}: woken at {wake:?} before {to:?}"
+        );
+        let sent = drive(&mut r, &mut now, to + Duration::from_secs(1));
+        let first = sent.first().expect("it goes once the watch has closed");
+        assert!(first.0 >= to);
+        let ping = match Packet::decode(first.1.payload()) {
+            Ok(Packet::Heartbeat(h)) => h.ping,
+            p => panic!("{p:?}"),
+        };
+        assert_eq!(ping, !change, "the burst, or the change on its home");
+    }
+}
+
 /// Any answer to this relay lifts a demotion (spec "Neighbour table"): a
 /// refusal, or a DATA addressed to this relay. A DATA to another node, or
 /// a heartbeat, does not: neither says it hears us.

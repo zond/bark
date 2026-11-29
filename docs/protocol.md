@@ -1529,8 +1529,8 @@ heartbeat it sends there is a beat, a burst's among them
 
 Each beat comes a random half to one **beat period** after the last,
 P = 300 s, half the delivery TTL: mean 225 s, 16 beats an hour, 230 ms of
-airtime. A beat due while the node watches for its anchor's heartbeat
-([relay choice](#relay-choice)) goes when the watch has closed.
+airtime. A beat or a burst due while the node watches for its anchor's
+heartbeat ([relay choice](#relay-choice)) goes when the watch has closed.
 
 | | |
 |---|---|
