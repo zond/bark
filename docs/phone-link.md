@@ -611,7 +611,8 @@ contact until one opens it. An introduction carries the sender's card; its
 sender is shown as unverified until a boxed payload from that identity
 opens. A sender uses introductions until a payload from the receiver, of
 either form, has opened at the sender. An introduction naming an identity
-the receiver has verified is dropped. Payloads are not padded.
+the receiver has verified adds only its texts, shown as an introduction's:
+its card and its address change nothing. Payloads are not padded.
 
 *Plaintext.* Forms 0 and 1 hold a header, then records:
 
