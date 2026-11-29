@@ -67,6 +67,9 @@ own commit, so that the move can be checked as a move.
    measured 767 mAh; a return is dropped once its hand-over has failed and its parent
    is not in the table, as the code does; the duty-cycled receive's cycle says which
    beat period it was derived for and that no node has it, with open item O26, since
-   deriving it again changes what is sent.
+   deriving it again changes what is sent. The words, done 2026-11-29:
+   "anchorless" alone is the heartbeat's flag, and the way a sleepy node works with
+   no relay is always "anchorless mode"; 15 sentences reworded. "Leaving" is one flag
+   with two causes, both stated where it is defined, and stays.
 8. Agents review the result, one set to break it and one to edit it hard, apart.
 9. The simulations are not run: no code changes. CI's checks are.

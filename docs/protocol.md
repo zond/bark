@@ -99,7 +99,8 @@ Terms. Each names a state, not a kind of node.
 | **sleepy node** | a node that is sleepy |
 | **fixed** | not carried |
 | **anchor** | the fixed relay a sleepy node chooses ([relay choice](#relay-choice)); its position is the sleepy node's address, its home channel the sleepy node's |
-| **anchorless** | a sleepy node that hears no fixed relay ([sleepy nodes alone](#sleepy-nodes-alone)); a heartbeat flag |
+| **anchorless** | a heartbeat's flag: its sender is a sleepy node with no anchor ([packet formats](#packet-formats)) |
+| **anchorless mode** | how a sleepy node works once it has found no fixed relay ([sleepy nodes alone](#sleepy-nodes-alone)) |
 | **burst** | 13 heartbeats in a quarter second, one on each channel, which the relays in reach answer within 4 s ([heartbeat](#heartbeat)) |
 | **beat** | a sleepy node's heartbeat ([beats](#beats)) |
 | **window** | the seconds after a beat, or after a message a sleepy node takes, in which it listens ([delivery](#delivery)) |
@@ -165,7 +166,7 @@ on:
 
 - DATA to a sleepy node outside its window;
 - the beats of a node without an anchor, and a relay's answers to them;
-- a sleepy node's beats to its anchorless neighbours.
+- a sleepy node's beats to its neighbours in anchorless mode.
 
 The SX1262 receives duty-cycled itself (datasheet §13.1.7,
 SetRxDutyCycle): receive for `rx`, about 1 ms to save and restore state,
@@ -267,7 +268,7 @@ is two, 390 s (roadmap D51, D73).
 | home at boot | the stored one ([implementation notes](node.md#implementation-notes)), else a random channel; a config override fixes it for bench work |
 | from boot | it sweeps, takes and forwards traffic, and a relay heartbeats ([heartbeat](#heartbeat)) |
 | end of the first rotation, without a stored home | move to `argmin busy[c]` unless home is within 0.01 of it; channels within 0.01 of the lowest tie, and the choice among them is random |
-| a sleepy node | listens: its first rotation ends when it takes an anchor ([relay choice](#relay-choice)); with none by the end of two rotations it is anchorless ([sleepy nodes alone](#sleepy-nodes-alone)) |
+| a sleepy node | listens: its first rotation ends when it takes an anchor ([relay choice](#relay-choice)); with none by the end of two rotations it is in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) |
 
 In its first rotation a node owns no position but its own
 ([owner](#owner)), and takes no message from its application while it
@@ -362,8 +363,8 @@ time.
 ## Heartbeat
 
 Every node heartbeats. This section is a relay's where it does not say
-otherwise; a sleepy node's heartbeats are rarer ([beats](#beats)), an
-anchorless node's carry the long preamble
+otherwise; a sleepy node's heartbeats are rarer ([beats](#beats)), and in
+anchorless mode they carry the long preamble
 ([sleepy nodes alone](#sleepy-nodes-alone)).
 
 A heartbeat ([packet formats](#packet-formats)): the packet's kind, the
@@ -461,7 +462,7 @@ its sleepy or carried flag changes or its map point is cleared; a relay
 also when a map point is set or its place moves to a fix it takes
 ([position](#position); roadmap D71, D72). That heartbeat:
 
-- goes on its home channel, ordinary preamble (long if anchorless), with
+- goes on its home channel, ordinary preamble (long in anchorless mode), with
   listen-before-talk;
 - from a node that turns sleepy, goes on the channel it was at home on,
   unless its first beat goes there anyway ([sleepy nodes](#sleepy-nodes));
@@ -518,7 +519,7 @@ below):
 |---|---|
 | a relay | 3 rotations, 390 s |
 | a sleepy node with an anchor | two beat periods, 600 s ([beats](#beats)) |
-| an anchorless node ([sleepy nodes alone](#sleepy-nodes-alone)) | 26 anchorless beat periods, 1200 s, and 872.8 ms (roadmap D47, D51) |
+| a node in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) | 26 anchorless beat periods, 1200 s, and 872.8 ms (roadmap D47, D51) |
 | a sleeping node's anchor | never; evicted for no newcomer ([relay choice](#relay-choice)) |
 
 **Margin.** A neighbour has margin when `rssi_ema` is at least 4.1 dB
@@ -1008,7 +1009,7 @@ Otherwise it is a last resort, and the message goes on toward its address
 counts as any failed hand-over, and its message is routed again at once.
 The owner of the position delivers to such a node from its delivery queue
 under the same bucket condition ([delivery](#delivery); roadmap D116a,
-D134). An anchorless neighbour is a candidate like any other, sent to with
+D134). A neighbour in anchorless mode is a candidate like any other, sent to with
 the long preamble. The first hop of a sleepy node's own message is its
 anchor while the anchor is live
 ([a sleepy node's own message](#a-sleepy-nodes-own-message)).
@@ -1112,7 +1113,7 @@ depends on what the packet gives it to do:
     takes one while it holds none, is not draining
     ([send queue](#send-queue), Before a reboot), has a live neighbour,
     in its first rotation a relay among them
-    ([channel at boot](#channel-at-boot)), has been anchorless a delivery
+    ([channel at boot](#channel-at-boot)), has been in anchorless mode a delivery
     TTL if it is ([sleepy nodes alone](#sleepy-nodes-alone)), has room in
     its send queue and
     bucket for a full frame on top of what they hold, and not every
@@ -1175,7 +1176,7 @@ back to its parent: DATA with `dst_hop` the parent's ID from the record,
 on the parent's home channel as the neighbour table has it at the moment
 of sending ([channel moves](#channel-moves)); only a parent no longer in
 the table is sent to on the channel in the record, with the long preamble
-if the relay is anchorless ([sleepy nodes alone](#sleepy-nodes-alone)).
+if the relay is in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)).
 The return is routed
 like any message, the parent its only candidate: it waits while the parent
 is banned, and a neighbour that arrives meanwhile, untried, takes it
@@ -1393,7 +1394,7 @@ already, at its first far fix. A hold of the button ends the flush
 queued. Then it is sleepy, carried or fixed as it
 was. It takes the strongest relay it knows as its anchor and listens a
 rotation, as at a first choice ([relay choice](#relay-choice)), or is
-anchorless with none.
+in anchorless mode with none.
 
 What the flush did not deliver it **hands on**: each message goes into its
 send queue, oldest first, as a forward from here toward its address, with
@@ -1462,7 +1463,7 @@ node back from the dark keeps its anchor (roadmap D46, D47).
 heartbeat with the carried or the sleepy flag (roadmap D71) leaves it: at
 once for the strongest other relay that is live in its table and not
 carried, else for the strongest a rotation's listen finds, as when it
-checks the anchor; with none, it is anchorless. The carried anchor's
+checks the anchor; with none, it is in anchorless mode. The carried anchor's
 heartbeats do not end that listen. A check that hears neither the anchor
 nor another relay leaves an anchor last heard sleepy or carried. The
 node's address changes as at any switch; what was sent to the old one
@@ -1485,8 +1486,8 @@ heartbeat ([relay choice](#relay-choice)) goes when the watch has closed.
 | after choosing or changing its anchor | a beat at once and one more within a heartbeat interval, 5–15 s |
 | after following its anchor to a new home channel ([channel moves](#channel-moves)) | one beat there at a random time within 0–15 s (roadmap D57) |
 
-**To anchorless neighbours.** A sleepy node whose neighbour table holds
-anchorless neighbours ([sleepy nodes alone](#sleepy-nodes-alone)) sends
+**To neighbours in anchorless mode.** A sleepy node whose neighbour table
+holds any ([sleepy nodes alone](#sleepy-nodes-alone)) sends
 each beat also on each channel they listen on, with the long preamble and
 the sleepy bit alone: a long heartbeat, 249 ms
 ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)),
@@ -1504,12 +1505,12 @@ the point it rebuilds short positions near
 ([positions on the wire](#positions-on-the-wire); a node carried farther
 while it hears no relay: open item O19). It takes no fix, runs no search
 and measures nothing of its motion: it keeps the carried flag it had when
-it took the anchor until it is anchorless or a relay again
+it took the anchor until it is in anchorless mode or a relay again
 ([position](#position); roadmap D80, D91). Its own position, the last by
 its own fixes, is where it stands when plugged in
 ([sleepy nodes](#sleepy-nodes)).
 
-Without an anchor a sleepy node searches when it turns anchorless and once
+Without an anchor a sleepy node searches when it enters anchorless mode and once
 a delivery TTL while it stays so
 ([sleepy nodes alone](#sleepy-nodes-alone); roadmap D80). A search ends at
 the first fix that passes the checks ([position](#position)), after 60 s,
@@ -1681,7 +1682,7 @@ naming its home channel in its first byte. The period is the delivery TTL
 over the 13 channels, 600 / 13 = 46.2 s; mean interval 34.6 s, 26 s of
 airtime an hour.
 
-For the delivery TTL, 600 s, after it turns anchorless a node takes no
+For the delivery TTL, 600 s, after it enters anchorless mode a node takes no
 message from its application ([receiving DATA](#receiving-data)): in 13
 beats of at most a period each, every neighbour in anchorless mode has
 beaten once on the node's home channel, and until then a search from here

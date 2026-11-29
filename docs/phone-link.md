@@ -185,7 +185,7 @@ connection:
 | bits 2, 3, 4 | sleepy, carried, map point, as its heartbeat says them ([packet formats](protocol.md#packet-formats)) |
 | bit 5 | placed: it has a place, and `address` holds a position; else `address` is zero ([position](protocol.md#position)) |
 | bit 6 | its first rotation runs ([channel at boot](protocol.md#channel-at-boot)) |
-| bit 7 | anchorless ([sleepy nodes alone](protocol.md#sleepy-nodes-alone)) |
+| bit 7 | in anchorless mode ([sleepy nodes alone](protocol.md#sleepy-nodes-alone)) |
 | address | the position of its address: its own, or a sleepy node's anchor's ([addresses](protocol.md#addresses)) |
 | battery | millivolts as last read, uncalibrated; 0 on external power and before the first reading |
 | relays | the relays it knows |
