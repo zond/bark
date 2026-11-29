@@ -128,9 +128,8 @@ spec "Phone link"), whose bench procedure in nRF Connect is in
 `docs/phone-link-2026-11-05.md`, "On the bench"; since roadmap D135 the
 link needs a pairing first, with the code the screen shows (Phone
 link, below). Its GPS runs as the
-core says, in its own task (`src/gps.rs`; `docs/gps-time-2026-11-05.md`):
-on USB all the time, on battery in standby but for the searches the core
-asks for. Once a fix or the phone has given the time, the 10 s line ends
+core says, in its own task (`src/gps.rs`; `docs/gps-time-2026-11-05.md`;
+node.md "A relay's GPS"). Once a fix or the phone has given the time, the 10 s line ends
 in `utc_s=`, `offset_min=` and its source.
 
 ## Verified and unverified
@@ -553,20 +552,9 @@ itself (roadmap D79, D139, `docs/mesh-update-2026-10-25.md`). The firmware's sid
 `src/update.rs`; both sides of the swap are in `bark-image/src/boot.rs`,
 where the host tests run them.
 
-**The image.** A 256-byte header, then the bytes of the firmware's slot
-as `scripts/uf2.py` lays them:
-
-| Bytes | Holds |
-|---|---|
-| 0–3 | `bark` |
-| 4 | format, 2 |
-| 5–7 | zero |
-| 8–11 | version, little-endian, raised with every image |
-| 12–15 | the image's length in bytes, little-endian |
-| 16–47 | SHA-256 of the image (FIPS 180-4) |
-| 48–79 | SHA-256 of the entries of its block table over the mesh, those of blocks 1 on (`bark-image/src/pieces.rs`, `table_hash`; spec "Updates over the mesh") |
-| 80–209 | two signatures of 65 bytes: a byte naming the key, 1 to 255, then an Ed25519 signature (RFC 8032) of bytes 0–79; all zero if empty |
-| 210–255 | zero |
+**The image.** A 256-byte header, laid out in spec "Updates over the mesh",
+The image, then the bytes of the firmware's slot as `scripts/uf2.py` lays
+them.
 
 Two slots, one to sign with and one to bring in the next key, since a
 third does not fit beside 80 signed bytes; a firmware holds up to three

@@ -1633,7 +1633,21 @@ it takes.
 own SHA-256 and that of its block table (`bark-image`, `lib.rs`,
 `sign.rs`). A version names one image, and the mesh names an image by its
 version. What travels is the image as packed, its 256-byte header and then
-its bytes, in **blocks** (`bark-image`, `pieces.rs`):
+its bytes, in **blocks** (`bark-image`, `pieces.rs`). The header:
+
+| Bytes | Holds |
+|---|---|
+| 0–3 | `bark` |
+| 4 | format, 2 |
+| 5–7 | zero |
+| 8–11 | version, little-endian, raised with every image |
+| 12–15 | the image's length in bytes, little-endian |
+| 16–47 | SHA-256 of the image (FIPS 180-4) |
+| 48–79 | SHA-256 of the entries of its block table over the mesh, those of blocks 1 on (below; `bark-image/src/pieces.rs`, `table_hash`) |
+| 80–209 | two signatures of 65 bytes: a byte naming the key, 1 to 255, then an Ed25519 signature (RFC 8032) of bytes 0–79; all zero if empty |
+| 210–255 | zero |
+
+The blocks:
 
 | block | content |
 |---|---|
