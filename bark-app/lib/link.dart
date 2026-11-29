@@ -79,6 +79,10 @@ class AttError {
   /// A characteristic that needs encryption, on a link without it.
   static const insufficientEncryption = 0x0F;
   static const invalidLength = 0x0D;
+
+  /// A confirmation the node could not finish in time, the phone's place
+  /// not moved (spec "Phone link", Receiving).
+  static const unlikelyError = 0x0E;
   static const valueNotAllowed = 0x13;
 
   /// The node takes no message now; wait for ready.

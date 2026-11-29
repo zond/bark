@@ -683,10 +683,7 @@ class FakeNode implements NodeLink {
   /// oldest on (spec "Phone link", Receiving).
   @override
   Future<void> confirm(int id) => _answer(() {
-    _confirmFault();
-    final i = _pairedItems.where((i) => i.message.msgId == id).firstOrNull;
-    if (i == null) throw const AttException(AttError.valueNotAllowed);
-    _pairedAfter = i.number;
+    _confirm(_pairedItems, id, (n) => _pairedAfter = n);
     _notify();
     _loseConfirmAnswer(close);
   });
@@ -700,10 +697,34 @@ class FakeNode implements NodeLink {
   /// a node that no longer holds the message just read; a test may set it.
   Object? nextConfirmFault;
 
-  void _confirmFault() {
+  /// How many of the next confirmations are answered 0x0E, not finished
+  /// in time, the place not moved, or with [alwaysSlow] every one; a test
+  /// may set them (spec "Phone link", Receiving).
+  int slowConfirms = 0;
+  bool alwaysSlow = false;
+
+  /// The next confirmation's message was confirmed first by another phone
+  /// of the person: the place is past it already, and it is answered
+  /// 0x13; a test may set it.
+  bool confirmedFirst = false;
+
+  /// Answers a confirmation of `id` among a phone's `items`, moving its
+  /// place with `move`.
+  void _confirm(Iterable<RingItem> items, int id, void Function(int) move) {
     final e = nextConfirmFault;
     nextConfirmFault = null;
     if (e != null) throw e;
+    if (alwaysSlow || slowConfirms > 0) {
+      if (slowConfirms > 0) slowConfirms--;
+      throw const AttException(AttError.unlikelyError);
+    }
+    final i = items.where((i) => i.message.msgId == id).firstOrNull;
+    if (i == null) throw const AttException(AttError.valueNotAllowed);
+    move(i.number);
+    if (confirmedFirst) {
+      confirmedFirst = false;
+      throw const AttException(AttError.valueNotAllowed);
+    }
   }
 
   void _loseConfirmAnswer(Future<void> Function() close) {
@@ -1781,10 +1802,7 @@ class FakeGuest implements NodeLink {
   /// stay in the ring.
   @override
   Future<void> confirm(int id) => _open(() {
-    node._confirmFault();
-    final i = node._itemsFor(tag, _after).where((i) => i.message.msgId == id);
-    if (i.isEmpty) throw const AttException(AttError.valueNotAllowed);
-    _after = i.first.number;
+    node._confirm(node._itemsFor(tag, _after), id, (n) => _after = n);
     node._loseConfirmAnswer(close);
   });
 

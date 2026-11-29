@@ -339,6 +339,11 @@ class EventLog extends ChangeNotifier with IterableMixin<LogLine> {
 /// A log line's local time of day, to the millisecond.
 String logTime(DateTime at) => at.toLocal().toIso8601String().substring(11, 23);
 
+/// How many times in a row the app confirms one message the node answers
+/// 0x0E, not finished in time, before it leaves the rest for the next
+/// read: a choice, as each try costs the node a search through its ring.
+const int confirmTries = 3;
+
 /// How long the app waits for the link to end after an unpairing write
 /// failed: the longest supervision timeout, 32 s (Bluetooth Core
 /// Specification 5.0, Vol 6 Part B §4.5.2), by which a link the node
@@ -1822,8 +1827,9 @@ class Session extends ChangeNotifier {
   /// Reads the inbox until it reads empty, keeping each message before
   /// confirming it, so that one lost with the link is read again and kept
   /// once (spec "Phone link", Receiving). A guest saves the ID of each it
-  /// keeps, where its next link reads on from ([_resume]). Whether it read
-  /// the inbox to its end.
+  /// keeps, where its next link reads on from ([_resume]). A confirmation
+  /// answered 0x13 is read past, one answered 0x0E tried again up to
+  /// [confirmTries] times. Whether it read the inbox to its end.
   ///
   /// A guest is told nothing of a fault here, only logs it: its errand
   /// runs unasked at a node not the person's, which ends the link 30 s
@@ -1836,11 +1842,24 @@ class Session extends ChangeNotifier {
     final asGuest = guest ? nodes.of(nodeName(n.id)) : null;
     void fault(String Function(AppLocalizations) words) =>
         asGuest != null ? note(words(english)) : tellIn(words);
+    // The confirmation answered 0x13 just before, and the ID whose
+    // confirmations were answered 0x0E in a row, with how many.
+    ({int id, AttException e})? refused;
+    int? slow;
+    var slowTries = 0;
     try {
       while (_link == link) {
         final m = await link.readInbox();
         if (m == null) return true;
         note('Inbox: ${msgIdHex(m.msgId)}, ${m.payload.length} bytes');
+        // A 0x13 changes nothing, so the node that gives the same message
+        // again is at fault; stop rather than read it in a loop.
+        if (refused case (:final id, :final e) when id == m.msgId) {
+          fault((w) => w.sessionConfirmRefused(said(e, w)));
+          return false;
+        }
+        refused = null;
+        if (m.msgId != slow) slowTries = 0;
         await _keep(m);
         if (asGuest != null) {
           asGuest.lastKept = m.msgId;
@@ -1850,10 +1869,25 @@ class Session extends ChangeNotifier {
           await link.confirm(m.msgId);
           note('Inbox: confirmed ${msgIdHex(m.msgId)}');
         } on AttException catch (e) {
-          // The oldest is the one just read, so the node should not
-          // refuse its ID; stop rather than read it in a loop.
-          fault((w) => w.sessionConfirmRefused(said(e, w)));
-          return false;
+          note('Inbox: ${msgIdHex(m.msgId)} not confirmed: $e');
+          if (e.code == AttError.valueNotAllowed) {
+            // Not among the phone's messages any more: the ring wrapped
+            // past it, or another phone of the person confirmed it first.
+            // It is kept; read on.
+            refused = (id: m.msgId, e: e);
+          } else if (e.code == AttError.unlikelyError &&
+              ++slowTries < confirmTries) {
+            // Not finished in time, the place not moved: read and
+            // confirm again (spec "Phone link", Receiving).
+            slow = m.msgId;
+          } else {
+            fault(
+              (w) => e.code == AttError.unlikelyError
+                  ? w.sessionConfirmLate(said(e, w))
+                  : w.sessionConfirmRefused(said(e, w)),
+            );
+            return false;
+          }
         }
       }
     } catch (e) {

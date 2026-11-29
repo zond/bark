@@ -970,6 +970,11 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String sessionConfirmLate(String error) {
+    return 'Вузол не підтвердив повідомлення вчасно: $error';
+  }
+
+  @override
   String sessionConfirmRefused(String error) {
     return 'Вузол відхилив підтвердження вхідних: $error';
   }

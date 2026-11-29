@@ -256,6 +256,7 @@
   "sessionHomeTaken": "Ваш дім більше не зберігає вашу пошту. Задайте його знову в Налаштуваннях.",
   "sessionGivenBackUnknown": "Вузол повернув повідомлення {id}, якого застосунок не надсилав.",
   "sendFailed": "Не вдалося надіслати: {error}",
+  "sessionConfirmLate": "Вузол не підтвердив повідомлення вчасно: {error}",
   "sessionConfirmRefused": "Вузол відхилив підтвердження вхідних: {error}",
   "sessionInboxFailed": "Не вдалося зчитати вхідні: {error}",
   "sessionPlaceFailed": "Не вдалося задати місце вузла: {error}",
