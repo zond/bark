@@ -1141,7 +1141,10 @@ back to its application ([addresses](#addresses); [sending](phone-link.md#sendin
 Given back; roadmap D244): no neighbour if no node ever took it or
 answered it seen, else no way. After a no way it keeps the record, and
 answers any copy that comes later as one that has arrived
-([receiving DATA](#receiving-data), case 1). A sleepy node with an anchor
+([receiving DATA](#receiving-data), case 1); a message of its application
+whose ID it has a record of it gives back at once, no way. Given back
+busy or for no neighbour, a message leaves no record, and offered again
+is new. A sleepy node with an anchor
 gives its own message back, no way, when it is returned to it, whatever
 other neighbours it hears.
 
