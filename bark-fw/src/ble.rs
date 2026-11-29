@@ -891,16 +891,21 @@ const ANSWER_WAIT: embassy_time::Duration = embassy_time::Duration::from_secs(15
 /// Hand `request` from `from` to the node and wait for its answer, after
 /// any other link's.
 async fn ask(from: From, request: Request) -> bool {
+    ask_in_time(from, request).await.unwrap_or(false)
+}
+
+/// As [`ask`], none when the node did not answer within [`ANSWER_WAIT`].
+async fn ask_in_time(from: From, request: Request) -> Option<bool> {
     let _one = ASKING.turn().await;
     ANSWER.reset();
     LINK.lock(|l| l.borrow_mut().request = Some((from, request)));
     crate::node::WAKE.link_asks();
     match embassy_time::with_timeout(ANSWER_WAIT, ANSWER.wait()).await {
-        Ok(answer) => answer,
+        Ok(answer) => Some(answer),
         Err(_) => {
             LINK.lock(|l| l.borrow_mut().request = None);
             log::warn!("ble: the node did not answer");
-            false
+            None
         }
     }
 }
@@ -2471,7 +2476,8 @@ async fn write_send(
 /// are on the flash its record's last confirmed moves to it, and a guest's
 /// place on its link does, which clears no bit and changes no record
 /// (spec "Public nodes"). An ID not among them is answered 0x13 and
-/// changes nothing.
+/// changes nothing; a node's loop that does not answer in time, 0x0E
+/// (`bark_fw_logic::link::confirmed`).
 async fn write_confirm(
     from: From,
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
@@ -2486,7 +2492,7 @@ async fn write_confirm(
     };
     let moved = match (reader, search, found) {
         (Some(Reader::Record(_)), Some(s), Some(n)) => match crate::mailbox::clear(&s, n).await {
-            Some(c) => Some(ask(from, Request::Confirm(c)).await),
+            Some(c) => ask_in_time(from, Request::Confirm(c)).await,
             None => Some(false),
         },
         (Some(Reader::Guest { .. }), _, Some(n)) => {
@@ -2501,10 +2507,7 @@ async fn write_confirm(
         from.record,
         found.filter(|_| moved == Some(true))
     );
-    match moved {
-        Some(true) => Ok(()),
-        _ => Err(malformed(Malformed::Value)),
-    }
+    link::confirmed(moved).map_err(AttErrorCode::new)
 }
 
 async fn write_map_point(
