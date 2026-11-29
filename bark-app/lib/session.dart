@@ -464,7 +464,10 @@ class Session extends ChangeNotifier {
   bool stopped = false;
 
   bool _writing = false;
-  bool _draining = false;
+
+  /// The link whose inbox is being read, until that read ends: a read
+  /// left over from a link gone does not hold up the next link's.
+  NodeLink? _draining;
 
   /// Given back was read on this link; nothing is written before.
   bool _givenBackRead = false;
@@ -806,7 +809,8 @@ class Session extends ChangeNotifier {
       ..add(link.givenBackNotified.listen(_onGivenBack, onError: _badValue))
       ..add(link.answerNotified.listen(_onAnswer, onError: _badValue));
     unawaited(link.closed.then((_) => _detach(link)));
-    if (!await _setRecipient(link, n)) return false;
+    final tagged = await _setRecipient(link, n);
+    if (tagged == null) return false;
     try {
       // Before anything is written: the node empties Given back when it
       // takes the next message, and a queued one may be the one it names.
@@ -823,7 +827,9 @@ class Session extends ChangeNotifier {
       tellIn((w) => w.sessionReadFailed(said(e, w)));
     }
     if (guest) {
-      guestRead = await _resume(link, n) && await _drain();
+      // Without its tag at the node the guest has no messages there.
+      if (!tagged) note('Inbox: not read, no tag written');
+      guestRead = tagged && await _resume(link, n) && await _drain();
       return true;
     }
     await _setClock(link);
@@ -860,7 +866,9 @@ class Session extends ChangeNotifier {
   /// reads on from there. Not found, as when the ring has wrapped past it
   /// or begun again, it reads from the oldest, and those it kept already
   /// are passed over by their IDs ([_keep]); nothing is amiss (spec "Phone
-  /// link", Public nodes). Whether the inbox is still to be read.
+  /// link", Public nodes). A write that fails otherwise leaves the guest's
+  /// place unknown, and the inbox is not read: the next errand tries
+  /// again. Whether the inbox is to be read.
   Future<bool> _resume(NodeLink link, NodeInfo n) async {
     final id = nodes.of(nodeName(n.id)).lastKept;
     if (id == null) return true;
@@ -889,7 +897,10 @@ class Session extends ChangeNotifier {
   /// written and not yet answered, an inbox message read and not yet
   /// confirmed, or a fetch whose answer is awaited, which comes to the
   /// node it was sent from.
-  bool get inFlight => _writing || _draining || fetchWaiting != null;
+  bool get inFlight =>
+      _writing ||
+      (_draining != null && _draining == _link) ||
+      fetchWaiting != null;
 
   /// Writes the person's recipient tag at the node: a public node hands a
   /// phone only the messages that carry its tag, and keeps the paired
@@ -898,25 +909,26 @@ class Session extends ChangeNotifier {
   /// name is left empty, as the node keeps nothing of a guest's. False
   /// when the node finds that it and the app do not serve each other,
   /// which [servesEachOther] tells before the write; the node then ends
-  /// the link.
-  Future<bool> _setRecipient(NodeLink link, NodeInfo n) async {
+  /// the link. Else whether the tag was written.
+  Future<bool?> _setRecipient(NodeLink link, NodeInfo n) async {
     final tag = recipient?.call(n);
-    if (tag == null) return true;
+    if (tag == null) return false;
     final who = guest ? '' : name?.call() ?? '';
     try {
       await link.setRecipient(tag, who);
       note('Recipient: tag $tag${who.isNotEmpty ? ', a name' : ''}');
+      return true;
     } on AttException catch (e) {
       if (e.code != AttError.incompatible) {
         note('Recipient: $e');
-        return true;
+        return false;
       }
       await _notServed(link, n);
-      return false;
+      return null;
     } catch (e) {
       note('Recipient: $e');
+      return false;
     }
-    return true;
   }
 
   /// The person's name changed: a paired phone's link writes Recipient
@@ -1000,9 +1012,9 @@ class Session extends ChangeNotifier {
     await save(state: true);
   }
 
-  /// Whether `link` ends within `within`.
-  static Future<bool> _ends(NodeLink link, [Duration within = unpairEnd]) =>
-      link.closed.then((_) => true).timeout(within, onTimeout: () => false);
+  /// Whether `link` ends within [unpairEnd].
+  static Future<bool> _ends(NodeLink link) =>
+      link.closed.then((_) => true).timeout(unpairEnd, onTimeout: () => false);
 
   /// Gives the person's home its key, silently, and reads Home. A home
   /// may have been reflashed, or the identity restored from its words;
@@ -1805,11 +1817,18 @@ class Session extends ChangeNotifier {
   /// once (spec "Phone link", Receiving). A guest saves the ID of each it
   /// keeps, where its next link reads on from ([_resume]). Whether it read
   /// the inbox to its end.
+  ///
+  /// A guest is told nothing of a fault here, only logs it: its errand
+  /// runs unasked at a node not the person's, which ends the link 30 s
+  /// after it began, reading or not, and the next errand reads on from the
+  /// ID kept (spec "Phone link", Public nodes).
   Future<bool> _drain() async {
     final link = _link, n = node;
-    if (_draining || link == null || n == null) return false;
-    _draining = true;
+    if (_draining == link || link == null || n == null) return false;
+    _draining = link;
     final asGuest = guest ? nodes.of(nodeName(n.id)) : null;
+    void fault(String Function(AppLocalizations) words) =>
+        asGuest != null ? note(words(english)) : tellIn(words);
     try {
       while (_link == link) {
         final m = await link.readInbox();
@@ -1826,21 +1845,14 @@ class Session extends ChangeNotifier {
         } on AttException catch (e) {
           // The oldest is the one just read, so the node should not
           // refuse its ID; stop rather than read it in a loop.
-          tellIn((w) => w.sessionConfirmRefused(said(e, w)));
+          fault((w) => w.sessionConfirmRefused(said(e, w)));
           return false;
         }
       }
     } catch (e) {
-      // The node ends a guest's link 30 s after it began, reading or not,
-      // and the next link reads on from the ID kept (spec "Phone link",
-      // Public nodes).
-      if (asGuest != null && await _ends(link, linkEndWait)) {
-        note('Inbox: the link ended ($e)');
-      } else {
-        tellIn((w) => w.sessionInboxFailed(said(e, w)));
-      }
+      fault((w) => w.sessionInboxFailed(said(e, w)));
     } finally {
-      _draining = false;
+      if (_draining == link) _draining = null;
       notifyListeners();
     }
     return false;

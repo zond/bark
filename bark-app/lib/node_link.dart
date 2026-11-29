@@ -56,13 +56,6 @@ class BondKept implements Exception, Spoken {
 String bondKeptLine(String node, [AppLocalizations? words]) =>
     (words ?? tr).linkBondKept(shownName(node));
 
-/// How long a failed operation waits for Android to report the link's
-/// end, with its reason. An end fails the operation under way and is
-/// reported just after it, both of one event in Android's stack; the wait
-/// only bounds a link still up after its operation failed, as one to a
-/// node that hangs. A choice, short beside a connect.
-const Duration linkEndWait = Duration(seconds: 1);
-
 /// The link to the node `node` ended before the app had read it: the
 /// node ended it, or went out of reach.
 class LinkEnded implements Exception, Spoken {

@@ -1133,16 +1133,15 @@ void main() {
         app: p.me.identity,
         mailbox: p.me.keys.mailbox,
       );
-      // The replies come back to this node though the fetch names another,
-      // whose tag a public node would not take for the paired phone's.
-      node.public = false;
       p.session.attach(node.connect());
       async.flushMicrotasks();
       p.me.setHome(
         Address(Position.fromDegrees(50.5, 30.5), [9, 9, 9, 9, 9, 9]),
       );
+      // From this node, so that the replies carry the person's tag here.
+      final here = Address(elsewhere.pos, FakeNode.id);
       for (final first in [true, false]) {
-        p.messenger.fetch(elsewhere);
+        p.messenger.fetch(here);
         async.elapse(FakeNode.fetchAnswerAfter + FakeNode.handOver);
         expect(p.session.fetchWaiting, isNull);
         expect(p.session.fetchNews, first ? isNull : 'No new mail');
