@@ -398,7 +398,7 @@ with an update's section 26 bytes, 22.08 ms
 |---|---|
 | interval | fixed per node, from the last byte b of its ID: T = 5 s + 10 s × b / 256, mean 10 s (roadmap D47, D230) |
 | first heartbeat | at a random time within T after boot |
-| first slot | for a node that has none: a heartbeat interval after its burst's last heartbeat (below); with no burst, its first heartbeat |
+| first slot | for a node that has none: a heartbeat interval after its burst's last heartbeat (below); with no burst, its first heartbeat at boot, and for a node that turns relay a random time within T after the turn |
 | channel | `k ← (k + 1) mod 13` every slot, from a random start, whether the heartbeat went or not |
 | **rotation** | 13 heartbeats: ≈130 s, at most 13 × 15 s = 195 s |
 | lateness | none early; at most 872.8 ms after it is due: a full frame with the long preamble, 372.8 ms, the ACK timeout, 100 ms, and two backoffs of 200 ms. A check held for a reception in progress waits at most that frame |
@@ -443,8 +443,8 @@ update's section ([updates over the mesh](#updates-over-the-mesh)): one on
 each other channel in turn from the one after home, then one on the home
 channel, each by the procedure above as soon as the one before has gone or
 been skipped, 13 deaf times, 247 ms, on a clear band. Until the last has
-gone the node sends nothing else but ACKs and answers to asks
-([neighbour status](#neighbour-status)), and between the checks of one
+gone the node sends nothing else but ACKs, answers to asks
+([neighbour status](#neighbour-status)) and a heartbeat whose slot comes, and between the checks of one
 that waits it listens on its home channel.
 
 **Answers.** A relay past its first rotation, neither carried nor leaving
@@ -453,7 +453,7 @@ own, without an update's section, on the channel that heartbeat names:
 
 | heartbeat heard | answer |
 |---|---|
-| with the ping flag | ordinary preamble, at a random time from 247 ms, a burst on a clear band, to 2 847 ms, 13 backoffs of 200 ms more, after it; one such answer a heartbeat interval at most, and only if the bucket keeps the reply reserve after it ([duty cycle cap](#duty-cycle-cap)). A relay owes one such answer at a time, the earliest due; a ping heard meanwhile is owed none |
+| with the ping flag | ordinary preamble, at a random time from 247 ms, a burst on a clear band, to 2 847 ms, 13 backoffs of 200 ms more, after it; one such answer a heartbeat interval at most, and only if the bucket keeps the reply reserve after it ([duty cycle cap](#duty-cycle-cap)). A relay owes one such answer at a time: of the pings it has heard, the one whose answer is due first |
 | with the anchorless flag and without ping | long preamble, at a random time within 200 ms of it and again 60 s later, for two of the node's beat periods ([sleepy nodes alone](#sleepy-nodes-alone)) |
 
 A burst **runs** from its first heartbeat to 3 734.2 ms after its last:
@@ -474,7 +474,8 @@ what is held for it after its next beat.
 
 A burst begins only if the bucket keeps the reply reserve after its 13
 heartbeats ([duty cycle cap](#duty-cycle-cap)). A node that begins its
-flush to turn sleepy ([sleepy nodes](#sleepy-nodes)) ends its burst.
+flush to turn sleepy ([sleepy nodes](#sleepy-nodes)) ends its burst, and
+the app begins none while it flushes.
 
 **A heartbeat at a change.** A node, sleepy or not, heartbeats once when
 its sleepy or carried flag changes or its map point is cleared; a relay
@@ -1497,7 +1498,7 @@ hears it:
 **Checking the anchor.** After two rotations without the anchor's regular
 heartbeat the node listens a worst-case rotation, as at its first choice,
 and else takes the strongest relay it heard. The anchor's regular
-heartbeat ends the listen at once; any heartbeat of the anchor heard in it
+heartbeat ends the listen at once; any frame of the anchor heard in it
 keeps the anchor at its end. It keeps the anchor all the same when:
 
 - it heard nothing at all: it watches for the anchor as before, and checks
