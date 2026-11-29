@@ -955,3 +955,116 @@ fn a_sleepy_node_s_burst_adds_it_nowhere() {
     assert!(entry.last_heard > t0);
     assert!(heard_at(&h, a).unwrap() > before.max(t0));
 }
+
+/// When node `i` moved its home from `from` on, if it did.
+fn moved_at(h: &Harness<Relay>, i: usize, from: Instant) -> Option<Instant> {
+    h.nodes[i]
+        .traces
+        .iter()
+        .find(|(t, x)| *t >= from && matches!(x, Trace::HomeChannelMoved { .. }))
+        .map(|(t, _)| *t)
+}
+
+/// When the burst node `i` began at `from` or after has run.
+fn burst_ends(h: &Harness<Relay>, i: usize, from: Instant) -> Instant {
+    let last = heartbeats(h, i, from)
+        .into_iter()
+        .rfind(|b| b.ping)
+        .expect("a burst")
+        .at;
+    last + burst_tail(&Config::default())
+}
+
+/// A relay whose home is busy at the end of its first rotation chooses a
+/// quieter one, but not while its burst runs: the move waits until the
+/// burst has run, and its answers came to the home it named
+/// (spec "Heartbeat", "Channel at boot").
+#[test]
+fn the_first_rotation_moves_no_home_while_a_burst_runs() {
+    let (a, b) = (0, 1);
+    let mut h = Harness::powered(vec![
+        (Relay::new(config(0.0, Some(4)), 101), true),
+        (Relay::new(config(300.0, None), 102), true),
+    ]);
+    h.link(a, b);
+    h.run_until(at(1), |_| false);
+    let home = h.nodes[b].core.home();
+    h.jam(b, home);
+    let ends = Instant::ZERO + Config::default().boot_listen;
+    h.run_until(ends - Duration::from_millis(500), |_| false);
+    assert_eq!(moved_at(&h, b, Instant::ZERO), None);
+    let t0 = h.now;
+    h.command(b, AppCommand::Scan);
+    h.run_until(ends + secs(10), |_| false);
+    let ran = burst_ends(&h, b, t0);
+    let moved = moved_at(&h, b, t0).expect("it moves");
+    assert!(
+        moved >= ran && moved < ran + secs(1),
+        "{moved:?}, ran {ran:?}"
+    );
+    assert_eq!(traced(&h, a, t0, Trace::Answer), 1);
+    let aid = h.nodes[a].core.id();
+    assert!(knows(&h, b, aid));
+}
+
+/// A relay on a busy home whose move falls due while its burst runs moves
+/// when the burst has run (spec "Heartbeat", "Channel moves"); a sleepy
+/// node of it that hears the move announced while its own burst runs
+/// follows once that has run.
+#[test]
+fn a_move_waits_for_the_burst() {
+    let (a, s) = (0, 1);
+    let setup = || {
+        let mut h = Harness::powered(vec![
+            (Relay::new(config(0.0, None), 111), true),
+            (Relay::new(config(20.0, None), 112), false),
+        ]);
+        h.link(a, s);
+        h.run_until(at(1000), |_| false);
+        let aid = h.nodes[a].core.id();
+        assert_eq!(h.nodes[s].core.anchor().map(|x| x.id), Some(aid));
+        let home = h.nodes[a].core.home();
+        h.jam_part(
+            a,
+            home,
+            Duration::from_millis(32),
+            Duration::from_millis(107),
+        );
+        h
+    };
+    let c = Config::default();
+    let limit = |h: &Harness<Relay>| h.now + c.move_dwell + c.move_wait_max + secs(300);
+    // Unhindered, the relay moves at `t`.
+    let mut first = setup();
+    let t0 = first.now;
+    let to = limit(&first);
+    assert!(first.run_until(to, |h| moved_at(h, a, t0).is_some()));
+    let t = moved_at(&first, a, t0).unwrap();
+    // The relay bursts just before.
+    let mut h = setup();
+    h.run_until(t - Duration::from_millis(100), |_| false);
+    assert_eq!(moved_at(&h, a, t0), None);
+    let t1 = h.now;
+    h.command(a, AppCommand::Scan);
+    h.run_until(t + secs(10), |_| false);
+    let ran = burst_ends(&h, a, t1);
+    let moved = moved_at(&h, a, t1).expect("it moves");
+    assert!(
+        moved >= ran && moved < ran + secs(1),
+        "{moved:?}, ran {ran:?}"
+    );
+    // The sleepy node bursts just before the move, which it hears
+    // announced as its burst runs.
+    let mut h = setup();
+    h.run_until(t - secs(1), |_| false);
+    let t2 = h.now;
+    h.command(s, AppCommand::Scan);
+    h.run_until(t + secs(30), |_| false);
+    assert!(moved_at(&h, a, t2).is_some_and(|m| m < t + secs(1)));
+    let ran = burst_ends(&h, s, t2);
+    let followed = moved_at(&h, s, t2).expect("it follows");
+    assert!(followed >= ran, "{followed:?}, ran {ran:?}");
+    assert_eq!(h.nodes[s].core.home(), h.nodes[a].core.home());
+    let aid = h.nodes[a].core.id();
+    assert_eq!(h.nodes[s].core.anchor().map(|x| x.id), Some(aid));
+}

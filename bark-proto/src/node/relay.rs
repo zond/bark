@@ -662,17 +662,21 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.burst_over_due(now) {
             self.burst_over(now, emit);
         }
-        if self.boot.due(now) {
+        // What may change the home channel waits while a burst runs
+        // (spec "Heartbeat"): the end of the first rotation, a check or
+        // choice of anchor, and a move.
+        let free = !self.burst_runs(now);
+        if free && self.boot.due(now) {
             self.finish_boot(now, emit);
         }
-        if let Some(ends) = self.listen.check_due(now) {
+        if let Some(ends) = self.listen.check_due(now).filter(|_| free) {
             self.anchor_checked(ends - self.config.boot_listen, now, emit);
         }
-        if self.listen.choice_due(now) {
+        if free && self.listen.choice_due(now) {
             self.reconsider_anchor(now, emit);
         }
         self.watch_anchor(now, emit);
-        if self.radio.sweep.move_at().is_some_and(|t| now >= t) {
+        if free && self.radio.sweep.move_at().is_some_and(|t| now >= t) {
             self.radio.sweep.clear_move();
             // Re-check after the random wait (spec "Channel moves").
             if self.excess() {
@@ -698,11 +702,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// or job.
     fn due_at(&self) -> Option<Instant> {
         let jobs = JOBS.iter().filter_map(|&job| self.ready_at(job));
+        let after_burst = |t: Option<Instant>| t.and_then(|t| self.after_burst(t));
         [
             self.burst_ends(),
-            self.boot.next_wakeup(),
-            self.listen.next_wakeup(),
-            self.radio.sweep.move_at(),
+            after_burst(self.boot.next_wakeup()),
+            after_burst(self.listen.choice_at()),
+            self.listen.window_ends(),
+            after_burst(self.radio.sweep.move_at()),
             self.power_wakeup(),
             self.gps.next_wakeup(&self.gps_situation(), &self.config),
             self.still_wakeup(),

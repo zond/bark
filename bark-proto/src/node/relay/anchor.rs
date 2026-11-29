@@ -66,13 +66,15 @@ impl Listen {
         sniff_until: None,
     };
 
-    /// The anchor's heartbeat is watched for in a window, so the window's
-    /// end covers it.
-    pub(super) fn next_wakeup(&self) -> Option<Instant> {
-        [self.rescan_ends, self.choosing, self.window_ends]
-            .into_iter()
-            .flatten()
-            .min()
+    /// When a check of the anchor or its first choice ends.
+    pub(super) fn choice_at(&self) -> Option<Instant> {
+        earlier(self.rescan_ends, self.choosing)
+    }
+
+    /// When the window, or the watch for the anchor's heartbeat, opens or
+    /// closes next.
+    pub(super) fn window_ends(&self) -> Option<Instant> {
+        self.window_ends
     }
 
     /// The end of a check of the anchor that is due at `now`.

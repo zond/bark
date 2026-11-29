@@ -425,9 +425,10 @@ application's ask as `Request::Ask` and hands the answer to `App::message`.
 `AppEvent::Boot { relays, ends }` tells the application how the node's first rotation goes
 (spec "Channel at boot", "Phone link"): at boot, with no relay known and when the rotation
 ends; each time the node learns a relay in it, with the relays it knows; and once at its
-end, `ends` then `None`. A sleepy node's first rotation ends at the first fixed relay it
-hears, or, when its boot begins a burst, at the burst's end if it heard one by then, or
-at once when it resumes a stored anchor.
+end, `ends` then `None`, which waits until a burst that runs has run. A sleepy node's first
+rotation ends at the first fixed relay it hears, or, when its boot begins a burst or a
+burst runs, at the burst's end if it heard one by then, or at once when it resumes a
+stored anchor.
 
 `Action::Store(stored)` asks the driver to keep `stored` across a reboot, in place of
 what it kept before (spec "Implementation notes"). The core emits it at boot and then only

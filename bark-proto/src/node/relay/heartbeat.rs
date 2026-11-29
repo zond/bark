@@ -74,19 +74,18 @@ enum Burst {
         marks: Marks,
     },
     /// Its last heartbeat began at `last`; it runs until its answers are
-    /// in, at `ends`. Of its marks only `boot` is still read.
+    /// in, at `ends`.
     Running {
         last: Instant,
         ends: Instant,
-        boot: bool,
     },
 }
 
 /// What a burst that is owed or goes carries to its last heartbeat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Marks {
-    /// Whether the boot began it: a sleepy node takes no anchor until it
-    /// has run (spec "Relay choice").
+    /// Whether the boot began it: a sleepy node takes no anchor while it
+    /// is owed (spec "Relay choice"), nor while it runs.
     boot: bool,
     /// Whether its last heartbeat is the one at the change, as when the
     /// button turns a sleepy node relay (spec "Heartbeat").
@@ -109,15 +108,6 @@ impl Burst {
         match self {
             Burst::Owed { marks, .. } | Burst::Going { marks, .. } => Some(marks),
             Burst::Idle | Burst::Running { .. } => None,
-        }
-    }
-
-    /// Whether the boot began it.
-    fn boot(&self) -> bool {
-        match *self {
-            Burst::Owed { marks, .. } | Burst::Going { marks, .. } => marks.boot,
-            Burst::Running { boot, .. } => boot,
-            Burst::Idle => false,
         }
     }
 
@@ -273,11 +263,16 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// Whether the burst its boot began is still owed, goes or runs: a
-    /// sleepy node without an anchor takes none until then
-    /// (spec "Relay choice").
-    pub(super) fn boot_burst_pending(&self) -> bool {
-        self.radio.beacon.ping.burst.boot()
+    /// Whether a sleepy node may choose its anchor, or a node its home, at
+    /// `now`: not while its burst runs, whose answers come to its home
+    /// channel, which it keeps meanwhile, nor while the burst its boot
+    /// began is owed (spec "Heartbeat", "Relay choice").
+    pub(super) fn chooses(&self, now: Instant) -> bool {
+        let boot_owed = matches!(
+            self.radio.beacon.ping.burst,
+            Burst::Owed { marks, .. } if marks.boot
+        );
+        !boot_owed && !self.burst_runs(now)
     }
 
     /// When work the burst holds back, ready at `at`, may begin: `None`
@@ -403,15 +398,23 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// The burst has run (spec "Heartbeat"). A sleepy node whose boot it
-    /// was takes the strongest fixed relay it heard, if any; with none it
-    /// goes on listening for the first (spec "Relay choice").
+    /// The burst has run (spec "Heartbeat"), and a sleepy node chooses
+    /// what it held back meanwhile: one in its first rotation takes the
+    /// strongest fixed relay it heard, if any, and with none goes on
+    /// listening for the first; one past it keeps or changes its anchor,
+    /// and follows it to its home (spec "Relay choice").
     pub(super) fn burst_over(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let boot = self.radio.beacon.ping.burst.boot();
         self.radio.beacon.ping.burst = Burst::Idle;
+        if !self.sleepy() {
+            return;
+        }
         let heard = self.neighbours.live(now).any(|(_, n)| n.holds_mail());
-        if boot && self.sleepy() && self.stage == Stage::Booting && heard {
-            self.finish_boot(now, emit);
+        match self.stage {
+            Stage::Booting if heard => self.finish_boot(now, emit),
+            Stage::Running => {
+                self.reconsider_anchor(now, emit);
+            }
+            Stage::Booting | Stage::Off => {}
         }
     }
 
@@ -887,7 +890,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             0 => Burst::Running {
                 last: at,
                 ends: now + burst_tail(&self.config),
-                boot: marks.boot,
             },
             _ => Burst::Going {
                 left,
@@ -994,7 +996,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             if !self.sleepy() && beat && self.heard.heard(hb.id, hb.home, rssi, now) {
                 self.deliver_now(hb.id, now);
             }
-            if self.anchor().is_some_and(|a| a.id == hb.id) {
+            if self.anchor().is_some_and(|a| a.id == hb.id) && self.chooses(now) {
                 // Its anchor turned sleepy (`relay/power.rs`).
                 self.reconsider_anchor(now, emit);
             }
@@ -1003,11 +1005,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if !self.sleepy() && !hb.leaving {
             self.heard_as_relay(hb.id, hb.home);
         }
-        if self.sleepy() && self.booting() && !hb.carried && !self.boot_burst_pending() {
+        if self.sleepy() && self.booting() && !hb.carried && self.chooses(now) {
             // The first fixed relay ends the first rotation, which chooses
-            // a home for a node that hears none; one whose boot bursts
-            // chooses once the burst has run
-            // (spec "Channel at boot", "Relay choice").
+            // a home for a node that hears none; one that bursts chooses
+            // once the burst has run (spec "Channel at boot", "Relay choice").
             self.finish_boot(now, emit);
         }
         // Its watch, its misses and its check go by the anchor's regular
@@ -1029,7 +1030,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.spread.slot_heard();
             }
         }
-        self.reconsider_anchor(now, emit);
+        if self.chooses(now) {
+            self.reconsider_anchor(now, emit);
+        }
     }
 
     /// Whether the node listens all the time: only such a node can tell a
