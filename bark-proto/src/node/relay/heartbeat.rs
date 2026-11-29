@@ -844,9 +844,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // (spec "Channel at boot", "Relay choice").
             self.finish_boot(now, emit);
         }
-        self.reconsider_anchor(now, emit);
         // Its watch, its misses and its check go by the anchor's regular
-        // heartbeats alone (spec "Relay choice").
+        // heartbeats alone, timed on the channel heard before the node
+        // follows a move (spec "Relay choice").
         if hb.regular && self.anchor().is_some_and(|a| a.id == hb.id) {
             if let (Some(at), Some((from, to))) = (self.listen.watch_at(), self.watch()) {
                 if started >= from && started < to {
@@ -863,6 +863,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.spread.slot_heard();
             }
         }
+        self.reconsider_anchor(now, emit);
     }
 
     /// Whether the node listens all the time: only such a node can tell a

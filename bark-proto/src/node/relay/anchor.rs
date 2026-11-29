@@ -12,7 +12,7 @@ use super::{Anchor, Node, Stage};
 use crate::event::{Action, Trace};
 use crate::ids::NodeId;
 use crate::node::{heartbeat_interval, heartbeat_lag};
-use crate::radio::{time_on_air, CHANNELS, MIN_PREAMBLE_SYMBOLS};
+use crate::radio::{time_on_air, Channel, CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::anchorless_beat_period;
 use crate::tables::neighbours::{Neighbour, Neighbours, BEATS};
 use crate::time::{earlier, Duration, Instant};
@@ -182,6 +182,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 Some((_, n)) => {
                     self.listen.watch_base = n.beat_at;
                     self.listen.watch_at = Some(Neighbours::next_beat(n, interval, self.home));
+                    // A slot that came to this channel before the node
+                    // listened here, as after it followed its anchor to a
+                    // new one, is no miss.
+                    let rotation = interval.mul(CHANNELS as u64);
+                    while self.watch().is_some_and(|(_, to)| now >= to) {
+                        self.listen.watch_at = self.listen.watch_at.map(|t| t + rotation);
+                    }
                 }
                 None => {}
             }
@@ -203,6 +210,24 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 .listen
                 .watch_at
                 .map(|t| t + interval.mul(CHANNELS as u64));
+        }
+    }
+
+    /// The node followed its anchor from channel `from` to its new home:
+    /// the anchor's slots come to this channel at another time, given by
+    /// the same time expected; a heartbeat that named the move times
+    /// nothing (spec "Relay choice", asleep).
+    fn rewatch(&mut self, from: Channel, now: Instant) {
+        let (Some(at), Some(a)) = (self.listen.watch_at, self.anchor()) else {
+            return;
+        };
+        let interval = heartbeat_interval(a.id, &self.config);
+        let rotation = interval.mul(CHANNELS as u64);
+        let steps = (self.home.index() + CHANNELS - from.index()) % CHANNELS;
+        // `at` is a whole number of rotations after the time expected.
+        self.listen.watch_at = Some(at - rotation + interval.mul(steps as u64));
+        while self.watch().is_some_and(|(_, to)| now >= to) {
+            self.listen.watch_at = self.listen.watch_at.map(|t| t + rotation);
         }
     }
 
@@ -343,7 +368,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 position: a.position,
             }));
             if a.home != self.home && self.config.home_override.is_none() {
+                let from = self.home;
                 self.retune(a.home, emit);
+                self.rewatch(from, now);
                 // Its holder learns the new channel only from a beat there,
                 // and every node of the anchor follows on the same
                 // heartbeat: spread the beats (spec "Beats").
