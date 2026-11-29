@@ -175,7 +175,7 @@ pub(super) enum Beat {
     Announce,
     /// A relay's answer to a ping, on the channel it named
     /// (spec "Heartbeat").
-    Pong(NodeId),
+    PingAnswer(NodeId),
     /// A relay's answer to an anchorless node's beat, on that node's
     /// channel with the long preamble (spec "Sleepy nodes alone").
     Answer(NodeId),
@@ -430,11 +430,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .filter(|_| on)
             .map(|(id, c, at)| (at, c, Beat::Answer(id)));
         // Kept whatever the node is: it is judged when due.
-        let pong = b.ping.answer.map(|(id, c, at)| (at, c, Beat::Pong(id)));
+        let ping_answer = b
+            .ping
+            .answer
+            .map(|(id, c, at)| (at, c, Beat::PingAnswer(id)));
         if self.sleepy() {
-            [announce, burst, role, change, alone, pong]
+            [announce, burst, role, change, alone, ping_answer]
         } else {
-            [announce, role, burst, change, alone, pong]
+            [announce, role, burst, change, alone, ping_answer]
         }
     }
 
@@ -545,7 +548,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let reaches_home = self.radio.beacon.reach_all.unwrap_or(0) & channel_bit(self.home) != 0;
         let preamble = match beat {
             // The asker listens until the answers are in.
-            Beat::Burst | Beat::Pong(_) => MIN_PREAMBLE_SYMBOLS,
+            Beat::Burst | Beat::PingAnswer(_) => MIN_PREAMBLE_SYMBOLS,
             // A sleepy node receives duty-cycled.
             Beat::Answer(_) | Beat::Reach => LONG_PREAMBLE_SYMBOLS,
             _ if self.anchorless() => LONG_PREAMBLE_SYMBOLS,
@@ -562,7 +565,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub(super) fn heartbeat_frame_at(&self, now: Instant) -> Frame {
         let mut f = self.heartbeat_frame();
         let carries = match self.radio.beacon.current {
-            Some((_, Beat::Burst | Beat::Pong(_) | Beat::Answer(_))) => false,
+            Some((_, Beat::Burst | Beat::PingAnswer(_) | Beat::Answer(_))) => false,
             Some((_, Beat::Slot)) | None => true,
             Some(_) => self.sleepy(),
         };
@@ -605,7 +608,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     }
                 }
                 Beat::Change => self.radio.beacon.change = None,
-                Beat::Pong(_) if !self.answers_ping(now) => {
+                Beat::PingAnswer(_) if !self.answers_ping(now) => {
                     self.radio.beacon.ping.answer = None;
                     continue;
                 }
@@ -664,8 +667,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         let f = self.heartbeat_frame_at(now);
         let airtime = mac::airtime(&f);
-        let pong = matches!(self.radio.beacon.current, Some((_, Beat::Pong(_))));
-        if pong
+        let ping_answer = matches!(self.radio.beacon.current, Some((_, Beat::PingAnswer(_))));
+        if ping_answer
             && !self
                 .radio
                 .budget()
@@ -728,7 +731,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         match beat {
             Some(Beat::Change) => emit(Action::Trace(Trace::Changed)),
-            Some(Beat::Answer(_) | Beat::Pong(_)) => emit(Action::Trace(Trace::Answer)),
+            Some(Beat::Answer(_) | Beat::PingAnswer(_)) => emit(Action::Trace(Trace::Answer)),
             Some(Beat::Burst) => emit(Action::Trace(Trace::Burst)),
             _ => {}
         }
@@ -756,7 +759,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     self.radio.beacon.announce = None;
                 }
             }
-            Beat::Pong(_) => {
+            Beat::PingAnswer(_) => {
                 self.radio.beacon.ping.answer = None;
                 if sent {
                     let interval = heartbeat_interval(self.id, &self.config);
