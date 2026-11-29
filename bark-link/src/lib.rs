@@ -15,7 +15,7 @@ use bark_proto::{Instant, MsgId, NodeId, Position, Why};
 /// The link version this crate speaks, in [`Node::version`]. Every change
 /// to the attribute table takes a new one: the node tells a bonded phone of
 /// a change by the version it last saw (spec "Versions").
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 
 /// The oldest link version whose apps this node serves, in
 /// [`Node::oldest`] (spec "Versions").
@@ -54,8 +54,9 @@ pub mod uuid {
     pub const STATUS: u128 = 0x28bc0003_a1b8_4893_9537_2ee3559d7644;
     /// Send: write ([`crate::Send`]).
     pub const SEND: u128 = 0x28bc0004_a1b8_4893_9537_2ee3559d7644;
-    /// Inbox: read the oldest message, write its ID to remove it
-    /// ([`crate::Message`], [`crate::Confirm`]).
+    /// Inbox: read the oldest message, write an ID to confirm it and those
+    /// before it ([`crate::Message`], [`crate::Confirm`]). `000f` after
+    /// [`PUBLIC`] is not used again.
     pub const INBOX: u128 = 0x28bc0005_a1b8_4893_9537_2ee3559d7644;
     /// Given back: read, notify ([`crate::GivenBack`]).
     pub const GIVEN_BACK: u128 = 0x28bc0006_a1b8_4893_9537_2ee3559d7644;
@@ -82,10 +83,6 @@ pub mod uuid {
     /// Public: read and write whether the node serves phones without
     /// pairing ([`crate::Public`]).
     pub const PUBLIC: u128 = 0x28bc000e_a1b8_4893_9537_2ee3559d7644;
-    /// Guest: write the number of the last item a guest took, after which
-    /// its next read of Inbox looks ([`crate::After`],
-    /// [`crate::GuestItem`]).
-    pub const GUEST: u128 = 0x28bc000f_a1b8_4893_9537_2ee3559d7644;
     /// Ask: write a neighbour's ID to ask it for its status, read and
     /// notify the last answer ([`crate::Ask`], [`crate::Answer`]).
     pub const ASK: u128 = 0x28bc0010_a1b8_4893_9537_2ee3559d7644;
@@ -282,7 +279,8 @@ pub struct Status {
     /// The low 16 bits of the image version the node drains to install; 0
     /// when none (spec "Updates over the mesh").
     pub installing: u16,
-    /// The phone's messages in the node's ring not yet confirmed.
+    /// The phone's messages in the node's ring not yet confirmed, at most
+    /// 255; 0 on a guest's link (spec "Phone link", Status).
     pub inbox: u8,
     /// Moves, wrapping, whenever what a Phones read lists changes; 0 on a
     /// guest's link (spec "Phone link", Status).
@@ -481,8 +479,9 @@ impl<'a> Message<'a> {
     }
 }
 
-/// Inbox, write: the app has the message with this ID and the node may
-/// forget it. Only the oldest is removed; another ID is not taken.
+/// Inbox, write: the app has the message with this ID, one of its
+/// messages after the last it confirmed, and every one of its before it;
+/// an ID not among them is answered 0x13 (spec "Receiving").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Confirm(pub MsgId);
 
@@ -801,77 +800,6 @@ impl PublicWrite {
     }
 }
 
-/// Bytes of an item's number in the ring, which counts to 2^24 − 1
-/// (`bark_app_layer::mailbox::NUMBER_LEN`).
-const NUMBER: usize = 3;
-
-/// Guest, write: the number of the last item the guest took; its next
-/// read of Inbox gives the oldest item after it for its recipient tag
-/// (spec "Public nodes"). 0 at each connection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct After(pub u32);
-
-impl After {
-    /// Bytes in the value.
-    pub const LEN: usize = NUMBER;
-
-    /// The value.
-    pub fn encode(&self) -> [u8; Self::LEN] {
-        let b = self.0.to_be_bytes();
-        [b[1], b[2], b[3]]
-    }
-
-    /// Take a written value whole.
-    pub fn decode(b: &[u8]) -> Result<After, Malformed> {
-        match b {
-            [x, y, z] => Ok(After(u32::from_be_bytes([0, *x, *y, *z]))),
-            _ => Err(Malformed::Length),
-        }
-    }
-}
-
-/// Inbox, read on a guest's link: the item's number in the ring, the
-/// message ID it arrived with, and its payload; empty when none waits
-/// after the number written to Guest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GuestItem<'a> {
-    /// The item's number, which the guest writes back as [`After`] to
-    /// read on.
-    pub number: u32,
-    /// Its message ID.
-    pub msg_id: MsgId,
-    /// The payload.
-    pub payload: &'a [u8],
-}
-
-impl<'a> GuestItem<'a> {
-    /// Bytes before the payload.
-    pub const HEADER: usize = NUMBER + MSG_ID;
-    /// Bytes in the longest value.
-    pub const MAX_LEN: usize = Self::HEADER + MAX_PAYLOAD;
-
-    /// The value, into `b`; its length.
-    pub fn encode(&self, b: &mut [u8; GuestItem::MAX_LEN]) -> usize {
-        b[..NUMBER].copy_from_slice(&After(self.number).encode());
-        b[NUMBER..Self::HEADER].copy_from_slice(&self.msg_id.0.to_be_bytes());
-        b[Self::HEADER..Self::HEADER + self.payload.len()].copy_from_slice(self.payload);
-        Self::HEADER + self.payload.len()
-    }
-
-    /// Read a value, `None` when empty.
-    pub fn decode(b: &'a [u8]) -> Result<Option<GuestItem<'a>>, Malformed> {
-        match b.len() {
-            0 => Ok(None),
-            n if !(Self::HEADER..=Self::MAX_LEN).contains(&n) => Err(Malformed::Length),
-            _ => Ok(Some(GuestItem {
-                number: After::decode(&b[..NUMBER])?.0,
-                msg_id: msg_id(&b[NUMBER..]),
-                payload: &b[Self::HEADER..],
-            })),
-        }
-    }
-}
-
 /// Ask, write (spec "The service", "The neighbour map").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
@@ -964,7 +892,6 @@ const STATUS_UNGATHERED: usize = 11;
 // gathered image.
 const _: () = assert!(Send::MAX_LEN <= value_room(ATT_MTU));
 const _: () = assert!(Message::MAX_LEN <= value_room(ATT_MTU));
-const _: () = assert!(GuestItem::MAX_LEN <= value_room(ATT_MTU));
 const _: () = assert!(Status::LEN <= value_room(DEFAULT_ATT_MTU));
 const _: () = assert!(GivenBack::LEN <= value_room(DEFAULT_ATT_MTU));
 const _: () = assert!(Answer::LEN <= value_room(ATT_MTU));

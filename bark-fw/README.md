@@ -1363,9 +1363,9 @@ and the person's name after it, which its record keeps. Node says the
 oldest app version the node serves, its own (`bark_link::OLDEST`). An
 app and the node that do not serve each other, one's version below the
 other's oldest, get the ATT error 0x82 for Recipient's write and the
-link ends, the log saying `ble: the app in slot 1 speaks link version 2
-and serves nodes from version 2; this node speaks 1 and serves apps from
-1: they do not serve each other, closed` (spec "Phone link", Versions;
+link ends, the log saying `ble: the app in slot 1 speaks link version 3
+and serves nodes from version 3; this node speaks 2 and serves apps from
+2: they do not serve each other, closed` (spec "Phone link", Versions;
 roadmap D177). Each link is
 served by a task of its own (`slot`), so that its future lies in static
 storage and the stack holds one poll at a time; one slot advertises at a

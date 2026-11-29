@@ -180,7 +180,7 @@ fn vectors() {
         image: 7,
         room: 3,
     };
-    assert_eq!(node.encode(), [1, 1, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3]);
+    assert_eq!(node.encode(), [2, 2, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3]);
 
     // 2026-11-05 12:35:19 UTC, at UTC+01:00 and UTC−03:30.
     let clock = Clock {
@@ -275,13 +275,15 @@ fn uuids_are_one_base_counted() {
         uuid::IMAGE,
         uuid::RECIPIENT,
         uuid::PUBLIC,
-        uuid::GUEST,
         uuid::ASK,
         uuid::PHONES,
     ];
-    for (i, u) in all.into_iter().enumerate() {
+    // In the table's order, `000f` unused: the characteristic it was is
+    // gone (roadmap D257).
+    let counted = (0x0001..=0x0011).filter(|&n| n != 0x000f);
+    for (u, n) in all.into_iter().zip(counted) {
         assert_eq!(u & !(0xffff << 96), uuid::SERVICE & !(0xffff << 96));
-        assert_eq!((u >> 96) & 0xffff, i as u128 + 1);
+        assert_eq!((u >> 96) & 0xffff, n);
     }
     // Version 4, the RFC 4122 variant.
     assert_eq!((uuid::SERVICE >> 76) & 0xf, 4);
@@ -467,14 +469,14 @@ fn recipient_and_public_are_taken_whole() {
     // The tag, the versions and the person's name; a guest's, no name.
     let named = Recipient {
         tag: 0xab,
-        version: 1,
-        oldest: 1,
+        version: 2,
+        oldest: 2,
         name: phones::Name::new("Åsa".as_bytes()).unwrap(),
     };
     assert!(named.compatible());
     let mut b = [0; Recipient::MAX_LEN];
     let n = named.encode(&mut b);
-    assert_eq!(&b[..n], &[0xab, 1, 1, 0xc3, 0x85, b's', b'a']);
+    assert_eq!(&b[..n], &[0xab, 2, 2, 0xc3, 0x85, b's', b'a']);
     assert_eq!(Recipient::decode(&b[..n]), Ok(named));
     assert_eq!(
         Recipient::decode(&b[..3]).map(|r| r.name),
@@ -490,22 +492,4 @@ fn recipient_and_public_are_taken_whole() {
     assert_eq!(Public::decode(&[0]), Ok(Public(false)));
     assert_eq!(Public::decode(&[2]), Err(Malformed::Value));
     assert_eq!(Public::decode(&[1, 1]), Err(Malformed::Length));
-}
-
-#[test]
-fn a_guest_item_round_trips_and_after_is_three_bytes() {
-    assert_eq!(After(0x01_0203).encode(), [1, 2, 3]);
-    assert_eq!(After::decode(&[1, 2, 3]), Ok(After(0x01_0203)));
-    assert_eq!(After::decode(&[1, 2]), Err(Malformed::Length));
-    let item = GuestItem {
-        number: 7,
-        msg_id: MsgId(0x0102_0304),
-        payload: b"hi",
-    };
-    let mut b = [0u8; GuestItem::MAX_LEN];
-    let n = item.encode(&mut b);
-    assert_eq!(&b[..n], &[0, 0, 7, 1, 2, 3, 4, b'h', b'i']);
-    assert_eq!(GuestItem::decode(&b[..n]), Ok(Some(item)));
-    assert_eq!(GuestItem::decode(&[]), Ok(None));
-    assert_eq!(GuestItem::decode(&b[..6]), Err(Malformed::Length));
 }
