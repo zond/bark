@@ -70,7 +70,12 @@ enum MapPointDo {
 #[derive(Subcommand)]
 enum Command {
     /// The nodes in reach: ID, RSSI, public or private, paired, address.
-    Scan,
+    /// With a paired node, the nodes in reach of it instead: it asks them,
+    /// and its neighbour table follows.
+    Scan {
+        /// The node's ID, or the last digits of it.
+        node: Option<Select>,
+    },
     /// What the node is: its ID, link versions, firmware image and room
     /// for more phones.
     Node {
@@ -207,10 +212,14 @@ fn run(args: Args) -> Result<Vec<String>> {
             what: ContactDo::Add { card, name },
         } => messages::add_contact(state, &card, name)?,
         Command::Contacts => messages::contacts(state),
-        Command::Scan => phone::scan(&mut radio()?, time)?
+        Command::Scan { node: None } => phone::scan(&mut radio()?, time)?
             .iter()
             .map(show::found)
             .collect(),
+        Command::Scan { node: Some(node) } => paired(&mut radio()?, state, &node, |l| {
+            let (h, list) = phone::scan_node(l, phone::SCAN_WAIT)?;
+            Ok(show::neighbours(&h, &list))
+        })?,
         Command::Node { node } => {
             let (n, l) = phone::connect(&mut radio()?, state, &node, time, now())?;
             let _ = l.disconnect();

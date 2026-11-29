@@ -42,6 +42,14 @@ const CONNECT_TRIES: usize = 2;
 const ASK_WAIT: Duration = Duration::from_secs(2);
 const ASK_ROUNDS: usize = 3;
 
+/// How long a scan waits after its write before it reads the neighbours:
+/// a burst on a clear band and the time after its last heartbeat until
+/// every answer is in, 247 + 3 734.2 ms (spec "Heartbeat").
+pub const SCAN_WAIT: Duration = Duration::from_micros(
+    bark_proto::node::BURST_CLEAR.as_micros()
+        + bark_proto::node::burst_tail(&bark_proto::Config::DEFAULT).as_micros(),
+);
+
 /// How long the tool waits for the link to end after an unpairing write
 /// that failed: the longest supervision timeout, 32 s (Vol 6 Part B
 /// §4.5.2), by which a link the node ended is over for this side too, as
@@ -532,6 +540,15 @@ pub fn neighbour<L: Link>(l: &mut L, sel: &Select) -> Result<NodeId> {
             "{sel} names more than one neighbour: give more of the ID"
         ))),
     }
+}
+
+/// Asks who is in reach of the node (spec "The neighbour map", Ask): it
+/// bursts, and the relays in reach answer it; the neighbour table `wait`
+/// after the write.
+pub fn scan_node<L: Link>(l: &mut L, wait: Duration) -> Result<(Header, Vec<Neighbour>)> {
+    l.write(Char::Ask, Ask::Scan.encode())?;
+    std::thread::sleep(wait);
+    neighbours(l)
 }
 
 /// Asks the neighbour `id` for its status, through the node
@@ -1159,6 +1176,15 @@ mod tests {
         assert_eq!(a.status.version, 46);
         let e = ask(&mut l, id(0xbb00_0000_0001)).unwrap_err();
         assert!(e.to_string().contains("did not answer"), "{e}");
+        assert_eq!(radio.nodes[0].borrow().bursts, 0);
+        let (_, list) = scan_node(&mut l, Duration::ZERO).unwrap();
+        assert_eq!(list.len(), 30);
+        assert_eq!(radio.nodes[0].borrow().bursts, 1);
+    }
+
+    #[test]
+    fn a_scan_waits_for_the_answers_of_a_burst() {
+        assert_eq!(SCAN_WAIT, Duration::from_micros(3_981_200));
     }
 
     /// A record changes only with the code the node shows: a home is
