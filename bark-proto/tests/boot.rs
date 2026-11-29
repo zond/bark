@@ -385,10 +385,9 @@ fn a_sleepy_node_s_boot_takes_the_strongest_after_its_burst() {
     }
 }
 
-/// A sleepy node switched on beside a relay still in its first rotation is
-/// not answered; with nothing heard when its burst has run it goes on as
-/// one that sent none, and takes the relay at its first heartbeat heard
-/// (spec "Relay choice").
+/// A sleepy node switched on seconds after a relay, which is still in its
+/// first rotation, is answered, and takes the relay as its anchor when its
+/// burst has run (spec "Heartbeat", answers; "Relay choice").
 #[test]
 fn a_sleepy_node_beside_a_relay_in_its_first_rotation() {
     let (r, s) = (0, 1);
@@ -401,20 +400,19 @@ fn a_sleepy_node_beside_a_relay_in_its_first_rotation() {
         node(20.0, false, 26),
     ]);
     h.link(r, s);
-    h.start_at(s, at(30));
-    h.run_until(at(60), |_| false);
+    h.start_at(s, at(10));
+    let rid = h.nodes[r].core.id();
+    let anchored = |h: &Harness<Relay>| h.nodes[s].core.anchor().is_some_and(|a| a.id == rid);
+    assert!(h.run_until(at(30), anchored));
     assert!(h.nodes[r].core.booting());
-    let ran = burst_ran(&h, s, at(30));
+    let ran = burst_ran(&h, s, at(10));
+    assert!(h.now >= ran && h.now < ran + secs(1), "{:?} {ran:?}", h.now);
     let answers = h.nodes[r]
         .traces
         .iter()
         .filter(|(_, t)| *t == Trace::Answer)
         .count();
-    assert_eq!(answers, 0, "a relay in its first rotation answers none");
-    let rid = h.nodes[r].core.id();
-    let anchored = |h: &Harness<Relay>| h.nodes[s].core.anchor().is_some_and(|a| a.id == rid);
-    assert!(h.run_until(at(30) + Config::default().boot_listen.mul(2), anchored));
-    assert!(h.now > ran);
+    assert_eq!(answers, 1, "a relay in its first rotation answers");
 }
 
 /// A sleepy node switched on beside only a carried relay takes it not: no

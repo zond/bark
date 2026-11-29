@@ -5335,8 +5335,8 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
 }
 
 /// A relay answers one ping a heartbeat interval at most, whoever asks
-/// (spec "Heartbeat", answers); a sleepy node, a carried relay, one that
-/// leaves and one in its first rotation answer none.
+/// (spec "Heartbeat", answers), one in its first rotation too; a sleepy
+/// node, a carried relay and one that leaves answer none.
 #[test]
 fn a_relay_answers_one_ping_an_interval() {
     let (mut r, mut now, mut pending) = ping_heard(21, name(5), 400);
@@ -5372,7 +5372,11 @@ fn a_relay_answers_one_ping_an_interval() {
     let pending = ping(&mut booting, name(5), now);
     let until = now + Duration::from_secs(4);
     let traces = drive_traces(&mut booting, &mut now, until, pending);
-    assert!(!traces.contains(&Trace::Answer), "first rotation");
+    assert_eq!(
+        traces.iter().filter(|t| **t == Trace::Answer).count(),
+        1,
+        "first rotation"
+    );
 }
 
 /// A relay that leaves answers no ping, whether it drains to reboot into a

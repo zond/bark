@@ -550,27 +550,29 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         span.div_ceil(self.config.fade_retry.as_micros().max(1)) as u8
     }
 
-    /// Whether the node answers: a relay past its first rotation, neither
-    /// carried nor leaving, for either cause (spec "Heartbeat", answers).
-    /// Nobody anchors to a node that holds no mail.
-    fn answers_heartbeats(&self) -> bool {
-        !self.sleepy() && !self.motion.carried() && !self.leaving_air() && !self.booting()
+    /// Whether the node answers: a relay neither carried nor leaving, for
+    /// either cause; a ping from its boot on, an anchorless beat past its
+    /// first rotation (spec "Heartbeat", answers). Nobody anchors to a
+    /// node that holds no mail.
+    fn may_answer(&self) -> bool {
+        !self.sleepy() && !self.motion.carried() && !self.leaving_air()
     }
 
     /// The next answer a relay owes a neighbour in anchorless mode: its
-    /// ID, the channel it listens on, and when.
+    /// ID, the channel it listens on, and when; none in its first
+    /// rotation (spec "Heartbeat", answers).
     pub(super) fn answer_due(&self) -> Option<(NodeId, Channel, Instant)> {
-        if !self.answers_heartbeats() {
+        if !self.may_answer() || self.booting() {
             return None;
         }
         self.neighbours
             .answer_due(self.config.fade_retry, self.answers())
     }
 
-    /// Whether the answer to a ping due now goes: as any answer, and one a
-    /// heartbeat interval at most (spec "Heartbeat", answers).
+    /// Whether the answer to a ping due now goes: one a heartbeat interval
+    /// at most (spec "Heartbeat", answers).
     fn answers_ping(&self, now: Instant) -> bool {
-        self.heartbeats() && self.answers_heartbeats() && now >= self.radio.beacon.ping.answer_from
+        self.heartbeats() && self.may_answer() && now >= self.radio.beacon.ping.answer_from
     }
 
     /// The heartbeat in progress. Built when sent, so a move during its
