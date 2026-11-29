@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SPECS: &[&str] = &["docs/protocol.md"];
+const SPECS: &[&str] = &["docs/protocol.md", "docs/phone-link.md"];
 const SKIP_DIRS: &[&str] = &[
     ".git",
     "target",

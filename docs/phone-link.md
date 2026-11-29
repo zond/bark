@@ -1,0 +1,804 @@
+# bark protocol: the phone link
+
+**Status:** live specification, the part a node and a phone must agree on, and two
+phones with each other: the Bluetooth link, the payload the app puts in a message,
+and the mailbox. The radio between nodes is `protocol.md`, which this file builds
+on. It states rules, formats and numbers, and gives no reasons: those are in
+`roadmap.md` by D-number.
+
+## Phone link
+
+A person's app talks to their node over Bluetooth LE, through one GATT
+service on the nRF52840 (roadmap D5). The app owns identity and end-to-end
+encryption; the node sees opaque payloads. A node serves the phones paired
+with it, its **paired phones**, and on a public node any other phone too,
+as a **guest**. Section numbers below are of the Bluetooth Core
+Specification 5.0 ([sources](protocol.md#sources)). How the app chooses a node and
+where it sends a text: `bark-app/README.md`.
+
+### Finding the node
+
+The node advertises, connectable, every 1022.5 ms ([sources](protocol.md#sources)),
+while it has a link free ([pairing](#pairing); roadmap D120):
+
+| | |
+|---|---|
+| advertisement | flags, and the service's UUID; on a public node another UUID in its place ([public nodes](#public-nodes)) |
+| scan response | its name: `bark-` and the twelve hex digits of its ID |
+
+### Pairing
+
+A node has up to eight paired phones (roadmap D135, D168). Every
+characteristic of the service needs a link encrypted with an authenticated
+key, except, on a public node, those a guest needs
+([public nodes](#public-nodes)); a read, write or subscription on any
+other link is answered with the ATT error 0x05, insufficient
+authentication (Vol 3 Part F §3.4.1.1). The node's name and appearance
+stay open.
+
+The pairing is LE Secure Connections with passkey entry (Vol 3 Part H
+§2.3.5.6.3): the node shows a six-digit passkey on its screen as soon as
+the pairing asks for it ([screen and buttons](protocol.md#screen-and-buttons)) and
+the person types it into the phone; only a bench build also writes it to
+its USB log (roadmap D226). Every paired phone may do all that any paired
+phone does. The app pairs only once the phone holds no bond for the node:
+it has the phone remove any first, and where the phone keeps the bond it
+tells the person and does not pair (roadmap D194).
+
+**Records.** The node keeps a record for each person paired with it, at
+most eight, in flash, each at most 128 bytes:
+
+| | |
+|---|---|
+| bond | the phone's identity address, identity resolving key (Vol 6 Part B §1.3.2.2) and long-term key |
+| tag, name | the person's recipient tag at the node and their name as their card has it, written to Recipient ([the service](#the-service)) |
+| mailbox key | once they make the node their home ([settings](#settings)); may be marked removed (below) |
+| confirmed | the number of the last of their messages the phone confirmed ([receiving](#receiving)) |
+| day | when the person was last seen: their phone linked, a fetch of theirs taken ([mailbox](#mailbox)), or the record made |
+| owner | whether their key is the owner's ([the node's owner](#the-nodes-owner)) |
+| number | one more than the last the node gave |
+| ring mark | the number of the newest item in the ring when the record was made ([mailbox](#mailbox), The ring) |
+
+A record holds a bond, a home or both ([public nodes](#public-nodes),
+[the node's owner](#the-nodes-owner)) and is freed when it holds neither.
+Two phones of one person are two records with the same key and tag: an
+item with their tag sets both records' bits; a fetch opens under the first
+record whose key fits, a home before a removed key, and clears only that
+record's bit; no rule merges them.
+
+**A removed home.** A home removed, through Phones ([phones](#phones)) or
+by the owner's command ([mailbox](#mailbox), The owner's commands), leaves
+its key in the record, marked **removed**, with the record's last fetch
+([mailbox](#mailbox), The answer). A removed key is no home: a fetch under
+it carries no item and runs no command, it is never the owner's, and Home
+and the owner's list count it as none. A record with a bond and a removed
+key lists as paired only; one with only a removed key is not listed
+([phones](#phones)). The mark goes when the same key is set again, by a
+Home write ([settings](#settings)) or the owner's add; a leave forgets the
+key with the rest of its person's records.
+
+**Taking a record.** A pairing takes, in this order:
+
+1. from a phone whose identity address a record's bond names: that record,
+   replacing the bond and keeping the rest;
+2. a free record;
+3. the record that holds only a removed key whose person was seen longest
+   ago, forgetting that key (the owner's add does the same);
+4. on a node no phone is paired with: the home whose person was seen
+   longest ago, the owner's last, forgetting that home;
+5. else the node refuses: it answers the Pairing Request with Pairing
+   Failed, unspecified reason (Vol 3 Part H §3.5.5), shows no code, and
+   its screen says `PHONES FULL` for 30 s. Node's `room` tells an app
+   before it pairs.
+
+A pairing that is not authenticated (Just Works), or that does not bond,
+changes nothing, and the node closes its link.
+
+**Links.** Each paired phone keeps its link while in reach. The node takes
+a link for each paired phone and one more: nine at most, 5.9 KB of static
+RAM each, 52.9 KB (roadmap D150, D168; `bark-fw/README.md`, "Tasks and the
+stack").
+
+**The removed phone.** A phone whose bond the node no longer holds
+([phones](#phones)) encrypts the link with its old key as it connects, and
+the node ends the link with authentication failure (error code 0x05, Vol 1
+Part F). A link that a phone holding a bond for the node loses before its
+first read for that reason, or for a key missing, tells the app that the
+node is no longer the person's; the app says so and offers to pair again.
+A link lost or ended for any other reason, or a request that times out,
+is a failed connect: the phone keeps its bond and tries again, as a node
+that hangs or goes out of reach still holds the phone's record.
+
+### The service
+
+The node offers an ATT MTU of 247: the 251-byte link-layer payload (Vol 6
+Part B §2.4) less the L2CAP header's 4 (Vol 3 Part A §3.1). The app asks
+for 247 by an MTU exchange (Vol 3 Part F §3.4.2) as soon as it connects.
+The node also takes long writes and serves long reads (Vol 3 Part F
+§3.4.6, §3.4.4.5). A notified value fits the 20 bytes a notification
+carries at the default MTU of 23 (Vol 3 Part F §3.4.7.1; roadmap D119),
+except Ask's, 24: at that MTU its notification lacks what the neighbour
+gathers, which the app shows as nothing gathered (roadmap D158).
+
+The service has one random UUID, its second 16 bits counting the service
+and its characteristics in the order of this table:
+
+| | UUID | properties | value | bytes |
+|---|---|---|---|---|
+| service | `28bc0001-a1b8-4893-9537-2ee3559d7644` | | | |
+| Node | `28bc0002-…` | read | version(1) oldest(1) id(6) image(4) room(1) | 13 |
+| Status | `28bc0003-…` | read, notify | flags(1) address(7) battery(2) relays(1) heard(1) boot_left(2) installing(2) inbox(1) phones(1) gps(1) gps_age(1) | 20 |
+| Send | `28bc0004-…` | write | dst_pos(7) dst_id(6) payload(0–224) | 13–237 |
+| Inbox | `28bc0005-…` | read | msg_id(4) payload(0–224), empty when none; a guest's: number(3) msg_id(4) payload(0–224) | 0, 4–228, 7–231 |
+| | | write | msg_id(4) | 4 |
+| Given back | `28bc0006-…` | read, notify | msg_id(4) wait(2) why(1), empty when none | 0, 7 |
+| Map point | `28bc0007-…` | write | 0 to clear; 1 then position(7) to set | 1, 8 |
+| Clock | `28bc0008-…` | read | utc(4) offset(2) source(1) | 7 |
+| | | write | utc(4) offset(2) | 6 |
+| Home | `28bc0009-…` | read | set(1) mine(1) oldest(3) newest(3) | 8 |
+| | | write | 0 to clear; 1 then key(32) sent(4) to set | 1, 37 |
+| Neighbours | `28bc000a-…` | read | next(1) floor(1) own(7) entry_len(1), then per neighbour id(6) position(7) rssi(2) age(2) flags(1) | 10–244 |
+| | | write | slot(1) | 1 |
+| Update | `28bc000b-…` | read | state(1) refused(1) held(4) version(4) hash(32) | 42 |
+| | | write | 0 then header(256) to begin; 1 to commit; 2 to reboot | 257, 1 |
+| Image | `28bc000c-…` | write, write without response | offset(4) bytes(1–240) | 5–244 |
+| Recipient | `28bc000d-…` | write | tag(1) version(1) oldest(1) name(0–32) | 3–35 |
+| Public | `28bc000e-…` | read | public(1) | 1 |
+| | | write | 0 private, 1 public, 2 unpair | 1 |
+| Guest | `28bc000f-…` | write | number(3) | 3 |
+| Ask | `28bc0010-…` | write | id(6) to ask that neighbour; empty to begin a burst | 0, 6 |
+| | | read, notify | id(6) status(18), empty when none | 0, 24 |
+| Phones | `28bc0011-…` | write | 0 then slot(1) to read from; 1 for a code; 2 then number(2) what(1) code(3) to remove | 2, 1, 7 |
+| | | read | next(1), then per record number(2) flags(1) day(2) tag(1) name_len(1) name(0–32) | 1–244 |
+
+Positions and IDs are in the radio's encodings
+([positions on the wire](protocol.md#positions-on-the-wire),
+[node identity](protocol.md#node-identity)); a message ID is the 32-bit hash of
+[packet formats](protocol.md#packet-formats); every integer is big-endian. The codecs
+are `bark-link`. A write is a write request, except Image's, which may be
+a write without response. A write that is not whole is answered with the
+ATT error 0x0D, invalid length; one with a field the node does not take
+with 0x13, value not allowed (Vol 3 Part F §3.4.1.1).
+
+**Node.** The link version and `oldest`, the oldest link version whose
+apps the node serves ([versions](#versions)); the node's ID; the version
+of its firmware image; `room`, how many more phones may pair: the records
+free, 0 when it would refuse a pairing, and 1 on a node nobody is paired
+with that has none free ([pairing](#pairing)).
+
+**Recipient.** The app writes it as it connects, after reading Node: the
+person's recipient tag at this node ([the payload](#the-payload)); the
+app's link version and the oldest node version it serves
+([versions](#versions)); on a paired phone's link the person's name as
+their card has it ([pairing](#pairing)). A guest writes no name, and the
+node keeps a guest's tag only for its link
+([public nodes](#public-nodes)).
+
+**Status.** Notified at every change except the countdown of `boot_left`
+and the moves of `gps` and `gps_age`; one value is one notification and one read at a
+connection:
+
+| | |
+|---|---|
+| flags bit 0 | ready: the node takes a message from this phone now ([sending](#sending)) |
+| bit 1 | on external power, USB |
+| bits 2, 3, 4 | sleepy, carried, map point, as its heartbeat says them ([packet formats](protocol.md#packet-formats)) |
+| bit 5 | placed: it has a place, and `address` holds a position; else `address` is zero ([position](protocol.md#position)) |
+| bit 6 | its first rotation runs ([channel at boot](protocol.md#channel-at-boot)) |
+| bit 7 | anchorless ([sleepy nodes alone](protocol.md#sleepy-nodes-alone)) |
+| address | the position of its address: its own, or a sleepy node's anchor's ([addresses](protocol.md#addresses)) |
+| battery | millivolts as last read, uncalibrated; 0 on external power and before the first reading |
+| relays | the relays it knows |
+| heard | its live neighbours, sleepy or not ([neighbour status](protocol.md#neighbour-status); roadmap D159) |
+| boot_left | seconds left of its first rotation, rounded up; 0 once it is over |
+| installing | the low 16 bits of the image version it drains to install ([updates over the mesh](protocol.md#updates-over-the-mesh), the install); 0 when none. The node ends its phones' links for a swap, and the app waits for it (roadmap D182) |
+| inbox | the phone's messages not yet confirmed ([receiving](#receiving)) |
+| phones | a count, wrapping, that moves at each change to what Phones lists for this phone ([phones](#phones)): a phone paired, removed or unpaired, a home set or cleared, a person added or gone, the owner's mark moved, a name or tag written, a phone's link up or down, a day; 0 on a guest's link. The node tells its linked paired phones once the records are written; at a change, the app reads Phones again |
+| gps | the GPS's signal, as a status asked tells it ([neighbour status](protocol.md#neighbour-status)); not notified, the app reads it |
+| gps_age | that reading's age, as a status asked tells it; not notified |
+
+### Sending
+
+The app writes Send while ready is set. The node answers once it has taken
+the message, or with the ATT error 0x80, not ready, when it takes none
+now; the app then waits for ready. The app hears of a taken message again
+only if the node gives it back ([addresses](protocol.md#addresses)). The node holds
+one message of its app's at a time ([receiving DATA](protocol.md#receiving-data)).
+
+**Turns.** The node's phones, paired and guests, take turns, and the turn
+is ready: the node sets it, while it takes a message, for one phone at a
+time, and only for a phone that wants it (roadmap D184).
+
+- A phone asks for the turn by writing Send while ready is not set for it,
+  and wants it until it has it.
+- The phone that has the turn keeps it until the node takes its message,
+  its link ends, or it has had ready for a ban (1.58 s; [bans](protocol.md#bans))
+  while another phone wants it.
+- The turn then goes to the next phone that wants it, in the order of the
+  links, and stays where it is if none does; with no phone holding it, it
+  goes to the next that wants it, else the next linked.
+- A Send out of turn is answered 0x80, unless the turn passes to the phone
+  at that write; then it is taken.
+- An app with a message waits for ready after asking, and asks again if
+  ready has not come within 12.64 s: a ban for each of the eight other
+  links.
+
+**Given back.** When the node gives the app's message back
+([addresses](protocol.md#addresses)), it sets Given back to the message's ID, the
+seconds left of a wait, rounded up, and why, and notifies it:
+
+| why | | wait |
+|---|---|---|
+| 0 | busy | what the refusal asked, counting down to 0; the node takes no message from the phone until it is over |
+| 1 | no neighbour | 0; ready is set again once the node has a live neighbour |
+| 2 | no way | 0 |
+
+The value is that phone's own: the node's record of a message says which
+phone sent it ([message records](protocol.md#message-records)), so one that comes
+back long after is given to the right phone. It is the last message given
+back and stays until the node takes another message from that phone; an
+earlier one it replaces unread stays, to its app, taken. A paired phone
+reads it when it next links, unless the node has rebooted since, which
+forgets it. A message given back to a guest whose link has ended is
+dropped, as is one the node kept across a reboot into a new image
+([updates over the mesh](protocol.md#updates-over-the-mesh)), whose sender it does
+not keep. So a message given back and not read, replaced by a later one,
+forgotten at a reboot, or a guest's that came back after its link, stays
+with its app as taken.
+
+The app finds the message by its ID among those it sent, computing each
+one's as the node does, and tells the person why:
+
+- busy and no neighbour: it offers the message again by itself, asking
+  for the turn as for any message (Turns, above): after busy once the
+  wait is over, after no neighbour once Status says ready or counts a
+  neighbour heard;
+- no way: it offers it again only on the person's word, and as a message
+  with another ID: the relays that searched the first keep their records
+  of it ([message records](protocol.md#message-records)) and would take it for one
+  they have had. A text goes again whole, as a new text with a new `sent`
+  ([the payload](#the-payload)); a receiver that did get the first shows
+  both (roadmap D126, D244).
+
+The person may give up a message given back for any reason.
+
+### Receiving
+
+The node keeps every message for its application in its ring
+([mailbox](#mailbox), The ring), in flash, with the recipient tag from the
+payload's second byte ([the payload](#the-payload)), and confirms it to
+the core once its slot is written ([receiving DATA](protocol.md#receiving-data));
+only then does it show it to a phone. A paired phone's messages are those
+with its record's tag ([pairing](#pairing)); a record with no tag written
+has none.
+
+Inbox reads the oldest of the phone's messages after the last it
+confirmed, with the message ID it arrived with, as stored. The app writes
+the ID back, which confirms it; a write of another ID is answered 0x13.
+Status's count is the phone's messages not yet confirmed. The ring keeps
+confirmed messages until it wraps, the guests' as well
+([public nodes](#public-nodes); roadmap D168).
+
+### Settings
+
+**Map point.** A write of 1 and a position sets the node's map point; 0
+clears it ([position](protocol.md#position)).
+
+**Clock.** The app writes the phone's time, UTC seconds since 1970, and
+its UTC offset in minutes, −720 to +840, at every connection; another
+offset is answered 0x13. The node keeps the offset across a reboot and
+takes the time only while it has none from its GPS
+([position](protocol.md#position)). A read gives the node's time (0 with none), the
+offset it keeps, and the time's source: 0 none, 1 GPS, 2 the phone
+(roadmap D130).
+
+**Home.** A write of 1, the mailbox key and the phone's `sent`
+([the payload](#the-payload)), later than any it gave before, makes the
+node the home of the phone's person, the key kept in the phone's record;
+0 forgets that key ([mailbox](#mailbox)).
+
+- The node takes no fetch of the key whose `sent` is not later than the
+  write's ([mailbox](#mailbox), The fetch; roadmap D224, D236).
+- Written for a key the phone's record holds already, a home or removed
+  ([pairing](#pairing)), or joining a record that holds it (next), the
+  record keeps the later of its last fetch and the write's `sent`.
+- A record that holds the same key and no bond then takes this phone's
+  bond, name and tag, and the phone's own record is freed; the ring's
+  marks stay that record's ([mailbox](#mailbox), The ring).
+- Another person's key is removed only through Phones
+  ([phones](#phones)) or by the owner's command ([mailbox](#mailbox), The
+  owner's commands).
+- A key set takes the owner's seat if it is empty
+  ([the node's owner](#the-nodes-owner)).
+
+A read says whether the node is anyone's home, whether it is this phone's
+person's, and the numbers of the oldest and the newest item its ring
+holds, 0 when none.
+
+### The neighbour map
+
+**Neighbours.** The node's neighbour table
+([neighbour table](protocol.md#neighbour-table)), paged. The app writes a slot of the
+table, 0 first; a read gives the live neighbours in that slot and after
+it, as many as fit, 13, and the slot to write next, 0 at the table's end.
+The slot read from is 0 at each connection. A neighbour keeps its slot
+while it stays in the table. A read starts with the slot to write next,
+the node's noise floor in dBm, signed ([busy estimate](protocol.md#busy-estimate)),
+the node's own position, zero while it has none (for a sleepy node not its
+address; [position](protocol.md#position)), and the bytes of each neighbour, 18, by
+which the app steps. Each neighbour: its ID, its position, `rssi_ema` in
+tenths of a dBm, signed, the whole seconds since it was last heard, at
+most 65 535, and its flags:
+
+| | |
+|---|---|
+| bit 0 | sleepy |
+| bit 1 | map point |
+| bit 2 | demoted |
+| bit 3 | banned ([bans](protocol.md#bans)) |
+| bit 4 | this sleepy node's anchor ([relay choice](protocol.md#relay-choice)) |
+| bit 5 | carried |
+| bit 6 | its last heartbeat had the anchorless flag |
+| bit 7 | it has taken a message from this node |
+
+While the map is open the app reads Neighbours again at each notification
+of Status.
+
+A link's **quality** is the margin of its averaged RSSI over the noise
+floor ([neighbour table](protocol.md#neighbour-table)): fragile below 4.1 dB; good
+from 6.9 dB, a full frame through a fade of 2σ, 8 dB; fair between.
+
+**Ask.** A write of a neighbour's ID asks that neighbour for its status
+([neighbour status](protocol.md#neighbour-status)); an empty write begins a burst
+([heartbeat](protocol.md#heartbeat)). The node responds to a write once it has taken
+it, whether or not the neighbour is live or a burst begins. The app
+writes an empty one when the person refreshes the map; it asks the
+neighbours it shows when the person opens or refreshes the map, and one
+neighbour when the person opens its details; never at other times
+(retries: `bark-app/README.md`). Each answer the node
+is given, the neighbour's ID and its status as the radio carries it, is
+Ask's value from then on, notified to the paired phones; empty before the
+first since boot.
+
+### Updates from the phone
+
+The app stages a new firmware image on the node, which the node's loader
+swaps in at its next boot (roadmap D79; `bark-fw/README.md`, "Updates").
+The image is a header of 256 bytes, holding its version, length and
+SHA-256, then its bytes.
+
+1. The app writes 0 and the header to Update to begin: the node forgets
+   any image staged before, and takes the header if its version is above
+   the node's own, a signature in it verifies under a key the node holds
+   (roadmap D144), and no swap is asked for already.
+2. The app writes the image to Image in pieces, each its offset in the
+   image and as many bytes as one write carries, 240 at the MTU of 247,
+   without a response; the node writes each into its external flash, and
+   takes a piece only at the offset where the bytes it holds end. The app
+   reads Update after every seven pieces (the node's host queues 8 ATT
+   PDUs for a link) and goes on from the bytes held; a hash not its
+   image's is another image being staged, which it begins again.
+3. With every byte held, the app writes 1 to commit: the node checks the
+   image against the header's hashes, and every other check its console's
+   commit makes, and asks the loader for the swap.
+4. The app writes 2 to reboot: the node answers, ends the link and resets.
+
+Update's read: the state (0 idle, 1 receiving, 2 staged, 3 committed); why
+the last begin, commit or reboot was refused, 0 if it was not; the bytes
+held; the header's version and hash, zero while idle. A begin, commit or
+reboot the node refuses is answered with the ATT error 0x81, refused:
+
+| refused | |
+|---|---|
+| 1, header | not a header the node reads |
+| 2, version | not above the version the node runs |
+| 3, busy | a swap is asked for already: reboot first |
+| 4, incomplete | not every byte is held |
+| 5, hash | the bytes do not hash to the header's hashes, of the image and of its block table, and are forgotten |
+| 6, battery | on battery at or below the low level ([implementation notes](protocol.md#implementation-notes)); the image stays staged |
+| 7, flash | the flash failed, and the image is forgotten |
+| 8, signature | no signature in the header verifies under a key the node holds |
+
+What is staged lasts across connections until the node resets (roadmap
+D145). An image from the phone keeps itself once the node has started
+([updates over the mesh](protocol.md#updates-over-the-mesh), the install); the app
+tells the person when the node still hears none 585.9 s after it came back
+(roadmap D159, D164; `bark-app/README.md`, "Updating a node").
+
+### Versions
+
+Node's `version` and Recipient's say the link version each side speaks,
+and their `oldest` the oldest version of the other side it still serves.
+An app and a node serve each other when each side's version is at least
+the other's oldest. When they do not, the node answers Recipient's write
+with the ATT error 0x82, incompatible, and ends the link, and the app
+tells the person which side to update (roadmap D177). This specification
+is link version 1, and each side's oldest is its own version (roadmap
+D188).
+
+A later version may add characteristics and append fields to the values
+the node writes: Node, Status, Given back, Clock, Home, Update, Ask, and
+each neighbour of Neighbours; an app reads the fields it knows and ignores
+the rest. The values the app writes change only with the version. A change
+an older side cannot follow raises the newer side's `oldest`. A change to
+what a field means takes a new service UUID.
+
+**Changes to the table.** Besides the service, the node's attribute table
+holds the GAP service, with the node's name and appearance, and the GATT
+service, with Service Changed, indicate only (Vol 3 Part G §7.1), and the
+database hash, readable on any link (Bluetooth Core Specification 5.1,
+Vol 3 Part G §7.3). Every change to the table comes with a new link
+version. The node keeps in each record the link version whose table its
+phone last saw, and whether the phone has subscribed to Service Changed
+(Vol 3 Part G §3.3.3.3). On a link encrypted with a bond, while the phone
+is subscribed and the version it saw is not the node's, the node indicates
+Service Changed over every handle, 0x0001 to 0xFFFF, and once the phone
+confirms, keeps the node's version as seen. A pairing keeps the node's
+version; a link without a bond is told nothing (roadmap D142).
+
+### Public nodes
+
+A node is public, serving guests as well as its paired phones, unless made
+private. Any paired phone writes 0 to Public to make the node private and
+1 to make it public; a read gives 1 for public. The setting is the node's,
+kept across reboots and pairings; a node nobody has paired with is public
+(roadmap D150).
+
+A paired phone writes 2 to **unpair**: the node forgets that phone's bond,
+in flash too, and keeps its record's home, if any ([pairing](#pairing)).
+The node answers the write, then ends the link. No code is asked. With the
+last bond gone the node is one nobody has paired with. The app removes the
+phone's own copy of the bond once the node has answered; where the phone
+does not let it, the person does. A link the phone encrypts with that copy
+the node ends, as for a removed phone ([pairing](#pairing)).
+
+On a public node:
+
+- *The advertisement* holds, in place of the service's UUID, the public
+  node's, `28bc1001-a1b8-4893-9537-2ee3559d7644`, which no attribute has.
+  The scan response is the same.
+- *Node, Status, Send, Inbox, Given back, Recipient and Guest* take any
+  link, encrypted or not, and so do the subscriptions to Status and Given
+  back. Map point, Clock, Home, Neighbours, Update, Image, Public, Ask and
+  Phones stay the paired phones'.
+- *Its one link more is a guest's* ([pairing](#pairing)); the node keeps
+  no state for a guest beyond its link. A guest connects, writes its
+  recipient tag at the node to Recipient, sends what it has, reads what
+  waits for it, and leaves. The node ends a guest's link 30 s after it
+  began (the ATT transaction's timeout, Vol 3 Part F §3.3.3); a phone that
+  is not paired and writes Recipient while another guest's link is up is
+  closed at once. Made private, the node closes the guest's link.
+- *A guest's messages* are those in the ring with its tag, whatever their
+  marks say ([mailbox](#mailbox), The ring), a record's tag or not; a
+  guest's reading clears no bit. A guest writes to Guest the number of the
+  last item it took, 0 at first; an Inbox read gives the oldest item after
+  it with the guest's tag: its number, the message ID it arrived with and
+  the payload, or nothing. A number above the newest item's counts as 0.
+  The guest keeps the number, per node; a write to Inbox on its link is
+  answered 0x13.
+
+### Phones
+
+Any paired phone reads the node's records ([pairing](#pairing)) and
+removes one without that record's phone. The app writes 0 and a slot, 0
+first; a read gives the records in that slot and after it, as many whole
+ones as fit, and the slot to write next, 0 after the last. The slot read
+from is 0 at each connection. The app reads Status after the last page,
+and reads every page again if `phones` moved since before the first. Each
+record: its number, its flags, the day its person was last seen
+([pairing](#pairing)), counted from 1 on 2026-01-01 UTC
+([the payload](#the-payload)), 0 when the node had no time on any of those
+days, the person's recipient tag at the node, and their name, by its
+length byte. The node writes a record again when its day changes, at most
+once a day.
+
+| flags | |
+|---|---|
+| bit 0 | paired: it holds a bond |
+| bit 1 | home: it holds a mailbox key, not removed ([pairing](#pairing)) |
+| bit 2 | its phone is linked now |
+| bit 3 | it is the reading phone's |
+| bit 4 | its tag is known; else the tag is 0 |
+| bit 5 | its key is the owner's ([the node's owner](#the-nodes-owner)) |
+
+**Removing, and making an owner.** The app writes 1, and the node draws a
+fresh six-digit code on its screen at once
+([screen and buttons](protocol.md#screen-and-buttons)). Then the app writes 2, the
+record's number, what (1 the bond, 2 the home, 3 both, 4 make the record's
+key the owner's; [the node's owner](#the-nodes-owner)), and the code, as a
+number.
+
+| | |
+|---|---|
+| taken | within 30 s of drawing the code (the Security Manager's timeout, Vol 3 Part H §3.4) and with that code: the node forgets the bond, in flash too, ending its link if it has one, or marks the home removed ([pairing](#pairing)), or both, and frees the record if it then holds neither; or it moves the owner's mark |
+| another code, or after the 30 s | ATT error 0x81, refused; the code is forgotten |
+| a number no record has, or a part the record does not hold (a home to make the owner's among them) | 0x13; the code stays |
+
+A removed bond's phone learns of it as the removed phone does
+([pairing](#pairing)); a removed home's person at their phone's next link
+to the node, from Home, or at their next fetch from elsewhere
+([mailbox](#mailbox), The answer). The last bond removed leaves the node
+one nobody has paired with ([public nodes](#public-nodes)).
+
+### The node's owner
+
+One person at a node may be its **owner**, who keeps the list of the
+people whose home it is by commands on their fetches
+([mailbox](#mailbox), The owner's commands). The node knows the owner by
+their mailbox key: every record that holds that key is the owner's, and no
+other is ([pairing](#pairing)).
+
+- The seat is empty while no record holds the mark. A Home write of a key
+  then takes it ([settings](#settings)), also from a phone whose record
+  held that key already.
+- At the node, a paired phone moves the mark to another record's key by
+  the code the screen shows ([phones](#phones)); that record must hold a
+  home. The owner before stays homed, without the mark.
+- A record freed, or its home removed, in any way, takes the mark with it
+  when no other record holds the key as a home.
+
+The mark is a flag in the record, in flash. If it is found on two keys,
+the node keeps it on the key of the first record, by place, that has it.
+
+### The payload
+
+The app owns it; this is its layout (roadmap D123 to D127, D150;
+`docs/app-layer-2026-11-05.md`). The codec and the test vectors are
+`bark-app-layer`.
+
+*Keys.* A person's **identity** is an X25519 public key. Every key comes
+from a 128-bit random seed, backed up as 12 words: the seed and the first
+4 bits of its SHA-256, 11 bits a word, from a fixed list of 2048
+(`bark-app-layer/src/words.txt`). All cryptography is libsodium's:
+
+| | |
+|---|---|
+| master key | `crypto_generichash(seed, 32)` |
+| identity key pair | `crypto_box_seed_keypair` of `crypto_kdf_derive_from_key(master, 1, "bark-key")` |
+| mailbox key | `crypto_kdf_derive_from_key(master, 2, "bark-mbx")` |
+
+No signatures; keys do not change.
+
+*Forms.* A payload's first byte is its format: the version, 2, in the high
+four bits, the form in the low four. Its second is the recipient tag
+(below), in every version. A receiver drops a payload of a version or form
+it does not know. A sender writes each payload in a version its receiver
+is known to read: to a contact, at most the newest their card says (*the
+card*, below); to the home, at most the newest its summaries say
+([mailbox](#mailbox), The answer); before either is known, the oldest
+version it writes. Version 2 is the only one (roadmap D238).
+
+Version 15 and form 15 are reserved to say that the number follows in a
+byte of its own; nothing writes them, and a receiver drops them as
+unknown. The same holds for a card's or a summary's newest version of 15.
+
+| form | to | after the format byte and the recipient tag | over the plaintext |
+|---|---|---|---|
+| 0, boxed | a contact | `siv` (16), ciphertext, under the pair's keys (below) | 18 |
+| 1, introduction | someone who may not know the sender | `crypto_box_seal` output (ephemeral key 32, tag 16, ciphertext) | 50 |
+| 2, fetch | the person's home node | `siv` (16), ciphertext, under the mailbox key's keys, bound to the home node's ID (below) | 18 |
+| 3, summary | the person's current address, from their home node | `crypto_secretbox_easy` output under the reply key ([mailbox](#mailbox)) of the round's items (1), the items still unsent after it (2), flags (1) and what a command did (0 to 202); the nonce is not sent | 22 to 224 in all |
+| 4, boxed item | the same | the place (1), then a kept boxed payload after its format byte and recipient tag, under the reply key's stream | 1 over the item |
+| 5, introduction item | the same | the same, for a kept introduction | 1 over the item |
+
+Forms 2 to 5 are the [mailbox](#mailbox)'s. The app writes at most
+224 − 1 = 223 bytes.
+
+*One value as nonce and proof.* Forms 0 and 2 carry one 16-byte value,
+`siv`, in place of a random nonce and a tag (roadmap D221, D224).
+
+| | |
+|---|---|
+| shared key | boxed: `crypto_box_beforenm` of the two identities; fetch: the mailbox key |
+| MAC key | `crypto_kdf_derive_from_key(shared, 1, "bark-mac")` |
+| encryption key | `crypto_kdf_derive_from_key(shared, 2, "bark-enc")` |
+| `siv` | `crypto_generichash` to 16 bytes, keyed with the MAC key, of the format byte, for a fetch the home node's ID (6), and the plaintext |
+| ciphertext | `crypto_secretbox_detached` of the plaintext under the encryption key with `siv` and 8 zero bytes as the nonce, its tag dropped: the plaintext XORed with XSalsa20's keystream from its 33rd byte |
+
+The receiver runs the same call over the ciphertext, computes `siv` again
+over the same bytes, a fetch's with its own node ID, compares the two in
+constant time, and neither keeps nor acts on the plaintext unless they
+match. The recipient tag is not hashed. The home's ID is not sent.
+
+*Recipient tag.* The first byte of `crypto_generichash` of the
+destination's node ID to 16 bytes, keyed with the recipient's identity; in
+the clear. A boxed payload or an introduction carries its recipient's tag
+at the node it is sent to, a fetch the requester's at its home node, and a
+reply the one the fetch asks for. A node keeps a payload in its ring for
+the phone whose tag it carries ([receiving](#receiving),
+[public nodes](#public-nodes)); every app ignores it. A phone handed a
+payload it cannot open drops it.
+
+A boxed payload names no sender: the receiver tries the keys of each
+contact until one opens it. An introduction carries the sender's card; its
+sender is shown as unverified until a boxed payload from that identity
+opens. A sender uses introductions until a payload from the receiver, of
+either form, has opened at the sender. An introduction naming an identity
+the receiver has verified is dropped. Payloads are not padded.
+
+*Plaintext.* Forms 0 and 1 hold a header, then records:
+
+| field | bytes | |
+|---|---|---|
+| flags | 1 | bit 0: an address follows; bit 1: the sender's identity is the greater of the two, byte by byte; the others zero |
+| sent | 4 | the sender's clock, seconds since 2026-01-01 00:00 UTC, on each phone later than any it sent before |
+| address | 0 or 13 | the address of the node the sender writes from |
+
+| record | bytes | |
+|---|---|---|
+| text | 1 + rest | type 1, UTF-8, or 2, windows-1251 when that page holds the whole text; runs to the end, so it comes last |
+| text part | 1 + 1 + rest | type 5, UTF-8, or 6, windows-1251 when that page holds the whole part; then the part's number less one in the high four bits and the count of parts less one in the low four, the count 2 to 16; runs to the end, so it comes last |
+| reaction | 1 + 4 + rest | type 3, the `sent` of the text it answers, then one emoji in UTF-8: one extended grapheme cluster of at most 35 bytes, the longest in Unicode 17.0's emoji list; runs to the end, so it comes last |
+| card | 1 + 1 + 38 to 100 | type 4, the card's length, then the card |
+| home | 1 + 13 + 32 | type 7, a home node's address, then the mailbox key its owner had it take for the receiver ([mailbox](#mailbox), The owner's commands), with which the receiver may make it their home |
+
+- A receiver drops a message whose bit 1 is not what the two identities
+  say, and a text whose contact and `sent` it already has.
+- The address is that of the node the sender's phone is connected to or
+  was last; included until the contact has answered a message that carried
+  it and whenever it changes.
+- The app sends nothing by itself: a reaction is sent by the person's
+  choice, and a text is sent again only when the person says so (roadmap
+  D126).
+- A reaction names the text by its first part's `sent`; the newest by its
+  message's `sent` stands. A reader drops a message whose reaction is no
+  character, more than one, or longer than the bound (roadmap D185, D187).
+
+*Long texts.* A text longer than one message holds is split into parts,
+each a message with its own `sent`. The parts take consecutive `sent`: a
+part's `sent` less its number and one is the first part's, which names the
+text. A part holds 223 − 18 − 5 − 2 = 198 bytes of text in a box without
+an address; 16 parts hold 3 168 bytes (roadmap D137, D221, D222).
+
+*The card*, shown as a QR code, 38 to 100 bytes:
+
+| field | bytes | |
+|---|---|---|
+| version | 1 | 3 |
+| flags | 1 | bit 0: a home address follows; bit 1: the node's address follows; bits 2, 3 zero; high four bits: the newest payload version the person's app reads |
+| identity | 32 | |
+| home time | 4 | when the home was set or cleared, as `sent` |
+| home address | 0 or 13 | |
+| node address, time | 0 or 13 + 4 | the node the phone is linked to, or was last, when the card is made or shown, unless it is the home; then when the phone was last linked to it, as `sent`: now, to the minute, while linked, else when the link ended |
+| name | 0 to 32 | display name, UTF-8 |
+
+As text: `BARK:` and the bytes in base32 (RFC 4648) without padding. A
+card with a later time, or the same time, replaces a contact's card; the
+person sends their card to their contacts when it changes. Without a home,
+the node on the card keeps the person's mail in its ring, by their
+recipient tag; the card says that node is **temporary** (roadmap D162).
+
+A message has no ID field: the network identifies it by a hash of its
+destination and payload ([packet formats](protocol.md#packet-formats)). The app must
+make every payload unique ([message records](protocol.md#message-records)): `sent`,
+which `siv` hashes, the introduction's ephemeral key, and a reply's round
+and place do that.
+
+## Mailbox
+
+A person may set a node as their **home**, from the app over the phone
+link; the app then puts its address on the person's card. Each person
+paired with a node may make it their home, each with their own key
+([pairing](#pairing), [settings](#settings)), and its owner adds people
+with no phone at it (The owner's commands, below). It must be a fixed
+relay ([nodes](protocol.md#nodes)). The app gives it the mailbox key and nothing
+else, by Home ([settings](#settings); `bark-link` `home`; roadmap D128;
+`docs/app-layer-2026-11-05.md`, "The mailbox"). The mailbox is an
+application on the node, using only the core's application interface
+(`core-interface.md`, Application).
+
+**The ring.** A node, a home or not, keeps every payload delivered to its
+node ID, except a fetch, in a ring of slots in flash, numbered from 1, and
+erases the oldest page when the ring is full; an item leaves the ring only
+so ([receiving](#receiving)). The board's ring holds 1024 items (roadmap
+D139). A slot's mark is a byte, a bit for each of the node's eight records
+([pairing](#pairing)): a bit set says the item is that record's and not
+yet sent to it.
+
+| | |
+|---|---|
+| an item a reply can carry: a boxed payload or an introduction of at most 223 bytes ([the payload](#the-payload)) | written with the bits of the records whose tag it carries set, the rest clear |
+| any other item | every bit clear: read at the node through Inbox; no fetch counts or sends it |
+| a bit is cleared, without an erase | when a reply carries the item (below), and when the record's phone confirms it through Inbox |
+| a record's bit in the marks of the items up to the newest when the record was made | counts for nothing; its phone still reads those with its tag ([receiving](#receiving)) |
+
+**The fetch** is a form 2 payload to the home address whose plaintext is
+`sent` (4), the requester's current address (13) and its recipient tag at
+that address's node (1), and may end in a command (The owner's commands,
+below): 36 to 102 bytes. The node takes it only if it opens under one of
+its records' mailbox keys and its own node ID, and its `sent` is later
+than the last fetch's that record took, which the node keeps for each; the
+record's items are those with its tag. The node has that `sent` on flash
+before it hands the round's first reply to the core (roadmap D224). A
+fetch is sent only on a person's act: when they ask, or as a choice they
+made calls for (roadmap D128).
+
+**The answer.** The node answers a fetch once, to the fetch's address, one
+reply at a time through its send slot: first a summary, then one reply for
+each of the newest 32 of the record's items whose bit is set, newest
+first.
+
+- The summary: how many items the round carries, and how many of the
+  record's items stay unsent after them, both as the fetch was taken. Its
+  flags: bit 0, the record's key is the owner's
+  ([the node's owner](#the-nodes-owner)) once any command of the fetch has
+  run; high four bits, the newest payload version the home reads
+  ([the payload](#the-payload)); the others zero. A command's outcome
+  follows them.
+- A fetch taken counts as its person seen ([pairing](#pairing)).
+- The node clears an item's bit when it hands the item's reply to the
+  core; nothing confirms it.
+- A record has one round at a time, which a later fetch of its own ends;
+  the rounds of several records run at once, their replies handed to the
+  send slot in turn. An item that arrives after the fetch waits for the
+  next one.
+- A reboot ends a round: what it had not handed over stays unsent.
+- A reply given back to the mailbox as busy or for no neighbour goes
+  again. One given back for no way is dropped, as one lost on its way is.
+
+A fetch taken under a removed key ([pairing](#pairing)) is answered by its
+summary alone: no item, none remaining, the owner's bit clear, outcome 5,
+removed (The owner's commands, below); a command in it does not run. Its
+`sent` is kept as any fetch's.
+
+Every reply carries the fetch's recipient tag and is under the record's
+**reply key**, `crypto_kdf_derive_from_key(mailbox key, 3, "bark-rpl")`,
+with the nonce: the fetch's `sent` (4), the reply's place (1), 19 zero
+bytes (roadmap D222).
+
+| | |
+|---|---|
+| summary | form 3, place 0, sealed with its tag |
+| item | place: its rank in the round, 1 to 32, in the clear. Form 4 for a boxed payload, 5 for an introduction; then the place; then the item without its format byte and recipient tag, encrypted by `crypto_secretbox_detached` with its tag dropped ([the payload](#the-payload)) under the reply key and the reply's nonce |
+
+The requester rebuilds the item, its format byte from the reply's form and
+the reply's recipient tag, and opens it as any boxed payload or
+introduction; it tries its latest rounds in turn, and the round under
+which the item opens is the reply's. The item's number is not sent.
+
+A batch of 32 and its summary are the 33 full frames a full bucket sends
+with the reply reserve left ([send queue](protocol.md#send-queue)).
+
+**The owner's commands.** A fetch's plaintext may end in one command, its
+first byte saying which. A fetch whose command the node does not read
+opens as no fetch.
+
+| command | after its first byte | |
+|---|---|---|
+| 1, add | key (32), tag (1), name (0–32) | a record for a person with no phone at the node: a mailbox key, their recipient tag at the node, which the owner makes from their card, and their name as the card has it; a home, and no bond. Its last fetch is this fetch's `sent`. A record that holds the key removed is a home again instead, with this tag and name, keeping the later of its last fetch and this `sent` |
+| 2, remove | number (2) | the home of the record of that number is removed ([pairing](#pairing)); a bond it holds stays |
+| 3, list | | every record |
+| 4, hand over | number (2) | the key of the record of that number, which holds a home, is the owner's; the owner before stays homed |
+| 5, leave | | the node forgets the sender's key, in every record that holds it, freeing those with no bond |
+
+All but leave are the owner's alone. The node runs the command as it takes
+the fetch, has the records on flash before it hands the summary over, and
+says in the summary, after its flags, what the command did, in a byte:
+
+| outcome | |
+|---|---|
+| 0, ok | done; for a list, the records follow |
+| 1, not allowed | the sender's key is not the owner's; nothing changed |
+| 2, full | an add, and no record is free ([pairing](#pairing)) |
+| 3, already there | an add of a key a record holds as a home; nothing changed |
+| 4, no such home | no record of that number holds a home |
+| 5, removed | the sender's home here was removed; nothing else was done (The answer, above) |
+
+A list gives each record as a Phones read does ([phones](#phones)), its
+flags' bit 3 marking the sender's own, in 224 − 22 − 1 = 201 bytes: when
+the names do not all fit, each is cut, at a character's end, to the most
+bytes at which all do.
+
+- The app gives each person it adds a new random key, which reaches them
+  from the owner (the home record, [the payload](#the-payload)).
+- A record added takes no fetch of its key whose `sent` is not later than
+  the add's ([settings](#settings)). Its day is the day it is made, and
+  its tag gives it the items with that tag (The ring, above). If the
+  person later pairs at the node and sets Home with their key, that record
+  takes their phone's bond ([settings](#settings)).
+- The rest of the round is an ordinary fetch's.
+- A command that takes the sender's own key, a leave or the owner's
+  removal of the home of their own record, is answered: the round keeps
+  the key it was taken under and sends its summary alone, under that key's
+  reply key, counting no item and, as remaining, every item of the
+  record's it leaves unsent.

@@ -11,7 +11,7 @@ written down here as they are done.
 | the specification | one file, `docs/protocol.md`, 3 107 lines | three: `docs/protocol.md`, the radio; `docs/phone-link.md`, the phone; `docs/usb.md`, the host on USB |
 | what a node does that no other device depends on | in the specification and again in `bark-fw/README.md` | once, in `docs/node.md`, and the firmware's README refers to it |
 | a citation from code or another document | the word `spec` and the heading in quotes, checked against one file | the same words, checked against the three files together, whose headings are unique across them |
-| a link between two of the files | none: all links are inside one file | `[text](phone-link.md#heading)`, checked |
+| a link between two of the files | none: all links are inside one file | a markdown link to the other file and the heading in it, checked |
 | the app's citations in Dart | not checked | checked like the rest |
 
 ### Where each section goes
@@ -46,9 +46,12 @@ own commit, so that the move can be checked as a move.
 ## The steps
 
 1. This list. Done 2026-11-29.
-2. The citation test reads every specification file, links between them, and Dart.
+2. The citation test reads every specification file, links between them, and Dart. Done
+   2026-11-29: it found one citation in the app that named no heading.
 3. The move: sections cut and pasted whole, links mended, nothing reworded. Checked
    by comparing the sorted paragraphs before and after: the same set, but for links.
+   The phone link and the mailbox: done 2026-11-29, 804 lines, 64 links between the
+   two files, the paragraphs the same set.
 4. What is not protocol moves to `docs/node.md`; the README's copies become
    references.
 5. `docs/usb.md` is written from the README's sections.
