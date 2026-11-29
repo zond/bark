@@ -48,7 +48,11 @@ Boot: the first `handle` call a core receives is `Event::Wakeup`, delivered at s
 whatever `next_wakeup()` says. The core's first rotation (spec "Channel at boot") starts
 there. The driver then reports the power at once, at the same instant (§4); until it does,
 a `Relay` takes itself to be on external power. The driver builds the core with what it
-kept of the core's state before the reboot, if anything, in `Config::stored` (§4).
+kept of the core's state before the reboot, if anything, in `Config::stored` (§4), and
+with `Config::own_reboot` true when the boot is a reboot of the node's own, into a new
+image or after a fault or the watchdog, which it tells from the reset's cause; a boot by
+power-on or the reset button begins a burst, and one of its own does not (spec
+"Heartbeat").
 
 ## 3. Radio
 
@@ -119,8 +123,9 @@ Rules:
     airtime of rule 8, since either receive hears it; a packet that outlasts that
     starts the cycle again. A driver that keeps listening breaks nothing: the core handles whatever it
     receives. Every sleepy node asks for it whenever it has nothing under way and is
-    neither in a window nor listening for its anchor's heartbeat (spec "Sleepy nodes",
-    "Delivery", "Relay choice"); a node that is not sleepy never does.
+    neither in a window, nor in its burst, nor listening for its anchor's heartbeat
+    (spec "Sleepy nodes", "Delivery", "Relay choice", "Heartbeat"); a node that is not
+    sleepy never does.
 
 The modulation is fixed (SF5, 125 kHz, CR 4/5, `radio.rs`) and is not negotiated.
 
@@ -129,7 +134,7 @@ The modulation is fixed (SF5, 125 kHz, CR 4/5, `radio.rs`) and is not negotiated
 Every node has the same application interface: the readiness query
 `accepts_send`, the inbox's `inbox`, `inbox_len` and `confirm`, the commands `AppCommand::Send`, `AppCommand::SetPosition`,
 `AppCommand::ClearMapPoint`, `AppCommand::Fix`, `AppCommand::NoFix`, `AppCommand::Signal`, `AppCommand::Power`,
-`AppCommand::ForceRole` and `AppCommand::Battery`, the queries `forced`, `battery_left` and
+`AppCommand::ForceRole` and `AppCommand::Battery`, the queries `forced`, `hold`, `battery_left` and
 `battery_drains`, the events
 `AppEvent::Message`, `AppEvent::GivenBack`, `AppEvent::Boot` and `AppEvent::Heard`, the store,
 `Action::Store` and `Config::stored`, the GPS: the request `Action::Locate` and
@@ -138,7 +143,7 @@ the queries `gps_tracks` and `fix_in_reach`, and the update: the commands
 `AppCommand::Drain`, the actions `Action::Offered`, `Action::StorePiece`, `Action::Unproven`
 and `Action::Serve`, the queries
 `drained`, `held` and `remembered` and the call `remember`, and a neighbour's status: the
-command `AppCommand::Ask` and the event `AppEvent::Status`.
+commands `AppCommand::Ask` and `AppCommand::Scan` and the event `AppEvent::Status`.
 
 `AppCommand::Send` originates a message to `(dst_pos, dst_id)` with an opaque payload of
 at most 224 bytes (§7) and a one-byte `tag`, which of the application's senders it is
@@ -268,14 +273,16 @@ right after the boot wakeup and at every change, and may repeat it. On external 
 the node is a relay, on battery sleepy (spec "Nodes"): while it boots, from the report
 on; running, from the change on, as spec "Sleepy nodes" says.
 
-`AppCommand::ForceRole` flips the node's role, for a person at the node who holds its
-button (spec "Nodes", roadmap D160): a relay, one that leaves among them, turns sleepy,
-leaving as at its low battery, and a sleepy node turns relay at once. The node is then
-forced, which `forced()` tells, until an `AppCommand::Power` that changes the power, and a
-forced relay on battery still turns sleepy at its low battery level, either of which
-returns it to the power's rules. A node that cannot relay, or one on battery at its low
-level, does not take a flip to relay. A reboot forgets it. `bark-driver` takes it as
-`Request::ForceRole`.
+`AppCommand::ForceRole` gives the node the role `hold()` names, for a person at the node
+who holds its button (spec "Nodes", roadmap D160, D252): a relay that is not leaving turns
+sleepy, leaving as at its low battery, and a sleepy node or one that leaves turns relay at
+once and bursts, ending a burst that runs (spec "Heartbeat"). The node is then forced, which `forced()` tells, until
+an `AppCommand::Power` that changes the power, and a forced relay on battery still turns
+sleepy at its low battery level, either of which returns it to the power's rules.
+`hold()` is `None` where a hold would not be taken: a sleepy or leaving node that cannot
+relay or is on battery at its low level; the screen shows the label of the role it names,
+or none (spec "Screen and buttons"). A reboot forgets the force. `bark-driver`
+takes it as `Request::ForceRole`.
 
 `AppCommand::Battery` reports the battery's voltage in millivolts as the board's converter
 reads it, uncalibrated. The driver sends it only on battery, never on external power,
@@ -401,7 +408,11 @@ its own. The core ignores an ask of a node it does not know. An answer addressed
 comes back as `AppEvent::Status { from, status }`, at most once an ask and never if a frame
 was lost. An ask or answer given up after its listen-before-talk checks is
 `Trace::StatusGivenUp { to, answer }`, so a log tells a give-up from a frame lost on the
-air.
+air. `AppCommand::Scan` asks who is in reach: the node begins a burst at once, unless
+one runs or it has no place, and the relays in reach answer it within 4 s (spec
+"Heartbeat", "The neighbour map"); a burst its boot owes, as a relay's before its first
+heartbeat, goes then. The app sends it, for an empty write to Ask, when the person
+refreshes the map, before its asks, which the core holds until the burst has run.
 `Node::status(now)` is what the node itself tells when asked: what its screen shows, so a
 driver draws its screen from it too. Two parts of it only the driver knows: the image
 version, `Config::version`, set at build (0 in the simulator), which the heartbeats'
@@ -414,8 +425,9 @@ application's ask as `Request::Ask` and hands the answer to `App::message`.
 `AppEvent::Boot { relays, ends }` tells the application how the node's first rotation goes
 (spec "Channel at boot", "Phone link"): at boot, with no relay known and when the rotation
 ends; each time the node learns a relay in it, with the relays it knows; and once at its
-end, `ends` then `None`. A sleepy node's first rotation ends at the first relay it hears,
-or at once when it resumes a stored anchor.
+end, `ends` then `None`. A sleepy node's first rotation ends at the first fixed relay it
+hears, or, when its boot begins a burst, at the burst's end if it heard one by then, or
+at once when it resumes a stored anchor.
 
 `Action::Store(stored)` asks the driver to keep `stored` across a reboot, in place of
 what it kept before (spec "Implementation notes"). The core emits it at boot and then only
@@ -473,18 +485,19 @@ hold the 546 messages a relay can handle in the 162.9 s a full send queue takes 
 ban per place, plus the 103 the send queue
 holds, whose records are never given up (spec "Message records"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Relay` is
-102 208 B (99.8 KiB): the tables and, in under 1 KiB around them, the
+102 272 B (99.9 KiB): the tables and, in under 1 KiB around them, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
 its padding (roadmap D157),
-and its stored state as handed back and as last kept, 80 B, what it learns of its
+and its stored state as handed back and as last kept, 80 B, its burst and the answer it
+owes another's, 64 B (spec "Heartbeat"), what it learns of its
 battery's drain, 16 B (spec "Sleepy nodes"), its GPS's latest reading and when it came,
 8 B (spec "Neighbour status"), and beside them what it keeps
 of the update, 1 960 B, with 18 B of each neighbour's entry for its heartbeats' section,
 when it was heard and how long it had told the same, 2 B that fit the entry's padding
 (roadmap D247), and the four images the sections name kept once in the table, 48 B (spec
 "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"). A
-`SleepyNode` is 82 864 B (80.9 KiB), without the heard table and the delivery
+`SleepyNode` is 82 928 B (81.0 KiB), without the heard table and the delivery
 queue, 18.9 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
 tests can have. There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
@@ -552,7 +565,8 @@ action at a time, and the core never allocates.
     DATA or ACK of another format, reads every heartbeat whatever its format, and keeps
     each neighbour's in `Neighbour::format`. A driver neither sets nor reads it.
   - A heartbeat's third byte is its flags: bit 0 sleepy, bit 1 anchorless, bit 2 carried,
-    bit 3 map point, bit 4 leaving; the core sends the other bits zero and ignores them. The core sets
+    bit 3 map point, bit 4 leaving, bit 5 ping, bit 6 regular; the core sends bit 7 zero
+    and ignores it. The core sets
     the map point from its own position's source and keeps each neighbour's in
     `Neighbour::map_point`.
   - An ACK's `aux` is 0 when it takes the offer and the code of the wait the refuser
