@@ -1208,7 +1208,7 @@ be replaced by a measurement with `scripts/measure.md`, a refresh is
 20 mAs, 5.6 µAh, of the 767 mAh cell (node.md "The battery") one part in
 137 000. The screen draws when a person acts, two pictures a press, and
 for a pairing; twenty presses a day cost 40 × 5.6 µAh = 224 µAh a day,
-0.009 mA on average, 1.6 % of a sleepy node's 0.59 mA
+0.009 mA on average, 1.5 % of a sleepy node's 0.59 mA
 (`docs/battery-role-2026-10-25.md`). A node whose button nobody presses draws its
 code once at boot and then nothing. On USB the energy is the charger's.
 Between refreshes the controller is in deep sleep, holding the picture

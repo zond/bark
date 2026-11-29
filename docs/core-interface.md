@@ -527,56 +527,22 @@ The simulator, on the host, uses `Relay::new`.
 `Action::Transmit` carries a 255-byte frame by value: drivers hold one
 action at a time, and the core never allocates.
 
-## 7. Wire-format choices made here
+## 7. The wire formats
 
-- Position: 56-bit big-endian, latitude in the top 25 bits, longitude in the next 26, five
-  spare bits zero (`position.rs`).
-- Short position (spec "Positions on the wire", roadmap D14): the low 16 bits of the latitude count, then
-  the low 16 bits of the longitude count, big-endian (`ShortName` in `position.rs`). The
-  receiver rebuilds the full position from its own as the one candidate within half a
-  period (32 768 counts) on each axis; both axes wrap as their wire fields do.
-- Node ID (spec "Node identity"): six opaque bytes; the firmware takes the low 48 bits of the
-  chip's FICR DEVICEID, all of DEVICEID[0] and the low 16 bits of DEVICEID[1]; the
-  simulator gives node `i` the ID `(i + 1) × 0x9E3779B97F4B` modulo 2⁴⁸, or one drawn from
-  the run's seed (`ids = "random"`).
-- Message ID (spec "Packet formats", D15): 32-bit FNV-1a over `dst_pos || dst_id || payload`,
-  `dst_pos` in its 7 wire bytes (`MsgId::of` in `ids.rs`; `Data::msg_id` on a decoded
-  DATA).
-- Everything else in spec "Packet formats" is encoded by the codecs in `wire.rs`. Choices made
-  there:
-  - Multi-byte integers (short positions, message IDs) are big-endian; a node ID is six
-    opaque bytes in order, compared whole.
-  - ACK `to` of a DATA is its `src_hop`.
-  - A sleepy node's own DATA has `hops` zero. A relay sending for its own application
-    sends `hops` 1, as if it had received the message from the application at 0: a
-    receiver takes `hops` 0 for a sleepy node's own message (spec "Packet sender").
-  - Application payload at most 224 bytes, what remains of 255 after the longest DATA
-    header, 31 bytes; the decoder rejects anything longer. `hops` is one to three bytes of
-    7-bit groups, and a form longer than its count needs is rejected (spec "Packet formats").
-  - A DATA's `aux` 15 is the update's piece, 16 and 17 a neighbour's status asked and
-    told, and 13, 14 and 18 to 63 are rejected (spec "Packet formats"); a piece is always a
-    full frame, 247 bytes after its 8-byte header, an ask 14 bytes and a status 32. A
-    status's battery byte that is no percent, 101 to 254, is read as not read. A heartbeat of 26 bytes or more carries the update's section in bytes 13 to
-    25, its versions big-endian (`wire::decode_section`).
-  - The first byte's bit 6 marks an ACK, with the six bits under it `aux` and the top bit
-    the seen flag (roadmap D76, D90). With bit 6 clear, the top bit marks a heartbeat,
-    whose low four bits hold its channel, 0 to 12, and the two between are zero; the
-    firmware's bench frames put 15 there, which nodes reject (`wire::BENCH_FIRST`). Both
-    clear, the byte is DATA's, with `aux` in its six low bits.
-  - The second byte is the format version (roadmap D77). The core writes it: 1, its only
-    format, in DATA and the ACK, and in a heartbeat as the newest it speaks. It rejects a
-    DATA or ACK of another format, reads every heartbeat whatever its format, and keeps
-    each neighbour's in `Neighbour::format`. A driver neither sets nor reads it.
-  - A heartbeat's third byte is its flags: bit 0 sleepy, bit 1 anchorless, bit 2 carried,
-    bit 3 map point, bit 4 leaving, bit 5 ping, bit 6 regular; the core sends bit 7 zero
-    and ignores it. The core sets
-    the map point from its own position's source and keeps each neighbour's in
-    `Neighbour::map_point`.
-  - An ACK's `aux` is 0 when it takes the offer and the code of the wait the refuser
-    asks for when it refuses, 1 to 63, 1.58 s to 89 min (spec "Bans", `budget::told`);
-    a seen ACK (spec "The ACK") has
-    the seen flag and `aux` 0, and one with the flag and a wait is rejected. Taken,
-    refused or seen, an ACK is 18 bytes. A DATA's `aux` is the sender's home channel,
-    and a DATA with either of the two high bits of `aux` set is rejected. A heartbeat is
-    read from its first 13 bytes, and what follows is ignored. An ACK with trailing
-    bytes is rejected.
+The specification lays out every frame (spec "Packet formats", "Positions on the wire",
+"Node identity"), and `wire.rs`, `position.rs` and `ids.rs` encode them. What is the
+implementation's own:
+
+- A node ID: the firmware takes the low 48 bits of the chip's FICR DEVICEID, all of
+  DEVICEID[0] and the low 16 bits of DEVICEID[1]; the simulator gives node `i` the ID
+  `(i + 1) × 0x9E3779B97F4B` modulo 2⁴⁸, or one drawn from the run's seed
+  (`ids = "random"`).
+- The message ID is `MsgId::of` in `ids.rs`, and `Data::msg_id` on a decoded DATA.
+- The core writes the format byte and keeps each neighbour's in `Neighbour::format`; a
+  driver neither sets nor reads it.
+- The core sets the map point flag from its own position's source and keeps each
+  neighbour's in `Neighbour::map_point`.
+- The firmware's bench frames put channel 15 in a heartbeat's first byte, which nodes
+  reject (`wire::BENCH_FIRST`).
+- The update's section is decoded by `wire::decode_section`, a refusal's wait by
+  `budget::told`.
