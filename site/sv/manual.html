@@ -88,9 +88,6 @@ nätet får inte försvinna med den. Ett fullt batteri räcker till ungefär
 fyra dygn som relä.</li>
 <li><strong>På batteri, när den bärs omkring,</strong> är den sömnig.</li>
 </ul>
-<p><strong>Slå på den.</strong> En nod som vet var den står hör sig för om vilka som
-finns inom räckhåll så fort den slås på. Inom några sekunder svarar
-reläerna i närheten, och kartan i appen visar dem.</p>
 <p>En sömnig nod skickar inte vidare någon annans meddelanden. Det enda
 undantaget är när den inte hör något relä alls: då skickar sömniga
 noder meddelanden mellan sig, långsamt, tills ett relä dyker upp.</p>
@@ -102,6 +99,11 @@ räknas som stillastående och fungerar som relä; gör den sömnig på det här
 <canvas id="a-sleepy" role="img" aria-label="Två reläer och en sömnig nod. Ett meddelande väntar hos den sömniga nodens relä tills den sömniga noden vaknar."></canvas>
 <figcaption>Reläer sänder ofta ut att de finns och skickar meddelanden vidare direkt. En sömnig nod vaknar då och då; reläet den kommunicerar via sparar dess meddelanden så länge.</figcaption>
 </figure>
+<p><strong>Slå på den.</strong> En nod som står still, eller vars plats du har
+angett i appen, frågar vilka som finns inom räckhåll när den slås på.
+Inom några sekunder svarar reläerna i närheten, och kartan i appen visar
+dem. En nod som bärs omkring behöver först sin GPS (<strong>Ge den en
+plats</strong>, ovan).</p>
 <h2 id="the-nodes-screen-and-buttons">Nodens skärm och knappar</h2>
 <p>Noden har två knappar på sidan. En liten text på skärmen visar vad var och en gör.</p>
 <ul>
@@ -110,7 +112,7 @@ stället enheten för ny programvara.</li>
 <li><strong>Den nedre knappen, kort tryck,</strong> växlar skärmen mellan QR-koden och
 nodens tillstånd, som visas i 30 sekunder.</li>
 <li><strong>Den nedre knappen, intryckt i 3 sekunder,</strong> växlar noden mellan
-relä och sömnig, oavsett ström. Den stannar i det läget tills du sätter i eller drar ur kabeln. En nod som görs till relä på det sättet hör sig genast för, och inom några sekunder visar raden <code>KNOWN</code> de reläer som svarade; sömniga noder syns senare.</li>
+relä och sömnig, oavsett ström. Den stannar i det läget tills du sätter i eller drar ur kabeln. En nod som görs till relä på det sättet hör sig genast för, och inom några sekunder räknar raden <code>KNOWN</code> in de reläer som svarade; sömniga noder syns senare.</li>
 </ul>
 <p><strong>QR-koden</strong> leder till projektets sida, där vem som helst kan hämta
 appen. Under den står nodens ID. Medan en telefon parkopplas visas
@@ -134,7 +136,7 @@ parkopplingskoden där i stället.</p>
 </tr>
 <tr>
 <td><code>STARTING</code></td>
-<td>nyss påslagen, lyssnar innan den går med</td>
+<td>nyss påslagen, lär sig fortfarande sina grannar</td>
 </tr>
 <tr>
 <td><code>ID</code></td>
@@ -288,7 +290,7 @@ samtalets meny;</li>
 den hör, på en gatukarta. Själva kartan kräver internet; noderna visas även utan.</p>
 <p>Linjen till varje nod är grön, gul eller röd för en bra, medelgod eller skör radiolänk. Tryck på en nod för att se vad som är känt om den: om den är relä eller sömnig, om den står still eller bärs omkring, var den står, hur den får ström, hur bra den hörs, när den senast hördes, vilken version programvaran har och vilka av dina kontakter som senast sågs där.</p>
 <p>Den runda pilen högst upp frågar igen vilka som finns inom räckhåll.
-Den snurrar i några sekunder medan svaren kommer in.</p>
+Den blir en snurrande ring i några sekunder medan svaren kommer in.</p>
 <p>En sömnig nod hör inte mycket mer än sitt ankare, så kartan från en ficknod är nästan tom.</p>
 <h2 id="updates">Uppdateringar</h2>
 <p><strong>Appen.</strong> När det finns en nyare version och telefonen har internet visas det i en rad överst. Tryck på den för att installera.</p>
