@@ -15,15 +15,14 @@ fn pos(east: f64) -> Position {
     Position::from_degrees(lat, lon + east / (m_per_deg * lat.to_radians().cos()))
 }
 
-/// The grace of these tests, shorter than the design's to keep them quick.
-const GRACE: u64 = 600;
+/// How long these tests watch that a role holds, in seconds.
+const A_WHILE: u64 = 1800;
 
 const LEVELS: BatteryLevels = BatteryLevels::DESIGN;
 
 fn config(east: f64, battery: Option<BatteryLevels>) -> Config {
     Config {
         position: pos(east),
-        grace: secs(GRACE),
         battery,
         ..Config::default()
     }
@@ -83,7 +82,7 @@ fn a_forced_sleepy_node_on_usb_stays_sleepy_until_the_power_changes() {
     assert_eq!(h.nodes[r].core.forced(), Some(Forced::Sleepy));
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     let oid = h.nodes[o].core.id();
-    h.run_for(secs(3 * GRACE));
+    h.run_for(secs(A_WHILE));
     assert!(h.nodes[r].core.sleepy(), "on USB, forced");
     assert_eq!(h.nodes[r].core.anchor().map(|a| a.id), Some(oid));
     power(&mut h, r, false);
@@ -107,29 +106,27 @@ fn a_forced_sleepy_node_on_battery_relays_when_plugged_in() {
     force(&mut h, r);
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     battery(&mut h, r, LEVELS.high_mv + 300);
-    h.run_for(secs(3 * GRACE));
+    h.run_for(secs(A_WHILE));
     assert!(h.nodes[r].core.sleepy(), "not by its battery");
     power(&mut h, r, true);
     assert_eq!(h.nodes[r].core.forced(), None);
     assert!(relaying(&h, r));
 }
 
-/// A sleepy node on battery forced relay relays on past its grace, and
-/// carried; plugged in the force is over, and unplugged again its grace
-/// decides as before.
+/// A node carried on battery, sleepy, forced relay relays on while
+/// carried; plugged in the force is over, and unplugged again the power's
+/// rules decide as before.
 #[test]
 fn a_forced_relay_on_battery_stays_a_relay_until_the_power_changes() {
     let r = 0;
     let mut h = pair(31, None);
     power(&mut h, r, false);
-    assert!(h.run_until(h.now + secs(GRACE + 60), |h| h.nodes[r].core.sleepy()));
+    carry(&mut h, r);
+    assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     force(&mut h, r);
     assert_eq!(h.nodes[r].core.forced(), Some(Forced::Relay));
     assert!(relaying(&h, r), "at once");
-    h.run_for(secs(3 * GRACE));
-    assert!(relaying(&h, r), "past its grace");
-    carry(&mut h, r);
-    h.run_for(secs(60));
+    h.run_for(secs(A_WHILE));
     assert!(relaying(&h, r), "carried");
     power(&mut h, r, true);
     assert_eq!(h.nodes[r].core.forced(), None, "plugged in");

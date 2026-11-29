@@ -5409,9 +5409,9 @@ fn a_hold_ends_a_leave() {
 }
 
 /// A hold ends a leave the battery did not begin, as one the button
-/// began: a fixed relay whose grace on battery ended; but one whose
-/// battery is low stays leaving, as a flip to relay is not taken then,
-/// and the screen offers none (spec "Nodes"; node.md "Screen and buttons").
+/// began: a relay carried on battery; but one whose battery is low stays
+/// leaving, as a flip to relay is not taken then, and the screen offers
+/// none (spec "Nodes"; node.md "Screen and buttons").
 #[test]
 fn a_hold_ends_a_leave_but_a_low_battery_s() {
     use crate::node::BatteryLevels;

@@ -1,7 +1,8 @@
 //! A fixed relay on battery relays until its battery is low (spec "Nodes",
 //! `relay/power.rs`): the low level turns it sleepy, the high level or
-//! external power makes it a relay again, a carried relay on battery has no
-//! grace, and a fixed relay that reboots on battery relays on.
+//! external power makes it a relay again, a carried relay on battery turns
+//! sleepy at once, a fixed relay that reboots on battery relays on, and
+//! without levels a fixed relay relays on.
 
 mod common;
 
@@ -16,15 +17,17 @@ fn pos(east: f64) -> Position {
     Position::from_degrees(lat, lon + east / (m_per_deg * lat.to_radians().cos()))
 }
 
-/// The grace of these tests, shorter than the design's to keep them quick.
-const GRACE: u64 = 600;
+/// How long a relay's GPS runs after power is lost here, in seconds,
+/// shorter than the design's hour to keep the tests quick; the waits below
+/// are counted in it.
+const AFTER_POWER: u64 = 600;
 
 const LEVELS: BatteryLevels = BatteryLevels::DESIGN;
 
 fn config(east: f64) -> Config {
     Config {
         position: pos(east),
-        grace: secs(GRACE),
+        gps_after_power: secs(AFTER_POWER),
         battery: Some(LEVELS),
         ..Config::default()
     }
@@ -54,8 +57,8 @@ fn pair(seed: u64) -> Harness<Relay> {
     h
 }
 
-/// Unplugged, a fixed relay relays past its grace while its battery is
-/// above the low level; at the low level it flushes and turns sleepy,
+/// Unplugged, a fixed relay relays on while its battery is above the low
+/// level; at the low level it flushes and turns sleepy,
 /// saying so at once; a reading between the levels keeps it sleepy, and
 /// one at the high level makes it a relay again.
 #[test]
@@ -65,10 +68,9 @@ fn a_fixed_relay_on_battery_relays_until_its_battery_is_low() {
     power(&mut h, r, false);
     for _ in 0..3 {
         battery(&mut h, r, LEVELS.low_mv + 100);
-        h.run_for(secs(GRACE));
+        h.run_for(secs(AFTER_POWER));
     }
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
-    assert_eq!(traced(&h, r, Trace::GraceEnded), 0);
     battery(&mut h, r, LEVELS.low_mv);
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     assert_eq!(traced(&h, r, Trace::BatteryLow), 1);
@@ -97,7 +99,7 @@ fn external_power_clears_a_low_battery() {
     power(&mut h, r, true);
     assert!(!h.nodes[r].core.sleepy());
     power(&mut h, r, false);
-    h.run_for(secs(3 * GRACE));
+    h.run_for(secs(3 * AFTER_POWER));
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
 }
 
@@ -108,13 +110,13 @@ fn a_reading_on_external_power_is_not_taken() {
     let mut h = pair(31);
     battery(&mut h, r, LEVELS.low_mv - 50);
     power(&mut h, r, false);
-    h.run_for(secs(2 * GRACE));
+    h.run_for(secs(2 * AFTER_POWER));
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
 }
 
 /// A relay on battery that turns carried leaves at once whatever its
-/// battery, within its grace or past it: its owner's node is not to run
-/// flat relaying in a pocket.
+/// battery, soon after it is unplugged or long after: its owner's node is
+/// not to run flat relaying in a pocket.
 #[test]
 fn a_relay_carried_on_battery_leaves_at_once() {
     for within in [true, false] {
@@ -122,7 +124,7 @@ fn a_relay_carried_on_battery_leaves_at_once() {
         let mut h = pair(41);
         power(&mut h, r, false);
         battery(&mut h, r, LEVELS.high_mv + 300);
-        let wait = if within { 60 } else { GRACE + 60 };
+        let wait = if within { 60 } else { AFTER_POWER + 60 };
         h.run_for(secs(wait));
         assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
         let mut east = 300.0;
@@ -138,7 +140,6 @@ fn a_relay_carried_on_battery_leaves_at_once() {
         }
         assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
         assert_eq!(traced(&h, r, Trace::CarriedOnBattery), 1, "{within}");
-        assert_eq!(traced(&h, r, Trace::GraceEnded), 0);
         assert_eq!(traced(&h, r, Trace::BatteryLow), 0);
     }
 }
@@ -168,7 +169,7 @@ fn a_fixed_relay_rebooted_on_battery_relays_on() {
     let stored = h.nodes[r].stored.expect("kept");
     assert!(stored.relay);
     reboot_on_battery(&mut h, r, stored, 52);
-    h.run_for(secs(2 * GRACE));
+    h.run_for(secs(2 * AFTER_POWER));
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
     let sleepy = bark_proto::Stored {
         relay: false,
@@ -181,30 +182,34 @@ fn a_fixed_relay_rebooted_on_battery_relays_on() {
     assert_eq!(h.nodes[r].core.anchor().map(|a| a.id), Some(oid));
 }
 
-/// Without battery levels a fixed relay turns sleepy at its grace's end,
-/// whatever its battery reads.
+/// Without battery levels a fixed relay on battery relays on, with no
+/// level to turn at, whatever its battery reads, and so does one that
+/// reboots on battery.
 #[test]
-fn without_levels_the_grace_alone_decides() {
+fn without_levels_a_fixed_relay_relays_on() {
     let r = 0;
-    let mut h = Harness::powered(vec![
-        (
-            Relay::new(
-                Config {
-                    battery: None,
-                    ..config(0.0)
-                },
-                61,
-            ),
-            true,
-        ),
-        node(300.0, true, 62),
-    ]);
+    let unread = |seed, stored| {
+        let config = Config {
+            battery: None,
+            stored,
+            ..config(0.0)
+        };
+        Relay::new(config, seed)
+    };
+    let mut h = Harness::powered(vec![(unread(61, None), true), node(300.0, true, 62)]);
     h.link(0, 1);
     h.run_until(common::at(600), |_| false);
     power(&mut h, r, false);
-    battery(&mut h, r, LEVELS.high_mv + 300);
-    assert!(h.run_until(h.now + secs(GRACE + 60), |h| h.nodes[r].core.sleepy()));
-    assert_eq!(traced(&h, r, Trace::GraceEnded), 1);
+    battery(&mut h, r, LEVELS.low_mv - 100);
+    h.run_for(secs(3 * AFTER_POWER));
+    assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
+    assert_eq!(traced(&h, r, Trace::Role { sleepy: true }), 0);
+    let stored = h.nodes[r].stored.expect("kept");
+    assert!(stored.relay);
+    h.nodes[r].power = Some(false);
+    h.reboot(r, unread(63, Some(stored)));
+    h.run_for(secs(3 * AFTER_POWER));
+    assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
 }
 
 /// A pair whose relay 0 has been on the charger long enough to be full

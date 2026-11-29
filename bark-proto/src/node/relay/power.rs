@@ -1,6 +1,6 @@
 //! A node's role by its power. On external power it is a relay. On battery
-//! a fixed relay relays on until its battery is low, or, without battery
-//! levels, until its grace ends; a carried one turns sleepy at once
+//! a fixed relay relays on until its battery is low, and without battery
+//! levels relays on; a carried one turns sleepy at once
 //! (spec "Nodes", "Sleepy nodes"). Here too are the flush of a relay that
 //! leaves and a role a person forced. The battery's readings are
 //! `relay/battery.rs`'s. A [`SleepyNode`](super::SleepyNode) has no room
@@ -39,8 +39,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         matches!(self.mode, Mode::Relay(Power::Leaving(_)))
     }
 
-    /// Since when a relay has been on battery, while its grace lasts;
-    /// once it is leaving, since when it has been leaving.
+    /// Since when a relay has been on battery; once it is leaving, since
+    /// when it has been leaving.
     pub(super) fn unplugged(&self) -> Option<Instant> {
         match self.mode {
             Mode::Relay(Power::Battery(t) | Power::Leaving(t)) => Some(t),
@@ -68,11 +68,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return;
         }
         if self.stage == Stage::Booting {
-            // A fixed relay rebooted on battery relays on, its grace
+            // A fixed relay rebooted on battery relays on, its GPS's hour
             // counted from the boot.
-            let kept = self.config.battery.is_some()
-                && Self::can_relay()
-                && self.config.stored.is_some_and(|s| s.relay && !s.carried);
+            let kept =
+                Self::can_relay() && self.config.stored.is_some_and(|s| s.relay && !s.carried);
             let turns = sleepy && !kept;
             let was = self.sleepy();
             // Nobody depends on a node that boots, so its mode follows
@@ -103,8 +102,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         match (sleepy, self.mode) {
             (false, Mode::Sleepy(_)) => self.turn_relay(Power::External, now, emit),
-            // Back within the grace, or during the flush: it holds mail
-            // again, and what was flushed stays queued.
+            // Back while it relays on battery, or during the flush: it
+            // holds mail again, and what was flushed stays queued.
             (false, Mode::Relay(_)) => self.mode = Mode::Relay(Power::External),
             (true, Mode::Relay(Power::External)) => self.mode = Mode::Relay(Power::Battery(now)),
             (true, _) => {}
@@ -216,27 +215,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.battery.millivolts(raw_mv)
     }
 
-    /// When the grace of a fixed relay on battery ends, if its end would
-    /// turn the node.
-    pub(super) fn grace_ends(&self) -> Option<Instant> {
-        let Mode::Relay(Power::Battery(t)) = self.mode else {
-            return None;
-        };
-        let ends = self.config.battery.is_none()
-            && !self.motion.carried()
-            && self.battery.forced().is_none();
-        ends.then_some(t + self.config.grace)
-    }
-
+    /// When the flush of a relay that leaves ends at the latest, the
+    /// role's only timer.
     pub(super) fn flush_ends(&self) -> Option<Instant> {
         let Mode::Relay(Power::Leaving(since)) = self.mode else {
             return None;
         };
         Some(since + self.config.delivery_ttl)
-    }
-
-    pub(super) fn power_wakeup(&self) -> Option<Instant> {
-        crate::time::earlier(self.grace_ends(), self.flush_ends())
     }
 
     /// The role's timers and levels (spec "Sleepy nodes").
@@ -266,9 +251,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     false
                 } else if on_battery && self.motion.carried() {
                     emit(Action::Trace(Trace::CarriedOnBattery));
-                    true
-                } else if self.grace_ends().is_some_and(|t| now >= t) {
-                    emit(Action::Trace(Trace::GraceEnded));
                     true
                 } else {
                     false

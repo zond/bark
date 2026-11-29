@@ -155,7 +155,7 @@ fn alone_at_a_map_point(seed: u64) -> Harness<Relay> {
         carried: false,
         map_point: true,
         anchor: None,
-        relay: true,
+        relay: false,
         battery_scale: None,
         drain: None,
         still_hours: 0,

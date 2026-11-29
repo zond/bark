@@ -122,10 +122,10 @@ enum Mode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Power {
     External,
-    /// On battery and fixed since then: in its grace, or relaying on
-    /// with battery levels.
+    /// On battery since then, relaying: its GPS's hour counts from then
+    /// (`relay/gps.rs`).
     Battery(Instant),
-    /// Its grace over, its battery low or carried on battery, since then:
+    /// Its battery low, carried on battery or forced sleepy, since then:
     /// it flushes its delivery queue, and then turns sleepy.
     Leaving(Instant),
 }
@@ -641,9 +641,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             carried,
             map_point: kept.map_or(self.motion.map_point(), |s| s.map_point),
             anchor: self.anchor().filter(|_| !carried),
-            // Kept only where it is read, so a node without battery levels
-            // writes no more often.
-            relay: !self.sleepy() && self.config.battery.is_some(),
+            relay: !self.sleepy(),
             battery_scale,
             drain,
             still_hours: (self.still_min / 60).min(u16::from(STILL_KEPT_H)) as u8,
@@ -714,7 +712,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             choice(self.listen.choice_at()),
             self.listen.window_ends(),
             choice(self.radio.sweep.move_at()),
-            self.power_wakeup(),
+            self.flush_ends(),
             self.gps.next_wakeup(&self.gps_situation(), &self.config),
             self.still_wakeup(),
             self.delivery_wakeup(),

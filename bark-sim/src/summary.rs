@@ -1318,7 +1318,7 @@ impl Summary {
             let h = p.held;
             let _ = writeln!(
                 s,
-                "power: {} nodes switch ({} with their walks); {} changes reported; turns to sleepy {}, to relay {}; after the settle time USB back within the grace {}, during the flush {}; graces ended {}, carried on battery {}",
+                "power: {} nodes switch ({} with their walks); {} changes reported; turns to sleepy {}, to relay {}; after the settle time USB back while relaying on battery {}, during the flush {}; carried on battery {}",
                 p.switchers.len(),
                 walking,
                 p.changes.len(),
@@ -1326,7 +1326,6 @@ impl Summary {
                 p.turns.len() - to_sleepy,
                 p.back[0],
                 p.back[1],
-                p.graces,
                 p.carried
             );
             let _ = writeln!(

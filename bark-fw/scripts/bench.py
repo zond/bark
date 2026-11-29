@@ -551,7 +551,7 @@ def texts(a: argparse.Namespace) -> None:
             named = NODE_FIELD.sub(lambda f: f"{f.group(1)}: {n(node_hex(f.group(0)))}", body)
             other.append((x.t, x.node, f"{kind} {{{named}}}"))
     # Lines of their own: the traces without fields, and the boot's.
-    alone = ("FarFix", "AnchorCheck", "AnchorCarried", "GraceEnded", "BatteryLow", "bench build", "node id=")
+    alone = ("FarFix", "AnchorCheck", "AnchorCarried", "BatteryLow", "bench build", "node id=")
     other += [(x.t, x.node, x.text) for x in logs.lines if x.text.startswith(alone)]
     t0 = logs.lines[0].t
     for msg, ev in sorted(events.items(), key=lambda kv: kv[1][0][0]):

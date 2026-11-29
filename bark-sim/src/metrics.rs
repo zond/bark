@@ -1258,12 +1258,11 @@ pub struct PowerMetrics {
     /// is sleepy now.
     pub turns: Vec<(f64, u32, bool)>,
     /// After the settle time, USB back at a node that still relayed:
-    /// within its grace, and during the flush after it.
+    /// while it relayed on battery, and during the flush before a turn
+    /// to sleepy.
     pub back: [u64; 2],
-    /// Graces that ended after the settle time.
-    pub graces: u64,
     /// Relays that left after the settle time for being carried on
-    /// battery, with no grace.
+    /// battery.
     pub carried: u64,
     /// The texts a relay held when it left after the settle time, by how
     /// they went first, by [`LeftFate`].
@@ -1272,7 +1271,7 @@ pub struct PowerMetrics {
     /// time.
     pub changed: Frames,
     /// Anchor changes after the settle time of sleepy nodes whose old
-    /// anchor was sleepy, or leaving after its grace, by then.
+    /// anchor was sleepy, or leaving, by then.
     pub anchors_left: u64,
 }
 

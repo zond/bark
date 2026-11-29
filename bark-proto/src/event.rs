@@ -625,9 +625,6 @@ pub enum Trace {
     /// The `Action::Transmit` that follows is a heartbeat of a burst
     /// (spec "Heartbeat").
     Burst,
-    /// A fixed relay's grace on battery ended; it turns sleepy (spec
-    /// "Sleepy nodes").
-    GraceEnded,
     /// A relay on battery is carried; it turns sleepy (spec "Sleepy nodes").
     CarriedOnBattery,
     /// A relay on battery reached its low battery level; it turns sleepy.
