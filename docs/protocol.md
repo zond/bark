@@ -68,7 +68,7 @@ is addressed to its ID.
 sleepy, leaving as at its low battery ([sleepy nodes](#sleepy-nodes)); a
 sleepy node turns relay at once, and so does a relay still leaving,
 whatever began its leave; each hold flips again. The forced role
-overrides the grace, the carried flag and the battery's high level until
+overrides the carried flag and the battery's high level until
 external power next changes; then the rules above decide again, at once.
 
 A leaving node the button turns relay keeps what it has not handed on and
@@ -1289,12 +1289,12 @@ longer while nothing needs their place.
 
 | | |
 |---|---|
-| a fixed relay unplugged | unchanged for a **grace** of one hour; power back within it changes nothing. After the grace it relays until its battery is low |
+| a fixed relay unplugged | relays on until its battery is low |
 | a carried relay unplugged, or a relay on battery that turns carried | sleepy at once (roadmap D152) |
-| a relay on battery whose battery is low | turns sleepy, grace or not |
+| a relay on battery whose battery is low | turns sleepy |
 | a node its battery turned sleepy | relays again when its battery is high while it is fixed |
 | any node on external power | relays |
-| a fixed relay that reboots on battery | a relay, its grace counted from the boot ([implementation notes](node.md#implementation-notes)) |
+| a fixed relay that reboots on battery | a relay ([implementation notes](node.md#implementation-notes)) |
 
 | | |
 |---|---|

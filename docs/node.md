@@ -68,11 +68,11 @@ sleepy node shows 54 days.
 
 ## A relay's GPS
 
-A relay's GPS runs all the time on external power and for the grace
-after it is lost ([sleepy nodes](protocol.md#sleepy-nodes)) until the relay has
+A relay's GPS runs all the time on external power and for an hour after
+it is lost, counted from a boot on battery too, until the relay has
 stood **still** a day; then it rests in standby and searches every half
 hour, and every hour once it has stood still two days (roadmap D250).
-After the grace, and whenever the position is a map point, it rests and
+After that hour, and whenever the position is a map point, it rests and
 searches at no set time (roadmap D81, D82). A relay's still time counts
 while it is a relay with a place, fixed, its position not a map point
 and not waiting for the fix that is its place; it waits while the node
@@ -91,6 +91,7 @@ until the node is carried or a fix is near again.
 
 | | |
 |---|---|
+| after power is lost | an hour: 38 mA for an hour is 5 % of the cell ([the battery](#the-battery)), and a relay unplugged for a moment keeps its fix |
 | still | a day, 24 h, the owner's choice: running, the GPS draws 38 mA of a node's 54 mA on USB (`docs/solar-test-2026-11-24.md`) |
 | searches while still | every 30 min in the second still day, every hour after it, the owner's choices: a search to its limit of 60 s at 38 mA adds at most 1.3 and 0.6 mA |
 | fading | σ = 4 dB ([relay choice](protocol.md#relay-choice), roadmap D38) |
@@ -128,7 +129,7 @@ comes back with ([channel at boot](protocol.md#channel-at-boot)):
 | carried flag | kept; still since the boot |
 | how long a relay has stood still | in whole hours, up to 48, past which its GPS changes no more; it counts on from there ([a relay's GPS](#a-relays-gps)) |
 | a fixed sleepy node's anchor, ID and position | taken at once ([relay choice](protocol.md#relay-choice)) |
-| whether it is a relay | a fixed relay that boots on battery relays on, its grace counted from the boot ([sleepy nodes](protocol.md#sleepy-nodes)) |
+| whether it is a relay | a fixed relay that boots on battery relays on ([sleepy nodes](protocol.md#sleepy-nodes)) |
 | its battery readings' scale | from its last calibration ([the battery](#the-battery)) |
 | the drains it learned on battery | a relay's and a sleepy node's, each in steps of 2.2 % of its first, up to 16 times it either way ([the battery](#the-battery)); one write a sample at most |
 | record | 32 bytes with a checksum, appended to one of two 4 KiB pages of flash of 128 slots (`bark-fw/logic/src/store.rs`) |
