@@ -62,6 +62,11 @@ own commit, so that the move can be checked as a move.
 5. `docs/usb.md` is written from the README's sections. Done 2026-11-29, each fact checked
    against the code; the README's "Log" refers to it.
 6. Each thing once: the repetitions and the arguing go, section by section.
-7. The three faults mended; the words with two senses given one.
+7. The three faults mended; the words with two senses given one. The faults, done
+   2026-11-29: a sleepy node's days on a cell are given once, in `node.md`, from the
+   measured 767 mAh; a return is dropped once its hand-over has failed and its parent
+   is not in the table, as the code does; the duty-cycled receive's cycle says which
+   beat period it was derived for and that no node has it, with open item O26, since
+   deriving it again changes what is sent.
 8. Agents review the result, one set to break it and one to edit it hard, apart.
 9. The simulations are not run: no code changes. CI's checks are.

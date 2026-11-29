@@ -37,7 +37,8 @@ Not designed against deliberate jamming.
 ## Hardware
 
 **LILYGO T-Echo, 433 MHz build.** nRF52840, SX1262, Quectel L76K GNSS,
-1.54" e-ink, BLE 5.0, 850 mAh Li-ion, USB-C charging, UF2 bootloader. The
+1.54" e-ink, BLE 5.0, a Li-ion cell labelled 850 mAh, USB-C charging, UF2
+bootloader. The
 LoRa module must be the 433 MHz build.
 
 Rooftop relays, same chipset and firmware: **RAK WisBlock** RAK4631 EU433
@@ -190,7 +191,10 @@ takes the excess off its sleep and adds half of it to its window
 
 Cycle: `C = √(I_rx (rx + wake) P / I_tx)` with `I_rx` = 5.8 mA, `I_tx` =
 32 mA (datasheet Table 3-6, 434 MHz) and beat period `P` = 60 s gives
-238.9 ms.
+238.9 ms. No node beats every 60 s: a node with an anchor beats every 150 to
+300 s ([beats](#beats)), and one without at most every 46.2 s
+([sleepy nodes alone](#sleepy-nodes-alone)), where this cycle costs 4 % more
+than the least (open item O26).
 
 ## Channel plan
 
@@ -1205,8 +1209,9 @@ other neighbours it hears.
 
 A message whose next hop is banned is neither returned nor dropped: it
 waits ([overload waits](#overload-waits)); a node's own application's
-message as in [bans](#bans). A return whose parent is demoted, or has left
-the table, is dropped ([hand-over](#hand-over) step 6). A parent that
+message as in [bans](#bans). A return whose hand-over fails is routed again
+as any message while its parent is in the table, and is dropped once the
+parent is not ([hand-over](#hand-over) step 6). A parent that
 refuses the return has not failed, and a busy channel is no attempt
 ([hand-over](#hand-over) step 2, roadmap D111).
 
@@ -1618,10 +1623,10 @@ messages wait for its next beat (roadmap D112).
 
 **Power.** A sleepy node with an anchor listens 3.39 s after each beat,
 3.15 s after each message it takes, and about a second a rotation for its
-anchor's heartbeat; it draws 0.56 mA at the design rate in the simulator,
-63 days on the 850 mAh battery; without an anchor at most 0.61 mA,
-58 days. The microcontroller is not counted (roadmap D47, D48, D50, D58,
-D92).
+anchor's heartbeat; its radio draws 0.56 mA at the design rate in the
+simulator, and without an anchor at most 0.61 mA. The microcontroller is
+not counted (roadmap D47, D48, D50, D58, D92). How long a cell lasts at
+that: [the battery](node.md#the-battery).
 
 **Outside the windows.** After the deliveries above, one at a time:
 
@@ -2116,8 +2121,9 @@ those of the bring-up order, `roadmap.md` Phase 2.
 | O16 | GPS wander of a still relay indoors: how far a still node's fixes lie from one of its own for 72 s ([position](#position)); the bench so far is in `docs/gps-bench-2026-11-06.md` | step 2 bench, roadmap D70, D136 |
 | O18 | The lowest mean C/N0 of a fix that is taken, 22 dB-Hz by reasoning and by fixes indoors ([position](#position), `docs/gps-bench-2026-11-20.md`); what the L76K reads under an open sky, and what a spoofer's satellites show, are not yet measured | a node under an open sky, roadmap D74, D234 |
 | O19 | A sleepy node carried farther than half a short position's period, 19.5 km north-south and less east-west, while it hears no relay: it rebuilds its next anchor's position a period off, and the neighbour check drops the fix that would correct it ([beats](#beats), [position](#position)) | later, roadmap D91 |
-| O24 | The cell's curve in the cold: a discharge bench run at 0 °C or below, and one at a relay's current, against the curve at room temperature ([sleepy nodes](#sleepy-nodes)); one cell, one run so far | bench, roadmap D210 |
+| O24 | The cell's curve in the cold: a discharge bench run at 0 °C or below, and one at a relay's current, against the curve at room temperature ([the battery](node.md#the-battery)); one cell, one run so far | bench, roadmap D210 |
 | O25 | A fetch's reply lost on its way stays marked sent at the home, so a person with no phone at the home never gets that item ([mailbox](phone-link.md#mailbox), The answer). A fetch that says which items its phone has would let the home clear a mark only for an item that arrived | later |
+| O26 | The duty-cycled receive's cycle is derived for a beat every 60 s, which no node has ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)): the cycle of least current for the beats nodes send, and what a longer long preamble costs the senders | a protocol change, to be measured |
 
 ## Sources
 
