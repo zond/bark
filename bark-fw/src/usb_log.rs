@@ -38,8 +38,11 @@ use bark_proto::MAX_FRAME;
 /// here; once it is full, new lines are dropped, so the banner survives.
 /// A node logs 2048 bytes in its first 1.7 s and some 500 more before a
 /// host that waited for the port has opened it (four boards, 2026-11-13);
-/// twice that, for a slower host.
-pub const RING: usize = 4096;
+/// twice that, for a slower host. The bench build logs each frame it sends
+/// and each check before it, three lines a heartbeat, so a burst at boot
+/// adds 39 lines there (37 and 39 records dropped, two boards, 2026-11-29):
+/// twice again.
+pub const RING: usize = if cfg!(feature = "bench") { 8192 } else { 4096 };
 
 /// The longest line, bytes, with its end: the console's report of a
 /// received frame, its bytes in hex at two digits each, and 128 for the
