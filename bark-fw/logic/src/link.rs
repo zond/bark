@@ -50,6 +50,23 @@ pub fn allowed(paired: bool, public: bool, open: &[u16], access: Access<'_>) -> 
     }
 }
 
+/// Whether a read request touching `access` reads the value at `handle`:
+/// by its handle, among several, or by type when `of_its_type` says the
+/// request names that value's type. Inbox is each link's own and read
+/// from the ring as it is read, however the phone reads it.
+pub fn reads(handle: u16, access: Access<'_>, of_its_type: bool) -> bool {
+    match access {
+        Access::One(h) => h == handle,
+        Access::Several(handles) => handles
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .any(|h| u16::from_le_bytes(*h) == handle),
+        Access::ByType { start, end, .. } => of_its_type && (start..=end).contains(&handle),
+        Access::Other => false,
+    }
+}
+
 /// Whether the node takes another link with `links` up: one for each of
 /// its `paired` phones and one more, `most` at all.
 pub fn takes_link(links: usize, paired: usize, most: usize) -> bool {
@@ -127,6 +144,26 @@ pub fn doing(asking: bool, links: impl IntoIterator<Item = Doing> + Clone) -> Li
 
 #[cfg(test)]
 mod tests {
+    /// A read of one value is told by handle, among several, or by its
+    /// type over a range that holds it.
+    #[test]
+    fn a_read_of_a_value_is_told_however_it_reads() {
+        use super::{reads, Access};
+        let by_type = |start, end| Access::ByType {
+            start,
+            end,
+            open_type: true,
+        };
+        assert!(reads(7, Access::One(7), false));
+        assert!(!reads(7, Access::One(8), false));
+        assert!(reads(7, Access::Several(&[3, 0, 7, 0]), false));
+        assert!(!reads(7, Access::Several(&[3, 0, 8, 0]), false));
+        assert!(reads(7, by_type(1, 9), true));
+        assert!(!reads(7, by_type(1, 9), false));
+        assert!(!reads(7, by_type(8, 9), true));
+        assert!(!reads(7, Access::Other, true));
+    }
+
     /// A confirmation the node's loop did not answer is not answered as an
     /// ID not among the phone's messages.
     #[test]

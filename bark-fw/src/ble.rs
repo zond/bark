@@ -1899,11 +1899,26 @@ impl Serving<'_, '_, '_> {
             let start = LINK.lock(|l| l.borrow().phones[slot].neighbours_from);
             ask(from, Request::Neighbours(start)).await;
         }
-        if !continued && read_of(&incoming) == Some(link.inbox.handle) {
+        // Inbox is this link's own: however the phone reads it, it reads
+        // its oldest message now, and a long read's later parts the value
+        // its first part began, put back into the table with no wait
+        // before the answer, as another link's request may have set it.
+        let inbox = is_read(&incoming)
+            && link::reads(
+                link.inbox.handle,
+                access(&incoming),
+                of_type(&incoming, uuid::INBOX),
+            );
+        if inbox && !continued {
             inbox_read(from).await;
         }
         if !continued && !piece {
             refresh(slot, self.server, conn, self.update);
+        }
+        if inbox && continued {
+            if let Err(e) = conn.set(&link.inbox, &inbox_now(slot)) {
+                log::error!("ble: inbox {}", HostError(&e));
+            }
         }
         let writing = written(&incoming).is_some();
         LINK.lock(|l| l.borrow_mut().phones[slot].sending = writing);
@@ -2035,6 +2050,28 @@ fn written(att: &AttClient<'_>) -> Option<u16> {
 }
 
 /// The handle an ATT read reads, whole or in part.
+/// Whether `att` is a read request, of any kind.
+fn is_read(att: &AttClient<'_>) -> bool {
+    matches!(
+        att,
+        AttClient::Request(
+            AttReq::Read { .. }
+                | AttReq::ReadBlob { .. }
+                | AttReq::ReadMultiple { .. }
+                | AttReq::ReadByType { .. }
+        )
+    )
+}
+
+/// Whether `att` is a read by the type `u`.
+fn of_type(att: &AttClient<'_>, u: u128) -> bool {
+    matches!(
+        att,
+        AttClient::Request(AttReq::ReadByType { attribute_type, .. })
+            if *attribute_type == Uuid::new_long(le_bytes(u))
+    )
+}
+
 fn read_of(att: &AttClient<'_>) -> Option<u16> {
     match att {
         AttClient::Request(AttReq::Read { handle } | AttReq::ReadBlob { handle, .. }) => {
