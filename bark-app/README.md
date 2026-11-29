@@ -160,10 +160,10 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   no node connected the fetch waits, the button saying "Fetch waits for
   a node", and goes from the next node the phone links to, addressed to
   it. On the home it sends nothing and says "At your home, your mail
-  comes by itself": paired there, through Inbox; as a guest there, as
-  after a restore or an unpairing, through Guest at each errand, as a
-  node gives a guest every item of its ring with the guest's tag, those
-  its own record keeps for it among them (`bark-app-layer` `mailbox.rs`,
+  comes by itself", through Inbox: paired there, or as a guest there, as
+  after a restore or an unpairing, at each errand, as a node gives a
+  guest every item of its ring with the guest's tag, those its own
+  record keeps for it among them (`bark-app-layer` `mailbox.rs`,
   `for_tag`).
   A contact who gave the person a home (A home given, below) shows as a
   card, "Ann gave you a home at ID …", with an info button, **Not now**,
@@ -591,7 +591,7 @@ another UUID in place of the service's, and a private one the
 service's, so a scan tells them apart without connecting; the app takes
 a node as public unless its advertisement says it is private. A guest
 connects without pairing and touches only what a guest may: Node,
-Status, Send, Inbox, Given back, Recipient and Guest. It does not set the
+Status, Send, Inbox, Given back and Recipient. It does not set the
 clock, read Home or Public, set the map point, read the neighbours or
 update the firmware, and Settings and the map hide those: Android may
 start a pairing by itself when the node refuses a read for want of the
@@ -600,7 +600,14 @@ writes the person's recipient tag
 at that node to Recipient. A public node keeps every message that is
 not its paired phones' in its ring, with the tag it carries, whether or not
 its guest is there, until the ring wraps; it keeps nothing for a guest
-beyond its link.
+beyond its link. A guest reads and confirms its messages through Inbox
+as a paired phone does, but the node keeps its place for that link
+alone, so the app keeps, for each public node, the ID of the last
+message it kept from it, saved as it keeps it, and writes that ID to
+Inbox first on its next link there, to read on from it. A node that does
+not find it, as when its ring has wrapped past it or begun again,
+answers 0x13, and the app reads from the oldest, passing over by their
+IDs those it has, and says nothing (spec "Phone link", Public nodes).
 
 **Unpairing.** The node forgets its bond when its phone unpairs, but
 Android keeps its own, and encrypts every later link to the node with

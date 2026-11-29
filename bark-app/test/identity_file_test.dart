@@ -72,7 +72,7 @@ void main() {
       rounds: [1200, 1100],
       contacts: const [],
       archived: const {},
-      nodes: const [(name: 'bark-fa4e00000001', paired: true, ringAfter: 7)],
+      nodes: const [(name: 'bark-fa4e00000001', paired: true, lastKept: 7)],
       messages: null,
     );
   }
@@ -144,12 +144,41 @@ void main() {
 
     test('a file of another layout version is refused as such', () async {
       final f = await small().seal(sodium, quickKey, 'pw');
-      final later = Uint8List.fromList(f)..[magic.length] = 2;
+      final later = Uint8List.fromList(f)
+        ..[magic.length] = identityFileVersion + 1;
       await expectLater(
         IdentityFile.open(sodium, quickKey, 'pw', later),
         throwsA(isA<OtherLayout>()),
       );
       expect('${const OtherLayout()}', contains('another version'));
+    });
+
+    test('a file of version 1, whose nodes held an item number in the '
+        'ring, opens with its nodes and no message ID kept', () async {
+      final j = small().toJson();
+      j['nodes'] = [
+        {'name': 'bark-fa4e00000001', 'paired': true, 'ringAfter': 7},
+        {'name': 'bark-fa4e00000002', 'paired': false, 'ringAfter': 9},
+      ];
+      final salt = sodium.randombytes.buf(saltLen);
+      final nonce = sodium.randombytes.buf(fileNonceLen);
+      final header = Uint8List.fromList([...magic, 1, ...salt, ...nonce]);
+      final k = SecureKey.fromList(sodium, await quickKey('pw', salt));
+      final file = Uint8List.fromList([
+        ...header,
+        ...sodium.crypto.aeadXChaCha20Poly1305IETF.encrypt(
+          message: utf8.encode(jsonEncode(j)),
+          additionalData: header,
+          nonce: nonce,
+          key: k,
+        ),
+      ]);
+      k.dispose();
+      final o = await IdentityFile.open(sodium, quickKey, 'pw', file);
+      expect(o.nodes, [
+        (name: 'bark-fa4e00000001', paired: true, lastKept: null),
+        (name: 'bark-fa4e00000002', paired: false, lastKept: null),
+      ]);
     });
 
     test('messages saved while bark.json was of version 3 read; those of a '

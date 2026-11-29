@@ -56,6 +56,13 @@ class BondKept implements Exception, Spoken {
 String bondKeptLine(String node, [AppLocalizations? words]) =>
     (words ?? tr).linkBondKept(shownName(node));
 
+/// How long a failed operation waits for Android to report the link's
+/// end, with its reason. An end fails the operation under way and is
+/// reported just after it, both of one event in Android's stack; the wait
+/// only bounds a link still up after its operation failed, as one to a
+/// node that hangs. A choice, short beside a connect.
+const Duration linkEndWait = Duration(seconds: 1);
+
 /// The link to the node `node` ended before the app had read it: the
 /// node ended it, or went out of reach.
 class LinkEnded implements Exception, Spoken {
@@ -88,7 +95,10 @@ abstract class NodeLink {
   Future<GivenBack?> readGivenBack();
   Future<InboxMessage?> readInbox();
 
-  /// Throws [AttException] 0x13 if `id` is not the oldest message's.
+  /// Confirms the message `id` and the phone's before it; on a guest's
+  /// link, moves its place there. Throws [AttException] 0x13 if `id` is
+  /// not among the phone's messages after the last it confirmed (spec
+  /// "Phone link", Receiving).
   Future<void> confirm(int id);
 
   /// Returns once the node has the message; throws [AttException] 0x80
@@ -134,14 +144,6 @@ abstract class NodeLink {
   /// The paired phone's alone: the node forgets its bond and ends the
   /// link.
   Future<void> unpair();
-
-  /// On a guest's link: Guest, after which [readGuest] gives the oldest
-  /// item with the phone's tag.
-  Future<void> setGuestAfter(int number);
-
-  /// Inbox as a guest's link gives it, in the Guest form; a guest does
-  /// not confirm (spec "Phone link", Public).
-  Future<GuestItem?> readGuest();
 
   /// The paired phone's alone: subscribes to Ask, whose answers
   /// [answerNotified] gives.
