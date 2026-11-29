@@ -1538,7 +1538,7 @@ beat in its **heard table**:
 | | |
 |---|---|
 | size | 256 entries, by ID ([capacity and sizing](#capacity-and-sizing)) |
-| each entry | the node's home channel; until when it listens ([delivery](#delivery)); whether a delivery to it went unanswered since its last beat; the mean RSSI of its last two beats |
+| each entry | the node's home channel; until when it listens ([delivery](#delivery)); whether a delivery to it went unanswered since its last beat |
 | kept | two beat periods, the delivery TTL, after the last frame heard from the node: a beat, its own DATA, whose `aux` also names its home channel ([packet sender](#packet-sender)), or its ACK of a delivery (roadmap D53) |
 | when full | a newcomer takes the place of an expired entry, else of the one heard longest ago (roadmap D61) |
 

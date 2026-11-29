@@ -56,11 +56,6 @@ pub struct HeardNode {
     pub id: NodeId,
     /// Its home channel, where it listens.
     pub home: Channel,
-    /// Mean RSSI of its last two beats, dBm; the one beat until there are
-    /// two.
-    pub rssi: i16,
-    /// RSSI of its last beat.
-    pub last: i16,
     /// When the last frame from it was heard: a beat, its DATA or its ACK.
     pub last_heard: Instant,
     /// Until when it listens.
@@ -88,8 +83,6 @@ const EMPTY: HeardNode = HeardNode {
         Some(c) => c,
         None => panic!("the plan has channels"),
     },
-    rssi: 0,
-    last: 0,
     last_heard: Instant::ZERO,
     awake_until: Instant::ZERO,
     missed: false,
@@ -133,13 +126,11 @@ impl<const N: usize> Heard<N> {
         self.nodes.as_mut_slice().iter_mut().find(|n| n.id == id)
     }
 
-    /// A beat of `id` on `home` was heard at `now` with packet RSSI
-    /// `rssi`: it listens now. Returns whether it is in the table.
-    pub fn heard(&mut self, id: NodeId, home: Channel, rssi: i16, now: Instant) -> bool {
+    /// A beat of `id` on `home` was heard at `now`: it listens now.
+    /// Returns whether it is in the table.
+    pub fn heard(&mut self, id: NodeId, home: Channel, now: Instant) -> bool {
         let awake = now + self.params.awake;
         if let Some(n) = self.get_mut(id) {
-            n.rssi = (n.last as i32 + rssi as i32).div_euclid(2) as i16;
-            n.last = rssi;
             n.home = home;
             n.last_heard = now;
             n.awake_until = awake;
@@ -149,8 +140,6 @@ impl<const N: usize> Heard<N> {
         let new = HeardNode {
             id,
             home,
-            rssi,
-            last: rssi,
             last_heard: now,
             awake_until: awake,
             missed: false,
@@ -278,7 +267,7 @@ mod tests {
     fn a_beat_wakes_the_node_for_a_window() {
         let mut t = Heard::<HEARD>::from_config(&Config::default());
         let awake = t.params().awake;
-        assert!(t.heard(id(1), ch(3), -90, at(10)));
+        assert!(t.heard(id(1), ch(3), at(10)));
         assert!(t.awake(id(1), at(10) + (awake - Duration::from_micros(1))));
         assert!(!t.awake(id(1), at(10) + awake));
         t.took(id(1), at(15));
@@ -288,9 +277,9 @@ mod tests {
         t.took(id(1), at(15));
         t.missed(id(1));
         assert!(!t.awake(id(1), at(16)), "a missed delivery: asleep");
-        assert!(t.heard(id(1), ch(4), -80, at(300)));
+        assert!(t.heard(id(1), ch(4), at(300)));
         let n = *t.get(id(1)).unwrap();
-        assert_eq!((n.home, n.rssi, n.last, n.missed), (ch(4), -85, -80, false));
+        assert_eq!((n.home, n.missed), (ch(4), false));
         assert!(t.awake(id(1), at(300)));
     }
 
@@ -299,7 +288,7 @@ mod tests {
     #[test]
     fn any_frame_from_a_node_keeps_it() {
         let mut t = Heard::<HEARD>::from_config(&Config::default());
-        assert!(t.heard(id(1), ch(3), -90, at(0)));
+        assert!(t.heard(id(1), ch(3), at(0)));
         t.sent(id(1), ch(5), at(500));
         assert!(!t.awake(id(1), at(500)), "sending is not listening");
         t.expire(at(1000));
@@ -319,13 +308,13 @@ mod tests {
     fn entries_last_two_periods_and_the_longest_unheard_makes_way() {
         let mut t = Heard::<HEARD>::from_config(&Config::default());
         for i in 0..HEARD as u32 {
-            assert!(t.heard(id(i), ch(0), -60 - (i % 20) as i16, at(i as u64)));
+            assert!(t.heard(id(i), ch(0), at(i as u64)));
         }
-        assert!(t.heard(id(1000), ch(0), -110, at(300)), "a weak newcomer");
+        assert!(t.heard(id(1000), ch(0), at(300)), "a weak newcomer");
         assert!(t.get(id(0)).is_none(), "the longest unheard went");
         assert!(t.awake(id(1000), at(300)));
-        assert!(t.heard(id(1), ch(0), -60, at(301)), "a beat renews");
-        assert!(t.heard(id(1001), ch(0), -110, at(302)));
+        assert!(t.heard(id(1), ch(0), at(301)), "a beat renews");
+        assert!(t.heard(id(1001), ch(0), at(302)));
         assert!(t.get(id(2)).is_none() && t.get(id(1)).is_some());
         assert_eq!(t.next_expiry(), Some(at(603)));
         t.expire(at(855));

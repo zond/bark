@@ -488,20 +488,20 @@ hold the 546 messages a relay can handle in the 162.9 s a full send queue takes 
 ban per place, plus the 103 the send queue
 holds, whose records are never given up (spec "Message records"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Relay` is
-102 272 B (99.9 KiB): the tables and, in under 1 KiB around them, the
+100 216 B (97.9 KiB): the tables and, in under 1 KiB around them, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
 its padding (roadmap D157),
 and its stored state as handed back and as last kept, 80 B, its burst and the answer it
-owes another's, 64 B (spec "Heartbeat"), what it learns of its
+owes another's, 56 B (spec "Heartbeat"), what it learns of its
 battery's drain, 16 B (spec "Sleepy nodes"), its GPS's latest reading and when it came,
 8 B (spec "Neighbour status"), and beside them what it keeps
 of the update, 1 960 B, with 18 B of each neighbour's entry for its heartbeats' section,
 when it was heard and how long it had told the same, 2 B that fit the entry's padding
 (roadmap D247), and the four images the sections name kept once in the table, 48 B (spec
 "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"). A
-`SleepyNode` is 82 928 B (81.0 KiB), without the heard table and the delivery
-queue, 18.9 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
+`SleepyNode` is 82 920 B (81.0 KiB), without the heard table and the delivery
+queue, 16.9 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
 tests can have. There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
 (`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 53 192 B,

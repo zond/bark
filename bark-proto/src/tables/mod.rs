@@ -102,7 +102,7 @@ pub(crate) mod sizes {
     #[test]
     fn table_sizes() {
         assert_eq!(size_of::<Option<neighbours::Neighbour>>(), 128);
-        assert_eq!(size_of::<heard::HeardNode>(), 32);
+        assert_eq!(size_of::<heard::HeardNode>(), 24);
         assert_eq!(size_of::<delivery::Queued>(), 272);
         assert_eq!(size_of::<records::Record>(), 48);
         assert_eq!(size_of::<crate::event::Frame>(), 260);

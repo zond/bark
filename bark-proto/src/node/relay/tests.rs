@@ -508,7 +508,7 @@ fn a_delivery_waits_for_the_bucket_within_the_window() {
     assert!(!r.booting());
     now = Instant::ZERO + Duration::from_secs(10);
     let node = NodeId([7; 6]);
-    r.heard.heard(node, r.home, -80, now);
+    r.heard.heard(node, r.home, now);
     // Short of the DATA and the reply reserve by what the bucket refills
     // well within the window.
     let dst = r.config.position;
@@ -590,7 +590,7 @@ fn a_delivery_goes_ahead_of_the_queue_in_the_bucket_too() {
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     now = Instant::ZERO + Duration::from_secs(10);
     let node = NodeId([7; 6]);
-    r.heard.heard(node, r.home, -80, now);
+    r.heard.heard(node, r.home, now);
     let dst = r.config.position;
     // Forwards waiting for a ban, a quarter of the bucket's depth.
     let mut queued = Duration::ZERO;

@@ -1032,7 +1032,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // A burst's heartbeat is a beat only on the sender's home
             // channel (spec "Beats").
             let beat = !hb.anchorless && (!hb.ping || hb.home == self.home);
-            if !self.sleepy() && beat && self.heard.heard(hb.id, hb.home, rssi, now) {
+            if !self.sleepy() && beat && self.heard.heard(hb.id, hb.home, now) {
                 self.deliver_now(hb.id, now);
             }
             if self.anchor().is_some_and(|a| a.id == hb.id) && self.chooses(now) {
