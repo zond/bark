@@ -148,7 +148,7 @@ pub enum Refusal {
     /// or of its block table; they are forgotten.
     Hash = 5,
     /// On battery at or below the low level; the image stays staged, to
-    /// commit on external power (spec "Implementation notes").
+    /// commit on external power (node.md "Implementation notes").
     Battery = 6,
     /// The flash failed; what was staged is forgotten.
     Flash = 7,

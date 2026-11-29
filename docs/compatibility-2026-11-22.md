@@ -15,7 +15,7 @@ protocol rule needs the user's approval before it is built.
 | Radio frames | the format byte of every packet; a heartbeat's is the newest its sender speaks (spec "Packet formats") | a node speaks every format from 1 to its newest and sends a neighbour the lower of the two (spec "Hand-over", Format) |
 | Phone link | Node's and Recipient's `version` and `oldest` (spec "Versions") | each side serves the other if its version is at least the other's `oldest`; values the node writes only grow at the end; a change of meaning takes a new service UUID |
 | Message payload | the format byte's high four bits; a card and a mailbox summary say the newest version their side reads (spec "The payload") | a sender writes no newer than its reader is known to read |
-| The node's stored state | the layout in each page's head (spec "Implementation notes") | layout 3 reads a page of layout 2 once and writes it again as its own (roadmap D241) |
+| The node's stored state | the layout in each page's head (node.md "Implementation notes") | layout 3 reads a page of layout 2 once and writes it again as its own (roadmap D241) |
 | The app's stored files | a version in each file | `bark.json` version 4 reads version 3; an identity file's messages likewise |
 | Firmware over the mesh | the image header's format, the key a signature names, the block table (spec "Updates over the mesh") | none: there has been one form |
 

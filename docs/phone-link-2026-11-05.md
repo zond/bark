@@ -281,7 +281,7 @@ the libraries' own state, and the main task's future, which holds the
 host. The call stack's depth is measured on the board: the 10 s log line
 gives `stack_used`, the high-water mark of a stack painted at boot
 (`bark-fw/src/stack.rs`); the estimate was 16 KiB
-(spec "Implementation notes").
+(node.md "Implementation notes").
 
 ## The firmware's side
 

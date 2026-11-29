@@ -98,7 +98,7 @@ pub struct Config {
     /// heard (spec "Channel at boot": 13 × 15 s = 195 s).
     pub boot_listen: Duration,
     /// What the node stored before its last reboot
-    /// (spec "Implementation notes"); `None` for a fresh board.
+    /// (node.md "Implementation notes"); `None` for a fresh board.
     pub stored: Option<Stored>,
     /// This boot is a reboot of the node's own, into a new image or after
     /// a fault or the watchdog, not a power-on or a press of its reset

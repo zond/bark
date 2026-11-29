@@ -1,5 +1,5 @@
 //! What a node shows on its 1.54" e-paper, 200 × 200, drawn as the panel
-//! controller's RAM image (spec "Screen and buttons"). Building the picture
+//! controller's RAM image (node.md "Screen and buttons"). Building the picture
 //! needs no hardware, so it is tested here; `bark-fw/src/display.rs` sends
 //! it. Text is a 5 × 7 bitmap font scaled up by whole pixels.
 
@@ -457,7 +457,7 @@ const _: () = assert!(REBOOT_TOP + GLYPH_HEIGHT * LABEL_SCALE < TOP);
 /// button's says what it does there: on the code, that a press shows the
 /// node's state; on the lines, the role a long press would turn the node
 /// to, and nothing where a hold would not be taken
-/// (spec "Screen and buttons").
+/// (node.md "Screen and buttons").
 pub fn labels(face: Face, state: &State) -> impl Iterator<Item = (&'static str, usize)> {
     let user = match (face, state.hold) {
         (Face::Code, _) => Some("INFO"),

@@ -38,7 +38,7 @@ stay open.
 
 The pairing is LE Secure Connections with passkey entry (Vol 3 Part H
 §2.3.5.6.3): the node shows a six-digit passkey on its screen as soon as
-the pairing asks for it ([screen and buttons](protocol.md#screen-and-buttons)) and
+the pairing asks for it ([screen and buttons](node.md#screen-and-buttons)) and
 the person types it into the phone; only a bench build also writes it to
 its USB log (roadmap D226). Every paired phone may do all that any paired
 phone does. The app pairs only once the phone holds no bond for the node:
@@ -395,7 +395,7 @@ reboot the node refuses is answered with the ATT error 0x81, refused:
 | 3, busy | a swap is asked for already: reboot first |
 | 4, incomplete | not every byte is held |
 | 5, hash | the bytes do not hash to the header's hashes, of the image and of its block table, and are forgotten |
-| 6, battery | on battery at or below the low level ([implementation notes](protocol.md#implementation-notes)); the image stays staged |
+| 6, battery | on battery at or below the low level ([implementation notes](node.md#implementation-notes)); the image stays staged |
 | 7, flash | the flash failed, and the image is forgotten |
 | 8, signature | no signature in the header verifies under a key the node holds |
 
@@ -503,7 +503,7 @@ once a day.
 
 **Removing, and making an owner.** The app writes 1, and the node draws a
 fresh six-digit code on its screen at once
-([screen and buttons](protocol.md#screen-and-buttons)). Then the app writes 2, the
+([screen and buttons](node.md#screen-and-buttons)). Then the app writes 2, the
 record's number, what (1 the bond, 2 the home, 3 both, 4 make the record's
 key the owner's; [the node's owner](#the-nodes-owner)), and the code, as a
 number.

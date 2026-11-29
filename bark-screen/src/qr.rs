@@ -1,4 +1,4 @@
-//! The screen's default picture (spec "Screen and buttons"): a QR code of
+//! The screen's default picture (node.md "Screen and buttons"): a QR code of
 //! the project's page with a small orb web in its centre and the web's
 //! threads in the margin, and one line under it.
 //!

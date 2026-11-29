@@ -789,8 +789,8 @@ fn bench_line(sc: &Scenario) {
 }
 
 /// A restarted relay keeps its position, loses its neighbours and boots
-/// again, on the home channel it stored (spec "Channel at boot",
-/// "Implementation notes"), and its neighbours are heard again within its
+/// again, on the home channel it stored (spec "Channel at boot";
+/// node.md "Implementation notes"), and its neighbours are heard again within its
 /// first rotation (spec "Heartbeat").
 #[test]
 fn a_restarted_relay_boots_again_with_its_identity() {

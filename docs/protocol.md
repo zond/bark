@@ -74,7 +74,7 @@ destination by its position ([owner](#owner)), or is an anchor
 is addressed to its ID.
 
 **A forced role.** Holding the button
-([screen and buttons](#screen-and-buttons)) flips the role: a relay turns
+([screen and buttons](node.md#screen-and-buttons)) flips the role: a relay turns
 sleepy, leaving as at its low battery ([sleepy nodes](#sleepy-nodes)); a
 sleepy node turns relay at once, and so does a relay still leaving,
 whatever began its leave; each hold flips again. The forced role
@@ -260,7 +260,7 @@ is two, 390 s (roadmap D51, D73).
 
 | | |
 |---|---|
-| home at boot | the stored one ([implementation notes](#implementation-notes)), else a random channel; a config override fixes it for bench work |
+| home at boot | the stored one ([implementation notes](node.md#implementation-notes)), else a random channel; a config override fixes it for bench work |
 | from boot | it sweeps, takes and forwards traffic, and a relay heartbeats ([heartbeat](#heartbeat)) |
 | end of the first rotation, without a stored home | move to `argmin busy[c]` unless home is within 0.01 of it; channels within 0.01 of the lowest tie, and the choice among them is random |
 | a sleepy node | listens: its first rotation ends when it takes an anchor ([relay choice](#relay-choice)); with none by the end of two rotations it is anchorless ([sleepy nodes alone](#sleepy-nodes-alone)) |
@@ -295,7 +295,7 @@ A node's position is its GPS fix, unless the app sets a map point, which
 wins. Which fixes a node takes as its position: [nodes](#nodes).
 
 **A node's place.** A node has a place when it was built with one, has one
-stored as a fixed node ([implementation notes](#implementation-notes)), or
+stored as a fixed node ([implementation notes](node.md#implementation-notes)), or
 has a map point. A carried node stores none (roadmap D133). A node with no
 place:
 
@@ -356,7 +356,7 @@ while it is a relay with a place, fixed, its position not a map point
 and not waiting for the fix that is its place; it waits while the node
 is sleepy, and starts again from none when the node is carried, its map
 point is set, or it takes a new place from a fix. It is kept across a
-reboot in whole hours ([implementation notes](#implementation-notes)).
+reboot in whole hours ([implementation notes](node.md#implementation-notes)).
 
 A resting relay, but at a map point, also searches as a sleepy node does ([beats](#beats)),
 with no back-off, at boot, when it turns relay, and when the radio says
@@ -1354,7 +1354,7 @@ Outside those conditions:
 | life | no bound by time on its way ([overload waits](#overload-waits)); then in its owner's delivery queue until its node takes it or, once stale, its place is needed ([delivery queue](#delivery-queue)) |
 | cost of a search | each link between two relays at most two hand-overs that succeed from each end, a send and a return, or one frame and its seen answer; a split adds a round trip; the wrong-hop cap ends a search after 64 hand-overs away from its destination (roadmap D36, D220) |
 | message records | at most 649 per relay, below |
-| state per relay | the RAM budget of [implementation notes](#implementation-notes) |
+| state per relay | the RAM budget of [implementation notes](node.md#implementation-notes) |
 
 *Records.* A full send queue of 103 places (39 regular, 64 hop places),
 each waiting one ban of 1.58 s, drains in 162.9 s. That time carries at
@@ -1397,7 +1397,7 @@ longer while nothing needs their place.
 | a relay on battery whose battery is low | turns sleepy, grace or not |
 | a node its battery turned sleepy | relays again when its battery is high while it is fixed |
 | any node on external power | relays |
-| a fixed relay that reboots on battery | a relay, its grace counted from the boot ([implementation notes](#implementation-notes)) |
+| a fixed relay that reboots on battery | a relay, its grace counted from the boot ([implementation notes](node.md#implementation-notes)) |
 
 | | |
 |---|---|
@@ -1431,7 +1431,7 @@ parent: with no neighbour at all it waits for one, routed again every
 is dropped at the turn ([overload waits](#overload-waits); roadmap D31).
 
 **How long the battery lasts.** A node on battery shows how long it can go
-on as it runs now ([screen and buttons](#screen-and-buttons); roadmap D169,
+on as it runs now ([screen and buttons](node.md#screen-and-buttons); roadmap D169,
 D189). It keeps two drains, in percent of the cell an hour: as a relay
 with its GPS at rest, and as a sleepy node. Each starts at the figure
 below and is moved by samples:
@@ -1447,7 +1447,7 @@ below and is moved by samples:
   its drain; at or below it the low level's share less the time since the
   first low reading.
 - The drains are kept across a reboot
-  ([implementation notes](#implementation-notes)).
+  ([implementation notes](node.md#implementation-notes)).
 
 | | |
 |---|---|
@@ -1471,7 +1471,7 @@ heard, without the margin below (roadmap D49, D254). It listens on the anchor's 
 its address follows the anchor ([addresses](#addresses)).
 
 **After a reboot.** A sleepy node that boots with a stored anchor
-([implementation notes](#implementation-notes)) takes it at once, with no
+([implementation notes](node.md#implementation-notes)) takes it at once, with no
 first rotation; it beats to it at once and once more within a heartbeat
 interval, and listens a rotation for its heartbeat as when it checks the
 anchor (below).
@@ -1751,23 +1751,6 @@ At the first relay it hears the node anchors as any sleepy node does and
 leaves anchorless mode. Its neighbours then keep it as a last resort
 ([beats](#beats)).
 
-## Screen and buttons
-
-A node has a 200 × 200 e-paper screen, a user button and a reset button
-(`bark-fw/src/board.rs`; drawing: `bark-fw/README.md`, Display). The
-protocol needs this of them:
-
-| | |
-|---|---|
-| by default | a QR code of the project's page, `zond.github.io/bark`, and the node's ID under it |
-| beside each button | what it does: `REBOOT` at the reset button; at the user button `INFO` on the code and, on the node's state, the role a hold would give, `SLEEP (3s)` or `WAKE (3s)`; a relay flushing to turn sleepy shows as sleepy, as a hold turns it relay; nothing where a hold would not be taken ([nodes](#nodes)) |
-| while a phone pairs | `PAIR CODE` and the passkey, drawn as soon as the pairing asks for it ([pairing](phone-link.md#pairing)), until the pairing ends or is abandoned |
-| while a change to the phones waits | `CONFIRM` and its code ([phones](phone-link.md#phones)), at most 30 s |
-| after a pairing refused for want of room | `PHONES FULL`, 30 s |
-| user button held 3 s | flips the role ([nodes](#nodes)) the moment the 3 s have passed, while still held; the screen says nothing of a forced role |
-| a shorter press | flips the picture between the code and the node's state |
-| reset button | resets the chip; the node boots the image it ran |
-
 ## Capacity and sizing
 
 The figures the sizes above derive from; orders of magnitude, the hearing
@@ -1985,7 +1968,7 @@ stages it as the phone's update does
 over the mesh, and reboots into it once that loses nothing. From then on
 it **drains**: it takes no message ([send queue](#send-queue)), while it
 has the power a swap needs
-([implementation notes](#implementation-notes)) and no phone's update
+([implementation notes](node.md#implementation-notes)) and no phone's update
 holds the staged slot; otherwise it takes messages again. While it drains
 its heartbeats carry the leaving flag ([packet formats](#packet-formats)),
 and Status's `installing` tells its phones the version
@@ -2194,65 +2177,6 @@ one candidate within half a period of its own on each axis, a sleepy
 node's anchor's while it has one ([beats](#beats)). The period is 65 536
 counts: 39 km of latitude, 39 km × cos(latitude) of longitude (25 km at
 50° N). DATA `dst_pos` is the full 7 bytes (roadmap D14).
-
-## Implementation notes
-
-**Rust stack:** `embassy-nrf` (nRF52840); the SX1262 driven by
-`bark-driver`'s sequencer, its commands encoded by a vendored copy of
-`lora-phy` (roadmap D4, D88); TrouBLE with the Nordic controller for BLE
-(D5); the stock UF2 bootloader for flashing (D6), and a loader of our own
-behind it that swaps in a new image and back if it does not confirm itself
-(D79). The protocol core does no I/O of its own and owns its routing and
-tables (D1, D3; `core-interface.md`). Crate layout: D7.
-
-**Updates.** A node on battery whose last reading is at or below the low
-level ([sleepy nodes](#sleepy-nodes)) starts no swap to a new image; on
-external power nothing limits it (roadmap D143). A node stages only an
-image above its own version and signed by a key it was built with, the
-project's and, on a bench build, the bench key (roadmap D144, D154).
-
-**RAM (256 KiB):** every board holds a relay's tables, the heard table and
-the delivery queue included (roadmap D71); sizes: `core-interface.md`,
-Memory; `bark-image/src/layout.rs`.
-
-**Stored state.** A node keeps in flash, written only when it changes, and
-comes back with ([channel at boot](#channel-at-boot)):
-
-| | |
-|---|---|
-| home channel | a relay keeps it and makes no choice at the end of its first rotation; a carried sleepy node keeps the one it had when last fixed |
-| the place a fixed node stands | its position after the reboot, and whether it is a map point ([position](#position)) |
-| carried flag | kept; still since the boot |
-| how long a relay has stood still | in whole hours, up to 48, past which its GPS changes no more; it counts on from there ([position](#position)) |
-| a fixed sleepy node's anchor, ID and position | taken at once ([relay choice](#relay-choice)) |
-| whether it is a relay | a fixed relay that boots on battery relays on, its grace counted from the boot ([sleepy nodes](#sleepy-nodes)) |
-| its battery readings' scale | from its last calibration ([sleepy nodes](#sleepy-nodes)) |
-| the drains it learned on battery | a relay's and a sleepy node's, each in steps of 2.2 % of its first, up to 16 times it either way ([sleepy nodes](#sleepy-nodes)); one write a sample at most |
-| record | 32 bytes with a checksum, appended to one of two 4 KiB pages of flash of 128 slots (`bark-fw/logic/src/store.rs`) |
-
-Not kept: any other timer; a carried node's place; a carried sleepy node's
-anchor; the noise floor.
-
-The same pages keep the phone link's state, in entries of one record or
-four of their own: each phone's record ([pairing](phone-link.md#pairing)), the last
-message its phone confirmed and the last fetch it took
-([mailbox](phone-link.md#mailbox)), the public setting ([public nodes](phone-link.md#public-nodes))
-and the UTC offset ([settings](phone-link.md#settings)). The last whole entry of each
-kind holds; an entry spans its slots, whole or not.
-
-Pages: a page's first slot is its head, the layout (3) and a 16-bit
-generation, and is written last; a page whose head is whole and of
-layout 3 is valid. At
-boot the valid page of the later generation holds, compared modulo 2^16.
-On a full page: erase the other page, write the latest entry of each
-kind into it from its second slot, then its head, generation + 1; the
-full page stays until the next such turn. No valid page, and the second
-page of layout 2 (the same entries on that page alone): its entries are
-read, and the first write turns to the first page. Otherwise, no valid
-page: nothing is kept, and the first write turns to the first page
-(roadmap D188, D241).
-
-The bring-up order and the test rig: `roadmap.md`, Phase 2.
 
 ## Open items
 

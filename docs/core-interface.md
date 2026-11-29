@@ -282,7 +282,7 @@ an `AppCommand::Power` that changes the power, and a forced relay on battery sti
 sleepy at its low battery level, either of which returns it to the power's rules.
 `hold()` is `None` where a hold would not be taken: a sleepy or leaving node that cannot
 relay or is on battery at its low level; the screen shows the label of the role it names,
-or none (spec "Screen and buttons"). A reboot forgets the force. `bark-driver`
+or none (node.md "Screen and buttons"). A reboot forgets the force. `bark-driver`
 takes it as `Request::ForceRole`.
 
 `AppCommand::Battery` reports the battery's voltage in millivolts as the board's converter
@@ -433,7 +433,7 @@ burst runs, at the burst's end if it heard one by then, or at once when it resum
 stored anchor.
 
 `Action::Store(stored)` asks the driver to keep `stored` across a reboot, in place of
-what it kept before (spec "Implementation notes"). The core emits it at boot and then only
+what it kept before (node.md "Implementation notes"). The core emits it at boot and then only
 when the state changes: the home channel, but a carried sleepy node's, the place a fixed
 node stands, the carried flag, a fixed sleepy node's anchor, whether it is a relay, its
 battery readings' scale, the drains it learned, and the whole hours a relay has stood
@@ -466,7 +466,7 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 
 ## 6. Memory
 
-`Relay` holds its tables inline (spec "Implementation notes"). Their sizes, checked by the
+`Relay` holds its tables inline (node.md "Implementation notes"). Their sizes, checked by the
 test in `tables/mod.rs`:
 
 | Table | Entries × size | Total |

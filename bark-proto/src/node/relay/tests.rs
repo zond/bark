@@ -53,7 +53,7 @@ fn sizes() {
     // It fits the board's RAM: 255 KiB for the application
     // (bark-image/src/layout.rs), less the firmware's other static memory,
     // 29 896 B as measured (docs/phone-link-2026-11-05.md, "Does it fit"),
-    // and the call stack, estimated at 16 KiB (spec "Implementation notes").
+    // and the call stack, estimated at 16 KiB (node.md "Implementation notes").
     let ram = 255 * 1024 - 29_896 - 16 * 1024;
     assert!(relay <= ram, "{relay} of {ram}");
     // A node built only to be sleepy spends nothing on the heard table
@@ -5411,7 +5411,7 @@ fn a_hold_ends_a_leave() {
 /// A hold ends a leave the battery did not begin, as one the button
 /// began: a fixed relay whose grace on battery ended; but one whose
 /// battery is low stays leaving, as a flip to relay is not taken then,
-/// and the screen offers none (spec "Nodes", "Screen and buttons").
+/// and the screen offers none (spec "Nodes"; node.md "Screen and buttons").
 #[test]
 fn a_hold_ends_a_leave_but_a_low_battery_s() {
     use crate::node::BatteryLevels;

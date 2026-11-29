@@ -1,4 +1,4 @@
-//! What a node keeps across a reboot (spec "Implementation notes").
+//! What a node keeps across a reboot (node.md "Implementation notes").
 //!
 //! The core emits [`crate::Action::Store`] when it changes, and the driver
 //! hands the last one back in [`crate::Config::stored`]. Only slow-changing

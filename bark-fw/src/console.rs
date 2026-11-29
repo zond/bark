@@ -1435,7 +1435,7 @@ radio_errors={} resets={} configured={} cold_starts={} tcxo_us={} public={} drai
 
 /// A frame heard. A survey frame is one short line, since a host logs
 /// thousands: its sender's power in place of the bytes.
-/// `what` refused on a low battery (spec "Implementation notes").
+/// `what` refused on a low battery (node.md "Implementation notes").
 fn low_battery(what: &str, power: Power) {
     log::warn!(
         "{} refused=BatteryLow battery_mv={} low_mv={}: no swap on battery at or below the low level; plug in",

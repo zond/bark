@@ -305,7 +305,7 @@ anchorless neighbours last changes nothing measurable.
 - No board has received duty-cycled yet. The detection time `D`, the
   TCXO start and the currents are the datasheet's and the spec's
   assumptions; the bench table's current row and a long frame sent 100
-  times to a board in the mode (spec "Implementation notes", step 5) test
+  times to a board in the mode (node.md "Implementation notes", step 5) test
   them.
 - The simulator detects a preamble once a window holds four symbols of
   it, locks then as if from the start, and assumes the header comes in

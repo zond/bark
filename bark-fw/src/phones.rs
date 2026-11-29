@@ -101,7 +101,7 @@ pub fn progress(i: usize) {
 }
 
 /// The screen's phone line when no code shows
-/// (spec "Screen and buttons").
+/// (node.md "Screen and buttons").
 pub fn line() -> bark_screen::Phone {
     use bark_screen::Phone;
     read(|p| match (p.paired(), p.public()) {

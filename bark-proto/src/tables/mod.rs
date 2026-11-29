@@ -92,7 +92,7 @@ pub const fn retrying_span(
     )
 }
 
-/// Table sizes against the RAM budget of spec "Implementation notes".
+/// Table sizes against the RAM budget of node.md "Implementation notes".
 #[cfg(test)]
 pub(crate) mod sizes {
     extern crate std;

@@ -356,7 +356,7 @@ mod node {
         PERSON.signal(true);
     }
 
-    /// What the phone link shows over its line for a while (spec "Screen and buttons"):
+    /// What the phone link shows over its line for a while (node.md "Screen and buttons"):
     /// a pairing's code until the pairing ends, the code of a change to the
     /// phones and a pairing refused for want of room each for [`SHOWN`] at most.
     #[derive(Clone, Copy)]

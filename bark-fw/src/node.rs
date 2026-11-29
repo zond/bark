@@ -625,7 +625,7 @@ fn guest_item(tag: u8, after: u32, b: &mut [u8]) -> usize {
 /// (spec "Neighbour status"), so that the two agree; but a relay that
 /// leaves to turn sleepy shows as sleepy, the role it is turning to; and
 /// what a hold of the button gives, as the core takes it
-/// (spec "Screen and buttons").
+/// (node.md "Screen and buttons").
 fn screen(core: &Role, now: Instant) -> bark_screen::State {
     use bark_proto::status::Battery as Told;
     use bark_proto::Forced;

@@ -788,7 +788,7 @@ and `update: acl 1 start=0xf4000 len=0xc000 write=Disable`.
 
 On battery at or below the low level of spec "Sleepy nodes" a commit,
 and a reboot with a swap asked for, are refused
-(spec "Implementation notes"): the console says `commit refused=BatteryLow battery_mv=...
+(node.md "Implementation notes"): the console says `commit refused=BatteryLow battery_mv=...
 low_mv=3504`, and over its USB cable it is never on battery; the phone
 link answers refused, battery, and the node keeps the image staged, to
 commit once it is on USB or charged. The node reads its battery as the
@@ -1085,7 +1085,7 @@ The node image shows a QR code of the project's page,
 `zond.github.io/bark` (`site/`, published by
 `.github/workflows/pages.yml`), with a small orb web in its centre and
 the web's threads in the margin, and under it the node's ID, or the
-pairing code while a phone pairs (spec "Screen and buttons", roadmap
+pairing code while a phone pairs (node.md "Screen and buttons", roadmap
 D160). `bark-screen/src/qr.rs` draws it from the modules
 `bark-screen/scripts/qr.py generate` wrote, which a host test checks
 against the address encoded again; another host test decodes the drawn
@@ -1110,7 +1110,7 @@ python3 -m venv .venv
 A brief press of the user button (P1.10, `src/button.rs`) shows the node's
 state for 30 s, or until the next press, then the code again; a pairing code
 shows the lines by itself for as long as it shows
-(spec "Screen and buttons"). The state is built
+(node.md "Screen and buttons"). The state is built
 from what its core says after each step (`src/node.rs`, `screen`) by
 `bark-screen`, which is tested on the host. Sixteen characters to a
 line, every line from the left margin. A header says what the node is, as a word or two at the left,
@@ -1178,7 +1178,7 @@ drawn to its end before the next is considered, so none starts while a
 refresh runs. `bark_screen::schedule` decides, tested on the host.
 
 *The buttons.* Held 3 s, the user button
-flips the role (spec "Nodes", "Screen and buttons") at the moment the
+flips the role (spec "Nodes"; node.md "Screen and buttons") at the moment the
 3 s have passed, while still held; once the core has taken it, within
 milliseconds, the lines are drawn at once with the new role. The
 release does nothing. A shorter press, let go before the 3 s, flips the

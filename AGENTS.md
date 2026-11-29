@@ -18,6 +18,7 @@ Run `date` to know the day.
 | `DEVELOPING.md` | the code's layout and how to build it |
 | `docs/protocol.md`, `docs/phone-link.md` | the specification, the radio and the phone link, edited together with the code it describes |
 | `docs/roadmap.md` | the decisions, numbered D1, D2, ..., so that they can be cited and revisited |
+| `docs/node.md` | what a node does that no other device depends on: screen, battery, stored state |
 | `docs/core-interface.md` | the contract between the protocol core and its drivers |
 | `docs/` | design, research and decisions, each dated |
 | `site/manual.html` | the manual for people who use bark; keep it true when what a person sees or does changes |

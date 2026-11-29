@@ -53,7 +53,11 @@ own commit, so that the move can be checked as a move.
    The phone link and the mailbox: done 2026-11-29, 804 lines, 64 links between the
    two files, the paragraphs the same set.
 4. What is not protocol moves to `docs/node.md`; the README's copies become
-   references.
+   references. Begun 2026-11-29: "Screen and buttons" and "Implementation notes" moved
+   whole, the paragraphs the same set; code and documents cite them as `node.md` and
+   the heading, which the citation test checks. Still in the radio's file: the
+   battery's calibration, curve and time left; a relay's GPS schedule; image packing
+   and the install.
 5. `docs/usb.md` is written from the README's sections.
 6. Each thing once: the repetitions and the arguing go, section by section.
 7. The three faults mended; the words with two senses given one.

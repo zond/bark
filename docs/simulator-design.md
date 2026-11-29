@@ -213,7 +213,7 @@ move it. The default, 0, keeps every clock true.
 
 **Restart.** A scripted `restart` powers a node off and on at once. The
 node keeps its ID and position and what its core last asked to keep
-across a reboot (`Action::Store`, spec "Implementation notes"), the
+across a reboot (`Action::Store`, node.md "Implementation notes"), the
 flash, and loses everything else, as a solar relay does after a night.
 Its core is built afresh with a new random seed and that stored state,
 and boots (spec "Channel at boot"), while its neighbours still list it.

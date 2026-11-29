@@ -1,6 +1,7 @@
 //! Every citation of the specification names a heading that exists. The
 //! specification is the files of [`SPECS`], whose headings are unique across
-//! them, so that a citation need not say which file.
+//! them, so that a citation need not say which file. What a node does that
+//! no other device depends on is [`NODE`], cited as `node.md` and the heading.
 //!
 //! The spec cites its own sections by markdown link (`[owner](#owner)`); the
 //! rest of the repository cites them by heading name (`spec "Owner"`, or a
@@ -12,6 +13,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const SPECS: &[&str] = &["docs/protocol.md", "docs/phone-link.md"];
+/// The node's own business: not specification, and cited as `node.md "Heading"`.
+const NODE: &str = "docs/node.md";
 const SKIP_DIRS: &[&str] = &[
     ".git",
     "target",
@@ -63,13 +66,23 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The names cited after each `spec "`, with the list that may follow it.
-fn cited_names(text: &str) -> Vec<String> {
+/// The names cited after each `word "`, with the list that may follow it;
+/// `word` is `spec` or `node.md`, and is no part of a longer word.
+fn cited_names(text: &str, word: &str) -> Vec<String> {
     let lower = text.to_ascii_lowercase();
+    let opening = format!("{word} \"");
     let mut names = Vec::new();
     let mut from = 0;
-    while let Some(i) = lower[from..].find("spec \"") {
-        let mut at = from + i + "spec ".len();
+    while let Some(i) = lower[from..].find(&opening) {
+        let mut at = from + i + word.len() + 1;
+        let alone = !lower[..from + i]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_');
+        if !alone {
+            from = at;
+            continue;
+        }
         loop {
             let rest = &text[at + 1..];
             let Some(end) = rest.find('"') else { break };
@@ -141,6 +154,7 @@ fn numbered_citations(text: &str) -> Vec<String> {
 fn specs() -> Vec<(&'static str, String)> {
     SPECS
         .iter()
+        .chain([&NODE])
         .map(|rel| {
             let name = rel.rsplit('/').next().expect("a file name");
             (name, fs::read_to_string(root().join(rel)).expect("spec"))
@@ -212,9 +226,15 @@ fn spec_links_resolve() {
 /// The citations in `text` that name no heading of the spec.
 fn stale(rel: &str, text: &str, names: &HashSet<String>) -> Vec<String> {
     let mut bad = Vec::new();
-    for name in cited_names(text) {
+    for name in cited_names(text, "spec") {
         if !names.contains(&name) {
             bad.push(format!("{rel}: spec \"{name}\""));
+        }
+    }
+    let node = node_names();
+    for name in cited_names(text, "node.md") {
+        if !node.contains(&name) {
+            bad.push(format!("{rel}: node.md \"{name}\""));
         }
     }
     for (file, anchors) in spec_anchors() {
@@ -235,9 +255,15 @@ fn stale(rel: &str, text: &str, names: &HashSet<String>) -> Vec<String> {
     bad
 }
 
+fn node_names() -> HashSet<String> {
+    let text = fs::read_to_string(root().join(NODE)).expect("the node's file");
+    headings(&text).into_iter().collect()
+}
+
 fn spec_names() -> HashSet<String> {
     specs()
         .iter()
+        .filter(|(name, _)| !NODE.ends_with(name))
         .flat_map(|(_, text)| headings(text))
         .collect()
 }
@@ -255,7 +281,7 @@ fn repository_citations_resolve() {
             .expect("under root")
             .to_string_lossy()
             .to_string();
-        if SPECS.contains(&rel.as_str()) || rel.ends_with("tests/spec_refs.rs") {
+        if SPECS.contains(&rel.as_str()) || rel == NODE || rel.ends_with("tests/spec_refs.rs") {
             continue;
         }
         let Ok(text) = fs::read_to_string(&path) else {
@@ -271,6 +297,7 @@ fn citations_parse() {
     let names = cited_names(
         "as in spec \"Owner\", \"Delivery queue\" and \"Hop count\"; spec \"Nope\" step 6,\n\
          /// (spec \"Delivery\",\n/// \"Bounds\") and \"not cited\"",
+        "spec",
     );
     assert_eq!(
         names,

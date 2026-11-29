@@ -112,7 +112,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// The role a hold of the button gives now, if one would be taken
-    /// (spec "Nodes", "Screen and buttons"): sleepy for a relay that is not
+    /// (spec "Nodes"; node.md "Screen and buttons"): sleepy for a relay that is not
     /// leaving, else relay, but not for a node built only to be sleepy nor
     /// on battery at its low level (roadmap D252).
     pub fn hold(&self) -> Option<Forced> {
