@@ -31,8 +31,7 @@ String notServedLine(NodeInfo n, [AppLocalizations? words]) {
       : w.linkNeedsApp(node);
 }
 
-/// The ATT MTU the node offers and the app asks for (spec "Phone link",
-/// "MTU").
+/// The ATT MTU the node offers and the app asks for (spec "The service").
 const int attMtu = 247;
 
 /// The ATT MTU every connection starts with (Bluetooth Core

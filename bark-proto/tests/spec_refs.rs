@@ -1,4 +1,6 @@
-//! Every citation of `docs/protocol.md` names a heading that exists.
+//! Every citation of the specification names a heading that exists. The
+//! specification is the files of [`SPECS`], whose headings are unique across
+//! them, so that a citation need not say which file.
 //!
 //! The spec cites its own sections by markdown link (`[owner](#owner)`); the
 //! rest of the repository cites them by heading name (`spec "Owner"`, or a
@@ -9,8 +11,16 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SPEC: &str = "docs/protocol.md";
-const SKIP_DIRS: &[&str] = &[".git", "target", "vendor", ".claude", ".notes"];
+const SPECS: &[&str] = &["docs/protocol.md"];
+const SKIP_DIRS: &[&str] = &[
+    ".git",
+    "target",
+    "vendor",
+    ".claude",
+    ".notes",
+    "build",
+    ".dart_tool",
+];
 const SEPARATORS: &[&str] = &[", and ", ", ", " and ", " to ", " or "];
 
 fn root() -> PathBuf {
@@ -44,7 +54,10 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
             if !SKIP_DIRS.contains(&name) {
                 files(&path, out);
             }
-        } else if name.ends_with(".rs") || name.ends_with(".md") || name.ends_with(".toml") {
+        } else if [".rs", ".md", ".toml", ".dart"]
+            .iter()
+            .any(|e| name.ends_with(e))
+        {
             out.push(path);
         }
     }
@@ -60,7 +73,7 @@ fn cited_names(text: &str) -> Vec<String> {
         loop {
             let rest = &text[at + 1..];
             let Some(end) = rest.find('"') else { break };
-            names.push(rest[..end].to_string());
+            names.push(unwrapped(&rest[..end]));
             at += 1 + end + 1;
             match continuation(&text[at..]) {
                 Some(skip) => at += skip,
@@ -70,6 +83,22 @@ fn cited_names(text: &str) -> Vec<String> {
         from = at;
     }
     names
+}
+
+/// A cited name as written, with a line break inside it, and the comment
+/// marker that follows the break, read as one space.
+fn unwrapped(name: &str) -> String {
+    let mut lines = name.lines().map(|l| {
+        let l = l.trim();
+        ["//!", "///", "//", "#"]
+            .iter()
+            .find_map(|m| l.strip_prefix(m))
+            .unwrap_or(l)
+            .trim()
+    });
+    let first = name.lines().next().unwrap_or("").trim_end().to_string();
+    lines.next();
+    lines.fold(first, |all, l| all + " " + l)
 }
 
 /// How far a list of cited names continues to its next quoted name, which
@@ -108,61 +137,96 @@ fn numbered_citations(text: &str) -> Vec<String> {
     found
 }
 
+/// Each file of the specification: its name in `docs/`, and its text.
+fn specs() -> Vec<(&'static str, String)> {
+    SPECS
+        .iter()
+        .map(|rel| {
+            let name = rel.rsplit('/').next().expect("a file name");
+            (name, fs::read_to_string(root().join(rel)).expect("spec"))
+        })
+        .collect()
+}
+
+/// The anchors of each file of the specification, by its name.
+fn spec_anchors() -> Vec<(&'static str, HashSet<String>)> {
+    specs()
+        .iter()
+        .map(|(name, text)| (*name, headings(text).iter().map(|h| anchor(h)).collect()))
+        .collect()
+}
+
 #[test]
 fn spec_headings_are_unique() {
-    let spec = fs::read_to_string(root().join(SPEC)).expect("spec");
     let mut seen = HashSet::new();
-    for h in headings(&spec) {
-        assert!(seen.insert(anchor(&h)), "heading {h:?} is not unique");
+    for (name, text) in specs() {
+        for h in headings(&text) {
+            assert!(
+                seen.insert(anchor(&h)),
+                "{name}: heading {h:?} is not unique"
+            );
+        }
     }
 }
 
 #[test]
 fn spec_links_resolve() {
-    let spec = fs::read_to_string(root().join(SPEC)).expect("spec");
-    let anchors: HashSet<String> = headings(&spec).iter().map(|h| anchor(h)).collect();
-    for (i, _) in spec.match_indices("](#") {
-        let rest = &spec[i + 3..];
-        let target = &rest[..rest.find(')').expect("closed link")];
-        assert!(
-            anchors.contains(target),
-            "{SPEC}: no heading for link #{target}"
-        );
-    }
-    // A section number left in the spec is a datasheet's, or a volume's
-    // of the Bluetooth Core Specification.
-    for (i, _) in spec.match_indices('§') {
-        let before: String = spec[..i]
-            .chars()
-            .rev()
-            .take(40)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        assert!(
-            before.contains("datasheet") || before.contains("Vol "),
-            "{SPEC}: numbered reference after {before:?}"
-        );
+    let anchors = spec_anchors();
+    for (name, spec) in specs() {
+        // A link within the file, and one into another file of the
+        // specification.
+        for (i, _) in spec.match_indices("](") {
+            let rest = &spec[i + 2..];
+            let target = &rest[..rest.find(')').expect("closed link")];
+            let Some((file, heading)) = target.split_once('#') else {
+                continue;
+            };
+            let file = if file.is_empty() { name } else { file };
+            let Some((_, known)) = anchors.iter().find(|(n, _)| *n == file) else {
+                continue;
+            };
+            assert!(
+                known.contains(heading),
+                "{name}: no heading for link {target}"
+            );
+        }
+        // A section number left in the spec is a datasheet's, or a volume's
+        // of the Bluetooth Core Specification.
+        for (i, _) in spec.match_indices('§') {
+            let before: String = spec[..i]
+                .chars()
+                .rev()
+                .take(40)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            assert!(
+                before.contains("datasheet") || before.contains("Vol "),
+                "{name}: numbered reference after {before:?}"
+            );
+        }
     }
 }
 
 /// The citations in `text` that name no heading of the spec.
 fn stale(rel: &str, text: &str, names: &HashSet<String>) -> Vec<String> {
-    let anchors: HashSet<String> = names.iter().map(|h| anchor(h)).collect();
     let mut bad = Vec::new();
     for name in cited_names(text) {
         if !names.contains(&name) {
             bad.push(format!("{rel}: spec \"{name}\""));
         }
     }
-    for (i, _) in text.match_indices("protocol.md#") {
-        let rest = &text[i + "protocol.md#".len()..];
-        let end = rest
-            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
-            .unwrap_or(rest.len());
-        if !anchors.contains(&rest[..end]) {
-            bad.push(format!("{rel}: protocol.md#{}", &rest[..end]));
+    for (file, anchors) in spec_anchors() {
+        let link = format!("{file}#");
+        for (i, _) in text.match_indices(&link) {
+            let rest = &text[i + link.len()..];
+            let end = rest
+                .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+                .unwrap_or(rest.len());
+            if !anchors.contains(&rest[..end]) {
+                bad.push(format!("{rel}: {link}{}", &rest[..end]));
+            }
         }
     }
     for n in numbered_citations(text) {
@@ -172,8 +236,10 @@ fn stale(rel: &str, text: &str, names: &HashSet<String>) -> Vec<String> {
 }
 
 fn spec_names() -> HashSet<String> {
-    let spec = fs::read_to_string(root().join(SPEC)).expect("spec");
-    headings(&spec).into_iter().collect()
+    specs()
+        .iter()
+        .flat_map(|(_, text)| headings(text))
+        .collect()
 }
 
 #[test]
@@ -189,7 +255,7 @@ fn repository_citations_resolve() {
             .expect("under root")
             .to_string_lossy()
             .to_string();
-        if rel == SPEC || rel.ends_with("tests/spec_refs.rs") {
+        if SPECS.contains(&rel.as_str()) || rel.ends_with("tests/spec_refs.rs") {
             continue;
         }
         let Ok(text) = fs::read_to_string(&path) else {
