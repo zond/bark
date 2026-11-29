@@ -100,6 +100,11 @@ pub struct Config {
     /// What the node stored before its last reboot
     /// (spec "Implementation notes"); `None` for a fresh board.
     pub stored: Option<Stored>,
+    /// This boot is a reboot of the node's own, into a new image or after
+    /// a fault or the watchdog, not a power-on or a press of its reset
+    /// button: it begins no burst (spec "Heartbeat"). The driver tells it
+    /// from the reset's cause.
+    pub own_reboot: bool,
     /// Fixed home channel for bench work; the move rule is off while set.
     pub home_override: Option<Channel>,
     /// How long a carried node's fixes must stay within [`CARRY_RADIUS_M`]
@@ -293,18 +298,44 @@ pub const fn heartbeat_lag(config: &Config) -> Duration {
     Duration::from_micros(attempt + backoffs)
 }
 
-/// How far apart a node's heartbeats go in its first rotation (spec
-/// "Heartbeat"): as long as an answer can take, so the next says whether
-/// one came. A backoff, [`heartbeat_lag`] and a heartbeat's airtime:
-/// 200 + 872.8 + 14.4 ms = 1087.2 ms.
-pub const fn burst_gap(config: &Config) -> Duration {
+/// How long a node is deaf for one heartbeat, from listening to listening
+/// (spec "Heartbeat", deaf time): its listen-before-talk check, 3.1 ms,
+/// its airtime, 14.4 ms, and 1.8 ms back to listening, which the
+/// specification rounds to 19 ms.
+pub const HEARTBEAT_DEAF: Duration = Duration::from_millis(19);
+
+/// A burst on a clear band, 13 heartbeats one after another: 247 ms
+/// (spec "Heartbeat", the burst).
+pub const BURST_CLEAR: Duration = HEARTBEAT_DEAF.mul(CHANNELS as u64);
+
+/// When, after the ping it heard, a relay answers (spec "Heartbeat",
+/// answers): from the end of a burst on a clear band, so that the asker
+/// is back on its home channel, to 13 listen-before-talk backoffs later,
+/// the span the 13 heartbeats of a paced burst gave their answers:
+/// 247 ms to 2 847 ms.
+pub const fn answer_window(config: &Config) -> (Duration, Duration) {
+    let spread = config.lbt_backoff_max.mul(CHANNELS as u64);
+    (
+        BURST_CLEAR,
+        Duration::from_micros(BURST_CLEAR.as_micros() + spread.as_micros()),
+    )
+}
+
+/// How long a burst runs after its last heartbeat, until every answer is in
+/// (spec "Heartbeat"): the window's end, an answer's lateness,
+/// [`heartbeat_lag`], and its airtime: 2 847 + 872.8 + 14.4 ms = 3 734.2 ms.
+pub const fn burst_tail(config: &Config) -> Duration {
     let airtime = time_on_air(HEARTBEAT_LEN as u8, crate::radio::MIN_PREAMBLE_SYMBOLS);
     Duration::from_micros(
-        config.lbt_backoff_max.as_micros()
+        answer_window(config).1.as_micros()
             + heartbeat_lag(config).as_micros()
             + airtime.as_micros(),
     )
 }
+
+const _: () = assert!(BURST_CLEAR.as_micros() == 247_000);
+const _: () = assert!(answer_window(&Config::DEFAULT).1.as_micros() == 2_847_000);
+const _: () = assert!(burst_tail(&Config::DEFAULT).as_micros() == 3_734_200);
 
 /// The most wrong hops a search may take by default (spec "Hop count",
 /// roadmap D220). The lowest cap measured that delivers every text today's
@@ -392,6 +423,7 @@ impl Config {
         lbt_backoff_max: Duration::from_millis(200),
         boot_listen: HEARTBEAT_MAX.mul(CHANNELS as u64),
         stored: None,
+        own_reboot: false,
         home_override: None,
         fixed_after: Duration::from_secs(4 * 3600),
         grace: Duration::from_secs(3600),

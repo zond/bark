@@ -151,6 +151,12 @@ abstract class NodeLink {
   /// at once; the neighbour's answer, if one comes, is notified.
   Future<void> ask(List<int> id);
 
+  /// Has the node begin a burst, if it has a place: the relays in reach
+  /// answer within about 4 s, and the node's neighbours and Status's
+  /// counts change as it hears them (spec "Heartbeat", the burst). The
+  /// node answers the write at once.
+  Future<void> ping();
+
   /// The paired phones' alone: the next read of Phones lists the records
   /// from place `slot` on.
   Future<void> setPhonesFrom(int slot);

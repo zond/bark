@@ -117,6 +117,8 @@ impl Bench {
                 format: crate::wire::FORMAT,
                 map_point: false,
                 leaving: false,
+                ping: false,
+                regular: true,
                 id,
                 short: pos.short(),
             }),

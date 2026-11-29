@@ -1475,7 +1475,10 @@ class AppLocalizationsSv extends AppLocalizations {
   String get mapShowMe => 'Visa var jag är';
 
   @override
-  String get mapReadAgain => 'Läs igen';
+  String get mapLookNearby => 'Leta efter noder i närheten';
+
+  @override
+  String get mapLooking => 'Letar efter noder i närheten…';
 
   @override
   String get mapNotConnected =>

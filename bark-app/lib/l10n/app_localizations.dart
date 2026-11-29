@@ -2361,11 +2361,17 @@ abstract class AppLocalizations {
   /// **'Show where I am'**
   String get mapShowMe;
 
-  /// The tooltip of the map's refresh button: read the neighbours again.
+  /// The tooltip of the map's refresh button: the node asks the nodes in reach to answer, and the map shows them.
   ///
   /// In en, this message translates to:
-  /// **'Read again'**
-  String get mapReadAgain;
+  /// **'Look for nearby nodes'**
+  String get mapLookNearby;
+
+  /// The tooltip of the map's refresh button while the node asks the nodes in reach to answer, a few seconds.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for nearby nodes…'**
+  String get mapLooking;
 
   /// No description provided for @mapNotConnected.
   ///

@@ -86,10 +86,27 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
+    /// A burst begins: a question waiting for its channel goes back to its
+    /// mark, to be begun again once the burst has run, so that the answers
+    /// to other nodes' questions go meanwhile (spec "Heartbeat").
+    pub(super) fn ask_after_burst(&mut self) {
+        if let Some((_, false, _)) = self.radio.asking.current {
+            self.radio.asking.current = None;
+        }
+    }
+
     /// When the status job is next ready, if a frame may be due.
     pub(super) fn status_ready_at(&self) -> Option<Instant> {
         let at = self.radio.asking.ready_at;
-        (at != Instant::MAX).then_some(at)
+        if at == Instant::MAX {
+            return None;
+        }
+        // A question begins only once a burst has run; an answer, or a
+        // frame under way, goes (spec "Heartbeat").
+        if self.radio.asking.current.is_none() && !self.neighbours.tells() {
+            return self.after_burst(at);
+        }
+        Some(at)
     }
 
     /// The frame to `to`, telling or asking, as it goes now; `None` if
@@ -121,8 +138,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let (to, tell) = match self.radio.asking.current {
             Some((to, tell, _)) => (to, tell),
             None => {
-                let Some((to, tell)) = self.neighbours.next_status(now) else {
-                    self.radio.asking.ready_at = Instant::MAX;
+                let asks = !self.burst_runs(now);
+                let Some((to, tell)) = self.neighbours.next_status(now, asks) else {
+                    // Questions held for a burst wait for its end.
+                    if asks {
+                        self.radio.asking.ready_at = Instant::MAX;
+                    }
                     return false;
                 };
                 self.radio.asking.current = Some((to, tell, 0));

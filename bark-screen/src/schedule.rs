@@ -18,14 +18,15 @@ pub const LINES_MS: u64 = 30_000;
 
 /// Whether going from `shown` to `now` changes what a person acts on in
 /// the lines: the header, the phone's line (a pairing code is typed while
-/// the phone waits, spec "Pairing"), or the power (a node taken off USB
-/// runs on its cell). The counts, the uptime and the battery's level wait
-/// for the next press.
+/// the phone waits, spec "Pairing"), the power (a node taken off USB
+/// runs on its cell), or what a hold of the button gives. The counts, the
+/// uptime and the battery's level wait for the next press.
 pub fn urgent(shown: &State, now: &State) -> bool {
     role(shown) != role(now)
         || shown.starting != now.starting
         || shown.phone != now.phone
         || (shown.battery == Battery::Usb) != (now.battery == Battery::Usb)
+        || shown.hold != now.hold
 }
 
 /// What the code's line shows of the phone, if anything

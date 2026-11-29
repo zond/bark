@@ -1068,9 +1068,13 @@
   "@mapShowMe": {
     "description": "The tooltip of a button on the map."
   },
-  "mapReadAgain": "Read again",
-  "@mapReadAgain": {
-    "description": "The tooltip of the map's refresh button: read the neighbours again."
+  "mapLookNearby": "Look for nearby nodes",
+  "@mapLookNearby": {
+    "description": "The tooltip of the map's refresh button: the node asks the nodes in reach to answer, and the map shows them."
+  },
+  "mapLooking": "Looking for nearby nodes…",
+  "@mapLooking": {
+    "description": "The tooltip of the map's refresh button while the node asks the nodes in reach to answer, a few seconds."
   },
   "mapNotConnected": "Not connected to a node: connect to see its neighbours.",
   "mapGuest": "Connected as a guest: only the phone paired with this node sees its neighbours.",

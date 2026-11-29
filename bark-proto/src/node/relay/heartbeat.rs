@@ -1,12 +1,12 @@
-//! The heartbeat (spec "Heartbeat"), sent in its kinds ([`Beat`]), and what
-//! a heartbeat heard does to the tables and to a sleepy node's anchor.
+//! The heartbeat (spec "Heartbeat"), sent in its kinds ([`Beat`]): a
+//! relay's slots, a sleepy node's beats, the burst and the answers, and
+//! what a heartbeat heard does to the tables and to a sleepy node's anchor.
 
 use super::anchor::drift;
-use super::boot::random_channel;
 use super::{Job, Node, Stage};
 use crate::event::{Action, AppEvent, Frame, Trace};
 use crate::ids::NodeId;
-use crate::node::{burst_gap, heartbeat_interval, heartbeat_lag, mac};
+use crate::node::{answer_window, burst_tail, heartbeat_interval, heartbeat_lag, mac};
 use crate::radio::{time_on_air, Channel, CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::budget::REPLY_RESERVE;
@@ -17,6 +17,8 @@ use crate::wire::{Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX};
 
 /// The heartbeat job's state.
 pub(super) struct Beacon {
+    /// The role's next heartbeat: a relay's slot or a sleepy node's beat;
+    /// none while a relay's slots wait for its burst (`Marks::slots_wait`).
     next_at: Instant,
     /// Not before this: a listen-before-talk backoff or a budget deferral.
     ready_at: Instant,
@@ -35,10 +37,87 @@ pub(super) struct Beacon {
     reach_left: u16,
     /// A heartbeat owed for a change (`changed`): the home channel then.
     change: Option<Channel>,
-    /// The burst's slots still to go a [`burst_gap`] apart: at boot, or
-    /// after the button turned a sleepy node relay. None while the node is
-    /// sleepy or leaving.
-    burst: u8,
+    ping: Ping,
+}
+
+/// What the node keeps of pings (spec "Heartbeat"): its own burst, and its
+/// answer to another's.
+pub(super) struct Ping {
+    burst: Burst,
+    /// The answer owed to a ping: the asker, the channel it named, and
+    /// when. A relay answers one ping a heartbeat interval at most, and an
+    /// interval is longer than the window the answers are drawn in, so of
+    /// the pings it hears together the first answer due is the one that
+    /// goes; a ping whose answer would come within an interval of the last
+    /// is owed none.
+    answer: Option<(NodeId, Channel, Instant)>,
+    /// Before when it answers no ping: a heartbeat interval after its last
+    /// answer.
+    answer_from: Instant,
+}
+
+/// A burst's course (spec "Heartbeat").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Burst {
+    Idle,
+    /// To begin at `from`, once the node has a place, if the bucket then
+    /// pays for it.
+    Owed {
+        from: Instant,
+        marks: Marks,
+    },
+    /// Its heartbeats go one after another, `left` of them still to go;
+    /// the last handed to the radio began at `sent`.
+    Going {
+        left: u8,
+        sent: Instant,
+        marks: Marks,
+    },
+    /// Its last heartbeat began at `last`; it runs until its answers are
+    /// in, at `ends`.
+    Running {
+        last: Instant,
+        ends: Instant,
+    },
+}
+
+/// What a burst that is owed or goes carries to its last heartbeat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Marks {
+    /// Whether the boot began it: a sleepy node takes no anchor while it
+    /// is owed (spec "Relay choice"), nor while it runs.
+    boot: bool,
+    /// Whether its last heartbeat is the one at the change, as when the
+    /// button turns a sleepy node relay (spec "Heartbeat").
+    says_change: bool,
+    /// Whether a relay with no slots begins them a heartbeat interval
+    /// after its last heartbeat (spec "Heartbeat", first slot).
+    slots_wait: bool,
+}
+
+impl Marks {
+    const NONE: Marks = Marks {
+        boot: false,
+        says_change: false,
+        slots_wait: false,
+    };
+}
+
+impl Burst {
+    fn marks_mut(&mut self) -> Option<&mut Marks> {
+        match self {
+            Burst::Owed { marks, .. } | Burst::Going { marks, .. } => Some(marks),
+            Burst::Idle | Burst::Running { .. } => None,
+        }
+    }
+
+    /// Whether a relay's slots wait for it.
+    fn slots_wait(&self) -> bool {
+        match *self {
+            Burst::Owed { marks, .. } | Burst::Going { marks, .. } => marks.slots_wait,
+            Burst::Idle | Burst::Running { .. } => false,
+        }
+    }
 }
 
 impl Beacon {
@@ -54,7 +133,11 @@ impl Beacon {
             reach_all: None,
             reach_left: 0,
             change: None,
-            burst: 0,
+            ping: Ping {
+                burst: Burst::Idle,
+                answer: None,
+                answer_from: Instant::ZERO,
+            },
         }
     }
 
@@ -73,10 +156,6 @@ impl Beacon {
         self.next_at = self.next_at.min(at);
     }
 
-    pub(super) fn burst(&mut self, burst: u8) {
-        self.burst = burst;
-    }
-
     pub(super) fn moved_from(&mut self, old: Channel) {
         self.announce = Some(old);
     }
@@ -85,14 +164,24 @@ impl Beacon {
         self.current.is_some()
     }
 
+    /// When a sleepy node next sends of its own accord: its beat, or a
+    /// burst owed.
     pub(super) fn due_at(&self) -> Instant {
-        self.next_at.max(self.ready_at)
+        let owed = match self.ping.burst {
+            Burst::Owed { from, .. } => from,
+            _ => Instant::MAX,
+        };
+        self.next_at.min(owed).max(self.ready_at)
     }
 
-    /// The node turned sleepy: no announcement after a move, and its
-    /// anchorless neighbours' channels are taken afresh.
+    /// The node turned sleepy: no announcement after a move, no slots, and
+    /// its anchorless neighbours' channels are taken afresh. An answer
+    /// owed is judged when due, as ever.
     pub(super) fn sleepy(&mut self) {
         self.announce = None;
+        if let Some(m) = self.ping.burst.marks_mut() {
+            m.slots_wait = false;
+        }
         self.reach_all = None;
         self.reach_left = 0;
     }
@@ -105,11 +194,19 @@ impl Beacon {
 /// Which heartbeat the beacon sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Beat {
-    /// The one of its slot: on the rotation's channel, or a sleepy node's
-    /// beat on its home.
+    /// A relay's, in its slot, on the rotation's channel: the only one
+    /// with the regular flag (spec "Heartbeat").
     Slot,
+    /// A sleepy node's beat: on its home with an anchor, else on the
+    /// rotation's channel (spec "Beats").
+    Sleepy,
+    /// One of a burst, with the ping flag (spec "Heartbeat").
+    Burst,
     /// The one after a move, on the old channel (spec "Channel moves").
     Announce,
+    /// A relay's answer to a ping, on the channel it named
+    /// (spec "Heartbeat").
+    PingAnswer(NodeId),
     /// A relay's answer to an anchorless node's beat, on that node's
     /// channel with the long preamble (spec "Sleepy nodes alone").
     Answer(NodeId),
@@ -121,11 +218,12 @@ pub(super) enum Beat {
     Change,
 }
 
-/// How long a heartbeat of `len` bytes heard was on the air. A relay's
-/// answer to an anchorless node also has the long preamble, but cannot be
-/// told from its other heartbeats.
+/// How long a heartbeat of `len` bytes heard was on the air: the long
+/// preamble on an anchorless node's but its burst's. A relay's answer to an
+/// anchorless node also has the long preamble, but cannot be told from its
+/// other heartbeats.
 fn heartbeat_airtime(hb: &Heartbeat, len: usize) -> Duration {
-    let preamble = if hb.anchorless && hb.sleepy {
+    let preamble = if hb.anchorless && hb.sleepy && !hb.ping {
         LONG_PREAMBLE_SYMBOLS
     } else {
         MIN_PREAMBLE_SYMBOLS
@@ -137,53 +235,218 @@ fn channel_bit(c: Channel) -> u16 {
     1 << c.index()
 }
 
+/// The airtime of a burst's 13 heartbeats, which the bucket must hold
+/// above the reply reserve for one to begin (spec "Heartbeat").
+fn burst_airtime() -> Duration {
+    time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).mul(CHANNELS as u64)
+}
+
 impl<const H: usize, const Q: usize> Node<H, Q> {
-    /// Whether the node has slots of its burst to go (spec "Heartbeat").
+    /// Whether a burst is owed, goes or runs (spec "Heartbeat").
+    #[cfg(test)]
     pub(super) fn bursting(&self) -> bool {
-        self.radio.beacon.burst > 0
+        self.radio.beacon.ping.burst != Burst::Idle
     }
 
-    /// The burst, its first slot at `first` (spec "Heartbeat").
-    pub(super) fn burst_from(&mut self, first: Instant) {
-        self.radio.beacon.beat(first, 0);
-        self.radio.beacon.burst = CHANNELS;
+    /// Whether a burst's heartbeats go (spec "Heartbeat").
+    pub(super) fn burst_goes(&self) -> bool {
+        matches!(self.radio.beacon.ping.burst, Burst::Going { .. })
     }
 
-    /// The channel of a sleepy node's beat under way, which would go out
-    /// as a burst's heartbeat once the node is a relay.
-    pub(super) fn beat_under_way(&self) -> Option<Channel> {
-        match self.radio.beacon.current {
-            Some((_, Beat::Slot)) if self.anchored_sleepy() => Some(self.home),
-            Some((c, Beat::Slot)) => Some(c),
+    /// Whether a burst runs: from its first heartbeat until its answers
+    /// are in, [`burst_tail`] after its last (spec "Heartbeat").
+    pub(super) fn burst_runs(&self, now: Instant) -> bool {
+        match self.radio.beacon.ping.burst {
+            Burst::Going { .. } => true,
+            Burst::Running { ends, .. } => now < ends,
+            Burst::Idle | Burst::Owed { .. } => false,
+        }
+    }
+
+    /// Whether the node may make a choice or a move at `now`: end its
+    /// first rotation, choose or check its anchor, or move its home. Not
+    /// while its burst runs, whose answers come to its home channel, which
+    /// it keeps meanwhile, nor, a sleepy node, while the burst its boot
+    /// began is owed, which comes before its first choice (spec
+    /// "Heartbeat", "Relay choice").
+    pub(super) fn chooses(&self, now: Instant) -> bool {
+        !self.boot_burst_owed() && !self.burst_runs(now)
+    }
+
+    /// Whether a sleepy node owes the burst its boot began. It goes at once
+    /// ([`Self::boot_burst_sleepy`]), unless the bucket cannot pay for it,
+    /// which ends it.
+    fn boot_burst_owed(&self) -> bool {
+        self.sleepy()
+            && matches!(
+                self.radio.beacon.ping.burst,
+                Burst::Owed { marks, .. } if marks.boot
+            )
+    }
+
+    /// When work the burst holds back, ready at `at`, may begin: `None`
+    /// while its heartbeats go, whose completions wake the core, else once
+    /// it has run (spec "Heartbeat").
+    pub(super) fn after_burst(&self, at: Instant) -> Option<Instant> {
+        match self.radio.beacon.ping.burst {
+            Burst::Going { .. } => None,
+            Burst::Running { ends, .. } => Some(at.max(ends)),
+            Burst::Idle | Burst::Owed { .. } => Some(at),
+        }
+    }
+
+    /// When a choice or a move due at `at` may be made ([`Self::chooses`]):
+    /// `None` while a sleepy node owes its boot's burst, which is due
+    /// already and whose heartbeats wake the core, else as
+    /// [`Self::after_burst`].
+    pub(super) fn choice_after(&self, at: Instant) -> Option<Instant> {
+        match self.boot_burst_owed() {
+            true => None,
+            false => self.after_burst(at),
+        }
+    }
+
+    /// When the burst has run, while it runs after its last heartbeat.
+    pub(super) fn burst_ends(&self) -> Option<Instant> {
+        match self.radio.beacon.ping.burst {
+            Burst::Running { ends, .. } => Some(ends),
             _ => None,
         }
     }
 
-    /// The button turned the node relay: after the heartbeat at the
-    /// change, the burst a relay sends at boot, so that the relays in
-    /// reach answer (spec "Heartbeat", "Nodes"). `under_way` is a beat it
-    /// had begun, which goes as a heartbeat at the change instead.
-    pub(super) fn burst_after_force(&mut self, now: Instant, under_way: Option<Channel>) {
-        // The heartbeat at the change is under way before the first slot
-        // is due: nothing holds the radio past a heartbeat's lateness, and
-        // a heartbeat under way goes before the next.
-        self.burst_from(now + burst_gap(&self.config));
-        let rotation = random_channel(&mut self.rng);
-        let b = &mut self.radio.beacon;
-        b.rotation = rotation;
-        b.reach_all = None;
-        b.reach_left = 0;
-        if let Some(c) = under_way {
-            b.current = Some((c, Beat::Change));
-            if c == self.home {
-                b.change = None;
+    pub(super) fn burst_over_due(&self, now: Instant) -> bool {
+        self.burst_ends().is_some_and(|t| now >= t)
+    }
+
+    /// The boot, by power-on or the reset button, begins a burst, a
+    /// relay's at its first heartbeat, at `first`; a reboot of the node's
+    /// own begins none (spec "Heartbeat"). A relay's slots follow its burst.
+    pub(super) fn boot_burst(&mut self, first: Instant, now: Instant) {
+        if self.config.own_reboot {
+            return;
+        }
+        self.radio.beacon.ping.burst = Burst::Owed {
+            from: first,
+            marks: Marks {
+                boot: true,
+                slots_wait: !self.sleepy(),
+                ..Marks::NONE
+            },
+        };
+        if self.sleepy() {
+            self.boot_burst_sleepy(now);
+        }
+    }
+
+    /// The node turned sleepy while it boots: a sleepy node's boot burst
+    /// goes at once, and only if it has a place (spec "Heartbeat").
+    pub(super) fn boot_burst_sleepy(&mut self, now: Instant) {
+        let placed = self.motion.placed();
+        let burst = &mut self.radio.beacon.ping.burst;
+        if let Some(m) = burst.marks_mut() {
+            m.slots_wait = false;
+        }
+        if let Burst::Owed { from, .. } = burst {
+            match placed {
+                true => *from = (*from).min(now),
+                false => *burst = Burst::Idle,
             }
         }
     }
 
-    /// Whether the node heartbeats now. A sleepy node waits for an anchor
-    /// or the end of its first rotation, since every answer to it would
-    /// carry the long preamble (spec "Channel at boot").
+    /// The node has its first place and heartbeats from `now`, as at boot:
+    /// a relay's first heartbeat, the boot's burst if it owes one, else its
+    /// first slot (spec "Position", "Heartbeat").
+    pub(super) fn heartbeats_from(&mut self, now: Instant) {
+        match &mut self.radio.beacon.ping.burst {
+            Burst::Owed { from, .. } => *from = now,
+            _ => self.radio.beacon.next_at = now,
+        }
+    }
+
+    /// A burst at once, ending one that runs, if the node has a place,
+    /// which a heartbeat carries (spec "Heartbeat", "Position"). Whether
+    /// the bucket pays for it is asked as its first heartbeat goes. Slots
+    /// that waited for the burst it replaces wait for it.
+    pub(super) fn begin_burst(&mut self, now: Instant) {
+        match self.motion.placed() {
+            true => {
+                let burst = &mut self.radio.beacon.ping.burst;
+                *burst = Burst::Owed {
+                    from: now,
+                    marks: Marks {
+                        slots_wait: burst.slots_wait(),
+                        ..Marks::NONE
+                    },
+                };
+            }
+            false => self.end_burst(now),
+        }
+    }
+
+    /// The button turned a sleepy node relay: its burst's last heartbeat is
+    /// the one at the change, if the burst goes (spec "Heartbeat").
+    pub(super) fn burst_says_change(&mut self) {
+        if let Some(m) = self.radio.beacon.ping.burst.marks_mut() {
+            m.says_change = true;
+        }
+    }
+
+    /// The burst ends, whatever is left of it, and a relay that waited for
+    /// it to begin its slots begins them now, as with no burst. A heartbeat
+    /// of it under way still goes, with the ping flag, but counts for no
+    /// burst.
+    pub(super) fn end_burst(&mut self, now: Instant) {
+        let burst = core::mem::replace(&mut self.radio.beacon.ping.burst, Burst::Idle);
+        if burst.slots_wait() {
+            self.radio.beacon.next_at = now;
+        }
+    }
+
+    /// The app asks who is in reach: a burst at once, unless one runs, the
+    /// node has no place or it flushes to turn sleepy; one owed goes now
+    /// (spec "Heartbeat", "The neighbour map").
+    pub(super) fn scan(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        if self.burst_over_due(now) {
+            self.burst_over(now, emit);
+        }
+        // The turn would choose an anchor and may retune while the
+        // burst's answers come to the home channel.
+        if self.leaving() {
+            return;
+        }
+        match self.radio.beacon.ping.burst {
+            Burst::Going { .. } | Burst::Running { .. } => {}
+            Burst::Owed { ref mut from, .. } if self.motion.placed() => *from = now,
+            Burst::Owed { .. } => {}
+            Burst::Idle => self.begin_burst(now),
+        }
+    }
+
+    /// The burst has run (spec "Heartbeat"), and a sleepy node chooses
+    /// what it held back meanwhile: one in its first rotation takes the
+    /// strongest fixed relay it heard, if any, and with none goes on
+    /// listening for the first; one past it keeps or changes its anchor,
+    /// and follows it to its home (spec "Relay choice").
+    pub(super) fn burst_over(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        self.radio.beacon.ping.burst = Burst::Idle;
+        if !self.sleepy() {
+            return;
+        }
+        let heard = self.neighbours.live(now).any(|(_, n)| n.holds_mail());
+        match self.stage {
+            Stage::Booting if heard => self.finish_boot(now, emit),
+            Stage::Running => {
+                self.reconsider_anchor(now, emit);
+            }
+            Stage::Booting | Stage::Off => {}
+        }
+    }
+
+    /// Whether the node heartbeats in its role now. A sleepy node waits for
+    /// an anchor or the end of its first rotation, since every answer to it
+    /// would carry the long preamble (spec "Channel at boot"); only its
+    /// burst may go before.
     pub(super) fn heartbeats(&self) -> bool {
         // A heartbeat carries only the short position, which a node with
         // no place cannot give (spec "Position").
@@ -197,17 +460,77 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    pub(super) fn heartbeat_ready_at(&self) -> Instant {
+    /// The channel of the burst's heartbeat with `left` to go, itself
+    /// among them: each other channel in turn from the one after home,
+    /// then home (spec "Heartbeat").
+    fn burst_channel(&self, left: u8) -> Channel {
+        let ahead = CHANNELS + 1 - left;
+        Channel::new((self.home.index() + ahead) % CHANNELS).unwrap_or(self.home)
+    }
+
+    /// What the beacon may send, in the order it serves them, each with
+    /// the time it is due. A relay's slot goes first, so that it is no
+    /// later than its lateness allows; a sleepy node's beats are timed by
+    /// nothing, and its burst goes first, its last on the home channel the
+    /// beat that is due. Each heartbeat of a burst is due as soon as the
+    /// one before has gone, and the answers and a change wait for them
+    /// (spec "Heartbeat").
+    fn heartbeat_candidates(&self) -> [Option<(Instant, Channel, Beat)>; 6] {
         let b = &self.radio.beacon;
-        let pending = b.announce.is_some() || b.current.is_some() || b.change.is_some();
-        let due = if pending {
-            b.ready_at
+        let on = self.heartbeats();
+        let beat = if self.sleepy() {
+            Beat::Sleepy
         } else {
-            // A relay's answer may come before its next slot.
-            let answer = self.answer_due().map(|(_, _, at)| at);
-            answer.map_or(b.next_at, |t| t.min(b.next_at))
+            Beat::Slot
         };
-        due.max(b.ready_at)
+        let role = (on && !(b.ping.burst.slots_wait() && beat == Beat::Slot))
+            .then_some((b.next_at, b.rotation, beat));
+        let placed = self.motion.placed() && self.stage != Stage::Off;
+        let burst = match b.ping.burst {
+            Burst::Owed { from, .. } => Some((from, self.burst_channel(CHANNELS))),
+            Burst::Going { left, .. } => Some((Instant::ZERO, self.burst_channel(left))),
+            Burst::Idle | Burst::Running { .. } => None,
+        }
+        .filter(|_| placed)
+        .map(|(at, c)| (at, c, Beat::Burst));
+        let going = matches!(b.ping.burst, Burst::Going { .. });
+        let announce = b
+            .announce
+            .filter(|_| on)
+            .map(|c| (Instant::ZERO, c, Beat::Announce));
+        let change = b
+            .change
+            .filter(|_| on && !going)
+            .map(|c| (Instant::ZERO, c, Beat::Change));
+        let alone = self
+            .answer_due()
+            .filter(|_| on)
+            .map(|(id, c, at)| (at, c, Beat::Answer(id)));
+        // Kept whatever the node is: it is judged when due.
+        let ping_answer = b
+            .ping
+            .answer
+            .map(|(id, c, at)| (at, c, Beat::PingAnswer(id)));
+        if self.sleepy() {
+            [announce, burst, role, change, alone, ping_answer]
+        } else {
+            [announce, role, burst, change, alone, ping_answer]
+        }
+    }
+
+    /// When the beacon next has a heartbeat to send, if it has one.
+    pub(super) fn heartbeat_ready_at(&self) -> Option<Instant> {
+        let b = &self.radio.beacon;
+        if b.current.is_some() {
+            return Some(b.ready_at);
+        }
+        let at = self
+            .heartbeat_candidates()
+            .into_iter()
+            .flatten()
+            .map(|(at, _, _)| at)
+            .min()?;
+        Some(at.max(b.ready_at))
     }
 
     /// The time to a sleepy node's next beat (spec "Beats").
@@ -228,13 +551,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Asked only while the radio is free.
     pub(super) fn beacon_due(&self, now: Instant) -> bool {
-        self.heartbeats()
-            && now >= self.radio.beacon.ready_at
-            && (self.radio.beacon.current.is_some()
-                || self.radio.beacon.announce.is_some()
-                || now >= self.radio.beacon.next_at
-                || self.radio.beacon.change.is_some()
-                || self.answer_due().is_some_and(|(_, _, at)| now >= at))
+        self.heartbeat_ready_at().is_some_and(|t| now >= t)
     }
 
     /// The node's flags or its map point changed: one heartbeat on its home
@@ -253,16 +570,29 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         span.div_ceil(self.config.fade_retry.as_micros().max(1)) as u8
     }
 
-    /// The next answer a relay owes a neighbour that knows no relay: its
-    /// ID, the channel it listens on, and when.
+    /// Whether the node answers: a relay neither carried nor leaving, for
+    /// either cause; a ping from its boot on, an anchorless beat past its
+    /// first rotation (spec "Heartbeat", answers). Nobody anchors to a
+    /// node that holds no mail.
+    fn may_answer(&self) -> bool {
+        !self.sleepy() && !self.motion.carried() && !self.leaving_air()
+    }
+
+    /// The next answer a relay owes a neighbour in anchorless mode: its
+    /// ID, the channel it listens on, and when; none in its first
+    /// rotation (spec "Heartbeat", answers).
     pub(super) fn answer_due(&self) -> Option<(NodeId, Channel, Instant)> {
-        // Nobody anchors to a node that holds no mail. A node in its first
-        // rotation is heard by its burst instead (spec "Heartbeat").
-        if self.sleepy() || self.motion.carried() || self.leaving() || self.booting() {
+        if !self.may_answer() || self.booting() {
             return None;
         }
         self.neighbours
             .answer_due(self.config.fade_retry, self.answers())
+    }
+
+    /// Whether the answer to a ping due now goes: one a heartbeat interval
+    /// at most (spec "Heartbeat", answers).
+    fn answers_ping(&self, now: Instant) -> bool {
+        self.heartbeats() && self.may_answer() && now >= self.radio.beacon.ping.answer_from
     }
 
     /// The heartbeat in progress. Built when sent, so a move during its
@@ -275,51 +605,50 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .unwrap_or((self.radio.beacon.rotation, Beat::Slot));
         let anchored = self.anchored_sleepy();
         let channel = match beat {
-            Beat::Slot if anchored => self.home,
+            Beat::Sleepy if anchored => self.home,
             _ => channel,
         };
-        // A sleepy node without an anchor, and a relay in its burst, whose
-        // neighbour table is new, ask to be answered (spec "Heartbeat").
-        let anchorless = match self.sleep() {
-            Some(s) => s.anchor.is_none(),
-            // An answer or a change is in no burst, and an answer with
-            // the flag would be answered in turn.
-            None => self.bursting() && beat == Beat::Slot,
-        };
-        let asker = match beat {
-            Beat::Answer(id) => self.neighbours.get(id),
-            _ => None,
-        };
+        let sleepy = self.sleepy();
         let hb = Heartbeat {
-            sleepy: self.sleepy(),
-            anchorless,
+            sleepy,
+            // True of every heartbeat, a burst's too, booting or not
+            // (spec "Packet formats").
+            anchorless: sleepy && !anchored,
             carried: self.motion.carried(),
             home: self.home,
             format: crate::wire::FORMAT,
             map_point: self.motion.map_point(),
             leaving: self.leaving_air(),
+            ping: beat == Beat::Burst,
+            regular: beat == Beat::Slot && !sleepy,
             id: self.id,
             short: self.address().short(),
         };
         let reaches_home = self.radio.beacon.reach_all.unwrap_or(0) & channel_bit(self.home) != 0;
         let preamble = match beat {
-            // A sleepy node receives duty-cycled; a relay listens.
-            Beat::Answer(_) if asker.is_some_and(|n| n.sleepy) => LONG_PREAMBLE_SYMBOLS,
-            Beat::Answer(_) => MIN_PREAMBLE_SYMBOLS,
-            Beat::Reach => LONG_PREAMBLE_SYMBOLS,
+            // The asker listens until the answers are in.
+            Beat::Burst | Beat::PingAnswer(_) => MIN_PREAMBLE_SYMBOLS,
+            // A sleepy node receives duty-cycled.
+            Beat::Answer(_) | Beat::Reach => LONG_PREAMBLE_SYMBOLS,
             _ if self.anchorless() => LONG_PREAMBLE_SYMBOLS,
             // An anchorless neighbour listens on its home too.
-            Beat::Slot if anchored && reaches_home => LONG_PREAMBLE_SYMBOLS,
+            Beat::Sleepy if anchored && reaches_home => LONG_PREAMBLE_SYMBOLS,
             _ => MIN_PREAMBLE_SYMBOLS,
         };
         mac::frame(&Packet::Heartbeat(hb), channel, preamble)
     }
 
     /// The heartbeat in progress, with the update's section when it carries
-    /// one (spec "Updates over the mesh").
+    /// one: a relay's regular heartbeats, and a sleepy node's beats but a
+    /// burst's (spec "Updates over the mesh").
     pub(super) fn heartbeat_frame_at(&self, now: Instant) -> Frame {
         let mut f = self.heartbeat_frame();
-        if let Some(section) = self.heartbeat_section(now, f.channel) {
+        let carries = match self.radio.beacon.current {
+            Some((_, Beat::Burst | Beat::PingAnswer(_) | Beat::Answer(_))) => false,
+            Some((_, Beat::Slot)) | None => true,
+            Some(_) => self.sleepy(),
+        };
+        if let Some(section) = self.heartbeat_section(now, f.channel).filter(|_| carries) {
             let at = usize::from(f.len);
             let mut b = [0u8; crate::update::SECTION_LEN];
             crate::wire::encode_section(&section, &mut b);
@@ -329,32 +658,97 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         f
     }
 
+    /// Take the heartbeat that is due, if any (`heartbeat_candidates`). A
+    /// burst begins only if the bucket keeps the reply reserve after its
+    /// heartbeats; an answer to a ping that may not go is given up.
+    fn take_heartbeat(&mut self, now: Instant) -> Option<(Channel, Beat)> {
+        loop {
+            let (_, channel, beat) = self
+                .heartbeat_candidates()
+                .into_iter()
+                .flatten()
+                .find(|&(at, _, _)| at <= now)?;
+            match beat {
+                Beat::Burst => {
+                    if let Burst::Owed { marks, .. } = self.radio.beacon.ping.burst {
+                        let reserve = REPLY_RESERVE + burst_airtime();
+                        if !self
+                            .radio
+                            .budget()
+                            .would_allow_keeping(Duration::ZERO, reserve, now)
+                        {
+                            self.end_burst(now);
+                            continue;
+                        }
+                        self.radio.beacon.ping.burst = Burst::Going {
+                            left: CHANNELS,
+                            sent: now,
+                            marks,
+                        };
+                        self.ask_after_burst();
+                    }
+                }
+                Beat::Change => self.radio.beacon.change = None,
+                Beat::PingAnswer(_) if !self.answers_ping(now) => {
+                    self.radio.beacon.ping.answer = None;
+                    continue;
+                }
+                Beat::Sleepy => {
+                    if self.radio.beacon.reach_all.is_none() {
+                        let all = self.reach_channels(now);
+                        let b = &mut self.radio.beacon;
+                        b.reach_all = Some(all);
+                        b.reach_left = all & !channel_bit(self.home);
+                    }
+                    let left = self.radio.beacon.reach_left;
+                    if let Some(c) = Channel::all().find(|c| left & channel_bit(*c) != 0) {
+                        return Some((c, Beat::Reach));
+                    }
+                }
+                _ => {}
+            }
+            return Some((channel, beat));
+        }
+    }
+
+    /// A node that turns relay has no slots: they follow its burst if one
+    /// is owed or goes (spec "Heartbeat", first slot), a heartbeat interval
+    /// after its last if that has gone, else begin at a random phase of its
+    /// interval, as at boot, so that nodes turned together do not heartbeat
+    /// in step.
+    pub(super) fn begin_slots(&mut self, now: Instant) {
+        let interval = heartbeat_interval(self.id, &self.config);
+        let b = &mut self.radio.beacon;
+        b.quick = 0;
+        match &mut b.ping.burst {
+            Burst::Owed { marks, .. } | Burst::Going { marks, .. } => marks.slots_wait = true,
+            Burst::Running { last, .. } => b.next_at = *last + interval,
+            Burst::Idle => b.next_at = now + self.rng.duration(Duration::ZERO, interval),
+        }
+    }
+
     /// Check the budget before the channel: nothing else transmits between
     /// this check and the transmission, and the bucket only fills meanwhile.
     pub(super) fn start_heartbeat(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
+        if let Some((_, to)) = self.watching(now) {
+            // A sleeping node sends nothing of its own accord while it
+            // watches for its anchor's heartbeat: what is due, a burst or a
+            // change among them, or waits for its channel goes when the
+            // watch has closed, before it is taken, so that nothing taken
+            // is lost (spec "Beats").
+            let b = &mut self.radio.beacon;
+            b.ready_at = b.ready_at.max(to);
+            b.busy_checks = 0;
+            return false;
+        }
         if self.radio.beacon.current.is_none() {
-            if now >= self.radio.beacon.next_at && self.radio.beacon.reach_all.is_none() {
-                let all = self.reach_channels(now);
-                self.radio.beacon.reach_all = Some(all);
-                self.radio.beacon.reach_left = all & !channel_bit(self.home);
-            }
-            let reach =
-                Channel::all().find(|c| self.radio.beacon.reach_left & channel_bit(*c) != 0);
-            self.radio.beacon.current = match (self.radio.beacon.announce, self.answer_due()) {
-                (Some(old), _) => Some((old, Beat::Announce)),
-                _ if now >= self.radio.beacon.next_at => match reach {
-                    Some(c) => Some((c, Beat::Reach)),
-                    None => Some((self.radio.beacon.rotation, Beat::Slot)),
-                },
-                _ if self.radio.beacon.change.is_some() => {
-                    self.radio.beacon.change.take().map(|c| (c, Beat::Change))
-                }
-                (None, Some((id, home, at))) if now >= at => Some((home, Beat::Answer(id))),
-                _ => return false,
+            let Some(next) = self.take_heartbeat(now) else {
+                return false;
             };
-            if let Some((_, Beat::Answer(_))) = self.radio.beacon.current {
-                // Every relay that heard the heartbeat answers it: spread
-                // them so they do not all check the channel at once.
+            self.radio.beacon.current = Some(next);
+            if let (_, Beat::Answer(_)) = next {
+                // Every relay that heard the beat answers it: spread them
+                // so they do not all check the channel at once.
                 let wait = self
                     .rng
                     .duration(Duration::ZERO, self.config.lbt_backoff_max);
@@ -364,18 +758,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         let f = self.heartbeat_frame_at(now);
         let airtime = mac::airtime(&f);
-        let to_relay = match self.radio.beacon.current {
-            Some((_, Beat::Answer(id))) => self.neighbours.get(id).is_some_and(|n| n.relay()),
-            _ => false,
-        };
-        if to_relay
+        let ping_answer = matches!(self.radio.beacon.current, Some((_, Beat::PingAnswer(_))));
+        if ping_answer
             && !self
                 .radio
                 .budget()
                 .would_allow_keeping(airtime, REPLY_RESERVE, now)
         {
-            // An answer to a burst takes on no work: given up, it costs
-            // the asker no more than waiting for a slot (spec "Heartbeat").
+            // An answer takes on no work: given up, it costs the asker no
+            // more than waiting for a slot (spec "Heartbeat").
             self.heartbeat_done(now, false);
             return false;
         }
@@ -412,11 +803,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         emit: &mut dyn FnMut(Action),
     ) {
         let f = self.heartbeat_frame_at(now);
+        let beat = self.radio.beacon.current.map(|(_, b)| b);
         if busy {
             self.radio.beacon.busy_checks += 1;
             if self.radio.beacon.busy_checks >= self.config.lbt_attempts {
                 emit(Action::Trace(Trace::HeartbeatSkipped {
                     channel: f.channel,
+                    regular: beat == Some(Beat::Slot) && !self.sleepy(),
                 }));
                 self.heartbeat_done(now, false);
             } else {
@@ -427,14 +820,19 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             return;
         }
-        match self.radio.beacon.current {
-            Some((_, Beat::Change)) => emit(Action::Trace(Trace::Changed)),
-            Some((_, Beat::Answer(_))) => emit(Action::Trace(Trace::Answer)),
-            Some((_, Beat::Slot)) if self.bursting() => emit(Action::Trace(Trace::Burst)),
+        match beat {
+            Some(Beat::Change) => emit(Action::Trace(Trace::Changed)),
+            Some(Beat::Answer(_) | Beat::PingAnswer(_)) => emit(Action::Trace(Trace::Answer)),
+            Some(Beat::Burst) => emit(Action::Trace(Trace::Burst)),
             _ => {}
         }
         if usize::from(f.len) > HEARTBEAT_LEN {
             self.section_sent(now, f.channel);
+        }
+        if let (Some(Beat::Burst), Burst::Going { sent, .. }) =
+            (beat, &mut self.radio.beacon.ping.burst)
+        {
+            *sent = now;
         }
         self.radio.send(Job::Heartbeat, f, now, emit);
     }
@@ -442,75 +840,129 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// The heartbeat went out, or was skipped (spec "Heartbeat").
     pub(super) fn heartbeat_done(&mut self, now: Instant, sent: bool) {
         self.radio.beacon.busy_checks = 0;
-        let home = self.home;
-        let slot_home = matches!(self.radio.beacon.current, Some((c, Beat::Slot)) if c == home);
-        if sent && slot_home && !self.sleepy() {
-            // Its sleepy nodes listen now (spec "Updates over the mesh").
-            self.slot_heartbeat(now);
-        }
-        match self.radio.beacon.current.take() {
-            Some((channel, Beat::Announce)) => {
+        let Some((channel, beat)) = self.radio.beacon.current.take() else {
+            return;
+        };
+        match beat {
+            Beat::Announce => {
                 // A second move meanwhile has a newer old channel to announce on.
                 if self.radio.beacon.announce == Some(channel) {
                     self.radio.beacon.announce = None;
                 }
-                return;
             }
-            Some((_, Beat::Answer(id))) => {
-                self.neighbours.answer_sent(id, now, self.config.fade_retry);
-                return;
+            Beat::PingAnswer(_) => {
+                self.radio.beacon.ping.answer = None;
+                if sent {
+                    let interval = heartbeat_interval(self.id, &self.config);
+                    self.radio.beacon.ping.answer_from = now + interval;
+                }
             }
-            Some((channel, Beat::Reach)) => {
-                self.radio.beacon.reach_left &= !channel_bit(channel);
-                return;
-            }
-            Some((channel, Beat::Change)) => {
+            Beat::Answer(id) => self.neighbours.answer_sent(id, now, self.config.fade_retry),
+            Beat::Reach => self.radio.beacon.reach_left &= !channel_bit(channel),
+            Beat::Change => {
                 // A sleepy node's heartbeat on its anchor's channel is a
-                // beat to whoever hears it: its window follows.
+                // beat to whoever hears it: its window follows (spec "Beats").
                 if sent && self.anchored_sleepy() && channel == self.home {
                     self.listen.awake_until(now + self.heard.params().awake);
                 }
-                return;
             }
-            _ => {}
-        }
-        // The next beat takes its anchorless neighbours' channels afresh.
-        self.radio.beacon.reach_all = None;
-        if sent && self.anchored_sleepy() {
-            // The window after its beat (spec "Delivery").
-            self.listen.awake_until(now + self.heard.params().awake);
-        }
-        if self.sleepy() && !self.booting() {
-            // Without an anchor, the next channel each beat whether or not
-            // this one went; with one, the rotation is not used.
-            self.radio.beacon.rotation = self.radio.beacon.rotation.next();
-            self.radio.beacon.next_at = now + self.beat_interval();
-        } else {
-            // A channel a slot whether or not the heartbeat went, so that a
-            // neighbour that heard one knows when the next comes to its
-            // channel.
-            let mut next = self.radio.beacon.next_at + self.pass_slot();
-            self.radio.beacon.rotation = self.radio.beacon.rotation.next();
-            while next <= now {
-                next += self.pass_slot();
+            Beat::Burst => self.burst_sent(channel, sent, now),
+            // A relay turned sleepy meanwhile beats by its new schedule.
+            Beat::Slot if !self.sleepy() => {
+                if sent && channel == self.home && !self.burst_runs(now) {
+                    // Its sleepy nodes listen now, but a burst that runs
+                    // begins no run of pieces (spec "Updates over the mesh",
+                    // "Heartbeat").
+                    self.slot_heartbeat(now);
+                }
+                // A channel a slot whether or not the heartbeat went, so
+                // that a neighbour that heard one knows when the next
+                // comes to its channel.
+                let interval = heartbeat_interval(self.id, &self.config);
+                let b = &mut self.radio.beacon;
+                let mut next = b.next_at + interval;
+                b.rotation = b.rotation.next();
+                while next <= now {
+                    next += interval;
+                    b.rotation = b.rotation.next();
+                }
+                b.next_at = next;
+            }
+            // A sleepy node turned relay meanwhile heartbeats by its slots.
+            Beat::Sleepy if self.sleepy() => {
+                // The next beat takes its anchorless neighbours' channels
+                // afresh.
+                self.radio.beacon.reach_all = None;
+                if sent && self.anchored_sleepy() {
+                    // The window after its beat (spec "Delivery").
+                    self.listen.awake_until(now + self.heard.params().awake);
+                }
+                // Without an anchor, the next channel each beat whether or
+                // not this one went; with one, the rotation is not used.
                 self.radio.beacon.rotation = self.radio.beacon.rotation.next();
+                self.radio.beacon.next_at = now + self.beat_interval();
+                // Its own beat stands in for the sweep's readings.
+                self.neighbours.expire(now);
             }
-            self.radio.beacon.next_at = next;
-        }
-        if self.sleepy() {
-            // Its own beat stands in for the sweep's readings.
-            self.neighbours.expire(now);
+            Beat::Slot | Beat::Sleepy => {}
         }
     }
 
-    /// Pass a slot, one fewer of the burst if it is in one, and give the
-    /// time from it to the next (spec "Heartbeat").
-    fn pass_slot(&mut self) -> Duration {
-        self.radio.beacon.burst = self.radio.beacon.burst.saturating_sub(1);
-        if self.radio.beacon.burst > 0 {
-            burst_gap(&self.config)
-        } else {
-            heartbeat_interval(self.id, &self.config)
+    /// A heartbeat of the burst went out, or was skipped. After the last,
+    /// on the home channel, the burst runs until its answers are in, and a
+    /// relay with no slots begins them a heartbeat interval after it. A
+    /// sleepy node's heartbeat on its home is a beat, with its window, and
+    /// stands for a beat that is due (spec "Heartbeat", "Beats").
+    fn burst_sent(&mut self, channel: Channel, sent: bool, now: Instant) {
+        // Of a burst that ended while it went.
+        let Burst::Going {
+            left,
+            sent: began,
+            marks,
+        } = self.radio.beacon.ping.burst
+        else {
+            return;
+        };
+        let left = left - 1;
+        let at = if sent { began } else { now };
+        self.radio.beacon.ping.burst = match left {
+            0 => Burst::Running {
+                last: at,
+                ends: now + burst_tail(&self.config),
+            },
+            _ => Burst::Going {
+                left,
+                sent: began,
+                marks,
+            },
+        };
+        if left == 0 && marks.slots_wait {
+            self.radio.beacon.next_at = at + heartbeat_interval(self.id, &self.config);
+        }
+        if left == 0 && sent && channel == self.home && marks.says_change {
+            self.radio.beacon.change = None;
+        }
+        if sent && channel == self.home && self.anchored_sleepy() {
+            self.listen.awake_until(now + self.heard.params().awake);
+            if self.radio.beacon.next_at <= now {
+                self.radio.beacon.next_at = now + self.beat_interval();
+            }
+        }
+    }
+
+    /// A ping was heard from `id`, which listens on `home`: the answer is
+    /// owed at a random time in the window after it, unless it would come
+    /// within a heartbeat interval of the last answer (spec "Heartbeat",
+    /// answers).
+    fn pinged(&mut self, id: NodeId, home: Channel, now: Instant) {
+        let (from, to) = answer_window(&self.config);
+        let at = now + self.rng.duration(from, to);
+        let p = &mut self.radio.beacon.ping;
+        if at < p.answer_from {
+            return;
+        }
+        if p.answer.is_none_or(|(_, _, t)| at < t) {
+            p.answer = Some((id, home, at));
         }
     }
 
@@ -548,21 +1000,20 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // When it started: a heartbeat's slot is its start, give or take
         // the listen-before-talk.
         let started = now - heartbeat_airtime(&hb, len);
-        // A heartbeat of the anchor heard before the watch opens is in no
-        // slot: it shows the anchor alive and moves nothing
-        // (spec "Relay choice").
-        let off_slot = self.anchor().is_some_and(|a| a.id == hb.id)
-            && self.listen.watching()
-            && self.watch().is_some_and(|(from, _)| started < from);
-        // A relay's burst is in no slot, and its slots start anew
-        // (spec "Heartbeat").
-        let burst = hb.anchorless && !hb.sleepy;
-        if burst {
-            self.neighbours.burst_heard(hb.id);
-        } else if !off_slot {
-            // A change, an answer or an announcement is in no slot either,
-            // but retiming by it does no harm: the next slot heartbeat
-            // heard retimes it again, and a lost one still gives one miss.
+        if hb.regular {
+            self.neighbours.slot_heard(hb.id, self.home, started);
+        } else if hb.ping {
+            if self.listens() {
+                // Its next regular heartbeat times its slots again
+                // (spec "Heartbeat").
+                self.neighbours.burst_heard(hb.id);
+            }
+            if !self.sleepy() {
+                self.pinged(hb.id, hb.home, now);
+            }
+        } else if hb.sleepy {
+            // A sleepy node has no slots: its last beat times the answers
+            // to it and its rotations (spec "Sleepy nodes alone", "Beats").
             self.neighbours.beat_heard(hb.id, self.home, started);
         }
         if let Some(slot) = heard.new_occupant() {
@@ -578,10 +1029,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
         }
         if hb.sleepy {
-            if !self.sleepy() && !hb.anchorless && self.heard.heard(hb.id, hb.home, rssi, now) {
+            // A burst's heartbeat is a beat only on the sender's home
+            // channel (spec "Beats").
+            let beat = !hb.anchorless && (!hb.ping || hb.home == self.home);
+            if !self.sleepy() && beat && self.heard.heard(hb.id, hb.home, rssi, now) {
                 self.deliver_now(hb.id, now);
             }
-            if self.anchor().is_some_and(|a| a.id == hb.id) {
+            if self.anchor().is_some_and(|a| a.id == hb.id) && self.chooses(now) {
                 // Its anchor turned sleepy (`relay/power.rs`).
                 self.reconsider_anchor(now, emit);
             }
@@ -590,13 +1044,16 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if !self.sleepy() && !hb.leaving {
             self.heard_as_relay(hb.id, hb.home);
         }
-        if self.sleepy() && self.booting() {
-            // An anchor ends the first rotation, which chooses a home
-            // for a node that hears none (spec "Channel at boot").
+        if self.sleepy() && self.booting() && !hb.carried && self.chooses(now) {
+            // The first fixed relay ends the first rotation, which chooses
+            // a home for a node that hears none; one that bursts chooses
+            // once the burst has run (spec "Channel at boot", "Relay choice").
             self.finish_boot(now, emit);
         }
-        self.reconsider_anchor(now, emit);
-        if self.anchor().is_some_and(|a| a.id == hb.id) {
+        // Its watch, its misses and its check go by the anchor's regular
+        // heartbeats alone, timed on the channel heard before the node
+        // follows a move (spec "Relay choice").
+        if hb.regular && self.anchor().is_some_and(|a| a.id == hb.id) {
             if let (Some(at), Some((from, to))) = (self.listen.watch_at(), self.watch()) {
                 if started >= from && started < to {
                     let offset = started.as_micros() as i64 - at.as_micros() as i64;
@@ -607,14 +1064,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     }));
                 }
             }
-            if off_slot || burst {
-                self.anchor_alive();
-            } else {
-                self.anchor_heard(started);
-                if self.sleepy() {
-                    self.spread.slot_heard();
-                }
+            self.anchor_heard(started);
+            if self.sleepy() {
+                self.spread.slot_heard();
             }
+        }
+        if self.chooses(now) {
+            self.reconsider_anchor(now, emit);
         }
     }
 
@@ -627,7 +1083,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// The window in which the next heartbeat of `n` is due on this node's
     /// channel, if its slots are known (spec "Heartbeat").
     pub(super) fn slot_window(&self, n: &Neighbour) -> Option<(Instant, Instant)> {
-        if !n.slotted || !n.relay() || n.anchorless {
+        if !n.slotted || !n.relay() {
             return None;
         }
         let interval = heartbeat_interval(n.id, &self.config);

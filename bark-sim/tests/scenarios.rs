@@ -171,8 +171,13 @@ fn capacity_scenario_runs_a_minute_quickly() {
     // roofs, and 20 000 leaves.
     let mut sc = scenario("s4-capacity.toml");
     sc.duration_s = 60.0;
-    // Every node switched on at once, so that the minute holds all of them.
+    // Every node switched on at once, so that the minute holds all of them,
+    // as by a reboot of its own, so that the minute is the boot listen this
+    // measures: switched on by people every node would burst at once, 13
+    // heartbeats each, six times the frames, which the scenario spreads over
+    // half an hour (spec "Heartbeat").
     sc.boot = Default::default();
+    sc.protocol.own_reboot = Some(true);
     let t0 = Wall::now();
     let mut sim = Sim::new(&sc).expect("builds");
     let built = t0.elapsed();

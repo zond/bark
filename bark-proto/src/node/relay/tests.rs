@@ -36,15 +36,18 @@ fn sizes() {
     let spread = core::mem::size_of::<update::Spread>();
     let drain = core::mem::size_of::<crate::drain::Drain>();
     let reading = core::mem::size_of::<gps::Reading>();
+    // Its burst and the answer it owes another's.
+    let ping = core::mem::size_of::<heartbeat::Ping>();
     std::println!(
         "Relay {relay} B, tables {tables} B, kept {kept} B, spread {spread} B, drain {drain} B, \
-         GPS reading {reading} B"
+         GPS reading {reading} B, ping {ping} B"
     );
     assert!(spread <= 2048, "{spread}");
     assert!(drain <= 16, "{drain}");
     assert!(reading <= 8, "{reading}");
+    assert!(ping <= 72, "{ping}");
     assert!(
-        relay <= tables + 1024 + kept + spread + drain + reading,
+        relay <= tables + 1024 + kept + spread + drain + reading + ping,
         "{relay}"
     );
     // It fits the board's RAM: 255 KiB for the application
@@ -110,6 +113,8 @@ fn a_sleepy_node_keeps_no_heard_table() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: other,
         short: config.position.short(),
     };
@@ -169,6 +174,8 @@ fn the_first_frame_heard_is_told_once() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: true,
         id,
         short: config.position.short(),
     };
@@ -367,7 +374,10 @@ fn the_first_choice_ends_without_the_anchor() {
     };
     let mut s = Relay::new(config, 5);
     let at = |ms: u64| Instant::ZERO + Duration::from_millis(ms);
-    on_battery(&mut s);
+    // Past the burst of its boot, at whose end it chooses (spec "Relay choice").
+    let pending = on_battery(&mut s);
+    let mut t = Instant::ZERO;
+    drive_from(&mut s, &mut t, at(5000), pending);
     let anchor = name(77);
     let beat = || {
         let hb = Heartbeat {
@@ -378,6 +388,8 @@ fn the_first_choice_ends_without_the_anchor() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: true,
             id: anchor,
             short: config.position.short(),
         };
@@ -385,25 +397,22 @@ fn the_first_choice_ends_without_the_anchor() {
         let n = Packet::Heartbeat(hb).encode(&mut bytes).unwrap();
         (bytes, n)
     };
-    let hear = |s: &mut Relay, t: Instant| {
-        let (bytes, n) = beat();
-        let ev = Event::Received {
-            channel: Channel::new(4).unwrap(),
-            rssi_dbm: -90,
-            snr_db: 0,
-            bytes: &bytes[..n],
-        };
-        s.handle(ev, t, &mut |_| {});
+    let (bytes, n) = beat();
+    let ev = Event::Received {
+        channel: Channel::new(4).unwrap(),
+        rssi_dbm: -90,
+        snr_db: 0,
+        bytes: &bytes[..n],
     };
-    hear(&mut s, at(1000));
+    let mut pending: Vec<Action> = Vec::new();
+    s.handle(ev, at(6000), &mut |a| pending.push(a));
     assert_eq!(s.anchor().map(|a| a.id), Some(anchor));
     s.neighbours.pin(None);
     s.neighbours.forget(anchor);
     assert!(s.neighbours().all(|n| n.id != anchor));
     // As many events as a minute takes; stuck, it would spend them all
     // at the end of the choice.
-    let mut now = at(2000);
-    let mut pending: Vec<Action> = Vec::new();
+    let mut now = at(6000);
     for _ in 0..10_000 {
         let event = match pending.pop() {
             Some(Action::Lbt(channel)) => Event::LbtDone {
@@ -881,6 +890,56 @@ fn the_application_waits_for_room() {
     assert!(r.accepts_send(ready));
 }
 
+/// A relay neighbour that reboots sleepy and bursts without an anchor is
+/// no way on until its anchorless beat is heard: the application waits as
+/// with no neighbour, and no next hop is counted (spec "Neighbour table").
+#[test]
+fn a_neighbour_s_burst_is_no_way_on() {
+    let hour = Duration::from_secs(3600);
+    let config = Config {
+        boot_listen: Duration::from_secs(1),
+        home_override: Channel::new(3),
+        sweep_interval: hour,
+        heartbeat_min: hour,
+        heartbeat_max: hour,
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 1);
+    let mut now = Instant::ZERO;
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
+    hear_neighbour(&mut r, &mut now, name(77), false);
+    assert!(r.accepts_send(now));
+    let me = r.config.position;
+    let ping = Heartbeat {
+        sleepy: true,
+        anchorless: true,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: true,
+        regular: false,
+        id: name(77),
+        short: Position {
+            lat: me.lat + 10_000,
+            ..me
+        }
+        .short(),
+    };
+    now += Duration::from_secs(1);
+    hear(&mut r, &mut now, &Packet::Heartbeat(ping));
+    assert!(!r.accepts_send(now), "its burst");
+    assert_eq!(r.load(now).candidates, 0);
+    now += Duration::from_secs(1);
+    hear_neighbour(&mut r, &mut now, name(77), true);
+    assert!(r.accepts_send(now), "its anchorless beat");
+    assert_eq!(r.load(now).candidates, 1);
+    now += Duration::from_secs(1);
+    hear(&mut r, &mut now, &Packet::Heartbeat(ping));
+    assert!(r.accepts_send(now), "in anchorless mode, it scans");
+}
+
 /// With the regular room closed by the bucket, a packet that has come two
 /// hops takes hop place 2, then 1; a sleepy node's own, or a third from two
 /// hops out, is refused. A place frees when its frame leaves. With no
@@ -1096,6 +1155,8 @@ fn waiting_entries_keep_arrival_order_through_bans() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: true,
         id: id_of(b),
         short: b.short(),
     };
@@ -1226,6 +1287,8 @@ fn a_message_that_waited_keeps_its_turn() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: true,
             id: id_of(p),
             short: p.short(),
         };
@@ -1359,6 +1422,8 @@ fn the_offer_keeps_the_mark() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: true,
         id: id_of(d_pos),
         short: d_pos.short(),
     };
@@ -1451,6 +1516,8 @@ fn an_answer_to_another_sender_is_not_ours() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: true,
         id: id_of(d_pos),
         short: d_pos.short(),
     };
@@ -1553,7 +1620,8 @@ fn a_neighbour_that_answers_stays_live() {
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
-    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
+    // Past the burst of its boot.
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(20));
     let me = r.config.position;
     let d_pos = Position {
         lat: me.lat + 5_000,
@@ -1588,6 +1656,8 @@ fn a_neighbour_that_answers_stays_live() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: true,
             id: id_of(d_pos),
             short: d_pos.short(),
         }),
@@ -1681,6 +1751,8 @@ fn with_every_neighbour_banned() -> (Relay, Instant, Position) {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: true,
             id: id_of(at),
             short: at.short(),
         };
@@ -2090,6 +2162,8 @@ fn handing_to_the_nearer(text: &[u8]) -> (Relay, Instant, MsgId, Position, Posit
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: true,
             id: id_of(p),
             short: p.short(),
         };
@@ -2139,6 +2213,8 @@ fn hear_neighbour(r: &mut Relay, now: &mut Instant, id: NodeId, alone: bool) {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id,
         short: p.short(),
     };
@@ -2383,7 +2459,8 @@ fn a_return_from_the_node_handed_to_is_taken_without_a_slot() {
 }
 
 /// A node, sleepy or not, that receives a DATA for itself answers it at
-/// once and hands it to its application when the ACK has gone out.
+/// once and hands it to its application when the ACK has gone out; the
+/// ACK takes it meanwhile.
 #[test]
 fn a_message_for_this_node_is_taken_when_its_ack_has_gone_out() {
     use crate::event::AppEvent;
@@ -2435,6 +2512,10 @@ fn a_message_for_this_node_is_taken_when_its_ack_has_gone_out() {
         assert!(
             matches!(pending.as_slice(), [Action::Transmit(f)] if f.channel == d.sender_home),
             "external {external}: the ACK at once: {pending:?}"
+        );
+        assert!(
+            r.taking().any(|m| m == d.msg_id()),
+            "external {external}: taken by the ACK under way"
         );
         let mut got = Vec::new();
         let until = now + Duration::from_millis(200);
@@ -2492,6 +2573,8 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: true,
         id: f,
         short: f_pos.short(),
     });
@@ -2605,6 +2688,8 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: true,
             id: other,
             short: config.position.short(),
         };
@@ -2639,6 +2724,74 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
     let sleepy = hear(true, false);
     assert!(sleepy.1.is_some(), "the sleepy node watches its anchor");
     assert_eq!(sleepy, hear(true, true));
+}
+
+/// A sleeping node sends nothing while it watches for its anchor's
+/// heartbeat: a burst the application begins in the watch, and a change
+/// heartbeat, go once it has closed, and no wakeup is left in the past
+/// meanwhile (spec "Beats").
+#[test]
+fn a_burst_or_a_change_waits_for_the_watch() {
+    let config = Config {
+        boot_listen: Duration::from_secs(1),
+        ..Config::default()
+    };
+    for change in [false, true] {
+        let mut r = Relay::new(config, 6);
+        let mut now = Instant::ZERO;
+        let pending = on_battery(&mut r);
+        drive_from(
+            &mut r,
+            &mut now,
+            Instant::ZERO + Duration::from_secs(5),
+            pending,
+        );
+        let hb = Heartbeat {
+            sleepy: false,
+            anchorless: false,
+            carried: false,
+            home: r.home(),
+            format: crate::wire::FORMAT,
+            map_point: false,
+            leaving: false,
+            ping: false,
+            regular: true,
+            id: name(77),
+            short: config.position.short(),
+        };
+        hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+        assert!(r.anchored_sleepy());
+        let (from, to) = r.watch().expect("it watches its anchor");
+        drive(&mut r, &mut now, from);
+        assert!(now <= from);
+        now = from + Duration::from_millis(1);
+        let mut pending = Vec::new();
+        let mut keep = |a: Action| {
+            if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
+                pending.push(a);
+            }
+        };
+        if change {
+            r.changed();
+            r.handle(Event::Wakeup, now, &mut keep);
+        } else {
+            r.handle(Event::App(AppCommand::Scan), now, &mut keep);
+        }
+        assert!(pending.is_empty(), "change {change}: {pending:?}");
+        let wake = r.next_wakeup().expect("a wakeup");
+        assert!(
+            wake >= to,
+            "change {change}: woken at {wake:?} before {to:?}"
+        );
+        let sent = drive(&mut r, &mut now, to + Duration::from_secs(1));
+        let first = sent.first().expect("it goes once the watch has closed");
+        assert!(first.0 >= to);
+        let ping = match Packet::decode(first.1.payload()) {
+            Ok(Packet::Heartbeat(h)) => h.ping,
+            p => panic!("{p:?}"),
+        };
+        assert_eq!(ping, !change, "the burst, or the change on its home");
+    }
 }
 
 /// Any answer to this relay lifts a demotion (spec "Neighbour table"): a
@@ -2701,6 +2854,8 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: true,
         id: d,
         short: d_pos.short(),
     };
@@ -2768,6 +2923,8 @@ fn a_message_waiting_for_a_ban_goes_to_a_better_newcomer_at_once() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: true,
         id: id_of(at),
         short: at.short(),
     };
@@ -3060,6 +3217,8 @@ fn handing_between_with(
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(p),
             short: p.short(),
         })
@@ -3298,6 +3457,8 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: true,
             id: c,
             short: c_pos.short(),
         };
@@ -3393,6 +3554,8 @@ fn own_refused(lats: &[i32], bans: u8) -> (Relay, Instant, Vec<(Instant, Frame)>
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: true,
             id: id_of(at(k)),
             short: at(k).short(),
         };
@@ -3582,6 +3745,8 @@ fn neighbour_counts_tell_heard_strong_and_proven() {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: true,
             id: id_of(at),
             short: at.short(),
         };
@@ -3766,6 +3931,8 @@ fn returning_to(
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: s,
             short: me.short(),
         };
@@ -3945,6 +4112,8 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: s,
         short: r.config.position.short(),
     };
@@ -4063,6 +4232,8 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
         sweep_interval: hour,
         heartbeat_min: hour,
         heartbeat_max: hour,
+        // No burst, which would hold the hand-over (spec "Heartbeat").
+        own_reboot: true,
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -4347,6 +4518,8 @@ fn with_two_neighbours() -> (Relay, Instant, NodeId, NodeId) {
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: false,
             id: id_of(at),
             short: at.short(),
         };
@@ -4508,6 +4681,84 @@ fn the_application_asks_and_hears_the_answer() {
     assert_eq!(told, [crate::event::AppEvent::Status { from: s, status }]);
 }
 
+/// A question waiting for its channel when a burst begins waits for the
+/// burst to have run, and an answer owed meanwhile goes while the burst's
+/// heartbeats do (spec "Heartbeat", "Neighbour status").
+#[test]
+fn an_answer_goes_in_a_burst_begun_after_an_ask() {
+    use crate::wire::StatusFrame::{Ask, Tell};
+    let (mut r, mut now, a, s) = with_two_neighbours();
+    let mut pending = Vec::new();
+    let ask = AppCommand::Ask { neighbour: s };
+    r.handle(Event::App(ask), now, &mut |x| pending.push(x));
+    let Some(Action::Lbt(channel)) = pending.pop() else {
+        panic!("the ask checks its channel: {pending:?}");
+    };
+    let busy = Event::LbtDone {
+        channel,
+        busy: true,
+        dbm: -60,
+    };
+    r.handle(busy, now, &mut |x| pending.push(x));
+    let mut pending = Vec::new();
+    r.handle(Event::App(AppCommand::Scan), now, &mut |x| pending.push(x));
+    // The burst's first heartbeat, then the question from A.
+    let Some(Action::Lbt(channel)) = pending.pop() else {
+        panic!("the burst checks its channel: {pending:?}");
+    };
+    let clear = Event::LbtDone {
+        channel,
+        busy: false,
+        dbm: -130,
+    };
+    let mut sent = Vec::new();
+    r.handle(clear, now, &mut |x| {
+        if let Action::Transmit(f) = x {
+            sent.push((now, f));
+        }
+    });
+    let [(_, f)] = sent[..] else {
+        panic!("{sent:?}");
+    };
+    now += mac::airtime(&f);
+    let mut pending = Vec::new();
+    r.handle(Event::TxDone, now, &mut |x| pending.push(x));
+    // The second finds its channel busy and backs off.
+    let Some(Action::Lbt(channel)) = pending.pop() else {
+        panic!("the burst goes on: {pending:?}");
+    };
+    let busy = Event::LbtDone {
+        channel,
+        busy: true,
+        dbm: -60,
+    };
+    r.handle(busy, now, &mut |_| {});
+    let me = r.id();
+    sent.extend(hear(
+        &mut r,
+        &mut now,
+        &Packet::Status(Ask { to: me, from: a }),
+    ));
+    let later = now + Duration::from_secs(10);
+    sent.extend(drive(&mut r, &mut now, later));
+    let kinds: Vec<_> = sent
+        .iter()
+        .filter_map(|(_, f)| match Packet::decode(f.payload()) {
+            Ok(Packet::Heartbeat(h)) if h.ping => Some('p'),
+            Ok(Packet::Status(Tell { to, .. })) if to == a => Some('t'),
+            Ok(Packet::Status(Ask { to, .. })) if to == s => Some('a'),
+            _ => None,
+        })
+        .collect();
+    let at = |k: char| kinds.iter().position(|&c| c == k);
+    let pings = kinds.iter().filter(|&&c| c == 'p').count();
+    assert_eq!(pings, usize::from(crate::radio::CHANNELS), "{kinds:?}");
+    let last = kinds.iter().rposition(|&c| c == 'p').unwrap();
+    let told = at('t').expect("the answer goes");
+    assert!(told < last, "the answer before the last ping: {kinds:?}");
+    assert!(at('a').expect("the question goes") > last, "{kinds:?}");
+}
+
 /// An ask whose channel is busy at every check is given up, and says so,
 /// so a bench can tell a give-up from a frame lost on the air
 /// (spec "Neighbour status").
@@ -4613,6 +4864,8 @@ fn first_hop_among(
             format: crate::wire::FORMAT,
             map_point: false,
             leaving,
+            ping: false,
+            regular: true,
             id: id_of(at(k)),
             short: at(k).short(),
         };
@@ -4760,6 +5013,8 @@ fn first_hand_over_from(
             format: crate::wire::FORMAT,
             map_point: false,
             leaving: false,
+            ping: false,
+            regular: true,
             id: id_of(at(k)),
             short: at(k).short(),
         };
@@ -4921,12 +5176,11 @@ fn the_default_wrong_hop_cap() {
 
 mod queue;
 
-/// The heartbeats in `sent`: when, and whether each has the anchorless
-/// flag.
-fn heartbeats_in(sent: &[(Instant, Frame)]) -> Vec<(Instant, bool)> {
+/// The heartbeats in `sent`.
+fn heartbeats_in(sent: &[(Instant, Frame)]) -> Vec<(Instant, Frame, Heartbeat)> {
     sent.iter()
         .filter_map(|(t, f)| match Packet::decode(&f.bytes[..f.len as usize]) {
-            Ok(Packet::Heartbeat(hb)) => Some((*t, hb.anchorless)),
+            Ok(Packet::Heartbeat(hb)) => Some((*t, *f, hb)),
             _ => None,
         })
         .collect()
@@ -4952,90 +5206,89 @@ fn forced_alone(seed: u64, now: &mut Instant) -> (Relay, Vec<Action>) {
     (r, pending)
 }
 
-/// The heartbeat at the change goes before the burst's first slot even
-/// when the bucket holds both back past that slot (spec "Heartbeat").
+/// The button turns a sleepy node relay: its burst goes at once, one
+/// heartbeat a channel from the one after home round to home, and its
+/// last says the change, so no heartbeat at the change goes besides; its
+/// slots begin a heartbeat interval after it (spec "Heartbeat"). With the
+/// bucket short of the burst and the reply reserve none begins, and the
+/// heartbeat at the change goes, after its first slot, at once.
 #[test]
-fn the_change_goes_before_the_burst() {
-    let mut now = Instant::ZERO;
-    let mut r = Relay::new(Config::default(), 7);
-    let pending = on_battery(&mut r);
-    drive_from(
-        &mut r,
-        &mut now,
-        Instant::ZERO + Duration::from_secs(1000),
-        pending,
-    );
-    now = Instant::ZERO + Duration::from_secs(1000);
-    // Spent 150 ms past empty: nothing goes for 1.5 s, past the first
-    // slot.
-    let spend = r.radio.budget().available(now) + Duration::from_millis(150);
-    r.radio.budget_mut().record(spend, now);
-    let mut pending = Vec::new();
-    r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| {
-        pending.push(a)
-    });
-    let until = now + Duration::from_secs(60);
-    let sent = drive_from(&mut r, &mut now, until, pending);
-    let hbs = heartbeats_in(&sent);
-    let gap = crate::node::burst_gap(&r.config);
-    assert!(
-        hbs[0].0 > Instant::ZERO + Duration::from_secs(1000) + gap,
-        "{hbs:?}"
-    );
-    assert!(!hbs[0].1, "the change first: {hbs:?}");
-    assert_eq!(
-        hbs.iter().filter(|h| h.1).count(),
-        crate::radio::CHANNELS as usize
-    );
+fn the_burst_says_the_turn_to_relay() {
+    use crate::tables::budget::REPLY_RESERVE;
+    for short in [false, true] {
+        let mut now = Instant::ZERO;
+        let mut r = Relay::new(Config::default(), 7);
+        let pending = on_battery(&mut r);
+        drive_from(
+            &mut r,
+            &mut now,
+            Instant::ZERO + Duration::from_secs(1000),
+            pending,
+        );
+        now = Instant::ZERO + Duration::from_secs(1000);
+        if short {
+            let spend = r.radio.budget().available(now) - REPLY_RESERVE;
+            r.radio.budget_mut().record(spend, now);
+        }
+        let turned = now;
+        let mut pending = Vec::new();
+        r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| {
+            pending.push(a)
+        });
+        let interval = crate::node::heartbeat_interval(r.id, &r.config);
+        let until = turned + interval + Duration::from_secs(5);
+        let sent = drive_from(&mut r, &mut now, until, pending);
+        let hbs = heartbeats_in(&sent);
+        assert!(hbs.iter().all(|(_, _, hb)| !hb.sleepy), "{hbs:?}");
+        let pings: Vec<_> = hbs.iter().filter(|(_, _, hb)| hb.ping).collect();
+        let changes = hbs
+            .iter()
+            .filter(|(t, _, hb)| !hb.ping && !hb.regular && *t < turned + interval)
+            .count();
+        let first_slot = hbs.iter().find(|(_, _, hb)| hb.regular).unwrap();
+        if short {
+            assert!(pings.is_empty(), "short {short}: {hbs:?}");
+            assert_eq!(changes, 1);
+            assert!(
+                hbs[0].2.regular,
+                "its first heartbeat is its first slot: {hbs:?}"
+            );
+            continue;
+        }
+        assert_eq!(pings.len(), usize::from(crate::radio::CHANNELS));
+        assert_eq!(changes, 0, "{hbs:?}");
+        for (k, (_, f, _)) in pings.iter().enumerate() {
+            let want = (r.home.index() + 1 + k as u8) % crate::radio::CHANNELS;
+            assert_eq!(f.channel.index(), want, "{k}");
+            assert_eq!(f.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
+            assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN);
+        }
+        let last = pings.last().unwrap().0;
+        assert!(last - turned < Duration::from_millis(300), "{hbs:?}");
+        assert!(first_slot.0 >= last + interval, "{hbs:?}");
+        assert!(first_slot.0 < last + interval + Duration::from_secs(1));
+    }
 }
 
-/// A node that begins its flush to turn sleepy ends its burst then, not
-/// at the turn: a flush held by the bucket sends no heartbeat of the burst
-/// (spec "Heartbeat", "Sleepy nodes").
+/// A node that begins its flush to turn sleepy ends its burst then: of a
+/// burst the button began, a hold at once after it sends only the
+/// heartbeat under way (spec "Heartbeat", "Sleepy nodes").
 #[test]
 fn a_flush_ends_the_burst_at_its_start() {
-    use crate::ids::MsgId;
-    use crate::tables::delivery::Queued;
     let mut now = Instant::ZERO;
-    let (mut r, pending) = forced_alone(9, &mut now);
-    let gap = crate::node::burst_gap(&r.config);
-    let until = now + gap.mul(3);
-    drive_from(&mut r, &mut now, until, pending);
-    // A sleepy node it holds a message for, heard.
-    let node = NodeId([7; 6]);
-    let me = r.config.position;
-    let hb = Heartbeat {
-        sleepy: true,
-        anchorless: false,
-        carried: false,
-        home: r.home,
-        format: crate::wire::FORMAT,
-        map_point: false,
-        leaving: false,
-        id: node,
-        short: me.short(),
-    };
-    hear(&mut r, &mut now, &Packet::Heartbeat(hb));
-    let id = MsgId::of(me, node, b"held");
-    let mut record = crate::tables::records::Record::new(id, None, (0, 0), now);
-    record.set_arrived();
-    let at = r.record_place().unwrap();
-    r.records.put(at, record);
-    r.delivery
-        .push(Queued::new(id, me, node, b"held", now).unwrap());
-    // Room for heartbeats, not for the flush and the reply reserve.
-    let spend = r.radio.budget().available(now) - Duration::from_millis(300);
-    r.radio.budget_mut().record(spend, now);
-    let mut pending = Vec::new();
+    let (mut r, mut pending) = forced_alone(9, &mut now);
     r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| {
         pending.push(a)
     });
-    assert!(r.leaving());
-    let left = now;
-    let sent = drive_from(&mut r, &mut now, left + Duration::from_secs(5), pending);
-    assert!(r.leaving(), "the flush is held");
-    let hbs = heartbeats_in(&sent);
-    assert!(!hbs.is_empty() && hbs.iter().all(|h| !h.1), "{hbs:?}");
+    assert!(r.forced() == Some(Forced::Sleepy) && !r.bursting());
+    let until = now + Duration::from_secs(5);
+    let sent = drive_from(&mut r, &mut now, until, pending);
+    let pings = heartbeats_in(&sent)
+        .iter()
+        .filter(|(_, _, hb)| hb.ping)
+        .count();
+    assert!(pings <= 1, "{pings}");
+    assert!(r.next_wakeup().is_none_or(|t| t > now));
 }
 
 /// A relay turned relay on battery by the button, past its first
@@ -5045,7 +5298,7 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
     use crate::ids::MsgId;
     use crate::tables::delivery::Queued;
     let (mut r, pending) = forced_alone(seed, now);
-    let until = *now + crate::node::burst_gap(&r.config).mul(20);
+    let until = *now + Duration::from_secs(20);
     drive_from(&mut r, now, until, pending);
     let node = NodeId([7; 6]);
     let me = r.config.position;
@@ -5057,6 +5310,8 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
         format: crate::wire::FORMAT,
         map_point: false,
         leaving: false,
+        ping: false,
+        regular: false,
         id: node,
         short: me.short(),
     };
@@ -5082,15 +5337,35 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
     (r, id)
 }
 
+/// The app begins no burst while a relay flushes to turn sleepy, though
+/// the bucket would pay for one: the turn's choice of anchor could retune
+/// while its answers came (spec "Heartbeat").
+#[test]
+fn the_app_begins_no_burst_during_a_flush() {
+    let mut now = Instant::ZERO;
+    let (mut r, _) = leaving_with_mail(23, &mut now);
+    *r.radio.budget_mut() = crate::tables::budget::Budget::new();
+    let mut pending = Vec::new();
+    r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
+    assert!(r.leaving() && !r.bursting());
+    let until = now + Duration::from_secs(5);
+    let sent = drive_from(&mut r, &mut now, until, pending);
+    let hbs = heartbeats_in(&sent);
+    assert!(hbs.iter().all(|(_, _, hb)| !hb.ping), "{hbs:?}");
+}
+
 /// A hold on a relay that leaves to turn sleepy ends the leave at once
 /// (spec "Nodes"; roadmap D252): a relay forced so, it keeps the message
-/// it had not handed on, its next heartbeat no longer says it leaves, and
-/// it bursts as a sleepy node the button turns relay does; no wakeup of
-/// the flush stays behind. Another hold leaves again.
+/// it had not handed on, and its burst, which no longer says it leaves,
+/// goes at once, with no heartbeat at the change; its slots go on as they
+/// went; no wakeup of the flush stays behind. Another hold leaves again.
 #[test]
 fn a_hold_ends_a_leave() {
     let mut now = Instant::ZERO;
     let (mut r, id) = leaving_with_mail(13, &mut now);
+    // Room for the burst.
+    *r.radio.budget_mut() = crate::tables::budget::Budget::new();
+    let slot = r.radio.beacon.due_at();
     let mut pending = Vec::new();
     let mut traces = Vec::new();
     r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| match a {
@@ -5102,28 +5377,23 @@ fn a_hold_ends_a_leave() {
     assert!(r.bursting());
     assert_eq!(traces, [Trace::Forced { sleepy: false }]);
     assert!(r.delivery.iter().any(|q| q.msg_id == id), "kept");
+    assert_eq!(r.radio.beacon.due_at(), slot, "its slots go on");
     let turned = now;
-    let gap = crate::node::burst_gap(&r.config);
-    let sent = drive_from(&mut r, &mut now, turned + gap.mul(14), pending);
+    let sent = drive_from(&mut r, &mut now, turned + Duration::from_secs(8), pending);
     assert!(
         r.next_wakeup().is_none_or(|t| t > now),
         "no wakeup stays due"
     );
-    let hbs: Vec<(Instant, Heartbeat)> = sent
-        .iter()
-        .filter_map(|(t, f)| match Packet::decode(&f.bytes[..f.len as usize]) {
-            Ok(Packet::Heartbeat(hb)) => Some((*t, hb)),
-            _ => None,
-        })
-        .collect();
-    assert!(hbs.iter().all(|(_, hb)| !hb.leaving), "{hbs:?}");
-    assert!(
-        !hbs[0].1.anchorless && hbs[0].0 < turned + gap,
-        "the change first: {hbs:?}"
-    );
+    let hbs = heartbeats_in(&sent);
+    assert!(hbs.iter().all(|(_, _, hb)| !hb.leaving), "{hbs:?}");
+    assert!(hbs[0].2.ping && hbs[0].0 < turned + Duration::from_secs(1));
     assert_eq!(
-        hbs.iter().filter(|(_, hb)| hb.anchorless).count(),
+        hbs.iter().filter(|(_, _, hb)| hb.ping).count(),
         crate::radio::CHANNELS as usize
+    );
+    assert!(
+        hbs.iter().all(|(_, _, hb)| hb.ping || hb.regular),
+        "no heartbeat at the change: {hbs:?}"
     );
     // The relay it is now does not turn sleepy when the flush's end comes.
     let flush = r.config.delivery_ttl;
@@ -5140,8 +5410,8 @@ fn a_hold_ends_a_leave() {
 
 /// A hold ends a leave the battery did not begin, as one the button
 /// began: a fixed relay whose grace on battery ended; but one whose
-/// battery is low stays leaving, as a flip to relay is not taken then
-/// (spec "Nodes").
+/// battery is low stays leaving, as a flip to relay is not taken then,
+/// and the screen offers none (spec "Nodes", "Screen and buttons").
 #[test]
 fn a_hold_ends_a_leave_but_a_low_battery_s() {
     use crate::node::BatteryLevels;
@@ -5161,51 +5431,213 @@ fn a_hold_ends_a_leave_but_a_low_battery_s() {
             assert!(r.battery.low());
         }
         assert!(r.leaving());
+        assert_eq!(r.hold(), (!low).then_some(Forced::Relay), "low {low}");
         r.handle(Event::App(AppCommand::ForceRole), now, &mut |_| {});
         assert_eq!(r.leaving(), low, "low {low}");
         assert_eq!(r.forced(), (!low).then_some(Forced::Relay), "low {low}");
     }
 }
 
-/// An answer to a relay's burst is given up, not held, when the bucket
-/// would not keep the reply reserve after it (spec "Heartbeat").
+/// A ping heard by a relay past its first rotation, from the end of its
+/// heartbeat.
+fn ping_heard(seed: u64, asker: NodeId, at_s: u64) -> (Relay, Instant, Vec<Action>) {
+    let mut r = Relay::new(Config::default(), seed);
+    let mut now = Instant::ZERO;
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(at_s));
+    now = Instant::ZERO + Duration::from_secs(at_s);
+    assert!(!r.booting());
+    let pending = ping(&mut r, asker, now);
+    (r, now, pending)
+}
+
+/// `r` hears a ping of `asker` at `now`, which names channel 0 as its
+/// home.
+fn ping(r: &mut Relay, asker: NodeId, now: Instant) -> Vec<Action> {
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: false,
+        home: Channel::new(0).unwrap(),
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: true,
+        regular: false,
+        id: asker,
+        short: r.config.position.short(),
+    };
+    let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+    let event = Event::Received {
+        channel: r.home,
+        rssi_dbm: -80,
+        snr_db: 10,
+        bytes: &f.bytes[..f.len as usize],
+    };
+    let mut pending = Vec::new();
+    r.handle(event, now, &mut |a| pending.push(a));
+    pending
+}
+
+/// A relay answers a ping on the channel it names, with the ordinary
+/// preamble and no section, at a random time from 247 ms to 2 847 ms after
+/// it, and within 3 734.2 ms (spec "Heartbeat", answers); not when the
+/// bucket would not keep the reply reserve after it.
 #[test]
-fn an_answer_to_a_burst_keeps_the_reply_reserve() {
+fn an_answer_to_a_ping_keeps_the_reply_reserve() {
     use crate::tables::budget::REPLY_RESERVE;
-    for low in [false, true] {
-        let mut r = Relay::new(Config::default(), 11);
-        let mut now = Instant::ZERO;
-        drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(400));
-        now = Instant::ZERO + Duration::from_secs(400);
-        assert!(!r.booting());
-        if low {
-            let spend = r.radio.budget().available(now) - REPLY_RESERVE;
+    let tail = crate::node::burst_tail(&Config::default());
+    let (from, to) = crate::node::answer_window(&Config::default());
+    let mut seen = Vec::new();
+    for seed in 0..40 {
+        let low = seed % 4 == 3;
+        let (mut r, heard, pending) = if low {
+            let mut r = Relay::new(Config::default(), seed);
+            let mut now = Instant::ZERO;
+            drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(400));
+            now = Instant::ZERO + Duration::from_secs(400);
+            // Short of the reserve through the answer's window, as the
+            // bucket refills a tenth of the time.
+            let short = Duration::from_millis(400);
+            let spend = r.radio.budget().available(now) - REPLY_RESERVE + short;
             r.radio.budget_mut().record(spend, now);
+            let pending = ping(&mut r, name(5), now);
+            (r, now, pending)
+        } else {
+            ping_heard(seed, name(5), 400)
+        };
+        let mut now = heard;
+        let sent = drive_from(&mut r, &mut now, heard + Duration::from_secs(4), pending);
+        let answers: Vec<_> = heartbeats_in(&sent)
+            .into_iter()
+            .filter(|(_, f, hb)| !hb.regular && f.channel.index() == 0)
+            .collect();
+        if low {
+            assert!(answers.is_empty(), "seed {seed}");
+            continue;
         }
-        let me = r.config.position;
-        let hb = Heartbeat {
-            sleepy: false,
-            anchorless: true,
-            carried: false,
-            home: r.home,
-            format: crate::wire::FORMAT,
-            map_point: false,
-            leaving: false,
-            id: name(5),
-            short: me.short(),
+        assert_eq!(answers.len(), 1, "seed {seed}");
+        let (t, f, hb) = answers[0];
+        assert!(!hb.ping && !hb.anchorless);
+        assert_eq!(f.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
+        assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN);
+        let after = t.since(heard);
+        assert!(after >= from && after < tail, "seed {seed}: {after:?}");
+        seen.push(after);
+        assert!(r.next_wakeup().is_none_or(|w| w > now));
+    }
+    // Spread over the window, not bunched at its start.
+    assert!(seen.iter().any(|&a| a > to.div(2)), "{seen:?}");
+    assert!(seen.iter().any(|&a| a < to.div(2)), "{seen:?}");
+}
+
+/// A relay answers one ping a heartbeat interval at most, whoever asks
+/// (spec "Heartbeat", answers), one in its first rotation too; a sleepy
+/// node, a carried relay and one that leaves answer none.
+#[test]
+fn a_relay_answers_one_ping_an_interval() {
+    let (mut r, mut now, mut pending) = ping_heard(21, name(5), 400);
+    let interval = crate::node::heartbeat_interval(r.id, &r.config);
+    let mut answers = 0;
+    for k in 1..5u64 {
+        let at = now + Duration::from_millis(500);
+        let traces = drive_traces(&mut r, &mut now, at, core::mem::take(&mut pending));
+        answers += traces.iter().filter(|t| **t == Trace::Answer).count();
+        if k < 4 {
+            pending = ping(&mut r, name(5 + k as u32), now);
+        }
+    }
+    let until = now + Duration::from_secs(4);
+    let traces = drive_traces(&mut r, &mut now, until, pending);
+    answers += traces.iter().filter(|t| **t == Trace::Answer).count();
+    assert_eq!(answers, 1);
+    // An interval on, it answers again.
+    let at = Instant::ZERO + Duration::from_secs(400) + interval + Duration::from_secs(1);
+    drive(&mut r, &mut now, at);
+    let pending = ping(&mut r, name(9), now);
+    let traces = drive_traces(&mut r, &mut now, at + Duration::from_secs(4), pending);
+    assert_eq!(traces.iter().filter(|t| **t == Trace::Answer).count(), 1);
+
+    let mut booting = Relay::new(Config::default(), 22);
+    let mut now = Instant::ZERO;
+    drive(
+        &mut booting,
+        &mut now,
+        Instant::ZERO + Duration::from_secs(60),
+    );
+    assert!(booting.booting());
+    let pending = ping(&mut booting, name(5), now);
+    let until = now + Duration::from_secs(4);
+    let traces = drive_traces(&mut booting, &mut now, until, pending);
+    assert_eq!(
+        traces.iter().filter(|t| **t == Trace::Answer).count(),
+        1,
+        "first rotation"
+    );
+}
+
+/// A relay that leaves answers no ping, whether it drains to reboot into a
+/// new image or flushes to turn sleepy (spec "Heartbeat", answers: neither
+/// carried nor leaving).
+#[test]
+fn a_leaving_relay_answers_no_ping() {
+    use crate::tables::budget::REPLY_RESERVE;
+    let (mut r, mut now, _) = ping_heard(23, name(5), 400);
+    r.handle(Event::App(AppCommand::Drain(true)), now, &mut |_| {});
+    assert!(r.leaving_air());
+    let pending = ping(&mut r, name(6), now);
+    let until = now + Duration::from_secs(4);
+    let traces = drive_traces(&mut r, &mut now, until, pending);
+    assert!(!traces.contains(&Trace::Answer), "draining");
+
+    let mut now = Instant::ZERO;
+    let (mut r, _) = leaving_with_mail(19, &mut now);
+    // Room for an answer, none for the flush's long frame.
+    let room = REPLY_RESERVE + Duration::from_millis(100);
+    let spend = r.radio.budget().available(now) - room;
+    r.radio.budget_mut().record(spend, now);
+    let pending = ping(&mut r, name(6), now);
+    let until = now + Duration::from_secs(4);
+    let traces = drive_traces(&mut r, &mut now, until, pending);
+    assert!(r.leaving(), "still flushing");
+    assert!(!traces.contains(&Trace::Answer), "flushing");
+}
+
+/// Of the pings a relay hears after an answer, one whose answer would come
+/// within a heartbeat interval of it is owed none, and does not keep a
+/// ping heard while it waits, whose answer comes after the interval, from
+/// its answer (spec "Heartbeat", answers: one a heartbeat interval at
+/// most, the conditions judged when the answer is sent). Over seeds, as
+/// the first waits past the second's arrival only a share of the time.
+#[test]
+fn a_ping_answered_too_soon_keeps_no_later_one_from_its_answer() {
+    let (_, to) = crate::node::answer_window(&Config::default());
+    for seed in 0..40 {
+        let (mut r, mut now, pending) = ping_heard(25 + seed, name(5), 400);
+        let interval = crate::node::heartbeat_interval(r.id, &r.config);
+        let answered = std::cell::RefCell::new(Vec::new());
+        let mut note = |t: Instant, a: Action| {
+            if a == Action::Trace(Trace::Answer) {
+                answered.borrow_mut().push(t);
+            }
         };
-        let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
-        let event = Event::Received {
-            channel: r.home,
-            rssi_dbm: -80,
-            snr_db: 10,
-            bytes: &f.bytes[..f.len as usize],
-        };
-        let mut pending = Vec::new();
-        r.handle(event, now, &mut |a| pending.push(a));
-        let until = now + Duration::from_secs(60);
-        let traces = drive_traces(&mut r, &mut now, until, pending);
-        let answers = traces.iter().filter(|t| **t == Trace::Answer).count();
-        assert_eq!(answers, usize::from(!low), "low {low}");
+        let until = now + Duration::from_secs(4);
+        drive_all(&mut r, &mut now, until, pending, &mut note);
+        let ends = answered.borrow()[0] + interval;
+        // Every answer to the first ping falls in the interval; every
+        // answer to the second, 247 ms after it at the earliest, after it.
+        let early = ends - to - Duration::from_millis(1);
+        let late = ends - Duration::from_millis(200);
+        drive(&mut r, &mut now, early);
+        now = early;
+        let pending = ping(&mut r, name(6), now);
+        drive_all(&mut r, &mut now, late, pending, &mut note);
+        now = late;
+        let pending = ping(&mut r, name(7), now);
+        let until = late + Duration::from_secs(4);
+        drive_all(&mut r, &mut now, until, pending, &mut note);
+        let answered = answered.borrow();
+        assert_eq!(answered.len(), 2, "seed {seed}: {answered:?}");
+        assert!(answered[1] >= ends, "seed {seed}: {answered:?}");
+        assert!(r.next_wakeup().is_none_or(|w| w > now));
     }
 }

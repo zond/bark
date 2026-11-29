@@ -1181,9 +1181,26 @@ class Session extends ChangeNotifier {
   }
 
   /// Reads the node's neighbour table, page by page (spec "Phone link",
-  /// Neighbours); a read asked for while one runs gets that one.
-  Future<NeighbourTable> readNeighbours() => _readingNeighbours ??=
-      _readNeighbours().whenComplete(() => _readingNeighbours = null);
+  /// Neighbours). A read asked for while one runs gets one more read after
+  /// it, which every ask meanwhile shares: the pages already fetched may
+  /// predate the change that prompted the ask.
+  Future<NeighbourTable> readNeighbours() {
+    final running = _readingNeighbours;
+    if (running == null) {
+      return _readingNeighbours = _readNeighbours().whenComplete(
+        () => _readingNeighbours = null,
+      );
+    }
+    return _neighboursAgain ??= running
+        .then<void>((_) {}, onError: (Object _) {})
+        .then((_) {
+          _neighboursAgain = null;
+          return readNeighbours();
+        });
+  }
+
+  /// The read that follows the one running, if one was asked for.
+  Future<NeighbourTable>? _neighboursAgain;
 
   /// Reads Status again for its GPS's signal and its age, whose moves the
   /// node does not notify (spec "Phone link", Status); the rest is as notified.
@@ -1288,6 +1305,53 @@ class Session extends ChangeNotifier {
     if (again.isEmpty) _askLater();
   }
 
+  /// How long a burst runs on a clear band: its 13 heartbeats, 247 ms, and
+  /// the 3 734.2 ms after the last within which the relays in reach answer
+  /// (spec "Heartbeat", the burst). On a busy band it runs longer.
+  static const burstRuns = Duration(microseconds: 247000 + 3734200);
+
+  /// A relay answers one burst a heartbeat interval at most, and the
+  /// shortest interval is 5 s (spec "Heartbeat"): a burst sooner after
+  /// the last would bring no answer from the relays that gave one.
+  static const pingEvery = Duration(seconds: 5);
+
+  /// The node took a burst's ask within [pingEvery].
+  bool get pinging => _pingOver != null;
+  Timer? _pingOver;
+
+  /// The empty Ask is being written.
+  bool _pingWriting = false;
+
+  /// Has the node begin a burst (spec "Phone link", Ask), which it begins
+  /// only if it has a place; none while one is written or within
+  /// [pingEvery] of the last the node took. Whether the node took it; a
+  /// failed write throws and leaves no burst counted.
+  Future<bool> ping() async {
+    final link = _owned('Ask');
+    if (pinging || _pingWriting) return false;
+    _pingWriting = true;
+    try {
+      // Writes queue behind any pending, so the time counts from the
+      // node's answer.
+      await link.ping();
+    } finally {
+      _pingWriting = false;
+    }
+    if (_link != link) return false;
+    note('Ask: a burst');
+    _pingOver = Timer(pingEvery, () {
+      _pingOver = null;
+      notifyListeners();
+    });
+    notifyListeners();
+    return true;
+  }
+
+  void _stopPing() {
+    _pingOver?.cancel();
+    _pingOver = null;
+  }
+
   /// Ends every series of asks: the person stopped looking.
   void stopAsking() {
     _asks.stop();
@@ -1355,6 +1419,7 @@ class Session extends ChangeNotifier {
     _asks.clear();
     _askedAt = null;
     _askAgain?.cancel();
+    _stopPing();
     note('Disconnected');
     notifyListeners();
   }
@@ -1794,6 +1859,7 @@ class Session extends ChangeNotifier {
     _retry?.cancel();
     _fetchOver?.cancel();
     _askAgain?.cancel();
+    _stopPing();
     for (final s in _subs) {
       s.cancel();
     }

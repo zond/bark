@@ -1052,6 +1052,10 @@ Uint8List encodeAsk(List<int> id) {
   return Uint8List.fromList(id);
 }
 
+/// Ask, write, empty: the node begins a burst, which the relays in reach
+/// answer (spec "Heartbeat", the burst).
+Uint8List encodePing() => Uint8List(0);
+
 /// What a neighbour's own screen shows, as it answers an ask (spec
 /// "Phone link", Ask).
 class NeighbourStatus {

@@ -223,6 +223,10 @@ impl App for LinkApp<'_> {
                 log::info!("ble: ask {:02x?}", id.0);
                 Some((Request::Ask(id), true))
             }
+            Link::Scan => {
+                log::info!("ble: scan");
+                Some((Request::Scan, true))
+            }
             Link::Send { .. }
             | Link::Confirm(_)
             | Link::Clock(_)
@@ -619,11 +623,13 @@ fn guest_item(tag: u8, after: u32, b: &mut [u8]) -> usize {
 /// What the e-paper shows of `core` now (`display.rs`, `bark-screen`):
 /// the status the node tells a neighbour that asks
 /// (spec "Neighbour status"), so that the two agree; but a relay that
-/// leaves to turn sleepy shows as sleepy, the role it is turning to, with
-/// the hold that turns it relay again (spec "Screen and buttons").
+/// leaves to turn sleepy shows as sleepy, the role it is turning to; and
+/// what a hold of the button gives, as the core takes it
+/// (spec "Screen and buttons").
 fn screen(core: &Role, now: Instant) -> bark_screen::State {
     use bark_proto::status::Battery as Told;
-    use bark_screen::Battery;
+    use bark_proto::Forced;
+    use bark_screen::{Battery, Hold};
     let s = core.status(now);
     let battery = match s.battery {
         Told::Usb => Battery::Usb,
@@ -653,21 +659,51 @@ fn screen(core: &Role, now: Instant) -> bark_screen::State {
             complete: s.gathering.complete,
             blocks: s.gathering.blocks,
         }),
+        hold: core.hold().map(|role| match role {
+            Forced::Sleepy => Hold::Sleepy,
+            Forced::Relay => Hold::Relay,
+        }),
     }
 }
 
 /// The position set at build time, or none, converted by `build.rs`.
 const BUILT: Option<Position> = include!(concat!(env!("OUT_DIR"), "/place.rs"));
 
+/// Built with `BARK_PERSON_BOOT=1`: a bench-only image that takes every
+/// boot for a person's, by power-on or the reset button. The bench starts
+/// its boards by soft resets alone, which are the node's own
+/// ([`bark_fw_logic::reset::Cause::own`]), and has no hand on the button or
+/// the power. Any other value fails the build.
+const PERSON_BOOT: bool = match option_env!("BARK_PERSON_BOOT") {
+    None => false,
+    Some(v) => {
+        assert!(
+            matches!(v.as_bytes(), b"1"),
+            "BARK_PERSON_BOOT is 1 or unset"
+        );
+        assert!(
+            crate::BENCH_ONLY,
+            "BARK_PERSON_BOOT needs BARK_BENCH_ONLY=1"
+        );
+        true
+    }
+};
+
 /// The protocol configuration for this board, with what it stored before
-/// its last reboot.
-pub fn config(stored: Option<Stored>) -> Config {
+/// its last reboot and the causes of the reset that began this boot.
+pub fn config(stored: Option<Stored>, reset: bark_fw_logic::reset::Cause) -> Config {
     let built = BUILT;
     if built.is_none() {
         log::warn!("no BARK_LAT/BARK_LON at build time: no place until a fix");
     }
     let position = built.unwrap_or_default();
     log::info!("stored {:?}", stored);
+    let own_reboot = reset.own() && !PERSON_BOOT;
+    match (own_reboot, PERSON_BOOT) {
+        (true, _) => log::info!("booted by a reboot of its own"),
+        (false, false) => log::info!("booted by power-on or the reset button"),
+        (false, true) => log::warn!("bench build: boot taken for a person's (BARK_PERSON_BOOT)"),
+    }
     // A place given at build time is where the bench says the board
     // stands: it wins over the place stored, and the board is fixed there,
     // so that boards built in a line are a line at every boot.
@@ -686,6 +722,7 @@ pub fn config(stored: Option<Stored>) -> Config {
         node_id: crate::node_id(),
         tx_power_dbm: MAX_TX_DBM,
         stored,
+        own_reboot,
         // The board reads its battery (`battery.rs`). On the bench's USB,
         // built to report battery (`power.rs`), the reading is the
         // charger's and never low, so a fixed node would relay for ever:

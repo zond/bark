@@ -93,6 +93,11 @@ enum Command {
     Unpair { node: Select },
     /// The node's neighbour table.
     Neighbours { node: Select },
+    /// Ask who is in reach of the node: it bursts, and the relays in reach
+    /// answer. Prints its neighbour table as it stands about 4 s after
+    /// the ask. A node with no place, one already bursting or one turning
+    /// sleepy begins none.
+    Ping { node: Select },
     /// Ask a neighbour of the node for its status.
     Ask {
         node: Select,
@@ -252,6 +257,10 @@ fn run(args: Args) -> Result<Vec<String>> {
         }
         Command::Neighbours { node } => paired(&mut radio()?, state, &node, |l| {
             let (h, list) = phone::neighbours(l)?;
+            Ok(show::neighbours(&h, &list))
+        })?,
+        Command::Ping { node } => paired(&mut radio()?, state, &node, |l| {
+            let (h, list) = phone::ping(l, phone::PING_WAIT)?;
             Ok(show::neighbours(&h, &list))
         })?,
         Command::Ask { node, neighbour } => paired(&mut radio()?, state, &node, |l| {

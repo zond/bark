@@ -124,6 +124,8 @@ mod tests {
             anchorless: false,
             carried: i % 7 == 2,
             leaving: i % 4 == 3,
+            ping: false,
+            regular: false,
             home: Channel::new((i % 13) as u8).unwrap(),
             format: crate::wire::FORMAT,
             map_point: i.is_multiple_of(3),
@@ -194,7 +196,7 @@ mod tests {
         r.neighbours.refused(id, now + s(30));
         // Its slots are known: one was heard 100 s before.
         let home = r.home;
-        r.neighbours.beat_heard(id, home, now - s(100));
+        r.neighbours.slot_heard(id, home, now - s(100));
         let rssi = r.neighbours.get(id).unwrap().rssi;
         record(&mut r, 1, now - s(50));
         let kept = taken(&r, now);

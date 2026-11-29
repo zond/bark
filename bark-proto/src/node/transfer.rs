@@ -484,6 +484,12 @@ impl Replies {
         self.untaken.take()
     }
 
+    /// The messages whose DATA an owed reply takes: held from the reply
+    /// on, until it has gone or been given up.
+    pub(crate) fn takes(&self) -> impl Iterator<Item = MsgId> + '_ {
+        self.owed.as_slice().iter().filter_map(Owed::untaken)
+    }
+
     /// The reply to start sending now, the first owed; asked only while
     /// the radio is free.
     pub(crate) fn due(&mut self, now: Instant) -> Option<Owed> {

@@ -1480,7 +1480,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mapShowMe => 'Показати, де я';
 
   @override
-  String get mapReadAgain => 'Зчитати знову';
+  String get mapLookNearby => 'Шукати вузли поблизу';
+
+  @override
+  String get mapLooking => 'Шукаємо вузли поблизу…';
 
   @override
   String get mapNotConnected =>

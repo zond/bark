@@ -73,14 +73,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // intervals have a small common multiple.
         let interval = heartbeat_interval(self.id, &self.config);
         let at = now + self.rng.duration(Duration::ZERO, interval);
-        if self.sleepy() {
-            // It does not burst: it beats once it has an anchor or its
-            // first rotation has ended.
-            self.radio.beacon.next_at(at);
-            self.radio.beacon.burst(0);
-        } else {
-            self.burst_from(at);
-        }
+        // Its first heartbeat; a sleepy node beats once it has an anchor or
+        // its first rotation has ended.
+        self.radio.beacon.next_at(at);
+        self.boot_burst(at, now);
         // A sleepy node searches once it is anchorless (`relay/gps.rs`).
         if !self.sleepy() && !self.gps_tracks() {
             self.gps.due(self.sleepy());
@@ -173,6 +169,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }));
         self.set_anchor(Some(a));
         self.anchored();
+        // If its boot bursts, the burst goes first, and its heartbeat on
+        // the home channel is this beat (`burst_sent`).
         self.radio.beacon.beat(now, 1);
         self.check_anchor(now, emit);
     }

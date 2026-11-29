@@ -121,6 +121,9 @@ pub struct ProtocolOverrides {
     pub fixed_after_ms: Option<u64>,
     pub grace_ms: Option<u64>,
     pub wrong_hop_cap: Option<u8>,
+    /// Every node boots as by a reboot of its own, which begins no burst
+    /// (spec "Heartbeat"); a scripted restart is a person's all the same.
+    pub own_reboot: Option<bool>,
 }
 
 impl ProtocolOverrides {
@@ -169,6 +172,7 @@ impl ProtocolOverrides {
         set!(fixed_after, fixed_after_ms, ms);
         set!(grace, grace_ms, ms);
         set!(wrong_hop_cap);
+        set!(own_reboot);
         c
     }
 }
@@ -283,6 +287,9 @@ pub enum ScriptAction {
     /// A person holds the node's button: its role flips
     /// (`AppCommand::ForceRole`).
     Hold,
+    /// A person reloads the node's map in the app: it asks who is in reach
+    /// (`AppCommand::Scan`).
+    Scan,
 }
 
 /// A scripted event.

@@ -250,7 +250,7 @@ fn tried(record: &Record, passed: u64, slot: usize) -> bool {
     record.handed(slot) || passed & (1u64 << slot) != 0
 }
 
-/// The live neighbours as routing weighs them at `now`, one bit per
+/// The live ways on as routing weighs them at `now`, one bit per
 /// neighbour-table slot in each mask: worked out once for every message
 /// routed in one call, as the pick may route the whole send queue.
 #[derive(Clone, Copy)]
@@ -359,7 +359,7 @@ pub(super) struct OwnMessage {
     /// (spec "A sleepy node's own message").
     pub(super) retry_at: Instant,
     /// When the application's readiness may change by time alone: the
-    /// bucket and bans allow a send, or the last live neighbour's entry
+    /// bucket and bans allow a send, or the last live way on's entry
     /// expires while it holds or would take a message.
     pub(super) app_ready_at: Option<Instant>,
 }
@@ -767,7 +767,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     // --- Owner and next hop (spec "Next hop", "Owner") ---
 
-    /// The live neighbours as routing weighs them at `now`.
+    /// The live ways on ([`Neighbour::way_on`]) as routing weighs them at
+    /// `now`.
     fn ways(&self, now: Instant) -> Ways {
         // Once a call: it takes a logarithm.
         let margin = Neighbours::margin_dbm(self.radio.busy().noise_floor_dbm(self.home));
@@ -783,7 +784,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             mail: 0,
             first: self.first_hop(now),
         };
-        for (slot, n) in self.neighbours.live(now) {
+        for (slot, n) in self.neighbours.ways_on(now) {
             let bit = 1u64 << slot;
             let mark = |mask: &mut u64, on: bool| *mask |= if on { bit } else { 0 };
             mark(&mut w.live, true);
@@ -1606,14 +1607,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     // --- The relay's own application (spec "Routing") ---
 
     /// Whether the application may send now: it holds no message of the
-    /// application's, it has a live neighbour, in its first rotation a
+    /// application's, it has a live way on, in its first rotation a
     /// relay, its send queue takes a full frame, and the way on is not
     /// banned (spec "Receiving DATA", "Channel at boot").
     pub(super) fn accepts_send(&self, now: Instant) -> bool {
         self.own.id.is_none()
             && !self.draining()
             && now >= self.own.retry_at
-            && self.neighbours.live(now).next().is_some()
+            && self.neighbours.ways_on(now).next().is_some()
             && (!self.booting() || self.relays_known(now) > 0)
             && self.alone_ends().is_none_or(|t| now >= t)
             && self
@@ -1634,7 +1635,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.own.id.is_some() || self.draining() || self.regular() >= SEND_QUEUE {
             return None;
         }
-        self.neighbours.live(now).next()?;
+        self.neighbours.ways_on(now).next()?;
         let need = self.queue.airtime() + self.data_airtime(MAX_PAYLOAD, MAX_HOPS) + REPLY_RESERVE;
         let bucket = self
             .radio
@@ -1650,13 +1651,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// The application's message, which this node still holds, goes back
-    /// to it once its last live neighbour is gone (spec "Receiving DATA").
+    /// to it once its last live way on is gone (spec "Receiving DATA").
     /// Not one set aside to deliver here, which needs no neighbour.
     pub(super) fn own_alone(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let Some(id) = self.own.id else {
             return;
         };
-        if self.neighbours.live(now).next().is_some() {
+        if self.neighbours.ways_on(now).next().is_some() {
             return;
         }
         let Some(i) = self
@@ -1683,23 +1684,23 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.give_back(id, tag.unwrap_or(0), Why::NoNeighbour, now, emit);
     }
 
-    /// When the application's message still held would have no live
-    /// neighbour left ([`Self::own_alone`]).
+    /// When the application's message still held would have no live way
+    /// on left ([`Self::own_alone`]).
     pub(super) fn own_alone_at(&self, now: Instant) -> Option<Instant> {
         let id = self.own.id?;
         self.queue
             .iter()
             .any(|o| o.msg_id() == id && !o.held())
-            .then(|| self.neighbours.last_live_expiry(now))
+            .then(|| self.neighbours.last_way_expiry(now))
             .flatten()
     }
 
     /// When the node, ready for its application now, stops being so as its
-    /// last live neighbour's entry expires: a wakeup, so that its driver
+    /// last live way on's entry expires: a wakeup, so that its driver
     /// sees it on time (`docs/core-interface.md`, "Application").
     pub(super) fn ready_ends_at(&self, now: Instant) -> Option<Instant> {
         self.accepts_send(now)
-            .then(|| self.neighbours.last_live_expiry(now))
+            .then(|| self.neighbours.last_way_expiry(now))
             .flatten()
     }
 
@@ -1864,6 +1865,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// a forward, or drop what cannot be sent. The entry stays where it is
     /// in the queue.
     pub(super) fn prepare(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        // A burst that runs begins no hand-over (spec "Heartbeat"); one
+        // under way goes on.
+        if self.burst_runs(now) {
+            return;
+        }
         self.make_way(now);
         while self.flights() < IN_FLIGHT {
             let Some(i) = self.pick(now) else {
@@ -2063,11 +2069,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Until when a message with no application to go back to, handed on
-    /// when this node turned sleepy, waits with no neighbour at all rather
+    /// when this node turned sleepy, waits with no way on at all rather
     /// than end its search (spec "Sleepy nodes").
     fn waits_alone(&self, record: &Record, now: Instant) -> Option<Instant> {
         let mail = record.parent().is_none() && record.tag().is_none();
-        let alone = self.neighbours.live(now).next().is_none();
+        let alone = self.neighbours.ways_on(now).next().is_none();
         (self.sleepy() && mail && alone).then(|| now + self.config.fade_retry)
     }
 
@@ -2083,26 +2089,29 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Whether the return of the message of `record` to `parent` needs a
     /// holder's window: `parent` handed it over as a sleepy node's own and
-    /// is not known now as anything but a sleepy node with an anchor
+    /// is not known now as a relay or a node in anchorless mode
     /// (spec "Return to parent").
     fn needs_window(&self, record: &Record, parent: NodeId) -> bool {
         record.from_sleepy()
             && self
                 .neighbours
                 .get(parent)
-                .is_none_or(Neighbour::last_resort)
+                .is_none_or(|n| n.sleepy && !n.alone())
     }
 
     /// Whether this node is the holder of `id`, a sleepy node with an
     /// anchor that it hears beat: a return to it goes in its window
     /// (spec "Return to parent"). Not if the neighbour table has it now as
-    /// a node of another kind, nor at a node that holds no mail, being
-    /// sleepy or carried.
+    /// a relay or a node in anchorless mode, nor at a node that holds no
+    /// mail, being sleepy or carried.
     fn holds_for(&self, id: NodeId) -> bool {
         !self.sleepy()
             && !self.motion.carried()
             && self.heard.get(id).is_some()
-            && self.neighbours.get(id).is_none_or(Neighbour::last_resort)
+            && self
+                .neighbours
+                .get(id)
+                .is_none_or(|n| n.sleepy && !n.alone())
     }
 
     /// The return of `out` to the sleepy node `parent`, which this node
@@ -2149,12 +2158,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         let others = self
             .neighbours
-            .live(now)
+            .ways_on(now)
             .any(|(_, n)| !self.last_resort(n, now));
         let mut until: Option<Instant> = None;
         for (_, n) in self
             .neighbours
-            .live(now)
+            .ways_on(now)
             .filter(|(_, n)| self.tier(n, others, now))
         {
             if !self.neighbours.is_banned(n, now) {

@@ -788,9 +788,11 @@ pub struct ChannelMetrics {
 /// Time on air by packet type (spec "Packet formats"), µs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct TypeAirtime {
-    /// HEARTBEAT of a node that is not sleepy, in its slot.
+    /// HEARTBEAT of a node that is not sleepy, with the short preamble:
+    /// in its slot, of its burst, or its answer to one.
     pub heartbeat_us: u64,
-    /// HEARTBEAT of a sleepy node with an anchor, with the short preamble.
+    /// HEARTBEAT of a sleepy node with the short preamble: a beat, or one
+    /// of its burst, with an anchor or without.
     pub beat_us: u64,
     /// HEARTBEAT of a sleepy node with an anchor, with the long preamble,
     /// to its anchorless neighbours (spec "Beats").
@@ -822,7 +824,9 @@ impl TypeAirtime {
         use bark_proto::wire::Packet;
         let long = preamble >= bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
         let c = match p {
-            Some(Packet::Heartbeat(h)) if h.anchorless && h.sleepy => &mut self.anchorless_us,
+            Some(Packet::Heartbeat(h)) if h.anchorless && h.sleepy && long => {
+                &mut self.anchorless_us
+            }
             Some(Packet::Heartbeat(h)) if h.sleepy && long => &mut self.reach_us,
             Some(Packet::Heartbeat(h)) if h.sleepy => &mut self.beat_us,
             Some(Packet::Heartbeat(_)) if long => &mut self.answer_us,
@@ -890,9 +894,9 @@ pub struct AppMetrics {
 }
 
 /// Airtime, µs, over the whole run and in its first [`BOOT_MINUTE`]: of
-/// the heartbeats of bursts, at boot or after the button turned a sleepy
-/// node relay, which go a burst gap apart (`Trace::Burst`), of relays'
-/// answers to them and to nodes that know no relay (`Trace::Answer`), and
+/// the heartbeats of bursts, at boot, after the button turned a node
+/// relay, or asked for by the application (`Trace::Burst`), of relays'
+/// answers to them and to nodes in anchorless mode (`Trace::Answer`), and
 /// of everything.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct BootAirtime {
@@ -1418,8 +1422,8 @@ pub struct Metrics {
     /// The same in the run's first [`BOOT_MINUTE`], before the settle
     /// time: what nodes switched on together meet.
     pub boot_heartbeats: HeartbeatFates,
-    /// Airtime of the first rotation's heartbeats and of the answers to
-    /// nodes that know no relay.
+    /// Airtime of the bursts' heartbeats and of the answers to them and to
+    /// nodes in anchorless mode.
     pub boot_airtime: BootAirtime,
     /// Frames addressed to a relay, by fate.
     pub addressed: Addressed,

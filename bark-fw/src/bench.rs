@@ -6,8 +6,9 @@
 //! The commands are parsed in `bark_fw_logic::bench`. What they change
 //! reaches the node through the two things it already has: the
 //! application the driver runs, here wrapped in [`App`], which offers a
-//! message as a phone's is offered and tells the core the power it is
-//! told, and the node's loop between two steps ([`serve`]), which sets
+//! message as a phone's is offered, asks for a burst as a phone's empty
+//! write to Ask does, and tells the core the power it is told, and the
+//! node's loop between two steps ([`serve`]), which sets
 //! the transmit power, holds the oscillator's cold delay at its floor and
 //! sends a carrier. `forget` asks the update over the mesh
 //! (`update::mesh::forget`), as the phone's update asks it to give up the
@@ -53,6 +54,8 @@ struct Asked {
     /// The least cold oscillator delay, held from now on.
     tcxo_floor: Option<Duration>,
     carrier: Option<(Channel, u32)>,
+    /// A burst asked for, which the driver passes on as a phone's.
+    scan: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -69,6 +72,7 @@ static ASKED: Mutex<ThreadModeRawMutex, RefCell<Asked>> = Mutex::new(RefCell::ne
     tx_dbm: None,
     tcxo_floor: None,
     carrier: None,
+    scan: false,
 }));
 
 /// A command changed [`ASKED`].
@@ -194,6 +198,10 @@ fn execute(line: &str) -> Then {
                 log::info!("bench: flipping the role");
                 crate::button::hold();
             }
+            Command::Scan => {
+                log::info!("bench: asking who is in reach");
+                a.scan = true;
+            }
             Command::Reboot
             | Command::Status
             | Command::Forget
@@ -304,7 +312,7 @@ impl<A> App<A> {
         ASKED.lock(|a| {
             let a = a.borrow();
             let power = a.power.told().or(Some(crate::power::reported()));
-            if power != self.reported || (offer && a.message.is_some()) {
+            if power != self.reported || a.scan || (offer && a.message.is_some()) {
                 Some(Ready::Driver)
             } else if a.tx_dbm.is_some() || a.carrier.is_some() {
                 Some(Ready::Own)
@@ -330,7 +338,11 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
     }
 
     fn request(&mut self) -> Option<Request> {
-        self.inner.request()
+        self.inner.request().or_else(|| {
+            ASKED
+                .lock(|a| core::mem::take(&mut a.borrow_mut().scan))
+                .then_some(Request::Scan)
+        })
     }
 
     fn take(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {

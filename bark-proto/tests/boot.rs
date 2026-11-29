@@ -1,15 +1,16 @@
-//! A node takes part from its boot (spec "Channel at boot", "Heartbeat"):
-//! it heartbeats from its first slot, its first rotation a
-//! burst gap a heartbeat, takes and forwards traffic, and comes back with
-//! what it stored before a reboot.
+//! A node takes part from its boot (spec "Channel at boot", "Heartbeat",
+//! "Relay choice"): switched on, it bursts, a relay at its first heartbeat
+//! and a sleepy node at once, then heartbeats in its slots, takes and
+//! forwards traffic, and comes back with what it stored before a reboot; a
+//! reboot of its own begins no burst.
 
 mod common;
 
-use bark_proto::node::{burst_gap, heartbeat_lag};
+use bark_proto::node::{answer_window, burst_tail, BURST_CLEAR};
 use bark_proto::radio::{CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::wire::Packet;
-use bark_proto::{AppCommand, AppEvent, Config, Instant, MsgId, Position, Relay, Trace};
+use bark_proto::{AppCommand, AppEvent, Config, Duration, Instant, MsgId, Position, Relay, Trace};
 use common::{at, heartbeat_flags, secs, Harness, ANCHORLESS, RELAY, SLEEPY};
 
 /// A position `east` metres from a point in Kyiv.
@@ -34,6 +35,14 @@ fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
 /// Node `i`'s heartbeats from `from` on: when, the type, the channel and
 /// the preamble.
 fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(Instant, u8, u8, u16)> {
+    heartbeats_of(h, i, from)
+        .into_iter()
+        .map(|(t, kind, c, p, _)| (t, kind, c, p))
+        .collect()
+}
+
+/// The same, with whether each had the ping flag.
+fn heartbeats_of(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(Instant, u8, u8, u16, bool)> {
     h.nodes[i]
         .sent
         .iter()
@@ -42,9 +51,23 @@ fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(Instant, u8, 
         })
         .map(|(t, f)| {
             let kind = heartbeat_flags(f.payload()).unwrap();
-            (*t, kind, f.channel.index(), f.preamble_symbols)
+            let Ok(Packet::Heartbeat(hb)) = Packet::decode(f.payload()) else {
+                unreachable!()
+            };
+            (*t, kind, f.channel.index(), f.preamble_symbols, hb.ping)
         })
         .collect()
+}
+
+/// When node `i`'s burst from `from` on has run: its last ping and the
+/// time its answers take (spec "Heartbeat").
+fn burst_ran(h: &Harness<Relay>, i: usize, from: Instant) -> Instant {
+    let pings: Vec<_> = heartbeats_of(h, i, from)
+        .into_iter()
+        .filter(|b| b.4)
+        .collect();
+    assert_eq!(pings.len(), CHANNELS as usize, "{pings:?}");
+    pings[CHANNELS as usize - 1].0 + burst_tail(&Config::default())
 }
 
 fn knows(h: &Harness<Relay>, a: usize, b: usize) -> bool {
@@ -74,12 +97,12 @@ fn send(h: &mut Harness<Relay>, from: usize, to: usize, text: &[u8]) -> MsgId {
     MsgId::of(dst_pos, dst_id, text)
 }
 
-/// A relay planted beside a running one heartbeats from its first slot:
-/// its first rotation's thirteen heartbeats a burst gap apart with the
-/// anchorless flag, one on each channel, then on its interval. The
-/// running relay answers the one on its channel once, with the ordinary
-/// preamble, within a backoff and a lag, on the new relay's channel, and
-/// each knows the other within the burst.
+/// A relay switched on beside a running one bursts at its first
+/// heartbeat, within an interval of its boot, and its slots follow a
+/// heartbeat interval after the burst. The running relay answers the ping
+/// on its channel once, with the ordinary preamble, at a random time in
+/// the window after it, on the new relay's channel, and each knows the
+/// other when the burst has run.
 #[test]
 fn a_relay_bursts_and_is_answered() {
     let (a, b) = (0, 1);
@@ -89,25 +112,23 @@ fn a_relay_bursts_and_is_answered() {
     h.start_at(b, planted);
     h.run_until(planted + secs(60), |_| false);
     let c = Config::default();
-    let beats = heartbeats(&h, b, planted);
+    let beats = heartbeats_of(&h, b, planted);
     let burst: Vec<_> = beats.iter().take(CHANNELS as usize).collect();
-    assert!(burst[0].0 < planted + c.heartbeat_max, "first slot");
+    assert!(burst.iter().all(|x| x.4 && x.1 == RELAY), "{burst:?}");
+    assert!(
+        burst[0].0 < planted + c.heartbeat_max,
+        "its first heartbeat"
+    );
     let channels: std::collections::HashSet<u8> = burst.iter().map(|b| b.2).collect();
     assert_eq!(channels.len(), CHANNELS as usize, "every channel once");
-    for w in burst.windows(2) {
-        assert_eq!(w[0].1, ANCHORLESS, "flagged");
-        let gap = w[1].0.since(w[0].0);
-        assert!(
-            gap.as_micros().abs_diff(burst_gap(&c).as_micros()) <= 1000,
-            "{gap:?}"
-        );
-    }
+    let span = burst[CHANNELS as usize - 1].0.since(burst[0].0);
+    assert!(span < BURST_CLEAR, "{span:?}");
     let interval = bark_proto::node::heartbeat_interval(h.nodes[b].core.id(), &c);
     let after = beats[CHANNELS as usize]
         .0
         .since(beats[CHANNELS as usize - 1].0);
-    assert!(after.as_micros().abs_diff(interval.as_micros()) <= 1000);
-    assert_eq!(beats[CHANNELS as usize].1, RELAY, "the burst is over");
+    assert!(after.as_micros().abs_diff(interval.as_micros()) <= 5000);
+    assert!(!beats[CHANNELS as usize].4, "the burst is over");
     // A's answer: one heartbeat on B's channel, out of A's slots.
     let home_b = h.nodes[b].core.home().index();
     let heard_at = burst
@@ -117,13 +138,14 @@ fn a_relay_bursts_and_is_answered() {
         .0;
     let answers: Vec<_> = heartbeats(&h, a, planted)
         .into_iter()
-        .filter(|x| x.2 == home_b && x.0 > heard_at && x.0 < heard_at + secs(2))
+        .filter(|x| x.2 == home_b && x.0 > heard_at && x.0 < heard_at + secs(4))
         .collect();
     assert_eq!(answers.len(), 1, "{answers:?}");
     assert_eq!(answers[0].3, MIN_PREAMBLE_SYMBOLS);
-    assert!(answers[0].0 <= heard_at + c.lbt_backoff_max + heartbeat_lag(&c));
-    let end = burst[CHANNELS as usize - 1].0 + secs(2);
-    assert!(h.run_until(end, |h| knows(h, a, b) && knows(h, b, a)) || knows(&h, b, a));
+    let (from, _) = answer_window(&c);
+    assert!(answers[0].0 >= heard_at + from);
+    let ran = burst[CHANNELS as usize - 1].0 + burst_tail(&c);
+    assert!(answers[0].0 < ran);
     assert!(knows(&h, a, b) && knows(&h, b, a));
     // B's application hears how its boot goes.
     let mut relays: Vec<u8> = h.nodes[b]
@@ -136,6 +158,31 @@ fn a_relay_bursts_and_is_answered() {
         .collect();
     relays.dedup();
     assert_eq!(relays[..2], [0, 1]);
+}
+
+/// A relay that reboots of its own, into a new image or after a fault,
+/// bursts not: its first heartbeat is its first slot (spec "Heartbeat").
+#[test]
+fn a_relay_s_reboot_of_its_own_begins_no_burst() {
+    let (a, b) = (0, 1);
+    let restarted = Config {
+        own_reboot: true,
+        ..config(300.0)
+    };
+    let mut h = Harness::powered(vec![node(0.0, true, 1), (Relay::new(restarted, 2), true)]);
+    h.link(a, b);
+    let planted = at(400);
+    h.start_at(b, planted);
+    h.run_until(planted + secs(120), |_| false);
+    let beats = heartbeats_of(&h, b, planted);
+    assert!(beats.len() >= 5 && beats.iter().all(|x| !x.4), "{beats:?}");
+    let answers = h.nodes[a]
+        .traces
+        .iter()
+        .filter(|(_, t)| *t == Trace::Answer)
+        .count();
+    assert_eq!(answers, 0);
+    assert!(knows(&h, a, b) && knows(&h, b, a));
 }
 
 /// A relay's application may send only while it has a live neighbour,
@@ -157,7 +204,7 @@ fn a_booting_relay_takes_a_text_once_it_hears_a_relay() {
     assert!(h.run_until(planted + secs(40), |h| h.accepts(b)));
     assert!(h.nodes[b].core.booting(), "within its first rotation");
     let text = send(&mut h, b, a, b"from the first relay heard");
-    assert!(h.run_until(planted + secs(40), |h| delivered(h, a, text)));
+    assert!(h.run_until(planted + secs(45), |h| delivered(h, a, text)));
     let dropped = h.nodes[b]
         .traces
         .iter()
@@ -262,22 +309,179 @@ fn a_node_newly_anchorless_forwards_for_others() {
     assert!(h.now < alone_ends(since), "while B was held");
 }
 
-/// A sleepy node that hears no relay in its first rotation, two worst-case
-/// rotations for it, is anchorless at its end, and beats with the long
-/// preamble.
+/// A sleepy node switched on with no relay in reach bursts at once and
+/// hears no answer; it listens on as one that sent none, two worst-case
+/// rotations from its boot, is anchorless at their end, and beats with the
+/// long preamble.
 #[test]
 fn a_sleepy_node_alone_is_anchorless_after_its_first_rotation() {
     let mut h = Harness::powered(vec![node(0.0, false, 5)]);
     let rotation = Config::default().boot_listen.mul(2);
     h.run_until(Instant::ZERO + rotation - secs(1), |_| false);
     assert!(!h.nodes[0].core.anchorless());
-    assert!(heartbeats(&h, 0, Instant::ZERO).is_empty(), "silent");
+    let ran = burst_ran(&h, 0, Instant::ZERO);
+    assert!(ran < at(5), "its burst at boot");
+    assert!(heartbeats_of(&h, 0, ran).is_empty(), "silent after it");
     h.run_until(Instant::ZERO + rotation + secs(60), |_| false);
     assert!(h.nodes[0].core.anchorless());
-    let beats = heartbeats(&h, 0, Instant::ZERO);
+    let beats: Vec<_> = heartbeats_of(&h, 0, ran);
+    assert!(!beats.is_empty());
     assert!(beats
         .iter()
         .all(|b| b.1 == SLEEPY | ANCHORLESS && b.3 == LONG_PREAMBLE_SYMBOLS));
+}
+
+/// A sleepy node switched on beside three relays takes none while its
+/// burst runs, though it hears their answers, and takes the strongest
+/// when the burst has run, then stays awake a rotation as after any first
+/// choice (spec "Relay choice"). Its burst says it has no anchor, with the
+/// ordinary preamble, and is answered as a ping alone: no relay answers it
+/// with the long preamble (spec "Heartbeat", "Packet formats").
+#[test]
+fn a_sleepy_node_s_boot_takes_the_strongest_after_its_burst() {
+    let s = 3;
+    let mut h = Harness::powered(vec![
+        node(0.0, true, 21),
+        node(200.0, true, 22),
+        node(-200.0, true, 23),
+        node(20.0, false, 24),
+    ]);
+    for r in 0..3 {
+        h.link(r, s);
+        h.set_rssi(r, s, [-100, -70, -90][r]);
+    }
+    h.start_at(s, at(400));
+    h.run_until(at(400) + secs(1), |_| false);
+    assert!(h.nodes[s].core.anchor().is_none(), "none while it runs");
+    assert!(h.run_until(at(420), |h| h.nodes[s].core.anchor().is_some()));
+    let ran = burst_ran(&h, s, at(400));
+    // From its last ping's start: its airtime and the radio's start more.
+    assert!(
+        h.now >= ran && h.now < ran + Duration::from_millis(20),
+        "at its end"
+    );
+    assert_eq!(h.nodes[s].core.relays_known(h.now), 3, "all three answered");
+    let strongest = h.nodes[1].core.id();
+    assert_eq!(h.nodes[s].core.anchor().unwrap().id, strongest);
+    assert!(!h.nodes[s].core.booting());
+    assert_eq!(h.nodes[s].core.home(), h.nodes[1].core.home());
+    let pings: Vec<_> = heartbeats_of(&h, s, at(400))
+        .into_iter()
+        .filter(|b| b.4)
+        .collect();
+    assert!(
+        pings
+            .iter()
+            .all(|b| b.1 == SLEEPY | ANCHORLESS && b.3 == MIN_PREAMBLE_SYMBOLS),
+        "{pings:?}"
+    );
+    h.run_until(at(600), |_| false);
+    for r in 0..3 {
+        let long = heartbeats(&h, r, at(400))
+            .into_iter()
+            .filter(|b| b.3 == LONG_PREAMBLE_SYMBOLS)
+            .count();
+        assert_eq!(long, 0, "relay {r}");
+    }
+}
+
+/// A sleepy node switched on seconds after a relay, which is still in its
+/// first rotation, is answered, and takes the relay as its anchor when its
+/// burst has run (spec "Heartbeat", answers; "Relay choice").
+#[test]
+fn a_sleepy_node_beside_a_relay_in_its_first_rotation() {
+    let (r, s) = (0, 1);
+    let restarted = Config {
+        own_reboot: true,
+        ..config(0.0)
+    };
+    let mut h = Harness::powered(vec![
+        (Relay::new(restarted, 25), true),
+        node(20.0, false, 26),
+    ]);
+    h.link(r, s);
+    h.start_at(s, at(10));
+    let rid = h.nodes[r].core.id();
+    let anchored = |h: &Harness<Relay>| h.nodes[s].core.anchor().is_some_and(|a| a.id == rid);
+    assert!(h.run_until(at(30), anchored));
+    assert!(h.nodes[r].core.booting());
+    let ran = burst_ran(&h, s, at(10));
+    assert!(h.now >= ran && h.now < ran + secs(1), "{:?} {ran:?}", h.now);
+    let answers = h.nodes[r]
+        .traces
+        .iter()
+        .filter(|(_, t)| *t == Trace::Answer)
+        .count();
+    assert_eq!(answers, 1, "a relay in its first rotation answers");
+}
+
+/// A sleepy node switched on beside only a carried relay takes it not: no
+/// answer comes, its heartbeats hold no mail, and the node is anchorless
+/// two rotations after its boot
+/// (spec "Relay choice", "Sleepy nodes alone").
+#[test]
+fn a_sleepy_node_beside_only_a_carried_relay_is_anchorless() {
+    let (d, s) = (0, 1);
+    let mut h = Harness::powered(vec![node(0.0, true, 27), node(20.0, false, 28)]);
+    h.start_at(s, at(100_000));
+    let mut east = 100.0;
+    while !h.nodes[d].core.carried() {
+        h.command(
+            d,
+            AppCommand::Fix {
+                position: pos(east),
+            },
+        );
+        east += 10.0;
+        h.run_for(secs(10));
+    }
+    h.link(d, s);
+    let t0 = h.now;
+    h.start_at(s, t0);
+    let heard = |h: &Harness<Relay>| h.nodes[s].core.neighbours().count() == 1;
+    assert!(
+        h.run_until(t0 + Config::default().boot_listen, heard),
+        "it hears it"
+    );
+    assert!(h.nodes[s].core.anchor().is_none() && h.nodes[s].core.booting());
+    let rotation = Config::default().boot_listen.mul(2);
+    assert!(h.run_until(t0 + rotation + secs(5), |h| h.nodes[s].core.anchorless()));
+    assert!(h.now >= t0 + rotation);
+}
+
+/// A sleepy node that reboots of its own beside a relay bursts not, and
+/// takes the relay at its first heartbeat heard, as before the change; one
+/// with no place bursts not, and owes none when it gets one (spec
+/// "Heartbeat").
+#[test]
+fn a_sleepy_node_s_reboot_of_its_own_or_with_no_place_begins_no_burst() {
+    for placed in [true, false] {
+        let (r, s) = (0, 1);
+        let sleepy = Config {
+            own_reboot: placed,
+            placed,
+            ..config(20.0)
+        };
+        let mut h = Harness::powered(vec![node(0.0, true, 29), (Relay::new(sleepy, 30), false)]);
+        h.link(r, s);
+        h.start_at(s, at(400));
+        h.run_until(at(400) + Config::default().boot_listen.mul(2), |_| false);
+        if !placed {
+            h.command(
+                s,
+                AppCommand::SetPosition {
+                    position: pos(20.0),
+                },
+            );
+            h.run_for(secs(600));
+        }
+        let pings = heartbeats_of(&h, s, Instant::ZERO)
+            .into_iter()
+            .filter(|b| b.4)
+            .count();
+        assert_eq!(pings, 0, "placed {placed}");
+        assert!(h.nodes[s].core.anchor().is_some(), "placed {placed}");
+    }
 }
 
 /// A relay restarted with what it stored comes back on its home channel
@@ -313,35 +517,52 @@ fn a_restarted_relay_comes_back_on_its_stored_home() {
     assert!(h.run_until(h.now + secs(5), |h| delivered(h, a, text)));
 }
 
-/// A sleepy node restarted with its stored anchor takes it at once and
-/// beats to it on its channel, without a first rotation's listen, and
-/// keeps it once it hears its heartbeat.
+/// A sleepy node restarted with its stored anchor takes it at once, with
+/// no first rotation's listen, beats to it at once and once more within a
+/// heartbeat interval, and keeps it once it hears its heartbeat. Switched
+/// on by a person it bursts too, and the burst's last heartbeat, on its
+/// anchor's channel, is the beat at once; rebooted of its own it bursts
+/// not (spec "Relay choice", "Beats").
 #[test]
 fn a_sleepy_node_resumes_its_stored_anchor() {
-    let (r, s) = (0, 1);
-    let mut h = Harness::powered(vec![node(0.0, true, 8), node(50.0, false, 9)]);
-    h.link(r, s);
-    h.run_until(at(1000), |_| false);
-    let anchor = h.nodes[s].core.anchor().expect("anchored");
-    let stored = h.nodes[s].stored.expect("kept");
-    assert_eq!(stored.anchor, Some(anchor));
-    let back = h.now;
-    h.reboot(
-        s,
-        Relay::new(
-            Config {
-                stored: Some(stored),
-                ..config(50.0)
-            },
-            90,
-        ),
-    );
-    h.run_until(back + secs(1), |_| false);
-    assert_eq!(h.nodes[s].core.anchor(), Some(anchor));
-    assert!(!h.nodes[s].core.booting());
-    let beats = heartbeats(&h, s, back);
-    assert_eq!(beats[0].1, SLEEPY, "a beat to its anchor at once");
-    assert_eq!(beats[0].2, h.nodes[r].core.home().index());
-    h.run_until(back + Config::default().boot_listen + secs(10), |_| false);
-    assert_eq!(h.nodes[s].core.anchor(), Some(anchor));
+    for restarted in [false, true] {
+        let (r, s) = (0, 1);
+        let mut h = Harness::powered(vec![node(0.0, true, 8), node(50.0, false, 9)]);
+        h.link(r, s);
+        h.run_until(at(1000), |_| false);
+        let anchor = h.nodes[s].core.anchor().expect("anchored");
+        let stored = h.nodes[s].stored.expect("kept");
+        assert_eq!(stored.anchor, Some(anchor));
+        let back = h.now;
+        h.reboot(
+            s,
+            Relay::new(
+                Config {
+                    stored: Some(stored),
+                    own_reboot: restarted,
+                    ..config(50.0)
+                },
+                90,
+            ),
+        );
+        h.run_until(back + secs(1), |_| false);
+        assert_eq!(h.nodes[s].core.anchor(), Some(anchor));
+        assert!(!h.nodes[s].core.booting());
+        let home = h.nodes[r].core.home().index();
+        let interval = Config::default().heartbeat_max;
+        h.run_until(back + interval + secs(1), |_| false);
+        let beats: Vec<_> = heartbeats_of(&h, s, back);
+        let on_home: Vec<_> = beats.iter().filter(|b| b.2 == home).collect();
+        assert_eq!(on_home.len(), 2, "restarted {restarted}: {beats:?}");
+        assert!(on_home.iter().all(|b| b.1 == SLEEPY));
+        assert_eq!(
+            on_home[0].4, !restarted,
+            "the burst's last is the first beat"
+        );
+        assert!(on_home[0].0 < back + Duration::from_millis(300));
+        let pings = beats.iter().filter(|b| b.4).count();
+        assert_eq!(pings, if restarted { 0 } else { CHANNELS as usize });
+        h.run_until(back + Config::default().boot_listen + secs(10), |_| false);
+        assert_eq!(h.nodes[s].core.anchor(), Some(anchor));
+    }
 }

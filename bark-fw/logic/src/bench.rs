@@ -64,6 +64,8 @@ pub enum Command<'a> {
     },
     /// Flip the role, as a long press of the button does.
     Flip,
+    /// Ask who is in reach, as a phone's empty write to Ask does: a burst.
+    Scan,
     Reboot,
     Status,
     /// Drop what the node keeps of images other than its own, and reboot.
@@ -102,7 +104,7 @@ impl Payload<'_> {
 
 /// The commands, for a line that is none of them.
 pub const HELP: &str = "commands: text <id> <lat> <lon> <words> | payload <address> <hex> | \
-power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | flip | reboot | status | forget | spin | fault";
+power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | flip | scan | reboot | status | forget | spin | fault";
 
 pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
     let line = line.trim();
@@ -141,6 +143,7 @@ pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
             Command::Carrier { channel, seconds }
         }
         "flip" => Command::Flip,
+        "scan" => Command::Scan,
         "reboot" => Command::Reboot,
         "status" => Command::Status,
         "forget" => Command::Forget,
@@ -402,6 +405,7 @@ mod tests {
         assert_eq!(parse("status"), Ok(Command::Status));
         assert_eq!(parse("forget"), Ok(Command::Forget));
         assert_eq!(parse("flip"), Ok(Command::Flip));
+        assert_eq!(parse("scan"), Ok(Command::Scan));
         assert_eq!(parse("spin"), Ok(Command::Spin));
         assert_eq!(parse("fault"), Ok(Command::Fault));
         for line in [
@@ -419,6 +423,7 @@ mod tests {
             "reboot now",
             "forget all",
             "spin 10",
+            "scan 3",
             "home 3",
             "",
         ] {

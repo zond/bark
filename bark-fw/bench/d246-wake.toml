@@ -4,12 +4,12 @@
 #   anchor, which has no other neighbour and returns it in the node's
 #   window; the node gives it back for no way;
 # - the button's long press, `flip` on the bench, turns the sleepy node
-#   relay, and it sends the burst a relay sends at boot.
+#   relay, and it bursts: the person asks who is in reach (roadmap D254).
 #
 # S is built to report battery whatever USB says, so it is sleepy from
 # its boot and still logs (docs/bringup-2026-11-06.md, "A sleepy node").
 
-about = "a sleepy node's text returned in its window, and its burst when the button wakes it"
+about = "a sleepy node's text returned in its window, and its burst, answered, when the button wakes it"
 duration_s = 900.0
 
 [[boards]]
@@ -54,12 +54,24 @@ after = "flip"
 within_s = 5.0
 why = "the flip turned the node relay"
 
-# The heartbeat at the change and 13 burst slots a burst gap of 1.1 s
-# apart, the last at most 13 gaps after the turn (spec "Heartbeat").
+# 13 heartbeats back to back, one on each channel, the last on its home
+# channel the heartbeat at the change: 247 ms on a clear band (spec
+# "Heartbeat"); with a second for the step that takes the flip and the
+# host's clock.
 [[pass]]
 board = "S"
-line = '^tx ch=\d+ airtime_us='
+line = '^Burst$'
 after = "flip"
-within_s = 16.1
+within_s = 2.0
 count = 13
 why = "the node sent its burst"
+
+# A relay answers at a random time within 2 847 ms of the ping it heard,
+# all in 3 734.2 ms after the burst's last heartbeat (spec "Heartbeat");
+# A hears the burst on its home channel.
+[[pass]]
+board = "A"
+line = '^Answer$'
+after = "flip"
+within_s = 5.0
+why = "the anchor answered the burst"

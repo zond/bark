@@ -444,6 +444,8 @@ pub enum Request {
     Guest { slot: usize, tag: u8, after: u32 },
     /// Ask this neighbour for its status (spec "Neighbour status").
     Ask(NodeId),
+    /// Ask who is in reach: a burst (spec "Heartbeat").
+    Scan,
 }
 
 /// Which phone a request is from: its link's slot, and the record whose
@@ -2778,13 +2780,17 @@ fn write_neighbours(
 }
 
 /// Ask, written: the node asks the neighbour for its status, and the
-/// answer, if one comes, is notified (spec "Phone link", Ask).
+/// answer, if one comes, is notified; or, written empty, it bursts, and
+/// the relays in reach answer it (spec "The neighbour map", Ask).
 async fn write_ask(
     from: From,
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
 ) -> Result<(), AttErrorCode> {
-    let a = value(w, bark_link::Ask::decode)?;
-    ask(from, Request::Ask(a.0)).await;
+    let request = match value(w, bark_link::Ask::decode)? {
+        bark_link::Ask::Neighbour(id) => Request::Ask(id),
+        bark_link::Ask::Scan => Request::Scan,
+    };
+    ask(from, request).await;
     Ok(())
 }
 

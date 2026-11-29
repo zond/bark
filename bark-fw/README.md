@@ -54,8 +54,8 @@ a board that leaves the bench; off, each costs nothing (`size`).
 it takes images signed by the bench key as well as the project's
 (Updates, below), writes the codes its screen shows for a pairing or a
 removal to its log (Phone link, below), and is the one build that takes
-`BARK_DISCHARGE_BENCH` (below), a bench loader (Updates, below) and the
-console's `cut`. Without it none of these is there, so that no image
+`BARK_DISCHARGE_BENCH` and `BARK_PERSON_BOOT` (below), a bench loader
+(Updates, below) and the console's `cut`. Without it none of these is there, so that no image
 leaves the bench with them by mistake; any other value fails the
 build. `scripts/bench.py` sets it, and the
 released console is built with it.
@@ -68,6 +68,15 @@ for any other value. The node logs `bench build: DISCHARGE BENCH ..`
 after its `node id=` line, and its screen says `DISCHARGE BENCH` in
 place of the image's line and of the ID under the code, so that the
 board is not taken for a node.
+
+`BARK_PERSON_BOOT=1` at build time, in a bench-only node image, takes
+every boot for one by power-on or the reset button, which bursts (Hangs
+and faults, "The reset's cause", below). The bench starts its boards
+by soft resets alone, the 1200-baud touch and the UF2's copy, which are
+the node's own, and has no hand on the button or the power. The build
+fails without `BARK_BENCH_ONLY=1`, with the console, or for any other
+value; the node logs `bench build: boot taken for a person's
+(BARK_PERSON_BOOT)` after its `stored` line.
 
 `BARK_ADV_INTERVAL_MS=<ms>` at build time sets the phone link's
 advertising interval, a multiple of 5 ms from 20 to 10 240, in place of
@@ -247,6 +256,18 @@ Unverified, in the order they will fail if wrong:
   boot faulted: ...` (Hangs and faults, below; `bench/d253-hang.toml`).
   That a loader takes the firmware's running watchdog as its own, so
   that an update's swap starts without a wait.
+- The reset's cause as the boot reads it (Hangs and faults, "The reset's
+  cause"): `power-on` after the cell or USB comes, `pin` after the reset
+  button, so that neither the board's bootloader nor the loader clears
+  the register or resets the chip on the way; and `software` after a
+  UF2's copy, a reboot into a new image and the loader's swap. Then that
+  a relay booted by the button bursts, 13 `Burst` lines within a second,
+  and one rebooted into a new image does not. Accepted: a press of the
+  reset button that leaves the bootloader after a 1200-baud touch reads
+  `pin+software` and does not burst.
+- Whether a weak supply that browns out under a boot burst's 13
+  heartbeats back to back boots, bursts and browns out again in a loop:
+  a brown-out leaves no cause, as a power-on does, so each boot bursts.
 - That the board's bootloader, waiting for a UF2, feeds a running
   watchdog, as its source does, so that a board kept there stays there.
 - That a clock the watchdog holds on the RC oscillator moves to the
@@ -1170,7 +1191,10 @@ at the top, and at the bottom what the user button does there: on the
 code `INFO`, the press that shows the lines, and on the lines the role
 a hold would give, `SLEEP (3s)` or `WAKE (3s)`; a relay that flushes
 what it holds before it turns sleepy shows as sleepy, with `WAKE (3s)`,
-as a hold then turns it relay again (roadmap D252). A hold flips the role
+as a hold then turns it relay again (roadmap D252); and nothing where a
+hold would not be taken, on battery at the low level. The core says
+which (`Relay::hold`), as it decides what a hold does, so that the label
+and the hold cannot disagree. A hold flips the role
 from the code too, which the code does not say. The screen says nothing
 of a forced role. The board's touch pad is
 not used: it read differently from board to board, and on one not at
@@ -1420,13 +1444,16 @@ tag=Some(5a) kept` for each message kept, `ble: a second guest in slot
 1, closed`, and `ble: the guest in slot 1 closed after its time`.
 
 Ask asks a neighbour for
-its status (spec "Neighbour status", "Phone link", Ask; roadmap D157,
-D158). The phone's write of an ID goes to the core as
+its status (spec "Neighbour status", "The neighbour map", Ask; roadmap
+D157, D158). The phone's write of an ID goes to the core as
 `bark_driver::Request::Ask`; the core sends the ask, and the answer
 comes back as `AppEvent::Status`, which the node keeps as Ask's value
 and notifies to every paired phone (`told_status` in `src/ble.rs`). The
 log says `ble: ask [..]` for the write and `status of [..]: Status {
-.. }` for each answer.
+.. }` for each answer. An empty write asks who is in reach: it goes to
+the core as `bark_driver::Request::Scan`, and the node bursts unless a
+burst runs, it has no place or it flushes to turn sleepy (spec
+"Heartbeat"; roadmap D254); the log says `ble: scan`.
 
 A link costs 5.9 KB of static RAM, taken from the stack: the
 controller's 2 434 B, the host's 1 200 B and its slot's task, about
@@ -1714,6 +1741,26 @@ until it is cleared: `pin` for the reset button, `watchdog`, `software`
 for a reboot, a panic or a fault, `lockup`, `debug`, an `off-` wake, or
 `power-on` for none, joined with `+` when more than one is set.
 
+From it the node tells a reboot of its own from a person's boot, as the
+core asks (`Config::own_reboot`): a boot by power-on or the reset
+button sends a burst, a reboot of its own does not (spec "Heartbeat").
+Its own is any boot whose causes hold `software`, `watchdog` or
+`lockup` (`bark_fw_logic::reset::Cause::own`). A soft reset is how the
+firmware reboots into a new image or into its bootloader and resets
+after a panic or a fault, and how the board's bootloader starts an
+image after a UF2 copy and the loader after a swap that failed; after
+a swap the loader jumps to the image, so an update's bit is the
+firmware's. Every boot clears the causes first, so a reset loop begun
+at the button reads `pin` at its first boot and its own bit after;
+`pin` beside a soft reset means the bootloader or the loader reset the
+chip after the pin and before the firmware ran, as after a UF2 copied
+following a double tap, or a press of the button to leave the
+bootloader after a 1200-baud touch: taken for a reboot of its own. `power-on`, `pin`, `debug` and the
+`off-` wakes are a person's: the firmware never enters System OFF, so
+only a person or the power wakes a board from it. The node logs `booted
+by a reboot of its own` or `booted by power-on or the reset button`
+after its `stored` line.
+
 ## Radio power
 
 At boot the firmware holds NRESET low, drives P0.13 (`PWR_EN`) and P0.12
@@ -1846,6 +1893,7 @@ command is echoed as `bench> <line>`, and what it does is logged in
 | `payload <address> <hex>` | send the bytes, two hex digits each, up to a whole payload, to the address, 26 hex digits as the app writes one (spec "Addresses"); otherwise as `text`, and one of either waits at a time. The phone test's board sends the app's sealed message so |
 | `power <usb\|battery\|real>` | the power the core is told it is on from now on, `real` what USB detection says; the node then turns sleepy or relay by its own rules. The LED, the crystal, the update's battery check and the phone's status still follow the real supply |
 | `flip` | the role flipped, as a long press of the button flips it: a relay on the bench's USB turns sleepy, and stays so until its power changes or it reboots |
+| `scan` | ask who is in reach, as a phone's empty write to Ask does, logged `bench: asking who is in reach`: the node bursts, each heartbeat after a `Burst` line, and the relays in reach answer within 4 s, each answer after an `Answer` line at its sender (spec "Heartbeat"). Unless a burst runs, the node has no place or it flushes to turn sleepy |
 | `txpower <dbm>` | the transmit power, clamped to −9..10 dBm, from the next frame |
 | `tcxo <us>` | a floor under the oscillator's cold delay (Radio driver, below), clamped to the 250..4 000 µs the boot's search probes, logged `bench: tcxo floor <us> us`: whenever the search or a probe below has set the delay lower, it is raised to the floor at the next step, logged `bench: cold starts take <floor> us, the floor, not <us>`. An error still steps it up. `tcxo 250` lifts the floor |
 | `carrier <k> <seconds>` | transmit on k for up to 1 800 s, twice the longest a relay's move takes (spec "Channel moves"): two-byte frames, a bench frame's first two bytes (Console, above), each behind the longest preamble that ends in time, back to back. The node does nothing else meanwhile. A bench-only transmission: it keeps to no duty cycle (spec "Regulatory limits") |
@@ -1918,8 +1966,8 @@ the longest. The tasks are `update`, `phone` (the phone link's host),
 under 250 µs holds the radio up by no more than its bound.
 
 `txpower`, `tcxo` and `carrier` run in the node's loop between two of the
-driver's steps; `text`, `payload` and `power` reach the core at its next
-step.
+driver's steps; `text`, `payload`, `power` and `scan` reach the core at
+its next step.
 
 The home channel cannot be pinned at run time: the core takes
 `Config::home_override` only as it starts, and pinning it later needs a
