@@ -1485,8 +1485,10 @@ the rounds of several records in turn. An item sent to a record, or
 confirmed by its phone, has that record's bit cleared, a program of
 one byte without an erase; it stays in the ring. A phone that confirms
 an item past others of its own has their bits cleared too, a mark at a
-time, each queued only while the queue keeps room for what the node's
-loop queues (`flash_ring::OPS`), so that none is lost. While a long
+time. Every mark, a reply's as well, is queued only while more than an
+arrival's erase and write are free, and an item arrives only once the one
+before is written (`bark_app_layer::mailbox::ARRIVAL_OPS`,
+`flash_ring::OPS`), so that no op is ever dropped. While a long
 confirmation keeps marks queued, the next message the core delivers is
 confirmed to the core only once the queue is empty, a delay of a
 program's time, 1.3 to 3 ms, for each mark, so some seconds for a
@@ -1510,21 +1512,48 @@ an erase under way waits for it, up to
 no interrupt. At boot the mailbox opens once the radio has raised the
 rail and before the node's loop and the phone link start: it reads all
 1024 slots, 256 KiB, in one stretch of about 2.1 s (2 088 ms measured on
-two boards, `bark_image::ext_flash::BYTE_US`), and logs how long that
-took, `mailbox: ... 1024 slots read in N ms`. From them it builds an
-index in RAM of each slot, 2.3 KB: whether it holds a whole item, and
-of one with a recipient tag the tag and the mark, kept with every write
-since (`bark_app_layer::mailbox`, `Index`). A message the core delivered is
-confirmed to the core only once its slot is written, so that a reboot
-meanwhile loses none: the core keeps it and delivers it again. A cut
-write leaves a slot that fails its check; the host tests cut every write
-of a run at every eighth byte (`bark-app-layer`, `flash_ring` tests).
+two boards, `bark_image::ext_flash::BYTE_US`), then each item's number
+again, 83 µs each, up to 85 ms more, and logs how long that took,
+`mailbox: ... 1024 slots read in N ms`. From them it builds an index in
+RAM of each slot, 2.4 KB: whether it holds the whole item of its place
+in the ring's current lap, and of one with a recipient tag the tag and
+the mark; and which slots hold neither an item nor erased bytes, as a
+cut write or a ring of another size leaves them, which are passed over
+until their page is erased (`bark_app_layer::mailbox`, `Index`). The
+index changes as each op is queued, as reads see through the queue.
+
+The task that writes reads back each op it did (`flash_ring::took`): an
+item's slot exactly as written, an erased page all erased, a mark's bits
+cleared; it costs the bus a slot's 2.1 ms an item, a page's 33 ms an
+erase, 67 µs a mark, in parts with the executor free. An op the flash
+did not take, or refused, leaves the index true to the flash again
+(`Mailbox::op_done`): an item's slot that failed holds no item, its
+number is passed over, and the node's loop does not confirm the message
+to the core but places it again, as the core keeps an unconfirmed
+message in its inbox (`docs/core-interface.md`, the inbox); a page whose
+erase failed is read again from the flash, a slot a step, about 34 ms
+of the bus in 16 steps, while no item arrives and the counts last
+published stand, and the item to begin it is not written over what the
+erase left; a mark that failed is read again, and a confirmation under
+way looks through its items again. A message the core delivered is
+confirmed to the core only once its slot is written and read back, so
+that a reboot or a failed write loses none: the core keeps it and
+delivers it again. The host tests cut every write of a run at every
+eighth byte and every erase at every 1 024th, and check every answer of
+the index against reading every item (`bark-app-layer`, `flash_ring`
+tests), and a property test checks the running index against one built
+afresh from the same flash after every random step, with ops the flash
+fails at (`bark-app-layer`, `drift.rs`).
 The index answers what the node's loop asks at every step and what a
 fetch's round counts: each record's count of unread items, kept as items
 come, go with an erased page and are confirmed, and counted again from
-the index when the record changes; which items a round sends; the
-oldest. The flash is read only for an ID a phone's confirmation looks
-for and for an item handed on whole (Work beside the radio, below).
+the index when the record changes, one record a step, the counts last
+published standing until all are counted; which items a round sends, in
+one walk of the index; the oldest. A record's bit counts only on an item
+with the record's tag, so that a record whose tag changed claims none of
+its old tag's. The flash is read only for an ID a phone's confirmation
+looks for and for an item handed on whole (Work beside the radio,
+below).
 
 A mark takes up to eight programs of its byte between erases, one for
 each record's bit: the chip takes a byte programmed again over a written
@@ -1591,8 +1620,8 @@ last read, as each reads the ring in steps of its own, 229 B a link
 (`ble::INBOXES`); the host keeps no room for L2CAP's connection-oriented
 channels, which the node never opens; the update's header is kept once,
 not in every link's task; the mailbox keeps its index of the ring,
-2.3 KB (Mailbox, above); and it queues 6 flash ops, twice the 3 the
-node's loop queues at most.
+2.4 KB (Mailbox, above); and it queues 6 flash ops, an arrival's two and
+four marks.
 
 | release, open | data + bss | stack |
 |---|---|---|
@@ -1664,10 +1693,11 @@ worked out from the bus and the datasheets):
 | the end of the running image's hash at boot (`update/mesh.rs`, `finish`): the last block, the table's own entry, the firmware's hash | some ten blocks of SHA-256, up to 2.7 ms, worked out | once a boot |
 | the GPS's line on a first fix whose satellites give no C/N0 | about 0.3 ms, worked out | once a search, only on a sky that gives none |
 | the MPSL's interrupt (RTC0) | 10.6 ms, measured, once as a board finished its image | most likely an erase part of the internal flash (below) |
-| the mailbox's opening at boot (`mailbox.rs`, `open`), in the main task | every slot read, about 2.1 s, measured | before the node's loop and the phone link start; it builds the index the rest reads instead |
+| the mailbox's opening at boot (`mailbox.rs`, `open`), in the main task | every slot read, about 2.1 s, measured, and each item's number, up to 85 ms more, worked out | before the node's loop and the phone link start; it builds the index the rest reads instead |
+| a page read again after its erase failed (`Mailbox::relearn`), in the task that writes | 2.1 ms a step, a slot read whole | a step a slot, 16 steps; only after a failed erase |
 | an item read whole from the ring (`bark_app_layer::mailbox`, `message`): by a phone link's task for the item its phone reads or confirms; by the node's loop for each reply a fetch's round seals | 2.1 ms, `bark_image::ext_flash::read_us(256)`, worked out; a read during an erase or a write waits it out, up to 12 ms | one read of what is handed on; reading it in parts is a larger change. In the node's loop it delays its next step, not its reading inside a CAD |
 | a phone link's look for its phone's next item, or for an ID it confirms (`mailbox.rs`, `find`), and a confirmation's marks (`clear`) | a step: a look through the index in RAM, 256 slots at most, some 50 µs worked out, and of an ID the four bytes, 91 µs (`read_us(4)`): within the bound; the item found is then read whole, above | each step awaits; a guest's first write looks through the whole ring once a link, a step for each item with its tag |
-| the node's loop: a record's count of unread items counted again from the index when its record changes, and a fetch's round choosing its items (`unread_count`, `take`) | about 0.2 ms for each, a look through the index of the 1 024 slots, worked out | in RAM, no read of the flash; at most once a record change or a fetch |
+| the node's loop: a record's count of unread items counted again from the index when its record changes (`Mailbox::counts`), and a fetch's round choosing its items (`take`, one walk) | a look through the index of up to 1 024 slots, a test of a bit and a byte each, some 10 cycles: about 0.16 ms at 64 MHz, worked out from the code, to be timed on a board | in RAM, no read of the flash; one record a step, and once a fetch |
 | the MPSL's flash timeslots for the internal flash (`store.rs`) | 41 µs a word written, 328 µs a record; an erase in nine parts of 10 ms, a length fixed in `nrf_mpsl::Flash` | the processor stops while the internal flash writes, inside the MPSL's interrupt: no task can shorten it, and it can make a reading inside a CAD late |
 | the phone link's pairing, P-256 in software | tens of ms | once a pairing |
 | the core's `handle` on a relay whose send queue and neighbour table are full and every neighbour banned: every queued message routed over every live neighbour, at each event while no hand-over is under way and nothing may go | 48 µs on the host with 39 + 64 queued and 64 neighbours, so some 24 ms here, where a call takes about 500 times as long; 6 µs, some 3 ms, with 3 neighbours. A received DATA takes at most 2.9 µs, some 1.5 ms, and the choice when one may go 1.5 µs, some 0.75 ms (2026-11-17, roadmap D231, `bark-proto/src/node/relay/handle_time.rs`) | to know that none may go, the choice routes every message; nothing kept yet says it without routing |
