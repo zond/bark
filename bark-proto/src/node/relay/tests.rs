@@ -890,6 +890,56 @@ fn the_application_waits_for_room() {
     assert!(r.accepts_send(ready));
 }
 
+/// A relay neighbour that reboots sleepy and bursts without an anchor is
+/// no way on until its anchorless beat is heard: the application waits as
+/// with no neighbour, and no next hop is counted (spec "Neighbour table").
+#[test]
+fn a_neighbour_s_burst_is_no_way_on() {
+    let hour = Duration::from_secs(3600);
+    let config = Config {
+        boot_listen: Duration::from_secs(1),
+        home_override: Channel::new(3),
+        sweep_interval: hour,
+        heartbeat_min: hour,
+        heartbeat_max: hour,
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 1);
+    let mut now = Instant::ZERO;
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
+    hear_neighbour(&mut r, &mut now, name(77), false);
+    assert!(r.accepts_send(now));
+    let me = r.config.position;
+    let ping = Heartbeat {
+        sleepy: true,
+        anchorless: true,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: true,
+        regular: false,
+        id: name(77),
+        short: Position {
+            lat: me.lat + 10_000,
+            ..me
+        }
+        .short(),
+    };
+    now += Duration::from_secs(1);
+    hear(&mut r, &mut now, &Packet::Heartbeat(ping));
+    assert!(!r.accepts_send(now), "its burst");
+    assert_eq!(r.load(now).candidates, 0);
+    now += Duration::from_secs(1);
+    hear_neighbour(&mut r, &mut now, name(77), true);
+    assert!(r.accepts_send(now), "its anchorless beat");
+    assert_eq!(r.load(now).candidates, 1);
+    now += Duration::from_secs(1);
+    hear(&mut r, &mut now, &Packet::Heartbeat(ping));
+    assert!(r.accepts_send(now), "in anchorless mode, it scans");
+}
+
 /// With the regular room closed by the bucket, a packet that has come two
 /// hops takes hop place 2, then 1; a sleepy node's own, or a third from two
 /// hops out, is refused. A place frees when its frame leaves. With no

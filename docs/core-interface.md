@@ -160,8 +160,9 @@ out inside its payload. A message the node drops is reported only as `Trace::Dro
 (§3 rule 9).
 
 A node holds one message of its application's at a time, until its first hop takes it.
-It accepts a message while it has a live neighbour, in its first rotation a relay among
-them (spec "Channel at boot"), for a delivery TTL after it turns anchorless none (spec
+It accepts a message while it has a live neighbour that is a way on, which a sleepy node
+heard without an anchor only in its burst is not (spec "Neighbour table"), in its first
+rotation a relay among them (spec "Channel at boot"), for a delivery TTL after it turns anchorless none (spec
 "Sleepy nodes alone": the clock starts each time it does, counted from the whole second,
 rounded up, and stops mattering when it anchors; what it forwards for others is not held,
 and the end of that time is a wakeup), holds none and does not drain (below),
@@ -170,7 +171,7 @@ every neighbour is banned, or for a sleepy node with a live anchor, the anchor (
 "Receiving DATA"). When only its bucket and bans keep it from accepting, its
 `next_wakeup()` includes the moment both allow it. A neighbour or a relay heard is an
 event, and the first rotation's end a wakeup, after which the driver asks again; while the
-node is ready, `next_wakeup()` includes the moment its last live neighbour's entry expires,
+node is ready, `next_wakeup()` includes the moment its last such neighbour's entry expires,
 when it is ready no more. A message the node holds waits for bans as spec "Bans" says;
 one for a sleepy node it holds for that finds the delivery queue full waits for a place
 (spec "Receiving DATA").
@@ -183,7 +184,7 @@ codes are those of the phone link's Given back (spec "Sending"):
 | `why` | when | `retry_at` |
 |---|---|---|
 | `Busy` | the node's own gate refuses it when it is offered (spec "Receiving DATA"), or a sleepy node's first hop refuses it (spec "A sleepy node's own message") | the end of the wait the refusal asked for; `accepts_send` stays false until then, and `next_wakeup()` includes it |
-| `NoNeighbour` | it never left the node: it still holds it when its last live neighbour's entry expires, which `next_wakeup()` includes, and `accepts_send` is false until a neighbour is heard; or its search ended with no candidate left and no node had taken it or answered it seen (spec "Return to parent"), as when its only neighbour is silent, and the node is ready again once that neighbour's ban ends | now |
+| `NoNeighbour` | it never left the node: it still holds it when its last way on is gone, by its entry's expiry, which `next_wakeup()` includes, or by its burst without an anchor, and `accepts_send` is false until a neighbour is heard; or its search ended with no candidate left and no node had taken it or answered it seen (spec "Return to parent"), as when its only neighbour is silent, and the node is ready again once that neighbour's ban ends | now |
 | `NoWay` | its search came back to the node with no candidate left after a node had taken it (spec "Return to parent"); a sleepy node's own whenever it is returned to it, in its window from its anchor; or the application sent an ID this node has a record of, which it does not search again | now |
 
 The driver hands the event to the sender the tag names, which may offer the message again

@@ -584,7 +584,9 @@ an anchor replaces no entry.
 
 A beat fills the neighbour table as any heartbeat, the entry marked
 sleepy. A sleepy node's heartbeat with the ping flag adds no entry; it
-refreshes one that is there. At a node that is not sleepy it fills the heard table too if the
+refreshes one that is there. A node is taken to be in anchorless mode
+([sleepy nodes alone](#sleepy-nodes-alone)) only once its anchorless beat
+has been heard, a burst's heartbeat not counted. At a node that is not sleepy it fills the heard table too if the
 sleepy bit is alone ([heard table](#heard-table)).
 
 ### Neighbour status

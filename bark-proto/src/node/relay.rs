@@ -187,7 +187,7 @@ pub struct Load {
     pub waiting: usize,
     /// Of `send_queue`, returns to the parent (spec "Return to parent").
     pub returns: usize,
-    /// Live neighbours that are not a last resort: the next hops a message
+    /// Live ways on that are not a last resort: the next hops a message
     /// chooses among (spec "Next hop").
     pub candidates: usize,
     /// Of `candidates`, the banned ones (spec "Bans").
@@ -614,12 +614,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 .count(),
             candidates: self
                 .neighbours
-                .live(now)
+                .ways_on(now)
                 .filter(|(_, n)| !n.last_resort())
                 .count(),
             banned: self
                 .neighbours
-                .live(now)
+                .ways_on(now)
                 .filter(|(_, n)| !n.last_resort() && self.neighbours.is_banned(n, now))
                 .count(),
         }
