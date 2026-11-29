@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'l10n.dart';
 
 /// The link version this app speaks.
-const int linkVersion = 1;
+const int linkVersion = 2;
 
 /// The oldest node link version this app still serves (spec "Phone link",
 /// Versions): its own, as no node of another is kept (roadmap D188).
@@ -42,7 +42,7 @@ const int defaultAttMtu = 23;
 const int maxPayload = 224;
 
 /// One random UUID, its second 16 bits counting the service and its
-/// characteristics in the order of the spec's table.
+/// characteristics in the order of the spec's table, `000f` unused.
 class Uuids {
   static const service = '28bc0001-a1b8-4893-9537-2ee3559d7644';
   static const node = '28bc0002-a1b8-4893-9537-2ee3559d7644';
@@ -60,9 +60,6 @@ class Uuids {
   static const image = '28bc000c-a1b8-4893-9537-2ee3559d7644';
   static const recipient = '28bc000d-a1b8-4893-9537-2ee3559d7644';
   static const public = '28bc000e-a1b8-4893-9537-2ee3559d7644';
-
-  /// Write only: a guest reads its items through [inbox].
-  static const guest = '28bc000f-a1b8-4893-9537-2ee3559d7644';
 
   /// The paired phone's alone.
   static const ask = '28bc0010-a1b8-4893-9537-2ee3559d7644';
@@ -495,7 +492,9 @@ class InboxMessage {
   }
 }
 
-/// Inbox, write: the app has this message, the node may forget it.
+/// Inbox, write: the app has this message and those before it, which the
+/// node may forget; on a guest's link, where the guest reads on from
+/// (spec "Phone link", Receiving).
 Uint8List encodeConfirm(int msgId) => Uint8List.fromList(_be32(msgId));
 
 /// Why the node gave a message back (spec "Addresses"), by its number on
@@ -1005,43 +1004,6 @@ Uint8List encodeUnpair() => Uint8List.fromList([2]);
 bool decodePublic(List<int> b) {
   if (b.length != 1 || b[0] > 1) throw const Malformed('Public');
   return b[0] == 1;
-}
-
-/// Bytes of an item's number in the ring.
-const int itemNumberLen = 3;
-
-/// The largest number an item takes.
-const int maxItemNumber = (1 << (8 * itemNumberLen)) - 1;
-
-/// Guest, write: the number of the last item the guest took; the next
-/// read gives the oldest item after it with the guest's recipient tag.
-Uint8List encodeAfter(int number) {
-  if (number < 0 || number > maxItemNumber) throw const Malformed('number');
-  return Uint8List.fromList(_be32(number).sublist(1));
-}
-
-/// Inbox, read on a guest's link: an item of the node's ring for the
-/// guest, its number, the message ID it arrived with and its payload;
-/// null when none waits after the number written to Guest.
-class GuestItem {
-  static const header = itemNumberLen + 4;
-  final int number;
-  final InboxMessage message;
-  GuestItem(this.number, this.message);
-
-  Uint8List encode() =>
-      Uint8List.fromList([...encodeAfter(number), ...message.encode()]);
-
-  static GuestItem? decode(List<int> b) {
-    if (b.isEmpty) return null;
-    if (b.length < header || b.length > header + maxPayload) {
-      throw const Malformed('Guest');
-    }
-    return GuestItem(
-      (b[0] << 16) | (b[1] << 8) | b[2],
-      InboxMessage(_u32(b, itemNumberLen), b.sublist(header)),
-    );
-  }
 }
 
 /// Ask, write: the neighbour, by its node ID, that the node asks for its

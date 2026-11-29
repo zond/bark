@@ -19,6 +19,7 @@ import 'app_layer.dart';
 import 'contacts.dart';
 import 'l10n.dart';
 import 'link.dart';
+import 'nodes.dart';
 import 'session.dart';
 
 /// The layout's version, the header's byte after [magic]; a stored layout,
@@ -136,7 +137,7 @@ class IdentityFile {
 
   final List<Contact> contacts;
   final Set<String> archived;
-  final List<({String name, bool paired, int ringAfter})> nodes;
+  final List<MovedNode> nodes;
 
   /// Null when the person left the messages out.
   final Messages? messages;
@@ -186,7 +187,7 @@ class IdentityFile {
     },
     'nodes': [
       for (final n in nodes)
-        {'name': n.name, 'paired': n.paired, 'ringAfter': n.ringAfter},
+        {'name': n.name, 'paired': n.paired, 'lastKept': ?n.lastKept},
     ],
     'messages': switch (messages) {
       null => null,
@@ -229,7 +230,7 @@ class IdentityFile {
           (
             name: (e as Map<String, dynamic>)['name'] as String,
             paired: e['paired'] as bool,
-            ringAfter: e['ringAfter'] as int,
+            lastKept: e['lastKept'] as int?,
           ),
       ],
       messages: m == null ? null : Session.messagesOf(m),

@@ -656,13 +656,16 @@ void main() {
         expect(ble.connects, [strong]);
         expect(s.connected, isFalse);
         expect([for (final r in s.received) r.payload[2]], [1, 2]);
-        expect(s.nodes[nodeName(strongId)]!.ringAfter, node.ring.last.number);
+        expect(
+          s.nodes[nodeName(strongId)]!.lastKept,
+          node.ring.last.message.msgId,
+        );
         // Connect, tag, read, leave; no pairing, and nothing the guest may
         // not touch.
         final log = [for (final l in s.log) l.text];
         int at(String t) => log.indexWhere((l) => l.startsWith(t));
-        expect(at('Recipient: tag') < at('Guest: item'), isTrue);
-        expect(at('Guest: item') < at('Disconnected'), isTrue);
+        expect(at('Recipient: tag') < at('Inbox: confirmed'), isTrue);
+        expect(at('Inbox: confirmed') < at('Disconnected'), isTrue);
         expect(ble.bonds, isEmpty);
         expect(s.nodes.paired, isEmpty);
         expect(log.where((l) => l.contains('0x5')), isEmpty);

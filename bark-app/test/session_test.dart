@@ -942,6 +942,24 @@ void main() {
     });
   });
 
+  test('a node of link version 1, from before a guest read its inbox by '
+      'ID: closed, update the node', () {
+    fakeAsync((async) {
+      final s = session();
+      final node = fake(1, oldest: 1);
+      expect(attached(async, s, node), isFalse);
+      expect(attached(async, s, node, guest: true), isFalse);
+      expect(s.connected, isFalse);
+      expect(
+        s.notice?.text,
+        'ID FA4E00000001 needs newer firmware. Update the node.',
+      );
+      expect(s.nodes[nodeName(node.nodeId)]!.unserved, isTrue);
+      node.dispose();
+      s.dispose();
+    });
+  });
+
   test('a node the app does not serve, as its version says, refuses the '
       'Recipient write: closed, and told', () {
     fakeAsync((async) {
@@ -984,7 +1002,6 @@ void main() {
         'name': name,
         'paired': true,
         'lost': false,
-        'ringAfter': 0,
       });
       s.nodes[name]!.paired = false;
       // The search takes the phone back to its home.

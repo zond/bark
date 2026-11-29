@@ -454,8 +454,8 @@ class Session extends ChangeNotifier {
   final List<Received> received = [];
 
   /// What the phone knows of each node; kept with the queue, as whether
-  /// the phone is paired with a node and where it stands in a node's
-  /// ring outlive the app's run.
+  /// the phone is paired with a node and the last message it kept from a
+  /// node as a guest outlive the app's run.
   final NodeStore nodes = NodeStore();
 
   /// The person closed the link or stopped looking for the paired node:
@@ -694,7 +694,7 @@ class Session extends ChangeNotifier {
   /// messages: those of another identity are no one's here now. Applied at
   /// once, saved after.
   Future<void> moveIn(
-    Iterable<({String name, bool paired, int ringAfter})> ns, {
+    Iterable<MovedNode> ns, {
     List<Outgoing> outbox = const [],
     List<Received> received = const [],
     Map<String, int> reactionsUsed = const {},
@@ -818,7 +818,7 @@ class Session extends ChangeNotifier {
       tellIn((w) => w.sessionReadFailed(said(e, w)));
     }
     if (guest) {
-      guestRead = await _readGuest(link, n);
+      guestRead = await _resume(link, n) && await _drain();
       return true;
     }
     await _setClock(link);
@@ -850,37 +850,29 @@ class Session extends ChangeNotifier {
     reactionsUsed[emoji] = n + 1;
   }
 
-  /// Reads the items that wait for the person in the node's ring, oldest
-  /// first, each after the last taken; the number goes on after each kept,
-  /// so one lost with the link is read again, and kept once. Whether it
-  /// read all.
-  Future<bool> _readGuest(NodeLink link, NodeInfo n) async {
-    final r = nodes.of(nodeName(n.id));
+  /// A guest's link begins before the oldest message in the node's ring:
+  /// the guest writes the ID of the last it kept from the node, so that it
+  /// reads on from there. Not found, as when the ring has wrapped past it
+  /// or begun again, it reads from the oldest, and those it kept already
+  /// are passed over by their IDs ([_keep]); nothing is amiss (spec "Phone
+  /// link", Public nodes). Whether the inbox is still to be read.
+  Future<bool> _resume(NodeLink link, NodeInfo n) async {
+    final id = nodes.of(nodeName(n.id)).lastKept;
+    if (id == null) return true;
     try {
-      while (_link == link) {
-        final after = r.ringAfter;
-        await link.setGuestAfter(after);
-        final item = await link.readGuest();
-        if (item == null) return true;
-        // Any other number is taken: a node whose ring restarted reads a
-        // number above its newest as 0. The one just written again would
-        // be read in a loop.
-        if (item.number == after) {
-          note('Guest: item ${item.number} again');
-          return false;
-        }
-        note(
-          'Guest: item ${item.number}, ${msgIdHex(item.message.msgId)}, '
-          '${item.message.payload.length} bytes',
-        );
-        await _keep(item.message);
-        r.ringAfter = item.number;
-        await save(state: true);
+      await link.confirm(id);
+      note('Inbox: on from ${msgIdHex(id)}');
+    } on AttException catch (e) {
+      if (e.code != AttError.valueNotAllowed) {
+        note('Inbox: on from ${msgIdHex(id)}: $e');
+        return false;
       }
+      note('Inbox: ${msgIdHex(id)} not found, from the oldest');
     } catch (e) {
-      note('Guest: $e');
+      note('Inbox: on from ${msgIdHex(id)}: $e');
+      return false;
     }
-    return false;
+    return true;
   }
 
   /// Messages wait to be offered to the node, or one is being written.
@@ -1433,7 +1425,8 @@ class Session extends ChangeNotifier {
     _statusAt = now();
     _statusSeen.add(s);
     notifyListeners();
-    // A guest's mail is the ring's, read through Guest.
+    // A guest's count is 0, and its link is read once its first write is
+    // answered ([attach]).
     if (s.inbox > 0 && !guest) _drain();
     final link = _link;
     final at = _phonesAt;
@@ -1802,17 +1795,26 @@ class Session extends ChangeNotifier {
     if (again) _pump();
   }
 
-  Future<void> _drain() async {
-    if (_draining) return;
+  /// Reads the inbox until it reads empty, keeping each message before
+  /// confirming it, so that one lost with the link is read again and kept
+  /// once (spec "Phone link", Receiving). A guest saves the ID of each it
+  /// keeps, where its next link reads on from ([_resume]). Whether it read
+  /// the inbox to its end.
+  Future<bool> _drain() async {
+    final link = _link, n = node;
+    if (_draining || link == null || n == null) return false;
     _draining = true;
+    final asGuest = guest ? nodes.of(nodeName(n.id)) : null;
     try {
-      while (true) {
-        final link = _link;
-        if (link == null) break;
+      while (_link == link) {
         final m = await link.readInbox();
-        if (m == null) break;
+        if (m == null) return true;
         note('Inbox: ${msgIdHex(m.msgId)}, ${m.payload.length} bytes');
         await _keep(m);
+        if (asGuest != null) {
+          asGuest.lastKept = m.msgId;
+          await save(state: true);
+        }
         try {
           await link.confirm(m.msgId);
           note('Inbox: confirmed ${msgIdHex(m.msgId)}');
@@ -1820,7 +1822,7 @@ class Session extends ChangeNotifier {
           // The oldest is the one just read, so the node should not
           // refuse its ID; stop rather than read it in a loop.
           tellIn((w) => w.sessionConfirmRefused(said(e, w)));
-          break;
+          return false;
         }
       }
     } catch (e) {
@@ -1829,6 +1831,7 @@ class Session extends ChangeNotifier {
       _draining = false;
       notifyListeners();
     }
+    return false;
   }
 
   /// Keeps a message before it is confirmed. One read again, after a

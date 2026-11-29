@@ -72,7 +72,7 @@ void main() {
       rounds: [1200, 1100],
       contacts: const [],
       archived: const {},
-      nodes: const [(name: 'bark-fa4e00000001', paired: true, ringAfter: 7)],
+      nodes: const [(name: 'bark-fa4e00000001', paired: true, lastKept: 7)],
       messages: null,
     );
   }
