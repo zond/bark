@@ -2083,8 +2083,8 @@ most 65 535, and its flags:
 | bit 6 | its last heartbeat had the anchorless flag |
 | bit 7 | it has taken a message from this node |
 
-While the map is open the app reads Neighbours again whenever Status's
-`relays` or `heard` moves.
+While the map is open the app reads Neighbours again at each notification
+of Status.
 
 A link's **quality** is the margin of its averaged RSSI over the noise
 floor ([neighbour table](#neighbour-table)): fragile below 4.1 dB; good

@@ -16,7 +16,7 @@
 //! PIECE      first format version block index bytes               = 255
 //! ASK        first format to from                                 = 14
 //! STATUS     first format to from flags battery heard strong
-//!            proven gps version gathers blocks complete have      = 31
+//!            proven gps version gathers blocks complete have      = 32
 //! ```
 
 use crate::event::MAX_FRAME;
