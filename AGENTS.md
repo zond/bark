@@ -16,7 +16,7 @@ Run `date` to know the day.
 |---|---|
 | `README.md` | the front page, for a reader who knows nothing of the subject; read it first |
 | `DEVELOPING.md` | the code's layout and how to build it |
-| `docs/protocol.md`, `docs/phone-link.md` | the specification, the radio and the phone link, edited together with the code it describes |
+| `docs/protocol.md`, `docs/phone-link.md`, `docs/usb.md` | the specification: the radio, the phone link, the host on USB; edited together with the code it describes |
 | `docs/roadmap.md` | the decisions, numbered D1, D2, ..., so that they can be cited and revisited |
 | `docs/node.md` | what a node does that no other device depends on: screen, battery, stored state |
 | `docs/core-interface.md` | the contract between the protocol core and its drivers |

@@ -2297,10 +2297,9 @@ average has moved back, over days.
 
 ## Log
 
-The firmware enumerates as USB VID:PID `1209:0001`, a pid.codes test ID that
-must not be used on distributed devices, with the board's node ID, twelve
-hex digits, as its serial number. On Linux it appears as `/dev/ttyACM0`
-(or the next free number; `dmesg | tail` says which) and, by board, as
+What a host sees on the port, the device's IDs, the lines' form and the ring they
+wait in, is `docs/usb.md`; this section is how to read it. On Linux the port is
+`/dev/ttyACM0` (or the next free number; `dmesg | tail` says which) and, by board,
 `/dev/serial/by-id/usb-bark_bark_T-Echo_<id>-if00`.
 
 CDC-ACM is a USB bulk pipe: the baud rate, parity and stop bits a terminal
@@ -2327,9 +2326,6 @@ so a port opened just as the board boots can leave stray text on the
 console's line: type a bare Enter before the first command.
 `scripts/image.py stage` does so itself. Your user needs to be in the
 `dialout` group (or `uucp`, depending on the distribution).
-
-Each line is `[seconds.millis LEVEL] message`, seconds since boot; command
-echoes are `> command`.
 
 A line reaches the host whole or not at all (`src/usb_log.rs`,
 `bark_driver::record`). The logger formats each record into one line

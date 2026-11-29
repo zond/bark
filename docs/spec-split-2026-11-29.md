@@ -59,7 +59,8 @@ own commit, so that the move can be checked as a move.
    left, when a relay's GPS runs, and what a node does at an install, each leaving in
    the radio's file the rule other nodes see and a link. Image packing stays: every
    node that gathers an image must agree on it. Done 2026-11-29.
-5. `docs/usb.md` is written from the README's sections.
+5. `docs/usb.md` is written from the README's sections. Done 2026-11-29, each fact checked
+   against the code; the README's "Log" refers to it.
 6. Each thing once: the repetitions and the arguing go, section by section.
 7. The three faults mended; the words with two senses given one.
 8. Agents review the result, one set to break it and one to edit it hard, apart.

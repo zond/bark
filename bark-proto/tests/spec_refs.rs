@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SPECS: &[&str] = &["docs/protocol.md", "docs/phone-link.md"];
+const SPECS: &[&str] = &["docs/protocol.md", "docs/phone-link.md", "docs/usb.md"];
 /// The node's own business: not specification, and cited as `node.md "Heading"`.
 const NODE: &str = "docs/node.md";
 const SKIP_DIRS: &[&str] = &[
