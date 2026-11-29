@@ -239,6 +239,13 @@ bool bondRefused(Object e, {int? end}) {
       (end != null && _keyRefused.contains(end));
 }
 
+/// How long a failed set-up or first read waits for Android to report the
+/// link's end, with its reason. An end fails the operation under way and
+/// is reported just after it, both of one event in Android's stack; the
+/// wait only bounds a link still up after its operation failed, as one
+/// to a node that hangs. A choice, short beside a connect.
+const Duration _endWait = Duration(seconds: 1);
+
 class BleLink implements NodeLink {
   final String deviceId;
   final _closed = Completer<void>();
@@ -419,10 +426,10 @@ class BleLink implements NodeLink {
     }
   }
 
-  /// Whether the link has ended, waiting at most [linkEndWait] for Android to
+  /// Whether the link has ended, waiting at most [_endWait] for Android to
   /// report an end after an operation failed.
   Future<bool> _ended() async {
-    await _closed.future.timeout(linkEndWait, onTimeout: () {});
+    await _closed.future.timeout(_endWait, onTimeout: () {});
     return _closed.isCompleted;
   }
 

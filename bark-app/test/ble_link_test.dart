@@ -604,13 +604,15 @@ void main() {
         app.load();
         async.flushMicrotasks();
         final id = app.me.identity;
+        // A stranger's node: its ring holds nothing for the phone but what
+        // a test delivers.
         OtherNode other(List<int> nid) =>
-            OtherNode(now: now, sodium: sodium, app: id, id: nid);
+            OtherNode(now: now, sodium: sodium, app: id, id: nid)..ring.clear();
         final ble = FakeNodes(
           {
             if (withPaired) paired: FakeNode(now: now, sodium: sodium, app: id),
-            weak: other(weakId)..hasPhones = false,
-            strong: other(strongId)..hasPhones = false,
+            weak: other(weakId),
+            strong: other(strongId),
             shut: other([0x0c, 0xe4, 0, 0, 0, 5])..public = false,
           },
           bonds: {if (withPaired) paired, ...bonds},
@@ -1818,13 +1820,15 @@ void main() {
         app.load();
         async.flushMicrotasks();
         final id = app.me.identity;
+        // A stranger's node: its ring holds nothing for the phone but what
+        // a test delivers.
         OtherNode other(List<int> nid) =>
-            OtherNode(now: now, sodium: sodium, app: id, id: nid);
+            OtherNode(now: now, sodium: sodium, app: id, id: nid)..ring.clear();
         final ble = FakeNodes(
           {
             home: FakeNode(now: now, sodium: sodium, app: id),
             near: other(nearId)..public = false,
-            strong: other(strongId)..hasPhones = false,
+            strong: other(strongId),
           },
           bonds: {home, near},
         );

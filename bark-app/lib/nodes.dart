@@ -185,6 +185,17 @@ class NodeStore {
     return true;
   }
 
+  /// Forgets what the phone read as a guest, which was the identity's
+  /// replaced: another identity's tag may be the same at a node, and its
+  /// messages there would be passed over after an ID of the old one's.
+  void forgetGuestReads() {
+    for (final r in _all.values) {
+      r
+        ..lastKept = null
+        ..ringReadAt = null;
+    }
+  }
+
   /// Takes the nodes of an identity file. One the old phone was paired
   /// with does not hold this phone's bond, as a bond stays in the phone it
   /// was made on, so it is paired and lost, unless this phone is paired
@@ -194,9 +205,8 @@ class NodeStore {
   /// as Android holds their bonds; the messages it kept as a guest were
   /// another identity's.
   void moveIn(Iterable<MovedNode> ns) {
+    forgetGuestReads();
     for (final r in _all.values) {
-      r.lastKept = null;
-      r.ringReadAt = null;
       if (!r.own) {
         r
           ..paired = false

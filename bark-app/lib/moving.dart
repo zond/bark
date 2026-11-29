@@ -96,6 +96,7 @@ class Moving {
   Future<void> restoreWords(Uint8List seed) async {
     await session.disconnect();
     await me.restore(seed);
+    await session.identityReplaced();
     session.note('Identity restored from words');
   }
 }
