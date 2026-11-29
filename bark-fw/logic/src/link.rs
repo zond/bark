@@ -71,6 +71,21 @@ pub fn wake_at<T: Ord>(turn_ends: Option<T>, guest_ends: Option<T>) -> Option<T>
     }
 }
 
+/// What a phone's confirmation through Inbox is answered, by whether its
+/// place `moved` (spec "Receiving"): none when the node's loop did not
+/// answer in time. An ID not among the phone's messages changes nothing
+/// and is answered 0x13; a loop that did not answer may have changed
+/// nothing either, as the place had not moved, but it is no answer about
+/// the ID, so it is 0x0E, after which the phone reads Inbox again and
+/// finds the message still at its head.
+pub fn confirmed(moved: Option<bool>) -> Result<(), u8> {
+    match moved {
+        Some(true) => Ok(()),
+        Some(false) => Err(bark_link::att::VALUE_NOT_ALLOWED),
+        None => Err(bark_link::att::UNLIKELY),
+    }
+}
+
 /// Another link, as [`second_guest`] sees it.
 #[derive(Clone, Copy, Debug)]
 pub struct Other {
@@ -112,6 +127,16 @@ pub fn doing(asking: bool, links: impl IntoIterator<Item = Doing> + Clone) -> Li
 
 #[cfg(test)]
 mod tests {
+    /// A confirmation the node's loop did not answer is not answered as an
+    /// ID not among the phone's messages.
+    #[test]
+    fn a_confirmation_not_answered_in_time_is_not_0x13() {
+        use super::confirmed;
+        assert_eq!(confirmed(Some(true)), Ok(()));
+        assert_eq!(confirmed(Some(false)), Err(0x13));
+        assert_eq!(confirmed(None), Err(0x0E));
+    }
+
     use super::*;
 
     const OPEN: [u16; 3] = [3, 7, 8];

@@ -76,7 +76,14 @@ fn read(dir: &Path, name: &str) -> Result<Vec<String>> {
         Err(e) => return Err(fail("reading", &path, e)),
     };
     let mut lines = text.lines();
-    if lines.next() != Some(&format!("{name} {}", layout(name))) {
+    let first = lines.next();
+    // Layout 1 of `rings` kept items' numbers, which name nothing now: as
+    // none kept, a guest reads from the oldest and loses nothing, and the
+    // next save writes layout 2.
+    if name == "rings" && first == Some("rings 1") {
+        return Ok(Vec::new());
+    }
+    if first != Some(&format!("{name} {}", layout(name))) {
         return Err(fail("reading", &path, "not a layout this tool reads"));
     }
     Ok(lines.filter(|l| !l.is_empty()).map(String::from).collect())
@@ -242,6 +249,26 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `rings` file of layout 1, items' numbers, reads as no ID kept,
+    /// and is written again in layout 2.
+    #[test]
+    fn an_old_rings_file_reads_as_none_kept() {
+        let dir = std::env::temp_dir().join(format!("bark-cli-rings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rings"), "rings 1\nfa4e00000001 12\n").unwrap();
+        let mut s = State::load(&dir).unwrap();
+        assert!(s.rings.is_empty());
+        s.set_ring(NodeId::from_u64(7), MsgId(0x22));
+        s.save().unwrap();
+        let text = std::fs::read_to_string(dir.join("rings")).unwrap();
+        assert!(text.starts_with("rings 2\n"), "{text}");
+        assert_eq!(
+            State::load(&dir).unwrap().ring(NodeId::from_u64(7)),
+            Some(MsgId(0x22))
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_state_lasts_across_a_load() {

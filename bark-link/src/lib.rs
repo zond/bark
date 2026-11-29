@@ -129,6 +129,10 @@ pub mod att {
     pub const INVALID_LENGTH: u8 = 0x0D;
     /// The value has the right length and a field it does not take.
     pub const VALUE_NOT_ALLOWED: u8 = 0x13;
+    /// The node could not do what the write asks now for a reason of its
+    /// own: its loop did not answer in time (Vol 3 Part F §3.4.1.1,
+    /// Unlikely Error).
+    pub const UNLIKELY: u8 = 0x0E;
     /// Not now: the node takes no message, or the turn is another phone's
     /// ([`crate::turn`]); the app waits for [`crate::Status::ready`]. The
     /// first application error code, 0x80 to 0x9F.

@@ -839,31 +839,67 @@ mod mailbox {
     use bark_link::phones::HomeKey;
     use bark_proto::MsgId;
 
-    use crate::mailbox::{Arrival, Mailbox, Person, RamRing, Ring, Search, Step};
+    use crate::mailbox::{
+        Arrival, Confirming, Found, Mailbox, Person, RamRing, Ring, Search, Step,
+    };
     use crate::seal::{self, Fetch, Form};
     use crate::vectors::fixture;
     use crate::MAX_PAYLOAD;
 
-    /// `s` to its end, a slot a step as the firmware looks.
-    pub(super) fn find<R: Ring>(m: &Mailbox<R>, mut s: Search) -> Option<u32> {
+    /// `s` to its end, a step at a time as the firmware looks: the item
+    /// found, with its payload.
+    pub(super) fn found<R: Ring>(m: &Mailbox<R>, mut s: Search) -> Option<(Found, Vec<u8>)> {
+        let mut out = [0u8; MAX_PAYLOAD];
         loop {
-            match m.search(&mut s, 1) {
-                Step::Done(n) => return n,
+            match m.search(&mut s, &mut out) {
+                Step::Done(f) => return f.map(|f| (f, out[..f.len].to_vec())),
                 Step::Going => {}
                 Step::Waiting => panic!("a search writes nothing"),
             }
         }
     }
 
+    /// The number of the item `s` finds.
+    pub(super) fn find<R: Ring>(m: &Mailbox<R>, s: Search) -> Option<u32> {
+        found(m, s).map(|(f, _)| f.number)
+    }
+
+    /// What a person's phone reads of its inbox, as `Mailbox` had it before
+    /// a paired phone's read went by a search.
+    pub(super) trait Reads {
+        /// The oldest of person `i`'s unread items: its number, ID and
+        /// length in `out`.
+        fn unread(&self, i: usize, out: &mut [u8; MAX_PAYLOAD]) -> Option<(u32, MsgId, usize)>;
+        /// Its number and ID.
+        fn unread_head(&self, i: usize) -> Option<(u32, MsgId)>;
+    }
+
+    impl<R: Ring> Reads for Mailbox<R> {
+        fn unread(&self, i: usize, out: &mut [u8; MAX_PAYLOAD]) -> Option<(u32, MsgId, usize)> {
+            let (f, p) = found(self, self.search_of(i, None)?)?;
+            out[..f.len].copy_from_slice(&p);
+            Some((f.number, f.msg_id, f.len))
+        }
+        fn unread_head(&self, i: usize) -> Option<(u32, MsgId)> {
+            self.unread(i, &mut [0u8; MAX_PAYLOAD])
+                .map(|(n, id, _)| (n, id))
+        }
+    }
+
+    /// Person `i`'s confirmation of item `n`, by their search.
+    pub(super) fn confirming<R: Ring>(m: &Mailbox<R>, i: usize, n: u32) -> Option<Confirming> {
+        m.confirming(&m.search_of(i, None)?, n)
+    }
+
     /// Person `i`'s phone confirms item `n`, as the firmware does once it
-    /// has found it: their bits cleared an item a step, then their last
+    /// has found it: their bits cleared a mark a step, then their last
     /// confirmed moved. Whether it moved.
     pub(super) fn confirm<R: Ring>(m: &mut Mailbox<R>, i: usize, n: u32) -> bool {
-        let Some(mut c) = m.confirming(i, n) else {
+        let Some(mut c) = confirming(m, i, n) else {
             return false;
         };
         loop {
-            match m.clear(&mut c, 1) {
+            match m.clear(&mut c) {
                 Step::Done(()) => return m.confirm_read(c),
                 Step::Going => {}
                 Step::Waiting => panic!("no room for a mark"),
@@ -1354,29 +1390,197 @@ mod mailbox {
         assert_eq!(m.unread_head(0), Some((18, MsgId(0xa0 + 18))));
     }
 
-    /// A search looks at as many slots a step as it is asked to, and goes
-    /// on where it stopped.
+    /// A search reads the flash for one item with its tag a step, the
+    /// others passed by the index, and goes on where it stopped.
     #[test]
-    fn a_search_goes_a_bounded_number_of_slots_a_step() {
+    fn a_search_reads_one_item_a_step() {
         let mut m = home();
         for i in 1..=4 {
             m.arrive(MsgId(i), &item(i));
+            m.arrive(MsgId(i), &tagged(9, 0));
         }
+        let mut out = [0u8; MAX_PAYLOAD];
         let mut s = Search::new(ITEM_TAG, 0, Some(MsgId(4)));
         for _ in 0..3 {
-            assert_eq!(m.search(&mut s, 1), Step::Going);
+            assert_eq!(m.search(&mut s, &mut out), Step::Going);
         }
-        assert_eq!(m.search(&mut s, 1), Step::Done(Some(4)));
+        let four = Found {
+            number: 7,
+            msg_id: MsgId(4),
+            len: item(4).len(),
+        };
+        assert_eq!(m.search(&mut s, &mut out), Step::Done(Some(four)));
+        assert_eq!(&out[..four.len], &item(4)[..]);
         let mut s = Search::new(ITEM_TAG, 0, Some(MsgId(9)));
-        assert_eq!(m.search(&mut s, 2), Step::Going);
-        assert_eq!(m.search(&mut s, 2), Step::Done(None));
+        for _ in 0..4 {
+            assert_eq!(m.search(&mut s, &mut out), Step::Going);
+        }
+        assert_eq!(m.search(&mut s, &mut out), Step::Done(None));
         // Found as the ring stands at each step: an item kept meanwhile
         // is looked at too.
-        let mut s = Search::new(ITEM_TAG, 4, Some(MsgId(5)));
-        assert_eq!(m.search(&mut s, 1), Step::Done(None));
+        let mut s = Search::new(ITEM_TAG, 8, Some(MsgId(5)));
+        assert_eq!(m.search(&mut s, &mut out), Step::Done(None));
         m.arrive(MsgId(5), &item(5));
-        let mut s = Search::new(ITEM_TAG, 4, Some(MsgId(5)));
-        assert_eq!(m.search(&mut s, 1), Step::Done(Some(5)));
+        let mut s = Search::new(ITEM_TAG, 8, Some(MsgId(5)));
+        assert!(matches!(m.search(&mut s, &mut out), Step::Done(Some(f)) if f.number == 9));
+    }
+
+    /// A search taken for one person confirms nothing for another who
+    /// takes their place meanwhile, a record freed and made again.
+    #[test]
+    fn a_search_confirms_for_its_own_person_alone() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(MsgId(0xa0 + i), &item(i));
+        }
+        let s = m.search_of(0, Some(MsgId(0xa2))).unwrap();
+        let n = find(&m, s).unwrap();
+        assert_eq!(n, 2);
+        let newcomer = Person {
+            number: 9,
+            from: 3,
+            ..alice()
+        };
+        m.set_person(0, Some(newcomer));
+        assert_eq!(m.confirming(&s, n), None);
+        assert_eq!(m.person(0).unwrap().read, 0);
+        assert_eq!(m.unread_count(0), 3);
+    }
+
+    /// A guest's search hands back the item it found with its payload,
+    /// read in the same step: an arrival after it that erases the item's
+    /// page takes nothing from what the guest reads.
+    #[test]
+    fn a_guest_s_read_hands_back_the_item_it_found() {
+        let mut m = Mailbox::new(RamRing::<32>::new(), fixture().home.node);
+        for i in 1..=32u8 {
+            m.arrive(MsgId(i.into()), &tagged(7, i));
+        }
+        let (f, payload) = found(&m, Search::new(7, 0, None)).unwrap();
+        assert_eq!((f.number, f.msg_id), (1, MsgId(1)));
+        m.arrive(MsgId(33), &tagged(7, 33));
+        assert_eq!(payload, tagged(7, 1));
+        let mut out = [0u8; MAX_PAYLOAD];
+        assert_eq!(m.message(1, &mut out), None, "the page is gone");
+    }
+
+    /// A guest's confirmation is its own place moved: a guest's search
+    /// gives no person's confirmation, so it clears no bit and changes no
+    /// record (spec "Public nodes").
+    #[test]
+    fn a_guest_s_confirmation_clears_no_bit_and_changes_no_record() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(MsgId(i), &item(i));
+        }
+        let guest = Search::new(ITEM_TAG, 0, Some(MsgId(2)));
+        assert_eq!(find(&m, guest), Some(2));
+        assert_eq!(m.confirming(&guest, 2), None);
+        assert_eq!(m.person(0).unwrap().read, 0);
+        assert_eq!(m.unread_count(0), 3);
+        assert_eq!(numbers(&fetch_all(&mut m, 100)), [3, 2, 1]);
+    }
+
+    /// A ring that counts its reads: whole slots, and bytes read alone.
+    struct Counting {
+        r: Box<RamRing<1024>>,
+        whole: core::cell::Cell<u32>,
+        bytes: core::cell::Cell<u32>,
+    }
+
+    impl Ring for Counting {
+        fn pages(&self) -> u32 {
+            self.r.pages()
+        }
+        fn read(&self, slot: u32, out: &mut [u8; 256]) {
+            self.whole.set(self.whole.get() + 1);
+            self.r.read(slot, out)
+        }
+        fn read_at(&self, slot: u32, at: usize, out: &mut [u8]) {
+            self.bytes.set(self.bytes.get() + out.len() as u32);
+            let mut b = [0u8; 256];
+            self.r.read(slot, &mut b);
+            out.copy_from_slice(&b[at..at + out.len()]);
+        }
+        fn write(&mut self, slot: u32, bytes: &[u8; 256]) {
+            self.r.write(slot, bytes)
+        }
+        fn clear(&mut self, slot: u32, at: usize, bits: u8) {
+            self.r.clear(slot, at, bits)
+        }
+        fn erase(&mut self, page: u32) {
+            self.r.erase(page)
+        }
+    }
+
+    impl Counting {
+        /// Reads since the last call: whole slots, bytes alone.
+        fn reads(&self) -> (u32, u32) {
+            (self.whole.replace(0), self.bytes.replace(0))
+        }
+    }
+
+    /// A count, a fetch's round and the oldest come from the index: the
+    /// flash is read only for what is then taken, so that none is a long
+    /// stretch of the node's loop (`bark-fw/README.md`, "Work beside the
+    /// radio"). The counts stay exact as items come, are confirmed and go.
+    #[test]
+    fn counts_and_rounds_read_the_flash_only_for_what_they_take() {
+        let ring = Counting {
+            r: Box::new(RamRing::new()),
+            whole: 0.into(),
+            bytes: 0.into(),
+        };
+        let mut m = Mailbox::new(ring, fixture().home.node);
+        m.set_person(0, Some(alice()));
+        for i in 1..=300 {
+            m.arrive(MsgId(i), &item(i));
+            if i % 3 == 0 {
+                m.arrive(MsgId(i), &tagged(9, 0));
+            }
+        }
+        m.ring().reads();
+        assert_eq!(m.unread_count(0), 300);
+        assert!(confirm(&mut m, 0, 1));
+        assert_eq!(m.unread_count(0), 299);
+        assert_eq!(m.oldest(), 1);
+        assert_eq!(m.ring().reads(), (0, 0));
+        // A paired phone's read: one whole slot.
+        assert_eq!(m.unread_head(0), Some((2, MsgId(2))));
+        assert_eq!(m.ring().reads(), (1, 0));
+        // A fetch's round: a whole slot for each reply it seals.
+        m.arrive(MsgId(0), &fetch(&fixture().alice.mailbox, 50));
+        assert_eq!(m.ring().reads(), (0, 0));
+        let mut out = [0u8; MAX_PAYLOAD];
+        let mut items = 0;
+        while let Some(o) = m.next(&mut out) {
+            items += u32::from(o.number != 0);
+        }
+        assert_eq!(m.ring().reads().0, items);
+        // The ring wraps: the counts lose what the erased pages held.
+        for i in 301..=1100 {
+            m.arrive(MsgId(i), &item(i));
+        }
+        assert!(m.oldest() > 2);
+        let truth = (m.oldest()..=m.newest())
+            .filter(|&n| {
+                let mut b = [0u8; MAX_PAYLOAD];
+                m.item(n, &mut b)
+                    .is_some_and(|l| b[..l].get(seal::RECIPIENT_AT) == Some(&ITEM_TAG))
+            })
+            .count() as u32;
+        assert_eq!(m.unread_count(0), truth);
+        // And a confirmation past many of them.
+        let n = m.oldest() + 500;
+        assert!(confirm(&mut m, 0, n));
+        let left = (n + 1..=m.newest())
+            .filter(|&k| {
+                let mut b = [0u8; MAX_PAYLOAD];
+                m.item(k, &mut b)
+                    .is_some_and(|l| b[..l].get(seal::RECIPIENT_AT) == Some(&ITEM_TAG))
+            })
+            .count() as u32;
+        assert_eq!(m.unread_count(0), left);
     }
 
     /// A confirmation whose person's record changed meanwhile clears no
@@ -1387,14 +1591,14 @@ mod mailbox {
         for i in 1..=3 {
             m.arrive(MsgId(i), &item(i));
         }
-        let mut c = m.confirming(0, 3).unwrap();
-        assert_eq!(m.clear(&mut c, 1), Step::Going);
+        let mut c = confirming(&m, 0, 3).unwrap();
+        assert_eq!(m.clear(&mut c), Step::Going);
         let newcomer = Person {
             number: 9,
             ..alice()
         };
         m.set_person(0, Some(newcomer));
-        assert_eq!(m.clear(&mut c, 3), Step::Done(()));
+        assert_eq!(m.clear(&mut c), Step::Done(()));
         assert!(!m.confirm_read(c));
         assert_eq!(m.person(0).map(|p| p.read), Some(0));
         // Item 1's bit was Alice's, and cleared: the newcomer's fetch
@@ -1808,7 +2012,9 @@ mod flash_ring {
 
     use bark_proto::MsgId;
 
-    use super::mailbox::{confirm, find};
+    use core::cell::RefCell;
+
+    use super::mailbox::{confirming, find, Reads};
     use crate::flash_ring::{FlashRing, Op, Region, PAGE_LEN};
     use crate::mailbox::{Arrival, Mailbox, Person, Search, Step};
     use crate::seal::Fetch;
@@ -1866,6 +2072,27 @@ mod flash_ring {
 
     type Home<'a> = Mailbox<FlashRing<&'a Ram>>;
 
+    /// Flash in RAM that the mailbox reading it sees written as its ops
+    /// are done ([`done`]).
+    impl Region for &RefCell<Ram> {
+        fn pages(&self) -> u32 {
+            self.borrow().0.len() as u32 / PAGE_LEN
+        }
+        fn read(&self, offset: u32, out: &mut [u8]) {
+            let o = offset as usize;
+            out.copy_from_slice(&self.borrow().0[o..o + out.len()]);
+        }
+    }
+
+    /// The ops `m` queued, done on `flash` and given back in order.
+    fn done(m: &mut Mailbox<FlashRing<&RefCell<Ram>>>, flash: &RefCell<Ram>) -> Vec<Op> {
+        let ops = take_ops(m);
+        for op in &ops {
+            flash.borrow_mut().apply(op, None);
+        }
+        ops
+    }
+
     /// A boxed payload for Alice's tag, `t`, numbered `i`.
     fn item(i: u32) -> Vec<u8> {
         let mut b = std::format!("item {i}").into_bytes();
@@ -1893,7 +2120,7 @@ mod flash_ring {
     }
 
     /// The ops the mailbox has queued, taken from it in order.
-    fn take_ops(m: &mut Home<'_>) -> Vec<Op> {
+    fn take_ops<G: Region>(m: &mut Mailbox<FlashRing<G>>) -> Vec<Op> {
         let mut q = Vec::new();
         while let Some(op) = m.ring().op() {
             q.push(op);
@@ -1917,6 +2144,22 @@ mod flash_ring {
         kept
     }
 
+    /// Alice's phone confirms item `n`, every op the queue holds when the
+    /// confirmation waits taken into `ops`, as the firmware's writer does
+    /// them meanwhile. Whether her place moved.
+    fn confirm_here<G: Region>(m: &mut Mailbox<FlashRing<G>>, n: u32, ops: &mut Vec<Op>) -> bool {
+        let Some(mut c) = confirming(m, 0, n) else {
+            return false;
+        };
+        loop {
+            match m.clear(&mut c) {
+                Step::Done(()) => return m.confirm_read(c),
+                Step::Going => {}
+                Step::Waiting => ops.extend(take_ops(m)),
+            }
+        }
+    }
+
     /// As [`step`], Alice's phone confirming item `n`: the queue drained
     /// whenever it has no room for a mark, as the firmware's writer drains
     /// it meanwhile.
@@ -1924,10 +2167,10 @@ mod flash_ring {
         let view = flash.clone();
         let mut m = view.open();
         m.set_person(0, Some(person));
-        let mut c = m.confirming(0, n).unwrap();
+        let mut c = confirming(&m, 0, n).unwrap();
         let mut ops = Vec::new();
         loop {
-            match m.clear(&mut c, 1) {
+            match m.clear(&mut c) {
                 Step::Done(()) => break,
                 Step::Going => {}
                 Step::Waiting => ops.extend(take_ops(&mut m)),
@@ -2004,7 +2247,7 @@ mod flash_ring {
         assert_eq!(m.unread_count(0), 0);
         assert_eq!(find(&m, Search::new(b'm', 0, None)), None);
         assert_eq!(find(&m, Search::new(b'm', 0, Some(MsgId(1)))), None);
-        assert_eq!(m.confirming(0, 1), None);
+        assert_eq!(confirming(&m, 0, 1), None);
         assert_eq!(m.person(0).unwrap().read, 0);
         // After the reboot the next item takes number 1, and shows once
         // written.
@@ -2023,7 +2266,7 @@ mod flash_ring {
         });
         step(&mut flash, alice, |m| {
             assert_eq!(m.unread_count(0), 2);
-            assert!(confirm(m, 0, 2));
+            assert!(confirm_here(m, 2, &mut Vec::new()));
         });
     }
 
@@ -2061,20 +2304,27 @@ mod flash_ring {
         // The run: 40 items, a fetch, a read confirmed; one mailbox
         // throughout, its ops collected in order.
         let mut all: Vec<Op> = Vec::new();
-        let view = Ram::erased(PAGES);
-        let mut m = view.open();
+        let view = RefCell::new(Ram::erased(PAGES));
+        let mut m = Mailbox::new(FlashRing::open(&view), fixture().home.node);
         m.set_person(0, Some(alice()));
         for i in 1..=40 {
             m.arrive(MsgId(i), &item(i));
-            all.extend(take_ops(&mut m));
+            all.extend(done(&mut m, &view));
         }
         m.arrive(MsgId(0), &fetch(100));
         let mut out = [0u8; MAX_PAYLOAD];
         while m.next(&mut out).is_some() {
-            all.extend(take_ops(&mut m));
+            all.extend(done(&mut m, &view));
         }
-        confirm(&mut m, 0, 30);
-        all.extend(take_ops(&mut m));
+        let mut c = confirming(&m, 0, 30).unwrap();
+        loop {
+            match m.clear(&mut c) {
+                Step::Done(()) => break,
+                _ => all.extend(done(&mut m, &view)),
+            }
+        }
+        assert!(m.confirm_read(c));
+        all.extend(done(&mut m, &view));
         let alice = m.person(0).unwrap();
         let mut flash = Ram::erased(PAGES);
         let mut cuts = 0;
@@ -2200,7 +2450,10 @@ mod flash_ring {
         });
         let mut m = flash.open();
         m.set_person(0, Some(alice()));
-        assert!(confirm(&mut m, 0, 1));
+        let mut c = confirming(&m, 0, 1).unwrap();
+        assert_eq!(m.clear(&mut c), Step::Going);
+        // Its mark is queued, and the confirmation waits for it.
+        assert_eq!(m.clear(&mut c), Step::Waiting);
         assert!(!m.ring().idle());
         m.arrive(MsgId(0), &fetch(100));
         let mut out = [0u8; MAX_PAYLOAD];
@@ -2223,15 +2476,48 @@ mod flash_ring {
         for i in 3..=5 {
             m.arrive(MsgId(i), &item(i));
         }
-        let mut c = m.confirming(0, 2).unwrap();
-        assert_eq!(m.clear(&mut c, 1), Step::Waiting);
+        let mut c = confirming(&m, 0, 2).unwrap();
+        assert_eq!(m.clear(&mut c), Step::Waiting);
         m.ring_mut().op_done();
-        assert_eq!(m.clear(&mut c, 1), Step::Going);
-        assert_eq!(m.clear(&mut c, 1), Step::Waiting);
+        assert_eq!(m.clear(&mut c), Step::Going);
+        assert_eq!(m.clear(&mut c), Step::Waiting);
         m.ring_mut().op_done();
-        assert_eq!(m.clear(&mut c, 1), Step::Done(()));
-        assert!(m.confirm_read(c));
+        assert_eq!(m.clear(&mut c), Step::Going);
+        // Both marks cleared, the last still queued behind the arrivals:
+        // the place may not move until it is on the flash.
+        assert_eq!(m.clear(&mut c), Step::Waiting);
+        assert!(!m.confirm_read(c));
         assert_eq!(take_ops(&mut m).len(), 3);
+        assert_eq!(m.clear(&mut c), Step::Done(()));
+        assert!(m.confirm_read(c));
+    }
+
+    /// The node's own ops queued after a confirmation's marks do not let
+    /// it queue another while the room is the node's.
+    #[test]
+    fn a_mark_waits_behind_the_node_s_ops() {
+        let mut flash = Ram::erased(PAGES);
+        step(&mut flash, alice(), |m| {
+            for i in 1..=3 {
+                m.arrive(MsgId(i), &item(i));
+            }
+        });
+        let mut m = flash.open();
+        m.set_person(0, Some(alice()));
+        let mut c = confirming(&m, 0, 3).unwrap();
+        assert_eq!(m.clear(&mut c), Step::Going);
+        assert_eq!(m.clear(&mut c), Step::Going);
+        // Two marks and a message's write behind them: three free, which
+        // are the node's, none for a mark.
+        m.arrive(MsgId(4), &item(4));
+        assert_eq!(m.clear(&mut c), Step::Waiting);
+        m.ring_mut().op_done();
+        assert_eq!(m.clear(&mut c), Step::Going);
+        assert_eq!(m.clear(&mut c), Step::Waiting);
+        assert_eq!(take_ops(&mut m).len(), 3);
+        assert_eq!(m.clear(&mut c), Step::Done(()));
+        assert!(m.confirm_read(c));
+        assert_eq!(m.ring().lost(), 0);
     }
 
     #[test]

@@ -15,14 +15,16 @@ use crate::mailbox::{Ring, SLOTS_PER_PAGE, SLOT_LEN};
 /// alike.
 pub const PAGE_LEN: u32 = 4096;
 
-/// Ops queued at most. A step of the node queues at most three (a
-/// message's erase and write, and a reply's mark), and the driver drains
-/// them before the next step; a phone's confirmation queues its marks
-/// only while more than those three are free ([`Ring::has_room`]), so six
-/// is room.
+/// Ops queued at most. The node places a message only once the queue is
+/// empty (`bark-fw/src/node.rs`, `placed`), so one message's erase and
+/// write at most are queued; a reply's mark is queued as the core takes
+/// the reply, through its one application send slot, so one at a time;
+/// that is [`STEP_OPS`]. A phone's confirmation queues a mark only while
+/// more than those three are free ([`Ring::has_room`]). An op that finds
+/// no room is dropped and counted ([`FlashRing::lost`]).
 pub const OPS: usize = 6;
 
-/// Ops a step of the node queues at most (see [`OPS`]).
+/// Ops the node's loop has queued at most (see [`OPS`]).
 const STEP_OPS: usize = 3;
 
 /// A region's flash, read when asked; offsets from its start.
@@ -180,6 +182,14 @@ impl<R: Region> Ring for FlashRing<R> {
         self.push(Op::Erase {
             offset: PAGE_LEN * page,
         });
+    }
+
+    fn pending(&self, slot: u32, at: usize) -> bool {
+        let at = Self::slot_offset(slot) + at as u32;
+        self.ops.iter().flatten().any(|op| match *op {
+            Op::Write { offset, len, .. } => (offset..offset + u32::from(len)).contains(&at),
+            Op::Erase { .. } => false,
+        })
     }
 
     fn has_room(&self) -> bool {

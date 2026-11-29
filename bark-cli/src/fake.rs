@@ -56,6 +56,9 @@ pub struct FakeNode {
     pub ring: Vec<(u32, bark_proto::MsgId, Vec<u8>)>,
     /// The number of the last of this computer's items it confirmed.
     pub confirmed: u32,
+    /// Items the ring drops, oldest first, as each confirmation comes: a
+    /// ring that wraps between a read and its confirmation.
+    pub wraps: usize,
     /// The values written to Send that it took.
     pub sent: Vec<Vec<u8>>,
     /// Sends it answers not ready before it takes one.
@@ -104,6 +107,7 @@ impl FakeNode {
             clock: None,
             ring: Vec::new(),
             confirmed: 0,
+            wraps: 0,
             sent: Vec::new(),
             busy: 0,
             given_back: None,
@@ -632,6 +636,10 @@ impl Link for FakeLink {
             }
             Char::Inbox => {
                 let Confirm(id) = taken(Confirm::decode(v))?;
+                if n.wraps > 0 && !n.ring.is_empty() {
+                    n.wraps -= 1;
+                    n.ring.remove(0);
+                }
                 // The oldest with the ID, of those after the place.
                 let Some(number) = self.ours(&n).find(|i| i.1 == id).map(|i| i.0) else {
                     return Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED));

@@ -581,27 +581,22 @@ impl State {
     }
 }
 
-/// A value written as a phone reads it, so that the link keeps no copy of
-/// what the core or the ring holds: a page of the neighbour table, which
-/// the node writes (spec "Phone link", Neighbours; [`Request::Neighbours`]),
-/// or the phone's Inbox, which its link's task writes ([`inbox_read`]);
-/// with which it is, as the value the phone reads is set from it with no
-/// wait between.
-static READ: Mutex<CriticalSectionRawMutex, RefCell<(Option<Read>, ReadValue)>> =
-    Mutex::new(RefCell::new((None, heapless::Vec::new())));
-
-/// The bytes of a value read as [`READ`] holds them.
-type ReadValue = heapless::Vec<u8, READ_LEN>;
-
-/// What [`READ`] holds.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Read {
-    Neighbours,
-    /// The Inbox for the phone in this slot.
-    Inbox(usize),
-}
+/// The page of the neighbour table the node wrote as a phone read it, so
+/// that the link keeps no copy of what the core holds (spec "Phone link",
+/// Neighbours; [`Request::Neighbours`]). Only the node writes it, for the
+/// link whose turn at asking it is ([`ASKING`]), and that link sets its
+/// value from it with no wait between.
+static NEIGHBOURS: Mutex<CriticalSectionRawMutex, RefCell<heapless::Vec<u8, READ_LEN>>> =
+    Mutex::new(RefCell::new(heapless::Vec::new()));
 const READ_LEN: usize = neighbours::MAX_LEN;
-const _: () = assert!(Message::MAX_LEN <= READ_LEN);
+
+/// The Inbox each link's phone read last, by the link's slot: each link's
+/// task writes its own ([`inbox_read`]), so that no link's read waits on
+/// another's or overwrites it, and sets the value from it before each of
+/// its requests, as the attribute table is every link's.
+static INBOXES: Mutex<CriticalSectionRawMutex, RefCell<[InboxValue; LINKS]>> =
+    Mutex::new(RefCell::new([const { heapless::Vec::new() }; LINKS]));
+type InboxValue = heapless::Vec<u8, { Message::MAX_LEN }>;
 
 /// The state both sides share.
 pub static LINK: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCell::new(State {
@@ -748,13 +743,17 @@ pub fn public() -> bool {
 }
 
 /// The node's side: the value a phone reads now, if one asks
-/// ([`READ`]), written by `write` for the request into its buffer.
+/// ([`NEIGHBOURS`]), written by `write` for the request into its buffer.
 pub fn serve_read(write: impl FnOnce(&Request, &mut [u8; READ_LEN]) -> usize) {
     take_request(|_, r| match *r {
         Request::Neighbours(_) => {
             let mut b = [0; READ_LEN];
             let n = write(r, &mut b);
-            set_read(Read::Neighbours, &b[..n]);
+            NEIGHBOURS.lock(|v| {
+                let mut v = v.borrow_mut();
+                v.clear();
+                let _ = v.extend_from_slice(&b[..n]);
+            });
             Some(((), true))
         }
         _ => None,
@@ -892,16 +891,21 @@ const ANSWER_WAIT: embassy_time::Duration = embassy_time::Duration::from_secs(15
 /// Hand `request` from `from` to the node and wait for its answer, after
 /// any other link's.
 async fn ask(from: From, request: Request) -> bool {
+    ask_in_time(from, request).await.unwrap_or(false)
+}
+
+/// As [`ask`], none when the node did not answer within [`ANSWER_WAIT`].
+async fn ask_in_time(from: From, request: Request) -> Option<bool> {
     let _one = ASKING.turn().await;
     ANSWER.reset();
     LINK.lock(|l| l.borrow_mut().request = Some((from, request)));
     crate::node::WAKE.link_asks();
     match embassy_time::with_timeout(ANSWER_WAIT, ANSWER.wait()).await {
-        Ok(answer) => answer,
+        Ok(answer) => Some(answer),
         Err(_) => {
             LINK.lock(|l| l.borrow_mut().request = None);
             log::warn!("ble: the node did not answer");
-            false
+            None
         }
     }
 }
@@ -967,36 +971,15 @@ fn clock_now() -> [u8; bark_link::NodeTime::LEN] {
     .encode()
 }
 
-/// `value` as what the phone reads of `read` now ([`READ`]).
-fn set_read(read: Read, value: &[u8]) {
-    READ.lock(|v| {
-        let mut v = v.borrow_mut();
-        v.0 = Some(read);
-        v.1.clear();
-        let _ = v.1.extend_from_slice(value);
-    });
-}
-
-/// What was last written, if it was `read`.
-fn read_for(read: Read) -> heapless::Vec<u8, READ_LEN> {
-    READ.lock(|v| {
-        let v = v.borrow();
-        match v.0 == Some(read) {
-            true => v.1.clone(),
-            false => heapless::Vec::new(),
-        }
-    })
-}
-
 /// The page of the neighbour table as the node last wrote it.
 fn neighbours_now() -> heapless::Vec<u8, { neighbours::MAX_LEN }> {
-    read_for(Read::Neighbours)
+    NEIGHBOURS.lock(|v| v.borrow().clone())
 }
 
 /// The Inbox the phone in `slot` reads, as its link's task wrote it as
 /// the phone read ([`inbox_read`]).
-fn inbox_now(slot: usize) -> heapless::Vec<u8, { Message::MAX_LEN }> {
-    heapless::Vec::from_slice(&read_for(Read::Inbox(slot))).expect("it fits")
+fn inbox_now(slot: usize) -> InboxValue {
+    INBOXES.lock(|v| v.borrow()[slot].clone())
 }
 
 /// Who reads an Inbox, and from where (spec "Receiving", "Public
@@ -1035,32 +1018,28 @@ impl Reader {
     }
 }
 
-/// The Inbox `from` reads now: the oldest of its messages after its
-/// place, with the message ID it arrived with, empty when none (spec
-/// "Receiving"). A paired phone's is kept found, as its count is
-/// (`Mailbox::unread`); a guest's is looked for, a slot a step.
-async fn inbox_read(from: From) -> heapless::Vec<u8, { Message::MAX_LEN }> {
+/// The Inbox `from` reads now, which becomes its link's value: the oldest
+/// of its messages after its place, with the message ID it arrived with,
+/// empty when none (spec "Receiving"), looked for a step at a time.
+async fn inbox_read(from: From) {
     let mut item = [0u8; MAX_PAYLOAD];
-    let found = match Reader::of(from) {
-        Some(Reader::Record(i)) => crate::mailbox::unread(i, &mut item).map(|(_, id, l)| (id, l)),
-        Some(reader) => match reader.search(None) {
-            Some(s) => match crate::mailbox::find(s).await {
-                Some(n) => crate::mailbox::message(n, &mut item),
-                None => None,
-            },
-            None => None,
-        },
+    let found = match Reader::of(from).and_then(|r| r.search(None)) {
+        Some(s) => crate::mailbox::find(s, &mut item).await,
         None => None,
     };
     let mut b = [0u8; Message::MAX_LEN];
-    let len = found.map_or(0, |(msg_id, len)| {
+    let len = found.map_or(0, |f| {
         Message {
-            msg_id,
-            payload: &item[..len],
+            msg_id: f.msg_id,
+            payload: &item[..f.len],
         }
         .encode(&mut b)
     });
-    heapless::Vec::from_slice(&b[..len]).expect("it fits")
+    INBOXES.lock(|v| {
+        let v = &mut v.borrow_mut()[from.slot];
+        v.clear();
+        let _ = v.extend_from_slice(&b[..len]);
+    });
 }
 
 type Stack = trouble_host::Stack<'static, SoftdeviceController<'static>, DefaultPacketPool>;
@@ -1287,6 +1266,7 @@ async fn serve(
             let link = l.phones[i].link;
             l.phones[i] = Peer { link, ..Peer::NONE };
             l.turn.ended(i);
+            INBOXES.lock(|v| v.borrow_mut()[i].clear());
             l.given_back.ended(i);
         });
         phones_moved();
@@ -1918,8 +1898,7 @@ impl Serving<'_, '_, '_> {
             ask(from, Request::Neighbours(start)).await;
         }
         if !continued && read_of(&incoming) == Some(link.inbox.handle) {
-            let value = inbox_read(from).await;
-            set_read(Read::Inbox(slot), &value);
+            inbox_read(from).await;
         }
         if !continued && !piece {
             refresh(slot, self.server, conn, self.update);
@@ -2492,42 +2471,43 @@ async fn write_send(
 
 /// Inbox, written: the phone has the message with this ID and every one
 /// of its before it (spec "Receiving"). The ID is looked for among the
-/// phone's messages after its place, oldest first, a slot a step; found,
-/// a paired phone's bits of them are cleared and its record's last
-/// confirmed moves to it, and a guest's place on its link does, which
-/// clears no bit and changes no record (spec "Public nodes"). An ID not
-/// among them is answered 0x13 and changes nothing.
+/// phone's messages after its place, oldest first, a step at a time;
+/// found, a paired phone's bits of them are cleared, and once those marks
+/// are on the flash its record's last confirmed moves to it, and a guest's
+/// place on its link does, which clears no bit and changes no record
+/// (spec "Public nodes"). An ID not among them is answered 0x13 and
+/// changes nothing; a node's loop that does not answer in time, 0x0E
+/// (`bark_fw_logic::link::confirmed`).
 async fn write_confirm(
     from: From,
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
 ) -> Result<(), AttErrorCode> {
     let id = value(w, bark_link::Confirm::decode)?.0;
     let reader = Reader::of(from);
-    let found = match reader.and_then(|r| r.search(Some(id))) {
-        Some(s) => crate::mailbox::find(s).await,
+    let search = reader.and_then(|r| r.search(Some(id)));
+    let mut item = [0u8; MAX_PAYLOAD];
+    let found = match search {
+        Some(s) => crate::mailbox::find(s, &mut item).await.map(|f| f.number),
         None => None,
     };
-    let confirmed = match (reader, found) {
-        (Some(Reader::Record(i)), Some(n)) => match crate::mailbox::clear(i, n).await {
-            Some(c) => ask(from, Request::Confirm(c)).await,
-            None => false,
+    let moved = match (reader, search, found) {
+        (Some(Reader::Record(_)), Some(s), Some(n)) => match crate::mailbox::clear(&s, n).await {
+            Some(c) => ask_in_time(from, Request::Confirm(c)).await,
+            None => Some(false),
         },
-        (Some(Reader::Guest { .. }), Some(n)) => {
+        (Some(Reader::Guest { .. }), _, Some(n)) => {
             LINK.lock(|l| l.borrow_mut().phones[from.slot].place = n);
-            true
+            Some(true)
         }
-        _ => false,
+        _ => Some(false),
     };
     log::info!(
         "ble: confirm id={:08x} record={:?} item={:?}",
         id.0,
         from.record,
-        found.filter(|_| confirmed)
+        found.filter(|_| moved == Some(true))
     );
-    match confirmed {
-        true => Ok(()),
-        false => Err(malformed(Malformed::Value)),
-    }
+    link::confirmed(moved).map_err(AttErrorCode::new)
 }
 
 async fn write_map_point(

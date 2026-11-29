@@ -430,6 +430,26 @@ mod tests {
         assert_eq!(state.ring(node), Some(MsgId(0x22)));
     }
 
+    /// A message the ring wraps past between its read and its
+    /// confirmation is answered 0x13, which changes nothing: the tool reads
+    /// on, and keeps every line.
+    #[test]
+    fn a_confirmation_the_ring_wrapped_past_reads_on() {
+        let (mut radio, mut state) = at_node();
+        let node = NodeId::from_u64(0xfa4e_0000_0001);
+        let first = from_friend(&mut state, node, "one");
+        let second = from_friend(&mut state, node, "two");
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            n.ring = vec![(1, MsgId(0x11), first), (2, MsgId(0x22), second)];
+            n.wraps = 1;
+        }
+        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].contains("\"two\""), "{lines:?}");
+        assert_eq!(state.ring(node), Some(MsgId(0x22)));
+    }
+
     #[test]
     fn a_message_given_back_shows_with_why() {
         let (mut radio, mut state) = at_node();

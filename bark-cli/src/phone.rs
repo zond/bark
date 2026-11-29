@@ -780,19 +780,19 @@ const RING: usize = 1024;
 /// `keep`, then confirmed by its ID, the app's word that it has it
 /// (spec "Receiving"). A guest first writes `last`, the ID of the last
 /// message it kept from this node, if it has one: found, it reads on from
-/// there, and answered 0x13, from the oldest (spec "Public nodes"). How
-/// many.
+/// there, and answered 0x13, from the oldest (spec "Public nodes"). A
+/// confirmation answered 0x13 changed nothing: the ring wrapped past the
+/// message between its read and its confirmation, and the next read gives
+/// the oldest the node still holds. How many.
 pub fn inbox<L: Link>(
     l: &mut L,
     last: Option<MsgId>,
     keep: &mut dyn FnMut(MsgId, &[u8]) -> Result<()>,
 ) -> Result<usize> {
     if let Some(id) = last {
-        match l.write(Char::Inbox, &bark_link::Confirm(id).encode()) {
-            Ok(()) | Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED)) => {}
-            Err(e) => return Err(e),
-        }
+        confirm(l, id)?;
     }
+    let mut refused = None;
     for n in 0..RING {
         let v = l.read(Char::Inbox)?;
         let Some(m) = bark_link::Message::decode(&v)
@@ -800,10 +800,28 @@ pub fn inbox<L: Link>(
         else {
             return Ok(n);
         };
+        // One not among the phone's messages read again would be read for
+        // ever.
+        if refused == Some(m.msg_id) {
+            return Err(Error::Other(format!(
+                "the node gave message {:08x} again after refusing it",
+                m.msg_id.0
+            )));
+        }
         keep(m.msg_id, m.payload)?;
-        l.write(Char::Inbox, &bark_link::Confirm(m.msg_id).encode())?;
+        refused = (!confirm(l, m.msg_id)?).then_some(m.msg_id);
     }
     Ok(RING)
+}
+
+/// Confirm the message with `id` (spec "Receiving"): whether the node
+/// took it, false for an ID not among the phone's messages.
+fn confirm<L: Link>(l: &mut L, id: MsgId) -> Result<bool> {
+    match l.write(Char::Inbox, &bark_link::Confirm(id).encode()) {
+        Ok(()) => Ok(true),
+        Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED)) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 fn home_of<L: Link>(l: &mut L) -> Result<bark_link::home::Home> {
