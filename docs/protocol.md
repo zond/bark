@@ -1670,11 +1670,9 @@ never served.
 
 **What a node tells.** A heartbeat may carry a **section** after its first
 13 bytes ([packet formats](#packet-formats)), 7.68 ms more: the version
-the node runs, 0 if it knows none; an image it holds or gathers, the
-newest but as below, by its version, the signer's key, its blocks and the
-pieces of its last, or none; how many of its blocks the node holds from the first; how many
-pieces it holds of the block after those, as it stands when sent. A node
-that knows neither the version it runs nor an image tells no section.
+the node runs, an image it holds or gathers, the newest but as below, and
+how much of it the node holds, as it stands when sent. A node that knows
+neither the version it runs nor an image tells no section.
 
 A relay's heartbeats carry the section in a **rotation of sections**: once
 on each channel, at its next regular heartbeat that goes there. A rotation of
@@ -1763,9 +1761,7 @@ naming none.
    and after the last starts the sweep again while any lacks something.
 5. On its home channel a node that heard k pieces from other nodes since
    its last there sends its next there k + 1 paces after its last; having
-   heard none, and on another channel, at the gap or the pace (below). The
-   run after a regular heartbeat is the home channel's pace for a rotation
-   sent together (sleepy nodes, below).
+   heard none, and on another channel, at the gap or the pace (below).
 
 **Pace and priority.**
 
