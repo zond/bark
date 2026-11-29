@@ -327,6 +327,16 @@ pub struct State {
     pub phone: Phone,
     /// The image it gathers over the mesh, if any.
     pub getting: Option<Getting>,
+    /// The role a hold of the user button would give, none where a hold
+    /// would not be taken (`bark_proto::Relay::hold`).
+    pub hold: Option<Hold>,
+}
+
+/// The role a hold of the user button gives (spec "Nodes").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    Sleepy,
+    Relay,
 }
 
 /// An image a node gathers over the mesh (`bark_proto::status::Gathering`):
@@ -446,14 +456,17 @@ const _: () = assert!(REBOOT_TOP + GLYPH_HEIGHT * LABEL_SCALE < TOP);
 /// The buttons' labels on `face`, each with its top row. The user
 /// button's says what it does there: on the code, that a press shows the
 /// node's state; on the lines, the role a long press would turn the node
-/// to (spec "Screen and buttons").
-pub fn labels(face: Face, state: &State) -> [(&'static str, usize); 2] {
-    let user = match (face, state.sleepy) {
-        (Face::Code, _) => "INFO",
-        (Face::Lines, false) => "SLEEP (3s)",
-        (Face::Lines, true) => "WAKE (3s)",
+/// to, and nothing where a hold would not be taken
+/// (spec "Screen and buttons").
+pub fn labels(face: Face, state: &State) -> impl Iterator<Item = (&'static str, usize)> {
+    let user = match (face, state.hold) {
+        (Face::Code, _) => Some("INFO"),
+        (Face::Lines, Some(Hold::Sleepy)) => Some("SLEEP (3s)"),
+        (Face::Lines, Some(Hold::Relay)) => Some("WAKE (3s)"),
+        (Face::Lines, None) => None,
     };
-    [("REBOOT", REBOOT_TOP), (user, ROLE_TOP)]
+    let user = user.map(|t| (t, ROLE_TOP));
+    core::iter::once(("REBOOT", REBOOT_TOP)).chain(user)
 }
 
 /// The glyphs of the longest label on the code, `REBOOT`.

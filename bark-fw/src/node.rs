@@ -623,11 +623,13 @@ fn guest_item(tag: u8, after: u32, b: &mut [u8]) -> usize {
 /// What the e-paper shows of `core` now (`display.rs`, `bark-screen`):
 /// the status the node tells a neighbour that asks
 /// (spec "Neighbour status"), so that the two agree; but a relay that
-/// leaves to turn sleepy shows as sleepy, the role it is turning to, with
-/// the hold that turns it relay again (spec "Screen and buttons").
+/// leaves to turn sleepy shows as sleepy, the role it is turning to; and
+/// what a hold of the button gives, as the core takes it
+/// (spec "Screen and buttons").
 fn screen(core: &Role, now: Instant) -> bark_screen::State {
     use bark_proto::status::Battery as Told;
-    use bark_screen::Battery;
+    use bark_proto::Forced;
+    use bark_screen::{Battery, Hold};
     let s = core.status(now);
     let battery = match s.battery {
         Told::Usb => Battery::Usb,
@@ -656,6 +658,10 @@ fn screen(core: &Role, now: Instant) -> bark_screen::State {
             version: s.gathering.version,
             complete: s.gathering.complete,
             blocks: s.gathering.blocks,
+        }),
+        hold: core.hold().map(|role| match role {
+            Forced::Sleepy => Hold::Sleepy,
+            Forced::Relay => Hold::Relay,
         }),
     }
 }

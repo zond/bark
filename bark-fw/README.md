@@ -1186,7 +1186,10 @@ at the top, and at the bottom what the user button does there: on the
 code `INFO`, the press that shows the lines, and on the lines the role
 a hold would give, `SLEEP (3s)` or `WAKE (3s)`; a relay that flushes
 what it holds before it turns sleepy shows as sleepy, with `WAKE (3s)`,
-as a hold then turns it relay again (roadmap D252). A hold flips the role
+as a hold then turns it relay again (roadmap D252); and nothing where a
+hold would not be taken, on battery at the low level. The core says
+which (`Relay::hold`), as it decides what a hold does, so that the label
+and the hold cannot disagree. A hold flips the role
 from the code too, which the code does not say. The screen says nothing
 of a forced role. The board's touch pad is
 not used: it read differently from board to board, and on one not at

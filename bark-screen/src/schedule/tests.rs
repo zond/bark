@@ -95,13 +95,18 @@ fn a_press_shows_the_lines_for_a_while() {
     assert_eq!(s.due(&battery(), 20_000), Some(20_000));
 }
 
-/// While the lines show, a change of the role, the phone or the power is
-/// drawn one refresh after it; the counts and the level wait.
+/// While the lines show, a change of the role, the phone, the power or
+/// what a hold gives is drawn one refresh after it; the counts and the
+/// level wait.
 #[test]
 fn the_lines_keep_the_urgent_changes() {
     let changes = [
         State {
             sleepy: true,
+            ..battery()
+        },
+        State {
+            hold: Some(crate::Hold::Relay),
             ..battery()
         },
         State {
