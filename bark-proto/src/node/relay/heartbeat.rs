@@ -263,16 +263,25 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// Whether a sleepy node may choose its anchor, or a node its home, at
-    /// `now`: not while its burst runs, whose answers come to its home
-    /// channel, which it keeps meanwhile, nor while the burst its boot
-    /// began is owed (spec "Heartbeat", "Relay choice").
+    /// Whether the node may make a choice or a move at `now`: end its
+    /// first rotation, choose or check its anchor, or move its home. Not
+    /// while its burst runs, whose answers come to its home channel, which
+    /// it keeps meanwhile, nor, a sleepy node, while the burst its boot
+    /// began is owed, which comes before its first choice (spec
+    /// "Heartbeat", "Relay choice").
     pub(super) fn chooses(&self, now: Instant) -> bool {
-        let boot_owed = matches!(
-            self.radio.beacon.ping.burst,
-            Burst::Owed { marks, .. } if marks.boot
-        );
-        !boot_owed && !self.burst_runs(now)
+        !self.boot_burst_owed() && !self.burst_runs(now)
+    }
+
+    /// Whether a sleepy node owes the burst its boot began. It goes at once
+    /// ([`Self::boot_burst_sleepy`]), unless the bucket cannot pay for it,
+    /// which ends it.
+    fn boot_burst_owed(&self) -> bool {
+        self.sleepy()
+            && matches!(
+                self.radio.beacon.ping.burst,
+                Burst::Owed { marks, .. } if marks.boot
+            )
     }
 
     /// When work the burst holds back, ready at `at`, may begin: `None`
@@ -283,6 +292,17 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Burst::Going { .. } => None,
             Burst::Running { ends, .. } => Some(at.max(ends)),
             Burst::Idle | Burst::Owed { .. } => Some(at),
+        }
+    }
+
+    /// When a choice or a move due at `at` may be made ([`Self::chooses`]):
+    /// `None` while a sleepy node owes its boot's burst, which is due
+    /// already and whose heartbeats wake the core, else as
+    /// [`Self::after_burst`].
+    pub(super) fn choice_after(&self, at: Instant) -> Option<Instant> {
+        match self.boot_burst_owed() {
+            true => None,
+            false => self.after_burst(at),
         }
     }
 
@@ -665,6 +685,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                             sent: now,
                             marks,
                         };
+                        self.ask_after_burst();
                     }
                 }
                 Beat::Change => self.radio.beacon.change = None,

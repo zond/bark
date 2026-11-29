@@ -86,11 +86,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// Whether the status frame under way asks: one begun before a burst
-    /// waits while its heartbeats go, where an answer does not
-    /// (spec "Heartbeat").
-    pub(super) fn asks_under_way(&self) -> bool {
-        matches!(self.radio.asking.current, Some((_, false, _)))
+    /// A burst begins: a question waiting for its channel goes back to its
+    /// mark, to be begun again once the burst has run, so that the answers
+    /// to other nodes' questions go meanwhile (spec "Heartbeat").
+    pub(super) fn ask_after_burst(&mut self) {
+        if let Some((_, false, _)) = self.radio.asking.current {
+            self.radio.asking.current = None;
+        }
     }
 
     /// When the status job is next ready, if a frame may be due.

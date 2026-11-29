@@ -3321,7 +3321,8 @@ impl Sim {
             .iter()
             .enumerate()
             .filter(|(i, _)| alive(*i))
-            // A DATA taken by an ACK still on the air at the end.
+            // A DATA taken by an ACK owed and not yet sent, or still on
+            // the air, at the end (`Node::taking`).
             .flat_map(|(_, r)| r.holding().chain(r.taking()));
         let waiting = self
             .offers

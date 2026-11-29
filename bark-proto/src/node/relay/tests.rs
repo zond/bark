@@ -4681,6 +4681,84 @@ fn the_application_asks_and_hears_the_answer() {
     assert_eq!(told, [crate::event::AppEvent::Status { from: s, status }]);
 }
 
+/// A question waiting for its channel when a burst begins waits for the
+/// burst to have run, and an answer owed meanwhile goes while the burst's
+/// heartbeats do (spec "Heartbeat", "Neighbour status").
+#[test]
+fn an_answer_goes_in_a_burst_begun_after_an_ask() {
+    use crate::wire::StatusFrame::{Ask, Tell};
+    let (mut r, mut now, a, s) = with_two_neighbours();
+    let mut pending = Vec::new();
+    let ask = AppCommand::Ask { neighbour: s };
+    r.handle(Event::App(ask), now, &mut |x| pending.push(x));
+    let Some(Action::Lbt(channel)) = pending.pop() else {
+        panic!("the ask checks its channel: {pending:?}");
+    };
+    let busy = Event::LbtDone {
+        channel,
+        busy: true,
+        dbm: -60,
+    };
+    r.handle(busy, now, &mut |x| pending.push(x));
+    let mut pending = Vec::new();
+    r.handle(Event::App(AppCommand::Scan), now, &mut |x| pending.push(x));
+    // The burst's first heartbeat, then the question from A.
+    let Some(Action::Lbt(channel)) = pending.pop() else {
+        panic!("the burst checks its channel: {pending:?}");
+    };
+    let clear = Event::LbtDone {
+        channel,
+        busy: false,
+        dbm: -130,
+    };
+    let mut sent = Vec::new();
+    r.handle(clear, now, &mut |x| {
+        if let Action::Transmit(f) = x {
+            sent.push((now, f));
+        }
+    });
+    let [(_, f)] = sent[..] else {
+        panic!("{sent:?}");
+    };
+    now += mac::airtime(&f);
+    let mut pending = Vec::new();
+    r.handle(Event::TxDone, now, &mut |x| pending.push(x));
+    // The second finds its channel busy and backs off.
+    let Some(Action::Lbt(channel)) = pending.pop() else {
+        panic!("the burst goes on: {pending:?}");
+    };
+    let busy = Event::LbtDone {
+        channel,
+        busy: true,
+        dbm: -60,
+    };
+    r.handle(busy, now, &mut |_| {});
+    let me = r.id();
+    sent.extend(hear(
+        &mut r,
+        &mut now,
+        &Packet::Status(Ask { to: me, from: a }),
+    ));
+    let later = now + Duration::from_secs(10);
+    sent.extend(drive(&mut r, &mut now, later));
+    let kinds: Vec<_> = sent
+        .iter()
+        .filter_map(|(_, f)| match Packet::decode(f.payload()) {
+            Ok(Packet::Heartbeat(h)) if h.ping => Some('p'),
+            Ok(Packet::Status(Tell { to, .. })) if to == a => Some('t'),
+            Ok(Packet::Status(Ask { to, .. })) if to == s => Some('a'),
+            _ => None,
+        })
+        .collect();
+    let at = |k: char| kinds.iter().position(|&c| c == k);
+    let pings = kinds.iter().filter(|&&c| c == 'p').count();
+    assert_eq!(pings, usize::from(crate::radio::CHANNELS), "{kinds:?}");
+    let last = kinds.iter().rposition(|&c| c == 'p').unwrap();
+    let told = at('t').expect("the answer goes");
+    assert!(told < last, "the answer before the last ping: {kinds:?}");
+    assert!(at('a').expect("the question goes") > last, "{kinds:?}");
+}
+
 /// An ask whose channel is busy at every check is given up, and says so,
 /// so a bench can tell a give-up from a frame lost on the air
 /// (spec "Neighbour status").

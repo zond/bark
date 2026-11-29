@@ -668,10 +668,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.burst_over_due(now) {
             self.burst_over(now, emit);
         }
-        // What may change the home channel waits while a burst runs
-        // (spec "Heartbeat"): the end of the first rotation, a check or
-        // choice of anchor, and a move.
-        let free = !self.burst_runs(now);
+        // What may change the home channel or the anchor waits for the
+        // burst (spec "Heartbeat").
+        let free = self.chooses(now);
         if free && self.boot.due(now) {
             self.finish_boot(now, emit);
         }
@@ -708,13 +707,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// or job.
     fn due_at(&self) -> Option<Instant> {
         let jobs = JOBS.iter().filter_map(|&job| self.ready_at(job));
-        let after_burst = |t: Option<Instant>| t.and_then(|t| self.after_burst(t));
+        let choice = |t: Option<Instant>| t.and_then(|t| self.choice_after(t));
         [
             self.burst_ends(),
-            after_burst(self.boot.next_wakeup()),
-            after_burst(self.listen.choice_at()),
+            choice(self.boot.next_wakeup()),
+            choice(self.listen.choice_at()),
             self.listen.window_ends(),
-            after_burst(self.radio.sweep.move_at()),
+            choice(self.radio.sweep.move_at()),
             self.power_wakeup(),
             self.gps.next_wakeup(&self.gps_situation(), &self.config),
             self.still_wakeup(),
@@ -757,13 +756,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// nothing else but ACKs and answers to asks, and between their checks
     /// listens on its home channel (spec "Heartbeat"). A hand-over that
     /// awaits its ACK listens at home already and holds the heartbeats back
-    /// until it ends.
+    /// until it ends. The status job takes no question while a burst runs
+    /// ([`Self::ask_after_burst`]).
     fn burst_holds(&self, job: Job) -> bool {
         self.burst_goes()
             && match job {
-                Job::Reply | Job::Heartbeat => false,
+                Job::Reply | Job::Heartbeat | Job::Status => false,
                 Job::HandOver => !self.awaiting_ack(),
-                Job::Status => self.asks_under_way(),
                 Job::Sweep | Job::Update => true,
             }
     }
