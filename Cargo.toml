@@ -21,3 +21,14 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.sha2]
 opt-level = 2
+# The mailbox's power-cut and property tests build a mailbox afresh from
+# the flash thousands of times (bark-app-layer, `flash_ring` tests,
+# `drift.rs`), and seal and open replies with its keys.
+[profile.dev.package.bark-app-layer]
+opt-level = 2
+[profile.dev.package.curve25519-dalek]
+opt-level = 2
+[profile.dev.package.salsa20]
+opt-level = 2
+[profile.dev.package.poly1305]
+opt-level = 2

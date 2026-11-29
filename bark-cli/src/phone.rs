@@ -815,14 +815,28 @@ pub fn inbox<L: Link>(
 }
 
 /// Confirm the message with `id` (spec "Receiving"): whether the node
-/// took it, false for an ID not among the phone's messages.
+/// took it, false for an ID not among the phone's messages. A node that
+/// did not finish in time, 0x0E, moved nothing, and the message is still
+/// the oldest: it is confirmed again, [`CONFIRM_TRIES`] times at most.
 fn confirm<L: Link>(l: &mut L, id: MsgId) -> Result<bool> {
+    for _ in 1..CONFIRM_TRIES {
+        match l.write(Char::Inbox, &bark_link::Confirm(id).encode()) {
+            Err(Error::Att(bark_link::att::UNLIKELY)) => continue,
+            Ok(()) => return Ok(true),
+            Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED)) => return Ok(false),
+            Err(e) => return Err(e),
+        }
+    }
     match l.write(Char::Inbox, &bark_link::Confirm(id).encode()) {
         Ok(()) => Ok(true),
         Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED)) => Ok(false),
         Err(e) => Err(e),
     }
 }
+
+/// Writes of one confirmation at most: a node's loop that misses its 15 s
+/// three times running is not answering, and the tool says so.
+const CONFIRM_TRIES: usize = 3;
 
 fn home_of<L: Link>(l: &mut L) -> Result<bark_link::home::Home> {
     bark_link::home::Home::decode(&l.read(Char::Home)?)

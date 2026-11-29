@@ -8,24 +8,35 @@
 //! reads see through the queue, so the mailbox never waits on a write. A
 //! slot a power cut tore fails the mailbox's own check.
 
-use crate::mailbox::{Ring, SLOTS_PER_PAGE, SLOT_LEN};
+use crate::mailbox::{Ring, ARRIVAL_OPS, SLOTS_PER_PAGE, SLOT_LEN};
 
 /// Bytes of an erase page: the nRF52840's (Product Specification, NVMC)
 /// and the external flash's sector (ZD25WQ16B datasheet, "Sector Erase")
 /// alike.
 pub const PAGE_LEN: u32 = 4096;
 
-/// Ops queued at most. The node places a message only once the queue is
-/// empty (`bark-fw/src/node.rs`, `placed`), so one message's erase and
-/// write at most are queued; a reply's mark is queued as the core takes
-/// the reply, through its one application send slot, so one at a time;
-/// that is [`STEP_OPS`]. A phone's confirmation queues a mark only while
-/// more than those three are free ([`Ring::has_room`]). An op that finds
-/// no room is dropped and counted ([`FlashRing::lost`]).
+/// Ops queued at most. What bounds the queue is the mailbox
+/// ([`ARRIVAL_OPS`]): an item arrives only once the one before is on the
+/// flash, and only while its erase and write are free; every mark, a
+/// reply's or a confirmation's, is queued only while more than those two
+/// are free. So at most `OPS - ARRIVAL_OPS` marks and one arrival's ops
+/// are queued, and none is ever dropped; one that were would be counted
+/// ([`FlashRing::lost`]). Six leaves four marks to go while the chip
+/// erases a page.
 pub const OPS: usize = 6;
+const _: () = assert!(OPS > ARRIVAL_OPS);
 
-/// Ops the node's loop has queued at most (see [`OPS`]).
-const STEP_OPS: usize = 3;
+/// Whether the flash took `op`, from what reads back after it at its
+/// offset, as many bytes as it covers (a page for an erase): an erase
+/// leaves every byte erased; a slot's write, written over an erased one,
+/// its bytes exactly; a mark the bits it clears clear.
+pub fn took(op: &Op, read: &[u8]) -> bool {
+    match op {
+        Op::Erase { .. } => read.len() == PAGE_LEN as usize && read.iter().all(|&b| b == 0xff),
+        Op::Write { len, .. } if usize::from(*len) == SLOT_LEN => read == op.data(),
+        Op::Write { .. } => read.len() == 1 && read[0] & !op.data()[0] == 0,
+    }
+}
 
 /// A region's flash, read when asked; offsets from its start.
 pub trait Region {
@@ -103,6 +114,11 @@ impl<R: Region> FlashRing<R> {
         self.ops[OPS - 1] = None;
     }
 
+    /// The ops queued, oldest first.
+    pub fn queued(&self) -> impl Iterator<Item = Op> + '_ {
+        self.ops.iter().flatten().copied()
+    }
+
     /// Whether every write and erase asked for is done.
     pub fn idle(&self) -> bool {
         self.ops[0].is_none()
@@ -112,6 +128,20 @@ impl<R: Region> FlashRing<R> {
     /// up.
     pub fn lost(&self) -> u32 {
         self.lost
+    }
+
+    /// Drop the writes queued within `len` bytes from `offset`, as for a
+    /// page whose erase failed, which they are not to be written over.
+    pub fn cancel(&mut self, offset: u32, len: u32) {
+        let mut kept = [None; OPS];
+        let ops = self.ops.iter().flatten().filter(|op| match **op {
+            Op::Write { offset: o, .. } => !(offset..offset + len).contains(&o),
+            Op::Erase { .. } => true,
+        });
+        for (k, op) in kept.iter_mut().zip(ops) {
+            *k = Some(*op);
+        }
+        self.ops = kept;
     }
 
     fn push(&mut self, op: Op) {
@@ -192,8 +222,8 @@ impl<R: Region> Ring for FlashRing<R> {
         })
     }
 
-    fn has_room(&self) -> bool {
-        self.ops.iter().filter(|o| o.is_none()).count() > STEP_OPS
+    fn free(&self) -> usize {
+        self.ops.iter().filter(|o| o.is_none()).count()
     }
 
     fn written(&self, slot: u32) -> bool {

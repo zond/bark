@@ -126,6 +126,9 @@ pub struct Kept {
 #[derive(Clone, Copy)]
 struct Placing {
     id: bark_proto::MsgId,
+    /// The item it was kept as: confirmed to the core only once the ring
+    /// holds it written, and placed again if its write failed.
+    kept: Option<u32>,
 }
 
 impl App for LinkApp<'_> {
@@ -370,10 +373,20 @@ impl LinkApp<'_> {
     }
 
     /// The message placed, once the ring has it written, to confirm to
-    /// the core.
-    fn placed(&self) -> Option<bark_proto::MsgId> {
+    /// the core. One whose write the flash did not take is not: it is
+    /// placed again, the core holding it meanwhile (`docs/core-interface.md`,
+    /// the inbox).
+    fn placed(&mut self) -> Option<bark_proto::MsgId> {
         let p = self.placing?;
-        crate::mailbox::idle().then_some(p.id)
+        if !crate::mailbox::idle() {
+            return None;
+        }
+        if p.kept.is_some_and(|n| !crate::mailbox::holds(n)) {
+            log::warn!("ring: id={:08x} not written; placed again", p.id.0);
+            self.placing = None;
+            return None;
+        }
+        Some(p.id)
     }
 
     /// Place the core's inbox's oldest message as it arrives ([`Placing`]),
@@ -385,13 +398,18 @@ impl LinkApp<'_> {
         let Some((id, payload)) = oldest else {
             return;
         };
-        crate::mailbox::arrive(id, payload);
+        let kept = match crate::mailbox::arrive(id, payload) {
+            // The ring takes it once its queue has room again.
+            Some(bark_app_layer::mailbox::Arrival::Busy) => return,
+            Some(bark_app_layer::mailbox::Arrival::Kept(n)) => Some(n),
+            _ => None,
+        };
         log::info!(
             "ring: id={:08x} tag={:02x?} kept",
             id.0,
             bark_app_layer::seal::recipient_of(payload)
         );
-        self.placing = Some(Placing { id });
+        self.placing = Some(Placing { id, kept });
     }
 
     /// The phone's message, if it wrote one (`ble.rs`, Send).
@@ -554,10 +572,16 @@ fn neighbours_page(
 /// items in the ring, at most 255 (spec "Phone link", Receiving, Status).
 fn publish_ring(status: Status) {
     use bark_link::phones::RECORDS;
-    let counts = crate::mailbox::with(|m| {
-        core::array::from_fn(|i| m.unread_count(i).min(u32::from(u8::MAX)) as u8)
-    })
-    .unwrap_or([0; RECORDS]);
+    // A record counted again takes a step of its own; until all are,
+    // the counts last published stand, and the loop comes round again.
+    let counts = match crate::mailbox::with(|m| m.counts()) {
+        None => Some([0; RECORDS]),
+        Some(Some(c)) => Some(core::array::from_fn(|i| c[i].min(u32::from(u8::MAX)) as u8)),
+        Some(None) => {
+            WAKE.mailbox_changed();
+            None
+        }
+    };
     crate::ble::publish(Status { inbox: 0, ..status }, counts);
 }
 

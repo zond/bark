@@ -685,13 +685,15 @@ const BATTERY_STEP_MV: u16 = (bark_proto::node::BATTERY_FULL_MV
 
 /// The node's side: publish the status and, for each record, the count
 /// of its person's items its phone has not confirmed (spec "Phone link",
-/// Receiving; "Mailbox"), after a step, and
+/// Receiving; "Mailbox"), after a step, the last counts standing while
+/// none are given, and
 /// notify the phones of a change of the flags, the relays, the neighbours
 /// heard, a count, the address or the version it drains to install, or of
 /// the battery by a step (spec "Phone link", Status).
-pub fn publish(status: Status, counts: [u8; RECORDS]) {
+pub fn publish(status: Status, counts: Option<[u8; RECORDS]>) {
     let changed = LINK.lock(|l| {
         let mut l = l.borrow_mut();
+        let counts = counts.unwrap_or(l.counts);
         l.counts = counts;
         l.status = status;
         let told = l.told;
@@ -1897,11 +1899,26 @@ impl Serving<'_, '_, '_> {
             let start = LINK.lock(|l| l.borrow().phones[slot].neighbours_from);
             ask(from, Request::Neighbours(start)).await;
         }
-        if !continued && read_of(&incoming) == Some(link.inbox.handle) {
+        // Inbox is this link's own: however the phone reads it, it reads
+        // its oldest message now, and a long read's later parts the value
+        // its first part began, put back into the table with no wait
+        // before the answer, as another link's request may have set it.
+        let inbox = is_read(&incoming)
+            && link::reads(
+                link.inbox.handle,
+                access(&incoming),
+                of_type(&incoming, uuid::INBOX),
+            );
+        if inbox && !continued {
             inbox_read(from).await;
         }
         if !continued && !piece {
             refresh(slot, self.server, conn, self.update);
+        }
+        if inbox && continued {
+            if let Err(e) = conn.set(&link.inbox, &inbox_now(slot)) {
+                log::error!("ble: inbox {}", HostError(&e));
+            }
         }
         let writing = written(&incoming).is_some();
         LINK.lock(|l| l.borrow_mut().phones[slot].sending = writing);
@@ -2033,6 +2050,28 @@ fn written(att: &AttClient<'_>) -> Option<u16> {
 }
 
 /// The handle an ATT read reads, whole or in part.
+/// Whether `att` is a read request, of any kind.
+fn is_read(att: &AttClient<'_>) -> bool {
+    matches!(
+        att,
+        AttClient::Request(
+            AttReq::Read { .. }
+                | AttReq::ReadBlob { .. }
+                | AttReq::ReadMultiple { .. }
+                | AttReq::ReadByType { .. }
+        )
+    )
+}
+
+/// Whether `att` is a read by the type `u`.
+fn of_type(att: &AttClient<'_>, u: u128) -> bool {
+    matches!(
+        att,
+        AttClient::Request(AttReq::ReadByType { attribute_type, .. })
+            if *attribute_type == Uuid::new_long(le_bytes(u))
+    )
+}
+
 fn read_of(att: &AttClient<'_>) -> Option<u16> {
     match att {
         AttClient::Request(AttReq::Read { handle } | AttReq::ReadBlob { handle, .. }) => {

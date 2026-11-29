@@ -19,8 +19,10 @@
 
 use core::cell::RefCell;
 
-use bark_app_layer::flash_ring::{FlashRing, Op, Region};
-use bark_app_layer::mailbox::{Arrival, Confirming, Found, Mailbox, Search, Step, SLOTS_PER_PAGE};
+use bark_app_layer::flash_ring::{took, FlashRing, Op, Region};
+use bark_app_layer::mailbox::{
+    Arrival, Confirming, Found, Mailbox, Search, Step, MAX_SLOTS, SLOTS_PER_PAGE, SLOT_LEN,
+};
 use bark_image::ext_flash::{read_us, PROGRAM_TYP_US};
 use bark_image::layout::{external, PAGE};
 use bark_proto::wire::MAX_PAYLOAD;
@@ -51,6 +53,10 @@ impl Region for Ring {
 }
 
 type Home = Mailbox<FlashRing<Ring>>;
+
+// The index the mailbox keeps of its ring has room for every slot of the
+// layout's region: a changed layout fails the build, not every boot.
+const _: () = assert!((external::MAILBOX.len / PAGE * SLOTS_PER_PAGE) as usize <= MAX_SLOTS);
 
 // The mailbox is built at boot into a cell in zeroed RAM: a static with a
 // non-zero initial value would keep a copy of it in flash. Its users all
@@ -107,9 +113,11 @@ pub fn idle() -> bool {
 
 /// A payload the core delivered, into the mailbox; a fetch taken moves
 /// its person's last fetch, which their record keeps, and its command
-/// runs on the records (`phones::fetched`).
-pub fn arrive(msg_id: MsgId, payload: &[u8]) {
-    match with(|m| m.arrive(msg_id, payload)) {
+/// runs on the records (`phones::fetched`). What it was, none before the
+/// mailbox opens.
+pub fn arrive(msg_id: MsgId, payload: &[u8]) -> Option<Arrival> {
+    let a = with(|m| m.arrive(msg_id, payload));
+    match a {
         Some(Arrival::Kept(n)) => log::info!("mailbox: id={:08x} kept as {}", msg_id.0, n),
         Some(Arrival::Fetch {
             person,
@@ -137,6 +145,12 @@ pub fn arrive(msg_id: MsgId, payload: &[u8]) {
         Some(a) => log::info!("mailbox: id={:08x} {:?}", msg_id.0, a),
         None => {}
     }
+    a
+}
+
+/// Whether the ring holds item `n`, written or queued to be.
+pub fn holds(n: u32) -> bool {
+    with(|m| m.holds(n)).unwrap_or(false)
 }
 
 /// The search for person `i`'s item with `id`, or with none their first,
@@ -195,27 +209,60 @@ async fn work() {
     loop {
         WRITE.wait().await;
         while let Some(op) = with(|m| m.ring().op()).flatten() {
-            match op {
-                Op::Erase { offset } => {
-                    if let Err(e) = ext_flash::erase(external::MAILBOX.start + offset).await {
-                        log::error!("mailbox: ring {:?}", e);
-                    }
+            let ok = match done(&op).await {
+                Ok(ok) => ok,
+                Err(e) => {
+                    log::error!("mailbox: ring {:?}", e);
+                    false
                 }
-                Op::Write { offset, .. } => {
-                    // A mark is a byte programmed again over a written one,
-                    // which the chip takes, keeping the AND of the two
-                    // (`README.md`, "Verified and unverified").
-                    let at = external::MAILBOX.start + offset;
-                    if let Err(e) = ext_flash::program(at, op.data()).await {
-                        log::error!("mailbox: ring {:?}", e);
-                    }
-                }
+            };
+            if !ok {
+                log::error!(
+                    "mailbox: the flash did not take {:?}; the ring follows it",
+                    op
+                );
             }
-            with(|m| m.ring_mut().op_done());
+            with(|m| m.op_done(ok));
+            // A page whose erase failed is read again, a slot a step.
+            while with(|m| m.relearn()).unwrap_or(false) {
+                embassy_futures::yield_now().await;
+            }
         }
         if let Some(lost) = with(|m| m.ring().lost()).filter(|&l| l > 0) {
             log::error!("mailbox: {} writes lost", lost);
         }
         crate::node::WAKE.mailbox_changed();
+    }
+}
+
+/// Do `op` on the external flash and read it back: whether the flash took
+/// it as asked (`flash_ring::took`), so that a write cut or done over what
+/// was not erased is known, not only one the chip refuses. The read back
+/// costs a slot's 2.1 ms of the bus for an item, a page's 33 ms for an
+/// erase, in parts with the executor free.
+async fn done(op: &Op) -> Result<bool, bark_image::ext_flash::Error> {
+    let mut back = [0u8; SLOT_LEN];
+    match *op {
+        Op::Erase { offset } => {
+            let at = external::MAILBOX.start + offset;
+            ext_flash::erase(at).await?;
+            for part in 0..PAGE / SLOT_LEN as u32 {
+                ext_flash::read(at + part * SLOT_LEN as u32, &mut back).await?;
+                if back.iter().any(|&b| b != 0xff) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        Op::Write { offset, .. } => {
+            // A mark is a byte programmed again over a written one, which
+            // the chip takes, keeping the AND of the two (`README.md`,
+            // "Verified and unverified").
+            let at = external::MAILBOX.start + offset;
+            ext_flash::program(at, op.data()).await?;
+            let back = &mut back[..op.data().len()];
+            ext_flash::read(at, back).await?;
+            Ok(took(op, back))
+        }
     }
 }
