@@ -13,12 +13,12 @@ service on the nRF52840 (roadmap D5). The app owns identity and end-to-end
 encryption; the node sees opaque payloads. A node serves the phones paired
 with it, its **paired phones**, and on a public node any other phone too,
 as a **guest**. Section numbers below are of the Bluetooth Core
-Specification 5.0 ([sources](protocol.md#sources)). How the app chooses a node and
+Specification 5.0 ([the phone link's sources](#the-phone-links-sources)). How the app chooses a node and
 where it sends a text: `bark-app/README.md`.
 
 ### Finding the node
 
-The node advertises, connectable, every 1022.5 ms ([sources](protocol.md#sources)),
+The node advertises, connectable, every 1022.5 ms ([the phone link's sources](#the-phone-links-sources)),
 while it has a link free ([pairing](#pairing); roadmap D120):
 
 | | |
@@ -201,9 +201,8 @@ connection:
 
 The app writes Send while ready is set. The node answers once it has taken
 the message, or with the ATT error 0x80, not ready, when it takes none
-now; the app then waits for ready. The app hears of a taken message again
-only if the node gives it back ([addresses](protocol.md#addresses)). The node holds
-one message of its app's at a time ([receiving DATA](protocol.md#receiving-data)).
+now; the app then waits for ready ([addresses](protocol.md#addresses),
+[receiving DATA](protocol.md#receiving-data)).
 
 **Turns.** The node's phones, paired and guests, take turns, and the turn
 is ready: the node sets it, while it takes a message, for one phone at a
@@ -271,10 +270,8 @@ has none.
 
 Inbox reads the oldest of the phone's messages after the last it
 confirmed, with the message ID it arrived with, as stored. The app writes
-the ID back, which confirms it; a write of another ID is answered 0x13.
-Status's count is the phone's messages not yet confirmed. The ring keeps
-confirmed messages until it wraps, the guests' as well
-([public nodes](#public-nodes); roadmap D168).
+the ID back, which confirms it; a write of another ID is answered 0x13
+([public nodes](#public-nodes), [mailbox](#mailbox); roadmap D168).
 
 ### Settings
 
@@ -801,3 +798,28 @@ bytes at which all do.
   the key it was taken under and sends its summary alone, under that key's
   reply key, counting no item and, as remaining, every item of the
   record's it leaves unsent.
+
+## The phone link's sources
+
+- Bluetooth Core Specification 5.0 (Bluetooth SIG, 2016): the ATT MTU,
+  writes, reads and errors (Vol 3 Part F), the L2CAP header (Vol 3
+  Part A), UUIDs (Vol 3 Part B), advertising, the link-layer packet and
+  its timing (Vol 6 Part B), attribute caching and Service Changed
+  (Vol 3 Part G).
+- Android API reference, `BluetoothGatt.requestConnectionPriority`: the
+  connection interval of `CONNECTION_PRIORITY_HIGH`, 11.25 to 15 ms, and
+  of `CONNECTION_PRIORITY_BALANCED`, 30 to 50 ms.
+- Nordic SoftDevice Controller, `sdc_hci_vs.h`: a connection event of
+  7.5 ms by default.
+- Bluetooth Core Specification 5.1 (Bluetooth SIG, 2019): the database
+  hash (Vol 3 Part G §7.3).
+- libsodium documentation: "Public-key authenticated encryption"
+  (`crypto_box`, `crypto_box_beforenm`), "Sealed boxes", "Secret-key
+  authenticated encryption" (`crypto_secretbox`, its detached mode),
+  "Key derivation" (`crypto_kdf`) and "Generic hashing"
+  (`crypto_generichash`).
+- RFC 4648, "The Base16, Base32, and Base64 Data Encodings": base32.
+- Apple, Accessory Design Guidelines for Apple Devices, "Advertising
+  Interval", and Technical Q&A QA1931: the advertising intervals an
+  iPhone finds quickly.
+- FIPS 180-4, Secure Hash Standard: SHA-256, the backup's checksum.

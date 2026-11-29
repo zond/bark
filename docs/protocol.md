@@ -2045,32 +2045,10 @@ those of the bring-up order, `roadmap.md` Phase 2.
 - EN 300 220-2 for polite-access (listen-before-talk) shapes (not required
   in this band).
 - Semtech SX1261/2 datasheet: LoRa sensitivity table, CAD, RSSI, SF5/SF6.
-- Bluetooth Core Specification 5.0 (Bluetooth SIG, 2016): the ATT MTU,
-  writes, reads and errors (Vol 3 Part F), the L2CAP header (Vol 3
-  Part A), UUIDs (Vol 3 Part B), advertising, the link-layer packet and
-  its timing (Vol 6 Part B), attribute caching and Service Changed
-  (Vol 3 Part G).
-- Android API reference, `BluetoothGatt.requestConnectionPriority`: the
-  connection interval of `CONNECTION_PRIORITY_HIGH`, 11.25 to 15 ms, and
-  of `CONNECTION_PRIORITY_BALANCED`, 30 to 50 ms.
-- Nordic SoftDevice Controller, `sdc_hci_vs.h`: a connection event of
-  7.5 ms by default.
-- Bluetooth Core Specification 5.1 (Bluetooth SIG, 2019): the database
-  hash (Vol 3 Part G §7.3).
-- libsodium documentation: "Public-key authenticated encryption"
-  (`crypto_box`, `crypto_box_beforenm`), "Sealed boxes", "Secret-key
-  authenticated encryption" (`crypto_secretbox`, its detached mode),
-  "Key derivation" (`crypto_kdf`) and "Generic hashing"
-  (`crypto_generichash`).
-- RFC 4648, "The Base16, Base32, and Base64 Data Encodings": base32.
-- FIPS 180-4, Secure Hash Standard: SHA-256, the backup's checksum and
-  an image's hash and name.
+- FIPS 180-4, Secure Hash Standard: SHA-256, an image's hash and name.
 - RFC 8032, "Edwards-Curve Digital Signature Algorithm (EdDSA)":
   Ed25519, an image's signature.
 - Nordic nRF52840 Product Specification: the radio's transmit and
   receive currents.
 - NDK NX2012SE 32.768 kHz crystal datasheet (MU01260): tolerance at
   25 °C, turnover temperature and parabolic coefficient.
-- Apple, Accessory Design Guidelines for Apple Devices, "Advertising
-  Interval", and Technical Q&A QA1931: the advertising intervals an
-  iPhone finds quickly.
