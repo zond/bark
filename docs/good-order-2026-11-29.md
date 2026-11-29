@@ -155,6 +155,15 @@ group of lone nodes behind a sleepy one, which the kept beats to anchorless
 neighbours need. Then measure the two left open: the radio's sign of a move, and
 the parking of messages for a node about to restart.
 
+**2b. The image's size** (the user, 2026-11-30: once the work in hand is done). The
+node image is 586 KB, 39 of the 40 blocks its budget allows, measured by crate and
+function on 2026-11-30: our firmware 142 KiB, of which the phone link 43; Bluetooth's
+host stack, controller and pairing 118; the protocol core 85, of which `handle` 24;
+the radio driver 44; the core library, mostly formatting, 32; cryptography 26, of
+which BLAKE2's one function 14; constants, log text among them, 66 KB. To try, each
+measured by the image's size and the bench suite: a release build that logs less; a
+BLAKE2 that loops; the phone link's one command path, which phase 5 makes anyway.
+
 **3. The core, without changing behaviour.** One definition of each due time, from
 which both "what is due" and "when to wake" are derived (6). States as types (7),
 within the 1 KiB the node's state outside its tables is held to. One polite sender
