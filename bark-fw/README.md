@@ -74,9 +74,9 @@ every boot for one by power-on or the reset button, which bursts (Hangs
 and faults, "The reset's cause", below). The bench starts its boards
 by soft resets alone, the 1200-baud touch and the UF2's copy, which are
 the node's own, and has no hand on the button or the power. The build
-fails without `BARK_BENCH_ONLY=1` or for any other value; the node logs
-`bench build: boot taken for a person's (BARK_PERSON_BOOT)` after its
-`stored` line.
+fails without `BARK_BENCH_ONLY=1`, with the console, or for any other
+value; the node logs `bench build: boot taken for a person's
+(BARK_PERSON_BOOT)` after its `stored` line.
 
 `BARK_ADV_INTERVAL_MS=<ms>` at build time sets the phone link's
 advertising interval, a multiple of 5 ms from 20 to 10 240, in place of

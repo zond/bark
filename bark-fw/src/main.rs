@@ -190,6 +190,14 @@ const _: () = assert!(
     "BARK_SURVEY needs --features console"
 );
 
+// Taking every boot for a person's is a node image's: the console has
+// no core to tell, and would ignore it.
+#[cfg(feature = "console")]
+const _: () = assert!(
+    option_env!("BARK_PERSON_BOOT").is_none(),
+    "BARK_PERSON_BOOT is a node image's, not the console's"
+);
+
 /// The node's ID: the low 48 bits of the 64-bit factory device ID, all 32
 /// of DEVICEID[0] and the low 16 of DEVICEID[1] (nRF52840 Product
 /// Specification, FICR DEVICEID; spec "Node identity"). The same at every
