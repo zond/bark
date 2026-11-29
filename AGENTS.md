@@ -25,17 +25,25 @@ Run `date` to know the day.
 
 ## Design
 
-- Simple, principled, correct design and code come first. Change the architecture
-  when correctness needs it: "smallest diff" is not a goal, and technical debt is not
-  postponed.
+Everything says what is true, and nothing is there that is not needed.
+
+- A message declares state or asks for behaviour, honestly when sent. A flag or field
+  means one thing and is set whenever it holds; it is never bent to get a behaviour
+  from its hearers.
+- A bounded delay may be accepted, and is then stated. A lost message or a false
+  state is a fault.
+- Nodes with nothing set up around them still work.
+- Before adding a rule, a signal or a special case, use what is already known or
+  sent, or remove the cause. A measurement decides, for an addition and for a
+  removal. A proposal gives what goes wrong, with figures, before the rule that
+  mends it.
+- Simple, correct design comes first. Change the architecture when correctness needs
+  it: "smallest diff" is not a goal, and technical debt is not postponed.
 - Derive constants from the radio, the datasheet or the regulation, and cite the
   source. No magic numbers.
-- Prefer what the hardware and people actually do over assumptions.
-- Do not optimise before the algorithm is correct and simple. Verify every
-  optimisation.
-- The simulator and the firmware run the same protocol core. A behaviour that cannot
-  be expressed in the core does not go in the firmware either.
-- The protocol core does not allocate and has no external routing dependency.
+- The simulator and the firmware run the same protocol core, which does not allocate
+  and has no external routing dependency. A behaviour that cannot be expressed in the
+  core does not go in the firmware either.
 
 ## Changing the protocol
 
@@ -94,7 +102,8 @@ sends it once the first has spread (`docs/compatibility-2026-11-22.md`).
 What a person sees in the app or on a node's screen is clear and self-explanatory: no
 more choices than the moment needs, ordinary words rather than the protocol's, and a
 plain way to learn more, a help sheet or a line of explanation, where the thing is
-shown.
+shown. A press or a tap is acted on or answered, never ignored, and nothing is
+offered that would be.
 
 Copy is short. A line says one thing; a dialog says what will happen and no more; the
 reasons go behind the help. People do not read long messages. A polish run checks the
