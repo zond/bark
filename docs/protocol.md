@@ -571,14 +571,11 @@ asked and the node asking. The **answer** ([packet formats](#packet-formats)):
 | have | 1 | the pieces it holds of the block after them |
 
 The age's code tells 0 to 15 minutes exactly, then in steps that double
-every 16 codes; a step is under a sixteenth of the age plus 16 minutes,
-and code 254 is `30 · 2^15 − 16` minutes. The age is counted on the
-node's clock, which starts again at a restart, so a restart forgets the
-reading.
+every 16 codes; a step is under a sixteenth of the age plus 16 minutes.
 
 Each is one frame, one hop, neither answered nor sent again. A node:
 
-- asks a live neighbour only when its app asks;
+- asks only a live neighbour;
 - answers an ask addressed to it from a live neighbour, once; one from a
   node it does not hear it leaves unanswered;
 - sends each on the other node's home channel, long preamble to a sleepy
@@ -588,8 +585,7 @@ Each is one frame, one hop, neither answered nor sent again. A node:
   before an ask;
 - hands every answer addressed to it to its app.
 
-Ask: 14 bytes, 15.68 ms. Answer: 32 bytes, 24.64 ms: the age
-fills room left in the last block of symbols. With the long
+Ask: 14 bytes, 15.68 ms. Answer: 32 bytes, 24.64 ms. With the long
 preamble: 249.92 and 258.88 ms.
 
 ## Forwarding
@@ -706,9 +702,8 @@ and listens again (roadmap D22).
 #### The ACK
 
 The receiver retunes to the sender's channel, sends the ACK at once
-without listening first, and retunes home. The ACK: first byte, format,
-message ID, the IDs of the answering and the answered node; 18 bytes,
-17.0 ms ([packet formats](#packet-formats)). Its first byte: wait 0 takes
+without listening first, and retunes home. The ACK is 18 bytes, 17.0 ms
+([packet formats](#packet-formats)). Its first byte: wait 0 takes
 the packet; a refusal carries the wait it asks ([bans](#bans)); the seen
 flag with wait 0 says the receiver has seen the message and takes nothing.
 ACKs arrive on the sender's home channel; a sleepy node's is its anchor's.
@@ -1174,10 +1169,10 @@ repeat it ([hand-over](#hand-over)). A frame that waited in the send
 queue, or goes to another neighbour after a failed hand-over, carries the
 count as it stands when it goes.
 
-`hops` takes one byte below 128, two below 16 384, three up to 2 097 151
-([packet formats](#packet-formats)). A relay that would have to send a
-count above 2 097 151 drops the message, except an owner delivering it to
-its node ([delivery](#delivery)), which sends 2 097 151.
+A relay that would have to send a count above 2 097 151, the most its
+bytes hold ([packet formats](#packet-formats)), drops the message, except
+an owner delivering it to its node ([delivery](#delivery)), which sends
+2 097 151.
 
 `wrong`: the sender of a hand-over adds one to its record's highest
 `wrong` when the receiver's position, as the sender's neighbour table has
@@ -1886,7 +1881,7 @@ position from its heartbeats.
 ## Packet formats
 
 Every packet begins with two bytes: its kind with that kind's one small
-field, then the format version. A heartbeat's third byte holds its flags.
+field, then the format version.
 
 | first byte | packet | the low bits |
 |---|---|---|
@@ -1918,7 +1913,7 @@ A heartbeat's third byte is its **flags**, each set on its own:
 | 1 | anchorless | the sender knows no node that holds mail. Set by a sleepy node that has no anchor, in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) or not |
 | 2 | carried | the sender moves and holds mail for nobody ([nodes](#nodes)) |
 | 3 | map point | its position is a map point set in the app, not a GPS fix ([position](#position)); set while that is so, kept across a reboot; no rule uses it |
-| 4 | leaving | set while the node drains before a reboot into a new image ([updates over the mesh](#updates-over-the-mesh)) and while it flushes what it holds to turn sleepy ([sleepy nodes](#sleepy-nodes)); a sender goes round it while another way is left ([next hop](#next-hop); roadmap D181) |
+| 4 | leaving | set while the node drains before a reboot into a new image ([updates over the mesh](#updates-over-the-mesh)) and while it flushes what it holds to turn sleepy ([sleepy nodes](#sleepy-nodes)); what a sender does of it: [next hop](#next-hop) (roadmap D181) |
 | 5 | ping | a burst's heartbeat ([heartbeat](#heartbeat)) |
 | 6 | regular | the heartbeat is in its sender's slot ([heartbeat](#heartbeat)) |
 | 7 | | zero; a later format may define it |
