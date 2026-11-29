@@ -43,7 +43,7 @@ pub struct Stored {
 }
 
 /// The most still hours kept: past two days a still relay's GPS changes
-/// no more (spec "Position", a relay's GPS).
+/// no more (node.md "A relay's GPS").
 pub const STILL_KEPT_H: u8 = 48;
 
 /// Bytes in a [`Stored::record`].

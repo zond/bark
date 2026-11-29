@@ -9,8 +9,8 @@ D-number.
 ## Screen and buttons
 
 A node has a 200 × 200 e-paper screen, a user button and a reset button
-(`bark-fw/src/board.rs`; drawing: `bark-fw/README.md`, Display). The
-protocol needs this of them:
+(`bark-fw/src/board.rs`; drawing: `bark-fw/README.md`, Display). They show
+and do this:
 
 | | |
 |---|---|
@@ -25,10 +25,9 @@ protocol needs this of them:
 
 ## The battery
 
-A node reads its cell on battery once a minute while the radio does not transmit,
-and is sleepy or a relay by the low and the high level
-([sleepy nodes](protocol.md#sleepy-nodes)). The levels are points on the cell's curve, read
-from a calibrated reading:
+A node is sleepy or a relay by its battery's low and high level, which says too
+when it reads its cell ([sleepy nodes](protocol.md#sleepy-nodes)). The levels are
+points on the cell's curve, read from a calibrated reading:
 
 | | |
 |---|---|
@@ -98,33 +97,6 @@ until the node is carried or a fix is near again.
 | a surprise's variance | 4σ²/3, 21.3 dB² |
 | the sum | the squared surprises of a rotation, 195 s, each over 4σ²/3 |
 | the point | two standard deviations above the mean of a chi-square with k degrees, k the heartbeats, by Wilson–Hilferty: k (1 − 2/(9k) + 2 √(2/(9k)))³ |
-
-## Installing an image
-
-A node that holds an image whole, gathered over the mesh, drains and reboots into it
-([updates over the mesh](protocol.md#updates-over-the-mesh)).
-
-| | |
-|---|---|
-| it reboots | at the first moment its send queue, delivery queue and inbox are empty, its mailbox has no write under way, and no exchange with a phone is half done: a write not yet answered, a notification not yet sent, or a pairing. It ends a standing link before it resets |
-| bound on the drain | the delivery TTL, 600 s |
-| waits after the drain or its bound | for its mailbox at most 72 ms, six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE); for a phone at most 30 s (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4) |
-| what it still holds at the bound | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](protocol.md#return-to-parent)); one in the delivery queue or inbox there, with its age and the time away (roadmap D201). Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's |
-| kept across the swap | the neighbour table, and the records of the messages active within the delivery TTL except that of its application's own message, every time in them aged by the swap's length ([heartbeat](protocol.md#heartbeat); roadmap D180) |
-
-At the reboot the loader swaps the image in and starts a watchdog of
-600 s, which the image feeds only once it has confirmed itself; a reset
-before then swaps the previous image back (roadmap D79).
-
-| | |
-|---|---|
-| an image a person staged, from the phone or over USB | confirms itself once its core is set up and its radio is up |
-| an image gathered over the mesh | confirms itself once the node has heard a frame from any node that decodes: a heartbeat, a DATA, an ACK, a piece or a status |
-| none heard within 3 × 195 s + 872.8 ms = 585.9 s of its start | it resets itself, and the loader swaps the previous image back |
-| the image back | keeps the failed image's version in a page of flash that no copy over USB erases, and never gathers an image of that version again. The page holds 1 024 versions; when full it is erased and starts again with the newest |
-
-**What a node keeps** for an update: 1 960 bytes beside the tables, and
-18 bytes in each neighbour's entry (`core-interface.md`, Memory).
 
 ## Implementation notes
 

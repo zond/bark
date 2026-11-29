@@ -160,7 +160,7 @@ impl BatteryLevels {
 }
 
 /// What a calibrated reading of a full cell is, millivolts: the curve's
-/// 100 % (spec "Sleepy nodes"). The curve and the calibration so share one
+/// 100 % (node.md "The battery"). The curve and the calibration so share one
 /// scale, the board's whose run fitted the curve; a board calibrated to
 /// it also has its lighter load's higher reading scaled away near full.
 pub const BATTERY_FULL_MV: u16 = cell_mv(100);

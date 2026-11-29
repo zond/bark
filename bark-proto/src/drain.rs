@@ -1,4 +1,4 @@
-//! How long a node's battery lasts (spec "Sleepy nodes"): a running
+//! How long a node's battery lasts (node.md "The battery"): a running
 //! estimate of the drain for each way the node runs on battery.
 //!
 //! The board has no fuel gauge: the level is read off the cell's voltage
@@ -33,7 +33,7 @@ const RELAY_RADIO_UA: u32 = 6_380;
 const SLEEPY_RADIO_UA: u32 = 560;
 
 /// What a relay on battery draws with its GPS at rest, µA. Its rare
-/// tracking (spec "Position") and searches add at most 0.2 mA, within the
+/// tracking (node.md "A relay's GPS") and searches add at most 0.2 mA, within the
 /// spread of relays' loads.
 pub const RELAY_UA: u32 = RELAY_RADIO_UA + DIVIDER_UA + GPS_STANDBY_UA as u32;
 

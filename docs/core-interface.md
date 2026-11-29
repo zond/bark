@@ -298,7 +298,7 @@ relay sleepy at its grace's end, since it would otherwise relay until it browns 
 carried relay has no grace with or without levels: on battery it turns sleepy at once.
 
 With the levels the core also learns from the readings how fast the cell drains, as a
-relay and as a sleepy node (spec "Sleepy nodes", How long the battery lasts;
+relay and as a sleepy node (node.md "The battery", How long the battery lasts;
 `bark_proto::drain`). `Node::battery_left(now)` is how long the node can go on as it runs
 now, a relay to the low level and a sleepy node to empty, `None` on external power, before a reading or without levels, for the
 driver's screen; `Node::battery_drains()` the two drains, percent of the cell an hour; and

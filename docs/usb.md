@@ -22,9 +22,10 @@ can be told to restart into the board's bootloader, which takes a new image.
 The port is a bulk pipe: the rate, parity and stop bits a host sets change nothing,
 but for one rate ([into the bootloader](#into-the-bootloader)).
 
-The node sends nothing until a host opens the port. Lines logged before that wait
-in a ring of 4 KiB, the first lines of the boot among them; once it is full, newer
-lines are dropped until the port is opened.
+The node writes its log once the host has configured the device. A host that reads
+only while the port is open, as Linux does, finds the lines logged before that
+waiting in a ring of 4 KiB, 8 KiB in the bench build, the first lines of the boot
+among them; once the ring is full, newer lines are dropped until it is read.
 
 ## The log's lines
 
@@ -33,7 +34,7 @@ lines are dropped until the port is opened.
 | a line | `[seconds.millis LEVEL] message`, the time since boot, the seconds right-aligned in six places, the level left-aligned in five |
 | its end | CR LF |
 | the longest | 638 bytes; a longer one is cut and ends in `...` |
-| whole or not at all | a line that does not fit the ring whole is dropped whole and counted |
+| whole or not at all | a line that does not fit the ring whole is dropped whole and counted, as is one logged from an interrupt or while another is being formatted |
 | a loss | once a minute, if any were dropped: `log: N records dropped` |
 
 What the lines say is the firmware's to change and is listed where it is logged
@@ -50,6 +51,11 @@ named `TECHOBOOT` and writes a UF2 file copied to it into the flash below
 state and its record of images it gave up lie above that address, so a copy leaves
 them.
 
+The UF2 a node takes carries the family ID of the nRF52840, `0xADA52840`, with the
+flag that says so, and writes the loader from `0x01000` or the image from the
+running slot's start, up to the page that ends at `0xEA000`
+(`bark-fw/scripts/uf2.py`, which makes it from the layout).
+
 ## A host's commands
 
 Two builds read lines from the host, and no release is either:
@@ -59,4 +65,4 @@ Two builds read lines from the host, and no release is either:
 | the bench build | commands for the acceptance tests | `bark-fw/README.md`, "Bench build" |
 | the console | commands that measure the radio and stage an image | `bark-fw/README.md`, "Console" |
 
-A line a build echoes back starts with `>`.
+The console echoes each line it reads as `> line`; the bench build echoes nothing.

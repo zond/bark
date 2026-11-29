@@ -666,7 +666,7 @@ pub struct Gps {
     pub no_sky: f64,
     /// Every relay boots as one restarted after standing still at its
     /// place this many hours, from a stored record with a home drawn from
-    /// its core's seed (spec "Position", a relay's GPS; "Implementation
+    /// its core's seed (node.md "A relay's GPS", "Implementation
     /// notes", stored state); none for a first boot.
     pub relays_still_h: Option<u8>,
 }

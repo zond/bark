@@ -31,7 +31,7 @@ What it assumes:
 
 - The current is constant in each mode, as roadmap D169 seeds the
   battery estimate: a relay 6.41 mA, a sleepy node 0.59 mA, and 29 mA
-  more while the GPS runs (`bark_proto::drain`; spec "Sleepy nodes"); a
+  more while the GPS runs (`bark_proto::drain`; node.md "The battery"); a
   bench sample 35.4 mA, a relay's and the GPS's (`--bench-ma`).
   The microcontroller and the display are not in them. A run in one mode
   does not depend on its current at all, as the fraction of the charge

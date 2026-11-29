@@ -488,8 +488,9 @@ fn start_usb_and_log(
     spawner.spawn(usb_device(builder.build()).expect("spawned once"));
 
     // The global logger, installed now; its task drains it to the host
-    // once the host asserts DTR (opens the port), and feeds what the host
-    // sends to the console.
+    // once the device is configured, which a host that reads only while
+    // the port is open sees as lines waiting at the open, and feeds what
+    // the host sends to the console.
     if log::set_logger(&LOGGER).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
     }

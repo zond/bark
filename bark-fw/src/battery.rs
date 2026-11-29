@@ -5,7 +5,7 @@
 //!
 //! The reading is uncalibrated: the converter's gain error, up to ±3 %
 //! at gain 1/6, and the divider's tolerance stay in it, and the core
-//! scales it at a rested full charge (spec "Sleepy nodes",
+//! scales it at a rested full charge (node.md "The battery",
 //! `docs/core-interface.md`, "Application"). The driver reads it only
 //! between radio operations, so never while the radio transmits
 //! (`bark-driver`).

@@ -56,9 +56,9 @@ own commit, so that the move can be checked as a move.
    references. Begun 2026-11-29: "Screen and buttons" and "Implementation notes" moved
    whole, the paragraphs the same set; code and documents cite them as `node.md` and
    the heading, which the citation test checks. Then the battery's calibration, curve and time
-   left, when a relay's GPS runs, and what a node does at an install, each leaving in
-   the radio's file the rule other nodes see and a link. Image packing stays: every
-   node that gathers an image must agree on it. Done 2026-11-29.
+   left, and when a relay's GPS runs, each leaving in the radio's file the rule other
+   nodes see and a link. Done 2026-11-29. The install stays in the radio's file
+   (step 8).
 5. `docs/usb.md` is written from the README's sections. Done 2026-11-29, each fact checked
    against the code; the README's "Log" refers to it.
 6. Each thing once: the repetitions and the arguing go, section by section.
@@ -72,5 +72,13 @@ own commit, so that the move can be checked as a move.
    "anchorless" alone is the heartbeat's flag, and the way a sleepy node works with
    no relay is always "anchorless mode"; 15 sentences reworded. "Leaving" is one flag
    with two causes, both stated where it is defined, and stays.
-8. Agents review the result, one set to break it and one to edit it hard, apart.
+8. Agents review the result, one set to break it and one to edit it hard, apart. The
+   breaker, 2026-11-29, found 13 faults, all mended: the install's details go back
+   into the radio's file whole, as the phone's update waits on them and other nodes
+   on what is carried across, so only the battery, a relay's GPS, the screen and the
+   stored state are the node's own; hand-over's step 6 said the old thing of a
+   return; the cycle's cost is at the mean anchorless interval; four statements of
+   `usb.md` were wrong or partial (the node writes once the device is configured, not
+   once the port is opened, which the README and a comment also claimed); and about
+   twenty citations named the specification for what is now in `node.md`.
 9. The simulations are not run: no code changes. CI's checks are.

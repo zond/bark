@@ -1,4 +1,4 @@
-//! How a relay runs its GPS (spec "Position", a relay's GPS): all the time
+//! How a relay runs its GPS (node.md "A relay's GPS"): all the time
 //! on external power and through its grace on battery until it has stood
 //! still a day, then resting and searching every half hour, every hour
 //! after two days; past the grace on battery, and with a map point, it

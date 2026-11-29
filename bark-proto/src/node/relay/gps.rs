@@ -271,7 +271,7 @@ pub(super) struct Situation {
 
 impl Gps {
     /// Whether the driver is to run the GPS all the time now
-    /// (spec "Position", a relay's GPS): until the relay has stood still
+    /// (node.md "A relay's GPS"): until the relay has stood still
     /// a day, or is past its grace on battery; a sleepy node's runs only
     /// in the searches it asks for.
     pub(super) fn tracks(&self, s: &Situation) -> bool {
@@ -292,7 +292,7 @@ impl Gps {
     }
 
     /// A heartbeat of a fixed relay neighbour came `surprise_db` from that
-    /// neighbour's averaged RSSI before it (spec "Position").
+    /// neighbour's averaged RSSI before it (node.md "A relay's GPS").
     pub(super) fn surprise(
         &mut self,
         s: &Situation,
@@ -510,8 +510,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Count the time this relay has stood still up to `now`, by what the
-    /// node has been since it last counted (spec "Position", a relay's
-    /// GPS): a relay that stands at its place counts, a sleepy node pauses
+    /// node has been since it last counted (node.md "A relay's GPS"): a relay that stands at its place counts, a sleepy node pauses
     /// the count, and anything else ends it. Counted at the start of each
     /// event and at its end, so that each stretch is counted by what the
     /// node was through it.
@@ -551,7 +550,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Whether the driver is to run the GPS all the time now
-    /// (spec "Position", a relay's GPS).
+    /// (node.md "A relay's GPS").
     pub fn gps_tracks(&self) -> bool {
         self.gps.tracks(&self.gps_situation())
     }

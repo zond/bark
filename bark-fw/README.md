@@ -121,8 +121,8 @@ as it runs now, a relay until its low level and a sleepy node until the
 cell is flat,
 and `drain_relay=` and `drain_sleepy=`, the drains the core has learned
 as a relay and as a sleepy node, in ten-thousandths of a percent of the
-cell an hour, as each closed sample's `Drain` trace gives them (spec
-"Sleepy nodes", How long the battery lasts).
+cell an hour, as each closed sample's `Drain` trace gives them (node.md
+"The battery", How long the battery lasts).
 Its application is the phone link over BLE (`src/ble.rs`;
 spec "Phone link"), whose bench procedure in nRF Connect is in
 `docs/phone-link-2026-11-05.md`, "On the bench"; since roadmap D135 the
@@ -1126,7 +1126,7 @@ its value flush right. Top to bottom:
 | `GET V14 14/31` | while it gathers an image over the mesh: its version, the blocks held from the first of all its blocks; no line otherwise | the core's `Status::gathering` (spec "Neighbour status") |
 | phone | `PHONE UNPAIRED` before anyone has paired (the node is public all the same), then with one phone paired `PHONE PUBLIC` or, once its paired phones have made it theirs alone, `PHONE PRIVATE`, with more `3 PHONES  PUBLIC` or `3 PHONES PRIVATE`; while a phone pairs, `PAIR CODE 012345`; while a removal or a new owner waits, `CONFIRM   012345`; for 30 s after a pairing refused for want of room, `PHONES      FULL`, which the code's line shows too | the phone link (Phone link, below) |
 | `KNOWN 5/4/2` | neighbours: those whose heartbeats it hears now; of them, those heard loudly enough that a full frame reaches it through a fade; of them, those that have taken a message from it | the neighbour table's live entries; their averaged RSSI against the margin the core routes by (spec "Next hop"); their `taken_at` |
-| battery | `POWER` `USB`, or `BATTERY` with `73%`, `LOW` or `NOT READ`, and after the level how long the node can go on as it runs now, a relay until it turns sleepy at its low level, `73%/9D`, `LOW/45M`: minutes below an hour, hours below two days, then days | the reading as the core calibrates it; the time left from the drain the core learns (spec "Sleepy nodes", How long the battery lasts) |
+| battery | `POWER` `USB`, or `BATTERY` with `73%`, `LOW` or `NOT READ`, and after the level how long the node can go on as it runs now, a relay until it turns sleepy at its low level, `73%/9D`, `LOW/45M`: minutes below an hour, hours below two days, then days | the reading as the core calibrates it; the time left from the drain the core learns (node.md "The battery", How long the battery lasts) |
 | `UP 12 MIN` | time since boot, in minutes, then hours, then days | the clock |
 | `TIME` `14:35 +02` | the time of day when it was drawn: local with the phone's offset (`+0530` for one with minutes), or `12:35 UTC` without one; no line while the time is not known | `src/utc.rs` (`docs/gps-time-2026-11-05.md`) |
 
@@ -1151,7 +1151,7 @@ neither comes before a take does.
 
 *Why the percentage is "about".* The node reads the charge off its
 cell's voltage by the curve measured on a T-Echo's own cell
-(`bark_proto::node::battery_percent`; spec "Sleepy nodes"), within about
+(`bark_proto::node::battery_percent`; node.md "The battery"), within about
 3 % on that cell at room temperature; another cell, another load or the
 cold move it. At or below 20 % it says `LOW`, where a fixed relay turns
 sleepy.
@@ -2303,10 +2303,10 @@ wait in, is `docs/usb.md`; this section is how to read it. On Linux the port is
 `/dev/serial/by-id/usb-bark_bark_T-Echo_<id>-if00`.
 
 CDC-ACM is a USB bulk pipe: the baud rate, parity and stop bits a terminal
-sets are ignored, so any value works. What matters is that the terminal
-asserts DTR, because the firmware holds log output until the port is opened.
-Lines logged before that wait in a 4 KiB ring (the banner is always
-there); once it fills, newer lines are dropped until the port opens.
+sets are ignored, so any value works. Linux reads the port only while a
+program holds it open, so the lines logged before that wait in the
+firmware's ring (the banner is always there), and once it fills, newer
+lines are dropped until the port is read (`docs/usb.md`).
 
 ```
 picocom /dev/ttyACM0          # exit with C-a C-x

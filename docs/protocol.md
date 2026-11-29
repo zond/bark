@@ -9,7 +9,9 @@ earlier cut removed is `spec-reasons-2026-11-11.md`.
 code and this text disagree, one is wrong and the fix is a commit to both.
 
 This file is the radio: what two nodes must agree on. What a node and a phone
-must agree on, the payload and the mailbox are `phone-link.md`.
+must agree on, the payload and the mailbox are `phone-link.md`; what a host
+sees on a node's USB port is `usb.md`; what a node does that no other device
+depends on is `node.md`.
 
 A mesh of radio nodes, licence-free in the EU and Ukraine, that carries
 messages between phone apps across a city without other infrastructure.
@@ -193,9 +195,9 @@ takes the excess off its sleep and adds half of it to its window
 Cycle: `C = √(I_rx (rx + wake) P / I_tx)` with `I_rx` = 5.8 mA, `I_tx` =
 32 mA (datasheet Table 3-6, 434 MHz) and beat period `P` = 60 s gives
 238.9 ms. No node beats every 60 s: a node with an anchor beats every 150 to
-300 s ([beats](#beats)), and one without at most every 46.2 s
-([sleepy nodes alone](#sleepy-nodes-alone)), where this cycle costs 4 % more
-than the least (open item O26).
+300 s ([beats](#beats)), and one in anchorless mode every 23.1 to 46.2 s,
+34.6 s in the mean ([sleepy nodes alone](#sleepy-nodes-alone)), at which this
+cycle costs 4 % more than the least (open item O26).
 
 ## Channel plan
 
@@ -578,7 +580,7 @@ asked and the node asking. The **answer** ([packet formats](#packet-formats)):
 | field | bytes | content |
 |---|---|---|
 | flags | 1 | bit 0 placed ([position](#position)); bit 1 sleepy, bit 3 carried ([nodes](#nodes)); bit 2 anchored: sleepy with an anchor ([relay choice](#relay-choice)); bit 4 on external power; bits 5–7 zero, ignored |
-| battery | 1 | 0 at or below the low level, about 20 % ([sleepy nodes](#sleepy-nodes)); 1–100 about that share of charge left, from its last reading; 255 not read, and on USB |
+| battery | 1 | 0 at or below the low level, about 20 % ([sleepy nodes](#sleepy-nodes)); 1–100 about that share of charge left, from its last reading by the cell's curve ([the battery](node.md#the-battery)); 255 not read, and on USB |
 | heard | 1 | its live neighbours, at most 64 ([neighbour table](#neighbour-table)) |
 | strong | 1 | of them, those with margin |
 | proven | 1 | of them, those that have taken a message from it |
@@ -707,9 +709,9 @@ seen the packet ([the ACK](#the-ack)).
    waits for its ban and offers itself again; it goes elsewhere once the
    neighbour is demoted ([neighbour table](#neighbour-table)) or has left
    the table, and a forward whose failure leaves the neighbour demoted
-   counts it tried while queued here ([next hop](#next-hop)). A return is
-   dropped once its parent is demoted or gone
-   ([return to parent](#return-to-parent)); the delivery queue keeps a
+   counts it tried while queued here ([next hop](#next-hop)). A return
+   whose failed hand-over leaves its parent demoted or out of the table
+   is dropped ([return to parent](#return-to-parent)); the delivery queue keeps a
    delivery whatever its hand-over does
    ([delivery queue](#delivery-queue)). (Roadmap D89, D102, D106.)
 
@@ -1522,7 +1524,7 @@ has one, anchor or not. A relay's GPS: [a relay's GPS](node.md#a-relays-gps).
 |---|---|
 | with an anchor | no search: standby, 20 µA (L76K hardware design, Table 2) |
 | search limit | 60 s: two of the 30 s frames that carry the satellites' orbits (IS-GPS-200) |
-| after a search that found nothing | none for 9 h: 60 s at 29 mA is 0.48 mAh; once in 8.6 h keeps it within a tenth of the node's 0.56 mA ([delivery](#delivery)), rounded up to the hour |
+| after a search that found nothing | none for 9 h: 60 s at 29 mA is 0.48 mAh; once in 8.6 h keeps it within a tenth of the radio's 0.56 mA ([delivery](#delivery)), rounded up to the hour |
 | between searches | standby, 20 µA |
 
 A sleepy node with an anchor does not sweep the channels
@@ -1627,8 +1629,8 @@ messages wait for its next beat (roadmap D112).
 3.15 s after each message it takes, and about a second a rotation for its
 anchor's heartbeat; its radio draws 0.56 mA at the design rate in the
 simulator, and without an anchor at most 0.61 mA. The microcontroller is
-not counted (roadmap D47, D48, D50, D58, D92). How long a cell lasts at
-that: [the battery](node.md#the-battery).
+not counted (roadmap D47, D48, D50, D58, D92). How long a cell lasts:
+[the battery](node.md#the-battery).
 
 **Outside the windows.** After the deliveries above, one at a time:
 
@@ -1921,10 +1923,27 @@ its heartbeats carry the leaving flag ([packet formats](#packet-formats)),
 and Status's `installing` tells its phones the version
 ([the service](phone-link.md#the-service)), cleared when it takes messages again.
 
-It drains for the delivery TTL at most, 600 s, then reboots; what it does at the
-reboot, what it carries across it and how the new image proves itself:
-[installing an image](node.md#installing-an-image). An image that does not prove
-itself is swapped back, and the node never gathers an image of that version again.
+| | |
+|---|---|
+| it reboots | at the first moment its send queue, delivery queue and inbox are empty, its mailbox has no write under way, and no exchange with a phone is half done: a write not yet answered, a notification not yet sent, or a pairing. It ends a standing link before it resets |
+| bound on the drain | the delivery TTL, 600 s |
+| waits after the drain or its bound | for its mailbox at most 72 ms, six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE); for a phone at most 30 s (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4) |
+| what it still holds at the bound | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its age and the time away (roadmap D201). Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's |
+| kept across the swap | the neighbour table, and the records of the messages active within the delivery TTL except that of its application's own message, every time in them aged by the swap's length ([heartbeat](#heartbeat); roadmap D180) |
+
+At the reboot the loader swaps the image in and starts a watchdog of
+600 s, which the image feeds only once it has confirmed itself; a reset
+before then swaps the previous image back (roadmap D79).
+
+| | |
+|---|---|
+| an image a person staged, from the phone or over USB | confirms itself once its core is set up and its radio is up |
+| an image gathered over the mesh | confirms itself once the node has heard a frame from any node that decodes: a heartbeat, a DATA, an ACK, a piece or a status |
+| none heard within 3 × 195 s + 872.8 ms = 585.9 s of its start | it resets itself, and the loader swaps the previous image back |
+| the image back | keeps the failed image's version in a page of flash that no copy over USB erases, and never gathers an image of that version again. The page holds 1 024 versions; when full it is erased and starts again with the newest |
+
+**What a node keeps** for an update: 1 960 bytes beside the tables, and
+18 bytes in each neighbour's entry (`core-interface.md`, Memory).
 
 ## What the protocol omits
 
