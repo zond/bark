@@ -55,9 +55,10 @@ own commit, so that the move can be checked as a move.
 4. What is not protocol moves to `docs/node.md`; the README's copies become
    references. Begun 2026-11-29: "Screen and buttons" and "Implementation notes" moved
    whole, the paragraphs the same set; code and documents cite them as `node.md` and
-   the heading, which the citation test checks. Still in the radio's file: the
-   battery's calibration, curve and time left; a relay's GPS schedule; image packing
-   and the install.
+   the heading, which the citation test checks. Then the battery's calibration, curve and time
+   left, when a relay's GPS runs, and what a node does at an install, each leaving in
+   the radio's file the rule other nodes see and a link. Image packing stays: every
+   node that gathers an image must agree on it. Done 2026-11-29.
 5. `docs/usb.md` is written from the README's sections.
 6. Each thing once: the repetitions and the arguing go, section by section.
 7. The three faults mended; the words with two senses given one.
