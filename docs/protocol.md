@@ -738,9 +738,9 @@ no copy of, and did not hand to the sender
 but its record. The sender acts as if the receiver had returned the
 message at once: the receiver is tried, the count it recorded is spent
 ([hop count](#hop-count)), and the message chooses its next hop at once.
-Nothing is banned, no failure is counted. A seen ACK is paid from the
-heartbeat reserve; a receiver that cannot afford it stays silent (roadmap
-D89, D90).
+Nothing is banned, no failure is counted. A seen ACK is paid as a reply
+that takes on no work ([duty cycle cap](#duty-cycle-cap); roadmap D89,
+D90).
 
 **A take is final when the ACK has gone out.** The receiver decides on
 reception whether it takes or refuses, but acts on a packet it takes, into
@@ -845,9 +845,6 @@ sender is in reach ([heard table](#heard-table)). To send something back:
 ([packet formats](#packet-formats)); no neighbour-table entry is needed;
 if there is one, `aux` becomes its channel.
 
-A packet with `hops = 0` is a sleepy node's own message: fresh work for
-its receiver ([hop count](#hop-count)).
-
 #### Message records
 
 A relay keeps a **record** for every message it has received or
@@ -866,10 +863,9 @@ originated:
 The **tried set** for a message: the parent and the neighbours in
 `handed`. Every other neighbour
 stays a candidate, whether passed over, demoted, expired, absent from the
-table at the time, refused or never answered. One exception is kept with
-the queued message, not the record: a neighbour that a failed hand-over of
-the message left demoted is tried for it while it is queued here
-([next hop](#next-hop)). When a neighbour-table slot changes hands, its
+table at the time, refused or never answered, but for the one-way link,
+kept with the queued message ([next hop](#next-hop)). When a
+neighbour-table slot changes hands, its
 bit is cleared in every record and queued message.
 
 **Eviction.** A record has no lifetime. A new record replaces the least
@@ -899,8 +895,7 @@ Exceptions:
   ([channel at boot](#channel-at-boot)).
 
 A message whose destination is the sending node's own address is delivered
-there without entering the search. The destination position decides who
-holds a message, not the heard table (roadmap D21).
+there without entering the search (roadmap D21).
 
 The addressed node delivers the message to its application. Any other
 owner queues it for the addressed node ([delivery queue](#delivery-queue))
@@ -976,13 +971,10 @@ relay **spares the long frame**:
 
 Otherwise it is a last resort, and the message goes on toward its address
 ([delivery](#delivery)). A hand-over to it unanswered in all its attempts
-counts as any failed hand-over, and its message is routed again at once.
-The owner of the position delivers to such a node from its delivery queue
-under the same bucket condition ([delivery](#delivery); roadmap D116a,
-D134). A neighbour in anchorless mode is a candidate like any other, sent to with
-the long preamble. The first hop of a sleepy node's own message is its
-anchor while the anchor is live
-([a sleepy node's own message](#a-sleepy-nodes-own-message)).
+counts as any failed hand-over, and its message is routed again at once
+(roadmap D116a, D134). A neighbour in anchorless mode is a candidate like
+any other, sent to with the long preamble. A sleepy node's own message:
+[a sleepy node's own message](#a-sleepy-nodes-own-message).
 
 **The one-way link.** A message whose hand-over to a neighbour fails and
 leaves it demoted, by this failure or an earlier one, counts that
@@ -993,21 +985,16 @@ candidate, last, for every message that has not tried it. The mark is kept
 with the queued message, not the record; a copy the neighbour offers later
 is no return ([receiving DATA](#receiving-data)).
 
-A candidate that already has the message: if the message has arrived
-there, or it holds a copy, it takes it and it goes no further; if it has
-had the message and holds none, it answers seen, and the relay goes on to
-its next candidate ([receiving DATA](#receiving-data),
-[the ACK](#the-ack)).
-
 #### Send queue
 
 A regular room of 39 places and one hop place for each count from 1 to
 254; the packet being handed over keeps its place. 39 = ⌈6 s / 155.5 ms⌉
 ([duty cycle cap](#duty-cycle-cap)).
 
-A packet to send on enters the regular room only if the bucket holds the
-reply reserve on top of the new frame, its ACK and everything queued
-([receiving DATA](#receiving-data)).
+A packet to send on enters the regular room only if the room has a place
+and the bucket holds, as it stands, the reply reserve
+([duty cycle cap](#duty-cycle-cap)) on top of the new frame, its ACK and
+everything queued.
 
 A packet received with count h that the regular room refuses takes the
 highest free hop place numbered min(h, 254) or lower, and keeps it until
@@ -1061,18 +1048,14 @@ is still banned. Each is routed so once a ban (roadmap D231).
 #### Receiving DATA
 
 A relay answers a DATA packet addressed to it
-([packet sender](#packet-sender)) with an ACK that takes or refuses it,
-only when it owes no other reply, and acts on a packet it takes once the
-ACK has gone out ([the ACK](#the-ack)). Whether it takes the packet
+([packet sender](#packet-sender)) with an ACK that takes or refuses it
+([the ACK](#the-ack)). Whether it takes the packet
 depends on what the packet gives it to do:
 
 - **Something to send on.** It routes the packet as the record it would
   have routes it ([next hop](#next-hop)) and takes it only if it passes
-  the gate ([send queue](#send-queue)): into the regular room if the room
-  has a place and the bucket holds, as it stands, the ACK, the airtime of
-  everything queued and of the new frame, and the reply reserve
-  ([duty cycle cap](#duty-cycle-cap)); else into a hop place, whatever the
-  bucket holds ([overload waits](#overload-waits); roadmap D34).
+  the gate and the send queue has a place for it, in the regular room or
+  a hop place ([send queue](#send-queue); roadmap D34).
 - **Fresh work**, a message entering the network here: a sleepy node's own
   (count 0, [hop count](#hop-count)) or the node's own application's. As
   above but without a hop place; it also needs a live neighbour that is
@@ -1108,8 +1091,7 @@ depends on what the packet gives it to do:
   when it would refuse work.
 
 Otherwise it refuses: an ACK that refuses, on the channel in `aux`,
-nothing changed ([bans](#bans)). A relay that cannot afford the reply
-stays silent (roadmap D27, D29).
+nothing changed ([bans](#bans)).
 
 The packet is one of the following, tested in this order:
 
