@@ -724,6 +724,13 @@ class Session extends ChangeNotifier {
     return _rewrite();
   }
 
+  /// The person's identity was replaced from its words: what was read as
+  /// a guest was the old one's ([NodeStore.forgetGuestReads]).
+  Future<void> identityReplaced() async {
+    nodes.forgetGuestReads();
+    await save(state: true);
+  }
+
   /// The node `name` holds this phone's bond, or no longer does; the
   /// other nodes paired with stay.
   Future<void> setPaired(String name, {bool lost = false}) async {

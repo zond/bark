@@ -422,6 +422,27 @@ void main() {
       });
     });
 
+    test('restoring from words forgets what the identity replaced read as a '
+        'guest, and saves it so', () {
+      run((async, old, fresh) {
+        const name = 'bark-0ce400000002';
+        old.session.nodes.of(name)
+          ..lastKept = 0x1234
+          ..ringReadAt = start;
+        done(async, old.session.save(state: true));
+        String stored() => (old.session.store as MemoryStore).text!;
+        expect(stored(), contains('"lastKept":4660'));
+        final seed = Uint8List.fromList(List.generate(seedLen, (i) => 9 + i));
+        done(async, old.moving.restoreWords(seed));
+        expect(old.session.nodes[name]!.lastKept, isNull);
+        expect(old.session.nodes[name]!.ringReadAt, isNull);
+        final lastState = stored()
+            .split('\n')
+            .lastWhere((l) => l.contains('"state"'));
+        expect(lastState, isNot(contains('lastKept')));
+      });
+    });
+
     test('a wrong password changes nothing', () {
       run((async, old, fresh) {
         final file = done(async, old.moving.identityFile('pw', messages: true));
