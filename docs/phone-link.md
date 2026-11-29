@@ -120,7 +120,7 @@ except Ask's, 24: at that MTU its notification lacks what the neighbour
 gathers, which the app shows as nothing gathered (roadmap D158).
 
 The service has one random UUID, its second 16 bits counting the service
-and its characteristics in the order of this table:
+and its characteristics in the order of this table, `000f` unused:
 
 | | UUID | properties | value | bytes |
 |---|---|---|---|---|
@@ -190,7 +190,7 @@ connection:
 | heard | its live neighbours, sleepy or not ([neighbour status](protocol.md#neighbour-status); roadmap D159) |
 | boot_left | seconds left of its first rotation, rounded up; 0 once it is over |
 | installing | the low 16 bits of the image version it drains to install ([updates over the mesh](protocol.md#updates-over-the-mesh), the install); 0 when none. The node ends its phones' links for a swap, and the app waits for it (roadmap D182) |
-| inbox | the phone's messages not yet confirmed ([receiving](#receiving)) |
+| inbox | the phone's messages not yet confirmed ([receiving](#receiving)), at most 255; 0 on a guest's link |
 | phones | a count, wrapping, that moves at each change to what Phones lists for this phone ([phones](#phones)): a phone paired, removed or unpaired, a home set or cleared, a person added or gone, the owner's mark moved, a name or tag written, a phone's link up or down, a day; 0 on a guest's link. The node tells its linked paired phones once the records are written; at a change, the app reads Phones again |
 | gps | the GPS's signal, as a status asked tells it ([neighbour status](protocol.md#neighbour-status)); not notified, the app reads it |
 | gps_age | that reading's age, as a status asked tells it; not notified |
@@ -268,16 +268,14 @@ has none.
 
 Inbox reads the oldest of the phone's messages after the last it
 confirmed, with the message ID it arrived with, as stored. The app writes
-an ID back, which confirms that message and every one of the phone's
-before it; an ID that is none of the phone's messages after the last it
-confirmed is answered 0x13
+the ID of one of those messages, and the node, which looks for it among
+them from the oldest on, confirms it and every one of the phone's before
+it. An ID not among them is answered 0x13 and changes nothing
 ([mailbox](#mailbox); roadmap D168).
 
-The node keeps a paired phone's place in its record ([pairing](#pairing)),
-and a guest's for its link only ([public nodes](#public-nodes)): a guest
-starts before the oldest message the ring holds, and its app first writes
-the ID of the last message it took from this node, if it has one. The node
-looks for a written ID among the phone's messages from the newest back.
+The node keeps a paired phone's place, the last message it confirmed, in
+its record ([pairing](#pairing)), and a guest's for its link only
+([public nodes](#public-nodes)).
 
 ### Settings
 
@@ -414,8 +412,7 @@ the other's oldest. When they do not, the node answers Recipient's write
 with the ATT error 0x82, incompatible, and ends the link, and the app
 tells the person which side to update (roadmap D177). This specification
 is link version 2, and each side's oldest is its own version (roadmap
-D188). The UUID `28bc000f-…`, a characteristic of version 1, is not used
-again.
+D188).
 
 A later version may add characteristics and append fields to the values
 the node writes: Node, Status, Given back, Clock, Home, Update, Ask, and
@@ -470,10 +467,14 @@ On a public node:
   is not paired and writes Recipient while another guest's link is up is
   closed at once. Made private, the node closes the guest's link.
 - *A guest's messages* are those in the ring with its tag, whatever their
-  marks say ([mailbox](#mailbox), The ring), a record's tag or not; a
-  guest's reading clears no bit. It reads and confirms them as a paired
-  phone does ([receiving](#receiving)), and its app keeps, for each node,
-  the ID of the last it took.
+  marks say ([mailbox](#mailbox), The ring), a record's tag or not. It
+  reads and confirms them as a paired phone does
+  ([receiving](#receiving)), but its confirmation moves only its place on
+  its link: it clears no bit and changes no record. As its link begins,
+  its place is before the oldest message the ring holds. Its app keeps,
+  for each node, the ID of the last message it kept from it, as soon as it
+  keeps it, and writes that ID first: found, the guest reads on from
+  there; answered 0x13, it reads from the oldest.
 
 ### Phones
 
@@ -699,7 +700,7 @@ yet sent to it.
 |---|---|
 | an item a reply can carry: a boxed payload or an introduction of at most 223 bytes ([the payload](#the-payload)) | written with the bits of the records whose tag it carries set, the rest clear |
 | any other item | every bit clear: read at the node through Inbox; no fetch counts or sends it |
-| a bit is cleared, without an erase | when a reply carries the item (below), and when the record's phone confirms it through Inbox |
+| a bit is cleared, without an erase | when a reply carries the item (below), and when the record's phone confirms it, or a later one of its messages, through Inbox |
 | a record's bit in the marks of the items up to the newest when the record was made | counts for nothing; its phone still reads those with its tag ([receiving](#receiving)) |
 
 **The fetch** is a form 2 payload to the home address whose plaintext is
