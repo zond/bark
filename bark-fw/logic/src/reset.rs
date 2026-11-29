@@ -34,16 +34,21 @@ impl Cause {
     /// The boot is a reboot of the node's own, which begins no burst
     /// (spec "Heartbeat"; `bark_proto::Config::own_reboot`): a soft
     /// reset, which the firmware asks for to reboot into a new image or
-    /// its bootloader, after a panic or a fault, and the loader and the
-    /// board's bootloader after a swap or a UF2; the watchdog; or a
-    /// lockup. Not a power-on or brown-out, which leaves no bit; nor the
-    /// reset button, the pin; nor a wake from System OFF, which the
-    /// firmware never enters, so only a person or the power can end it.
+    /// its bootloader, and after a panic or a fault, and which the board's
+    /// bootloader makes after a UF2 copy and the loader after a swap that
+    /// failed; the watchdog; or a lockup. The loader jumps to the image
+    /// after a swap, so an update's bit is the firmware's own. Not a
+    /// power-on or brown-out, which leaves no bit; nor the reset button,
+    /// the pin; nor a wake from System OFF, which the firmware never
+    /// enters, so only a person or the power can end it.
     ///
-    /// The bits gather until a boot clears them, which every boot does
-    /// first thing (`fault.rs`). So one of the node's own beside the pin's
-    /// is a reset loop that began at the button, or a UF2 copied after a
-    /// double press: either way not a person's boot alone.
+    /// Every boot clears the bits first thing (`fault.rs`), so a reset
+    /// loop begun at the button reads `pin` at its first boot and the
+    /// loop's own bit after. `pin` reads beside a soft reset only when
+    /// the bootloader or the loader reset the chip after the pin and
+    /// before the firmware ran: a UF2 copied after a double tap, or a
+    /// press of the button to leave the bootloader after a 1200-baud
+    /// touch. Such a boot is taken for the node's own, and does not burst.
     pub const fn own(self) -> bool {
         self.0 & (WATCHDOG | SOFTWARE | LOCKUP) != 0
     }
@@ -227,8 +232,9 @@ mod tests {
             assert!(!Cause(bits).own(), "{}", Cause(bits));
         }
         // A reboot it asked for, into a new image or after a panic or a
-        // fault, and the loader's or the bootloader's after it; the
-        // watchdog; a lockup; and any of them after the button's.
+        // fault, and the bootloader's or the loader's soft reset; the
+        // watchdog; a lockup; and a soft reset after the button's, before
+        // the firmware ran.
         for bits in [
             SOFTWARE,
             WATCHDOG,

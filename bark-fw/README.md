@@ -262,7 +262,12 @@ Unverified, in the order they will fail if wrong:
   the register or resets the chip on the way; and `software` after a
   UF2's copy, a reboot into a new image and the loader's swap. Then that
   a relay booted by the button bursts, 13 `Burst` lines within a second,
-  and one rebooted into a new image does not.
+  and one rebooted into a new image does not. Accepted: a press of the
+  reset button that leaves the bootloader after a 1200-baud touch reads
+  `pin+software` and does not burst.
+- Whether a weak supply that browns out under a boot burst's 13
+  heartbeats back to back boots, bursts and browns out again in a loop:
+  a brown-out leaves no cause, as a power-on does, so each boot bursts.
 - That the board's bootloader, waiting for a UF2, feeds a running
   watchdog, as its source does, so that a board kept there stays there.
 - That a clock the watchdog holds on the RC oscillator moves to the
@@ -1741,12 +1746,16 @@ core asks (`Config::own_reboot`): a boot by power-on or the reset
 button sends a burst, a reboot of its own does not (spec "Heartbeat").
 Its own is any boot whose causes hold `software`, `watchdog` or
 `lockup` (`bark_fw_logic::reset::Cause::own`). A soft reset is how the
-firmware reboots into a new image or into its bootloader, and resets
-after a panic or a fault, and how the loader and the board's bootloader
-start an image after a swap or a UF2 copy. Since every boot clears the
-causes before anything can reset it again, one of those beside `pin` is
-a reset loop begun at the button, or a UF2 copied after a double tap: a
-reboot of its own all the same. `power-on`, `pin`, `debug` and the
+firmware reboots into a new image or into its bootloader and resets
+after a panic or a fault, and how the board's bootloader starts an
+image after a UF2 copy and the loader after a swap that failed; after
+a swap the loader jumps to the image, so an update's bit is the
+firmware's. Every boot clears the causes first, so a reset loop begun
+at the button reads `pin` at its first boot and its own bit after;
+`pin` beside a soft reset means the bootloader or the loader reset the
+chip after the pin and before the firmware ran, as after a UF2 copied
+following a double tap, or a press of the button to leave the
+bootloader after a 1200-baud touch: taken for a reboot of its own. `power-on`, `pin`, `debug` and the
 `off-` wakes are a person's: the firmware never enters System OFF, so
 only a person or the power wakes a board from it. The node logs `booted
 by a reboot of its own` or `booted by power-on or the reset button`
