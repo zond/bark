@@ -2358,8 +2358,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// The counts the current hand-over of `out`, of message `id`, carries
     /// (spec "Hop count"): stamped at its first transmission, not when
     /// queued, so they are never older than counts this relay has since
-    /// received or sent. The cap passed, if one is, but for a delivery,
-    /// whose search has ended.
+    /// received or sent. The cap passed, if one is: the wrong-hop cap not
+    /// for a delivery, whose search has ended.
     fn count(&self, id: MsgId, out: &Outgoing) -> Result<(Hops, u8), DropReason> {
         if out.transmitted() {
             return Ok((out.hops, out.wrong));
@@ -2376,12 +2376,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             {
                 Ok((0, 0))
             }
-            // A return held for a sleepy parent is judged as any return.
-            Some(r) if out.kind.delivers() && out.to == out.message.dst_id() => Ok((
-                r.highest_hops().saturating_add(1).min(MAX_HOPS),
-                r.highest_wrong(),
-            )),
             Some(r) if r.highest_hops() >= MAX_HOPS => Err(DropReason::HopCap),
+            // A return held for a sleepy parent is judged as any return.
+            Some(r) if out.kind.delivers() && out.to == out.message.dst_id() => {
+                Ok((r.highest_hops() + 1, r.highest_wrong()))
+            }
             Some(r) => {
                 let wrong = u16::from(r.highest_wrong()) + u16::from(self.wrong_hop(out));
                 match wrong > u16::from(self.config.wrong_hop_cap) {

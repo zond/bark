@@ -1440,12 +1440,12 @@ fn a_pocket_learns_its_way_out_from_long_beats() {
     assert!(on(9).abs_diff(on(3)) <= 1, "{sent:?}");
 }
 
-/// A message that reaches its owner at the largest hop count, and past the
-/// wrong-hop cap, has found its way: the owner delivers it to its node at
-/// those counts, rather than dropping it at the last step and finding it in
-/// its delivery queue again (spec "Hop count").
-#[test]
-fn a_message_at_the_hop_cap_is_still_delivered() {
+/// A message for a sleepy node, offered to its owner `r` by `q` with
+/// `hops` and the largest `wrong`: the nodes, the owner, the sleepy node,
+/// and the message's ID.
+fn offered_at_its_owner(
+    hops: bark_proto::wire::Hops,
+) -> (Harness<bark_proto::Relay>, usize, usize, MsgId) {
     use bark_proto::radio::MIN_PREAMBLE_SYMBOLS;
     use bark_proto::{Frame, MAX_FRAME};
     let (r, q, s) = (0, 1, 2);
@@ -1468,7 +1468,7 @@ fn a_message_at_the_hop_cap_is_still_delivered() {
         src_hop: h.nodes[q].core.id(),
         dst_pos,
         dst_id,
-        hops: bark_proto::wire::MAX_HOPS,
+        hops,
         payload: text,
     };
     let mut frame = Frame {
@@ -1482,11 +1482,22 @@ fn a_message_at_the_hop_cap_is_still_delivered() {
     h.run_for(Duration::from_millis(300));
     h.inject(q, frame);
     let id = MsgId::of(dst_pos, dst_id, text);
+    (h, r, s, id)
+}
+
+/// A message that reaches its owner past the wrong-hop cap has found its
+/// way: the owner delivers it to its node, adding no wrong hop
+/// (spec "Hop count").
+#[test]
+fn a_message_past_the_wrong_hop_cap_is_still_delivered() {
+    let hops = bark_proto::wire::MAX_HOPS - 1;
+    let (mut h, r, s, id) = offered_at_its_owner(hops);
+    let dst_id = h.nodes[s].core.id();
     assert!(h.run_until(h.now + secs(700), |h| delivered_at(h, s, id).is_some()));
     let dropped = h.nodes[r]
         .traces
         .iter()
-        .filter(|(_, t)| matches!(t, Trace::Dropped { msg_id, .. } if *msg_id == id))
+        .filter(|(_, t)| matches!(t, Trace::Dropped { msg_id, .. } if msg_id == &id))
         .count();
     assert_eq!(dropped, 0);
     let counts: Vec<_> = h.nodes[r]
@@ -1499,11 +1510,27 @@ fn a_message_at_the_hop_cap_is_still_delivered() {
         .collect();
     assert!(!counts.is_empty());
     assert!(
-        counts
-            .iter()
-            .all(|&c| c == (bark_proto::wire::MAX_HOPS, u8::MAX)),
-        "the delivery adds no hop past the largest and no wrong hop: {counts:?}"
+        counts.iter().all(|&c| c == (hops + 1, u8::MAX)),
+        "the delivery adds its hop and no wrong hop: {counts:?}"
     );
+}
+
+/// At the largest hop count the owner drops the message as any relay
+/// would, once, and does not find it in its delivery queue again
+/// (spec "Hop count").
+#[test]
+fn a_message_at_the_hop_cap_ends_at_its_owner() {
+    let (mut h, r, s, id) = offered_at_its_owner(bark_proto::wire::MAX_HOPS);
+    assert!(!h.run_until(h.now + secs(700), |h| delivered_at(h, s, id).is_some()));
+    let dropped: Vec<_> = h.nodes[r]
+        .traces
+        .iter()
+        .filter_map(|(_, t)| match t {
+            Trace::Dropped { msg_id, reason } if msg_id == &id => Some(*reason),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(dropped, [bark_proto::DropReason::HopCap]);
 }
 
 /// A sleepy node's own message goes to its anchor at counts 0 and 0, even

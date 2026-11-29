@@ -1173,9 +1173,7 @@ queue, or goes to another neighbour after a failed hand-over, carries the
 count as it stands when it goes.
 
 A relay that would have to send a count above 2 097 151, the most its
-bytes hold ([packet formats](#packet-formats)), drops the message, except
-an owner delivering it to its node ([delivery](#delivery)), which sends
-2 097 151.
+bytes hold ([packet formats](#packet-formats)), drops the message.
 
 `wrong`: the sender of a hand-over adds one to its record's highest
 `wrong` when the receiver's position, as the sender's neighbour table has
