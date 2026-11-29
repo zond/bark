@@ -10,7 +10,7 @@ written down here as they are done.
 |---|---|---|
 | the specification | one file, `docs/protocol.md`, 3 107 lines | three: `docs/protocol.md`, the radio; `docs/phone-link.md`, the phone; `docs/usb.md`, the host on USB |
 | what a node does that no other device depends on | in the specification and again in `bark-fw/README.md` | once, in `docs/node.md`, and the firmware's README refers to it |
-| a citation from code or another document | `spec "Heading"`, checked against one file | the same words, checked against the three files together, whose headings are unique across them |
+| a citation from code or another document | the word `spec` and the heading in quotes, checked against one file | the same words, checked against the three files together, whose headings are unique across them |
 | a link between two of the files | none: all links are inside one file | `[text](phone-link.md#heading)`, checked |
 | the app's citations in Dart | not checked | checked like the rest |
 
