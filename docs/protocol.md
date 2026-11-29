@@ -1361,8 +1361,7 @@ relay it hears as its anchor, at once ([nodes](#nodes)); one whose boot
 begins a burst ([heartbeat](#heartbeat)) takes none from its boot until
 the burst has run, and then the strongest fixed relay it has heard. It
 then stays awake a worst-case rotation and takes the strongest relay it
-heard, without the margin below (roadmap D49, D254). It listens on the anchor's home channel, and
-its address follows the anchor ([addresses](#addresses)).
+heard, without the margin below (roadmap D49, D254).
 
 **After a reboot.** A sleepy node that boots with a stored anchor
 ([implementation notes](node.md#implementation-notes)) takes it at once, with no
@@ -1404,8 +1403,7 @@ keeps the anchor at its end. It keeps the anchor all the same when:
   again only once it has heard any frame;
 - it heard frames but no relay (roadmap D51).
 
-A node takes no fix of its own while it has an anchor ([beats](#beats)); a
-node back from the dark keeps its anchor (roadmap D46, D47).
+A node back from the dark keeps its anchor (roadmap D46, D47).
 
 **An anchor that turns carried or sleepy.** A node that hears its anchor's
 heartbeat with the carried or the sleepy flag (roadmap D71) leaves it: at
@@ -1414,8 +1412,7 @@ carried, else for the strongest a rotation's listen finds, as when it
 checks the anchor; with none, it is in anchorless mode. The carried anchor's
 heartbeats do not end that listen. A check that hears neither the anchor
 nor another relay leaves an anchor last heard sleepy or carried. The
-node's address changes as at any switch; what was sent to the old one
-reaches it by its anchor's flush ([delivery](#delivery)) or not at all.
+node's address changes as at any switch.
 
 ### Beats
 
@@ -1474,8 +1471,7 @@ has one, anchor or not. A relay's GPS: [a relay's GPS](node.md#a-relays-gps).
 
 A sleepy node with an anchor does not sweep the channels
 ([busy estimate](#busy-estimate)) or move its home channel by the busy
-estimate. It keeps its home channel's noise floor by the readings of its
-own heartbeats' checks.
+estimate.
 
 ### Heard table
 
@@ -1506,8 +1502,8 @@ nodes, 23 texts a day each ([capacity and sizing](#capacity-and-sizing)),
 
 A queued message goes to the send queue one per node at a time, oldest
 first: when it arrives, when the node beats, when the node takes the one
-before, and whenever a hand-over ends and leaves room in the send queue;
-there it goes first ([delivery](#delivery)). In the node's window it needs
+before, and whenever a hand-over ends and leaves room in the send queue
+([delivery](#delivery)). In the node's window it needs
 a place in the regular room ([send queue](#send-queue)) and, in the
 bucket, its own frame and the reply reserve, not the airtime of everything
 queued (roadmap D55). One the bucket cannot fit yet goes the moment the
@@ -1521,16 +1517,15 @@ to it or to a position it may own; [next hop](#next-hop)), waits in the
 queue for that neighbour, by the same rules of age and place. Once its
 heartbeat comes without the flag, or its entry is gone, the message goes
 into the send queue as a forward received with its count, and is routed as
-any. Where the queue has no place, it goes round as any refused message. A
-node that is sleepy, or leaving to turn sleepy, holds none (roadmap D186).
+any. Where the queue has no place, it goes round as any refused message
+(roadmap D186).
 
 **Delivered IDs.** The owner remembers 41 delivered message IDs
 ([packet formats](#packet-formats)) and ACKs a repeat without delivering
 it twice. When it needs the place, it forgets the one delivered or last
 repeated longest ago; time alone forgets nothing.
 
-A holder does not forward mail to a node's new anchor, and the sender is
-not told ([addresses](#addresses)).
+A holder does not forward mail to a node's new anchor.
 
 ### Delivery
 
@@ -1544,7 +1539,7 @@ It goes as DATA with the node's ID in `dst_hop` and `dst_id`, on the
 node's home channel from the heard table, ordinary preamble in the node's
 window; the node answers with an ordinary ACK ([the ACK](#the-ack)). A
 delivery goes through the send queue as any hand-over
-([hand-over](#hand-over)), ahead of the rest. A hand-over waiting between
+([hand-over](#hand-over)), first ([send queue](#send-queue)). A hand-over waiting between
 its attempts, for the channel, a retry or the bucket, steps aside for it,
 keeps its place, and is routed again when its turn comes, with fresh
 attempts.
