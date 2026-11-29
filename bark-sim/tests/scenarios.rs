@@ -177,7 +177,7 @@ fn capacity_scenario_runs_a_minute_quickly() {
     // heartbeats each, six times the frames, which the scenario spreads over
     // half an hour (spec "Heartbeat").
     sc.boot = Default::default();
-    sc.protocol.restarted = Some(true);
+    sc.protocol.own_reboot = Some(true);
     let t0 = Wall::now();
     let mut sim = Sim::new(&sc).expect("builds");
     let built = t0.elapsed();

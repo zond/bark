@@ -52,9 +52,10 @@ fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant, near: Position) -> Ve
 }
 
 /// A relay with no place sends no heartbeat and stores nothing; its first
-/// fix is its place, fixed, and it heartbeats there at once, in its slots:
-/// the burst its boot did not send it owes no more (spec "Heartbeat",
-/// "Position"); later fixes within the allowance move nothing.
+/// fix is its place, fixed, and it heartbeats there at once: its first
+/// heartbeat is its boot's burst, which waited for the place, and its
+/// slots follow (spec "Heartbeat", "Position"); later fixes within the
+/// allowance move nothing.
 #[test]
 fn a_relay_with_no_place_waits_for_its_first_fix() {
     let mut h = pair(true);
@@ -71,18 +72,21 @@ fn a_relay_with_no_place_waits_for_its_first_fix() {
     assert_eq!(h.nodes[1].core.config().position, pos(300.0));
     h.run_until(at(620), |_| false);
     let sent = heartbeats(&h, 1, at(600), pos(0.0));
-    assert!(sent.len() >= 2, "{}", sent.len());
+    assert!(sent.len() > bark_proto::CHANNELS as usize, "{}", sent.len());
     assert!(sent.iter().all(|&p| p == pos(300.0)));
     let first = h.nodes[1].sent.iter().find(|(t, _)| *t >= at(600)).unwrap();
     assert!(first.0 < at(601), "at once");
-    let pings = h.nodes[1]
+    let flags: Vec<(bool, bool)> = h.nodes[1]
         .sent
         .iter()
-        .filter(
-            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.ping),
-        )
-        .count();
-    assert_eq!(pings, 0);
+        .filter_map(|(_, f)| match Packet::decode(f.payload()) {
+            Ok(Packet::Heartbeat(hb)) => Some((hb.ping, hb.regular)),
+            _ => None,
+        })
+        .collect();
+    let burst = bark_proto::CHANNELS as usize;
+    assert!(flags[..burst].iter().all(|&(p, _)| p), "{flags:?}");
+    assert!(flags[burst..].iter().all(|&(p, r)| !p && r), "{flags:?}");
     assert_eq!(h.nodes[1].stored.map(|s| s.place), Some(pos(300.0)));
     for k in 0..100 {
         h.run_for(secs(1));

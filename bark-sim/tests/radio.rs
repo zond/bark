@@ -34,7 +34,7 @@ fn curve_trio(t1_dbm: f64, t2_dbm: f64) -> Scenario {
         .script(0.0, "R", ScriptAction::Listen, Some(3));
     sc.protocol.sweep_interval_ms = Some(13 * DAY_MS);
     sc.protocol.boot_listen_ms = Some(DAY_MS);
-    sc.protocol.restarted = Some(true);
+    sc.protocol.own_reboot = Some(true);
     sc
 }
 

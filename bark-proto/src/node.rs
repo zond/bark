@@ -100,11 +100,11 @@ pub struct Config {
     /// What the node stored before its last reboot
     /// (spec "Implementation notes"); `None` for a fresh board.
     pub stored: Option<Stored>,
-    /// The node rebooted of its own, into a new image or after a fault or
-    /// the watchdog, and was not switched on or reset by a person: its boot
-    /// begins no burst (spec "Heartbeat"). Its driver tells, from the
-    /// reset's cause.
-    pub restarted: bool,
+    /// This boot is a reboot of the node's own, into a new image or after
+    /// a fault or the watchdog, not a power-on or a press of its reset
+    /// button: it begins no burst (spec "Heartbeat"). The driver tells it
+    /// from the reset's cause.
+    pub own_reboot: bool,
     /// Fixed home channel for bench work; the move rule is off while set.
     pub home_override: Option<Channel>,
     /// How long a carried node's fixes must stay within [`CARRY_RADIUS_M`]
@@ -423,7 +423,7 @@ impl Config {
         lbt_backoff_max: Duration::from_millis(200),
         boot_listen: HEARTBEAT_MAX.mul(CHANNELS as u64),
         stored: None,
-        restarted: false,
+        own_reboot: false,
         home_override: None,
         fixed_after: Duration::from_secs(4 * 3600),
         grace: Duration::from_secs(3600),

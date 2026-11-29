@@ -300,10 +300,9 @@ fn a_busy_home_moves_and_announces_on_the_old_channel() {
             matches!(t, Trace::HomeChannelMoved { .. }) && h.nodes[0].core.home() != old
         })
     };
-    // The estimate must first cross 5 %, which at 30 % on takes up to half
-    // its 30-minute window as the home readings fall on the carrier's
-    // phases, then hold for the dwell, then the random wait.
-    let limit = jam_at + c.move_dwell + c.move_wait_max + secs(900);
+    // The estimate must first cross 5 %, then hold for the dwell, then the
+    // random wait: well within dwell + wait + a few minutes.
+    let limit = jam_at + c.move_dwell + c.move_wait_max + secs(120);
     assert!(h.run_until(limit, moved), "no move");
     let (moved_at, new) = (h.now, h.nodes[0].core.home());
     assert_ne!(new, old);

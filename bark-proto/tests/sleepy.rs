@@ -1170,8 +1170,7 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
         Duration::from_millis(107),
     );
     let moved = |h: &Harness<Relay>| h.resting(r) != Some(old);
-    // The dwell, the wait and the estimate's rise (`tests/mac.rs`).
-    assert!(h.run_until(h.now + secs(1800), moved));
+    assert!(h.run_until(h.now + secs(1500), moved));
     let at_move = h.now;
     let new = h.resting(r).unwrap();
     let follows = |h: &Harness<Relay>| h.resting(s) == Some(new);
@@ -1253,8 +1252,7 @@ fn a_holder_that_moves_sends_on_its_new_channel_to_who_listens() {
         Duration::from_millis(107),
     );
     let moved = |h: &Harness<Relay>| h.resting(r) != Some(old);
-    // The dwell, the wait and the estimate's rise (`tests/mac.rs`).
-    assert!(h.run_until(h.now + secs(1800), moved));
+    assert!(h.run_until(h.now + secs(1500), moved));
     let new = h.resting(r).unwrap();
     let id = h.nodes[s].core.id();
     assert_eq!(

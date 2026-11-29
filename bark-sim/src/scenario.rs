@@ -123,7 +123,7 @@ pub struct ProtocolOverrides {
     pub wrong_hop_cap: Option<u8>,
     /// Every node boots as by a reboot of its own, which begins no burst
     /// (spec "Heartbeat"); a scripted restart is a person's all the same.
-    pub restarted: Option<bool>,
+    pub own_reboot: Option<bool>,
 }
 
 impl ProtocolOverrides {
@@ -172,7 +172,7 @@ impl ProtocolOverrides {
         set!(fixed_after, fixed_after_ms, ms);
         set!(grace, grace_ms, ms);
         set!(wrong_hop_cap);
-        set!(restarted);
+        set!(own_reboot);
         c
     }
 }

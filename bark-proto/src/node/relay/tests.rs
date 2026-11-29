@@ -4110,7 +4110,7 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
         heartbeat_min: hour,
         heartbeat_max: hour,
         // No burst, which would hold the hand-over (spec "Heartbeat").
-        restarted: true,
+        own_reboot: true,
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -5351,4 +5351,71 @@ fn a_relay_answers_one_ping_an_interval() {
     let until = now + Duration::from_secs(4);
     let traces = drive_traces(&mut booting, &mut now, until, pending);
     assert!(!traces.contains(&Trace::Answer), "first rotation");
+}
+
+/// A relay that leaves answers no ping, whether it drains to reboot into a
+/// new image or flushes to turn sleepy (spec "Heartbeat", answers: neither
+/// carried nor leaving).
+#[test]
+fn a_leaving_relay_answers_no_ping() {
+    use crate::tables::budget::REPLY_RESERVE;
+    let (mut r, mut now, _) = ping_heard(23, name(5), 400);
+    r.handle(Event::App(AppCommand::Drain(true)), now, &mut |_| {});
+    assert!(r.leaving_air());
+    let pending = ping(&mut r, name(6), now);
+    let until = now + Duration::from_secs(4);
+    let traces = drive_traces(&mut r, &mut now, until, pending);
+    assert!(!traces.contains(&Trace::Answer), "draining");
+
+    let mut now = Instant::ZERO;
+    let (mut r, _) = leaving_with_mail(19, &mut now);
+    // Room for an answer, none for the flush's long frame.
+    let room = REPLY_RESERVE + Duration::from_millis(100);
+    let spend = r.radio.budget().available(now) - room;
+    r.radio.budget_mut().record(spend, now);
+    let pending = ping(&mut r, name(6), now);
+    let until = now + Duration::from_secs(4);
+    let traces = drive_traces(&mut r, &mut now, until, pending);
+    assert!(r.leaving(), "still flushing");
+    assert!(!traces.contains(&Trace::Answer), "flushing");
+}
+
+/// Of the pings a relay hears after an answer, one whose answer would come
+/// within a heartbeat interval of it is owed none, and does not keep a
+/// ping heard while it waits, whose answer comes after the interval, from
+/// its answer (spec "Heartbeat", answers: one a heartbeat interval at
+/// most, the conditions judged when the answer is sent). Over seeds, as
+/// the first waits past the second's arrival only a share of the time.
+#[test]
+fn a_ping_answered_too_soon_keeps_no_later_one_from_its_answer() {
+    let (_, to) = crate::node::answer_window(&Config::default());
+    for seed in 0..40 {
+        let (mut r, mut now, pending) = ping_heard(25 + seed, name(5), 400);
+        let interval = crate::node::heartbeat_interval(r.id, &r.config);
+        let answered = std::cell::RefCell::new(Vec::new());
+        let mut note = |t: Instant, a: Action| {
+            if a == Action::Trace(Trace::Answer) {
+                answered.borrow_mut().push(t);
+            }
+        };
+        let until = now + Duration::from_secs(4);
+        drive_all(&mut r, &mut now, until, pending, &mut note);
+        let ends = answered.borrow()[0] + interval;
+        // Every answer to the first ping falls in the interval; every
+        // answer to the second, 247 ms after it at the earliest, after it.
+        let early = ends - to - Duration::from_millis(1);
+        let late = ends - Duration::from_millis(200);
+        drive(&mut r, &mut now, early);
+        now = early;
+        let pending = ping(&mut r, name(6), now);
+        drive_all(&mut r, &mut now, late, pending, &mut note);
+        now = late;
+        let pending = ping(&mut r, name(7), now);
+        let until = late + Duration::from_secs(4);
+        drive_all(&mut r, &mut now, until, pending, &mut note);
+        let answered = answered.borrow();
+        assert_eq!(answered.len(), 2, "seed {seed}: {answered:?}");
+        assert!(answered[1] >= ends, "seed {seed}: {answered:?}");
+        assert!(r.next_wakeup().is_none_or(|w| w > now));
+    }
 }

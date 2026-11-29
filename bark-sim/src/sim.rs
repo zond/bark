@@ -3986,7 +3986,7 @@ impl Sim {
         // restart is a person's, by the power or the reset button.
         let config = Config {
             stored: self.stored[node as usize],
-            restarted: false,
+            own_reboot: false,
             ..*r.config()
         };
         *r = Relay::new(config, seed);

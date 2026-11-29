@@ -1864,6 +1864,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// a forward, or drop what cannot be sent. The entry stays where it is
     /// in the queue.
     pub(super) fn prepare(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        // A burst that runs begins no hand-over (spec "Heartbeat"); one
+        // under way goes on.
+        if self.burst_runs(now) {
+            return;
+        }
         self.make_way(now);
         while self.flights() < IN_FLIGHT {
             let Some(i) = self.pick(now) else {

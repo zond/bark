@@ -383,7 +383,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
             a.position = Position::from_short(a.position.short(), at);
         }
-        self.radio.beacon.next_at(now);
+        self.heartbeats_from(now);
     }
 
     /// Plugged in ([`Motion::plugged_in`]).

@@ -77,17 +77,17 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             let was = self.sleepy();
             // Nobody depends on a node that boots, so its mode follows
             // each report.
-            if turns {
-                self.burst_now(now);
-            } else if was {
-                self.begin_slots(now);
-            }
             self.mode = match (turns, was) {
                 (true, true) => self.mode,
                 (true, false) => Mode::Sleepy(Sleep::new(false)),
                 (false, _) if sleepy => Mode::Relay(Power::Battery(now)),
                 (false, _) => Mode::Relay(Power::External),
             };
+            if turns {
+                self.boot_burst_sleepy(now);
+            } else if was {
+                self.begin_slots(now);
+            }
             let ends = self.boot_end(self.boot.from());
             self.boot.ends_at(ends);
             let anchor = self.config.stored.and_then(|s| s.anchor);
@@ -137,7 +137,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // Nobody depends on a node that boots (`power`).
             Forced::Sleepy if booting => {
                 self.mode = Mode::Sleepy(Sleep::new(false));
-                self.burst_now(now);
+                self.boot_burst_sleepy(now);
             }
             Forced::Sleepy => self.leave(now),
             Forced::Relay => {
@@ -146,11 +146,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 } else {
                     Power::Battery(now)
                 };
-                let slots = !self.sleepy();
+                // The person asks who is in reach: a burst at once, which
+                // ends one that runs (spec "Heartbeat"). A node that had no
+                // slots begins them after it.
+                self.begin_burst(now);
                 match self.mode {
                     // A relay in its first rotation, which is a relay's.
                     Mode::Sleepy(_) if booting => {
                         self.mode = Mode::Relay(power);
+                        self.begin_slots(now);
                         let ends = self.boot_end(self.boot.from());
                         self.boot.ends_at(ends);
                         emit(Action::App(AppEvent::Boot {
@@ -158,18 +162,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                             ends: Some(ends),
                         }));
                     }
-                    Mode::Sleepy(_) => self.turn_relay(power, now, emit),
+                    Mode::Sleepy(_) => {
+                        self.turn_relay(power, now, emit);
+                        self.burst_says_change();
+                    }
                     // Leaving: its leave ends. It keeps what it had not
                     // handed on and relays it on, and its slots.
                     Mode::Relay(_) => self.mode = Mode::Relay(power),
-                }
-                // The person asks who is in reach: the burst, which ends
-                // one that runs, says the change in its last heartbeat,
-                // and a node that had no slots begins them after it.
-                self.end_burst(now);
-                self.begin_burst(now);
-                if !slots {
-                    self.begin_slots(now);
                 }
             }
         }

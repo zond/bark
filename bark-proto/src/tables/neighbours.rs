@@ -906,10 +906,15 @@ impl Neighbours {
         true
     }
 
+    /// Whether an answer to a neighbour's question is due.
+    pub fn tells(&self) -> bool {
+        self.iter().any(|n| n.tell)
+    }
+
     /// The next status frame due: to a live neighbour, an answer before a
-    /// question, as `(id, tell)`. Marks of neighbours expired are
-    /// cleared.
-    pub fn next_status(&mut self, now: Instant) -> Option<(NodeId, bool)> {
+    /// question, and a question only if `asks`, as `(id, tell)`. Marks of
+    /// neighbours expired are cleared.
+    pub fn next_status(&mut self, now: Instant, asks: bool) -> Option<(NodeId, bool)> {
         let mut next = None;
         for i in 0..NEIGHBOURS {
             let Some(n) = self.slots[i].as_ref().filter(|n| n.ask || n.tell) else {
@@ -923,7 +928,9 @@ impl Neighbours {
             if n.tell {
                 return Some((n.id, true));
             }
-            next = next.or(Some((n.id, false)));
+            if asks {
+                next = next.or(Some((n.id, false)));
+            }
         }
         next
     }

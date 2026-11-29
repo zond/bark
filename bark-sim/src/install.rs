@@ -369,7 +369,7 @@ impl Sim {
         let config = Config {
             stored: self.stored[i],
             version: image.map_or(r.config().version, |im| im.version),
-            restarted: true,
+            own_reboot: true,
             ..*r.config()
         };
         *r = Relay::new(config, seed);

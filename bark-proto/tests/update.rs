@@ -998,3 +998,93 @@ fn the_unproven_bound_is_two_sweeps_a_rotation_and_a_lease() {
     assert_eq!(s(bark_proto::update::unproven_within(&c)), 104_866);
     assert_eq!(s(bark_proto::update::fed_within(&c)), 3_990);
 }
+
+/// An anchor whose regular heartbeat on its home channel falls while its
+/// burst runs begins no run of pieces after it; a rotation later it does
+/// (spec "Heartbeat", "Updates over the mesh").
+#[test]
+fn a_burst_begins_no_run_of_pieces() {
+    let anchor = Relay::new(
+        Config {
+            position: pos(0.0),
+            boot_listen: secs(5),
+            ..Config::default()
+        },
+        21,
+    );
+    let sleepy = Relay::new(
+        Config {
+            position: pos(50.0),
+            ..Config::default()
+        },
+        22,
+    );
+    let mut h = Harness::powered(vec![(anchor, true), (sleepy, false)]);
+    h.link(0, 1);
+    for n in &mut h.nodes {
+        n.updates = Some(Updates {
+            needs: NEEDS.to_vec(),
+            ..Updates::default()
+        });
+    }
+    h.run_until(at(1200), |_| false);
+    assert!(h.nodes[1].core.anchor().is_some());
+    h.deliver_app(0, AppCommand::Holds(IMAGE));
+    let some = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().pieces.is_empty();
+    assert!(h.run_until(h.now + secs(600), some));
+    let home = h.nodes[0].core.home();
+    let pieces_on_home = |h: &Harness<Relay>, from: Instant, to: Instant| {
+        h.nodes[0]
+            .sent
+            .iter()
+            .filter(|(t, f)| *t >= from && *t < to && f.channel == home)
+            .filter(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Update(_))))
+            .count()
+    };
+    let regular_on_home = |h: &Harness<Relay>, after: Instant| {
+        h.nodes[0]
+            .sent
+            .iter()
+            .filter(|(t, f)| *t > after && f.channel == home)
+            .find(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.regular))
+            .map(|(t, _)| *t)
+    };
+    // Its last slot on its home: the next comes a rotation of its slots
+    // later, as late as its lateness.
+    let last = h.nodes[0]
+        .sent
+        .iter()
+        .filter(|(_, f)| f.channel == home)
+        .rfind(
+            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.regular),
+        )
+        .map(|(t, _)| *t)
+        .expect("a slot on its home");
+    let interval = bark_proto::node::heartbeat_interval(h.nodes[0].core.id(), &Config::default());
+    let rotation = interval.mul(bark_proto::CHANNELS as u64);
+    let mut next = last + rotation;
+    while next < h.now + secs(2) {
+        next += rotation;
+    }
+    h.run_until(next - secs(1), |_| false);
+    assert!(
+        h.nodes[1].updates.as_ref().unwrap().holds_at.is_none(),
+        "still gathering"
+    );
+    h.command(0, AppCommand::Scan);
+    h.run_until(next + secs(6), |_| false);
+    let slot = regular_on_home(&h, next - secs(1)).expect("its slot goes on");
+    assert!(slot < next + secs(1), "{slot:?} against {next:?}");
+    assert_eq!(
+        pieces_on_home(&h, slot, slot + secs(4)),
+        0,
+        "no run in the burst"
+    );
+    let after = next + interval.mul(bark_proto::CHANNELS as u64);
+    h.run_until(after + secs(6), |_| false);
+    let slot = regular_on_home(&h, after - secs(1)).expect("the next rotation's slot");
+    assert!(
+        pieces_on_home(&h, slot, slot + secs(4)) > 0,
+        "a run after it"
+    );
+}

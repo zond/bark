@@ -73,16 +73,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // intervals have a small common multiple.
         let interval = heartbeat_interval(self.id, &self.config);
         let at = now + self.rng.duration(Duration::ZERO, interval);
-        // A sleepy node beats once it has an anchor or its first rotation
-        // has ended.
+        // Its first heartbeat; a sleepy node beats once it has an anchor or
+        // its first rotation has ended.
         self.radio.beacon.next_at(at);
-        // A boot by a person, not one of its own, begins a burst: a relay's
-        // at its first heartbeat, whose slots follow it, a sleepy node's at
-        // once (spec "Heartbeat").
-        let first = if self.sleepy() { now } else { at };
-        if !self.config.restarted && self.begin_burst(first) && !self.sleepy() {
-            self.radio.beacon.next_at(Instant::MAX);
-        }
+        self.boot_burst(at, now);
         // A sleepy node searches once it is anchorless (`relay/gps.rs`).
         if !self.sleepy() && !self.gps_tracks() {
             self.gps.due(self.sleepy());

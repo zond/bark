@@ -166,7 +166,7 @@ fn a_relay_bursts_and_is_answered() {
 fn a_relay_s_reboot_of_its_own_begins_no_burst() {
     let (a, b) = (0, 1);
     let restarted = Config {
-        restarted: true,
+        own_reboot: true,
         ..config(300.0)
     };
     let mut h = Harness::powered(vec![node(0.0, true, 1), (Relay::new(restarted, 2), true)]);
@@ -373,7 +373,7 @@ fn a_sleepy_node_s_boot_takes_the_strongest_after_its_burst() {
 fn a_sleepy_node_beside_a_relay_in_its_first_rotation() {
     let (r, s) = (0, 1);
     let restarted = Config {
-        restarted: true,
+        own_reboot: true,
         ..config(0.0)
     };
     let mut h = Harness::powered(vec![
@@ -440,7 +440,7 @@ fn a_sleepy_node_s_reboot_of_its_own_or_with_no_place_begins_no_burst() {
     for placed in [true, false] {
         let (r, s) = (0, 1);
         let sleepy = Config {
-            restarted: placed,
+            own_reboot: placed,
             placed,
             ..config(20.0)
         };
@@ -521,7 +521,7 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
             Relay::new(
                 Config {
                     stored: Some(stored),
-                    restarted,
+                    own_reboot: restarted,
                     ..config(50.0)
                 },
                 90,

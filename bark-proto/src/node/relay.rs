@@ -13,9 +13,11 @@
 //! `docs/core-interface.md`, "Radio", rule 1). When the radio is free the
 //! first ready job in `JOBS` starts. While a hand-over waits for its ACK only
 //! an owed reply uses the radio: the others could take the node off its home
-//! channel, where the ACK arrives. While its burst runs only a reply and the
-//! heartbeat do, and a hand-over that waits for its ACK, for the same reason:
-//! the answers come on the home channel (spec "Heartbeat").
+//! channel, where the ACK arrives. While a burst's heartbeats go only a reply
+//! and the heartbeat use the radio, so that between their checks the node
+//! listens on its home channel; and until the burst has run no hand-over,
+//! run of pieces or ask begins, whose frames would keep it from the answers
+//! there (spec "Heartbeat").
 
 mod anchor;
 mod battery;
@@ -739,19 +741,23 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// Whether the burst holds `job` off the radio (spec "Heartbeat").
+    /// Whether `job` waits while a burst's heartbeats go: between their
+    /// checks the node listens on its home channel (spec "Heartbeat"). An
+    /// owed reply goes at once as ever, and a hand-over that awaits its ACK
+    /// listens at home already and holds the heartbeats back until it ends.
     fn burst_holds(&self, job: Job) -> bool {
-        match job {
-            Job::Reply | Job::Heartbeat => false,
-            Job::HandOver => !self.awaiting_ack(),
-            Job::Sweep | Job::Update | Job::Status => true,
-        }
+        self.burst_goes()
+            && match job {
+                Job::Reply | Job::Heartbeat => false,
+                Job::HandOver => !self.awaiting_ack(),
+                Job::Sweep | Job::Update | Job::Status => true,
+            }
     }
 
     /// Start `job` if it is ready; none but the reply and the hand-over
     /// while an ACK is awaited.
     fn start_job(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
-        if self.burst_runs(now) && self.burst_holds(job) {
+        if self.burst_holds(job) {
             return false;
         }
         match job {
@@ -771,15 +777,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// otherwise. The ACK wait counts even while an owed reply holds the
     /// radio.
     fn ready_at(&self, job: Job) -> Option<Instant> {
-        let at = self.ready_of_its_own(job)?;
-        if self.burst_holds(job) {
-            return self.after_burst(at);
-        }
-        Some(at)
-    }
-
-    fn ready_of_its_own(&self, job: Job) -> Option<Instant> {
         let free = self.radio.idle();
+        // The burst's heartbeats' completions wake the core.
+        if self.burst_holds(job) {
+            return None;
+        }
         match job {
             // Owed, a reply is ready at once: a time past is now.
             Job::Reply => (free && self.radio.replies.pending()).then_some(Instant::ZERO),
@@ -791,11 +793,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             Job::HandOver => {
                 let flight = self.flight_wake().filter(|_| self.awaiting_ack() || free);
-                // A waiting entry, once nothing else is under way.
+                // A waiting entry, once nothing else is under way and no
+                // burst runs, which begins no hand-over (spec "Heartbeat").
                 let queued = self
                     .forwarding
                     .wake
-                    .filter(|_| self.handover_idle() && free);
+                    .filter(|_| self.handover_idle() && free)
+                    .and_then(|at| self.after_burst(at));
                 earlier(flight, queued)
             }
             Job::Sweep => (free && !self.awaiting_ack() && self.sweeping())
@@ -904,7 +908,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             AppCommand::Block { index, ok } => self.spread.block_done(index, ok, now),
             AppCommand::Rejected(version) => self.spread.rejected(&self.config, version, now),
             AppCommand::Ask { neighbour } => self.ask(neighbour, now),
-            AppCommand::Scan => self.scan(now),
+            AppCommand::Scan => self.scan(now, emit),
             AppCommand::Drain(on) => self.drain(on, now),
             AppCommand::SetPosition { position } => {
                 // A sleepy node's position is no news, but a change of
