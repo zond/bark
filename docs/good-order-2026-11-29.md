@@ -176,7 +176,7 @@ console becomes its own program, and the node's sources lose its switch. Bench
 matter becomes wrappers at the node's seams (18). The shared statics become state
 owned by the task that changes it, with one way to ask a task and be answered, and
 one command type from the link to the core (16). The discharge log moves to the
-bench build unless field units should keep sending the data (19): the user's call.
+bench build (19): release nodes no longer write it (the user, 2026-11-29).
 
 **6. The update over the mesh.** A protocol proposal first: what goes wrong with
 figures, then the simplest rules that mend it (20). Only with that agreed, the
@@ -197,6 +197,5 @@ end, against the aim; what is found is fixed before the work is called done.
 ## What the user decides
 
 - Each protocol change in phases 2 and 6, as always.
-- Whether release nodes keep logging their battery's discharge (19).
 - Nothing else: the rest follows from the aim, and is proposed as "this, because
   that" for a veto.
