@@ -1109,3 +1109,37 @@ fn an_ask_is_answered_while_the_burst_goes() {
     });
     assert!(asked);
 }
+
+/// The button turns a sleepy node with no place relay: it begins no burst,
+/// then or once it has a place, which its first heartbeat follows, a slot
+/// (spec "Heartbeat", "Position").
+#[test]
+fn the_button_on_a_node_with_no_place_begins_no_burst() {
+    let (a, s) = (0, 1);
+    let lost = Config {
+        placed: false,
+        own_reboot: true,
+        ..config(20.0, None)
+    };
+    let mut h = Harness::powered(vec![
+        (Relay::new(config(0.0, Some(2)), 121), true),
+        (Relay::new(lost, 122), false),
+    ]);
+    h.link(a, s);
+    h.run_until(at(600), |_| false);
+    assert!(h.nodes[s].core.sleepy());
+    turn(&mut h, s, By::Button);
+    h.run_until(at(700), |_| false);
+    assert!(heartbeats(&h, s, Instant::ZERO).is_empty(), "no place");
+    h.command(
+        s,
+        AppCommand::SetPosition {
+            position: pos(20.0),
+        },
+    );
+    h.run_until(at(800), |_| false);
+    let hbs = heartbeats(&h, s, at(700));
+    assert!(!hbs.is_empty() && hbs.iter().all(|b| !b.ping), "{hbs:?}");
+    assert!(hbs.iter().any(|b| b.regular));
+    assert_eq!(traced(&h, a, at(600), Trace::Answer), 0);
+}
