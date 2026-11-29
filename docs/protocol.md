@@ -198,9 +198,7 @@ f_k = 433.170 MHz + k × 0.125 MHz,   k = 0..12
       434.045, 434.170, 434.295, 434.420, 434.545, 434.670 MHz
 ```
 
-No grid or position assigns channels
-([home channel selection](#home-channel-selection)). Whether 125 kHz
-spacing is enough: open item O5.
+Whether 125 kHz spacing is enough: open item O5.
 
 ## Home channel selection
 
@@ -272,9 +270,7 @@ for 10 minutes; then it waits a random 0–5 minutes, checks again, and
 moves to the quietest channel, ties broken as at boot.
 
 Immediately after retuning it sends one heartbeat on the old channel,
-naming the new one. There is no other announcement: neighbours that miss
-it learn the new channel from the next rotation ([heartbeat](#heartbeat))
-or from ACK failure ([hand-over](#hand-over)).
+naming the new one.
 
 Its sleepy nodes follow:
 
@@ -480,8 +476,8 @@ the node wherever a packet names one: DATA `dst_hop`, `src_hop`, `dst_id`;
 ACK `from`, `to` ([packet formats](#packet-formats)).
 
 An ID must be unique only among nodes one relay hears together (roadmap
-D59, D75). This section and the heartbeat interval assume the low bits
-spread as random bits (to check: `roadmap.md` Phase 2).
+D59, D75). This section and the heartbeat interval take the low bits to
+spread as random bits (open item O27).
 
 The ID is the node's identity. A node whose position changes keeps its ID
 ([position](#position)); its address changes
@@ -619,10 +615,6 @@ address from an earlier message, a person's card
 ([the payload](phone-link.md#the-payload)), or a directory; the network has no lookup.
 Sending to an area: open item O7.
 
-The network carries no sender address and no failure frame; its only
-acknowledgement is the per-hop ACK ([hand-over](#hand-over)). A message
-whose search finds no way comes back itself, to its origin
-([return to parent](#return-to-parent)).
 
 The app hands a node a message only when the node says it will take one
 ([receiving DATA](#receiving-data)). Afterwards it hears of the message
@@ -879,9 +871,6 @@ the queued message, not the record: a neighbour that a failed hand-over of
 the message left demoted is tried for it while it is queued here
 ([next hop](#next-hop)). When a neighbour-table slot changes hands, its
 bit is cleared in every record and queued message.
-
-The record is also how a relay recognises a repeat
-([receiving DATA](#receiving-data)).
 
 **Eviction.** A record has no lifetime. A new record replaces the least
 recently active one whose message the relay does not hold. A relay holds a
@@ -1213,9 +1202,7 @@ search's wrong hops.
 The count is set when a hand-over's first frame goes out; its retries
 repeat it ([hand-over](#hand-over)). A frame that waited in the send
 queue, or goes to another neighbour after a failed hand-over, carries the
-count as it stands when it goes. A receiver tells a retransmission by the
-sender and the count ([receiving DATA](#receiving-data), case 3). The
-count also numbers the hop places of the send queue.
+count as it stands when it goes.
 
 `hops` takes one byte below 128, two below 16 384, three up to 2 097 151
 ([packet formats](#packet-formats)). A relay that would have to send a
@@ -1560,8 +1547,7 @@ delivery goes through the send queue as any hand-over
 ([hand-over](#hand-over)), ahead of the rest. A hand-over waiting between
 its attempts, for the channel, a retry or the bucket, steps aside for it,
 keeps its place, and is routed again when its turn comes, with fresh
-attempts. The DATA carries the hop count as any hand-over
-([hop count](#hop-count)).
+attempts.
 
 **The window.**
 
@@ -1771,8 +1757,8 @@ naming none.
 
 **Who sends what.**
 
-1. A section **offers** the image it names only if its sender is a relay,
-   since a sleepy node serves nothing, and holds the image's proof, and to
+1. A section **offers** the image it names only if its sender is a relay
+   and holds the image's proof, and to
    a sleepy node only if it is its anchor. A node
    that hears an offer of a version above the one it runs and the image it
    holds asks its firmware, once, whether its policy takes the image, and
@@ -1780,7 +1766,7 @@ naming none.
 
    | | |
    |---|---|
-   | **fed** | a proven gather, by every piece it takes; one not yet proven only by a block of it that passes its check, as nothing else in it is checked yet (roadmap D249) |
+   | **fed** | a proven gather, by every piece it takes; one not yet proven only by a block of it that passes its check (roadmap D249) |
    | a gather fed within **3 990.9 s** (3 600 s + 2 × 195 s + 872.8 ms; `bark-proto`, `update.rs`, `fed_within`) | no offer replaces it |
    | a gather not fed for that long | an unproven one gives way to an older image, and is then held off (below); a proven one to a newer image |
    | an unproven gather | gives way to a newer image at once |
@@ -2099,6 +2085,7 @@ those of the bring-up order, `roadmap.md` Phase 2.
 | O24 | The cell's curve in the cold: a discharge bench run at 0 °C or below, and one at a relay's current, against the curve at room temperature ([the battery](node.md#the-battery)); one cell, one run so far | bench, roadmap D210 |
 | O25 | A fetch's reply lost on its way stays marked sent at the home, so a person with no phone at the home never gets that item ([mailbox](phone-link.md#mailbox), The answer). A fetch that says which items its phone has would let the home clear a mark only for an item that arrived | later |
 | O26 | The duty-cycled receive's cycle is derived for a beat every 60 s, which no node has ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)): the cycle of least current for the beats nodes send, and what a longer long preamble costs the senders | a protocol change, to be measured |
+| O27 | Whether node IDs' low bits spread as random bits, which [node identity](#node-identity) and the heartbeat interval take them to | `roadmap.md` Phase 2 |
 
 ## Sources
 
