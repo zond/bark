@@ -1076,9 +1076,11 @@ none from its application. A take it answered before stands.
 radio is free, the relay considers the queued messages in this order:
 
 1. a delivery ([delivery](#delivery));
-2. a packet that has waited since it was queued, for a ban or a wait of
-   its own: the most travelled first, of equals the one that arrived first
-   ([overload waits](#overload-waits));
+2. a packet that has waited since it was queued, for a ban of its next
+   hop or a wait of its own (the node's own message, refused): the most
+   travelled first, of equals the one that arrived first. It goes so for
+   as long as it is queued, after its offer too and whatever next hop it
+   is routed to later (roadmap D114);
 3. the rest in the order they arrived.
 
 It routes each message as it comes to it ([next hop](#next-hop)) and hands
@@ -1263,42 +1265,23 @@ would have to send a `wrong` above its cap drops the message. The cap is
 
 #### Overload waits
 
-Overload makes a message wait and never ends it. A message whose next hop
-is banned, by a refusal or by silence, waits in its place in the send
-queue, its airtime still counted, until the ban ends, and is routed again
-then ([next hop](#next-hop)). A message refused by that next hop itself
-goes round it where another candidate is left ([bans](#bans)). A message
-that has waited since it was queued, for a ban of its next hop or a wait
-of its own (the node's own message, refused), goes ahead of every message
-that has not, the most travelled first,
-for as long as it is queued: after its offer too, and whatever next hop it
-is routed to later. Messages that have not waited keep their order
-(roadmap D114).
+Overload makes a message wait and never ends it: while its next hop is
+banned it keeps its place in the send queue, its airtime still counted
+([next hop](#next-hop), [send queue](#send-queue)). A message ends only:
 
-A message ends only:
-
-- when it is delivered;
-- when its search runs out of neighbours and comes back to its origin,
-  which gives it back to its application
-  ([return to parent](#return-to-parent));
-- when a return's hand-over fails and leaves its parent demoted or out of
-  the table ([return to parent](#return-to-parent)), or its parent answers
-  it seen ([the ACK](#the-ack));
-- when it is given back to its application, busy or for no neighbour
-  ([addresses](#addresses));
-- when a return to a sleepy parent finds no place, no holder or no window
-  ([return to parent](#return-to-parent));
-- when a newer message needs its place in the delivery queue
-  ([delivery queue](#delivery-queue)), or when the relay holding it comes
-  to own its destination while it is queued and finds that queue full
-  ([owner](#owner));
-- at the wrong-hop cap or the largest hop count ([hop count](#hop-count));
+- delivered ([owner](#owner), [delivery](#delivery));
+- given back to its application at its origin
+  ([return to parent](#return-to-parent), [receiving DATA](#receiving-data));
+- as a return ([return to parent](#return-to-parent));
+- for its place in the delivery queue
+  ([delivery queue](#delivery-queue), [owner](#owner));
+- at a cap ([hop count](#hop-count));
+- handed on by a node that turns sleepy, with no candidate left
+  ([sleepy nodes](#sleepy-nodes));
 - when a node holding it dies (roadmap D31, D44, D106).
 
 Never by age on its way; at its owner the delivery queue keeps it by its
-own rule ([delivery queue](#delivery-queue)). With 64 hop places held a
-relay refuses, and that stall is bounded by the gate's budget (roadmap
-D29, D155).
+own rule ([delivery queue](#delivery-queue); roadmap D29, D155).
 
 ### Why the search finds a path
 
@@ -1406,8 +1389,8 @@ forward received with that count ([send queue](#send-queue)) and routed as
 any other ([next hop](#next-hop)); one that finds no room waits in the
 delivery queue until a hand-over ends. Its search starts here, with no
 parent: with no neighbour at all it waits for one, routed again every
-60 s, and with no candidate left it is dropped. Nothing held
-is dropped at the turn ([overload waits](#overload-waits); roadmap D31).
+60 s, and with no candidate left it is dropped
+([overload waits](#overload-waits); roadmap D31).
 
 ### Relay choice
 

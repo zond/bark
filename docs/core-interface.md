@@ -555,7 +555,7 @@ action at a time, and the core never allocates.
     7-bit groups, and a form longer than its count needs is rejected (spec "Packet formats").
   - A DATA's `aux` 15 is the update's piece, 16 and 17 a neighbour's status asked and
     told, and 13, 14 and 18 to 63 are rejected (spec "Packet formats"); a piece is always a
-    full frame, 247 bytes after its 8-byte header, an ask 14 bytes and a status 31. A
+    full frame, 247 bytes after its 8-byte header, an ask 14 bytes and a status 32. A
     status's battery byte that is no percent, 101 to 254, is read as not read. A heartbeat of 26 bytes or more carries the update's section in bytes 13 to
     25, its versions big-endian (`wire::decode_section`).
   - The first byte's bit 6 marks an ACK, with the six bits under it `aux` and the top bit
