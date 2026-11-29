@@ -59,6 +59,8 @@ pub struct FakeNode {
     /// Items the ring drops, oldest first, as each confirmation comes: a
     /// ring that wraps between a read and its confirmation.
     pub wraps: usize,
+    /// Confirmations it answers 0x0E, its loop not finishing in time.
+    pub late: usize,
     /// The values written to Send that it took.
     pub sent: Vec<Vec<u8>>,
     /// Sends it answers not ready before it takes one.
@@ -108,6 +110,7 @@ impl FakeNode {
             ring: Vec::new(),
             confirmed: 0,
             wraps: 0,
+            late: 0,
             sent: Vec::new(),
             busy: 0,
             given_back: None,
@@ -636,6 +639,10 @@ impl Link for FakeLink {
             }
             Char::Inbox => {
                 let Confirm(id) = taken(Confirm::decode(v))?;
+                if n.late > 0 {
+                    n.late -= 1;
+                    return Err(Error::Att(bark_link::att::UNLIKELY));
+                }
                 if n.wraps > 0 && !n.ring.is_empty() {
                     n.wraps -= 1;
                     n.ring.remove(0);

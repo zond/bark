@@ -450,6 +450,26 @@ mod tests {
         assert_eq!(state.ring(node), Some(MsgId(0x22)));
     }
 
+    /// A confirmation the node did not finish in time is confirmed again:
+    /// the message is read once, and the next read on.
+    #[test]
+    fn a_confirmation_answered_late_is_confirmed_again() {
+        let (mut radio, mut state) = at_node();
+        let node = NodeId::from_u64(0xfa4e_0000_0001);
+        let first = from_friend(&mut state, node, "one");
+        let second = from_friend(&mut state, node, "two");
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            n.ring = vec![(1, MsgId(0x11), first), (2, MsgId(0x22), second)];
+            n.late = 2;
+        }
+        let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        radio.nodes[0].borrow_mut().late = 3;
+        state.set_ring(node, MsgId(0x99));
+        assert!(inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).is_err());
+    }
+
     #[test]
     fn a_message_given_back_shows_with_why() {
         let (mut radio, mut state) = at_node();
