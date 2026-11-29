@@ -50,6 +50,23 @@ pub fn allowed(paired: bool, public: bool, open: &[u16], access: Access<'_>) -> 
     }
 }
 
+/// Whether a read request touching `access` reads the value at `handle`:
+/// by its handle, among several, or by type when `of_its_type` says the
+/// request names that value's type. Inbox is each link's own and read
+/// from the ring as it is read, however the phone reads it.
+pub fn reads(handle: u16, access: Access<'_>, of_its_type: bool) -> bool {
+    match access {
+        Access::One(h) => h == handle,
+        Access::Several(handles) => handles
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .any(|h| u16::from_le_bytes(*h) == handle),
+        Access::ByType { start, end, .. } => of_its_type && (start..=end).contains(&handle),
+        Access::Other => false,
+    }
+}
+
 /// Whether the node takes another link with `links` up: one for each of
 /// its `paired` phones and one more, `most` at all.
 pub fn takes_link(links: usize, paired: usize, most: usize) -> bool {
@@ -68,6 +85,21 @@ pub fn wake_at<T: Ord>(turn_ends: Option<T>, guest_ends: Option<T>) -> Option<T>
     match (turn_ends, guest_ends) {
         (Some(t), Some(g)) => Some(t.min(g)),
         (t, g) => t.or(g),
+    }
+}
+
+/// What a phone's confirmation through Inbox is answered, by whether its
+/// place `moved` (spec "Receiving"): none when the node's loop did not
+/// answer in time. An ID not among the phone's messages changes nothing
+/// and is answered 0x13; a loop that did not answer may have changed
+/// nothing either, as the place had not moved, but it is no answer about
+/// the ID, so it is 0x0E, after which the phone reads Inbox again and
+/// finds the message still at its head.
+pub fn confirmed(moved: Option<bool>) -> Result<(), u8> {
+    match moved {
+        Some(true) => Ok(()),
+        Some(false) => Err(bark_link::att::VALUE_NOT_ALLOWED),
+        None => Err(bark_link::att::UNLIKELY),
     }
 }
 
@@ -112,6 +144,36 @@ pub fn doing(asking: bool, links: impl IntoIterator<Item = Doing> + Clone) -> Li
 
 #[cfg(test)]
 mod tests {
+    /// A read of one value is told by handle, among several, or by its
+    /// type over a range that holds it.
+    #[test]
+    fn a_read_of_a_value_is_told_however_it_reads() {
+        use super::{reads, Access};
+        let by_type = |start, end| Access::ByType {
+            start,
+            end,
+            open_type: true,
+        };
+        assert!(reads(7, Access::One(7), false));
+        assert!(!reads(7, Access::One(8), false));
+        assert!(reads(7, Access::Several(&[3, 0, 7, 0]), false));
+        assert!(!reads(7, Access::Several(&[3, 0, 8, 0]), false));
+        assert!(reads(7, by_type(1, 9), true));
+        assert!(!reads(7, by_type(1, 9), false));
+        assert!(!reads(7, by_type(8, 9), true));
+        assert!(!reads(7, Access::Other, true));
+    }
+
+    /// A confirmation the node's loop did not answer is not answered as an
+    /// ID not among the phone's messages.
+    #[test]
+    fn a_confirmation_not_answered_in_time_is_not_0x13() {
+        use super::confirmed;
+        assert_eq!(confirmed(Some(true)), Ok(()));
+        assert_eq!(confirmed(Some(false)), Err(0x13));
+        assert_eq!(confirmed(None), Err(0x0E));
+    }
+
     use super::*;
 
     const OPEN: [u16; 3] = [3, 7, 8];

@@ -2,20 +2,23 @@
 // phone writes its recipient tag and sets Public; a guest's link takes nothing
 // that needs the bond, and the app's guest touches nothing of it; the
 // paired phone's messages go to its inbox and the rest to the ring, which a
-// guest reads by its tag after the number it keeps for the node, across
-// links and restarts, reading taking nothing; one guest's link at a time,
+// guest reads by its tag on from the last message it kept from the node,
+// across links and restarts, reading taking nothing; one guest's link at a time,
 // ended after 30 s; and the paired phone and a guest take turns at the one
 // message it holds, the turn being Ready, which goes only to a phone
 // that asks.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bark_app/app_layer.dart';
 
+import 'fake_ble.dart' show OtherNode;
 import 'fake_node.dart';
 
 import 'package:bark_app/link.dart';
 import 'package:bark_app/node_link.dart';
+import 'package:bark_app/session.dart' show confirmTries;
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium.dart';
@@ -96,8 +99,27 @@ void main() {
       ]) {
         expect(closed(), refused(AttError.insufficientAuthentication));
       }
-      // A guest's items stay in the ring: no confirming.
-      expect(g.confirm(1), refused(AttError.valueNotAllowed));
+      async.flushMicrotasks();
+    });
+  });
+
+  test('a guest\'s confirmation moves only its place: the item stays in the '
+      'ring, and an ID not among its messages is refused', () {
+    run((async, paired, guest, node) {
+      final g = node.connectGuest();
+      g.setRecipient(tagOf(guest), '');
+      node.deliver(payloadFor(tagOf(guest), 1));
+      async.flushMicrotasks();
+      final item = node.ring.last;
+      expect(g.confirm(item.message.msgId), completes);
+      async.flushMicrotasks();
+      expect(node.ring.last, item);
+      expect(g.readInbox(), completion(isNull));
+      // The paired phone's intro is in the ring, but not the guest's.
+      expect(
+        g.confirm(node.ring.first.message.msgId),
+        refused(AttError.valueNotAllowed),
+      );
       async.flushMicrotasks();
     });
   });
@@ -126,9 +148,34 @@ void main() {
     });
   });
 
-  test('the paired phone\'s messages go to its inbox, the rest to the ring; a '
-      'guest reads its tag\'s after its number, which it keeps for the node '
-      'across links and restarts; reading takes nothing', () {
+  /// The messages `p` has read from Inbox, by their numbers, in the order
+  /// of its log.
+  List<int> readOf(Phone p, FakeNode node) => [
+    for (final l in p.session.log)
+      for (final i in node.ring)
+        if (l.text.startsWith('Inbox: ${msgIdHex(i.message.msgId)}, '))
+          i.message.payload[2],
+  ];
+
+  List<int> got(Phone p) => [for (final r in p.session.received) r.payload[2]];
+
+  /// The ID of the item `n` the test delivered for the tag `tag`.
+  int idOf(FakeNode node, int tag, int n) => node.ring
+      .lastWhere(
+        (i) =>
+            i.message.payload.length > 2 &&
+            i.message.payload[1] == tag &&
+            i.message.payload[2] == n,
+      )
+      .message
+      .msgId;
+
+  List<String> logOf(Phone p) => [for (final l in p.session.log) l.text];
+
+  test('every message goes to the ring; the paired phone reads its tag\'s, a '
+      'guest with no ID kept reads its tag\'s from the oldest and keeps the '
+      'last one\'s ID, which outlives the app\'s restart and which its next '
+      'link writes first and reads on from; reading takes nothing', () {
     run((async, paired, guest, node) {
       final nobody = {for (var t = 0; t < 256; t++) t}
           .difference({tagOf(paired), tagOf(guest)})
@@ -137,54 +184,426 @@ void main() {
       node.deliver(payloadFor(tagOf(paired), 2));
       node.deliver(payloadFor(nobody, 3));
       node.deliver(payloadFor(tagOf(guest), 4));
+      // A payload too short to carry a tag is no one's.
+      node.deliver(Uint8List.fromList([formatByte(Form.boxed)]));
       async.flushMicrotasks();
+      expect(paired.session.received, hasLength(3));
       expect(paired.session.received.last.payload[2], 2);
-      expect(node.ring.map((i) => i.message.payload[2]), [1, 3, 4]);
-      List<int> got(Phone p) => [
-        for (final r in p.session.received) r.payload[2],
-      ];
+      expect(node.ring, hasLength(7));
       final key = nodeName(FakeNode.id);
+      expect(guest.session.nodes.of(key).lastKept, isNull);
 
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(got(guest), [1, 4]);
       expect(guest.session.guestRead, isTrue);
-      // Items 3 and 6 by number: the fake friend's first two took 1 and
-      // 2, the paired phone's 4, and reading took nothing from the ring.
-      expect(guest.session.nodes.of(key).ringAfter, node.ring.last.number);
-      expect(node.ring, hasLength(3));
+      final kept = idOf(node, tagOf(guest), 4);
+      expect(guest.session.nodes.of(key).lastKept, kept);
+      expect(node.ring, hasLength(7));
+      expect(logOf(guest).where((l) => l.contains('on from')), isEmpty);
       guest.session.disconnect();
       async.flushMicrotasks();
 
-      // Away, a new one comes; the restarted app reads only it.
+      // Away, a new one comes; the restarted app writes the ID it kept and
+      // reads only the new one.
       node.deliver(payloadFor(tagOf(guest), 5));
       final again = guest.again(sodium, () => start.add(async.elapsed));
       async.flushMicrotasks();
-      expect(
-        again.session.nodes.of(key).ringAfter,
-        guest.session.nodes.of(key).ringAfter,
-      );
+      expect(again.session.nodes.of(key).lastKept, kept);
       again.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
+      expect(logOf(again), contains('Inbox: on from ${msgIdHex(kept)}'));
+      expect(readOf(again, node), [5]);
       expect(got(again), [1, 4, 5]);
+      expect(again.session.guestRead, isTrue);
+      expect(again.session.nodes.of(key).lastKept, idOf(node, tagOf(guest), 5));
       again.session.disconnect();
       async.flushMicrotasks();
       again.session.dispose();
     });
   });
 
-  test('a ring restarted: a number above its newest reads from the start', () {
+  test('an ID found that is not the newest: the guest reads on from it', () {
     run((async, paired, guest, node) {
+      for (var n = 1; n <= 4; n++) {
+        node.deliver(payloadFor(tagOf(guest), n));
+      }
       final key = nodeName(FakeNode.id);
-      guest.session.nodes.of(key).ringAfter = 50;
-      node.restartRing();
-      node.deliver(payloadFor(tagOf(guest), 1));
-      expect(node.ring.single.number, 1);
+      guest.session.nodes.of(key).lastKept = idOf(node, tagOf(guest), 2);
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
-      expect([for (final r in guest.session.received) r.payload[2]], [1]);
-      expect(guest.session.nodes.of(key).ringAfter, 1);
+      expect(readOf(guest, node), [3, 4]);
+      expect(got(guest), [3, 4]);
       expect(guest.session.guestRead, isTrue);
+    });
+  });
+
+  test('a second phone of the paired person, as a guest, reads the same '
+      'items the paired phone read: the ring keeps them, whatever their '
+      'marks', () {
+    run((async, paired, guest, node) {
+      final second = Phone(sodium, () => start.add(async.elapsed));
+      async.flushMicrotasks();
+      second.me.restore(Uint8List.fromList(List.filled(seedLen, 1)));
+      async.flushMicrotasks();
+      node.deliver(payloadFor(tagOf(paired), 7));
+      async.flushMicrotasks();
+      expect(paired.session.received, hasLength(3));
+      second.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(
+        [for (final r in second.session.received) r.id],
+        [for (final r in paired.session.received) r.id],
+      );
+      expect(second.session.guestRead, isTrue);
+      second.session.dispose();
+    });
+  });
+
+  test('a phone that unpairs reads its tag\'s items as a guest, from the '
+      'oldest, and keeps none twice', () {
+    run((async, paired, guest, node) {
+      final ids = [for (final r in paired.session.received) r.id];
+      expect(ids, hasLength(2));
+      paired.session.unpair();
+      async.flushMicrotasks();
+      expect(paired.session.connected, isFalse);
+      final before = paired.session.log.length;
+      paired.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      final read = [
+        for (final l in paired.session.log.skip(before))
+          for (final id in ids)
+            if (l.text.startsWith('Inbox: ${msgIdHex(id)}, ')) id,
+      ];
+      expect(read, ids);
+      expect([for (final r in paired.session.received) r.id], ids);
+      expect(paired.session.guestRead, isTrue);
+    });
+  });
+
+  test('an ID the node does not find, as after its ring began again: the '
+      'guest reads from the oldest, keeps nothing twice, and is told '
+      'nothing', () {
+    run((async, paired, guest, node) {
+      final key = nodeName(FakeNode.id);
+      node.deliver(payloadFor(tagOf(guest), 1));
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      guest.session.disconnect();
+      async.flushMicrotasks();
+      final first = guest.session.nodes.of(key).lastKept!;
+
+      node.restartRing();
+      node.deliver(payloadFor(tagOf(guest), 1));
+      node.deliver(payloadFor(tagOf(guest), 2));
+      node.deliver(payloadFor(tagOf(guest), 3));
+      guest.session.nodes.of(key).lastKept = 0x0badf00d;
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(
+        logOf(guest),
+        contains('Inbox: 0badf00d not found, from the oldest'),
+      );
+      expect(readOf(guest, node), [1, 1, 2, 3]);
+      expect(got(guest), [1, 2, 3]);
+      expect(guest.session.received.first.id, first);
+      expect(guest.session.notice, isNull);
+      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.nodes.of(key).lastKept, idOf(node, tagOf(guest), 3));
+    });
+  });
+
+  test('a first write that fails with anything but 0x13: logged, the inbox '
+      'not read, nothing told', () {
+    run((async, paired, guest, node) {
+      final key = nodeName(FakeNode.id);
+      node.deliver(payloadFor(tagOf(guest), 1));
+      guest.session.nodes.of(key).lastKept = idOf(node, tagOf(guest), 1);
+      node.deliver(payloadFor(tagOf(guest), 2));
+      node.nextConfirmFault = const AttException(AttError.invalidLength);
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(guest.session.connected, isTrue);
+      expect(
+        logOf(guest).where((l) => l.startsWith('Inbox: on from ')),
+        hasLength(1),
+      );
+      expect(logOf(guest).where((l) => l.contains('not found')), isEmpty);
+      expect(readOf(guest, node), isEmpty);
+      expect(guest.session.received, isEmpty);
+      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.notice, isNull);
+    });
+  });
+
+  test('a guest whose Recipient write failed has no tag at the node: it '
+      'writes nothing to Inbox and reads nothing', () {
+    run((async, paired, guest, node) {
+      final key = nodeName(FakeNode.id);
+      node.deliver(payloadFor(tagOf(guest), 1));
+      guest.session.nodes.of(key).lastKept = 0x0badf00d;
+      node.guestRecipientFault = StateError('the write failed');
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(guest.session.connected, isTrue);
+      final log = logOf(guest);
+      expect(log, contains('Inbox: not read, no tag written'));
+      expect(
+        log.where((l) => l.startsWith('Inbox: ') && l.contains('0badf00d')),
+        isEmpty,
+      );
+      expect(guest.session.received, isEmpty);
+      expect(guest.session.guestRead, isFalse);
+    });
+  });
+
+  test('a guest\'s link lost between keeping a message and the answer to '
+      'its confirmation: the next link reads on, losing nothing and keeping '
+      'nothing twice', () {
+    run((async, paired, guest, node) {
+      final key = nodeName(FakeNode.id);
+      for (var n = 1; n <= 3; n++) {
+        node.deliver(payloadFor(tagOf(guest), n));
+      }
+      node.loseNextConfirmAnswer = true;
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(got(guest), [1]);
+      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.connected, isFalse);
+      expect(guest.session.notice, isNull);
+      expect(guest.session.nodes.of(key).lastKept, idOf(node, tagOf(guest), 1));
+
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(readOf(guest, node), [1, 2, 3]);
+      expect(got(guest), [1, 2, 3]);
+      expect(guest.session.guestRead, isTrue);
+    });
+  });
+
+  test('a kill between a message\'s save and its ID\'s: the message is read '
+      'again and kept once', () {
+    run((async, paired, guest, node) {
+      final key = nodeName(FakeNode.id);
+      node.deliver(payloadFor(tagOf(guest), 1));
+      node.deliver(payloadFor(tagOf(guest), 2));
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      guest.session.disconnect();
+      async.flushMicrotasks();
+      // The kill takes the last line, the ID of 2, with it.
+      final lines = guest.sessionStore.text!.split('\n')..removeLast();
+      expect(lines.last, contains('"lastKept":${idOf(node, tagOf(guest), 2)}'));
+      lines.removeLast();
+      guest.sessionStore.text = '${lines.join('\n')}\n';
+      final again = guest.again(sodium, () => start.add(async.elapsed));
+      async.flushMicrotasks();
+      expect(again.session.nodes.of(key).lastKept, idOf(node, tagOf(guest), 1));
+      expect(got(again), [1, 2]);
+      again.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(readOf(again, node), [2]);
+      expect(got(again), [1, 2]);
+      expect(again.session.guestRead, isTrue);
+      again.session.dispose();
+    });
+  });
+
+  test('a guest\'s link the node ends in the middle of a read: nothing '
+      'told, the last kept ID kept, and the next link reads on from it', () {
+    run((async, paired, guest, node) {
+      final key = nodeName(FakeNode.id);
+      for (var n = 1; n <= 4; n++) {
+        node.deliver(payloadFor(tagOf(guest), n));
+      }
+      node.guestReadsLeft = 2;
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(got(guest), [1, 2]);
+      expect(guest.session.connected, isFalse);
+      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.notice, isNull);
+      final kept = idOf(node, tagOf(guest), 2);
+      expect(guest.session.nodes.of(key).lastKept, kept);
+
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(logOf(guest), contains('Inbox: on from ${msgIdHex(kept)}'));
+      expect(readOf(guest, node), [1, 2, 3, 4]);
+      expect(got(guest), [1, 2, 3, 4]);
+      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.notice, isNull);
+    });
+  });
+
+  test('a guest is told nothing of a fault reading its inbox, the link '
+      'staying up after it: a read that fails, a keep that fails, the same '
+      'message read again after its confirmation was answered 0x13; the '
+      'paired phone is told', () {
+    run((async, paired, guest, node) {
+      node.deliver(payloadFor(tagOf(guest), 1));
+      node.deliver(payloadFor(tagOf(guest), 2));
+      node.guestReadFault = const AttException(AttError.invalidLength);
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(guest.session.connected, isTrue);
+      expect(guest.session.received, isEmpty);
+      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.notice, isNull);
+      expect(logOf(guest), contains(startsWith('Reading the inbox failed')));
+      guest.session.disconnect();
+      async.flushMicrotasks();
+
+      final read = guest.session.reader!;
+      guest.session.reader = (m) async => throw StateError('no room');
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(guest.session.received, isEmpty);
+      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.notice, isNull);
+      guest.session.reader = read;
+      guest.session.disconnect();
+      async.flushMicrotasks();
+
+      node.nextConfirmFault = const AttException(AttError.valueNotAllowed);
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(got(guest), [1]);
+      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.notice, isNull);
+      expect(
+        logOf(guest),
+        contains(startsWith('The node refused the inbox confirmation')),
+      );
+
+      node.nextConfirmFault = const AttException(AttError.valueNotAllowed);
+      node.deliver(payloadFor(tagOf(paired), 3));
+      async.flushMicrotasks();
+      expect(paired.session.notice?.text, contains('refused the inbox'));
+    });
+  });
+
+  test('a 0x13 to a later confirmation, as when another phone of the '
+      'person confirmed the message first: read on, the rest read in the '
+      'same drain, nothing told', () {
+    run((async, paired, guest, node) {
+      for (var n = 1; n <= 3; n++) {
+        node.deliver(payloadFor(tagOf(guest), n));
+      }
+      node.confirmedFirst = true;
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(readOf(guest, node), [1, 2, 3]);
+      expect(got(guest), [1, 2, 3]);
+      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.notice, isNull);
+
+      final before = paired.session.received.length;
+      node.deliver(payloadFor(tagOf(paired), 4));
+      node.deliver(payloadFor(tagOf(paired), 5));
+      node.confirmedFirst = true;
+      node.deliver(payloadFor(tagOf(paired), 6));
+      async.flushMicrotasks();
+      expect(paired.session.received.skip(before).map((r) => r.payload[2]), [
+        4,
+        5,
+        6,
+      ]);
+      expect(paired.session.inFlight, isFalse);
+      expect(paired.session.notice, isNull);
+    });
+  });
+
+  test('a confirmation answered 0x0E once or twice: read and confirmed '
+      'again, the rest read in the same drain, nothing shown twice, '
+      'nothing told', () {
+    run((async, paired, guest, node) {
+      for (final times in [1, 2]) {
+        final before = paired.session.received.length;
+        node.slowConfirms = times;
+        node.deliver(payloadFor(tagOf(paired), 10 + times));
+        node.deliver(payloadFor(tagOf(paired), 20 + times));
+        async.flushMicrotasks();
+        expect(paired.session.received.skip(before).map((r) => r.payload[2]), [
+          10 + times,
+          20 + times,
+        ]);
+        expect(paired.session.notice, isNull);
+      }
+      expect(paired.session.status?.inbox, 0);
+      for (var n = 1; n <= 2; n++) {
+        node.deliver(payloadFor(tagOf(guest), n));
+      }
+      node.slowConfirms = 2;
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(readOf(guest, node), [1, 1, 1, 2]);
+      expect(got(guest), [1, 2]);
+      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.notice, isNull);
+    });
+  });
+
+  test('a confirmation answered 0x0E every time: the drain stops after '
+      '$confirmTries tries; the paired phone is told the node did not '
+      'confirm in time, a guest is told nothing', () {
+    run((async, paired, guest, node) {
+      node.alwaysSlow = true;
+      node.deliver(payloadFor(tagOf(guest), 1));
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(readOf(guest, node), List.filled(confirmTries, 1));
+      expect(got(guest), [1]);
+      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.notice, isNull);
+      expect(
+        logOf(guest),
+        contains(startsWith('The node did not confirm a message in time')),
+      );
+
+      node.deliver(payloadFor(tagOf(paired), 2));
+      async.flushMicrotasks();
+      expect(paired.session.received.last.payload[2], 2);
+      expect(
+        paired.session.notice?.text,
+        startsWith('The node did not confirm a message in time'),
+      );
+    });
+  });
+
+  test('a guest\'s read is not held up by a read still under way on an '
+      'earlier link', () {
+    run((async, paired, guest, node) {
+      final gate = Completer<void>();
+      final read = paired.session.reader!;
+      paired.session.reader = (m) async {
+        await gate.future;
+        await read(m);
+      };
+      node.deliver(payloadFor(tagOf(paired), 8));
+      async.flushMicrotasks();
+      expect(paired.session.inFlight, isTrue);
+      paired.session.disconnect();
+      async.flushMicrotasks();
+      expect(paired.session.inFlight, isFalse);
+      // At a stranger's public node, an item for the person's tag there.
+      final other = OtherNode(
+        now: () => start.add(async.elapsed),
+        sodium: sodium,
+        app: guest.me.identity,
+      )..ring.clear();
+      final tag = recipientTag(sodium, paired.me.identity, OtherNode.otherId);
+      other.deliver(payloadFor(tag, 9));
+      paired.session.reader = read;
+      paired.session.attach(other.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(paired.session.received.map((r) => r.payload[2]), contains(9));
+      expect(paired.session.guestRead, isTrue);
+      gate.complete();
+      async.flushMicrotasks();
+      other.dispose();
     });
   });
 

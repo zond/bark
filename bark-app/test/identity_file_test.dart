@@ -72,7 +72,7 @@ void main() {
       rounds: [1200, 1100],
       contacts: const [],
       archived: const {},
-      nodes: const [(name: 'bark-fa4e00000001', paired: true, ringAfter: 7)],
+      nodes: const [(name: 'bark-fa4e00000001', paired: true, lastKept: 7)],
       messages: null,
     );
   }
@@ -144,12 +144,41 @@ void main() {
 
     test('a file of another layout version is refused as such', () async {
       final f = await small().seal(sodium, quickKey, 'pw');
-      final later = Uint8List.fromList(f)..[magic.length] = 2;
+      final later = Uint8List.fromList(f)
+        ..[magic.length] = identityFileVersion + 1;
       await expectLater(
         IdentityFile.open(sodium, quickKey, 'pw', later),
         throwsA(isA<OtherLayout>()),
       );
       expect('${const OtherLayout()}', contains('another version'));
+    });
+
+    test('a file of version 1, whose nodes held an item number in the '
+        'ring, opens with its nodes and no message ID kept', () async {
+      final j = small().toJson();
+      j['nodes'] = [
+        {'name': 'bark-fa4e00000001', 'paired': true, 'ringAfter': 7},
+        {'name': 'bark-fa4e00000002', 'paired': false, 'ringAfter': 9},
+      ];
+      final salt = sodium.randombytes.buf(saltLen);
+      final nonce = sodium.randombytes.buf(fileNonceLen);
+      final header = Uint8List.fromList([...magic, 1, ...salt, ...nonce]);
+      final k = SecureKey.fromList(sodium, await quickKey('pw', salt));
+      final file = Uint8List.fromList([
+        ...header,
+        ...sodium.crypto.aeadXChaCha20Poly1305IETF.encrypt(
+          message: utf8.encode(jsonEncode(j)),
+          additionalData: header,
+          nonce: nonce,
+          key: k,
+        ),
+      ]);
+      k.dispose();
+      final o = await IdentityFile.open(sodium, quickKey, 'pw', file);
+      expect(o.nodes, [
+        (name: 'bark-fa4e00000001', paired: true, lastKept: null),
+        (name: 'bark-fa4e00000002', paired: false, lastKept: null),
+      ]);
     });
 
     test('messages saved while bark.json was of version 3 read; those of a '
@@ -390,6 +419,27 @@ void main() {
         expect(old.me.givenKey, isNull);
         expect(old.me.owner, isFalse);
         expect(old.me.leaving, isNull);
+      });
+    });
+
+    test('restoring from words forgets what the identity replaced read as a '
+        'guest, and saves it so', () {
+      run((async, old, fresh) {
+        const name = 'bark-0ce400000002';
+        old.session.nodes.of(name)
+          ..lastKept = 0x1234
+          ..ringReadAt = start;
+        done(async, old.session.save(state: true));
+        String stored() => (old.session.store as MemoryStore).text!;
+        expect(stored(), contains('"lastKept":4660'));
+        final seed = Uint8List.fromList(List.generate(seedLen, (i) => 9 + i));
+        done(async, old.moving.restoreWords(seed));
+        expect(old.session.nodes[name]!.lastKept, isNull);
+        expect(old.session.nodes[name]!.ringReadAt, isNull);
+        final lastState = stored()
+            .split('\n')
+            .lastWhere((l) => l.contains('"state"'));
+        expect(lastState, isNot(contains('lastKept')));
       });
     });
 

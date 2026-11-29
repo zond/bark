@@ -9,7 +9,6 @@ import 'package:bark_app/app.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
-import 'package:bark_app/nodes.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -177,7 +176,14 @@ void main() {
           reaction: '👍',
         ).toJson(),
       ],
-      'nodes': [(NodeRecord('bark-fa4e00000001')..paired = true).toJson()],
+      'nodes': [
+        {
+          'name': 'bark-fa4e00000001',
+          'paired': true,
+          'lost': false,
+          'ringAfter': 0,
+        },
+      ],
       'stopped': true,
       'reactionsUsed': {'👍': 2},
     });
@@ -198,6 +204,59 @@ void main() {
     expect(again.nodes.paired, {'bark-fa4e00000001'});
     expect(again.reactionsUsed, {'👍': 2});
   });
+
+  test(
+    'a bark.json of version 4, whose nodes held an item number in the '
+    'ring, keeps its nodes with no message ID, and is written afresh',
+    () async {
+      final old = [
+        jsonEncode({'version': 4}),
+        jsonEncode([
+          {'out': 1, 'o': text(7, 'hello').toJson()},
+        ]),
+        jsonEncode([
+          {
+            'state': {
+              'nodes': [
+                {
+                  'name': 'bark-fa4e00000001',
+                  'paired': true,
+                  'lost': false,
+                  'ringAfter': 0,
+                },
+                {
+                  'name': 'bark-fa4e00000002',
+                  'paired': false,
+                  'lost': false,
+                  'ringAfter': 12,
+                },
+              ],
+              'stopped': false,
+              'reactionsUsed': <String, int>{},
+            },
+          },
+        ]),
+        '',
+      ].join('\n');
+      final store = MemoryStore('bark.json')..text = old;
+      final s = Session(store: store, now: () => at);
+      await s.load();
+      expect(store.fault, isNull);
+      expect(store.aside, isEmpty);
+      expect(s.outbox.single.body, 'hello');
+      expect(s.nodes.paired, {'bark-fa4e00000001'});
+      expect(s.nodes['bark-fa4e00000002']!.lastKept, isNull);
+      expect(lines(store).first, '{"version":${Session.version}}');
+      expect(store.text, isNot(contains('ringAfter')));
+      // The guest's node, with no ID, is not kept.
+      expect(store.text, isNot(contains('bark-fa4e00000002')));
+      s.nodes.of('bark-fa4e00000002').lastKept = 0x01020304;
+      await s.save(state: true);
+      final again = Session(store: store, now: () => at);
+      await again.load();
+      expect(again.nodes['bark-fa4e00000002']!.lastKept, 0x01020304);
+    },
+  );
 
   test('a file of a future version is set aside', () async {
     final future = '{"version":${Session.version + 1}}\n';

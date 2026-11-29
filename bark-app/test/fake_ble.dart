@@ -325,9 +325,6 @@ class FakeNodes extends UniversalBlePlatform {
       Uuids.node => (await n.readNode()).encode(),
       Uuids.status => (await n.readStatus()).encode(),
       Uuids.givenBack => (await n.readGivenBack())?.encode() ?? Uint8List(0),
-      // A guest's Inbox gives its items in the Guest form.
-      Uuids.inbox when n is FakeGuest =>
-        (await n.readGuest())?.encode() ?? Uint8List(0),
       Uuids.inbox => (await n.readInbox())?.encode() ?? Uint8List(0),
       Uuids.clock => (await n.readClock()).encode(),
       Uuids.home => (await n.readHome()).encode(),
@@ -383,8 +380,6 @@ class FakeNodes extends UniversalBlePlatform {
         }
       case Uuids.public:
         await n.setPublic(value.single == 1);
-      case Uuids.guest:
-        await n.setGuestAfter((value[0] << 16) | (value[1] << 8) | value[2]);
       case Uuids.send:
         await n.send(value);
       case Uuids.inbox:

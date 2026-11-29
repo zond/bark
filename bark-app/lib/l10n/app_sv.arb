@@ -256,6 +256,7 @@
   "sessionHomeTaken": "Ditt hem sparar inte längre din post. Välj det igen i Inställningar.",
   "sessionGivenBackUnknown": "Noden gav tillbaka meddelande {id}, som appen inte har skickat.",
   "sendFailed": "Det gick inte att skicka: {error}",
+  "sessionConfirmLate": "Noden bekräftade inte ett meddelande i tid: {error}",
   "sessionConfirmRefused": "Noden avvisade bekräftelsen av inkorgen: {error}",
   "sessionInboxFailed": "Det gick inte att läsa inkorgen: {error}",
   "sessionPlaceFailed": "Det gick inte att ange nodens plats: {error}",

@@ -1522,6 +1522,12 @@ abstract class AppLocalizations {
   /// **'Sending failed: {error}'**
   String sendFailed(String error);
 
+  /// No description provided for @sessionConfirmLate.
+  ///
+  /// In en, this message translates to:
+  /// **'The node did not confirm a message in time: {error}'**
+  String sessionConfirmLate(String error);
+
   /// No description provided for @sessionConfirmRefused.
   ///
   /// In en, this message translates to:

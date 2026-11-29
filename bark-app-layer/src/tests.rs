@@ -839,10 +839,82 @@ mod mailbox {
     use bark_link::phones::HomeKey;
     use bark_proto::MsgId;
 
-    use crate::mailbox::{Arrival, Mailbox, Person, RamRing, Ring};
+    use crate::mailbox::{
+        Arrival, Confirming, Found, Mailbox, Person, RamRing, Ring, Search, Step,
+    };
     use crate::seal::{self, Fetch, Form};
     use crate::vectors::fixture;
     use crate::MAX_PAYLOAD;
+
+    /// `s` to its end, a step at a time as the firmware looks: the item
+    /// found, with its payload.
+    pub(super) fn found<R: Ring>(m: &Mailbox<R>, mut s: Search) -> Option<(Found, Vec<u8>)> {
+        let mut out = [0u8; MAX_PAYLOAD];
+        loop {
+            match m.search(&mut s, &mut out) {
+                Step::Done(f) => return f.map(|f| (f, out[..f.len].to_vec())),
+                Step::Going => {}
+                Step::Waiting => panic!("a search writes nothing"),
+            }
+        }
+    }
+
+    /// The number of the item `s` finds.
+    pub(super) fn find<R: Ring>(m: &Mailbox<R>, s: Search) -> Option<u32> {
+        found(m, s).map(|(f, _)| f.number)
+    }
+
+    /// What a person's phone reads of its inbox, as `Mailbox` had it before
+    /// a paired phone's read went by a search.
+    pub(super) trait Reads {
+        /// The oldest of person `i`'s unread items: its number, ID and
+        /// length in `out`.
+        fn unread(&self, i: usize, out: &mut [u8; MAX_PAYLOAD]) -> Option<(u32, MsgId, usize)>;
+        /// Its number and ID.
+        fn unread_head(&self, i: usize) -> Option<(u32, MsgId)>;
+    }
+
+    impl<R: Ring> Reads for Mailbox<R> {
+        fn unread(&self, i: usize, out: &mut [u8; MAX_PAYLOAD]) -> Option<(u32, MsgId, usize)> {
+            let (f, p) = found(self, self.search_of(i, None)?)?;
+            out[..f.len].copy_from_slice(&p);
+            Some((f.number, f.msg_id, f.len))
+        }
+        fn unread_head(&self, i: usize) -> Option<(u32, MsgId)> {
+            self.unread(i, &mut [0u8; MAX_PAYLOAD])
+                .map(|(n, id, _)| (n, id))
+        }
+    }
+
+    /// Person `i`'s confirmation of item `n`, by their search.
+    pub(super) fn confirming<R: Ring>(m: &Mailbox<R>, i: usize, n: u32) -> Option<Confirming> {
+        m.confirming(&m.search_of(i, None)?, n)
+    }
+
+    /// Person `i`'s phone confirms item `n`, as the firmware does once it
+    /// has found it: their bits cleared a mark a step, then their last
+    /// confirmed moved. Whether it moved.
+    pub(super) fn confirm<R: Ring>(m: &mut Mailbox<R>, i: usize, n: u32) -> bool {
+        let Some(mut c) = confirming(m, i, n) else {
+            return false;
+        };
+        loop {
+            match m.clear(&mut c) {
+                Step::Done(()) => return m.confirm_read(c),
+                Step::Going => {}
+                Step::Waiting => panic!("no room for a mark"),
+            }
+        }
+    }
+
+    /// Person `i`'s phone writes `id` to Inbox: the item it names, found
+    /// among theirs after the last they confirmed, and every one of theirs
+    /// before it confirmed. The item, or none for an ID not among them.
+    fn confirm_id<R: Ring>(m: &mut Mailbox<R>, i: usize, id: MsgId) -> Option<u32> {
+        let n = find(m, m.search_of(i, Some(id))?)?;
+        assert!(confirm(m, i, n));
+        Some(n)
+    }
 
     type Small = RamRing<32>;
 
@@ -955,7 +1027,7 @@ mod mailbox {
         assert!(!m.reply_due());
         let mut out = [0u8; MAX_PAYLOAD];
         assert_eq!((m.unread_count(0), m.unread(0, &mut out)), (0, None));
-        assert_eq!(m.for_tag(3, 0, &mut out).map(|u| u.0), Some(1));
+        assert_eq!(find(&m, Search::new(3, 0, None)), Some(1));
     }
 
     /// A fetch sealed for one node is refused at another that holds the
@@ -1014,8 +1086,8 @@ mod mailbox {
         let mut out = [0u8; MAX_PAYLOAD];
         assert_eq!(m.unread_count(0), 2);
         assert_eq!(m.unread(0, &mut out).map(|u| u.0), Some(1));
-        assert!(m.confirm_read(0, 1));
-        assert!(!m.confirm_read(0, 1), "confirmed already");
+        assert!(confirm(&mut m, 0, 1));
+        assert!(!confirm(&mut m, 0, 1), "confirmed already");
         assert_eq!(m.person(0).map(|p| p.read), Some(1));
         assert_eq!(m.unread(0, &mut out).map(|u| u.0), Some(4));
         assert_eq!(m.unread_head(0), Some((4, MsgId(4))));
@@ -1026,30 +1098,29 @@ mod mailbox {
             (m.unread_count(0), m.unread_head(0)),
             (2, Some((4, MsgId(4))))
         );
-        m.confirm_read(0, 4);
+        confirm(&mut m, 0, 4);
         assert_eq!(
             (m.unread_count(0), m.unread_head(0)),
             (1, Some((6, MsgId(6))))
         );
-        m.confirm_read(0, 6);
+        confirm(&mut m, 0, 6);
         assert_eq!((m.unread_count(0), m.unread_head(0)), (0, None));
         assert_eq!(
             (m.unread_count(5), m.unread(5, &mut out).map(|u| u.0)),
             (1, Some(3))
         );
-        assert_eq!(m.for_tag(1, 0, &mut out).map(|u| u.0), Some(1));
+        assert_eq!(find(&m, Search::new(1, 0, None)), Some(1));
         // Nobody's at place 2.
         assert_eq!(m.unread_count(2), 0);
-        assert!(!m.confirm_read(2, 1));
-        // A guest reads its own after the number it keeps.
-        assert_eq!(m.for_tag(5, 0, &mut out).map(|u| u.0), Some(2));
+        assert!(!confirm(&mut m, 2, 1));
+        assert_eq!(m.search_of(2, None), None);
+        // A guest reads its own after its place.
+        assert_eq!(find(&m, Search::new(5, 0, None)), Some(2));
+        assert_eq!(m.message(2, &mut out), Some((MsgId(2), 5)));
         assert_eq!(&out[..5], &tagged(5, 2)[..]);
-        assert_eq!(m.for_tag(5, 2, &mut out).map(|u| u.0), Some(5));
-        assert_eq!(m.for_tag(5, 5, &mut out), None);
-        assert_eq!(m.for_tag(5, 0, &mut out).map(|u| u.0), Some(2));
-        assert_eq!(m.for_tag(9, 0, &mut out), None);
-        // A number from before the ring began again reads as 0.
-        assert_eq!(m.for_tag(5, 900, &mut out).map(|u| u.0), Some(2));
+        assert_eq!(find(&m, Search::new(5, 2, None)), Some(5));
+        assert_eq!(find(&m, Search::new(5, 5, None)), None);
+        assert_eq!(find(&m, Search::new(9, 0, None)), None);
         // A fetch sends its person's alone, and of those the unconfirmed:
         // hers are all confirmed, and the guests' are not hers.
         let f = fetch(&fixture().alice.mailbox, 50);
@@ -1081,8 +1152,8 @@ mod mailbox {
         for i in 1..=3 {
             m.arrive(MsgId(i), &item(i));
         }
-        m.confirm_read(0, 2);
-        assert_eq!(numbers(&fetch_all(&mut m, 100)), [3, 1]);
+        confirm(&mut m, 0, 2);
+        assert_eq!(numbers(&fetch_all(&mut m, 100)), [3]);
         // Bob's fetch gets all three, his bits untouched.
         let k = fixture().bob.mailbox;
         assert_eq!(
@@ -1175,7 +1246,7 @@ mod mailbox {
         let mut out = [0u8; MAX_PAYLOAD];
         assert_eq!(m.unread(0, &mut out).map(|u| u.0), Some(1));
         assert_eq!(m.unread_count(0), 4);
-        assert!(m.confirm_read(0, 1));
+        assert!(confirm(&mut m, 0, 1));
         assert_eq!(m.unread(0, &mut out).map(|u| u.0), Some(2));
     }
 
@@ -1219,6 +1290,344 @@ mod mailbox {
         assert_eq!(m.next(&mut out).map(|o| (o.person, o.number)), Some((6, 1)));
     }
 
+    /// A confirmation by ID: of the oldest unread, or of one past others,
+    /// whose bits it clears, so that a fetch then sends none of them; an
+    /// ID not among the person's unread changes nothing (spec "Receiving").
+    #[test]
+    fn a_confirmation_by_id_takes_every_unread_up_to_it() {
+        let mut m = home();
+        for i in 1..=5 {
+            m.arrive(MsgId(0xa0 + i), &item(i));
+        }
+        // At the head.
+        assert_eq!(confirm_id(&mut m, 0, MsgId(0xa1)), Some(1));
+        assert_eq!(m.person(0).map(|p| p.read), Some(1));
+        assert_eq!(m.unread_head(0), Some((2, MsgId(0xa2))));
+        // Not among them: one confirmed already, and one never kept.
+        for id in [MsgId(0xa1), MsgId(0x99)] {
+            assert_eq!(confirm_id(&mut m, 0, id), None);
+        }
+        assert_eq!(m.person(0).map(|p| p.read), Some(1));
+        assert_eq!(m.unread_count(0), 4);
+        // Past two unread: theirs are confirmed with it.
+        assert_eq!(confirm_id(&mut m, 0, MsgId(0xa4)), Some(4));
+        assert_eq!(
+            (m.unread_count(0), m.unread_head(0)),
+            (1, Some((5, MsgId(0xa5))))
+        );
+        assert_eq!(numbers(&fetch_all(&mut m, 100)), [5]);
+    }
+
+    /// The items between belong to others: the search passes them by their
+    /// tag, and the confirmation clears none of the others' bits.
+    #[test]
+    fn a_search_passes_another_tag_s_items() {
+        let mut m = home();
+        let bob = Person {
+            number: 2,
+            tag: Some(b'b'),
+            key: HomeKey::Home(fixture().bob.mailbox),
+            ..Person::default()
+        };
+        m.set_person(3, Some(bob));
+        m.arrive(MsgId(1), &item(1));
+        let mut his = item(2);
+        his[seal::RECIPIENT_AT] = b'b';
+        // Bob's item carries Alice's ID, as no ID is unique across tags.
+        m.arrive(MsgId(3), &his);
+        m.arrive(MsgId(3), &item(3));
+        // A guest with her tag finds hers, the third item, not Bob's.
+        let guest = Search::new(ITEM_TAG, 0, Some(MsgId(3)));
+        assert_eq!(find(&m, guest), Some(3));
+        assert_eq!(find(&m, Search::new(b'b', 0, Some(MsgId(3)))), Some(2));
+        assert_eq!(find(&m, Search::new(ITEM_TAG, 1, None)), Some(3));
+        assert_eq!(confirm_id(&mut m, 0, MsgId(3)), Some(3));
+        assert_eq!(m.unread_count(3), 1);
+        let k = fixture().bob.mailbox;
+        assert!(matches!(
+            m.arrive(MsgId(0), &fetch(&k, 7)),
+            Arrival::Fetch { person: 3, .. }
+        ));
+        let mut out = [0u8; MAX_PAYLOAD];
+        let numbers: Vec<u32> = core::iter::from_fn(|| m.next(&mut out))
+            .map(|o| o.number)
+            .collect();
+        assert_eq!(numbers, [0, 2]);
+    }
+
+    /// A message stored twice, as after a reboot that forgot it was
+    /// delivered, is found at its older copy: the phone reads the newer
+    /// again and loses nothing.
+    #[test]
+    fn a_message_stored_twice_is_found_at_the_older() {
+        let mut m = home();
+        m.arrive(MsgId(7), &item(1));
+        m.arrive(MsgId(8), &item(2));
+        m.arrive(MsgId(7), &item(3));
+        let guest = Search::new(ITEM_TAG, 0, Some(MsgId(7)));
+        assert_eq!(find(&m, guest), Some(1));
+        assert_eq!(find(&m, Search::new(ITEM_TAG, 1, Some(MsgId(7)))), Some(3));
+        assert_eq!(confirm_id(&mut m, 0, MsgId(7)), Some(1));
+        assert_eq!(m.unread_head(0), Some((2, MsgId(8))));
+        assert_eq!(m.unread_count(0), 2);
+    }
+
+    /// An ID the ring has written over since is not among the items: the
+    /// search starts at the oldest the ring holds.
+    #[test]
+    fn an_id_the_ring_wrapped_past_is_not_found() {
+        let mut m = Mailbox::new(RamRing::<32>::new(), fixture().home.node);
+        m.set_person(0, Some(alice()));
+        for i in 1..=33 {
+            m.arrive(MsgId(0xa0 + i), &item(i));
+        }
+        // The page of 1 to 16 made room for 33.
+        assert_eq!(m.oldest(), 17);
+        let gone = MsgId(0xa1);
+        assert_eq!(find(&m, Search::new(ITEM_TAG, 0, Some(gone))), None);
+        assert_eq!(confirm_id(&mut m, 0, gone), None);
+        assert_eq!(confirm_id(&mut m, 0, MsgId(0xa0 + 17)), Some(17));
+        assert_eq!(m.unread_head(0), Some((18, MsgId(0xa0 + 18))));
+    }
+
+    /// A search reads the flash for one item with its tag a step, the
+    /// others passed by the index, and goes on where it stopped.
+    #[test]
+    fn a_search_reads_one_item_a_step() {
+        let mut m = home();
+        for i in 1..=4 {
+            m.arrive(MsgId(i), &item(i));
+            m.arrive(MsgId(i), &tagged(9, 0));
+        }
+        let mut out = [0u8; MAX_PAYLOAD];
+        let mut s = Search::new(ITEM_TAG, 0, Some(MsgId(4)));
+        for _ in 0..3 {
+            assert_eq!(m.search(&mut s, &mut out), Step::Going);
+        }
+        let four = Found {
+            number: 7,
+            msg_id: MsgId(4),
+            len: item(4).len(),
+        };
+        assert_eq!(m.search(&mut s, &mut out), Step::Done(Some(four)));
+        assert_eq!(&out[..four.len], &item(4)[..]);
+        let mut s = Search::new(ITEM_TAG, 0, Some(MsgId(9)));
+        for _ in 0..4 {
+            assert_eq!(m.search(&mut s, &mut out), Step::Going);
+        }
+        assert_eq!(m.search(&mut s, &mut out), Step::Done(None));
+        // Found as the ring stands at each step: an item kept meanwhile
+        // is looked at too.
+        let mut s = Search::new(ITEM_TAG, 8, Some(MsgId(5)));
+        assert_eq!(m.search(&mut s, &mut out), Step::Done(None));
+        m.arrive(MsgId(5), &item(5));
+        let mut s = Search::new(ITEM_TAG, 8, Some(MsgId(5)));
+        assert!(matches!(m.search(&mut s, &mut out), Step::Done(Some(f)) if f.number == 9));
+    }
+
+    /// A search taken for one person confirms nothing for another who
+    /// takes their place meanwhile, a record freed and made again.
+    #[test]
+    fn a_search_confirms_for_its_own_person_alone() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(MsgId(0xa0 + i), &item(i));
+        }
+        let s = m.search_of(0, Some(MsgId(0xa2))).unwrap();
+        let n = find(&m, s).unwrap();
+        assert_eq!(n, 2);
+        let newcomer = Person {
+            number: 9,
+            from: 3,
+            ..alice()
+        };
+        m.set_person(0, Some(newcomer));
+        assert_eq!(m.confirming(&s, n), None);
+        assert_eq!(m.person(0).unwrap().read, 0);
+        assert_eq!(m.unread_count(0), 3);
+    }
+
+    /// A guest's search hands back the item it found with its payload,
+    /// read in the same step: an arrival after it that erases the item's
+    /// page takes nothing from what the guest reads.
+    #[test]
+    fn a_guest_s_read_hands_back_the_item_it_found() {
+        let mut m = Mailbox::new(RamRing::<32>::new(), fixture().home.node);
+        for i in 1..=32u8 {
+            m.arrive(MsgId(i.into()), &tagged(7, i));
+        }
+        let (f, payload) = found(&m, Search::new(7, 0, None)).unwrap();
+        assert_eq!((f.number, f.msg_id), (1, MsgId(1)));
+        m.arrive(MsgId(33), &tagged(7, 33));
+        assert_eq!(payload, tagged(7, 1));
+        let mut out = [0u8; MAX_PAYLOAD];
+        assert_eq!(m.message(1, &mut out), None, "the page is gone");
+    }
+
+    /// A guest's confirmation is its own place moved: a guest's search
+    /// gives no person's confirmation, so it clears no bit and changes no
+    /// record (spec "Public nodes").
+    #[test]
+    fn a_guest_s_confirmation_clears_no_bit_and_changes_no_record() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(MsgId(i), &item(i));
+        }
+        let guest = Search::new(ITEM_TAG, 0, Some(MsgId(2)));
+        assert_eq!(find(&m, guest), Some(2));
+        assert_eq!(m.confirming(&guest, 2), None);
+        assert_eq!(m.person(0).unwrap().read, 0);
+        assert_eq!(m.unread_count(0), 3);
+        assert_eq!(numbers(&fetch_all(&mut m, 100)), [3, 2, 1]);
+    }
+
+    /// A ring that counts its reads: whole slots, and bytes read alone.
+    struct Counting {
+        r: Box<RamRing<1024>>,
+        whole: core::cell::Cell<u32>,
+        bytes: core::cell::Cell<u32>,
+    }
+
+    impl Ring for Counting {
+        fn pages(&self) -> u32 {
+            self.r.pages()
+        }
+        fn read(&self, slot: u32, out: &mut [u8; 256]) {
+            self.whole.set(self.whole.get() + 1);
+            self.r.read(slot, out)
+        }
+        fn read_at(&self, slot: u32, at: usize, out: &mut [u8]) {
+            self.bytes.set(self.bytes.get() + out.len() as u32);
+            let mut b = [0u8; 256];
+            self.r.read(slot, &mut b);
+            out.copy_from_slice(&b[at..at + out.len()]);
+        }
+        fn write(&mut self, slot: u32, bytes: &[u8; 256]) {
+            self.r.write(slot, bytes)
+        }
+        fn clear(&mut self, slot: u32, at: usize, bits: u8) {
+            self.r.clear(slot, at, bits)
+        }
+        fn erase(&mut self, page: u32) {
+            self.r.erase(page)
+        }
+    }
+
+    impl Counting {
+        /// Reads since the last call: whole slots, bytes alone.
+        fn reads(&self) -> (u32, u32) {
+            (self.whole.replace(0), self.bytes.replace(0))
+        }
+    }
+
+    /// A count, a fetch's round and the oldest come from the index: the
+    /// flash is read only for what is then taken, so that none is a long
+    /// stretch of the node's loop (`bark-fw/README.md`, "Work beside the
+    /// radio"). The counts stay exact as items come, are confirmed and go.
+    #[test]
+    fn counts_and_rounds_read_the_flash_only_for_what_they_take() {
+        let ring = Counting {
+            r: Box::new(RamRing::new()),
+            whole: 0.into(),
+            bytes: 0.into(),
+        };
+        let mut m = Mailbox::new(ring, fixture().home.node);
+        m.set_person(0, Some(alice()));
+        for i in 1..=300 {
+            m.arrive(MsgId(i), &item(i));
+            if i % 3 == 0 {
+                m.arrive(MsgId(i), &tagged(9, 0));
+            }
+        }
+        m.ring().reads();
+        assert_eq!(m.unread_count(0), 300);
+        assert!(confirm(&mut m, 0, 1));
+        assert_eq!(m.unread_count(0), 299);
+        assert_eq!(m.oldest(), 1);
+        assert_eq!(m.ring().reads(), (0, 0));
+        // A paired phone's read: one whole slot.
+        assert_eq!(m.unread_head(0), Some((2, MsgId(2))));
+        assert_eq!(m.ring().reads(), (1, 0));
+        // A fetch's round: a whole slot for each reply it seals.
+        m.arrive(MsgId(0), &fetch(&fixture().alice.mailbox, 50));
+        assert_eq!(m.ring().reads(), (0, 0));
+        let mut out = [0u8; MAX_PAYLOAD];
+        let mut items = 0;
+        while let Some(o) = m.next(&mut out) {
+            items += u32::from(o.number != 0);
+        }
+        assert_eq!(m.ring().reads().0, items);
+        // The ring wraps: the counts lose what the erased pages held.
+        for i in 301..=1100 {
+            m.arrive(MsgId(i), &item(i));
+        }
+        assert!(m.oldest() > 2);
+        let truth = (m.oldest()..=m.newest())
+            .filter(|&n| {
+                let mut b = [0u8; MAX_PAYLOAD];
+                m.item(n, &mut b)
+                    .is_some_and(|l| b[..l].get(seal::RECIPIENT_AT) == Some(&ITEM_TAG))
+            })
+            .count() as u32;
+        assert_eq!(m.unread_count(0), truth);
+        // And a confirmation past many of them.
+        let n = m.oldest() + 500;
+        assert!(confirm(&mut m, 0, n));
+        let left = (n + 1..=m.newest())
+            .filter(|&k| {
+                let mut b = [0u8; MAX_PAYLOAD];
+                m.item(k, &mut b)
+                    .is_some_and(|l| b[..l].get(seal::RECIPIENT_AT) == Some(&ITEM_TAG))
+            })
+            .count() as u32;
+        assert_eq!(m.unread_count(0), left);
+    }
+
+    /// A record whose tag changed claims no item of its old tag: its bit
+    /// there counts for nothing, as the items are no longer its own.
+    #[test]
+    fn a_record_s_new_tag_claims_none_of_its_old() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(MsgId(i), &item(i));
+        }
+        m.set_person(
+            0,
+            Some(Person {
+                tag: Some(b'n'),
+                ..alice()
+            }),
+        );
+        let mut mine = item(4);
+        mine[seal::RECIPIENT_AT] = b'n';
+        m.arrive(MsgId(4), &mine);
+        assert_eq!(m.unread_count(0), 1);
+        assert_eq!(numbers(&fetch_all(&mut m, 100)), [4]);
+    }
+
+    /// A confirmation whose person's record changed meanwhile clears no
+    /// more of the new person's bits and moves nothing.
+    #[test]
+    fn a_confirmation_ends_with_its_person() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(MsgId(i), &item(i));
+        }
+        let mut c = confirming(&m, 0, 3).unwrap();
+        assert_eq!(m.clear(&mut c), Step::Going);
+        let newcomer = Person {
+            number: 9,
+            ..alice()
+        };
+        m.set_person(0, Some(newcomer));
+        assert_eq!(m.clear(&mut c), Step::Done(()));
+        assert!(!m.confirm_read(c));
+        assert_eq!(m.person(0).map(|p| p.read), Some(0));
+        // Item 1's bit was Alice's, and cleared: the newcomer's fetch
+        // sends the rest.
+        assert_eq!(numbers(&fetch_all(&mut m, 100)), [3, 2]);
+    }
+
     #[test]
     fn a_guest_s_item_leaves_only_as_the_ring_wraps() {
         // Two pages of 16.
@@ -1227,10 +1636,11 @@ mod mailbox {
             m.arrive(MsgId(i.into()), &tagged(7, i));
         }
         let mut out = [0u8; MAX_PAYLOAD];
-        assert_eq!(m.for_tag(7, 0, &mut out).map(|u| u.0), Some(1));
+        assert_eq!(find(&m, Search::new(7, 0, None)), Some(1));
         m.arrive(MsgId(33), &tagged(7, 33));
         // The page of 1 to 16 made room.
-        assert_eq!(m.for_tag(7, 0, &mut out).map(|u| u.0), Some(17));
+        assert_eq!(find(&m, Search::new(7, 0, None)), Some(17));
+        assert_eq!(m.message(17, &mut out), Some((MsgId(17), 5)));
     }
 
     /// The erased slots of the page a wrapped ring makes room in read tag
@@ -1366,7 +1776,7 @@ mod mailbox {
             [Got::Summary(1, 0), Got::Item(1, opened(1))]
         );
         let mut b = [0u8; MAX_PAYLOAD];
-        m.confirm_read(0, 1);
+        confirm(&mut m, 0, 1);
         assert_eq!(m.unread(0, &mut b), Some((2, MsgId(2), MAX_PAYLOAD)));
     }
 
@@ -1525,7 +1935,7 @@ mod mailbox {
         assert_eq!(numbers(&fetch_all(&mut m, 100)), [2, 1]);
         let mut b = [0u8; MAX_PAYLOAD];
         assert_eq!(m.unread(0, &mut b), Some((1, MsgId(0xa1), item(1).len())));
-        m.confirm_read(0, 1);
+        confirm(&mut m, 0, 1);
         assert_eq!(m.unread(0, &mut b), Some((2, MsgId(0xa2), item(2).len())));
         assert_eq!(&b[..item(2).len()], item(2).as_slice());
     }
@@ -1537,8 +1947,8 @@ mod mailbox {
         for i in 1..=3 {
             m.arrive(MsgId(i), &item(i));
         }
-        m.confirm_read(0, 1);
-        m.confirm_read(0, 2);
+        confirm(&mut m, 0, 1);
+        confirm(&mut m, 0, 2);
         assert_eq!(numbers(&fetch_all(&mut m, 100)), [3]);
     }
 
@@ -1608,10 +2018,10 @@ mod mailbox {
         let first = (1, MsgId(0xa1), item(1).len());
         assert_eq!(m.unread(0, &mut b), Some(first));
         assert_eq!(m.unread(0, &mut b), Some(first));
-        m.confirm_read(0, 1);
+        confirm(&mut m, 0, 1);
         assert_eq!(m.unread(0, &mut b), Some((2, MsgId(0xa2), item(2).len())));
         assert_eq!(&b[..item(2).len()], item(2).as_slice());
-        m.confirm_read(0, 2);
+        confirm(&mut m, 0, 2);
         assert_eq!(m.unread(0, &mut b), None);
     }
 }
@@ -1624,8 +2034,11 @@ mod flash_ring {
 
     use bark_proto::MsgId;
 
+    use core::cell::RefCell;
+
+    use super::mailbox::{confirming, find, Reads};
     use crate::flash_ring::{FlashRing, Op, Region, PAGE_LEN};
-    use crate::mailbox::{Arrival, Mailbox, Person};
+    use crate::mailbox::{Arrival, Mailbox, Person, Ring, Search, Step};
     use crate::seal::Fetch;
     use crate::vectors::fixture;
     use crate::MAX_PAYLOAD;
@@ -1648,11 +2061,11 @@ mod flash_ring {
         /// `cut` bytes, of an erase nothing.
         fn apply(&mut self, op: &Op, cut: Option<usize>) {
             match *op {
+                // An erase cut short has erased its first bytes alone.
                 Op::Erase { offset } => {
-                    if cut.is_none() {
-                        let o = offset as usize;
-                        self.0[o..o + PAGE_LEN as usize].fill(0xff);
-                    }
+                    let o = offset as usize;
+                    let n = cut.unwrap_or(PAGE_LEN as usize).min(PAGE_LEN as usize);
+                    self.0[o..o + n].fill(0xff);
                 }
                 Op::Write { offset, .. } => {
                     let d = op.data();
@@ -1667,6 +2080,13 @@ mod flash_ring {
         fn open(&self) -> Home<'_> {
             Mailbox::new(FlashRing::open(self), fixture().home.node)
         }
+
+        /// The mark byte of item `n`'s slot, as the flash holds it.
+        fn mark(&self, n: u32) -> u8 {
+            let s = (n - 1) % (self.0.len() as u32 / 256);
+            let at = PAGE_LEN * (s / 16) + (s % 16) * 256 + crate::mailbox::MARK_AT as u32;
+            self.0[at as usize]
+        }
     }
 
     impl Region for &Ram {
@@ -1680,6 +2100,27 @@ mod flash_ring {
     }
 
     type Home<'a> = Mailbox<FlashRing<&'a Ram>>;
+
+    /// Flash in RAM that the mailbox reading it sees written as its ops
+    /// are done ([`done`]).
+    impl Region for &RefCell<Ram> {
+        fn pages(&self) -> u32 {
+            self.borrow().0.len() as u32 / PAGE_LEN
+        }
+        fn read(&self, offset: u32, out: &mut [u8]) {
+            let o = offset as usize;
+            out.copy_from_slice(&self.borrow().0[o..o + out.len()]);
+        }
+    }
+
+    /// The ops `m` queued, done on `flash` and given back in order.
+    fn done(m: &mut Mailbox<FlashRing<&RefCell<Ram>>>, flash: &RefCell<Ram>) -> Vec<Op> {
+        let ops = take_ops(m);
+        for op in &ops {
+            flash.borrow_mut().apply(op, None);
+        }
+        ops
+    }
 
     /// A boxed payload for Alice's tag, `t`, numbered `i`.
     fn item(i: u32) -> Vec<u8> {
@@ -1708,7 +2149,7 @@ mod flash_ring {
     }
 
     /// The ops the mailbox has queued, taken from it in order.
-    fn take_ops(m: &mut Home<'_>) -> Vec<Op> {
+    fn take_ops<G: Region>(m: &mut Mailbox<FlashRing<G>>) -> Vec<Op> {
         let mut q = Vec::new();
         while let Some(op) = m.ring().op() {
             q.push(op);
@@ -1732,6 +2173,46 @@ mod flash_ring {
         kept
     }
 
+    /// Alice's phone confirms item `n`, every op the queue holds when the
+    /// confirmation waits taken into `ops`, as the firmware's writer does
+    /// them meanwhile. Whether her place moved.
+    fn confirm_here<G: Region>(m: &mut Mailbox<FlashRing<G>>, n: u32, ops: &mut Vec<Op>) -> bool {
+        let Some(mut c) = confirming(m, 0, n) else {
+            return false;
+        };
+        loop {
+            match m.clear(&mut c) {
+                Step::Done(()) => return m.confirm_read(c),
+                Step::Going => {}
+                Step::Waiting => ops.extend(take_ops(m)),
+            }
+        }
+    }
+
+    /// As [`step`], Alice's phone confirming item `n`: the queue drained
+    /// whenever it has no room for a mark, as the firmware's writer drains
+    /// it meanwhile.
+    fn confirm_in_steps(flash: &mut Ram, person: Person, n: u32) -> Person {
+        let view = flash.clone();
+        let mut m = view.open();
+        m.set_person(0, Some(person));
+        let mut c = confirming(&m, 0, n).unwrap();
+        let mut ops = Vec::new();
+        loop {
+            match m.clear(&mut c) {
+                Step::Done(()) => break,
+                Step::Going => {}
+                Step::Waiting => ops.extend(take_ops(&mut m)),
+            }
+        }
+        assert!(m.confirm_read(c));
+        ops.extend(take_ops(&mut m));
+        for op in &ops {
+            flash.apply(op, None);
+        }
+        m.person(0).unwrap()
+    }
+
     #[test]
     fn items_survive_a_reboot() {
         let mut flash = Ram::erased(PAGES);
@@ -1751,7 +2232,7 @@ mod flash_ring {
                 }
             )
         });
-        alice = step(&mut flash, alice, |m| assert!(m.confirm_read(0, 60)));
+        alice = confirm_in_steps(&mut flash, alice, 60);
         let mut m = flash.open();
         m.set_person(0, Some(alice));
         assert_eq!(m.newest(), 70);
@@ -1786,7 +2267,6 @@ mod flash_ring {
             p[crate::seal::RECIPIENT_AT] = b'm';
             p
         };
-        let mut b = [0u8; MAX_PAYLOAD];
         // Item 1 kept, its slot still queued, and the node reboots.
         let view = flash.clone();
         let mut m = view.open();
@@ -1794,7 +2274,9 @@ mod flash_ring {
         assert_eq!(m.arrive(MsgId(1), &mine(1)), Arrival::Kept(1));
         assert_eq!(m.unread_head(0), None);
         assert_eq!(m.unread_count(0), 0);
-        assert!(m.for_tag(b'm', 0, &mut b).is_none());
+        assert_eq!(find(&m, Search::new(b'm', 0, None)), None);
+        assert_eq!(find(&m, Search::new(b'm', 0, Some(MsgId(1)))), None);
+        assert_eq!(confirming(&m, 0, 1), None);
         assert_eq!(m.person(0).unwrap().read, 0);
         // After the reboot the next item takes number 1, and shows once
         // written.
@@ -1805,14 +2287,15 @@ mod flash_ring {
         // One written and one queued: the queued one waits.
         alice = step(&mut flash, alice, |m| {
             assert_eq!(m.unread_head(0), Some((1, MsgId(2))));
-            assert_eq!(m.for_tag(b'm', 0, &mut b).map(|f| f.1), Some(MsgId(2)));
+            assert_eq!(find(m, Search::new(b'm', 0, None)), Some(1));
             assert_eq!(m.arrive(MsgId(3), &mine(3)), Arrival::Kept(2));
             assert_eq!(m.unread_count(0), 1);
-            assert!(m.for_tag(b'm', 1, &mut b).is_none());
+            assert_eq!(find(m, Search::new(b'm', 1, None)), None);
+            assert_eq!(find(m, Search::new(b'm', 0, Some(MsgId(3)))), None);
         });
         step(&mut flash, alice, |m| {
             assert_eq!(m.unread_count(0), 2);
-            assert!(m.confirm_read(0, 2));
+            assert!(confirm_here(m, 2, &mut Vec::new()));
         });
     }
 
@@ -1847,50 +2330,87 @@ mod flash_ring {
     /// right, and no number above what was kept.
     #[test]
     fn a_cut_anywhere_leaves_items_whole_or_gone() {
-        // The run: 40 items, a fetch, a read confirmed; one mailbox
-        // throughout, its ops collected in order.
+        // The run: 100 items, so that the ring wraps, a fetch, a read
+        // confirmed; one mailbox throughout, its ops collected in order.
         let mut all: Vec<Op> = Vec::new();
-        let view = Ram::erased(PAGES);
-        let mut m = view.open();
+        let view = RefCell::new(Ram::erased(PAGES));
+        let mut m = Mailbox::new(FlashRing::open(&view), fixture().home.node);
         m.set_person(0, Some(alice()));
-        for i in 1..=40 {
-            m.arrive(MsgId(i), &item(i));
-            all.extend(take_ops(&mut m));
+        for i in 1..=100 {
+            assert_eq!(m.arrive(MsgId(i), &item(i)), Arrival::Kept(i));
+            all.extend(done(&mut m, &view));
         }
         m.arrive(MsgId(0), &fetch(100));
         let mut out = [0u8; MAX_PAYLOAD];
         while m.next(&mut out).is_some() {
-            all.extend(take_ops(&mut m));
+            all.extend(done(&mut m, &view));
         }
-        m.confirm_read(0, 30);
-        all.extend(take_ops(&mut m));
+        let mut c = confirming(&m, 0, 80).unwrap();
+        loop {
+            match m.clear(&mut c) {
+                Step::Done(()) => break,
+                _ => all.extend(done(&mut m, &view)),
+            }
+        }
+        assert!(m.confirm_read(c));
+        all.extend(done(&mut m, &view));
         let alice = m.person(0).unwrap();
         let mut flash = Ram::erased(PAGES);
         let mut cuts = 0;
         for (k, op) in all.iter().enumerate() {
             let points: Vec<usize> = match op {
-                Op::Erase { .. } => std::vec![0],
+                Op::Erase { .. } => (0..PAGE_LEN as usize).step_by(1024).collect(),
                 Op::Write { .. } => (0..op.data().len()).step_by(8).collect(),
             };
             for cut in points {
                 let mut f = flash.clone();
                 f.apply(op, Some(cut));
-                let m = f.open();
                 cuts += 1;
+                let ctx = std::format!("op {k} {op:?} cut {cut}");
+                let mut m = f.open();
                 let mut b = [0u8; MAX_PAYLOAD];
                 for n in 1..=m.newest() {
                     if let Some(l) = m.item(n, &mut b) {
-                        assert_eq!(&b[..l], item(n).as_slice(), "op {k} cut {cut}");
+                        assert_eq!(&b[..l], item(n).as_slice(), "{ctx}");
                     }
                 }
-                assert!(m.newest() <= 40);
+                assert!(m.newest() <= 100, "{ctx}");
+                // Every answer of the index, against reading every item.
+                let person = Person {
+                    read: 0,
+                    last_fetch: 0,
+                    ..alice
+                };
+                m.set_person(0, Some(person));
+                let held: Vec<u32> = (1..=m.newest())
+                    .filter(|&n| m.item(n, &mut b).is_some())
+                    .collect();
+                let gone = m.newest().saturating_sub(PAGES * 16);
+                assert!(held.iter().all(|&n| n > gone), "{ctx}");
+                assert_eq!(m.oldest(), held.first().copied().unwrap_or(0), "{ctx}");
+                assert_eq!(m.unread_count(0), held.len() as u32, "{ctx}");
+                assert_eq!(
+                    m.unread_head(0).map(|h| h.0),
+                    held.first().copied(),
+                    "{ctx}"
+                );
+                for &n in &held {
+                    assert!(m.holds(n), "{ctx} {n}");
+                }
+                let unsent = held.iter().filter(|&&n| f.mark(n) & 1 != 0).count() as u32;
+                m.arrive(MsgId(0), &fetch(200));
+                let o = m.next(&mut out).expect("the summary");
+                let sum = crate::seal::open_summary(&fixture().alice.mailbox, 200, &out[..o.len])
+                    .expect("a summary");
+                let (items, rest) = (u32::from(sum.items), u32::from(sum.remaining));
+                assert_eq!(items + rest, unsent, "{ctx}");
             }
             flash.apply(op, None);
         }
         assert!(cuts > 1000, "{cuts}");
         let mut m = flash.open();
         m.set_person(0, Some(alice));
-        assert_eq!((m.newest(), m.unread_count(0)), (40, 10));
+        assert_eq!((m.newest(), m.unread_count(0)), (100, 20));
     }
 
     /// A guest's item cut short by a power cut is not read; written whole,
@@ -1913,19 +2433,21 @@ mod flash_ring {
                 f.apply(op, None);
             }
             f.apply(&ops[write], Some(cut));
-            assert_eq!(f.open().for_tag(5, 0, &mut b), None, "cut {cut}");
+            let m = f.open();
+            assert_eq!(find(&m, Search::new(5, 0, None)), None, "cut {cut}");
+            let by_id = Search::new(5, 0, Some(MsgId(1)));
+            assert_eq!(find(&m, by_id), None, "cut {cut}");
         }
         let mut f = Ram::erased(PAGES);
         for op in &ops {
             f.apply(op, None);
         }
         let m = f.open();
-        assert_eq!(
-            m.for_tag(5, 0, &mut b).map(|u| (u.0, u.1)),
-            Some((1, MsgId(1)))
-        );
+        assert_eq!(find(&m, Search::new(5, 0, None)), Some(1));
+        assert_eq!(find(&m, Search::new(5, 0, Some(MsgId(1)))), Some(1));
+        assert_eq!(m.message(1, &mut b), Some((MsgId(1), payload.len())));
         assert_eq!(&b[..payload.len()], &payload[..]);
-        assert_eq!(m.for_tag(5, 1, &mut b), None);
+        assert_eq!(find(&m, Search::new(5, 1, None)), None);
     }
 
     /// A mark is a write of one byte over a written slot, a bit cleared:
@@ -1980,18 +2502,151 @@ mod flash_ring {
 
     #[test]
     fn a_mark_queued_is_read_through_the_queue() {
-        let flash = Ram::erased(PAGES);
+        let mut flash = Ram::erased(PAGES);
+        step(&mut flash, alice(), |m| {
+            m.arrive(MsgId(1), &item(1));
+            m.arrive(MsgId(2), &item(2));
+        });
         let mut m = flash.open();
         m.set_person(0, Some(alice()));
-        m.arrive(MsgId(1), &item(1));
-        m.arrive(MsgId(2), &item(2));
-        m.confirm_read(0, 1);
+        let mut c = confirming(&m, 0, 1).unwrap();
+        assert_eq!(m.clear(&mut c), Step::Going);
+        // Its mark is queued, and the confirmation waits for it.
+        assert_eq!(m.clear(&mut c), Step::Waiting);
         assert!(!m.ring().idle());
         m.arrive(MsgId(0), &fetch(100));
         let mut out = [0u8; MAX_PAYLOAD];
         assert_eq!(m.next(&mut out).map(|o| o.number), Some(0));
         assert_eq!(m.next(&mut out).map(|o| o.number), Some(2));
         assert_eq!(m.next(&mut out), None);
+    }
+
+    /// A confirmation's marks and a reply's wait while the queue has no
+    /// more room than an arrival's erase and write, which stay free for
+    /// it: no op is ever dropped. The place moves only once the last mark
+    /// is on the flash.
+    #[test]
+    fn marks_leave_an_arrival_its_room() {
+        let mut flash = Ram::erased(PAGES);
+        for i in 1..=16 {
+            step(&mut flash, alice(), |m| {
+                assert_eq!(m.arrive(MsgId(i), &item(i)), Arrival::Kept(i));
+            });
+        }
+        let mut m = flash.open();
+        m.set_person(0, Some(alice()));
+        let mut c = confirming(&m, 0, 5).unwrap();
+        for _ in 0..4 {
+            assert_eq!(m.clear(&mut c), Step::Going);
+        }
+        // Four marks queued, two free: the arrival's.
+        assert_eq!(m.clear(&mut c), Step::Waiting);
+        m.arrive(MsgId(0), &fetch(100));
+        let mut out = [0u8; MAX_PAYLOAD];
+        assert_eq!(
+            m.next(&mut out).map(|o| o.number),
+            Some(0),
+            "a summary marks nothing"
+        );
+        assert_eq!(m.next(&mut out), None, "a reply's mark waits");
+        // Item 17 begins a page: its erase and write take the two.
+        assert_eq!(m.arrive(MsgId(17), &item(17)), Arrival::Kept(17));
+        assert_eq!(m.ring().free(), 0);
+        assert_eq!(m.arrive(MsgId(18), &item(18)), Arrival::Busy);
+        assert_eq!(m.clear(&mut c), Step::Waiting);
+        assert!(!m.confirm_read(c));
+        let mut done = 0;
+        loop {
+            match m.clear(&mut c) {
+                Step::Done(()) => break,
+                Step::Going => {}
+                Step::Waiting => done += take_ops(&mut m).len(),
+            }
+        }
+        assert!(m.confirm_read(c));
+        assert_eq!(done, 7);
+        assert_eq!(
+            m.next(&mut out).map(|o| o.number),
+            Some(16),
+            "the round, from before 17"
+        );
+        assert_eq!(m.ring().lost(), 0);
+    }
+
+    /// A slot's write the flash did not take: the item is not held, so
+    /// that the node places it again rather than confirm it to the core;
+    /// its slot is passed over until its page is erased; the counts never
+    /// had it.
+    #[test]
+    fn a_failed_write_is_no_item_and_its_slot_is_passed_over() {
+        let view = RefCell::new(Ram::erased(PAGES));
+        let mut m = Mailbox::new(FlashRing::open(&view), fixture().home.node);
+        m.set_person(0, Some(alice()));
+        m.arrive(MsgId(1), &item(1));
+        done(&mut m, &view);
+        assert_eq!(m.arrive(MsgId(2), &item(2)), Arrival::Kept(2));
+        // Half of it reaches the flash, and reads back wrong.
+        let op = m.ring().op().unwrap();
+        view.borrow_mut().apply(&op, Some(100));
+        m.op_done(false);
+        assert!(!m.holds(2));
+        assert_eq!((m.newest(), m.unread_count(0)), (1, 1));
+        // Placed again, it takes the next slot, and the mailbox agrees with
+        // one built from the flash.
+        assert_eq!(m.arrive(MsgId(2), &item(2)), Arrival::Kept(3));
+        done(&mut m, &view);
+        assert!(m.holds(3));
+        let again = Mailbox::new(FlashRing::open(&view), fixture().home.node);
+        assert_eq!((again.newest(), again.oldest()), (3, 1));
+        assert!(!again.holds(2));
+        assert_eq!(m.unread_count(0), 2);
+    }
+
+    /// A page whose erase failed is read again from the flash: its items
+    /// are back, and the item to begin it is not written over them.
+    #[test]
+    fn a_failed_erase_reads_its_page_again() {
+        let view = RefCell::new(Ram::erased(PAGES));
+        let mut m = Mailbox::new(FlashRing::open(&view), fixture().home.node);
+        m.set_person(0, Some(alice()));
+        for i in 1..=64 {
+            m.arrive(MsgId(i), &item(i));
+            done(&mut m, &view);
+        }
+        assert_eq!(m.arrive(MsgId(65), &item(65)), Arrival::Kept(65));
+        assert_eq!(m.oldest(), 17);
+        assert_eq!(m.ring().queued().count(), 2);
+        m.op_done(false);
+        assert!(m.ring().idle(), "the item's write is dropped");
+        assert_eq!(m.arrive(MsgId(65), &item(65)), Arrival::Busy);
+        assert_eq!(m.counts(), None);
+        while m.relearn() {}
+        assert_eq!((m.newest(), m.oldest()), (64, 1));
+        assert_eq!(m.unread_count(0), 64);
+        assert_eq!(m.arrive(MsgId(65), &item(65)), Arrival::Kept(65));
+        done(&mut m, &view);
+        assert_eq!((m.oldest(), m.unread_count(0)), (17, 49));
+    }
+
+    /// A record without a tag has no count to make: counting every record
+    /// ends.
+    #[test]
+    fn counts_end_with_a_record_without_a_tag() {
+        let view = RefCell::new(Ram::erased(PAGES));
+        let mut m = Mailbox::new(FlashRing::open(&view), fixture().home.node);
+        m.set_person(0, Some(alice()));
+        m.set_person(
+            1,
+            Some(Person {
+                tag: None,
+                number: 2,
+                ..alice()
+            }),
+        );
+        m.arrive(MsgId(1), &item(1));
+        done(&mut m, &view);
+        assert_eq!(m.counts(), None, "one record counted a call");
+        assert_eq!(m.counts().map(|c| c[..2].to_vec()), Some(std::vec![1, 0]));
     }
 
     #[test]

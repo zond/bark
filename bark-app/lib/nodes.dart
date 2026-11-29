@@ -1,7 +1,7 @@
 // What the phone knows of each node, one record a node, by its name: the
 // only place it is kept. Whether the phone is paired with the node, and
-// where it stands in the node's ring as a guest, outlive the app's run;
-// the rest is learnt again from scans and links.
+// the last message it kept from the node as a guest, outlive the app's
+// run; the rest is learnt again from scans and links.
 
 import 'ble_link.dart';
 import 'link.dart';
@@ -16,6 +16,9 @@ typedef GuestReading = ({Address? address, bool homeable, int? room});
 /// Whether a node, by its status, can be a home: one that stays on power
 /// at a fixed place, so that its address stays (spec "Mailbox").
 bool canBeHome(Status? s) => s != null && !s.sleepy && !s.carried;
+
+/// What an identity file carries of a node ([NodeRecord]).
+typedef MovedNode = ({String name, bool paired, int? lastKept});
 
 class NodeRecord {
   final String name;
@@ -37,10 +40,10 @@ class NodeRecord {
   /// first scan that hears the node asks ([NodeStore.moveIn]).
   bool moved = false;
 
-  /// The number of the last item taken from its ring as a guest: the
-  /// node keeps nothing for a guest, so the phone keeps where it is
-  /// (spec "Phone link", Public).
-  int ringAfter = 0;
+  /// The ID of the last message kept from it as a guest, saved as it is
+  /// kept: the node keeps a guest's place for one link alone, and the
+  /// guest's next link begins there (spec "Phone link", Public nodes).
+  int? lastKept;
 
   /// The ID of the message in its Given back for this phone when last
   /// read, until it takes another message from the phone: the node keeps
@@ -85,14 +88,14 @@ class NodeRecord {
   bool get usable => own && !unserved;
 
   /// What of it outlives the app's run.
-  bool get _kept => paired || ringAfter != 0;
+  bool get _kept => paired || lastKept != null;
 
   Map<String, dynamic> toJson() => {
     'name': name,
     'paired': paired,
     'lost': lost,
     if (moved) 'moved': true,
-    'ringAfter': ringAfter,
+    'lastKept': ?lastKept,
     'givenBackSeen': ?givenBackSeen,
   };
 
@@ -101,7 +104,9 @@ class NodeRecord {
         ..paired = j['paired'] as bool
         ..lost = j['lost'] as bool
         ..moved = j['moved'] as bool? ?? false
-        ..ringAfter = j['ringAfter'] as int
+        // A record of layout 4 or before holds an item number in place
+        // of the ID, which no ID can be found from (`Session.version`).
+        ..lastKept = j['lastKept'] as int?
         ..givenBackSeen = j['givenBackSeen'] as int?;
 }
 
@@ -180,17 +185,28 @@ class NodeStore {
     return true;
   }
 
+  /// Forgets what the phone read as a guest, which was the identity's
+  /// replaced: another identity's tag may be the same at a node, and its
+  /// messages there would be passed over after an ID of the old one's.
+  void forgetGuestReads() {
+    for (final r in _all.values) {
+      r
+        ..lastKept = null
+        ..ringReadAt = null;
+    }
+  }
+
   /// Takes the nodes of an identity file. One the old phone was paired
   /// with does not hold this phone's bond, as a bond stays in the phone it
-  /// was made on, so it is paired and lost, unless this phone is paired with it
-  /// already, or turns out to be that phone ([NodeRecord.moved]); and where the old phone stood in each node's ring as a guest
-  /// is where this one does. Of what this phone knew, only its own nodes
-  /// stay paired, as Android holds their bonds; its places in the rings
-  /// were another identity's tag's.
-  void moveIn(Iterable<({String name, bool paired, int ringAfter})> ns) {
+  /// was made on, so it is paired and lost, unless this phone is paired
+  /// with it already, or turns out to be that phone ([NodeRecord.moved]);
+  /// and the last message the old phone kept from each node as a guest is
+  /// this one's. Of what this phone knew, only its own nodes stay paired,
+  /// as Android holds their bonds; the messages it kept as a guest were
+  /// another identity's.
+  void moveIn(Iterable<MovedNode> ns) {
+    forgetGuestReads();
     for (final r in _all.values) {
-      r.ringAfter = 0;
-      r.ringReadAt = null;
       if (!r.own) {
         r
           ..paired = false
@@ -199,7 +215,7 @@ class NodeStore {
       }
     }
     for (final n in ns) {
-      final r = of(n.name)..ringAfter = n.ringAfter;
+      final r = of(n.name)..lastKept = n.lastKept;
       if (n.paired && !r.own) {
         r
           ..paired = true

@@ -942,6 +942,24 @@ void main() {
     });
   });
 
+  test('a node of link version 1, from before a guest read its inbox by '
+      'ID: closed, update the node', () {
+    fakeAsync((async) {
+      final s = session();
+      final node = fake(1, oldest: 1);
+      expect(attached(async, s, node), isFalse);
+      expect(attached(async, s, node, guest: true), isFalse);
+      expect(s.connected, isFalse);
+      expect(
+        s.notice?.text,
+        'ID FA4E00000001 needs newer firmware. Update the node.',
+      );
+      expect(s.nodes[nodeName(node.nodeId)]!.unserved, isTrue);
+      node.dispose();
+      s.dispose();
+    });
+  });
+
   test('a node the app does not serve, as its version says, refuses the '
       'Recipient write: closed, and told', () {
     fakeAsync((async) {
@@ -984,7 +1002,6 @@ void main() {
         'name': name,
         'paired': true,
         'lost': false,
-        'ringAfter': 0,
       });
       s.nodes[name]!.paired = false;
       // The search takes the phone back to its home.
@@ -1116,16 +1133,15 @@ void main() {
         app: p.me.identity,
         mailbox: p.me.keys.mailbox,
       );
-      // The replies come back to this node though the fetch names another,
-      // whose tag a public node would not take for the paired phone's.
-      node.public = false;
       p.session.attach(node.connect());
       async.flushMicrotasks();
       p.me.setHome(
         Address(Position.fromDegrees(50.5, 30.5), [9, 9, 9, 9, 9, 9]),
       );
+      // From this node, so that the replies carry the person's tag here.
+      final here = Address(elsewhere.pos, FakeNode.id);
       for (final first in [true, false]) {
-        p.messenger.fetch(elsewhere);
+        p.messenger.fetch(here);
         async.elapse(FakeNode.fetchAnswerAfter + FakeNode.handOver);
         expect(p.session.fetchWaiting, isNull);
         expect(p.session.fetchNews, first ? isNull : 'No new mail');

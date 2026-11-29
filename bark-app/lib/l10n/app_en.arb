@@ -642,6 +642,10 @@
     "description": "A text, or a command to the home node, could not be sent.",
     "placeholders": {"error": {"type": "String"}}
   },
+  "sessionConfirmLate": "The node did not confirm a message in time: {error}",
+  "@sessionConfirmLate": {
+    "placeholders": {"error": {"type": "String"}}
+  },
   "sessionConfirmRefused": "The node refused the inbox confirmation: {error}",
   "@sessionConfirmRefused": {
     "placeholders": {"error": {"type": "String"}}

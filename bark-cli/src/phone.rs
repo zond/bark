@@ -776,13 +776,23 @@ pub fn given_back<L: Link>(l: &mut L) -> Result<Option<bark_link::GivenBack>> {
 /// reads that a node answering wrong would make endless.
 const RING: usize = 1024;
 
-/// A paired phone's messages, oldest first: each read from Inbox, kept by
+/// The phone's messages, oldest first: each read from Inbox, kept by
 /// `keep`, then confirmed by its ID, the app's word that it has it
-/// (spec "Receiving"). How many.
+/// (spec "Receiving"). A guest first writes `last`, the ID of the last
+/// message it kept from this node, if it has one: found, it reads on from
+/// there, and answered 0x13, from the oldest (spec "Public nodes"). A
+/// confirmation answered 0x13 changed nothing: the ring wrapped past the
+/// message between its read and its confirmation, and the next read gives
+/// the oldest the node still holds. How many.
 pub fn inbox<L: Link>(
     l: &mut L,
+    last: Option<MsgId>,
     keep: &mut dyn FnMut(MsgId, &[u8]) -> Result<()>,
 ) -> Result<usize> {
+    if let Some(id) = last {
+        confirm(l, id)?;
+    }
+    let mut refused = None;
     for n in 0..RING {
         let v = l.read(Char::Inbox)?;
         let Some(m) = bark_link::Message::decode(&v)
@@ -790,37 +800,43 @@ pub fn inbox<L: Link>(
         else {
             return Ok(n);
         };
-        keep(m.msg_id, m.payload)?;
-        l.write(Char::Inbox, &bark_link::Confirm(m.msg_id).encode())?;
-    }
-    Ok(RING)
-}
-
-/// Keeps a ring item: its message ID, its payload and its number.
-pub type KeepItem<'a> = dyn FnMut(MsgId, &[u8], u32) -> Result<()> + 'a;
-
-/// A guest's messages: the ring's items with its tag after the number it
-/// took last, `after`, each read by writing that number to Guest, kept by
-/// `keep`, and the number moved on (spec "Public nodes"). How many.
-pub fn inbox_guest<L: Link>(l: &mut L, after: &mut u32, keep: &mut KeepItem<'_>) -> Result<usize> {
-    for n in 0..RING {
-        l.write(Char::Guest, &bark_link::After(*after).encode())?;
-        let v = l.read(Char::Inbox)?;
-        let Some(item) = bark_link::GuestItem::decode(&v)
-            .map_err(|_| Error::Other("the node's Inbox value is malformed".into()))?
-        else {
-            return Ok(n);
-        };
-        // The number written read again would be read for ever; any other
-        // is taken, as a node whose ring began again counts from 0.
-        if item.number == *after {
-            return Err(Error::Other(format!("the node gave item {after} again")));
+        // One not among the phone's messages read again would be read for
+        // ever.
+        if refused == Some(m.msg_id) {
+            return Err(Error::Other(format!(
+                "the node gave message {:08x} again after refusing it",
+                m.msg_id.0
+            )));
         }
-        keep(item.msg_id, item.payload, item.number)?;
-        *after = item.number;
+        keep(m.msg_id, m.payload)?;
+        refused = (!confirm(l, m.msg_id)?).then_some(m.msg_id);
     }
     Ok(RING)
 }
+
+/// Confirm the message with `id` (spec "Receiving"): whether the node
+/// took it, false for an ID not among the phone's messages. A node that
+/// did not finish in time, 0x0E, moved nothing, and the message is still
+/// the oldest: it is confirmed again, [`CONFIRM_TRIES`] times at most.
+fn confirm<L: Link>(l: &mut L, id: MsgId) -> Result<bool> {
+    for _ in 1..CONFIRM_TRIES {
+        match l.write(Char::Inbox, &bark_link::Confirm(id).encode()) {
+            Err(Error::Att(bark_link::att::UNLIKELY)) => continue,
+            Ok(()) => return Ok(true),
+            Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED)) => return Ok(false),
+            Err(e) => return Err(e),
+        }
+    }
+    match l.write(Char::Inbox, &bark_link::Confirm(id).encode()) {
+        Ok(()) => Ok(true),
+        Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED)) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Writes of one confirmation at most: a node's loop that misses its 15 s
+/// three times running is not answering, and the tool says so.
+const CONFIRM_TRIES: usize = 3;
 
 fn home_of<L: Link>(l: &mut L) -> Result<bark_link::home::Home> {
     bark_link::home::Home::decode(&l.read(Char::Home)?)

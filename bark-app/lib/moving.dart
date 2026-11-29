@@ -48,8 +48,8 @@ class Moving {
       archived: {...contacts.archived},
       nodes: [
         for (final r in session.nodes.records)
-          if (r.paired || r.ringAfter != 0)
-            (name: r.name, paired: r.paired, ringAfter: r.ringAfter),
+          if (r.paired || r.lastKept != null)
+            (name: r.name, paired: r.paired, lastKept: r.lastKept),
       ],
       messages: messages
           ? (
@@ -96,6 +96,7 @@ class Moving {
   Future<void> restoreWords(Uint8List seed) async {
     await session.disconnect();
     await me.restore(seed);
+    await session.identityReplaced();
     session.note('Identity restored from words');
   }
 }

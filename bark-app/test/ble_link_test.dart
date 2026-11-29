@@ -604,13 +604,15 @@ void main() {
         app.load();
         async.flushMicrotasks();
         final id = app.me.identity;
+        // A stranger's node: its ring holds nothing for the phone but what
+        // a test delivers.
         OtherNode other(List<int> nid) =>
-            OtherNode(now: now, sodium: sodium, app: id, id: nid);
+            OtherNode(now: now, sodium: sodium, app: id, id: nid)..ring.clear();
         final ble = FakeNodes(
           {
             if (withPaired) paired: FakeNode(now: now, sodium: sodium, app: id),
-            weak: other(weakId)..hasPhones = false,
-            strong: other(strongId)..hasPhones = false,
+            weak: other(weakId),
+            strong: other(strongId),
             shut: other([0x0c, 0xe4, 0, 0, 0, 5])..public = false,
           },
           bonds: {if (withPaired) paired, ...bonds},
@@ -656,13 +658,16 @@ void main() {
         expect(ble.connects, [strong]);
         expect(s.connected, isFalse);
         expect([for (final r in s.received) r.payload[2]], [1, 2]);
-        expect(s.nodes[nodeName(strongId)]!.ringAfter, node.ring.last.number);
+        expect(
+          s.nodes[nodeName(strongId)]!.lastKept,
+          node.ring.last.message.msgId,
+        );
         // Connect, tag, read, leave; no pairing, and nothing the guest may
         // not touch.
         final log = [for (final l in s.log) l.text];
         int at(String t) => log.indexWhere((l) => l.startsWith(t));
-        expect(at('Recipient: tag') < at('Guest: item'), isTrue);
-        expect(at('Guest: item') < at('Disconnected'), isTrue);
+        expect(at('Recipient: tag') < at('Inbox: confirmed'), isTrue);
+        expect(at('Inbox: confirmed') < at('Disconnected'), isTrue);
         expect(ble.bonds, isEmpty);
         expect(s.nodes.paired, isEmpty);
         expect(log.where((l) => l.contains('0x5')), isEmpty);
@@ -1815,13 +1820,15 @@ void main() {
         app.load();
         async.flushMicrotasks();
         final id = app.me.identity;
+        // A stranger's node: its ring holds nothing for the phone but what
+        // a test delivers.
         OtherNode other(List<int> nid) =>
-            OtherNode(now: now, sodium: sodium, app: id, id: nid);
+            OtherNode(now: now, sodium: sodium, app: id, id: nid)..ring.clear();
         final ble = FakeNodes(
           {
             home: FakeNode(now: now, sodium: sodium, app: id),
             near: other(nearId)..public = false,
-            strong: other(strongId)..hasPhones = false,
+            strong: other(strongId),
           },
           bonds: {home, near},
         );

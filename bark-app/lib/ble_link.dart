@@ -545,14 +545,6 @@ class BleLink implements NodeLink {
   Future<void> unpair() => _write(Uuids.public, encodeUnpair());
 
   @override
-  Future<void> setGuestAfter(int number) =>
-      _write(Uuids.guest, encodeAfter(number));
-
-  @override
-  Future<GuestItem?> readGuest() async =>
-      GuestItem.decode(await _read(Uuids.inbox));
-
-  @override
   Future<void> subscribeAsk() =>
       UniversalBle.subscribeNotifications(deviceId, Uuids.service, Uuids.ask);
 

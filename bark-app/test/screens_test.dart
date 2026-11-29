@@ -2007,7 +2007,7 @@ void main() {
         sodium: sodium,
         app: app.me.identity,
         id: [0x0c, 0xe4, 0, 0, 0, 4],
-      )..hasPhones = false,
+      ),
     }, bonds: {});
     UniversalBle.setInstance(ble);
     app.links.startSearch();

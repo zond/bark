@@ -28,6 +28,10 @@ import 'package:bark_app/node_link.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:sodium/sodium.dart';
 
+/// An item of a public node's ring: its number, which orders the ring and
+/// is the node's alone, and the message.
+typedef RingItem = ({int number, InboxMessage message});
+
 class FakeNode implements NodeLink {
   final DateTime Function() now;
   final Sodium sodium;
@@ -273,8 +277,14 @@ class FakeNode implements NodeLink {
   /// from its app until it hears one.
   bool _alone = false;
 
-  /// The paired phone's inbox; on a public node, the ring, which never refuses.
-  final List<InboxMessage> _inbox = [];
+  /// The paired phone's place in the ring, the number of the item it last
+  /// confirmed, kept in its record (spec "Phone link", Receiving).
+  int _pairedAfter = 0;
+
+  /// The paired phone's messages, oldest first: those with its record's
+  /// tag after its place; none while no tag is written.
+  Iterable<RingItem> get _pairedItems =>
+      pairedTag == null ? const [] : _itemsFor(pairedTag, _pairedAfter);
 
   /// The fake friend's last `sent`, and how many messages they wrote.
   int _friendSent = 0;
@@ -599,8 +609,8 @@ class FakeNode implements NodeLink {
   Status _now() => _statusOf(this);
 
   /// Status as the phone `p` reads it: on a public node ready for the
-  /// phone whose turn it is alone, and a guest's inbox count 1 while a
-  /// message waits for it.
+  /// phone whose turn it is alone, and a guest's inbox count 0 (spec
+  /// "Phone link", Status).
   Status _statusOf(Object p) {
     final left = firstRotation - now().difference(_boot);
     final g = p is FakeGuest ? p : null;
@@ -616,7 +626,7 @@ class FakeNode implements NodeLink {
       heard: _heard,
       bootLeftS: _ceilS(left),
       address: _mapPoint ?? _fix,
-      inbox: g == null ? _inbox.length : 0,
+      inbox: g == null ? min(_pairedItems.length, 255) : 0,
       installing: (installing ?? 0) & 0xffff,
       phones: g == null ? _phonesNow : 0,
       gpsCn0: fixed && !sleepy ? gpsCn0 : 0,
@@ -667,16 +677,62 @@ class FakeNode implements NodeLink {
 
   @override
   Future<InboxMessage?> readInbox() =>
-      _answer(() => _inbox.isEmpty ? null : _inbox.first);
+      _answer(() => _pairedItems.firstOrNull?.message);
 
+  /// Confirms `id` and every message before it, looked for from the
+  /// oldest on (spec "Phone link", Receiving).
   @override
   Future<void> confirm(int id) => _answer(() {
-    if (_inbox.isEmpty || _inbox.first.msgId != id) {
+    _confirm(_pairedItems, id, (n) => _pairedAfter = n);
+    _notify();
+    _loseConfirmAnswer(close);
+  });
+
+  /// The next confirmation a phone writes, the paired one's or a guest's,
+  /// is taken, and the link ends before the phone hears so; a test may
+  /// set it.
+  bool loseNextConfirmAnswer = false;
+
+  /// What the next confirmation a phone writes fails with, as a 0x13 from
+  /// a node that no longer holds the message just read; a test may set it.
+  Object? nextConfirmFault;
+
+  /// How many of the next confirmations are answered 0x0E, not finished
+  /// in time, the place not moved, or with [alwaysSlow] every one; a test
+  /// may set them (spec "Phone link", Receiving).
+  int slowConfirms = 0;
+  bool alwaysSlow = false;
+
+  /// The next confirmation's message was confirmed first by another phone
+  /// of the person: the place is past it already, and it is answered
+  /// 0x13; a test may set it.
+  bool confirmedFirst = false;
+
+  /// Answers a confirmation of `id` among a phone's `items`, moving its
+  /// place with `move`.
+  void _confirm(Iterable<RingItem> items, int id, void Function(int) move) {
+    final e = nextConfirmFault;
+    nextConfirmFault = null;
+    if (e != null) throw e;
+    if (alwaysSlow || slowConfirms > 0) {
+      if (slowConfirms > 0) slowConfirms--;
+      throw const AttException(AttError.unlikelyError);
+    }
+    final i = items.where((i) => i.message.msgId == id).firstOrNull;
+    if (i == null) throw const AttException(AttError.valueNotAllowed);
+    move(i.number);
+    if (confirmedFirst) {
+      confirmedFirst = false;
       throw const AttException(AttError.valueNotAllowed);
     }
-    _inbox.removeAt(0);
-    _notify();
-  });
+  }
+
+  void _loseConfirmAnswer(Future<void> Function() close) {
+    if (!loseNextConfirmAnswer) return;
+    loseNextConfirmAnswer = false;
+    close();
+    throw StateError('the link ended before the answer');
+  }
 
   @override
   Future<void> send(Uint8List value) => _answer(() {
@@ -1089,15 +1145,6 @@ class FakeNode implements NodeLink {
       b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24);
 
   int get _length => _le32(_staging!, 12);
-
-  /// Guest is a guest's; the paired phone's link reads its mail through Inbox,
-  /// in its own form.
-  @override
-  Future<void> setGuestAfter(int number) => _answer(() {});
-
-  @override
-  Future<GuestItem?> readGuest() async =>
-      throw StateError('the paired phone\'s Inbox gives its own form');
 
   @override
   Future<UpdateProgress> readUpdate() => _answer(() {
@@ -1520,12 +1567,14 @@ class FakeNode implements NodeLink {
   }
 
   /// The paired phone's recipient tag, kept with the bond; null until it
-  /// writes one.
-  int? pairedTag;
+  /// writes one. Its place goes with the bond's record.
+  int? get pairedTag => _pairedTag;
+  set pairedTag(int? t) {
+    if (t == null) _pairedAfter = 0;
+    _pairedTag = t;
+  }
 
-  /// Whether any phone has paired with it; a test's stranger's node has
-  /// no owner, and all its mail is the guests'.
-  bool hasPhones = true;
+  int? _pairedTag;
 
   /// The guests' links up now: one, and for a moment a second, which
   /// the node closes once it writes Recipient.
@@ -1535,20 +1584,31 @@ class FakeNode implements NodeLink {
   /// Public).
   static const maxGuests = 1;
 
+  /// What a guest's next Recipient write fails with; a test may set it.
+  Object? guestRecipientFault;
+
+  /// What a guest's next Inbox read fails with, the link staying up; a
+  /// test may set it, and end the link later.
+  Object? guestReadFault;
+
+  /// How many more of a guest's Inbox reads it answers before it ends the
+  /// link under the next, as its [guestLinkTime] ends one in the middle of
+  /// a long read; a test may set it.
+  int? guestReadsLeft;
+
   /// How long it keeps a guest's link: the ATT transaction's timeout,
   /// 30 s (spec "Phone link", Public).
   static const guestLinkTime = Duration(seconds: 30);
 
   /// The guests' items of its ring, oldest first, as the node keeps them
   /// in flash: on a public node every message not the paired phone's.
-  final List<GuestItem> ring = [];
+  final List<RingItem> ring = [];
 
   /// The items its ring holds, as a home's (spec "Mailbox", The ring);
   /// the oldest leaves for a new one.
   static const ringItems = 1024;
 
-  /// The last number an item took; the paired phone's take numbers too, so the
-  /// guests' run with gaps, as in the node's ring.
+  /// The last number an item took.
   int _number = 0;
 
   /// A message the network delivered for its phones, as a test makes one.
@@ -1557,31 +1617,23 @@ class FakeNode implements NodeLink {
     _notify();
   }
 
-  /// Keeps a message for its phones: the paired phone's in its inbox,
-  /// those with its tag or every one while the bond holds none;
-  /// on a public node the rest in the ring, by number, for the guests to
-  /// read by their tags, and all of them on a node nobody has paired with.
+  /// Keeps every message in the ring, by number, with the tag of its
+  /// payload's second byte; each phone reads those with its tag (spec
+  /// "Phone link", Receiving, Public nodes).
   void _place(InboxMessage m) {
     _number++;
-    final tag = m.payload.length > 1 ? m.payload[1] : null;
-    final theirs = hasPhones && (pairedTag == null || pairedTag == tag);
-    if (!public || theirs) {
-      _inbox.add(m);
-      return;
-    }
-    ring.add(GuestItem(_number, m));
+    ring.add((number: _number, message: m));
     if (ring.length > ringItems) ring.removeAt(0);
   }
 
-  /// The oldest item of the ring after `after` with the tag `tag`; a
-  /// number above the newest is read as 0, as the ring has restarted
-  /// since the guest wrote it.
-  GuestItem? _guestItem(int? tag, int after) {
-    final from = after > _number ? 0 : after;
-    return ring
-        .where((i) => i.number > from && i.message.payload[1] == tag)
-        .firstOrNull;
-  }
+  /// The items of the ring with the tag `tag` after the place `after`,
+  /// oldest first; a payload too short to hold a tag has none.
+  Iterable<RingItem> _itemsFor(int? tag, int after) => ring.where(
+    (i) =>
+        i.number > after &&
+        i.message.payload.length > 1 &&
+        i.message.payload[1] == tag,
+  );
 
   /// Its ring starts again from nothing, numbers from 1, as a node's
   /// erased flash does.
@@ -1693,8 +1745,9 @@ class FakeGuest implements NodeLink {
   final _Phone _phone = _Phone()..connected = true;
   final _closed = Completer<void>();
 
-  /// The number of the last item it took, as written to Guest; 0 at each
-  /// connection.
+  /// Its place in the ring, the number of the item it last confirmed: at
+  /// first before the oldest the ring holds, and kept for this link alone
+  /// (spec "Phone link", Public nodes).
   int _after = 0;
 
   /// The tag it wrote to Recipient.
@@ -1728,15 +1781,30 @@ class FakeGuest implements NodeLink {
   @override
   Future<GivenBack?> readGivenBack() => _open(() => node._givenBackNow(_phone));
 
-  /// A guest's Inbox gives the Guest form, [readGuest].
   @override
-  Future<InboxMessage?> readInbox() async =>
-      throw StateError('a guest\'s Inbox gives items in the Guest form');
+  Future<InboxMessage?> readInbox() => _open(() {
+    if (node.guestReadsLeft case final n?) {
+      if (n == 0) {
+        node.guestReadsLeft = null;
+        close();
+        throw StateError('the link ended under the read');
+      }
+      node.guestReadsLeft = n - 1;
+    }
+    if (node.guestReadFault case final e?) {
+      node.guestReadFault = null;
+      throw e;
+    }
+    return node._itemsFor(tag, _after).firstOrNull?.message;
+  });
 
-  /// A guest's items stay in the ring: a write to Inbox is not allowed.
+  /// Moves its place to `id`, looked for from the oldest on; the items
+  /// stay in the ring.
   @override
-  Future<void> confirm(int id) =>
-      _open(() => throw const AttException(AttError.valueNotAllowed));
+  Future<void> confirm(int id) => _open(() {
+    node._confirm(node._itemsFor(tag, _after), id, (n) => _after = n);
+    node._loseConfirmAnswer(close);
+  });
 
   @override
   Future<void> send(Uint8List value) => _open(() => node._send(this, value));
@@ -1745,6 +1813,10 @@ class FakeGuest implements NodeLink {
   /// closed at once: the other link is the owner's to take.
   @override
   Future<void> setRecipient(int tag, String name) => _open(() {
+    if (node.guestRecipientFault case final e?) {
+      node.guestRecipientFault = null;
+      throw e;
+    }
     node._takeRecipient(encodeRecipient(tag, name), this);
     if (node.guests.length > FakeNode.maxGuests) {
       close();
@@ -1752,15 +1824,6 @@ class FakeGuest implements NodeLink {
     }
     this.tag = tag;
   });
-
-  @override
-  Future<void> setGuestAfter(int number) => _open(() {
-    encodeAfter(number);
-    _after = number;
-  });
-
-  @override
-  Future<GuestItem?> readGuest() => _open(() => node._guestItem(tag, _after));
 
   @override
   Future<void> setMapPoint(Position? p) => _bonded();

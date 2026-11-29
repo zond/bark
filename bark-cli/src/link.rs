@@ -25,14 +25,13 @@ pub enum Char {
     Image,
     Recipient,
     Public,
-    Guest,
     Ask,
     Phones,
 }
 
 impl Char {
     /// Every characteristic.
-    pub const ALL: [Char; 16] = [
+    pub const ALL: [Char; 15] = [
         Char::Node,
         Char::Status,
         Char::Send,
@@ -46,7 +45,6 @@ impl Char {
         Char::Image,
         Char::Recipient,
         Char::Public,
-        Char::Guest,
         Char::Ask,
         Char::Phones,
     ];
@@ -66,7 +64,6 @@ impl Char {
             Char::Image => uuid::IMAGE,
             Char::Recipient => uuid::RECIPIENT,
             Char::Public => uuid::PUBLIC,
-            Char::Guest => uuid::GUEST,
             Char::Ask => uuid::ASK,
             Char::Phones => uuid::PHONES,
         }
