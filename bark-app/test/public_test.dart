@@ -252,6 +252,34 @@ void main() {
     });
   });
 
+  test('a guest\'s link the node ends in the middle of a read: nothing '
+      'told, the last kept ID kept, and the next link reads on from it', () {
+    run((async, paired, guest, node) {
+      final key = nodeName(FakeNode.id);
+      for (var n = 1; n <= 4; n++) {
+        node.deliver(payloadFor(tagOf(guest), n));
+      }
+      node.guestReadsLeft = 2;
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      expect(got(guest), [1, 2]);
+      expect(guest.session.connected, isFalse);
+      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.notice, isNull);
+      final kept = node.ring[1].message.msgId;
+      expect(guest.session.nodes.of(key).lastKept, kept);
+
+      guest.session.attach(node.connectGuest(), guest: true);
+      async.flushMicrotasks();
+      final log = [for (final l in guest.session.log) l.text];
+      expect(log, contains('Inbox: on from ${msgIdHex(kept)}'));
+      expect(readOf(guest, node), [1, 2, 3, 4]);
+      expect(got(guest), [1, 2, 3, 4]);
+      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.notice, isNull);
+    });
+  });
+
   test('a 0x13 to a confirmation after the first write is a fault, for a '
       'guest as for the paired phone: told, and the reading stops', () {
     run((async, paired, guest, node) {

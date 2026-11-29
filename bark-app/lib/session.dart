@@ -1000,9 +1000,9 @@ class Session extends ChangeNotifier {
     await save(state: true);
   }
 
-  /// Whether `link` ends within [unpairEnd].
-  static Future<bool> _ends(NodeLink link) =>
-      link.closed.then((_) => true).timeout(unpairEnd, onTimeout: () => false);
+  /// Whether `link` ends within `within`.
+  static Future<bool> _ends(NodeLink link, [Duration within = unpairEnd]) =>
+      link.closed.then((_) => true).timeout(within, onTimeout: () => false);
 
   /// Gives the person's home its key, silently, and reads Home. A home
   /// may have been reflashed, or the identity restored from its words;
@@ -1831,7 +1831,14 @@ class Session extends ChangeNotifier {
         }
       }
     } catch (e) {
-      tellIn((w) => w.sessionInboxFailed(said(e, w)));
+      // The node ends a guest's link 30 s after it began, reading or not,
+      // and the next link reads on from the ID kept (spec "Phone link",
+      // Public nodes).
+      if (asGuest != null && await _ends(link, linkEndWait)) {
+        note('Inbox: the link ended ($e)');
+      } else {
+        tellIn((w) => w.sessionInboxFailed(said(e, w)));
+      }
     } finally {
       _draining = false;
       notifyListeners();

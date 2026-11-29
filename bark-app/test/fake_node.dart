@@ -1556,6 +1556,11 @@ class FakeNode implements NodeLink {
   /// Public).
   static const maxGuests = 1;
 
+  /// How many more of a guest's Inbox reads it answers before it ends the
+  /// link under the next, as its [guestLinkTime] ends one in the middle of
+  /// a long read; a test may set it.
+  int? guestReadsLeft;
+
   /// How long it keeps a guest's link: the ATT transaction's timeout,
   /// 30 s (spec "Phone link", Public).
   static const guestLinkTime = Duration(seconds: 30);
@@ -1746,8 +1751,17 @@ class FakeGuest implements NodeLink {
   Future<GivenBack?> readGivenBack() => _open(() => node._givenBackNow(_phone));
 
   @override
-  Future<InboxMessage?> readInbox() =>
-      _open(() => node._guestItems(tag, _after).firstOrNull?.message);
+  Future<InboxMessage?> readInbox() => _open(() {
+    if (node.guestReadsLeft case final n?) {
+      if (n == 0) {
+        node.guestReadsLeft = null;
+        close();
+        throw StateError('the link ended under the read');
+      }
+      node.guestReadsLeft = n - 1;
+    }
+    return node._guestItems(tag, _after).firstOrNull?.message;
+  });
 
   /// Moves its place to `id`, looked for from the oldest on; the items
   /// stay in the ring.
