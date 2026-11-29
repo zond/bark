@@ -54,22 +54,9 @@ it measures of itself, independently, and publishes in its heartbeat
 ([packet formats](#packet-formats); roadmap D70–D72).
 
 - **Sleepy**: on battery, unless it is a fixed relay whose battery is not
-  low ([sleepy nodes](#sleepy-nodes)). On external power: not sleepy. A
-  sleepy node beats instead of heartbeating, listens only in a window
-  after each beat, receives duty-cycled between, forwards what it is
-  given at once, anchors to a fixed relay, keeps no PO box.
-- **Carried**: its GPS says it moves ([position](#position)). A map point
-  set in the app clears the flag at once. Which fixes become the node's
-  position:
-
-  | node | takes |
-  |---|---|
-  | carried | each fix |
-  | sleepy, fixed, no anchor | each far fix ([position](#position)); stands at its place again at a fix that is not far |
-  | relay, fixed | none: it keeps its place (roadmap D63) |
-  | sleepy with an anchor | none: its position is its anchor's, and its carried flag stays as it is ([beats](#beats)) |
-
-  A carried relay is otherwise as any relay.
+  low ([sleepy nodes](#sleepy-nodes)). On external power: not sleepy.
+- **Carried**: its GPS says it moves ([position](#position)). A carried
+  relay is otherwise as any relay.
 
 Only a node with neither flag holds mail for sleepy nodes, owns a
 destination by its position ([owner](#owner)), or is an anchor
@@ -98,7 +85,6 @@ Terms. Each names a state, not a kind of node.
 | term | meaning |
 |---|---|
 | **relay** | a node that is not sleepy, carried or not: listens all the time, heartbeats on every channel, forwards |
-| **sleepy node** | a node that is sleepy |
 | **fixed** | not carried |
 | **anchor** | the fixed relay a sleepy node chooses ([relay choice](#relay-choice)); its position is the sleepy node's address, its home channel the sleepy node's |
 | **anchorless** | a heartbeat's flag: its sender is a sleepy node with no anchor ([packet formats](#packet-formats)) |
@@ -107,7 +93,6 @@ Terms. Each names a state, not a kind of node.
 | **beat** | a sleepy node's heartbeat ([beats](#beats)) |
 | **window** | the seconds after a beat, or after a message a sleepy node takes, in which it listens ([delivery](#delivery)) |
 | **holder** | a relay that holds a message for a sleepy node and hears its beat; most often its anchor |
-| **PO box** | a relay's heard table and delivery queue |
 | **long preamble** | a preamble that reaches a node receiving duty-cycled at any time ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)) |
 | **dark** | a sleepy node out of reach for minutes |
 | **delivery TTL** | 600 s: the network keeps what it holds for a node at least this long |
@@ -299,7 +284,7 @@ Its sleepy nodes follow:
 ## Position
 
 A node's position is its GPS fix, unless the app sets a map point, which
-wins. Which fixes a node takes as its position: [nodes](#nodes).
+wins.
 
 **A node's place.** A node has a place when it was built with one, has one
 stored as a fixed node ([implementation notes](node.md#implementation-notes)), or
@@ -337,7 +322,14 @@ still node differ; used by the [owner](#owner) rule. Carried radius:
 **Fixed and carried.** Every node measures from its fixes whether it moves,
 except a sleepy node with an anchor ([beats](#beats)). A node keeps its
 place until an accepted fix lies beyond the carried radius of it (roadmap
-D219).
+D219). Which fixes become its position:
+
+| node | takes |
+|---|---|
+| carried | each fix |
+| sleepy, fixed, no anchor | each far fix; stands at its place again at a fix that is not far |
+| relay, fixed | none: it keeps its place (roadmap D63) |
+| sleepy with an anchor | none: its position is its anchor's, and its carried flag stays as it is ([beats](#beats)) |
 
 | | |
 |---|---|
@@ -349,9 +341,8 @@ D219).
 | map point | fixed at once; cleared, the next accepted fix is the place |
 | power | a carried node plugged in is a carried relay until it has stayed four hours (roadmap D72); a fixed one stands at its position, and takes its first accepted fix within a search's limit, 60 s ([beats](#beats)), as its place if that fix is far (roadmap D85, D219) |
 
-A node whose position changes heartbeats the new one
-([node identity](#node-identity)). At its first far fix a relay that holds
-mail flushes its delivery queue ([delivery](#delivery)).
+At its first far fix a relay that holds mail flushes its delivery queue
+([delivery](#delivery)).
 
 When a relay's GPS runs and when it rests: [a relay's GPS](node.md#a-relays-gps).
 
@@ -1916,12 +1907,8 @@ before then swaps the previous image back (roadmap D79).
 | Neighbour lists in heartbeats, a network-wide node table | a 13-byte heartbeat; routing uses only direct neighbours |
 | Addressing by ID with a lookup, or registration with a home relay | position + node ID; the owner resolves the ID locally ([owner](#owner)) |
 | Time slots on a shared schedule | always listen, transmit once listen-before-talk clears |
-| Cooperative position estimation | GPS or a map point ([position](#position)) |
 | A fixed channel grid, heartbeats on all channels | a measured home channel and a rotating heartbeat ([home channel selection](#home-channel-selection)) |
-| GFSK at 50 kbps | LoRa at SF5 ([physical layer](#physical-layer)) |
-| Spreading one signal over the whole band | 13 separate channels |
 | Frequency hopping | measured home channels |
-| Sleepy nodes heartbeating as relays do | a beat every 150–300 s ([beats](#beats)) |
 
 **No authentication.** Nothing on the air is authenticated. Any node in
 radio range can forge any frame, within its duty cycle:
