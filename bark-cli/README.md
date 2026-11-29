@@ -118,7 +118,8 @@ it needs one, from a random seed kept in `--dir`.
   node in reach could take it on. The tool sends none again by itself.
 - `inbox <id>`: reads every message waiting at the node, opens it, keeps
   what it says of its sender, and confirms it, as a paired phone does; as
-  a guest, it reads the node's ring from the last item it took there. A
+  a guest, it first names the last message it kept from that node, and
+  reads on from it, or from the oldest when the node no longer holds it. A
   line for each: who, when, which part, whether it is verified, and the
   text. A reply from a home's mailbox is listed, not read: the tool does
   not ask its home for mail.

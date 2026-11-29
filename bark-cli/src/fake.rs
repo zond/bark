@@ -12,8 +12,8 @@ use bark_link::neighbours::{self, Neighbour};
 use bark_link::phones::{Keys, Phones, PhonesWrite};
 use bark_link::update::{Command, Piece, Progress, Refusal, State as UpdateState};
 use bark_link::{
-    After, Answer, Ask, Clock, Confirm, GivenBack, GuestItem, MapPoint, Message, Node, NodeTime,
-    Public, PublicWrite, Recipient, Send, Status, TimeSource,
+    Answer, Ask, Clock, Confirm, GivenBack, MapPoint, Message, Node, NodeTime, Public, PublicWrite,
+    Recipient, Send, Status, TimeSource,
 };
 use bark_proto::{NodeId, Position};
 
@@ -194,7 +194,6 @@ impl FakeNode {
                     | Char::Inbox
                     | Char::GivenBack
                     | Char::Recipient
-                    | Char::Guest
             )
     }
 
@@ -335,7 +334,7 @@ impl Transport for FakeRadio {
             phones_from: 0,
             code_drawn: false,
             tag: None,
-            after: 0,
+            place: 0,
         })
     }
 
@@ -382,11 +381,29 @@ pub struct FakeLink {
     code_drawn: bool,
     /// The recipient tag the link wrote.
     tag: Option<u8>,
-    /// What a guest wrote to Guest.
-    after: u32,
+    /// A guest's place on this link: the last of its items it
+    /// confirmed, 0 before the oldest (spec "Public nodes").
+    place: u32,
 }
 
 impl FakeLink {
+    /// The link's items after its place, oldest first: a paired phone's
+    /// after the last it confirmed, a guest's after its place on the link
+    /// (spec "Receiving").
+    fn ours<'a>(
+        &self,
+        n: &'a FakeNode,
+    ) -> impl Iterator<Item = &'a (u32, bark_proto::MsgId, Vec<u8>)> + 'a {
+        let place = match self.paired {
+            true => n.confirmed,
+            false => self.place,
+        };
+        let tag = self.tag;
+        n.ring.iter().filter(move |i| {
+            tag.is_some() && i.0 > place && bark_app_layer::seal::recipient_of(&i.2) == tag
+        })
+    }
+
     fn allowed(&self, c: Char) -> Result<()> {
         if self.ended {
             return Err(Error::Ended);
@@ -463,38 +480,16 @@ impl Link for FakeLink {
             .encode()
             .to_vec()),
             Char::Inbox => {
-                let Some(tag) = self.tag else {
+                let Some((_, id, p)) = self.ours(&n).next() else {
                     return Ok(Vec::new());
                 };
-                let ours = |after: u32| {
-                    n.ring.iter().find(|i| {
-                        i.0 > after && bark_app_layer::seal::recipient_of(&i.2) == Some(tag)
-                    })
-                };
-                if self.paired {
-                    let Some((_, id, p)) = ours(n.confirmed) else {
-                        return Ok(Vec::new());
-                    };
-                    let mut b = [0; Message::MAX_LEN];
-                    let len = Message {
-                        msg_id: *id,
-                        payload: p,
-                    }
-                    .encode(&mut b);
-                    Ok(b[..len].to_vec())
-                } else {
-                    let Some((number, id, p)) = ours(self.after) else {
-                        return Ok(Vec::new());
-                    };
-                    let mut b = [0; GuestItem::MAX_LEN];
-                    let len = GuestItem {
-                        number: *number,
-                        msg_id: *id,
-                        payload: p,
-                    }
-                    .encode(&mut b);
-                    Ok(b[..len].to_vec())
+                let mut b = [0; Message::MAX_LEN];
+                let len = Message {
+                    msg_id: *id,
+                    payload: p,
                 }
+                .encode(&mut b);
+                Ok(b[..len].to_vec())
             }
             Char::Phones => {
                 let mut b = [0; bark_link::phones::MAX_LEN];
@@ -637,18 +632,15 @@ impl Link for FakeLink {
             }
             Char::Inbox => {
                 let Confirm(id) = taken(Confirm::decode(v))?;
-                let tag = self.tag;
-                let next = n
-                    .ring
-                    .iter()
-                    .find(|i| i.0 > n.confirmed && bark_app_layer::seal::recipient_of(&i.2) == tag)
-                    .map(|i| (i.0, i.1));
-                match next {
-                    Some((number, msg)) if self.paired && msg == id => n.confirmed = number,
-                    _ => return Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED)),
+                // The oldest with the ID, of those after the place.
+                let Some(number) = self.ours(&n).find(|i| i.1 == id).map(|i| i.0) else {
+                    return Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED));
+                };
+                match self.paired {
+                    true => n.confirmed = number,
+                    false => self.place = number,
                 }
             }
-            Char::Guest => self.after = taken(After::decode(v))?.0,
             Char::Home => match taken(SetHome::decode(v))? {
                 SetHome::Set { key, sent } => {
                     n.home = Some(key);

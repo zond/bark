@@ -23,10 +23,10 @@
 //! On a public node guests use it too (spec "Phone link", Public; roadmap
 //! D150): a link for each paired phone and one more, [`LINKS`] at most,
 //! each served by a slot of its own ([`slot`]), the characteristics a
-//! guest needs open on any of them ([`allowed`]), a guest's mail read from
-//! the ring by its recipient tag ([`Request::Guest`]; `mailbox.rs`), and
-//! the one message the node holds for its phones taken in turn
-//! ([`Turn`]).
+//! guest needs open on any of them ([`allowed`]), every phone's inbox read
+//! and confirmed one way, from the place of whoever reads ([`Reader`];
+//! `mailbox.rs`), and the one message the node holds for its phones taken
+//! in turn ([`Turn`]).
 //!
 //! A paired phone keeps the attribute table it discovered; the node tells
 //! it when the table has changed since, by the link version its record
@@ -39,6 +39,7 @@
 use core::cell::RefCell;
 use core::mem::MaybeUninit;
 
+use bark_app_layer::mailbox::{Confirming, Search};
 use bark_fw_logic::given_back::{Given, GivenBacks, To};
 use bark_fw_logic::link::{self, Access};
 use bark_image::policy::Links;
@@ -259,7 +260,7 @@ pub struct Link {
     #[characteristic(uuid = le_bytes(uuid::SEND), write)]
     pub send: (),
     #[characteristic(uuid = le_bytes(uuid::INBOX), read, write)]
-    pub inbox: heapless::Vec<u8, { bark_link::GuestItem::MAX_LEN }>,
+    pub inbox: heapless::Vec<u8, { Message::MAX_LEN }>,
     #[characteristic(uuid = le_bytes(uuid::GIVEN_BACK), read, notify)]
     pub given_back: heapless::Vec<u8, { bark_link::GivenBack::LEN }>,
     #[characteristic(uuid = le_bytes(uuid::MAP_POINT), write, permissions(authenticated))]
@@ -278,8 +279,6 @@ pub struct Link {
     pub recipient: (),
     #[characteristic(uuid = le_bytes(uuid::PUBLIC), read, write, permissions(authenticated))]
     pub public: [u8; bark_link::Public::LEN],
-    #[characteristic(uuid = le_bytes(uuid::GUEST), write)]
-    pub guest: (),
     #[characteristic(uuid = le_bytes(uuid::ASK), read, write, notify, permissions(authenticated))]
     pub ask: heapless::Vec<u8, { bark_link::Answer::LEN }>,
     #[characteristic(uuid = le_bytes(uuid::PHONES), read, write, permissions(authenticated))]
@@ -427,8 +426,10 @@ pub enum Request {
         len: u8,
         payload: [u8; MAX_PAYLOAD],
     },
-    /// The app has the inbox's oldest message.
-    Confirm(MsgId),
+    /// A paired phone has one of its messages and every one of its
+    /// before it, its bits of them cleared: its record's last confirmed
+    /// moves to it ([`write_confirm`]).
+    Confirm(Confirming),
     /// Set or clear the map point.
     MapPoint(bark_link::MapPoint),
     /// The phone's time and UTC offset.
@@ -436,12 +437,6 @@ pub enum Request {
     /// The page of the neighbour table from this slot, which the phone
     /// reads now.
     Neighbours(u8),
-    /// The Inbox the paired phone in `slot`, of record `record`, reads
-    /// now.
-    Inbox { slot: usize, record: usize },
-    /// What the guest in this link's slot reads from Guest now: the oldest
-    /// item after `after` for its tag.
-    Guest { slot: usize, tag: u8, after: u32 },
     /// Ask this neighbour for its status (spec "Neighbour status").
     Ask(NodeId),
     /// Ask who is in reach: a burst (spec "Heartbeat").
@@ -475,8 +470,10 @@ struct Peer {
     record: Option<usize>,
     /// The recipient tag it wrote (spec "Phone link", Public).
     tag: Option<u8>,
-    /// The number of the last item it took from Guest, as it wrote it.
-    after: u32,
+    /// A guest's place on this link: the last of its messages it
+    /// confirmed, 0 before the oldest the ring holds (spec "Public
+    /// nodes").
+    place: u32,
     /// A pairing runs on its link.
     pairing: bool,
     /// A pairing on its link would be refused, every record being in use
@@ -499,7 +496,7 @@ impl Peer {
         link: 0,
         record: None,
         tag: None,
-        after: 0,
+        place: 0,
         pairing: false,
         refuses: false,
         sending: false,
@@ -515,11 +512,6 @@ pub struct State {
     pub status: Status,
     /// When the first rotation ends, while it runs.
     pub boot_ends: Option<Instant>,
-    /// For each record, the item its phone's Inbox shows, the oldest of
-    /// its person's after the last confirmed: its number and the ID it
-    /// arrived with (`mailbox.rs`), which the node writes as the phone
-    /// reads it ([`Request::Inbox`]).
-    pub heads: [Option<(u32, MsgId)>; RECORDS],
     /// For each record, its person's items not yet confirmed, as Status
     /// says them to its phone.
     counts: [u8; RECORDS],
@@ -589,12 +581,12 @@ impl State {
     }
 }
 
-/// A value the node writes when a phone reads it, so that the link keeps
-/// no copy of what the core holds: a page of the neighbour table (spec
-/// "Phone link", Neighbours) or the message waiting for a guest (Public),
-/// with which request it answers, as the value the phone reads is set from
-/// it with no wait between ([`Request::Neighbours`], [`Request::Inbox`],
-/// [`Request::Guest`]).
+/// A value written as a phone reads it, so that the link keeps no copy of
+/// what the core or the ring holds: a page of the neighbour table, which
+/// the node writes (spec "Phone link", Neighbours; [`Request::Neighbours`]),
+/// or the phone's Inbox, which its link's task writes ([`inbox_read`]);
+/// with which it is, as the value the phone reads is set from it with no
+/// wait between.
 static READ: Mutex<CriticalSectionRawMutex, RefCell<(Option<Read>, ReadValue)>> =
     Mutex::new(RefCell::new((None, heapless::Vec::new())));
 
@@ -607,18 +599,14 @@ enum Read {
     Neighbours,
     /// The Inbox for the phone in this slot.
     Inbox(usize),
-    /// Guest for the phone in this slot.
-    Guest(usize),
 }
 const READ_LEN: usize = neighbours::MAX_LEN;
 const _: () = assert!(Message::MAX_LEN <= READ_LEN);
-const _: () = assert!(bark_link::GuestItem::MAX_LEN <= READ_LEN);
 
 /// The state both sides share.
 pub static LINK: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCell::new(State {
     status: Status::EMPTY,
     boot_ends: None,
-    heads: [None; RECORDS],
     counts: [0; RECORDS],
     given_back: GivenBacks::new(),
     numbers: [None; RECORDS],
@@ -700,16 +688,15 @@ const BATTERY_STEP_MV: u16 = (bark_proto::node::BATTERY_FULL_MV
     - bark_proto::BatteryLevels::DESIGN.low_mv)
     .div_ceil(100 - 20);
 
-/// The node's side: publish the status and, for each record, the
-/// oldest of its person's items its phone has not confirmed and their
-/// count (spec "Phone link", Receiving; "Mailbox"), after a step, and
+/// The node's side: publish the status and, for each record, the count
+/// of its person's items its phone has not confirmed (spec "Phone link",
+/// Receiving; "Mailbox"), after a step, and
 /// notify the phones of a change of the flags, the relays, the neighbours
 /// heard, a count, the address or the version it drains to install, or of
 /// the battery by a step (spec "Phone link", Status).
-pub fn publish(status: Status, heads: [Option<(u32, MsgId)>; RECORDS], counts: [u8; RECORDS]) {
+pub fn publish(status: Status, counts: [u8; RECORDS]) {
     let changed = LINK.lock(|l| {
         let mut l = l.borrow_mut();
-        l.heads = heads;
         l.counts = counts;
         l.status = status;
         let told = l.told;
@@ -764,19 +751,10 @@ pub fn public() -> bool {
 /// ([`READ`]), written by `write` for the request into its buffer.
 pub fn serve_read(write: impl FnOnce(&Request, &mut [u8; READ_LEN]) -> usize) {
     take_request(|_, r| match *r {
-        Request::Neighbours(_) | Request::Inbox { .. } | Request::Guest { .. } => {
+        Request::Neighbours(_) => {
             let mut b = [0; READ_LEN];
             let n = write(r, &mut b);
-            READ.lock(|v| {
-                let mut v = v.borrow_mut();
-                v.0 = Some(match *r {
-                    Request::Inbox { slot, .. } => Read::Inbox(slot),
-                    Request::Guest { slot, .. } => Read::Guest(slot),
-                    _ => Read::Neighbours,
-                });
-                v.1.clear();
-                let _ = v.1.extend_from_slice(&b[..n]);
-            });
+            set_read(Read::Neighbours, &b[..n]);
             Some(((), true))
         }
         _ => None,
@@ -989,7 +967,17 @@ fn clock_now() -> [u8; bark_link::NodeTime::LEN] {
     .encode()
 }
 
-/// What the node last wrote, if it was `read`.
+/// `value` as what the phone reads of `read` now ([`READ`]).
+fn set_read(read: Read, value: &[u8]) {
+    READ.lock(|v| {
+        let mut v = v.borrow_mut();
+        v.0 = Some(read);
+        v.1.clear();
+        let _ = v.1.extend_from_slice(value);
+    });
+}
+
+/// What was last written, if it was `read`.
 fn read_for(read: Read) -> heapless::Vec<u8, READ_LEN> {
     READ.lock(|v| {
         let v = v.borrow();
@@ -1005,15 +993,74 @@ fn neighbours_now() -> heapless::Vec<u8, { neighbours::MAX_LEN }> {
     read_for(Read::Neighbours)
 }
 
-/// The Inbox the phone in `slot` reads, as the node wrote it as the phone
-/// read: the paired phone's message, or a guest's item from the ring.
-fn inbox_now(slot: usize) -> heapless::Vec<u8, { bark_link::GuestItem::MAX_LEN }> {
-    let guest = LINK.lock(|l| l.borrow().guest(slot));
-    let read = match guest {
-        true => Read::Guest(slot),
-        false => Read::Inbox(slot),
+/// The Inbox the phone in `slot` reads, as its link's task wrote it as
+/// the phone read ([`inbox_read`]).
+fn inbox_now(slot: usize) -> heapless::Vec<u8, { Message::MAX_LEN }> {
+    heapless::Vec::from_slice(&read_for(Read::Inbox(slot))).expect("it fits")
+}
+
+/// Who reads an Inbox, and from where (spec "Receiving", "Public
+/// nodes"): a paired phone after the last its record says it confirmed, a
+/// guest after its place on its link.
+#[derive(Clone, Copy)]
+enum Reader {
+    Record(usize),
+    Guest { tag: u8, place: u32 },
+}
+
+impl Reader {
+    /// The one reading on `from`'s link; none for a guest without a tag,
+    /// which has no messages, and for a link that is neither.
+    fn of(from: From) -> Option<Reader> {
+        if let Some(i) = from.record {
+            return Some(Reader::Record(i));
+        }
+        LINK.lock(|l| {
+            let l = l.borrow();
+            let tag = l.phones[from.slot].tag.filter(|_| l.guest(from.slot))?;
+            Some(Reader::Guest {
+                tag,
+                place: l.phones[from.slot].place,
+            })
+        })
+    }
+
+    /// Its search for `id`, or with none for its first message, among its
+    /// messages after its place; none for a record without a tag.
+    fn search(self, id: Option<MsgId>) -> Option<Search> {
+        match self {
+            Reader::Record(i) => crate::mailbox::search_of(i, id),
+            Reader::Guest { tag, place } => Some(Search::new(tag, place, id)),
+        }
+    }
+}
+
+/// The Inbox `from` reads now: the oldest of its messages after its
+/// place, with the message ID it arrived with, empty when none (spec
+/// "Receiving"). A paired phone's is kept found, as its count is
+/// (`Mailbox::unread`); a guest's is looked for, a slot a step.
+async fn inbox_read(from: From) -> heapless::Vec<u8, { Message::MAX_LEN }> {
+    let mut item = [0u8; MAX_PAYLOAD];
+    let found = match Reader::of(from) {
+        Some(Reader::Record(i)) => crate::mailbox::unread(i, &mut item).map(|(_, id, l)| (id, l)),
+        Some(reader) => match reader.search(None) {
+            Some(s) => match crate::mailbox::find(s).await {
+                Some(n) => crate::mailbox::message(n, &mut item),
+                None => None,
+            },
+            None => None,
+        },
+        None => None,
     };
-    heapless::Vec::from_slice(&read_for(read)).expect("it fits")
+    let mut b = [0u8; Message::MAX_LEN];
+    let len = found.map_or(0, |(msg_id, len)| {
+        Message {
+            msg_id,
+            payload: &item[..len],
+        }
+        .encode(&mut b)
+    });
+    heapless::Vec::from_slice(&b[..len]).expect("it fits")
 }
 
 type Stack = trouble_host::Stack<'static, SoftdeviceController<'static>, DefaultPacketPool>;
@@ -1562,9 +1609,9 @@ fn identity(conn: &GattConnection<'_, '_, DefaultPacketPool>) -> (u8, [u8; 6]) {
 }
 
 /// The handles a guest may use on a public node: the values of Node,
-/// Status, Send, Inbox, Given back, Recipient and Guest, and the
-/// subscriptions to Status and Given back (spec "Phone link", Public).
-fn open_handles(link: &Link) -> [u16; 9] {
+/// Status, Send, Inbox, Given back and Recipient, and the subscriptions
+/// to Status and Given back (spec "Phone link", Public).
+fn open_handles(link: &Link) -> [u16; 8] {
     let cccd = |h: Option<u16>| h.expect("it notifies");
     [
         link.node.handle,
@@ -1575,7 +1622,6 @@ fn open_handles(link: &Link) -> [u16; 9] {
         link.given_back.handle,
         cccd(link.given_back.cccd_handle),
         link.recipient.handle,
-        link.guest.handle,
     ]
 }
 
@@ -1872,21 +1918,8 @@ impl Serving<'_, '_, '_> {
             ask(from, Request::Neighbours(start)).await;
         }
         if !continued && read_of(&incoming) == Some(link.inbox.handle) {
-            let (guest, tag, after) = LINK.lock(|l| {
-                let l = l.borrow();
-                (l.guest(slot), l.phones[slot].tag, l.phones[slot].after)
-            });
-            match (from.record, guest, tag) {
-                (Some(record), ..) => {
-                    ask(from, Request::Inbox { slot, record }).await;
-                }
-                (None, true, Some(tag)) => {
-                    ask(from, Request::Guest { slot, tag, after }).await;
-                }
-                // Without a tag a guest has no mail to read, and a link
-                // that is neither reads nothing.
-                _ => {}
-            }
+            let value = inbox_read(from).await;
+            set_read(Read::Inbox(slot), &value);
         }
         if !continued && !piece {
             refresh(slot, self.server, conn, self.update);
@@ -1981,8 +2014,6 @@ impl Serving<'_, '_, '_> {
             let (r, end) = write_recipient(from, w);
             after.close = end;
             r
-        } else if h == link.guest.handle {
-            write_guest(from, w)
         } else if h == link.public.handle {
             let r = write_public(from, w);
             if let (Ok(true), Some(i)) = (r, from.record) {
@@ -2459,17 +2490,41 @@ async fn write_send(
     }
 }
 
-/// Inbox, written: the paired phone has its oldest message. A guest
-/// confirms nothing, as its reading takes nothing from the ring.
+/// Inbox, written: the phone has the message with this ID and every one
+/// of its before it (spec "Receiving"). The ID is looked for among the
+/// phone's messages after its place, oldest first, a slot a step; found,
+/// a paired phone's bits of them are cleared and its record's last
+/// confirmed moves to it, and a guest's place on its link does, which
+/// clears no bit and changes no record (spec "Public nodes"). An ID not
+/// among them is answered 0x13 and changes nothing.
 async fn write_confirm(
     from: From,
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
 ) -> Result<(), AttErrorCode> {
-    let c = value(w, bark_link::Confirm::decode)?;
-    if LINK.lock(|l| l.borrow().guest(from.slot)) {
-        return Err(malformed(Malformed::Value));
-    }
-    match ask(from, Request::Confirm(c.0)).await {
+    let id = value(w, bark_link::Confirm::decode)?.0;
+    let reader = Reader::of(from);
+    let found = match reader.and_then(|r| r.search(Some(id))) {
+        Some(s) => crate::mailbox::find(s).await,
+        None => None,
+    };
+    let confirmed = match (reader, found) {
+        (Some(Reader::Record(i)), Some(n)) => match crate::mailbox::clear(i, n).await {
+            Some(c) => ask(from, Request::Confirm(c)).await,
+            None => false,
+        },
+        (Some(Reader::Guest { .. }), Some(n)) => {
+            LINK.lock(|l| l.borrow_mut().phones[from.slot].place = n);
+            true
+        }
+        _ => false,
+    };
+    log::info!(
+        "ble: confirm id={:08x} record={:?} item={:?}",
+        id.0,
+        from.record,
+        found.filter(|_| confirmed)
+    );
+    match confirmed {
         true => Ok(()),
         false => Err(malformed(Malformed::Value)),
     }
@@ -2553,14 +2608,6 @@ this node speaks {} and serves apps from {}: they do not serve each other, close
         r.name.as_bytes().len()
     );
     (Ok(()), false)
-}
-
-/// Guest, written: the number of the last item the guest took, after
-/// which its next read of Guest looks.
-fn write_guest(from: From, w: &WriteEvent<'_, '_, DefaultPacketPool>) -> Result<(), AttErrorCode> {
-    let after = value(w, bark_link::After::decode)?;
-    LINK.lock(|l| l.borrow_mut().phones[from.slot].after = after.0);
-    Ok(())
 }
 
 /// Public, written by a paired phone: 0 makes the node private, its

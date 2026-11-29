@@ -227,12 +227,7 @@ impl App for LinkApp<'_> {
                 log::info!("ble: scan");
                 Some((Request::Scan, true))
             }
-            Link::Send { .. }
-            | Link::Confirm(_)
-            | Link::Clock(_)
-            | Link::Neighbours(_)
-            | Link::Inbox { .. }
-            | Link::Guest { .. } => None,
+            Link::Send { .. } | Link::Confirm(_) | Link::Clock(_) | Link::Neighbours(_) => None,
         })
     }
 
@@ -329,13 +324,13 @@ impl App for LinkApp<'_> {
 impl LinkApp<'_> {
     /// Serve the phone's request waiting if the driver gets nothing of it,
     /// and answer it at once: the clock; a paired phone's confirmation,
-    /// which moves its record's last confirmed and clears its bit in the
-    /// ring's mark; and a message while the core takes none. Whether a
-    /// request waits, for the driver or, a read of what the core holds,
-    /// for the node's loop after the step (`ble::serve_read`).
+    /// its bits cleared, which moves its record's last confirmed, so that
+    /// the record keeps it and its count is published before the phone's
+    /// write is answered; and a message while the core takes none.
+    /// Whether a request waits, for the driver or, a read of what the core
+    /// holds, for the node's loop after the step (`ble::serve_read`).
     fn serve_own(&mut self, offer: bool) -> Option<Ready> {
         use crate::ble::Request as Link;
-        let heads = crate::ble::LINK.lock(|l| l.borrow().heads);
         let mut confirmed = None;
         let own = crate::ble::take_request(|from, r| match *r {
             Link::Send { .. } if !offer => {
@@ -343,23 +338,10 @@ impl LinkApp<'_> {
                 Some((false, false))
             }
             // A phone's inbox is the ring's: the core holds nothing for it.
-            Link::Confirm(id) => {
-                let ok = from
-                    .record
-                    .and_then(|i| heads[i].map(|h| (i, h)))
-                    .filter(|&(_, (_, h))| h == id)
-                    .and_then(|(i, (n, _))| {
-                        let moved = crate::mailbox::with(|m| m.confirm_read(i, n))?;
-                        moved.then_some(i)
-                    });
-                confirmed = ok;
-                log::info!(
-                    "ble: confirm id={:08x} record={:?} ok={}",
-                    id.0,
-                    from.record,
-                    ok.is_some()
-                );
-                Some((true, ok.is_some()))
+            Link::Confirm(c) => {
+                let moved = crate::mailbox::with(|m| m.confirm_read(c)).unwrap_or(false);
+                confirmed = from.record.filter(|_| moved);
+                Some((true, moved))
             }
             Link::Clock(c) => {
                 if crate::utc::phone(c.utc_s.into(), c.offset_min) {
@@ -372,9 +354,7 @@ impl LinkApp<'_> {
         let Some(ring) = own else {
             return crate::ble::LINK.lock(|l| match l.borrow().request {
                 None => None,
-                Some((_, Link::Neighbours(_) | Link::Inbox { .. } | Link::Guest { .. })) => {
-                    Some(Ready::Own)
-                }
+                Some((_, Link::Neighbours(_))) => Some(Ready::Own),
                 Some(_) => Some(Ready::Driver),
             });
         };
@@ -570,54 +550,15 @@ fn neighbours_page(
     encode(&header, &page[..len], b)
 }
 
-/// Publish `status` with each record's inbox: its person's oldest unread
-/// item in the ring and their count (spec "Phone link", Receiving).
+/// Publish `status` with the count of each record's person's unread
+/// items in the ring, at most 255 (spec "Phone link", Receiving, Status).
 fn publish_ring(status: Status) {
     use bark_link::phones::RECORDS;
-    let (heads, counts) = crate::mailbox::with(|m| {
-        let heads: [_; RECORDS] = core::array::from_fn(|i| m.unread_head(i));
-        let counts: [_; RECORDS] =
-            core::array::from_fn(|i| m.unread_count(i).min(u32::from(u8::MAX)) as u8);
-        (heads, counts)
+    let counts = crate::mailbox::with(|m| {
+        core::array::from_fn(|i| m.unread_count(i).min(u32::from(u8::MAX)) as u8)
     })
-    .unwrap_or(([None; RECORDS], [0; RECORDS]));
-    crate::ble::publish(Status { inbox: 0, ..status }, heads, counts);
-}
-
-/// The Inbox as the phone of record `record` reads it now, into `b`: its
-/// person's oldest unread item in the ring; its length.
-fn inbox_message(record: usize, b: &mut [u8]) -> usize {
-    let at: &mut [u8; bark_link::Message::MAX_LEN] = (&mut b[..bark_link::Message::MAX_LEN])
-        .try_into()
-        .expect("it fits");
-    let mut item = [0u8; MAX_PAYLOAD];
-    crate::mailbox::unread(record, &mut item).map_or(0, |(_, msg_id, len)| {
-        bark_link::Message {
-            msg_id,
-            payload: &item[..len],
-        }
-        .encode(at)
-    })
-}
-
-/// What a guest reads from Guest now, into `b`: the oldest item in the
-/// ring after `after` for its `tag` (spec "Phone link", Public); its
-/// length.
-fn guest_item(tag: u8, after: u32, b: &mut [u8]) -> usize {
-    let at: &mut [u8; bark_link::GuestItem::MAX_LEN] = (&mut b[..bark_link::GuestItem::MAX_LEN])
-        .try_into()
-        .expect("it fits");
-    let mut item = [0u8; MAX_PAYLOAD];
-    crate::mailbox::with(|m| m.for_tag(tag, after, &mut item))
-        .flatten()
-        .map_or(0, |(number, msg_id, len)| {
-            bark_link::GuestItem {
-                number,
-                msg_id,
-                payload: &item[..len],
-            }
-            .encode(at)
-        })
+    .unwrap_or([0; RECORDS]);
+    crate::ble::publish(Status { inbox: 0, ..status }, counts);
 }
 
 /// What the e-paper shows of `core` now (`display.rs`, `bark-screen`):
@@ -926,8 +867,6 @@ fn publish_status(core: &Role, now: Instant, battery_mv: u16, installing: Option
 fn serve_reads(core: &Role, now: Instant) {
     crate::ble::serve_read(|r, b| match *r {
         crate::ble::Request::Neighbours(from) => neighbours_page(core, now, from, b),
-        crate::ble::Request::Inbox { record, .. } => inbox_message(record, b),
-        crate::ble::Request::Guest { tag, after, .. } => guest_item(tag, after, b),
         _ => 0,
     });
 }
