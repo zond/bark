@@ -409,7 +409,7 @@ comes back as `AppEvent::Status { from, status }`, at most once an ask and never
 was lost. An ask or answer given up after its listen-before-talk checks is
 `Trace::StatusGivenUp { to, answer }`, so a log tells a give-up from a frame lost on the
 air. `AppCommand::Scan` asks who is in reach: the node begins a burst at once, unless
-one runs or it has no place, and the relays in reach answer it within 4 s (spec
+one runs, it has no place or it flushes to turn sleepy, and the relays in reach answer it within 4 s (spec
 "Heartbeat", "The neighbour map"); a burst its boot owes, as a relay's before its first
 heartbeat, goes then. The app sends it, for an empty write to Ask, when the person
 refreshes the map, before its asks, which the core holds until the burst has run.

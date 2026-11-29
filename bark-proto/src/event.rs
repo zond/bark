@@ -167,8 +167,8 @@ pub enum AppCommand<'a> {
         neighbour: NodeId,
     },
     /// Ask who is in reach: begin a burst, which the relays in reach
-    /// answer, unless one runs or the node has no place (spec "Heartbeat",
-    /// "The neighbour map").
+    /// answer, unless one runs, the node has no place or it flushes to
+    /// turn sleepy (spec "Heartbeat", "The neighbour map").
     Scan,
     /// Take no message from now, `true`, so that what the node holds
     /// drains before it reboots into a staged image; or take them again,

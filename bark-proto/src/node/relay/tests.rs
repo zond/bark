@@ -5136,6 +5136,23 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
     (r, id)
 }
 
+/// The app begins no burst while a relay flushes to turn sleepy, though
+/// the bucket would pay for one: the turn's choice of anchor could retune
+/// while its answers came (spec "Heartbeat").
+#[test]
+fn the_app_begins_no_burst_during_a_flush() {
+    let mut now = Instant::ZERO;
+    let (mut r, _) = leaving_with_mail(23, &mut now);
+    *r.radio.budget_mut() = crate::tables::budget::Budget::new();
+    let mut pending = Vec::new();
+    r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
+    assert!(r.leaving() && !r.bursting());
+    let until = now + Duration::from_secs(5);
+    let sent = drive_from(&mut r, &mut now, until, pending);
+    let hbs = heartbeats_in(&sent);
+    assert!(hbs.iter().all(|(_, _, hb)| !hb.ping), "{hbs:?}");
+}
+
 /// A hold on a relay that leaves to turn sleepy ends the leave at once
 /// (spec "Nodes"; roadmap D252): a relay forced so, it keeps the message
 /// it had not handed on, and its burst, which no longer says it leaves,

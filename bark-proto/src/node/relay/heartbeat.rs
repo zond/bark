@@ -383,12 +383,17 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// The app asks who is in reach: a burst at once, unless one runs or
-    /// the node has no place; one owed goes now
+    /// The app asks who is in reach: a burst at once, unless one runs, the
+    /// node has no place or it flushes to turn sleepy; one owed goes now
     /// (spec "Heartbeat", "The neighbour map").
     pub(super) fn scan(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         if self.burst_over_due(now) {
             self.burst_over(now, emit);
+        }
+        // The turn would choose an anchor and may retune while the
+        // burst's answers come to the home channel.
+        if self.leaving() {
+            return;
         }
         match self.radio.beacon.ping.burst {
             Burst::Going { .. } | Burst::Running { .. } => {}
