@@ -685,13 +685,15 @@ const BATTERY_STEP_MV: u16 = (bark_proto::node::BATTERY_FULL_MV
 
 /// The node's side: publish the status and, for each record, the count
 /// of its person's items its phone has not confirmed (spec "Phone link",
-/// Receiving; "Mailbox"), after a step, and
+/// Receiving; "Mailbox"), after a step, the last counts standing while
+/// none are given, and
 /// notify the phones of a change of the flags, the relays, the neighbours
 /// heard, a count, the address or the version it drains to install, or of
 /// the battery by a step (spec "Phone link", Status).
-pub fn publish(status: Status, counts: [u8; RECORDS]) {
+pub fn publish(status: Status, counts: Option<[u8; RECORDS]>) {
     let changed = LINK.lock(|l| {
         let mut l = l.borrow_mut();
+        let counts = counts.unwrap_or(l.counts);
         l.counts = counts;
         l.status = status;
         let told = l.told;
