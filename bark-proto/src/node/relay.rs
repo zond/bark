@@ -747,16 +747,18 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// Whether `job` waits while a burst's heartbeats go: between their
-    /// checks the node listens on its home channel (spec "Heartbeat"). An
-    /// owed reply goes at once as ever, and a hand-over that awaits its ACK
-    /// listens at home already and holds the heartbeats back until it ends.
+    /// Whether `job` waits while a burst's heartbeats go: the node sends
+    /// nothing else but ACKs and answers to asks, and between their checks
+    /// listens on its home channel (spec "Heartbeat"). A hand-over that
+    /// awaits its ACK listens at home already and holds the heartbeats back
+    /// until it ends.
     fn burst_holds(&self, job: Job) -> bool {
         self.burst_goes()
             && match job {
                 Job::Reply | Job::Heartbeat => false,
                 Job::HandOver => !self.awaiting_ack(),
-                Job::Sweep | Job::Update | Job::Status => true,
+                Job::Status => self.asks_under_way(),
+                Job::Sweep | Job::Update => true,
             }
     }
 

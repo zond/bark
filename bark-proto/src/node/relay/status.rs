@@ -86,6 +86,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
+    /// Whether the status frame under way asks: one begun before a burst
+    /// waits while its heartbeats go, where an answer does not
+    /// (spec "Heartbeat").
+    pub(super) fn asks_under_way(&self) -> bool {
+        matches!(self.radio.asking.current, Some((_, false, _)))
+    }
+
     /// When the status job is next ready, if a frame may be due.
     pub(super) fn status_ready_at(&self) -> Option<Instant> {
         let at = self.radio.asking.ready_at;

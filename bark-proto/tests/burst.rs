@@ -1068,3 +1068,44 @@ fn a_move_waits_for_the_burst() {
     let aid = h.nodes[a].core.id();
     assert_eq!(h.nodes[s].core.anchor().map(|x| x.id), Some(aid));
 }
+
+/// While its burst's heartbeats go, held up on a busy band, a node answers
+/// a neighbour's ask for its status at once, as it sends ACKs: only those
+/// go besides the burst (spec "Heartbeat", "Neighbour status").
+#[test]
+fn an_ask_is_answered_while_the_burst_goes() {
+    let (a, s) = (0, 1);
+    let mut h = Harness::powered(vec![
+        (Relay::new(config(0.0, Some(4)), 39), true),
+        (Relay::new(config(30.0, Some(7)), 40), true),
+    ]);
+    h.link(a, s);
+    h.run_until(at(400), |_| false);
+    // Busy where the burst begins: each of those heartbeats waits its
+    // checks out, and the burst goes for seconds.
+    for c in [8, 9, 10, 11, 12] {
+        h.jam(s, ch(c));
+    }
+    let t0 = h.now;
+    h.command(s, AppCommand::Scan);
+    h.run_until(t0 + Duration::from_millis(300), |_| false);
+    let sid = h.nodes[s].core.id();
+    h.command(a, AppCommand::Ask { neighbour: sid });
+    h.run_until(t0 + secs(20), |_| false);
+    let last = heartbeats(&h, s, t0)
+        .into_iter()
+        .rfind(|b| b.ping)
+        .expect("a burst")
+        .at;
+    let told = h.nodes[s]
+        .sent
+        .iter()
+        .find(|(t, f)| *t >= t0 && matches!(Packet::decode(f.payload()), Ok(Packet::Status(_))))
+        .expect("it answers")
+        .0;
+    assert!(told < last, "told {told:?}, last ping {last:?}");
+    let asked = h.nodes[a].app.iter().any(|(t, e)| {
+        *t >= t0 && matches!(e, bark_proto::AppEvent::Status { from, .. } if *from == sid)
+    });
+    assert!(asked);
+}
