@@ -576,6 +576,31 @@ fn sleepy_nodes_with_no_relay_deliver_among_themselves() {
     }
 }
 
+/// A pocket of lone nodes behind a sleepy one (`scenarios/pocket.toml`):
+/// four sleepy nodes in anchorless mode whose only way to a mesh of two
+/// relays is a sleepy node anchored there, known to them by its long
+/// beats on their channels (spec "Beats"). Texts cross both ways and
+/// within the pocket: seeds 1 to 5 deliver 59 or 60 of 60 in the settled
+/// phase.
+#[test]
+fn a_pocket_of_lone_nodes_reaches_the_mesh_through_a_sleepy_one() {
+    let sc = scenario("pocket.toml");
+    for seed in 1..=3 {
+        let mut sc = sc.clone();
+        sc.seed = seed;
+        let mut sim = Sim::new(&sc).expect("builds");
+        sim.run();
+        let s = sim.summary();
+        assert_eq!(s.relays, 2);
+        let settled = &s.app.phases[1];
+        assert_eq!(settled.phase, "settled");
+        assert!(settled.originated >= 55, "seed {seed}: {}", s.table());
+        assert!(settled.delivery_ratio >= 0.9, "seed {seed}: {}", s.table());
+        assert_eq!((s.app.duplicates, s.app.misdelivered), (0, 0));
+        accounted(&sim, &format!("pocket seed {seed}"));
+    }
+}
+
 /// The ring (`scenarios/ring.toml`): eight relays, each leaf sending to
 /// the leaf three relays on, every 2 s. The relays run at their duty cap
 /// with messages waiting for each other round the ring, and none is

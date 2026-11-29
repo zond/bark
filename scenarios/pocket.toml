@@ -1,0 +1,118 @@
+# A pocket of lone nodes behind a sleepy one (spec "Beats", To neighbours
+# in anchorless mode; "Sleepy nodes alone"; docs/spec-size-2026-11-29.md,
+# candidate 4): four sleepy nodes that hear no relay, and so work in
+# anchorless mode, and one sleepy node M between them and a mesh of two
+# relays. M hears relay R2, which is its anchor, and the pocket; the
+# pocket hears M and itself.
+#
+#   L ... R1 --- R2 ... M ~~~ P1 ~~~ P2
+#                         ~~~ P3 ~~~ P4
+#
+# M's long beats on the pocket's channels are the pocket's only sign of a
+# way out. Texts go from the pocket to L, a sleepy node at R1, and back.
+
+name = "pocket"
+seed = 1
+duration_s = 7200.0
+# The pocket turns anchorless after two rotations, 390 s, and then needs a
+# rotation of anchorless beats, 600 s, to know its neighbours.
+settle_s = 1200.0
+
+[origin]
+lat = 50.45
+lon = 30.52
+
+[links]
+model = "table"
+table = [
+  { a = "R1", b = "R2", dbm = -95.0 },
+  { a = "L", b = "R1", dbm = -95.0 },
+  { a = "M", b = "R2", dbm = -100.0 },
+  { a = "M", b = "P1", dbm = -100.0 },
+  { a = "M", b = "P3", dbm = -100.0 },
+  { a = "P1", b = "P2", dbm = -95.0 },
+  { a = "P1", b = "P3", dbm = -95.0 },
+  { a = "P3", b = "P4", dbm = -95.0 },
+  { a = "P2", b = "P4", dbm = -95.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "R1"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "R2"
+role = "relay"
+x = 600.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "L"
+role = "leaf"
+x = -300.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "M"
+role = "leaf"
+x = 1200.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "P1"
+role = "leaf"
+x = 1800.0
+y = 150.0
+
+[[nodes]]
+place = "point"
+name = "P2"
+role = "leaf"
+x = 2300.0
+y = 150.0
+
+[[nodes]]
+place = "point"
+name = "P3"
+role = "leaf"
+x = 1800.0
+y = -150.0
+
+[[nodes]]
+place = "point"
+name = "P4"
+role = "leaf"
+x = 2300.0
+y = -150.0
+
+# A text of the app's, sealed: about 100 bytes.
+[[traffic]]
+kind = "periodic"
+from = "P2"
+to = "L"
+interval_s = 300.0
+start_s = 1200.0
+payload_bytes = 100
+
+[[traffic]]
+kind = "periodic"
+from = "L"
+to = "P4"
+interval_s = 300.0
+start_s = 1350.0
+payload_bytes = 100
+
+[[traffic]]
+kind = "periodic"
+from = "P1"
+to = "P4"
+interval_s = 300.0
+start_s = 1275.0
+payload_bytes = 100
