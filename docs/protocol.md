@@ -230,21 +230,13 @@ D88): retune 0.39 ms, four symbol periods 1.02 ms, read 0.05 ms, retune
 home 0.39 ms.
 
 A reading is taken only when the modem reports no preamble detected and no
-packet in progress. On its home channel a node counts only what would stay
-behind if it moved (roadmap D55):
-
-- A home reading taken while DATA addressed to the node, the ACK of one of
-  its own hand-overs, a piece of the image it gathers
-  ([updates over the mesh](#updates-over-the-mesh)), or its own
-  transmission was on the air is set aside. Every other home reading
-  counts as on any channel.
-- A home reading is held until the next, 13 s later, when it is known
-  whether it fell in the node's own packet (roadmap D24).
-- The radio keeps receiving while the node is given its home reading
-  (`core-interface.md`, Radio, rules 7 and 8), and the reading is judged by
-  when it is given: inside a packet addressed to the node, discarded;
-  inside any other, counted. A packet for the node that fails its CRC
-  counts.
+packet in progress. A home reading is judged by when it is given, the
+radio receiving meanwhile (`core-interface.md`, Radio, rules 7 and 8): it
+is set aside if DATA addressed to the node, the ACK of one of its own
+hand-overs, a piece of the image it gathers
+([updates over the mesh](#updates-over-the-mesh)), or its own
+transmission was on the air then. Every other counts as on any channel, a
+packet for the node that fails its CRC among them (roadmap D24, D55).
 
 ### Channel at boot
 
@@ -258,10 +250,6 @@ is two, 390 s (roadmap D51, D73).
 | from boot | it sweeps, takes and forwards traffic, and a relay heartbeats ([heartbeat](#heartbeat)) |
 | end of the first rotation, without a stored home | move to `argmin busy[c]` unless home is within 0.01 of it; channels within 0.01 of the lowest tie, and the choice among them is random |
 | a sleepy node | listens: its first rotation ends when it takes an anchor ([relay choice](#relay-choice)); with none by the end of two rotations it is in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) |
-
-In its first rotation a node owns no position but its own
-([owner](#owner)), and takes no message from its application while it
-knows no relay ([receiving DATA](#receiving-data)).
 
 ### Channel moves
 
@@ -1607,19 +1595,14 @@ over the 13 channels, 600 / 13 = 46.2 s; mean interval 34.6 s, 26 s of
 airtime an hour.
 
 For the delivery TTL, 600 s, after it enters anchorless mode a node takes no
-message from its application ([receiving DATA](#receiving-data)): in 13
-beats of at most a period each, every neighbour in anchorless mode has
-beaten once on the node's home channel, and until then a search from here
-would find few of them (roadmap D244).
+message from its application ([receiving DATA](#receiving-data)): the 13
+beats in which every neighbour in anchorless mode beats once on the node's
+home channel (roadmap D244).
 
-Nodes in anchorless mode route among themselves and are a next hop like
-any other ([next hop](#next-hop)), each DATA to one with the long
-preamble. A relay that hears an anchorless beat answers it
-([heartbeat](#heartbeat)).
-
-At the first relay it hears the node anchors as any sleepy node does and
-leaves anchorless mode. Its neighbours then keep it as a last resort
-([beats](#beats)).
+A node in anchorless mode is a next hop like any other
+([next hop](#next-hop)), and a relay that hears an anchorless beat answers
+it ([heartbeat](#heartbeat)). At the first relay it hears the node anchors
+as any sleepy node does and leaves anchorless mode.
 
 ## Capacity and sizing
 
@@ -1638,9 +1621,6 @@ radius and the hop count each uncertain by 2×.
 | **design rate** | ≈23 texts a user a day at 300 000 users; with a share f of messages fetched from a [mailbox](phone-link.md#mailbox), 23 / (1 + f) |
 | a text in a 100-byte payload | 39 to 52 bytes: the app's encryption and header take 48 to 61 ([the payload](phone-link.md#the-payload)) |
 | sleepy nodes' beats | 230 ms an hour each ([beats](#beats)); over a domain's 20 000, 10 % of one channel's time over the 13 |
-
-The per-relay 10% cap ([duty cycle cap](#duty-cycle-cap)) binds first in
-the city centre.
 
 ## Updates over the mesh
 
