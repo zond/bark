@@ -632,9 +632,9 @@ its card and its address change nothing. Payloads are not padded.
   was last; included until the contact has answered a message that carried
   it and whenever it changes.
 - The app makes no message by itself: a reaction is sent by the person's
-  choice, and a text the node took is sent again only when the person says
-  so (roadmap D126). A message given back busy or for no neighbour was not
-  taken, and the app offers it again ([sending](#sending)).
+  choice, and a text the node's first hop took is sent again only when the
+  person says so (roadmap D126). One given back busy or for no neighbour
+  never left the node, and the app offers it again ([sending](#sending)).
 - A reaction names the text by its first part's `sent`; the newest by its
   message's `sent` stands. A reader drops a message whose reaction is no
   character, more than one, or longer than the bound (roadmap D185, D187).

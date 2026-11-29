@@ -145,16 +145,17 @@ noise floor.
 
 ### Duty-cycled receive and the long preamble
 
-Every frame has the shortest preamble except those to a node receiving
-duty-cycled: a sleepy node outside its windows
-([sleepy nodes](#sleepy-nodes)); without an anchor, always
+Every frame has the shortest preamble except those for a node that may be
+receiving duty-cycled: a sleepy node outside its windows
+([sleepy nodes](#sleepy-nodes)), and in anchorless mode at any time
 ([sleepy nodes alone](#sleepy-nodes-alone)). The long preamble goes only
 on:
 
 - DATA and status frames ([neighbour status](#neighbour-status)) to a
-  sleepy node outside its window, and to a node in anchorless mode at any
-  time;
-- the beats of a node in anchorless mode, and a relay's answers to them;
+  sleepy neighbour, with an anchor or in anchorless mode, but a delivery
+  to a node in its window ([delivery](#delivery));
+- the beats of a node in anchorless mode, but a burst's, and a relay's
+  answers to them;
 - a sleepy node's beats to its neighbours in anchorless mode;
 - a return that a node in anchorless mode sends to a parent no longer in
   its table ([return to parent](#return-to-parent)).
@@ -551,7 +552,7 @@ sleepy bit is alone ([heard table](#heard-table)).
 
 ### Neighbour status
 
-A node asks a neighbour for its status when its app asks
+A node asks a neighbour for its status only when its app asks
 ([the neighbour map](phone-link.md#the-neighbour-map)). The **ask** names the node
 asked and the node asking. The **answer** ([packet formats](#packet-formats)):
 
@@ -603,7 +604,8 @@ Sending to an area: open item O7.
 The app hands a node a message only when the node says it will take one
 ([receiving DATA](#receiving-data)). Afterwards it hears of the message
 only if the node gives it back, with why ([sending](phone-link.md#sending), Given
-back; roadmap D244):
+back; roadmap D244); the network acknowledges each hop and nothing end to
+end:
 
 | why | |
 |---|---|
@@ -884,7 +886,10 @@ The addressed node delivers the message to its application. Any other
 owner queues it for the addressed node ([delivery queue](#delivery-queue))
 and sends it when the node listens ([delivery](#delivery)), whether or not
 it hears the node now; a later copy of a delivered message is only ACKed
-([receiving DATA](#receiving-data), case 1).
+([receiving DATA](#receiving-data), case 1). A message already queued here
+to send on, whose destination this node comes to own, is queued or
+delivered the same way, and is dropped if the delivery queue, or for its
+own application the inbox, is full: it is too late to refuse it.
 
 #### Next hop
 
@@ -1142,15 +1147,15 @@ Given back; roadmap D244): no neighbour if no node ever took it or
 answered it seen, else no way. After a no way it keeps the record, and
 answers any copy that comes later as one that has arrived
 ([receiving DATA](#receiving-data), case 1); a message of its application
-whose ID it has a record of it gives back at once, no way. Given back
+whose ID it has a record of, or has delivered, it gives back at once, no
+way. Given back
 busy or for no neighbour, a message leaves no record, and offered again
 is new. A sleepy node with an anchor
 gives its own message back, no way, when it is returned to it, whatever
 other neighbours it hears.
 
 A return whose hand-over fails is routed again as any message, and is
-dropped once the failure leaves its parent demoted or out of the table
-([hand-over](#hand-over) step 6).
+dropped once the failure leaves its parent demoted or out of the table.
 
 #### Hop count
 
@@ -1483,8 +1488,9 @@ to it or to a position it may own; [next hop](#next-hop)), waits in the
 queue for that neighbour, by the same rules of age and place. Once its
 heartbeat comes without the flag, or its entry is gone, the message goes
 into the send queue as a forward received with its count, and is routed as
-any. Where the queue has no place, it goes round as any refused message
-(roadmap D186).
+any. Where the queue has no place, and at a node that is sleepy or
+leaving to turn sleepy, which holds none, it goes round as any refused
+message (roadmap D186).
 
 **Delivered IDs.** The owner remembers 41 delivered message IDs
 ([packet formats](#packet-formats)) and ACKs a repeat without delivering
@@ -1642,7 +1648,7 @@ its bytes, in **blocks** (`bark-image`, `pieces.rs`). The header:
 | 12–15 | the image's length in bytes, little-endian |
 | 16–47 | SHA-256 of the image (FIPS 180-4) |
 | 48–79 | SHA-256 of the entries of its block table over the mesh, those of blocks 1 on (below; `bark-image/src/pieces.rs`, `table_hash`) |
-| 80–209 | two signatures of 65 bytes: a byte naming the key, 1 to 255, then an Ed25519 signature (RFC 8032) of bytes 0–79; all zero if empty |
+| 80–209 | two slots of 65 bytes: a byte naming the key, 1 to 255, then an Ed25519 signature (RFC 8032) of bytes 0–79; a slot whose first byte is 0 is empty |
 | 210–255 | zero |
 
 The blocks:
@@ -2015,8 +2021,10 @@ The payload is at most 255 − 31 = 224 bytes.
 
 ### Positions on the wire
 
-A position is WGS-84 latitude and longitude in fixed point, 25 + 26 bits
-and 5 spare in 7 bytes; one count is 180° / 2²⁵ ≈ 0.6 m.
+A position is WGS-84 latitude and longitude in fixed point, 7 bytes
+big-endian: the latitude in the top 25 bits, the longitude in the next 26,
+each a two's-complement count, and the low 5 bits zero, ignored by a
+reader. One count is 180° / 2²⁵ ≈ 0.6 m.
 
 **Local plane.** Each node converts every position it handles into metres
 on a flat plane centred on itself: `Δy = Δlat · R`,
@@ -2027,7 +2035,8 @@ on a flat plane centred on itself: `Δy = Δlat · R`,
 the low 16 bits of its latitude count, then the low 16 bits of its
 longitude count, big-endian. A receiver rebuilds the full position as the
 one candidate within half a period of its own on each axis, a sleepy
-node's anchor's while it has one ([beats](#beats)). The period is 65 536
+node's anchor's while it has one ([beats](#beats)), each axis wrapping as
+its field does. The period is 65 536
 counts: 39 km of latitude, 39 km × cos(latitude) of longitude (25 km at
 50° N). DATA `dst_pos` is the full 7 bytes (roadmap D14).
 
@@ -2061,6 +2070,9 @@ those of the bring-up order, `roadmap.md` Phase 2.
 - EN 300 220-2 for polite-access (listen-before-talk) shapes (not required
   in this band).
 - Semtech SX1261/2 datasheet: LoRa sensitivity table, CAD, RSSI, SF5/SF6.
+- Bluetooth Core Specification 5.0 (Bluetooth SIG, 2016): the timeouts of
+  an ATT transaction and of pairing (Vol 3 Part F, Part H), which bound
+  the wait before an install.
 - FIPS 180-4, Secure Hash Standard: SHA-256, an image's hash and name.
 - RFC 8032, "Edwards-Curve Digital Signature Algorithm (EdDSA)":
   Ed25519, an image's signature.

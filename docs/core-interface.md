@@ -193,7 +193,7 @@ message offered again is new to it. After a no way it keeps the record, marked a
 that a copy of the message still searching ends there (spec "Return to parent"); the same
 ID offered again is given back at once, no way, with nothing sent. A message given back
 for no way goes again only as a new message with another ID, as the relays that searched
-for it keep their records too (spec "Sending", Given back).
+for it keep their records too (spec "Message records").
 
 Tags across a reboot. The records kept across a reboot into a new image (`remembered`)
 carry the tag, so a give-back after the reboot still names it; whether the tag names the

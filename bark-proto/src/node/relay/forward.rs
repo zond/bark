@@ -1135,8 +1135,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             copy: record.is_some_and(|r| !repeat && !r.arrived()),
             returned,
             owner: owner && matches!(case, Case::New | Case::Search),
-            // Count 0: a sleepy node's own message (spec "Packet sender",
-            // "Hop count").
+            // Count 0: a sleepy node's own message (spec "Hop count").
             fresh: d.hops == 0,
         }
     }
@@ -1768,8 +1767,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// may come back (spec "Message records").
     ///
     /// The application sends count 0 and this node sends 1: count 0 on the
-    /// air means a sleepy node handing over its own (spec "Hop count",
-    /// "Packet sender").
+    /// air means a sleepy node handing over its own (spec "Hop count").
     pub(super) fn originate(
         &mut self,
         (dst_pos, dst_id): (Position, NodeId),

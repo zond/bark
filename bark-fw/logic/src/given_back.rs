@@ -59,8 +59,7 @@ impl Sender {
 /// carried across a reboot, is offered again after it was given back for
 /// `why`: busy or with no neighbour once the node takes one, but not one
 /// whose search found no way, which the relays that searched would take
-/// for one they have had (spec "Mailbox", The answer; "Sending", Given
-/// back).
+/// for one they have had (spec "Mailbox", The answer; "Message records").
 pub const fn goes_again(why: Why) -> bool {
     !matches!(why, Why::NoWay)
 }

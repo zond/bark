@@ -30,7 +30,7 @@ pub const ACK_TIMEOUT: Duration = Duration::from_millis(100);
 pub const HOP_ATTEMPTS: u8 = 3;
 
 /// Failed hand-overs in a row, with no answer between, that demote a
-/// neighbour (spec "Neighbour table", "Hand-over" step 6). Three, not two:
+/// neighbour (spec "Neighbour table"). Three, not two:
 /// the third offer comes 4.74 s after the first failure, after the 2.41 s
 /// in which a receiver silent for want of reply budget refills it
 /// (`budget::RETRY_REPLIES`).

@@ -61,7 +61,18 @@ own commit, so that the move can be checked as a move.
    (step 8).
 5. `docs/usb.md` is written from the README's sections. Done 2026-11-29, each fact checked
    against the code; the README's "Log" refers to it.
-6. Each thing once: the repetitions and the arguing go, section by section.
+6. Each thing once: the repetitions and the arguing go, section by section. Done
+   2026-11-30 for the two files of the specification, from an agent's lists of every
+   rule stated twice and every sentence that argued: the radio's file went from 2 310
+   lines to about 2 080. A second adversarial review of the cuts found four rules
+   lost and two statements false, all mended: a queued message whose destination
+   its holder comes to own, with the queue full; the position's bit layout, which
+   only `core-interface.md` had held; that a node leaving to turn sleepy holds no
+   message for a leaving refuser; that a status is asked only when the app asks;
+   that every DATA and status frame to a sleepy neighbour goes long, but a delivery
+   in its window; and that a message given back busy never left the node. The
+   READMEs' own repeats, about 400 lines, are left to the phases that reorganise
+   them (the firmware's, phase 5; the app's, phase 8).
 7. The three faults mended; the words with two senses given one. The faults, done
    2026-11-29: a sleepy node's days on a cell are given once, in `node.md`, from the
    measured 767 mAh; a return to a parent no longer in the table is sent, on the

@@ -267,7 +267,7 @@ pub struct CoreCounts {
     pub failed_taken: u64,
     /// Of the failed, those after which the message moved on to its next
     /// candidate, or a return was dropped, instead of waiting for the
-    /// neighbour's ban (spec "Hand-over" step 6).
+    /// neighbour's ban (spec "Next hop").
     pub moved_on: u64,
     /// Of those, whose receiver had the message: a copy left searching
     /// on its own, the split the storm is made of.
@@ -1531,7 +1531,7 @@ impl Pressure {
 }
 
 /// What holding a message on a neighbour after a failed hand-over does
-/// (spec "Hand-over" step 6). A hold starts at a node's first failed
+/// (spec "Hand-over", "Next hop"). A hold starts at a node's first failed
 /// hand-over of a message to a neighbour and ends when a hand-over to it
 /// is taken, the message moves on at its last failure, it refuses or
 /// answers seen, or the message is dropped.
