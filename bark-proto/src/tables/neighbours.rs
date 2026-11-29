@@ -274,7 +274,8 @@ pub enum Heard {
     Added(usize),
     /// A new neighbour took the slot of this one.
     Replaced(usize, Neighbour),
-    /// The table is full of live, working neighbours; the newcomer was not added.
+    /// The newcomer was not added: the table is full of live, working
+    /// neighbours, or it is a sleepy node's burst.
     Rejected,
 }
 
@@ -521,7 +522,8 @@ impl Neighbours {
 
     /// A heartbeat from `hb.id` at `position` was heard at `now` with
     /// packet RSSI `rssi`. Refreshes its entry, or adds it; a sleepy node
-    /// with an anchor only into a free slot (spec "Neighbour table").
+    /// with an anchor only into a free slot, and a sleepy node's burst not
+    /// at all (spec "Neighbour table").
     pub fn heard(
         &mut self,
         hb: &Heartbeat,
@@ -563,6 +565,11 @@ impl Neighbours {
                 n.rssi = average(n.rssi, rssi);
             }
             return Heard::Refreshed(i);
+        }
+        if hb.sleepy && hb.ping {
+            // It looks for neighbours and is no way on: as it chooses an
+            // anchor, every relay in reach would keep it.
+            return Heard::Rejected;
         }
         let new = Neighbour {
             id: hb.id,
@@ -1338,6 +1345,31 @@ mod tests {
             hear_anchorless(&mut t, 202, -80, at(300)),
             Heard::Replaced(..)
         ));
+    }
+
+    /// A sleepy node's burst adds no entry, with an anchor or without,
+    /// into a free slot or not; it refreshes the entry there is. A relay's
+    /// adds one as any heartbeat (spec "Neighbour table").
+    #[test]
+    fn a_sleepy_node_s_burst_adds_no_entry() {
+        let mut t = Neighbours::new(params());
+        let ping = |t: &mut Neighbours, i: i32, sleepy: bool, anchorless: bool, s: u64| {
+            let (hb, p) = hb(i, 0);
+            let hb = Heartbeat {
+                sleepy,
+                anchorless,
+                ping: true,
+                ..hb
+            };
+            t.heard(&hb, p, -80, &plane(), at(s))
+        };
+        assert_eq!(ping(&mut t, 0, true, false, 0), Heard::Rejected);
+        assert_eq!(ping(&mut t, 1, true, true, 0), Heard::Rejected);
+        assert!(t.is_empty());
+        assert_eq!(ping(&mut t, 2, false, false, 0), Heard::Added(0));
+        hear_sleepy(&mut t, 0, -80, at(10));
+        assert_eq!(ping(&mut t, 0, true, false, 500), Heard::Refreshed(1));
+        assert_eq!(t.get(id(0)).unwrap().last_heard, at(500));
     }
 
     /// A relay answers an anchorless neighbour's beat at once and a fade

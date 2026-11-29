@@ -922,3 +922,31 @@ fn sixty_four_relays_answer_a_burst() {
         .count();
     assert_eq!(late, 0);
 }
+
+/// A sleepy node's burst adds it to no relay's neighbour table or heard
+/// table: the relays in reach that did not know it answer and keep nothing
+/// of it, so none becomes its holder; its anchor, which knows it, has its
+/// entries refreshed, the heard table's by the last heartbeat, on the
+/// node's home, a beat (spec "Neighbour table", "Beats").
+#[test]
+fn a_sleepy_node_s_burst_adds_it_nowhere() {
+    let (a, b, c, s) = (0, 1, 2, 3);
+    let mut h = anchored(67);
+    let sid = h.nodes[s].core.id();
+    let heard_at =
+        |h: &Harness<Relay>, r: usize| h.nodes[r].core.heard_nodes().get(sid).map(|n| n.last_heard);
+    let before = heard_at(&h, a).expect("its holder hears it beat");
+    let t0 = h.now;
+    h.command(s, AppCommand::Scan);
+    h.run_until(t0 + bound(), |_| false);
+    let ids = [a, b, c].map(|r| h.nodes[r].core.id());
+    assert!(ids.iter().all(|&id| knows(&h, s, id)), "all answered");
+    for r in [b, c] {
+        assert_eq!(traced(&h, r, t0, Trace::Answer), 1, "relay {r}");
+        assert!(!knows(&h, r, sid), "relay {r}");
+        assert!(heard_at(&h, r).is_none(), "relay {r}");
+    }
+    let entry = h.nodes[a].core.neighbours().find(|n| n.id == sid).unwrap();
+    assert!(entry.last_heard > t0);
+    assert!(heard_at(&h, a).unwrap() > before.max(t0));
+}
