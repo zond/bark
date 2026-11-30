@@ -18,13 +18,20 @@ pub fn usb() -> bool {
     embassy_nrf::pac::POWER.usbregstatus().read().vbusdetect()
 }
 
-/// The power the node reports to its core: USB's, or for bench work,
-/// built with `BARK_ON_BATTERY=1`, battery whatever USB says, so that a
-/// node on the bench's USB runs sleepy and logs (`scripts/measure.md`
-/// step 5).
+/// Built with `BARK_ON_BATTERY=1` for bench work: the node reports battery
+/// whatever USB says, so that a node on the bench's USB runs sleepy and
+/// logs (`scripts/measure.md` step 5).
+#[cfg(not(feature = "console"))]
+pub const ON_BATTERY: bool = match option_env!("BARK_ON_BATTERY") {
+    Some(v) => matches!(v.as_bytes(), b"1"),
+    None => false,
+};
+
+/// The power the node reports to its core: USB's, or battery for
+/// [`ON_BATTERY`].
 #[cfg(not(feature = "console"))]
 pub fn reported() -> bool {
-    usb() && option_env!("BARK_ON_BATTERY") != Some("1")
+    usb() && !ON_BATTERY
 }
 
 /// Raised at every USB power event for the LED; the node's loop has its
