@@ -15,9 +15,8 @@
 //! the sweep is judged against all channels' readings together, so that
 //! a channel louder than the others counts as busy and is not chosen.
 //! Nothing is judged against a floor nobody measured: a check of a
-//! channel with no reading of its own is busy only by a preamble and
-//! gives that channel its first reading, and a node's first sweep reading
-//! is not busy. Where a channel's floor is read without a check, a
+//! channel with no reading of its own is busy only by a preamble, and a
+//! node's first sweep reading is not busy. Where a channel's floor is read without a check, a
 //! channel with no readings takes that of all channels.
 //!
 //! A channel's floor is the median of its readings, so traffic moves it
@@ -275,10 +274,10 @@ impl BusyEstimator {
 
     /// A listen-before-talk check of `c` at `now`: whether it is busy,
     /// given whether its detection saw a preamble and the RSSI it read.
-    /// A reading is taken only where no preamble was seen. It is the first
-    /// of a channel with none of its own; of another channel it joins the
+    /// A channel with no reading of its own is busy only by a preamble:
+    /// there is no floor to judge a level against. The reading joins the
     /// floor only if `keeps`, at a node that keeps its floors by its checks
-    /// as it does not sweep.
+    /// as it does not sweep, and only where no preamble was seen.
     pub fn check(
         &mut self,
         c: Channel,
@@ -292,7 +291,7 @@ impl BusyEstimator {
         }
         self.age(now);
         let threshold = self.threshold_dbm(c);
-        if keeps || threshold.is_none() {
+        if keeps {
             self.noise[c.index() as usize].add(dbm);
         }
         threshold.is_some_and(|t| dbm > t)
@@ -488,10 +487,9 @@ mod tests {
     }
 
     /// A check of a channel with no reading of its own is clear but for a
-    /// preamble, and a clear one gives the channel its first reading, at a
-    /// node that sweeps too; of a channel read before, it is judged
-    /// against that channel's floor, and only a node that keeps its floors
-    /// by its checks adds the reading (spec "Busy estimate").
+    /// preamble; of a channel read before, it is judged against that
+    /// channel's floor. Only a node that keeps its floors by its checks
+    /// adds a check's reading (spec "Busy estimate").
     #[test]
     fn a_first_check_is_clear_but_for_a_preamble() {
         let mut b = BusyEstimator::from_config(&Config::default());
@@ -501,9 +499,14 @@ mod tests {
             assert!(b.check(c, -60, true, keeps, secs(0)));
             assert_eq!(b.threshold_dbm(c), None, "keeps {keeps}");
         }
-        // Far above the nominal floor, with no preamble: clear, and the
-        // channel's first reading.
+        // Far above the nominal floor, with no preamble: clear, at a node
+        // that sweeps with no reading taken, as often as it checks.
         assert!(!b.check(c, -92, false, false, secs(1)));
+        assert!(!b.check(c, -60, false, false, secs(1)));
+        assert_eq!(b.threshold_dbm(c), None);
+        // The sweep's reading, or the check of a node that keeps its
+        // floors by its checks, is the channel's first.
+        assert!(!b.check(c, -92, false, true, secs(1)));
         assert_eq!(b.noise_floor_dbm(c), -92);
         assert_eq!(b.threshold_dbm(c), Some(-86));
         // Then judged against it; a node that sweeps adds no reading.
@@ -531,10 +534,10 @@ mod tests {
         assert_eq!(b.fraction(ch(1)), 0);
         b.sample(ch(2), -85, secs(2));
         assert_eq!(b.fraction(ch(2)), ONE);
-        // A first check before it counts as a reading: the sweep's first is
-        // then judged.
+        // A check that kept its reading before it counts: the sweep's
+        // first is then judged.
         let mut checked = BusyEstimator::from_config(&Config::default());
-        assert!(!checked.check(ch(3), -100, false, false, secs(0)));
+        assert!(!checked.check(ch(3), -100, false, true, secs(0)));
         checked.sample(ch(0), -92, secs(1));
         assert_eq!(checked.fraction(ch(0)), ONE);
     }

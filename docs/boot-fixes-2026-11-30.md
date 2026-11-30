@@ -30,22 +30,19 @@ relay's first rotation, above the 0.01 by which a channel is chosen.
 
 | | as it is | as it will be |
 |---|---|---|
-| a check of a channel the node has no reading of | judged against the floor of all channels, or −118 dBm, + 6 dB | busy only if the detection saw a preamble; its reading is the channel's first, at a node that sweeps too |
+| a check of a channel the node has no reading of | judged against the floor of all channels, or −118 dBm, + 6 dB | busy only if the detection saw a preamble |
 | a check of a channel it has read | unchanged | unchanged |
 | a node's first sweep reading of any channel | busy above −112 dBm | not busy |
 | a check that saw a preamble, at a node that does not sweep | its reading counts for the floor | it gives no reading, as the specification says of every reading |
 | the specification's row for a node that does not sweep | readings of the home channel | of each channel checked, as the code does |
 
-What it costs: a first check under a foreign signal the modem does not detect
-reads clear, and its reading is that channel's floor until another outweighs it,
-which one quieter reading does: a relay's next sweep of the channel, 13 s after
-the burst, 25 s for the home channel. A sleepy node's first reading of a channel
-other than its home is mended only by a later heartbeat's check of that channel,
-or when it fades out, in 16 half-lives, 4 h. Until then the neighbour margins and
-the count of missed heartbeats on that channel read by it too. The simulator
-cannot show this cost, as its detection sees every frame on the air; the real
-bound is the foreign signals the detection misses: another spreading factor or
-bandwidth, or a signal that is not LoRa.
+What it costs: a check of a channel with no reading, under a foreign signal
+the modem does not detect, reads clear, until the channel has a reading: a
+relay's sweep gives one within 13 s of the burst, 25 s for the home channel; a
+sleepy node's heartbeat gives one with its first check of the channel. The
+simulator cannot show the bench's fault, its noise being under −112 dBm; in it
+such a check read clear where `main` read busy once or twice a run, of 20 000
+to 800 000.
 
 ## 2. A node its battery turned sleepy, after a reboot (roadmap D261)
 
@@ -93,6 +90,14 @@ before this change needs a hold of the button or external power once.
    node's ID (`54488ed5`); a boot took why it was sleepy from the order of its
    first reading and its power report, and now from its record, with tests of
    both orders (`c09d6d29`); wording here and in the specification.
-6. Every scenario against `main` on the same seeds; then `d254-sleepy-boot` on the
+6. Every scenario against `main` on the same seeds. As first built, a check of a
+   channel with no reading also gave it its first reading, at a node that sweeps
+   too. Twelve scenarios gave the same output as `main`; in the other twelve,
+   over 94 pairs of seeds 1 to 8, the delivery ratio was lower in 56 and higher
+   in 36, −0.024 ± 0.031 points, `s4-capacity` lower on all six seeds by 0.11:
+   a single reading as a channel's floor moved the floors. With no reading
+   taken there, the readings come from where they do on `main`, and over the
+   first 20 pairs the ratio is lower in 11 and higher in 5, −0.034 ± 0.032,
+   `grid-down` byte-identical on four seeds of five. The rule is so. Then `d254-sleepy-boot` on the
    boards with the stored home channel 0, and a reboot of a board its battery
    turned sleepy.

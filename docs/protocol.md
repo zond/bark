@@ -222,7 +222,7 @@ busy reading. Foreign transmitters count as peers.
 | noise half-life | 900 s, three beat periods ([beats](#beats)), the same for every node |
 | the floor of all channels | the 10th percentile of every channel's readings together, weighted the same way |
 | the node's noise floor | where no channel is named: its home channel's |
-| listen-before-talk | busy if RSSI > the checked channel's floor + 6 dB (roadmap D216); on a channel with no reading of its own, busy only if the detection saw a preamble ([heartbeat](#heartbeat)), and a check that saw none gives the channel's first reading (roadmap D260) |
+| listen-before-talk | busy if RSSI > the checked channel's floor + 6 dB (roadmap D216); on a channel with no reading of its own, busy only if the detection saw a preamble ([heartbeat](#heartbeat); roadmap D260) |
 | noise floor of a node that does not sweep | its home channel's; each of its heartbeats' checks that saw no preamble gives a reading of the channel checked (roadmap D212) |
 | a channel no longer read | empty within 16 half-lives (two-byte bins); then the floor of all channels, and a check of it is again one of a channel with no reading of its own |
 
