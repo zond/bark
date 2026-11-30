@@ -845,9 +845,6 @@ mod tests {
             false,
             at(10)
         ));
-        // Another message with the same ID is another reply (spec
-        // "Packet formats").
-        assert!(!a.can_owe(ack(1), MsgId::test(1_000_001), ch, false, at(10)));
         assert_eq!(a.due(at(10)).unwrap().reply(), ack(1));
         // It is on the radio: a packet that arrives meanwhile is
         // answered after it, or not at all, and does not change whether
@@ -929,6 +926,27 @@ mod tests {
         );
         a.due(at(510)).unwrap();
         assert!(a.sent().0);
+    }
+
+    /// A reply to another message with the same ID is another reply
+    /// (spec "Packet formats"): it is not owed already, and finds no place.
+    #[test]
+    fn a_reply_to_a_message_sharing_the_id_is_another() {
+        let (pos, dst, pair) = crate::ids::sharing_an_id();
+        let [first, second] = pair.map(|p| MsgId::of(pos, dst, &p));
+        let reply = Ack {
+            msg_id: first.wire(),
+            ..ack(0)
+        };
+        assert_eq!(reply.msg_id, second.wire(), "one ACK answers either");
+        let ch = Channel::new(3).unwrap();
+        let mut a = Replies::new();
+        a.owe(reply, first, ch, at(100), false, None, false, at(0));
+        assert!(
+            a.can_owe(reply, first, ch, false, at(10)),
+            "a copy of the first"
+        );
+        assert!(!a.can_owe(reply, second, ch, false, at(10)), "the second");
     }
 
     /// A reply that takes a DATA hands it over once sent, and leaves it
