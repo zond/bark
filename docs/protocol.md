@@ -768,10 +768,16 @@ is 3384 bans, 89 min. A longer wait is told as 89 min (roadmap D54, D109).
 The senders a relay refuses stand in a **line**: each is told its own
 place, rounded up to a code, places at least a ban apart. The wait told:
 
-- *For want of room*, the bucket: the time until the bucket holds
-  everything queued, the frame and its ACK, with the reply reserve left;
-  past the bucket's depth, its whole refill. Each sender so refused is
-  told one ban later than the one before.
+- *For want of room*, the bucket: the time until the bucket holds, with
+  the reply reserve left, the refused frame and its ACK and every queued
+  frame as many times as its hand-over may still send it, three for a
+  forward not yet tried ([hand-over](#hand-over)); past the bucket's
+  depth, the refill of what it lacks of that. The wait counts long, and
+  the room may free sooner: a wait that counted each frame once brought
+  the sender back before the queue had gone. A sender so refused takes
+  the later of that time and a ban after the place before; a place in the
+  past counts as now. Above code 16 places a ban apart may be told the
+  same wait (roadmap D262).
 - *For want of the way on*, at the gate ([send queue](#send-queue)), or
   for a message entering the network while its next hop is banned
   ([receiving DATA](#receiving-data)): a place in that next hop's own
@@ -1012,7 +1018,7 @@ place in that neighbour's line ([bans](#bans); roadmap D106).
 **Before a reboot.** A node about to reboot into a new image
 ([updates over the mesh](#updates-over-the-mesh), the install) refuses
 every DATA that would give it work, to send on, to hold for a sleepy node
-or for its own application, as for want of room ([bans](#bans)), and takes
+or for its own application, as for want of anything else ([bans](#bans)), and takes
 none from its application. A take it answered before stands.
 
 **Choosing what to send.** Whenever no hand-over is under way and the
