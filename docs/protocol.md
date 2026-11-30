@@ -843,7 +843,7 @@ originated:
 
 | Field | Content |
 |---|---|
-| ID | the message ID ([packet formats](#packet-formats)) |
+| ID | the message ID and the 16 bits kept beside it ([packet formats](#packet-formats)) |
 | parent | `src_hop` and `aux` of the packet that created the record. The channel is used only if that node is no longer in the neighbour table ([return to parent](#return-to-parent)). None at the origin, whose record keeps which of its phones sent the message ([sending](phone-link.md#sending), Given back) |
 | handed | one bit per neighbour-table slot: the neighbours that took a hand-over of it, forward or return, by ACKing it ([hand-over](#hand-over)), those that answered seen, and those whose copy this relay answered seen ([the ACK](#the-ack)) |
 | last packet | `src_hop` and `hops` of the last DATA of the message received, and whether it was answered seen: the same pair again is a retransmission, answered as the first was ([receiving DATA](#receiving-data)) |
@@ -1497,8 +1497,8 @@ any. Where the queue has no place, and at a node that is sleepy or
 leaving to turn sleepy, which holds none, it goes round as any refused
 message (roadmap D186).
 
-**Delivered IDs.** The owner remembers 41 delivered message IDs
-([packet formats](#packet-formats)) and ACKs a repeat without delivering
+**Delivered IDs.** The owner remembers 41 delivered message IDs, each
+with its 16 bits ([packet formats](#packet-formats)), and ACKs a repeat without delivering
 it twice. When it needs the place, it forgets the one delivered or last
 repeated longest ago; time alone forgets nothing.
 
@@ -2021,6 +2021,14 @@ The **message ID** is a 32-bit FNV-1a hash of
 `dst_pos || dst_id || payload`, computed by every node that handles the
 message. DATA does not carry it; the ACK does. The app must keep payloads
 unique ([the payload](phone-link.md#the-payload)).
+
+Two messages may still share an ID, about one pair among 93 000 messages.
+A node therefore tells the messages it remembers or holds apart by 16
+bits more, the top 16 of the 64-bit FNV-1a hash of the same bytes, which
+it keeps beside the ID and never sends: a DATA whose ID is that of a
+message the node knows and whose 16 bits differ is another message. An
+ACK needs the ID alone, as it answers the one hand-over its sender has
+under way (roadmap D263).
 
 The payload is at most 255 − 31 = 224 bytes.
 
