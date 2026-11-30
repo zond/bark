@@ -642,12 +642,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             carried,
             map_point: kept.map_or(self.motion.map_point(), |s| s.map_point),
             anchor: self.anchor().filter(|_| !carried),
-            // Its role is not known before the first power report.
-            relay: if self.battery.reported() {
-                !self.sleepy()
-            } else {
-                self.config.stored.is_some_and(|s| s.relay)
-            },
+            relay: !self.sleepy(),
             battery_scale,
             drain,
             still_hours: (self.still_min / 60).min(u16::from(STILL_KEPT_H)) as u8,
@@ -656,8 +651,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Tell the driver to keep what changed.
     fn keep(&mut self, emit: &mut dyn FnMut(Action)) {
-        // A node with no place has none to keep: it boots without one.
-        if !self.motion.placed() {
+        // A node with no place has none to keep: it boots without one. Its
+        // role is not known before the first power report.
+        if !self.motion.placed() || !self.battery.reported() {
             return;
         }
         let now = self.to_keep();
