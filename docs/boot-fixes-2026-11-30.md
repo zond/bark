@@ -75,7 +75,9 @@ reading at or above the high level, not at once when it is fixed.
    judging every other channel by it, and the sweep's first reading; both lists
    and the rows are as corrected.
 4. The code's plan: below, once written.
-5. An agent builds each in its own checkout; reviewed, then reviewed adversarially.
+5. An agent built both (`1768b68e`, `9b08256f`). The stored record keeps the role
+   as relay, sleepy, or sleepy by its battery, in the byte the relay flag had: a
+   flag beside it grew the node past its 1 KiB. Reviewed adversarially: below.
 6. Every scenario against `main` on the same seeds; then `d254-sleepy-boot` on the
    boards with the stored home channel 0, and a reboot of a board its battery
    turned sleepy.
