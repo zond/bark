@@ -213,7 +213,7 @@ busy reading. Foreign transmitters count as peers.
 
 | | |
 |---|---|
-| reading | 1 if RSSI > the floor of all channels + 6 dB, else 0; a node's first reading of any channel is 0 (roadmap D260) |
+| reading | 1 if RSSI > the floor of all channels + 6 dB, else 0; 0 while the node has no reading of any channel (roadmap D260) |
 | a reading of another channel | taken four symbol periods, 1.02 ms, after the receiver starts on it |
 | a reading of the home channel | taken four symbol periods after the receiver last started there and kept until asked for, for one reading and at most 13 s; with none, the receiver is started again for it (roadmap D225) |
 | sweep | one channel a second, channels in turn: each channel every 13 s |
@@ -224,7 +224,7 @@ busy reading. Foreign transmitters count as peers.
 | the node's noise floor | where no channel is named: its home channel's |
 | listen-before-talk | busy if RSSI > the checked channel's floor + 6 dB (roadmap D216); on a channel with no reading of its own, busy only if the detection saw a preamble ([heartbeat](#heartbeat)), and a check that saw none gives the channel's first reading (roadmap D260) |
 | noise floor of a node that does not sweep | its home channel's; each of its heartbeats' checks that saw no preamble gives a reading of the channel checked (roadmap D212) |
-| a channel no longer read | empty within 16 half-lives (two-byte bins); then the floor of all channels |
+| a channel no longer read | empty within 16 half-lives (two-byte bins); then the floor of all channels, and a check of it is again one of a channel with no reading of its own |
 
 A reading of another channel takes 1.9 ms off the home channel (roadmap
 D88): retune 0.39 ms, four symbol periods 1.02 ms, read 0.05 ms, retune

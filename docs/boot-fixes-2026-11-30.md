@@ -39,9 +39,13 @@ relay's first rotation, above the 0.01 by which a channel is chosen.
 What it costs: a first check under a foreign signal the modem does not detect
 reads clear, and its reading is that channel's floor until another outweighs it,
 which one quieter reading does: a relay's next sweep of the channel, 13 s after
-the burst, 25 s for the home channel; a sleepy node's next check of it. Until
-then the neighbour margins and the count of missed heartbeats on that channel
-read by it too.
+the burst, 25 s for the home channel. A sleepy node's first reading of a channel
+other than its home is mended only by a later heartbeat's check of that channel,
+or when it fades out, in 16 half-lives, 4 h. Until then the neighbour margins and
+the count of missed heartbeats on that channel read by it too. The simulator
+cannot show this cost, as its detection sees every frame on the air; the real
+bound is the foreign signals the detection misses: another spreading factor or
+bandwidth, or a signal that is not LoRa.
 
 ## 2. A node its battery turned sleepy, after a reboot (roadmap D261)
 
@@ -59,11 +63,14 @@ person holds its button or plugs it in.
 | a boot with that kept | sleepy on battery, for good | its battery low from the boot, until a reading at or above the high level or external power; then a relay again while fixed |
 | a build with no battery levels, or built only to be sleepy | | does not take it: the first would never read high, the second has no room to relay |
 | the record | flags `0x01`–`0x20` | flag `0x40` more; the layout stays, as older records leave it zero |
-| writes | at each change of role | the same: the flag changes only with the role |
+| writes | at each change of role | the same: the flag changes only with the role; a build that does not take it writes once, to clear it |
 
 One state is not kept: a node its battery turned sleepy that has read high since
 while carried comes back with its battery low, and relays again at its next
 reading at or above the high level, not at once when it is fixed.
+
+A gap: older records have the flag zero, so a board its battery turned sleepy
+before this change needs a hold of the button or external power once.
 
 ## Steps
 
@@ -74,10 +81,18 @@ reading at or above the high level, not at once when it is fixed.
    it. The first found the condition of (1) too narrow, a node with one reading
    judging every other channel by it, and the sweep's first reading; both lists
    and the rows are as corrected.
-4. The code's plan: below, once written.
+4. The code: the check's rule is the busy table's (`BusyEstimator::check`); the
+   record keeps the role, `Role::Relay` or `Role::Sleepy { by_battery }`; a boot
+   takes the flag by `low_at_boot`, and every sleepy mode by power is built by
+   `sleepy_by_power`, from the record while the node boots.
 5. An agent built both (`1768b68e`, `9b08256f`). The stored record keeps the role
    as relay, sleepy, or sleepy by its battery, in the byte the relay flag had: a
-   flag beside it grew the node past its 1 KiB. Reviewed adversarially: below.
+   flag beside it grew the node past its 1 KiB. Reviewed adversarially; mended:
+   the determinism test, whose cores the first build had silenced, now runs on
+   the cores' own traffic alone (`14d0b1e7`); tests rebooted nodes with another
+   node's ID (`54488ed5`); a boot took why it was sleepy from the order of its
+   first reading and its power report, and now from its record, with tests of
+   both orders (`c09d6d29`); wording here and in the specification.
 6. Every scenario against `main` on the same seeds; then `d254-sleepy-boot` on the
    boards with the stored home channel 0, and a reboot of a board its battery
    turned sleepy.

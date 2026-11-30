@@ -372,9 +372,11 @@ impl<F: NorFlash> Store<F> {
 /// at build time is where the bench says the board stands, fixed there, so
 /// that boards built in a line are a line at every boot. A build that
 /// reports battery whatever USB says is to boot sleepy and stay so, and a
-/// record that says relay would make a fixed node relay on battery, one
-/// that says its battery turned it sleepy would make it relay at a high
-/// reading (spec "Sleepy nodes").
+/// record that says relay would make a fixed node relay on battery. One
+/// that says its battery turned it sleepy the core declines on a plain
+/// such build, which has no battery levels, but takes on one with levels,
+/// a discharge bench build, which would then relay at a high reading
+/// (spec "Sleepy nodes").
 pub fn as_built(
     stored: Option<Stored>,
     place: Option<Position>,
