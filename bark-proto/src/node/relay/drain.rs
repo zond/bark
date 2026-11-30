@@ -17,8 +17,6 @@ use crate::wire::MAX_PAYLOAD;
 /// was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Held<'a> {
-    /// Its ID.
-    pub msg_id: MsgId,
     /// Its destination's position.
     pub dst_pos: Position,
     /// Its destination node.
@@ -62,6 +60,13 @@ pub enum HeldAt {
         /// How long it had been queued.
         age: Duration,
     },
+}
+
+impl Held<'_> {
+    /// Its long ID, taken of the message, as after the reboot.
+    pub fn msg_id(&self) -> MsgId {
+        MsgId::of(self.dst_pos, self.dst_id, self.payload)
+    }
 }
 
 impl<const H: usize, const Q: usize> Node<H, Q> {
@@ -128,7 +133,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     },
                 };
                 Held {
-                    msg_id: id,
                     dst_pos: o.message.dst_pos(),
                     dst_id: o.message.dst_id(),
                     payload: o.message.payload(),
@@ -141,7 +145,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             });
         fn held(q: &Queued, at: HeldAt) -> Held<'_> {
             Held {
-                msg_id: q.msg_id,
                 dst_pos: q.dst_pos,
                 dst_id: q.dst_id,
                 payload: q.payload(),
@@ -183,7 +186,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// whether it was put back; the application's own never is, as the
     /// driver offers it again.
     pub fn put_back(&mut self, m: &Held<'_>, ago: Duration, now: Instant) -> bool {
-        let id = m.msg_id;
+        let id = m.msg_id();
         let queued = |age: Duration| {
             let enqueued = now.as_micros().saturating_sub((ago + age).as_micros());
             Queued::new(
@@ -277,9 +280,9 @@ mod tests {
         let mut r = Relay::new(config, 1);
         let node = NodeId([9; 6]);
         let dst_pos = Position::default();
-        let q = |id: u32, t: Instant| {
-            Queued::new(MsgId(id), dst_pos, node, &id.to_be_bytes(), t).unwrap()
-        };
+        let id = |i: u32| MsgId::of(dst_pos, node, &i.to_be_bytes());
+        let q =
+            |i: u32, t: Instant| Queued::new(id(i), dst_pos, node, &i.to_be_bytes(), t).unwrap();
         r.delivery.push(q(1, at(1_000)));
         let held: std::vec::Vec<_> = r.held(at(1_100)).collect();
         let HeldAt::Delivery { age, .. } = held[0].at else {
@@ -297,6 +300,6 @@ mod tests {
         let just_before = stale - Duration::from_millis(1);
         assert_eq!(back.delivery.make_room(just_before), None);
         let gone = back.delivery.make_room(stale).map(|q| q.msg_id);
-        assert_eq!(gone, Some(MsgId(1)));
+        assert_eq!(gone, Some(id(1)));
     }
 }

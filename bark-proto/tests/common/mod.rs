@@ -761,7 +761,7 @@ pub struct Kept {
 impl Kept {
     fn of(m: bark_proto::Held<'_>) -> Kept {
         Kept {
-            msg_id: m.msg_id,
+            msg_id: m.msg_id(),
             dst_pos: m.dst_pos,
             dst_id: m.dst_id,
             payload: m.payload.to_vec(),
@@ -774,7 +774,6 @@ impl Kept {
     pub fn held(&self) -> bark_proto::Held<'_> {
         bark_proto::Held {
             wrong: self.wrong,
-            msg_id: self.msg_id,
             dst_pos: self.dst_pos,
             dst_id: self.dst_id,
             payload: &self.payload,

@@ -348,7 +348,7 @@ mod tests {
         // The ID the board logs is the one the app gave: its FNV-1a of
         // the address's bytes and the payload's.
         let app_id = bark_proto::ids::fnv1a(&[&to.encode(), &out[..n]]);
-        assert_eq!(bark_proto::MsgId::of(at, id, &out[..n]).0, app_id);
+        assert_eq!(bark_proto::MsgId::of(at, id, &out[..n]).wire().0, app_id);
     }
 
     #[test]

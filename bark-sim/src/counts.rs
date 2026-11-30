@@ -17,7 +17,7 @@ impl Sim {
         };
         match *t {
             Trace::ReturnHeld { msg_id, .. } => {
-                self.returns_held.insert((node, msg_id.0));
+                self.returns_held.insert((node, msg_id));
                 self.metrics.app.returns.held += 1;
             }
             Trace::ReturnedToParent {

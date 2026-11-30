@@ -1289,7 +1289,7 @@ fn a_copy_returned_after_a_no_way_ends_at_the_origin() {
     let to_o = core(&h, o).id();
     h.lose = Some(Box::new(move |_, from, to, bytes| {
         (from, to) == (n, o)
-            && matches!(Packet::decode(bytes), Ok(Packet::Ack(a)) if a.msg_id == id)
+            && matches!(Packet::decode(bytes), Ok(Packet::Ack(a)) if a.msg_id == id.wire())
     }));
     assert!(h.run_until(h.now + secs(30), |h| !given_back(h, o, id).is_empty()));
     assert_eq!(given_back(&h, o, id), [(Why::NoWay, 0)]);
@@ -2619,7 +2619,7 @@ fn duty_budget_defers_forwarding_and_never_drops() {
             _ => None,
         })
         .collect();
-    deferred.sort_by_key(|m| m.0);
+    deferred.sort();
     deferred.dedup();
     let refused = |why: DropReason| {
         tf.iter()
@@ -2714,7 +2714,7 @@ fn duty_budget_defers_forwarding_and_never_drops() {
         .collect();
     since_taken.sort();
     let mut offered = to_f.clone();
-    offered.sort_by_key(|m| m.0);
+    offered.sort();
     offered.dedup();
     let mut o_drops = std::collections::BTreeMap::new();
     for t in traces(&h, o) {
@@ -3149,7 +3149,7 @@ fn an_ack_goes_at_once_and_the_take_is_final_with_it() {
         .sent
         .iter()
         .filter(
-            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Ack(a)) if a.msg_id == id),
+            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Ack(a)) if a.msg_id == id.wire()),
         )
         .count();
     assert_eq!(acks, 1);

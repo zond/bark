@@ -11,7 +11,7 @@
 //!   message ID of the last message kept from it, in hex (spec "Public
 //!   nodes").
 
-use bark_proto::MsgId;
+use bark_proto::WireId;
 
 use std::path::{Path, PathBuf};
 
@@ -45,7 +45,7 @@ pub struct State {
     pub me: Option<Me>,
     pub contacts: Vec<Contact>,
     /// The message ID of the last message kept as a guest, by node.
-    pub rings: Vec<(NodeId, MsgId)>,
+    pub rings: Vec<(NodeId, WireId)>,
 }
 
 /// `$XDG_DATA_HOME/bark`, else `~/.local/share/bark` (the XDG Base
@@ -145,7 +145,7 @@ impl State {
         for line in read(dir, "rings")? {
             let parsed = line
                 .split_once(' ')
-                .and_then(|(id, m)| Some((node_of(id)?, MsgId(u32::from_str_radix(m, 16).ok()?))));
+                .and_then(|(id, m)| Some((node_of(id)?, WireId(u32::from_str_radix(m, 16).ok()?))));
             state.rings.push(parsed.ok_or_else(|| bad("rings", &line))?);
         }
         Ok(state)
@@ -236,11 +236,11 @@ impl State {
     }
 
     /// The message ID of the last message kept at `node` as a guest.
-    pub fn ring(&self, node: NodeId) -> Option<MsgId> {
+    pub fn ring(&self, node: NodeId) -> Option<WireId> {
         self.rings.iter().find(|r| r.0 == node).map(|r| r.1)
     }
 
-    pub fn set_ring(&mut self, node: NodeId, last: MsgId) {
+    pub fn set_ring(&mut self, node: NodeId, last: WireId) {
         self.rings.retain(|r| r.0 != node);
         self.rings.push((node, last));
     }
@@ -259,13 +259,13 @@ mod tests {
         std::fs::write(dir.join("rings"), "rings 1\nfa4e00000001 12\n").unwrap();
         let mut s = State::load(&dir).unwrap();
         assert!(s.rings.is_empty());
-        s.set_ring(NodeId::from_u64(7), MsgId(0x22));
+        s.set_ring(NodeId::from_u64(7), WireId(0x22));
         s.save().unwrap();
         let text = std::fs::read_to_string(dir.join("rings")).unwrap();
         assert!(text.starts_with("rings 2\n"), "{text}");
         assert_eq!(
             State::load(&dir).unwrap().ring(NodeId::from_u64(7)),
-            Some(MsgId(0x22))
+            Some(WireId(0x22))
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -281,7 +281,7 @@ mod tests {
         });
         let card = s.me().unwrap().card();
         s.contacts.push(Contact::of_card("Pal", &card).unwrap());
-        s.set_ring(NodeId::from_u64(7), MsgId(0x0102_03a4));
+        s.set_ring(NodeId::from_u64(7), WireId(0x0102_03a4));
         s.save().unwrap();
         let s = State::load(&dir).unwrap();
         assert_eq!(s.paired.len(), 1);
@@ -291,7 +291,7 @@ mod tests {
         );
         assert!(s.me.is_some());
         assert_eq!(s.contact("pal").unwrap(), 0);
-        assert_eq!(s.ring(NodeId::from_u64(7)), Some(MsgId(0x0102_03a4)));
+        assert_eq!(s.ring(NodeId::from_u64(7)), Some(WireId(0x0102_03a4)));
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(dir.join("me"))
             .unwrap()

@@ -16,10 +16,15 @@ use sha2::{Digest, Sha256};
 pub const HEADER_LEN: usize = crate::carry::SLOT_LEN;
 
 /// The most the tables take: the header, a full neighbour table and every
-/// record. 27 917 bytes.
+/// record. 29 215 bytes.
 pub const MAX_LEN: usize = HEADER_LEN + NEIGHBOURS * NEIGHBOUR_LEN + RECORDS * RECORD_LEN;
 
 const MAGIC: [u8; 4] = *b"tabl";
+
+/// The entries' layout: tables of another are not taken, so an image that
+/// changes an entry's layout raises it. Headers written before it had the
+/// neighbour count's high byte, always 0, in its place.
+const VERSION: u8 = 1;
 
 /// Bytes of the check: the first of the entries' SHA-256.
 const CHECK_LEN: usize = 8;
@@ -55,24 +60,31 @@ impl Header {
     pub fn encode(&self) -> [u8; HEADER_LEN] {
         let mut b = [0xFF; HEADER_LEN];
         b[0..4].copy_from_slice(&MAGIC);
-        b[4..6].copy_from_slice(&self.neighbours.to_be_bytes());
-        b[6..8].copy_from_slice(&self.records.to_be_bytes());
-        b[8..12].copy_from_slice(&self.written_us.to_be_bytes());
-        b[12..12 + CHECK_LEN].copy_from_slice(&self.check);
+        b[4] = VERSION;
+        b[5..7].copy_from_slice(&self.neighbours.to_be_bytes());
+        b[7..9].copy_from_slice(&self.records.to_be_bytes());
+        b[9..13].copy_from_slice(&self.written_us.to_be_bytes());
+        b[13..13 + CHECK_LEN].copy_from_slice(&self.check);
         b
     }
 
-    /// The header in `b`: `None` for an erased or torn one, or counts
-    /// beyond the tables'.
+    /// The header in `b`: `None` for an erased or torn one, one of
+    /// another layout, or counts beyond the tables'.
     pub fn decode(b: &[u8; HEADER_LEN]) -> Option<Header> {
         let h = Header {
-            neighbours: u16::from_be_bytes([b[4], b[5]]),
-            records: u16::from_be_bytes([b[6], b[7]]),
-            written_us: u32::from_be_bytes([b[8], b[9], b[10], b[11]]),
-            check: b[12..12 + CHECK_LEN].try_into().ok()?,
+            neighbours: u16::from_be_bytes([b[5], b[6]]),
+            records: u16::from_be_bytes([b[7], b[8]]),
+            written_us: u32::from_be_bytes([b[9], b[10], b[11], b[12]]),
+            check: b[13..13 + CHECK_LEN].try_into().ok()?,
         };
         let fits = usize::from(h.neighbours) <= NEIGHBOURS && usize::from(h.records) <= RECORDS;
-        (b[0..4] == MAGIC && fits).then_some(h)
+        (b[0..4] == MAGIC && b[4] == VERSION && fits).then_some(h)
+    }
+
+    /// Whether `b` is a header of another layout, which is no erased or
+    /// torn region: tables to drop.
+    pub fn of_another_layout(b: &[u8; HEADER_LEN]) -> bool {
+        b[0..4] == MAGIC && b[4] != VERSION
     }
 
     /// The entries it counts.
@@ -198,7 +210,22 @@ mod tests {
     }
 
     #[test]
+    fn tables_of_another_layout_keep_nothing() {
+        let mut b = written(&entries(), 0);
+        b[4] = 0;
+        assert!(read(&b).is_none(), "a header from before the version");
+        b[4] = VERSION + 1;
+        assert!(read(&b).is_none());
+        let header = |b: &[u8]| -> [u8; HEADER_LEN] { b[..HEADER_LEN].try_into().unwrap() };
+        assert!(Header::of_another_layout(&header(&b)));
+        let ours = written(&entries(), 0);
+        assert!(!Header::of_another_layout(&header(&ours)));
+        assert!(!Header::of_another_layout(&[0xFF; HEADER_LEN]), "erased");
+    }
+
+    #[test]
     fn the_most_it_takes() {
-        assert_eq!(MAX_LEN, 256 + 64 * 57 + 649 * 37);
+        assert_eq!(MAX_LEN, 256 + 64 * 57 + 649 * 39);
+        assert_eq!(MAX_LEN, 29_215);
     }
 }

@@ -87,10 +87,16 @@ fn read<'a>(h: &Header, i: usize, buf: &'a mut [u8; PAGE]) -> Option<&'a [u8]> {
 /// and are only erased.
 pub async fn restore(core: &mut Role, swapped: Option<u32>) -> Option<Duration> {
     let mut buf = [0u8; PAGE];
-    let header = (ext_flash::with(|c| c.read(TABLES.start, &mut buf)) == Some(Ok(())))
-        .then(|| Header::decode(&buf))
-        .flatten();
-    let h = header?;
+    if ext_flash::with(|c| c.read(TABLES.start, &mut buf)) != Some(Ok(())) {
+        return None;
+    }
+    let Some(h) = Header::decode(&buf) else {
+        if Header::of_another_layout(&buf) {
+            log::warn!("tables: kept in another layout; erased unused");
+            erase().await;
+        }
+        return None;
+    };
     let Some(length) = swapped else {
         log::info!("tables: kept, but this boot follows no swap; erased unused");
         erase().await;

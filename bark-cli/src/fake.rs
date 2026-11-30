@@ -53,7 +53,7 @@ pub struct FakeNode {
     pub clock: Option<Clock>,
     /// The ring: each item's number, the message ID it arrived with and its
     /// payload (spec "Mailbox", The ring).
-    pub ring: Vec<(u32, bark_proto::MsgId, Vec<u8>)>,
+    pub ring: Vec<(u32, bark_proto::WireId, Vec<u8>)>,
     /// The number of the last of this computer's items it confirmed.
     pub confirmed: u32,
     /// Items the ring drops, oldest first, as each confirmation comes: a
@@ -400,7 +400,7 @@ impl FakeLink {
     fn ours<'a>(
         &self,
         n: &'a FakeNode,
-    ) -> impl Iterator<Item = &'a (u32, bark_proto::MsgId, Vec<u8>)> + 'a {
+    ) -> impl Iterator<Item = &'a (u32, bark_proto::WireId, Vec<u8>)> + 'a {
         let place = match self.paired {
             true => n.confirmed,
             false => self.place,

@@ -177,7 +177,7 @@ one for a sleepy node it holds for that finds the delivery queue full waits for 
 (spec "Receiving DATA").
 
 The node gives its application's message back (spec "Addresses") as
-`AppEvent::GivenBack` with the message's ID, its `tag`, `why`, and `retry_at`, with
+`AppEvent::GivenBack` with the message's long ID, its `tag`, `why`, and `retry_at`, with
 `Trace::Dropped` and `DropReason::GivenBack` for the log. `why` is `event::Why`, whose
 codes are those of the phone link's Given back (spec "Sending"):
 
@@ -185,13 +185,13 @@ codes are those of the phone link's Given back (spec "Sending"):
 |---|---|---|
 | `Busy` | the node's own gate refuses it when it is offered (spec "Receiving DATA"), or a sleepy node's first hop refuses it (spec "A sleepy node's own message") | the end of the wait the refusal asked for; `accepts_send` stays false until then, and `next_wakeup()` includes it |
 | `NoNeighbour` | it never left the node: it still holds it when its last way on is gone, by its entry's expiry, which `next_wakeup()` includes, or by its burst without an anchor, and `accepts_send` is false until a neighbour is heard; or its search ended with no candidate left and no node had taken it or answered it seen (spec "Return to parent"), as when its only neighbour is silent, and the node is ready again once that neighbour's ban ends | now |
-| `NoWay` | its search came back to the node with no candidate left after a node had taken it (spec "Return to parent"); a sleepy node's own whenever it is returned to it, in its window from its anchor; or the application sent an ID this node has a record of, which it does not search again | now |
+| `NoWay` | its search came back to the node with no candidate left after a node had taken it (spec "Return to parent"); a sleepy node's own whenever it is returned to it, in its window from its anchor; or the application sent a message this node has a record of, which it does not search again | now |
 
 The driver hands the event to the sender the tag names, which may offer the message again
 or give it up. Busy or for no neighbour the core forgets the origin's record, so the same
 message offered again is new to it. After a no way it keeps the record, marked arrived, so
 that a copy of the message still searching ends there (spec "Return to parent"); the same
-ID offered again is given back at once, no way, with nothing sent. A message given back
+message offered again is given back at once, no way, with nothing sent. A message given back
 for no way goes again only as a new message with another ID, as the relays that searched
 for it keep their records too (spec "Message records").
 
@@ -307,9 +307,10 @@ percent an hour, for a log.
 
 A message for this node's application waits in its inbox, oldest first, until the
 application confirms it (spec "Phone link"; roadmap D122). The core announces each with
-`AppEvent::Message` and its ID; `inbox()` gives the oldest's ID and payload, `inbox_len()`
-how many wait, and `confirm(msg_id)` forgets the oldest if it is `msg_id`, and answers
-whether it was. The driver reads them between `handle` calls; confirming needs no
+`AppEvent::Message` and its long ID; `inbox()` gives the oldest's long ID and payload,
+`inbox_len()` how many wait, and `confirm(msg_id)` forgets the oldest if it is `msg_id`,
+and answers whether it was. What the driver hands a phone or the mailbox is the
+message's ID, `msg_id.wire()` (§7). The driver reads them between `handle` calls; confirming needs no
 `handle` call and changes nothing else. A full inbox follows the delivery queue's rule
 (spec "Delivery queue"): a stale message makes way, and while every one is fresh a
 message for the application is refused with a wait, so the simulator's driver and the
@@ -377,9 +378,9 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   reboot: the send queue, the delivery queue and the inbox empty, but for returns held for
   sleepy parents, and no reply owed that takes a DATA, or `Config::delivery_ttl` since the
   whole second the drain began.
-  `held(now)` is every message the node then holds, each once, as `Held { msg_id, dst_pos,
-  dst_id, payload, hops, at }`: the same message after the reboot, as its ID is `MsgId::of`
-  the three, the count it goes on from, and in `at` where it was, the application's own,
+  `held(now)` is every message the node then holds, each once, as `Held { dst_pos, dst_id,
+  payload, hops, wrong, at }`: the same message after the reboot, as its long ID,
+  `Held::msg_id()`, is `MsgId::of` the three, the counts it goes on from, and in `at` where it was, the application's own,
   a forward with its parent and its place in the send queue, or a message in the delivery
   queue or the inbox with its age. A return held for a sleepy parent is not in `held`: the
   reboot drops it (spec "Return to parent"), and `held_returns()` names those, for a log
@@ -488,7 +489,7 @@ hold the 546 messages a relay can handle in the 162.9 s a full send queue takes 
 ban per place, plus the 103 the send queue
 holds, whose records are never given up (spec "Message records"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Relay` is
-100 216 B (97.9 KiB): the tables and, in under 1 KiB around them, the
+100 728 B (98.4 KiB): the tables and, in under 1 KiB around them, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
 its padding (roadmap D157),
@@ -500,8 +501,8 @@ of the update, 1 960 B, with 18 B of each neighbour's entry for its heartbeats' 
 when it was heard and how long it had told the same, 2 B that fit the entry's padding
 (roadmap D247), and the four images the sections name kept once in the table, 48 B (spec
 "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"). A
-`SleepyNode` is 82 920 B (81.0 KiB), without the heard table and the delivery
-queue, 16.9 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
+`SleepyNode` is 83 104 B (81.2 KiB), without the heard table and the delivery
+queue, 17.2 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
 tests can have. There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
 (`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 53 192 B,
@@ -537,7 +538,10 @@ implementation's own:
   DEVICEID[0] and the low 16 bits of DEVICEID[1]; the simulator gives node `i` the ID
   `(i + 1) × 0x9E3779B97F4B` modulo 2⁴⁸, or one drawn from the run's seed
   (`ids = "random"`).
-- The message ID is `MsgId::of` in `ids.rs`, and `Data::msg_id` on a decoded DATA.
+- A message's long ID is `MsgId`, made by `MsgId::of` in `ids.rs` and `Data::msg_id` on a
+  decoded DATA; every call, event and trace names a message by it. The 32-bit ID that the
+  ACK, the phone link and the mailbox carry is `WireId`, `MsgId::wire()`: a driver passes
+  it to a phone, the flash or a log, and nothing turns it back into a message.
 - The core writes the format byte and keeps each neighbour's in `Neighbour::format`; a
   driver neither sets nor reads it.
 - The core sets the map point flag from its own position's source and keeps each

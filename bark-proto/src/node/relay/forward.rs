@@ -27,7 +27,7 @@ use super::{Job, Node};
 use crate::event::{Action, AppEvent, Delivery, DropReason, Frame, Trace, Why, MAX_FRAME};
 use crate::geo::{LocalPlane, Point};
 use crate::ids::{MsgId, NodeId};
-use crate::node::transfer::{self, Check, Flight, HandOver, Missed, Owed, Take, IN_FLIGHT};
+use crate::node::transfer::{Check, Flight, HandOver, Missed, Owed, Take, IN_FLIGHT};
 use crate::node::Rng;
 use crate::node::{heartbeat_interval, mac, OWNER_RADIUS_M};
 use crate::position::Position;
@@ -289,7 +289,7 @@ fn slots(mut mask: u64) -> impl Iterator<Item = usize> {
 
 /// The frame of the owed reply.
 fn reply_frame(o: Owed) -> Frame {
-    mac::frame(&Packet::Ack(o.reply), o.channel, MIN_PREAMBLE_SYMBOLS)
+    mac::frame(&Packet::Ack(o.reply()), o.channel, MIN_PREAMBLE_SYMBOLS)
 }
 
 /// A full DATA frame with the long preamble, 372.8 ms
@@ -375,11 +375,6 @@ impl OwnMessage {
 }
 
 impl<const H: usize, const Q: usize> Node<H, Q> {
-    /// The ACK by which `from` takes this relay's offer of `msg_id`.
-    fn expect(&self, msg_id: MsgId, from: NodeId) -> Ack {
-        transfer::expect(msg_id, from, self.id)
-    }
-
     /// The send queue's current entry while its hand-over is under way.
     pub(super) fn in_flight(&self) -> Option<&Outgoing> {
         self.queue.current().filter(|o| o.in_flight())
@@ -1014,14 +1009,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             wait_units(told)
         });
         let reply = Ack {
-            msg_id: id,
+            msg_id: id.wire(),
             from: self.id,
             to: d.src_hop,
             refused: v.refusal.is_some(),
             wait,
             seen: v.arrival.case == Case::Seen,
         };
-        if !self.radio.can_owe(reply, d.sender_home, now) {
+        if !self.radio.can_owe(reply, id, d.sender_home, now) {
             // Unanswered, its sender's retry brings it again
             // (spec "The ACK").
             emit(Action::Trace(Trace::Silent {
@@ -1035,7 +1030,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             emit(Action::Trace(Trace::Refused { msg_id: id, reason }));
             if self.can_reply(ACK_AIRTIME, now) {
                 self.radio
-                    .owe(reply, d.sender_home, deadline, false, None, now);
+                    .owe(reply, id, d.sender_home, deadline, false, None, now);
                 self.note_untaken(emit);
             } else {
                 emit(Action::Trace(Trace::Silent {
@@ -1066,7 +1061,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let later = v.arrival.acts();
         let takes = later.then(|| Take::of(&d, completes));
         self.radio
-            .owe(reply, d.sender_home, deadline, renews, takes, now);
+            .owe(reply, id, d.sender_home, deadline, renews, takes, now);
         self.note_untaken(emit);
         if completes {
             self.handover_done(now, emit);
@@ -1339,19 +1334,18 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Whether the current hand-over is of message `id` to `to`, sent at
-    /// least once.
+    /// least once: by the long ID, as a DATA of another message with the
+    /// same ID does not end it (spec "Packet formats").
     fn handing(&self, id: MsgId, to: NodeId) -> bool {
         self.in_flight()
-            .filter(|o| o.transmitted())
-            .map(|o| o.expect(self.id))
-            == Some(self.expect(id, to))
+            .is_some_and(|o| o.transmitted() && o.msg_id() == id && o.to == to)
     }
 
     /// Where a new record goes: never in place of one of a message this
     /// relay holds, which it needs for routing. `None` only if every record
     /// is such, which the table's size rules out.
     pub(super) fn record_place(&self) -> Option<usize> {
-        let mut held = [MsgId(0); HELD + 1];
+        let mut held = [MsgId::UNUSED; HELD + 1];
         let mut n = 0;
         if self.records.is_full() {
             for id in self.queue.iter().map(Outgoing::msg_id) {
@@ -1360,11 +1354,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             // Admission keeps the held message within the send queue's places.
             debug_assert!(n <= HELD, "{n} messages held");
-            held[..n].sort_unstable_by_key(|id| id.0);
+            held[..n].sort_unstable();
         }
         let held = &held[..n];
-        self.records
-            .place(|id| held.binary_search_by_key(&id.0, |h| h.0).is_ok())
+        self.records.place(|id| held.binary_search(&id).is_ok())
     }
 
     /// Queue `d` onward into `room`, routed as it says. It carries the
@@ -2835,7 +2828,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let airtime = mac::airtime(&frame);
         if !self.can_reply(airtime, now) {
             emit(Action::Trace(Trace::Silent {
-                msg_id: o.reply.msg_id,
+                msg_id: o.msg,
                 owed: false,
             }));
             self.radio.replies.abandon();

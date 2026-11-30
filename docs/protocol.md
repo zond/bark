@@ -713,7 +713,9 @@ A node is deaf 20 ms per ACK it sends.
 
 The sender matches the message ID and both node IDs against its
 outstanding hand-over and ignores an ACK that does not match (roadmap
-D32). A matching ACK, taking, refusing or seen, resets the neighbour's
+D32). The ID is enough without the long ID
+([packet formats](#packet-formats)), as a node has one hand-over
+outstanding. A matching ACK, taking, refusing or seen, resets the neighbour's
 failure count and refreshes its last-heard time
 ([neighbour table](#neighbour-table)).
 
@@ -843,7 +845,7 @@ originated:
 
 | Field | Content |
 |---|---|
-| ID | the message ID ([packet formats](#packet-formats)) |
+| long ID | the message's long ID ([packet formats](#packet-formats)) |
 | parent | `src_hop` and `aux` of the packet that created the record. The channel is used only if that node is no longer in the neighbour table ([return to parent](#return-to-parent)). None at the origin, whose record keeps which of its phones sent the message ([sending](phone-link.md#sending), Given back) |
 | handed | one bit per neighbour-table slot: the neighbours that took a hand-over of it, forward or return, by ACKing it ([hand-over](#hand-over)), those that answered seen, and those whose copy this relay answered seen ([the ACK](#the-ack)) |
 | last packet | `src_hop` and `hops` of the last DATA of the message received, and whether it was answered seen: the same pair again is a retransmission, answered as the first was ([receiving DATA](#receiving-data)) |
@@ -1153,7 +1155,7 @@ Given back; roadmap D244): no neighbour if no node ever took it or
 answered it seen, else no way. After a no way it keeps the record, and
 answers any copy that comes later as one that has arrived
 ([receiving DATA](#receiving-data), case 1); a message of its application
-whose ID it has a record of, or has delivered, it gives back at once, no
+that it has a record of, or has delivered, it gives back at once, no
 way. Given back
 busy or for no neighbour, a message leaves no record, and offered again
 is new. A sleepy node with an anchor
@@ -1497,8 +1499,8 @@ any. Where the queue has no place, and at a node that is sleepy or
 leaving to turn sleepy, which holds none, it goes round as any refused
 message (roadmap D186).
 
-**Delivered IDs.** The owner remembers 41 delivered message IDs
-([packet formats](#packet-formats)) and ACKs a repeat without delivering
+**Delivered messages.** The owner remembers the long IDs of 41 delivered
+messages ([packet formats](#packet-formats)) and ACKs a repeat without delivering
 it twice. When it needs the place, it forgets the one delivered or last
 repeated longest ago; time alone forgets nothing.
 
@@ -1847,7 +1849,7 @@ and Status's `installing` tells its phones the version
 | bound on the drain | the delivery TTL, 600 s |
 | waits after the drain or its bound | for its mailbox at most 72 ms, six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE); for a phone at most 30 s (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4) |
 | what it still holds at the bound | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its age and the time away (roadmap D201). Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's |
-| kept across the swap | the neighbour table, and the records of the messages active within the delivery TTL except that of its application's own message, every time in them aged by the swap's length ([heartbeat](#heartbeat); roadmap D180) |
+| kept across the swap | the neighbour table, and the records, each with its long ID, of the messages active within the delivery TTL except that of its application's own message, every time in them aged by the swap's length ([heartbeat](#heartbeat); roadmap D180) |
 
 At the reboot the loader swaps the image in and starts a watchdog of
 600 s, which the image feeds only once it has confirmed itself; a reset
@@ -2021,6 +2023,16 @@ The **message ID** is a 32-bit FNV-1a hash of
 `dst_pos || dst_id || payload`, computed by every node that handles the
 message. DATA does not carry it; the ACK does. The app must keep payloads
 unique ([the payload](phone-link.md#the-payload)).
+
+Among n messages about n²/2³³ pairs share an ID, one pair among 93 000
+messages. A node therefore knows a message by its **long ID**: the
+message ID and the top 16 bits of the 64-bit FNV-1a hash of the same
+bytes (offset basis 0xcbf29ce484222325, prime 2⁴⁰ + 0x1b3), 48 bits, kept
+in its own tables and never sent. A DATA whose ID a node knows under
+another long ID is another message. Only an ACK is matched by the ID
+alone ([the ACK](#the-ack)); a message, its record, its copies and its
+hand-over are known by the long ID, also by a DATA that ends a hand-over
+([receiving DATA](#receiving-data); roadmap D263).
 
 The payload is at most 255 − 31 = 224 bytes.
 

@@ -7,8 +7,9 @@
 //! Channel checks and sweep readings are left out: a relay takes thirteen a
 //! second and they would drown everything else.
 
+use crate::sim::MsgTags;
 use bark_proto::wire::Packet;
-use bark_proto::{Action, AppCommand, AppEvent, Event, Instant, MsgId, NodeId, Trace};
+use bark_proto::{Action, AppCommand, AppEvent, Event, Instant, MsgId, NodeId, Trace, WireId};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Write;
@@ -62,14 +63,11 @@ impl Tracer {
         );
     }
 
-    fn msg(&self, id: MsgId, tags: &HashMap<u32, u32>) -> String {
-        match tags.get(&id.0) {
-            Some(t) => format!("#{t}"),
-            None => format!("msg {:08x}", id.0),
-        }
+    fn msg(&self, id: MsgId, tags: &MsgTags) -> String {
+        label(tags.get(&id).copied(), id.wire())
     }
 
-    fn packet(&self, bytes: &[u8], tags: &HashMap<u32, u32>) -> String {
+    fn packet(&self, bytes: &[u8], tags: &MsgTags) -> String {
         let n = &self.names;
         match Packet::decode(bytes) {
             Ok(Packet::Heartbeat(h)) => format!(
@@ -85,7 +83,7 @@ impl Tracer {
             Ok(Packet::Ack(a)) => {
                 format!(
                     "ACK {} from {} to {}{}",
-                    self.msg(a.msg_id, tags),
+                    label(tags.of_wire(a.msg_id), a.msg_id),
                     n.node(a.from),
                     n.node(a.to),
                     if a.refused { ", refused" } else { "" }
@@ -110,13 +108,7 @@ impl Tracer {
 
     /// An event the driver hands a core. Only receptions and application
     /// commands are traced.
-    pub(crate) fn event(
-        &mut self,
-        t: Instant,
-        node: u32,
-        ev: &Event<'_>,
-        tags: &HashMap<u32, u32>,
-    ) {
+    pub(crate) fn event(&mut self, t: Instant, node: u32, ev: &Event<'_>, tags: &MsgTags) {
         let what = match ev {
             Event::Received {
                 channel,
@@ -141,7 +133,7 @@ impl Tracer {
     }
 
     /// An action a core emitted. Channel checks are not traced.
-    pub(crate) fn action(&mut self, t: Instant, node: u32, a: &Action, tags: &HashMap<u32, u32>) {
+    pub(crate) fn action(&mut self, t: Instant, node: u32, a: &Action, tags: &MsgTags) {
         let mut what = String::new();
         match a {
             Action::Listen(c) => {
@@ -308,5 +300,13 @@ impl Tracer {
 
     pub(crate) fn flush(&mut self) {
         let _ = self.out.flush();
+    }
+}
+
+/// A message's tag if the traffic made it, else its ID.
+fn label(tag: Option<u32>, id: WireId) -> String {
+    match tag {
+        Some(t) => format!("#{t}"),
+        None => format!("msg {:08x}", id.0),
     }
 }

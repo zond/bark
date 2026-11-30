@@ -4,7 +4,7 @@
 
 use bark_link::phones::RECORDS;
 use bark_link::{seconds_left, GivenBack};
-use bark_proto::{Instant, MsgId, Why};
+use bark_proto::{Instant, Why, WireId};
 
 /// Who sent a message, as its tag says. Every byte names one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +76,7 @@ pub const fn why_text(why: Why) -> &'static str {
 /// A message given back to a phone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Given {
-    pub msg_id: MsgId,
+    pub msg_id: WireId,
     /// The end of a busy one's wait.
     pub retry_at: Instant,
     pub why: Why,
@@ -226,7 +226,7 @@ mod tests {
 
     fn given(id: u32, why: Why) -> Given {
         Given {
-            msg_id: MsgId(id),
+            msg_id: WireId(id),
             retry_at: Instant::ZERO + Duration::from_secs(30),
             why,
         }

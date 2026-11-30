@@ -95,7 +95,7 @@ fn two_ways() -> (Relay, Instant, NodeId, NodeId, Position) {
 
 /// How many entries the gate counts for `to`, of a service time each.
 fn ahead(r: &Relay, to: NodeId, now: Instant) -> u64 {
-    ahead_of(r.gate_for(MsgId(0), to, 1, now).0)
+    ahead_of(r.gate_for(MsgId::test(0), to, 1, now).0)
 }
 
 /// The service times in the gate's `wait`.

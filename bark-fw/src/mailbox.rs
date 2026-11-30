@@ -26,7 +26,7 @@ use bark_app_layer::mailbox::{
 use bark_image::ext_flash::{read_us, PROGRAM_TYP_US};
 use bark_image::layout::{external, PAGE};
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::MsgId;
+use bark_proto::WireId;
 use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, ThreadModeRawMutex};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::signal::Signal;
@@ -115,7 +115,7 @@ pub fn idle() -> bool {
 /// its person's last fetch, which their record keeps, and its command
 /// runs on the records (`phones::fetched`). What it was, none before the
 /// mailbox opens.
-pub fn arrive(msg_id: MsgId, payload: &[u8]) -> Option<Arrival> {
+pub fn arrive(msg_id: WireId, payload: &[u8]) -> Option<Arrival> {
     let a = with(|m| m.arrive(msg_id, payload));
     match a {
         Some(Arrival::Kept(n)) => log::info!("mailbox: id={:08x} kept as {}", msg_id.0, n),
@@ -155,7 +155,7 @@ pub fn holds(n: u32) -> bool {
 
 /// The search for person `i`'s item with `id`, or with none their first,
 /// after the last they confirmed.
-pub fn search_of(i: usize, id: Option<MsgId>) -> Option<Search> {
+pub fn search_of(i: usize, id: Option<WireId>) -> Option<Search> {
     with(|m| m.search_of(i, id)).flatten()
 }
 

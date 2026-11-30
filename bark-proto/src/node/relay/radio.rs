@@ -11,6 +11,7 @@ use super::status::Asking;
 use super::sweep::Sweep;
 use super::Job;
 use crate::event::{Action, Frame};
+use crate::ids::MsgId;
 use crate::node::mac::{airtime, Excursion};
 use crate::node::transfer::{Replies, Take};
 use crate::node::Config;
@@ -173,16 +174,25 @@ impl Radio {
 
     // --- Owing a reply (`transfer.rs`) ---
 
-    /// Whether `reply` on `channel` can be owed now ([`Replies::can_owe`]).
-    pub(super) fn can_owe(&mut self, reply: Ack, channel: Channel, now: Instant) -> bool {
+    /// Whether `reply` to `msg` on `channel` can be owed now
+    /// ([`Replies::can_owe`]).
+    pub(super) fn can_owe(
+        &mut self,
+        reply: Ack,
+        msg: MsgId,
+        channel: Channel,
+        now: Instant,
+    ) -> bool {
         let sending = self.out_for(Job::Reply);
-        self.replies.can_owe(reply, channel, sending, now)
+        self.replies.can_owe(reply, msg, channel, sending, now)
     }
 
-    /// Owe `reply` on `channel` until `deadline` ([`Replies::owe`]).
+    /// Owe `reply` to `msg` on `channel` until `deadline` ([`Replies::owe`]).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn owe(
         &mut self,
         reply: Ack,
+        msg: MsgId,
         channel: Channel,
         deadline: Instant,
         renews: bool,
@@ -191,7 +201,7 @@ impl Radio {
     ) {
         let sending = self.out_for(Job::Reply);
         self.replies
-            .owe(reply, channel, deadline, renews, takes, sending, now);
+            .owe(reply, msg, channel, deadline, renews, takes, sending, now);
     }
 
     /// A listen-before-talk check came back: whether `channel` is busy

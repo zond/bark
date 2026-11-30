@@ -141,7 +141,12 @@ mod tests {
         let parent = id
             .is_multiple_of(2)
             .then(|| (NodeId::from_u64(id as u64), Channel::new(3).unwrap()));
-        let mut rec = Record::new(MsgId(id), parent, (id % 9 * 30_000, (id % 7) as u8), now);
+        let mut rec = Record::new(
+            MsgId::test(id),
+            parent,
+            (id % 9 * 30_000, (id % 7) as u8),
+            now,
+        );
         rec.handed_to(id as usize % NEIGHBOURS);
         rec.received(NodeId::from_u64(7 + id as u64), (4, 2), now);
         let at = r.records.place(|_| false).unwrap();
@@ -182,7 +187,10 @@ mod tests {
             assert_eq!(a, b, "slot {slot}");
         }
         for k in 0..RECORDS as u32 {
-            assert_eq!(r.records.get(MsgId(k)), back.records.get(MsgId(k)));
+            assert_eq!(
+                r.records.get(MsgId::test(k)),
+                back.records.get(MsgId::test(k))
+            );
         }
     }
 
@@ -208,7 +216,7 @@ mod tests {
         assert_eq!(n.last_heard, later - s(160));
         assert_eq!(n.banned_until, later - s(30), "the ban ran on");
         assert_eq!(
-            back.records.get(MsgId(1)).unwrap().last_active(),
+            back.records.get(MsgId::test(1)).unwrap().last_active(),
             later - s(110)
         );
         // Its heartbeat came due on this channel while the node was off:

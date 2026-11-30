@@ -171,7 +171,7 @@ impl<const N: usize> DeliveryQueue<N> {
     /// An empty queue whose messages turn stale after `ttl`.
     pub const fn new(ttl: Duration) -> DeliveryQueue<N> {
         let fill = Queued {
-            msg_id: MsgId(0),
+            msg_id: MsgId::UNUSED,
             dst_pos: Position { lat: 0, lon: 0 },
             node: NodeId::NONE,
             dst_id: NodeId::NONE,
@@ -296,7 +296,7 @@ mod tests {
 
     fn msg(id: u32, to: u8, t: u64) -> Queued {
         Queued::new(
-            MsgId(id),
+            MsgId::test(id),
             Position::default(),
             leaf(to),
             &id.to_be_bytes(),
@@ -308,8 +308,8 @@ mod tests {
     #[test]
     fn payload_bound() {
         let p = Position::default();
-        assert!(Queued::new(MsgId(1), p, leaf(1), &[0; MAX_PAYLOAD], at(0)).is_some());
-        assert!(Queued::new(MsgId(1), p, leaf(1), &[0; MAX_PAYLOAD + 1], at(0)).is_none());
+        assert!(Queued::new(MsgId::test(1), p, leaf(1), &[0; MAX_PAYLOAD], at(0)).is_some());
+        assert!(Queued::new(MsgId::test(1), p, leaf(1), &[0; MAX_PAYLOAD + 1], at(0)).is_none());
         assert_eq!(msg(7, 1, 0).payload(), &[0, 0, 0, 7]);
     }
 
@@ -320,10 +320,10 @@ mod tests {
         assert_eq!(q.push(msg(2, 2, 1)), Pushed::Queued);
         assert_eq!(q.push(msg(3, 1, 2)), Pushed::Queued);
         assert_eq!(q.push(msg(3, 1, 3)), Pushed::Duplicate);
-        assert_eq!(q.remove(MsgId(2)).unwrap().node, leaf(2));
-        assert_eq!(q.remove(MsgId(2)), None);
-        assert_eq!(q.remove(MsgId(1)).unwrap().node, leaf(1));
-        assert_eq!(q.remove(MsgId(3)).unwrap().node, leaf(1));
+        assert_eq!(q.remove(MsgId::test(2)).unwrap().node, leaf(2));
+        assert_eq!(q.remove(MsgId::test(2)), None);
+        assert_eq!(q.remove(MsgId::test(1)).unwrap().node, leaf(1));
+        assert_eq!(q.remove(MsgId::test(3)).unwrap().node, leaf(1));
         assert!(q.is_empty());
     }
 
@@ -334,7 +334,7 @@ mod tests {
             q.push(msg(i, i as u8, 100 * i as u64));
         }
         // Not full: nothing goes, stale or not.
-        q.remove(MsgId(3));
+        q.remove(MsgId::test(3));
         assert!(q.has_room(at(10_000)));
         assert_eq!(q.make_room(at(10_000)), None);
         q.push(msg(3, 3, 300));
@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(q.make_room(at(599)), None);
         // The oldest stale: it makes way, and only it.
         assert!(q.has_room(at(600)));
-        assert_eq!(q.make_room(at(800)).unwrap().msg_id, MsgId(0));
+        assert_eq!(q.make_room(at(800)).unwrap().msg_id, MsgId::test(0));
         assert_eq!(q.make_room(at(800)), None);
         assert_eq!(q.len(), 3);
     }
@@ -358,7 +358,7 @@ mod tests {
         assert_eq!(q.push(msg(100, 200, 100)), Pushed::Full);
         assert_eq!(q.push(msg(0, 0, 100)), Pushed::Duplicate);
         assert_eq!(q.len(), DELIVERY_QUEUE);
-        assert_eq!(q.iter().next().unwrap().msg_id, MsgId(0));
+        assert_eq!(q.iter().next().unwrap().msg_id, MsgId::test(0));
     }
 
     #[test]

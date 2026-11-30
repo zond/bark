@@ -2,14 +2,15 @@
 //! back where they were (spec "Updates over the mesh"): one slot per
 //! [`Held`] message.
 //!
-//! A slot is a flash page written once. [`MsgId::of`] checks the
-//! destination and payload, a CRC-8 checks the rest, so a slot a power cut
-//! tore fails one of them.
+//! A slot is a flash page written once. The message's ID, stored with it,
+//! checks the destination and payload, a CRC-8 checks the rest, so a slot
+//! a power cut tore fails one of them. The long ID the node knows the
+//! message by is computed again from the message ([`Held::msg_id`]).
 
 use bark_proto::tables::delivery::{DELIVERY_QUEUE, INBOX};
 use bark_proto::tables::send_queue::{HOP_SLOTS, SEND_QUEUE};
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{Channel, Duration, Held, HeldAt, MsgId, NodeId, Position};
+use bark_proto::{Channel, Duration, Held, HeldAt, NodeId, Position, WireId};
 
 /// Bytes of a slot: a program page of the external flash (ZD25WQ16B
 /// datasheet, "Page Program"), so that each is one write.
@@ -77,7 +78,7 @@ pub fn encode(m: &Held<'_>) -> Option<[u8; SLOT_LEN]> {
     }
     let mut s = [0xFF; SLOT_LEN];
     s[LEN] = m.payload.len() as u8;
-    s[ID..POS].copy_from_slice(&m.msg_id.0.to_be_bytes());
+    s[ID..POS].copy_from_slice(&m.msg_id().wire().0.to_be_bytes());
     s[POS..DST].copy_from_slice(&m.dst_pos.encode());
     s[DST..HOPS].copy_from_slice(&m.dst_id.0);
     s[HOPS..WRONG].copy_from_slice(&m.hops.to_be_bytes()[1..]);
@@ -143,7 +144,6 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
         _ => HeldAt::Inbox { age: age_of(more) },
     };
     let m = Held {
-        msg_id: MsgId(u32::from_be_bytes(id_bytes)),
         dst_pos: Position::decode(&pos),
         dst_id: NodeId(dst),
         payload: &s[PAYLOAD..PAYLOAD + len],
@@ -152,7 +152,7 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
         wrong: s[WRONG],
         at,
     };
-    (MsgId::of(m.dst_pos, m.dst_id, m.payload) == m.msg_id).then_some(m)
+    (m.msg_id().wire() == WireId(u32::from_be_bytes(id_bytes))).then_some(m)
 }
 
 #[cfg(test)]
@@ -164,7 +164,6 @@ mod tests {
         let dst_id = NodeId([1, 2, 3, 4, 5, 6]);
         Held {
             wrong: 9,
-            msg_id: MsgId::of(dst_pos, dst_id, payload),
             dst_pos,
             dst_id,
             payload,

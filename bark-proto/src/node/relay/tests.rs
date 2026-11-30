@@ -706,7 +706,7 @@ fn a_packet_that_cannot_be_answered_is_not_taken() {
         sent.iter()
             .filter(|(_, f)| {
                 f.channel == home
-                    && matches!(Packet::decode(f.payload()), Ok(Packet::Ack(k)) if k.msg_id == d.msg_id())
+                    && matches!(Packet::decode(f.payload()), Ok(Packet::Ack(k)) if k.msg_id == d.msg_id().wire())
             })
             .count()
     };
@@ -1083,7 +1083,7 @@ fn a_waiting_message_keeps_its_record() {
     for i in 1..RECORDS as u32 {
         let at = r.records.place(|_| false).unwrap();
         r.records
-            .put(at, Record::new(MsgId(i), None, (0, 0), later));
+            .put(at, Record::new(MsgId::test(i), None, (0, 0), later));
     }
     assert!(r.records.is_full());
     now = later + Duration::from_secs(1);
@@ -1094,7 +1094,7 @@ fn a_waiting_message_keeps_its_record() {
     );
     assert!(r.records.get(next).is_some());
     assert!(
-        r.records.get(MsgId(1)).is_none(),
+        r.records.get(MsgId::test(1)).is_none(),
         "the oldest not held went"
     );
     // What a relay holds stays within its places, so a record place
@@ -1206,7 +1206,7 @@ fn waiting_entries_keep_arrival_order_through_bans() {
                     offers.push((now, id));
                     now += Duration::from_millis(5);
                     let reply = Packet::Ack(Ack {
-                        msg_id: id,
+                        msg_id: id.wire(),
                         from: id_of(b),
                         to: r.id(),
                         refused: offers.len() <= refusals,
@@ -1363,7 +1363,7 @@ fn a_message_that_waited_keeps_its_turn() {
                     now += Duration::from_millis(5);
                     let from = data.dst_hop;
                     let reply = Packet::Ack(Ack {
-                        msg_id: id,
+                        msg_id: id.wire(),
                         from,
                         to: r.id(),
                         refused: from == d,
@@ -1567,7 +1567,7 @@ fn an_answer_to_another_sender_is_not_ours() {
         r.handle(event, now, &mut |a| pending.push(a));
     }
     let to_me = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: id_of(d_pos),
         to: r.id(),
         refused: false,
@@ -1699,7 +1699,7 @@ fn a_neighbour_that_answers_stays_live() {
             .iter()
             .any(|(_, f)| f.channel == Channel::new(5).unwrap()));
         let ack = Ack {
-            msg_id: id,
+            msg_id: id.wire(),
             from: id_of(d_pos),
             to: r.id(),
             refused,
@@ -1956,7 +1956,7 @@ fn a_hand_over_stamps_its_count_at_its_first_transmission() {
     }
     assert_eq!(counts(&sent, near), [10], "readdressed: stamped again");
     let ack = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: id_of(near),
         to: r.id(),
         refused: false,
@@ -2084,7 +2084,7 @@ fn a_copy_after_the_addressed_relay_took_it_is_only_acked() {
         drive_from(r, now, until, pending)
     };
     let ack = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: id_of(addressed),
         to: r.id(),
         refused: false,
@@ -2276,7 +2276,7 @@ fn a_seen_ack_tries_the_neighbour_and_sends_on() {
     use crate::wire::Ack;
     let (mut r, mut now, id, d_pos, e_pos) = handing_to_the_nearer(b"seen");
     let seen = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: id_of(d_pos),
         to: r.id(),
         refused: false,
@@ -2350,7 +2350,7 @@ fn a_return_answered_seen_is_dropped() {
     let sent = until_sent(&mut r, &mut now, Vec::new());
     assert_eq!(data_to(&sent), [(parent, 2)]);
     let seen = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: parent,
         to: r.id(),
         refused: false,
@@ -2440,7 +2440,7 @@ fn a_return_from_the_node_handed_to_is_taken_without_a_slot() {
     let takes = pending.iter().any(|a| match a {
         Action::Transmit(f) => matches!(
             Packet::decode(f.payload()),
-            Ok(Packet::Ack(a)) if a.msg_id == id && !a.refused && !a.seen
+            Ok(Packet::Ack(a)) if a.msg_id == id.wire() && !a.refused && !a.seen
         ),
         _ => false,
     });
@@ -2816,7 +2816,7 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
 
     demote(&mut r, now);
     let refusal = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: d,
         to: r.id(),
         refused: true,
@@ -2874,7 +2874,7 @@ fn a_refused_forward_goes_round_the_refuser() {
     use crate::wire::Ack;
     let (mut r, mut now, id, d_pos, e_pos) = handing_to_the_nearer(b"refused");
     let refusal = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: id_of(d_pos),
         to: r.id(),
         refused: true,
@@ -3272,7 +3272,7 @@ fn data_preambles(sent: &[(Instant, Frame)]) -> Vec<(NodeId, u16)> {
 fn answered(r: &mut Relay, now: &mut Instant, id: MsgId, from: NodeId, seen: bool) -> Vec<Action> {
     use crate::wire::Ack;
     let ack = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from,
         to: r.id(),
         refused: false,
@@ -3583,7 +3583,7 @@ fn own_refused(lats: &[i32], bans: u8) -> (Relay, Instant, Vec<(Instant, Frame)>
         .unwrap();
     now += Duration::from_millis(5);
     let refusal = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: nearest,
         to: r.id(),
         refused: true,
@@ -3940,7 +3940,7 @@ fn returning_to(
     }
     if full {
         for k in 0..DELIVERY_QUEUE as u32 {
-            let q = Queued::new(MsgId(k), me, NodeId([3; 6]), &k.to_be_bytes(), now).unwrap();
+            let q = Queued::new(MsgId::test(k), me, NodeId([3; 6]), &k.to_be_bytes(), now).unwrap();
             r.delivery.push(q);
         }
     }
@@ -4069,7 +4069,14 @@ fn a_held_return_gives_its_place_to_a_message_for_a_node() {
     let now = Instant::ZERO + Duration::from_secs(10);
     let me = r.config.position;
     for k in 1..DELIVERY_QUEUE as u32 {
-        let q = Queued::new(MsgId(1000 + k), me, NodeId([3; 6]), &k.to_be_bytes(), now).unwrap();
+        let q = Queued::new(
+            MsgId::test(1000 + k),
+            me,
+            NodeId([3; 6]),
+            &k.to_be_bytes(),
+            now,
+        )
+        .unwrap();
         r.delivery.push(q);
     }
     assert!(r.delivery.is_full());
@@ -4212,7 +4219,7 @@ fn a_held_return_is_dropped_at_a_reboot() {
     let now = Instant::ZERO + Duration::from_secs(10);
     assert!(r.delivery.iter().any(|q| q.msg_id == id && q.returns()));
     r.queue.retain(|_, o| !o.kind.delivers());
-    assert!(!r.held(now).any(|h| h.msg_id == id));
+    assert!(!r.held(now).any(|h| h.msg_id() == id));
     assert_eq!(r.held_returns().collect::<Vec<_>>(), [id]);
     r.drain(true, now);
     assert!(r.drained(now), "nothing a reboot keeps is held");
@@ -4266,7 +4273,7 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
     now = expiry + Duration::from_millis(1);
     r.handle(Event::Wakeup, now, &mut |a| seen.push((now, a)));
     let ack = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: name(77),
         to: r.id(),
         refused: false,
@@ -5697,6 +5704,416 @@ fn no_role_is_kept_before_the_power_is_reported() {
         );
         assert_eq!(r.sleepy(), !relay, "{case:?}");
     }
+}
+
+/// [`crate::ids::sharing_an_id`]: its destination is the default relay.
+fn sharing_an_id() -> (Position, NodeId, [[u8; 4]; 2]) {
+    let (pos, dst, pair) = crate::ids::sharing_an_id();
+    let r = Relay::new(Config::default(), 1);
+    assert_eq!((r.config.position, r.id()), (pos, dst));
+    (pos, dst, pair)
+}
+
+/// The DATA of `payload` to `(dst_pos, dst_id)` from `from` to `r`.
+fn data_for<'a>(
+    r: &Relay,
+    from: NodeId,
+    (dst_pos, dst_id): (Position, NodeId),
+    payload: &'a [u8],
+) -> crate::wire::Data<'a> {
+    crate::wire::Data {
+        wrong: 0,
+        sender_home: Channel::new(5).unwrap(),
+        dst_hop: r.id(),
+        src_hop: from,
+        dst_pos,
+        dst_id,
+        hops: 1,
+        payload,
+    }
+}
+
+/// The ACKs in `sent` that take what they answer, neither refused nor seen.
+fn takes(sent: &[(Instant, Frame)]) -> Vec<crate::wire::Ack> {
+    sent.iter()
+        .filter_map(|(_, f)| match Packet::decode(f.payload()) {
+            Ok(Packet::Ack(a)) if !a.refused && !a.seen => Some(a),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Two messages to this relay that share the ID: it delivers the first,
+/// and takes the second for another message, not a copy, and delivers it
+/// too. Found as a message with no outcome in `district-x64` seed 4.
+#[test]
+fn a_message_whose_id_collides_with_one_delivered_is_not_lost() {
+    use crate::event::AppEvent;
+    let hour = Duration::from_secs(3600);
+    let config = Config {
+        boot_listen: Duration::from_secs(1),
+        home_override: Channel::new(3),
+        sweep_interval: hour,
+        heartbeat_min: hour,
+        heartbeat_max: hour,
+        ..Config::default()
+    };
+    let (pos, dst, pair) = sharing_an_id();
+    let mut r = Relay::new(config, 1);
+    assert_eq!((r.config.position, r.id()), (pos, dst));
+    let mut now = Instant::ZERO;
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
+    r.handle(
+        Event::App(AppCommand::Power { external: true }),
+        now,
+        &mut |_| {},
+    );
+    let until = now + Duration::from_secs(2);
+    drive(&mut r, &mut now, until);
+    for (from, payload) in [(1, &pair[0]), (2, &pair[1])] {
+        let d = data_for(&r, name(from), (pos, dst), payload);
+        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let mut pending = Vec::new();
+        r.handle(
+            Event::Received {
+                channel: r.home,
+                rssi_dbm: -80,
+                snr_db: 10,
+                bytes: &f.bytes[..f.len as usize],
+            },
+            now,
+            &mut |a| {
+                if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
+                    pending.push(a)
+                }
+            },
+        );
+        let mut sent = Vec::new();
+        let mut delivered = Vec::new();
+        let until = now + Duration::from_millis(200);
+        drive_all(&mut r, &mut now, until, pending, &mut |t, a| match a {
+            Action::Transmit(f) => sent.push((t, f)),
+            Action::App(AppEvent::Message { msg_id }) => delivered.push(msg_id),
+            _ => {}
+        });
+        assert_eq!(takes(&sent).len(), 1, "{payload:?} taken");
+        assert_eq!(delivered, [d.msg_id()], "{payload:?} delivered");
+    }
+    assert_eq!(r.inbox_len(), 2);
+}
+
+/// A relay away from the destination of [`sharing_an_id`] with the
+/// neighbour `next` at `next_pos`, handing it the first of the pair, a
+/// forward from `name(7)`: its DATA has gone out and the hand-over waits
+/// for the ACK. The relay, the time and the pair.
+fn handing_the_first(next: NodeId, next_pos: Position) -> (Relay, Instant, [[u8; 4]; 2]) {
+    use crate::tables::records::Record;
+    use crate::tables::send_queue::{Kind, Outgoing};
+    let hour = Duration::from_secs(3600);
+    let (pos, dst, pair) = sharing_an_id();
+    let config = Config {
+        boot_listen: Duration::from_secs(1),
+        home_override: Channel::new(3),
+        sweep_interval: hour,
+        heartbeat_min: hour,
+        heartbeat_max: hour,
+        position: Position {
+            lat: pos.lat + 20_000,
+            ..pos
+        },
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 2);
+    let mut now = Instant::ZERO;
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: false,
+        home: Channel::new(5).unwrap(),
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        regular: true,
+        id: next,
+        short: next_pos.short(),
+    };
+    hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+    let first = crate::wire::Data {
+        sender_home: r.home,
+        dst_hop: name(0),
+        src_hop: r.id(),
+        ..data_for(&r, r.id(), (pos, dst), &pair[0])
+    };
+    let parent = Some((name(7), Channel::new(6).unwrap()));
+    let at = r.record_place().unwrap();
+    r.records
+        .put(at, Record::new(first.msg_id(), parent, (1, 0), now));
+    let out = Outgoing::of(&first, r.home, MIN_PREAMBLE_SYMBOLS, Kind::Forward);
+    r.queue.push(out).unwrap();
+    let sent = until_sent(&mut r, &mut now, Vec::new());
+    assert_eq!(data_to(&sent), [(next, 2)]);
+    (r, now, pair)
+}
+
+/// A relay that handed the first of two messages sharing an ID to the
+/// node it is addressed to keeps the first's record, marked arrived. The
+/// second, from another neighbour, is another message: it is taken and
+/// sent on, not answered as a copy and let go (spec "Receiving DATA").
+/// The relay of the message traced in `district-x64` seed 4.
+#[test]
+fn a_message_sharing_the_id_of_one_arrived_is_sent_on() {
+    let (pos, dst, _) = sharing_an_id();
+    let (mut r, mut now, pair) = handing_the_first(dst, pos);
+    let first = MsgId::of(pos, dst, &pair[0]);
+    let ack = crate::wire::Ack {
+        msg_id: first.wire(),
+        from: dst,
+        to: r.id(),
+        refused: false,
+        wait: 0,
+        seen: false,
+    };
+    hear(&mut r, &mut now, &Packet::Ack(ack));
+    assert!(r.records.get(first).unwrap().arrived());
+    assert!(r.queue.is_empty());
+    let second = data_for(&r, name(9), (pos, dst), &pair[1]);
+    let sent = hear(&mut r, &mut now, &Packet::Data(second));
+    assert_eq!(takes(&sent).len(), 1);
+    assert!(!r.records.get(second.msg_id()).unwrap().arrived());
+    let sent = until_sent(&mut r, &mut now, Vec::new());
+    assert!(sent.iter().any(|(_, f)| matches!(
+        Packet::decode(f.payload()),
+        Ok(Packet::Data(d)) if d.dst_hop == dst && d.payload == pair[1]
+    )));
+}
+
+/// A DATA from the neighbour a relay is handing a message to ends that
+/// hand-over as taken (spec "Receiving DATA", case 5) only if it is of
+/// the same message: one of another message with the same ID does not.
+#[test]
+fn a_data_sharing_the_id_does_not_end_the_hand_over() {
+    let (pos, dst, _) = sharing_an_id();
+    let next = name(5);
+    let next_pos = Position {
+        lat: pos.lat + 10_000,
+        ..pos
+    };
+    let ended = |traces: &[Trace], id: MsgId| {
+        traces.iter().any(
+            |t| matches!(t, Trace::Forwarded { msg_id, to, .. } if *msg_id == id && *to == next),
+        )
+    };
+    for (which, ends) in [(0, true), (1, false)] {
+        let (mut r, mut now, pair) = handing_the_first(next, next_pos);
+        let first = MsgId::of(pos, dst, &pair[0]);
+        let d = data_for(&r, next, (pos, dst), &pair[which]);
+        let traces = hear_traces(&mut r, &mut now, &Packet::Data(d));
+        assert_eq!(
+            ended(&traces, first),
+            ends,
+            "the DATA of message {which}: {traces:?}"
+        );
+        if !ends {
+            let o = r.in_flight().expect("the first's hand-over");
+            assert_eq!(
+                (o.msg_id(), o.to),
+                (first, next),
+                "it still waits for its ACK"
+            );
+        }
+    }
+}
+
+/// `r` hears `p` on its home channel at `now`, and runs until the
+/// actions that follow are done; its traces.
+fn hear_traces(r: &mut Relay, now: &mut Instant, p: &Packet<'_>) -> Vec<Trace> {
+    let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS);
+    let event = Event::Received {
+        channel: r.home,
+        rssi_dbm: -80,
+        snr_db: 10,
+        bytes: &f.bytes[..f.len as usize],
+    };
+    let mut pending = Vec::new();
+    let mut traces = Vec::new();
+    r.handle(event, *now, &mut |a| match a {
+        Action::Trace(t) => traces.push(t),
+        a => pending.push(a),
+    });
+    let until = *now;
+    traces.extend(drive_traces(r, now, until, pending));
+    traces
+}
+
+/// A relay of `seed` at the default position, on external power, booted.
+fn alone_at_the_pair(seed: u64) -> (Relay, Instant) {
+    let hour = Duration::from_secs(3600);
+    let config = Config {
+        boot_listen: Duration::from_secs(1),
+        home_override: Channel::new(3),
+        sweep_interval: hour,
+        heartbeat_min: hour,
+        heartbeat_max: hour,
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, seed);
+    let mut now = Instant::ZERO;
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
+    r.handle(
+        Event::App(AppCommand::Power { external: true }),
+        now,
+        &mut |_| {},
+    );
+    let until = now + Duration::from_secs(2);
+    drive(&mut r, &mut now, until);
+    (r, now)
+}
+
+/// Two messages that share the ID, for a sleepy node a relay holds them
+/// for: both wait in the delivery queue, and both are delivered at its
+/// beat (spec "Delivery queue").
+#[test]
+fn a_sleepy_node_s_messages_sharing_the_id_are_both_delivered() {
+    let (pos, dst, pair) = sharing_an_id();
+    let (mut r, mut now) = alone_at_the_pair(2);
+    assert_ne!(r.id(), dst);
+    r.heard.heard(dst, r.home, now);
+    now = r.heard.get(dst).unwrap().awake_until + Duration::from_secs(1);
+    let ids = pair.map(|p| MsgId::of(pos, dst, &p));
+    for (from, payload) in [(1, &pair[0]), (2, &pair[1])] {
+        let d = data_for(&r, name(from), (pos, dst), payload);
+        let sent = hear(&mut r, &mut now, &Packet::Data(d));
+        assert_eq!(takes(&sent).len(), 1, "{payload:?} taken");
+    }
+    let held: Vec<_> = r.delivery_queue().map(|(id, _)| id).collect();
+    assert_eq!(held, ids, "both wait for its beat");
+    r.heard.heard(dst, r.home, now);
+    r.forwarding.feed_due = true;
+    let mut delivered = Vec::new();
+    for _ in 0..2 {
+        let sent = until_sent(&mut r, &mut now, Vec::new());
+        let Some(d) = sent
+            .iter()
+            .find_map(|(_, f)| match Packet::decode(f.payload()) {
+                Ok(Packet::Data(d)) if d.dst_hop == dst => Some(d.msg_id()),
+                _ => None,
+            })
+        else {
+            panic!("no DATA to the node");
+        };
+        let ack = crate::wire::Ack {
+            msg_id: d.wire(),
+            from: dst,
+            to: r.id(),
+            refused: false,
+            wait: 0,
+            seen: false,
+        };
+        let traces = hear_traces(&mut r, &mut now, &Packet::Ack(ack));
+        delivered.extend(traces.iter().filter_map(|t| match t {
+            Trace::Delivered { msg_id, node, .. } if *node == dst => Some(*msg_id),
+            _ => None,
+        }));
+    }
+    delivered.sort();
+    let mut want = ids;
+    want.sort();
+    assert_eq!(delivered, want);
+    assert_eq!(r.delivery.len(), 0);
+}
+
+/// The application's message that shares the ID of one the relay has a
+/// record of, marked arrived, is its own: taken and sent, not given back
+/// for no way (spec "Sending").
+#[test]
+fn an_own_message_sharing_the_id_of_a_record_is_sent() {
+    use crate::event::AppEvent;
+    let (pos, dst, pair) = sharing_an_id();
+    let (mut r, mut now, _) = handing_the_first(dst, pos);
+    let first = MsgId::of(pos, dst, &pair[0]);
+    let ack = crate::wire::Ack {
+        msg_id: first.wire(),
+        from: dst,
+        to: r.id(),
+        refused: false,
+        wait: 0,
+        seen: false,
+    };
+    hear(&mut r, &mut now, &Packet::Ack(ack));
+    assert!(r.records.get(first).unwrap().arrived());
+    let mut given_back = false;
+    let mut on = |a: Action| {
+        if matches!(a, Action::App(AppEvent::GivenBack { .. })) {
+            given_back = true;
+        }
+    };
+    let mut pending = Vec::new();
+    while !r.accepts_send(now) {
+        now += Duration::from_millis(100);
+        r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+        assert!(
+            now < Instant::ZERO + Duration::from_secs(600),
+            "never ready"
+        );
+    }
+    let send = AppCommand::Send {
+        dst_pos: pos,
+        dst_id: dst,
+        payload: &pair[1],
+        tag: 1,
+    };
+    r.handle(Event::App(send), now, &mut |a| match a {
+        Action::App(_) => on(a),
+        a => pending.push(a),
+    });
+    assert!(!given_back, "given back");
+    let sent = until_sent(&mut r, &mut now, pending);
+    assert!(sent.iter().any(|(_, f)| matches!(
+        Packet::decode(f.payload()),
+        Ok(Packet::Data(d)) if d.dst_hop == dst && d.payload == pair[1]
+    )));
+}
+
+/// A DATA of the second of two messages sharing the ID, at a relay whose
+/// record of the first, handed on and not arrived, would answer it seen
+/// (spec "Receiving DATA", case 6): it is a new message, taken.
+#[test]
+fn a_data_sharing_the_id_of_one_handed_on_is_taken() {
+    let (pos, dst, pair) = sharing_an_id();
+    let next = name(5);
+    let next_pos = Position {
+        lat: pos.lat + 10_000,
+        ..pos
+    };
+    let (mut r, mut now, _) = handing_the_first(next, next_pos);
+    let first = MsgId::of(pos, dst, &pair[0]);
+    let ack = crate::wire::Ack {
+        msg_id: first.wire(),
+        from: next,
+        to: r.id(),
+        refused: false,
+        wait: 0,
+        seen: false,
+    };
+    hear(&mut r, &mut now, &Packet::Ack(ack));
+    assert!(!r.records.get(first).unwrap().arrived() && r.queue.is_empty());
+    // The first again from another neighbour is answered seen.
+    let copy = data_for(&r, name(9), (pos, dst), &pair[0]);
+    let seen = |sent: &[(Instant, Frame)]| {
+        sent.iter()
+            .any(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Ack(a)) if a.seen))
+    };
+    let sent = hear(&mut r, &mut now, &Packet::Data(copy));
+    assert!(seen(&sent), "the first's copy is seen");
+    let second = data_for(&r, name(9), (pos, dst), &pair[1]);
+    let sent = hear(&mut r, &mut now, &Packet::Data(second));
+    assert!(
+        !seen(&sent) && takes(&sent).len() == 1,
+        "the second is taken"
+    );
+    assert!(r.records.get(second.msg_id()).is_some());
 }
 
 /// A sleepy node that does not sweep keeps its floors by its heartbeats'

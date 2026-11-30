@@ -217,7 +217,7 @@ impl Sim {
             "{:.3},{},{src},{dst},{},{},{},{},{},{flags},{sender_side},{:.1},{:.1},{:.2},{floor_dst},{:.0},{:.0},{n_alt},{n_alt_margin}{cells}",
             now.as_micros() as f64 / 1e6,
             kind as u8,
-            d.msg_id().0,
+            d.msg_id().wire().0,
             d.hops,
             ch.index(),
             src_home.index(),

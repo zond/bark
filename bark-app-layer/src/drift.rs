@@ -20,7 +20,7 @@ use std::vec::Vec;
 use core::cell::RefCell;
 
 use bark_link::phones::HomeKey;
-use bark_proto::MsgId;
+use bark_proto::WireId;
 
 use crate::flash_ring::{took, FlashRing, Op, Region, PAGE_LEN};
 use crate::mailbox::{Arrival, Mailbox, Person, Ring, Search, Step, SLOT_LEN};
@@ -154,7 +154,7 @@ impl Run<'_> {
     /// which keeps it.
     fn arrive(&mut self, id: u32, p: &[u8]) {
         for _ in 0..8 {
-            let a = self.m.arrive(MsgId(id), p);
+            let a = self.m.arrive(WireId(id), p);
             self.log.push(format!(
                 "arrive id={id} tag={:02x} form={} -> {a:?}",
                 p[1],
@@ -251,8 +251,8 @@ impl Run<'_> {
             command: None,
         }
         .seal(&key, fixture().home.node, 7);
-        let a = self.m.arrive(MsgId(0xdead_0000 + sent), &f);
-        let b = fresh.arrive(MsgId(0xdead_0000 + sent), &f);
+        let a = self.m.arrive(WireId(0xdead_0000 + sent), &f);
+        let b = fresh.arrive(WireId(0xdead_0000 + sent), &f);
         assert_eq!(a, b, "arrival of fetch\n{}", self.ctx());
         let x = summary(&mut self.m, i, &key, sent);
         let y = summary(&mut fresh, i, &key, sent);
@@ -443,7 +443,7 @@ fn confirm(t: &mut Run<'_>, id: &mut u32) {
     let newest = t.m.newest();
     let lowest = newest.saturating_sub(SLOTS - 1).max(1);
     let mut b = [0u8; MAX_PAYLOAD];
-    let picks: Vec<MsgId> = (lowest.max(p.read + 1)..=newest)
+    let picks: Vec<WireId> = (lowest.max(p.read + 1)..=newest)
         .filter_map(|n| {
             let (mid, l) = t.m.message(n, &mut b)?;
             (l >= 2 && b[1] == tag).then_some(mid)
@@ -544,7 +544,7 @@ fn a_ring_of_another_size_leaves_no_item() {
     let mut m = Mailbox::new(FlashRing::open(&big), fixture().home.node);
     for i in 1..=150u32 {
         let p = std::vec![Form::Boxed.format(), 0x11, i as u8];
-        assert_eq!(m.arrive(MsgId(i), &p), Arrival::Kept(i));
+        assert_eq!(m.arrive(WireId(i), &p), Arrival::Kept(i));
         while let Some(op) = m.ring().op() {
             big.borrow_mut().apply(&op, None);
             m.op_done(true);

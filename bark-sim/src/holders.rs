@@ -42,7 +42,7 @@ impl Sim {
 
     /// `holder` queued `msg_id` for its node `to`.
     fn holder_queued(&mut self, holder: u32, msg_id: MsgId, to: NodeId) {
-        let Some(tag) = self.msg_tag(msg_id.0) else {
+        let Some(tag) = self.msg_tag(msg_id) else {
             return;
         };
         let relays = self.relays();
@@ -156,7 +156,7 @@ impl Sim {
     }
 
     /// A DATA of the message `msg` went from `src` with the long preamble.
-    pub(crate) fn note_long_try(&mut self, msg: u32, src: u32) {
+    pub(crate) fn note_long_try(&mut self, msg: MsgId, src: u32) {
         if let Some(tag) = self.msg_tag(msg) {
             let o = &mut self.origins[tag as usize];
             if o.holder == Some(src) {

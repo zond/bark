@@ -819,7 +819,7 @@ fn a_deaf_radio_drops_every_frame_of_its_node() {
         payload: b"text",
     }));
     let ack = encode(Packet::Ack(Ack {
-        msg_id: MsgId(7),
+        msg_id: bark_proto::WireId(7),
         from: DEAF,
         to: other,
         refused: false,
@@ -1851,7 +1851,9 @@ fn a_reply_that_becomes_due_goes_without_a_signal() {
     let world = World::default();
     let mut core = Scripted::new(ch(3), &[at_ms(100), at_ms(200)]);
     core.accepts = true;
-    let fetch = AppEvent::Message { msg_id: MsgId(9) };
+    let fetch = AppEvent::Message {
+        msg_id: MsgId::of(Position::default(), NodeId::NONE, b"fetch"),
+    };
     core.then.push((at_ms(100), Action::App(fetch)));
     let mut d = driver(core, &world, Duration::ZERO);
     d.app_mut().reply = Some((out(), vec![4, 5]));

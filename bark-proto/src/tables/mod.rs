@@ -103,7 +103,7 @@ pub(crate) mod sizes {
     fn table_sizes() {
         assert_eq!(size_of::<Option<neighbours::Neighbour>>(), 128);
         assert_eq!(size_of::<heard::HeardNode>(), 24);
-        assert_eq!(size_of::<delivery::Queued>(), 272);
+        assert_eq!(size_of::<delivery::Queued>(), 280);
         assert_eq!(size_of::<records::Record>(), 48);
         assert_eq!(size_of::<crate::event::Frame>(), 260);
         assert_eq!(size_of::<send_queue::Outgoing>(), OUTGOING);
@@ -139,12 +139,12 @@ pub(crate) mod sizes {
             (
                 "delivery",
                 size_of::<delivery::DeliveryQueue>(),
-                delivery::DELIVERY_QUEUE * 272,
+                delivery::DELIVERY_QUEUE * 280,
             ),
             (
                 "inbox",
                 size_of::<delivery::DeliveryQueue<{ delivery::INBOX }>>(),
-                delivery::INBOX * 272,
+                delivery::INBOX * 280,
             ),
             (
                 "records",

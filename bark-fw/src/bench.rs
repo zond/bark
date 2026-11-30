@@ -352,7 +352,7 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
             let id = MsgId::of(t.dst_pos, t.dst_id, &t.payload[..t.len]);
             // As a phone's message is logged (`node.rs`), for
             // `scripts/bench.py texts`.
-            log::info!("bench: send id={:08x} len={} taken", id.0, t.len);
+            log::info!("bench: send id={:08x} len={} taken", id.wire().0, t.len);
             Some(Outgoing {
                 dst_pos: t.dst_pos,
                 dst_id: t.dst_id,
@@ -374,7 +374,7 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
                 let wait = retry_at.since(crate::clock::core_now());
                 log::warn!(
                     "bench: message id={:08x} given back why={} retry_in_ms={}",
-                    msg_id.0,
+                    msg_id.wire().0,
                     why_text(*why),
                     wait.as_micros() / 1000
                 );

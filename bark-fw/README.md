@@ -876,7 +876,7 @@ confirmed itself.
   real-time clock, so the time away is the swap's from the loader's
   figures for the image's length (step 4 above), with the write and the
   boot, which the clock measures; and the core's clock counts from
-  1 260.5 s before the boot, so that every entry still alive has an
+  1 260.6 s before the boot, so that every entry still alive has an
   instant on it (`src/clock.rs`). A phone that stays linked does not hold the reboot
   back: the node ends every link first, `ble: disconnected 0x16 slot N`
   for each, and waits for them to end, at most the longest supervision

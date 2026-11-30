@@ -14,7 +14,7 @@ use crate::link::{id_text, Char, Error, Found, Link, Reach, Result, Transport};
 use crate::person::{self, Me};
 use crate::state::{Paired, State};
 use bark_app_layer::Address;
-use bark_proto::MsgId;
+use bark_proto::WireId;
 
 /// A node's advertising interval, 1022.5 ms (spec "Phone link", Finding
 /// the node).
@@ -735,7 +735,7 @@ pub fn connect<T: Transport>(
 /// node takes one; answered not ready, the tool waits for ready, which
 /// Status notifies, and asks again if it has not come within
 /// [`READY_WAIT`]. Its ID, by which a message given back is named.
-pub fn send<L: Link>(l: &mut L, dst: Address, payload: &[u8]) -> Result<MsgId> {
+pub fn send<L: Link>(l: &mut L, dst: Address, payload: &[u8]) -> Result<WireId> {
     let s = bark_link::Send {
         dst_pos: dst.position,
         dst_id: dst.node,
@@ -786,8 +786,8 @@ const RING: usize = 1024;
 /// the oldest the node still holds. How many.
 pub fn inbox<L: Link>(
     l: &mut L,
-    last: Option<MsgId>,
-    keep: &mut dyn FnMut(MsgId, &[u8]) -> Result<()>,
+    last: Option<WireId>,
+    keep: &mut dyn FnMut(WireId, &[u8]) -> Result<()>,
 ) -> Result<usize> {
     if let Some(id) = last {
         confirm(l, id)?;
@@ -818,7 +818,7 @@ pub fn inbox<L: Link>(
 /// took it, false for an ID not among the phone's messages. A node that
 /// did not finish in time, 0x0E, moved nothing, and the message is still
 /// the oldest: it is confirmed again, [`CONFIRM_TRIES`] times at most.
-fn confirm<L: Link>(l: &mut L, id: MsgId) -> Result<bool> {
+fn confirm<L: Link>(l: &mut L, id: WireId) -> Result<bool> {
     for _ in 1..CONFIRM_TRIES {
         match l.write(Char::Inbox, &bark_link::Confirm(id).encode()) {
             Err(Error::Att(bark_link::att::UNLIKELY)) => continue,
