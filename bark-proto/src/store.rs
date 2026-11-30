@@ -28,9 +28,8 @@ pub struct Stored {
     pub map_point: bool,
     /// A sleepy node's anchor, whose home channel is `home`.
     pub anchor: Option<Anchor>,
-    /// Whether it was a relay: a fixed one that boots on battery relays
-    /// on (`relay/power.rs`).
-    pub relay: bool,
+    /// Its role.
+    pub role: Role,
     /// Its battery readings' scale from its last calibration, in 2^-15
     /// (`relay/battery.rs`).
     pub battery_scale: Option<u16>,
@@ -40,6 +39,20 @@ pub struct Stored {
     /// The whole hours it has stood still as a relay, up to
     /// [`STILL_KEPT_H`], after which its GPS does the same (`relay/gps.rs`).
     pub still_hours: u8,
+}
+
+/// The role a node keeps (spec "Sleepy nodes").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// A relay: a fixed one that boots on battery relays on
+    /// (`relay/power.rs`).
+    Relay,
+    /// Sleepy.
+    Sleepy {
+        /// Its battery turned it sleepy: it boots with its battery low,
+        /// and relays again once that reads high (`relay/battery.rs`).
+        by_battery: bool,
+    },
 }
 
 /// The most still hours kept: past two days a still relay's GPS changes
@@ -60,6 +73,7 @@ const FLAG_MAP_POINT: u8 = 0x4;
 const FLAG_RELAY: u8 = 0x8;
 const FLAG_SCALE: u8 = 0x10;
 const FLAG_DRAIN: u8 = 0x20;
+const FLAG_BY_BATTERY: u8 = 0x40;
 
 // Offsets in the record.
 const AT_VERSION: usize = 0;
@@ -85,7 +99,10 @@ impl Stored {
         r[AT_FLAGS] = anchor
             | flag(self.carried, FLAG_CARRIED)
             | flag(self.map_point, FLAG_MAP_POINT)
-            | flag(self.relay, FLAG_RELAY)
+            | match self.role {
+                Role::Relay => FLAG_RELAY,
+                Role::Sleepy { by_battery } => flag(by_battery, FLAG_BY_BATTERY),
+            }
             | flag(self.battery_scale.is_some(), FLAG_SCALE)
             | flag(self.drain.is_some(), FLAG_DRAIN);
         if let Some(scale) = self.battery_scale {
@@ -138,7 +155,12 @@ impl Stored {
             carried: flags & FLAG_CARRIED != 0,
             map_point: flags & FLAG_MAP_POINT != 0,
             anchor,
-            relay: flags & FLAG_RELAY != 0,
+            role: match flags & FLAG_RELAY != 0 {
+                true => Role::Relay,
+                false => Role::Sleepy {
+                    by_battery: flags & FLAG_BY_BATTERY != 0,
+                },
+            },
             battery_scale: (flags & FLAG_SCALE != 0)
                 .then(|| u16::from_be_bytes([r[AT_SCALE], r[AT_SCALE + 1]])),
             drain: (flags & FLAG_DRAIN != 0).then(|| [r[AT_DRAIN] as i8, r[AT_DRAIN + 1] as i8]),
@@ -161,7 +183,7 @@ mod tests {
                 id: NodeId([1, 2, 3, 4, 5, 6]),
                 position: Position::from_degrees(50.46, 30.51),
             }),
-            relay: false,
+            role: Role::Sleepy { by_battery: false },
             battery_scale: None,
             drain: None,
             still_hours: 0,
@@ -181,13 +203,20 @@ mod tests {
         let bare = Stored {
             anchor: None,
             carried: false,
-            relay: true,
+            role: Role::Relay,
             battery_scale: Some(32_100),
             drain: Some([-3, 127]),
             still_hours: STILL_KEPT_H,
             ..s
         };
         assert_eq!(Stored::from_record(&bare.record()), Some(bare));
+        let by_battery = Stored {
+            anchor: None,
+            carried: false,
+            role: Role::Sleepy { by_battery: true },
+            ..s
+        };
+        assert_eq!(Stored::from_record(&by_battery.record()), Some(by_battery));
     }
 
     /// Erased flash, a record cut short and one of another layout are

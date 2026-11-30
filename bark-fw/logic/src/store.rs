@@ -26,7 +26,7 @@
 
 use bark_image::layout::{PAGE, STORE};
 use bark_link::phones::{self, Load, Phones, Record, RECORDS};
-use bark_proto::store::{Stored, RECORD_LEN};
+use bark_proto::store::{Role, Stored, RECORD_LEN};
 use bark_proto::Position;
 use embedded_storage_async::nor_flash::NorFlash;
 
@@ -371,9 +371,12 @@ impl<F: NorFlash> Store<F> {
 /// The core's stored state as a build hands it to the core. A place given
 /// at build time is where the bench says the board stands, fixed there, so
 /// that boards built in a line are a line at every boot. A build that
-/// reports battery whatever USB says is to boot sleepy, and a record that
-/// says relay would make a fixed node relay on battery (spec "Sleepy
-/// nodes").
+/// reports battery whatever USB says is to boot sleepy and stay so, and a
+/// record that says relay would make a fixed node relay on battery. One
+/// that says its battery turned it sleepy the core declines on a plain
+/// such build, which has no battery levels, but takes on one with levels,
+/// a discharge bench build, which would then relay at a high reading
+/// (spec "Sleepy nodes").
 pub fn as_built(
     stored: Option<Stored>,
     place: Option<Position>,
@@ -383,7 +386,10 @@ pub fn as_built(
         place: place.unwrap_or(s.place),
         carried: s.carried && place.is_none(),
         map_point: s.map_point && place.is_none(),
-        relay: s.relay && !on_battery,
+        role: match on_battery {
+            true => Role::Sleepy { by_battery: false },
+            false => s.role,
+        },
         ..s
     })
 }

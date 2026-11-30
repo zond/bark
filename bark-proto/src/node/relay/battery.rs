@@ -71,9 +71,12 @@ impl Battery {
         drain: Drain::NEW,
     };
 
-    /// At boot, with the scale and the drains kept from before the reboot.
-    pub(super) fn at_boot(stored: Option<Stored>) -> Battery {
+    /// At boot, with the scale and the drains kept from before the reboot,
+    /// and low if `low`: until a reading at or above the high level, or
+    /// external power, as at any time.
+    pub(super) fn at_boot(stored: Option<Stored>, low: bool) -> Battery {
         Battery {
+            low,
             scale: stored.and_then(|s| s.battery_scale),
             drain: Drain::from_kept(stored.and_then(|s| s.drain)),
             ..Battery::UNSET

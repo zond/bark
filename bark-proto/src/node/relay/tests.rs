@@ -5649,7 +5649,7 @@ fn a_ping_answered_too_soon_keeps_no_later_one_from_its_answer() {
 #[test]
 fn no_role_is_kept_before_the_power_is_reported() {
     use crate::node::BatteryLevels;
-    use crate::store::Stored;
+    use crate::store::{Role, Stored};
     let place = Position::from_degrees(50.45, 30.52);
     for (relay, external, levels) in [
         (false, false, None),
@@ -5663,7 +5663,10 @@ fn no_role_is_kept_before_the_power_is_reported() {
             carried: false,
             map_point: false,
             anchor: None,
-            relay,
+            role: match relay {
+                true => Role::Relay,
+                false => Role::Sleepy { by_battery: false },
+            },
             battery_scale: None,
             drain: None,
             still_hours: 0,
@@ -5679,7 +5682,7 @@ fn no_role_is_kept_before_the_power_is_reported() {
         let mut kept = Vec::new();
         let mut keep = |a: Action| {
             if let Action::Store(s) = a {
-                kept.push(s.relay);
+                kept.push(s.role == Role::Relay);
             }
         };
         r.handle(Event::Wakeup, now, &mut keep);
@@ -5687,7 +5690,77 @@ fn no_role_is_kept_before_the_power_is_reported() {
         drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(60));
         let case = (relay, external, levels.is_some());
         assert!(kept.iter().all(|&k| k == relay), "{case:?}: {kept:?}");
-        assert_eq!(r.stored.map(|s| s.relay), Some(relay), "{case:?}");
+        assert_eq!(
+            r.stored.map(|s| s.role == Role::Relay),
+            Some(relay),
+            "{case:?}"
+        );
         assert_eq!(r.sleepy(), !relay, "{case:?}");
     }
+}
+
+/// A sleepy node that does not sweep keeps its floors by its heartbeats'
+/// checks, but a check whose detection saw a preamble gives no reading:
+/// one under a preamble leaves a channel unread, and the next, clear,
+/// gives its first reading (spec "Busy estimate").
+#[test]
+fn a_check_under_a_preamble_gives_no_reading() {
+    let config = Config {
+        boot_listen: Duration::from_secs(1),
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 7);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    drive_from(
+        &mut r,
+        &mut now,
+        Instant::ZERO + Duration::from_secs(60),
+        pending,
+    );
+    assert!(!r.sweeping());
+    *r.radio.busy_mut() = BusyEstimator::from_config(&config);
+    // Until its next heartbeat's check, answered `(preamble, dbm)`; what
+    // the node asks for after it waits in `pending`.
+    let mut pending: Vec<Action> = Vec::new();
+    let mut check = |r: &mut Relay, now: &mut Instant, preamble: bool, dbm: i16| -> Channel {
+        loop {
+            let event = match pending.pop() {
+                Some(Action::Lbt(channel)) => {
+                    let done = Event::LbtDone {
+                        channel,
+                        busy: preamble,
+                        dbm,
+                    };
+                    r.handle(done, *now, &mut |a| pending.push(a));
+                    return channel;
+                }
+                Some(Action::Rssi(channel)) => Event::RssiSample { channel, dbm: -130 },
+                Some(Action::Transmit(f)) => {
+                    *now += mac::airtime(&f);
+                    Event::TxDone
+                }
+                Some(_) => continue,
+                None => {
+                    *now = (*now).max(r.next_wakeup().expect("a wakeup"));
+                    Event::Wakeup
+                }
+            };
+            r.handle(event, *now, &mut |a| pending.push(a));
+        }
+    };
+    let c = check(&mut r, &mut now, true, -60);
+    assert_eq!(r.radio.busy().threshold_dbm(c), None);
+    let c = check(&mut r, &mut now, false, -92);
+    assert_eq!(r.radio.busy().threshold_dbm(c), Some(-86));
+    // Checks under a preamble on the channels in turn: none gains a reading.
+    let mut checked = std::collections::HashSet::new();
+    for _ in 0..20 {
+        checked.insert(check(&mut r, &mut now, true, -60));
+    }
+    assert!(checked.len() > 1, "{checked:?}");
+    let read: Vec<_> = Channel::all()
+        .filter(|&c| r.radio.busy().threshold_dbm(c).is_some())
+        .collect();
+    assert_eq!(read, [c]);
 }
