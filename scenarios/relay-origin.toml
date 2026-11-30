@@ -1,0 +1,66 @@
+# A relay origin behind one overloaded neighbour. O's application writes
+# to D through F, its only neighbour, faster than F's bucket carries over
+# a weak onward link; O and D cannot hear each other, so D's ACKs to F are
+# lost now and then under O's frames. O's own refused message has no
+# other way on.
+#
+#   O ---400 m--- F ---weak--- D
+#
+# The overload test of the core, `duty_budget_defers_forwarding_and_never_
+# drops`, in the simulator's radio: what the wait told for want of room
+# and the own message's doubling wait do to deliveries (spec "Bans").
+
+name = "relay-origin"
+seed = 1
+duration_s = 3600.0
+# As S1: the relays know each other within their first rotation, and
+# choose their homes at its end, 195 s; 390 s leaves a rotation more.
+settle_s = 390.0
+
+[origin]
+lat = 50.45
+lon = 30.52
+
+[links]
+model = "table"
+table = [
+  { a = "O", b = "F", dbm = -106.0 },
+  # Below sensitivity (-119 dBm) on the curve: about half of F's frames
+  # to D are lost.
+  { a = "F", b = "D", dbm = -120.5 },
+  # Audible as interference only.
+  { a = "O", b = "D", dbm = -125.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "O"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "F"
+role = "relay"
+x = 400.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "D"
+role = "relay"
+x = 800.0
+y = 0.0
+
+[[traffic]]
+kind = "periodic"
+from = "O"
+to = "D"
+interval_s = 1.5
+payload_bytes = 150
+
+[metrics]
+cadence_s = 10.0
+observers = ["O", "F", "D"]
+per_node = true
