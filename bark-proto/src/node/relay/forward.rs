@@ -442,9 +442,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         let room = match reason {
             DropReason::Budget | DropReason::SendQueueFull => {
-                // Past the bucket's depth, what is queued goes as the
-                // bucket refills, so the time is the refill of all of it.
-                let queued = self.queue.airtime();
+                // Each queued frame as often as it may still go: on a
+                // lossy link the queue takes that long, and a sender told
+                // less comes back to be refused again. Past the bucket's
+                // depth, what is queued goes as the bucket refills, so
+                // the time is the refill of all of it.
+                let queued = self.queue.airtime_left(self.config.hop_attempts);
                 let need = airtime + queued + ACK_AIRTIME + REPLY_RESERVE;
                 self.radio.budget().refilled_at(need, now).since(now)
             }

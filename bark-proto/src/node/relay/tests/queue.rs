@@ -1,7 +1,7 @@
 //! Where the send queue's entries are counted and how the next is chosen
 //! (spec "Send queue"): the gate counts each entry where it was last
-//! routed. Senders refused for want of room stand in a line
-//! (spec "Bans").
+//! routed. Senders refused for want of room stand in a line, told a wait
+//! that counts each entry as often as it may still be sent (spec "Bans").
 
 use super::*;
 use crate::event::DropReason;
@@ -55,7 +55,12 @@ fn off(r: &Relay, lat: i32, lon: i32) -> Position {
 /// Queue a forward to `dst` received with `hops`, as an arrival queues
 /// it: its record, then its entry, routed now. Its message's ID.
 fn queue(r: &mut Relay, now: Instant, dst: Position, tag: u8, hops: u32) -> MsgId {
-    let m = Message::new(dst, NOBODY, &[tag]);
+    queue_payload(r, now, dst, &[tag], hops)
+}
+
+/// [`queue`], carrying `payload`.
+fn queue_payload(r: &mut Relay, now: Instant, dst: Position, payload: &[u8], hops: u32) -> MsgId {
+    let m = Message::new(dst, NOBODY, payload);
     let parent = Some((NodeId::from_u64(7), Channel::new(6).unwrap()));
     let at = r.record_place().expect("a record's place");
     r.records
@@ -358,6 +363,38 @@ fn offer_full(
             _ => None,
         });
     (refused, wait)
+}
+
+/// A refusal for want of room tells the time until the bucket holds every
+/// queued frame as many times as it may still be sent (spec "Bans"): of
+/// three attempts, an untried entry three times, one whose hand-over has
+/// sent once twice, one that has sent twice once. Counted once each, the
+/// wait would be shorter.
+#[test]
+fn the_wait_for_room_counts_the_attempts_left() {
+    use crate::tables::budget::{told_up, ACK_AIRTIME, REPLY_RESERVE};
+    use crate::wire::MAX_PAYLOAD;
+    let (mut r, mut now, _, _, far) = two_ways();
+    assert_eq!(r.config.hop_attempts, 3);
+    for (i, tries) in [0, 1, 2].into_iter().enumerate() {
+        queue_payload(&mut r, now, far, &[i as u8; MAX_PAYLOAD], 2);
+        r.queue.get_mut(i).unwrap().tries = tries;
+    }
+    drain(&mut r, now);
+    let once = r.queue.airtime();
+    let left = r.queue.airtime_left(3);
+    assert_eq!(left, once.mul(2), "3 + 2 + 1 of 3 alike");
+    let air = r.data_airtime(MAX_PAYLOAD, 1);
+    let budget = r.radio.budget();
+    let told_for = |queued: Duration| {
+        let need = air + queued + ACK_AIRTIME + REPLY_RESERVE;
+        told_up(budget.refilled_at(need, now).since(now))
+    };
+    let (want, short) = (told_for(left), told_for(once));
+    assert!(want > short, "{want:?} against {short:?}");
+    let (why, wait) = offer_full(&mut r, &mut now, 9, far);
+    assert_eq!(why, Some(DropReason::Budget));
+    assert_eq!(wait, Some(want));
 }
 
 /// Senders refused for want of room stand in the room's line (spec

@@ -471,10 +471,20 @@ impl SendQueue {
         (1..=HOP_PLACES).find(|&k| !taken[k]).map(|k| k as u8)
     }
 
-    /// The airtime of every queued message, sent once each.
+    /// The airtime of every queued message, sent once each: what
+    /// admission counts, since the room frees as each is taken.
     pub fn airtime(&self) -> Duration {
         self.iter()
             .map(Outgoing::airtime)
+            .fold(Duration::ZERO, |a, b| a + b)
+    }
+
+    /// The airtime of every queued message as many times as it may still
+    /// be sent, of `attempts` a hand-over makes: a bound on what the queue
+    /// takes to go, which a refusal for want of room tells (spec "Bans").
+    pub fn airtime_left(&self, attempts: u8) -> Duration {
+        self.iter()
+            .map(|o| o.airtime().mul(u64::from(attempts.saturating_sub(o.tries))))
             .fold(Duration::ZERO, |a, b| a + b)
     }
 
@@ -676,6 +686,26 @@ mod tests {
         q.push(entry(2)).unwrap();
         let one = time_on_air((DATA_HEADER_LEN + 1) as u8, MIN_PREAMBLE_SYMBOLS);
         assert_eq!(q.airtime(), one + one);
+    }
+
+    /// Of three attempts: an untried entry goes three times, one whose
+    /// hand-over has sent once or twice twice or once, one waiting for
+    /// the ACK of its last none; a flush entry, given its one attempt
+    /// as two made, once.
+    #[test]
+    fn airtime_left_counts_the_attempts_left() {
+        let mut q = SendQueue::new();
+        for tries in [0, 1, 2, 3, 2] {
+            q.push(Outgoing {
+                tries,
+                ..entry(tries)
+            })
+            .unwrap();
+        }
+        let one = time_on_air((DATA_HEADER_LEN + 1) as u8, MIN_PREAMBLE_SYMBOLS);
+        assert_eq!(q.airtime_left(3), one.mul(3 + 2 + 1 + 1));
+        assert_eq!(q.airtime(), one.mul(5), "admission counts each once");
+        assert_eq!(q.airtime_left(2), one.mul(2 + 1));
     }
 
     fn tags(q: &SendQueue) -> std::vec::Vec<u8> {
