@@ -770,13 +770,14 @@ place, rounded up to a code, places at least a ban apart. The wait told:
 
 - *For want of room*, the bucket: the time until the bucket holds, with
   the reply reserve left, the refused frame and its ACK and every queued
-  frame as many times as it may still be sent, three for one not yet
-  tried ([hand-over](#hand-over)). Past the bucket's depth, the refill of all of it. It is a
-  bound: the room may free sooner, and a wait that counted each frame
-  once brought the sender back before the queue had gone. A sender so
-  refused takes the later of that time and a ban after the place before;
-  a place in the past counts as now. Above code 16 places a ban apart may
-  be told the same wait (roadmap D262).
+  frame as many times as its hand-over may still send it, three for a
+  forward not yet tried ([hand-over](#hand-over)); past the bucket's
+  depth, the refill of what it lacks of that. The wait counts long, and
+  the room may free sooner: a wait that counted each frame once brought
+  the sender back before the queue had gone. A sender so refused takes
+  the later of that time and a ban after the place before; a place in the
+  past counts as now. Above code 16 places a ban apart may be told the
+  same wait (roadmap D262).
 - *For want of the way on*, at the gate ([send queue](#send-queue)), or
   for a message entering the network while its next hop is banned
   ([receiving DATA](#receiving-data)): a place in that next hop's own

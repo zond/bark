@@ -480,8 +480,8 @@ impl SendQueue {
     }
 
     /// The airtime of every queued message as many times as it may still
-    /// be sent, of `attempts` a hand-over makes: a bound on what the queue
-    /// takes to go, which a refusal for want of room tells (spec "Bans").
+    /// be sent, of `attempts` a hand-over makes: the most the hand-overs
+    /// queued may still send, which a refusal for want of room tells (spec "Bans").
     pub fn airtime_left(&self, attempts: u8) -> Duration {
         self.iter()
             .map(|o| o.airtime().mul(u64::from(attempts.saturating_sub(o.tries))))

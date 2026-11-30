@@ -399,8 +399,8 @@ fn the_wait_for_room_counts_the_attempts_left() {
 
 /// Senders refused for want of room stand in the room's line (spec
 /// "Bans"): each is told its place rounded up to a code, and the next
-/// place is a ban after the place, not after the wait told, so that the
-/// rounding, an eighth above code 16, is not passed down the line.
+/// place stays a ban after the place, not after the wait told: the
+/// rounding, an eighth above code 16, would compound down the line.
 #[test]
 fn the_room_s_line_goes_on_from_the_place() {
     use crate::tables::budget::told_up;
