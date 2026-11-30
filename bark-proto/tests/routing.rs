@@ -4,6 +4,7 @@
 
 mod common;
 
+use bark_proto::store::Role;
 use bark_proto::tables::budget::{hold, BAN};
 use bark_proto::tables::neighbours::{Neighbour, Neighbours};
 use bark_proto::wire::{Packet, ACK_LEN};
@@ -2160,7 +2161,7 @@ fn a_return_goes_to_the_parent_s_home_as_it_is_now() {
                     carried: false,
                     map_point: false,
                     anchor: None,
-                    relay: true,
+                    role: Role::Relay,
                     battery_scale: None,
                     drain: None,
                     still_hours: 0,
@@ -3269,7 +3270,6 @@ fn a_busy_channel_holds_a_return_until_it_clears() {
             seed,
             Config {
                 home_override: bark_proto::Channel::new(c),
-                sweep_interval: secs(3600),
                 ..Config::default()
             },
         )
@@ -3284,6 +3284,10 @@ fn a_busy_channel_holds_a_return_until_it_clears() {
         &[(o, x), (o, y), (y, d)],
     );
     let o_home = core(&h, o).home();
+    // X's sweep has read O's home: a carrier is busy only against a floor
+    // (spec "Busy estimate").
+    h.run_for(secs(40));
+    assert!(core(&h, x).busy().threshold_dbm(o_home).is_some());
     h.jam(x, o_home);
     let id = send(&mut h, o, d, b"back through the noise");
     h.run_for(secs(10));

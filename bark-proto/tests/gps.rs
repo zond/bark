@@ -6,6 +6,7 @@ mod common;
 
 use bark_proto::gps::{BACKOFF, SEARCH_LIMIT};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
+use bark_proto::store::Role;
 use bark_proto::wire::Packet;
 use bark_proto::{AppCommand, Channel, Config, Instant, Position, Relay, Stored};
 use common::{secs, Harness};
@@ -157,7 +158,7 @@ fn alone_at_a_map_point(seed: u64) -> Harness<Relay> {
         carried: false,
         map_point: true,
         anchor: None,
-        relay: false,
+        role: Role::Sleepy { by_battery: false },
         battery_scale: None,
         drain: None,
         still_hours: 0,

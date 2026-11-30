@@ -211,7 +211,7 @@ fn stored(n: u32) -> Stored {
         carried: n % 2 == 1,
         map_point: false,
         anchor: None,
-        relay: true,
+        role: Role::Relay,
         battery_scale: Some(n as u16),
         drain: None,
         still_hours: 0,
@@ -520,16 +520,26 @@ fn a_page_of_another_layout_is_discarded() {
 }
 
 /// A place given at build time fixes the board there; a build on battery
-/// hands the core a record that says sleepy; otherwise the record is as
-/// stored.
+/// hands the core a record that says sleepy, and not by its battery;
+/// otherwise the record is as stored.
 #[test]
 fn a_build_hands_the_core_its_record_as_built() {
     let s = stored(1);
-    assert!(s.relay && s.carried);
+    assert!(s.role == Role::Relay && s.carried);
     assert_eq!(as_built(Some(s), None, false), Some(s));
     assert_eq!(as_built(None, None, true), None);
     let on_battery = as_built(Some(s), None, true);
-    assert_eq!(on_battery, Some(Stored { relay: false, ..s }));
+    let sleepy = Stored {
+        role: Role::Sleepy { by_battery: false },
+        ..s
+    };
+    assert_eq!(on_battery, Some(sleepy));
+    let by_battery = Stored {
+        role: Role::Sleepy { by_battery: true },
+        ..s
+    };
+    assert_eq!(as_built(Some(by_battery), None, false), Some(by_battery));
+    assert_eq!(as_built(Some(by_battery), None, true), Some(sleepy));
     let here = Position::from_degrees(50.1, 30.6);
     let placed = as_built(Some(s), Some(here), false);
     let want = Stored {

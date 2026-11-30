@@ -6,9 +6,10 @@
 //! `relay/battery.rs`'s. A [`SleepyNode`](super::SleepyNode) has no room
 //! for the mail a relay holds, and stays sleepy whatever its power.
 
-use super::{Mode, Node, Power, Sleep, Stage};
+use super::{Config, Mode, Node, Power, Sleep, Stage};
 use crate::drain::Running;
 use crate::event::{Action, AppEvent, Trace};
+use crate::store::Role;
 use crate::tables::send_queue::{Outgoing, State};
 use crate::time::{Duration, Instant};
 
@@ -53,6 +54,28 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         H > 0 && Q > 0
     }
 
+    /// Whether the node boots with its battery low: its battery had turned
+    /// it sleepy (spec "Sleepy nodes"). Not without battery levels, which
+    /// would never read high.
+    pub(super) fn low_at_boot(config: &Config) -> bool {
+        config.battery.is_some()
+            && config
+                .stored
+                .is_some_and(|s| s.role == Role::Sleepy { by_battery: true })
+    }
+
+    /// Sleepy by its power, not forced: by its battery if that is low, or
+    /// while it boots if its battery had turned it sleepy before, whatever
+    /// it read since; it relays again once its battery is not low.
+    fn sleepy_by_power(&self) -> Mode {
+        let by_battery = match self.stage {
+            Stage::Booting => Self::low_at_boot(&self.config),
+            Stage::Off | Stage::Running => self.battery.low(),
+        };
+        let free = self.battery.forced().is_none();
+        Mode::Sleepy(Sleep::new(by_battery && free))
+    }
+
     /// When the first rotation that began at `from` ends; two for a sleepy
     /// node, as a listening receiver misses one heartbeat in ten
     /// (spec "Channel at boot").
@@ -70,15 +93,18 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.stage == Stage::Booting {
             // A fixed relay rebooted on battery relays on, its GPS's hour
             // counted from the boot.
-            let kept =
-                Self::can_relay() && self.config.stored.is_some_and(|s| s.relay && !s.carried);
+            let kept = Self::can_relay()
+                && self
+                    .config
+                    .stored
+                    .is_some_and(|s| s.role == Role::Relay && !s.carried);
             let turns = sleepy && !kept;
             let was = self.sleepy();
             // Nobody depends on a node that boots, so its mode follows
             // each report.
             self.mode = match (turns, was) {
                 (true, true) => self.mode,
-                (true, false) => Mode::Sleepy(Sleep::new(false)),
+                (true, false) => self.sleepy_by_power(),
                 (false, _) if sleepy => Mode::Relay(Power::Battery(now)),
                 (false, _) => Mode::Relay(Power::External),
             };
@@ -307,9 +333,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Sleepy, holding nothing, with an anchor chosen as at the end of a
     /// first rotation.
     fn turn_sleepy(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        self.mode = Mode::Sleepy(Sleep::new(
-            self.battery.low() && self.battery.forced().is_none(),
-        ));
+        self.mode = self.sleepy_by_power();
         self.gps.sleepy();
         self.heard.clear();
         let held = self.queue.iter().position(Outgoing::held);

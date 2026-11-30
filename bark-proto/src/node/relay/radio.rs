@@ -204,10 +204,17 @@ impl Radio {
             .owe(reply, msg, channel, deadline, renews, takes, sending, now);
     }
 
-    /// A listen-before-talk reading of a node that does not sweep, for
-    /// the noise floor of `channel` (spec "Busy estimate").
-    pub(super) fn floor_reading(&mut self, channel: Channel, dbm: i16, now: Instant) {
-        self.busy.floor_reading(channel, dbm, now);
+    /// A listen-before-talk check came back: whether `channel` is busy
+    /// ([`BusyEstimator::check`]).
+    pub(super) fn check_done(
+        &mut self,
+        channel: Channel,
+        dbm: i16,
+        preamble: bool,
+        keeps: bool,
+        now: Instant,
+    ) -> bool {
+        self.busy.check(channel, dbm, preamble, keeps, now)
     }
 
     /// Fade the noise readings to `now` ([`BusyEstimator::age`]).

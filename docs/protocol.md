@@ -213,7 +213,7 @@ busy reading. Foreign transmitters count as peers.
 
 | | |
 |---|---|
-| reading | 1 if RSSI > the floor of all channels + 6 dB (≈−112 dBm), else 0 |
+| reading | 1 if RSSI > the floor of all channels + 6 dB, else 0; 0 while the node has no reading of any channel (roadmap D260) |
 | a reading of another channel | taken four symbol periods, 1.02 ms, after the receiver starts on it |
 | a reading of the home channel | taken four symbol periods after the receiver last started there and kept until asked for, for one reading and at most 13 s; with none, the receiver is started again for it (roadmap D225) |
 | sweep | one channel a second, channels in turn: each channel every 13 s |
@@ -222,9 +222,9 @@ busy reading. Foreign transmitters count as peers.
 | noise half-life | 900 s, three beat periods ([beats](#beats)), the same for every node |
 | the floor of all channels | the 10th percentile of every channel's readings together, weighted the same way |
 | the node's noise floor | where no channel is named: its home channel's |
-| listen-before-talk | busy if RSSI > the checked channel's floor + 6 dB (roadmap D216) |
-| noise floor of a node that does not sweep | its home channel's, from the readings its heartbeats' listen-before-talk takes there (roadmap D212) |
-| a channel no longer read | empty within 16 half-lives (two-byte bins); then the floor of all channels |
+| listen-before-talk | busy if RSSI > the checked channel's floor + 6 dB (roadmap D216); on a channel with no reading of its own, busy only if the detection saw a preamble ([heartbeat](#heartbeat); roadmap D260) |
+| noise floor of a node that does not sweep | its home channel's; each of its heartbeats' checks that saw no preamble gives a reading of the channel checked (roadmap D212) |
+| a channel no longer read | empty within 16 half-lives (two-byte bins); then the floor of all channels, and a check of it is again one of a channel with no reading of its own |
 
 A reading of another channel takes 1.9 ms off the home channel (roadmap
 D88): retune 0.39 ms, four symbol periods 1.02 ms, read 0.05 ms, retune
@@ -1299,13 +1299,13 @@ longer while nothing needs their place.
 |---|---|
 | a carried relay unplugged, or a relay on battery that turns carried | sleepy at once (roadmap D152) |
 | a relay on battery whose battery is low | turns sleepy |
-| a node its battery turned sleepy | relays again when its battery is high while it is fixed |
+| a node its battery turned sleepy | relays again when its battery is high while it is fixed, after a reboot too (roadmap D261) |
 | any node on external power | relays |
 | a fixed relay that reboots on battery | a relay ([implementation notes](node.md#implementation-notes)) |
 
 | | |
 |---|---|
-| battery low | a calibrated reading at or below 3.504 V, the cell's curve at 20 %, until one at or above the high level, or external power |
+| battery low | a calibrated reading at or below 3.504 V, the cell's curve at 20 %, until one at or above the high level, or external power; from its boot at a node its battery had turned sleepy ([implementation notes](node.md#implementation-notes)) |
 | battery high | a calibrated reading at or above 3.611 V, the curve at 30 % |
 | reading | the cell's voltage, read on battery once a minute while the radio does not transmit |
 

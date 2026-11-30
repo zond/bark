@@ -1192,7 +1192,7 @@ impl Sim {
                     carried: false,
                     map_point: false,
                     anchor: None,
-                    relay: true,
+                    role: bark_proto::store::Role::Relay,
                     battery_scale: None,
                     drain: None,
                     still_hours: hours,

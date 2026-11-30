@@ -171,8 +171,9 @@ fn a_draining_relay_under_load_takes_nothing_and_empties_within_the_bound() {
             "relay {i} dropped"
         );
     }
-    // The reboot: M comes back and carries the load again.
-    h.reboot(m, relay(300.0, 150.0, 30));
+    // The reboot: M, the same node with the same ID, comes back and
+    // carries the load again.
+    h.reboot(m, relay(300.0, 150.0, 5));
     let before = got.len();
     load(&mut h, (&sources, m, d), &mut k, None, at + secs(310));
     assert!(
@@ -222,7 +223,8 @@ fn a_message_held_past_the_bound_is_put_back_after_the_reboot() {
         .map(|x| (x.msg_id(), x.dst_pos, x.dst_id, x.payload.to_vec()))
         .collect();
     assert_eq!(held, vec![(id, dst_pos, dark, payload.to_vec())]);
-    let own = swap(&mut h, m, relay(300.0, 0.0, 20), secs(59));
+    // The same node, so the same ID.
+    let own = swap(&mut h, m, relay(300.0, 0.0, 2), secs(59));
     assert!(own.is_empty());
     assert!(queued(&h), "not back in the delivery queue");
     let age = h.nodes[m].core.held(h.now).next().map(|x| x.at);
