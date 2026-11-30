@@ -261,12 +261,12 @@ one that rests for its still time every half hour or hour (spec "Position", road
 D250).
 
 `gps_tracks()` says whether the GPS is to run all the time now: a relay's on external
-power and for a fixed relay's grace on battery until it has stood still a day, while it
+power and for a fixed relay's first hour on battery until it has stood still a day, while it
 follows a far fix and while it is carried, never with a map point; a sleepy node's never, a carried node's on battery among
 them. The driver reads it after every `handle` call, as
 it reads `next_wakeup`, runs the receiver while it holds and keeps it in standby when it
 does not, but for a search under way, and hands each fix as `AppCommand::Fix`. The end of
-a fixed relay's grace on battery is a wakeup of its own, as are the still day's end and
+that hour is a wakeup of its own, as are the still day's end and
 each search after it.
 
 `AppCommand::Power` says whether external power, USB, is present. The driver sends it
@@ -293,9 +293,9 @@ cell down. The core calibrates the readings at a rested full charge and keeps th
 its stored state, and compares them with `Config::battery`'s levels (spec "Sleepy nodes"):
 a fixed relay on battery relays until a reading at or below the low level, and a node its
 battery turned sleepy relays again at the high level. A driver whose board reads no
-battery builds the core with `Config::battery` `None`, and the core then turns a fixed
-relay sleepy at its grace's end, since it would otherwise relay until it browns out. A
-carried relay has no grace with or without levels: on battery it turns sleepy at once.
+battery builds the core with `Config::battery` `None`, and its fixed relay then relays
+on on battery, with no level to turn at. A carried relay on battery turns sleepy at
+once, with or without levels.
 
 With the levels the core also learns from the readings how fast the cell drains, as a
 relay and as a sleepy node (node.md "The battery", How long the battery lasts;
@@ -433,8 +433,8 @@ burst runs, at the burst's end if it heard one by then, or at once when it resum
 stored anchor.
 
 `Action::Store(stored)` asks the driver to keep `stored` across a reboot, in place of
-what it kept before (node.md "Implementation notes"). The core emits it at boot and then only
-when the state changes: the home channel, but a carried sleepy node's, the place a fixed
+what it kept before (node.md "Implementation notes"). The core emits it once the power has been reported after a boot, as its role is not
+known before, and then only when the state changes: the home channel, but a carried sleepy node's, the place a fixed
 node stands, the carried flag, a fixed sleepy node's anchor, whether it is a relay, its
 battery readings' scale, the drains it learned, and the whole hours a relay has stood
 still, up to 48. The driver hands the last one back in `Config::stored`

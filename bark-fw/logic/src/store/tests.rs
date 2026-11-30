@@ -518,3 +518,25 @@ fn a_page_of_another_layout_is_discarded() {
     assert_eq!(read_back(&kept), node.held());
     assert_eq!(ram.0.borrow().erases, [1, 0]);
 }
+
+/// A place given at build time fixes the board there; a build on battery
+/// hands the core a record that says sleepy; otherwise the record is as
+/// stored.
+#[test]
+fn a_build_hands_the_core_its_record_as_built() {
+    let s = stored(1);
+    assert!(s.relay && s.carried);
+    assert_eq!(as_built(Some(s), None, false), Some(s));
+    assert_eq!(as_built(None, None, true), None);
+    let on_battery = as_built(Some(s), None, true);
+    assert_eq!(on_battery, Some(Stored { relay: false, ..s }));
+    let here = Position::from_degrees(50.1, 30.6);
+    let placed = as_built(Some(s), Some(here), false);
+    let want = Stored {
+        place: here,
+        carried: false,
+        map_point: false,
+        ..s
+    };
+    assert_eq!(placed, Some(want));
+}

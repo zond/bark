@@ -190,7 +190,7 @@ impl Sim {
                     p.turns.push((s, node, sleepy));
                 }
             }
-            T::GraceEnded | T::CarriedOnBattery if after => {
+            T::CarriedOnBattery if after => {
                 let held: Vec<u32> = self
                     .relay(node)
                     .delivery_queue()
@@ -201,11 +201,7 @@ impl Sim {
                     m.held.entry(id).or_insert((node, None));
                 }
                 if let Some(p) = self.metrics.research.power.as_mut() {
-                    if *t == T::GraceEnded {
-                        p.graces += 1;
-                    } else {
-                        p.carried += 1;
-                    }
+                    p.carried += 1;
                 }
             }
             T::Delivered { msg_id, by, .. } => {

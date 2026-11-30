@@ -145,11 +145,12 @@ const DUE: u8 = 1;
 /// near.
 const FOLLOW: u8 = 2;
 
-/// It has been on battery longer than its grace: its GPS rests.
-const PAST_GRACE: u8 = 4;
+/// It has been on battery longer than [`Config::gps_after_power`]: its
+/// GPS rests.
+const AFTER_POWER_OVER: u8 = 4;
 
 /// It has stood still to a mark of its searches: it searches, unless it
-/// is past its grace on battery.
+/// is on battery past its GPS's hour.
 const STILL_DUE: u8 = 8;
 
 impl Watch {
@@ -272,7 +273,7 @@ pub(super) struct Situation {
 impl Gps {
     /// Whether the driver is to run the GPS all the time now
     /// (node.md "A relay's GPS"): until the relay has stood still
-    /// a day, or is past its grace on battery; a sleepy node's runs only
+    /// a day, or is on battery past its GPS's hour; a sleepy node's runs only
     /// in the searches it asks for.
     pub(super) fn tracks(&self, s: &Situation) -> bool {
         if s.sleepy || s.map_point {
@@ -280,7 +281,7 @@ impl Gps {
         }
         let w = self.watch_now();
         let rests =
-            s.unplugged.is_some() && w.has(PAST_GRACE) || u32::from(s.still_min) >= REST_MIN;
+            s.unplugged.is_some() && w.has(AFTER_POWER_OVER) || u32::from(s.still_min) >= REST_MIN;
         s.carried || w.has(FOLLOW) || !rests
     }
 
@@ -390,8 +391,8 @@ impl Gps {
         self.role = Searches::default().into();
     }
 
-    fn grace_ends(s: &Situation, grace: Duration) -> Option<Instant> {
-        Some(s.unplugged? + grace)
+    fn after_power_ends(s: &Situation, after_power: Duration) -> Option<Instant> {
+        Some(s.unplugged? + after_power)
     }
 
     fn allowed_at(&self) -> Instant {
@@ -426,7 +427,7 @@ impl Gps {
     }
 
     /// Start a search that is due, and end one at its limit; note a
-    /// relay's grace on battery passing.
+    /// relay's GPS's hour on battery passing.
     pub(super) fn fire(
         &mut self,
         s: &Situation,
@@ -439,10 +440,10 @@ impl Gps {
             // leaving restarts `unplugged` for its own bound, and its GPS
             // is not to wake for it at a low battery.
             let on_battery = s.unplugged.is_some();
-            let ended = Self::grace_ends(s, config.grace).is_some_and(|t| now >= t);
+            let ended = Self::after_power_ends(s, config.gps_after_power).is_some_and(|t| now >= t);
             self.watch(|w| {
-                let past = on_battery && (ended || w.has(PAST_GRACE));
-                w.set(PAST_GRACE, past);
+                let past = on_battery && (ended || w.has(AFTER_POWER_OVER));
+                w.set(AFTER_POWER_OVER, past);
             });
         }
         if at(self.until).is_some_and(|t| now >= t) {
@@ -465,9 +466,9 @@ impl Gps {
             self.searches(|s| core::mem::take(&mut s.due)) && !held
         } else {
             let rests = !self.tracks(s) && !s.map_point;
-            // On battery past its grace a relay searches only at boot and
+            // On battery past its GPS's hour a relay searches only at boot and
             // at a sign that it moved.
-            let past = s.unplugged.is_some() && self.watch_now().has(PAST_GRACE);
+            let past = s.unplugged.is_some() && self.watch_now().has(AFTER_POWER_OVER);
             let due = self.watch(|w| w.take(DUE) | (w.take(STILL_DUE) && !past));
             due && rests
         };
@@ -485,7 +486,8 @@ impl Gps {
         let other = if s.sleepy {
             self.sleepy_at(s, config.delivery_ttl)
         } else {
-            Self::grace_ends(s, config.grace).filter(|_| !self.watch_now().has(PAST_GRACE))
+            Self::after_power_ends(s, config.gps_after_power)
+                .filter(|_| !self.watch_now().has(AFTER_POWER_OVER))
         };
         match (at(self.until), other) {
             (Some(a), Some(b)) => Some(a.min(b)),

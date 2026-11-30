@@ -147,7 +147,9 @@ fn a_search_under_way_ends_at_an_anchor() {
 }
 
 /// A sleepy node alone at a map point, kept across its reboot, with no
-/// battery levels, as the bench's board was (2026-11-28).
+/// battery levels, as the bench's board was (2026-11-28): a build on
+/// battery hands the core a record that says sleepy (`bark-fw-logic`
+/// `store::as_built`).
 fn alone_at_a_map_point(seed: u64) -> Harness<Relay> {
     let stored = Stored {
         home: Channel::new(8).expect("in the plan"),
@@ -155,7 +157,7 @@ fn alone_at_a_map_point(seed: u64) -> Harness<Relay> {
         carried: false,
         map_point: true,
         anchor: None,
-        relay: true,
+        relay: false,
         battery_scale: None,
         drain: None,
         still_hours: 0,

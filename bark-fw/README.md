@@ -35,9 +35,11 @@ battery is low (spec "Sleepy nodes"; roadmap D152). A person at the
 board may force the other role by holding the user button 3 s, until
 USB is next plugged in or pulled (`AppCommand::ForceRole`; Display,
 below). For bench work,
-`BARK_ON_BATTERY=1` at build time reports battery whatever USB says and
-leaves the battery levels off, so that a board on the bench's USB runs
-sleepy and still logs (`scripts/measure.md` step 5).
+`BARK_ON_BATTERY=1` at build time reports battery whatever USB says,
+hands the core its stored record as a sleepy node's and leaves the
+battery levels off, since the readings are the charger's, so that a
+board on the bench's USB boots sleepy, stays so and still logs
+(`scripts/measure.md` step 5).
 
 `BARK_IGNORE=<id>` at build time, twelve hex digits as the banner prints a
 node ID, makes a bench build deaf to that node: the driver drops each of

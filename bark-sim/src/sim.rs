@@ -4560,11 +4560,11 @@ mod tests {
         assert!(g.radio_ma > 5.8 && g.radio_ma < 7.0, "{g:?}");
     }
 
-    /// A relay on battery runs its GPS through its grace and then rests it
-    /// (spec "Beats"): its GPS on battery draws far less than the
-    /// receiver's current, and more than its standby.
+    /// A relay runs its GPS for an hour after power is lost and then rests
+    /// it (node.md "A relay's GPS"): its GPS on battery draws far less
+    /// than the receiver's current, and more than its standby.
     #[test]
-    fn a_relay_s_gps_rests_after_its_grace() {
+    fn a_relay_s_gps_rests_after_its_hour_on_battery() {
         let mut sc = block(7, 1800.0);
         sc.battery.on = true;
         sc.battery.capacity_mah = 850.0;
@@ -4575,12 +4575,12 @@ mod tests {
         // After the relays' first rotation, in which a report of the
         // power sets their role at once.
         sc.battery.outages = vec![[300.0, 1800.0]];
-        sc.protocol.grace_ms = Some(300_000);
+        sc.protocol.gps_after_power_ms = Some(300_000);
         let mut sim = Sim::new(&sc).unwrap();
         sim.run();
         let g = sim.summary().relay_gps.expect("relays");
         assert!(g.hours[1] > 0.0, "{g:?}");
-        // The grace is 300 s of the 1500 s on battery.
+        // Its hour is 300 s here, of the 1500 s on battery.
         let bound = bark_proto::gps::GPS_CURRENT_UA as f64 / 1e3 * 300.0 / 1500.0;
         assert!(g.gps_ma[1] < 1.2 * bound, "{g:?}");
         assert!(g.gps_ma[1] > bark_proto::gps::GPS_STANDBY_UA as f64 / 1e3);

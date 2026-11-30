@@ -1,7 +1,7 @@
 //! How a relay runs its GPS (node.md "A relay's GPS"): all the time
-//! on external power and through its grace on battery until it has stood
-//! still a day, then resting and searching every half hour, every hour
-//! after two days; past the grace on battery, and with a map point, it
+//! on external power and for its hour after power is lost until it has
+//! stood still a day, then resting and searching every half hour, every
+//! hour after two days; on battery past that hour, and with a map point, it
 //! rests; resting, it searches at boot and when the heartbeats of its fixed
 //! relay neighbours change more than fading explains; a far fix keeps it on
 //! until it is carried.
@@ -25,18 +25,19 @@ fn at(s: u64) -> Instant {
     Instant::ZERO + secs(s)
 }
 
-/// The grace of the relays here, shorter than the design's hour.
-const GRACE: Duration = Duration::from_secs(300);
+/// How long the relays' GPS runs here after power is lost, shorter than
+/// the design's hour.
+const AFTER_POWER: Duration = Duration::from_secs(300);
 
 /// Five relays on USB 200 m apart, all hearing each other, with battery
-/// levels, so that a fixed one on battery relays on past its grace.
+/// levels as a board has.
 fn row() -> Harness<Relay> {
     let nodes = (0..5)
         .map(|i| {
             let config = Config {
                 position: pos(200.0 * i as f64),
                 battery: Some(BatteryLevels::DESIGN),
-                grace: GRACE,
+                gps_after_power: AFTER_POWER,
                 ..Config::default()
             };
             (Relay::new(config, i as u64 + 1), true)
@@ -59,7 +60,7 @@ fn searches(h: &Harness<Relay>, from: Instant) -> usize {
         .count()
 }
 
-/// Node 0 on battery from 600 s, past its grace from 900 s.
+/// Node 0 on battery from 600 s, its GPS past its hour from 900 s.
 fn resting() -> Harness<Relay> {
     let mut h = row();
     h.run_until(at(600), |_| false);
@@ -68,9 +69,10 @@ fn resting() -> Harness<Relay> {
 }
 
 /// On USB a relay's GPS runs and it never asks for a search; on battery
-/// it runs through the grace and then rests; back on USB it runs again.
+/// it runs for its hour after power and then rests; back on USB it runs
+/// again.
 #[test]
-fn it_runs_on_usb_and_through_the_grace() {
+fn it_runs_on_usb_and_for_its_hour_after_power() {
     let mut h = resting();
     assert!(h.nodes[0].core.gps_tracks());
     h.run_until(at(600 + 290), |_| false);
@@ -141,11 +143,11 @@ fn a_far_fix_keeps_it_on() {
         );
         assert!(h.nodes[0].core.gps_tracks() || h.nodes[0].core.carried());
     }
-    // Carried past its grace on battery, it turns sleepy.
+    // Carried on battery past its GPS's hour, it turns sleepy.
     assert!(h.nodes[0].core.carried());
 }
 
-/// A fixed relay on battery past its grace, holding a message for its
+/// A fixed relay on battery past its GPS's hour, holding a message for its
 /// sleepy node, reads low and flushes: its GPS stays at rest through the
 /// flush, whose bound restarts the time it has been on battery.
 #[test]
@@ -155,7 +157,7 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
         let c = Config {
             position: pos(east),
             battery: Some(BatteryLevels::DESIGN),
-            grace: GRACE,
+            gps_after_power: AFTER_POWER,
             ..Config::default()
         };
         (Relay::new(c, seed), external)
@@ -183,7 +185,7 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
             millivolts: BatteryLevels::DESIGN.high_mv + 100,
         },
     );
-    h.run_for(GRACE + secs(10));
+    h.run_for(AFTER_POWER + secs(10));
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.gps_tracks());
     // Out of reach of both, its sleepy node's message waits at the relay;
     // in O's reach, O would send it the message at once (spec "Next hop").
@@ -240,11 +242,11 @@ fn the_status_tells_the_latest_signal_and_its_age() {
     assert_eq!(told(&h), (35, ReadingAge(0)));
     h.run_for(secs(1));
     assert_eq!(told(&h), (35, ReadingAge(1)));
-    // On battery past its grace the GPS rests, and the reading stands.
+    // On battery past its hour the GPS rests, and the reading stands.
     h.command(0, AppCommand::Power { external: false });
-    h.run_for(GRACE + secs(60));
+    h.run_for(AFTER_POWER + secs(60));
     assert!(!h.nodes[0].core.gps_tracks());
-    let minutes = (GRACE.as_micros() / 60_000_000 + 2) as u32;
+    let minutes = (AFTER_POWER.as_micros() / 60_000_000 + 2) as u32;
     assert_eq!(told(&h), (35, ReadingAge::from_minutes(minutes)));
     h.run_for(secs(40 * 60));
     assert_eq!(told(&h), (35, ReadingAge::from_minutes(minutes + 40)));
@@ -396,14 +398,14 @@ fn carried_its_day_starts_over() {
     assert!(!h.nodes[0].core.gps_tracks());
 }
 
-/// On battery within its grace a still relay searches as on USB; past the
-/// grace it searches only as before, at boot and at a sign that it moved.
+/// On battery within its GPS's hour a still relay searches as on USB; past
+/// the hour it searches only as before, at boot and at a sign that it moved.
 #[test]
-fn past_its_grace_on_battery_it_keeps_the_battery_rule() {
+fn past_its_hour_on_battery_it_keeps_the_battery_rule() {
     let mut h = alone(
         Config {
             battery: Some(BatteryLevels::DESIGN),
-            grace: secs(2 * HOUR),
+            gps_after_power: secs(2 * HOUR),
             ..Config::default()
         },
         5,

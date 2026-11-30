@@ -111,16 +111,15 @@ pub struct Config {
     /// of one place before it is fixed again (spec "Position"). Long, so a
     /// node that stops a while does not take mail it would strand.
     pub fixed_after: Duration,
-    /// How long a fixed relay that lost external power keeps relaying
-    /// before it turns sleepy (spec "Sleepy nodes"). An hour of listening at
-    /// [`crate::sniff::RX_CURRENT_UA`] is 0.68 % of the 850 mAh battery
-    /// (spec "Hardware"); a shorter grace would turn a node sleepy at every
-    /// brief unplug.
-    pub grace: Duration,
-    /// The battery levels between which a fixed relay relays past its grace
+    /// How long a relay's GPS runs on once it relays on battery, from the
+    /// loss of power, a boot or a turn to relay, before it rests
+    /// (node.md "A relay's GPS"):
+    /// a relay unplugged for a moment keeps its fix, and an hour of the
+    /// GPS's 38 mA is 5 % of the cell.
+    pub gps_after_power: Duration,
+    /// The battery levels between which a fixed relay on battery relays
     /// (spec "Sleepy nodes"). `None` for a driver that reports no battery:
-    /// the relay then turns sleepy at its grace's end rather than relay
-    /// until it browns out.
+    /// with no low level to turn at, the relay relays on.
     pub battery: Option<BatteryLevels>,
     /// The firmware image version its status tells
     /// (spec "Neighbour status"); 0 where none is known.
@@ -426,7 +425,7 @@ impl Config {
         own_reboot: false,
         home_override: None,
         fixed_after: Duration::from_secs(4 * 3600),
-        grace: Duration::from_secs(3600),
+        gps_after_power: Duration::from_secs(3600),
         battery: None,
         version: 0,
         wrong_hop_cap: WRONG_HOP_CAP,

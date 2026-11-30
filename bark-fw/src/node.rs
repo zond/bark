@@ -669,18 +669,7 @@ pub fn config(stored: Option<Stored>, reset: bark_fw_logic::reset::Cause) -> Con
         (false, false) => log::info!("booted by power-on or the reset button"),
         (false, true) => log::warn!("bench build: boot taken for a person's (BARK_PERSON_BOOT)"),
     }
-    // A place given at build time is where the bench says the board
-    // stands: it wins over the place stored, and the board is fixed there,
-    // so that boards built in a line are a line at every boot.
-    let stored = match built {
-        Some(place) => stored.map(|s| Stored {
-            place,
-            carried: false,
-            map_point: false,
-            ..s
-        }),
-        None => stored,
-    };
+    let stored = bark_fw_logic::store::as_built(stored, built, crate::power::ON_BATTERY);
     Config {
         position,
         placed: built.is_some(),
@@ -689,18 +678,18 @@ pub fn config(stored: Option<Stored>, reset: bark_fw_logic::reset::Cause) -> Con
         stored,
         own_reboot,
         // The board reads its battery (`battery.rs`). On the bench's USB,
-        // built to report battery (`power.rs`), the reading is the
-        // charger's and never low, so a fixed node would relay for ever:
-        // without levels it is sleepy, as the bench wants. A discharge
-        // bench build's levels no reading reaches, so that it relays
-        // until the cell is flat (roadmap D190).
-        battery: match (option_env!("BARK_ON_BATTERY"), crate::discharge::BENCH) {
+        // built to report battery (`power.rs`), the readings are the
+        // charger's, so no levels apply to them; it boots sleepy by its
+        // record (`as_built`) and stays so. A discharge bench build's
+        // levels no reading reaches, so that it relays until the cell is
+        // flat (roadmap D190).
+        battery: match (crate::power::ON_BATTERY, crate::discharge::BENCH) {
             (_, true) => Some(BatteryLevels {
                 low_mv: 0,
                 high_mv: 0,
             }),
-            (Some("1"), false) => None,
-            _ => Some(BatteryLevels::DESIGN),
+            (true, false) => None,
+            (false, false) => Some(BatteryLevels::DESIGN),
         },
         version: crate::update::BARK_IMAGE_VERSION,
         ..Config::default()

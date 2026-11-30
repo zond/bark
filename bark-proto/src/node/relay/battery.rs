@@ -18,6 +18,9 @@ use crate::time::{Duration, Instant};
 /// lasts 136 years.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Charge {
+    /// No power reported since the boot: read as on battery, and the
+    /// node's role is not yet known.
+    Unreported,
     /// On external power since then.
     Usb(u32),
     /// On battery.
@@ -58,11 +61,11 @@ pub(super) struct Battery {
 }
 
 impl Battery {
-    /// At boot: on battery, not low, nothing learned.
+    /// At boot: no power reported, not low, nothing learned.
     pub(super) const UNSET: Battery = Battery {
         low: false,
         scale: None,
-        charge: Charge::Battery,
+        charge: Charge::Unreported,
         last_mv: 0,
         forced: None,
         drain: Drain::NEW,
@@ -84,6 +87,11 @@ impl Battery {
 
     pub(super) fn on_usb(&self) -> bool {
         matches!(self.charge, Charge::Usb(_))
+    }
+
+    /// Whether the driver has reported the power since the boot.
+    pub(super) fn reported(&self) -> bool {
+        self.charge != Charge::Unreported
     }
 
     pub(super) fn low(&self) -> bool {
@@ -118,7 +126,7 @@ impl Battery {
             (false, Charge::Usb(since)) if s >= since + Charge::secs_of(BATTERY_CHARGED_AFTER) => {
                 Charge::Rested(s + Charge::secs_of(BATTERY_REST))
             }
-            (false, Charge::Usb(_)) => Charge::Battery,
+            (false, Charge::Usb(_) | Charge::Unreported) => Charge::Battery,
             (false, c) => c,
         };
     }

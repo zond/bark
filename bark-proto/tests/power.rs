@@ -5,7 +5,9 @@
 mod common;
 
 use bark_proto::wire::Packet;
-use bark_proto::{AppCommand, AppEvent, Config, Delivery, Instant, MsgId, Position, Relay, Trace};
+use bark_proto::{
+    AppCommand, AppEvent, BatteryLevels, Config, Delivery, Instant, MsgId, Position, Relay, Trace,
+};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -15,18 +17,27 @@ fn pos(east: f64) -> Position {
     Position::from_degrees(lat, lon + east / (m_per_deg * lat.to_radians().cos()))
 }
 
-/// The grace of these tests, shorter than the design's to keep them quick.
-const GRACE: u64 = 600;
+const LEVELS: BatteryLevels = BatteryLevels::DESIGN;
 
-/// A node at `east` with the design's first rotation, and whether it is on
-/// external power at boot.
+/// A node at `east` with the design's first rotation and battery levels,
+/// and whether it is on external power at boot.
 fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
     let config = Config {
         position: pos(east),
-        grace: secs(GRACE),
+        battery: Some(LEVELS),
         ..Config::default()
     };
     (Relay::new(config, seed), external)
+}
+
+/// Node `i` reads its battery at the low level.
+fn low(h: &mut Harness<Relay>, i: usize) {
+    h.command(
+        i,
+        AppCommand::Battery {
+            millivolts: LEVELS.low_mv,
+        },
+    );
 }
 
 fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
@@ -204,34 +215,34 @@ fn holding(seed: u64) -> (Harness<Relay>, MsgId) {
     (h, id)
 }
 
-/// A relay unplugged changes nothing for its grace: it still owns and
-/// queues, and power back within it, nothing has happened.
+/// A fixed relay unplugged changes nothing: it still owns and queues,
+/// and with power back nothing has happened.
 #[test]
-fn a_relay_unplugged_relays_through_its_grace() {
+fn a_fixed_relay_unplugged_relays_on() {
     let (r, o, s) = (0, 1, 2);
     let (mut h, _) = holding(21);
     power(&mut h, r, false);
-    h.run_for(secs(GRACE / 2));
-    assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
-    let id = send(&mut h, o, s, b"sent in the grace");
+    h.run_for(secs(300));
+    let id = send(&mut h, o, s, b"sent on battery");
     h.run_for(secs(30));
     assert!(h.nodes[r].core.delivery_queue().any(|(m, _)| m == id));
+    h.run_for(secs(2 * 3600));
+    assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
     power(&mut h, r, true);
-    h.run_for(secs(2 * GRACE));
+    h.run_for(secs(1200));
     assert!(!h.nodes[r].core.sleepy());
-    assert_eq!(traced(&h, r, Trace::GraceEnded), 0);
     assert_eq!(traced(&h, r, Trace::Role { sleepy: true }), 0);
     assert_eq!(beats_sleepy(&h, r), Some(false));
 }
 
-/// After its grace a relay takes no more mail and flushes what it holds,
-/// each message once with the long preamble; then it turns sleepy, holding
+/// A relay whose battery is low takes no more mail and flushes what it
+/// holds, each message once with the long preamble; then it turns sleepy, holding
 /// nothing of its own: what the flush did not deliver goes on toward its
 /// address from there, and reaches its node through the relay it hears.
 /// It anchors to a relay it knows, and its own sleepy node leaves it for
 /// another (spec "Relay choice").
 #[test]
-fn after_its_grace_a_relay_flushes_and_turns_sleepy() {
+fn a_relay_whose_battery_is_low_flushes_and_turns_sleepy() {
     for lost in [false, true] {
         let (r, o, s) = (0, 1, 2);
         let (mut h, id) = holding(31);
@@ -245,11 +256,11 @@ fn after_its_grace_a_relay_flushes_and_turns_sleepy() {
             }));
         }
         power(&mut h, r, false);
-        let off = h.now;
-        h.run_until(off + secs(GRACE) - secs(1), |_| false);
+        h.run_for(secs(600));
         assert!(!h.nodes[r].core.leaving());
-        assert!(h.run_until(off + secs(GRACE + 60), |h| h.nodes[r].core.sleepy()));
-        assert_eq!(traced(&h, r, Trace::GraceEnded), 1);
+        low(&mut h, r);
+        assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
+        assert_eq!(traced(&h, r, Trace::BatteryLow), 1);
         assert_eq!(traced(&h, r, Trace::CarriedOnBattery), 0);
         assert_eq!(traced(&h, r, Trace::Role { sleepy: true }), 1);
         assert_eq!(h.nodes[r].core.delivery_queue().count(), 0);
@@ -276,12 +287,11 @@ fn after_its_grace_a_relay_flushes_and_turns_sleepy() {
     }
 }
 
-/// A relay unplugged that turns carried in its grace has flushed at its
-/// first far fix: it turns sleepy as it turns carried, long before the
-/// grace's end, with no second flush, and stays carried: its beats are
-/// flagged sleepy and carried.
+/// A relay unplugged that turns carried has flushed at its first far
+/// fix: it turns sleepy as it turns carried, with no second flush, and
+/// stays carried: its beats are flagged sleepy and carried.
 #[test]
-fn a_relay_carried_in_its_grace_turns_sleepy_at_once() {
+fn a_relay_unplugged_that_turns_carried_turns_sleepy_at_once() {
     let (r, s) = (0, 2);
     let (mut h, id) = holding(41);
     let sid = h.nodes[s].core.id();
@@ -296,7 +306,6 @@ fn a_relay_carried_in_its_grace_turns_sleepy_at_once() {
             .count()
     };
     power(&mut h, r, false);
-    let off = h.now;
     let before = long_to_s(&h);
     let mut east = 300.0;
     while !h.nodes[r].core.carried() {
@@ -307,10 +316,8 @@ fn a_relay_carried_in_its_grace_turns_sleepy_at_once() {
     assert_eq!(long_to_s(&h), before + 1, "the far fix's flush");
     assert!(h.nodes[r].core.sleepy() || h.nodes[r].core.leaving());
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
-    assert!(h.now < off + secs(GRACE / 2), "{:?}", h.now.since(off));
     assert_eq!(traced(&h, r, Trace::CarriedOnBattery), 1);
-    assert_eq!(traced(&h, r, Trace::GraceEnded), 0);
-    h.run_until(off + secs(GRACE + 60), |_| false);
+    h.run_for(secs(600));
     assert_eq!(long_to_s(&h), before + 1, "no second flush");
     assert!(h.nodes[r].core.carried());
     let last = h.nodes[r]
@@ -330,7 +337,7 @@ fn a_relay_carried_in_its_grace_turns_sleepy_at_once() {
     assert!(!dropped(&h, r, id));
 }
 
-/// A carried relay unplugged has no grace: it takes no more mail and
+/// A carried relay unplugged takes no more mail and
 /// turns sleepy at once, carried, anchored to the relay it hears; plugged
 /// in again it is a relay at once (spec "Sleepy nodes").
 #[test]
@@ -351,7 +358,6 @@ fn a_carried_relay_unplugged_turns_sleepy_at_once() {
     assert!(h.nodes[r].core.leaving() || h.nodes[r].core.sleepy());
     assert!(h.run_until(h.now + secs(5), |h| h.nodes[r].core.sleepy()));
     assert_eq!(traced(&h, r, Trace::CarriedOnBattery), 1);
-    assert_eq!(traced(&h, r, Trace::GraceEnded), 0);
     assert!(h.nodes[r].core.carried());
     let oid = h.nodes[o].core.id();
     assert_eq!(h.nodes[r].core.anchor().map(|a| a.id), Some(oid));
@@ -361,15 +367,16 @@ fn a_carried_relay_unplugged_turns_sleepy_at_once() {
     assert!(h.nodes[r].core.gps_tracks());
 }
 
-/// A relay unplugged with no other relay in reach is anchorless, and back
-/// on the charger a relay again, at its own position.
+/// A relay on battery that turns sleepy with no other relay in reach is
+/// anchorless, and back on the charger a relay again, at its own position.
 #[test]
-fn a_lone_relay_unplugged_is_anchorless_and_plugged_in_again_a_relay() {
+fn a_lone_relay_turned_sleepy_is_anchorless_and_plugged_in_again_a_relay() {
     let r = 0;
     let mut h = Harness::powered(vec![node(0.0, true, 31)]);
     h.run_until(at(400), |_| false);
     power(&mut h, r, false);
-    h.run_for(secs(GRACE + 1));
+    low(&mut h, r);
+    h.run_for(secs(60));
     assert!(h.nodes[r].core.anchorless());
     h.run_for(secs(300));
     power(&mut h, r, true);
@@ -431,7 +438,8 @@ fn a_relay_turning_sleepy_says_so_on_its_old_channel() {
     h.run_until(at(400), |_| false);
     let old = h.nodes[r].core.home();
     power(&mut h, r, false);
-    assert!(h.run_until(h.now + secs(GRACE + 5), |h| h.nodes[r].core.sleepy()));
+    low(&mut h, r);
+    assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     h.run_for(secs(5));
     let sleepy_on_old = h.nodes[r]
         .sent

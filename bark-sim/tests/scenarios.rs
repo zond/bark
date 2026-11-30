@@ -1013,10 +1013,10 @@ fn district_is_a_tenth_of_the_city() {
 
 /// S2 with a third of the sleepy nodes walking, on battery while they
 /// walk and on USB at their stops, and a third of the others switching
-/// at random (`[power]`): fixed nodes turn sleepy
-/// after their grace, carried ones as they leave the charger, and both
-/// relays at once on it; some power comes back within the grace, what a
-/// node held when it left goes on, and texts still arrive or are
+/// at random (`[power]`): with no battery levels fixed nodes relay on,
+/// carried ones turn sleepy as they leave the charger, and both relay at
+/// once on it; some power comes back while a node relays on battery, what
+/// a node held when it left goes on, and texts still arrive or are
 /// accounted for.
 #[test]
 fn nodes_switch_with_their_power() {
@@ -1027,7 +1027,6 @@ fn nodes_switch_with_their_power() {
     sc.power.fraction = 0.3;
     sc.power.usb_s = 900.0;
     sc.power.battery_s = 600.0;
-    sc.protocol.grace_ms = Some(300_000);
     sc.duration_s = 2.0 * 3600.0;
     let mut sim = Sim::new(&sc).expect("S2 builds");
     sim.run();
@@ -1037,8 +1036,7 @@ fn nodes_switch_with_their_power() {
     let to_relay = p.turns.len() - to_sleepy;
     assert!(p.switchers.len() > 30, "{} switch", p.switchers.len());
     assert!(to_sleepy > 20 && to_relay > 20, "{to_sleepy} / {to_relay}");
-    assert!(p.back[0] > 5, "{:?} back in the grace", p.back);
-    assert!(p.graces > 10, "{} graces", p.graces);
+    assert!(p.back[0] > 5, "{:?} back on battery", p.back);
     assert!(p.carried > 10, "{} carried on battery", p.carried);
     // What a node held when it left goes on, never dropped there (spec
     // "Sleepy nodes").
@@ -1064,14 +1062,14 @@ fn battery_last(sim: &Sim) -> std::collections::HashMap<String, f64> {
         .collect()
 }
 
-/// The grid goes down for two hours: the relays, full, relay through it,
-/// past their grace; relays whose battery is low turn sleepy within it.
+/// The grid goes down for two hours: the relays, full, relay through it;
+/// relays whose battery is low turn sleepy within it.
 #[test]
 fn relays_on_battery_in_an_outage() {
     let outage = |charge: f64| {
         let mut sc = scenario("s2-block.toml");
         let from = sc.settled_s();
-        sc.protocol.grace_ms = Some(600_000);
+        sc.protocol.gps_after_power_ms = Some(600_000);
         sc.battery.on = true;
         sc.battery.charge_on_usb = [charge, charge];
         // A board that draws a GPS's current besides the radio, to reach

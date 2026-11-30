@@ -5409,9 +5409,9 @@ fn a_hold_ends_a_leave() {
 }
 
 /// A hold ends a leave the battery did not begin, as one the button
-/// began: a fixed relay whose grace on battery ended; but one whose
-/// battery is low stays leaving, as a flip to relay is not taken then,
-/// and the screen offers none (spec "Nodes"; node.md "Screen and buttons").
+/// began: a relay carried on battery; but one whose battery is low stays
+/// leaving, as a flip to relay is not taken then, and the screen offers
+/// none (spec "Nodes"; node.md "Screen and buttons").
 #[test]
 fn a_hold_ends_a_leave_but_a_low_battery_s() {
     use crate::node::BatteryLevels;
@@ -5639,5 +5639,55 @@ fn a_ping_answered_too_soon_keeps_no_later_one_from_its_answer() {
         assert_eq!(answered.len(), 2, "seed {seed}: {answered:?}");
         assert!(answered[1] >= ends, "seed {seed}: {answered:?}");
         assert!(r.next_wakeup().is_none_or(|w| w > now));
+    }
+}
+
+/// No role is kept before the first power report decides it: a node
+/// whose record says sleepy, booting on battery with or without levels,
+/// never keeps a record that says relay, and one whose record says relay,
+/// booting on external power, keeps it.
+#[test]
+fn no_role_is_kept_before_the_power_is_reported() {
+    use crate::node::BatteryLevels;
+    use crate::store::Stored;
+    let place = Position::from_degrees(50.45, 30.52);
+    for (relay, external, levels) in [
+        (false, false, None),
+        (false, false, Some(BatteryLevels::DESIGN)),
+        (true, true, None),
+        (true, true, Some(BatteryLevels::DESIGN)),
+    ] {
+        let stored = Stored {
+            home: Channel::new(3).unwrap(),
+            place,
+            carried: false,
+            map_point: false,
+            anchor: None,
+            relay,
+            battery_scale: None,
+            drain: None,
+            still_hours: 0,
+        };
+        let config = Config {
+            position: place,
+            stored: Some(stored),
+            battery: levels,
+            ..Config::default()
+        };
+        let mut r = Relay::new(config, 7);
+        let mut now = Instant::ZERO;
+        let mut kept = Vec::new();
+        let mut keep = |a: Action| {
+            if let Action::Store(s) = a {
+                kept.push(s.relay);
+            }
+        };
+        r.handle(Event::Wakeup, now, &mut keep);
+        r.handle(Event::App(AppCommand::Power { external }), now, &mut keep);
+        drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(60));
+        let case = (relay, external, levels.is_some());
+        assert!(kept.iter().all(|&k| k == relay), "{case:?}: {kept:?}");
+        assert_eq!(r.stored.map(|s| s.relay), Some(relay), "{case:?}");
+        assert_eq!(r.sleepy(), !relay, "{case:?}");
     }
 }

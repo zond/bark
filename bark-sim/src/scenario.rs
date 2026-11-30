@@ -119,7 +119,7 @@ pub struct ProtocolOverrides {
     pub boot_listen_ms: Option<u64>,
     pub sleepy_listens: Option<bool>,
     pub fixed_after_ms: Option<u64>,
-    pub grace_ms: Option<u64>,
+    pub gps_after_power_ms: Option<u64>,
     pub wrong_hop_cap: Option<u8>,
     /// Every node boots as by a reboot of its own, which begins no burst
     /// (spec "Heartbeat"); a scripted restart is a person's all the same.
@@ -170,7 +170,7 @@ impl ProtocolOverrides {
         set!(boot_listen, boot_listen_ms, ms);
         set!(sleepy_listens);
         set!(fixed_after, fixed_after_ms, ms);
-        set!(grace, grace_ms, ms);
+        set!(gps_after_power, gps_after_power_ms, ms);
         set!(wrong_hop_cap);
         set!(own_reboot);
         c
