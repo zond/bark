@@ -13,8 +13,12 @@
 //! reading against its own channel's floor, which interference near the
 //! receiver raises on some channels and not on others. A busy reading of
 //! the sweep is judged against all channels' readings together, so that
-//! a channel louder than the others counts as busy and is not chosen;
-//! a channel with no readings takes that floor too.
+//! a channel louder than the others counts as busy and is not chosen.
+//! Nothing is judged against a floor nobody measured: a check of a
+//! channel with no reading of its own is busy only by a preamble and
+//! gives that channel its first reading, and a node's first sweep reading
+//! is not busy. Where a channel's floor is read without a check, a
+//! channel with no readings takes that of all channels.
 //!
 //! A channel's floor is the median of its readings, so traffic moves it
 //! only once it fills more than half the channel's time, which carrier
@@ -37,8 +41,10 @@ pub const fn percent(percent: u8) -> u32 {
     (ONE as u64 * percent as u64 / 100) as u32
 }
 
-/// Noise floor before any sample: thermal noise in 125 kHz plus the
-/// receiver's noise figure (spec "Physical layer": ≈−118 dBm).
+/// Noise floor before any reading, for what reads a floor then: the
+/// neighbours' margin and the readings of a heartbeat not heard. No check
+/// or busy reading is judged against it. Thermal noise in 125 kHz plus
+/// the receiver's noise figure (spec "Physical layer": ≈−118 dBm).
 pub const NOMINAL_NOISE_FLOOR_DBM: i16 = -118;
 
 /// Lowest RSSI the SX1262 reports: `−RssiInst / 2` with an 8-bit register,
@@ -259,28 +265,50 @@ impl BusyEstimator {
         pooled(&self.noise)
     }
 
-    /// RSSI above which listen-before-talk finds `c` busy, in dBm.
-    pub fn threshold_dbm(&self, c: Channel) -> i16 {
-        self.noise_floor_dbm(c)
-            .saturating_add(self.threshold_db as i16)
+    /// RSSI above which listen-before-talk finds `c` busy, in dBm; `None`
+    /// while `c` has no reading of its own, when only a preamble makes it
+    /// busy ([`Self::check`]).
+    pub fn threshold_dbm(&self, c: Channel) -> Option<i16> {
+        let own = &self.noise[c.index() as usize];
+        (own.total > 0).then(|| own.dbm().saturating_add(self.threshold_db as i16))
     }
 
-    /// A reading of `c` at `now` that is no part of a sweep, for its floor
-    /// alone: a listen-before-talk reading of a node that does not sweep.
-    pub fn floor_reading(&mut self, c: Channel, dbm: i16, now: Instant) {
+    /// A listen-before-talk check of `c` at `now`: whether it is busy,
+    /// given whether its detection saw a preamble and the RSSI it read.
+    /// A reading is taken only where no preamble was seen. It is the first
+    /// of a channel with none of its own; of another channel it joins the
+    /// floor only if `keeps`, at a node that keeps its floors by its checks
+    /// as it does not sweep.
+    pub fn check(
+        &mut self,
+        c: Channel,
+        dbm: i16,
+        preamble: bool,
+        keeps: bool,
+        now: Instant,
+    ) -> bool {
+        if preamble {
+            return true;
+        }
         self.age(now);
-        self.noise[c.index() as usize].add(dbm);
+        let threshold = self.threshold_dbm(c);
+        if keeps || threshold.is_none() {
+            self.noise[c.index() as usize].add(dbm);
+        }
+        threshold.is_some_and(|t| dbm > t)
     }
 
     /// One sweep reading of a channel at `now`, home included: busy if
     /// above all channels' floor, so that a channel louder than the others
-    /// is not chosen.
+    /// is not chosen. The node's first reading of any channel has no floor
+    /// to be judged against, and is not busy.
     pub fn sample(&mut self, c: Channel, dbm: i16, now: Instant) {
         self.age(now);
+        let first = self.noise.iter().all(|n| n.total == 0);
         let threshold = self
             .pooled_floor_dbm()
             .saturating_add(self.threshold_db as i16);
-        let x = if dbm > threshold { ONE } else { 0 };
+        let x = if !first && dbm > threshold { ONE } else { 0 };
         self.noise[c.index() as usize].add(dbm);
         self.update(c, x);
     }
@@ -445,19 +473,70 @@ mod tests {
     #[test]
     fn threshold_follows_floor() {
         let mut b = BusyEstimator::new(600, 6, Duration::from_secs(900));
-        assert_eq!(
-            b.threshold_dbm(ch(0)),
-            -112,
-            r#"spec "Busy estimate": ≈−112 dBm"#
-        );
+        assert_eq!(b.threshold_dbm(ch(0)), None);
         for i in 0..100 {
             b.sample(ch(0), -124, secs(i));
         }
-        assert_eq!(b.threshold_dbm(ch(0)), -118);
-        // A channel not yet read takes all channels' floor.
-        assert_eq!(b.threshold_dbm(ch(1)), -118);
+        assert_eq!(b.threshold_dbm(ch(0)), Some(-118));
+        // A channel not yet read has no threshold of its own; its floor,
+        // where one is read, is all channels'.
+        assert_eq!(b.threshold_dbm(ch(1)), None);
+        assert_eq!(b.noise_floor_dbm(ch(1)), -124);
+        // The sweep judges it against all channels' floor.
         b.sample(ch(1), -117, secs(100));
         assert_eq!(b.fraction(ch(1)), ONE);
+    }
+
+    /// A check of a channel with no reading of its own is clear but for a
+    /// preamble, and a clear one gives the channel its first reading, at a
+    /// node that sweeps too; of a channel read before, it is judged
+    /// against that channel's floor, and only a node that keeps its floors
+    /// by its checks adds the reading (spec "Busy estimate").
+    #[test]
+    fn a_first_check_is_clear_but_for_a_preamble() {
+        let mut b = BusyEstimator::from_config(&Config::default());
+        let c = ch(4);
+        // Under a preamble: busy, and no reading at any node.
+        for keeps in [false, true] {
+            assert!(b.check(c, -60, true, keeps, secs(0)));
+            assert_eq!(b.threshold_dbm(c), None, "keeps {keeps}");
+        }
+        // Far above the nominal floor, with no preamble: clear, and the
+        // channel's first reading.
+        assert!(!b.check(c, -92, false, false, secs(1)));
+        assert_eq!(b.noise_floor_dbm(c), -92);
+        assert_eq!(b.threshold_dbm(c), Some(-86));
+        // Then judged against it; a node that sweeps adds no reading.
+        assert!(b.check(c, -85, false, false, secs(2)));
+        assert!(!b.check(c, -86, false, false, secs(3)));
+        assert!(b.check(c, -60, true, true, secs(4)));
+        assert_eq!(b.noise[c.index() as usize].total, READING_WEIGHT as u32);
+        // One that keeps its floors by its checks adds those that saw no
+        // preamble, busy or not.
+        assert!(b.check(c, -80, false, true, secs(5)));
+        assert!(b.check(c, -80, false, true, secs(6)));
+        assert_eq!(b.noise_floor_dbm(c), -80);
+        // Another channel still has none of its own.
+        assert_eq!(b.threshold_dbm(ch(5)), None);
+    }
+
+    /// A node's first sweep reading, in noise far above the nominal floor,
+    /// is not busy; the readings after it are judged as before.
+    #[test]
+    fn a_first_sweep_reading_is_not_busy() {
+        let mut b = BusyEstimator::from_config(&Config::default());
+        b.sample(ch(0), -92, secs(0));
+        assert_eq!(b.fraction(ch(0)), 0);
+        b.sample(ch(1), -92, secs(1));
+        assert_eq!(b.fraction(ch(1)), 0);
+        b.sample(ch(2), -85, secs(2));
+        assert_eq!(b.fraction(ch(2)), ONE);
+        // A first check before it counts as a reading: the sweep's first is
+        // then judged.
+        let mut checked = BusyEstimator::from_config(&Config::default());
+        assert!(!checked.check(ch(3), -100, false, false, secs(0)));
+        checked.sample(ch(0), -92, secs(1));
+        assert_eq!(checked.fraction(ch(0)), ONE);
     }
 
     /// The bench of 2026-11-12: channels whose quiet readings differ by
@@ -477,7 +556,7 @@ mod tests {
         assert_eq!(b.noise_floor_dbm(quiet), -92);
         assert_eq!(b.noise_floor_dbm(loud), -84);
         assert!(
-            -83 <= b.threshold_dbm(loud),
+            b.threshold_dbm(loud).is_some_and(|t| -83 <= t),
             "a quiet reading of it is clear"
         );
         assert!(b.fraction(loud) > percent(99));
@@ -540,7 +619,7 @@ mod tests {
             let mut read = |b: &mut BusyEstimator, t: u64, level: i16| match seed {
                 None if t.is_multiple_of(round()) => sweep(b, t, |_| level),
                 Some(_) if t == due => {
-                    b.floor_reading(home, level, secs(t));
+                    b.check(home, level, false, true, secs(t));
                     x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                     due = t + period / 2 + (x >> 16) as u64 % (period / 2 + 1);
                 }

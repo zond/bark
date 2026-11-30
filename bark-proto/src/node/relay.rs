@@ -976,23 +976,24 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
             // The channel is clear only if neither the CAD saw a preamble
             // nor the reading was above the channel's busy threshold (spec
             // "Heartbeat", "Busy estimate").
-            Event::LbtDone { channel, busy, dbm } => {
-                let busy = busy || dbm > self.radio.busy().threshold_dbm(channel);
-                match self.radio.complete() {
-                    Some(Job::Heartbeat) => {
-                        // A node that does not sweep keeps its channel's
-                        // floor by its heartbeats' checks, which come at a
-                        // known rate whatever it has to send
-                        // (spec "Busy estimate").
-                        if !self.sweeping() {
-                            self.radio.floor_reading(channel, dbm, now);
-                        }
-                        self.heartbeat_check(busy, now, emit)
-                    }
+            Event::LbtDone {
+                channel,
+                busy: preamble,
+                dbm,
+            } => {
+                let job = self.radio.complete();
+                // A reply goes without a check (spec "The ACK").
+                let checks = !matches!(job, Some(Job::Sweep | Job::Reply) | None);
+                // A node that does not sweep keeps its floors by its
+                // heartbeats' checks, which come at a known rate whatever
+                // it has to send (spec "Busy estimate").
+                let keeps = job == Some(Job::Heartbeat) && !self.sweeping();
+                let busy = checks && self.radio.check_done(channel, dbm, preamble, keeps, now);
+                match job {
+                    Some(Job::Heartbeat) => self.heartbeat_check(busy, now, emit),
                     Some(Job::HandOver) => self.handover_check(busy, now, emit),
                     Some(Job::Update) => self.update_check(busy, now, emit),
                     Some(Job::Status) => self.status_check(busy, now, emit),
-                    // A reply goes without a check (spec "The ACK").
                     Some(Job::Sweep | Job::Reply) | None => {}
                 }
             }

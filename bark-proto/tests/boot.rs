@@ -484,6 +484,71 @@ fn a_sleepy_node_s_reboot_of_its_own_or_with_no_place_begins_no_burst() {
     }
 }
 
+/// Noise at a desk on the bench of 2026-11-30, far above the nominal
+/// floor (roadmap D260).
+const DESK_DBM: i16 = -92;
+
+/// A sleepy node switched on with `home` stored and no anchor, in noise of
+/// `noise(channel)`: how many of its burst's pings went.
+fn sleepy_burst_in(home: u8, noise: impl Fn(u8) -> i16) -> usize {
+    let stored = bark_proto::Stored {
+        home: common::ch(home),
+        place: pos(0.0),
+        carried: false,
+        map_point: false,
+        anchor: None,
+        relay: false,
+        battery_scale: None,
+        drain: None,
+        still_hours: 0,
+    };
+    let sleepy = Config {
+        stored: Some(stored),
+        ..config(0.0)
+    };
+    let mut h = Harness::powered(vec![(Relay::new(sleepy, 31), false)]);
+    for c in bark_proto::Channel::all() {
+        h.channel_noise.insert((0, c), noise(c.index()));
+    }
+    h.start_at(0, at(10));
+    h.run_until(at(10) + secs(30), |_| false);
+    assert_eq!(h.nodes[0].core.home().index(), home);
+    heartbeats_of(&h, 0, at(10))
+        .into_iter()
+        .filter(|b| b.4)
+        .count()
+}
+
+/// A sleepy node that boots in noise far above the nominal floor sends
+/// its whole burst: a check of a channel it has not read is clear but for
+/// a preamble. With its stored home channel 0 it had read none when the
+/// burst began; with channel 2, channel 0 alone, and a channel 8 dB
+/// louder read busy against it (spec "Busy estimate").
+#[test]
+fn a_sleepy_node_s_burst_goes_in_noise_it_has_not_read() {
+    let all = CHANNELS as usize;
+    assert_eq!(sleepy_burst_in(0, |_| DESK_DBM), all, "home 0");
+    let uneven = |c: u8| if c % 2 == 1 { DESK_DBM + 8 } else { DESK_DBM };
+    assert_eq!(sleepy_burst_in(2, uneven), all, "home 2");
+}
+
+/// A relay that boots in noise far above the nominal floor finds every
+/// channel as quiet as the others at the end of its first rotation, the
+/// first it read among them, so that it may choose any (spec "Busy
+/// estimate", "Channel at boot").
+#[test]
+fn a_relay_booting_in_noise_may_choose_the_channel_it_read_first() {
+    let mut h = Harness::powered(vec![node(0.0, true, 32)]);
+    h.noise.insert(0, DESK_DBM);
+    h.start_at(0, at(10));
+    let ran = |h: &Harness<Relay>| h.now > at(10) && !h.nodes[0].core.booting();
+    assert!(h.run_until(at(10) + Config::default().boot_listen.mul(2), ran));
+    let busy = h.nodes[0].core.busy();
+    for c in bark_proto::Channel::all() {
+        assert_eq!(busy.fraction(c), 0, "channel {}", c.index());
+    }
+}
+
 /// A relay restarted with what it stored comes back on its home channel
 /// and stays there; its neighbours, which kept its entry, reach it at
 /// once. Restarted without, it boots on a channel of its own.
