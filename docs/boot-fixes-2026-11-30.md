@@ -97,7 +97,9 @@ before this change needs a hold of the button or external power once.
    in 36, −0.024 ± 0.031 points, `s4-capacity` lower on all six seeds by 0.11:
    a single reading as a channel's floor moved the floors. With no reading
    taken there, the readings come from where they do on `main`, and over the
-   first 20 pairs the ratio is lower in 11 and higher in 5, −0.034 ± 0.032,
-   `grid-down` byte-identical on four seeds of five. The rule is so. Then `d254-sleepy-boot` on the
+   60 pairs of seeds 1 to 5 the ratio is lower in 22, higher in 21 and the output
+   byte-identical in 17, +0.009 ± 0.028 points; `s4-mass-boot` and `dark-groups`
+   lean lower by two standard errors, −0.06 and −0.11 points, `district-x64` is
+   higher on all five seeds, +0.35. The rule is so. Then `d254-sleepy-boot` on the
    boards with the stored home channel 0, and a reboot of a board its battery
    turned sleepy.
