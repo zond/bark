@@ -750,10 +750,11 @@ the outstanding hand-over: no failure is counted, the neighbour is not
 tried, and its ban becomes the wait asked, in place of any ban it had. The
 message keeps its place in the send queue and is routed again with three
 fresh attempts, round the refuser ([next hop](#next-hop), Refusers;
-roadmap D110). A node's own application's message does the same, waiting
-longer where no other is left, as below (roadmap D115). A refused return
-goes on as a forward. A refused delivery waits the told wait and keeps the
-transmissions it has made.
+roadmap D110). A node's own application's message does the same (roadmap
+D115); a sleepy node's:
+[a sleepy node's own message](#a-sleepy-nodes-own-message). A refused
+return goes on as a forward. A refused delivery waits the told wait and
+keeps the transmissions it has made.
 
 **The told wait.** Unit: a **ban**, 1.58 s = 155.5 ms / 9.83 %, the time
 the bucket takes to refill a full frame and its ACK
@@ -769,9 +770,10 @@ The senders a relay refuses stand in a **line**: each is told its own
 place, rounded up to a code, places at least a ban apart. The wait told:
 
 - *For want of room*, the bucket: the time until the bucket holds
-  everything queued, the frame and its ACK, with the reply reserve left;
-  past the bucket's depth, its whole refill. Each sender so refused is
-  told one ban later than the one before.
+  everything queued, each message once for every attempt its hand-over
+  has left, the frame and its ACK, with the reply reserve left; past the
+  bucket's depth, its whole refill. Each sender so refused has its place
+  one ban after the one before (roadmap D262).
 - *For want of the way on*, at the gate ([send queue](#send-queue)), or
   for a message entering the network while its next hop is banned
   ([receiving DATA](#receiving-data)): a place in that next hop's own
@@ -793,13 +795,6 @@ failed hand-over in a row is 1.58 s doubled k − 1 times, up to 61 s; a
 longer ban the neighbour already has stands. An answer from the neighbour
 resets its failure count ([neighbour table](#neighbour-table); roadmap
 D42, D106).
-
-**A node's own message doubles its wait too.** Where no other candidate is
-left, a node's own application's message waits after its k-th refusal in a
-row the k-th ban after silence, or the told wait if longer, and starts
-again from one ban once it is taken or dropped. Every refusal in a row
-counts, gone round or not. A sleepy node's own message:
-[a sleepy node's own message](#a-sleepy-nodes-own-message).
 
 ### Routing
 
