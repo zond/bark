@@ -51,7 +51,7 @@ proptest! {
 
     #[test]
     fn message_round_trips(id: u32, payload in payload()) {
-        let m = Message { msg_id: MsgId(id), payload: &payload };
+        let m = Message { msg_id: WireId(id), payload: &payload };
         let mut b = [0; Message::MAX_LEN];
         let n = m.encode(&mut b);
         prop_assert_eq!(Message::decode(&b[..n]), Ok(Some(m)));
@@ -59,10 +59,10 @@ proptest! {
 
     #[test]
     fn confirm_and_given_back_round_trip(id: u32, wait_s: u16, why in 0u8..3) {
-        let c = Confirm(MsgId(id));
+        let c = Confirm(WireId(id));
         prop_assert_eq!(Confirm::decode(&c.encode()), Ok(c));
         let why = [Why::Busy, Why::NoNeighbour, Why::NoWay][why as usize];
-        let g = GivenBack { msg_id: MsgId(id), wait_s, why };
+        let g = GivenBack { msg_id: WireId(id), wait_s, why };
         prop_assert_eq!(GivenBack::decode(&g.encode()), Ok(Some(g)));
     }
 
@@ -131,8 +131,8 @@ fn vectors() {
             b'o'
         ]
     );
-    assert_eq!(send.msg_id(), MsgId::of(kyiv, to, b"hello"));
-    assert_eq!(send.msg_id(), MsgId(0x357b_6010));
+    assert_eq!(send.msg_id(), MsgId::of(kyiv, to, b"hello").wire());
+    assert_eq!(send.msg_id(), WireId(0x357b_6010));
 
     let status = Status {
         ready: true,
@@ -159,14 +159,14 @@ fn vectors() {
     );
 
     let given = GivenBack {
-        msg_id: MsgId(0x357b_6010),
+        msg_id: WireId(0x357b_6010),
         wait_s: 200,
         why: Why::Busy,
     };
     assert_eq!(given.encode(), [0x35, 0x7b, 0x60, 0x10, 0, 200, 0]);
     for (why, code) in [(Why::NoNeighbour, 1), (Why::NoWay, 2)] {
         let given = GivenBack {
-            msg_id: MsgId(0x357b_6010),
+            msg_id: WireId(0x357b_6010),
             wait_s: 0,
             why,
         };
@@ -363,7 +363,7 @@ fn reads_ignore_what_a_later_version_appends() {
         Err(Malformed::Length)
     );
     let g = GivenBack {
-        msg_id: MsgId(1),
+        msg_id: WireId(1),
         wait_s: 2,
         why: Why::NoWay,
     };

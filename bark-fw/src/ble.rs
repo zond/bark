@@ -51,7 +51,7 @@ use bark_link::{
     le_bytes, seconds_left, uuid, GivenBack, Malformed, Message, Node, Status, ATT_MTU,
 };
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{Instant, MsgId, NodeId, Position};
+use bark_proto::{Instant, NodeId, Position, WireId};
 use embassy_futures::select::{select, select3, Either, Either3};
 use embassy_nrf::{peripherals, rng, Peri};
 use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex};
@@ -1012,7 +1012,7 @@ impl Reader {
 
     /// Its search for `id`, or with none for its first message, among its
     /// messages after its place; none for a record without a tag.
-    fn search(self, id: Option<MsgId>) -> Option<Search> {
+    fn search(self, id: Option<WireId>) -> Option<Search> {
         match self {
             Reader::Record(i) => crate::mailbox::search_of(i, id),
             Reader::Guest { tag, place } => Some(Search::new(tag, place, id)),

@@ -26,7 +26,7 @@ pub(crate) struct PowerModel {
     index: HashMap<u64, u32>,
     /// Texts held at a turn to leaving after the settle time: their
     /// holder and fate so far.
-    held: HashMap<u32, (u32, Option<LeftFate>)>,
+    held: HashMap<MsgId, (u32, Option<LeftFate>)>,
     /// Per node, the anchor it had after its last event.
     anchors: Vec<Option<NodeId>>,
 }
@@ -191,10 +191,10 @@ impl Sim {
                 }
             }
             T::CarriedOnBattery if after => {
-                let held: Vec<u32> = self
+                let held: Vec<MsgId> = self
                     .relay(node)
                     .delivery_queue()
-                    .map(|(id, _)| id.0)
+                    .map(|(id, _)| id)
                     .collect();
                 let m = self.power.as_mut().expect("checked");
                 for id in held {
@@ -218,7 +218,7 @@ impl Sim {
             T::HandedOn { msg_id } => {
                 if after {
                     let m = self.power.as_mut().expect("checked");
-                    m.held.entry(msg_id.0).or_insert((node, None));
+                    m.held.entry(msg_id).or_insert((node, None));
                 }
                 self.power_fate(msg_id, LeftFate::HandedOn)
             }
@@ -226,7 +226,7 @@ impl Sim {
                 let by_holder = self
                     .power
                     .as_ref()
-                    .and_then(|m| m.held.get(&msg_id.0))
+                    .and_then(|m| m.held.get(&msg_id))
                     .is_some_and(|&(holder, _)| holder == node);
                 if by_holder {
                     self.power_fate(msg_id, LeftFate::Dropped);
@@ -237,7 +237,7 @@ impl Sim {
     }
 
     fn power_fate(&mut self, msg_id: MsgId, fate: LeftFate) {
-        if let Some((_, f)) = self.power.as_mut().and_then(|m| m.held.get_mut(&msg_id.0)) {
+        if let Some((_, f)) = self.power.as_mut().and_then(|m| m.held.get_mut(&msg_id)) {
             f.get_or_insert(fate);
         }
     }

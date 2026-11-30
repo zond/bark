@@ -73,7 +73,7 @@ pub(crate) struct HandOver<'a> {
 /// The ACK by which `from` takes `me`'s offer of `msg_id`.
 pub(crate) fn expect(msg_id: MsgId, from: NodeId, me: NodeId) -> Ack {
     Ack {
-        msg_id,
+        msg_id: msg_id.wire(),
         from,
         to: me,
         refused: false,
@@ -94,7 +94,8 @@ impl Outgoing {
     }
 
     /// Whether `ack` answers this place's hand-over, taking, refusing or
-    /// having seen a frame that has been sent.
+    /// having seen a frame that has been sent. The ACK's ID is enough, as
+    /// it answers the one hand-over under way (spec "The ACK").
     pub(crate) fn answered_by(&self, ack: Ack, me: NodeId) -> bool {
         self.in_flight() && self.transmitted() && ack.answers(&self.expect(me))
     }
@@ -327,11 +328,18 @@ impl Take {
     }
 }
 
-/// A reply this node owes, ready at once (spec "The ACK").
+/// A reply this node owes, ready at once (spec "The ACK"): the ACK,
+/// taking, refusing or seen, and the message it answers by its long ID,
+/// which holds the ACK's ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Owed {
-    /// The ACK, taking, refusing or seen.
-    pub(crate) reply: Ack,
+    /// The message it answers.
+    pub(crate) msg: MsgId,
+    from: NodeId,
+    to: NodeId,
+    refused: bool,
+    wait: u8,
+    seen: bool,
     /// The channel the sender listens on.
     pub(crate) channel: Channel,
     /// When the sender stops waiting; an ACK after that is useless.
@@ -341,9 +349,43 @@ pub(crate) struct Owed {
 }
 
 impl Owed {
+    /// The reply `reply` to `msg`, to go on `channel` by `deadline`.
+    fn new(
+        reply: Ack,
+        msg: MsgId,
+        channel: Channel,
+        deadline: Instant,
+        takes: Option<Take>,
+    ) -> Owed {
+        debug_assert_eq!(reply.msg_id, msg.wire(), "the ACK answers the message");
+        Owed {
+            msg,
+            from: reply.from,
+            to: reply.to,
+            refused: reply.refused,
+            wait: reply.wait,
+            seen: reply.seen,
+            channel,
+            deadline,
+            takes,
+        }
+    }
+
+    /// The ACK.
+    pub(crate) fn reply(&self) -> Ack {
+        Ack {
+            msg_id: self.msg.wire(),
+            from: self.from,
+            to: self.to,
+            refused: self.refused,
+            wait: self.wait,
+            seen: self.seen,
+        }
+    }
+
     /// The message a reply that was not sent leaves untaken, if it took one.
     fn untaken(&self) -> Option<MsgId> {
-        self.takes.map(|_| self.reply.msg_id)
+        self.takes.map(|_| self.msg)
     }
 }
 
@@ -375,14 +417,12 @@ pub(crate) struct Replies {
 impl Replies {
     pub(crate) const fn new() -> Self {
         let none = Owed {
-            reply: Ack {
-                msg_id: MsgId(0),
-                from: NodeId::NONE,
-                to: NodeId::NONE,
-                refused: false,
-                wait: 0,
-                seen: false,
-            },
+            msg: MsgId::UNUSED,
+            from: NodeId::NONE,
+            to: NodeId::NONE,
+            refused: false,
+            wait: 0,
+            seen: false,
             channel: match Channel::new(0) {
                 Some(c) => c,
                 None => unreachable!(),
@@ -397,28 +437,29 @@ impl Replies {
         }
     }
 
-    /// Whether `reply` on `channel` can be owed now: the queue has a
-    /// place, or holds that reply already, for an earlier copy of the
-    /// packet.
+    /// Whether `reply` to `msg` on `channel` can be owed now: the queue
+    /// has a place, or holds that reply already, for an earlier copy of
+    /// the packet.
     pub(crate) fn can_owe(
         &mut self,
         reply: Ack,
+        msg: MsgId,
         channel: Channel,
         sending: bool,
         now: Instant,
     ) -> bool {
         self.forget_late(sending, now);
-        !self.owed.is_full() || self.owes(reply, channel)
+        !self.owed.is_full() || self.owes(reply, msg, channel)
     }
 
-    fn owes(&self, reply: Ack, channel: Channel) -> bool {
+    fn owes(&self, reply: Ack, msg: MsgId, channel: Channel) -> bool {
         self.owed
             .as_slice()
             .iter()
-            .any(|o| o.reply == reply && o.channel == channel)
+            .any(|o| o.msg == msg && o.reply() == reply && o.channel == channel)
     }
 
-    /// Owe `reply` on `channel` until `deadline`; `renews` says whether it
+    /// Owe `reply` to `msg` on `channel` until `deadline`; `renews` says whether it
     /// takes a DATA for this node, `takes` is the DATA to act on once it has
     /// gone out. A reply owed already answers this copy too, and takes its
     /// `renews`. With no place left, the oldest not yet started gives way;
@@ -428,6 +469,7 @@ impl Replies {
     pub(crate) fn owe(
         &mut self,
         reply: Ack,
+        msg: MsgId,
         channel: Channel,
         deadline: Instant,
         renews: bool,
@@ -436,7 +478,7 @@ impl Replies {
         now: Instant,
     ) {
         self.forget_late(sending, now);
-        if self.owes(reply, channel) {
+        if self.owes(reply, msg, channel) {
             self.renew = renews;
             return;
         }
@@ -447,12 +489,9 @@ impl Replies {
             self.give_up(0);
         }
         self.renew = renews;
-        let _ = self.owed.push(Owed {
-            reply,
-            channel,
-            deadline,
-            takes,
-        });
+        let _ = self
+            .owed
+            .push(Owed::new(reply, msg, channel, deadline, takes));
     }
 
     /// Drop the owed replies whose senders have stopped waiting, but the
@@ -544,7 +583,7 @@ mod tests {
 
     fn ack(id: u32) -> Ack {
         Ack {
-            msg_id: MsgId(id),
+            msg_id: MsgId::test(id).wire(),
             from: NodeId([1, 2, 3, 4, 5, 6]),
             to: NodeId([7, 8, 9, 10, 11, 12]),
             refused: false,
@@ -553,12 +592,13 @@ mod tests {
         }
     }
 
-    /// A hand-over of message `id` to the receiver `ack(id).from`.
+    /// A hand-over of message `id` ([`MsgId::test`]) to the receiver
+    /// `ack(id).from`.
     fn place(id: u32) -> (Outgoing, Flight) {
         use crate::position::Position;
         use crate::radio::MIN_PREAMBLE_SYMBOLS;
         use crate::tables::send_queue::Kind;
-        let message = Message::new(Position { lat: 0, lon: 0 }, NodeId([5; 6]), &[id as u8]);
+        let message = Message::new(Position::default(), NodeId::NONE, &id.to_be_bytes());
         let out = Outgoing::new(
             message,
             1,
@@ -574,7 +614,7 @@ mod tests {
     fn names(id: u32) -> Ack {
         let (out, _) = place(id);
         let e = out.expect(ack(id).to);
-        assert_eq!(e.msg_id, out.msg_id());
+        assert_eq!(e.msg_id, out.msg_id().wire());
         assert_eq!((e.from, e.to), (ack(id).from, ack(id).to));
         e
     }
@@ -770,48 +810,123 @@ mod tests {
     fn replies_lapse_at_the_deadline() {
         let ch = Channel::new(3).unwrap();
         let mut a = Replies::new();
-        a.owe(ack(1), ch, at(100), false, None, false, at(0));
+        a.owe(
+            ack(1),
+            MsgId::test(1),
+            ch,
+            at(100),
+            false,
+            None,
+            false,
+            at(0),
+        );
         assert!(
-            a.can_owe(ack(1), ch, false, at(10)),
+            a.can_owe(ack(1), MsgId::test(1), ch, false, at(10)),
             "a copy is answered too"
         );
-        a.owe(ack(1), ch, at(110), false, None, false, at(10));
-        assert!(!a.can_owe(ack(2), ch, false, at(10)), "one place");
-        assert!(!a.can_owe(ack(1), Channel::new(4).unwrap(), false, at(10)));
-        assert_eq!(a.due(at(10)).unwrap().reply, ack(1));
+        a.owe(
+            ack(1),
+            MsgId::test(1),
+            ch,
+            at(110),
+            false,
+            None,
+            false,
+            at(10),
+        );
+        assert!(
+            !a.can_owe(ack(2), MsgId::test(2), ch, false, at(10)),
+            "one place"
+        );
+        assert!(!a.can_owe(
+            ack(1),
+            MsgId::test(1),
+            Channel::new(4).unwrap(),
+            false,
+            at(10)
+        ));
+        // Another message with the same ID is another reply (spec
+        // "Packet formats").
+        assert!(!a.can_owe(ack(1), MsgId::test(1_000_001), ch, false, at(10)));
+        assert_eq!(a.due(at(10)).unwrap().reply(), ack(1));
         // It is on the radio: a packet that arrives meanwhile is
         // answered after it, or not at all, and does not change whether
         // the node listens on after the one on the radio.
-        a.owe(ack(2), ch, at(111), true, None, true, at(11));
+        a.owe(
+            ack(2),
+            MsgId::test(2),
+            ch,
+            at(111),
+            true,
+            None,
+            true,
+            at(11),
+        );
         assert_eq!(
-            a.due(at(11)).unwrap().reply,
+            a.due(at(11)).unwrap().reply(),
             ack(1),
             "the reply being sent keeps its place"
         );
         assert!(!a.sent().0);
         assert!(!a.pending());
-        assert!(a.can_owe(ack(2), ch, false, at(13)));
+        assert!(a.can_owe(ack(2), MsgId::test(2), ch, false, at(13)));
         // Not started: a newer one takes the place.
-        a.owe(ack(3), ch, at(300), false, None, false, at(200));
-        a.owe(ack(4), ch, at(301), true, None, false, at(200));
-        assert_eq!(a.due(at(201)).unwrap().reply, ack(4));
+        a.owe(
+            ack(3),
+            MsgId::test(3),
+            ch,
+            at(300),
+            false,
+            None,
+            false,
+            at(200),
+        );
+        a.owe(
+            ack(4),
+            MsgId::test(4),
+            ch,
+            at(301),
+            true,
+            None,
+            false,
+            at(200),
+        );
+        assert_eq!(a.due(at(201)).unwrap().reply(), ack(4));
         // A lapsed one frees the place.
-        assert!(!a.can_owe(ack(5), ch, false, at(300)));
-        assert!(a.can_owe(ack(5), ch, false, at(301)));
+        assert!(!a.can_owe(ack(5), MsgId::test(5), ch, false, at(300)));
+        assert!(a.can_owe(ack(5), MsgId::test(5), ch, false, at(301)));
         assert_eq!(a.due(at(301)), None);
         // One refusal answers a retransmission too, but not another message.
         let busy = |id| Ack {
             refused: true,
             ..ack(id)
         };
-        a.owe(busy(1), ch, at(500), false, None, false, at(400));
-        assert!(a.can_owe(busy(1), ch, false, at(410)));
-        assert!(!a.can_owe(busy(2), ch, false, at(410)));
-        assert!(!a.can_owe(ack(1), ch, false, at(410)));
+        a.owe(
+            busy(1),
+            MsgId::test(1),
+            ch,
+            at(500),
+            false,
+            None,
+            false,
+            at(400),
+        );
+        assert!(a.can_owe(busy(1), MsgId::test(1), ch, false, at(410)));
+        assert!(!a.can_owe(busy(2), MsgId::test(2), ch, false, at(410)));
+        assert!(!a.can_owe(ack(1), MsgId::test(1), ch, false, at(410)));
         // Sent, a reply that took a DATA for this node has it listen on.
         a.due(at(410)).unwrap();
         assert!(!a.sent().0, "a refusal took nothing");
-        a.owe(ack(6), ch, at(600), true, None, false, at(510));
+        a.owe(
+            ack(6),
+            MsgId::test(6),
+            ch,
+            at(600),
+            true,
+            None,
+            false,
+            at(510),
+        );
         a.due(at(510)).unwrap();
         assert!(a.sent().0);
     }
@@ -831,34 +946,79 @@ mod tests {
             returned: false,
         };
         let mut a = Replies::new();
-        a.owe(ack(9), ch, at(100), false, Some(take), false, at(0));
+        a.owe(
+            ack(9),
+            MsgId::test(9),
+            ch,
+            at(100),
+            false,
+            Some(take),
+            false,
+            at(0),
+        );
         assert_eq!(a.untaken(), None);
         a.due(at(0)).unwrap();
         assert_eq!(a.sent(), (false, Some(take)), "sent: act on it");
         assert_eq!(a.untaken(), None);
         // Not sent by the deadline: the DATA is not taken.
-        a.owe(ack(9), ch, at(200), false, Some(take), false, at(100));
+        a.owe(
+            ack(9),
+            MsgId::test(9),
+            ch,
+            at(200),
+            false,
+            Some(take),
+            false,
+            at(100),
+        );
         assert_eq!(a.due(at(200)), None);
-        assert_eq!(a.untaken(), Some(MsgId(9)));
+        assert_eq!(a.untaken(), Some(MsgId::test(9)));
         assert_eq!(a.untaken(), None, "reported once");
         // Lapsed unsent, and abandoned for budget, alike.
-        a.owe(ack(9), ch, at(300), false, Some(take), false, at(250));
-        assert!(!a.can_owe(ack(10), ch, false, at(299)));
+        a.owe(
+            ack(9),
+            MsgId::test(9),
+            ch,
+            at(300),
+            false,
+            Some(take),
+            false,
+            at(250),
+        );
+        assert!(!a.can_owe(ack(10), MsgId::test(10), ch, false, at(299)));
         assert_eq!(a.untaken(), None);
         assert!(
-            a.can_owe(ack(10), ch, false, at(300)),
+            a.can_owe(ack(10), MsgId::test(10), ch, false, at(300)),
             "lapsed: the place is free"
         );
-        assert_eq!(a.untaken(), Some(MsgId(9)));
-        a.owe(ack(9), ch, at(400), false, Some(take), false, at(350));
+        assert_eq!(a.untaken(), Some(MsgId::test(9)));
+        a.owe(
+            ack(9),
+            MsgId::test(9),
+            ch,
+            at(400),
+            false,
+            Some(take),
+            false,
+            at(350),
+        );
         a.abandon();
-        assert_eq!(a.untaken(), Some(MsgId(9)));
+        assert_eq!(a.untaken(), Some(MsgId::test(9)));
         // A refusal takes nothing to leave.
         let busy = Ack {
             refused: true,
             ..ack(9)
         };
-        a.owe(busy, ch, at(500), false, None, false, at(450));
+        a.owe(
+            busy,
+            MsgId::test(9),
+            ch,
+            at(500),
+            false,
+            None,
+            false,
+            at(450),
+        );
         a.abandon();
         assert_eq!(a.untaken(), None);
     }

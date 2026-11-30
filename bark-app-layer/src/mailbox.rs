@@ -13,7 +13,7 @@ use core::cell::Cell;
 
 use bark_link::phones::{HomeKey, Record, RECORDS};
 use bark_proto::ids::fnv1a;
-use bark_proto::{MsgId, NodeId};
+use bark_proto::{MsgId, NodeId, WireId};
 
 use crate::command::{Code, Command, Outcome, Summary};
 use crate::flash_ring::{FlashRing, Op, Region, PAGE_LEN};
@@ -349,7 +349,7 @@ pub struct Outgoing {
     pub number: u32,
     /// Its length in the buffer handed in.
     pub len: usize,
-    /// The message's ID, as the core will compute it.
+    /// The message's long ID, as the core will compute it.
     pub msg_id: MsgId,
     /// Whose round it is of.
     pub person: usize,
@@ -375,7 +375,7 @@ pub struct Search {
     /// The phone's recipient tag: its items are those with it.
     tag: u8,
     /// The message ID looked for; none for the first of the items.
-    id: Option<MsgId>,
+    id: Option<WireId>,
     /// The next item to look at.
     next: u32,
 }
@@ -383,7 +383,7 @@ pub struct Search {
 impl Search {
     /// Among the items with recipient tag `tag` after item `after`: the one
     /// that arrived with `id`, or with none the first.
-    pub fn new(tag: u8, after: u32, id: Option<MsgId>) -> Search {
+    pub fn new(tag: u8, after: u32, id: Option<WireId>) -> Search {
         Search {
             person: None,
             tag,
@@ -400,7 +400,7 @@ pub struct Found {
     /// The item's number.
     pub number: u32,
     /// The message ID it arrived with.
-    pub msg_id: MsgId,
+    pub msg_id: WireId,
     /// Its payload's length.
     pub len: usize,
 }
@@ -673,15 +673,15 @@ impl<R: Ring> Mailbox<R> {
     }
 
     /// The message ID item `n` arrived with, read from its slot alone.
-    fn id_of(&self, n: u32) -> MsgId {
+    fn id_of(&self, n: u32) -> WireId {
         let mut b = [0u8; 4];
         self.ring.read_at(self.slot_of(n), ID_AT, &mut b);
-        MsgId(u32::from_be_bytes(b))
+        WireId(u32::from_be_bytes(b))
     }
 
     /// Person `i`'s search for `id`, or with none their first item, among
     /// their items after the last they confirmed; none without a tag.
-    pub fn search_of(&self, i: usize, id: Option<MsgId>) -> Option<Search> {
+    pub fn search_of(&self, i: usize, id: Option<WireId>) -> Option<Search> {
         let p = self.people[i]?;
         Some(Search {
             person: Some((i, p.number)),
@@ -863,7 +863,7 @@ impl<R: Ring> Mailbox<R> {
 
     /// Item `n` into `out`: the message ID it arrived with, and its
     /// length; `None` once it is overwritten.
-    pub fn message(&self, n: u32, out: &mut [u8; MAX_PAYLOAD]) -> Option<(MsgId, usize)> {
+    pub fn message(&self, n: u32, out: &mut [u8; MAX_PAYLOAD]) -> Option<(WireId, usize)> {
         if n == 0 || n > self.newest {
             return None;
         }
@@ -874,14 +874,14 @@ impl<R: Ring> Mailbox<R> {
             return None;
         }
         out[..len].copy_from_slice(&b[PAYLOAD_AT..PAYLOAD_AT + len]);
-        Some((MsgId(be(&b[ID_AT..CHECK_AT])), len))
+        Some((WireId(be(&b[ID_AT..CHECK_AT])), len))
     }
 
     /// A payload the core delivered to this node's application, with its
     /// message ID. The ID is kept with the item: the phone confirms an
     /// item by it, and computed again from the node's address it would
     /// change whenever the address does.
-    pub fn arrive(&mut self, msg_id: MsgId, payload: &[u8]) -> Arrival {
+    pub fn arrive(&mut self, msg_id: WireId, payload: &[u8]) -> Arrival {
         if Form::of(payload) == Ok(Form::Fetch) {
             return self.fetch(payload);
         }

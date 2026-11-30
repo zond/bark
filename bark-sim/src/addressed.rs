@@ -103,9 +103,11 @@ impl Sim {
                     .get(&key(d.dst_hop))
                     .is_some_and(|&r| r < self.relays());
                 let w = &mut self.addressed;
-                w.answer_of.insert(tx_key, (d.msg_id().0, key(d.src_hop)));
+                w.answer_of
+                    .insert(tx_key, (d.msg_id().wire().0, key(d.src_hop)));
                 if to_relay {
-                    w.data_hops.insert((d.msg_id().0, key(d.dst_hop)), d.hops);
+                    w.data_hops
+                        .insert((d.msg_id().wire().0, key(d.dst_hop)), d.hops);
                 }
             }
             Some(Packet::Ack(a)) if src < self.relays() => {

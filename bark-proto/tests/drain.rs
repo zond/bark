@@ -219,7 +219,7 @@ fn a_message_held_past_the_bound_is_put_back_after_the_reboot() {
     let held: Vec<(MsgId, Position, NodeId, Vec<u8>)> = h.nodes[m]
         .core
         .held(h.now)
-        .map(|x| (x.msg_id, x.dst_pos, x.dst_id, x.payload.to_vec()))
+        .map(|x| (x.msg_id(), x.dst_pos, x.dst_id, x.payload.to_vec()))
         .collect();
     assert_eq!(held, vec![(id, dst_pos, dark, payload.to_vec())]);
     let own = swap(&mut h, m, relay(300.0, 0.0, 20), secs(59));

@@ -9,7 +9,7 @@ use crate::phy::Deaf;
 use crate::sim::{key, Sim};
 use bark_proto::sniff;
 use bark_proto::wire::Data;
-use bark_proto::{Duration, Instant, Trace};
+use bark_proto::{Duration, Instant, MsgId, Trace};
 use std::collections::HashMap;
 
 /// A DATA on the air to a sleepy node.
@@ -23,7 +23,7 @@ struct OnAir {
     absent: bool,
     /// The sender, its holder.
     holder: u32,
-    msg: u32,
+    msg: MsgId,
     /// The window it went in (`Sim::window_of`).
     window: usize,
     /// Why it was lost at the node, if it was.
@@ -40,7 +40,7 @@ pub(crate) struct SleepyDataWatch {
     /// A delivery's hand-over under way, by holder and message: the window
     /// it went in and what became of its first DATA
     /// (`SleepMetrics::waited`).
-    first_try: HashMap<(u32, u32), (usize, FirstTry)>,
+    first_try: HashMap<(u32, MsgId), (usize, FirstTry)>,
 }
 
 impl SleepyDataWatch {
@@ -78,13 +78,13 @@ impl Sim {
             deaf,
             absent: !st.alive || !st.present,
             holder: src,
-            msg: d.msg_id().0,
+            msg: d.msg_id(),
             window: self.window_of(n),
             lost: None,
         };
         self.sleepy_data.on_air.insert(tx_key, to);
         if !short {
-            self.note_long_try(d.msg_id().0, src);
+            self.note_long_try(d.msg_id(), src);
             let r = self.relay(n);
             let anchor = r.anchor().map(|a| a.id).filter(|_| r.sleepy());
             if anchor.is_some() && d.dst_hop == d.dst_id {
@@ -162,20 +162,20 @@ impl Sim {
     pub(crate) fn sleepy_data_trace(&mut self, node: u32, t: &Trace) {
         match *t {
             Trace::Delivered { msg_id, .. } => {
-                self.sleepy_data.first_try.remove(&(node, msg_id.0));
+                self.sleepy_data.first_try.remove(&(node, msg_id));
             }
             Trace::DeliveryWaits {
                 msg_id,
                 node: to,
                 tried,
-            } => self.delivery_waits(node, msg_id.0, key(to), tried),
+            } => self.delivery_waits(node, msg_id, key(to), tried),
             _ => {}
         }
     }
 
     /// A delivery by `holder` of `msg` to the node `to` waits for its next
     /// beat: count it by its window and its first DATA.
-    fn delivery_waits(&mut self, holder: u32, msg: u32, to: u64, tried: bool) {
+    fn delivery_waits(&mut self, holder: u32, msg: MsgId, to: u64, tried: bool) {
         let first = self.sleepy_data.first_try.remove(&(holder, msg));
         let Some(&n) = self.sleepy_index.get(&to) else {
             return;

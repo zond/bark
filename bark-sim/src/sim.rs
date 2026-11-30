@@ -34,7 +34,7 @@ use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::sniff::{DETECT_SYMBOLS, LONG_PREAMBLE_SYMBOLS};
 use bark_proto::{
     Action, AppCommand, AppEvent, Channel, Config, Core, Duration, Event, Frame, Instant, MsgId,
-    NodeId, Position, Relay, Stored, Trace, Why, MAX_FRAME,
+    NodeId, Position, Relay, Stored, Trace, Why, WireId, MAX_FRAME,
 };
 use std::collections::HashMap;
 
@@ -826,11 +826,11 @@ pub struct Sim {
     pub(crate) replies: Vec<(u32, Vec<u8>)>,
     /// The returns to sleepy parents held now: the holder and the message
     /// (`Sim::return_ended`).
-    pub(crate) returns_held: std::collections::HashSet<(u32, u32)>,
+    pub(crate) returns_held: std::collections::HashSet<(u32, MsgId)>,
     /// Whether any node keeps a mailbox.
     with_mailboxes: bool,
-    /// Message id (kept across hops) to traffic tag.
-    msg_tags: HashMap<u32, u32>,
+    /// The traffic's texts by their messages' IDs.
+    msg_tags: MsgTags,
     /// What each application offered, to offer again when given back.
     offered: HashMap<u32, Offer>,
     /// Per minute and message tag, airtime by frame kind, when asked for.
@@ -1333,7 +1333,7 @@ impl Sim {
             returns_held: Default::default(),
             mailboxes,
             replies: Vec::new(),
-            msg_tags: HashMap::new(),
+            msg_tags: MsgTags::default(),
             offered: HashMap::new(),
             msg_minutes: None,
             holder_beats: Default::default(),
@@ -2069,7 +2069,7 @@ impl Sim {
                 if d.dst_hop == self.relays[node as usize].id() {
                     self.arrival_hops[d.hops.min(255) as usize] += 1;
                     if d.dst_id == d.dst_hop {
-                        let tag = self.msg_tags.get(&d.msg_id().0).copied();
+                        let tag = self.msg_tags.get(&d.msg_id()).copied();
                         if let Some(o) = tag.and_then(|t| self.origins.get_mut(t as usize)) {
                             o.at_dst = Some((d.hops, d.wrong));
                         }
@@ -2909,7 +2909,7 @@ impl Sim {
         }
         let dst = self
             .msg_tags
-            .get(&msg_id.0)
+            .get(&msg_id)
             .and_then(|&t| self.origins.get(t as usize))
             .map(|o| o.dst);
         if let (DropReason::QueueExpired, Some(dst), true) = (reason, dst, self.now >= self.settle)
@@ -2936,7 +2936,7 @@ impl Sim {
             Some(DropReason::ReturnUnheard) => return r.unheard += 1,
             _ => {}
         }
-        if !self.returns_held.remove(&(node, msg_id.0)) {
+        if !self.returns_held.remove(&(node, msg_id)) {
             return;
         }
         *match reason {
@@ -2954,9 +2954,9 @@ impl Sim {
     ///
     /// [`SleepyReturns`]: crate::metrics::SleepyReturns
     pub(crate) fn returns_at_end(&self) -> (u64, u64) {
-        let held = |&(node, id): &(u32, u32)| {
+        let held = |&(node, id): &(u32, MsgId)| {
             self.nodes[node as usize].alive
-                && self.relays[node as usize].held_returns().any(|m| m.0 == id)
+                && self.relays[node as usize].held_returns().any(|m| m == id)
         };
         let at_end = self.returns_held.iter().filter(|k| held(k)).count() as u64;
         (at_end, self.returns_held.len() as u64 - at_end)
@@ -2972,7 +2972,7 @@ impl Sim {
     pub(crate) fn mark_ended(&mut self, msg_id: MsgId, fate: Fate) {
         if let Some(o) = self
             .msg_tags
-            .get(&msg_id.0)
+            .get(&msg_id)
             .and_then(|&t| self.origins.get_mut(t as usize))
         {
             if o.fate != Fate::Delivered {
@@ -2982,20 +2982,17 @@ impl Sim {
         }
     }
 
-    /// A frame of message `id` went on the air from `src`: it carried
+    /// A frame of the text `tag` went on the air from `src`: it carried
     /// `hops` (DATA) and took `air_us`.
     pub(crate) fn message_frame(
         &mut self,
-        id: MsgId,
+        tag: u32,
         hops: u32,
         air_us: u64,
         src: u32,
         kind: FrameKind,
         to_dst: bool,
     ) {
-        let Some(&tag) = self.msg_tags.get(&id.0) else {
-            return;
-        };
         let Some(o) = self.origins.get_mut(tag as usize) else {
             return;
         };
@@ -3092,8 +3089,14 @@ impl Sim {
 
     /// The tag of the message with the ID `msg_id`, if it is a text the
     /// traffic made.
-    pub(crate) fn msg_tag(&self, msg_id: u32) -> Option<u32> {
+    pub(crate) fn msg_tag(&self, msg_id: MsgId) -> Option<u32> {
         self.msg_tags.get(&msg_id).copied()
+    }
+
+    /// The tag of the latest text with the ID `id`, if the traffic made
+    /// one: all an ACK says of its message.
+    pub(crate) fn wire_tag(&self, id: WireId) -> Option<u32> {
+        self.msg_tags.of_wire(id)
     }
 
     /// Whether the text `tag` is `node`'s own and has not yet passed its
@@ -3105,7 +3108,7 @@ impl Sim {
 
     /// The fate of the message with the ID `msg_id`, if it is a text the
     /// traffic made.
-    pub(crate) fn message_fate(&self, msg_id: u32) -> Option<Fate> {
+    pub(crate) fn message_fate(&self, msg_id: MsgId) -> Option<Fate> {
         let &tag = self.msg_tags.get(&msg_id)?;
         Some(self.origins[tag as usize].fate)
     }
@@ -3333,7 +3336,7 @@ impl Sim {
         let kept = self.install.iter().flat_map(|m| m.waiting());
         relays
             .chain(kept)
-            .filter_map(|id| self.msg_tags.get(&id.0).copied())
+            .filter_map(|id| self.msg_tags.get(&id).copied())
             .chain(waiting)
             .collect()
     }
@@ -3579,7 +3582,7 @@ impl Sim {
                 // at once.
                 let young = self
                     .msg_tags
-                    .get(&msg_id.0)
+                    .get(&msg_id)
                     .is_some_and(|&t| self.now.since(self.origins[t as usize].t) + wait < patience);
                 young && self.offer_again(node, msg_id)
             }
@@ -3594,7 +3597,7 @@ impl Sim {
     /// The text `msg_id` given back to `node`'s application waits there to
     /// be offered again: whether it does.
     fn offer_again(&mut self, node: u32, msg_id: MsgId) -> bool {
-        let Some(&tag) = self.msg_tags.get(&msg_id.0) else {
+        let Some(&tag) = self.msg_tags.get(&msg_id) else {
             return false;
         };
         if self.origins[tag as usize].src != node || self.offers[node as usize].is_some() {
@@ -3650,9 +3653,7 @@ impl Sim {
         // The ID the core gives it (docs/core-interface.md, "Wire-format
         // choices made here"), to follow its traces and drops.
         let id = MsgId::of(o.dst_pos, o.dst_id, payload);
-        if self.msg_tags.insert(id.0, o.tag).is_some() {
-            self.metrics.app.shared_ids += 1;
-        }
+        self.metrics.app.id_pairs += self.msg_tags.insert(id, o.tag);
         let cmd = AppCommand::Send {
             dst_pos: o.dst_pos,
             dst_id: o.dst_id,
@@ -3699,7 +3700,7 @@ impl Sim {
         // Every payload but a fetch is kept; the texts are counted as
         // delivered as at any node. A fetch's command runs on the records
         // as on a board; the simulator has no time of day, and no phones.
-        match h.mailbox.arrive(msg_id, payload) {
+        match h.mailbox.arrive(msg_id.wire(), payload) {
             Kept::Kept(_) => false,
             Kept::Fetch {
                 person, command, ..
@@ -4209,6 +4210,40 @@ impl Sim {
     }
 }
 
+/// The traffic's texts by their messages' long IDs, and by the ID alone,
+/// which is all an ACK carries.
+#[derive(Default)]
+pub(crate) struct MsgTags {
+    by_id: HashMap<MsgId, u32>,
+    /// The tag of the latest text with each ID, and how many texts have it.
+    by_wire: HashMap<WireId, (u32, u64)>,
+}
+
+impl MsgTags {
+    /// The tag of the text that is message `id`.
+    pub(crate) fn get(&self, id: &MsgId) -> Option<&u32> {
+        self.by_id.get(id)
+    }
+
+    /// The tag of the latest text with the ID `id`, to name an ACK.
+    pub(crate) fn of_wire(&self, id: WireId) -> Option<u32> {
+        self.by_wire.get(&id).map(|&(tag, _)| tag)
+    }
+
+    /// Text `tag` is message `id`: returns how many other messages had its
+    /// ID before it, each a pair. A text offered again is the same message.
+    pub(crate) fn insert(&mut self, id: MsgId, tag: u32) -> u64 {
+        let again = self.by_id.insert(id, tag).is_some();
+        let (latest, texts) = self.by_wire.entry(id.wire()).or_insert((tag, 0));
+        *latest = tag;
+        if again {
+            return 0;
+        }
+        *texts += 1;
+        *texts - 1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4638,8 +4673,9 @@ mod tests {
             .point("L", RoleSpec::Leaf, 450.0, 0.0)
             .link("A", "B", -100.0);
         let mut sim = Sim::new(&sc).unwrap();
-        // Two messages from A to L, with msg ids 7 and 8.
-        for id in [7, 8] {
+        // Two messages from A to L, with the payloads 7 and 8.
+        let id = |n: u32| MsgId::of(Position::default(), NodeId::NONE, &n.to_le_bytes());
+        for n in [7, 8] {
             let tag = sim.origins.len() as u32;
             sim.origins.push(OriginRecord {
                 src: 0,
@@ -4670,10 +4706,10 @@ mod tests {
                 dst_carried: false,
                 src_sleepy: false,
             });
-            sim.msg_tags.insert(id, tag);
+            sim.msg_tags.insert(id(n), tag);
         }
-        sim.message_dropped(1, MsgId(7), DropReason::NoRoute);
-        sim.message_dropped(1, MsgId(8), DropReason::QueueExpired);
+        sim.message_dropped(1, id(7), DropReason::NoRoute);
+        sim.message_dropped(1, id(8), DropReason::QueueExpired);
         sim.app_message(2, &1u32.to_le_bytes());
         let fates: Vec<Fate> = sim.fates().collect();
         let no_route = Fate::Dropped {

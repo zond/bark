@@ -109,11 +109,17 @@ impl Sim {
         let air = end.since(start).as_micros();
         let frame = tx.frame;
         let decoded = WirePacket::decode(frame.payload()).ok();
+        // An ACK names its text only by the ID, which another may share.
         let msg = match decoded {
-            Some(WirePacket::Data(d)) => Some((d.msg_id(), d.hops, FrameKind::Data)),
-            Some(WirePacket::Ack(a)) if a.refused => Some((a.msg_id, 0, FrameKind::Refused)),
-            Some(WirePacket::Ack(a)) if a.seen => Some((a.msg_id, 0, FrameKind::Seen)),
-            Some(WirePacket::Ack(a)) => Some((a.msg_id, 0, FrameKind::Taken)),
+            Some(WirePacket::Data(d)) => Some((self.msg_tag(d.msg_id()), d.hops, FrameKind::Data)),
+            Some(WirePacket::Ack(a)) => {
+                let kind = match (a.refused, a.seen) {
+                    (true, _) => FrameKind::Refused,
+                    (_, true) => FrameKind::Seen,
+                    _ => FrameKind::Taken,
+                };
+                Some((self.wire_tag(a.msg_id), 0, kind))
+            }
             _ => None,
         };
         let beat = match decoded {
@@ -164,9 +170,9 @@ impl Sim {
         chm.tx_frames += 1;
         chm.airtime_us += air;
         chm.airtime_by_type.add(decoded.as_ref(), preamble, air);
-        if let Some((id, hops, kind)) = msg {
+        if let Some((Some(tag), hops, kind)) = msg {
             let to_dst = matches!(decoded, Some(WirePacket::Data(d)) if d.dst_hop == d.dst_id);
-            self.message_frame(id, hops, air, src, kind, to_dst);
+            self.message_frame(tag, hops, air, src, kind, to_dst);
         }
         self.addressed_air_start(tx_key, src, start, preamble, ch, decoded);
         if let Some(WirePacket::Data(d)) = decoded {

@@ -250,13 +250,13 @@ impl App for LinkApp<'_> {
             if out.number == 0 {
                 log::info!(
                     "mailbox: reply id={:08x} len={} summary, taken",
-                    out.msg_id.0,
+                    out.msg_id.wire().0,
                     out.len
                 );
             } else {
                 log::info!(
                     "mailbox: reply id={:08x} len={} item {} taken",
-                    out.msg_id.0,
+                    out.msg_id.wire().0,
                     out.len,
                     out.number
                 );
@@ -272,7 +272,7 @@ impl App for LinkApp<'_> {
     fn message(&mut self, event: &AppEvent) {
         let now = bark_driver::Clock::now(&self.clock);
         match event {
-            AppEvent::Message { msg_id } => log::info!("message id={:08x}", msg_id.0),
+            AppEvent::Message { msg_id } => log::info!("message id={:08x}", msg_id.wire().0),
             AppEvent::GivenBack {
                 msg_id,
                 retry_at,
@@ -382,7 +382,7 @@ impl LinkApp<'_> {
             return None;
         }
         if p.kept.is_some_and(|n| !crate::mailbox::holds(n)) {
-            log::warn!("ring: id={:08x} not written; placed again", p.id.0);
+            log::warn!("ring: id={:08x} not written; placed again", p.id.wire().0);
             self.placing = None;
             return None;
         }
@@ -398,7 +398,7 @@ impl LinkApp<'_> {
         let Some((id, payload)) = oldest else {
             return;
         };
-        let kept = match crate::mailbox::arrive(id, payload) {
+        let kept = match crate::mailbox::arrive(id.wire(), payload) {
             // The ring takes it once its queue has room again.
             Some(bark_app_layer::mailbox::Arrival::Busy) => return,
             Some(bark_app_layer::mailbox::Arrival::Kept(n)) => Some(n),
@@ -406,7 +406,7 @@ impl LinkApp<'_> {
         };
         log::info!(
             "ring: id={:08x} tag={:02x?} kept",
-            id.0,
+            id.wire().0,
             bark_app_layer::seal::recipient_of(payload)
         );
         self.placing = Some(Placing { id, kept });
@@ -419,7 +419,7 @@ impl LinkApp<'_> {
             let id = bark_proto::MsgId::of(dst_pos, dst_id, p);
             log::info!(
                 "ble: send id={:08x} len={} taken tag={}",
-                id.0,
+                id.wire().0,
                 p.len(),
                 tag
             );
@@ -448,7 +448,7 @@ impl LinkApp<'_> {
                 let ours = self.kept.carry.given_back(msg_id, again);
                 log::info!(
                     "carry: id={:08x} given back why={} ours={}",
-                    msg_id.0,
+                    msg_id.wire().0,
                     why_text(why),
                     ours
                 );
@@ -456,7 +456,7 @@ impl LinkApp<'_> {
             Sender::Mailbox => {
                 log::info!(
                     "mailbox: reply id={:08x} given back why={} again={}",
-                    msg_id.0,
+                    msg_id.wire().0,
                     why_text(why),
                     again
                 );
@@ -469,7 +469,7 @@ impl LinkApp<'_> {
             Sender::Record(_) | Sender::Guest(_) => {
                 log::warn!(
                     "given back id={:08x} tag={} why={} retry_in_ms={}",
-                    msg_id.0,
+                    msg_id.wire().0,
                     tag,
                     why_text(why),
                     retry_at.since(now).as_micros() / 1000
@@ -477,7 +477,7 @@ impl LinkApp<'_> {
                 crate::ble::given_back(
                     tag,
                     Given {
-                        msg_id,
+                        msg_id: msg_id.wire(),
                         retry_at,
                         why,
                     },

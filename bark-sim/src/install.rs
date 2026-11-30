@@ -106,7 +106,7 @@ pub(crate) struct InstallModel {
     pub(crate) rows: Vec<InstallRow>,
     /// Every message kept across a reboot, by its ID, and where it was
     /// the last time it was kept.
-    pub(crate) kept: HashMap<u32, KeptAt>,
+    pub(crate) kept: HashMap<MsgId, KeptAt>,
     /// Kept messages offered again, and given back.
     pub(crate) offered_again: [u64; 2],
 }
@@ -139,7 +139,7 @@ impl InstallModel {
             .iter()
             .flatten()
             .chain(self.offered.iter().flatten())
-            .filter_map(|s| decode(s).map(|m| m.msg_id))
+            .filter_map(|s| decode(s).map(|m| m.msg_id()))
     }
 }
 
@@ -338,7 +338,7 @@ impl Sim {
         m.tables[i] = written;
         for s in &slots {
             if let Some(h) = decode(s) {
-                m.kept.insert(h.msg_id.0, KeptAt::of(h.at));
+                m.kept.insert(h.msg_id(), KeptAt::of(h.at));
             }
         }
         m.carry[i].extend(slots);
@@ -388,7 +388,7 @@ impl Sim {
             if h.at == HeldAt::Own {
                 own.push_back(s);
             } else if !r.put_back(&h, ago, local) {
-                lost.push(h.msg_id);
+                lost.push(h.msg_id());
             }
         }
         m.carry[i] = own;
@@ -453,7 +453,7 @@ impl Sim {
             return;
         };
         let ours = m.offered[i]
-            .and_then(|s| decode(&s).map(|h| h.msg_id))
+            .and_then(|s| decode(&s).map(|h| h.msg_id()))
             .is_some_and(|id| id == msg_id);
         if ours && why != bark_proto::Why::NoWay {
             let s = m.offered[i].take().expect("offered");
@@ -466,7 +466,7 @@ impl Sim {
         }
         // For no way, or one offered before the last, whose slot the node
         // no longer has to offer again: it ends here.
-        match self.msg_tag(msg_id.0) {
+        match self.msg_tag(msg_id) {
             Some(_) => self.mark_ended(msg_id, crate::sim::Fate::GivenBack { node, why }),
             None if why == bark_proto::Why::NoWay => self.metrics.app.replies_no_way += 1,
             None => {}

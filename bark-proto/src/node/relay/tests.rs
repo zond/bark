@@ -706,7 +706,7 @@ fn a_packet_that_cannot_be_answered_is_not_taken() {
         sent.iter()
             .filter(|(_, f)| {
                 f.channel == home
-                    && matches!(Packet::decode(f.payload()), Ok(Packet::Ack(k)) if k.msg_id == d.msg_id())
+                    && matches!(Packet::decode(f.payload()), Ok(Packet::Ack(k)) if k.msg_id == d.msg_id().wire())
             })
             .count()
     };
@@ -1083,7 +1083,7 @@ fn a_waiting_message_keeps_its_record() {
     for i in 1..RECORDS as u32 {
         let at = r.records.place(|_| false).unwrap();
         r.records
-            .put(at, Record::new(MsgId(i), None, (0, 0), later));
+            .put(at, Record::new(MsgId::test(i), None, (0, 0), later));
     }
     assert!(r.records.is_full());
     now = later + Duration::from_secs(1);
@@ -1094,7 +1094,7 @@ fn a_waiting_message_keeps_its_record() {
     );
     assert!(r.records.get(next).is_some());
     assert!(
-        r.records.get(MsgId(1)).is_none(),
+        r.records.get(MsgId::test(1)).is_none(),
         "the oldest not held went"
     );
     // What a relay holds stays within its places, so a record place
@@ -1206,7 +1206,7 @@ fn waiting_entries_keep_arrival_order_through_bans() {
                     offers.push((now, id));
                     now += Duration::from_millis(5);
                     let reply = Packet::Ack(Ack {
-                        msg_id: id,
+                        msg_id: id.wire(),
                         from: id_of(b),
                         to: r.id(),
                         refused: offers.len() <= refusals,
@@ -1363,7 +1363,7 @@ fn a_message_that_waited_keeps_its_turn() {
                     now += Duration::from_millis(5);
                     let from = data.dst_hop;
                     let reply = Packet::Ack(Ack {
-                        msg_id: id,
+                        msg_id: id.wire(),
                         from,
                         to: r.id(),
                         refused: from == d,
@@ -1567,7 +1567,7 @@ fn an_answer_to_another_sender_is_not_ours() {
         r.handle(event, now, &mut |a| pending.push(a));
     }
     let to_me = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: id_of(d_pos),
         to: r.id(),
         refused: false,
@@ -1699,7 +1699,7 @@ fn a_neighbour_that_answers_stays_live() {
             .iter()
             .any(|(_, f)| f.channel == Channel::new(5).unwrap()));
         let ack = Ack {
-            msg_id: id,
+            msg_id: id.wire(),
             from: id_of(d_pos),
             to: r.id(),
             refused,
@@ -1956,7 +1956,7 @@ fn a_hand_over_stamps_its_count_at_its_first_transmission() {
     }
     assert_eq!(counts(&sent, near), [10], "readdressed: stamped again");
     let ack = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: id_of(near),
         to: r.id(),
         refused: false,
@@ -2084,7 +2084,7 @@ fn a_copy_after_the_addressed_relay_took_it_is_only_acked() {
         drive_from(r, now, until, pending)
     };
     let ack = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: id_of(addressed),
         to: r.id(),
         refused: false,
@@ -2276,7 +2276,7 @@ fn a_seen_ack_tries_the_neighbour_and_sends_on() {
     use crate::wire::Ack;
     let (mut r, mut now, id, d_pos, e_pos) = handing_to_the_nearer(b"seen");
     let seen = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: id_of(d_pos),
         to: r.id(),
         refused: false,
@@ -2350,7 +2350,7 @@ fn a_return_answered_seen_is_dropped() {
     let sent = until_sent(&mut r, &mut now, Vec::new());
     assert_eq!(data_to(&sent), [(parent, 2)]);
     let seen = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: parent,
         to: r.id(),
         refused: false,
@@ -2440,7 +2440,7 @@ fn a_return_from_the_node_handed_to_is_taken_without_a_slot() {
     let takes = pending.iter().any(|a| match a {
         Action::Transmit(f) => matches!(
             Packet::decode(f.payload()),
-            Ok(Packet::Ack(a)) if a.msg_id == id && !a.refused && !a.seen
+            Ok(Packet::Ack(a)) if a.msg_id == id.wire() && !a.refused && !a.seen
         ),
         _ => false,
     });
@@ -2816,7 +2816,7 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
 
     demote(&mut r, now);
     let refusal = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: d,
         to: r.id(),
         refused: true,
@@ -2874,7 +2874,7 @@ fn a_refused_forward_goes_round_the_refuser() {
     use crate::wire::Ack;
     let (mut r, mut now, id, d_pos, e_pos) = handing_to_the_nearer(b"refused");
     let refusal = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: id_of(d_pos),
         to: r.id(),
         refused: true,
@@ -3272,7 +3272,7 @@ fn data_preambles(sent: &[(Instant, Frame)]) -> Vec<(NodeId, u16)> {
 fn answered(r: &mut Relay, now: &mut Instant, id: MsgId, from: NodeId, seen: bool) -> Vec<Action> {
     use crate::wire::Ack;
     let ack = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from,
         to: r.id(),
         refused: false,
@@ -3583,7 +3583,7 @@ fn own_refused(lats: &[i32], bans: u8) -> (Relay, Instant, Vec<(Instant, Frame)>
         .unwrap();
     now += Duration::from_millis(5);
     let refusal = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: nearest,
         to: r.id(),
         refused: true,
@@ -3940,7 +3940,7 @@ fn returning_to(
     }
     if full {
         for k in 0..DELIVERY_QUEUE as u32 {
-            let q = Queued::new(MsgId(k), me, NodeId([3; 6]), &k.to_be_bytes(), now).unwrap();
+            let q = Queued::new(MsgId::test(k), me, NodeId([3; 6]), &k.to_be_bytes(), now).unwrap();
             r.delivery.push(q);
         }
     }
@@ -4069,7 +4069,14 @@ fn a_held_return_gives_its_place_to_a_message_for_a_node() {
     let now = Instant::ZERO + Duration::from_secs(10);
     let me = r.config.position;
     for k in 1..DELIVERY_QUEUE as u32 {
-        let q = Queued::new(MsgId(1000 + k), me, NodeId([3; 6]), &k.to_be_bytes(), now).unwrap();
+        let q = Queued::new(
+            MsgId::test(1000 + k),
+            me,
+            NodeId([3; 6]),
+            &k.to_be_bytes(),
+            now,
+        )
+        .unwrap();
         r.delivery.push(q);
     }
     assert!(r.delivery.is_full());
@@ -4212,7 +4219,7 @@ fn a_held_return_is_dropped_at_a_reboot() {
     let now = Instant::ZERO + Duration::from_secs(10);
     assert!(r.delivery.iter().any(|q| q.msg_id == id && q.returns()));
     r.queue.retain(|_, o| !o.kind.delivers());
-    assert!(!r.held(now).any(|h| h.msg_id == id));
+    assert!(!r.held(now).any(|h| h.msg_id() == id));
     assert_eq!(r.held_returns().collect::<Vec<_>>(), [id]);
     r.drain(true, now);
     assert!(r.drained(now), "nothing a reboot keeps is held");
@@ -4266,7 +4273,7 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
     now = expiry + Duration::from_millis(1);
     r.handle(Event::Wakeup, now, &mut |a| seen.push((now, a)));
     let ack = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: name(77),
         to: r.id(),
         refused: false,

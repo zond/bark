@@ -17,7 +17,7 @@ pub(crate) struct CarriedWatch {
     /// The texts held at a first far fix after the settle time: whether
     /// their holder had turned fixed again before, and how it delivered
     /// them.
-    held_far: HashMap<u32, (bool, Option<FarFate>)>,
+    held_far: HashMap<MsgId, (bool, Option<FarFate>)>,
     /// Per relay, its last first far fix, and whether it has turned fixed
     /// again since it was first carried.
     far_at: HashMap<u32, (Instant, bool)>,
@@ -108,9 +108,9 @@ impl Sim {
         let s = t.as_micros() as f64 / 1e6;
         self.carried_metrics().far_fixes.push((s, relay, walks));
         if t >= self.settle {
-            let held: Vec<u32> = self.relays[relay as usize]
+            let held: Vec<MsgId> = self.relays[relay as usize]
                 .delivery_queue()
-                .map(|(id, _)| id.0)
+                .map(|(id, _)| id)
                 .collect();
             for id in held {
                 self.carried.held_far.entry(id).or_insert((again, None));
@@ -221,7 +221,7 @@ impl Sim {
         if matches!(by, Delivery::Flush | Delivery::Relay) {
             self.carried_metrics();
         }
-        if let Some((_, f)) = self.carried.held_far.get_mut(&msg_id.0) {
+        if let Some((_, f)) = self.carried.held_far.get_mut(&msg_id) {
             f.get_or_insert(fate);
         }
     }

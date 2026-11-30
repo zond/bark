@@ -26,7 +26,7 @@ use embassy_time::{Timer, TICK_HZ};
 /// (`bark_image::boot::time`) and the longest write of the tables (each
 /// sector erased and each page programmed at the chip's maximum, ZD25WQ16B
 /// datasheet Table 4-3, and the bytes over the bus), so that every entry
-/// still alive after a swap has an instant on the new clock. 1 260.5 s.
+/// still alive after a swap has an instant on the new clock. 1 260.6 s.
 pub const EPOCH: Duration = Duration::from_micros(
     bark_proto::remembered_within(&bark_proto::Config::DEFAULT).as_micros()
         + bark_image::boot::time::swap_us(bark_image::layout::ACTIVE.len)
@@ -35,7 +35,7 @@ pub const EPOCH: Duration = Duration::from_micros(
 
 /// The longest write of the tables kept across a swap, µs: each sector
 /// erased and each page programmed at the chip's maximum, and the bytes
-/// over the bus. 0.6 s.
+/// over the bus. 0.7 s.
 const WRITE_MAX_US: u64 = {
     use bark_app_layer::tables::MAX_LEN;
     use bark_image::ext_flash::{ERASE_MAX_US, PROGRAM_MAX_US, PROGRAM_PAGE};

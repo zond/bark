@@ -10,7 +10,7 @@
 
 use bark_proto::status::ReadingAge;
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{Instant, MsgId, NodeId, Position, Why};
+use bark_proto::{Instant, MsgId, NodeId, Position, Why, WireId};
 
 /// The link version this crate speaks, in [`Node::version`]. Every change
 /// to the attribute table takes a new one: the node tells a bonded phone of
@@ -176,8 +176,8 @@ fn node_id(b: &[u8]) -> NodeId {
     NodeId(b[..ID].try_into().expect("six bytes"))
 }
 
-fn msg_id(b: &[u8]) -> MsgId {
-    MsgId(u32::from_be_bytes(
+fn msg_id(b: &[u8]) -> WireId {
+    WireId(u32::from_be_bytes(
         b[..MSG_ID].try_into().expect("four bytes"),
     ))
 }
@@ -417,8 +417,8 @@ impl<'a> Send<'a> {
 
     /// The message's ID, by which [`GivenBack`] names it
     /// (spec "Packet formats").
-    pub fn msg_id(&self) -> MsgId {
-        MsgId::of(self.dst_pos, self.dst_id, self.payload)
+    pub fn msg_id(&self) -> WireId {
+        MsgId::of(self.dst_pos, self.dst_id, self.payload).wire()
     }
 
     /// The value, into `b`; returns its length.
@@ -449,7 +449,7 @@ impl<'a> Send<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Message<'a> {
     /// Its ID, which [`Confirm`] names.
-    pub msg_id: MsgId,
+    pub msg_id: WireId,
     /// The opaque payload.
     pub payload: &'a [u8],
 }
@@ -487,7 +487,7 @@ impl<'a> Message<'a> {
 /// messages after the last it confirmed, and every one of its before it;
 /// an ID not among them is answered 0x13 (spec "Receiving").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Confirm(pub MsgId);
+pub struct Confirm(pub WireId);
 
 impl Confirm {
     /// Bytes in the value.
@@ -513,7 +513,7 @@ impl Confirm {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GivenBack {
     /// The message's ID ([`Send::msg_id`]).
-    pub msg_id: MsgId,
+    pub msg_id: WireId,
     /// Seconds left of the wait ([`seconds_left`]); 0 but for busy.
     pub wait_s: u16,
     /// Why, by the core's codes ([`bark_proto::Why::code`]).

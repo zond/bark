@@ -1,4 +1,4 @@
-//! Message IDs this relay has delivered as owner, so that a later copy,
+//! The long IDs of the messages this relay has delivered as owner, so that a later copy,
 //! from any neighbour, is ACKed and not delivered again (spec "Owner",
 //! "Delivery queue").
 //!
@@ -28,7 +28,7 @@ impl Delivered {
     /// Empty.
     pub const fn new() -> Delivered {
         Delivered {
-            entries: [(MsgId(0), Instant::ZERO); DELIVERED],
+            entries: [(MsgId::UNUSED, Instant::ZERO); DELIVERED],
             len: 0,
         }
     }
@@ -83,18 +83,21 @@ mod tests {
     #[test]
     fn least_recently_active_goes_first() {
         let mut d = Delivered::new();
-        assert!(!d.contains(MsgId(0)), "an empty slot is not message 0");
-        d.insert(MsgId(7), at(0));
-        assert!(d.contains(MsgId(7)), "no lifetime");
+        assert!(
+            !d.contains(MsgId::test(0)),
+            "an empty slot is not message 0"
+        );
+        d.insert(MsgId::test(7), at(0));
+        assert!(d.contains(MsgId::test(7)), "no lifetime");
         for i in 0..DELIVERED as u32 - 1 {
-            d.insert(MsgId(100 + i), at(1 + i as u64));
+            d.insert(MsgId::test(100 + i), at(1 + i as u64));
         }
-        assert!(d.contains(MsgId(7)), "full, nothing replaced yet");
+        assert!(d.contains(MsgId::test(7)), "full, nothing replaced yet");
         // A copy makes 7 the most recently active; 100 goes instead.
-        assert!(d.offered(MsgId(7), at(100)));
-        assert!(!d.offered(MsgId(999), at(100)));
-        d.insert(MsgId(999), at(101));
-        assert!(d.contains(MsgId(7)) && d.contains(MsgId(999)));
-        assert!(!d.contains(MsgId(100)) && d.contains(MsgId(101)));
+        assert!(d.offered(MsgId::test(7), at(100)));
+        assert!(!d.offered(MsgId::test(999), at(100)));
+        d.insert(MsgId::test(999), at(101));
+        assert!(d.contains(MsgId::test(7)) && d.contains(MsgId::test(999)));
+        assert!(!d.contains(MsgId::test(100)) && d.contains(MsgId::test(101)));
     }
 }

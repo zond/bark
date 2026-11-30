@@ -33,7 +33,7 @@ pub use event::{
     Action, AppCommand, AppEvent, Delivery, DropReason, Event, Frame, SlotPiece, Trace, Why,
     MAX_FRAME,
 };
-pub use ids::{MsgId, NodeId};
+pub use ids::{MsgId, NodeId, WireId};
 pub use node::{
     remembered_within, Anchor, BatteryLevels, Config, Core, Forced, Held, HeldAt, Kept, Load,
     NeighbourCounts, Node, Relay, SleepyNode,

@@ -20,7 +20,7 @@
 //! ```
 
 use crate::event::MAX_FRAME;
-use crate::ids::{MsgId, NodeId};
+use crate::ids::{MsgId, NodeId, WireId};
 use crate::node::NeighbourCounts;
 use crate::position::{Position, ShortName};
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
@@ -299,8 +299,9 @@ impl Heartbeat {
 /// ACK (spec "The ACK"): the answer to an offer, taken, refused or seen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ack {
-    /// The answered message.
-    pub msg_id: MsgId,
+    /// The answered message's ID; it names the message only for the one
+    /// hand-over under way between the two nodes (spec "The ACK").
+    pub msg_id: WireId,
     /// The answering node.
     pub from: NodeId,
     /// The answered node.
@@ -345,7 +346,7 @@ pub struct Data<'a> {
 }
 
 impl Data<'_> {
-    /// The message's ID, the same on every hop.
+    /// The message's long ID, the same on every hop.
     pub fn msg_id(&self) -> MsgId {
         MsgId::of(self.dst_pos, self.dst_id, self.payload)
     }
@@ -566,8 +567,8 @@ fn get_id(b: &[u8], at: usize) -> NodeId {
     NodeId(a)
 }
 
-fn get_msg_id(b: &[u8], at: usize) -> MsgId {
-    MsgId(u32::from_be_bytes(get4(b, at)))
+fn get_msg_id(b: &[u8], at: usize) -> WireId {
+    WireId(u32::from_be_bytes(get4(b, at)))
 }
 
 /// The format of a DATA or ACK, if this code speaks it.
@@ -847,8 +848,8 @@ mod tests {
         any::<[u8; ID_LEN]>().prop_map(NodeId)
     }
 
-    fn msg() -> impl Strategy<Value = MsgId> {
-        any::<u32>().prop_map(MsgId)
+    fn msg() -> impl Strategy<Value = WireId> {
+        any::<u32>().prop_map(WireId)
     }
 
     fn payload() -> impl Strategy<Value = std::vec::Vec<u8>> {
@@ -1378,7 +1379,7 @@ mod tests {
         );
 
         let ack = Ack {
-            msg_id: MsgId(0x0102_0304),
+            msg_id: WireId(0x0102_0304),
             from: NodeId([5, 6, 7, 8, 9, 10]),
             to: NodeId([11, 12, 13, 14, 15, 16]),
             refused: false,

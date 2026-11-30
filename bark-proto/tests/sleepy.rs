@@ -825,7 +825,7 @@ fn a_refused_message_goes_back_to_the_application_with_its_wait() {
     h.run_until(end + Duration::from_millis(5), |_| false);
     let bans = 4;
     let refusal = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: h.nodes[r].core.id(),
         to: h.nodes[s].core.id(),
         refused: true,
@@ -920,7 +920,7 @@ fn a_refused_message_goes_back_though_another_relay_is_in_reach() {
     h.run_until(end + Duration::from_millis(5), |_| false);
     let bans = 4;
     let refusal = Ack {
-        msg_id: id,
+        msg_id: id.wire(),
         from: a,
         to: h.nodes[s].core.id(),
         refused: true,

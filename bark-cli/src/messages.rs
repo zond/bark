@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bark_app_layer::card::{self, Card};
 use bark_link::Clock;
-use bark_proto::{MsgId, Why};
+use bark_proto::{Why, WireId};
 
 use crate::link::{id_text, Error, Result, Transport};
 use crate::person::{self, hex, Contact, Opened};
@@ -14,7 +14,7 @@ use crate::phone::{self, Select};
 use crate::show::utc;
 use crate::state::State;
 
-fn msg(id: MsgId) -> String {
+fn msg(id: WireId) -> String {
     format!("{:08x}", id.0)
 }
 
@@ -75,7 +75,7 @@ pub fn send<T: Transport>(
 }
 
 /// The line that tells what a message said.
-fn told(state: &State, id: MsgId, o: &Opened) -> String {
+fn told(state: &State, id: WireId, o: &Opened) -> String {
     let name = |i: usize| format!("{:?}", state.contacts[i].name);
     let at = |sent: u32| utc(person::unix_of(sent) as u32);
     match o {
@@ -140,7 +140,7 @@ pub fn inbox<T: Transport>(
     if let Some(g) = phone::given_back(&mut l)? {
         lines.push(given_back(&g));
     }
-    let mut keep = |state: &mut State, id: MsgId, payload: &[u8]| -> Result<()> {
+    let mut keep = |state: &mut State, id: WireId, payload: &[u8]| -> Result<()> {
         let State { me, contacts, .. } = &mut *state;
         let me = me.as_ref().expect("made as the link came up");
         let o = person::open(me, contacts, payload);
@@ -391,8 +391,8 @@ mod tests {
         let node = NodeId::from_u64(0xfa4e_0000_0001);
         let p = from_friend(&mut state, node, "hello");
         radio.nodes[0].borrow_mut().ring = vec![
-            (1, MsgId(0x11), vec![0x20, 0x00, 1, 2]),
-            (2, MsgId(0x22), p),
+            (1, WireId(0x11), vec![0x20, 0x00, 1, 2]),
+            (2, WireId(0x22), p),
         ];
         let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
         assert_eq!(lines.len(), 1, "{lines:?}");
@@ -400,7 +400,7 @@ mod tests {
             lines[0].contains("from \"Friend\"") && lines[0].contains("\"hello\""),
             "{lines:?}"
         );
-        assert_eq!(state.ring(node), Some(MsgId(0x22)));
+        assert_eq!(state.ring(node), Some(WireId(0x22)));
         assert!(state.contacts[0].has_mine);
         let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
         assert_eq!(lines, ["inbox empty"]);
@@ -416,18 +416,19 @@ mod tests {
         let node = NodeId::from_u64(0xfa4e_0000_0001);
         let first = from_friend(&mut state, node, "one");
         let second = from_friend(&mut state, node, "two");
-        radio.nodes[0].borrow_mut().ring = vec![(1, MsgId(0x11), first), (2, MsgId(0x22), second)];
-        state.set_ring(node, MsgId(0x11));
+        radio.nodes[0].borrow_mut().ring =
+            vec![(1, WireId(0x11), first), (2, WireId(0x22), second)];
+        state.set_ring(node, WireId(0x11));
         let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(lines[0].contains("\"two\""), "{lines:?}");
-        assert_eq!(state.ring(node), Some(MsgId(0x22)));
+        assert_eq!(state.ring(node), Some(WireId(0x22)));
         // Nothing of this computer's confirmed in the node's records.
         assert_eq!(radio.nodes[0].borrow().confirmed, 0);
-        state.set_ring(node, MsgId(0x99));
+        state.set_ring(node, WireId(0x99));
         let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
         assert_eq!(lines.len(), 2, "{lines:?}");
-        assert_eq!(state.ring(node), Some(MsgId(0x22)));
+        assert_eq!(state.ring(node), Some(WireId(0x22)));
     }
 
     /// A message the ring wraps past between its read and its
@@ -441,13 +442,13 @@ mod tests {
         let second = from_friend(&mut state, node, "two");
         {
             let mut n = radio.nodes[0].borrow_mut();
-            n.ring = vec![(1, MsgId(0x11), first), (2, MsgId(0x22), second)];
+            n.ring = vec![(1, WireId(0x11), first), (2, WireId(0x22), second)];
             n.wraps = 1;
         }
         let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(lines[1].contains("\"two\""), "{lines:?}");
-        assert_eq!(state.ring(node), Some(MsgId(0x22)));
+        assert_eq!(state.ring(node), Some(WireId(0x22)));
     }
 
     /// A confirmation the node did not finish in time is confirmed again:
@@ -460,13 +461,13 @@ mod tests {
         let second = from_friend(&mut state, node, "two");
         {
             let mut n = radio.nodes[0].borrow_mut();
-            n.ring = vec![(1, MsgId(0x11), first), (2, MsgId(0x22), second)];
+            n.ring = vec![(1, WireId(0x11), first), (2, WireId(0x22), second)];
             n.late = 2;
         }
         let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
         assert_eq!(lines.len(), 2, "{lines:?}");
         radio.nodes[0].borrow_mut().late = 3;
-        state.set_ring(node, MsgId(0x99));
+        state.set_ring(node, WireId(0x99));
         assert!(inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).is_err());
     }
 
@@ -483,7 +484,7 @@ mod tests {
             (Why::NoWay, 0, "given_back 00000042 wait_s 0 why no-way"),
         ] {
             radio.nodes[0].borrow_mut().given_back = Some(bark_link::GivenBack {
-                msg_id: MsgId(0x42),
+                msg_id: WireId(0x42),
                 wait_s,
                 why,
             });
@@ -521,7 +522,7 @@ mod tests {
         .unwrap();
         let node = NodeId::from_u64(0xfa4e_0000_0001);
         let p = from_friend(&mut state, node, "hello");
-        radio.nodes[0].borrow_mut().ring = vec![(7, MsgId(0x77), p)];
+        radio.nodes[0].borrow_mut().ring = vec![(7, WireId(0x77), p)];
         let lines = inbox(&mut radio, &mut state, &sel("01"), SCAN_TIME, CLOCK).unwrap();
         assert!(lines[0].starts_with("message 00000077"), "{lines:?}");
         assert_eq!(radio.nodes[0].borrow().confirmed, 7);

@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 pub(crate) struct HandOverWatch {
     /// Messages held on a neighbour after a failed hand-over, by node and
     /// message ID (`metrics::Holds`).
-    holds: HashMap<(u32, u32), Hold>,
+    holds: HashMap<(u32, MsgId), Hold>,
     /// Every hand-over that ended, by message tag: the relay and the
     /// neighbour offered, in order (`metrics::Pressure`).
     offer_log: HashMap<u32, OfferLog>,
@@ -28,13 +28,13 @@ pub(crate) struct HandOverWatch {
     demoted_at: HashMap<(u32, u64), Instant>,
     /// The relay DATA a relay is being handed now: (relay, message,
     /// sender's ID, count), for `metrics::HopPlaceRefusals`.
-    rx_data: Option<(u32, u32, u64, u32)>,
+    rx_data: Option<(u32, MsgId, u64, u32)>,
     /// (relay, message) for every record a relay has kept, for
     /// `metrics::RecordsLost`.
-    recorded: HashSet<(u32, u32)>,
+    recorded: HashSet<(u32, MsgId)>,
     /// Refused messages not yet sent again: (sender, message) to the
     /// refusal's time and whether a hop place was free for another.
-    refused_at: HashMap<(u32, u32), (Instant, bool)>,
+    refused_at: HashMap<(u32, MsgId), (Instant, bool)>,
 }
 
 /// A message held on a neighbour after a failed hand-over
@@ -89,7 +89,7 @@ impl Sim {
             self.handovers.rx_data = match ev {
                 Event::Received { bytes, .. } => match Packet::decode(bytes) {
                     Ok(Packet::Data(d)) if d.hops > 0 => {
-                        Some((node, d.msg_id().0, key(d.src_hop), d.hops))
+                        Some((node, d.msg_id(), key(d.src_hop), d.hops))
                     }
                     _ => None,
                 },
@@ -98,7 +98,7 @@ impl Sim {
         }
         if let Some((at, id, _, _)) = self.handovers.rx_data.filter(|r| r.0 == node) {
             let w = &self.handovers;
-            if !self.relays[at as usize].knows(MsgId(id)) && w.recorded.contains(&(at, id)) {
+            if !self.relays[at as usize].knows(id) && w.recorded.contains(&(at, id)) {
                 let tag = self.msg_tag(id);
                 let l = &mut self.metrics.records_lost;
                 l.packets += 1;
@@ -111,7 +111,7 @@ impl Sim {
     /// a record it keeps of the DATA's message is noted.
     pub(crate) fn handover_after(&mut self, node: u32) {
         if let Some((at, id, _, _)) = self.handovers.rx_data.filter(|r| r.0 == node) {
-            if self.relays[node as usize].knows(MsgId(id)) {
+            if self.relays[node as usize].knows(id) {
                 self.handovers.recorded.insert((at, id));
             }
         }
@@ -186,7 +186,7 @@ impl Sim {
                 let now = self.now;
                 let holds = &mut self.handovers.holds;
                 let hold = holds
-                    .entry((node, msg_id.0))
+                    .entry((node, msg_id))
                     .and_modify(|h| {
                         if h.to != key(to) {
                             *h = Hold::new(key(to), now);
@@ -197,7 +197,7 @@ impl Sim {
                 if moves_on {
                     let failures = hold.failures;
                     let held = now.since(hold.since);
-                    holds.remove(&(node, msg_id.0));
+                    holds.remove(&(node, msg_id));
                     self.metrics.holds.moved_on_after(failures);
                     self.metrics.holds.held_us.push(held.as_micros());
                 }
@@ -230,7 +230,7 @@ impl Sim {
         let Ok(Packet::Data(d)) = Packet::decode(f.payload()) else {
             return;
         };
-        if let Some((t, with)) = self.handovers.refused_at.remove(&(node, d.msg_id().0)) {
+        if let Some((t, with)) = self.handovers.refused_at.remove(&(node, d.msg_id())) {
             let w = self.now.since(t).as_micros();
             let h = &mut self.metrics.hop_places;
             h.wait_us += w;
@@ -253,7 +253,7 @@ impl Sim {
     /// failed or seen: counted per message, and a flap noted when `node`
     /// offers it to a neighbour, then another, then the first again.
     fn note_offer(&mut self, node: u32, msg_id: MsgId, to: NodeId) {
-        let Some(tag) = self.msg_tag(msg_id.0) else {
+        let Some(tag) = self.msg_tag(msg_id) else {
             return;
         };
         let to = key(to);
@@ -276,7 +276,7 @@ impl Sim {
     /// of a relay origin, not yet past its first hop, whose next
     /// hand-over [`Sim::note_offer`] then compares with `by`.
     fn note_own_refusal(&mut self, node: u32, msg_id: MsgId, by: NodeId) {
-        let Some(tag) = self.msg_tag(msg_id.0) else {
+        let Some(tag) = self.msg_tag(msg_id) else {
             return;
         };
         if !self.own_unsent(node, tag) || self.relays[node as usize].sleepy() {
@@ -291,7 +291,7 @@ impl Sim {
     /// hold ends; held on another neighbour, that hold is over without an
     /// outcome to count.
     fn hold_taken(&mut self, node: u32, msg_id: MsgId, to: NodeId) {
-        let hold = self.handovers.holds.remove(&(node, msg_id.0));
+        let hold = self.handovers.holds.remove(&(node, msg_id));
         let failures = hold.filter(|h| h.to == key(to)).map_or(0, |h| h.failures);
         self.metrics.holds.taken_after(failures);
         if let Some(h) = hold.filter(|h| h.to == key(to)) {
@@ -305,7 +305,7 @@ impl Sim {
     /// `node`'s hold of `msg_id`, if any, ended by something other than a
     /// hand-over: how long it lasted, microseconds.
     fn hold_ended(&mut self, node: u32, msg_id: MsgId) -> Option<u64> {
-        let h = self.handovers.holds.remove(&(node, msg_id.0))?;
+        let h = self.handovers.holds.remove(&(node, msg_id))?;
         Some(self.now.since(h.since).as_micros())
     }
 
@@ -318,7 +318,7 @@ impl Sim {
         let Some((at, id, from, _)) = self.handovers.rx_data else {
             return;
         };
-        if at != node || id != msg_id.0 {
+        if at != node || id != msg_id {
             return;
         }
         let Some(&sender) = self.relay_index.get(&from) else {

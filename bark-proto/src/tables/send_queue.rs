@@ -129,7 +129,7 @@ pub enum Wait {
 }
 
 /// A message as a node holds it: what its ID is taken of
-/// (spec "Packet formats"), and the ID.
+/// (spec "Packet formats"), and its long ID.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Message {
     dst_pos: Position,
@@ -404,7 +404,7 @@ impl SendQueue {
         let message = Message {
             dst_pos: Position { lat: 0, lon: 0 },
             dst_id: NodeId::NONE,
-            id: MsgId(0),
+            id: MsgId::UNUSED,
             len: 0,
             payload: [0; MAX_PAYLOAD],
         };

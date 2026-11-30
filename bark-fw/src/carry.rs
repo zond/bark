@@ -65,7 +65,7 @@ impl Carry {
                 Some(m) if m.at == HeldAt::Own => self.own = Some(self.written),
                 Some(m) if core.put_back(&m, ago, now) => back += 1,
                 Some(m) => {
-                    log::error!("carry: id={:08x} not put back", m.msg_id.0);
+                    log::error!("carry: id={:08x} not put back", m.msg_id().wire().0);
                     lost += 1;
                 }
                 None => {
@@ -101,7 +101,7 @@ impl Carry {
             .and_then(|_| decode(&s))
             .map(|m| {
                 payload[..m.payload.len()].copy_from_slice(m.payload);
-                log::info!("carry: id={:08x} offered again", m.msg_id.0);
+                log::info!("carry: id={:08x} offered again", m.msg_id().wire().0);
                 self.offered = true;
                 Outgoing {
                     dst_pos: m.dst_pos,
@@ -126,7 +126,7 @@ impl Carry {
                 .own
                 .filter(|&slot| read(slot, &mut s))
                 .and_then(|_| decode(&s))
-                .is_some_and(|m| m.msg_id == msg_id);
+                .is_some_and(|m| m.msg_id() == msg_id);
         if ours {
             self.offered = false;
             if !again {
@@ -163,10 +163,13 @@ pub async fn keep<'a>(held: impl Iterator<Item = Held<'a>>) {
         let at = CARRY.start + (slot * SLOT_LEN) as u32;
         match ext_flash::program(at, &s).await {
             Ok(()) => {
-                log::info!("carry: id={:08x} kept across the reboot", m.msg_id.0);
+                log::info!(
+                    "carry: id={:08x} kept across the reboot",
+                    m.msg_id().wire().0
+                );
                 kept += 1;
             }
-            Err(e) => log::error!("carry: id={:08x} lost: {:?}", m.msg_id.0, e),
+            Err(e) => log::error!("carry: id={:08x} lost: {:?}", m.msg_id().wire().0, e),
         }
         // A failed program may have written part of the slot, so the next
         // takes a fresh one; the boot skips this one by its check.

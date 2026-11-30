@@ -256,7 +256,7 @@ impl Records {
     /// No records.
     pub const fn new() -> Records {
         let fill = Record {
-            id: MsgId(0),
+            id: MsgId::UNUSED,
             parent: NodeId::NONE,
             last_from: NodeId::NONE,
             parent_home: NO_HOME,
@@ -374,7 +374,7 @@ impl Records {
 }
 
 /// Bytes of a record kept across a reset ([`Records::kept`]).
-pub const KEPT_LEN: usize = 37;
+pub const KEPT_LEN: usize = 39;
 
 impl Records {
     /// Every record active within `ttl` of `now`, as kept across a reset,
@@ -393,21 +393,21 @@ impl Records {
             .filter(move |r| now.since(r.last_active) < ttl && !left_out(r.id))
             .map(move |r| {
                 let mut b = [0u8; KEPT_LEN];
-                b[0..4].copy_from_slice(&r.id.0.to_be_bytes());
+                b[0..6].copy_from_slice(&r.id.to_bytes());
                 // The origin has no parent: its tag takes the parent's
                 // first byte, so the layout is the same for every record.
                 match r.flags & OWN != 0 {
-                    true => b[4] = r.tag,
-                    false => b[4..10].copy_from_slice(&r.parent.0),
+                    true => b[6] = r.tag,
+                    false => b[6..12].copy_from_slice(&r.parent.0),
                 }
-                b[10..16].copy_from_slice(&r.last_from.0);
-                b[16] = r.parent_home.index();
-                b[17..20].copy_from_slice(&r.highest_hops.to_be_bytes()[1..]);
-                b[20..23].copy_from_slice(&r.last_hops.to_be_bytes()[1..]);
-                b[23] = r.highest_wrong;
-                b[24] = r.flags;
-                b[25..33].copy_from_slice(&r.handed.to_be_bytes());
-                put(&mut b[33..37], r.last_active, now, Round::Earlier);
+                b[12..18].copy_from_slice(&r.last_from.0);
+                b[18] = r.parent_home.index();
+                b[19..22].copy_from_slice(&r.highest_hops.to_be_bytes()[1..]);
+                b[22..25].copy_from_slice(&r.last_hops.to_be_bytes()[1..]);
+                b[25] = r.highest_wrong;
+                b[26] = r.flags;
+                b[27..35].copy_from_slice(&r.handed.to_be_bytes());
+                put(&mut b[35..39], r.last_active, now, Round::Earlier);
                 b
             })
     }
@@ -424,30 +424,31 @@ impl Records {
         ttl: Duration,
         now: Instant,
     ) -> bool {
-        let Some(last_active) = super::kept::get(&b[33..37], then) else {
+        let Some(last_active) = super::kept::get(&b[35..39], then) else {
             return false;
         };
-        let (Ok(parent), Ok(last_from), Ok(handed)) = (
-            b[4..10].try_into(),
-            b[10..16].try_into(),
-            b[25..33].try_into(),
+        let (Ok(id), Ok(parent), Ok(last_from), Ok(handed)) = (
+            b[0..6].try_into(),
+            b[6..12].try_into(),
+            b[12..18].try_into(),
+            b[27..35].try_into(),
         ) else {
             return false;
         };
-        let Some(parent_home) = Channel::new(b[16]) else {
+        let Some(parent_home) = Channel::new(b[18]) else {
             return false;
         };
-        let own = b[24] & OWN != 0;
+        let own = b[26] & OWN != 0;
         let r = Record {
-            id: MsgId(u32::from_be_bytes([b[0], b[1], b[2], b[3]])),
+            id: MsgId::from_bytes(id),
             parent: if own { NodeId::NONE } else { NodeId(parent) },
-            tag: if own { b[4] } else { 0 },
+            tag: if own { b[6] } else { 0 },
             last_from: NodeId(last_from),
             parent_home,
-            highest_wrong: b[23],
-            flags: b[24],
-            highest_hops: Hops::from_be_bytes([0, b[17], b[18], b[19]]).min(MAX_HOPS),
-            last_hops: Hops::from_be_bytes([0, b[20], b[21], b[22]]).min(MAX_HOPS),
+            highest_wrong: b[25],
+            flags: b[26],
+            highest_hops: Hops::from_be_bytes([0, b[19], b[20], b[21]]).min(MAX_HOPS),
+            last_hops: Hops::from_be_bytes([0, b[22], b[23], b[24]]).min(MAX_HOPS),
             handed: u64::from_be_bytes(handed),
             last_active,
         };
@@ -489,7 +490,7 @@ mod tests {
     #[test]
     fn record_fields() {
         let p = NodeId([0, 0, 0, 0, 0xab, 0xcd]);
-        let mut r = Record::new(MsgId(7), Some((p, ch(4))), (3, 1), at(0));
+        let mut r = Record::new(MsgId::test(7), Some((p, ch(4))), (3, 1), at(0));
         assert_eq!(r.parent(), Some((p, ch(4))));
         assert!(!r.arrived());
         assert!(r.repeats(p, 3), "the packet that created it, again");
@@ -522,7 +523,7 @@ mod tests {
         r.set_arrived();
         assert!(r.arrived());
 
-        let origin = Record::new(MsgId(8), None, (0, 0), at(0));
+        let origin = Record::new(MsgId::test(8), None, (0, 0), at(0));
         assert_eq!((origin.parent(), origin.tag()), (None, None));
         assert!(
             origin.repeats(NodeId::NONE, 0),
@@ -531,11 +532,11 @@ mod tests {
         assert!(!r.from_sleepy() && !origin.from_sleepy());
 
         for tag in [0, 7, 255] {
-            let own = Record::own(MsgId(9), tag, at(0));
+            let own = Record::own(MsgId::test(9), tag, at(0));
             assert_eq!((own.parent(), own.tag()), (None, Some(tag)));
             assert!(own.repeats(NodeId::NONE, 0) && !own.arrived());
         }
-        let anchor = Record::new(MsgId(10), Some((p, ch(4))), (0, 0), at(0));
+        let anchor = Record::new(MsgId::test(10), Some((p, ch(4))), (0, 0), at(0));
         assert!(anchor.from_sleepy() && anchor.tag().is_none());
         assert_eq!(anchor.parent(), Some((p, ch(4))));
     }
@@ -548,8 +549,8 @@ mod tests {
     #[test]
     fn records_have_no_lifetime() {
         let mut t = Records::new();
-        keep(&mut t, Record::new(MsgId(1), None, (0, 0), at(0)));
-        assert!(t.get(MsgId(1)).is_some());
+        keep(&mut t, Record::new(MsgId::test(1), None, (0, 0), at(0)));
+        assert!(t.get(MsgId::test(1)).is_some());
         assert_eq!(t.len(), 1);
     }
 
@@ -558,29 +559,32 @@ mod tests {
         let mut t = Records::new();
         for i in 0..RECORDS as u32 {
             let now = at(i as u64);
-            assert_eq!(keep(&mut t, Record::new(MsgId(i), None, (0, 0), now)), None);
+            assert_eq!(
+                keep(&mut t, Record::new(MsgId::test(i), None, (0, 0), now)),
+                None
+            );
         }
         assert!(t.is_full());
         let now = at(RECORDS as u64);
         // Touch the oldest; hold the second oldest: the third goes.
-        t.get_mut(MsgId(0)).unwrap().sent(now);
-        let i = t.place(|id| id == MsgId(1)).unwrap();
+        t.get_mut(MsgId::test(0)).unwrap().sent(now);
+        let i = t.place(|id| id == MsgId::test(1)).unwrap();
         let gone = t
-            .put(i, Record::new(MsgId(10_000), None, (0, 0), now))
+            .put(i, Record::new(MsgId::test(10_000), None, (0, 0), now))
             .unwrap();
-        assert_eq!(gone.id(), MsgId(2));
-        assert!(t.get(MsgId(0)).is_some() && t.get(MsgId(1)).is_some());
-        assert!(t.get(MsgId(10_000)).is_some() && t.get(MsgId(2)).is_none());
+        assert_eq!(gone.id(), MsgId::test(2));
+        assert!(t.get(MsgId::test(0)).is_some() && t.get(MsgId::test(1)).is_some());
+        assert!(t.get(MsgId::test(10_000)).is_some() && t.get(MsgId::test(2)).is_none());
         // Received counts as touched too.
-        t.get_mut(MsgId(3))
+        t.get_mut(MsgId::test(3))
             .unwrap()
             .received(NodeId([1; 6]), (1, 0), now);
         let i = t.place(|_| false).unwrap();
         assert_eq!(
-            t.put(i, Record::new(MsgId(10_001), None, (0, 0), now))
+            t.put(i, Record::new(MsgId::test(10_001), None, (0, 0), now))
                 .unwrap()
                 .id(),
-            MsgId(1)
+            MsgId::test(1)
         );
         assert_eq!(t.place(|_| true), None, "every message held");
     }
@@ -589,14 +593,14 @@ mod tests {
     fn a_reoccupied_slot_is_not_handed() {
         let mut t = Records::new();
         for id in 0..3 {
-            keep(&mut t, Record::new(MsgId(id), None, (0, 0), at(0)));
-            let r = t.get_mut(MsgId(id)).unwrap();
+            keep(&mut t, Record::new(MsgId::test(id), None, (0, 0), at(0)));
+            let r = t.get_mut(MsgId::test(id)).unwrap();
             r.handed_to(7);
             r.handed_to(8);
         }
         t.slot_reoccupied(7);
         for id in 0..3 {
-            let r = t.get(MsgId(id)).unwrap();
+            let r = t.get(MsgId::test(id)).unwrap();
             assert!(!r.handed(7) && r.handed(8));
         }
     }

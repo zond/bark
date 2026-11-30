@@ -453,8 +453,8 @@ pub trait Core {
     /// (`docs/core-interface.md`, "Application").
     fn accepts_send(&self, now: Instant) -> bool;
 
-    /// The oldest unconfirmed message for this node's application: its ID
-    /// and payload (`docs/core-interface.md`, "Application").
+    /// The oldest unconfirmed message for this node's application: its long
+    /// ID and payload (`docs/core-interface.md`, "Application").
     fn inbox(&self) -> Option<(MsgId, &[u8])>;
 
     /// Messages in the inbox.
