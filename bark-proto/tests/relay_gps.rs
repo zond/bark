@@ -252,6 +252,7 @@ fn the_status_tells_the_latest_signal_and_its_age() {
     assert_eq!(told(&h), (35, ReadingAge::from_minutes(minutes + 40)));
     let config = Config {
         position: pos(0.0),
+        node_id: h.nodes[0].core.id(),
         ..Config::default()
     };
     h.reboot(0, Relay::new(config, 9));
@@ -427,11 +428,12 @@ fn past_its_hour_on_battery_it_keeps_the_battery_rule() {
     assert_eq!(searched_at(&h, at(32 * HOUR)), Vec::<f64>::new());
 }
 
-/// Rebooted with `stored`, on USB.
+/// Rebooted with `stored`, on USB: the same node, so the same ID.
 fn reboot(h: &mut Harness<Relay>, stored: Stored, seed: u64) {
     let core = Relay::new(
         Config {
             position: pos(0.0),
+            node_id: h.nodes[0].core.id(),
             stored: Some(stored),
             ..Config::default()
         },

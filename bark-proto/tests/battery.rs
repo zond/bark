@@ -145,11 +145,13 @@ fn a_relay_carried_on_battery_leaves_at_once() {
     }
 }
 
-/// Reboot node `r` on battery with `stored`, as its driver would.
+/// Reboot node `r` on battery with `stored`, as its driver would: the
+/// same node, so the same ID.
 #[inline(never)]
 fn reboot_on_battery(h: &mut Harness<Relay>, r: usize, stored: bark_proto::Stored, seed: u64) {
     let core = Relay::new(
         Config {
+            node_id: h.nodes[r].core.id(),
             stored: Some(stored),
             ..config(0.0)
         },
@@ -215,10 +217,12 @@ fn a_node_its_battery_turned_sleepy_knows_it_after_a_reboot() {
         let core = &h.nodes[r].core;
         assert!(core.sleepy(), "anchored {anchored}: before any reading");
         assert_eq!(core.hold(), None, "low: no relay by the button");
-        if anchored {
-            let oid = h.nodes[o].core.id();
-            assert_eq!(core.anchor().map(|a| a.id), Some(oid));
-        }
+        let oid = h.nodes[o].core.id();
+        assert_eq!(
+            core.anchor().map(|a| a.id),
+            Some(oid),
+            "anchored {anchored}"
+        );
         let kept = h.nodes[r].stored.expect("kept");
         assert_eq!(kept.role, stored.role, "kept as it was");
         battery(&mut h, r, LEVELS.high_mv - 1);
@@ -376,7 +380,8 @@ fn without_levels_a_fixed_relay_relays_on() {
     let stored = h.nodes[r].stored.expect("kept");
     assert_eq!(stored.role, Role::Relay);
     h.nodes[r].power = Some(false);
-    h.reboot(r, unread(63, Some(stored)));
+    // The same node, so the same seed and ID.
+    h.reboot(r, unread(61, Some(stored)));
     h.run_for(secs(3 * AFTER_POWER));
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
 }

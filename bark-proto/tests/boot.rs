@@ -564,6 +564,7 @@ fn a_restarted_relay_comes_back_on_its_stored_home() {
     assert_eq!(stored.place, h.nodes[b].core.config().position);
     let core = Relay::new(
         Config {
+            node_id: h.nodes[b].core.id(),
             stored: Some(stored),
             ..config(300.0)
         },
@@ -603,6 +604,7 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
             s,
             Relay::new(
                 Config {
+                    node_id: h.nodes[s].core.id(),
                     stored: Some(stored),
                     own_reboot: restarted,
                     ..config(50.0)
