@@ -81,6 +81,12 @@ impl Header {
         (b[0..4] == MAGIC && b[4] == VERSION && fits).then_some(h)
     }
 
+    /// Whether `b` is a header of another layout, which is no erased or
+    /// torn region: tables to drop.
+    pub fn of_another_layout(b: &[u8; HEADER_LEN]) -> bool {
+        b[0..4] == MAGIC && b[4] != VERSION
+    }
+
     /// The entries it counts.
     pub fn entries(&self) -> usize {
         usize::from(self.neighbours) + usize::from(self.records)
@@ -210,6 +216,11 @@ mod tests {
         assert!(read(&b).is_none(), "a header from before the version");
         b[4] = VERSION + 1;
         assert!(read(&b).is_none());
+        let header = |b: &[u8]| -> [u8; HEADER_LEN] { b[..HEADER_LEN].try_into().unwrap() };
+        assert!(Header::of_another_layout(&header(&b)));
+        let ours = written(&entries(), 0);
+        assert!(!Header::of_another_layout(&header(&ours)));
+        assert!(!Header::of_another_layout(&[0xFF; HEADER_LEN]), "erased");
     }
 
     #[test]
