@@ -185,13 +185,13 @@ codes are those of the phone link's Given back (spec "Sending"):
 |---|---|---|
 | `Busy` | the node's own gate refuses it when it is offered (spec "Receiving DATA"), or a sleepy node's first hop refuses it (spec "A sleepy node's own message") | the end of the wait the refusal asked for; `accepts_send` stays false until then, and `next_wakeup()` includes it |
 | `NoNeighbour` | it never left the node: it still holds it when its last way on is gone, by its entry's expiry, which `next_wakeup()` includes, or by its burst without an anchor, and `accepts_send` is false until a neighbour is heard; or its search ended with no candidate left and no node had taken it or answered it seen (spec "Return to parent"), as when its only neighbour is silent, and the node is ready again once that neighbour's ban ends | now |
-| `NoWay` | its search came back to the node with no candidate left after a node had taken it (spec "Return to parent"); a sleepy node's own whenever it is returned to it, in its window from its anchor; or the application sent an ID this node has a record of, which it does not search again | now |
+| `NoWay` | its search came back to the node with no candidate left after a node had taken it (spec "Return to parent"); a sleepy node's own whenever it is returned to it, in its window from its anchor; or the application sent a message this node has a record of, which it does not search again | now |
 
 The driver hands the event to the sender the tag names, which may offer the message again
 or give it up. Busy or for no neighbour the core forgets the origin's record, so the same
 message offered again is new to it. After a no way it keeps the record, marked arrived, so
 that a copy of the message still searching ends there (spec "Return to parent"); the same
-ID offered again is given back at once, no way, with nothing sent. A message given back
+message offered again is given back at once, no way, with nothing sent. A message given back
 for no way goes again only as a new message with another ID, as the relays that searched
 for it keep their records too (spec "Message records").
 
