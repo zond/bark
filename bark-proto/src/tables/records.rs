@@ -604,4 +604,31 @@ mod tests {
             assert!(!r.handed(7) && r.handed(8));
         }
     }
+
+    /// A record kept across a reset comes back under its long ID: two
+    /// messages that share the ID stay two (spec "Updates over the mesh").
+    #[test]
+    fn a_kept_record_keeps_its_long_id() {
+        use crate::position::Position;
+        use crate::tables::kept::Then;
+        let a = MsgId::of(Position::default(), NodeId([3; 6]), b"first");
+        let mut bytes = a.to_bytes();
+        bytes[5] ^= 1;
+        let b = MsgId::from_bytes(bytes);
+        assert!(a.wire() == b.wire() && a != b);
+        let ttl = Duration::from_secs(600);
+        let mut t = Records::new();
+        let mut first = Record::new(a, Some((NodeId([5; 6]), ch(4))), (3, 1), at(1_000));
+        first.set_arrived();
+        t.put(0, first);
+        let mut kept = t.kept(ttl, |_| false, at(2_000));
+        let k = kept.next().unwrap();
+        assert!(kept.next().is_none());
+        let mut back = Records::new();
+        let then = Then::before(at(5_000), Duration::from_secs(3));
+        assert!(back.restore(&k, then, ttl, at(5_000)));
+        assert_eq!(back.get(a).map(Record::id), Some(a));
+        assert!(back.get(a).unwrap().arrived());
+        assert!(back.get(b).is_none(), "another message with the same ID");
+    }
 }

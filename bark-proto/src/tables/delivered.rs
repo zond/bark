@@ -100,4 +100,16 @@ mod tests {
         assert!(d.contains(MsgId::test(7)) && d.contains(MsgId::test(999)));
         assert!(!d.contains(MsgId::test(100)) && d.contains(MsgId::test(101)));
     }
+
+    #[test]
+    fn another_message_with_the_same_id_was_not_delivered() {
+        let a = MsgId::test(1);
+        let mut bytes = a.to_bytes();
+        bytes[5] ^= 1;
+        let b = MsgId::from_bytes(bytes);
+        assert_eq!(a.wire(), b.wire());
+        let mut d = Delivered::new();
+        d.insert(a, at(0));
+        assert!(!d.contains(b) && !d.offered(b, at(1)));
+    }
 }

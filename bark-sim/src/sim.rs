@@ -4908,4 +4908,22 @@ mod tests {
             (&b"Eve"[..], true, false, Some(0x45))
         );
     }
+
+    /// A pair of messages with one ID is counted once, a text offered
+    /// again never, and an ACK's ID names the latest.
+    #[test]
+    fn pairs_of_messages_with_one_id() {
+        let (pos, dst) = (
+            Config::default().position,
+            Relay::new(Config::default(), 1).id(),
+        );
+        let [a, b] = [61_134_650u32, 67_108_870].map(|n| MsgId::of(pos, dst, &n.to_le_bytes()));
+        assert!(a.wire() == b.wire() && a != b);
+        let mut t = MsgTags::default();
+        assert_eq!(t.insert(a, 1), 0);
+        assert_eq!(t.insert(a, 1), 0, "offered again");
+        assert_eq!(t.insert(b, 2), 1);
+        assert_eq!((t.get(&a), t.get(&b)), (Some(&1), Some(&2)));
+        assert_eq!(t.of_wire(a.wire()), Some(2));
+    }
 }
