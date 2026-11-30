@@ -870,7 +870,8 @@ pub struct AppMetrics {
     /// Messages that reached a node other than their destination.
     pub misdelivered: u64,
     /// Pairs of messages with one ID, not one long ID (spec "Packet
-    /// formats"): only an ACK names the later one's as the earlier one's.
+    /// formats"). An ACK carries only the ID, so the ACK frames of either
+    /// are booked to the later (`MsgTags::of_wire`).
     pub id_pairs: u64,
     /// Messages the traffic model did not send because their destination
     /// leaf had never attached, so no sender could know its address
