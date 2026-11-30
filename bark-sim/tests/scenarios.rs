@@ -67,33 +67,9 @@ fn busy_block(seed: u64) -> Scenario {
     });
     sc.metrics.observers = vec!["relay:0".into(), "relay:12".into()];
     sc.metrics.cadence_s = Some(10.0);
-    // The sleepy nodes' boot sweep would meet the test frames below; one
-    // reading a day keeps them on their channel. Boots of the nodes' own
-    // begin no burst, and a relay that heartbeats once a day is heard by
-    // none of them in two minutes, so none takes an anchor and beats.
-    sc.protocol.sweep_interval_ms = Some(13 * 86_400_000);
-    sc.protocol.heartbeat_min_ms = Some(86_400_000);
-    sc.protocol.heartbeat_max_ms = Some(86_400_000);
-    sc.protocol.own_reboot = Some(true);
-    // Scripted leaves add raw test frames and readings beside the cores'
-    // traffic: each listens on a channel and transmits test frames.
-    for k in 0..300u32 {
-        let leaf = format!("leaf:{}", k % 200);
-        let at = 0.5 + k as f64 * 0.37;
-        let ch = (k % 13) as u8;
-        if k < 200 {
-            sc = sc.script(0.0, &leaf, ScriptAction::Listen, Some(ch));
-        }
-        sc = sc.script_tx(at, &leaf, ch, 20 + (k % 100) as u8, 12);
-        if k % 7 == 0 {
-            sc = sc.script(
-                at + 0.2,
-                &format!("leaf:{}", (k + 3) % 200),
-                ScriptAction::Rssi,
-                Some(ch),
-            );
-        }
-    }
+    // The air is the cores' own traffic: a scripted frame from a node
+    // whose core uses its radio could start while the core's excursion
+    // is out, which the radio does not allow.
     sc.events.push(bark_sim::scenario::ScriptedEvent {
         at_s: 60.0,
         node: "relay:5".into(),
@@ -156,7 +132,6 @@ fn same_seed_gives_bit_identical_output() {
         "{}",
         s.table()
     );
-    // No leaf has attached, so no message has an address yet.
     assert!(s.app.originated + s.app.unaddressed > 100);
     assert!(
         s.channels[6].busy_fraction.unwrap() > 0.0,
