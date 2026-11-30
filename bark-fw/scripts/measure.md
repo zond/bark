@@ -242,8 +242,8 @@ log gives what the step needs:
 
 S logs only when it booted on USB power (README, The current on
 battery); 5.1 and 5.2 run with S on USB, 5.3 on its battery. A board
-built without `BARK_ON_BATTERY` is a relay on USB and turns sleepy an
-hour after the cable goes (spec "Sleepy nodes").
+built without `BARK_ON_BATTERY` is a relay on USB, and after the cable
+goes relays on until its battery is low (spec "Sleepy nodes").
 
 ### 5.1 Every long preamble is caught
 

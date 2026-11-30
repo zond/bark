@@ -122,7 +122,8 @@ enum Mode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Power {
     External,
-    /// On battery since then, relaying: its GPS's hour counts from then
+    /// Relaying on battery since then: since the power was lost, the boot,
+    /// or its turn to relay on battery; its GPS's hour counts from then
     /// (`relay/gps.rs`).
     Battery(Instant),
     /// Its battery low, carried on battery or forced sleepy, since then:

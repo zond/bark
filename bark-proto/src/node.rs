@@ -111,8 +111,9 @@ pub struct Config {
     /// of one place before it is fixed again (spec "Position"). Long, so a
     /// node that stops a while does not take mail it would strand.
     pub fixed_after: Duration,
-    /// How long a relay's GPS runs on after external power is lost, or
-    /// after a boot on battery, before it rests (node.md "A relay's GPS"):
+    /// How long a relay's GPS runs on once it relays on battery, from the
+    /// loss of power, a boot or a turn to relay, before it rests
+    /// (node.md "A relay's GPS"):
     /// a relay unplugged for a moment keeps its fix, and an hour of the
     /// GPS's 38 mA is 5 % of the cell.
     pub gps_after_power: Duration,

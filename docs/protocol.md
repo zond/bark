@@ -1289,7 +1289,6 @@ longer while nothing needs their place.
 
 | | |
 |---|---|
-| a fixed relay unplugged | relays on until its battery is low |
 | a carried relay unplugged, or a relay on battery that turns carried | sleepy at once (roadmap D152) |
 | a relay on battery whose battery is low | turns sleepy |
 | a node its battery turned sleepy | relays again when its battery is high while it is fixed |

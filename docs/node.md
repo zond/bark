@@ -68,10 +68,11 @@ sleepy node shows 54 days.
 
 ## A relay's GPS
 
-A relay's GPS runs all the time on external power and for an hour after
-it is lost, counted from a boot on battery too, until the relay has
-stood **still** a day; then it rests in standby and searches every half
-hour, and every hour once it has stood still two days (roadmap D250).
+A relay's GPS runs all the time, until the relay has stood **still** a
+day, on external power and for the first hour it relays on battery,
+counted from the loss of power, a boot on battery, or a turn to relay on
+battery by its battery's high level or the button; then it rests in
+standby and searches every half hour, and every hour once it has stood still two days (roadmap D250).
 After that hour, and whenever the position is a map point, it rests and
 searches at no set time (roadmap D81, D82). A relay's still time counts
 while it is a relay with a place, fixed, its position not a map point
@@ -91,7 +92,7 @@ until the node is carried or a fix is near again.
 
 | | |
 |---|---|
-| after power is lost | an hour: 38 mA for an hour is 5 % of the cell ([the battery](#the-battery)), and a relay unplugged for a moment keeps its fix |
+| first on battery | an hour: 38 mA for an hour is 5 % of the cell ([the battery](#the-battery)), and a relay unplugged for a moment keeps its fix |
 | still | a day, 24 h, the owner's choice: running, the GPS draws 38 mA of a node's 54 mA on USB (`docs/solar-test-2026-11-24.md`) |
 | searches while still | every 30 min in the second still day, every hour after it, the owner's choices: a search to its limit of 60 s at 38 mA adds at most 1.3 and 0.6 mA |
 | fading | σ = 4 dB ([relay choice](protocol.md#relay-choice), roadmap D38) |
