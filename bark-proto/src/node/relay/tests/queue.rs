@@ -1,8 +1,10 @@
 //! Where the send queue's entries are counted and how the next is chosen
 //! (spec "Send queue"): the gate counts each entry where it was last
-//! routed.
+//! routed. Senders refused for want of room stand in a line
+//! (spec "Bans").
 
 use super::*;
+use crate::event::DropReason;
 use crate::tables::records::Record;
 use crate::tables::send_queue::{Message, State};
 
@@ -298,4 +300,90 @@ fn a_stale_way_that_is_banned_marks_nothing() {
     assert_eq!(r.pick(now), Some(0));
     assert!(!r.queue.get(1).unwrap().waited);
     assert_eq!(toward(&r, 1), Some(c), "routed again");
+}
+
+/// Spend `r`'s bucket down to room for replies, not for a full frame on
+/// top of the reserve.
+fn drain(r: &mut Relay, now: Instant) {
+    let spend = r.radio.budget().available(now) - Duration::from_millis(300);
+    r.radio.budget_mut().record(spend, now);
+}
+
+/// The sender numbered `from` offers `r` a full DATA to `dst` from no
+/// hops out at `now`, and `r` sends its reply: why it refused, if it did,
+/// and the wait its ACK told.
+fn offer_full(
+    r: &mut Relay,
+    now: &mut Instant,
+    from: u32,
+    dst: Position,
+) -> (Option<DropReason>, Option<Duration>) {
+    use crate::tables::budget::told;
+    use crate::wire::{Ack, Data, MAX_PAYLOAD};
+    let payload = [from as u8; MAX_PAYLOAD];
+    let d = Data {
+        wrong: 0,
+        sender_home: Channel::new(5).unwrap(),
+        dst_hop: r.id(),
+        src_hop: name(from),
+        dst_pos: dst,
+        dst_id: NOBODY,
+        hops: 0,
+        payload: &payload,
+    };
+    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+    let event = Event::Received {
+        channel: r.home,
+        rssi_dbm: -80,
+        snr_db: 10,
+        bytes: &f.bytes[..f.len as usize],
+    };
+    let mut refused = None;
+    let mut pending = Vec::new();
+    r.handle(event, *now, &mut |a| match a {
+        Action::Trace(Trace::Refused { reason, .. }) => refused = Some(reason),
+        Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_) => pending.push(a),
+        _ => {}
+    });
+    let until = *now + Duration::from_millis(100);
+    let sent = drive_from(r, now, until, pending);
+    let wait = sent
+        .iter()
+        .find_map(|(_, f)| match Packet::decode(f.payload()) {
+            Ok(Packet::Ack(Ack {
+                refused: true,
+                wait,
+                ..
+            })) => Some(told(wait)),
+            _ => None,
+        });
+    (refused, wait)
+}
+
+/// Senders refused for want of room stand in the room's line (spec
+/// "Bans"): each is told its place rounded up to a code, and the next
+/// place is a ban after the place, not after the wait told, so that the
+/// rounding, an eighth above code 16, is not passed down the line.
+#[test]
+fn the_room_s_line_goes_on_from_the_place() {
+    use crate::tables::budget::told_up;
+    let (mut r, mut now, _, _, far) = two_ways();
+    drain(&mut r, now);
+    // The line reaches 17.5 bans out, between codes 16 and 17: 16 and 18
+    // bans.
+    let start = now;
+    let first = start + BAN.mul(35).div(2);
+    r.forwarding.promised = first;
+    let (why, wait) = offer_full(&mut r, &mut now, 1, far);
+    assert_eq!(why, Some(DropReason::Budget));
+    assert_eq!(wait, Some(BAN.mul(18)), "rounded up");
+    // The second, a reply later, is a ban behind the first's place, not
+    // behind the wait it was told.
+    let second = first + BAN;
+    assert_eq!(r.forwarding.promised, second);
+    let at = now;
+    let (why, wait) = offer_full(&mut r, &mut now, 2, far);
+    assert_eq!(why, Some(DropReason::Budget));
+    assert_eq!(wait, Some(told_up(second.since(at))));
+    assert_eq!(r.forwarding.promised, second + BAN);
 }
