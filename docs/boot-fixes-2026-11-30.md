@@ -5,36 +5,50 @@ Found on the bench and in the code on 2026-11-30, while the grace-hour cut
 This note holds each change as a list, its plan and what was done
 (`AGENTS.md`, "Changing the protocol").
 
-## 1. A check before the first reading of any channel
+## 1. A channel's first reading (roadmap D260)
 
 **What goes wrong.** Listen-before-talk reads a channel busy above its noise floor
-+ 6 dB. A node that has no reading of any channel takes the floor as −118 dBm, the
-threshold −112 dBm. The sweep keeps its reading of the home channel for up to one
-sweep interval, so a node whose home channel is channel 0, the first swept, has no
-reading when its boot burst starts 1.8 s after the boot. Wherever the noise is
-above −112 dBm every heartbeat of the burst then reads busy and is skipped.
++ 6 dB. A channel the node has not read takes the floor of all channels, and with
+no reading of any channel −118 dBm, the threshold −112 dBm. A node that boots
+sweeps one channel a second from channel 0, holds a reading of its home channel
+one sweep interval before it counts, and holds the sweep while a burst runs. So a
+boot burst, which starts 1.8 s after the boot and checks 13 channels, is judged
+by at most the one or two readings taken before it: none where the home channel is
+0, then −112 dBm for every check; else channel 0's reading for every channel. A
+booting node's checks give no readings, so nothing mends it while the burst runs.
 
 Measured: bench scenario `d254-sleepy-boot`, boards b41e and f308 at a desk with
 noise of −90 to −94 dBm, `main` `552cc947`: 13 of 13 burst heartbeats skipped,
 every run, with the stored home channel 0. It passed on 2026-11-28 with the stored
-home channel 2.
+home channel 2. Channels on one desk have differed by 8 dB
+(roadmap D216), more than the 6 dB.
+
+The sweep's busy reading has the same fault once: the first reading a node takes
+is judged against −112 dBm and reads busy wherever the noise is above it, which
+leaves that channel's busy estimate at 1/n after n readings, 0.067 at the end of a
+relay's first rotation, above the 0.01 by which a channel is chosen.
 
 | | as it is | as it will be |
 |---|---|---|
-| a check on a node with no reading of any channel | judged against −118 dBm + 6 dB | its reading is the first of its channel's noise floor; the check is busy only by a preamble or a packet in progress |
-| every other check | unchanged | unchanged |
-| the readings a sweeping node's checks give | none to the floor | none but that first |
+| a check of a channel the node has no reading of | judged against the floor of all channels, or −118 dBm, + 6 dB | busy only if the detection saw a preamble; its reading is the channel's first, at a node that sweeps too |
+| a check of a channel it has read | unchanged | unchanged |
+| a node's first sweep reading of any channel | busy above −112 dBm | not busy |
+| a check that saw a preamble, at a node that does not sweep | its reading counts for the floor | it gives no reading, as the specification says of every reading |
+| the specification's row for a node that does not sweep | readings of the home channel | of each channel checked, as the code does |
 
-What it costs: a first check taken under a foreign signal the modem does not
-detect reads clear, and that one reading stays in its channel's median until
-others outweigh it: the next sweep's reading for a relay, 13 s; the next beat's
-for a sleepy node.
+What it costs: a first check under a foreign signal the modem does not detect
+reads clear, and its reading is that channel's floor until another outweighs it,
+which one quieter reading does: a relay's next sweep of the channel, 13 s after
+the burst, 25 s for the home channel; a sleepy node's next check of it. Until
+then the neighbour margins and the count of missed heartbeats on that channel
+read by it too.
 
-## 2. A node its battery turned sleepy, after a reboot
+## 2. A node its battery turned sleepy, after a reboot (roadmap D261)
 
 **What goes wrong.** The specification says a node its battery turned sleepy
 relays again when its battery is high while it is fixed. The node keeps why it is
-sleepy in RAM alone, and both paths at boot build it as sleepy for another reason.
+sleepy in RAM alone, and a boot builds a node that is sleepy by its power or by its build, never by
+its battery.
 So after any reboot, an update's among them, it stays sleepy on battery however
 full its cell: a solar unit that once ran low would relay again only when a
 person holds its button or plugs it in.
@@ -42,7 +56,8 @@ person holds its button or plugs it in.
 | | as it is | as it will be |
 |---|---|---|
 | stored state | whether it is a relay | and whether its battery turned it sleepy |
-| a boot on battery with that kept | sleepy, for good | sleepy, its battery low until a reading at or above the high level; then a relay again while fixed |
+| a boot with that kept | sleepy on battery, for good | its battery low from the boot, until a reading at or above the high level or external power; then a relay again while fixed |
+| a build with no battery levels, or built only to be sleepy | | does not take it: the first would never read high, the second has no room to relay |
 | the record | flags `0x01`–`0x20` | flag `0x40` more; the layout stays, as older records leave it zero |
 | writes | at each change of role | the same: the flag changes only with the role |
 
@@ -53,9 +68,12 @@ reading at or above the high level, not at once when it is fixed.
 ## Steps
 
 1. The lists above.
-2. The specification: "Busy estimate" (1); "Sleepy nodes" and node.md "Implementation
-   notes" (2).
-3. Two agents review the specification's change, one to break it, one to edit it.
+2. The specification: "Busy estimate" (1); "Sleepy nodes", node.md "Implementation
+   notes" and `core-interface.md` (2).
+3. Two agents reviewed the specification's change, one to break it, one to edit
+   it. The first found the condition of (1) too narrow, a node with one reading
+   judging every other channel by it, and the sweep's first reading; both lists
+   and the rows are as corrected.
 4. The code's plan: below, once written.
 5. An agent builds each in its own checkout; reviewed, then reviewed adversarially.
 6. Every scenario against `main` on the same seeds; then `d254-sleepy-boot` on the

@@ -132,13 +132,14 @@ comes back with ([channel at boot](protocol.md#channel-at-boot)):
 | how long a relay has stood still | in whole hours, up to 48, past which its GPS changes no more; it counts on from there ([a relay's GPS](#a-relays-gps)) |
 | a fixed sleepy node's anchor, ID and position | taken at once ([relay choice](protocol.md#relay-choice)) |
 | whether it is a relay | a fixed relay that boots on battery relays on ([sleepy nodes](protocol.md#sleepy-nodes)) |
-| whether its battery turned it sleepy | it boots on battery sleepy, its battery low until a reading at or above the high level ([sleepy nodes](protocol.md#sleepy-nodes)) |
+| whether its battery turned it sleepy | its battery is low from the boot ([sleepy nodes](protocol.md#sleepy-nodes)) |
 | its battery readings' scale | from its last calibration ([the battery](#the-battery)) |
 | the drains it learned on battery | a relay's and a sleepy node's, each in steps of 2.2 % of its first, up to 16 times it either way ([the battery](#the-battery)); one write a sample at most |
 | record | 32 bytes with a checksum, appended to one of two 4 KiB pages of flash of 128 slots (`bark-fw/logic/src/store.rs`) |
 
 Not kept: any other timer; a carried node's place; a carried sleepy node's
-anchor; the noise floor.
+anchor; the noise floor; that a node its battery turned sleepy has read
+high since, while carried.
 
 The same pages keep the phone link's state, in entries of one record or
 four of their own: each phone's record ([pairing](phone-link.md#pairing)), the last
