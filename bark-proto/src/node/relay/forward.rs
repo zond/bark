@@ -1466,7 +1466,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 continue;
             }
             let out = self.onward(q.message(), (hops, q.wrong));
-            let Ok(place) = self.admit(out.airtime(), Some(Duration::ZERO), hops, false, now) else {
+            let Ok(place) = self.admit(out.airtime(), Some(Duration::ZERO), hops, false, now)
+            else {
                 return;
             };
             self.records.forget(id);
@@ -1563,7 +1564,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 continue;
             }
             let out = self.onward(q.message(), (hops, q.wrong));
-            let Ok(place) = self.admit(out.airtime(), Some(Duration::ZERO), hops, false, now) else {
+            let Ok(place) = self.admit(out.airtime(), Some(Duration::ZERO), hops, false, now)
+            else {
                 return;
             };
             if self.records.get(id).is_none() {
