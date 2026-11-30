@@ -770,9 +770,8 @@ place, rounded up to a code, places at least a ban apart. The wait told:
 
 - *For want of room*, the bucket: the time until the bucket holds, with
   the reply reserve left, the refused frame and its ACK and every queued
-  frame as many times as it may still be sent: three for one whose
-  hand-over has not begun, less the transmissions a hand-over under way
-  has made. Past the bucket's depth, the refill of all of it. It is a
+  frame as many times as it may still be sent, three for one not yet
+  tried ([hand-over](#hand-over)). Past the bucket's depth, the refill of all of it. It is a
   bound: the room may free sooner, and a wait that counted each frame
   once brought the sender back before the queue had gone. A sender so
   refused takes the later of that time and a ban after the place before;
