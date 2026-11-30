@@ -502,7 +502,7 @@ when it was heard and how long it had told the same, 2 B that fit the entry's pa
 (roadmap D247), and the four images the sections name kept once in the table, 48 B (spec
 "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"). A
 `SleepyNode` is 83 104 B (81.2 KiB), without the heard table and the delivery
-queue, 17.3 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
+queue, 17.2 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
 tests can have. There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
 (`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 53 192 B,
