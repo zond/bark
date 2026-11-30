@@ -641,7 +641,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             carried,
             map_point: kept.map_or(self.motion.map_point(), |s| s.map_point),
             anchor: self.anchor().filter(|_| !carried),
-            relay: !self.sleepy(),
+            // Its role is not known before the first power report.
+            relay: if self.battery.reported() {
+                !self.sleepy()
+            } else {
+                self.config.stored.is_some_and(|s| s.relay)
+            },
             battery_scale,
             drain,
             still_hours: (self.still_min / 60).min(u16::from(STILL_KEPT_H)) as u8,
