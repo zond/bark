@@ -54,7 +54,7 @@ use crate::node::{Config, Core, Rng};
 use crate::position::Position;
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
-use crate::store::{Stored, STILL_KEPT_H};
+use crate::store::{Role, Stored, STILL_KEPT_H};
 use crate::tables::busy::BusyEstimator;
 use crate::tables::delivered::Delivered;
 use crate::tables::delivery::{DeliveryQueue, DELIVERY_QUEUE, INBOX};
@@ -387,7 +387,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .map_or(0, |s| u16::from(s.still_hours) * 60);
         *still_counted = 0;
         *mode = Self::mode_at_boot();
-        *battery = Battery::at_boot(config.stored);
+        *battery = Battery::at_boot(config.stored, Self::low_at_boot(&config));
         *gps_reading = gps::Reading::NONE;
         *radio = Radio::new(
             &config,
@@ -642,7 +642,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             carried,
             map_point: kept.map_or(self.motion.map_point(), |s| s.map_point),
             anchor: self.anchor().filter(|_| !carried),
-            relay: !self.sleepy(),
+            role: match self.mode {
+                Mode::Relay(_) => Role::Relay,
+                Mode::Sleepy(s) => Role::Sleepy {
+                    by_battery: s.by_battery,
+                },
+            },
             battery_scale,
             drain,
             still_hours: (self.still_min / 60).min(u16::from(STILL_KEPT_H)) as u8,

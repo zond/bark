@@ -497,7 +497,7 @@ fn sleepy_burst_in(home: u8, noise: impl Fn(u8) -> i16) -> usize {
         carried: false,
         map_point: false,
         anchor: None,
-        relay: false,
+        role: bark_proto::store::Role::Sleepy { by_battery: false },
         battery_scale: None,
         drain: None,
         still_hours: 0,

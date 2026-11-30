@@ -5649,7 +5649,7 @@ fn a_ping_answered_too_soon_keeps_no_later_one_from_its_answer() {
 #[test]
 fn no_role_is_kept_before_the_power_is_reported() {
     use crate::node::BatteryLevels;
-    use crate::store::Stored;
+    use crate::store::{Role, Stored};
     let place = Position::from_degrees(50.45, 30.52);
     for (relay, external, levels) in [
         (false, false, None),
@@ -5663,7 +5663,10 @@ fn no_role_is_kept_before_the_power_is_reported() {
             carried: false,
             map_point: false,
             anchor: None,
-            relay,
+            role: match relay {
+                true => Role::Relay,
+                false => Role::Sleepy { by_battery: false },
+            },
             battery_scale: None,
             drain: None,
             still_hours: 0,
@@ -5679,7 +5682,7 @@ fn no_role_is_kept_before_the_power_is_reported() {
         let mut kept = Vec::new();
         let mut keep = |a: Action| {
             if let Action::Store(s) = a {
-                kept.push(s.relay);
+                kept.push(s.role == Role::Relay);
             }
         };
         r.handle(Event::Wakeup, now, &mut keep);
@@ -5687,7 +5690,11 @@ fn no_role_is_kept_before_the_power_is_reported() {
         drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(60));
         let case = (relay, external, levels.is_some());
         assert!(kept.iter().all(|&k| k == relay), "{case:?}: {kept:?}");
-        assert_eq!(r.stored.map(|s| s.relay), Some(relay), "{case:?}");
+        assert_eq!(
+            r.stored.map(|s| s.role == Role::Relay),
+            Some(relay),
+            "{case:?}"
+        );
         assert_eq!(r.sleepy(), !relay, "{case:?}");
     }
 }

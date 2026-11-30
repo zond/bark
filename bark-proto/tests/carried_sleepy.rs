@@ -8,6 +8,7 @@ mod common;
 
 use bark_proto::radio::Channel;
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
+use bark_proto::store::Role;
 use bark_proto::wire::{Heartbeat, Packet};
 use bark_proto::{AppCommand, Config, Instant, MsgId, Position, Relay, Stored, Trace};
 use common::{heartbeat_flags, secs, Harness, ANCHORLESS, CARRIED, RELAY, SLEEPY};
@@ -44,7 +45,7 @@ fn carried_node(east: f64, seed: u64) -> (Relay, bool) {
         carried: true,
         map_point: false,
         anchor: None,
-        relay: false,
+        role: Role::Sleepy { by_battery: false },
         battery_scale: None,
         drain: None,
         still_hours: 0,

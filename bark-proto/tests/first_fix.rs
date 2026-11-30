@@ -4,6 +4,7 @@
 
 mod common;
 
+use bark_proto::store::Role;
 use bark_proto::wire::Packet;
 use bark_proto::{AppCommand, Channel, Config, Instant, Position, Relay, Stored};
 use common::{secs, Harness};
@@ -184,7 +185,7 @@ fn a_node_stored_as_carried_has_no_place() {
         carried: true,
         map_point: false,
         anchor: None,
-        relay: true,
+        role: Role::Relay,
         battery_scale: None,
         drain: None,
         still_hours: 0,

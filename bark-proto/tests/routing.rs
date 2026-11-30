@@ -4,6 +4,7 @@
 
 mod common;
 
+use bark_proto::store::Role;
 use bark_proto::tables::budget::{hold, BAN};
 use bark_proto::tables::neighbours::{Neighbour, Neighbours};
 use bark_proto::wire::{Packet, ACK_LEN};
@@ -2160,7 +2161,7 @@ fn a_return_goes_to_the_parent_s_home_as_it_is_now() {
                     carried: false,
                     map_point: false,
                     anchor: None,
-                    relay: true,
+                    role: Role::Relay,
                     battery_scale: None,
                     drain: None,
                     still_hours: 0,
