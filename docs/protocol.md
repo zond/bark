@@ -222,7 +222,7 @@ busy reading. Foreign transmitters count as peers.
 | noise half-life | 900 s, three beat periods ([beats](#beats)), the same for every node |
 | the floor of all channels | the 10th percentile of every channel's readings together, weighted the same way |
 | the node's noise floor | where no channel is named: its home channel's |
-| listen-before-talk | busy if RSSI > the checked channel's floor + 6 dB (roadmap D216) |
+| listen-before-talk | busy if RSSI > the checked channel's floor + 6 dB (roadmap D216); a check on a node with no reading of any channel yet gives its channel's first, and is busy only by a preamble or a packet in progress (roadmap D260) |
 | noise floor of a node that does not sweep | its home channel's, from the readings its heartbeats' listen-before-talk takes there (roadmap D212) |
 | a channel no longer read | empty within 16 half-lives (two-byte bins); then the floor of all channels |
 
@@ -1291,7 +1291,7 @@ longer while nothing needs their place.
 |---|---|
 | a carried relay unplugged, or a relay on battery that turns carried | sleepy at once (roadmap D152) |
 | a relay on battery whose battery is low | turns sleepy |
-| a node its battery turned sleepy | relays again when its battery is high while it is fixed |
+| a node its battery turned sleepy | relays again when its battery is high while it is fixed; after a reboot on battery too, its battery low until then ([implementation notes](node.md#implementation-notes)) |
 | any node on external power | relays |
 | a fixed relay that reboots on battery | a relay ([implementation notes](node.md#implementation-notes)) |
 
