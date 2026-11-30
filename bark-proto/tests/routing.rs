@@ -3270,7 +3270,6 @@ fn a_busy_channel_holds_a_return_until_it_clears() {
             seed,
             Config {
                 home_override: bark_proto::Channel::new(c),
-                sweep_interval: secs(3600),
                 ..Config::default()
             },
         )
@@ -3285,6 +3284,10 @@ fn a_busy_channel_holds_a_return_until_it_clears() {
         &[(o, x), (o, y), (y, d)],
     );
     let o_home = core(&h, o).home();
+    // X's sweep has read O's home: a carrier is busy only against a floor
+    // (spec "Busy estimate").
+    h.run_for(secs(40));
+    assert!(core(&h, x).busy().threshold_dbm(o_home).is_some());
     h.jam(x, o_home);
     let id = send(&mut h, o, d, b"back through the noise");
     h.run_for(secs(10));
