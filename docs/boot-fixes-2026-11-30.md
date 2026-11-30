@@ -53,8 +53,8 @@ reading at or above the high level, not at once when it is fixed.
 ## Steps
 
 1. The lists above.
-2. The specification: "Busy estimate" (1); "Sleepy nodes" and node.md "Stored
-   state" (2).
+2. The specification: "Busy estimate" (1); "Sleepy nodes" and node.md "Implementation
+   notes" (2).
 3. Two agents review the specification's change, one to break it, one to edit it.
 4. The code's plan: below, once written.
 5. An agent builds each in its own checkout; reviewed, then reviewed adversarially.
