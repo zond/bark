@@ -241,37 +241,83 @@ fn a_node_its_battery_turned_sleepy_knows_it_after_a_reboot() {
     }
 }
 
-/// Such a node plugged in while it boots is a relay; unplugged again it
-/// follows the rules of any boot on battery with a record that says
-/// sleepy: sleepy by its power, which a high reading does not change.
-#[test]
-fn plugged_in_at_its_boot_it_forgets_its_battery_turned_it_sleepy() {
+/// A relay its battery turned sleepy, sleepy again, and kept with no
+/// anchor, so that it reboots into its first rotation.
+fn turned_sleepy_by_its_battery(seed: u64) -> (Harness<Relay>, bark_proto::Stored) {
     let r = 0;
-    let mut h = pair(73);
+    let mut h = pair(seed);
     power(&mut h, r, false);
     battery(&mut h, r, LEVELS.low_mv);
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     h.run_for(secs(2));
     let stored = h.nodes[r].stored.expect("kept");
     assert_eq!(stored.role, Role::Sleepy { by_battery: true });
-    // Without its anchor, so that it is still in its first rotation.
     let stored = bark_proto::Stored {
         anchor: None,
         ..stored
     };
-    reboot_on_battery(&mut h, r, stored, 74);
+    (h, stored)
+}
+
+/// Rebooted on battery, it reads its battery while it boots, right after
+/// the power is reported as a driver does, or before: a high reading makes
+/// it a relay once its first rotation has ended, and it keeps that; one
+/// between the levels keeps it sleepy (spec "Sleepy nodes").
+#[test]
+fn a_reading_during_its_boot_decides_at_the_boot_s_end() {
+    let cases = [
+        (LEVELS.high_mv, true, false),
+        (LEVELS.high_mv - 1, false, false),
+        (LEVELS.high_mv, true, true),
+    ];
+    for (mv, relays, before) in cases {
+        let r = 0;
+        let (mut h, stored) = turned_sleepy_by_its_battery(73);
+        reboot_on_battery(&mut h, r, stored, 74);
+        if before {
+            battery(&mut h, r, mv);
+        }
+        h.run_for(secs(1));
+        if !before {
+            battery(&mut h, r, mv);
+        }
+        h.run_for(secs(1));
+        let case = (mv, before);
+        let core = &h.nodes[r].core;
+        assert!(core.booting() && core.sleepy(), "{case:?}");
+        let rotations = Config::default().boot_listen.mul(2);
+        assert!(h.run_until(h.now + rotations, |h| !h.nodes[r].core.booting()));
+        h.run_for(secs(1));
+        assert_eq!(h.nodes[r].core.sleepy(), !relays, "{case:?}");
+        let kept = h.nodes[r].stored.expect("kept").role;
+        let want = match relays {
+            true => Role::Relay,
+            false => Role::Sleepy { by_battery: true },
+        };
+        assert_eq!(kept, want, "{case:?}");
+    }
+}
+
+/// Plugged in while it boots, it is a relay, and its battery is low no
+/// more; unplugged again while it boots, it is sleepy as its battery had
+/// turned it, and relays once its first rotation has ended, as a relay
+/// unplugged would relay on.
+#[test]
+fn plugged_in_at_its_boot_it_relays_once_the_boot_ends() {
+    let r = 0;
+    let (mut h, stored) = turned_sleepy_by_its_battery(75);
+    reboot_on_battery(&mut h, r, stored, 76);
     h.run_for(secs(1));
     assert!(h.nodes[r].core.booting());
     power(&mut h, r, true);
     assert!(!h.nodes[r].core.sleepy());
     power(&mut h, r, false);
     assert!(h.nodes[r].core.sleepy());
-    h.run_for(secs(400));
-    battery(&mut h, r, LEVELS.high_mv + 100);
-    h.run_for(secs(60));
-    assert!(h.nodes[r].core.sleepy());
-    let kept = h.nodes[r].stored.expect("kept");
-    assert_eq!(kept.role, Role::Sleepy { by_battery: false });
+    let rotations = Config::default().boot_listen.mul(2);
+    assert!(h.run_until(h.now + rotations, |h| !h.nodes[r].core.booting()));
+    h.run_for(secs(1));
+    assert!(!h.nodes[r].core.sleepy());
+    assert_eq!(h.nodes[r].stored.expect("kept").role, Role::Relay);
 }
 
 /// A carried node its battery turned sleepy stays sleepy at a high
