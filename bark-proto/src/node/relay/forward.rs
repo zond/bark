@@ -326,8 +326,8 @@ pub(super) struct Forwarding {
     pub(super) feed_at: Option<Instant>,
     /// When queued deliveries are next retried under `sleepy_listens`.
     pub(super) delivery_retry_at: Instant,
-    /// When the bucket will have refilled what the senders it refused
-    /// were told to come back for (spec "Bans").
+    /// The next place in the room's line: a ban after the last place
+    /// given to a sender refused here (spec "Bans").
     pub(super) promised: Instant,
 }
 
@@ -422,6 +422,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// centre passes back hop by hop toward the origin. Senders refused in
     /// one moment get successive places in a line, so they come back one
     /// after another as the room or the way `way` frees, not all at once.
+    /// A place is told rounded up, so its sender does not come back before
+    /// it to cost a frame and a refusal.
     #[allow(clippy::too_many_arguments)]
     fn refusal_wait(
         &mut self,
@@ -440,19 +442,24 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         let room = match reason {
             DropReason::Budget | DropReason::SendQueueFull => {
-                // Past the bucket's depth, what is queued goes as the
-                // bucket refills, so the time is the refill of all of it.
-                let queued = self.queue.airtime();
+                // Each queued frame as often as it may still go: on a
+                // lossy link the queue takes that long, and a sender told
+                // less comes back to be refused again. Past the bucket's
+                // depth, what is queued goes as the bucket refills, so
+                // the time is the refill of all of it.
+                let queued = self.queue.airtime_left(self.config.hop_attempts);
                 let need = airtime + queued + ACK_AIRTIME + REPLY_RESERVE;
                 self.radio.budget().refilled_at(need, now).since(now)
             }
             _ => BAN,
         };
         // Only the room is a line; a wait for the way on passes on as it
-        // is, so it cannot grow around a loop of relays.
-        let slot = self.forwarding.promised.max(now + room);
-        self.forwarding.promised = slot + BAN;
-        slot.since(now).max(pushback)
+        // is, so it cannot grow around a loop of relays. The line goes on
+        // from the place, not the wait told: rounding passed down the line
+        // would compound from one sender to the next.
+        let place = self.forwarding.promised.max(now + room);
+        self.forwarding.promised = place + BAN;
+        told_up(place.since(now)).max(pushback)
     }
 
     /// The wait told a sender refused for want of the way on, `to`: until
