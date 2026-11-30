@@ -433,8 +433,8 @@ burst runs, at the burst's end if it heard one by then, or at once when it resum
 stored anchor.
 
 `Action::Store(stored)` asks the driver to keep `stored` across a reboot, in place of
-what it kept before (node.md "Implementation notes"). The core emits it at boot and then only
-when the state changes: the home channel, but a carried sleepy node's, the place a fixed
+what it kept before (node.md "Implementation notes"). The core emits it once the power has been reported after a boot, as its role is not
+known before, and then only when the state changes: the home channel, but a carried sleepy node's, the place a fixed
 node stands, the carried flag, a fixed sleepy node's anchor, whether it is a relay, its
 battery readings' scale, the drains it learned, and the whole hours a relay has stood
 still, up to 48. The driver hands the last one back in `Config::stored`

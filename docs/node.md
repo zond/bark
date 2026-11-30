@@ -68,11 +68,12 @@ sleepy node shows 54 days.
 
 ## A relay's GPS
 
-A relay's GPS runs all the time, until the relay has stood **still** a
-day, on external power and for the first hour it relays on battery,
-counted from the loss of power, a boot on battery, or a turn to relay on
-battery by its battery's high level or the button; then it rests in
-standby and searches every half hour, and every hour once it has stood still two days (roadmap D250).
+A relay's GPS runs all the time on external power, and for the first
+hour it relays on battery: from the loss of power, a boot on battery, or
+a turn to relay on battery by its battery's high level or the button.
+That holds until the relay has stood **still** a day; then it rests in
+standby and searches every half hour, and every hour once it has stood
+still two days (roadmap D250).
 After that hour, and whenever the position is a map point, it rests and
 searches at no set time (roadmap D81, D82). A relay's still time counts
 while it is a relay with a place, fixed, its position not a map point
