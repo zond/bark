@@ -114,6 +114,8 @@ enum Timer {
     /// The random wait before a move of the home channel ends (spec
     /// "Channel moves").
     Move,
+    /// The wait for the hand-over's ACK runs out (spec "The ACK").
+    AckWait,
     /// An unproven gather of an update is given up (spec "Updates over the
     /// mesh").
     UpdateExpiry,
@@ -121,12 +123,13 @@ enum Timer {
 
 /// The timers in the order `fire` runs them. The burst's end comes first:
 /// it frees the choices and the move, which wait for it.
-const TIMERS: [Timer; 6] = [
+const TIMERS: [Timer; 7] = [
     Timer::BurstEnd,
     Timer::BootEnd,
     Timer::AnchorCheck,
     Timer::AnchorChoice,
     Timer::Move,
+    Timer::AckWait,
     Timer::UpdateExpiry,
 ];
 
@@ -709,6 +712,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::AnchorCheck => choice(self.listen.check_ends()),
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
             Timer::Move => choice(self.radio.sweep.move_at()),
+            Timer::AckWait => self.ack_wait_ends(),
             Timer::UpdateExpiry => self.spread.expires_at(&self.config),
         }
     }
@@ -732,14 +736,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.reconsider_anchor(now, emit);
             }
             Timer::Move => self.move_home(now, emit),
+            Timer::AckWait => self.ack_wait_over(now, emit),
             Timer::UpdateExpiry => self.spread.expire(&self.config, now, emit),
         }
     }
 
     /// Fire what is due at `now`: each timer due, in the list's order, and
-    /// among them the parts with no timer of their own, each in its place:
-    /// the watch for the anchor after the anchor's timers, the rest before
-    /// the update's expiry.
+    /// among them, each in its place, the checks made on every event that
+    /// have no time of their own: what each acts on can come about after
+    /// its place in an event, and then waits for the next event.
     fn fire(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         for t in TIMERS {
             if self.due(t, now) {
@@ -751,7 +756,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     self.power_timers(now, emit);
                     let gps = self.gps_situation();
                     self.gps.fire(&gps, &self.config, now, emit);
-                    self.forward_timers(now, emit);
+                }
+                Timer::AckWait => {
                     self.own_alone(now, emit);
                     self.delivery_timers(now);
                 }
@@ -840,8 +846,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// When `job` is next ready of its own accord. Jobs that need the radio
     /// free say so only while it is: its completion event wakes the core
-    /// otherwise. The ACK wait counts even while an owed reply holds the
-    /// radio.
+    /// otherwise.
     fn ready_at(&self, job: Job) -> Option<Instant> {
         let free = self.radio.idle();
         // The burst's heartbeats' completions wake the core.
@@ -858,7 +863,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.heartbeat_ready_at()
             }
             Job::HandOver => {
-                let flight = self.flight_wake().filter(|_| self.awaiting_ack() || free);
+                let flight = self.flight_wake().filter(|_| free);
                 // A waiting entry, once nothing else is under way and no
                 // burst runs, which begins no hand-over (spec "Heartbeat").
                 let queued = self
