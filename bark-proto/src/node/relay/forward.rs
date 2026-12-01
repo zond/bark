@@ -624,11 +624,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 oldest = Some(oldest.map_or(o.since, |t| t.min(o.since)));
             }
         }
-        let service = self
-            .neighbours
-            .service_now(to, oldest, now)
-            .unwrap_or(Duration::ZERO);
-        let queue = service.mul(ahead);
+        // The oldest's wait is one silence of the next hop, which all the
+        // queued shared: it counts for the head alone.
+        let head = self.neighbours.service_now(to, oldest, now);
+        let each = self.neighbours.get(to).map(|n| n.service());
+        let queue = match head.zip(each) {
+            Some((head, each)) if ahead > 0 => head + each.mul(ahead - 1),
+            _ => Duration::ZERO,
+        };
         Gate {
             queue,
             oldest,
