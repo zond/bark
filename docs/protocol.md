@@ -1121,8 +1121,8 @@ The packet is one of the following, tested in this order:
    changes nothing but its record.
 
 In every case the relay records the packet's sender and count as the last
-packet, with whether it was answered seen, raises its highest counts where
-the packet's are higher, and updates its last-active time (roadmap D35,
+packet, with whether it was answered seen, raises its highest counts, and those of a message it
+holds in the delivery queue, where the packet's are higher, and updates its last-active time (roadmap D35,
 D90).
 
 #### Return to parent
@@ -1183,10 +1183,16 @@ search's wrong hops.
   for the taker ([receiving DATA](#receiving-data)), whose record has the
   sleepy node as parent.
 - A relay sending for its own application sends 1.
-- A relay sends its record's highest `hops` plus one
-  ([message records](#message-records)), forwarding or returning; for a
-  message from its delivery queue, whose record may be gone, the queue's
-  ([delivery queue](#delivery-queue)).
+- A relay sends its highest `hops` plus one, forwarding, returning or
+  delivering.
+
+A message's **highest counts** are its record's
+([message records](#message-records)), or, while it waits in the delivery
+queue, the queue's, which outlive the record
+([delivery queue](#delivery-queue)). They never go back: a relay that
+kept its record from an earlier pass takes the same sender and count
+again for a retransmission and keeps nothing
+([receiving DATA](#receiving-data), case 3).
 
 The count is set when a hand-over's first frame goes out; its retries
 repeat it ([hand-over](#hand-over)). A frame that waited in the send
@@ -1196,7 +1202,7 @@ count as it stands when it goes.
 A relay that would have to send a count above 2 097 151, the most its
 bytes hold ([packet formats](#packet-formats)), drops the message.
 
-`wrong`: the sender of a hand-over adds one to its record's highest
+`wrong`: the sender of a hand-over adds one to its highest
 `wrong` when the receiver's position, as the sender's neighbour table has
 it, is not strictly nearer to `dst_pos` than the sender's own, or the
 sender does not know it (a return to a parent no longer in its table).
@@ -1331,10 +1337,10 @@ rotation, as at a first choice ([relay choice](#relay-choice)), or is
 in anchorless mode with none.
 
 What the flush did not deliver it **hands on**: each message goes into its
-send queue, oldest first, as a forward from here toward its address,
-received with its counts ([delivery queue](#delivery-queue)), admitted as
-any forward received with them ([send queue](#send-queue)) and routed as
-any other ([next hop](#next-hop)); one that finds no room waits in the
+send queue, oldest first, as a forward from here toward its address
+received with its queued counts ([delivery queue](#delivery-queue)),
+admitted ([send queue](#send-queue)) and routed ([next hop](#next-hop))
+as any other; one that finds no room waits in the
 delivery queue until a hand-over ends. Its search starts here, with no
 parent: with no neighbour at all it waits for one, routed again every
 60 s, and with no candidate left it is dropped
@@ -1482,7 +1488,7 @@ nodes, 23 texts a day each ([capacity and sizing](#capacity-and-sizing)),
 | | |
 |---|---|
 | age | counted from arrival in the queue |
-| counts | the highest `hops` and `wrong` the message has arrived here with, a later copy's too ([receiving DATA](#receiving-data), case 1). It leaves the queue with them, delivered or sent on, so that no node gets the same count from this one twice ([hop count](#hop-count)) |
+| counts | its record's highest counts as it enters the queue ([message records](#message-records)), raised by every later copy ([receiving DATA](#receiving-data)); they outlive the record ([hop count](#hop-count)) |
 | stale | queued the delivery TTL ago or longer; it stays, and goes at its node's next beat as any other |
 | a message arriving at a full queue | takes the place of the oldest stale message, else of a return held for a sleepy parent ([return to parent](#return-to-parent)); with neither, a message for another node is refused ([receiving DATA](#receiving-data)) |
 | **inbox** | every node, sleepy or not, keeps the messages for its own application by the same rule, 23 of them ([receiving](phone-link.md#receiving)) |
@@ -1503,7 +1509,7 @@ last heartbeat had the leaving flag, where the message may end (addressed
 to it or to a position it may own; [next hop](#next-hop)), waits in the
 queue for that neighbour, by the same rules of age and place. Once its
 heartbeat comes without the flag, or its entry is gone, the message goes
-into the send queue as a forward received with its counts, and is routed as
+into the send queue as a forward received with its queued counts, and is routed as
 any. Where the queue has no place, and at a node that is sleepy or
 leaving to turn sleepy, which holds none, it goes round as any refused
 message (roadmap D186).
@@ -1857,7 +1863,7 @@ and Status's `installing` tells its phones the version
 | it reboots | at the first moment its send queue, delivery queue and inbox are empty, its mailbox has no write under way, and no exchange with a phone is half done: a write not yet answered, a notification not yet sent, or a pairing. It ends a standing link before it resets |
 | bound on the drain | the delivery TTL, 600 s |
 | waits after the drain or its bound | for its mailbox at most 72 ms, six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE); for a phone at most 30 s (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4) |
-| what it still holds at the bound | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its age and the time away (roadmap D201). Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's |
+| what it still holds at the bound | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its counts, its age and the time away (roadmap D201). Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's |
 | kept across the swap | the neighbour table, and the records, each with its long ID, of the messages active within the delivery TTL except that of its application's own message, every time in them aged by the swap's length ([heartbeat](#heartbeat); roadmap D180) |
 
 At the reboot the loader swaps the image in and starts a watchdog of

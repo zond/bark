@@ -2414,7 +2414,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     false => Ok((r.highest_hops() + 1, wrong as u8)),
                 }
             }
-            None => Ok((out.hops, out.wrong)),
+            // The delivery queue's counts, as they stand now.
+            None => Ok(self
+                .delivery
+                .iter()
+                .find(|q| q.msg_id == id)
+                .map_or((out.hops, out.wrong), |q| {
+                    (super::delivery::onward(q.hops), q.wrong)
+                })),
         }
     }
 

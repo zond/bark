@@ -67,10 +67,11 @@ pub struct Queued {
     /// not sleepy, since a delivery to it went unanswered: it goes there
     /// directly (spec "Delivery").
     pub relay_home: Option<Channel>,
-    /// The highest count it has arrived with, which it goes on from
-    /// (spec "Delivery queue", "Hop count").
+    /// Its record's highest count when it was queued, raised by every
+    /// later copy, which it goes on from (spec "Delivery queue", "Hop
+    /// count").
     pub hops: crate::wire::Hops,
-    /// The highest wrong-hop count it has arrived with, likewise.
+    /// The wrong-hop count, likewise.
     pub wrong: u8,
     len: u8,
     payload: [u8; MAX_PAYLOAD],
