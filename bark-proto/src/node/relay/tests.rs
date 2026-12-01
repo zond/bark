@@ -4019,6 +4019,47 @@ fn a_return_to_a_sleepy_parent_goes_in_its_window() {
         .any(|(_, a)| matches!(a, Action::Trace(Trace::Dropped { .. }))));
 }
 
+/// A return held for a sleepy parent that the parent answers seen ends:
+/// it leaves the delivery queue and does not go again at the parent's
+/// next beat (spec "Return to parent").
+#[test]
+fn a_held_return_answered_seen_leaves_the_delivery_queue() {
+    use crate::event::DropReason;
+    let (mut r, id, s, seen) = returning_to_sleepy(true, false);
+    let mut now = seen.last().map_or(Instant::ZERO, |(t, _)| *t) + Duration::from_secs(10);
+    let beat = Heartbeat {
+        sleepy: true,
+        anchorless: false,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        regular: false,
+        id: s,
+        short: r.config.position.short(),
+    };
+    let sent = hear(&mut r, &mut now, &Packet::Heartbeat(beat));
+    let sent = match data_to(&sent).is_empty() {
+        true => until_sent(&mut r, &mut now, Vec::new()),
+        false => sent,
+    };
+    assert_eq!(data_to(&sent)[0].0, s, "in its window");
+    let actions = answered(&mut r, &mut now, id, s, true);
+    assert!(actions.contains(&Action::Trace(Trace::Dropped {
+        msg_id: id,
+        reason: DropReason::ReturnSeen
+    })));
+    assert!(!r.delivery.iter().any(|q| q.msg_id == id), "gone");
+    now += Duration::from_secs(10);
+    let mut sent = hear(&mut r, &mut now, &Packet::Heartbeat(beat));
+    let until = now + Duration::from_secs(5);
+    sent.extend(drive(&mut r, &mut now, until));
+    assert!(data_to(&sent).is_empty(), "not sent again");
+    assert!(r.holding().next().is_none() && r.queue.is_empty());
+}
+
 /// A return to a sleepy parent that finds no place in the delivery queue
 /// is dropped, as is one whose node is no longer heard; nobody is told
 /// (spec "Return to parent").
