@@ -44,14 +44,6 @@ impl Boot {
     pub(super) fn over(&mut self) {
         self.ends = None;
     }
-
-    pub(super) fn next_wakeup(&self) -> Option<Instant> {
-        self.ends
-    }
-
-    pub(super) fn due(&self, now: Instant) -> bool {
-        self.ends.is_some_and(|t| now >= t)
-    }
 }
 
 impl<const H: usize, const Q: usize> Node<H, Q> {

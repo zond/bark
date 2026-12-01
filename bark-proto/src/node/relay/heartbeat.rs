@@ -3,7 +3,7 @@
 //! what a heartbeat heard does to the tables and to a sleepy node's anchor.
 
 use super::anchor::drift;
-use super::{Job, Node, Stage};
+use super::{Job, Node, Stage, Timer};
 use crate::event::{Action, AppEvent, Frame, Trace};
 use crate::ids::NodeId;
 use crate::node::{answer_window, burst_tail, heartbeat_interval, heartbeat_lag, mac};
@@ -314,10 +314,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    pub(super) fn burst_over_due(&self, now: Instant) -> bool {
-        self.burst_ends().is_some_and(|t| now >= t)
-    }
-
     /// The boot, by power-on or the reset button, begins a burst, a
     /// relay's at its first heartbeat, at `first`; a reboot of the node's
     /// own begins none (spec "Heartbeat"). A relay's slots follow its burst.
@@ -407,8 +403,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// node has no place or it flushes to turn sleepy; one owed goes now
     /// (spec "Heartbeat", "The neighbour map").
     pub(super) fn scan(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        if self.burst_over_due(now) {
-            self.burst_over(now, emit);
+        if self.due(Timer::BurstEnd, now) {
+            self.run(Timer::BurstEnd, now, emit);
         }
         // The turn would choose an anchor and may retune while the
         // burst's answers come to the home channel.
