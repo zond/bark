@@ -690,6 +690,15 @@ impl Neighbours {
         }
     }
 
+    /// This node's channel moved: the window of `id`'s next heartbeat on
+    /// the new one opened with the radio counted away `away_us` in all so
+    /// far, or has not opened, `None`.
+    pub fn window_moved(&mut self, id: NodeId, away_us: Option<u32>) {
+        if let Some(n) = self.entry_mut(id) {
+            n.away_base = away_us;
+        }
+    }
+
     /// A heartbeat of `id` was due on this node's channel and not heard:
     /// a reading at `floor_dbm` weighted by `heard_chance`, the share of
     /// its window the radio listened through (spec "Neighbour table").

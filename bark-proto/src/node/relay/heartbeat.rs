@@ -1106,6 +1106,35 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .min()
     }
 
+    /// The home channel moved at `now`: the radio listened on the new one
+    /// from then only. A neighbour's window there that has closed passes
+    /// with no reading, and one open counts the time before `now` away
+    /// (spec "Heartbeat"); every window is then later than `now`.
+    pub(super) fn slots_moved(&mut self, now: Instant) {
+        if !self.listens() {
+            return;
+        }
+        let home = self.home;
+        let away = self.radio.away_us(now, now);
+        for slot in 0..NEIGHBOURS {
+            while let Some(n) = self.neighbours.slot(slot).copied() {
+                let Some((from, to)) = self.slot_window(&n) else {
+                    break;
+                };
+                if to <= now {
+                    let interval = heartbeat_interval(n.id, &self.config);
+                    let next = Neighbours::next_beat(&n, interval, home);
+                    self.neighbours.slot_passed(n.id, next, home);
+                    continue;
+                }
+                let before = (from < now).then(|| now.since(from).as_micros() as u32);
+                self.neighbours
+                    .window_moved(n.id, before.map(|b| away.wrapping_sub(b)));
+                break;
+            }
+        }
+    }
+
     /// Count the heartbeats due on this channel that did not come
     /// (spec "Heartbeat"). Asked before an event is applied, so that a
     /// frame or an excursion ending now counts as away until now.

@@ -375,7 +375,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }));
             if a.home != self.home && self.config.home_override.is_none() {
                 let from = self.home;
-                self.retune(a.home, emit);
+                self.retune(a.home, now, emit);
                 self.rewatch(from, now);
                 // Its holder learns the new channel only from a beat there,
                 // and every node of the anchor follows on the same
@@ -406,7 +406,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             position: to.position,
         }));
         if self.config.home_override.is_none() {
-            self.retune(to.home, emit);
+            self.retune(to.home, now, emit);
         }
         if self.listen.sniff_until.is_some() {
             // It receives duty-cycled no longer, and listens now to choose.
