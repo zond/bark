@@ -3880,6 +3880,102 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
         .any(|a| matches!(a, Action::App(crate::AppEvent::GivenBack { .. }))));
 }
 
+/// A running relay that has taken a message for `node`, addressed to its
+/// own position, from name(1) with count 2: it owns the destination, does
+/// not hear `node`, and holds the message in its delivery queue. The
+/// relay, the time and the DATA it took.
+fn holding_for(node: NodeId) -> (Relay, Instant, crate::wire::Data<'static>) {
+    use crate::wire::Data;
+    let hour = Duration::from_secs(3600);
+    let config = Config {
+        boot_listen: Duration::from_secs(1),
+        home_override: Channel::new(3),
+        sweep_interval: hour,
+        heartbeat_min: hour,
+        heartbeat_max: hour,
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 1);
+    let mut now = Instant::ZERO;
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
+    let first = Data {
+        wrong: 0,
+        sender_home: Channel::new(5).unwrap(),
+        dst_hop: r.id(),
+        src_hop: name(1),
+        dst_pos: r.config.position,
+        dst_id: node,
+        hops: 2,
+        payload: b"held",
+    };
+    hear(&mut r, &mut now, &Packet::Data(first));
+    assert!(r.delivery.iter().any(|q| q.msg_id == first.msg_id()));
+    (r, now, first)
+}
+
+/// A later copy of a held message, only ACKed, raises the count it goes
+/// on from: a node that turns sleepy hands it on with the highest count
+/// plus one, not the count it first came with, which a relay of its first
+/// trip may still hold as the last it received and answer as a
+/// retransmission, keeping nothing (spec "Delivery queue", "Hop count").
+#[test]
+fn a_held_message_is_handed_on_from_its_highest_count() {
+    use crate::wire::Data;
+    let (mut r, mut now, first) = holding_for(NodeId([7; 6]));
+    let relay = name(60);
+    hear_neighbour(&mut r, &mut now, relay, false);
+    let copy = Data {
+        src_hop: name(2),
+        hops: 9,
+        ..first
+    };
+    hear(&mut r, &mut now, &Packet::Data(copy));
+    r.mode = Mode::Sleepy(Sleep::new(false));
+    r.gps.follow(true);
+    r.hand_on(now, &mut |_| {});
+    assert!(r.delivery.is_empty(), "handed on");
+    let sent = until_sent(&mut r, &mut now, Vec::new());
+    assert_eq!(data_to(&sent), [(relay, 10)]);
+}
+
+/// A held message whose record has made way is delivered from the highest
+/// count it has arrived with, which only the delivery queue keeps now
+/// (spec "Delivery queue", "Message records").
+#[test]
+fn a_held_message_without_its_record_is_delivered_from_its_highest_count() {
+    use crate::wire::Data;
+    let s = name(50);
+    let (mut r, mut now, first) = holding_for(s);
+    let id = first.msg_id();
+    r.records.forget(id);
+    let copy = Data {
+        src_hop: name(2),
+        hops: 9,
+        ..first
+    };
+    hear(&mut r, &mut now, &Packet::Data(copy));
+    assert!(r.records.get(id).is_none(), "only ACKed");
+    let beat = Heartbeat {
+        sleepy: true,
+        anchorless: false,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        regular: false,
+        id: s,
+        short: r.config.position.short(),
+    };
+    let sent = hear(&mut r, &mut now, &Packet::Heartbeat(beat));
+    let sent = match data_to(&sent).is_empty() {
+        true => until_sent(&mut r, &mut now, Vec::new()),
+        false => sent,
+    };
+    assert_eq!(data_to(&sent)[0], (s, 10));
+}
+
 /// A relay R that hears S, a sleepy node with an anchor, beat (`heard`),
 /// and holds S's own message with S as its parent and no other neighbour:
 /// the search has no candidate, and the message goes back to S

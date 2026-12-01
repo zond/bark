@@ -25,7 +25,7 @@ use crate::time::{earlier, Duration, Instant};
 use crate::wire::{data_header_len, Hops, MAX_HOPS};
 
 /// The count a message that arrived with `hops` goes on with.
-fn onward(hops: Hops) -> Hops {
+pub(super) fn onward(hops: Hops) -> Hops {
     hops.saturating_add(1).min(MAX_HOPS)
 }
 
