@@ -76,3 +76,17 @@ it was active within the delivery TTL (spec "Updates over the mesh").
    which fail on `main`. Found beside it and not part of this change: a return
    held for a sleepy parent and answered seen stays in the delivery queue.
 5. Simulations against `main`, the same seeds, every scenario: below.
+
+## Measured
+
+Against `main` on the same seeds, 38 runs of every scenario and four more of
+`district-x64`. 29 runs are the same to the byte: the case is rare. The
+others, mean ± standard error of the paired difference:
+
+| | runs | delivered | ratio delivered, points |
+|---|---|---|---|
+| `dense-power` | 2 of 3 differ | +16.5 ± 0.5 | +0.06 |
+| `district-x64` | 8 | −253 ± 340 of 89 688 | +0.05 ± 0.20 |
+| `district-x64-install` | 3 | +216 ± 398 of 77 133 | +0.47 ± 0.18 |
+
+Nothing unaccounted in any run.

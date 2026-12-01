@@ -1192,7 +1192,7 @@ queue, the queue's, which outlive the record
 ([delivery queue](#delivery-queue)). They never go back: a relay that
 kept its record from an earlier pass takes the same sender and count
 again for a retransmission and keeps nothing
-([receiving DATA](#receiving-data), case 3).
+([receiving DATA](#receiving-data), case 3; roadmap D266).
 
 The count is set when a hand-over's first frame goes out; its retries
 repeat it ([hand-over](#hand-over)). A frame that waited in the send
