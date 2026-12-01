@@ -198,6 +198,22 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             > percent(self.config.move_threshold_percent)
     }
 
+    /// The random wait before a move is over: the node moves its home to
+    /// the quietest channel if the excess still holds, and takes its
+    /// listeners along (spec "Channel moves").
+    pub(super) fn move_home(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        self.radio.sweep.clear_move();
+        if self.excess() {
+            let old = self.home;
+            let to = self.quietest();
+            self.retune(to, emit);
+            if self.home != old {
+                self.radio.beacon.moved_from(old);
+                self.take_listeners(old, now);
+            }
+        }
+    }
+
     pub(super) fn move_rule(&mut self, now: Instant) {
         let excess = self.excess();
         let (dwell, wait_max) = (self.config.move_dwell, self.config.move_wait_max);

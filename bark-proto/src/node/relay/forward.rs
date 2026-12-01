@@ -805,7 +805,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// The live neighbour in `slot` of `w`.
-    fn at(&self, slot: usize) -> &Neighbour {
+    fn in_slot(&self, slot: usize) -> &Neighbour {
         self.neighbours
             .slot(slot)
             .expect("a live slot of the ways is occupied")
@@ -839,7 +839,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     ) -> bool {
         let parent = record.and_then(|r| r.parent()).map(|(name, _)| name);
         slots(w.live & !w.anchored).any(|slot| {
-            let id = self.at(slot).id;
+            let id = self.in_slot(slot).id;
             id == dst_id
                 && Some(id) != parent
                 && Some(id) != from
@@ -865,7 +865,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let mine = target.distance2(Default::default());
         mine <= OWNER_RADIUS_M * OWNER_RADIUS_M
             && !slots(w.live & !w.demoted & w.mail)
-                .any(|slot| self.at(slot).local.distance2(target) < mine)
+                .any(|slot| self.in_slot(slot).local.distance2(target) < mine)
     }
 
     /// Whether `n` is a last resort at `now` (spec "Next hop").
@@ -926,7 +926,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     ) -> Option<(usize, Neighbour)> {
         let target = self.plane.point(dst);
         let parent = record.parent().map(|(name, _)| name);
-        let open = |slot: usize| !tried(record, passed, slot) && Some(self.at(slot).id) != parent;
+        let open =
+            |slot: usize| !tried(record, passed, slot) && Some(self.in_slot(slot).id) != parent;
         // Only a carried node itself can end the search for it, and a
         // frame to it costs little against a search through the city:
         // first even when stale. An anchored sleepy node is first only
@@ -934,9 +935,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let first = w.first.filter(|_| parent.is_none());
         let others = slots(w.live & !w.resort).any(open);
         let tier = |slot: usize| Ways::has(w.resort, slot) != others;
-        let addressed = |slot: usize| self.at(slot).id == dst_id;
+        let addressed = |slot: usize| self.in_slot(slot).id == dst_id;
         let rank = |a: usize, b: usize| {
-            let (na, nb) = (self.at(a), self.at(b));
+            let (na, nb) = (self.in_slot(a), self.in_slot(b));
             let (da, db) = (na.local.distance2(target), nb.local.distance2(target));
             addressed(b)
                 .cmp(&addressed(a))
@@ -947,7 +948,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         };
         slots(w.live)
             .filter(|&slot| {
-                let n = self.at(slot);
+                let n = self.in_slot(slot);
                 first.is_none_or(|a| n.id == a)
                     && (first.is_some()
                         || (addressed(slot)
@@ -956,14 +957,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     && open(slot)
             })
             .min_by(|&a, &b| rank(a, b))
-            .map(|slot| (slot, *self.at(slot)))
+            .map(|slot| (slot, *self.in_slot(slot)))
     }
 
     /// The slots of the live neighbours about to leave the air, but for
     /// those where a message to `dst` may end.
     fn leaving_slots(&self, w: &Ways, dst: (NodeId, Position)) -> u64 {
         slots(w.live & w.leaving)
-            .filter(|&slot| !self.ends_at(self.at(slot), dst))
+            .filter(|&slot| !self.ends_at(self.in_slot(slot), dst))
             .fold(0, |m, slot| m | 1u64 << slot)
     }
 

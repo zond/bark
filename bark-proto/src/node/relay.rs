@@ -100,6 +100,36 @@ const JOBS_UPDATE_FIRST: [Job; 6] = [
     Job::Sweep,
 ];
 
+/// A deadline of the node's own, which falls due with no event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Timer {
+    /// The burst has run (spec "Heartbeat").
+    BurstEnd,
+    /// The first rotation ends (spec "Channel at boot").
+    BootEnd,
+    /// A check of the anchor ends (spec "Relay choice").
+    AnchorCheck,
+    /// The listen after the first anchor ends, to choose again.
+    AnchorChoice,
+    /// The random wait before a move of the home channel ends (spec
+    /// "Channel moves").
+    Move,
+    /// An unproven gather of an update is given up (spec "Updates over the
+    /// mesh").
+    UpdateExpiry,
+}
+
+/// The timers in the order `fire` runs them. The burst's end comes first:
+/// it frees the choices and the move, which wait for it.
+const TIMERS: [Timer; 6] = [
+    Timer::BurstEnd,
+    Timer::BootEnd,
+    Timer::AnchorCheck,
+    Timer::AnchorChoice,
+    Timer::Move,
+    Timer::UpdateExpiry,
+];
+
 /// A sleepy node's anchor: the node that is not sleepy whose home channel
 /// it listens on and whose position is its address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -668,67 +698,85 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// Fire what is due at `now`.
-    fn fire(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        if self.burst_over_due(now) {
-            self.burst_over(now, emit);
+    /// When `t` is due; `None` while it is not set or may not go. What may
+    /// change the home channel or the anchor waits for the burst
+    /// ([`Self::choice_after`], spec "Heartbeat").
+    fn at(&self, t: Timer) -> Option<Instant> {
+        let choice = |at: Option<Instant>| at.and_then(|at| self.choice_after(at));
+        match t {
+            Timer::BurstEnd => self.burst_ends(),
+            Timer::BootEnd => choice(self.boot.ends()),
+            Timer::AnchorCheck => choice(self.listen.check_ends()),
+            Timer::AnchorChoice => choice(self.listen.choice_ends()),
+            Timer::Move => choice(self.radio.sweep.move_at()),
+            Timer::UpdateExpiry => self.spread.expires_at(&self.config),
         }
-        // What may change the home channel or the anchor waits for the
-        // burst (spec "Heartbeat").
-        let free = self.chooses(now);
-        if free && self.boot.due(now) {
-            self.finish_boot(now, emit);
-        }
-        if let Some(ends) = self.listen.check_due(now).filter(|_| free) {
-            self.anchor_checked(ends - self.config.boot_listen, now, emit);
-        }
-        if free && self.listen.choice_due(now) {
-            self.reconsider_anchor(now, emit);
-        }
-        self.watch_anchor(now, emit);
-        if free && self.radio.sweep.move_at().is_some_and(|t| now >= t) {
-            self.radio.sweep.clear_move();
-            // Re-check after the random wait (spec "Channel moves").
-            if self.excess() {
-                let old = self.home;
-                let to = self.quietest();
-                self.retune(to, emit);
-                if self.home != old {
-                    self.radio.beacon.moved_from(old);
-                    self.take_listeners(old, now);
-                }
-            }
-        }
-        self.power_timers(now, emit);
-        let gps = self.gps_situation();
-        self.gps.fire(&gps, &self.config, now, emit);
-        self.forward_timers(now, emit);
-        self.own_alone(now, emit);
-        self.delivery_timers(now);
-        self.expire_update(now, emit);
     }
 
-    /// When the core next needs a wakeup: the earliest deadline of any part
-    /// or job.
+    fn due(&self, t: Timer, now: Instant) -> bool {
+        self.at(t).is_some_and(|at| at <= now)
+    }
+
+    /// What `t` does once due. After it, `at(t)` is later than `now` or
+    /// `None`.
+    fn run(&mut self, t: Timer, now: Instant, emit: &mut dyn FnMut(Action)) {
+        match t {
+            Timer::BurstEnd => self.burst_over(now, emit),
+            Timer::BootEnd => self.finish_boot(now, emit),
+            Timer::AnchorCheck => {
+                if let Some(ends) = self.listen.check_ends() {
+                    self.anchor_checked(ends - self.config.boot_listen, now, emit);
+                }
+            }
+            Timer::AnchorChoice => {
+                self.reconsider_anchor(now, emit);
+            }
+            Timer::Move => self.move_home(now, emit),
+            Timer::UpdateExpiry => self.spread.expire(&self.config, now, emit),
+        }
+    }
+
+    /// Fire what is due at `now`: each timer due, in the list's order, and
+    /// among them the parts with no timer of their own, each in its place:
+    /// the watch for the anchor after the anchor's timers, the rest before
+    /// the update's expiry.
+    fn fire(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        for t in TIMERS {
+            if self.due(t, now) {
+                self.run(t, now, emit);
+            }
+            match t {
+                Timer::AnchorChoice => self.watch_anchor(now, emit),
+                Timer::Move => {
+                    self.power_timers(now, emit);
+                    let gps = self.gps_situation();
+                    self.gps.fire(&gps, &self.config, now, emit);
+                    self.forward_timers(now, emit);
+                    self.own_alone(now, emit);
+                    self.delivery_timers(now);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// When the core next needs a wakeup: the earliest timer, deadline of
+    /// another part, or job.
     fn due_at(&self) -> Option<Instant> {
+        let timers = TIMERS.iter().filter_map(|&t| self.at(t));
         let jobs = JOBS.iter().filter_map(|&job| self.ready_at(job));
-        let choice = |t: Option<Instant>| t.and_then(|t| self.choice_after(t));
         [
-            self.burst_ends(),
-            choice(self.boot.next_wakeup()),
-            choice(self.listen.choice_at()),
             self.listen.window_ends(),
-            choice(self.radio.sweep.move_at()),
             self.flush_ends(),
             self.gps.next_wakeup(&self.gps_situation(), &self.config),
             self.still_wakeup(),
             self.delivery_wakeup(),
             self.own.app_ready_at,
             self.next_slot_edge(),
-            self.spread.expires_at(&self.config),
         ]
         .into_iter()
         .flatten()
+        .chain(timers)
         .chain(jobs)
         .min()
     }

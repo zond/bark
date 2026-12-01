@@ -548,14 +548,11 @@ impl Spread {
         Some(g.fed + unproven_within(config))
     }
 
-    /// An unproven gather not fed for [`unproven_within`]
-    /// is given up and held off, and the driver told to forget its pieces:
-    /// a section can name an image nobody holds.
+    /// The gather, unproven and not fed for [`unproven_within`]
+    /// ([`Self::expires_at`]), is given up and held off, and the driver told
+    /// to forget its pieces: a section can name an image nobody holds.
     pub(super) fn expire(&mut self, config: &Config, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let Some(g) = self
-            .gather
-            .filter(|g| !g.proven() && now >= g.fed + unproven_within(config))
-        else {
+        let Some(g) = self.gather else {
             return;
         };
         let version = g.image.version;
@@ -1362,12 +1359,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .section_heard(&v, section, streams_here, now, emit);
     }
 
-    /// An unproven gather nobody offers, or fed nothing for the bound, is
-    /// given up ([`Spread::expire`]).
-    pub(super) fn expire_update(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        self.spread.expire(&self.config, now, emit);
-    }
-
     /// Its regular heartbeat went on its home channel
     /// ([`Spread::slot_heartbeat`]).
     pub(super) fn slot_heartbeat(&mut self, now: Instant) {
@@ -1686,6 +1677,10 @@ mod tests {
         r.gather(forged, 0, t0);
         r.spread.block_done(0, true, table);
         junk(&mut r, table + bound);
+        assert!(r
+            .spread
+            .expires_at(&config)
+            .is_some_and(|t| t <= table + bound));
         let mut given_up = None;
         r.spread.expire(&config, table + bound, &mut |a| {
             if let Action::Unproven(v) = a {

@@ -66,24 +66,20 @@ impl Listen {
         sniff_until: None,
     };
 
-    /// When a check of the anchor or its first choice ends.
-    pub(super) fn choice_at(&self) -> Option<Instant> {
-        earlier(self.rescan_ends, self.choosing)
+    /// When a check of the anchor ends.
+    pub(super) fn check_ends(&self) -> Option<Instant> {
+        self.rescan_ends
+    }
+
+    /// When the listen after the first anchor ends, to choose again.
+    pub(super) fn choice_ends(&self) -> Option<Instant> {
+        self.choosing
     }
 
     /// When the window, or the watch for the anchor's heartbeat, opens or
     /// closes next.
     pub(super) fn window_ends(&self) -> Option<Instant> {
         self.window_ends
-    }
-
-    /// The end of a check of the anchor that is due at `now`.
-    pub(super) fn check_due(&self, now: Instant) -> Option<Instant> {
-        self.rescan_ends.filter(|&t| now >= t)
-    }
-
-    pub(super) fn choice_due(&self, now: Instant) -> bool {
-        self.choosing.is_some_and(|t| now >= t)
     }
 
     pub(super) fn awake_until(&mut self, t: Instant) {
