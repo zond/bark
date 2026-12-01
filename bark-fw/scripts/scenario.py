@@ -81,8 +81,7 @@ board <label>.id (twelve hex digits), <label>.id_dec (as the firmware's
 NodeId prints, `186, 230, ...`), <label>.version, and <label>.lat and
 <label>.lon in degrees, the desk's where no place is built in; nowhere.lat
 and nowhere.lon, a place 2 km east of the desk where no board stands; for each named action
-its expect's groups, <name>.<group>, and a hex group as decimal with
-|dec, as a MsgId prints: ${ac.id|dec}. In a line they match literally.
+its expect's groups, <name>.<group>. In a line they match literally.
 """
 
 from __future__ import annotations
@@ -116,7 +115,7 @@ FORGET_TRIES = 4
 VERSION = re.compile(r"(?:image version |\bimage_version=)(\d+)\b")
 # The bench build's answer to `forget` (bark-fw/README.md, "Bench build").
 FORGOT = re.compile(r"^bench: (forgot the image gathered|forget refused: (?P<why>.*))")
-VAR = re.compile(r"\$\{([A-Za-z_][\w]*(?:\.[\w]+)?)(\|dec)?\}")
+VAR = re.compile(r"\$\{([A-Za-z_][\w]*(?:\.[\w]+)?)\}")
 
 
 class Bad(Exception):
@@ -331,8 +330,6 @@ def fill(text: str, vars: dict[str, str], escape: bool) -> str | None:
         if v is None:
             missing = True
             return ""
-        if m.group(2):
-            v = str(int(v, 16))
         return re.escape(v) if escape else v
 
     out = VAR.sub(one, text)

@@ -1272,6 +1272,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         match a.case {
             Case::AckOnly => {
                 self.delivered.offered(id, now);
+                // One held here goes on from the highest count it came
+                // with, so that no hop sees a pair of sender and count
+                // twice (spec "Delivery queue").
+                if let Some(q) = self.delivery.iter_mut().find(|q| q.msg_id == id) {
+                    q.hops = q.hops.max(d.hops);
+                    q.wrong = q.wrong.max(d.wrong);
+                }
             }
             // The copy stays with its sender, which goes on.
             Case::Seen => {}
@@ -1403,8 +1410,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             self.drop_msg(id, DropReason::PayloadTooLong, emit);
             return;
         };
-        q.hops = d.hops;
-        q.wrong = d.wrong;
+        // The record has counted this packet, and any before it.
+        let record = self.records.get(id);
+        q.hops = record.map_or(d.hops, Record::highest_hops);
+        q.wrong = record.map_or(d.wrong, Record::highest_wrong);
         if node == self.id {
             self.delivered.insert(id, now);
             // The inbox keeps it until the application confirms it, by the
@@ -2405,7 +2414,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     false => Ok((r.highest_hops() + 1, wrong as u8)),
                 }
             }
-            None => Ok((out.hops, out.wrong)),
+            // The delivery queue's counts, as they stand now.
+            None => Ok(self
+                .delivery
+                .iter()
+                .find(|q| q.msg_id == id)
+                .map_or((out.hops, out.wrong), |q| {
+                    (super::delivery::onward(q.hops), q.wrong)
+                })),
         }
     }
 
@@ -2478,7 +2494,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// The receiver of the current hand-over has the message's record and
     /// no copy of it (spec "The ACK"): it counts as tried, and a forward
     /// goes on to its next candidate. A return has nowhere else to go: the
-    /// parent has gone on without this copy, and it ends here.
+    /// parent has gone on without this copy, and it ends here, held for a
+    /// sleepy parent or not (spec "Return to parent"). The parent renews
+    /// no window for a packet it answers seen, so none is noted.
     fn seen(&mut self, ack: Ack, now: Instant, emit: &mut dyn FnMut(Action)) {
         if !self
             .in_flight()
@@ -2498,6 +2516,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         self.queue.take_current();
         self.forwarding.feed_due = true;
+        if out.kind.delivers() {
+            self.delivery.remove(id);
+        }
         self.drop_msg(id, DropReason::ReturnSeen, emit);
     }
 

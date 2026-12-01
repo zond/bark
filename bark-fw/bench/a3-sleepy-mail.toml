@@ -56,8 +56,8 @@ why = "at S"
 # (spec "Delivery"), whichever relay that is.
 [[pass]]
 any = [
-  { board = "A", line = '^Delivered \{ msg_id: MsgId\(${as.id|dec}\), node: NodeId\(\[${S.id_dec}\]\), by: (Window|Long)' },
-  { board = "R", line = '^Delivered \{ msg_id: MsgId\(${as.id|dec}\), node: NodeId\(\[${S.id_dec}\]\), by: (Window|Long)' },
+  { board = "A", line = '^Delivered \{ msg_id: MsgId\(${as.id}:[0-9a-f]{4}\), node: NodeId\(\[${S.id_dec}\]\), by: (Window|Long)' },
+  { board = "R", line = '^Delivered \{ msg_id: MsgId\(${as.id}:[0-9a-f]{4}\), node: NodeId\(\[${S.id_dec}\]\), by: (Window|Long)' },
 ]
 why = "in S's window"
 
