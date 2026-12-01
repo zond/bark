@@ -339,7 +339,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             heard: Heard::from_config(&config),
             gps_reading: gps::Reading::NONE,
             motion: Motion::at_boot(&config),
-            gps: gps::Gps::DEFAULT,
+            gps: gps::Gps::new(!Self::can_relay()),
             delivery: DeliveryQueue::from_config(&config),
             inbox: DeliveryQueue::from_config(&config),
             delivered: Delivered::new(),
@@ -437,7 +437,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         *forwarding = Forwarding::IDLE;
         heard.reset(&config);
         *motion = Motion::at_boot(&config);
-        *gps = gps::Gps::DEFAULT;
+        *gps = gps::Gps::new(!Self::can_relay());
         delivery.reset(&config);
         inbox.reset(&config);
         *delivered = Delivered::new();

@@ -175,24 +175,55 @@ impl Watch {
 }
 
 impl Gps {
-    pub(super) const DEFAULT: Gps = Gps {
-        until: 0,
-        role: Role::Relay {
-            since: 0,
-            sum_milli: 0,
-            surprises: 0,
-            flags: 0,
-        },
-    };
+    /// A GPS with nothing kept, for a node of the role `sleepy` says.
+    pub(super) const fn new(sleepy: bool) -> Gps {
+        Gps {
+            until: 0,
+            role: Self::fresh(sleepy),
+        }
+    }
 
+    const fn fresh(sleepy: bool) -> Role {
+        match sleepy {
+            true => Role::Sleepy {
+                failed_at: 0,
+                tried_at: 0,
+                due: false,
+            },
+            false => Role::Relay {
+                since: 0,
+                sum_milli: 0,
+                surprises: 0,
+                flags: 0,
+            },
+        }
+    }
+
+    fn is_sleepy(&self) -> bool {
+        matches!(self.role, Role::Sleepy { .. })
+    }
+
+    /// The node took the role `sleepy` says while it boots: what the other
+    /// role kept goes, and a search under way runs on.
+    pub(super) fn follow(&mut self, sleepy: bool) {
+        if self.is_sleepy() != sleepy {
+            self.role = Self::fresh(sleepy);
+        }
+    }
+
+    /// A sleepy node's searches, changed by `f`. Every change of role sets
+    /// the form ([`Self::follow`], [`Self::sleepy`], [`Self::relay`]).
     fn searches<R>(&mut self, f: impl FnOnce(&mut Searches) -> R) -> R {
+        debug_assert!(self.is_sleepy(), "a relay's GPS has no searches");
         let mut s = self.searches_now();
         let r = f(&mut s);
         self.role = s.into();
         r
     }
 
+    /// A relay's watch, changed by `f` ([`Self::searches`]).
     fn watch<R>(&mut self, f: impl FnOnce(&mut Watch) -> R) -> R {
+        debug_assert!(!self.is_sleepy(), "a sleepy node's GPS has no watch");
         let mut w = self.watch_now();
         let r = f(&mut w);
         self.role = w.into();
@@ -377,7 +408,7 @@ impl Gps {
     }
 
     pub(super) fn relay(&mut self) {
-        *self = Gps::DEFAULT;
+        *self = Gps::new(false);
     }
 
     /// A relay's still time reached a mark of its searches.
@@ -410,9 +441,9 @@ impl Gps {
     /// once a delivery TTL (spec "Sleepy nodes alone"); without a place,
     /// when the back-off ends; never at a map point, where none starts
     /// (spec "Position", the map point), as a time due that starts nothing
-    /// stays due.
+    /// stays due. None for a relay, whose GPS has other rules.
     fn sleepy_at(&self, s: &Situation, delivery_ttl: Duration) -> Option<Instant> {
-        if self.until > 0 || s.map_point {
+        if !s.sleepy || self.until > 0 || s.map_point {
             return None;
         }
         if Self::searches_anchored(s.placed) {
@@ -549,6 +580,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         let m = u32::from(self.still_min);
         at(self.still_counted + (still_mark(m) - m) * 60)
+    }
+
+    /// Whether a relay's GPS rests as it has been on battery past its hour.
+    #[cfg(test)]
+    pub(super) fn after_power_over(&self) -> bool {
+        self.gps.watch_now().has(AFTER_POWER_OVER)
     }
 
     /// Whether the driver is to run the GPS all the time now
