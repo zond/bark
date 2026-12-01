@@ -2845,26 +2845,28 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     // --- Timers ---
 
-    pub(super) fn forward_timers(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        // This runs on every event; only an ACK wait that ran out needs the
-        // retry unit's two airtimes.
-        if self.awaiting_ack() {
-            let (max, retry) = (self.config.hop_attempts, self.retry_unit());
-            let missed = self
-                .handover()
-                .and_then(|(mut h, rng)| h.timeout(now, max, rng, retry));
-            if missed == Some(Missed::Failed) {
-                if let Some(out) = self.queue.current().copied() {
-                    self.handover_failed(out, now, emit);
-                }
+    /// When the wait for the hand-over's ACK runs out, while it waits.
+    pub(super) fn ack_wait_ends(&self) -> Option<Instant> {
+        self.awaiting_ack().then(|| self.forwarding.flight.until())
+    }
+
+    /// The ACK did not come in time: the hand-over tries again or fails.
+    pub(super) fn ack_wait_over(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        let (max, retry) = (self.config.hop_attempts, self.retry_unit());
+        let missed = self
+            .handover()
+            .and_then(|(mut h, rng)| h.timeout(now, max, rng, retry));
+        if missed == Some(Missed::Failed) {
+            if let Some(out) = self.queue.current().copied() {
+                self.handover_failed(out, now, emit);
             }
         }
     }
 
-    /// When the hand-over in flight next needs the core, if it waits.
+    /// When the hand-over in flight, waiting to try again, may go on.
     pub(super) fn flight_wake(&self) -> Option<Instant> {
         match self.in_flight()?.state {
-            State::Waiting(_) | State::AwaitAck => Some(self.forwarding.flight.until()),
+            State::Waiting(_) => Some(self.forwarding.flight.until()),
             _ => None,
         }
     }
