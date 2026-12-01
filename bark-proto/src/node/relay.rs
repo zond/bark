@@ -755,6 +755,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         for t in TIMERS {
             if self.due(t, now) {
                 self.run(t, now, emit);
+                debug_assert!(!self.due(t, now), "{t:?} is due again after it ran");
             }
             match t {
                 Timer::AnchorChoice => self.watch_anchor(now, emit),
