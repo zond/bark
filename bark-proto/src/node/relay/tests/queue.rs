@@ -424,3 +424,24 @@ fn the_room_s_line_goes_on_from_the_place() {
     assert_eq!(wait, Some(told_up(second.since(at))));
     assert_eq!(r.forwarding.promised, second + BAN);
 }
+
+/// The gate counts a next hop's silence once (spec "Send queue"): B, the
+/// way on, takes nothing for 30 s while 20 messages wait here for it. The
+/// queue's time is that wait for the head and a service time for each
+/// other, not that wait for each, 600 s.
+#[test]
+fn the_gate_counts_the_oldest_wait_once() {
+    let (mut r, now, b, _, far) = two_ways();
+    for tag in 1..=20 {
+        queue(&mut r, now, far, tag, 2);
+    }
+    let silence = Duration::from_secs(30);
+    let (wait, _) = r.gate_for(MsgId::test(0), b, 1, now + silence);
+    let each = r.neighbours.get(b).unwrap().service();
+    assert_eq!(wait, silence + each.mul(19));
+    // One alone: its own wait.
+    let (mut r, now, b, _, far) = two_ways();
+    queue(&mut r, now, far, 1, 2);
+    let (wait, _) = r.gate_for(MsgId::test(0), b, 1, now + silence);
+    assert_eq!(wait, silence);
+}

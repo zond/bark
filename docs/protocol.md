@@ -1006,10 +1006,13 @@ node's own app's, takes no hop place ([addresses](#addresses)).
 **The gate.** Before either, a relay takes a message to send on only if
 its wait here would be within a hop's **budget**, 30 s, or its count is
 higher than every one of theirs ([receiving DATA](#receiving-data)). Its
-wait: its next hop's service time, as that next hop's line takes it
-([bans](#bans)), for each message queued here, deliveries aside, that goes
-to the same next hop. A queued message's count is the one it holds here,
-one less than the count it is sent with. Each queued message is counted
+wait is counted over the messages queued here, deliveries aside, that go
+to the same next hop: for the one that has waited longest for it, that
+next hop's service time as its line takes it ([bans](#bans)), which holds
+a wait all of them shared and so counts once; for each other, that next
+hop's own service time ([neighbour table](#neighbour-table); roadmap
+D264). A queued message's count is the one it holds here, one less than
+the count it is sent with. Each queued message is counted
 where it was last routed ([next hop](#next-hop)): when queued, and again
 whenever it is routed to be chosen or handed over; one being handed over
 counts where it goes; one that ended here counts nowhere. A route kept to
