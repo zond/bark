@@ -206,7 +206,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.excess() {
             let old = self.home;
             let to = self.quietest();
-            self.retune(to, emit);
+            self.retune(to, now, emit);
             if self.home != old {
                 self.radio.beacon.moved_from(old);
                 self.take_listeners(old, now);

@@ -6455,3 +6455,148 @@ fn a_bucket_spent_under_the_ack_does_not_end_the_message() {
         "{got:?}"
     );
 }
+
+/// A relay whose home moves listens on the new channel from the move
+/// only: a neighbour's slot there that came before passes with no reading,
+/// and no wakeup is left due (spec "Heartbeat"). Its two neighbours beat
+/// on its home in the first rotation, and the channel after home is the
+/// only quiet one, where both their slots came since.
+#[test]
+fn a_move_counts_no_slot_it_did_not_listen_to() {
+    let mut r = Relay::new(Config::default(), 1);
+    let mut now = Instant::ZERO;
+    let mut pending = Vec::new();
+    let keep = |pending: &mut Vec<Action>, a: Action| {
+        if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
+            pending.push(a);
+        }
+    };
+    r.handle(Event::Wakeup, now, &mut |a| keep(&mut pending, a));
+    let power = Event::App(AppCommand::Power { external: true });
+    r.handle(power, now, &mut |a| keep(&mut pending, a));
+    let old = r.home;
+    let quiet = Channel::new((old.index() + 1) % crate::radio::CHANNELS).expect("a channel");
+    let mut beats = [Duration::from_secs(42), Duration::from_secs(58)].into_iter();
+    let mut beat = beats.next();
+    let mut busy = false;
+    let mut before = Vec::new();
+    loop {
+        if pending.is_empty() && beat.is_some_and(|b| now >= Instant::ZERO + b) {
+            let me = r.config.position;
+            let hb = Heartbeat {
+                sleepy: false,
+                anchorless: false,
+                carried: false,
+                home: r.home,
+                format: crate::wire::FORMAT,
+                map_point: false,
+                leaving: false,
+                ping: false,
+                regular: true,
+                id: name(100 + before.len() as u32),
+                short: Position {
+                    lat: me.lat + 10_000,
+                    ..me
+                }
+                .short(),
+            };
+            hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+            before.push(hb.id);
+            beat = beats.next();
+            continue;
+        }
+        let event = match pending.pop() {
+            Some(Action::Lbt(channel)) => Event::LbtDone {
+                channel,
+                busy: false,
+                dbm: -130,
+            },
+            // Every other channel busy half the time.
+            Some(Action::Rssi(channel)) => {
+                busy = !busy;
+                let dbm = if busy && channel != quiet { -60 } else { -130 };
+                Event::RssiSample { channel, dbm }
+            }
+            Some(Action::Transmit(f)) => {
+                now += mac::airtime(&f);
+                Event::TxDone
+            }
+            _ => {
+                now = now.max(r.next_wakeup().expect("a relay wakes"));
+                Event::Wakeup
+            }
+        };
+        let wakeup = matches!(event, Event::Wakeup);
+        let rssi: Vec<f32> = r.neighbours.iter().map(|n| n.rssi).collect();
+        r.handle(event, now, &mut |a| keep(&mut pending, a));
+        if wakeup {
+            let next = r.next_wakeup().expect("a relay wakes");
+            assert!(next > now, "its wakeup at {next:?} stays due at {now:?}");
+        }
+        if r.home != old {
+            assert_eq!(r.home, quiet);
+            assert!(r.neighbours.iter().all(|n| n.slotted));
+            // The next event, which counts the slots missed.
+            let event = match pending.pop() {
+                Some(Action::Rssi(channel)) => Event::RssiSample { channel, dbm: -130 },
+                Some(Action::Lbt(channel)) => Event::LbtDone {
+                    channel,
+                    busy: false,
+                    dbm: -130,
+                },
+                a => panic!("a radio action under way, not {a:?}"),
+            };
+            r.handle(event, now, &mut |a| keep(&mut pending, a));
+            let after: Vec<f32> = r.neighbours.iter().map(|n| n.rssi).collect();
+            assert_eq!(after, rssi, "no slot on {quiet:?} was listened to");
+            break;
+        }
+        assert!(now < Instant::ZERO + Duration::from_secs(400), "no move");
+    }
+    assert_eq!(before.len(), 2);
+}
+
+/// A sleepy node that turns relay listens from then only: a neighbour's
+/// slot it slept through, receiving duty-cycled, passes with no reading
+/// (spec "Heartbeat").
+#[test]
+fn a_node_turned_relay_counts_no_slot_it_slept_through() {
+    let mut r = Relay::new(Config::default(), 1);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    // Past its first rotations: anchorless, receiving duty-cycled.
+    let booted = Instant::ZERO + Duration::from_secs(600);
+    drive_from(&mut r, &mut now, booted, pending);
+    now = now.max(booted);
+    assert!(r.sleepy() && r.stage == Stage::Running);
+    let me = r.config.position;
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        regular: true,
+        id: name(100),
+        short: Position {
+            lat: me.lat + 10_000,
+            ..me
+        }
+        .short(),
+    };
+    hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+    let n = *r.neighbours.get(hb.id).expect("a neighbour");
+    let (_, to) = r.slot_window(&n).expect("its slots are known");
+    let past = to + Duration::from_millis(1);
+    drive(&mut r, &mut now, past);
+    now = now.max(past);
+    let power = Event::App(AppCommand::Power { external: true });
+    r.handle(power, now, &mut |_| {});
+    assert!(!r.sleepy());
+    r.handle(Event::Wakeup, now, &mut |_| {});
+    let rssi = r.neighbours.get(hb.id).map(|n| n.rssi);
+    assert_eq!(rssi, Some(n.rssi), "its slot came while the node slept");
+}

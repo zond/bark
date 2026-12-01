@@ -683,10 +683,10 @@ impl Neighbours {
     }
 
     /// The window of `id`'s next heartbeat on this channel opened with the
-    /// radio away `away_us` in all so far.
-    pub fn window_opened(&mut self, id: NodeId, away_us: u32) {
+    /// radio away `away_us` in all so far, or has not opened, `None`.
+    pub fn window_opened(&mut self, id: NodeId, away_us: Option<u32>) {
         if let Some(n) = self.entry_mut(id) {
-            n.away_base = Some(away_us);
+            n.away_base = away_us;
         }
     }
 

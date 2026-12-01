@@ -117,7 +117,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.sleepy() {
             if chooses && !self.home_is_quietest() {
                 let home = self.quietest();
-                self.retune(home, emit);
+                self.retune(home, now, emit);
             }
             if !self.reconsider_anchor(now, emit) {
                 self.gps.due(self.sleepy());
@@ -131,7 +131,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if chooses && !self.home_is_quietest() {
             let old = self.home;
             let to = self.quietest();
-            self.retune(to, emit);
+            self.retune(to, now, emit);
             if self.home != old {
                 self.radio.beacon.moved_from(old);
                 self.take_listeners(old, now);
@@ -167,7 +167,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.check_anchor(now, emit);
     }
 
-    pub(super) fn retune(&mut self, to: Channel, emit: &mut dyn FnMut(Action)) {
+    pub(super) fn retune(&mut self, to: Channel, now: Instant, emit: &mut dyn FnMut(Action)) {
         if to != self.home {
             // What was heard on the old channel says nothing of the new.
             self.radio.sweep.forget_home();
@@ -176,6 +176,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 to,
             }));
             self.home = to;
+            self.listening_began(now);
             emit(Action::Listen(to));
         }
     }
