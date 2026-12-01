@@ -176,7 +176,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 to,
             }));
             self.home = to;
-            self.slots_moved(now);
+            self.listening_began(now);
             emit(Action::Listen(to));
         }
     }

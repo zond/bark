@@ -721,6 +721,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Burst::Running { last, .. } => b.next_at = *last + interval,
             Burst::Idle => b.next_at = now + self.rng.duration(Duration::ZERO, interval),
         }
+        // What its neighbours sent while it slept it could not hear.
+        self.listening_began(now);
     }
 
     /// Check the budget before the channel: nothing else transmits between
@@ -1106,11 +1108,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .min()
     }
 
-    /// The home channel moved at `now`: the radio listened on the new one
-    /// from then only. A neighbour's window there that has closed passes
-    /// with no reading, and one open counts the time before `now` away
-    /// (spec "Heartbeat"); every window is then later than `now`.
-    pub(super) fn slots_moved(&mut self, now: Instant) {
+    /// The node listens on its home channel from `now` only: the channel
+    /// moved, or the node turned relay. A neighbour's window there that
+    /// has closed passes with no reading, and one open counts the time
+    /// before `now` away (spec "Heartbeat"); no window is then due before
+    /// `now`.
+    pub(super) fn listening_began(&mut self, now: Instant) {
         if !self.listens() {
             return;
         }
@@ -1127,9 +1130,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     self.neighbours.slot_passed(n.id, next, home);
                     continue;
                 }
-                let before = (from < now).then(|| now.since(from).as_micros() as u32);
+                let before = (from <= now).then(|| now.since(from).as_micros() as u32);
                 self.neighbours
-                    .window_moved(n.id, before.map(|b| away.wrapping_sub(b)));
+                    .window_opened(n.id, before.map(|b| away.wrapping_sub(b)));
                 break;
             }
         }
@@ -1152,7 +1155,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 let Some(base) = n.away_base else {
                     // Away since before the window opened counts from then.
                     self.neighbours
-                        .window_opened(n.id, self.radio.away_us(now, from));
+                        .window_opened(n.id, Some(self.radio.away_us(now, from)));
                     continue;
                 };
                 if to > now {

@@ -6418,3 +6418,48 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
     }
     assert_eq!(before.len(), 2);
 }
+
+/// A sleepy node that turns relay listens from then only: a neighbour's
+/// slot it slept through, receiving duty-cycled, passes with no reading
+/// (spec "Heartbeat").
+#[test]
+fn a_node_turned_relay_counts_no_slot_it_slept_through() {
+    let mut r = Relay::new(Config::default(), 1);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    // Past its first rotations: anchorless, receiving duty-cycled.
+    let booted = Instant::ZERO + Duration::from_secs(600);
+    drive_from(&mut r, &mut now, booted, pending);
+    now = now.max(booted);
+    assert!(r.sleepy() && r.stage == Stage::Running);
+    let me = r.config.position;
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        regular: true,
+        id: name(100),
+        short: Position {
+            lat: me.lat + 10_000,
+            ..me
+        }
+        .short(),
+    };
+    hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+    let n = *r.neighbours.get(hb.id).expect("a neighbour");
+    let (_, to) = r.slot_window(&n).expect("its slots are known");
+    let past = to + Duration::from_millis(1);
+    drive(&mut r, &mut now, past);
+    now = now.max(past);
+    let power = Event::App(AppCommand::Power { external: true });
+    r.handle(power, now, &mut |_| {});
+    assert!(!r.sleepy());
+    r.handle(Event::Wakeup, now, &mut |_| {});
+    let rssi = r.neighbours.get(hb.id).map(|n| n.rssi);
+    assert_eq!(rssi, Some(n.rssi), "its slot came while the node slept");
+}
