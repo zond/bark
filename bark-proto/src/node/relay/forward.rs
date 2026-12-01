@@ -1272,6 +1272,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         match a.case {
             Case::AckOnly => {
                 self.delivered.offered(id, now);
+                // One held here goes on from the highest count it came
+                // with, so that no hop sees a pair of sender and count
+                // twice (spec "Delivery queue").
+                if let Some(q) = self.delivery.iter_mut().find(|q| q.msg_id == id) {
+                    q.hops = q.hops.max(d.hops);
+                    q.wrong = q.wrong.max(d.wrong);
+                }
             }
             // The copy stays with its sender, which goes on.
             Case::Seen => {}
@@ -1403,8 +1410,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             self.drop_msg(id, DropReason::PayloadTooLong, emit);
             return;
         };
-        q.hops = d.hops;
-        q.wrong = d.wrong;
+        // The record has counted this packet, and any before it.
+        let record = self.records.get(id);
+        q.hops = record.map_or(d.hops, Record::highest_hops);
+        q.wrong = record.map_or(d.wrong, Record::highest_wrong);
         if node == self.id {
             self.delivered.insert(id, now);
             // The inbox keeps it until the application confirms it, by the

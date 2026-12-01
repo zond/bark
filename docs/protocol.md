@@ -1184,7 +1184,9 @@ search's wrong hops.
   sleepy node as parent.
 - A relay sending for its own application sends 1.
 - A relay sends its record's highest `hops` plus one
-  ([message records](#message-records)), forwarding or returning.
+  ([message records](#message-records)), forwarding or returning; for a
+  message from its delivery queue, whose record may be gone, the queue's
+  ([delivery queue](#delivery-queue)).
 
 The count is set when a hand-over's first frame goes out; its retries
 repeat it ([hand-over](#hand-over)). A frame that waited in the send
@@ -1329,9 +1331,9 @@ rotation, as at a first choice ([relay choice](#relay-choice)), or is
 in anchorless mode with none.
 
 What the flush did not deliver it **hands on**: each message goes into its
-send queue, oldest first, as a forward from here toward its address, with
-the count it arrived with ([hop count](#hop-count)), admitted as any
-forward received with that count ([send queue](#send-queue)) and routed as
+send queue, oldest first, as a forward from here toward its address,
+received with its counts ([delivery queue](#delivery-queue)), admitted as
+any forward received with them ([send queue](#send-queue)) and routed as
 any other ([next hop](#next-hop)); one that finds no room waits in the
 delivery queue until a hand-over ends. Its search starts here, with no
 parent: with no neighbour at all it waits for one, routed again every
@@ -1480,6 +1482,7 @@ nodes, 23 texts a day each ([capacity and sizing](#capacity-and-sizing)),
 | | |
 |---|---|
 | age | counted from arrival in the queue |
+| counts | the highest `hops` and `wrong` the message has arrived here with, a later copy's too ([receiving DATA](#receiving-data), case 1). It leaves the queue with them, delivered or sent on, so that no node gets the same count from this one twice ([hop count](#hop-count)) |
 | stale | queued the delivery TTL ago or longer; it stays, and goes at its node's next beat as any other |
 | a message arriving at a full queue | takes the place of the oldest stale message, else of a return held for a sleepy parent ([return to parent](#return-to-parent)); with neither, a message for another node is refused ([receiving DATA](#receiving-data)) |
 | **inbox** | every node, sleepy or not, keeps the messages for its own application by the same rule, 23 of them ([receiving](phone-link.md#receiving)) |
@@ -1500,7 +1503,7 @@ last heartbeat had the leaving flag, where the message may end (addressed
 to it or to a position it may own; [next hop](#next-hop)), waits in the
 queue for that neighbour, by the same rules of age and place. Once its
 heartbeat comes without the flag, or its entry is gone, the message goes
-into the send queue as a forward received with its count, and is routed as
+into the send queue as a forward received with its counts, and is routed as
 any. Where the queue has no place, and at a node that is sleepy or
 leaving to turn sleepy, which holds none, it goes round as any refused
 message (roadmap D186).
