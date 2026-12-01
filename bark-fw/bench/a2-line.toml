@@ -50,14 +50,14 @@ expect = '^bench: send id=(?P<id>[0-9a-f]{8}) .*taken'
 # "Bounds"): 6.3 s.
 [[pass]]
 board = "A"
-line = '^Forwarded \{ msg_id: MsgId\(${ac.id|dec}\), to: NodeId\(\[${B.id_dec}\]\)'
+line = '^Forwarded \{ msg_id: MsgId\(${ac.id}:[0-9a-f]{4}\), to: NodeId\(\[${B.id_dec}\]\)'
 after = "ac"
 within_s = 6.3
 why = "A to B acknowledged"
 
 [[pass]]
 board = "B"
-line = '^(Forwarded|Delivered) \{ msg_id: MsgId\(${ac.id|dec}\)'
+line = '^(Forwarded|Delivered) \{ msg_id: MsgId\(${ac.id}:[0-9a-f]{4}\)'
 after = "ac"
 within_s = 6.3
 why = "on from B"
@@ -71,14 +71,14 @@ why = "at C"
 
 [[pass]]
 board = "C"
-line = '^Forwarded \{ msg_id: MsgId\(${ca.id|dec}\), to: NodeId\(\[${B.id_dec}\]\)'
+line = '^Forwarded \{ msg_id: MsgId\(${ca.id}:[0-9a-f]{4}\), to: NodeId\(\[${B.id_dec}\]\)'
 after = "ca"
 within_s = 6.3
 why = "C to B acknowledged"
 
 [[pass]]
 board = "B"
-line = '^(Forwarded|Delivered) \{ msg_id: MsgId\(${ca.id|dec}\)'
+line = '^(Forwarded|Delivered) \{ msg_id: MsgId\(${ca.id}:[0-9a-f]{4}\)'
 after = "ca"
 within_s = 6.3
 why = "on from B"

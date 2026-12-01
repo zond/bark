@@ -91,9 +91,9 @@ do = "off"
         self.assertLessEqual(t[-1], 90.0)
         self.assertEqual(t, [e[0] for e in scenario.timeline(s)])
 
-    def test_variables_filled_escaped_and_as_decimal(self):
+    def test_variables_filled_and_escaped(self):
         vars = {"ac.id": "deadbeef", "A.id_dec": "186, 230"}
-        self.assertEqual(scenario.fill("MsgId(${ac.id|dec})", vars, escape=False), "MsgId(3735928559)")
+        self.assertEqual(scenario.fill("MsgId(${ac.id}:", vars, escape=False), "MsgId(deadbeef:")
         self.assertEqual(scenario.fill(r"\[${A.id_dec}\]", vars, escape=True), r"\[186,\ 230\]")
         self.assertIsNone(scenario.fill("${zz.id}", vars, escape=False))
         self.assertEqual(scenario.id_dec(A), "186, 230, 230, 203, 244, 245")
