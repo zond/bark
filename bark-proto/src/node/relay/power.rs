@@ -108,6 +108,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 (false, _) if sleepy => Mode::Relay(Power::Battery(now)),
                 (false, _) => Mode::Relay(Power::External),
             };
+            self.gps.follow(self.sleepy());
             if turns {
                 self.boot_burst_sleepy(now);
             } else if was {
@@ -162,6 +163,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // Nobody depends on a node that boots (`power`).
             Forced::Sleepy if booting => {
                 self.mode = Mode::Sleepy(Sleep::new(false));
+                self.gps.follow(true);
                 self.boot_burst_sleepy(now);
             }
             Forced::Sleepy => self.leave(now),
@@ -179,6 +181,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     // A relay in its first rotation, which is a relay's.
                     Mode::Sleepy(_) if booting => {
                         self.mode = Mode::Relay(power);
+                        self.gps.follow(false);
                         self.begin_slots(now);
                         let ends = self.boot_end(self.boot.from());
                         self.boot.ends_at(ends);

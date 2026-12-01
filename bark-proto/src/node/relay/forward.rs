@@ -1971,9 +1971,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn route(&mut self, mut out: Outgoing, now: Instant, emit: &mut dyn FnMut(Action)) -> Routed {
         let id = out.msg_id();
         let dst = (out.message.dst_id(), out.message.dst_pos());
+        // One held for delivery may have outlived its record, which only
+        // the send queue's messages keep (spec "Message records").
         debug_assert!(
-            self.records.get(id).is_some(),
-            "a held message keeps its record"
+            out.kind.delivers() || self.records.get(id).is_some(),
+            "a message to send on keeps its record"
         );
         let Some(record) = self.records.get(id).copied() else {
             self.drop_msg(id, DropReason::NoRecord, emit);
@@ -2366,9 +2368,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if out.transmitted() {
             return Ok((out.hops, out.wrong));
         }
+        // One held for delivery may have outlived its record, which only
+        // the send queue's messages keep (spec "Message records").
         debug_assert!(
-            self.records.get(id).is_some(),
-            "a held message keeps its record"
+            out.kind.delivers() || self.records.get(id).is_some(),
+            "a message to send on keeps its record"
         );
         match self.records.get(id) {
             // A sleepy node hands its own message over as fresh work

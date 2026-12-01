@@ -3817,6 +3817,7 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
             .unwrap();
     }
     r.mode = Mode::Sleepy(Sleep::new(false));
+    r.gps.follow(true);
     let mut traces = Vec::new();
     let mut emit = |a: Action| {
         if let Action::Trace(t) = a {
@@ -3919,6 +3920,7 @@ fn returning_to(
     let s = name(50);
     if anchorless {
         r.mode = Mode::Sleepy(Sleep::new(false));
+        r.gps.follow(true);
         assert!(r.anchorless());
     }
     r.motion.set_carried(carried);
@@ -4169,6 +4171,7 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
         }),
         ..Sleep::new(false)
     });
+    r.gps.follow(true);
     assert!(r.anchored_sleepy());
     let far = Position {
         lat: r.config.position.lat + 100_000,
@@ -4398,6 +4401,7 @@ fn a_relay_that_turns_sleepy_flushes_the_returns_it_holds() {
             assert_eq!(data_frames(&seen).len(), 1, "no second attempt");
         }
         r.mode = Mode::Sleepy(Sleep::new(false));
+        r.gps.follow(true);
         r.hand_on(now, &mut |a| seen.push((now, a)));
         let traces: Vec<Trace> = seen
             .iter()
@@ -6180,4 +6184,76 @@ fn a_check_under_a_preamble_gives_no_reading() {
         .filter(|&c| r.radio.busy().threshold_dbm(c).is_some())
         .collect();
     assert_eq!(read, [c]);
+}
+
+/// A relay with no place, on battery past its GPS's hour, rests its GPS
+/// as any relay does, and asks for no wakeup already due: it runs no
+/// sleepy node's search, which would take what its GPS keeps (node.md
+/// "A relay's GPS").
+#[test]
+fn a_relay_without_a_place_rests_its_gps_after_its_hour() {
+    let config = Config {
+        placed: false,
+        ..Config::default()
+    };
+    let after_power = config.gps_after_power;
+    let mut r = Relay::new(config, 1);
+    let mut now = Instant::ZERO;
+    let mut pending = Vec::new();
+    let mut keep = |a: Action| {
+        if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
+            pending.push(a);
+        }
+    };
+    r.handle(Event::Wakeup, now, &mut keep);
+    let power = Event::App(AppCommand::Power { external: true });
+    r.handle(power, now, &mut keep);
+    drive_from(
+        &mut r,
+        &mut now,
+        Instant::ZERO + Duration::from_secs(600),
+        pending,
+    );
+    let unplugged = now;
+    let mut pending = Vec::new();
+    let power = Event::App(AppCommand::Power { external: false });
+    r.handle(power, now, &mut |a| {
+        if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
+            pending.push(a);
+        }
+    });
+    assert!(!r.sleepy() && !r.motion.placed() && r.unplugged().is_some());
+    // Its own wakeups, each checked as its driver checks them, until a
+    // while past the hour; one radio action at a time, completed at once.
+    let end = unplugged + after_power + Duration::from_secs(600);
+    while now < end {
+        let event = match pending.pop() {
+            Some(Action::Lbt(channel)) => Event::LbtDone {
+                channel,
+                busy: false,
+                dbm: -130,
+            },
+            Some(Action::Rssi(channel)) => Event::RssiSample { channel, dbm: -130 },
+            Some(Action::Transmit(f)) => {
+                now += mac::airtime(&f);
+                Event::TxDone
+            }
+            _ => {
+                now = now.max(r.next_wakeup().expect("a relay wakes"));
+                Event::Wakeup
+            }
+        };
+        let wakeup = matches!(event, Event::Wakeup);
+        r.handle(event, now, &mut |a| {
+            if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
+                pending.push(a);
+            }
+        });
+        if wakeup && pending.is_empty() {
+            let next = r.next_wakeup().expect("a relay wakes");
+            assert!(next > now, "its wakeup at {next:?} stays due at {now:?}");
+        }
+    }
+    assert!(r.after_power_over());
+    assert!(!r.gps_tracks());
 }
