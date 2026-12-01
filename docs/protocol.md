@@ -733,7 +733,10 @@ D90).
 reception whether it takes or refuses, but acts on a packet it takes, into
 its send queue, delivery queue and record, only once the ACK has left the
 antenna. An ACK that cannot go out, for want of budget or a radio fault,
-leaves the packet untaken. A packet that gives no work
+leaves the packet untaken. Once the ACK has gone the packet is kept unless
+no place is left for it, in the record table, the send queue or the
+delivery queue: a bucket spent or a next hop banned meanwhile makes it
+wait, as it does any queued message (roadmap D265). A packet that gives no work
 ([receiving DATA](#receiving-data) cases 1, 3, 4 and 6) is noted on
 reception (roadmap D93).
 

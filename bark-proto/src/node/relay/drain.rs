@@ -218,10 +218,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 };
                 let place = match free {
                     true => place,
-                    false => match self.admit(out.airtime(), Duration::ZERO, m.hops, false, now) {
-                        Ok(k) => k,
-                        Err(_) => return false,
-                    },
+                    false => {
+                        match self.admit(out.airtime(), Some(Duration::ZERO), m.hops, false, now) {
+                            Ok(k) => k,
+                            Err(_) => return false,
+                        }
+                    }
                 };
                 if self.records.get(id).is_none() {
                     // The table outnumbers what a node holds

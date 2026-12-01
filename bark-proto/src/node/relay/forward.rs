@@ -667,13 +667,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// The place in the send queue for a frame of `airtime`, received with
-    /// `hops`, after this relay spends `spend` (the ACK that takes it); 0 is
-    /// the regular room (spec "Receiving DATA", "Send queue"). `freed`: the
-    /// current hand-over ends first, giving up its place.
+    /// `hops`; 0 is the regular room (spec "Receiving DATA", "Send queue").
+    /// `spend`: what this relay spends first, the ACK that takes the frame;
+    /// `None` for a frame already taken, which no want of budget turns
+    /// away: with no hop place free it waits in the regular room. `freed`:
+    /// the current hand-over ends first, giving up its place.
     pub(super) fn admit(
         &self,
         airtime: Duration,
-        spend: Duration,
+        spend: Option<Duration>,
         hops: Hops,
         freed: bool,
         now: Instant,
@@ -682,15 +684,20 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let current_air = current.map_or(Duration::ZERO, Outgoing::airtime);
         let queued = self.queue.airtime() - current_air;
         let regular = self.regular() - usize::from(current.is_some_and(|o| o.place == 0));
+        let needs = queued + airtime + spend.unwrap_or(Duration::ZERO) + REPLY_RESERVE;
         let why = if regular >= SEND_QUEUE {
             DropReason::SendQueueFull
-        } else if self.radio.budget().available(now) < queued + airtime + spend + REPLY_RESERVE {
+        } else if self.radio.budget().available(now) < needs {
             DropReason::Budget
         } else {
             return Ok(0);
         };
         let freed_place = current.map(|o| o.place).filter(|&k| k > 0);
-        self.queue.free_place(hops, freed_place).ok_or(why)
+        match self.queue.free_place(hops, freed_place) {
+            Some(place) => Ok(place),
+            None if spend.is_none() && why == DropReason::Budget => Ok(0),
+            None => Err(why),
+        }
     }
 
     /// Why the regular room cannot take a frame of `airtime`, if it cannot;
@@ -701,7 +708,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         spend: Duration,
         now: Instant,
     ) -> Option<DropReason> {
-        self.admit(airtime, spend, 0, false, now).err()
+        self.admit(airtime, Some(spend), 0, false, now).err()
     }
 
     /// Why a DATA to a sleepy node in its window, of `airtime`, cannot enter
@@ -1088,7 +1095,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         } else if self.draining() {
             Some(DropReason::Draining)
         } else {
-            self.room(d, &arrival, heads, gate, ACK_AIRTIME, completes, now)
+            self.room(d, &arrival, heads, gate, Some(ACK_AIRTIME), completes, now)
                 .err()
         };
         Verdict {
@@ -1101,8 +1108,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// `d` checked again once its ACK has gone out (spec "The ACK"): things
-    /// may have changed while the ACK waited for the radio. Not the gate
-    /// nor the drain: its sender is done with it. `returned`: it came from
+    /// may have changed meanwhile. Only for a place to keep it: its sender
+    /// is done with it, so the gate, the drain, the bucket and a ban on the
+    /// way on, which only make it wait here, are not asked. `returned`: it came from
     /// the neighbour being handed the message, whose hand-over its arrival
     /// ended, so no state here shows it any more.
     fn when_taken(
@@ -1117,7 +1125,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         let heads = self.way_on(d, &arrival, now);
         let toward = heads.map_or(0, |(to, _)| self.toward(to));
-        self.room(d, &arrival, heads, None, Duration::ZERO, false, now)
+        self.room(d, &arrival, heads, None, None, false, now)
             .map(|room| (arrival, Room { toward, ..room }))
     }
 
@@ -1165,7 +1173,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// The room a packet with work takes, or why there is none (spec
     /// "Receiving DATA"). `spend`: the ACK that takes it, if it has not gone
-    /// out; `gate`: asked only then; `completes`: as for [`Self::verdict`].
+    /// out; `gate`, the bucket and the bans: asked only then; `completes`:
+    /// as for [`Self::verdict`].
     #[allow(clippy::too_many_arguments)]
     fn room(
         &self,
@@ -1173,7 +1182,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         a: &Arrival,
         heads: Option<(NodeId, Instant)>,
         gate: Option<Gate>,
-        spend: Duration,
+        spend: Option<Duration>,
         completes: bool,
         now: Instant,
     ) -> Result<Room, DropReason> {
@@ -1191,7 +1200,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             if !self.has_room_for(d.dst_id, now) {
                 return Err(DropReason::DeliveryFull);
             }
-            if !self.affordable(spend, now) {
+            if spend.is_some_and(|spend| !self.affordable(spend, now)) {
                 return Err(DropReason::Budget);
             }
             return Ok(Room {
@@ -1205,7 +1214,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // in the network would be sent round the pushback, and around a
         // ring of relays the refusals would keep each other up.
         let banned = heads.is_some_and(|(_, ban)| ban > now);
-        if a.fresh && (self.bans_end(now).is_some() || banned) {
+        if spend.is_some() && a.fresh && (self.bans_end(now).is_some() || banned) {
             return Err(DropReason::Banned);
         }
         Ok(Room {
@@ -1274,8 +1283,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// The ACK that takes the DATA of `take` has left the antenna: act on it
-    /// now (spec "The ACK"). Should the room be gone after all, the copy
-    /// ends here, since its sender is done with it.
+    /// now (spec "The ACK"). Should no place be left to keep it after all,
+    /// the copy ends here, since its sender is done with it.
     pub(super) fn taken(&mut self, take: Take, now: Instant, emit: &mut dyn FnMut(Action)) {
         let d = take.data(self.id);
         match self.when_taken(&d, take.returned, now) {
@@ -1457,7 +1466,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 continue;
             }
             let out = self.onward(q.message(), (hops, q.wrong));
-            let Ok(place) = self.admit(out.airtime(), Duration::ZERO, hops, false, now) else {
+            let Ok(place) = self.admit(out.airtime(), Some(Duration::ZERO), hops, false, now)
+            else {
                 return;
             };
             self.records.forget(id);
@@ -1554,7 +1564,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 continue;
             }
             let out = self.onward(q.message(), (hops, q.wrong));
-            let Ok(place) = self.admit(out.airtime(), Duration::ZERO, hops, false, now) else {
+            let Ok(place) = self.admit(out.airtime(), Some(Duration::ZERO), hops, false, now)
+            else {
                 return;
             };
             if self.records.get(id).is_none() {

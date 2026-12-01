@@ -6257,3 +6257,64 @@ fn a_relay_without_a_place_rests_its_gps_after_its_hour() {
     assert!(r.after_power_over());
     assert!(!r.gps_tracks());
 }
+
+/// A message taken is kept (spec "The ACK"): a bucket spent while the ACK
+/// was on its way does not end it.
+#[test]
+fn a_bucket_spent_under_the_ack_does_not_end_the_message() {
+    use crate::event::AppEvent;
+    use crate::wire::Data;
+    let hour = Duration::from_secs(3600);
+    let config = Config {
+        boot_listen: Duration::from_secs(1),
+        home_override: Channel::new(3),
+        sweep_interval: hour,
+        heartbeat_min: hour,
+        heartbeat_max: hour,
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 1);
+    let mut now = Instant::ZERO;
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(4));
+    let d = Data {
+        wrong: 0,
+        sender_home: Channel::new(5).unwrap(),
+        dst_hop: r.id(),
+        src_hop: name(1),
+        dst_pos: r.config.position,
+        dst_id: r.id(),
+        hops: 1,
+        payload: b"for me",
+    };
+    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+    let mut pending = Vec::new();
+    r.handle(
+        Event::Received {
+            channel: Channel::new(3).unwrap(),
+            rssi_dbm: -80,
+            snr_db: 10,
+            bytes: &f.bytes[..f.len as usize],
+        },
+        now,
+        &mut |a| match a {
+            Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_) => pending.push(a),
+            _ => {}
+        },
+    );
+    assert!(r.taking().any(|m| m == d.msg_id()), "taken by the ACK");
+    let spend = r.radio.budget().available(now) - Duration::from_millis(300);
+    r.radio.budget_mut().record(spend, now);
+    assert!(
+        !r.affordable(Duration::ZERO, now),
+        "under the reply reserve"
+    );
+    let mut got = Vec::new();
+    let until = now + Duration::from_millis(200);
+    drive_all(&mut r, &mut now, until, pending, &mut |_, a| got.push(a));
+    assert!(
+        got.iter().any(
+            |a| matches!(a, Action::App(AppEvent::Message { msg_id, .. }) if *msg_id == d.msg_id())
+        ),
+        "{got:?}"
+    );
+}
