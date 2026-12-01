@@ -217,10 +217,6 @@ impl<const N: usize> Heard<N> {
 
     /// Remove every entry of a node not heard for two beat periods at `now`.
     pub fn expire(&mut self, now: Instant) {
-        // Called on every event, mostly of an empty table.
-        if self.is_empty() {
-            return;
-        }
         let keep = self.params.keep;
         self.nodes.retain(|n| now.since(n.last_heard) < keep);
     }

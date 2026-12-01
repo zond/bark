@@ -116,6 +116,9 @@ enum Timer {
     Move,
     /// The wait for the hand-over's ACK runs out (spec "The ACK").
     AckWait,
+    /// A sleepy node not heard for its time leaves the heard table (spec
+    /// "Heard table").
+    HeardExpiry,
     /// An unproven gather of an update is given up (spec "Updates over the
     /// mesh").
     UpdateExpiry,
@@ -123,13 +126,14 @@ enum Timer {
 
 /// The timers in the order `fire` runs them. The burst's end comes first:
 /// it frees the choices and the move, which wait for it.
-const TIMERS: [Timer; 7] = [
+const TIMERS: [Timer; 8] = [
     Timer::BurstEnd,
     Timer::BootEnd,
     Timer::AnchorCheck,
     Timer::AnchorChoice,
     Timer::Move,
     Timer::AckWait,
+    Timer::HeardExpiry,
     Timer::UpdateExpiry,
 ];
 
@@ -713,6 +717,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
             Timer::Move => choice(self.radio.sweep.move_at()),
             Timer::AckWait => self.ack_wait_ends(),
+            Timer::HeardExpiry => self.heard.next_expiry(),
             Timer::UpdateExpiry => self.spread.expires_at(&self.config),
         }
     }
@@ -737,6 +742,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             Timer::Move => self.move_home(now, emit),
             Timer::AckWait => self.ack_wait_over(now, emit),
+            Timer::HeardExpiry => self.heard.expire(now),
             Timer::UpdateExpiry => self.spread.expire(&self.config, now, emit),
         }
     }
@@ -757,10 +763,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     let gps = self.gps_situation();
                     self.gps.fire(&gps, &self.config, now, emit);
                 }
-                Timer::AckWait => {
-                    self.own_alone(now, emit);
-                    self.delivery_timers(now);
-                }
+                Timer::AckWait => self.own_alone(now, emit),
+                Timer::HeardExpiry => self.delivery_checks(now),
                 _ => {}
             }
         }

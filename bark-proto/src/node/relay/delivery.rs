@@ -306,8 +306,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         emit(Action::Trace(Trace::Dropped { msg_id: id, reason }));
     }
 
-    pub(super) fn delivery_timers(&mut self, now: Instant) {
-        self.heard.expire(now);
+    /// What the delivery checks on every event, with no time of its own:
+    /// each neighbour expired goes while a message waits for one, and
+    /// with [`Config::sleepy_listens`](crate::node::Config::sleepy_listens)
+    /// the queue is fed again once its retry is due, whether or not it
+    /// holds a message.
+    pub(super) fn delivery_checks(&mut self, now: Instant) {
         if self.delivery.iter().any(|q| q.waits()) {
             // Its wakeup at a waited-for neighbour's expiry is spent.
             self.neighbours.expire(now);
@@ -336,9 +340,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .filter(|q| q.waits())
             .filter_map(|q| self.neighbours.expiry_of(q.waits_for))
             .min();
-        earlier(
-            earlier(earlier(self.forwarding.feed_at, retry), gone),
-            earlier(self.heard.next_expiry(), held),
-        )
+        earlier(earlier(self.forwarding.feed_at, retry), earlier(gone, held))
     }
 }
