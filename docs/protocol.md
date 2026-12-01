@@ -1543,7 +1543,7 @@ attempts.
 | | |
 |---|---|
 | after each beat the holder hears | the node listens 3.39 s: an attempt the holder may have under way, 238.6 ms (a full frame and the ACK timeout), and one hand-over with all its attempts and retry waits, 3.15 s ([retry wait](#retry-wait); roadmap D50) |
-| after each DATA the node answers | it listens one hand-over more, 3.15 s; the holder sends the next message for it then |
+| after each DATA the node takes | it listens one hand-over more, 3.15 s; the holder sends the next message for it then |
 | end | a hand-over's time with no DATA for it: back to duty-cycled receive |
 | the holder's bucket | once it would keep the next message past the hand-over, the node leaves its window and the rest wait for its next beat ([duty cycle cap](#duty-cycle-cap)) |
 | a delivery unanswered | marks the node out of its window; its messages wait for its next beat |
