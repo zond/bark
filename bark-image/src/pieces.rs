@@ -1107,6 +1107,11 @@ impl Store {
         }
     }
 
+    /// The block being decoded, from its pieces' search to its mark.
+    pub fn decoding(&self) -> Option<u8> {
+        self.decode.as_ref().map(|d| d.block)
+    }
+
     /// How many blocks are decoded and written.
     pub fn decoded(&self) -> u8 {
         self.done.count_ones() as u8

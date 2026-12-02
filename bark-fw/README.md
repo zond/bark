@@ -1687,7 +1687,7 @@ worked out from the bus and the datasheets):
 
 | Where | How long | Why it stays |
 |---|---|---|
-| `sign::verify`, a header's Ed25519 signature: once a boot for the running image, at each image staged | 45.6 ms at boot, measured | one call into the library; once a boot and once an update |
+| `sign::verify`, a header's Ed25519 signature: once a boot for the running image, at the proof of each image gathered once its blocks 0 and 1 are in, a refused one too, and at each image staged | 45.6 ms at boot, measured; 41.7 ms at a proof refused (2026-12-02) | one call into the library; once a boot and twice an image gathered |
 | the phone link's start, its host's key pair | 286 ms, measured, 1.4 s after boot, the radio up | once a boot |
 | the phone link's host while a phone is linked | 1.4 to 1.75 ms a poll, measured | not yet known what |
 | a phone link's slot while a phone is linked | up to 9 ms a poll, measured | not yet known what |
@@ -2016,14 +2016,21 @@ the interrupts' time and the longest of them.
 Once a minute `bench: busy home=<k> tenths=[…] floor_dbm=[…]` gives each
 channel's busy estimate in tenths of a percent and its noise floor (spec
 "Busy estimate"), followed by `bench: longest poll task=<task> us=<n>
-at=<place> polls=<n>` for each task but the radio's, its longest poll
-since the last line less the interrupts in it and how many times it was
-polled since, and `bench: interrupts us=<n>
+at=<place> polls=<n> busy_us=<n>` for each task but the radio's, its
+longest poll since the last line less the interrupts in it, how many
+times it was polled since and those polls' time less the interrupts, and
+`bench: interrupts us=<n>
 longest=<interrupt>:<us>`, the time in interrupts since the last line and
 the longest. The tasks are `update`, `phone` (the phone link's host),
 `link` (its links' slots), `gps`, `screen`, `store`, `mailbox`, `log`,
 `usb`, `mpsl`, `trial`, `led`, `button`, `touch` and `watchdog`. A poll
-under 250 µs holds the radio up by no more than its bound.
+under 250 µs holds the radio up by no more than its bound. Many polls
+with a short mean, `busy_us` over `polls`, are a task woken without end,
+which keeps the processor awake; many with a longer one are work done a
+step a poll, such as a block decoded from none of its data pieces, some
+135 000 steps. The update's task logs `update: block <n> decoding` as a
+block's decode starts, so that the polls up to `block <n> decoded and
+written` can be counted.
 
 `txpower`, `tcxo` and `carrier` run in the node's loop between two of the
 driver's steps; `text`, `payload`, `power` and `scan` reach the core at
