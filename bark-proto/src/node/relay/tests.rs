@@ -46,10 +46,14 @@ fn sizes() {
     assert!(drain <= 16, "{drain}");
     assert!(reading <= 8, "{reading}");
     assert!(ping <= 72, "{ping}");
-    assert!(
-        relay <= tables + 1024 + kept + spread + drain + reading + ping,
-        "{relay}"
+    // Signed: a node smaller than its parts would show as a large margin
+    // rather than wrap.
+    let outside = relay as i64 - (tables + kept + spread + drain + reading + ping) as i64;
+    std::println!(
+        "outside its tables {outside} B of 1024, margin {} B",
+        1024 - outside
     );
+    assert!(outside <= 1024, "{outside}");
     // It fits the board's RAM: 255 KiB for the application
     // (bark-image/src/layout.rs), less the firmware's other static memory,
     // 29 896 B as measured (docs/phone-link-2026-11-05.md, "Does it fit"),
