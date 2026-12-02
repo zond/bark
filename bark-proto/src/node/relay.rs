@@ -103,6 +103,10 @@ const JOBS_UPDATE_FIRST: [Job; 6] = [
 /// A deadline of the node's own, which falls due with no event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Timer {
+    /// A window in which a neighbour's heartbeat is due on the home channel
+    /// opens or closes: how long the radio has been away is noted then,
+    /// before anything else moves it (spec "Heartbeat").
+    SlotEdge,
     /// The burst has run (spec "Heartbeat").
     BurstEnd,
     /// The first rotation ends (spec "Channel at boot").
@@ -116,9 +120,22 @@ enum Timer {
     Move,
     /// The wait for the hand-over's ACK runs out (spec "The ACK").
     AckWait,
+    /// The flush of a relay that leaves is over, and it turns sleepy (spec
+    /// "Sleepy nodes").
+    Role,
+    /// The GPS starts a search or drops one asked for, a search reaches
+    /// its limit, or a relay's GPS's hour on battery passes (spec
+    /// "Position"; node.md "A relay's GPS").
+    Gps,
+    /// A sleepy node's watch for its anchor's heartbeat begins, ends, or
+    /// is dropped (spec "Relay choice").
+    AnchorWatch,
     /// The application's message held here has no live way on left (spec
     /// "Receiving DATA").
     OwnAlone,
+    /// A node that turned sleepy hands on what its delivery queue still
+    /// holds (spec "Sleepy nodes").
+    HandOn,
     /// A sleepy node not heard for its time leaves the heard table (spec
     /// "Heard table").
     HeardExpiry,
@@ -134,16 +151,26 @@ enum Timer {
     UpdateExpiry,
 }
 
-/// The timers in the order `fire` runs them. The burst's end comes first:
-/// it frees the choices and the move, which wait for it.
-const TIMERS: [Timer; 11] = [
+/// The timers in the order `fire` runs them. A slot's edge comes first,
+/// before anything moves the radio. Then the burst's end:
+/// it frees the choices and the move, which wait for it. The ACK's wait
+/// comes before the role, as its end can end the flush; the role before
+/// the GPS, the watch for the anchor and the application's message, which
+/// a turn to sleepy changes; the hand-on after the hand-overs' ends that
+/// make room for it.
+const TIMERS: [Timer; 16] = [
+    Timer::SlotEdge,
     Timer::BurstEnd,
     Timer::BootEnd,
     Timer::AnchorCheck,
     Timer::AnchorChoice,
     Timer::Move,
     Timer::AckWait,
+    Timer::Role,
+    Timer::Gps,
+    Timer::AnchorWatch,
     Timer::OwnAlone,
+    Timer::HandOn,
     Timer::HeardExpiry,
     Timer::WaitedExpiry,
     Timer::DeliveryRetry,
@@ -724,13 +751,18 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn at(&self, t: Timer) -> Option<Instant> {
         let choice = |at: Option<Instant>| at.and_then(|at| self.choice_after(at));
         match t {
+            Timer::SlotEdge => self.next_slot_edge(),
             Timer::BurstEnd => self.burst_ends(),
             Timer::BootEnd => choice(self.boot.ends()),
             Timer::AnchorCheck => choice(self.listen.check_ends()),
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
+            Timer::AnchorWatch => self.anchor_watch_at(),
             Timer::Move => choice(self.radio.sweep.move_at()),
+            Timer::Role => self.flush_over_at(),
+            Timer::Gps => self.gps_at(),
             Timer::AckWait => self.ack_wait_ends(),
             Timer::OwnAlone => self.own_alone_at(),
+            Timer::HandOn => self.hand_on_at(),
             Timer::HeardExpiry => self.heard.next_expiry(),
             Timer::WaitedExpiry => self.waited_expiry(),
             Timer::DeliveryRetry => self.delivery_retry_at(),
@@ -746,6 +778,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// `None`.
     fn run(&mut self, t: Timer, now: Instant, emit: &mut dyn FnMut(Action)) {
         match t {
+            Timer::SlotEdge => self.count_missed_heartbeats(now),
             Timer::BurstEnd => self.burst_over(now, emit),
             Timer::BootEnd => self.finish_boot(now, emit),
             Timer::AnchorCheck => {
@@ -756,9 +789,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::AnchorChoice => {
                 self.reconsider_anchor(now, emit);
             }
+            Timer::AnchorWatch => self.watch_anchor(now, emit),
             Timer::Move => self.move_home(now, emit),
+            Timer::Role => self.turn_sleepy(now, emit),
+            Timer::Gps => self.gps_fire(now, emit),
             Timer::AckWait => self.ack_wait_over(now, emit),
             Timer::OwnAlone => self.own_alone(now, emit),
+            Timer::HandOn => self.hand_on(now, emit),
             Timer::HeardExpiry => self.heard.expire(now),
             Timer::WaitedExpiry => self.neighbours.expire(now),
             Timer::DeliveryRetry => self.delivery_retry(now),
@@ -766,41 +803,32 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// Fire what is due at `now`: each timer due, in the list's order, and
-    /// among them, each in its place, the checks made on every event that
-    /// have no time of their own: what each acts on can come about after
-    /// its place in an event, and then waits for the next event.
+    /// Fire what is due at `now`: each timer due, in the list's order.
     fn fire(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         for t in TIMERS {
             if self.due(t, now) {
                 self.run(t, now, emit);
                 debug_assert!(!self.due(t, now), "{t:?} is due again after it ran");
             }
-            match t {
-                Timer::AnchorChoice => self.watch_anchor(now, emit),
-                Timer::Move => {
-                    self.power_timers(now, emit);
-                    let gps = self.gps_situation();
-                    self.gps.fire(&gps, &self.config, now, emit);
-                }
-                _ => {}
-            }
         }
     }
 
-    /// When the core next needs a wakeup: the earliest timer, deadline of
-    /// another part, or job.
+    /// When the core next needs a wakeup: the earliest timer or job, or
+    /// time of a step that every event takes. Those are not timers, as each
+    /// has its place among the event's steps, which `fire` would not keep.
     fn due_at(&self) -> Option<Instant> {
         let timers = TIMERS.iter().filter_map(|&t| self.at(t));
         let jobs = JOBS.iter().filter_map(|&job| self.ready_at(job));
         [
+            // Where a sleepy node may receive duty-cycled again: decided
+            // last (`sniff`), once the jobs have taken the radio or not.
             self.listen.window_ends(),
-            self.flush_ends(),
-            self.gps.next_wakeup(&self.gps_situation(), &self.config),
-            self.still_wakeup(),
+            // The send queue's feed, in `schedule` after what the event
+            // freed and before the jobs.
             self.feed_wakeup(),
+            // When `accepts_send` changes: nothing runs in the core then,
+            // and the driver asks it again after every event.
             self.own.app_ready_at,
-            self.next_slot_edge(),
         ]
         .into_iter()
         .flatten()
@@ -853,21 +881,30 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         burst || tells
     }
 
-    /// Start `job` if it is ready; none but the reply and the hand-over
-    /// while an ACK is awaited.
+    /// Start `job` if it is ready by `now` ([`Self::ready_at`]), but the
+    /// update.
     fn start_job(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
-        if self.job_held(job) {
-            return false;
-        }
+        let ready = match job {
+            // The update looks for a piece whenever its backoff and the
+            // bucket allow, though none is due: a look that finds none holds
+            // the next off a pace ([`Spread::start`]), and how fast an image
+            // spreads hangs on it.
+            Job::Update => !self.job_held(job) && !self.awaiting_ack(),
+            _ => self.ready_at(job).is_some_and(|t| t <= now),
+        };
+        ready && self.begin(job, now, emit)
+    }
+
+    /// Start `job`, ready: whether it acted, so that the scheduler looks
+    /// again.
+    fn begin(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
         match job {
             Job::Reply => self.start_reply(now, emit),
-            Job::Heartbeat => {
-                !self.awaiting_ack() && self.beacon_due(now) && self.start_heartbeat(now, emit)
-            }
+            Job::Heartbeat => self.start_heartbeat(now, emit),
             Job::HandOver => self.start_handover(now, emit),
-            Job::Sweep => !self.awaiting_ack() && self.sweep_due(now) && self.start_sweep(emit),
-            Job::Update => !self.awaiting_ack() && self.start_update(now, emit),
-            Job::Status => !self.awaiting_ack() && self.start_status(now, emit),
+            Job::Sweep => self.start_sweep(emit),
+            Job::Update => self.start_update(now, emit),
+            Job::Status => self.start_status(now, emit),
         }
     }
 
@@ -991,14 +1028,24 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 payload,
                 tag,
             } => self.originate((dst_pos, dst_id), payload, tag, now, emit),
-            AppCommand::Power { external } => self.power(external, now, emit),
-            AppCommand::ForceRole => self.force(now, emit),
-            AppCommand::Battery { millivolts } => self.battery_read(millivolts, now, emit),
+            AppCommand::Power { external } => {
+                self.power(external, now, emit);
+                self.follow_power(now, emit);
+            }
+            AppCommand::ForceRole => {
+                self.force(now, emit);
+                self.follow_power(now, emit);
+            }
+            AppCommand::Battery { millivolts } => {
+                self.battery_read(millivolts, now, emit);
+                self.follow_power(now, emit);
+            }
             AppCommand::ClearMapPoint => self.clear_map_point(),
             AppCommand::Fix { position } => {
                 self.gps.fixed(self.sleepy());
                 self.fix(position, now, emit);
                 self.gps.after_fix(self.sleepy(), self.far());
+                self.follow_power(now, emit);
             }
             AppCommand::NoFix => self.motion.no_fix(),
             AppCommand::Signal { cn0 } => self.signal(cn0, now),
@@ -1015,6 +1062,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 if self.map_point(position, now) || !self.sleepy() {
                     self.changed();
                 }
+                self.follow_power(now, emit);
             }
         }
     }
@@ -1053,6 +1101,7 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
             let started = now - time_on_air(bytes.len() as u8, MIN_PREAMBLE_SYMBOLS);
             self.radio.received_from(started);
         }
+        // Before the event, as well as at its time (`Timer::SlotEdge`).
         self.count_missed_heartbeats(now);
         match event {
             Event::Wakeup => {}
@@ -1133,6 +1182,16 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
         }
         self.sniff(now, emit);
         self.keep(emit);
+        // Nothing is left due: no timer, no job ready while the radio is
+        // free, no step's time (`docs/core-interface.md`, "Time").
+        debug_assert!(
+            self.due_at().is_none_or(|t| t > now),
+            "left due: timer {:?}, job {:?}",
+            TIMERS.iter().find(|&&t| self.due(t, now)),
+            JOBS.iter()
+                .find(|&&j| self.ready_at(j).is_some_and(|t| t <= now)),
+        );
+        debug_assert!(self.power_followed(), "the power calls for a turn");
     }
 
     fn inbox(&self) -> Option<(MsgId, &[u8])> {

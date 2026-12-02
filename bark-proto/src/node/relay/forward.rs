@@ -1037,6 +1037,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             self.note_untaken(emit);
             return;
         }
+        // The late replies the question gave up.
+        self.note_untaken(emit);
         if let Some(reason) = v.refusal {
             emit(Action::Trace(Trace::Refused { msg_id: id, reason }));
             if self.can_reply(ACK_AIRTIME, now) {
@@ -1447,6 +1449,30 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         emit(Action::Trace(Trace::Queued { msg_id: id, node }));
         self.deliver_now(node, now);
+    }
+
+    /// When a sleepy node next hands on the first message of its delivery
+    /// queue ([`Self::hand_on`]): at once if it is dropped or a hop place
+    /// takes it, else once the bucket fits it and all that is queued
+    /// ([`Self::admit`]); `None` while the regular room is full, until a
+    /// hand-over ends. The record table outnumbers what a node holds, so
+    /// a record always has a place (`tables/records.rs`).
+    pub(super) fn hand_on_at(&self) -> Option<Instant> {
+        if !self.sleepy() || self.booting() {
+            return None;
+        }
+        let q = self.delivery.iter().next()?;
+        if q.returns() || q.hops == MAX_HOPS || self.queue.free_place(q.hops, None).is_some() {
+            return Some(Instant::ZERO);
+        }
+        if self.regular() >= SEND_QUEUE {
+            return None;
+        }
+        let out = self.onward(q.message(), (q.hops, q.wrong));
+        let queued = self.queue.airtime() + REPLY_RESERVE;
+        self.radio
+            .budget()
+            .allowed_at(out.airtime(), queued, Instant::ZERO)
     }
 
     /// A node that turned sleepy holds mail for nobody: its delivery queue
@@ -2264,9 +2290,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Start listen-before-talk for the current hand-over if it is due and
-    /// the budget lets it; else it is deferred (spec "Duty cycle cap").
+    /// the budget lets it; else it is deferred (spec "Duty cycle cap"). The
+    /// job is also ready for the send queue's next look, which `schedule`
+    /// takes before the jobs: then no hand-over is due.
     pub(super) fn start_handover(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
-        if !self.handover().is_some_and(|(h, _)| h.due(now)) {
+        if !self.flight_wake().is_some_and(|t| t <= now) {
             return false;
         }
         let Some(out) = self.readdress(now) else {

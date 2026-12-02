@@ -85,6 +85,33 @@ after `fire`, no timer is due at `now`.
 
 Each step lands alone, with the same simulator output before and after.
 
+Steps 1 to 3 are done (2026-12-02): `fire` runs the timers of the list and nothing
+else, and the table above shows how it was. Two of them changed what a node does,
+by a few milliseconds: a node that turns sleepy begins the watch for its anchor in
+the same event, so its first beat waits for the watch to close (spec "Beats"), and
+a leaving relay turns sleepy in the event that ends its flush. Against `main` on
+the same seeds, 15 runs of seven scenarios were the same to the byte; ratio
+delivered in `dense-power` −0.04 ± 0.03 points (10 seeds), in `district-x64`
+−0.15 ± 0.14 (16), in `district-x64-install` +0.34 ± 0.12 (3); nothing
+unaccounted.
+
+Steps 4 and 5 are done (2026-12-02): a job starts when its `ready_at` says so, and
+one assertion at the end of `handle` states that nothing is left due. The
+simulator's output is the same to the byte as before on every scenario. Three
+things are not as planned above:
+
+- The update job keeps a start condition of its own. It looks for a piece whenever
+  the radio is free, and a look that finds none holds the next piece off a pace, so
+  how fast an image spreads hangs on how often the node is woken. Saying its
+  conditions once changes that speed; it waits for the update's rethink
+  (`docs/good-order-2026-11-29.md`).
+- The sniff's window, the send queue's feed and the time the application may send
+  again stay beside the lists in `due_at`: each has its place among an event's
+  steps, which `fire` would not keep. Only the slot's edge became a timer.
+- With the research switch `sleepy_listens`, a message that entered an empty
+  delivery queue left a wakeup due at once; the assertion found it, and the first
+  retry now comes a retry after the oldest message.
+
 ## 2. States as types, 3. one polite sender, 4. constants once
 
 To be planned here as each is reached (`docs/good-order-2026-11-29.md`, findings 7

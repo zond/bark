@@ -105,8 +105,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         c
     }
 
-    /// End of the first rotation (spec "Channel at boot", "Channel moves").
+    /// End of the first rotation (spec "Channel at boot", "Channel moves"),
+    /// from when its power is followed (`relay/power.rs`).
     pub(super) fn finish_boot(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        self.end_boot(now, emit);
+        self.follow_power(now, emit);
+    }
+
+    fn end_boot(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.stage = Stage::Running;
         self.boot.over();
         emit(Action::App(AppEvent::Boot {

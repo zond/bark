@@ -144,7 +144,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.forwarding.feed_due = false;
         self.forwarding.feed_at = None;
         if self.sleepy() {
-            // What it held waits to be handed on (`relay/power.rs`).
+            // What it held waits to be handed on (`hand_on`).
             return;
         }
         let mut i = 0;
@@ -317,10 +317,19 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// With [`Config::sleepy_listens`](crate::node::Config::sleepy_listens),
-    /// when the queue is next offered to the nodes not heard to listen.
+    /// when the queue is next offered to the nodes not heard to listen: a
+    /// retry after the last, and none sooner than one after its oldest
+    /// message came, which was offered then.
     pub(super) fn delivery_retry_at(&self) -> Option<Instant> {
-        (self.config.sleepy_listens && !self.delivery.is_empty())
-            .then_some(self.forwarding.delivery_retry_at)
+        if !self.config.sleepy_listens {
+            return None;
+        }
+        let oldest = self.delivery.iter().map(|q| q.enqueued).min()?;
+        Some(
+            self.forwarding
+                .delivery_retry_at
+                .max(oldest + self.config.delivery_retry),
+        )
     }
 
     pub(super) fn delivery_retry(&mut self, now: Instant) {
