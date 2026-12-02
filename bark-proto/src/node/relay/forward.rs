@@ -1449,6 +1449,30 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.deliver_now(node, now);
     }
 
+    /// When a sleepy node next hands on the first message of its delivery
+    /// queue ([`Self::hand_on`]): at once if it is dropped or a hop place
+    /// takes it, else once the bucket fits it and all that is queued
+    /// ([`Self::admit`]); `None` while the regular room is full, until a
+    /// hand-over ends. The record table outnumbers what a node holds, so
+    /// a record always has a place (`tables/records.rs`).
+    pub(super) fn hand_on_at(&self) -> Option<Instant> {
+        if !self.sleepy() || self.booting() {
+            return None;
+        }
+        let q = self.delivery.iter().next()?;
+        if q.returns() || q.hops == MAX_HOPS || self.queue.free_place(q.hops, None).is_some() {
+            return Some(Instant::ZERO);
+        }
+        if self.regular() >= SEND_QUEUE {
+            return None;
+        }
+        let out = self.onward(q.message(), (q.hops, q.wrong));
+        let queued = self.queue.airtime() + REPLY_RESERVE;
+        self.radio
+            .budget()
+            .allowed_at(out.airtime(), queued, Instant::ZERO)
+    }
+
     /// A node that turned sleepy holds mail for nobody: its delivery queue
     /// goes into its send queue as forwards from here, but for the returns
     /// it held for sleepy parents that the flush did not deliver, which it

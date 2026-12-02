@@ -23,6 +23,17 @@ pub enum Forced {
     Sleepy,
 }
 
+/// A turn the node's power calls for ([`Node::follow_power`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Turn {
+    /// A sleepy node relays again.
+    Relay,
+    /// A relay leaves, its battery low.
+    Low,
+    /// A relay leaves, carried on battery.
+    Carried,
+}
+
 impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Whether this node is sleepy now.
     pub fn sleepy(&self) -> bool {
@@ -255,54 +266,73 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.battery.millivolts(raw_mv)
     }
 
-    /// When the flush of a relay that leaves ends at the latest, the
-    /// role's only timer.
-    pub(super) fn flush_ends(&self) -> Option<Instant> {
-        let Mode::Relay(Power::Leaving(since)) = self.mode else {
-            return None;
-        };
-        Some(since + self.config.delivery_ttl)
-    }
-
-    /// The role's timers and levels (spec "Sleepy nodes").
-    pub(super) fn power_timers(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+    /// What the node's power, battery and place call for now, if anything
+    /// (spec "Sleepy nodes"): a sleepy node turned so by its battery
+    /// relays again once that is not low and it is not carried; a relay on
+    /// battery leaves when its battery is low, or when it is carried unless
+    /// a person forced it to relay.
+    fn power_calls(&self) -> Option<Turn> {
         if self.stage != Stage::Running {
-            return;
+            return None;
         }
         match self.mode {
             Mode::Sleepy(s) => {
                 let free = self.battery.forced().is_none();
-                if free && s.by_battery && !self.battery.low() && !self.motion.carried() {
-                    self.turn_relay(Power::Battery(now), now, emit);
-                } else if !self.delivery.is_empty() {
-                    // Room came in the send queue, as a hand-over ended.
-                    self.hand_on(now, emit);
-                }
-                return;
+                let relays = free && s.by_battery && !self.battery.low() && !self.motion.carried();
+                relays.then_some(Turn::Relay)
             }
-            Mode::Relay(Power::Leaving(_)) => {}
+            Mode::Relay(Power::Leaving(_)) => None,
             Mode::Relay(power) => {
                 let on_battery = power != Power::External;
-                let leaves = if on_battery && self.battery.low() {
-                    emit(Action::Trace(Trace::BatteryLow));
-                    self.battery.force(None);
-                    true
+                if on_battery && self.battery.low() {
+                    Some(Turn::Low)
                 } else if self.forced() == Some(Forced::Relay) {
-                    false
+                    None
                 } else if on_battery && self.motion.carried() {
-                    emit(Action::Trace(Trace::CarriedOnBattery));
-                    true
+                    Some(Turn::Carried)
                 } else {
-                    false
-                };
-                if leaves {
-                    self.leave(now);
+                    None
                 }
             }
         }
-        if self.leaving() && (self.flushed() || self.flush_ends().is_some_and(|t| now >= t)) {
-            self.turn_sleepy(now, emit);
+    }
+
+    /// Take the turn the node's power calls for. What it reads changes only
+    /// at a report of power or of the battery, the button, a fix, a map
+    /// point and the boot's end, which call this.
+    pub(super) fn follow_power(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        match self.power_calls() {
+            None => {}
+            Some(Turn::Relay) => self.turn_relay(Power::Battery(now), now, emit),
+            Some(Turn::Low) => {
+                emit(Action::Trace(Trace::BatteryLow));
+                self.battery.force(None);
+                self.leave(now);
+            }
+            Some(Turn::Carried) => {
+                emit(Action::Trace(Trace::CarriedOnBattery));
+                self.leave(now);
+            }
         }
+    }
+
+    /// Whether the node's power calls for nothing more now.
+    pub(super) fn power_followed(&self) -> bool {
+        self.power_calls().is_none()
+    }
+
+    /// When the flush of a relay that leaves is over, and it turns sleepy:
+    /// once each message has had its flush, or a delivery TTL after it
+    /// began at the latest.
+    pub(super) fn flush_over_at(&self) -> Option<Instant> {
+        let Mode::Relay(Power::Leaving(since)) = self.mode else {
+            return None;
+        };
+        Some(if self.flushed() {
+            Instant::ZERO
+        } else {
+            since + self.config.delivery_ttl
+        })
     }
 
     /// The flush before the turn to sleepy begins, and the burst ends
@@ -346,7 +376,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Sleepy, holding nothing, with an anchor chosen as at the end of a
     /// first rotation.
-    fn turn_sleepy(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+    pub(super) fn turn_sleepy(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.mode = self.sleepy_by_power();
         self.gps.sleepy();
         self.heard.clear();

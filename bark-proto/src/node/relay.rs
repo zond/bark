@@ -111,21 +111,27 @@ enum Timer {
     AnchorCheck,
     /// The listen after the first anchor ends, to choose again.
     AnchorChoice,
-    /// A sleepy node's watch for its anchor's heartbeat begins, ends, or
-    /// is dropped (spec "Relay choice").
-    AnchorWatch,
     /// The random wait before a move of the home channel ends (spec
     /// "Channel moves").
     Move,
+    /// The wait for the hand-over's ACK runs out (spec "The ACK").
+    AckWait,
+    /// The flush of a relay that leaves is over, and it turns sleepy (spec
+    /// "Sleepy nodes").
+    Role,
     /// The GPS starts a search or drops one asked for, a search reaches
     /// its limit, or a relay's GPS's hour on battery passes (spec
     /// "Position"; node.md "A relay's GPS").
     Gps,
-    /// The wait for the hand-over's ACK runs out (spec "The ACK").
-    AckWait,
+    /// A sleepy node's watch for its anchor's heartbeat begins, ends, or
+    /// is dropped (spec "Relay choice").
+    AnchorWatch,
     /// The application's message held here has no live way on left (spec
     /// "Receiving DATA").
     OwnAlone,
+    /// A node that turned sleepy hands on what its delivery queue still
+    /// holds (spec "Sleepy nodes").
+    HandOn,
     /// A sleepy node not heard for its time leaves the heard table (spec
     /// "Heard table").
     HeardExpiry,
@@ -142,18 +148,23 @@ enum Timer {
 }
 
 /// The timers in the order `fire` runs them. The burst's end comes first:
-/// it frees the choices and the move, which wait for it. The watch for the
-/// anchor follows the role, which can turn the node sleepy with an anchor.
-const TIMERS: [Timer; 13] = [
+/// it frees the choices and the move, which wait for it. The ACK's wait
+/// comes before the role, as its end can end the flush; the role before
+/// the GPS, the watch for the anchor and the application's message, which
+/// a turn to sleepy changes; the hand-on after the hand-overs' ends that
+/// make room for it.
+const TIMERS: [Timer; 15] = [
     Timer::BurstEnd,
     Timer::BootEnd,
     Timer::AnchorCheck,
     Timer::AnchorChoice,
     Timer::Move,
+    Timer::AckWait,
+    Timer::Role,
     Timer::Gps,
     Timer::AnchorWatch,
-    Timer::AckWait,
     Timer::OwnAlone,
+    Timer::HandOn,
     Timer::HeardExpiry,
     Timer::WaitedExpiry,
     Timer::DeliveryRetry,
@@ -740,9 +751,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
             Timer::AnchorWatch => self.anchor_watch_at(),
             Timer::Move => choice(self.radio.sweep.move_at()),
+            Timer::Role => self.flush_over_at(),
             Timer::Gps => self.gps_at(),
             Timer::AckWait => self.ack_wait_ends(),
             Timer::OwnAlone => self.own_alone_at(),
+            Timer::HandOn => self.hand_on_at(),
             Timer::HeardExpiry => self.heard.next_expiry(),
             Timer::WaitedExpiry => self.waited_expiry(),
             Timer::DeliveryRetry => self.delivery_retry_at(),
@@ -770,9 +783,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             Timer::AnchorWatch => self.watch_anchor(now, emit),
             Timer::Move => self.move_home(now, emit),
+            Timer::Role => self.turn_sleepy(now, emit),
             Timer::Gps => self.gps_fire(now, emit),
             Timer::AckWait => self.ack_wait_over(now, emit),
             Timer::OwnAlone => self.own_alone(now, emit),
+            Timer::HandOn => self.hand_on(now, emit),
             Timer::HeardExpiry => self.heard.expire(now),
             Timer::WaitedExpiry => self.neighbours.expire(now),
             Timer::DeliveryRetry => self.delivery_retry(now),
@@ -780,18 +795,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// Fire what is due at `now`: each timer due, in the list's order, and
-    /// among them, each in its place, the checks made on every event that
-    /// have no time of their own: what each acts on can come about after
-    /// its place in an event, and then waits for the next event.
+    /// Fire what is due at `now`: each timer due, in the list's order.
     fn fire(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         for t in TIMERS {
             if self.due(t, now) {
                 self.run(t, now, emit);
                 debug_assert!(!self.due(t, now), "{t:?} is due again after it ran");
-            }
-            if t == Timer::Move {
-                self.power_timers(now, emit);
             }
         }
     }
@@ -805,7 +814,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // Where a sleepy node may begin to receive duty-cycled again
             // (`sniff`).
             self.listen.window_ends(),
-            self.flush_ends(),
             self.feed_wakeup(),
             self.own.app_ready_at,
             self.next_slot_edge(),
@@ -999,14 +1007,24 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 payload,
                 tag,
             } => self.originate((dst_pos, dst_id), payload, tag, now, emit),
-            AppCommand::Power { external } => self.power(external, now, emit),
-            AppCommand::ForceRole => self.force(now, emit),
-            AppCommand::Battery { millivolts } => self.battery_read(millivolts, now, emit),
+            AppCommand::Power { external } => {
+                self.power(external, now, emit);
+                self.follow_power(now, emit);
+            }
+            AppCommand::ForceRole => {
+                self.force(now, emit);
+                self.follow_power(now, emit);
+            }
+            AppCommand::Battery { millivolts } => {
+                self.battery_read(millivolts, now, emit);
+                self.follow_power(now, emit);
+            }
             AppCommand::ClearMapPoint => self.clear_map_point(),
             AppCommand::Fix { position } => {
                 self.gps.fixed(self.sleepy());
                 self.fix(position, now, emit);
                 self.gps.after_fix(self.sleepy(), self.far());
+                self.follow_power(now, emit);
             }
             AppCommand::NoFix => self.motion.no_fix(),
             AppCommand::Signal { cn0 } => self.signal(cn0, now),
@@ -1023,6 +1041,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 if self.map_point(position, now) || !self.sleepy() {
                     self.changed();
                 }
+                self.follow_power(now, emit);
             }
         }
     }
@@ -1142,9 +1161,10 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
         self.sniff(now, emit);
         self.keep(emit);
         // Nothing after its place in `fire` makes these due.
-        for t in [Timer::Gps, Timer::AnchorWatch] {
+        for t in [Timer::Role, Timer::Gps, Timer::AnchorWatch, Timer::HandOn] {
             debug_assert!(!self.due(t, now), "{t:?} is left due");
         }
+        debug_assert!(self.power_followed(), "the power calls for a turn");
     }
 
     fn inbox(&self) -> Option<(MsgId, &[u8])> {
