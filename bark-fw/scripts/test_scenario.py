@@ -54,9 +54,11 @@ class Files(unittest.TestCase):
                     yield c
 
             for c in [x for p in s.passes for x in conditions(p)]:
-                filled = scenario.fill(c["line"], vars, escape=True)
-                self.assertIsNotNone(filled, f"{path.name}: {c['line']}")
-                re.compile(filled)
+                for k in ("line", "from"):
+                    if k in c:
+                        filled = scenario.fill(c[k], vars, escape=True)
+                        self.assertIsNotNone(filled, f"{path.name}: {c[k]}")
+                        re.compile(filled)
             for _, a, board in scenario.timeline(s):
                 if a.command:
                     self.assertIsNotNone(scenario.fill(a.command, vars, escape=False), f"{path.name}: {a.command}")
@@ -239,6 +241,36 @@ class Forged(unittest.TestCase):
         self.assertFalse(ok)
         failed = [r for r in report if r.startswith("FAIL")]
         self.assertEqual([r.split(" (")[0] for r in failed], ["FAIL 4", "FAIL 5"], report)
+
+
+class FromALine(unittest.TestCase):
+    """A window that opens at a line, and values counted, not lines: a
+    move's heartbeats on every channel, as d267-move.toml reads them."""
+
+    def judge(self, texts: list[tuple[float, str]], **c) -> tuple[str, str]:
+        log = scenario.checks.parse([line(1000.0 + t, 5.0 + t, x) for t, x in texts], "A")
+        run = scenario.Run({"A": log}, {"home.ch": "0"}, {"loud": 1000.0}, 999.0, 1100.0)
+        rule = {"board": "A", "line": r"^tx ch=(?P<v>\d+) ", "after": "loud",
+                "from": r"^store home=(?!${home.ch}$)", "within_s": 2.0, "count": 3, "distinct": True, **c}
+        return scenario.judge(rule, run)
+
+    def test_counted_from_the_line(self):
+        texts = [(1.0, "tx ch=1 x"), (2.0, "store home=0"), (10.0, "store home=2"),
+                 (10.1, "tx ch=0 x"), (10.2, "tx ch=1 x"), (10.3, "tx ch=1 x"), (11.0, "tx ch=2 x"), (13.0, "tx ch=3 x")]
+        self.assertEqual(self.judge(texts), ("pass", "A: 3 after 0.1 s"))
+        self.assertEqual(self.judge(texts, count=4), ("fail", r"A: 3 of /^tx ch=(?P<v>\d+) / distinct"))
+        self.assertEqual(self.judge(texts, distinct=False, count=4)[0], "pass")
+
+    def test_no_line_to_open_it(self):
+        kind, what = self.judge([(2.0, "store home=0"), (3.0, "tx ch=1 x")])
+        self.assertEqual((kind, what), ("fail", "A: no /^store home=(?!${home.ch}$)/"))
+
+    def test_mistakes_are_named(self):
+        self.assertIn("distinct needs a line with a group",
+                      bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nline = "x"\ncount = 2\ndistinct = true\n'))
+        self.assertIn("from goes with line",
+                      bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nfrom = "x"\n'
+                          'kept = { before = "(?P<v>x)", after = "(?P<v>y)" }\n'))
 
 
 class Kept(unittest.TestCase):

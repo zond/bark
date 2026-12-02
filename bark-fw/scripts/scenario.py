@@ -59,8 +59,12 @@ without a package (tomllib):
     board = "C"                 # or boards = [...], each must hold
     line = 'message id=${ac.id}'
     after = "ac"                # from that action; else the run's start
+    from = '^store Stored'      # then from the board's first such line,
+                                # which within_s counts from
     within_s = 6.3              # for so long; else to the run's end
     count = 1                   # at least so many lines
+    distinct = false            # count values of the line's (?P<v>...),
+                                # not lines
     absent = false              # no such line instead
     last_boot = false           # in the log's last boot only
     # or: any = [{...}, {...}]  one of these
@@ -175,7 +179,8 @@ def take(d: dict, keys: set[str], what: str) -> None:
 
 # What the runner builds in from the board's own fields.
 RUNNER_SETS = ("BARK_IMAGE_VERSION", "BARK_IGNORE", "BARK_LAT", "BARK_LON", "BARK_BENCH_ONLY")
-CONDITION_KEYS = {"board", "boards", "line", "after", "within_s", "count", "absent", "last_boot", "any", "kept", "why"}
+CONDITION_KEYS = {"board", "boards", "line", "after", "from", "within_s", "count", "distinct", "absent", "last_boot", "any",
+                  "kept", "why"}
 
 
 def check_condition(c: dict, boards: set[str], actions: set[str], what: str) -> None:
@@ -203,7 +208,11 @@ def check_condition(c: dict, boards: set[str], actions: set[str], what: str) -> 
                 raise Bad(f"{what}: kept's {k} needs a group (?P<v>...)")
     if c.get("after") not in (None, *actions):
         raise Bad(f"{what}: after names no action")
-    for k in ("line",):
+    if "from" in c and "kept" in c:
+        raise Bad(f"{what}: from goes with line")
+    if c.get("distinct") and ("(?P<v>" not in c.get("line", "") or c.get("absent")):
+        raise Bad(f"{what}: distinct needs a line with a group (?P<v>...), not absent")
+    for k in ("line", "from"):
         if k in c:
             re.compile(VAR.sub("x", c[k]))
 
@@ -393,21 +402,35 @@ def judge(c: dict, run: Run) -> tuple[str, str]:
         if pattern is None:
             return checks.UNCHECKED, f"{c['line']}: a variable no run gave"
         r = re.compile(pattern)
-        lines = lines_in(log, lo, hi)
+        b_lo, b_hi = lo, hi
+        if "from" in c:
+            begin = fill(c["from"], run.vars, escape=True)
+            if begin is None:
+                return checks.UNCHECKED, f"{c['from']}: a variable no run gave"
+            fr = re.compile(begin)
+            first = next((x for x in lines_in(log, lo, run.end) if fr.search(x.text)), None)
+            if first is None:
+                return checks.FAIL, f"{b}: no /{c['from']}/"
+            if first.host is None:
+                return checks.UNCHECKED, f"{b}: from a line, and a log without the host's clock"
+            b_lo = first.host
+            b_hi = b_lo + c["within_s"] if "within_s" in c else run.end
+        lines = lines_in(log, b_lo, b_hi)
         if c.get("last_boot"):
             last = {id(x) for x in log.boots[-1].lines} if log.boots else set()
             lines = [x for x in lines if id(x) in last]
         found = [x for x in lines if r.search(x.text)]
+        n = len({r.search(x.text).group("v") for x in found}) if c.get("distinct") else len(found)
         if c.get("absent"):
             if found:
                 return checks.FAIL, f"{b} line {found[0].n}: {found[0].text[:100]}"
             seen.append(f"{b}: none")
-        elif len(found) < c.get("count", 1):
-            return checks.FAIL, f"{b}: {len(found)} of /{c['line']}/"
+        elif n < c.get("count", 1):
+            return checks.FAIL, f"{b}: {n} of /{c['line']}/" + (" distinct" if c.get("distinct") else "")
         else:
             first = found[0]
-            when = f" after {first.host - lo:.1f} s" if lo is not None and first.host is not None else ""
-            seen.append(f"{b}: {len(found)}{when}")
+            when = f" after {first.host - b_lo:.1f} s" if b_lo is not None and first.host is not None else ""
+            seen.append(f"{b}: {n}{when}")
     return "pass", ", ".join(seen)
 
 
