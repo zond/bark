@@ -719,7 +719,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// What the node keeps across a reboot now. A carried node keeps the
     /// place and, if sleepy, the home it had when last fixed, and no anchor:
     /// one that boots elsewhere chooses afresh.
-    fn to_keep(&self) -> Stored {
+    fn to_keep(&self, place: Position) -> Stored {
         let (battery_scale, drain) = self.battery.kept();
         let carried = self.motion.carried();
         let kept = self.stored.filter(|_| carried);
@@ -728,7 +728,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 Some(s) if self.sleepy() => s.home,
                 _ => self.home,
             },
-            place: kept.map_or(self.motion.place(), |s| s.place),
+            place: kept.map_or(place, |s| s.place),
             carried,
             map_point: kept.map_or(self.motion.map_point(), |s| s.map_point),
             anchor: self.anchor().filter(|_| !carried),
@@ -748,10 +748,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn keep(&mut self, emit: &mut dyn FnMut(Action)) {
         // A node with no place has none to keep: it boots without one. Its
         // role is not known before the first power report.
-        if !self.motion.placed() || !self.battery.reported() {
+        let Some(place) = self.motion.place() else {
+            return;
+        };
+        if !self.battery.reported() {
             return;
         }
-        let now = self.to_keep();
+        let now = self.to_keep(place);
         if self.stored != Some(now) {
             self.stored = Some(now);
             emit(Action::Store(now));
