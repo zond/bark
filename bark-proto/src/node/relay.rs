@@ -813,16 +813,21 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// When the core next needs a wakeup: the earliest timer, deadline of
-    /// another part, or job.
+    /// When the core next needs a wakeup: the earliest timer or job, or
+    /// time of a step that every event takes. Those are not timers, as each
+    /// has its place among the event's steps, which `fire` would not keep.
     fn due_at(&self) -> Option<Instant> {
         let timers = TIMERS.iter().filter_map(|&t| self.at(t));
         let jobs = JOBS.iter().filter_map(|&job| self.ready_at(job));
         [
-            // Where a sleepy node may begin to receive duty-cycled again
-            // (`sniff`).
+            // Where a sleepy node may receive duty-cycled again: decided
+            // last (`sniff`), once the jobs have taken the radio or not.
             self.listen.window_ends(),
+            // The send queue's feed, in `schedule` after what the event
+            // freed and before the jobs.
             self.feed_wakeup(),
+            // When `accepts_send` changes: nothing runs in the core then,
+            // and the driver asks it again after every event.
             self.own.app_ready_at,
         ]
         .into_iter()
