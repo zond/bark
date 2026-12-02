@@ -1,0 +1,69 @@
+# A relay moves its home channel and tells it on every channel (spec
+# "Channel moves"; roadmap D267, docs/move-told-2026-12-02.md): three
+# relays on one desk; once A's first rotation has ended, A reads its home
+# channel loud, `loud <home> -40` (bark-fw/README.md, "Bench build"), so
+# that its busy estimate sees that channel busy and the others as they
+# are; A moves to another channel and sends a heartbeat on each of the 13
+# channels.
+#
+# Places as A1's, 100 m apart, within the carried radius of the desk's
+# fixes, so that none waits for a fix or turns carried.
+
+about = "a relay whose home reads busy moves, and sends a heartbeat on every channel"
+# The command at 240 s, then at most a minute for the estimate to pass
+# the others by 0.05, 10 minutes of that, a wait of up to 5 minutes, and
+# room: the move within 1 060 s of the command.
+duration_s = 1320.0
+
+[[boards]]
+name = "A"
+place_m = -100.0
+
+[[boards]]
+name = "B"
+place_m = 0.0
+
+[[boards]]
+name = "C"
+place_m = 100.0
+
+# The home A has once its first rotation has ended, 195 s after its boot
+# (spec "Channel at boot"), stored before the flash or chosen then: the
+# channel of its home reading, logged every 13 s.
+[[actions]]
+at_s = 240.0
+board = "A"
+do = "watch"
+name = "home"
+expect = '^bench: home ch=(?P<ch>\d+) '
+expect_s = 30.0
+
+[[actions]]
+at_s = 241.0
+board = "A"
+do = "say"
+command = "loud ${home.ch} -40"
+name = "loud"
+expect = '^bench: loud ch=${home.ch} dbm=-40$'
+
+[[pass]]
+board = "A"
+line = '^store Stored \{ home: Channel\((?!${home.ch}\))\d+\)'
+after = "loud"
+within_s = 1060.0
+why = "A moved off the loud channel"
+
+# A move's 13 heartbeats, 14.4 ms each, go within 247 ms on a clear band,
+# 5.5 s and 1.9 s more for the bucket on a busy one (spec "Channel
+# moves"). Not checked: that they go in turn from the old channel, as the
+# conditions here cannot order lines; nor that no other heartbeat stands
+# among them, as an ordinary one has the same time on air.
+[[pass]]
+board = "A"
+line = '^tx ch=(?P<v>\d+) airtime_us=14400$'
+after = "loud"
+from = '^store Stored \{ home: Channel\((?!${home.ch}\))\d+\)'
+within_s = 7.5
+count = 13
+distinct = true
+why = "after the move, a heartbeat on each of the 13 channels"
