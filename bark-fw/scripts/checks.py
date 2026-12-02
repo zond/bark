@@ -627,7 +627,7 @@ def rate_lines(logs: list[Log], labels: dict[str, str] | None = None) -> list[st
     return out
 
 
-POLLS = re.compile(r"^bench: longest poll task=(\w+) .* polls=(\d+)$")
+POLLS = re.compile(r"^bench: longest poll task=(\w+) .* polls=(\d+)(?: busy_us=(\d+))?$")
 
 # A task's polls in a second, at most: a choice. Each poll follows an
 # event, an interrupt or a timer. The busiest task seen, the USB's while
@@ -636,20 +636,39 @@ POLLS = re.compile(r"^bench: longest poll task=(\w+) .* polls=(\d+)$")
 POLLS_A_SECOND = 1000
 # The line comes once a minute (bark-fw/README.md, "Bench build").
 POLLS_LINE_S = 60
+# A task's mean time a poll, less the interrupts, under which polls past
+# the limit are a task woken without end rather than work done a step a
+# poll, such as a block of an update decoded from none of its data
+# pieces, some 135 000 steps of 16 bytes read or summed. Provisional, from
+# the one figure known: the two tasks that woke each other 76 000 times a
+# second took at most 13 us a poll. It awaits a board's measure of both,
+# a decode's steps and two tasks waking each other.
+POLL_WORK_US = 13
 
 
 def polls(log: Log) -> list[Finding]:
     """A task polled without end, which keeps the processor from
-    sleeping: more polls in a minute's line than events can ask for.
-    Once for each task of a boot, at its first such line."""
+    sleeping: more polls in a minute's line than events can ask for, each
+    too short to be a step of work. A line without the polls' time is
+    judged by their count alone. Once for each task of a boot, at its
+    first such line."""
     out = []
     for boot in log.boots:
         seen = set()
         for x in boot.lines:
             m = POLLS.match(x.text)
-            if m and m.group(1) not in seen and int(m.group(2)) > POLLS_A_SECOND * POLLS_LINE_S:
-                seen.add(m.group(1))
-                out.append(Finding("polls", FAIL, log.name, f"task {m.group(1)} polled {m.group(2)} times in a minute", x.n))
+            if not m or m.group(1) in seen:
+                continue
+            task, count, busy = m.group(1), int(m.group(2)), m.group(3)
+            if count <= POLLS_A_SECOND * POLLS_LINE_S:
+                continue
+            if busy is not None and int(busy) >= POLL_WORK_US * count:
+                continue
+            seen.add(task)
+            what = f"task {task} polled {count} times in a minute"
+            if busy is not None:
+                what += f", {int(busy) / count:.1f} us a poll"
+            out.append(Finding("polls", FAIL, log.name, what, x.n))
     return out
 
 
