@@ -14,7 +14,7 @@ use crate::node::Config;
 use crate::position::Position;
 use crate::radio::FADE_DEPTH_DB;
 use crate::status::ReadingAge;
-use crate::time::{Duration, Instant};
+use crate::time::{earlier, Duration, Instant};
 
 /// How far beyond its mean, in its standard deviations, a rotation's sum of
 /// squared surprises must lie before a resting relay searches: the
@@ -407,6 +407,14 @@ impl Gps {
         }
     }
 
+    /// A relay is on external power: its GPS's hour on battery counts
+    /// afresh from the next time it is not.
+    pub(super) fn plugged(&mut self) {
+        if !self.is_sleepy() {
+            self.watch(|w| w.set(AFTER_POWER_OVER, false));
+        }
+    }
+
     pub(super) fn relay(&mut self) {
         *self = Gps::new(false);
     }
@@ -466,16 +474,12 @@ impl Gps {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) {
-        if !s.sleepy {
-            // Once past, past until external power: the flush of a relay
-            // leaving restarts `unplugged` for its own bound, and its GPS
-            // is not to wake for it at a low battery.
-            let on_battery = s.unplugged.is_some();
-            let ended = Self::after_power_ends(s, config.gps_after_power).is_some_and(|t| now >= t);
-            self.watch(|w| {
-                let past = on_battery && (ended || w.has(AFTER_POWER_OVER));
-                w.set(AFTER_POWER_OVER, past);
-            });
+        // Once past, past until external power ([`Self::plugged`]): the
+        // flush of a relay leaving restarts `unplugged` for its own bound,
+        // and its GPS is not to wake for it at a low battery.
+        if !s.sleepy && Self::after_power_ends(s, config.gps_after_power).is_some_and(|t| now >= t)
+        {
+            self.watch(|w| w.set(AFTER_POWER_OVER, true));
         }
         if at(self.until).is_some_and(|t| now >= t) {
             self.until = 0;
@@ -513,17 +517,25 @@ impl Gps {
         emit(Action::Locate(at(self.until).expect("just set")));
     }
 
-    pub(super) fn next_wakeup(&self, s: &Situation, config: &Config) -> Option<Instant> {
-        let other = if s.sleepy {
-            self.sleepy_at(s, config.delivery_ttl)
+    /// When [`Self::fire`] has something to do: a search due by its time
+    /// or asked for, which starts or is dropped; a search's limit; a
+    /// relay's GPS's hour on battery passing.
+    pub(super) fn due_at(&self, s: &Situation, config: &Config) -> Option<Instant> {
+        let (asked, other) = if s.sleepy {
+            (
+                self.searches_now().due,
+                self.sleepy_at(s, config.delivery_ttl),
+            )
         } else {
-            Self::after_power_ends(s, config.gps_after_power)
-                .filter(|_| !self.watch_now().has(AFTER_POWER_OVER))
+            let w = self.watch_now();
+            (
+                w.has(DUE) || w.has(STILL_DUE),
+                Self::after_power_ends(s, config.gps_after_power)
+                    .filter(|_| !w.has(AFTER_POWER_OVER)),
+            )
         };
-        match (at(self.until), other) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        let asked = asked.then_some(Instant::ZERO);
+        earlier(earlier(asked, at(self.until)), other)
     }
 }
 
@@ -573,8 +585,20 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.still_counted = mark(now);
     }
 
-    /// When a relay that stands still next rests its GPS or searches.
-    pub(super) fn still_wakeup(&self) -> Option<Instant> {
+    /// When the GPS is due ([`Gps::due_at`]), or a relay that stands still
+    /// next rests its GPS or searches: its still time, counted at the
+    /// start of the event, reaches a mark.
+    pub(super) fn gps_at(&self) -> Option<Instant> {
+        let gps = self.gps.due_at(&self.gps_situation(), &self.config);
+        earlier(gps, self.still_at())
+    }
+
+    pub(super) fn gps_fire(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        let s = self.gps_situation();
+        self.gps.fire(&s, &self.config, now, emit);
+    }
+
+    fn still_at(&self) -> Option<Instant> {
         if !self.motion.stands() || self.sleepy() || self.still_counted == 0 {
             return None;
         }

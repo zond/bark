@@ -109,6 +109,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 (false, _) => Mode::Relay(Power::External),
             };
             self.gps.follow(self.sleepy());
+            if !sleepy {
+                self.gps.plugged();
+            }
             if turns {
                 self.boot_burst_sleepy(now);
             } else if was {
@@ -131,7 +134,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             (false, Mode::Sleepy(_)) => self.turn_relay(Power::External, now, emit),
             // Back while it relays on battery, or during the flush: it
             // holds mail again, and what was flushed stays queued.
-            (false, Mode::Relay(_)) => self.mode = Mode::Relay(Power::External),
+            (false, Mode::Relay(_)) => {
+                self.mode = Mode::Relay(Power::External);
+                self.gps.plugged();
+            }
             (true, Mode::Relay(Power::External)) => self.mode = Mode::Relay(Power::Battery(now)),
             (true, _) => {}
         }
@@ -196,7 +202,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     }
                     // Leaving: its leave ends. It keeps what it had not
                     // handed on and relays it on, and its slots.
-                    Mode::Relay(_) => self.mode = Mode::Relay(power),
+                    Mode::Relay(_) => {
+                        self.mode = Mode::Relay(power);
+                        if power == Power::External {
+                            self.gps.plugged();
+                        }
+                    }
                 }
             }
         }

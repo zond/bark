@@ -117,6 +117,10 @@ enum Timer {
     /// The random wait before a move of the home channel ends (spec
     /// "Channel moves").
     Move,
+    /// The GPS starts a search or drops one asked for, a search reaches
+    /// its limit, or a relay's GPS's hour on battery passes (spec
+    /// "Position"; node.md "A relay's GPS").
+    Gps,
     /// The wait for the hand-over's ACK runs out (spec "The ACK").
     AckWait,
     /// The application's message held here has no live way on left (spec
@@ -140,12 +144,13 @@ enum Timer {
 /// The timers in the order `fire` runs them. The burst's end comes first:
 /// it frees the choices and the move, which wait for it. The watch for the
 /// anchor follows the role, which can turn the node sleepy with an anchor.
-const TIMERS: [Timer; 12] = [
+const TIMERS: [Timer; 13] = [
     Timer::BurstEnd,
     Timer::BootEnd,
     Timer::AnchorCheck,
     Timer::AnchorChoice,
     Timer::Move,
+    Timer::Gps,
     Timer::AnchorWatch,
     Timer::AckWait,
     Timer::OwnAlone,
@@ -735,6 +740,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
             Timer::AnchorWatch => self.anchor_watch_at(),
             Timer::Move => choice(self.radio.sweep.move_at()),
+            Timer::Gps => self.gps_at(),
             Timer::AckWait => self.ack_wait_ends(),
             Timer::OwnAlone => self.own_alone_at(),
             Timer::HeardExpiry => self.heard.next_expiry(),
@@ -764,6 +770,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             Timer::AnchorWatch => self.watch_anchor(now, emit),
             Timer::Move => self.move_home(now, emit),
+            Timer::Gps => self.gps_fire(now, emit),
             Timer::AckWait => self.ack_wait_over(now, emit),
             Timer::OwnAlone => self.own_alone(now, emit),
             Timer::HeardExpiry => self.heard.expire(now),
@@ -785,8 +792,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             if t == Timer::Move {
                 self.power_timers(now, emit);
-                let gps = self.gps_situation();
-                self.gps.fire(&gps, &self.config, now, emit);
             }
         }
     }
@@ -801,8 +806,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // (`sniff`).
             self.listen.window_ends(),
             self.flush_ends(),
-            self.gps.next_wakeup(&self.gps_situation(), &self.config),
-            self.still_wakeup(),
             self.feed_wakeup(),
             self.own.app_ready_at,
             self.next_slot_edge(),
@@ -1139,7 +1142,9 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
         self.sniff(now, emit);
         self.keep(emit);
         // Nothing after its place in `fire` makes these due.
-        debug_assert!(!self.due(Timer::AnchorWatch, now), "the watch is left due");
+        for t in [Timer::Gps, Timer::AnchorWatch] {
+            debug_assert!(!self.due(t, now), "{t:?} is left due");
+        }
     }
 
     fn inbox(&self) -> Option<(MsgId, &[u8])> {
