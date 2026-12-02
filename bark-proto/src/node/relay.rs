@@ -876,7 +876,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return false;
         }
         match job {
-            Job::Reply => self.start_reply(now, emit),
+            Job::Reply => self.ready_by(job, now) && self.start_reply(now, emit),
             Job::Heartbeat => {
                 !self.awaiting_ack() && self.beacon_due(now) && self.start_heartbeat(now, emit)
             }
@@ -885,6 +885,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Job::Update => !self.awaiting_ack() && self.start_update(now, emit),
             Job::Status => !self.awaiting_ack() && self.start_status(now, emit),
         }
+    }
+
+    /// Whether `job` is ready by `now` ([`Self::ready_at`]).
+    fn ready_by(&self, job: Job, now: Instant) -> bool {
+        self.ready_at(job).is_some_and(|t| t <= now)
     }
 
     /// When `job` is next ready of its own accord. Jobs that need the radio

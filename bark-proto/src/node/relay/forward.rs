@@ -1037,6 +1037,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             self.note_untaken(emit);
             return;
         }
+        // The late replies the question gave up.
+        self.note_untaken(emit);
         if let Some(reason) = v.refusal {
             emit(Action::Trace(Trace::Refused { msg_id: id, reason }));
             if self.can_reply(ACK_AIRTIME, now) {
