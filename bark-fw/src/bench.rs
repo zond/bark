@@ -11,7 +11,7 @@
 //! two steps ([`serve`]), which sets the transmit power, holds the
 //! oscillator's cold delay at its floor and sends a carrier; and the
 //! radio, wrapped in [`Logged`], which reads a channel at the level
-//! `noise` asks for. `forget` asks the update over the mesh
+//! `loud` asks for. `forget` asks the update over the mesh
 //! (`update::mesh::forget`), as the phone's update asks it to give up the
 //! image gathered.
 
@@ -57,7 +57,7 @@ struct Asked {
     carrier: Option<(Channel, u32)>,
     /// The level every reading of a channel is given as, held from now
     /// on ([`Logged`]).
-    noise: Option<(Channel, i16)>,
+    loud: Option<(Channel, i16)>,
     /// A burst asked for, which the driver passes on as a phone's.
     scan: bool,
 }
@@ -76,7 +76,7 @@ static ASKED: Mutex<ThreadModeRawMutex, RefCell<Asked>> = Mutex::new(RefCell::ne
     tx_dbm: None,
     tcxo_floor: None,
     carrier: None,
-    noise: None,
+    loud: None,
     scan: false,
 }));
 
@@ -199,11 +199,11 @@ fn execute(line: &str) -> Then {
                 log::info!("bench: tcxo floor {} us", floor.as_micros());
             }
             Command::Carrier { channel, seconds } => a.carrier = Some((channel, seconds)),
-            Command::Noise(noise) => {
-                a.noise = noise;
-                match noise {
-                    Some((c, dbm)) => log::info!("bench: noise ch={} dbm={}", c.index(), dbm),
-                    None => log::info!("bench: noise off"),
+            Command::Loud(loud) => {
+                a.loud = loud;
+                match loud {
+                    Some((c, dbm)) => log::info!("bench: loud ch={} dbm={}", c.index(), dbm),
+                    None => log::info!("bench: loud off"),
                 }
             }
             Command::Flip => {
@@ -235,18 +235,18 @@ fn execute(line: &str) -> Then {
 /// What the 10 s line does not carry: the reset that started this boot,
 /// and what the bench told the node.
 fn status() {
-    let (power, floor, noise) = ASKED.lock(|a| {
+    let (power, floor, loud) = ASKED.lock(|a| {
         let a = a.borrow();
-        (a.power, a.tcxo_floor, a.noise)
+        (a.power, a.tcxo_floor, a.loud)
     });
     let tx_dbm = TX_DBM.lock(Cell::get);
     log::info!(
-        "bench: status reset={} power={:?} tx_dbm={:?} tcxo_floor_us={:?} noise={:?} stack_used={} of {}",
+        "bench: status reset={} power={:?} tx_dbm={:?} tcxo_floor_us={:?} loud={:?} stack_used={} of {}",
         crate::fault::cause(),
         power,
         tx_dbm,
         floor.map(|f| f.as_micros()),
-        noise.map(|(c, dbm)| (c.index(), dbm)),
+        loud.map(|(c, dbm)| (c.index(), dbm)),
         crate::stack::used(),
         crate::stack::size()
     );
@@ -526,7 +526,7 @@ type NoReading = (LbtTiming, Beside);
 /// oscillator started for it. Each reading the core is given is logged,
 /// and one of the home channel beside a read of the receiver as it runs,
 /// which can read a fixed level once it has run a while (roadmap D225).
-/// Under `noise`, every reading of its channel, the busy sweep's and the
+/// Under `loud`, every reading of its channel, the busy sweep's and the
 /// home channel's alike, is the level asked for: the chip's frequency
 /// says which channel a reading is of, as the driver reads only while
 /// listening. Listen-before-talk reads as measured.
@@ -658,8 +658,8 @@ impl<'a> bark_driver::Radio for Logged<Radio<'a>> {
 
     async fn rssi(&mut self) -> Result<i16, Self::Error> {
         let dbm = self.radio.rssi().await?;
-        let noise = ASKED.lock(|a| a.borrow().noise);
-        Ok(match noise {
+        let loud = ASKED.lock(|a| a.borrow().loud);
+        Ok(match loud {
             Some((c, level)) if self.radio.held().freq == Some(c) => level,
             _ => dbm,
         })
@@ -688,7 +688,7 @@ impl<'a> bark_driver::Radio for Logged<Radio<'a>> {
             return;
         };
         // The receiver keeps listening: the read is a register's, as
-        // measured, under `noise` too.
+        // measured, under `loud` too.
         let running = match self.radio.rssi().await {
             Ok(dbm) => dbm,
             Err(e) => {
