@@ -116,9 +116,19 @@ enum Timer {
     Move,
     /// The wait for the hand-over's ACK runs out (spec "The ACK").
     AckWait,
+    /// The application's message held here has no live way on left (spec
+    /// "Receiving DATA").
+    OwnAlone,
     /// A sleepy node not heard for its time leaves the heard table (spec
     /// "Heard table").
     HeardExpiry,
+    /// A neighbour a message in the delivery queue waits for expires: its
+    /// entry goes, and the message waits for it no longer (spec "Delivery
+    /// queue").
+    WaitedExpiry,
+    /// With [`Config::sleepy_listens`], the delivery queue is offered again
+    /// to the nodes not heard to listen.
+    DeliveryRetry,
     /// An unproven gather of an update is given up (spec "Updates over the
     /// mesh").
     UpdateExpiry,
@@ -126,14 +136,17 @@ enum Timer {
 
 /// The timers in the order `fire` runs them. The burst's end comes first:
 /// it frees the choices and the move, which wait for it.
-const TIMERS: [Timer; 8] = [
+const TIMERS: [Timer; 11] = [
     Timer::BurstEnd,
     Timer::BootEnd,
     Timer::AnchorCheck,
     Timer::AnchorChoice,
     Timer::Move,
     Timer::AckWait,
+    Timer::OwnAlone,
     Timer::HeardExpiry,
+    Timer::WaitedExpiry,
+    Timer::DeliveryRetry,
     Timer::UpdateExpiry,
 ];
 
@@ -717,7 +730,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
             Timer::Move => choice(self.radio.sweep.move_at()),
             Timer::AckWait => self.ack_wait_ends(),
+            Timer::OwnAlone => self.own_alone_at(),
             Timer::HeardExpiry => self.heard.next_expiry(),
+            Timer::WaitedExpiry => self.waited_expiry(),
+            Timer::DeliveryRetry => self.delivery_retry_at(),
             Timer::UpdateExpiry => self.spread.expires_at(&self.config),
         }
     }
@@ -742,7 +758,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             Timer::Move => self.move_home(now, emit),
             Timer::AckWait => self.ack_wait_over(now, emit),
+            Timer::OwnAlone => self.own_alone(now, emit),
             Timer::HeardExpiry => self.heard.expire(now),
+            Timer::WaitedExpiry => self.neighbours.expire(now),
+            Timer::DeliveryRetry => self.delivery_retry(now),
             Timer::UpdateExpiry => self.spread.expire(&self.config, now, emit),
         }
     }
@@ -764,8 +783,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     let gps = self.gps_situation();
                     self.gps.fire(&gps, &self.config, now, emit);
                 }
-                Timer::AckWait => self.own_alone(now, emit),
-                Timer::HeardExpiry => self.delivery_checks(now),
                 _ => {}
             }
         }
@@ -781,7 +798,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             self.flush_ends(),
             self.gps.next_wakeup(&self.gps_situation(), &self.config),
             self.still_wakeup(),
-            self.delivery_wakeup(),
+            self.feed_wakeup(),
             self.own.app_ready_at,
             self.next_slot_edge(),
         ]
@@ -1109,15 +1126,8 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
             self.radio.went(now);
         }
         self.note_alone(now);
-        // Its readiness changes, or its message goes back, at the first.
-        self.own.app_ready_at = [
-            self.send_ready_at(now),
-            self.own_alone_at(now),
-            self.ready_ends_at(now),
-        ]
-        .into_iter()
-        .flatten()
-        .min();
+        // Its readiness changes at the first.
+        self.own.app_ready_at = earlier(self.send_ready_at(now), self.ready_ends_at(now));
         if woke.get() {
             self.listen.radio_used();
         }

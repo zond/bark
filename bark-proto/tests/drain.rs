@@ -7,6 +7,7 @@
 mod common;
 
 use bark_proto::tables::delivery::DELIVERY_QUEUE;
+use bark_proto::tables::neighbours::NeighbourParams;
 use bark_proto::{
     AppCommand, AppEvent, Config, DropReason, HeldAt, Instant, MsgId, NodeId, Position, Relay,
     Trace,
@@ -367,6 +368,38 @@ fn a_message_for_a_draining_node_waits_at_its_neighbour_until_it_is_back() {
         assert!(!at_cap(&h, id));
         assert!(!waits(&h, m, id, lid));
     }
+}
+
+/// A message that waits for a node that leaves the air for good waits no
+/// longer once the node's entry expires: it goes on at that moment, with
+/// no other event to wake its holder (spec "Delivery queue").
+#[test]
+fn a_message_waits_no_longer_once_its_node_expires() {
+    let (mut h, id, [_, n, _, l]) = for_a_draining_node(false);
+    let lid = h.nodes[l].core.id();
+    h.kill(l);
+    let last_heard = |h: &Harness<Relay>| {
+        h.nodes[n]
+            .core
+            .neighbours()
+            .find(|x| x.id == lid)
+            .map(|x| x.last_heard)
+    };
+    let heard = last_heard(&h).expect("L in N's table");
+    let expiry = heard + NeighbourParams::from_config(&Config::default()).expire_after;
+    let released = |h: &Harness<Relay>| {
+        h.nodes[n]
+            .traces
+            .iter()
+            .find(|(_, t)| *t == Trace::Released { msg_id: id })
+            .map(|(at, _)| *at)
+    };
+    assert!(
+        h.run_until(expiry + secs(1), |h| released(h).is_some()),
+        "not released"
+    );
+    assert_eq!(released(&h), Some(expiry), "released at L's expiry");
+    assert_eq!(last_heard(&h), None, "L's entry gone");
 }
 
 /// A message that waits for a node still leaving past the delivery TTL
