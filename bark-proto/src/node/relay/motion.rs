@@ -5,14 +5,13 @@
 //! has until a fix lies beyond the carried radius of it: a still board's
 //! fixes wander that far, and each new place changes its address.
 
-use super::gps::mark;
 use super::Node;
 use crate::event::{Action, Trace};
 use crate::geo::LocalPlane;
 use crate::gps::SEARCH_LIMIT;
 use crate::node::{CARRY_AFTER, CARRY_RADIUS_M};
 use crate::position::Position;
-use crate::time::{Duration, Instant};
+use crate::time::{Duration, Instant, Mark};
 use crate::Config;
 
 /// Whether a node is fixed or carried, and the fixes that decide it.
@@ -28,8 +27,8 @@ pub(super) struct Motion {
     /// was cleared.
     first_fix: bool,
     /// Plugged in: until when its next accepted fix, if far, is its place,
-    /// in whole seconds as the GPS keeps its times; 0 for never.
-    plugged: u32,
+    /// in whole seconds as the GPS keeps its times.
+    plugged: Option<Mark>,
     /// Fixed: since when its fixes have been far, moved on by the time the
     /// GPS gave no fix.
     far_since: Option<Instant>,
@@ -69,7 +68,7 @@ impl Motion {
             map_point: false,
             placed: true,
             first_fix: false,
-            plugged: 0,
+            plugged: None,
             far_since: None,
             far_last: Instant::ZERO,
             far_lost: false,
@@ -104,7 +103,7 @@ impl Motion {
             map_point: false,
             placed: true,
             first_fix: false,
-            plugged: 0,
+            plugged: None,
             far_since: None,
             far_last: Instant::ZERO,
             far_lost: false,
@@ -195,8 +194,8 @@ impl Motion {
             // Only the first fix after a plug-in, far, is the place: a later
             // one is of a node that does not see the sky, as likely a stray
             // as a move.
-            let plugged = core::mem::take(&mut self.plugged);
-            if far && mark(now) <= plugged {
+            let plugged = self.plugged.take();
+            if far && plugged.is_some_and(|p| Mark::of(now) <= p) {
                 return Fixed::Place;
             }
         }
@@ -277,9 +276,9 @@ impl Motion {
                 placed: self.placed,
                 first_fix: self.first_fix,
                 plugged: if self.map_point {
-                    0
+                    None
                 } else {
-                    mark(now + SEARCH_LIMIT)
+                    Some(Mark::of(now + SEARCH_LIMIT))
                 },
                 ..Motion::fixed(at)
             };

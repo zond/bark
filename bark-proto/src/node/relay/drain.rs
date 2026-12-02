@@ -9,7 +9,7 @@ use crate::radio::Channel;
 use crate::tables::delivery::{Pushed, Queued};
 use crate::tables::records::Record;
 use crate::tables::send_queue::{Message, SEND_QUEUE};
-use crate::time::{Duration, Instant};
+use crate::time::{Duration, Instant, Mark};
 use crate::wire::MAX_PAYLOAD;
 
 /// A message the node holds, as a driver keeps it across a reboot: what
@@ -72,17 +72,16 @@ impl Held<'_> {
 impl<const H: usize, const Q: usize> Node<H, Q> {
     /// `AppCommand::Drain`: take no message from now, or take them again.
     pub(super) fn drain(&mut self, on: bool, now: Instant) {
-        let s = &mut self.forwarding.drain_from_s;
-        *s = match on {
-            // Rounded up, so that the bound is never shorter.
-            true => (*s).min(now.as_micros().div_ceil(1_000_000) as u32),
-            false => u32::MAX,
+        let from = &mut self.forwarding.drain_from;
+        *from = match on {
+            true => Some(from.map_or(Mark::of(now), |f| f.min(Mark::of(now)))),
+            false => None,
         };
     }
 
     /// Whether it drains for a reboot: it takes no message.
     pub fn draining(&self) -> bool {
-        self.forwarding.drain_from_s != u32::MAX
+        self.forwarding.drain_from.is_some()
     }
 
     /// Whether it is about to leave the air, for a reboot or to turn sleepy
@@ -96,10 +95,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// drained for the delivery TTL, by when every queued message has
     /// waited that long for its node (spec "Delivery queue", "Send queue").
     pub fn drained(&self, now: Instant) -> bool {
-        if !self.draining() {
+        let Some(from) = self.forwarding.drain_from else {
             return false;
-        }
-        let since = Instant::from_micros(u64::from(self.forwarding.drain_from_s) * 1_000_000);
+        };
+        let since = from.at();
         // A return held for a sleepy parent is lost to the reboot whether
         // or not it waits (`held_returns`).
         let returns = |o: &crate::tables::send_queue::Outgoing| {

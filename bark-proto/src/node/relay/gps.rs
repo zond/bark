@@ -14,7 +14,7 @@ use crate::node::Config;
 use crate::position::Position;
 use crate::radio::FADE_DEPTH_DB;
 use crate::status::ReadingAge;
-use crate::time::{earlier, Duration, Instant};
+use crate::time::{earlier, Duration, Instant, Mark};
 
 /// How far beyond its mean, in its standard deviations, a rotation's sum of
 /// squared surprises must lie before a resting relay searches: the
@@ -71,11 +71,11 @@ fn chi_square_point(k: u8) -> f32 {
 }
 
 /// A node's GPS: the search under way, and what its role keeps. Times are
-/// whole seconds from the clock's zero, 0 for none, so that the node
-/// stays within the size `docs/core-interface.md`, "Memory", gives it.
+/// whole seconds, so that the node stays within the size
+/// `docs/core-interface.md`, "Memory", gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Gps {
-    until: u32,
+    until: Option<Mark>,
     /// A node is sleepy or a relay at a time, so the two share the room;
     /// each starts afresh when the node takes its role.
     role: Role,
@@ -86,12 +86,12 @@ pub(super) struct Gps {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
     Sleepy {
-        failed_at: u32,
-        tried_at: u32,
+        failed_at: Option<Mark>,
+        tried_at: Option<Mark>,
         due: bool,
     },
     Relay {
-        since: u32,
+        since: Option<Mark>,
         sum_milli: u32,
         surprises: u8,
         flags: u8,
@@ -123,15 +123,15 @@ impl From<Watch> for Role {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Searches {
     /// When its last search found nothing, until a fix comes.
-    failed_at: u32,
-    tried_at: u32,
+    failed_at: Option<Mark>,
+    tried_at: Option<Mark>,
     due: bool,
 }
 
 /// A relay's watch on its radio, and what keeps its GPS running.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Watch {
-    since: u32,
+    since: Option<Mark>,
     /// The sum of the rotation's squared surprises over
     /// [`SURPRISE_VAR_DB2`], in thousandths.
     sum_milli: u32,
@@ -178,7 +178,7 @@ impl Gps {
     /// A GPS with nothing kept, for a node of the role `sleepy` says.
     pub(super) const fn new(sleepy: bool) -> Gps {
         Gps {
-            until: 0,
+            until: None,
             role: Self::fresh(sleepy),
         }
     }
@@ -186,12 +186,12 @@ impl Gps {
     const fn fresh(sleepy: bool) -> Role {
         match sleepy {
             true => Role::Sleepy {
-                failed_at: 0,
-                tried_at: 0,
+                failed_at: None,
+                tried_at: None,
                 due: false,
             },
             false => Role::Relay {
-                since: 0,
+                since: None,
                 sum_milli: 0,
                 surprises: 0,
                 flags: 0,
@@ -263,25 +263,16 @@ impl Gps {
     }
 }
 
-/// `t` in whole seconds, rounded up, and at least 1, as 0 means none.
-pub(super) fn mark(t: Instant) -> u32 {
-    (t.as_micros().div_ceil(1_000_000) as u32).max(1)
-}
-
-fn at(m: u32) -> Option<Instant> {
-    (m > 0).then(|| Instant::ZERO + Duration::from_secs(m as u64))
-}
-
-/// The GPS receiver's latest reading: its mean C/N0, and when it came, a
-/// mark; 0 before the first since the node started.
+/// The GPS receiver's latest reading: its mean C/N0, and when it came;
+/// none before the first since the node started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Reading {
     cn0: u8,
-    at: u32,
+    at: Option<Mark>,
 }
 
 impl Reading {
-    pub(super) const NONE: Reading = Reading { cn0: 0, at: 0 };
+    pub(super) const NONE: Reading = Reading { cn0: 0, at: None };
 }
 
 /// What the GPS's rules read of the rest of the node.
@@ -336,10 +327,10 @@ impl Gps {
         let watches = self.watches(s);
         self.watch(|w| {
             if !watches {
-                w.since = 0;
+                w.since = None;
                 return;
             }
-            if at(w.since).is_some_and(|t| now >= t + rotation) {
+            if w.since.is_some_and(|t| now >= t.at() + rotation) {
                 let moved =
                     w.surprises > 0 && w.sum_milli as f32 / 1000.0 > chi_square_point(w.surprises);
                 if moved {
@@ -350,11 +341,11 @@ impl Gps {
                     sum_milli: w.sum_milli,
                     moved,
                 }));
-                w.since = 0;
+                w.since = None;
             }
-            if w.since == 0 {
+            if w.since.is_none() {
                 *w = Watch {
-                    since: mark(now),
+                    since: Some(Mark::of(now)),
                     sum_milli: 0,
                     surprises: 0,
                     ..*w
@@ -387,16 +378,15 @@ impl Gps {
             return;
         }
         self.searches(|s| s.due = false);
-        if self.until > 0 {
-            self.until = 0;
+        if self.until.take().is_some() {
             emit(Action::Locate(now));
         }
     }
 
     pub(super) fn fixed(&mut self, sleepy: bool) {
-        self.until = 0;
+        self.until = None;
         if sleepy {
-            self.searches(|s| s.failed_at = 0);
+            self.searches(|s| s.failed_at = None);
         }
     }
 
@@ -435,7 +425,9 @@ impl Gps {
     }
 
     fn allowed_at(&self) -> Instant {
-        at(self.searches_now().failed_at).map_or(Instant::ZERO, |t| t + BACKOFF)
+        self.searches_now()
+            .failed_at
+            .map_or(Instant::ZERO, |t| t.at() + BACKOFF)
     }
 
     /// Whether a sleepy node searches while it has an anchor: only one
@@ -451,7 +443,7 @@ impl Gps {
     /// (spec "Position", the map point), as a time due that starts nothing
     /// stays due. None for a relay, whose GPS has other rules.
     fn sleepy_at(&self, s: &Situation, delivery_ttl: Duration) -> Option<Instant> {
-        if !s.sleepy || self.until > 0 || s.map_point {
+        if !s.sleepy || self.until.is_some() || s.map_point {
             return None;
         }
         if Self::searches_anchored(s.placed) {
@@ -461,7 +453,7 @@ impl Gps {
             return None;
         }
         let tried = self.searches_now().tried_at;
-        let next = at(tried).map_or(Instant::ZERO, |t| t + delivery_ttl);
+        let next = tried.map_or(Instant::ZERO, |t| t.at() + delivery_ttl);
         Some(next.max(self.allowed_at()))
     }
 
@@ -481,10 +473,10 @@ impl Gps {
         {
             self.watch(|w| w.set(AFTER_POWER_OVER, true));
         }
-        if at(self.until).is_some_and(|t| now >= t) {
-            self.until = 0;
+        if self.until.is_some_and(|t| now >= t.at()) {
+            self.until = None;
             if s.sleepy {
-                self.searches(|s| s.failed_at = mark(now));
+                self.searches(|s| s.failed_at = Some(Mark::of(now)));
             }
         }
         if self
@@ -507,14 +499,15 @@ impl Gps {
             let due = self.watch(|w| w.take(DUE) | (w.take(STILL_DUE) && !past));
             due && rests
         };
-        if !due || self.until > 0 {
+        if !due || self.until.is_some() {
             return;
         }
-        self.until = mark(now + SEARCH_LIMIT);
+        let until = Mark::of(now + SEARCH_LIMIT);
+        self.until = Some(until);
         if s.sleepy {
-            self.searches(|s| s.tried_at = mark(now));
+            self.searches(|s| s.tried_at = Some(Mark::of(now)));
         }
-        emit(Action::Locate(at(self.until).expect("just set")));
+        emit(Action::Locate(until.at()));
     }
 
     /// When [`Self::fire`] has something to do: a search due by its time
@@ -535,7 +528,7 @@ impl Gps {
             )
         };
         let asked = asked.then_some(Instant::ZERO);
-        earlier(earlier(asked, at(self.until)), other)
+        earlier(earlier(asked, self.until.map(Mark::at)), other)
     }
 }
 
@@ -560,11 +553,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// event and at its end, so that each stretch is counted by what the
     /// node was through it.
     pub(super) fn count_still(&mut self, now: Instant) {
-        let t = mark(now);
+        let t = Mark::of(now);
         if !self.motion.stands() {
             self.still_min = 0;
-        } else if !self.sleepy() && self.still_counted > 0 {
-            let mins = (t - self.still_counted) / 60;
+        } else if let Some(counted) = self.still_counted.filter(|_| !self.sleepy()) {
+            let mins = (t.secs() - counted.secs()) / 60;
             let was = u32::from(self.still_min);
             let is = was + mins;
             if is > REST_MIN && is >= still_mark(was.max(REST_MIN)) {
@@ -572,17 +565,17 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             self.still_min = fold(is);
             // The part of a minute left counts on.
-            self.still_counted += mins * 60;
+            self.still_counted = Some(counted.after(mins * 60));
             return;
         }
-        self.still_counted = t;
+        self.still_counted = Some(t);
     }
 
     /// The node took a new place at `now`: it has stood still there for
     /// no time.
     pub(super) fn still_from(&mut self, now: Instant) {
         self.still_min = 0;
-        self.still_counted = mark(now);
+        self.still_counted = Some(Mark::of(now));
     }
 
     /// When the GPS is due ([`Gps::due_at`]), or a relay that stands still
@@ -599,11 +592,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     fn still_at(&self) -> Option<Instant> {
-        if !self.motion.stands() || self.sleepy() || self.still_counted == 0 {
+        let counted = self.still_counted?;
+        if !self.motion.stands() || self.sleepy() {
             return None;
         }
         let m = u32::from(self.still_min);
-        at(self.still_counted + (still_mark(m) - m) * 60)
+        Some(counted.after((still_mark(m) - m) * 60).at())
     }
 
     /// Whether a relay's GPS rests as it has been on battery past its hour.
@@ -621,7 +615,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// The receiver's reading at `now`: the mean C/N0 of the satellites
     /// it used, kept or dropped, 0 for none (spec "Neighbour status").
     pub(super) fn signal(&mut self, cn0: u8, now: Instant) {
-        self.gps_reading = Reading { cn0, at: mark(now) };
+        self.gps_reading = Reading {
+            cn0,
+            at: Some(Mark::of(now)),
+        };
     }
 
     /// The latest reading's mean C/N0, and how long ago it was at `now`,
@@ -629,10 +626,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub(super) fn gps_reading(&self, now: Instant) -> (u8, ReadingAge) {
         let Reading { cn0, at } = self.gps_reading;
         match at {
-            0 => (0, ReadingAge::NONE),
-            at => (
+            None => (0, ReadingAge::NONE),
+            Some(at) => (
                 cn0,
-                ReadingAge::from_minutes(mark(now).saturating_sub(at) / 60),
+                ReadingAge::from_minutes(Mark::of(now).secs().saturating_sub(at.secs()) / 60),
             ),
         }
     }

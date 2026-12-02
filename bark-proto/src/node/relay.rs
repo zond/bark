@@ -62,7 +62,7 @@ use crate::tables::heard::{Heard, HEARD};
 use crate::tables::neighbours::{Neighbour, NeighbourParams, Neighbours};
 use crate::tables::records::Records;
 use crate::tables::send_queue::{Kind, SendQueue, State};
-use crate::time::{earlier, Duration, Instant};
+use crate::time::{earlier, Duration, Instant, Mark};
 use crate::wire::Packet;
 use motion::Motion;
 
@@ -325,7 +325,7 @@ pub struct Node<const H: usize, const Q: usize> {
     /// The minutes this relay has stood still, up to `still_counted`, a
     /// whole second as the GPS keeps its times (`relay/gps.rs`).
     still_min: u16,
-    still_counted: u32,
+    still_counted: Option<Mark>,
     mode: Mode,
     battery: Battery,
     config: Config,
@@ -384,7 +384,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             home: channel,
             stage: Stage::Off,
             still_min: 0,
-            still_counted: 0,
+            still_counted: None,
             mode: Self::mode_at_boot(),
             battery: Battery::UNSET,
             radio: Radio::new(&config, channel, channel),
@@ -476,7 +476,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .stored
             .filter(|s| !s.carried)
             .map_or(0, |s| u16::from(s.still_hours) * 60);
-        *still_counted = 0;
+        *still_counted = None;
         *mode = Self::mode_at_boot();
         *battery = Battery::at_boot(config.stored, Self::low_at_boot(&config));
         *gps_reading = gps::Reading::NONE;

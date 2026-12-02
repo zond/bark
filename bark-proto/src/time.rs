@@ -4,6 +4,7 @@
 //! clock and nothing depends on two clocks agreeing. One integer unit
 //! everywhere, so that a millisecond can never be added to a tick.
 
+use core::num::NonZeroU32;
 use core::ops::{Add, AddAssign, Sub};
 
 /// A point on the local monotonic clock, in microseconds since an arbitrary
@@ -45,6 +46,35 @@ pub fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, None) => a,
         (None, b) => b,
+    }
+}
+
+/// A time in whole seconds from the clock's zero, never 0, so that an
+/// `Option<Mark>` takes 4 bytes: for times the node keeps where a second
+/// suffices and room is short (`docs/core-interface.md`, "Memory").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Mark(NonZeroU32);
+
+impl Mark {
+    /// `t` rounded up to the second, so that a bound from it is never
+    /// shorter, and at least the first.
+    pub(crate) fn of(t: Instant) -> Mark {
+        let s = t.0.div_ceil(1_000_000) as u32;
+        Mark(NonZeroU32::new(s).unwrap_or(NonZeroU32::MIN))
+    }
+
+    pub(crate) fn at(self) -> Instant {
+        Instant(u64::from(self.0.get()) * 1_000_000)
+    }
+
+    /// Whole seconds from the clock's zero.
+    pub(crate) fn secs(self) -> u32 {
+        self.0.get()
+    }
+
+    /// `secs` seconds later.
+    pub(crate) fn after(self, secs: u32) -> Mark {
+        Mark(self.0.saturating_add(secs))
     }
 }
 
