@@ -6,7 +6,7 @@
 //! `relay/battery.rs`'s. A [`SleepyNode`](super::SleepyNode) has no room
 //! for the mail a relay holds, and stays sleepy whatever its power.
 
-use super::{Config, Mode, Node, Power, Sleep, Stage};
+use super::{gps, Config, Mode, Node, Power, Sleep, Stage};
 use crate::drain::Running;
 use crate::event::{Action, AppEvent, Trace};
 use crate::store::Role;
@@ -48,15 +48,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Whether this relay on battery is to turn sleepy: it holds no mail,
     /// and flushes what it holds first.
     pub fn leaving(&self) -> bool {
-        matches!(self.mode, Mode::Relay(Power::Leaving(_)))
+        matches!(self.mode, Mode::Relay(Power::Leaving(_), _))
     }
 
     /// Since when a relay has been on battery; once it is leaving, since
     /// when it has been leaving.
     pub(super) fn unplugged(&self) -> Option<Instant> {
         match self.mode {
-            Mode::Relay(Power::Battery(t) | Power::Leaving(t)) => Some(t),
-            Mode::Relay(Power::External) | Mode::Sleepy(_) => None,
+            Mode::Relay(Power::Battery(t) | Power::Leaving(t), _) => Some(t),
+            Mode::Relay(Power::External, _) | Mode::Sleepy(_) => None,
         }
     }
 
@@ -106,6 +106,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         ends
     }
 
+    /// A relay on `power`, its GPS's watch kept if it was one.
+    fn relay_on(&mut self, power: Power) {
+        self.mode = match self.mode {
+            Mode::Relay(_, watch) => Mode::Relay(power, watch),
+            Mode::Sleepy(_) => Mode::Relay(power, gps::Watch::NONE),
+        };
+    }
+
     pub(super) fn power(&mut self, external: bool, now: Instant, emit: &mut dyn FnMut(Action)) {
         let sleepy = !external || !Self::can_relay();
         self.battery.power(external, now);
@@ -124,15 +132,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             let was = self.sleepy();
             // Nobody depends on a node that boots, so its mode follows
             // each report.
-            self.mode = match (turns, was) {
-                (true, true) => self.mode,
-                (true, false) => self.sleepy_by_power(),
-                (false, _) if sleepy => Mode::Relay(Power::Battery(now)),
-                (false, _) => Mode::Relay(Power::External),
-            };
-            self.gps.follow(self.sleepy());
+            match (turns, was) {
+                (true, true) => {}
+                (true, false) => self.mode = self.sleepy_by_power(),
+                (false, _) if sleepy => self.relay_on(Power::Battery(now)),
+                (false, _) => self.relay_on(Power::External),
+            }
             if !sleepy {
-                self.gps.plugged();
+                self.gps_plugged();
             }
             if turns {
                 self.boot_burst_sleepy(now);
@@ -155,11 +162,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             (false, Mode::Sleepy(_)) => self.turn_relay(Power::External, now, emit),
             // Back while it relays on battery, or during the flush: it
             // holds mail again, and what was flushed stays queued.
-            (false, Mode::Relay(_)) => {
-                self.mode = Mode::Relay(Power::External);
-                self.gps.plugged();
+            (false, Mode::Relay(..)) => {
+                self.relay_on(Power::External);
+                self.gps_plugged();
             }
-            (true, Mode::Relay(Power::External)) => self.mode = Mode::Relay(Power::Battery(now)),
+            (true, Mode::Relay(Power::External, _)) => self.relay_on(Power::Battery(now)),
             (true, _) => {}
         }
     }
@@ -190,7 +197,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // Nobody depends on a node that boots (`power`).
             Forced::Sleepy if booting => {
                 self.mode = Mode::Sleepy(Sleep::new(false));
-                self.gps.follow(true);
                 self.boot_burst_sleepy(now);
             }
             Forced::Sleepy => self.leave(now),
@@ -207,8 +213,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 match self.mode {
                     // A relay in its first rotation, which is a relay's.
                     Mode::Sleepy(_) if booting => {
-                        self.mode = Mode::Relay(power);
-                        self.gps.follow(false);
+                        self.relay_on(power);
                         self.begin_slots(now);
                         let ends = self.boot_ends_again();
                         emit(Action::App(AppEvent::Boot {
@@ -222,10 +227,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     }
                     // Leaving: its leave ends. It keeps what it had not
                     // handed on and relays it on, and its slots.
-                    Mode::Relay(_) => {
-                        self.mode = Mode::Relay(power);
+                    Mode::Relay(..) => {
+                        self.relay_on(power);
                         if power == Power::External {
-                            self.gps.plugged();
+                            self.gps_plugged();
                         }
                     }
                 }
@@ -249,8 +254,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn running(&self) -> Option<Running> {
         match self.mode {
             Mode::Sleepy(_) => Some(Running::Sleepy),
-            Mode::Relay(Power::Battery(_)) if !self.gps_tracks() => Some(Running::Relay),
-            Mode::Relay(_) => None,
+            Mode::Relay(Power::Battery(_), _) if !self.gps_tracks() => Some(Running::Relay),
+            Mode::Relay(..) => None,
         }
     }
 
@@ -260,7 +265,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub fn battery_left(&self, now: Instant) -> Option<Duration> {
         // Without levels it follows their rules, not its drain.
         self.config.battery?;
-        let relay = matches!(self.mode, Mode::Relay(Power::Battery(_)));
+        let relay = matches!(self.mode, Mode::Relay(Power::Battery(_), _));
         self.battery.left(relay, now)
     }
 
@@ -290,8 +295,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 let relays = free && s.by_battery && !self.battery.low() && !self.motion.carried();
                 relays.then_some(Turn::Relay)
             }
-            Mode::Relay(Power::Leaving(_)) => None,
-            Mode::Relay(power) => {
+            Mode::Relay(Power::Leaving(_), _) => None,
+            Mode::Relay(power, _) => {
                 let on_battery = power != Power::External;
                 if on_battery && self.battery.low() {
                     Some(Turn::Low)
@@ -334,7 +339,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// once each message has had its flush, or a delivery TTL after it
     /// began at the latest.
     pub(super) fn flush_over_at(&self) -> Option<Instant> {
-        let Mode::Relay(Power::Leaving(since)) = self.mode else {
+        let Mode::Relay(Power::Leaving(since), _) = self.mode else {
             return None;
         };
         Some(if self.flushed() {
@@ -351,7 +356,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn leave(&mut self, now: Instant) {
         self.forwarding.feed_due = true;
         self.end_burst(now);
-        self.mode = Mode::Relay(Power::Leaving(now));
+        self.relay_on(Power::Leaving(now));
     }
 
     /// Whether each message of the delivery queue has had its flush, but
@@ -364,15 +369,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Plugged in, or its battery high again: a relay at once.
     fn turn_relay(&mut self, power: Power, now: Instant, emit: &mut dyn FnMut(Action)) {
-        self.mode = Mode::Relay(power);
+        self.mode = Mode::Relay(power, gps::Watch::NONE);
         // Its anchor went with the mode.
         self.replane();
-        self.gps.relay();
+        self.gps_relay();
         self.fixed_here(now);
         // Its GPS may rest by the time it stood still before it was sleepy;
         // it searches all the same for the fix that tells where it is now.
         if !self.gps_tracks() {
-            self.gps.due(false);
+            self.gps_due();
         }
         self.neighbours.pin(None);
         self.begin_slots(now);
@@ -386,7 +391,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// first rotation.
     pub(super) fn turn_sleepy(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.mode = self.sleepy_by_power();
-        self.gps.sleepy();
         self.heard.clear();
         let held = self.queue.iter().position(Outgoing::held);
         if let Some(h) = held.and_then(|i| self.queue.remove(i)) {

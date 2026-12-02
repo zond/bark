@@ -38,7 +38,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.boot_burst(at, now);
         // A sleepy node searches once it is anchorless (`relay/gps.rs`).
         if !self.sleepy() && !self.gps_tracks() {
-            self.gps.due(self.sleepy());
+            self.gps_due();
         }
         emit(Action::Listen(self.home));
         emit(Action::App(AppEvent::Boot {
@@ -92,7 +92,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.retune(home, now, emit);
             }
             if !self.reconsider_anchor(now, emit) {
-                self.gps.due(self.sleepy());
+                self.gps_due();
                 // At a random time within a beat period, so that nodes that
                 // boot together do not beat together.
                 let at = now + self.rng.duration(Duration::ZERO, self.anchorless_period());

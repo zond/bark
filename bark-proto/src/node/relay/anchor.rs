@@ -515,7 +515,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // Heard at once and again soon by the new holder.
         self.radio.beacon.beat(now, 1);
         self.anchored();
-        self.gps.anchored(self.motion.placed(), now, emit);
+        self.gps_anchored(now, emit);
     }
 
     /// The anchor was chosen or confirmed: a sleepy node keeps its entry
@@ -551,7 +551,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub(super) fn leave_anchor(&mut self, now: Instant) {
         self.set_anchor(None);
         self.anchored();
-        self.gps.due(self.sleepy());
+        self.gps_due();
         self.radio.beacon.beat(now, 0);
     }
 

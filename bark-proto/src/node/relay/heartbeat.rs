@@ -1035,17 +1035,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // A fixed relay's averaged RSSI before this heartbeat, for a relay
         // that watches its radio for a sign that it moves (`relay/gps.rs`).
         let average = self
-            .gps
-            .watches(&self.gps_situation())
+            .watches()
             .then(|| self.neighbours.get(hb.id))
             .flatten()
             .filter(|n| n.holds_mail() && !hb.sleepy && !hb.carried)
             .map(|n| n.rssi);
         let heard = self.neighbours.heard(&hb, position, rssi, &self.plane, now);
         if let Some(a) = average {
-            let s = self.gps_situation();
             let rotation = self.config.boot_listen;
-            self.gps.surprise(&s, rssi as f32 - a, rotation, now, emit);
+            self.surprise(rssi as f32 - a, rotation, now, emit);
         }
         // When it started: a heartbeat's slot is its start, give or take
         // the listen-before-talk.

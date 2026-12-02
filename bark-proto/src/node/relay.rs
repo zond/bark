@@ -191,7 +191,8 @@ pub struct Anchor {
 /// read off it.
 #[derive(Clone, Copy, Debug)]
 enum Mode {
-    Relay(Power),
+    /// A relay, and its GPS's watch on its radio (`relay/gps.rs`).
+    Relay(Power, gps::Watch),
     Sleepy(Sleep),
 }
 
@@ -220,6 +221,8 @@ struct Sleep {
     /// only once it hears something. The node's, not its anchor's, so
     /// kept when the anchor changes.
     dark: bool,
+    /// Its GPS's searches (`relay/gps.rs`).
+    searches: gps::Searches,
     /// When the first choice of anchor is made (spec "Relay choice"); it
     /// is made whether or not the anchor is kept meanwhile.
     choosing: Option<Instant>,
@@ -239,6 +242,7 @@ impl Sleep {
             anchor: None,
             by_battery,
             dark: false,
+            searches: gps::Searches::NONE,
             choosing: None,
             awake_until: Instant::ZERO,
             window_ends: None,
@@ -372,7 +376,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// a relay's mail (`relay/power.rs`): then sleepy, with no anchor yet.
     const fn mode_at_boot() -> Mode {
         if Self::can_relay() {
-            Mode::Relay(Power::External)
+            Mode::Relay(Power::External, gps::Watch::NONE)
         } else {
             Mode::Sleepy(Sleep::new(false))
         }
@@ -406,7 +410,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             heard: Heard::from_config(&config),
             gps_reading: gps::Reading::NONE,
             motion: Motion::at_boot(&config),
-            gps: gps::Gps::new(!Self::can_relay()),
+            gps: gps::Gps::NONE,
             delivery: DeliveryQueue::from_config(&config),
             inbox: DeliveryQueue::from_config(&config),
             delivered: Delivered::new(),
@@ -500,7 +504,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         *forwarding = Forwarding::IDLE;
         heard.reset(&config);
         *motion = Motion::at_boot(&config);
-        *gps = gps::Gps::new(!Self::can_relay());
+        *gps = gps::Gps::NONE;
         delivery.reset(&config);
         inbox.reset(&config);
         *delivered = Delivered::new();
@@ -547,14 +551,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn sleep(&self) -> Option<&Sleep> {
         match &self.mode {
             Mode::Sleepy(s) => Some(s),
-            Mode::Relay(_) => None,
+            Mode::Relay(..) => None,
         }
     }
 
     fn sleep_mut(&mut self) -> Option<&mut Sleep> {
         match &mut self.mode {
             Mode::Sleepy(s) => Some(s),
-            Mode::Relay(_) => None,
+            Mode::Relay(..) => None,
         }
     }
 
@@ -741,7 +745,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             map_point: kept.map_or(self.motion.map_point(), |s| s.map_point),
             anchor: self.anchor().filter(|_| !carried),
             role: match self.mode {
-                Mode::Relay(_) => Role::Relay,
+                Mode::Relay(..) => Role::Relay,
                 Mode::Sleepy(s) => Role::Sleepy {
                     by_battery: s.by_battery,
                 },
@@ -1062,9 +1066,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             AppCommand::ClearMapPoint => self.clear_map_point(),
             AppCommand::Fix { position } => {
-                self.gps.fixed(self.sleepy());
+                self.gps_fixed();
                 self.fix(position, now, emit);
-                self.gps.after_fix(self.sleepy(), self.far());
+                self.gps_after_fix();
                 self.follow_power(now, emit);
             }
             AppCommand::NoFix => self.motion.no_fix(),
