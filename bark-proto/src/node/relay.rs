@@ -877,9 +877,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         match job {
             Job::Reply => self.ready_by(job, now) && self.start_reply(now, emit),
-            Job::Heartbeat => {
-                !self.awaiting_ack() && self.beacon_due(now) && self.start_heartbeat(now, emit)
-            }
+            Job::Heartbeat => self.ready_by(job, now) && self.start_heartbeat(now, emit),
             Job::HandOver => self.start_handover(now, emit),
             Job::Sweep => !self.awaiting_ack() && self.sweep_due(now) && self.start_sweep(emit),
             Job::Update => !self.awaiting_ack() && self.start_update(now, emit),
