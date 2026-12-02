@@ -130,6 +130,7 @@ impl<'a> HandOver<'a> {
     }
 
     /// Whether listen-before-talk is due to start.
+    #[cfg(test)]
     pub(crate) fn due(&self, now: Instant) -> bool {
         matches!(self.out.state, State::Waiting(_)) && self.flight.until <= now
     }

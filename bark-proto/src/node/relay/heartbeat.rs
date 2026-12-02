@@ -594,11 +594,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.rng.duration(period.div(2), period)
     }
 
-    /// Asked only while the radio is free.
-    pub(super) fn beacon_due(&self, now: Instant) -> bool {
-        self.heartbeat_ready_at().is_some_and(|t| now >= t)
-    }
-
     /// The node's flags or its map point changed: one heartbeat on its home
     /// channel at once, for any number of changes before it goes
     /// (spec "Heartbeat").
