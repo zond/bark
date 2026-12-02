@@ -194,17 +194,36 @@ class Stack(unittest.TestCase):
 
 
 class Polls(unittest.TestCase):
-    def line(self, task: str, polls: int) -> str:
-        return f"bench: longest poll task={task} us=457 at=- polls={polls}"
+    def line(self, task: str, polls: int, busy_us: int | None = None) -> str:
+        busy = "" if busy_us is None else f" busy_us={busy_us}"
+        return f"bench: longest poll task={task} us=457 at=- polls={polls}{busy}"
 
     def test_a_task_woken_without_end(self):
         log = board_log("x", [(1060.0, 60.0, self.line("link", 4_560_000)), (1120.0, 120.0, self.line("link", 4_590_000))])
         (f,) = checks.polls(log)
         self.assertIn("task link", f.what)
 
+    def test_a_task_woken_without_end_its_polls_short(self):
+        log = board_log("x", [(1060.0, 60.0, self.line("link", 4_560_000, 27_000_000))])
+        (f,) = checks.polls(log)
+        self.assertIn("task link polled 4560000 times", f.what)
+        self.assertIn("5.9 us a poll", f.what)
+
+    def test_a_block_decoded_a_step_a_poll(self):
+        # a8-forged-update, 2026-12-02: block 1 decoded from none of its
+        # data pieces; the time is a stand-in for the board's measure.
+        busy = 161_736 * (checks.POLL_WORK_US + 10)
+        log = board_log("x", [(1060.0, 60.0, self.line("update", 161_736, busy))])
+        self.assertEqual(checks.polls(log), [])
+
+    def test_a_line_without_the_time_is_judged_by_its_count(self):
+        log = board_log("x", [(1060.0, 60.0, self.line("update", 161_736))])
+        (f,) = checks.polls(log)
+        self.assertEqual(f.what, "task update polled 161736 times in a minute")
+
     def test_tasks_polled_as_events_ask(self):
         limit = checks.POLLS_A_SECOND * checks.POLLS_LINE_S
-        log = board_log("x", [(1060.0, 60.0, self.line("usb", 4380)), (1060.0, 60.0, self.line("log", limit))])
+        log = board_log("x", [(1060.0, 60.0, self.line("usb", 4380, 90_000)), (1060.0, 60.0, self.line("log", limit, 0))])
         self.assertEqual(checks.polls(log), [])
 
     def test_a_line_without_the_count_is_passed_over(self):
