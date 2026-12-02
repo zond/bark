@@ -249,7 +249,7 @@ is two, 390 s (roadmap D51, D73).
 |---|---|
 | home at boot | the stored one ([implementation notes](node.md#implementation-notes)), else a random channel; a config override fixes it for bench work |
 | from boot | it sweeps, takes and forwards traffic, and a relay heartbeats ([heartbeat](#heartbeat)) |
-| end of the first rotation, without a stored home | move to `argmin busy[c]` unless home is within 0.01 of it; channels within 0.01 of the lowest tie, and the choice among them is random |
+| end of the first rotation, without a stored home | move to `argmin busy[c]` unless home is within 0.01 of it; channels within 0.01 of the lowest tie, and the choice among them is random. A move as any other ([channel moves](#channel-moves)) |
 | a sleepy node | listens: its first rotation ends when it takes an anchor ([relay choice](#relay-choice)); with none by the end of two rotations it is in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) |
 
 ### Channel moves
@@ -258,8 +258,13 @@ A relay moves only when `busy[home] − min_c busy[c] > 0.05` continuously
 for 10 minutes; then it waits a random 0–5 minutes, checks again, and
 moves to the quietest channel, ties broken as at boot.
 
-Immediately after retuning it sends one heartbeat on the old channel,
-naming the new one.
+Immediately after retuning it sends one heartbeat on every channel,
+naming the new one: the old channel first, then the others in order from
+the one after its new home, each by the heartbeat's procedure and without
+the regular flag ([heartbeat](#heartbeat)). Every neighbour that listens
+then hears of the move at once. One that misses it sends to the old
+channel, unanswered, until it hears the relay again, at the latest at the
+relay's next slot on its own channel (roadmap D267).
 
 Its sleepy nodes follow:
 
