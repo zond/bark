@@ -112,7 +112,59 @@ things are not as planned above:
   delivery queue left a wakeup due at once; the assertion found it, and the first
   retry now comes a retry after the oldest message.
 
-## 2. States as types, 3. one polite sender, 4. constants once
+## 2. States as types
+
+### How it is
+
+The node's state outside its tables is held to 1 KiB, which the test `sizes`
+checks, and stands at 1 024 bytes: a change that grows it follows one that
+shrinks it. These states are kept as fields that must agree:
+
+| state | fields | what can be written and means nothing |
+|---|---|---|
+| a sleepy node's follow of its anchor (`Listen`, `Sleep`) | the watch's two times, the check's end, the misses, apart from the mode and the anchor | a watch during a check, which a timer then drops; a watch with no anchor; all of it on a relay |
+| the place (`Motion`) | eleven fields | a carried node with a map point, or with a run of far fixes; the still mark of a node that is not carried |
+| the GPS's role (`gps::Role`) | a copy of the mode's tag | a sleepy role on a relay; kept apart by a call beside every change of mode |
+| the boot (`Stage`, `Boot`) | the stage, and the end of the first rotation as an option | an end outside the boot |
+| a time in whole seconds | 0 for none in the GPS and the place, `u32::MAX` in the drain and for the node alone | |
+| a message in the delivery queue (`Queued`) | the neighbour it waits for, `NONE` for none, beside what holds only when it waits for none | the flush's mark on a message that waits for a neighbour |
+| the heartbeat's reach | a count as an option, and what is left of it apart | what is left of no count |
+
+### How it will be
+
+Each as a type that can hold only what is meaningful, the accessors other parts
+use kept:
+
+- `Stage::Booting { from, ends }`.
+- `Mark`, a whole second that is never 0, and `Option<Mark>` for none.
+- `Motion` as `Unplaced`, `Fixed { at, by }` or `Carried { at, since, stood }`, with
+  what a fixed node keeps of its fixes under `by`. 24 bytes less.
+- The follow inside the sleepy mode: the anchor with `Watch` or `Check`, so that
+  there is none without an anchor and none on a relay.
+- The GPS's searches inside the sleepy mode and its watch inside the relay's.
+- `Queued` holds a message `Here { flushed, relay_home }` or `For(neighbour)`;
+  what is kept over a reboot keeps its bytes.
+- The reach as one option of both.
+
+Left as they are: a neighbour's entry, whose flags are the heartbeat's as heard,
+and the burst, already a type. The update's phases wait for its rethink. The
+status job's frame, the heartbeat's and the update's, and the hand-over's phase
+are the polite sender's, part 3.
+
+### Order of work
+
+1. The size test prints its margin.
+2. The boot's stage.
+3. The whole-second marks.
+4. The place.
+5. The follow of the anchor.
+6. The GPS's role.
+7. The delivery queue's message.
+8. The heartbeat's reach.
+
+Each lands alone, with the same simulator output before and after.
+
+## 3. One polite sender, 4. constants once
 
 To be planned here as each is reached (`docs/good-order-2026-11-29.md`, findings 7
 to 12).
