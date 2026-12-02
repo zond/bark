@@ -162,10 +162,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    pub(super) fn sweep_due(&self, now: Instant) -> bool {
-        self.sweeping() && now >= self.radio.sweep.next_at()
-    }
-
     /// Whether the node sweeps: a relay, and a sleepy node while it boots;
     /// receiving duty-cycled it could not.
     pub(super) fn sweeping(&self) -> bool {
