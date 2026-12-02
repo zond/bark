@@ -1,8 +1,10 @@
 //! The busy sweep and the move rule (spec "Busy estimate", "Channel moves").
 
+use super::heartbeat::every_channel_airtime;
 use super::{Node, Stage};
 use crate::event::Action;
 use crate::radio::{time_on_air, Channel, CHANNELS, MIN_PREAMBLE_SYMBOLS};
+use crate::tables::budget::REPLY_RESERVE;
 use crate::tables::busy::percent;
 use crate::time::{Duration, Instant};
 use crate::wire::{Packet, Update};
@@ -212,6 +214,18 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.take_listeners(old, now);
             }
         }
+    }
+
+    /// When a move due at `at` may be made, if it `moves` the home: once
+    /// the bucket keeps the reply reserve after the heartbeat the move
+    /// sends on every channel, if nothing else is sent meanwhile; `None`
+    /// if it never can (spec "Channel moves").
+    pub(super) fn move_after(&self, at: Instant, moves: bool) -> Option<Instant> {
+        if !moves {
+            return Some(at);
+        }
+        let reserve = REPLY_RESERVE + every_channel_airtime();
+        self.radio.budget().allowed_at(Duration::ZERO, reserve, at)
     }
 
     pub(super) fn move_rule(&mut self, now: Instant) {

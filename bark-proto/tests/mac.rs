@@ -258,9 +258,13 @@ fn home_override_skips_the_choice() {
     assert_eq!(h.resting(0), Some(ch(4)));
 }
 
+/// A relay whose home is busier than the quietest channel moves, once,
+/// and tells the new home with a heartbeat on every channel in turn from
+/// the old one (spec "Channel moves").
 #[test]
-fn a_busy_home_moves_and_announces_on_the_old_channel() {
-    // B is pinned to A's home, so it hears A's announcement there at once.
+fn a_busy_home_moves_and_is_told_on_every_channel() {
+    // B is pinned to A's home, so it hears A's first heartbeat after the
+    // move there at once.
     let c = Config::default();
     let mut h = Harness::new(vec![relay(0.0, 3), relay(400.0, 4)]);
     h.link(0, 1);
@@ -284,8 +288,8 @@ fn a_busy_home_moves_and_announces_on_the_old_channel() {
     h.run_until(boot_end + rotation(&c), |h| knows(h, 1, 0));
     assert!(knows(&h, 1, 0));
     // A foreign carrier appears on A's home, on 30 % of the time. (A
-    // channel busy all the time would also refuse the announcement below:
-    // listen-before-talk on the channel being left.) Its period shares no
+    // channel busy all the time would also refuse the heartbeat below on
+    // the channel being left: listen-before-talk.) Its period shares no
     // factor with the sweep's, so the home readings fall on every phase of
     // it rather than always in its on or its off part.
     let jam_at = h.now;
@@ -311,25 +315,32 @@ fn a_busy_home_moves_and_announces_on_the_old_channel() {
         "moved before the dwell"
     );
     assert_eq!(h.resting(0), Some(new));
-    // One heartbeat on the old channel carries the new home; B learns it
+    // The first, on the old channel, carries the new home; B learns it
     // within a heartbeat's listen-before-talk, not a rotation.
     let learnt = |h: &Harness<Relay>| h.nodes[1].core.neighbours().any(|n| n.home == new);
     assert!(
         h.run_until(moved_at + secs(1), learnt),
-        "B did not hear the announcement"
+        "B did not hear the move"
     );
-    let (t, f) = h.nodes[0]
+    h.run_for(secs(1));
+    let told: Vec<_> = h.nodes[0]
         .sent
         .iter()
-        .rev()
-        .find(|(_, f)| f.channel == old)
-        .copied()
-        .unwrap();
-    assert!(t >= moved_at);
-    let Ok(Packet::Heartbeat(hb)) = Packet::decode(f.payload()) else {
-        panic!()
-    };
-    assert_eq!(hb.home, new);
+        .filter(|(t, _)| *t >= moved_at)
+        .filter_map(|(_, f)| match Packet::decode(f.payload()) {
+            Ok(Packet::Heartbeat(hb)) if !hb.regular && !hb.ping => Some((f.channel, hb)),
+            _ => None,
+        })
+        .collect();
+    let order: Vec<_> = (0..CHANNELS)
+        .map(|k| ch((old.index() + k) % CHANNELS))
+        .collect();
+    assert_eq!(
+        told.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+        order,
+        "{told:?}"
+    );
+    assert!(told.iter().all(|(_, hb)| hb.home == new));
     // No second move: the new home is quiet.
     h.run_for(c.move_dwell + c.move_wait_max);
     let moves = h.nodes[0]

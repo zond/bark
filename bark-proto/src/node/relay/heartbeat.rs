@@ -23,8 +23,7 @@ pub(super) struct Beacon {
     /// Not before this: a listen-before-talk backoff or a budget deferral.
     ready_at: Instant,
     rotation: Channel,
-    /// The old home, to announce the new one on, after a move.
-    announce: Option<Channel>,
+    tell: Tell,
     current: Option<(Channel, Beat)>,
     busy_checks: u8,
     /// A sleepy node's beats still to come at the heartbeat interval after
@@ -38,6 +37,37 @@ pub(super) struct Beacon {
     /// A heartbeat owed for a change (`changed`): the home channel then.
     change: Option<Channel>,
     ping: Ping,
+}
+
+/// The heartbeats a move of the home channel still has to send, one on
+/// each channel in turn from the old home (spec "Channel moves").
+#[derive(Clone, Copy)]
+struct Tell {
+    from: Channel,
+    /// The channels still to go, as a mask.
+    left: u16,
+    /// Whether the heartbeat under way is one of an earlier move's: its
+    /// frame may have named the home before the latest move, so its going
+    /// leaves this move's channels as they are.
+    stale: bool,
+}
+
+impl Tell {
+    /// The next channel to tell, in turn from the old home.
+    fn next(&self) -> Option<Channel> {
+        (0..CHANNELS)
+            .map(|k| (self.from.index() + k) % CHANNELS)
+            .find(|&i| self.left & (1 << i) != 0)
+            .and_then(Channel::new)
+    }
+
+    /// The heartbeat on `c` went or was skipped; a skip is not repeated.
+    fn done(&mut self, c: Channel) {
+        match self.stale {
+            true => self.stale = false,
+            false => self.left &= !channel_bit(c),
+        }
+    }
 }
 
 /// What the node keeps of pings (spec "Heartbeat"): its own burst, and its
@@ -126,7 +156,11 @@ impl Beacon {
             next_at: Instant::ZERO,
             ready_at: Instant::ZERO,
             rotation,
-            announce: None,
+            tell: Tell {
+                from: rotation,
+                left: 0,
+                stale: false,
+            },
             current: None,
             busy_checks: 0,
             quick: 0,
@@ -156,8 +190,14 @@ impl Beacon {
         self.next_at = self.next_at.min(at);
     }
 
+    /// The home moved from `old`: a heartbeat on every channel, from
+    /// `old`, and those an earlier move still had to send are not sent.
     pub(super) fn moved_from(&mut self, old: Channel) {
-        self.announce = Some(old);
+        self.tell = Tell {
+            from: old,
+            left: (1 << CHANNELS) - 1,
+            stale: matches!(self.current, Some((_, Beat::Tell))),
+        };
     }
 
     pub(super) fn under_way(&self) -> bool {
@@ -174,11 +214,11 @@ impl Beacon {
         self.next_at.min(owed).max(self.ready_at)
     }
 
-    /// The node turned sleepy: no announcement after a move, no slots, and
+    /// The node turned sleepy: no more of a move's heartbeats, no slots, and
     /// its anchorless neighbours' channels are taken afresh. An answer
     /// owed is judged when due, as ever.
     pub(super) fn sleepy(&mut self) {
-        self.announce = None;
+        self.tell.left = 0;
         if let Some(m) = self.ping.burst.marks_mut() {
             m.slots_wait = false;
         }
@@ -202,8 +242,9 @@ pub(super) enum Beat {
     Sleepy,
     /// One of a burst, with the ping flag (spec "Heartbeat").
     Burst,
-    /// The one after a move, on the old channel (spec "Channel moves").
-    Announce,
+    /// One of a move's, on each channel in turn, naming the new home
+    /// (spec "Channel moves").
+    Tell,
     /// A relay's answer to a ping, on the channel it named
     /// (spec "Heartbeat").
     PingAnswer(NodeId),
@@ -235,9 +276,10 @@ fn channel_bit(c: Channel) -> u16 {
     1 << c.index()
 }
 
-/// The airtime of a burst's 13 heartbeats, which the bucket must hold
-/// above the reply reserve for one to begin (spec "Heartbeat").
-fn burst_airtime() -> Duration {
+/// The airtime of a heartbeat on every channel, a burst's or a move's,
+/// which the bucket must hold above the reply reserve for either to begin
+/// (spec "Heartbeat", "Channel moves").
+pub(super) fn every_channel_airtime() -> Duration {
     time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).mul(CHANNELS as u64)
 }
 
@@ -466,11 +508,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// What the beacon may send, in the order it serves them, each with
     /// the time it is due. A relay's slot goes first, so that it is no
-    /// later than its lateness allows; a sleepy node's beats are timed by
-    /// nothing, and its burst goes first, its last on the home channel the
-    /// beat that is due. Each heartbeat of a burst is due as soon as the
-    /// one before has gone, and the answers and a change wait for them
-    /// (spec "Heartbeat").
+    /// later than its lateness allows, then a move's heartbeats, then its
+    /// burst; a sleepy node's beats are timed by nothing, and its burst
+    /// goes first, its last on the home channel the beat that is due. Each
+    /// heartbeat of a move or a burst is due as soon as the one before has
+    /// gone, and the answers and a change wait for them (spec "Heartbeat",
+    /// "Channel moves").
     fn heartbeat_candidates(&self) -> [Option<(Instant, Channel, Beat)>; 6] {
         let b = &self.radio.beacon;
         let on = self.heartbeats();
@@ -490,10 +533,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         .filter(|_| placed)
         .map(|(at, c)| (at, c, Beat::Burst));
         let going = matches!(b.ping.burst, Burst::Going { .. });
-        let announce = b
-            .announce
+        // A relay with no place keeps them until it has one.
+        let tell = b
+            .tell
+            .next()
             .filter(|_| on)
-            .map(|c| (Instant::ZERO, c, Beat::Announce));
+            .map(|c| (Instant::ZERO, c, Beat::Tell));
         let change = b
             .change
             .filter(|_| on && !going)
@@ -507,10 +552,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .ping
             .answer
             .map(|(id, c, at)| (at, c, Beat::PingAnswer(id)));
+        // A sleepy node has none of a move's (`Beacon::sleepy`).
         if self.sleepy() {
-            [announce, burst, role, change, alone, ping_answer]
+            [burst, role, tell, change, alone, ping_answer]
         } else {
-            [announce, role, burst, change, alone, ping_answer]
+            [role, tell, burst, change, alone, ping_answer]
         }
     }
 
@@ -591,8 +637,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.heartbeats() && self.may_answer() && now >= self.radio.beacon.ping.answer_from
     }
 
-    /// The heartbeat in progress. Built when sent, so a move during its
-    /// backoff still announces the new channel.
+    /// The heartbeat in progress. Built when sent, so that one after a move
+    /// names the new home even if the move came during its backoff.
     pub(super) fn heartbeat_frame(&self) -> Frame {
         let (channel, beat) = self
             .radio
@@ -667,7 +713,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             match beat {
                 Beat::Burst => {
                     if let Burst::Owed { marks, .. } = self.radio.beacon.ping.burst {
-                        let reserve = REPLY_RESERVE + burst_airtime();
+                        let reserve = REPLY_RESERVE + every_channel_airtime();
                         if !self
                             .radio
                             .budget()
@@ -842,12 +888,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return;
         };
         match beat {
-            Beat::Announce => {
-                // A second move meanwhile has a newer old channel to announce on.
-                if self.radio.beacon.announce == Some(channel) {
-                    self.radio.beacon.announce = None;
-                }
-            }
+            Beat::Tell => self.radio.beacon.tell.done(channel),
             Beat::PingAnswer(_) => {
                 self.radio.beacon.ping.answer = None;
                 if sent {

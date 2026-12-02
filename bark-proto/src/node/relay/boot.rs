@@ -113,9 +113,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             relays: self.relays_known(now),
             ends: None,
         }));
-        let chooses = self.config.home_override.is_none() && self.config.stored.is_none();
         if self.sleepy() {
-            if chooses && !self.home_is_quietest() {
+            if self.chooses_home() && !self.home_is_quietest() {
                 let home = self.quietest();
                 self.retune(home, now, emit);
             }
@@ -128,7 +127,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             return;
         }
-        if chooses && !self.home_is_quietest() {
+        if self.boot_moves() {
             let old = self.home;
             let to = self.quietest();
             self.retune(to, now, emit);
@@ -137,6 +136,18 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.take_listeners(old, now);
             }
         }
+    }
+
+    /// Whether the end of the first rotation chooses the home: not one
+    /// stored or fixed by the config (spec "Channel at boot").
+    fn chooses_home(&self) -> bool {
+        self.config.home_override.is_none() && self.config.stored.is_none()
+    }
+
+    /// Whether the end of the first rotation moves a relay's home
+    /// (spec "Channel at boot").
+    pub(super) fn boot_moves(&self) -> bool {
+        !self.sleepy() && self.chooses_home() && !self.home_is_quietest()
     }
 
     /// Whether the home channel is among the quietest, tied within 0.01

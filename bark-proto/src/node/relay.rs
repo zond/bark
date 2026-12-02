@@ -707,15 +707,20 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// When `t` is due; `None` while it is not set or may not go. What may
     /// change the home channel or the anchor waits for the burst
-    /// ([`Self::choice_after`], spec "Heartbeat").
+    /// ([`Self::choice_after`], spec "Heartbeat"), and a move of a relay's
+    /// home for the bucket ([`Self::move_after`]).
     fn at(&self, t: Timer) -> Option<Instant> {
         let choice = |at: Option<Instant>| at.and_then(|at| self.choice_after(at));
         match t {
             Timer::BurstEnd => self.burst_ends(),
-            Timer::BootEnd => choice(self.boot.ends()),
+            Timer::BootEnd => {
+                choice(self.boot.ends()).and_then(|at| self.move_after(at, self.boot_moves()))
+            }
             Timer::AnchorCheck => choice(self.listen.check_ends()),
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
-            Timer::Move => choice(self.radio.sweep.move_at()),
+            Timer::Move => {
+                choice(self.radio.sweep.move_at()).and_then(|at| self.move_after(at, self.excess()))
+            }
             Timer::AckWait => self.ack_wait_ends(),
             Timer::HeardExpiry => self.heard.next_expiry(),
             Timer::UpdateExpiry => self.spread.expires_at(&self.config),
