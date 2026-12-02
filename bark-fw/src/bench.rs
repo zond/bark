@@ -4,13 +4,14 @@
 //! it.
 //!
 //! The commands are parsed in `bark_fw_logic::bench`. What they change
-//! reaches the node through the two things it already has: the
-//! application the driver runs, here wrapped in [`App`], which offers a
-//! message as a phone's is offered, asks for a burst as a phone's empty
-//! write to Ask does, and tells the core the power it is told, and the
-//! node's loop between two steps ([`serve`]), which sets
-//! the transmit power, holds the oscillator's cold delay at its floor and
-//! sends a carrier. `forget` asks the update over the mesh
+//! reaches the node through three things it already has: the application
+//! the driver runs, here wrapped in [`App`], which offers a message as a
+//! phone's is offered, asks for a burst as a phone's empty write to Ask
+//! does, and tells the core the power it is told; the node's loop between
+//! two steps ([`serve`]), which sets the transmit power, holds the
+//! oscillator's cold delay at its floor and sends a carrier; and the
+//! radio, wrapped in [`Logged`], which reads a channel at the level
+//! `noise` asks for. `forget` asks the update over the mesh
 //! (`update::mesh::forget`), as the phone's update asks it to give up the
 //! image gathered.
 
@@ -54,6 +55,9 @@ struct Asked {
     /// The least cold oscillator delay, held from now on.
     tcxo_floor: Option<Duration>,
     carrier: Option<(Channel, u32)>,
+    /// The level every reading of a channel is given as, held from now
+    /// on ([`Logged`]).
+    noise: Option<(Channel, i16)>,
     /// A burst asked for, which the driver passes on as a phone's.
     scan: bool,
 }
@@ -72,6 +76,7 @@ static ASKED: Mutex<ThreadModeRawMutex, RefCell<Asked>> = Mutex::new(RefCell::ne
     tx_dbm: None,
     tcxo_floor: None,
     carrier: None,
+    noise: None,
     scan: false,
 }));
 
@@ -194,6 +199,13 @@ fn execute(line: &str) -> Then {
                 log::info!("bench: tcxo floor {} us", floor.as_micros());
             }
             Command::Carrier { channel, seconds } => a.carrier = Some((channel, seconds)),
+            Command::Noise(noise) => {
+                a.noise = noise;
+                match noise {
+                    Some((c, dbm)) => log::info!("bench: noise ch={} dbm={}", c.index(), dbm),
+                    None => log::info!("bench: noise off"),
+                }
+            }
             Command::Flip => {
                 log::info!("bench: flipping the role");
                 crate::button::hold();
@@ -223,17 +235,18 @@ fn execute(line: &str) -> Then {
 /// What the 10 s line does not carry: the reset that started this boot,
 /// and what the bench told the node.
 fn status() {
-    let (power, floor) = ASKED.lock(|a| {
+    let (power, floor, noise) = ASKED.lock(|a| {
         let a = a.borrow();
-        (a.power, a.tcxo_floor)
+        (a.power, a.tcxo_floor, a.noise)
     });
     let tx_dbm = TX_DBM.lock(Cell::get);
     log::info!(
-        "bench: status reset={} power={:?} tx_dbm={:?} tcxo_floor_us={:?} stack_used={} of {}",
+        "bench: status reset={} power={:?} tx_dbm={:?} tcxo_floor_us={:?} noise={:?} stack_used={} of {}",
         crate::fault::cause(),
         power,
         tx_dbm,
         floor.map(|f| f.as_micros()),
+        noise.map(|(c, dbm)| (c.index(), dbm)),
         crate::stack::used(),
         crate::stack::size()
     );
@@ -513,6 +526,10 @@ type NoReading = (LbtTiming, Beside);
 /// oscillator started for it. Each reading the core is given is logged,
 /// and one of the home channel beside a read of the receiver as it runs,
 /// which can read a fixed level once it has run a while (roadmap D225).
+/// Under `noise`, every reading of its channel, the busy sweep's and the
+/// home channel's alike, is the level asked for: the chip's frequency
+/// says which channel a reading is of, as the driver reads only while
+/// listening. Listen-before-talk reads as measured.
 pub struct Logged<R> {
     radio: R,
     /// The last listen-before-talk, logged once the frame it let through
@@ -640,7 +657,12 @@ impl<'a> bark_driver::Radio for Logged<Radio<'a>> {
     }
 
     async fn rssi(&mut self) -> Result<i16, Self::Error> {
-        self.radio.rssi().await
+        let dbm = self.radio.rssi().await?;
+        let noise = ASKED.lock(|a| a.borrow().noise);
+        Ok(match noise {
+            Some((c, level)) if self.radio.held().freq == Some(c) => level,
+            _ => dbm,
+        })
     }
 
     async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<(), Self::Error> {
@@ -665,7 +687,8 @@ impl<'a> bark_driver::Radio for Logged<Radio<'a>> {
         let Some(kept) = kept else {
             return;
         };
-        // The receiver keeps listening: the read is a register's.
+        // The receiver keeps listening: the read is a register's, as
+        // measured, under `noise` too.
         let running = match self.radio.rssi().await {
             Ok(dbm) => dbm,
             Err(e) => {
