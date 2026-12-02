@@ -158,13 +158,36 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.watch().filter(|&(from, to)| now >= from && now < to)
     }
 
+    /// The anchor a sleepy node watches for, if it watches: not while it
+    /// checks its anchor, which it does awake.
+    fn watched(&self) -> Option<Anchor> {
+        let keeps = !self.config.sleepy_listens && self.listen.rescan_ends.is_none();
+        self.anchor().filter(|_| keeps)
+    }
+
+    /// When the watch for the anchor's heartbeat is due: at once to drop a
+    /// watch it no longer keeps, or to begin one once it knows its
+    /// anchor's slots, or a check if it has heard none while it does not
+    /// choose; else when the watch open now or next closes, where a miss
+    /// is counted. `None` while it waits to hear its anchor.
+    pub(super) fn anchor_watch_at(&self) -> Option<Instant> {
+        let Some(a) = self.watched() else {
+            return self.listen.watch_at.map(|_| Instant::ZERO);
+        };
+        if self.listen.watch_at.is_some() {
+            return self.watch().map(|(_, to)| to);
+        }
+        match self.neighbours.by_id(a.id) {
+            Some((_, n)) if !n.slotted => self.listen.choosing.is_none().then_some(Instant::ZERO),
+            Some(_) => Some(Instant::ZERO),
+            None => None,
+        }
+    }
+
     /// Follow the anchor's heartbeat, expected a rotation after the last;
     /// two missed start a check of the anchor (spec "Relay choice").
     pub(super) fn watch_anchor(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let keeps = self.anchored_sleepy()
-            && !self.config.sleepy_listens
-            && self.listen.rescan_ends.is_none();
-        let Some(a) = self.anchor().filter(|_| keeps) else {
+        let Some(a) = self.watched() else {
             self.listen.watch_at = None;
             return;
         };

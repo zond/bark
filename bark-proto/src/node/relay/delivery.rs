@@ -144,7 +144,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.forwarding.feed_due = false;
         self.forwarding.feed_at = None;
         if self.sleepy() {
-            // What it held waits to be handed on (`relay/power.rs`).
+            // What it held waits to be handed on (`hand_on`).
             return;
         }
         let mut i = 0;
