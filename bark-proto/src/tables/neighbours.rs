@@ -888,17 +888,17 @@ impl Neighbours {
             .map(|n| n.last_heard + self.expire_after(n))
     }
 
-    /// When the last way on live at `now` expires, so that none is: `None`
-    /// with none, or with one kept whatever its age.
-    pub fn last_way_expiry(&self, now: Instant) -> Option<Instant> {
-        let mut last = None;
-        for (_, n) in self.ways_on(now) {
+    /// When the last way on expires, so that none is live: `None` while
+    /// one is kept whatever its age, and the start of time with none.
+    pub fn last_way_expiry(&self) -> Option<Instant> {
+        let mut last = Instant::ZERO;
+        for n in self.iter().filter(|n| n.way_on()) {
             if Some(n.id) == self.pinned {
                 return None;
             }
-            last = last.max(Some(n.last_heard + self.expire_after(n)));
+            last = last.max(n.last_heard + self.expire_after(n));
         }
-        last
+        Some(last)
     }
 
     /// When the next entry expires, if any.
@@ -1407,7 +1407,7 @@ mod tests {
         assert_eq!(t.live(at(10)).count(), 1);
         assert_eq!(t.answer_due(every, 20), None);
         assert_eq!(t.expiry_of(id(0)), Some(at(610)), "a sleepy node's");
-        assert_eq!(t.last_way_expiry(at(10)), None);
+        assert_eq!(t.last_way_expiry(), Some(Instant::ZERO), "no way on");
         hear_anchorless(&mut t, 0, -80, at(40));
         t.beat_heard(id(0), Channel::new(0).unwrap(), at(40));
         let n = *t.get(id(0)).unwrap();

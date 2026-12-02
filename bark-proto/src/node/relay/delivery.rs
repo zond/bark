@@ -306,40 +306,38 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         emit(Action::Trace(Trace::Dropped { msg_id: id, reason }));
     }
 
-    /// What the delivery checks on every event, with no time of its own:
-    /// each neighbour expired goes while a message waits for one, and
-    /// with [`Config::sleepy_listens`](crate::node::Config::sleepy_listens)
-    /// the queue is fed again once its retry is due, whether or not it
-    /// holds a message.
-    pub(super) fn delivery_checks(&mut self, now: Instant) {
-        if self.delivery.iter().any(|q| q.waits()) {
-            // Its wakeup at a waited-for neighbour's expiry is spent.
-            self.neighbours.expire(now);
-        }
-        if self.config.sleepy_listens && now >= self.forwarding.delivery_retry_at {
-            self.forwarding.delivery_retry_at = now + self.config.delivery_retry;
-            self.feed(true, now);
-        }
+    /// When the first neighbour a queued message waits for expires
+    /// (`release`).
+    pub(super) fn waited_expiry(&self) -> Option<Instant> {
+        self.delivery
+            .iter()
+            .filter(|q| q.waits())
+            .filter_map(|q| self.neighbours.expiry_of(q.waits_for))
+            .min()
     }
 
-    pub(super) fn delivery_wakeup(&self) -> Option<Instant> {
-        let retry = (self.config.sleepy_listens && !self.delivery.is_empty())
-            .then_some(self.forwarding.delivery_retry_at);
-        // A message of its own waits for a place (`release_held`).
+    /// With [`Config::sleepy_listens`](crate::node::Config::sleepy_listens),
+    /// when the queue is next offered to the nodes not heard to listen.
+    pub(super) fn delivery_retry_at(&self) -> Option<Instant> {
+        (self.config.sleepy_listens && !self.delivery.is_empty())
+            .then_some(self.forwarding.delivery_retry_at)
+    }
+
+    pub(super) fn delivery_retry(&mut self, now: Instant) {
+        self.forwarding.delivery_retry_at = now + self.config.delivery_retry;
+        self.feed(true, now);
+    }
+
+    /// When the send queue's feed, which `schedule` runs on every event,
+    /// may next have a message to take by time alone: the bucket fits
+    /// one, or a message of its own finds a place (`release_held`).
+    pub(super) fn feed_wakeup(&self) -> Option<Instant> {
         let held = self
             .queue
             .iter()
             .any(Outgoing::held)
             .then(|| earlier(self.delivery.stale_from(), self.inbox.stale_from()))
             .flatten();
-        // A neighbour waited for that goes is waited for no longer
-        // (`release`).
-        let gone = self
-            .delivery
-            .iter()
-            .filter(|q| q.waits())
-            .filter_map(|q| self.neighbours.expiry_of(q.waits_for))
-            .min();
-        earlier(earlier(self.forwarding.feed_at, retry), earlier(gone, held))
+        earlier(self.forwarding.feed_at, held)
     }
 }
