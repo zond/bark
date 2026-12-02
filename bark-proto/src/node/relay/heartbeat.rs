@@ -913,7 +913,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 // A sleepy node's heartbeat on its anchor's channel is a
                 // beat to whoever hears it: its window follows (spec "Beats").
                 if sent && self.anchored_sleepy() && channel == self.home {
-                    self.listen.awake_until(now + self.heard.params().awake);
+                    self.awake_until(now + self.heard.params().awake);
                 }
             }
             Beat::Burst => self.burst_sent(channel, sent, now),
@@ -945,7 +945,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.radio.beacon.reach_all = None;
                 if sent && self.anchored_sleepy() {
                     // The window after its beat (spec "Delivery").
-                    self.listen.awake_until(now + self.heard.params().awake);
+                    self.awake_until(now + self.heard.params().awake);
                 }
                 // Without an anchor, the next channel each beat whether or
                 // not this one went; with one, the rotation is not used.
@@ -993,7 +993,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             self.radio.beacon.change = None;
         }
         if sent && channel == self.home && self.anchored_sleepy() {
-            self.listen.awake_until(now + self.heard.params().awake);
+            self.awake_until(now + self.heard.params().awake);
             if self.radio.beacon.next_at <= now {
                 self.radio.beacon.next_at = now + self.beat_interval();
             }
@@ -1104,7 +1104,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // heartbeats alone, timed on the channel heard before the node
         // follows a move (spec "Relay choice").
         if hb.regular && self.anchor().is_some_and(|a| a.id == hb.id) {
-            if let (Some(at), Some((from, to))) = (self.listen.watch_at(), self.watch()) {
+            if let (Some(at), Some((from, to))) = (self.watch_at(), self.watch()) {
                 if started >= from && started < to {
                     let offset = started.as_micros() as i64 - at.as_micros() as i64;
                     emit(Action::Trace(Trace::AnchorWatch {

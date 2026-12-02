@@ -374,7 +374,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if !self.gps_tracks() {
             self.gps.due(false);
         }
-        self.unwatch();
         self.neighbours.pin(None);
         self.begin_slots(now);
         self.radio.sweep.restart(now);
@@ -400,7 +399,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         self.radio.sweep.clear_move();
         self.radio.beacon.sleepy();
-        self.unwatch();
         emit(Action::Trace(Trace::Role { sleepy: true }));
         // Said on the channel its neighbours and sleepy nodes know it by.
         let old = self.home;
@@ -415,13 +413,5 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         // A turn is no end of a message (spec "Overload waits").
         self.hand_on(now, emit);
-    }
-
-    fn unwatch(&mut self) {
-        self.listen.forget();
-        if let Some(s) = self.sleep_mut() {
-            s.misses = 0;
-            s.dark = false;
-        }
     }
 }

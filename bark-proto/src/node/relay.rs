@@ -35,7 +35,7 @@ mod status;
 mod sweep;
 mod update;
 
-use anchor::Listen;
+use anchor::Anchored;
 pub use anchor::CLOCK_DRIFT_PPM;
 use boot::random_channel;
 pub use drain::{Held, HeldAt};
@@ -208,19 +208,28 @@ enum Power {
     Leaving(Instant),
 }
 
-/// What a sleepy node keeps.
+/// What a sleepy node keeps (`relay/anchor.rs`).
 #[derive(Clone, Copy, Debug)]
 struct Sleep {
-    /// Its anchor, kept while it hears no better one.
-    anchor: Option<Anchor>,
+    /// Its anchor, kept while it hears no better one, and how it follows
+    /// it.
+    anchor: Option<Anchored>,
     /// It turned sleepy by its battery, so relays again when that is high.
     by_battery: bool,
-    /// The rotations since it last heard its anchor's heartbeat where it
-    /// expected it.
-    misses: u8,
     /// Its last check heard nothing at all: out of reach, it checks again
-    /// only once it hears something.
+    /// only once it hears something. The node's, not its anchor's, so
+    /// kept when the anchor changes.
     dark: bool,
+    /// When the first choice of anchor is made (spec "Relay choice"); it
+    /// is made whether or not the anchor is kept meanwhile.
+    choosing: Option<Instant>,
+    /// Until when it listens after its beat or a message it took.
+    awake_until: Instant,
+    /// When the window, or the watch for the anchor's heartbeat, opens or
+    /// closes next.
+    window_ends: Option<Instant>,
+    /// Until when the driver was told the radio may receive duty-cycled.
+    sniff_until: Option<Instant>,
 }
 
 impl Sleep {
@@ -229,8 +238,11 @@ impl Sleep {
         Sleep {
             anchor: None,
             by_battery,
-            misses: 0,
             dark: false,
+            choosing: None,
+            awake_until: Instant::ZERO,
+            window_ends: None,
+            sniff_until: None,
         }
     }
 }
@@ -329,7 +341,6 @@ pub struct Node<const H: usize, const Q: usize> {
     mode: Mode,
     battery: Battery,
     config: Config,
-    listen: Listen,
     radio: Radio,
     forwarding: Forwarding,
     own: OwnMessage,
@@ -402,7 +413,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             own: OwnMessage::NONE,
             spread: Spread::new(),
             config,
-            listen: Listen::UNSET,
             rng: Rng::new(0),
         }
     };
@@ -439,7 +449,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // pass through the stack (`bark-fw/README.md`).
         let Node {
             config: c,
-            listen,
             stored,
             id,
             plane,
@@ -497,7 +506,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         *delivered = Delivered::new();
         *own = OwnMessage::NONE;
         *spread = Spread::new();
-        *listen = Listen::UNSET;
         *c = config;
         *r = rng;
     }
@@ -532,7 +540,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// A sleepy node's anchor, if it has chosen one.
     pub fn anchor(&self) -> Option<Anchor> {
-        self.sleep()?.anchor
+        Some(self.sleep()?.anchor?.anchor)
     }
 
     /// What the node keeps as a sleepy node, if it is one.
@@ -770,8 +778,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::SlotEdge => self.next_slot_edge(),
             Timer::BurstEnd => self.burst_ends(),
             Timer::BootEnd => choice(self.stage.boot_ends()),
-            Timer::AnchorCheck => choice(self.listen.check_ends()),
-            Timer::AnchorChoice => choice(self.listen.choice_ends()),
+            Timer::AnchorCheck => choice(self.check_ends()),
+            Timer::AnchorChoice => choice(self.choice_ends()),
             Timer::AnchorWatch => self.anchor_watch_at(),
             Timer::Move => choice(self.radio.sweep.move_at()),
             Timer::Role => self.flush_over_at(),
@@ -798,7 +806,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::BurstEnd => self.burst_over(now, emit),
             Timer::BootEnd => self.finish_boot(now, emit),
             Timer::AnchorCheck => {
-                if let Some(ends) = self.listen.check_ends() {
+                if let Some(ends) = self.check_ends() {
                     self.anchor_checked(ends - self.config.boot_listen, now, emit);
                 }
             }
@@ -838,7 +846,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         [
             // Where a sleepy node may receive duty-cycled again: decided
             // last (`sniff`), once the jobs have taken the radio or not.
-            self.listen.window_ends(),
+            self.window_ends(),
             // The send queue's feed, in `schedule` after what the event
             // freed and before the jobs.
             self.feed_wakeup(),
@@ -976,11 +984,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn received(&mut self, bytes: &[u8], rssi: i16, now: Instant, emit: &mut dyn FnMut(Action)) {
         let decoded = Packet::decode(bytes);
         self.set_aside_own(decoded.ok(), bytes.len(), now);
-        if let Some(s) = self.sleep_mut().filter(|s| s.dark) {
-            // Back in reach: its anchor's rotations count from here.
-            s.dark = false;
-            s.misses = 0;
-        }
+        self.in_reach();
         // A decoded frame proves this image works with another node's
         // (spec "Updates over the mesh"); a piece names no sender, but no
         // node hears its own.
@@ -1194,7 +1198,7 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
         // Its readiness changes at the first.
         self.own.app_ready_at = earlier(self.send_ready_at(now), self.ready_ends_at(now));
         if woke.get() {
-            self.listen.radio_used();
+            self.radio_used();
         }
         self.sniff(now, emit);
         self.keep(emit);

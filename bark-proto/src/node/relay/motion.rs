@@ -421,7 +421,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// heard near it, and heartbeats from now.
     fn first_place(&mut self, at: Position, now: Instant) {
         self.neighbours.rebuild(at);
-        if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
+        if let Some(a) = self
+            .sleep_mut()
+            .and_then(|s| s.anchor.as_mut())
+            .map(|a| &mut a.anchor)
+        {
             a.position = Position::from_short(a.position.short(), at);
         }
         self.heartbeats_from(now);

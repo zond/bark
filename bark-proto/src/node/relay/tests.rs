@@ -2734,7 +2734,7 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
         };
         r.handle(event, heard, &mut |_| {});
         let n = *r.neighbours.get(other).unwrap();
-        (n.beat_at, r.listen.watch_at())
+        (n.beat_at, r.watch_at())
     };
     let relay = hear(false, false);
     assert_eq!(relay, hear(false, true));
@@ -4319,10 +4319,10 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
         hear_neighbour(&mut r, &mut now, name(k), false);
     }
     r.mode = Mode::Sleepy(Sleep {
-        anchor: Some(Anchor {
+        anchor: Some(Anchored::new(Anchor {
             id: name(61),
             position: r.config.position,
-        }),
+        })),
         ..Sleep::new(false)
     });
     r.gps.follow(true);

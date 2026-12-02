@@ -1371,7 +1371,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub(super) fn anchor_slot_heard(&mut self, now: Instant) {
         let anchor = self.anchor().and_then(|a| self.neighbours.get(a.id));
         if self.spread.helped_by(&self.neighbours, anchor) {
-            self.listen.awake_until_at_least(now + SLOT_LISTEN);
+            self.awake_until_at_least(now + SLOT_LISTEN);
         }
     }
 
@@ -1390,7 +1390,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let run = self.spread.update_heard(&v, u, now, emit);
         // A sleepy node listens on while its anchor's run goes on.
         if run && self.sleepy() {
-            self.listen.awake_until_at_least(now + SLOT_LISTEN);
+            self.awake_until_at_least(now + SLOT_LISTEN);
         }
     }
 
