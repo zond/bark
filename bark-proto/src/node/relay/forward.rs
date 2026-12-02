@@ -2290,9 +2290,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Start listen-before-talk for the current hand-over if it is due and
-    /// the budget lets it; else it is deferred (spec "Duty cycle cap").
+    /// the budget lets it; else it is deferred (spec "Duty cycle cap"). The
+    /// job is also ready for the send queue's next look, which `schedule`
+    /// takes before the jobs: then no hand-over is due.
     pub(super) fn start_handover(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
-        if !self.handover().is_some_and(|(h, _)| h.due(now)) {
+        if !self.flight_wake().is_some_and(|t| t <= now) {
             return false;
         }
         let Some(out) = self.readdress(now) else {

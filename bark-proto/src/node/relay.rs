@@ -869,25 +869,31 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         burst || tells
     }
 
-    /// Start `job` if it is ready; none but the reply and the hand-over
-    /// while an ACK is awaited.
+    /// Start `job` if it is ready by `now` ([`Self::ready_at`]), but the
+    /// update.
     fn start_job(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
-        if self.job_held(job) {
-            return false;
-        }
-        match job {
-            Job::Reply => self.ready_by(job, now) && self.start_reply(now, emit),
-            Job::Heartbeat => self.ready_by(job, now) && self.start_heartbeat(now, emit),
-            Job::HandOver => self.start_handover(now, emit),
-            Job::Sweep => self.ready_by(job, now) && self.start_sweep(emit),
-            Job::Update => !self.awaiting_ack() && self.start_update(now, emit),
-            Job::Status => self.ready_by(job, now) && self.start_status(now, emit),
-        }
+        let ready = match job {
+            // The update looks for a piece whenever its backoff and the
+            // bucket allow, though none is due: a look that finds none holds
+            // the next off a pace ([`Spread::start`]), and how fast an image
+            // spreads hangs on it.
+            Job::Update => !self.job_held(job) && !self.awaiting_ack(),
+            _ => self.ready_at(job).is_some_and(|t| t <= now),
+        };
+        ready && self.begin(job, now, emit)
     }
 
-    /// Whether `job` is ready by `now` ([`Self::ready_at`]).
-    fn ready_by(&self, job: Job, now: Instant) -> bool {
-        self.ready_at(job).is_some_and(|t| t <= now)
+    /// Start `job`, ready: whether it acted, so that the scheduler looks
+    /// again.
+    fn begin(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
+        match job {
+            Job::Reply => self.start_reply(now, emit),
+            Job::Heartbeat => self.start_heartbeat(now, emit),
+            Job::HandOver => self.start_handover(now, emit),
+            Job::Sweep => self.start_sweep(emit),
+            Job::Update => self.start_update(now, emit),
+            Job::Status => self.start_status(now, emit),
+        }
     }
 
     /// When `job` is next ready of its own accord. Jobs that need the radio
