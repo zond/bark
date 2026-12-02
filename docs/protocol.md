@@ -264,9 +264,13 @@ in turn from the old one, ordinary preamble, without an update's section,
 each by the heartbeat's procedure ([heartbeat](#heartbeat)) as soon as the
 one before has gone or been skipped and the bucket keeps the reply reserve
 after it ([duty cycle cap](#duty-cycle-cap)); 13 deaf times, 247 ms, on a
-clear band. Until the last has gone it begins no hand-over; a heartbeat
-whose slot comes, and a burst's, go before the rest. A relay with no
-place, which has sent no heartbeat, sends none.
+clear band; on a busy one up to 5.5 s, 13 times two backoffs, three
+checks and the heartbeat, and 1.9 s more where the bucket must fill for
+them. Until the last has gone no hand-over and no piece of an image goes
+([updates over the mesh](#updates-over-the-mesh)); a heartbeat whose slot
+comes, and a burst's, go before the rest. A sleepy node whose window
+passes meanwhile gets what is held for it after its next beat, as with a
+burst. A relay with no place, which has sent no heartbeat, sends none.
 
 A neighbour that misses them sends to the old channel until it next hears
 the relay ([neighbour table](#neighbour-table)), as a rule at the relay's
