@@ -13,6 +13,10 @@ pub const CARRIER_MAX_S: u32 = (2
     * (Config::DEFAULT.move_dwell.as_micros() + Config::DEFAULT.move_wait_max.as_micros())
     / 1_000_000) as u32;
 
+/// The lowest level `loud` takes, dBm: the SX1262 reads RSSI as a byte's
+/// worth of half dBm below 0 (datasheet, GetRssiInst).
+pub const LOUD_MIN_DBM: i16 = -127;
+
 /// The longest command: a payload's, a whole payload in hex behind the
 /// name and an address, and the spaces between. The app's first message
 /// to a person carries its sender's card, over half a payload.
@@ -62,6 +66,9 @@ pub enum Command<'a> {
         channel: Channel,
         seconds: u32,
     },
+    /// Each reading of `channel` the core is given is `dbm`, or none is
+    /// overridden.
+    Loud(Option<(Channel, i16)>),
     /// Flip the role, as a long press of the button does.
     Flip,
     /// Ask who is in reach, as a phone's empty write to Ask does: a burst.
@@ -104,7 +111,7 @@ impl Payload<'_> {
 
 /// The commands, for a line that is none of them.
 pub const HELP: &str = "commands: text <id> <lat> <lon> <words> | payload <address> <hex> | \
-power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | flip | scan | reboot | status | forget | spin | fault";
+power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | loud <k> <dbm> | loud off | flip | scan | reboot | status | forget | spin | fault";
 
 pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
     let line = line.trim();
@@ -142,6 +149,21 @@ pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
                 .ok_or("carrier: seconds, 1 to the longest")?;
             Command::Carrier { channel, seconds }
         }
+        "loud" => Command::Loud(match args.next() {
+            Some("off") => None,
+            k => {
+                let channel = k
+                    .and_then(|w| w.parse().ok())
+                    .and_then(Channel::new)
+                    .ok_or("loud: a channel, 0 to 12, or off")?;
+                let dbm = args
+                    .next()
+                    .and_then(|w| w.parse().ok())
+                    .filter(|d| (LOUD_MIN_DBM..=0).contains(d))
+                    .ok_or("loud: a whole number of dBm, -127 to 0")?;
+                Some((channel, dbm))
+            }
+        }),
         "flip" => Command::Flip,
         "scan" => Command::Scan,
         "reboot" => Command::Reboot,
@@ -401,6 +423,15 @@ mod tests {
                 seconds: 900
             })
         );
+        assert_eq!(
+            parse("loud 3 -60"),
+            Ok(Command::Loud(Some((Channel::new(3).unwrap(), -60))))
+        );
+        assert_eq!(
+            parse("loud 0 -127"),
+            Ok(Command::Loud(Some((Channel::new(0).unwrap(), -127))))
+        );
+        assert_eq!(parse("loud off"), Ok(Command::Loud(None)));
         assert_eq!(parse(" reboot "), Ok(Command::Reboot));
         assert_eq!(parse("status"), Ok(Command::Status));
         assert_eq!(parse("forget"), Ok(Command::Forget));
@@ -420,6 +451,15 @@ mod tests {
             "carrier 13 10",
             "carrier 3 0",
             "carrier 3 1801",
+            "loud",
+            "loud 3",
+            "loud 13 -60",
+            "loud 3 -128",
+            "loud 3 1",
+            "loud 3 -60.5",
+            "loud 3 -60 10",
+            "loud off 3",
+            "loud on",
             "reboot now",
             "forget all",
             "spin 10",
