@@ -638,11 +638,10 @@ POLLS_A_SECOND = 1000
 POLLS_LINE_S = 60
 # A task's mean time a poll, less the interrupts, under which polls past
 # the limit are a task woken without end rather than work done a step a
-# poll, such as a block of an update decoded from none of its data
-# pieces, some 135 000 steps of 16 bytes read or summed. Provisional, from
-# the one figure known: the two tasks that woke each other 76 000 times a
-# second took at most 13 us a poll. It awaits a board's measure of both,
-# a decode's steps and two tasks waking each other.
+# poll. The two tasks that woke each other 76 000 times a second had at
+# most 13 us a poll; a block of an update decoded from none of its data
+# pieces, some 135 000 steps of 16 bytes read or summed, took 108 and
+# 111 us a poll on two boards (2026-12-02).
 POLL_WORK_US = 13
 
 
