@@ -5449,7 +5449,6 @@ fn a_flush_ends_the_burst_at_its_start() {
         .filter(|(_, _, hb)| hb.ping)
         .count();
     assert!(pings <= 1, "{pings}");
-    assert!(r.next_wakeup().is_none_or(|t| t > now));
 }
 
 /// A relay turned relay on battery by the button, past its first
@@ -5519,7 +5518,7 @@ fn the_app_begins_no_burst_during_a_flush() {
 /// (spec "Nodes"; roadmap D252): a relay forced so, it keeps the message
 /// it had not handed on, and its burst, which no longer says it leaves,
 /// goes at once, with no heartbeat at the change; its slots go on as they
-/// went; no wakeup of the flush stays behind. Another hold leaves again.
+/// went. Another hold leaves again.
 #[test]
 fn a_hold_ends_a_leave() {
     let mut now = Instant::ZERO;
@@ -5541,10 +5540,6 @@ fn a_hold_ends_a_leave() {
     assert_eq!(r.radio.beacon.due_at(), slot, "its slots go on");
     let turned = now;
     let sent = drive_from(&mut r, &mut now, turned + Duration::from_secs(8), pending);
-    assert!(
-        r.next_wakeup().is_none_or(|t| t > now),
-        "no wakeup stays due"
-    );
     let hbs = heartbeats_in(&sent);
     assert!(hbs.iter().all(|(_, _, hb)| !hb.leaving), "{hbs:?}");
     assert!(hbs[0].2.ping && hbs[0].0 < turned + Duration::from_secs(1));
@@ -5684,7 +5679,6 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
         let after = t.since(heard);
         assert!(after >= from && after < tail, "seed {seed}: {after:?}");
         seen.push(after);
-        assert!(r.next_wakeup().is_none_or(|w| w > now));
     }
     // Spread over the window, not bunched at its start.
     assert!(seen.iter().any(|&a| a > to.div(2)), "{seen:?}");
@@ -5799,7 +5793,6 @@ fn a_ping_answered_too_soon_keeps_no_later_one_from_its_answer() {
         let answered = answered.borrow();
         assert_eq!(answered.len(), 2, "seed {seed}: {answered:?}");
         assert!(answered[1] >= ends, "seed {seed}: {answered:?}");
-        assert!(r.next_wakeup().is_none_or(|w| w > now));
     }
 }
 
@@ -6393,16 +6386,12 @@ fn a_relay_without_a_place_rests_its_gps_after_its_hour() {
                 Event::Wakeup
             }
         };
-        let wakeup = matches!(event, Event::Wakeup);
+        // `handle` asserts that it leaves no wakeup due.
         r.handle(event, now, &mut |a| {
             if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
                 pending.push(a);
             }
         });
-        if wakeup && pending.is_empty() {
-            let next = r.next_wakeup().expect("a relay wakes");
-            assert!(next > now, "its wakeup at {next:?} stays due at {now:?}");
-        }
     }
     assert!(r.after_power_over());
     assert!(!r.gps_tracks());
@@ -6539,13 +6528,9 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
                 Event::Wakeup
             }
         };
-        let wakeup = matches!(event, Event::Wakeup);
         let rssi: Vec<f32> = r.neighbours.iter().map(|n| n.rssi).collect();
+        // `handle` asserts that it leaves no wakeup due.
         r.handle(event, now, &mut |a| keep(&mut pending, a));
-        if wakeup {
-            let next = r.next_wakeup().expect("a relay wakes");
-            assert!(next > now, "its wakeup at {next:?} stays due at {now:?}");
-        }
         if r.home != old {
             assert_eq!(r.home, quiet);
             assert!(r.neighbours.iter().all(|n| n.slotted));

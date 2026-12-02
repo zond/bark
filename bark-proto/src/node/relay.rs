@@ -1182,10 +1182,15 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
         }
         self.sniff(now, emit);
         self.keep(emit);
-        // Nothing after its place in `fire` makes these due.
-        for t in [Timer::Role, Timer::Gps, Timer::AnchorWatch, Timer::HandOn] {
-            debug_assert!(!self.due(t, now), "{t:?} is left due");
-        }
+        // Nothing is left due: no timer, no job ready while the radio is
+        // free, no step's time (`docs/core-interface.md`, "Time").
+        debug_assert!(
+            self.due_at().is_none_or(|t| t > now),
+            "left due: timer {:?}, job {:?}",
+            TIMERS.iter().find(|&&t| self.due(t, now)),
+            JOBS.iter()
+                .find(|&&j| self.ready_at(j).is_some_and(|t| t <= now)),
+        );
         debug_assert!(self.power_followed(), "the power calls for a turn");
     }
 
