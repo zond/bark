@@ -111,6 +111,9 @@ enum Timer {
     AnchorCheck,
     /// The listen after the first anchor ends, to choose again.
     AnchorChoice,
+    /// A sleepy node's watch for its anchor's heartbeat begins, ends, or
+    /// is dropped (spec "Relay choice").
+    AnchorWatch,
     /// The random wait before a move of the home channel ends (spec
     /// "Channel moves").
     Move,
@@ -135,13 +138,15 @@ enum Timer {
 }
 
 /// The timers in the order `fire` runs them. The burst's end comes first:
-/// it frees the choices and the move, which wait for it.
-const TIMERS: [Timer; 11] = [
+/// it frees the choices and the move, which wait for it. The watch for the
+/// anchor follows the role, which can turn the node sleepy with an anchor.
+const TIMERS: [Timer; 12] = [
     Timer::BurstEnd,
     Timer::BootEnd,
     Timer::AnchorCheck,
     Timer::AnchorChoice,
     Timer::Move,
+    Timer::AnchorWatch,
     Timer::AckWait,
     Timer::OwnAlone,
     Timer::HeardExpiry,
@@ -728,6 +733,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::BootEnd => choice(self.boot.ends()),
             Timer::AnchorCheck => choice(self.listen.check_ends()),
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
+            Timer::AnchorWatch => self.anchor_watch_at(),
             Timer::Move => choice(self.radio.sweep.move_at()),
             Timer::AckWait => self.ack_wait_ends(),
             Timer::OwnAlone => self.own_alone_at(),
@@ -756,6 +762,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::AnchorChoice => {
                 self.reconsider_anchor(now, emit);
             }
+            Timer::AnchorWatch => self.watch_anchor(now, emit),
             Timer::Move => self.move_home(now, emit),
             Timer::AckWait => self.ack_wait_over(now, emit),
             Timer::OwnAlone => self.own_alone(now, emit),
@@ -776,14 +783,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.run(t, now, emit);
                 debug_assert!(!self.due(t, now), "{t:?} is due again after it ran");
             }
-            match t {
-                Timer::AnchorChoice => self.watch_anchor(now, emit),
-                Timer::Move => {
-                    self.power_timers(now, emit);
-                    let gps = self.gps_situation();
-                    self.gps.fire(&gps, &self.config, now, emit);
-                }
-                _ => {}
+            if t == Timer::Move {
+                self.power_timers(now, emit);
+                let gps = self.gps_situation();
+                self.gps.fire(&gps, &self.config, now, emit);
             }
         }
     }
@@ -794,6 +797,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let timers = TIMERS.iter().filter_map(|&t| self.at(t));
         let jobs = JOBS.iter().filter_map(|&job| self.ready_at(job));
         [
+            // Where a sleepy node may begin to receive duty-cycled again
+            // (`sniff`).
             self.listen.window_ends(),
             self.flush_ends(),
             self.gps.next_wakeup(&self.gps_situation(), &self.config),
@@ -1133,6 +1138,8 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
         }
         self.sniff(now, emit);
         self.keep(emit);
+        // Nothing after its place in `fire` makes these due.
+        debug_assert!(!self.due(Timer::AnchorWatch, now), "the watch is left due");
     }
 
     fn inbox(&self) -> Option<(MsgId, &[u8])> {
