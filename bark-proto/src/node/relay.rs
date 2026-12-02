@@ -103,6 +103,10 @@ const JOBS_UPDATE_FIRST: [Job; 6] = [
 /// A deadline of the node's own, which falls due with no event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Timer {
+    /// A window in which a neighbour's heartbeat is due on the home channel
+    /// opens or closes: how long the radio has been away is noted then,
+    /// before anything else moves it (spec "Heartbeat").
+    SlotEdge,
     /// The burst has run (spec "Heartbeat").
     BurstEnd,
     /// The first rotation ends (spec "Channel at boot").
@@ -147,13 +151,15 @@ enum Timer {
     UpdateExpiry,
 }
 
-/// The timers in the order `fire` runs them. The burst's end comes first:
+/// The timers in the order `fire` runs them. A slot's edge comes first,
+/// before anything moves the radio. Then the burst's end:
 /// it frees the choices and the move, which wait for it. The ACK's wait
 /// comes before the role, as its end can end the flush; the role before
 /// the GPS, the watch for the anchor and the application's message, which
 /// a turn to sleepy changes; the hand-on after the hand-overs' ends that
 /// make room for it.
-const TIMERS: [Timer; 15] = [
+const TIMERS: [Timer; 16] = [
+    Timer::SlotEdge,
     Timer::BurstEnd,
     Timer::BootEnd,
     Timer::AnchorCheck,
@@ -745,6 +751,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn at(&self, t: Timer) -> Option<Instant> {
         let choice = |at: Option<Instant>| at.and_then(|at| self.choice_after(at));
         match t {
+            Timer::SlotEdge => self.next_slot_edge(),
             Timer::BurstEnd => self.burst_ends(),
             Timer::BootEnd => choice(self.boot.ends()),
             Timer::AnchorCheck => choice(self.listen.check_ends()),
@@ -771,6 +778,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// `None`.
     fn run(&mut self, t: Timer, now: Instant, emit: &mut dyn FnMut(Action)) {
         match t {
+            Timer::SlotEdge => self.count_missed_heartbeats(now),
             Timer::BurstEnd => self.burst_over(now, emit),
             Timer::BootEnd => self.finish_boot(now, emit),
             Timer::AnchorCheck => {
@@ -816,7 +824,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             self.listen.window_ends(),
             self.feed_wakeup(),
             self.own.app_ready_at,
-            self.next_slot_edge(),
         ]
         .into_iter()
         .flatten()
@@ -1089,6 +1096,7 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
             let started = now - time_on_air(bytes.len() as u8, MIN_PREAMBLE_SYMBOLS);
             self.radio.received_from(started);
         }
+        // Before the event, as well as at its time (`Timer::SlotEdge`).
         self.count_missed_heartbeats(now);
         match event {
             Event::Wakeup => {}
