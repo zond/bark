@@ -10,6 +10,7 @@ use super::{gps, Config, Mode, Node, Power, Sleep, Stage};
 use crate::drain::Running;
 use crate::event::{Action, AppEvent, Trace};
 use crate::store::Role;
+use crate::tables::delivery::{Holds, Queued};
 use crate::tables::send_queue::{Outgoing, State};
 use crate::time::{Duration, Instant};
 
@@ -363,8 +364,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// those that wait for a neighbour, which the turn hands on, and no
     /// hand-over to a sleepy node or of the flush is queued.
     fn flushed(&self) -> bool {
-        !self.delivery.iter().any(|q| !q.flushed && !q.waits())
-            && !self.queue.iter().any(|o| o.kind.delivers())
+        let unflushed = |q: &Queued| matches!(q.holds, Holds::Here { flushed: false, .. });
+        !self.delivery.iter().any(unflushed) && !self.queue.iter().any(|o| o.kind.delivers())
     }
 
     /// Plugged in, or its battery high again: a relay at once.

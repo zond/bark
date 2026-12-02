@@ -37,7 +37,7 @@ use crate::tables::budget::{
     hold, told, told_up, wait_units, ACK_AIRTIME, BAN, HEARTBEAT_RESERVE, LONGEST_TOLD,
     REPLY_RESERVE,
 };
-use crate::tables::delivery::{Pushed, Queued};
+use crate::tables::delivery::{Holds, Pushed, Queued};
 use crate::tables::neighbours::{Neighbour, Neighbours};
 use crate::tables::records::{Record, HELD};
 use crate::tables::send_queue::{Kind, Message, Outgoing, State, ENTRIES, HOP_WAIT, SEND_QUEUE};
@@ -1548,7 +1548,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let record = self.records.get(id);
         q.hops = record.map_or(out.hops.saturating_sub(1), Record::highest_hops);
         q.wrong = record.map_or(out.wrong, Record::highest_wrong);
-        q.waits_for = by;
+        q.holds = Holds::For(by);
         self.make_room(now, emit);
         let pushed = self.delivery.push(q);
         debug_assert!(pushed != Pushed::Full, "a place was found for it");
@@ -1586,7 +1586,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             let Some(q) = self
                 .delivery
                 .iter()
-                .find(|q| q.waits() && self.waited(q.waits_for, now))
+                .find(|q| q.waits_for().is_some_and(|id| self.waited(id, now)))
                 .copied()
             else {
                 return;

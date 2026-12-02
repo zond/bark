@@ -6,7 +6,7 @@ use super::Node;
 use crate::ids::{MsgId, NodeId};
 use crate::position::Position;
 use crate::radio::Channel;
-use crate::tables::delivery::{Pushed, Queued};
+use crate::tables::delivery::{Holds, Pushed, Queued};
 use crate::tables::records::Record;
 use crate::tables::send_queue::{Message, SEND_QUEUE};
 use crate::time::{Duration, Instant, Mark};
@@ -45,15 +45,19 @@ pub enum HeldAt {
         /// The send-queue place it held; 0 the regular room.
         place: u8,
     },
-    /// In the delivery queue.
+    /// In the delivery queue, to deliver from here.
     Delivery {
-        /// The neighbour leaving the air it waits for, or
-        /// [`NodeId::NONE`] for a message to deliver from here.
-        waits_for: NodeId,
         /// How long it had been queued.
         age: Duration,
         /// It went once with the long preamble after a far fix.
         flushed: bool,
+    },
+    /// In the delivery queue, waiting for a neighbour leaving the air.
+    Waiting {
+        /// The neighbour.
+        waits_for: NodeId,
+        /// How long it had been queued.
+        age: Duration,
     },
     /// In the inbox, for the node's own application.
     Inbox {
@@ -153,10 +157,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
         }
         let delivery = self.delivery.iter().filter(|q| !q.returns()).map(move |q| {
-            let at = HeldAt::Delivery {
-                waits_for: q.waits_for,
-                age: now.since(q.enqueued),
-                flushed: q.flushed,
+            let age = now.since(q.enqueued);
+            let at = match q.holds {
+                Holds::Here { flushed, .. } => HeldAt::Delivery { age, flushed },
+                Holds::For(waits_for) => HeldAt::Waiting { waits_for, age },
             };
             held(q, at)
         });
@@ -235,16 +239,17 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 }
                 self.push_forward(out, place, now)
             }
-            HeldAt::Delivery {
-                waits_for,
-                age,
-                flushed,
-            } => {
+            HeldAt::Delivery { age, .. } | HeldAt::Waiting { age, .. } => {
                 let Some(mut q) = queued(age) else {
                     return false;
                 };
-                q.waits_for = waits_for;
-                q.flushed = flushed;
+                q.holds = match m.at {
+                    HeldAt::Waiting { waits_for, .. } => Holds::For(waits_for),
+                    _ => Holds::Here {
+                        flushed: matches!(m.at, HeldAt::Delivery { flushed: true, .. }),
+                        relay_home: None,
+                    },
+                };
                 let pushed = self.delivery.push(q) == Pushed::Queued;
                 self.forwarding.feed_due |= pushed;
                 pushed

@@ -19,7 +19,7 @@ use crate::ids::{MsgId, NodeId};
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::budget::REPLY_RESERVE;
-use crate::tables::delivery::Queued;
+use crate::tables::delivery::{Holds, Queued};
 use crate::tables::send_queue::{Kind, Outgoing};
 use crate::time::{earlier, Duration, Instant};
 use crate::wire::{data_header_len, Hops, MAX_HOPS};
@@ -213,14 +213,21 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .find(|q| {
                 // A return goes in a turn to sleepy's flush alone (spec
                 // "Return to parent").
-                let flush = far && !q.flushed && (!q.returns() || self.leaving());
-                (q.relay_home.is_some() || flush) && !q.waits() && !queued(q)
+                let Holds::Here {
+                    flushed,
+                    relay_home,
+                } = q.holds
+                else {
+                    return false;
+                };
+                let flush = far && !flushed && (!q.returns() || self.leaving());
+                (relay_home.is_some() || flush) && !queued(q)
             })
             .copied()
         else {
             return Ok(());
         };
-        let (channel, preamble, tries) = if let Some(home) = q.relay_home {
+        let (channel, preamble, tries) = if let Some(home) = q.relay_home() {
             (home, MIN_PREAMBLE_SYMBOLS, 0)
         } else {
             let home = self
@@ -252,7 +259,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Some(_) => return Err(self.radio.budget().allowed_at(airtime, REPLY_RESERVE, now)),
         }
         if let Some(e) = self.delivery.iter_mut().find(|e| e.msg_id == q.msg_id) {
-            e.flushed |= q.relay_home.is_none();
+            if let Holds::Here { flushed, .. } = &mut e.holds {
+                *flushed |= q.relay_home().is_none();
+            }
         }
         let _ = self.queue.push(out);
         Ok(())
@@ -261,12 +270,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// A hand-over to `node` as a relay went unanswered: its messages wait
     /// for its next heartbeat heard, or its beat.
     pub(super) fn direct_failed(&mut self, node: NodeId) {
-        for q in self
-            .delivery
-            .iter_mut()
-            .filter(|q| q.node == node && !q.waits())
-        {
-            q.relay_home = None;
+        for q in self.delivery.iter_mut().filter(|q| q.node == node) {
+            if let Holds::Here { relay_home, .. } = &mut q.holds {
+                *relay_home = None;
+            }
         }
     }
 
@@ -275,13 +282,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// (spec "Delivery").
     pub(super) fn heard_as_relay(&mut self, node: NodeId, home: Channel) {
         let mut any = false;
-        for q in self
-            .delivery
-            .iter_mut()
-            .filter(|q| q.node == node && !q.waits())
-        {
-            q.relay_home = Some(home);
-            any = true;
+        for q in self.delivery.iter_mut().filter(|q| q.node == node) {
+            if let Holds::Here { relay_home, .. } = &mut q.holds {
+                *relay_home = Some(home);
+                any = true;
+            }
         }
         self.forwarding.feed_due |= any;
     }
@@ -311,8 +316,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub(super) fn waited_expiry(&self) -> Option<Instant> {
         self.delivery
             .iter()
-            .filter(|q| q.waits())
-            .filter_map(|q| self.neighbours.expiry_of(q.waits_for))
+            .filter_map(|q| q.waits_for())
+            .filter_map(|id| self.neighbours.expiry_of(id))
             .min()
     }
 

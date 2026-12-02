@@ -42,7 +42,7 @@ impl KeptAt {
         match at {
             HeldAt::Own => KeptAt::Own,
             HeldAt::Forward { .. } => KeptAt::Forward,
-            HeldAt::Delivery { .. } => KeptAt::Delivery,
+            HeldAt::Delivery { .. } | HeldAt::Waiting { .. } => KeptAt::Delivery,
             HeldAt::Inbox { .. } => KeptAt::Inbox,
         }
     }
