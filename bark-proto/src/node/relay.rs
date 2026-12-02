@@ -881,7 +881,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Job::HandOver => self.start_handover(now, emit),
             Job::Sweep => self.ready_by(job, now) && self.start_sweep(emit),
             Job::Update => !self.awaiting_ack() && self.start_update(now, emit),
-            Job::Status => !self.awaiting_ack() && self.start_status(now, emit),
+            Job::Status => self.ready_by(job, now) && self.start_status(now, emit),
         }
     }
 

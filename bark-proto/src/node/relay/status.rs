@@ -132,9 +132,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Start the check of the channel for the next status frame due, once
     /// the bucket holds it with the reply reserve left.
     pub(super) fn start_status(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
-        if now < self.radio.asking.ready_at {
-            return false;
-        }
         let (to, tell) = match self.radio.asking.current {
             Some((to, tell, _)) => (to, tell),
             None => {
