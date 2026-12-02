@@ -259,12 +259,14 @@ moves only when `busy[home] − min_c busy[c] > 0.05` continuously for 10
 minutes; then it waits a random 0–5 minutes, checks again, and moves to
 the quietest channel, ties broken as at boot.
 
-A move, the first rotation's too, waits until the bucket keeps the reply
-reserve after 13 heartbeats ([duty cycle cap](#duty-cycle-cap)). Having
+A move waits until the bucket keeps the reply reserve after 13
+heartbeats ([duty cycle cap](#duty-cycle-cap)); the first rotation's
+too, and that rotation's end with it. Having
 retuned, the relay sends a heartbeat on every channel: one on each in turn
 from the old one, ordinary preamble, without an update's section, each by
 the heartbeat's procedure ([heartbeat](#heartbeat)) as soon as the one
-before has gone or been skipped; 13 deaf times, 247 ms, on a clear band.
+before has gone or been skipped; 13 deaf times, 247 ms, on a clear band
+with nothing else to send.
 A heartbeat whose slot comes goes between them, and a burst begun
 meanwhile after them.
 
