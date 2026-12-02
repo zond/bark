@@ -6615,9 +6615,8 @@ fn a_node_turned_relay_counts_no_slot_it_slept_through() {
 }
 
 /// A relay past its first rotation and its boot's burst, `before_slot`
-/// ahead of its next slot, its home `old` made louder than every other
-/// channel and a move of it due at `now` (spec "Channel moves").
-fn due_to_move(seed: u64, before_slot: Duration) -> (Relay, Instant, Channel) {
+/// ahead of its next slot at `now`.
+fn before_a_slot(seed: u64, before_slot: Duration) -> (Relay, Instant) {
     let config = Config {
         boot_listen: Duration::from_secs(30),
         ..Config::default()
@@ -6637,7 +6636,12 @@ fn due_to_move(seed: u64, before_slot: Duration) -> (Relay, Instant, Channel) {
     }
     let at = slot - before_slot;
     drive(&mut r, &mut now, at);
-    now = now.max(at);
+    (r, now.max(at))
+}
+
+/// Make `r`'s home louder than every other channel and a move of it due
+/// at `now`; its home, which it leaves (spec "Channel moves").
+fn make_move_due(r: &mut Relay, now: Instant) -> Channel {
     let old = r.home();
     for _ in 0..8 {
         r.radio.busy_mut().sample(old, -60, now);
@@ -6646,7 +6650,61 @@ fn due_to_move(seed: u64, before_slot: Duration) -> (Relay, Instant, Channel) {
     r.radio
         .sweep
         .move_rule(true, Duration::ZERO, || Duration::ZERO, now);
+    old
+}
+
+/// [`before_a_slot`], with a move due at `now`.
+fn due_to_move(seed: u64, before_slot: Duration) -> (Relay, Instant, Channel) {
+    let (mut r, now) = before_a_slot(seed, before_slot);
+    let old = make_move_due(&mut r, now);
     (r, now, old)
+}
+
+/// Queue a message for a relay far north, which `r` hands to the relay it
+/// hears now, at home on `home`; that relay's ID.
+fn queue_forward(r: &mut Relay, now: &mut Instant, home: Channel) -> NodeId {
+    use crate::tables::records::Record;
+    use crate::tables::send_queue::Outgoing;
+    use crate::wire::Data;
+    let me = r.config.position;
+    let p = Position {
+        lat: me.lat + 10_000,
+        ..me
+    };
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: false,
+        home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        regular: false,
+        id: id_of(p),
+        short: p.short(),
+    };
+    hear(r, now, &Packet::Heartbeat(hb));
+    let data = Data {
+        wrong: 0,
+        sender_home: r.home,
+        dst_hop: name(0),
+        src_hop: r.id(),
+        dst_pos: Position {
+            lat: me.lat + 100_000,
+            ..me
+        },
+        dst_id: NOBODY,
+        hops: 2,
+        payload: b"move",
+    };
+    let at = r.record_place().unwrap();
+    let parent = Some((name(7), Channel::new(6).unwrap()));
+    r.records
+        .put(at, Record::new(data.msg_id(), parent, (1, 0), *now));
+    let out = Outgoing::of(&data, r.home, MIN_PREAMBLE_SYMBOLS, Kind::Forward);
+    r.queue.push(out).unwrap();
+    id_of(p)
 }
 
 /// The heartbeats a move from `old` sent in `sent`: those that name
@@ -6681,9 +6739,26 @@ fn assert_told(
     }
 }
 
+/// Drive `r` as [`drive_band`] does; the frames it sent.
+fn sent_on_band(
+    r: &mut Relay,
+    now: &mut Instant,
+    until: Instant,
+    pending: Vec<Action>,
+    taken: &dyn Fn(Channel) -> bool,
+) -> Vec<(Instant, Frame)> {
+    let mut sent = Vec::new();
+    drive_band(r, now, until, pending, taken, &mut |t, a| {
+        if let Action::Transmit(f) = a {
+            sent.push((t, f));
+        }
+    });
+    sent
+}
+
 /// Having moved, a relay sends a heartbeat on every channel, from the old
 /// one round to the new home, one as soon as the one before has gone; its
-/// slot, due meanwhile, goes between them, on time (spec "Channel
+/// slot, due meanwhile, goes before the rest, on time (spec "Channel
 /// moves").
 #[test]
 fn a_move_is_told_on_every_channel_and_a_slot_goes_between() {
@@ -6745,50 +6820,136 @@ fn a_move_s_heartbeat_on_a_busy_channel_is_skipped_once() {
     assert_told(&told(&sent, old), old, new, Some(busy));
 }
 
-/// A move waits while the bucket would not keep the reply reserve after
-/// its 13 heartbeats, with a wakeup for when it will, and is made then
-/// (spec "Channel moves", "Duty cycle cap").
+/// A move is made whatever the bucket holds; each of its heartbeats waits
+/// until the bucket keeps the reply reserve after it, with a wakeup for
+/// then, and goes then (spec "Channel moves").
 #[test]
-fn a_move_waits_for_the_bucket() {
-    use super::heartbeat::every_channel_airtime;
+fn a_move_s_heartbeat_waits_for_the_bucket() {
     use crate::tables::budget::REPLY_RESERVE;
     let (mut r, mut now, old) = due_to_move(5, Duration::from_secs(4));
-    let need = REPLY_RESERVE + every_channel_airtime();
-    let spend = r.radio.budget().available(now) - need + Duration::from_millis(100);
+    let airtime = time_on_air(crate::wire::HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
+    let need = REPLY_RESERVE + airtime;
+    let spend = r.radio.budget().available(now) - need + Duration::from_millis(50);
     r.radio.budget_mut().record(spend, now);
     let allowed = r
         .radio
         .budget()
-        .allowed_at(Duration::ZERO, need, now)
+        .allowed_at(airtime, REPLY_RESERVE, now)
         .unwrap();
-    assert!(allowed > now + Duration::from_millis(500), "{allowed:?}");
+    assert!(allowed > now + Duration::from_millis(400), "{allowed:?}");
     let mut pending = Vec::new();
     r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
-    assert_eq!(r.home(), old, "the move waits");
-    let wake = r.next_wakeup().expect("a wakeup for the move");
+    let new = r.home();
+    assert_ne!(new, old, "the move does not wait");
+    let wake = r.next_wakeup().expect("a wakeup for its heartbeat");
     assert!(wake > now && wake <= allowed, "{wake:?}");
     let before = allowed - Duration::from_millis(1);
     let sent = drive_from(&mut r, &mut now, before, pending);
     assert!(sent.is_empty(), "{sent:?}");
-    assert_eq!(r.home(), old, "the move waits");
-    let mut moved = None;
-    let sent = {
-        let mut sent = Vec::new();
-        drive_all(
-            &mut r,
-            &mut now,
-            allowed + Duration::from_secs(1),
-            Vec::new(),
-            &mut |t, a| match a {
-                Action::Transmit(f) => sent.push((t, f)),
-                Action::Trace(Trace::HomeChannelMoved { .. }) => moved = Some(t),
-                _ => {}
-            },
-        );
-        sent
-    };
-    assert_eq!(moved, Some(allowed));
-    assert_told(&told(&sent, old), old, r.home(), None);
+    let sent = drive(&mut r, &mut now, allowed + Duration::from_secs(3));
+    let tells = told(&sent, old);
+    assert_told(&tells, old, new, None);
+    assert_eq!(tells[0].0, allowed);
+    // Each of the others waits for the refill of the one before.
+    let refill = Duration::from_micros(airtime.as_micros() * 1000 / 99);
+    assert!(tells[1].0.since(tells[0].0) >= refill, "{tells:?}");
+}
+
+/// While a move's heartbeats go the relay begins no hand-over, though one
+/// of them waits out a busy channel's backoff; one queued goes right after
+/// the last (spec "Channel moves").
+#[test]
+fn no_hand_over_begins_until_a_move_is_told() {
+    let (mut r, mut now) = before_a_slot(8, Duration::from_secs(4));
+    let old = r.home();
+    let to = queue_forward(
+        &mut r,
+        &mut now,
+        Channel::new((old.index() + 6) % 13).unwrap(),
+    );
+    let old = make_move_due(&mut r, now);
+    let busy = old.next();
+    let mut pending = Vec::new();
+    r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+    let until = now + Duration::from_secs(2);
+    let sent = sent_on_band(&mut r, &mut now, until, pending, &|c| c == busy);
+    let tells = told(&sent, old);
+    assert_told(&tells, old, r.home(), Some(busy));
+    let first = sent
+        .iter()
+        .find(
+            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Data(d)) if d.dst_hop == to),
+        )
+        .expect("the hand-over")
+        .0;
+    let last = tells.last().unwrap();
+    assert!(first >= last.0, "{first:?} before {:?}", last.0);
+    let gap = first.since(last.0 + mac::airtime(&last.1));
+    assert!(gap < Duration::from_millis(10), "{gap:?}");
+}
+
+/// A slot due while a move's heartbeats wait out a busy channel goes
+/// within its lateness though a hand-over is queued: none begins between
+/// them to hold it back (spec "Channel moves", "Heartbeat").
+#[test]
+fn a_slot_during_a_move_is_on_time_with_a_hand_over_queued() {
+    let before_slot = Duration::from_millis(60);
+    let (mut r, mut now) = before_a_slot(9, before_slot);
+    let slot = now + before_slot;
+    let old = r.home();
+    queue_forward(
+        &mut r,
+        &mut now,
+        Channel::new((old.index() + 6) % 13).unwrap(),
+    );
+    let old = make_move_due(&mut r, now);
+    let busy = old.next();
+    let mut pending = Vec::new();
+    r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+    let until = now + Duration::from_secs(3);
+    let sent = sent_on_band(&mut r, &mut now, until, pending, &|c| c == busy);
+    let (at, _, _) = heartbeats_in(&sent)
+        .into_iter()
+        .find(|(_, _, hb)| hb.regular)
+        .expect("the slot");
+    let lag = at.since(slot);
+    assert!(
+        at >= slot && lag < crate::node::heartbeat_lag(&r.config),
+        "{lag:?}"
+    );
+    let data = |f: &Frame| matches!(Packet::decode(f.payload()), Ok(Packet::Data(_)));
+    assert!(sent.iter().all(|(t, f)| !data(f) || *t > at), "{sent:?}");
+}
+
+/// A burst asked for while a move's heartbeats go goes before the rest,
+/// and the rest follow it (spec "Channel moves", "Heartbeat").
+#[test]
+fn a_burst_during_a_move_goes_before_the_rest() {
+    let (mut r, mut now, old) = due_to_move(10, Duration::from_secs(4));
+    // A busy channel holds the move's heartbeats in its backoff.
+    let busy = old.next().next().next();
+    let mut pending = Vec::new();
+    r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+    let new = r.home();
+    let until = now + Duration::from_millis(1);
+    let mut sent = sent_on_band(&mut r, &mut now, until, pending, &|c| c == busy);
+    assert_eq!(told(&sent, old).len(), 3);
+    let mut pending = Vec::new();
+    r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
+    assert!(r.bursting());
+    let asked = now;
+    let until = now + Duration::from_secs(3);
+    sent.extend(sent_on_band(&mut r, &mut now, until, pending, &|c| {
+        c == busy
+    }));
+    let tells = told(&sent, old);
+    assert_told(&tells, old, new, Some(busy));
+    let hbs = heartbeats_in(&sent);
+    let pings: Vec<_> = hbs.iter().filter(|(_, _, hb)| hb.ping).collect();
+    assert_eq!(pings.len(), 12, "but on the busy channel: {hbs:?}");
+    let rest: Vec<_> = tells.iter().filter(|(t, _, _)| *t >= asked).collect();
+    assert_eq!(rest.len(), 9);
+    assert!(rest[0].0 > pings.last().unwrap().0, "{hbs:?}");
 }
 
 /// The move at the end of the first rotation is told on every channel
@@ -6815,6 +6976,48 @@ fn the_first_rotation_s_move_is_told() {
     assert_told(&told(&sent, old), old, new, None);
 }
 
+/// A relay with no place has sent no heartbeat, so it tells no move, nor
+/// once it has a place (spec "Channel moves", "Position").
+#[test]
+fn a_relay_with_no_place_tells_no_move() {
+    let config = Config {
+        boot_listen: Duration::from_secs(30),
+        placed: false,
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 11);
+    let mut now = Instant::ZERO;
+    let early = Instant::ZERO + Duration::from_secs(10);
+    drive(&mut r, &mut now, early);
+    now = now.max(early);
+    let old = r.home();
+    for _ in 0..8 {
+        r.radio.busy_mut().sample(old, -60, now);
+    }
+    let booted = Instant::ZERO + Duration::from_secs(60);
+    let sent = drive(&mut r, &mut now, booted);
+    now = now.max(booted);
+    assert!(sent.is_empty());
+    assert_ne!(r.home(), old, "it moved");
+    let me = Position::from_degrees(50.45, 30.52);
+    let mut pending = Vec::new();
+    r.handle(
+        Event::App(AppCommand::Fix { position: me }),
+        now,
+        &mut |a| pending.push(a),
+    );
+    let until = now + Duration::from_secs(60);
+    let sent = drive_from(&mut r, &mut now, until, pending);
+    let hbs = heartbeats_in(&sent);
+    assert!(hbs.len() > 13, "it heartbeats: {hbs:?}");
+    let home = r.home();
+    let others = hbs
+        .iter()
+        .filter(|(_, f, hb)| !hb.ping && !hb.regular && f.channel != home)
+        .count();
+    assert_eq!(others, 0, "{hbs:?}");
+}
+
 /// A relay that turns sleepy sends none of a move's heartbeats left to
 /// go (spec "Channel moves"); as a sleepy node it beats.
 #[test]
@@ -6825,28 +7028,16 @@ fn turning_sleepy_ends_a_move_s_heartbeats() {
     let mut pending = Vec::new();
     r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
     assert_ne!(r.home(), old);
-    let mut sent = Vec::new();
-    let mut keep = |t, a| {
-        if let Action::Transmit(f) = a {
-            sent.push((t, f));
-        }
-    };
     let until = now + Duration::from_millis(1);
-    drive_band(&mut r, &mut now, until, pending, &|c| c == busy, &mut keep);
+    let sent = sent_on_band(&mut r, &mut now, until, pending, &|c| c == busy);
     assert_eq!(told(&sent, old).len(), 3);
     let mut pending = Vec::new();
     r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| {
         pending.push(a)
     });
     assert!(r.sleepy());
-    let mut sent = Vec::new();
-    let mut keep = |t, a| {
-        if let Action::Transmit(f) = a {
-            sent.push((t, f));
-        }
-    };
     let until = now + Duration::from_secs(2);
-    drive_band(&mut r, &mut now, until, pending, &|c| c == busy, &mut keep);
+    let sent = sent_on_band(&mut r, &mut now, until, pending, &|c| c == busy);
     let hbs = heartbeats_in(&sent);
     assert!(hbs.iter().all(|(_, _, hb)| hb.sleepy), "{hbs:?}");
     assert!(hbs.len() <= 2, "{hbs:?}");

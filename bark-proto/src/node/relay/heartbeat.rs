@@ -46,10 +46,6 @@ struct Tell {
     from: Channel,
     /// The channels still to go, as a mask.
     left: u16,
-    /// Whether the heartbeat under way is one of an earlier move's: its
-    /// frame may have named the home before the latest move, so its going
-    /// leaves this move's channels as they are.
-    stale: bool,
 }
 
 impl Tell {
@@ -63,10 +59,7 @@ impl Tell {
 
     /// The heartbeat on `c` went or was skipped; a skip is not repeated.
     fn done(&mut self, c: Channel) {
-        match self.stale {
-            true => self.stale = false,
-            false => self.left &= !channel_bit(c),
-        }
+        self.left &= !channel_bit(c);
     }
 }
 
@@ -159,7 +152,6 @@ impl Beacon {
             tell: Tell {
                 from: rotation,
                 left: 0,
-                stale: false,
             },
             current: None,
             busy_checks: 0,
@@ -190,13 +182,12 @@ impl Beacon {
         self.next_at = self.next_at.min(at);
     }
 
-    /// The home moved from `old`: a heartbeat on every channel, from
-    /// `old`, and those an earlier move still had to send are not sent.
+    /// The home moved from `old`: a heartbeat on every channel in turn
+    /// from `old`, in place of what an earlier move had still to send.
     pub(super) fn moved_from(&mut self, old: Channel) {
         self.tell = Tell {
             from: old,
             left: (1 << CHANNELS) - 1,
-            stale: matches!(self.current, Some((_, Beat::Tell))),
         };
     }
 
@@ -276,10 +267,9 @@ fn channel_bit(c: Channel) -> u16 {
     1 << c.index()
 }
 
-/// The airtime of a heartbeat on every channel, a burst's or a move's,
-/// which the bucket must hold above the reply reserve for either to begin
-/// (spec "Heartbeat", "Channel moves").
-pub(super) fn every_channel_airtime() -> Duration {
+/// The airtime of a burst's 13 heartbeats, which the bucket must hold
+/// above the reply reserve for one to begin (spec "Heartbeat").
+fn burst_airtime() -> Duration {
     time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).mul(CHANNELS as u64)
 }
 
@@ -508,12 +498,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// What the beacon may send, in the order it serves them, each with
     /// the time it is due. A relay's slot goes first, so that it is no
-    /// later than its lateness allows, then a move's heartbeats, then its
-    /// burst; a sleepy node's beats are timed by nothing, and its burst
-    /// goes first, its last on the home channel the beat that is due. Each
-    /// heartbeat of a move or a burst is due as soon as the one before has
-    /// gone, and the answers and a change wait for them (spec "Heartbeat",
-    /// "Channel moves").
+    /// later than its lateness allows, then its burst, then a move's
+    /// heartbeats; a sleepy node's beats are timed by nothing, and its
+    /// burst goes first, its last on the home channel the beat that is
+    /// due. Each heartbeat of a burst is due as soon as the one before has
+    /// gone, each of a move's also once the bucket keeps the reply reserve
+    /// after it, and the answers and a change wait for them (spec
+    /// "Heartbeat", "Channel moves").
     fn heartbeat_candidates(&self) -> [Option<(Instant, Channel, Beat)>; 6] {
         let b = &self.radio.beacon;
         let on = self.heartbeats();
@@ -533,12 +524,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         .filter(|_| placed)
         .map(|(at, c)| (at, c, Beat::Burst));
         let going = matches!(b.ping.burst, Burst::Going { .. });
-        // A relay with no place keeps them until it has one.
-        let tell = b
-            .tell
-            .next()
-            .filter(|_| on)
-            .map(|c| (Instant::ZERO, c, Beat::Tell));
+        let tell = b.tell.next().map(|c| (self.tell_paid_at(), c, Beat::Tell));
         let change = b
             .change
             .filter(|_| on && !going)
@@ -556,8 +542,24 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.sleepy() {
             [burst, role, tell, change, alone, ping_answer]
         } else {
-            [role, tell, burst, change, alone, ping_answer]
+            [role, burst, tell, change, alone, ping_answer]
         }
+    }
+
+    /// Whether a move's heartbeats are still to go (spec "Channel moves").
+    pub(super) fn telling(&self) -> bool {
+        self.radio.beacon.tell.next().is_some()
+    }
+
+    /// When the bucket keeps the reply reserve after a move's heartbeat,
+    /// if nothing else is sent meanwhile (spec "Channel moves"). Asked of
+    /// no time, it counts from the bucket's last transmission.
+    fn tell_paid_at(&self) -> Instant {
+        let airtime = time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
+        self.radio
+            .budget()
+            .allowed_at(airtime, REPLY_RESERVE, Instant::ZERO)
+            .unwrap_or(Instant::MAX)
     }
 
     /// When the beacon next has a heartbeat to send, if it has one.
@@ -713,7 +715,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             match beat {
                 Beat::Burst => {
                     if let Burst::Owed { marks, .. } = self.radio.beacon.ping.burst {
-                        let reserve = REPLY_RESERVE + every_channel_airtime();
+                        let reserve = REPLY_RESERVE + burst_airtime();
                         if !self
                             .radio
                             .budget()
@@ -802,6 +804,19 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         let f = self.heartbeat_frame_at(now);
         let airtime = mac::airtime(&f);
+        if matches!(self.radio.beacon.current, Some((_, Beat::Tell)))
+            && !self
+                .radio
+                .budget()
+                .would_allow_keeping(airtime, REPLY_RESERVE, now)
+        {
+            // Something else went during its backoff: it goes back to
+            // wait for the bucket, behind a slot or a burst due meanwhile.
+            let b = &mut self.radio.beacon;
+            b.current = None;
+            b.busy_checks = 0;
+            return false;
+        }
         let ping_answer = matches!(self.radio.beacon.current, Some((_, Beat::PingAnswer(_))));
         if ping_answer
             && !self

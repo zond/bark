@@ -707,20 +707,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// When `t` is due; `None` while it is not set or may not go. What may
     /// change the home channel or the anchor waits for the burst
-    /// ([`Self::choice_after`], spec "Heartbeat"), and a move of a relay's
-    /// home for the bucket ([`Self::move_after`]).
+    /// ([`Self::choice_after`], spec "Heartbeat").
     fn at(&self, t: Timer) -> Option<Instant> {
         let choice = |at: Option<Instant>| at.and_then(|at| self.choice_after(at));
         match t {
             Timer::BurstEnd => self.burst_ends(),
-            Timer::BootEnd => {
-                choice(self.boot.ends()).and_then(|at| self.move_after(at, self.boot_moves()))
-            }
+            Timer::BootEnd => choice(self.boot.ends()),
             Timer::AnchorCheck => choice(self.listen.check_ends()),
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
-            Timer::Move => {
-                choice(self.radio.sweep.move_at()).and_then(|at| self.move_after(at, self.excess()))
-            }
+            Timer::Move => choice(self.radio.sweep.move_at()),
             Timer::AckWait => self.ack_wait_ends(),
             Timer::HeardExpiry => self.heard.next_expiry(),
             Timer::UpdateExpiry => self.spread.expires_at(&self.config),
@@ -821,25 +816,37 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// Whether `job` waits while a burst's heartbeats go: the node sends
-    /// nothing else but ACKs and answers to asks, and between their checks
-    /// listens on its home channel (spec "Heartbeat"). A hand-over that
-    /// awaits its ACK listens at home already and holds the heartbeats back
-    /// until it ends. The status job takes no question while a burst runs
-    /// ([`Self::ask_after_burst`]).
-    fn burst_holds(&self, job: Job) -> bool {
-        self.burst_goes()
+    /// Whether `job` waits while a burst's or a move's heartbeats go. While
+    /// a burst's go the node sends nothing else but ACKs and answers to
+    /// asks, and between their checks listens on its home channel (spec
+    /// "Heartbeat"); while a move's go it begins no hand-over, which would
+    /// put a slot due meanwhile later than its lateness allows (spec
+    /// "Channel moves"). A hand-over that awaits its ACK listens at home
+    /// already and holds the heartbeats back until it ends. The status job
+    /// takes no question while a burst runs ([`Self::ask_after_burst`]).
+    ///
+    /// A move's heartbeat waits only for the bucket to keep the reply
+    /// reserve after it, less than a hand-over needs, whose DATA is longer
+    /// than a heartbeat: when a hand-over could begin, the next of them can
+    /// go. So they hold none back further than the bucket would, but by
+    /// their own course: on a busy band 13 × (two backoffs of up to 200 ms,
+    /// three checks and the airtime), 5.5 s, and the refill of their
+    /// 187 ms, 1.9 s.
+    fn job_held(&self, job: Job) -> bool {
+        let burst = self.burst_goes()
             && match job {
                 Job::Reply | Job::Heartbeat | Job::Status => false,
                 Job::HandOver => !self.awaiting_ack(),
                 Job::Sweep | Job::Update => true,
-            }
+            };
+        let tells = job == Job::HandOver && self.telling() && !self.awaiting_ack();
+        burst || tells
     }
 
     /// Start `job` if it is ready; none but the reply and the hand-over
     /// while an ACK is awaited.
     fn start_job(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
-        if self.burst_holds(job) {
+        if self.job_held(job) {
             return false;
         }
         match job {
@@ -859,8 +866,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// otherwise.
     fn ready_at(&self, job: Job) -> Option<Instant> {
         let free = self.radio.idle();
-        // The burst's heartbeats' completions wake the core.
-        if self.burst_holds(job) {
+        // The heartbeats' completions wake the core, and a move's wait for
+        // the bucket is the heartbeat job's own time.
+        if self.job_held(job) {
             return None;
         }
         match job {
