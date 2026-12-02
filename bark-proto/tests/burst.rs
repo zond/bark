@@ -1009,7 +1009,7 @@ fn the_first_rotation_moves_no_home_while_a_burst_runs() {
 
 /// A relay on a busy home whose move falls due while its burst runs moves
 /// when the burst has run (spec "Heartbeat", "Channel moves"); a sleepy
-/// node of it that hears the move announced while its own burst runs
+/// node of it that hears the move told while its own burst runs
 /// follows once that has run.
 #[test]
 fn a_move_waits_for_the_burst() {
@@ -1054,7 +1054,7 @@ fn a_move_waits_for_the_burst() {
         "{moved:?}, ran {ran:?}"
     );
     // The sleepy node bursts just before the move, which it hears
-    // announced as its burst runs.
+    // told as its burst runs.
     let mut h = setup();
     h.run_until(t - secs(1), |_| false);
     let t2 = h.now;
