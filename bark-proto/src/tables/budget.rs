@@ -240,7 +240,8 @@ impl Budget {
 
     /// The first instant at or after `now` when a transmission of
     /// `airtime` that leaves `reserve` will be allowed, if nothing else is
-    /// sent meanwhile; `None` if it never can be.
+    /// sent meanwhile; `None` if it never can be. `now` may be a time due
+    /// before the last transmission recorded, which fills from its start.
     pub fn allowed_at(
         &self,
         airtime: Duration,
@@ -251,6 +252,7 @@ impl Budget {
         if airtime > MAX_TRANSMISSION || need > DEPTH {
             return None;
         }
+        let now = now.max(self.at);
         let short = units(need) - self.content(now);
         if short <= 0 {
             return Some(now);
@@ -473,6 +475,11 @@ mod tests {
         assert_eq!(b.allowed_at(ms(1001), Duration::ZERO, t), None);
         assert_eq!(b.allowed_at(ms(1000), DEPTH, t), None);
         assert_eq!(b.allowed_at(ms(0), Duration::ZERO, t), Some(t));
+        // Asked of a time before the last transmission, it fills from that
+        // transmission's start.
+        let early = Instant::from_micros(t.as_micros() - 2_000_000);
+        let at = b.allowed_at(ms(500), Duration::ZERO, early).unwrap();
+        assert_eq!(at, b.allowed_at(ms(500), Duration::ZERO, t).unwrap());
     }
 
     #[test]

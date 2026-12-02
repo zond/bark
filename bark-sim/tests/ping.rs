@@ -44,8 +44,8 @@ fn count(lines: &[(f64, String)], label: &str, from: f64, to: f64, what: &str) -
 }
 
 /// An answer received: a heartbeat with neither the ping nor the regular
-/// flag. A heartbeat at a change or an announcement would count too; none
-/// comes here.
+/// flag. A heartbeat at a change or a move's would count too: none of the
+/// first comes here, and a window near a move is left out ([`near_a_move`]).
 fn answers_heard(lines: &[(f64, String)], label: &str, from: f64, to: f64) -> usize {
     let who = format!("{label}: rx ");
     lines
@@ -59,6 +59,14 @@ fn answers_heard(lines: &[(f64, String)], label: &str, from: f64, to: f64) -> us
                 && !l.contains(", regular")
         })
         .count()
+}
+
+/// Whether any node moved its home from 10 s before `from` to `to`: its
+/// heartbeats on every channel would count as answers.
+fn near_a_move(lines: &[(f64, String)], from: f64, to: f64) -> bool {
+    lines
+        .iter()
+        .any(|(t, l)| *t >= from - 10.0 && *t < to && l.contains("HomeChannelMoved"))
 }
 
 /// A relay with 64 relays in reach, 25 m apart in a square, asks ten
@@ -91,6 +99,10 @@ fn a_relay_with_64_relays_in_reach_bursts() {
     let l = lines(&file);
     let r0 = sim.label(0);
     let (mut sent, mut skipped, mut heard) = (0, 0, 0);
+    let asks: Vec<f64> = asks
+        .into_iter()
+        .filter(|&t| !near_a_move(&l, t, t + burst_s()))
+        .collect();
     for &t in &asks {
         for i in 1..sim.node_count() as u32 {
             let label = sim.label(i);
@@ -99,6 +111,7 @@ fn a_relay_with_64_relays_in_reach_bursts() {
         }
         heard += answers_heard(&l, &r0, t, t + burst_s());
     }
+    assert!(asks.len() >= 8, "{} asks far from a move", asks.len());
     let asked = 64 * asks.len();
     println!(
         "64 relays in reach, {} asks: {sent} answers sent of {asked}, {skipped} skipped for a busy \
@@ -231,8 +244,10 @@ fn a_crowd_reloads_its_maps() {
                 assert!(label.ends_with(&format!("({name})")));
                 let mut t = 600.0 + (k as f64 * 0.47) % 60.0;
                 while t < 2100.0 {
-                    learned += answers_heard(&l, &label, t, t + burst_s());
-                    bursts += 1;
+                    if !near_a_move(&l, t, t + burst_s()) {
+                        learned += answers_heard(&l, &label, t, t + burst_s());
+                        bursts += 1;
+                    }
                     t += 60.0;
                 }
             }

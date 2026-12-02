@@ -2105,12 +2105,13 @@ fn a_message_outlives_the_delivery_ttl_on_its_way() {
 
 /// P hands a message to C and moves its home channel (spec "Channel moves")
 /// while C is still searching; C then returns the message to P's new home,
-/// as C's neighbour table has it from P's announcement, not to the channel
-/// P was on when it handed the message over (spec "Return to parent"). P
-/// then tries Y, which reaches D. C searches for a while because its four
-/// other neighbours, X, are gone: each costs three unanswered attempts and
-/// is banned, and the message waits for the bans until C's entries for them
-/// expire. C listens on P's old home, so it hears the announcement.
+/// as C's neighbour table has it from P's heartbeats after the move, not
+/// to the channel P was on when it handed the message over (spec "Return
+/// to parent"). P then tries Y, which reaches D. C searches for a while
+/// because its four other neighbours, X, are gone: each costs three
+/// unanswered attempts and is banned, and the message waits for the bans
+/// until C's entries for them expire. C listens on P's old home, so it
+/// hears the first of them.
 ///
 /// ```text
 ///        X X X X

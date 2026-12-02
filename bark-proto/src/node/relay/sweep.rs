@@ -136,6 +136,16 @@ struct HomeReading {
 }
 
 impl<const H: usize, const Q: usize> Node<H, Q> {
+    /// This relay moved its home from `old`: it tells the move on every
+    /// channel, unless it has no place and so has sent no heartbeat, and
+    /// takes its listeners along (spec "Channel moves").
+    pub(super) fn moved_from(&mut self, old: Channel, now: Instant) {
+        if self.motion.placed() {
+            self.radio.beacon.moved_from(old);
+        }
+        self.take_listeners(old, now);
+    }
+
     /// This node moved its home from `old`: sleepy nodes listening there
     /// now hear the heartbeat it sends on `old` and follow; the others tell
     /// their channel with their next beat (spec "Channel moves").
@@ -208,8 +218,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             let to = self.quietest();
             self.retune(to, now, emit);
             if self.home != old {
-                self.radio.beacon.moved_from(old);
-                self.take_listeners(old, now);
+                self.moved_from(old, now);
             }
         }
     }
