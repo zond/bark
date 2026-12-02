@@ -133,8 +133,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             let to = self.quietest();
             self.retune(to, now, emit);
             if self.home != old {
-                self.radio.beacon.moved_from(old);
-                self.take_listeners(old, now);
+                self.moved_from(old, now);
             }
         }
     }

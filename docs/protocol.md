@@ -254,16 +254,32 @@ is two, 390 s (roadmap D51, D73).
 
 ### Channel moves
 
-A relay moves only when `busy[home] − min_c busy[c] > 0.05` continuously
-for 10 minutes; then it waits a random 0–5 minutes, checks again, and
-moves to the quietest channel, ties broken as at boot.
+Past its first rotation ([channel at boot](#channel-at-boot)), a relay
+moves only when `busy[home] − min_c busy[c] > 0.05` continuously for 10
+minutes; then it waits a random 0–5 minutes, checks again, and moves to
+the quietest channel, ties broken as at boot.
 
-Immediately after retuning it sends one heartbeat on the old channel,
-naming the new one.
+Having retuned, the relay sends a heartbeat on every channel: one on each
+in turn from the old one, ordinary preamble, without an update's section,
+each by the heartbeat's procedure ([heartbeat](#heartbeat)) as soon as the
+one before has gone or been skipped and the bucket keeps the reply reserve
+after it ([duty cycle cap](#duty-cycle-cap)); 13 deaf times, 247 ms, on a
+clear band; on a busy one up to 5.5 s, 13 times two backoffs, three
+checks and the heartbeat, and 1.9 s more where the bucket must fill for
+them. Until the last has gone no hand-over and no piece of an image goes
+([updates over the mesh](#updates-over-the-mesh)); a heartbeat whose slot
+comes, and a burst's, go before the rest. A sleepy node whose window
+passes meanwhile gets what is held for it after its next beat, as with a
+burst. A relay with no place, which has sent no heartbeat, sends none.
+
+A neighbour that misses them sends to the old channel until it next hears
+the relay ([neighbour table](#neighbour-table)), as a rule at the relay's
+next slot on that neighbour's channel, within a rotation (roadmap D267).
 
 Its sleepy nodes follow:
 
-- One in a window ([delivery](#delivery)) hears that heartbeat and follows
+- One in a window ([delivery](#delivery)) hears the heartbeat on the old
+  channel and follows
   at once; the moving relay takes the sleepy nodes its heard table has on
   the old channel to listen on the new one ([heard table](#heard-table)).
 - One asleep and anchored to it follows at the next heartbeat it wakes for
