@@ -15,44 +15,11 @@ pub(super) fn random_channel(rng: &mut Rng) -> Channel {
     Channel::new(rng.range(0, CHANNELS as u64 - 1) as u8).unwrap_or(fallback)
 }
 
-/// The node's first rotation (spec "Channel at boot"): when it began, and
-/// when it ends while it runs.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Boot {
-    from: Instant,
-    ends: Option<Instant>,
-}
-
-impl Boot {
-    pub(super) const UNSET: Boot = Boot {
-        from: Instant::ZERO,
-        ends: None,
-    };
-
-    pub(super) fn from(&self) -> Instant {
-        self.from
-    }
-
-    pub(super) fn ends(&self) -> Option<Instant> {
-        self.ends
-    }
-
-    pub(super) fn ends_at(&mut self, ends: Instant) {
-        self.ends = Some(ends);
-    }
-
-    pub(super) fn over(&mut self) {
-        self.ends = None;
-    }
-}
-
 impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Boot: the first rotation begins (spec "Channel at boot").
     pub(super) fn start(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        self.boot.from = now;
         let ends = self.boot_end(now);
-        self.stage = Stage::Booting;
-        self.boot.ends_at(ends);
+        self.stage = Stage::Booting { from: now, ends };
         self.radio.sweep.restart(now);
         // One with no place is carried at none: its first fix is its
         // place, fixed (`relay/motion.rs`).
@@ -114,7 +81,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     fn end_boot(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.stage = Stage::Running;
-        self.boot.over();
         emit(Action::App(AppEvent::Boot {
             relays: self.relays_known(now),
             ends: None,
@@ -159,7 +125,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// usual (spec "Relay choice").
     pub(super) fn resume_anchor(&mut self, a: Anchor, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.stage = Stage::Running;
-        self.boot.over();
         emit(Action::App(AppEvent::Boot {
             relays: 0,
             ends: None,

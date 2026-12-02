@@ -37,7 +37,7 @@ mod update;
 
 use anchor::Listen;
 pub use anchor::CLOCK_DRIFT_PPM;
-use boot::{random_channel, Boot};
+use boot::random_channel;
 pub use drain::{Held, HeldAt};
 use radio::Radio;
 pub use remember::{remembered_within, Kept};
@@ -239,10 +239,28 @@ impl Sleep {
 enum Stage {
     /// Not started: the driver's first `Wakeup` starts it.
     Off,
-    /// In its first rotation (spec "Channel at boot"), until
-    /// `Boot::ends`.
-    Booting,
+    /// In its first rotation (spec "Channel at boot"), begun at `from`.
+    /// Its end is kept, not derived from the mode: a relay forced sleepy
+    /// while it boots keeps its single rotation (`relay/power.rs`).
+    Booting {
+        from: Instant,
+        ends: Instant,
+    },
     Running,
+}
+
+impl Stage {
+    fn booting(self) -> bool {
+        matches!(self, Stage::Booting { .. })
+    }
+
+    /// When the first rotation ends, while it runs.
+    fn boot_ends(self) -> Option<Instant> {
+        match self {
+            Stage::Booting { ends, .. } => Some(ends),
+            Stage::Off | Stage::Running => None,
+        }
+    }
 }
 
 /// A snapshot of a relay's tables and budget ([`Relay::load`]).
@@ -305,14 +323,12 @@ pub type SleepyNode = Node<0, 0>;
 pub struct Node<const H: usize, const Q: usize> {
     stage: Stage,
     /// The minutes this relay has stood still, up to `still_counted`, a
-    /// whole second as the GPS keeps its times (`relay/gps.rs`). Here, in
-    /// the bytes `stage` leaves before `mode`.
+    /// whole second as the GPS keeps its times (`relay/gps.rs`).
     still_min: u16,
     still_counted: u32,
     mode: Mode,
     battery: Battery,
     config: Config,
-    boot: Boot,
     listen: Listen,
     radio: Radio,
     forwarding: Forwarding,
@@ -386,7 +402,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             own: OwnMessage::NONE,
             spread: Spread::new(),
             config,
-            boot: Boot::UNSET,
             listen: Listen::UNSET,
             rng: Rng::new(0),
         }
@@ -424,7 +439,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // pass through the stack (`bark-fw/README.md`).
         let Node {
             config: c,
-            boot,
             listen,
             stored,
             id,
@@ -483,7 +497,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         *delivered = Delivered::new();
         *own = OwnMessage::NONE;
         *spread = Spread::new();
-        *boot = Boot::UNSET;
         *listen = Listen::UNSET;
         *c = config;
         *r = rng;
@@ -753,7 +766,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         match t {
             Timer::SlotEdge => self.next_slot_edge(),
             Timer::BurstEnd => self.burst_ends(),
-            Timer::BootEnd => choice(self.boot.ends()),
+            Timer::BootEnd => choice(self.stage.boot_ends()),
             Timer::AnchorCheck => choice(self.listen.check_ends()),
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
             Timer::AnchorWatch => self.anchor_watch_at(),

@@ -80,7 +80,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// it read since; it relays again once its battery is not low.
     fn sleepy_by_power(&self) -> Mode {
         let by_battery = match self.stage {
-            Stage::Booting => Self::low_at_boot(&self.config),
+            Stage::Booting { .. } => Self::low_at_boot(&self.config),
             Stage::Off | Stage::Running => self.battery.low(),
         };
         let free = self.battery.forced().is_none();
@@ -95,13 +95,24 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         from + self.config.boot_listen.mul(rotations)
     }
 
+    /// A booting node's first rotation ends again by its mode, which has
+    /// changed.
+    fn boot_ends_again(&mut self) -> Instant {
+        let Stage::Booting { from, .. } = self.stage else {
+            unreachable!("called while booting");
+        };
+        let ends = self.boot_end(from);
+        self.stage = Stage::Booting { from, ends };
+        ends
+    }
+
     pub(super) fn power(&mut self, external: bool, now: Instant, emit: &mut dyn FnMut(Action)) {
         let sleepy = !external || !Self::can_relay();
         self.battery.power(external, now);
         if self.battery.forced().is_some() {
             return;
         }
-        if self.stage == Stage::Booting {
+        if self.stage.booting() {
             // A fixed relay rebooted on battery relays on, its GPS's hour
             // counted from the boot.
             let kept = Self::can_relay()
@@ -128,8 +139,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             } else if was {
                 self.begin_slots(now);
             }
-            let ends = self.boot_end(self.boot.from());
-            self.boot.ends_at(ends);
+            let ends = self.boot_ends_again();
             let anchor = self.config.stored.and_then(|s| s.anchor);
             if let Some(a) = anchor.filter(|_| sleepy && self.anchor().is_none()) {
                 self.resume_anchor(a, now, emit);
@@ -175,7 +185,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let Some(role) = self.hold() else {
             return;
         };
-        let booting = self.stage == Stage::Booting;
+        let booting = self.stage.booting();
         match role {
             // Nobody depends on a node that boots (`power`).
             Forced::Sleepy if booting => {
@@ -200,8 +210,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                         self.mode = Mode::Relay(power);
                         self.gps.follow(false);
                         self.begin_slots(now);
-                        let ends = self.boot_end(self.boot.from());
-                        self.boot.ends_at(ends);
+                        let ends = self.boot_ends_again();
                         emit(Action::App(AppEvent::Boot {
                             relays: self.relays_known(now),
                             ends: Some(ends),

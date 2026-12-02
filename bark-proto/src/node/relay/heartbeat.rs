@@ -463,11 +463,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         let heard = self.neighbours.live(now).any(|(_, n)| n.holds_mail());
         match self.stage {
-            Stage::Booting if heard => self.finish_boot(now, emit),
+            Stage::Booting { .. } if heard => self.finish_boot(now, emit),
             Stage::Running => {
                 self.reconsider_anchor(now, emit);
             }
-            Stage::Booting | Stage::Off => {}
+            Stage::Booting { .. } | Stage::Off => {}
         }
     }
 
@@ -483,7 +483,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         match self.stage {
             Stage::Off => false,
-            Stage::Booting => !self.sleepy(),
+            Stage::Booting { .. } => !self.sleepy(),
             Stage::Running => true,
         }
     }
@@ -1069,7 +1069,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if let Some(slot) = heard.new_occupant() {
             self.records.slot_reoccupied(slot);
             self.queue.slot_reoccupied(slot);
-            if let (Some(ends), false) = (self.boot.ends(), hb.sleepy) {
+            if let (Some(ends), false) = (self.stage.boot_ends(), hb.sleepy) {
                 // A relay learned in the first rotation: the application
                 // shows it.
                 emit(Action::App(AppEvent::Boot {
