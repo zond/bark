@@ -17,8 +17,10 @@ use crate::wire::{Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX};
 
 /// The heartbeat job's state.
 pub(super) struct Beacon {
-    /// The role's next heartbeat: a relay's slot or a sleepy node's beat;
-    /// none while a relay's slots wait for its burst (`Marks::slots_wait`).
+    /// The role's next heartbeat: a relay's slot or a sleepy node's beat.
+    /// While a relay's slots wait for its burst (`Marks::slots_wait`) it
+    /// holds an old time, which is not read; the burst's last heartbeat
+    /// sets it.
     next_at: Instant,
     /// Not before this: a listen-before-talk backoff or a budget deferral.
     ready_at: Instant,
@@ -29,14 +31,20 @@ pub(super) struct Beacon {
     /// A sleepy node's beats still to come at the heartbeat interval after
     /// a change of anchor.
     quick: u8,
-    /// A sleepy node's anchorless neighbours' channels, as a mask taken
-    /// when its beat came due, and those still to beat on before the beat
-    /// itself goes (spec "Beats").
-    reach_all: Option<u16>,
-    reach_left: u16,
+    /// A sleepy node's anchorless neighbours' channels, taken when its
+    /// beat came due (spec "Beats").
+    reach: Option<Reach>,
     /// A heartbeat owed for a change (`changed`): the home channel then.
     change: Option<Channel>,
     ping: Ping,
+}
+
+/// A sleepy node's anchorless neighbours' channels, as masks: all of them,
+/// and those still to beat on before the beat itself goes.
+#[derive(Clone, Copy)]
+struct Reach {
+    all: u16,
+    left: u16,
 }
 
 /// The heartbeats a move of the home channel still has to send, one on
@@ -156,8 +164,7 @@ impl Beacon {
             current: None,
             busy_checks: 0,
             quick: 0,
-            reach_all: None,
-            reach_left: 0,
+            reach: None,
             change: None,
             ping: Ping {
                 burst: Burst::Idle,
@@ -213,8 +220,7 @@ impl Beacon {
         if let Some(m) = self.ping.burst.marks_mut() {
             m.slots_wait = false;
         }
-        self.reach_all = None;
-        self.reach_left = 0;
+        self.reach = None;
     }
 
     pub(super) fn no_change(&mut self) {
@@ -664,7 +670,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             id: self.id,
             short: self.address().short(),
         };
-        let reaches_home = self.radio.beacon.reach_all.unwrap_or(0) & channel_bit(self.home) != 0;
+        let reaches_home = self
+            .radio
+            .beacon
+            .reach
+            .is_some_and(|r| r.all & channel_bit(self.home) != 0);
         let preamble = match beat {
             // The asker listens until the answers are in.
             Beat::Burst | Beat::PingAnswer(_) => MIN_PREAMBLE_SYMBOLS,
@@ -734,14 +744,19 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     continue;
                 }
                 Beat::Sleepy => {
-                    if self.radio.beacon.reach_all.is_none() {
-                        let all = self.reach_channels(now);
-                        let b = &mut self.radio.beacon;
-                        b.reach_all = Some(all);
-                        b.reach_left = all & !channel_bit(self.home);
-                    }
-                    let left = self.radio.beacon.reach_left;
-                    if let Some(c) = Channel::all().find(|c| left & channel_bit(*c) != 0) {
+                    let reach = match self.radio.beacon.reach {
+                        Some(r) => r,
+                        None => {
+                            let all = self.reach_channels(now);
+                            let r = Reach {
+                                all,
+                                left: all & !channel_bit(self.home),
+                            };
+                            self.radio.beacon.reach = Some(r);
+                            r
+                        }
+                    };
+                    if let Some(c) = Channel::all().find(|c| reach.left & channel_bit(*c) != 0) {
                         return Some((c, Beat::Reach));
                     }
                 }
@@ -908,7 +923,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 }
             }
             Beat::Answer(id) => self.neighbours.answer_sent(id, now, self.config.fade_retry),
-            Beat::Reach => self.radio.beacon.reach_left &= !channel_bit(channel),
+            Beat::Reach => {
+                if let Some(r) = &mut self.radio.beacon.reach {
+                    r.left &= !channel_bit(channel);
+                }
+            }
             Beat::Change => {
                 // A sleepy node's heartbeat on its anchor's channel is a
                 // beat to whoever hears it: its window follows (spec "Beats").
@@ -942,7 +961,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Beat::Sleepy if self.sleepy() => {
                 // The next beat takes its anchorless neighbours' channels
                 // afresh.
-                self.radio.beacon.reach_all = None;
+                self.radio.beacon.reach = None;
                 if sent && self.anchored_sleepy() {
                     // The window after its beat (spec "Delivery").
                     self.awake_until(now + self.heard.params().awake);
