@@ -819,19 +819,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Whether `job` waits while a burst's or a move's heartbeats go. While
     /// a burst's go the node sends nothing else but ACKs and answers to
     /// asks, and between their checks listens on its home channel (spec
-    /// "Heartbeat"); while a move's go it begins no hand-over, which would
-    /// put a slot due meanwhile later than its lateness allows (spec
-    /// "Channel moves"). A hand-over that awaits its ACK listens at home
-    /// already and holds the heartbeats back until it ends. The status job
-    /// takes no question while a burst runs ([`Self::ask_after_burst`]).
-    ///
-    /// A move's heartbeat waits only for the bucket to keep the reply
-    /// reserve after it, less than a hand-over needs, whose DATA is longer
-    /// than a heartbeat: when a hand-over could begin, the next of them can
-    /// go. So they hold none back further than the bucket would, but by
-    /// their own course: on a busy band 13 × (two backoffs of up to 200 ms,
-    /// three checks and the airtime), 5.5 s, and the refill of their
-    /// 187 ms, 1.9 s.
+    /// "Heartbeat"). While a move's go no hand-over and no piece of an
+    /// image goes: one in a heartbeat's backoff would put a slot due
+    /// meanwhile later than its lateness allows (spec "Channel moves"). A
+    /// hand-over that awaits its ACK listens at home already and holds the
+    /// heartbeats back until it ends. The status job takes no question
+    /// while a burst runs ([`Self::ask_after_burst`]).
     fn job_held(&self, job: Job) -> bool {
         let burst = self.burst_goes()
             && match job {
@@ -839,7 +832,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 Job::HandOver => !self.awaiting_ack(),
                 Job::Sweep | Job::Update => true,
             };
-        let tells = job == Job::HandOver && self.telling() && !self.awaiting_ack();
+        let tells = self.telling() && matches!(job, Job::HandOver | Job::Update);
         burst || tells
     }
 

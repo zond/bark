@@ -7042,3 +7042,72 @@ fn turning_sleepy_ends_a_move_s_heartbeats() {
     assert!(hbs.iter().all(|(_, _, hb)| hb.sleepy), "{hbs:?}");
     assert!(hbs.len() <= 2, "{hbs:?}");
 }
+
+/// A reply that takes the bucket below the reply reserve and a heartbeat
+/// while a move's heartbeat waits out its backoff sends that heartbeat
+/// back to wait for the bucket: it goes once the bucket allows, once, with
+/// no skip counted (spec "Channel moves").
+#[test]
+fn a_move_s_heartbeat_waits_again_after_a_reply_spends_the_bucket() {
+    use crate::tables::budget::REPLY_RESERVE;
+    use crate::wire::Data;
+    use core::cell::Cell;
+    let (mut r, mut now, old) = due_to_move(12, Duration::from_secs(4));
+    let airtime = time_on_air(crate::wire::HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
+    let need = REPLY_RESERVE + airtime;
+    let spend = r.radio.budget().available(now) - need - Duration::from_millis(5);
+    r.radio.budget_mut().record(spend, now);
+    let mut pending = Vec::new();
+    r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+    assert_ne!(r.home(), old);
+    // The first check of the old channel is busy: the heartbeat backs off.
+    let first = Cell::new(true);
+    let taken = |c: Channel| c == old && first.replace(false);
+    let until = now;
+    let sent = sent_on_band(&mut r, &mut now, until, pending, &taken);
+    assert!(sent.is_empty() && !first.get(), "{sent:?}");
+    // A DATA for it comes meanwhile; its ACK goes at once.
+    let me = r.config.position;
+    let data = Data {
+        wrong: 0,
+        sender_home: r.home,
+        dst_hop: r.id(),
+        src_hop: name(40),
+        dst_pos: Position {
+            lat: me.lat + 100_000,
+            ..me
+        },
+        dst_id: NOBODY,
+        hops: 1,
+        payload: b"spend",
+    };
+    let acks = hear(&mut r, &mut now, &Packet::Data(data));
+    assert!(matches!(
+        acks.as_slice(),
+        [(_, f)] if matches!(Packet::decode(f.payload()), Ok(Packet::Ack(_)))
+    ));
+    let paid = r
+        .radio
+        .budget()
+        .allowed_at(airtime, REPLY_RESERVE, now)
+        .unwrap();
+    assert!(paid > now + Duration::from_millis(50), "{paid:?}");
+    let mut sent = Vec::new();
+    let mut skips = 0;
+    drive_band(
+        &mut r,
+        &mut now,
+        paid + Duration::from_secs(3),
+        Vec::new(),
+        &|_| false,
+        &mut |t, a| match a {
+            Action::Transmit(f) => sent.push((t, f)),
+            Action::Trace(Trace::HeartbeatSkipped { .. }) => skips += 1,
+            _ => {}
+        },
+    );
+    assert_eq!(skips, 0);
+    let tells = told(&sent, old);
+    assert_told(&tells, old, r.home(), None);
+    assert_eq!(tells[0].0, paid);
+}

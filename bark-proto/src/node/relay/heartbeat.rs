@@ -502,9 +502,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// heartbeats; a sleepy node's beats are timed by nothing, and its
     /// burst goes first, its last on the home channel the beat that is
     /// due. Each heartbeat of a burst is due as soon as the one before has
-    /// gone, each of a move's also once the bucket keeps the reply reserve
-    /// after it, and the answers and a change wait for them (spec
-    /// "Heartbeat", "Channel moves").
+    /// gone, and the answers and a change wait for them; each of a move's
+    /// once the one before has gone and the bucket keeps the reply reserve
+    /// after it, and the answers and a change due while it waits for the
+    /// bucket go meanwhile (spec "Heartbeat", "Channel moves").
     fn heartbeat_candidates(&self) -> [Option<(Instant, Channel, Beat)>; 6] {
         let b = &self.radio.beacon;
         let on = self.heartbeats();
@@ -552,8 +553,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// When the bucket keeps the reply reserve after a move's heartbeat,
-    /// if nothing else is sent meanwhile (spec "Channel moves"). Asked of
-    /// no time, it counts from the bucket's last transmission.
+    /// if nothing else is sent meanwhile (spec "Channel moves"): at once if
+    /// it does now, else when it will have filled.
     fn tell_paid_at(&self) -> Instant {
         let airtime = time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
         self.radio
