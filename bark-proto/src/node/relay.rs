@@ -116,6 +116,9 @@ enum Timer {
     Move,
     /// The wait for the hand-over's ACK runs out (spec "The ACK").
     AckWait,
+    /// The application's message held here has no live way on left (spec
+    /// "Receiving DATA").
+    OwnAlone,
     /// A sleepy node not heard for its time leaves the heard table (spec
     /// "Heard table").
     HeardExpiry,
@@ -126,13 +129,14 @@ enum Timer {
 
 /// The timers in the order `fire` runs them. The burst's end comes first:
 /// it frees the choices and the move, which wait for it.
-const TIMERS: [Timer; 8] = [
+const TIMERS: [Timer; 9] = [
     Timer::BurstEnd,
     Timer::BootEnd,
     Timer::AnchorCheck,
     Timer::AnchorChoice,
     Timer::Move,
     Timer::AckWait,
+    Timer::OwnAlone,
     Timer::HeardExpiry,
     Timer::UpdateExpiry,
 ];
@@ -717,6 +721,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::AnchorChoice => choice(self.listen.choice_ends()),
             Timer::Move => choice(self.radio.sweep.move_at()),
             Timer::AckWait => self.ack_wait_ends(),
+            Timer::OwnAlone => self.own_alone_at(),
             Timer::HeardExpiry => self.heard.next_expiry(),
             Timer::UpdateExpiry => self.spread.expires_at(&self.config),
         }
@@ -742,6 +747,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             Timer::Move => self.move_home(now, emit),
             Timer::AckWait => self.ack_wait_over(now, emit),
+            Timer::OwnAlone => self.own_alone(now, emit),
             Timer::HeardExpiry => self.heard.expire(now),
             Timer::UpdateExpiry => self.spread.expire(&self.config, now, emit),
         }
@@ -764,7 +770,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     let gps = self.gps_situation();
                     self.gps.fire(&gps, &self.config, now, emit);
                 }
-                Timer::AckWait => self.own_alone(now, emit),
                 Timer::HeardExpiry => self.delivery_checks(now),
                 _ => {}
             }
@@ -1103,15 +1108,8 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
             self.radio.went(now);
         }
         self.note_alone(now);
-        // Its readiness changes, or its message goes back, at the first.
-        self.own.app_ready_at = [
-            self.send_ready_at(now),
-            self.own_alone_at(now),
-            self.ready_ends_at(now),
-        ]
-        .into_iter()
-        .flatten()
-        .min();
+        // Its readiness changes at the first.
+        self.own.app_ready_at = earlier(self.send_ready_at(now), self.ready_ends_at(now));
         if woke.get() {
             self.listen.radio_used();
         }

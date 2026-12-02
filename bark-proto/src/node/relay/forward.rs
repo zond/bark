@@ -360,7 +360,7 @@ pub(super) struct OwnMessage {
     pub(super) retry_at: Instant,
     /// When the application's readiness may change by time alone: the
     /// bucket and bans allow a send, or the last live way on's entry
-    /// expires while it holds or would take a message.
+    /// expires while it would take a message.
     pub(super) app_ready_at: Option<Instant>,
 }
 
@@ -1673,16 +1673,31 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .max()
     }
 
-    /// The application's message, which this node still holds, goes back
-    /// to it once its last live way on is gone (spec "Receiving DATA").
-    /// Not one set aside to deliver here, which needs no neighbour.
+    /// When the application's message, which this node still holds, has
+    /// no live way on left and goes back to it (spec "Receiving DATA"):
+    /// the last way on's expiry, already past when none is left. Not one
+    /// set aside to deliver here, which needs no neighbour, nor one whose
+    /// receiver may have it: the hand-over's end decides that one.
+    pub(super) fn own_alone_at(&self) -> Option<Instant> {
+        let id = self.own.id?;
+        let i = self
+            .queue
+            .iter()
+            .position(|o| o.msg_id() == id && !o.held())?;
+        let sent = self.queue.current_index() == Some(i)
+            && self.in_flight().is_some_and(Outgoing::transmitted);
+        if sent {
+            return None;
+        }
+        self.neighbours.last_way_expiry()
+    }
+
+    /// The application's message goes back once it has no live way on
+    /// ([`Self::own_alone_at`]).
     pub(super) fn own_alone(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let Some(id) = self.own.id else {
             return;
         };
-        if self.neighbours.ways_on(now).next().is_some() {
-            return;
-        }
         let Some(i) = self
             .queue
             .iter()
@@ -1691,11 +1706,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return;
         };
         if self.queue.current_index() == Some(i) {
-            if self.in_flight().is_some_and(Outgoing::transmitted) {
-                // Its receiver may have it: the hand-over's end decides
-                // (spec "Receiving DATA").
-                return;
-            }
             self.cancel_handover();
             self.queue.take_current();
         } else {
@@ -1707,23 +1717,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.give_back(id, tag.unwrap_or(0), Why::NoNeighbour, now, emit);
     }
 
-    /// When the application's message still held would have no live way
-    /// on left ([`Self::own_alone`]).
-    pub(super) fn own_alone_at(&self, now: Instant) -> Option<Instant> {
-        let id = self.own.id?;
-        self.queue
-            .iter()
-            .any(|o| o.msg_id() == id && !o.held())
-            .then(|| self.neighbours.last_way_expiry(now))
-            .flatten()
-    }
-
     /// When the node, ready for its application now, stops being so as its
     /// last live way on's entry expires: a wakeup, so that its driver
     /// sees it on time (`docs/core-interface.md`, "Application").
     pub(super) fn ready_ends_at(&self, now: Instant) -> Option<Instant> {
         self.accepts_send(now)
-            .then(|| self.neighbours.last_way_expiry(now))
+            .then(|| self.neighbours.last_way_expiry())
             .flatten()
     }
 
