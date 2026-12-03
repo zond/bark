@@ -228,7 +228,7 @@ fn a_sleepy_node_owns_no_other_node_s_message() {
         Instant::ZERO + Duration::from_secs(5),
         pending,
     );
-    assert!(r.anchorless());
+    assert!(r.in_anchorless_mode());
     // Past the hold of a node newly anchorless (spec "Sleepy nodes alone").
     let held = now + config.numbers.delivery_ttl + Duration::from_secs(1);
     drive(&mut r, &mut now, held);
@@ -4192,7 +4192,7 @@ fn returning_to(
     let s = name(50);
     if anchorless {
         r.mode = Mode::Sleepy(Sleep::new(false));
-        assert!(r.anchorless());
+        assert!(r.in_anchorless_mode());
     }
     r.motion.set_carried(carried);
     if heard {
@@ -5565,7 +5565,7 @@ fn forced_alone(seed: u64, now: &mut Instant) -> (Relay, Vec<Action>) {
         pending,
     );
     *now = Instant::ZERO + Duration::from_secs(1000);
-    assert!(r.anchorless());
+    assert!(r.in_anchorless_mode());
     let mut pending = Vec::new();
     let force = Event::Platform(Platform::ForceRole);
     r.handle(force, *now, &mut |a| pending.push(a));

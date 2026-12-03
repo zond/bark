@@ -81,7 +81,7 @@ fn a_failed_search_holds_the_next_back() {
     let mut h = pair();
     h.unlink(0, 1);
     h.run_until(at(3 * 3600), |_| false);
-    assert!(h.nodes[1].core.anchorless());
+    assert!(h.nodes[1].core.in_anchorless_mode());
     // The search when it turns anchorless at its first rotation's end,
     // held back by its failure.
     let s = searches(&h, 1, Instant::ZERO);

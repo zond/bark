@@ -389,7 +389,7 @@ fn an_anchorless_node_turned_relay_bursts_with_the_ordinary_preamble() {
         (Relay::new(config(20.0, None), 62), false),
     ]);
     h.run_until(at(1000), |_| false);
-    assert!(h.nodes[s].core.anchorless());
+    assert!(h.nodes[s].core.in_anchorless_mode());
     let beats: Vec<_> = heartbeats(&h, s, Instant::ZERO)
         .into_iter()
         .filter(|b| !b.ping)
@@ -748,7 +748,7 @@ fn the_app_bursts_on_an_anchorless_node() {
     let s = 0;
     let mut h = Harness::powered(vec![(Relay::new(config(0.0, None), 63), false)]);
     h.run_until(at(1000), |_| false);
-    assert!(h.nodes[s].core.anchorless());
+    assert!(h.nodes[s].core.in_anchorless_mode());
     let t0 = h.now;
     h.command(s, AppCommand::Scan);
     h.run_until(t0 + secs(300), |_| false);

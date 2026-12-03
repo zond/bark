@@ -234,7 +234,7 @@ impl Sim {
             }
             if r.sleepy() {
                 sleepy += 1;
-                anchorless += u32::from(r.anchorless());
+                anchorless += u32::from(r.in_anchorless_mode());
             } else {
                 relays.0 += 1;
                 relays.1 += u32::from(r.leaving());

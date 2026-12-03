@@ -69,7 +69,7 @@ pub struct Neighbour {
     /// The heartbeat's sleepy flag: it is sent to with the long preamble.
     pub sleepy: bool,
     /// The anchorless flag of its last heartbeat; whether it is in
-    /// anchorless mode is [`Neighbour::alone`].
+    /// anchorless mode is [`Neighbour::in_anchorless_mode`].
     pub anchorless: bool,
     /// The heartbeat's carried flag ([`Neighbour::holds_mail`]).
     pub carried: bool,
@@ -134,7 +134,7 @@ impl Neighbour {
     /// whose anchorless beat was heard, a burst's heartbeat not counted. A
     /// next hop like any other, answered and sent beats with the long
     /// preamble (spec "Neighbour table", "Sleepy nodes alone").
-    pub fn alone(&self) -> bool {
+    pub fn in_anchorless_mode(&self) -> bool {
         self.sleepy && self.anchorless && self.beats > 0
     }
 
@@ -143,7 +143,7 @@ impl Neighbour {
     /// its burst looks for one and will anchor, likely elsewhere: no next
     /// hop, not even the last.
     pub fn way_on(&self) -> bool {
-        self.relay() || self.last_resort() || self.alone()
+        self.relay() || self.last_resort() || self.in_anchorless_mode()
     }
 
     /// Its service time ([`Neighbours::took`]).
@@ -167,7 +167,7 @@ impl Neighbour {
     /// rotations of its beats: not switching on, about to anchor, but in a
     /// pocket with no relay (spec "Beats").
     pub fn stays_anchorless(&self) -> bool {
-        self.alone() && self.beats >= BEATS
+        self.in_anchorless_mode() && self.beats >= BEATS
     }
 }
 
@@ -514,7 +514,7 @@ impl Neighbours {
     }
 
     fn expire_after(&self, n: &Neighbour) -> Duration {
-        if n.alone() {
+        if n.in_anchorless_mode() {
             self.params.anchorless_expire_after
         } else if n.sleepy {
             self.params.sleepy_expire_after
@@ -573,7 +573,7 @@ impl Neighbours {
                 let anchorless = hb.anchorless && hb.sleepy;
                 let (min, max) = self.params.anchorless_rotations();
                 let gap = now.since(n.beat_at);
-                let alone = n.alone();
+                let alone = n.in_anchorless_mode();
                 // A burst asks for answers to the ping alone: of an
                 // anchorless node it is no beat, counted for its rotations
                 // or answered with the long preamble, and it does not put
@@ -727,7 +727,7 @@ impl Neighbours {
     /// expires, so expiry is not checked.
     pub fn answer_due(&self, every: Duration, answers: u8) -> Option<(NodeId, Channel, Instant)> {
         self.iter()
-            .filter(|n| n.alone() && n.answered < answers)
+            .filter(|n| n.in_anchorless_mode() && n.answered < answers)
             .map(|n| (n.id, n.home, n.beat_at + every.mul(n.answered as u64)))
             .min_by_key(|&(_, _, at)| at)
     }
@@ -1409,7 +1409,7 @@ mod tests {
         t.beat_heard(id(1), ch0, at(200));
         ping(&mut t, 1, 300);
         let n = *t.get(id(1)).unwrap();
-        assert!(n.anchorless && !n.alone() && n.beats == 0);
+        assert!(n.anchorless && !n.in_anchorless_mode() && n.beats == 0);
         assert_eq!(t.answer_due(every, 20), None);
         hear_anchorless(&mut t, 1, -80, at(320));
         t.beat_heard(id(1), ch0, at(320));
@@ -1441,7 +1441,7 @@ mod tests {
         ping(&mut t, 10);
         let n = *t.get(id(0)).unwrap();
         assert!(n.sleepy && n.anchorless, "its flags as heard");
-        assert!(!n.alone() && !n.last_resort() && !n.way_on());
+        assert!(!n.in_anchorless_mode() && !n.last_resort() && !n.way_on());
         assert_eq!(t.ways_on(at(10)).count(), 0);
         assert_eq!(t.live(at(10)).count(), 1);
         assert_eq!(t.answer_due(every, 20), None);
@@ -1450,7 +1450,7 @@ mod tests {
         hear_anchorless(&mut t, 0, -80, at(40));
         t.beat_heard(id(0), Channel::new(0).unwrap(), at(40));
         let n = *t.get(id(0)).unwrap();
-        assert!(n.alone() && n.way_on());
+        assert!(n.in_anchorless_mode() && n.way_on());
         assert_eq!(t.answer_due(every, 20).map(|d| d.0), Some(id(0)));
         assert_eq!(
             t.expiry_of(id(0)),
@@ -1458,7 +1458,7 @@ mod tests {
         );
         // It scans for neighbours from its application.
         ping(&mut t, 100);
-        assert!(t.get(id(0)).unwrap().alone());
+        assert!(t.get(id(0)).unwrap().in_anchorless_mode());
         assert_eq!(t.ways_on(at(100)).count(), 1);
     }
 

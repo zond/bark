@@ -1750,7 +1750,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Note when the node turned anchorless, each time it does, and forget
     /// it once it anchors or relays.
     pub(super) fn note_alone(&mut self, now: Instant) {
-        let alone = self.anchorless();
+        let alone = self.in_anchorless_mode();
         let from = &mut self.own.alone_from;
         *from = match alone {
             false => None,
@@ -2137,7 +2137,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             && self
                 .neighbours
                 .get(parent)
-                .is_none_or(|n| n.sleepy && !n.alone())
+                .is_none_or(|n| n.sleepy && !n.in_anchorless_mode())
     }
 
     /// Whether this node is the holder of `id`, a sleepy node with an
@@ -2152,7 +2152,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             && self
                 .neighbours
                 .get(id)
-                .is_none_or(|n| n.sleepy && !n.alone())
+                .is_none_or(|n| n.sleepy && !n.in_anchorless_mode())
     }
 
     /// The return of `out` to the sleepy node `parent`, which this node

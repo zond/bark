@@ -20,7 +20,7 @@ heard table and delivery queue, and `SleepyNode` the node without them, which a 
 node does not keep: it is sleepy whatever its power, for a driver whose node never
 switches, and a `Relay` on battery keeps them empty and behaves the same (§6). `Node::sleepy()` says which it is now. A sleepy node's radio receives
 duty-cycled whenever the node is not in a window or listening for its anchor's heartbeat;
-when and until when, the core says with `Action::Sniff` (§3 rule 10). `Node::anchorless()`
+when and until when, the core says with `Action::Sniff` (§3 rule 10). `Node::in_anchorless_mode()`
 says whether it is a sleepy node without an anchor (spec "Sleepy nodes alone").
 
 The core never blocks, never sleeps, never allocates, and never reads a clock: `now` is an

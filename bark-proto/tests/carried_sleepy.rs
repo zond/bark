@@ -190,7 +190,7 @@ fn the_four_combinations_heartbeat_their_flags() {
     let rid = h.nodes[r].core.id();
     assert_eq!(h.nodes[p].core.anchor().map(|a| a.id), Some(rid));
     assert!(h.nodes[p].core.carried());
-    assert!(h.nodes[l].core.anchorless());
+    assert!(h.nodes[l].core.in_anchorless_mode());
     walk_until_carried(&mut h, f, 300.0);
     walk_until_carried(&mut h, l, 5000.0);
     let from = h.now;
@@ -259,7 +259,7 @@ fn an_anchorless_node_measures_its_fixes_and_keeps_the_flag_at_an_anchor() {
     let mut h = Harness::powered(vec![node(0.0, true, 21), node(20.0, false, 22)]);
     h.start_at(l, at(10));
     h.run_until(at(1000), |_| false);
-    assert!(h.nodes[l].core.anchorless());
+    assert!(h.nodes[l].core.in_anchorless_mode());
     let stop = walk_until_carried(&mut h, l, 20.0);
     assert_eq!(traced(&h, l, Trace::Changed), 1);
     let half = STILL / 2;
@@ -512,7 +512,7 @@ fn an_anchorless_node_on_the_move_says_so_with_the_long_preamble() {
     let l = 0;
     let mut h = Harness::powered(vec![node(0.0, false, 61)]);
     h.run_until(at(1000), |_| false);
-    assert!(h.nodes[l].core.anchorless());
+    assert!(h.nodes[l].core.in_anchorless_mode());
     let before = h.now;
     walk_until_carried(&mut h, l, 0.0);
     h.run_for(secs(1));

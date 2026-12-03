@@ -382,7 +382,7 @@ fn a_lone_relay_turned_sleepy_is_anchorless_and_plugged_in_again_a_relay() {
     power(&mut h, r, false);
     low(&mut h, r);
     h.run_for(secs(60));
-    assert!(h.nodes[r].core.anchorless());
+    assert!(h.nodes[r].core.in_anchorless_mode());
     h.run_for(secs(300));
     power(&mut h, r, true);
     assert!(!h.nodes[r].core.sleepy());

@@ -2108,7 +2108,7 @@ impl Sim {
         let wake = c.next_wakeup().map(|t| clock.true_time(t));
         if node >= self.n_relays || c.sleepy() {
             let anchor = c.anchor().map(|a| a.position);
-            let alone = c.anchorless();
+            let alone = c.in_anchorless_mode();
             let since = &mut self.anchorless_since[node as usize];
             match (*since, alone) {
                 (None, true) => *since = Some(now),
@@ -2239,7 +2239,7 @@ impl Sim {
         }
         let counts: Vec<u32> = self.relays[..n]
             .iter()
-            .map(|r| r.neighbours().filter(|e| e.alone()).count() as u32)
+            .map(|r| r.neighbours().filter(|e| e.in_anchorless_mode()).count() as u32)
             .collect();
         let mean = counts.iter().sum::<u32>() as f64 / n as f64;
         let most = counts.iter().copied().max().unwrap_or(0);
@@ -3449,7 +3449,7 @@ impl Sim {
             // No node that is not sleepy: a sleepy node's own position.
             return Some(leaf.address());
         }
-        if leaf.anchorless() {
+        if leaf.in_anchorless_mode() {
             return Some(leaf.address());
         }
         if let Some(a) = leaf.anchor() {

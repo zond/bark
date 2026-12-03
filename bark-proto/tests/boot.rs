@@ -231,7 +231,7 @@ fn alone_ends(since: Instant) -> Instant {
 /// Run until node `i` turns anchorless; when it did.
 fn turns_anchorless(h: &mut Harness<Relay>, i: usize, within: Instant) -> Instant {
     assert!(
-        h.run_until(within, |h| h.nodes[i].core.anchorless()),
+        h.run_until(within, |h| h.nodes[i].core.in_anchorless_mode()),
         "node {i} never anchorless"
     );
     h.now
@@ -250,7 +250,7 @@ fn a_node_newly_anchorless_takes_no_text_for_a_delivery_ttl() {
     let planted = at(900);
     h.start_at(b, planted);
     h.run_until(planted, |_| false);
-    assert!(h.nodes[a].core.anchorless());
+    assert!(h.nodes[a].core.in_anchorless_mode());
     let heard = |h: &Harness<Relay>| h.nodes[b].core.neighbours().next().is_some();
     assert!(h.run_until(planted + secs(120), heard), "B never heard A");
     assert!(h.nodes[b].core.booting());
@@ -327,12 +327,12 @@ fn a_sleepy_node_alone_is_anchorless_after_its_first_rotation() {
     let mut h = Harness::powered(vec![node(0.0, false, 5)]);
     let rotation = Config::default().numbers.boot_listen.mul(2);
     h.run_until(Instant::ZERO + rotation - secs(1), |_| false);
-    assert!(!h.nodes[0].core.anchorless());
+    assert!(!h.nodes[0].core.in_anchorless_mode());
     let ran = burst_ran(&h, 0, Instant::ZERO);
     assert!(ran < at(5), "its burst at boot");
     assert!(heartbeats_of(&h, 0, ran).is_empty(), "silent after it");
     h.run_until(Instant::ZERO + rotation + secs(60), |_| false);
-    assert!(h.nodes[0].core.anchorless());
+    assert!(h.nodes[0].core.in_anchorless_mode());
     let beats: Vec<_> = heartbeats_of(&h, 0, ran);
     assert!(!beats.is_empty());
     assert!(beats
@@ -457,7 +457,9 @@ fn a_sleepy_node_beside_only_a_carried_relay_is_anchorless() {
     );
     assert!(h.nodes[s].core.anchor().is_none() && h.nodes[s].core.booting());
     let rotation = Config::default().numbers.boot_listen.mul(2);
-    assert!(h.run_until(t0 + rotation + secs(5), |h| h.nodes[s].core.anchorless()));
+    assert!(h.run_until(t0 + rotation + secs(5), |h| h.nodes[s]
+        .core
+        .in_anchorless_mode()));
     assert!(h.now >= t0 + rotation);
 }
 

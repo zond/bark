@@ -442,7 +442,7 @@ fn a_sleepy_node_leaves_an_anchor_that_turns_carried() {
         );
         let want = other.then(|| id_of(&h, second));
         assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), want);
-        assert_eq!(h.nodes[s].core.anchorless(), !other);
+        assert_eq!(h.nodes[s].core.in_anchorless_mode(), !other);
         assert_eq!(traced(&h, s, Trace::AnchorCarried), 1);
     }
 }
@@ -495,5 +495,5 @@ fn an_anchor_carried_while_its_node_chooses() {
     }
     assert!(h.nodes[r].core.carried());
     h.run_for(secs(1000));
-    assert!(h.nodes[s].core.anchorless());
+    assert!(h.nodes[s].core.in_anchorless_mode());
 }

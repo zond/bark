@@ -571,9 +571,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.anchor().is_some()
     }
 
-    /// Whether this node is a sleepy node without an anchor, past its boot
-    /// listen (spec "Sleepy nodes alone").
-    pub fn anchorless(&self) -> bool {
+    /// Whether this node is in anchorless mode: a sleepy node without an
+    /// anchor, past its boot listen (spec "Sleepy nodes alone"). The flag
+    /// its heartbeats carry is set before that too.
+    pub fn in_anchorless_mode(&self) -> bool {
         self.sleep().is_some_and(|s| s.anchor.is_none()) && self.stage == Stage::Running
     }
 
@@ -587,7 +588,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// their next hop is chosen: the long one at an anchorless node, whose
     /// neighbours are sleepy, else the shortest.
     pub(super) fn forward_preamble(&self) -> u16 {
-        if self.anchorless() {
+        if self.in_anchorless_mode() {
             LONG_PREAMBLE_SYMBOLS
         } else {
             MIN_PREAMBLE_SYMBOLS
