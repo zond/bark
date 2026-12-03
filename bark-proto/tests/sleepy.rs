@@ -11,7 +11,7 @@ use bark_proto::tables::heard::{beat_period, HeardParams};
 use bark_proto::wire::{Data, Packet};
 use bark_proto::{
     AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, NodeId, Position, Relay,
-    Trace, Why,
+    Trace, UpdateStore, Why,
 };
 use common::{secs, Harness};
 
@@ -1795,7 +1795,7 @@ fn a_sleepy_node_s_ask_is_answered_while_its_anchor_streams_an_update() {
             h.run_until(at(1200), |_| false);
             let anchor = h.nodes[s].core.anchor().expect("an anchor").id;
             assert_eq!(anchor, h.nodes[relay].core.id());
-            h.deliver_app(relay, AppCommand::Holds(image));
+            h.deliver_app(relay, UpdateStore::Holds(image));
             h.run_for(secs(600));
             let pieces = |h: &Harness<Relay>| {
                 h.nodes[relay]

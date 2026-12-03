@@ -11,7 +11,9 @@ use bark_proto::node::{burst_tail, ANSWER_WINDOW, BURST_CLEAR};
 use bark_proto::radio::{CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::wire::Packet;
-use bark_proto::{AppCommand, AppEvent, Config, Duration, Instant, MsgId, Position, Relay, Trace};
+use bark_proto::{
+    AppCommand, AppEvent, Config, Duration, Instant, MsgId, Platform, Position, Relay, Trace,
+};
 use common::{at, heartbeat_flags, secs, Harness, ANCHORLESS, RELAY, SLEEPY};
 
 /// A position `east` metres from a point in Kyiv.
@@ -285,7 +287,7 @@ fn turning_anchorless_again_starts_the_hold_again() {
         h.run_until(h.now + secs(30), |h| h.accepts(b)),
         "anchored, ready"
     );
-    h.deliver_app(r, AppCommand::ForceRole);
+    h.deliver_app(r, Platform::ForceRole);
     let within = h.now + secs(2400);
     let second = turns_anchorless(&mut h, b, within);
     assert!(!h.accepts(b), "held again");
@@ -438,7 +440,7 @@ fn a_sleepy_node_beside_only_a_carried_relay_is_anchorless() {
     while !h.nodes[d].core.carried() {
         h.command(
             d,
-            AppCommand::Fix {
+            Platform::Fix {
                 position: pos(east),
             },
         );

@@ -47,7 +47,7 @@ use battery::Battery;
 use forward::{Forwarding, OwnMessage};
 pub use power::Forced;
 
-use crate::event::{Action, AppCommand, Event};
+use crate::event::{Action, AppCommand, Event, Platform, UpdateStore};
 use crate::geo::LocalPlane;
 use crate::ids::{MsgId, NodeId};
 use crate::node::{Config, Core, Rng};
@@ -1055,34 +1055,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 payload,
                 tag,
             } => self.originate((dst_pos, dst_id), payload, tag, now, emit),
-            AppCommand::Power { external } => {
-                self.power(external, now, emit);
-                self.follow_power(now, emit);
-            }
-            AppCommand::ForceRole => {
-                self.force(now, emit);
-                self.follow_power(now, emit);
-            }
-            AppCommand::Battery { millivolts } => {
-                self.battery_read(millivolts, now, emit);
-                self.follow_power(now, emit);
-            }
             AppCommand::ClearMapPoint => self.clear_map_point(),
-            AppCommand::Fix { position } => {
-                self.gps_fixed();
-                self.fix(position, now, emit);
-                self.gps_after_fix();
-                self.follow_power(now, emit);
-            }
-            AppCommand::NoFix => self.motion.no_fix(),
-            AppCommand::Signal { cn0 } => self.signal(cn0, now),
-            AppCommand::Holds(image) => self.holds_image(image, now),
-            AppCommand::Gather { image, from } => self.gather(image, from, now),
-            AppCommand::Block { index, ok } => self.spread.block_done(index, ok, now),
-            AppCommand::Rejected(version) => self.spread.rejected(&self.config, version, now),
             AppCommand::Ask { neighbour } => self.ask(neighbour, now),
             AppCommand::Scan => self.scan(now, emit),
-            AppCommand::Drain(on) => self.drain(on, now),
             AppCommand::SetPosition { position } => {
                 // A sleepy node's position is no news, but a change of
                 // its carried flag is.
@@ -1091,6 +1066,41 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 }
                 self.follow_power(now, emit);
             }
+        }
+    }
+
+    fn platform(&mut self, told: Platform, now: Instant, emit: &mut dyn FnMut(Action)) {
+        match told {
+            Platform::Power { external } => {
+                self.power(external, now, emit);
+                self.follow_power(now, emit);
+            }
+            Platform::ForceRole => {
+                self.force(now, emit);
+                self.follow_power(now, emit);
+            }
+            Platform::Battery { millivolts } => {
+                self.battery_read(millivolts, now, emit);
+                self.follow_power(now, emit);
+            }
+            Platform::Fix { position } => {
+                self.gps_fixed();
+                self.fix(position, now, emit);
+                self.gps_after_fix();
+                self.follow_power(now, emit);
+            }
+            Platform::NoFix => self.motion.no_fix(),
+            Platform::Signal { cn0 } => self.signal(cn0, now),
+        }
+    }
+
+    fn update_store(&mut self, told: UpdateStore, now: Instant) {
+        match told {
+            UpdateStore::Holds(image) => self.holds_image(image, now),
+            UpdateStore::Gather { image, from } => self.gather(image, from, now),
+            UpdateStore::Block { index, ok } => self.spread.block_done(index, ok, now),
+            UpdateStore::Rejected(version) => self.spread.rejected(&self.config, version, now),
+            UpdateStore::Drain(on) => self.drain(on, now),
         }
     }
 }
@@ -1189,8 +1199,13 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
                 _ => {}
             },
             Event::App(cmd) => self.app(cmd, now, emit),
+            Event::Platform(told) => self.platform(told, now, emit),
+            Event::UpdateStore(told) => self.update_store(told, now),
         }
-        if !matches!(event, Event::Wakeup | Event::App(_)) {
+        if !matches!(
+            event,
+            Event::Wakeup | Event::App(_) | Event::Platform(_) | Event::UpdateStore(_)
+        ) {
             // The excursion or the reception is over, unless a held excursion
             // is still out (`docs/core-interface.md`, "Radio", rule 8).
             self.radio.back(now);

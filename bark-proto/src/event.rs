@@ -82,12 +82,34 @@ pub enum Event<'a> {
     },
     /// Completion of [`Action::Transmit`]: the frame has left the antenna.
     TxDone,
-    /// A command from the application (phone over BLE, serial console, or
-    /// the simulator's traffic generator).
+    /// A command from the application.
     App(AppCommand<'a>),
+    /// The board tells of itself.
+    Platform(Platform),
+    /// The driver's store of the update's images tells or asks.
+    UpdateStore(UpdateStore),
 }
 
-/// Commands from the application side.
+impl<'a> From<AppCommand<'a>> for Event<'a> {
+    fn from(cmd: AppCommand<'a>) -> Self {
+        Event::App(cmd)
+    }
+}
+
+impl From<Platform> for Event<'_> {
+    fn from(told: Platform) -> Self {
+        Event::Platform(told)
+    }
+}
+
+impl From<UpdateStore> for Event<'_> {
+    fn from(told: UpdateStore) -> Self {
+        Event::UpdateStore(told)
+    }
+}
+
+/// Commands from the application: a person's phone, the mailbox, a serial
+/// console, or the simulator's traffic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppCommand<'a> {
     /// Originate a message to `(dst_pos, dst_id)`, whose ID is
@@ -113,6 +135,22 @@ pub enum AppCommand<'a> {
     },
     /// Clear the map point (spec "Position"); the driver hands fixes again.
     ClearMapPoint,
+    /// Ask a neighbour for its status (spec "Neighbour status"). An answer,
+    /// if one comes, is [`AppEvent::Status`]; an unknown node is not asked.
+    Ask {
+        /// The neighbour.
+        neighbour: NodeId,
+    },
+    /// Ask who is in reach: begin a burst, which the relays in reach
+    /// answer, unless one runs, the node has no place or it flushes to
+    /// turn sleepy (spec "Heartbeat", "The neighbour map").
+    Scan,
+}
+
+/// What the board tells of itself: its power, its battery, its GPS and its
+/// button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
     /// A GPS fix that passed the driver's plausibility checks (spec
     /// "Position"); the core decides whether it takes it as its position.
     Fix {
@@ -147,6 +185,12 @@ pub enum AppCommand<'a> {
         /// Millivolts.
         millivolts: u16,
     },
+}
+
+/// What the driver's store of the update's images tells and asks (spec
+/// "Updates over the mesh").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateStore {
     /// The image this node holds whole and has checked, the one it runs
     /// or one staged after its signature passed: at boot and after each
     /// change (spec "Updates over the mesh").
@@ -160,16 +204,6 @@ pub enum AppCommand<'a> {
         /// The first block missing.
         from: u8,
     },
-    /// Ask a neighbour for its status (spec "Neighbour status"). An answer,
-    /// if one comes, is [`AppEvent::Status`]; an unknown node is not asked.
-    Ask {
-        /// The neighbour.
-        neighbour: NodeId,
-    },
-    /// Ask who is in reach: begin a burst, which the relays in reach
-    /// answer, unless one runs, the node has no place or it flushes to
-    /// turn sleepy (spec "Heartbeat", "The neighbour map").
-    Scan,
     /// Take no message from now, `true`, so that what the node holds
     /// drains before it reboots into a staged image; or take them again,
     /// `false` (spec "Updates over the mesh"). While draining,
@@ -382,7 +416,7 @@ pub enum Action {
     /// only when it changes.
     Store(Stored),
     /// Run the GPS until this instant and hand the first fix that passes
-    /// the checks as [`AppCommand::Fix`], then stop it; a later `Locate`
+    /// the checks as [`Platform::Fix`], then stop it; a later `Locate`
     /// moves the end, and one at or before now ends the search at once
     /// (spec "Position", "Beats").
     Locate(Instant),
@@ -391,13 +425,13 @@ pub enum Action {
     Trace(Trace),
     /// A neighbour that holds an image's proof named it, newer than the
     /// image this node runs or has proven, once an image: if the driver's
-    /// policy takes it, the driver answers [`AppCommand::Gather`]; else
+    /// policy takes it, the driver answers [`UpdateStore::Gather`]; else
     /// nothing. Once the node holds blocks 0 and 1 the driver checks them
-    /// before it answers [`AppCommand::Block`] for the second, and answers
-    /// [`AppCommand::Rejected`] if they fail.
+    /// before it answers [`UpdateStore::Block`] for the second, and answers
+    /// [`UpdateStore::Rejected`] if they fail.
     Offered(Image),
     /// Keep this piece of the block the node gathers until the block
-    /// decodes; then answer [`AppCommand::Block`]. Each piece comes once.
+    /// decodes; then answer [`UpdateStore::Block`]. Each piece comes once.
     StorePiece(Piece),
     /// The image the node gathers, of this version, is given up unproven:
     /// it took no piece within [`crate::update::unproven_within`]. The node
@@ -646,7 +680,7 @@ pub enum Trace {
         /// Sleepy now; else a relay.
         sleepy: bool,
     },
-    /// A person forced the node's role (`AppCommand::ForceRole`).
+    /// A person forced the node's role (`Platform::ForceRole`).
     Forced {
         /// Sleepy; else a relay.
         sleepy: bool,

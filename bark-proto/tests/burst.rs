@@ -11,8 +11,8 @@ use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::radio::{Channel, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::wire::{Packet, HEARTBEAT_LEN};
 use bark_proto::{
-    Action, AppCommand, Config, Core, Duration, Frame, Instant, NodeId, Position, Relay, Trace,
-    CHANNELS,
+    Action, AppCommand, Config, Core, Duration, Frame, Instant, NodeId, Platform, Position, Relay,
+    Trace, CHANNELS,
 };
 use common::{at, ch, secs, Harness};
 
@@ -51,8 +51,8 @@ enum By {
 
 fn turn(h: &mut Harness<Relay>, i: usize, by: By) {
     match by {
-        By::Power => h.command(i, AppCommand::Power { external: true }),
-        By::Button => h.command(i, AppCommand::ForceRole),
+        By::Power => h.command(i, Platform::Power { external: true }),
+        By::Button => h.command(i, Platform::ForceRole),
     }
     assert!(!h.nodes[i].core.sleepy());
 }
@@ -191,7 +191,7 @@ fn carry(h: &mut Harness<Relay>, r: usize) {
     while !h.nodes[r].core.carried() {
         h.command(
             r,
-            AppCommand::Fix {
+            Platform::Fix {
                 position: pos(east),
             },
         );
@@ -334,7 +334,7 @@ fn turning_sleepy_ends_the_burst() {
     let t0 = h.now;
     turn(&mut h, s, By::Button);
     h.run_until(t0 + Duration::from_millis(60), |_| false);
-    h.command(s, AppCommand::ForceRole);
+    h.command(s, Platform::ForceRole);
     let left = h.now;
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[s].core.sleepy()));
     h.run_until(t0 + secs(120), |_| false);
@@ -359,7 +359,7 @@ fn a_carried_relay_bursts_and_answers_none() {
     );
     carry(&mut h, d);
     carry(&mut h, x);
-    h.command(x, AppCommand::Power { external: false });
+    h.command(x, Platform::Power { external: false });
     assert!(h.nodes[x].core.sleepy(), "carried on battery");
     h.run_for(secs(600));
     assert!(!h.nodes[d].core.sleepy() && h.nodes[d].core.carried());

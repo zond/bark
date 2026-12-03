@@ -10,8 +10,8 @@ use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::wire::Packet;
 use bark_proto::{
-    AppCommand, AppEvent, Config, Delivery, Duration, Instant, MsgId, NodeId, Position, Relay,
-    Trace,
+    AppCommand, AppEvent, Config, Delivery, Duration, Instant, MsgId, NodeId, Platform, Position,
+    Relay, Trace,
 };
 use common::{secs, Harness};
 
@@ -68,7 +68,7 @@ fn at(s: u64) -> Instant {
 fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
     h.command(
         i,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(east),
         },
     );
@@ -186,7 +186,7 @@ fn a_loss_of_fix_pauses_the_run() {
         fix(&mut h, r, 300.0);
         h.run_for(secs(1));
     }
-    h.command(r, AppCommand::NoFix);
+    h.command(r, Platform::NoFix);
     h.run_for(secs(60));
     for k in 0..=31 {
         fix(&mut h, r, 300.0);
@@ -237,7 +237,7 @@ fn a_still_board_s_wander_keeps_it_fixed() {
         h.run_until(start + Duration::from_millis(ms), |_| false);
         h.command(
             r,
-            AppCommand::Fix {
+            Platform::Fix {
                 position: pos_en(e, n),
             },
         );

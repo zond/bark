@@ -9,7 +9,7 @@ mod common;
 use bark_proto::node::BATTERY_FULL_MV;
 use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::store::Role;
-use bark_proto::{AppCommand, BatteryLevels, Config, Position, Relay, Trace};
+use bark_proto::{BatteryLevels, Config, Platform, Position, Relay, Trace};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -46,11 +46,11 @@ fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
 }
 
 fn power(h: &mut Harness<Relay>, i: usize, external: bool) {
-    h.command(i, AppCommand::Power { external });
+    h.command(i, Platform::Power { external });
 }
 
 fn battery(h: &mut Harness<Relay>, i: usize, millivolts: u16) {
-    h.command(i, AppCommand::Battery { millivolts });
+    h.command(i, Platform::Battery { millivolts });
 }
 
 fn traced(h: &Harness<Relay>, i: usize, want: Trace) -> usize {
@@ -139,7 +139,7 @@ fn a_relay_carried_on_battery_leaves_at_once() {
         while !h.nodes[r].core.carried() {
             h.command(
                 r,
-                AppCommand::Fix {
+                Platform::Fix {
                     position: pos(east),
                 },
             );
@@ -368,7 +368,7 @@ fn a_carried_node_its_battery_turned_sleepy_relays_once_fixed() {
     while h.nodes[r].core.carried() {
         assert!(h.nodes[r].core.sleepy(), "carried, at {stood} s");
         assert!(stood <= 2 * still, "never fixed");
-        h.command(r, AppCommand::Fix { position: pos(0.0) });
+        h.command(r, Platform::Fix { position: pos(0.0) });
         h.run_for(secs(60));
         stood += 60;
     }
@@ -416,7 +416,7 @@ fn without_levels_or_room_to_relay_the_flag_is_not_taken() {
     let mut h = Harness::powered(vec![(bark_proto::SleepyNode::new(built, 77), false)]);
     h.run_for(secs(60));
     let millivolts = LEVELS.high_mv + 100;
-    h.command(0, AppCommand::Battery { millivolts });
+    h.command(0, Platform::Battery { millivolts });
     h.run_for(secs(60));
     assert!(h.nodes[0].core.sleepy());
     let kept = h.nodes[0].stored.expect("kept");

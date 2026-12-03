@@ -35,7 +35,7 @@ use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::sniff::{DETECT_SYMBOLS, LONG_PREAMBLE_SYMBOLS};
 use bark_proto::{
     Action, AppCommand, AppEvent, Channel, Config, Core, Duration, Event, Frame, Instant, MsgId,
-    NodeId, Position, Relay, Stored, Trace, Why, WireId, MAX_FRAME,
+    NodeId, Platform, Position, Relay, Stored, Trace, UpdateStore, Why, WireId, MAX_FRAME,
 };
 use std::collections::HashMap;
 
@@ -1888,14 +1888,14 @@ impl Sim {
                 if let Some(u) = self.update.as_mut() {
                     let (holder, image) = (u.holder, u.image);
                     u.give(self.now);
-                    self.deliver(holder, Event::App(AppCommand::Holds(image)));
+                    self.deliver(holder, Event::UpdateStore(UpdateStore::Holds(image)));
                 }
             }
             Ev::UpdateNext => {
                 if let Some(u) = self.update.as_mut() {
                     let (holder, image) = (u.holder, u.next);
                     u.give_next(self.now);
-                    self.deliver(holder, Event::App(AppCommand::Holds(image)));
+                    self.deliver(holder, Event::UpdateStore(UpdateStore::Holds(image)));
                 }
             }
             Ev::UpdateSample => self.update_sample(),
@@ -2141,10 +2141,10 @@ impl Sim {
                 // An image gathered whole is checked and staged; the first
                 // holder was given its image and runs it.
                 let staged = match cmd {
-                    AppCommand::Holds(image) if n != holder => Some(image),
+                    UpdateStore::Holds(image) if n != holder => Some(image),
                     _ => None,
                 };
-                self.deliver(n, Event::App(cmd));
+                self.deliver(n, Event::UpdateStore(cmd));
                 if let Some(image) = staged {
                     self.stage(n, Some(image));
                 }
@@ -2504,7 +2504,7 @@ impl Sim {
         }
         // Every reading's signal, as an open sky's, the fix kept or not.
         let cn0 = SIM_CN0;
-        self.deliver(n, Event::App(AppCommand::Signal { cn0 }));
+        self.deliver(n, Event::Platform(Platform::Signal { cn0 }));
         let mut at = self.place(n);
         let fault = self.gps_fault[n as usize].filter(|f| self.now >= f.0);
         if let Some((from, kind, size, dir)) = fault {
@@ -2541,14 +2541,14 @@ impl Sim {
                 self.metrics.research.fixes[k][1] += 1;
             }
             // A dropped fix is no fix, as the firmware's driver tells it.
-            self.deliver(n, Event::App(AppCommand::NoFix));
+            self.deliver(n, Event::Platform(Platform::NoFix));
             return false;
         }
         if fault.is_some() {
             self.metrics.research.fixes[k][0] += 1;
         }
         self.fixing = true;
-        self.deliver(n, Event::App(AppCommand::Fix { position }));
+        self.deliver(n, Event::Platform(Platform::Fix { position }));
         self.fixing = false;
         self.carried_fix(n);
         true
@@ -3821,7 +3821,7 @@ impl Sim {
             ScriptAction::Plug => self.set_power(node, true),
             ScriptAction::Unplug => self.set_power(node, false),
             ScriptAction::Hold if self.nodes[node as usize].alive => {
-                self.deliver(node, Event::App(AppCommand::ForceRole));
+                self.deliver(node, Event::Platform(Platform::ForceRole));
             }
             ScriptAction::Hold => {}
             ScriptAction::Scan if self.nodes[node as usize].alive => {
@@ -3959,7 +3959,7 @@ impl Sim {
     pub(crate) fn power_on(&mut self, node: u32) {
         self.deliver(node, Event::Wakeup);
         let external = self.external(node);
-        self.deliver(node, Event::App(AppCommand::Power { external }));
+        self.deliver(node, Event::Platform(Platform::Power { external }));
     }
 
     /// Whether `node` is on external power now (`power.rs`).
@@ -4015,7 +4015,7 @@ impl Sim {
             .map(|u| u.rebooted(node, kind == BootKind::Wipe))
             .unwrap_or_default();
         for c in told {
-            self.deliver(node, Event::App(c));
+            self.deliver(node, Event::UpdateStore(c));
         }
         self.watch_boot(node, kind);
     }

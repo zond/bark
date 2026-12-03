@@ -19,7 +19,10 @@ use bark_proto::radio::{
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::tables::budget::BUDGET;
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{Action, AppCommand, AppEvent, Core, Duration, Event, Frame, Instant, Trace};
+use bark_proto::{
+    Action, AppCommand, AppEvent, Core, Duration, Event, Frame, Instant, Platform, Trace,
+    UpdateStore,
+};
 use std::collections::{HashMap, HashSet};
 
 /// Synthesiser retune and settle, of the order the SX1262 datasheet gives
@@ -308,16 +311,18 @@ impl<C: Core> Harness<C> {
         }
     }
 
-    /// Hand node `i` an application command now.
-    pub fn command(&mut self, i: usize, cmd: AppCommand<'_>) {
-        if let AppCommand::Send { payload, .. } = cmd {
+    /// Hand node `i` a command of the application, or what the board or
+    /// the update's store tells, now.
+    pub fn command<'a>(&mut self, i: usize, cmd: impl Into<Event<'a>>) {
+        let event = cmd.into();
+        if let Event::App(AppCommand::Send { payload, .. }) = event {
             assert!(
                 self.accepts(i),
                 "node {i} offered a message it does not accept"
             );
             assert!(payload.len() <= MAX_PAYLOAD, "payload over the limit");
         }
-        self.deliver(i, Event::App(cmd));
+        self.deliver(i, event);
     }
 
     /// Put `f` on the air now as node `i`'s, past its core: for a test that
@@ -430,7 +435,7 @@ impl<C: Core> Harness<C> {
                 let boot = !std::mem::replace(&mut self.nodes[i].started, true);
                 self.deliver(i, Event::Wakeup);
                 if let Some(external) = self.nodes[i].power.filter(|_| boot) {
-                    self.deliver(i, Event::App(AppCommand::Power { external }));
+                    self.deliver(i, Event::Platform(Platform::Power { external }));
                 }
             }
         }
@@ -489,8 +494,8 @@ impl<C: Core> Harness<C> {
     }
 
     /// Hand core `i` a command from its driver now.
-    pub fn deliver_app(&mut self, i: usize, cmd: AppCommand<'_>) {
-        self.deliver(i, Event::App(cmd));
+    pub fn deliver_app<'a>(&mut self, i: usize, cmd: impl Into<Event<'a>>) {
+        self.deliver(i, cmd.into());
     }
 
     /// Hand `ev` to core `i`, then wake it again while it asks for a time
@@ -522,7 +527,7 @@ impl<C: Core> Harness<C> {
             self.apply(i, a);
         }
         for cmd in answers {
-            self.handle(i, Event::App(cmd));
+            self.handle(i, Event::UpdateStore(cmd));
         }
         // The application reads every message at once and confirms it,
         // as the simulator's does, so the inbox never fills.
@@ -656,14 +661,14 @@ impl<C: Core> Harness<C> {
 
 impl Updates {
     /// What the driver tells the core after `a`.
-    fn answer(&mut self, now: Instant, a: &Action) -> Option<[Option<AppCommand<'static>>; 2]> {
+    fn answer(&mut self, now: Instant, a: &Action) -> Option<[Option<UpdateStore>; 2]> {
         match *a {
             Action::Offered(image) => {
                 self.offered.push((now, image));
                 self.gathering = Some(image);
                 self.kept.clear();
                 self.decoded = 0;
-                Some([Some(AppCommand::Gather { image, from: 0 }), None])
+                Some([Some(UpdateStore::Gather { image, from: 0 }), None])
             }
             Action::Unproven(version) => {
                 self.unproven.push((now, version));
@@ -686,7 +691,7 @@ impl Updates {
                     self.fail_once = None;
                     self.kept.remove(&p.block);
                     return Some([
-                        Some(AppCommand::Block {
+                        Some(UpdateStore::Block {
                             index: p.block,
                             ok: false,
                         }),
@@ -698,7 +703,7 @@ impl Updates {
                 }
                 self.passed[usize::from(p.block)] = Some(now);
                 self.decoded += 1;
-                let block = AppCommand::Block {
+                let block = UpdateStore::Block {
                     index: p.block,
                     ok: true,
                 };
@@ -707,7 +712,7 @@ impl Updates {
                 if last {
                     self.holds_at = Some(now);
                 }
-                Some([Some(block), last.then_some(AppCommand::Holds(image))])
+                Some([Some(block), last.then_some(UpdateStore::Holds(image))])
             }
             _ => None,
         }

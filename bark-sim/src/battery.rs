@@ -7,7 +7,7 @@
 //! runs (`gps.rs`), and a board current by role. The metrics count from
 //! the settle time, so outages must begin after it. Once a minute the
 //! driver reports a node on battery its cell's reading on the cell's
-//! curve, off by its converter's gain error (`AppCommand::Battery`).
+//! curve, off by its converter's gain error (`Platform::Battery`).
 
 use crate::metrics::NodeMetrics;
 use crate::rng::{Purpose, Stream};
@@ -15,7 +15,7 @@ use crate::scenario::Battery;
 use crate::sim::{secs, Ev, Sim};
 use bark_proto::gps::GPS_CURRENT_UA;
 use bark_proto::sniff::{RX_CURRENT_UA, SNIFF_CURRENT_NA, TX_CURRENT_UA};
-use bark_proto::{AppCommand, Event, Instant};
+use bark_proto::{Event, Instant, Platform};
 
 /// The cell's reading, V, at charge `soc`, 0 to 1: the core's curve
 /// (`bark_proto::node::cell_mv`), straight between its whole percents.
@@ -178,7 +178,7 @@ impl Sim {
         // Put back first: a reading may turn a node, which is counted.
         self.battery = Some(m);
         for (i, millivolts) in readings {
-            self.deliver(i, Event::App(AppCommand::Battery { millivolts }));
+            self.deliver(i, Event::Platform(Platform::Battery { millivolts }));
         }
         let mut m = self.battery.take().expect("put back");
         self.battery_row(&mut m);

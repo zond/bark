@@ -25,6 +25,10 @@ pub mod sx1262;
 pub mod tcxo;
 pub mod utc;
 
+use bark_proto::{
+    Action, AppCommand, AppEvent, Core, Duration, Event, Frame, Instant, MsgId, NodeId, Platform,
+    Position, Stored, Trace, UpdateStore, MAX_FRAME,
+};
 use core::fmt::Display;
 use core::future::pending;
 
@@ -33,10 +37,6 @@ use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::time::earlier;
 use bark_proto::update::{Image, Piece};
 use bark_proto::wire::{Packet, MAX_PAYLOAD};
-use bark_proto::{
-    Action, AppCommand, AppEvent, Core, Duration, Event, Frame, Instant, MsgId, NodeId, Position,
-    Stored, Trace, MAX_FRAME,
-};
 use embassy_futures::select::{select3, Either3};
 
 /// Airtime of the longest frame with the long preamble: the longest a check
@@ -251,18 +251,18 @@ pub enum Request {
     /// Clear the map point (`AppCommand::ClearMapPoint`).
     ClearMapPoint,
     /// A GPS fix that passed the receiver's checks; handed to the core as
-    /// `AppCommand::Fix` if it passes [`Core::fix_in_reach`] too.
+    /// `Platform::Fix` if it passes [`Core::fix_in_reach`] too.
     Fix(Position),
-    /// The GPS runs and its fixes stopped passing (`AppCommand::NoFix`);
+    /// The GPS runs and its fixes stopped passing (`Platform::NoFix`);
     /// sent at the change.
     NoFix,
     /// The receiver's latest reading, the mean C/N0 of the satellites it
     /// used, the fix kept or dropped; 0 as it comes to rest
-    /// (`AppCommand::Signal`, [`gnss::Fix::signal`]).
+    /// (`Platform::Signal`, [`gnss::Fix::signal`]).
     Signal(u8),
-    /// The image the node holds whole and checked (`AppCommand::Holds`).
+    /// The image the node holds whole and checked (`UpdateStore::Holds`).
     Holds(Image),
-    /// Gather this image from block `from` on (`AppCommand::Gather`): the
+    /// Gather this image from block `from` on (`UpdateStore::Gather`): the
     /// application's answer to [`App::offered`], or at boot for one
     /// gathered in part.
     Gather {
@@ -272,7 +272,7 @@ pub enum Request {
         from: u8,
     },
     /// A block of the image gathered decoded, and matched its hash or not
-    /// (`AppCommand::Block`).
+    /// (`UpdateStore::Block`).
     Block {
         /// The block.
         index: u8,
@@ -280,7 +280,7 @@ pub enum Request {
         ok: bool,
     },
     /// The image gathered, of this version, failed its checks
-    /// (`AppCommand::Rejected`).
+    /// (`UpdateStore::Rejected`).
     Rejected(u32),
     /// Ask this neighbour for its status (`AppCommand::Ask`); its answer
     /// comes back to [`App::message`] as `AppEvent::Status`.
@@ -289,10 +289,10 @@ pub enum Request {
     /// answer (`AppCommand::Scan`).
     Scan,
     /// A person at the node forces the other role
-    /// (`AppCommand::ForceRole`).
+    /// (`Platform::ForceRole`).
     ForceRole,
     /// Stop taking messages so the node drains before a reboot into a
-    /// staged image, or take them again (`AppCommand::Drain`).
+    /// staged image, or take them again (`UpdateStore::Drain`).
     Drain(bool),
 }
 
@@ -869,7 +869,7 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
         let external = power.unwrap_or_default();
         // On battery the first reading comes at the next step.
         self.battery_at = (!external).then(|| self.clock.now());
-        self.deliver(Event::App(AppCommand::Power { external }))
+        self.deliver(Event::Platform(Platform::Power { external }))
             .await?;
         Ok(true)
     }
@@ -879,7 +879,7 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
         self.battery_at = Some(now + BATTERY_EVERY);
         match self.app.battery().await {
             Some(millivolts) => {
-                self.deliver(Event::App(AppCommand::Battery { millivolts }))
+                self.deliver(Event::Platform(Platform::Battery { millivolts }))
                     .await
             }
             None => Ok(()),
@@ -903,21 +903,25 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
                     self.deliver(Event::App(AppCommand::ClearMapPoint)).await?
                 }
                 Request::Fix(position) => self.fix(position).await?,
-                Request::NoFix => self.deliver(Event::App(AppCommand::NoFix)).await?,
+                Request::NoFix => self.deliver(Event::Platform(Platform::NoFix)).await?,
                 Request::Signal(cn0) => {
-                    self.deliver(Event::App(AppCommand::Signal { cn0 })).await?
+                    self.deliver(Event::Platform(Platform::Signal { cn0 }))
+                        .await?
                 }
-                Request::Holds(image) => self.deliver(Event::App(AppCommand::Holds(image))).await?,
+                Request::Holds(image) => {
+                    self.deliver(Event::UpdateStore(UpdateStore::Holds(image)))
+                        .await?
+                }
                 Request::Gather { image, from } => {
-                    self.deliver(Event::App(AppCommand::Gather { image, from }))
+                    self.deliver(Event::UpdateStore(UpdateStore::Gather { image, from }))
                         .await?
                 }
                 Request::Block { index, ok } => {
-                    self.deliver(Event::App(AppCommand::Block { index, ok }))
+                    self.deliver(Event::UpdateStore(UpdateStore::Block { index, ok }))
                         .await?
                 }
                 Request::Rejected(version) => {
-                    self.deliver(Event::App(AppCommand::Rejected(version)))
+                    self.deliver(Event::UpdateStore(UpdateStore::Rejected(version)))
                         .await?
                 }
                 Request::Ask(neighbour) => {
@@ -925,8 +929,11 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
                         .await?
                 }
                 Request::Scan => self.deliver(Event::App(AppCommand::Scan)).await?,
-                Request::ForceRole => self.deliver(Event::App(AppCommand::ForceRole)).await?,
-                Request::Drain(on) => self.deliver(Event::App(AppCommand::Drain(on))).await?,
+                Request::ForceRole => self.deliver(Event::Platform(Platform::ForceRole)).await?,
+                Request::Drain(on) => {
+                    self.deliver(Event::UpdateStore(UpdateStore::Drain(on)))
+                        .await?
+                }
             }
         }
         Ok(any)
@@ -945,12 +952,13 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
         if !in_reach {
             // A dropped fix is no fix (spec "Position").
             if !was {
-                self.deliver(Event::App(AppCommand::NoFix)).await?;
+                self.deliver(Event::Platform(Platform::NoFix)).await?;
             }
             return Ok(());
         }
         self.search_until = None;
-        self.deliver(Event::App(AppCommand::Fix { position })).await
+        self.deliver(Event::Platform(Platform::Fix { position }))
+            .await
     }
 
     /// Tell the application what the GPS is to do now, if that changed.

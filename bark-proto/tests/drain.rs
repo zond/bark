@@ -11,7 +11,7 @@ use bark_proto::tables::delivery::DELIVERY_QUEUE;
 use bark_proto::tables::neighbours::NeighbourParams;
 use bark_proto::{
     AppCommand, AppEvent, Config, DropReason, HeldAt, Instant, MsgId, NodeId, Position, Relay,
-    Trace,
+    Trace, UpdateStore,
 };
 use common::{secs, swap, Harness};
 use std::collections::HashSet;
@@ -89,7 +89,7 @@ fn load(
     while h.now < until {
         let full = h.nodes[m].core.holding().count() >= 10;
         if closed.is_none() && close.is_some_and(|c| h.now >= c || full) {
-            h.command(m, AppCommand::Drain(true));
+            h.command(m, UpdateStore::Drain(true));
             closed = Some(h.now);
         }
         for &s in sources {
@@ -217,7 +217,7 @@ fn a_message_held_past_the_bound_is_put_back_after_the_reboot() {
         "not queued at its owner"
     );
     let since = h.now;
-    h.command(m, AppCommand::Drain(true));
+    h.command(m, UpdateStore::Drain(true));
     let close = h.now;
     let ttl = Config::default().numbers.delivery_ttl;
     // The bound counts from the whole second at or after the close.
@@ -258,13 +258,13 @@ fn a_neighbour_hears_a_draining_relay_leaving() {
             .any(|n| n.id == id && n.leaving)
     };
     assert!(!leaving(&h));
-    h.command(m, AppCommand::Drain(true));
+    h.command(m, UpdateStore::Drain(true));
     // Within a worst-case rotation its heartbeat reaches every channel,
     // and within two the neighbour's channel while it is not sending its
     // own.
     let rotations = Config::default().numbers.boot_listen.mul(2);
     assert!(h.run_until(h.now + rotations, leaving), "not heard leaving");
-    h.command(m, AppCommand::Drain(false));
+    h.command(m, UpdateStore::Drain(false));
     assert!(
         h.run_until(h.now + rotations, |h| !leaving(h)),
         "still leaving"
@@ -310,7 +310,7 @@ fn for_a_draining_node(dark: bool) -> (Harness<Relay>, MsgId, [usize; 4]) {
         &[(s, n), (n, m), (n, l), (m, l)],
     );
     let lid = h.nodes[l].core.id();
-    h.command(l, AppCommand::Drain(true));
+    h.command(l, UpdateStore::Drain(true));
     let rotation = Config::default().numbers.boot_listen;
     let leaving = |h: &Harness<Relay>| {
         [n, m].iter().all(|&i| {
@@ -474,7 +474,7 @@ fn two_neighbours_draining_in_turn_do_not_hold_each_other_up() {
     let rotation = Config::default().numbers.boot_listen;
     let ttl = Config::default().numbers.delivery_ttl;
     let nid = h.nodes[n].core.id();
-    h.command(n, AppCommand::Drain(true));
+    h.command(n, UpdateStore::Drain(true));
     h.run_until(h.now + rotation, |_| false);
     let (dst_pos, payload) = (h.nodes[n].core.config().node.position, b"to N");
     h.command(
@@ -488,7 +488,7 @@ fn two_neighbours_draining_in_turn_do_not_hold_each_other_up() {
     );
     let id = MsgId::of(dst_pos, nid, payload);
     assert!(h.run_until(h.now + secs(60), |h| waits(h, l, id, nid)));
-    h.command(l, AppCommand::Drain(true));
+    h.command(l, UpdateStore::Drain(true));
     let close = h.now;
     assert!(!h.nodes[l].core.drained(h.now), "L holds the message");
     // N holds nothing: it reboots at once, and is off the air for its

@@ -9,7 +9,7 @@ use bark_proto::node::NodeFacts;
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::store::Role;
 use bark_proto::wire::Packet;
-use bark_proto::{AppCommand, Channel, Config, Instant, Position, Relay, Stored};
+use bark_proto::{Channel, Config, Instant, Platform, Position, Relay, Stored};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -102,7 +102,7 @@ fn a_failed_search_holds_the_next_back() {
             handed = n;
             h.command(
                 1,
-                AppCommand::Fix {
+                Platform::Fix {
                     position: pos(50.0),
                 },
             );
@@ -196,7 +196,7 @@ fn an_anchorless_node_at_a_map_point_starts_no_search() {
     // that rotation has ended.
     for s in [22, 47, 55, 205] {
         h.run_until(at(s), |_| false);
-        h.command(0, AppCommand::ForceRole);
+        h.command(0, Platform::ForceRole);
     }
     assert!(h.nodes[0].core.sleepy());
     h.run_until(at(1200), |_| false);

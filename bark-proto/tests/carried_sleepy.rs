@@ -11,7 +11,7 @@ use bark_proto::radio::Channel;
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::store::Role;
 use bark_proto::wire::{Heartbeat, Packet};
-use bark_proto::{AppCommand, Config, Instant, MsgId, Position, Relay, Stored, Trace};
+use bark_proto::{AppCommand, Config, Instant, MsgId, Platform, Position, Relay, Stored, Trace};
 use common::{heartbeat_flags, secs, Harness, ANCHORLESS, CARRIED, RELAY, SLEEPY};
 
 /// A position `east` metres from a point in Kyiv.
@@ -79,7 +79,7 @@ fn at(s: u64) -> Instant {
 fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
     h.command(
         i,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(east),
         },
     );
@@ -114,7 +114,7 @@ fn traced(h: &Harness<Relay>, i: usize, want: Trace) -> usize {
 }
 
 fn power(h: &mut Harness<Relay>, i: usize, external: bool) {
-    h.command(i, AppCommand::Power { external });
+    h.command(i, Platform::Power { external });
 }
 
 /// The types of the heartbeats node `i` sent after `from`, with the
