@@ -209,7 +209,7 @@ panic or never offer it.
 
 The firmware's driver too offers the application's message after every `handle`, before
 it waits again, so a message that waits goes whatever woke the loop. While it waits it
-also waits for its application with `bark_driver::App::ready`, which resolves only for
+also waits for its application with `bark_driver::Host::ready`, which resolves only for
 something new since it last resolved, and says for whom. For the driver it is a request, a
 change of power, or, while the core accepts one, a message. For the loop that runs the
 driver it is work only that loop can do, as it alone reads the core between steps, such
@@ -285,7 +285,7 @@ sleepy at its low battery level, either of which returns it to the power's rules
 `hold()` is `None` where a hold would not be taken: a sleepy or leaving node that cannot
 relay or is on battery at its low level; the screen shows the label of the role it names,
 or none (node.md "Screen and buttons"). A reboot forgets the force. `bark-driver`
-takes it as `Request::ForceRole`.
+takes it as `Report::ForceRole`.
 
 `Platform::Battery` reports what the battery read: the charge left, as the node's status
 tells it, and whether the battery is low. The driver works both out of the board's
@@ -399,10 +399,9 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   least `remembered_within(config)`, the swap and the tables' write before the boot
   (`bark-fw/src/clock.rs`).
 
-`bark-driver` hands these to its application, `App::offered`, `App::store_piece`,
-`App::unproven` and `App::serve`, and the application's answers come back as
-`Request::Holds`, `Request::Gather`, `Request::Block`, `Request::Rejected` and
-`Request::Drain`, which the driver delivers as the commands.
+`bark-driver` hands these to its update's store, `Updates::offered`,
+`Updates::store_piece`, `Updates::unproven` and `Updates::serve`, and the store's answers
+come back from `Updates::told` as the commands themselves, which the driver delivers.
 The firmware's application is `bark-fw/src/update/mesh.rs` (§5).
 
 **A neighbour's status** (spec "Neighbour status"). `AppCommand::Ask { neighbour }` asks

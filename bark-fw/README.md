@@ -845,7 +845,7 @@ confirmed itself.
   (`Stager::written`, `update::commit`), on the one reading of the power
   that let the staging start, since the staging erases the record. An
   image that fails is not taken again until the node reboots, and the
-  core is told (`Request::Rejected`). The node then drains (spec
+  core is told (`UpdateStore::Rejected`). The node then drains (spec
   "Send queue", "Updates over the mesh"; roadmap D170): while its power
   allows a swap and no phone update is under way, it asks the core to
   take no message, `update: draining for the reboot: the node takes no

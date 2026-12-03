@@ -14,8 +14,8 @@ use std::rc::Rc;
 use std::task::Poll;
 
 use bark_driver::{
-    App, Clock, Driver, Gps, Heard, Kept, Outgoing, Radio, Ready, Request, KEPT_FOR, MAX_AIRTIME,
-    RSSI_DWELL, STUCK_WAKEUP_HOLD,
+    App, Board, Clock, Driver, Gps, Heard, Host, Kept, Outgoing, Radio, Ready, Report, Request,
+    Updates, KEPT_FOR, MAX_AIRTIME, RSSI_DWELL, STUCK_WAKEUP_HOLD,
 };
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::update::{Image, Piece};
@@ -24,7 +24,7 @@ use bark_proto::wire::{
 };
 use bark_proto::{
     Action, AppEvent, Config, Core, Duration, Event, Frame, Instant, MsgId, NodeId, Position,
-    Relay, Stored, MAX_FRAME,
+    Relay, Stored, UpdateStore, MAX_FRAME,
 };
 use embassy_futures::poll_once;
 
@@ -360,6 +360,8 @@ struct TestApp {
     battery_reads: u32,
     /// Requests waiting, and what the driver said of the GPS, in order.
     requests: VecDeque<Request>,
+    reports: VecDeque<Report>,
+    told: VecDeque<UpdateStore>,
     gps: Vec<Gps>,
     /// A signal raised and not yet seen by `ready`.
     signalled: bool,
@@ -389,13 +391,23 @@ impl TestApp {
         self.signal();
     }
 
+    fn push_report(&mut self, report: Report) {
+        self.reports.push_back(report);
+        self.signalled = true;
+    }
+
+    fn push_told(&mut self, told: UpdateStore) {
+        self.told.push_back(told);
+        self.signalled = true;
+    }
+
     fn push_request(&mut self, request: Request) {
         self.requests.push_back(request);
         self.signal();
     }
 }
 
-impl App for TestApp {
+impl Host for TestApp {
     /// At a signal, resolves if the driver gets something, and otherwise
     /// takes the signal and waits on.
     async fn ready(&mut self, offer: bool) -> Ready {
@@ -404,7 +416,9 @@ impl App for TestApp {
             let new = signalled
                 && ((offer && self.outgoing.is_some())
                     || self.power != self.read
-                    || !self.requests.is_empty());
+                    || !self.requests.is_empty()
+                    || !self.reports.is_empty()
+                    || !self.told.is_empty());
             match (self.eager || new, signalled && self.own) {
                 (true, _) => Poll::Ready(Ready::Driver),
                 (false, true) => Poll::Ready(Ready::Own),
@@ -415,7 +429,9 @@ impl App for TestApp {
         self.readies += 1;
         ready
     }
+}
 
+impl Board for TestApp {
     fn power(&mut self) -> Option<bool> {
         self.read = self.power;
         self.power
@@ -426,6 +442,20 @@ impl App for TestApp {
         self.battery
     }
 
+    fn report(&mut self) -> Option<Report> {
+        self.reports.pop_front()
+    }
+
+    fn store(&mut self, stored: &Stored) {
+        self.stored = Some(*stored);
+    }
+
+    fn gps(&mut self, gps: Gps) {
+        self.gps.push(gps);
+    }
+}
+
+impl App for TestApp {
     fn request(&mut self) -> Option<Request> {
         self.requests.pop_front()
     }
@@ -442,13 +472,11 @@ impl App for TestApp {
             self.outgoing = self.outgoing.take().or(self.reply.take());
         }
     }
+}
 
-    fn store(&mut self, stored: &Stored) {
-        self.stored = Some(*stored);
-    }
-
-    fn gps(&mut self, gps: Gps) {
-        self.gps.push(gps);
+impl Updates for TestApp {
+    fn told(&mut self) -> Option<UpdateStore> {
+        self.told.pop_front()
     }
 
     fn offered(&mut self, image: &Image) {
@@ -472,7 +500,7 @@ impl App for TestApp {
 
 type TestDriver<C, R = FakeRadio> = Driver<C, R, FakeClock, TestApp>;
 
-fn driver<C: bark_driver::Board>(core: C, world: &World, early: Duration) -> TestDriver<C> {
+fn driver<C: bark_driver::WithBattery>(core: C, world: &World, early: Duration) -> TestDriver<C> {
     let radio = FakeRadio {
         world: world.clone(),
         cad_busy: false,
@@ -486,7 +514,7 @@ fn driver<C: bark_driver::Board>(core: C, world: &World, early: Duration) -> Tes
 }
 
 /// One step, moving the clock whenever the step waits.
-fn step<C: bark_driver::Board, R: Radio<Error = Infallible>>(
+fn step<C: bark_driver::WithBattery, R: Radio<Error = Infallible>>(
     d: &mut TestDriver<C, R>,
     world: &World,
 ) {
@@ -499,7 +527,7 @@ fn step<C: bark_driver::Board, R: Radio<Error = Infallible>>(
     }
 }
 
-fn run_until<C: bark_driver::Board, R: Radio<Error = Infallible>>(
+fn run_until<C: bark_driver::WithBattery, R: Radio<Error = Infallible>>(
     d: &mut TestDriver<C, R>,
     world: &World,
     until: Instant,
@@ -589,7 +617,7 @@ fn frame(channel: Channel, bytes: &[u8]) -> Frame {
     f
 }
 
-impl bark_driver::Board for Scripted {
+impl bark_driver::WithBattery for Scripted {
     fn battery(&mut self, millivolts: u16, now: Instant, _: &mut dyn FnMut(Action)) {
         self.seen.push((now, format!("battery {millivolts}")));
     }
@@ -1574,7 +1602,7 @@ impl core::ops::Deref for Boxed {
     }
 }
 
-impl bark_driver::Board for Boxed {
+impl bark_driver::WithBattery for Boxed {
     // No battery is read in these tests.
     fn battery(&mut self, _: u16, _: Instant, _: &mut dyn FnMut(Action)) {}
 }
@@ -1669,15 +1697,15 @@ fn the_gps_follows_the_core() {
     };
     run_until(&mut d, &world, at_ms(1));
     assert_eq!(d.app().gps, [Gps::Rest, Gps::Search(at_ms(500))]);
-    d.app_mut().push_request(Request::Fix(far));
+    d.app_mut().push_report(Report::Fix(far));
     step(&mut d, &world);
     assert_eq!(fixes(&d), 0, "beyond reach");
     assert_eq!(none(&d), 1, "no fix");
-    d.app_mut().requests.push_back(Request::Fix(far));
+    d.app_mut().push_report(Report::Fix(far));
     step(&mut d, &world);
     assert_eq!(none(&d), 1, "once, at the change");
     assert_eq!(d.app().gps.last(), Some(&Gps::Search(at_ms(500))));
-    d.app_mut().push_request(Request::Fix(here));
+    d.app_mut().push_report(Report::Fix(here));
     step(&mut d, &world);
     assert_eq!(fixes(&d), 1);
     assert_eq!(d.app().gps.last(), Some(&Gps::Rest), "the fix ends it");
@@ -1687,7 +1715,7 @@ fn the_gps_follows_the_core() {
     assert_eq!(d.app().gps.last(), Some(&Gps::Rest), "ended at once");
     run_until(&mut d, &world, at_ms(40));
     assert_eq!(d.app().gps.last(), Some(&Gps::Track));
-    d.app_mut().push_request(Request::Fix(here));
+    d.app_mut().push_report(Report::Fix(here));
     step(&mut d, &world);
     assert_eq!(fixes(&d), 2);
     assert_eq!(d.app().gps.last(), Some(&Gps::Track), "tracking goes on");
@@ -1716,7 +1744,7 @@ const BOOT_READING: u32 = 1;
 
 /// Steps until the clock reaches `until`, at most `max`: a loop that never
 /// waits takes steps without moving the clock and runs out of them.
-fn run_bounded<C: bark_driver::Board>(
+fn run_bounded<C: bark_driver::WithBattery>(
     d: &mut TestDriver<C>,
     world: &World,
     until: Instant,
@@ -1930,13 +1958,13 @@ fn an_update_goes_between_the_core_and_the_application() {
     run_until(&mut d, &world, at_ms(100));
     assert_eq!(d.app().offered, [image()]);
     assert_eq!(d.app().pieces, [piece]);
-    d.app_mut().push_request(Request::Gather {
+    d.app_mut().push_told(UpdateStore::Gather {
         image: image(),
         from: 0,
     });
     d.app_mut()
-        .push_request(Request::Block { index: 1, ok: true });
-    d.app_mut().push_request(Request::Holds(image()));
+        .push_told(UpdateStore::Block { index: 1, ok: true });
+    d.app_mut().push_told(UpdateStore::Holds(image()));
     step(&mut d, &world);
     let told: Vec<&str> = seen(&d)
         .into_iter()

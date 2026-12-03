@@ -337,7 +337,7 @@ impl<A> App<A> {
     }
 }
 
-impl<A: bark_driver::App> bark_driver::App for App<A> {
+impl<A: bark_driver::Host> bark_driver::Host for App<A> {
     async fn ready(&mut self, offer: bool) -> Ready {
         loop {
             match select(self.inner.ready(offer), WAKE.wait()).await {
@@ -350,7 +350,9 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
             }
         }
     }
+}
 
+impl<A: bark_driver::App> bark_driver::App for App<A> {
     fn request(&mut self) -> Option<Request> {
         self.inner.request().or_else(|| {
             ASKED
@@ -396,7 +398,9 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
             _ => self.inner.message(event),
         }
     }
+}
 
+impl<A: bark_driver::Board> bark_driver::Board for App<A> {
     fn power(&mut self) -> Option<bool> {
         let real = self.inner.power();
         let told = ASKED.lock(|a| a.borrow().power.told());
@@ -408,12 +412,22 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
         self.inner.battery().await
     }
 
+    fn report(&mut self) -> Option<bark_driver::Report> {
+        self.inner.report()
+    }
+
     fn store(&mut self, stored: &Stored) {
         self.inner.store(stored)
     }
 
     fn gps(&mut self, gps: bark_driver::Gps) {
         self.inner.gps(gps)
+    }
+}
+
+impl<A: bark_driver::Updates> bark_driver::Updates for App<A> {
+    fn told(&mut self) -> Option<bark_proto::UpdateStore> {
+        self.inner.told()
     }
 
     fn offered(&mut self, image: &bark_proto::update::Image) {
@@ -436,7 +450,7 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
 /// Between two of the driver's steps: the transmit power asked for, the
 /// cold delay raised to its floor, after the boot's search or a probe
 /// below set it lower, and the carrier.
-pub async fn serve<C: bark_driver::Board, K: Clock, A: bark_driver::App>(
+pub async fn serve<C: bark_driver::WithBattery, K: Clock, A: bark_driver::Host>(
     driver: &mut Driver<C, Logged<Radio<'_>>, K, A>,
 ) {
     let (tx_dbm, floor, carrier) = ASKED.lock(|a| {

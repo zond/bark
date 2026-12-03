@@ -15,7 +15,7 @@
 use bark_proto::node::NodeFacts;
 use core::mem::MaybeUninit;
 
-use bark_driver::{App, Driver, Outgoing, Ready, Request};
+use bark_driver::{App, Board, Driver, Host, Outgoing, Ready, Request, Updates};
 use bark_fw_logic::given_back::{why_text, Given};
 use bark_link::Status;
 use bark_node::app::{Parts, Placed};
@@ -127,11 +127,11 @@ pub struct Kept {
 /// external flash, the phones' messages, and the mailbox's ring, which
 /// takes every node's messages (spec "Mailbox"; "Phone link", Receiving),
 /// a paired phone's and a guest's alike.
-struct Board {
+struct OnBoard {
     now: Instant,
 }
 
-impl Parts for Board {
+impl Parts for OnBoard {
     type Slot = usize;
 
     fn kept(&mut self, slot: usize, out: &mut [u8; bark_node::carry::SLOT_LEN]) -> bool {
@@ -256,7 +256,7 @@ impl Parts for Board {
     }
 }
 
-impl App for LinkApp<'_> {
+impl Host for LinkApp<'_> {
     /// At each signal, resolves if the driver, or the node's loop, gets
     /// something for it, and otherwise takes it and waits on: the driver
     /// offers a message that waits, the mailbox's reply among them, by
@@ -302,7 +302,9 @@ impl App for LinkApp<'_> {
             }
         }
     }
+}
 
+impl Board for LinkApp<'_> {
     fn power(&mut self) -> Option<bool> {
         self.power = Some(crate::power::reported());
         self.power
@@ -315,23 +317,33 @@ impl App for LinkApp<'_> {
         Some(mv)
     }
 
-    fn request(&mut self) -> Option<Request> {
-        use crate::ble::Request as Link;
+    fn report(&mut self) -> Option<bark_driver::Report> {
+        use bark_driver::Report;
         if crate::button::take_force() {
-            return Some(Request::ForceRole);
-        }
-        if let Some(r) = crate::update::mesh::request() {
-            return Some(r);
+            return Some(Report::ForceRole);
         }
         if crate::gps::take_lost() {
-            return Some(Request::NoFix);
+            return Some(Report::NoFix);
         }
         if let Some(position) = crate::gps::take_fix() {
-            return Some(Request::Fix(position));
+            return Some(Report::Fix(position));
         }
-        if let Some(cn0) = crate::gps::take_signal() {
-            return Some(Request::Signal(cn0));
-        }
+        crate::gps::take_signal().map(Report::Signal)
+    }
+
+    fn store(&mut self, stored: &Stored) {
+        log::info!("store {:?}", stored);
+        crate::store::keep(*stored);
+    }
+
+    fn gps(&mut self, gps: bark_driver::Gps) {
+        crate::gps::want(gps);
+    }
+}
+
+impl App for LinkApp<'_> {
+    fn request(&mut self) -> Option<Request> {
+        use crate::ble::Request as Link;
         // What is placed for good, confirmed to the core.
         if let Some(id) = self.placed() {
             self.kept.app.confirmed();
@@ -361,7 +373,7 @@ impl App for LinkApp<'_> {
 
     fn take(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
         let now = bark_driver::Clock::now(&self.clock);
-        self.kept.app.take(&mut Board { now }, payload)
+        self.kept.app.take(&mut OnBoard { now }, payload)
     }
 
     fn message(&mut self, event: &AppEvent) {
@@ -376,7 +388,7 @@ impl App for LinkApp<'_> {
             } => self
                 .kept
                 .app
-                .given_back(&mut Board { now }, *msg_id, *retry_at, *why, *tag),
+                .given_back(&mut OnBoard { now }, *msg_id, *retry_at, *why, *tag),
             AppEvent::Boot { relays, ends } => {
                 let left = ends.map(|t| t.since(now).as_micros() / 1_000_000);
                 log::info!("boot relays={} first_rotation_left_s={:?}", relays, left);
@@ -395,14 +407,11 @@ impl App for LinkApp<'_> {
             }
         }
     }
+}
 
-    fn store(&mut self, stored: &Stored) {
-        log::info!("store {:?}", stored);
-        crate::store::keep(*stored);
-    }
-
-    fn gps(&mut self, gps: bark_driver::Gps) {
-        crate::gps::want(gps);
+impl Updates for LinkApp<'_> {
+    fn told(&mut self) -> Option<bark_proto::UpdateStore> {
+        crate::update::mesh::request()
     }
 
     fn offered(&mut self, image: &bark_proto::update::Image) {
@@ -474,13 +483,13 @@ impl LinkApp<'_> {
     /// the core.
     fn placed(&mut self) -> Option<MsgId> {
         let now = bark_driver::Clock::now(&self.clock);
-        self.kept.app.placed(&mut Board { now })
+        self.kept.app.placed(&mut OnBoard { now })
     }
 
     /// Place the core's inbox's oldest message as it arrives.
     fn place(&mut self, oldest: Option<(MsgId, &[u8])>) {
         let now = bark_driver::Clock::now(&self.clock);
-        self.kept.app.place(&mut Board { now }, oldest);
+        self.kept.app.place(&mut OnBoard { now }, oldest);
     }
 }
 
@@ -1057,7 +1066,7 @@ pub struct Static {
     pub deaf: bool,
 }
 
-impl bark_driver::Board for Static {
+impl bark_driver::WithBattery for Static {
     fn battery(&mut self, millivolts: u16, now: Instant, emit: &mut dyn FnMut(bark_proto::Action)) {
         let running = self.cell.running(self.core);
         if let Some(read) = self.cell.read(millivolts, running, now) {

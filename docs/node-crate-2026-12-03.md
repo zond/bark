@@ -179,3 +179,17 @@ of the calibration, the levels and the drain are the node crate's; the
 core's are of the role it takes from what it is told. The node outside
 its tables is smaller by the drain's state.
 
+**Step 5, 2026-12-03.** The driver's host is three parts and one wait:
+`App` (requests, the message to send, what the core tells), `Board` (power,
+the battery's reading, the GPS's reports and the button's, the store, the
+GPS's orders) and `Updates` (what the update's store tells and is told),
+under `Host`, whose `ready` waits for all three. What the update's store
+tells is the core's own `UpdateStore`, passed through. The application's
+requests and the board's reports stay the driver's own lists, each
+shorter: passed through as the core's `AppCommand` and `Platform` they
+would let an application send a message, the power or the battery around
+the driver's handling of them, and a fix around its check. In one step the
+driver now takes the board's reports first, then the update's store, then
+the application; before, the update's store came between the button and
+the GPS.
+
