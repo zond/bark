@@ -6,7 +6,7 @@
 //!
 //! A message already queued is not queued twice (same `msg_id`): a
 //! duplicate that slipped past the message records costs nothing here.
-//! The 6 bytes each of [`Queued::waits_for`] and [`Queued::dst_id`] fit in
+//! The 6 bytes each of [`Queued::holds`] and [`Queued::dst_id`] fit in
 //! what the entry's alignment left free.
 
 use crate::ids::{MsgId, NodeId};
@@ -42,6 +42,32 @@ pub const INBOX: usize = queue_for(1, Duration::from_secs(86_400));
 
 const _: () = assert!(INBOX == 23);
 
+/// Whether a queued message is delivered from here or waits for a
+/// neighbour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holds {
+    /// Delivered from here to its node.
+    Here {
+        /// It went once with the long preamble after a far fix (spec
+        /// "Delivery"): it does not again.
+        flushed: bool,
+        /// The home channel its node named in a heartbeat as a node that
+        /// is not sleepy, since a delivery to it went unanswered: it goes
+        /// there directly (spec "Delivery").
+        relay_home: Option<Channel>,
+    },
+    /// Waiting for this neighbour, leaving the air (spec "Delivery queue").
+    For(NodeId),
+}
+
+impl Holds {
+    /// Delivered from here, as it is first queued.
+    pub const HERE: Holds = Holds::Here {
+        flushed: false,
+        relay_home: None,
+    };
+}
+
 /// A queued message.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Queued {
@@ -55,18 +81,10 @@ pub struct Queued {
     pub node: NodeId,
     /// Its destination node.
     pub dst_id: NodeId,
-    /// The neighbour leaving the air it waits for; [`NodeId::NONE`] for a
-    /// message to deliver from here.
-    pub waits_for: NodeId,
+    /// Whether it is delivered from here or waits for a neighbour.
+    pub holds: Holds,
     /// When it was queued.
     pub enqueued: Instant,
-    /// It went once with the long preamble after a far fix (spec
-    /// "Delivery"): it does not again.
-    pub flushed: bool,
-    /// The home channel its node named in a heartbeat as a node that is
-    /// not sleepy, since a delivery to it went unanswered: it goes there
-    /// directly (spec "Delivery").
-    pub relay_home: Option<Channel>,
     /// Its record's highest count when it was queued, raised by every
     /// later copy, which it goes on from (spec "Delivery queue", "Hop
     /// count").
@@ -95,10 +113,8 @@ impl Queued {
             dst_pos,
             node,
             dst_id: node,
-            waits_for: NodeId::NONE,
+            holds: Holds::HERE,
             enqueued: now,
-            flushed: false,
-            relay_home: None,
             hops: 0,
             wrong: 0,
             len: payload.len() as u8,
@@ -127,7 +143,24 @@ impl Queued {
     /// Whether it waits for a neighbour leaving the air, not for
     /// delivery from here.
     pub fn waits(&self) -> bool {
-        self.waits_for != NodeId::NONE
+        self.waits_for().is_some()
+    }
+
+    /// The neighbour leaving the air it waits for, if any.
+    pub fn waits_for(&self) -> Option<NodeId> {
+        match self.holds {
+            Holds::For(id) => Some(id),
+            Holds::Here { .. } => None,
+        }
+    }
+
+    /// The home channel its node named as a relay, while it is delivered
+    /// from here.
+    pub fn relay_home(&self) -> Option<Channel> {
+        match self.holds {
+            Holds::Here { relay_home, .. } => relay_home,
+            Holds::For(_) => None,
+        }
     }
 }
 
@@ -137,7 +170,7 @@ impl core::fmt::Debug for Queued {
             .field("msg_id", &self.msg_id)
             .field("node", &self.node)
             .field("dst_id", &self.dst_id)
-            .field("waits_for", &self.waits_for)
+            .field("holds", &self.holds)
             .field("enqueued", &self.enqueued)
             .field("payload", &self.payload())
             .finish()
@@ -176,10 +209,8 @@ impl<const N: usize> DeliveryQueue<N> {
             dst_pos: Position { lat: 0, lon: 0 },
             node: NodeId::NONE,
             dst_id: NodeId::NONE,
-            waits_for: NodeId::NONE,
+            holds: Holds::HERE,
             enqueued: Instant::ZERO,
-            flushed: false,
-            relay_home: None,
             hops: 0,
             wrong: 0,
             len: 0,

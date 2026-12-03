@@ -46,10 +46,14 @@ fn sizes() {
     assert!(drain <= 16, "{drain}");
     assert!(reading <= 8, "{reading}");
     assert!(ping <= 72, "{ping}");
-    assert!(
-        relay <= tables + 1024 + kept + spread + drain + reading + ping,
-        "{relay}"
+    // Signed: a node smaller than its parts would show as a large margin
+    // rather than wrap.
+    let outside = relay as i64 - (tables + kept + spread + drain + reading + ping) as i64;
+    std::println!(
+        "outside its tables {outside} B of 1024, margin {} B",
+        1024 - outside
     );
+    assert!(outside <= 1024, "{outside}");
     // It fits the board's RAM: 255 KiB for the application
     // (bark-image/src/layout.rs), less the firmware's other static memory,
     // 29 896 B as measured (docs/phone-link-2026-11-05.md, "Does it fit"),
@@ -2730,7 +2734,7 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
         };
         r.handle(event, heard, &mut |_| {});
         let n = *r.neighbours.get(other).unwrap();
-        (n.beat_at, r.listen.watch_at())
+        (n.beat_at, r.watch_at())
     };
     let relay = hear(false, false);
     assert_eq!(relay, hear(false, true));
@@ -3830,7 +3834,6 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
             .unwrap();
     }
     r.mode = Mode::Sleepy(Sleep::new(false));
-    r.gps.follow(true);
     let mut traces = Vec::new();
     let mut emit = |a: Action| {
         if let Action::Trace(t) = a {
@@ -3944,7 +3947,6 @@ fn a_held_message_is_handed_on_from_its_highest_count() {
     };
     hear(&mut r, &mut now, &Packet::Data(copy));
     r.mode = Mode::Sleepy(Sleep::new(false));
-    r.gps.follow(true);
     r.hand_on(now, &mut |_| {});
     assert!(r.delivery.is_empty(), "handed on");
     let sent = until_sent(&mut r, &mut now, Vec::new());
@@ -4029,7 +4031,6 @@ fn returning_to(
     let s = name(50);
     if anchorless {
         r.mode = Mode::Sleepy(Sleep::new(false));
-        r.gps.follow(true);
         assert!(r.anchorless());
     }
     r.motion.set_carried(carried);
@@ -4315,13 +4316,12 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
         hear_neighbour(&mut r, &mut now, name(k), false);
     }
     r.mode = Mode::Sleepy(Sleep {
-        anchor: Some(Anchor {
+        anchor: Some(Anchored::new(Anchor {
             id: name(61),
             position: r.config.position,
-        }),
+        })),
         ..Sleep::new(false)
     });
-    r.gps.follow(true);
     assert!(r.anchored_sleepy());
     let far = Position {
         lat: r.config.position.lat + 100_000,
@@ -4523,7 +4523,7 @@ fn a_relay_that_turns_sleepy_flushes_the_returns_it_holds() {
         let (mut r, id, s, _) = returning_to_sleepy(true, false);
         assert!(r.delivery.iter().any(|q| q.msg_id == id && q.returns()));
         let mut now = Instant::ZERO + Duration::from_secs(30);
-        r.mode = Mode::Relay(Power::Leaving(now));
+        r.mode = Mode::Relay(Power::Leaving(now), gps::Watch::NONE);
         r.forwarding.feed_due = true;
         let mut seen = Vec::new();
         let mut pending = Vec::new();
@@ -4551,7 +4551,6 @@ fn a_relay_that_turns_sleepy_flushes_the_returns_it_holds() {
             assert_eq!(data_frames(&seen).len(), 1, "no second attempt");
         }
         r.mode = Mode::Sleepy(Sleep::new(false));
-        r.gps.follow(true);
         r.hand_on(now, &mut |a| seen.push((now, a)));
         let traces: Vec<Trace> = seen
             .iter()
@@ -5120,7 +5119,7 @@ fn a_node_s_heartbeat_says_it_is_leaving() {
     assert!(leaving(&r), "draining");
     r.drain(false, now);
     assert!(!leaving(&r), "open again");
-    r.mode = Mode::Relay(Power::Leaving(now));
+    r.mode = Mode::Relay(Power::Leaving(now), gps::Watch::NONE);
     assert!(leaving(&r), "turning sleepy");
 }
 

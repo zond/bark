@@ -164,6 +164,14 @@ are the polite sender's, part 3.
 
 Each lands alone, with the same simulator output before and after.
 
+All eight are done (2026-12-03). The simulator's output is the same to the byte
+after each step on 21 scenarios, and after all of them on the city-size ones. The
+node's state outside its tables is 992 bytes, 32 under its bound; the firmware
+grew by 1.1 kB. What is kept over a reboot keeps its bytes. One thing differs
+that no run reached: a node that turns sleepy starts with nothing kept of an
+earlier time as a sleepy node, where the duty-cycled receive's end was kept
+before.
+
 ## 3. One polite sender, 4. constants once
 
 To be planned here as each is reached (`docs/good-order-2026-11-29.md`, findings 7

@@ -17,8 +17,10 @@ use crate::wire::{Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX};
 
 /// The heartbeat job's state.
 pub(super) struct Beacon {
-    /// The role's next heartbeat: a relay's slot or a sleepy node's beat;
-    /// none while a relay's slots wait for its burst (`Marks::slots_wait`).
+    /// The role's next heartbeat: a relay's slot or a sleepy node's beat.
+    /// While a relay's slots wait for its burst (`Marks::slots_wait`) it
+    /// holds an old time, which is not read; the burst's last heartbeat
+    /// sets it.
     next_at: Instant,
     /// Not before this: a listen-before-talk backoff or a budget deferral.
     ready_at: Instant,
@@ -29,14 +31,20 @@ pub(super) struct Beacon {
     /// A sleepy node's beats still to come at the heartbeat interval after
     /// a change of anchor.
     quick: u8,
-    /// A sleepy node's anchorless neighbours' channels, as a mask taken
-    /// when its beat came due, and those still to beat on before the beat
-    /// itself goes (spec "Beats").
-    reach_all: Option<u16>,
-    reach_left: u16,
+    /// A sleepy node's anchorless neighbours' channels, taken when its
+    /// beat came due (spec "Beats").
+    reach: Option<Reach>,
     /// A heartbeat owed for a change (`changed`): the home channel then.
     change: Option<Channel>,
     ping: Ping,
+}
+
+/// A sleepy node's anchorless neighbours' channels, as masks: all of them,
+/// and those still to beat on before the beat itself goes.
+#[derive(Clone, Copy)]
+struct Reach {
+    all: u16,
+    left: u16,
 }
 
 /// The heartbeats a move of the home channel still has to send, one on
@@ -156,8 +164,7 @@ impl Beacon {
             current: None,
             busy_checks: 0,
             quick: 0,
-            reach_all: None,
-            reach_left: 0,
+            reach: None,
             change: None,
             ping: Ping {
                 burst: Burst::Idle,
@@ -213,8 +220,7 @@ impl Beacon {
         if let Some(m) = self.ping.burst.marks_mut() {
             m.slots_wait = false;
         }
-        self.reach_all = None;
-        self.reach_left = 0;
+        self.reach = None;
     }
 
     pub(super) fn no_change(&mut self) {
@@ -463,11 +469,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         let heard = self.neighbours.live(now).any(|(_, n)| n.holds_mail());
         match self.stage {
-            Stage::Booting if heard => self.finish_boot(now, emit),
+            Stage::Booting { .. } if heard => self.finish_boot(now, emit),
             Stage::Running => {
                 self.reconsider_anchor(now, emit);
             }
-            Stage::Booting | Stage::Off => {}
+            Stage::Booting { .. } | Stage::Off => {}
         }
     }
 
@@ -483,7 +489,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         match self.stage {
             Stage::Off => false,
-            Stage::Booting => !self.sleepy(),
+            Stage::Booting { .. } => !self.sleepy(),
             Stage::Running => true,
         }
     }
@@ -664,7 +670,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             id: self.id,
             short: self.address().short(),
         };
-        let reaches_home = self.radio.beacon.reach_all.unwrap_or(0) & channel_bit(self.home) != 0;
+        let reaches_home = self
+            .radio
+            .beacon
+            .reach
+            .is_some_and(|r| r.all & channel_bit(self.home) != 0);
         let preamble = match beat {
             // The asker listens until the answers are in.
             Beat::Burst | Beat::PingAnswer(_) => MIN_PREAMBLE_SYMBOLS,
@@ -734,14 +744,19 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     continue;
                 }
                 Beat::Sleepy => {
-                    if self.radio.beacon.reach_all.is_none() {
-                        let all = self.reach_channels(now);
-                        let b = &mut self.radio.beacon;
-                        b.reach_all = Some(all);
-                        b.reach_left = all & !channel_bit(self.home);
-                    }
-                    let left = self.radio.beacon.reach_left;
-                    if let Some(c) = Channel::all().find(|c| left & channel_bit(*c) != 0) {
+                    let reach = match self.radio.beacon.reach {
+                        Some(r) => r,
+                        None => {
+                            let all = self.reach_channels(now);
+                            let r = Reach {
+                                all,
+                                left: all & !channel_bit(self.home),
+                            };
+                            self.radio.beacon.reach = Some(r);
+                            r
+                        }
+                    };
+                    if let Some(c) = Channel::all().find(|c| reach.left & channel_bit(*c) != 0) {
                         return Some((c, Beat::Reach));
                     }
                 }
@@ -908,12 +923,16 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 }
             }
             Beat::Answer(id) => self.neighbours.answer_sent(id, now, self.config.fade_retry),
-            Beat::Reach => self.radio.beacon.reach_left &= !channel_bit(channel),
+            Beat::Reach => {
+                if let Some(r) = &mut self.radio.beacon.reach {
+                    r.left &= !channel_bit(channel);
+                }
+            }
             Beat::Change => {
                 // A sleepy node's heartbeat on its anchor's channel is a
                 // beat to whoever hears it: its window follows (spec "Beats").
                 if sent && self.anchored_sleepy() && channel == self.home {
-                    self.listen.awake_until(now + self.heard.params().awake);
+                    self.awake_until(now + self.heard.params().awake);
                 }
             }
             Beat::Burst => self.burst_sent(channel, sent, now),
@@ -942,10 +961,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Beat::Sleepy if self.sleepy() => {
                 // The next beat takes its anchorless neighbours' channels
                 // afresh.
-                self.radio.beacon.reach_all = None;
+                self.radio.beacon.reach = None;
                 if sent && self.anchored_sleepy() {
                     // The window after its beat (spec "Delivery").
-                    self.listen.awake_until(now + self.heard.params().awake);
+                    self.awake_until(now + self.heard.params().awake);
                 }
                 // Without an anchor, the next channel each beat whether or
                 // not this one went; with one, the rotation is not used.
@@ -993,7 +1012,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             self.radio.beacon.change = None;
         }
         if sent && channel == self.home && self.anchored_sleepy() {
-            self.listen.awake_until(now + self.heard.params().awake);
+            self.awake_until(now + self.heard.params().awake);
             if self.radio.beacon.next_at <= now {
                 self.radio.beacon.next_at = now + self.beat_interval();
             }
@@ -1035,17 +1054,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // A fixed relay's averaged RSSI before this heartbeat, for a relay
         // that watches its radio for a sign that it moves (`relay/gps.rs`).
         let average = self
-            .gps
-            .watches(&self.gps_situation())
+            .watches()
             .then(|| self.neighbours.get(hb.id))
             .flatten()
             .filter(|n| n.holds_mail() && !hb.sleepy && !hb.carried)
             .map(|n| n.rssi);
         let heard = self.neighbours.heard(&hb, position, rssi, &self.plane, now);
         if let Some(a) = average {
-            let s = self.gps_situation();
             let rotation = self.config.boot_listen;
-            self.gps.surprise(&s, rssi as f32 - a, rotation, now, emit);
+            self.surprise(rssi as f32 - a, rotation, now, emit);
         }
         // When it started: a heartbeat's slot is its start, give or take
         // the listen-before-talk.
@@ -1069,7 +1086,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if let Some(slot) = heard.new_occupant() {
             self.records.slot_reoccupied(slot);
             self.queue.slot_reoccupied(slot);
-            if let (Some(ends), false) = (self.boot.ends(), hb.sleepy) {
+            if let (Some(ends), false) = (self.stage.boot_ends(), hb.sleepy) {
                 // A relay learned in the first rotation: the application
                 // shows it.
                 emit(Action::App(AppEvent::Boot {
@@ -1104,7 +1121,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // heartbeats alone, timed on the channel heard before the node
         // follows a move (spec "Relay choice").
         if hb.regular && self.anchor().is_some_and(|a| a.id == hb.id) {
-            if let (Some(at), Some((from, to))) = (self.listen.watch_at(), self.watch()) {
+            if let (Some(at), Some((from, to))) = (self.watch_at(), self.watch()) {
                 if started >= from && started < to {
                     let offset = started.as_micros() as i64 - at.as_micros() as i64;
                     emit(Action::Trace(Trace::AnchorWatch {

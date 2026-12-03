@@ -89,15 +89,14 @@ pub fn encode(m: &Held<'_>) -> Option<[u8; SLOT_LEN]> {
             let (p, home) = parent.map_or((NodeId::NONE, 0), |(p, h)| (p, h.index()));
             (FORWARD, p, [place, home])
         }
-        HeldAt::Delivery {
-            waits_for,
-            age,
-            flushed,
-        } => (
+        // One tag for both, told apart by the neighbour, none for a
+        // message to deliver from here.
+        HeldAt::Delivery { age, flushed } => (
             DELIVERY | if flushed { FLUSHED } else { 0 },
-            waits_for,
+            NodeId::NONE,
             age_bytes(age),
         ),
+        HeldAt::Waiting { waits_for, age } => (DELIVERY, waits_for, age_bytes(age)),
         HeldAt::Inbox { age } => (INBOX_AT, NodeId::NONE, age_bytes(age)),
     };
     s[AT] = at;
@@ -136,10 +135,15 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
             },
             place: more[0],
         },
-        DELIVERY => HeldAt::Delivery {
-            waits_for: node,
-            age: age_of(more),
-            flushed: s[AT] & FLUSHED != 0,
+        DELIVERY => match node {
+            NodeId::NONE => HeldAt::Delivery {
+                age: age_of(more),
+                flushed: s[AT] & FLUSHED != 0,
+            },
+            waits_for => HeldAt::Waiting {
+                waits_for,
+                age: age_of(more),
+            },
         },
         _ => HeldAt::Inbox { age: age_of(more) },
     };
@@ -185,13 +189,15 @@ mod tests {
                 parent: None,
                 place: 0,
             },
-            HeldAt::Delivery {
+            HeldAt::Waiting {
                 waits_for: NodeId([8; 6]),
                 age: Duration::from_secs(599),
+            },
+            HeldAt::Delivery {
+                age: Duration::from_secs(1),
                 flushed: true,
             },
             HeldAt::Delivery {
-                waits_for: NodeId::NONE,
                 age: Duration::from_secs(1),
                 flushed: false,
             },

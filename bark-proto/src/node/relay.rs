@@ -35,9 +35,9 @@ mod status;
 mod sweep;
 mod update;
 
-use anchor::Listen;
+use anchor::Anchored;
 pub use anchor::CLOCK_DRIFT_PPM;
-use boot::{random_channel, Boot};
+use boot::random_channel;
 pub use drain::{Held, HeldAt};
 use radio::Radio;
 pub use remember::{remembered_within, Kept};
@@ -62,7 +62,7 @@ use crate::tables::heard::{Heard, HEARD};
 use crate::tables::neighbours::{Neighbour, NeighbourParams, Neighbours};
 use crate::tables::records::Records;
 use crate::tables::send_queue::{Kind, SendQueue, State};
-use crate::time::{earlier, Duration, Instant};
+use crate::time::{earlier, Duration, Instant, Mark};
 use crate::wire::Packet;
 use motion::Motion;
 
@@ -191,7 +191,8 @@ pub struct Anchor {
 /// read off it.
 #[derive(Clone, Copy, Debug)]
 enum Mode {
-    Relay(Power),
+    /// A relay, and its GPS's watch on its radio (`relay/gps.rs`).
+    Relay(Power, gps::Watch),
     Sleepy(Sleep),
 }
 
@@ -208,19 +209,30 @@ enum Power {
     Leaving(Instant),
 }
 
-/// What a sleepy node keeps.
+/// What a sleepy node keeps (`relay/anchor.rs`).
 #[derive(Clone, Copy, Debug)]
 struct Sleep {
-    /// Its anchor, kept while it hears no better one.
-    anchor: Option<Anchor>,
+    /// Its anchor, kept while it hears no better one, and how it follows
+    /// it.
+    anchor: Option<Anchored>,
     /// It turned sleepy by its battery, so relays again when that is high.
     by_battery: bool,
-    /// The rotations since it last heard its anchor's heartbeat where it
-    /// expected it.
-    misses: u8,
     /// Its last check heard nothing at all: out of reach, it checks again
-    /// only once it hears something.
+    /// only once it hears something. The node's, not its anchor's, so
+    /// kept when the anchor changes.
     dark: bool,
+    /// Its GPS's searches (`relay/gps.rs`).
+    searches: gps::Searches,
+    /// When the first choice of anchor is made (spec "Relay choice"); it
+    /// is made whether or not the anchor is kept meanwhile.
+    choosing: Option<Instant>,
+    /// Until when it listens after its beat or a message it took.
+    awake_until: Instant,
+    /// When the window, or the watch for the anchor's heartbeat, opens or
+    /// closes next.
+    window_ends: Option<Instant>,
+    /// Until when the driver was told the radio may receive duty-cycled.
+    sniff_until: Option<Instant>,
 }
 
 impl Sleep {
@@ -229,8 +241,12 @@ impl Sleep {
         Sleep {
             anchor: None,
             by_battery,
-            misses: 0,
             dark: false,
+            searches: gps::Searches::NONE,
+            choosing: None,
+            awake_until: Instant::ZERO,
+            window_ends: None,
+            sniff_until: None,
         }
     }
 }
@@ -239,10 +255,28 @@ impl Sleep {
 enum Stage {
     /// Not started: the driver's first `Wakeup` starts it.
     Off,
-    /// In its first rotation (spec "Channel at boot"), until
-    /// `Boot::ends`.
-    Booting,
+    /// In its first rotation (spec "Channel at boot"), begun at `from`.
+    /// Its end is kept, not derived from the mode: a relay forced sleepy
+    /// while it boots keeps its single rotation (`relay/power.rs`).
+    Booting {
+        from: Instant,
+        ends: Instant,
+    },
     Running,
+}
+
+impl Stage {
+    fn booting(self) -> bool {
+        matches!(self, Stage::Booting { .. })
+    }
+
+    /// When the first rotation ends, while it runs.
+    fn boot_ends(self) -> Option<Instant> {
+        match self {
+            Stage::Booting { ends, .. } => Some(ends),
+            Stage::Off | Stage::Running => None,
+        }
+    }
 }
 
 /// A snapshot of a relay's tables and budget ([`Relay::load`]).
@@ -305,15 +339,12 @@ pub type SleepyNode = Node<0, 0>;
 pub struct Node<const H: usize, const Q: usize> {
     stage: Stage,
     /// The minutes this relay has stood still, up to `still_counted`, a
-    /// whole second as the GPS keeps its times (`relay/gps.rs`). Here, in
-    /// the bytes `stage` leaves before `mode`.
+    /// whole second as the GPS keeps its times (`relay/gps.rs`).
     still_min: u16,
-    still_counted: u32,
+    still_counted: Option<Mark>,
     mode: Mode,
     battery: Battery,
     config: Config,
-    boot: Boot,
-    listen: Listen,
     radio: Radio,
     forwarding: Forwarding,
     own: OwnMessage,
@@ -345,7 +376,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// a relay's mail (`relay/power.rs`): then sleepy, with no anchor yet.
     const fn mode_at_boot() -> Mode {
         if Self::can_relay() {
-            Mode::Relay(Power::External)
+            Mode::Relay(Power::External, gps::Watch::NONE)
         } else {
             Mode::Sleepy(Sleep::new(false))
         }
@@ -368,7 +399,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             home: channel,
             stage: Stage::Off,
             still_min: 0,
-            still_counted: 0,
+            still_counted: None,
             mode: Self::mode_at_boot(),
             battery: Battery::UNSET,
             radio: Radio::new(&config, channel, channel),
@@ -379,15 +410,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             heard: Heard::from_config(&config),
             gps_reading: gps::Reading::NONE,
             motion: Motion::at_boot(&config),
-            gps: gps::Gps::new(!Self::can_relay()),
+            gps: gps::Gps::NONE,
             delivery: DeliveryQueue::from_config(&config),
             inbox: DeliveryQueue::from_config(&config),
             delivered: Delivered::new(),
             own: OwnMessage::NONE,
             spread: Spread::new(),
             config,
-            boot: Boot::UNSET,
-            listen: Listen::UNSET,
             rng: Rng::new(0),
         }
     };
@@ -424,8 +453,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // pass through the stack (`bark-fw/README.md`).
         let Node {
             config: c,
-            boot,
-            listen,
             stored,
             id,
             plane,
@@ -462,7 +489,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .stored
             .filter(|s| !s.carried)
             .map_or(0, |s| u16::from(s.still_hours) * 60);
-        *still_counted = 0;
+        *still_counted = None;
         *mode = Self::mode_at_boot();
         *battery = Battery::at_boot(config.stored, Self::low_at_boot(&config));
         *gps_reading = gps::Reading::NONE;
@@ -477,14 +504,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         *forwarding = Forwarding::IDLE;
         heard.reset(&config);
         *motion = Motion::at_boot(&config);
-        *gps = gps::Gps::new(!Self::can_relay());
+        *gps = gps::Gps::NONE;
         delivery.reset(&config);
         inbox.reset(&config);
         *delivered = Delivered::new();
         *own = OwnMessage::NONE;
         *spread = Spread::new();
-        *boot = Boot::UNSET;
-        *listen = Listen::UNSET;
         *c = config;
         *r = rng;
     }
@@ -519,21 +544,21 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// A sleepy node's anchor, if it has chosen one.
     pub fn anchor(&self) -> Option<Anchor> {
-        self.sleep()?.anchor
+        Some(self.sleep()?.anchor?.anchor)
     }
 
     /// What the node keeps as a sleepy node, if it is one.
     fn sleep(&self) -> Option<&Sleep> {
         match &self.mode {
             Mode::Sleepy(s) => Some(s),
-            Mode::Relay(_) => None,
+            Mode::Relay(..) => None,
         }
     }
 
     fn sleep_mut(&mut self) -> Option<&mut Sleep> {
         match &mut self.mode {
             Mode::Sleepy(s) => Some(s),
-            Mode::Relay(_) => None,
+            Mode::Relay(..) => None,
         }
     }
 
@@ -706,7 +731,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// What the node keeps across a reboot now. A carried node keeps the
     /// place and, if sleepy, the home it had when last fixed, and no anchor:
     /// one that boots elsewhere chooses afresh.
-    fn to_keep(&self) -> Stored {
+    fn to_keep(&self, place: Position) -> Stored {
         let (battery_scale, drain) = self.battery.kept();
         let carried = self.motion.carried();
         let kept = self.stored.filter(|_| carried);
@@ -715,12 +740,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 Some(s) if self.sleepy() => s.home,
                 _ => self.home,
             },
-            place: kept.map_or(self.motion.place(), |s| s.place),
+            place: kept.map_or(place, |s| s.place),
             carried,
             map_point: kept.map_or(self.motion.map_point(), |s| s.map_point),
             anchor: self.anchor().filter(|_| !carried),
             role: match self.mode {
-                Mode::Relay(_) => Role::Relay,
+                Mode::Relay(..) => Role::Relay,
                 Mode::Sleepy(s) => Role::Sleepy {
                     by_battery: s.by_battery,
                 },
@@ -735,10 +760,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn keep(&mut self, emit: &mut dyn FnMut(Action)) {
         // A node with no place has none to keep: it boots without one. Its
         // role is not known before the first power report.
-        if !self.motion.placed() || !self.battery.reported() {
+        let Some(place) = self.motion.place() else {
+            return;
+        };
+        if !self.battery.reported() {
             return;
         }
-        let now = self.to_keep();
+        let now = self.to_keep(place);
         if self.stored != Some(now) {
             self.stored = Some(now);
             emit(Action::Store(now));
@@ -753,9 +781,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         match t {
             Timer::SlotEdge => self.next_slot_edge(),
             Timer::BurstEnd => self.burst_ends(),
-            Timer::BootEnd => choice(self.boot.ends()),
-            Timer::AnchorCheck => choice(self.listen.check_ends()),
-            Timer::AnchorChoice => choice(self.listen.choice_ends()),
+            Timer::BootEnd => choice(self.stage.boot_ends()),
+            Timer::AnchorCheck => choice(self.check_ends()),
+            Timer::AnchorChoice => choice(self.choice_ends()),
             Timer::AnchorWatch => self.anchor_watch_at(),
             Timer::Move => choice(self.radio.sweep.move_at()),
             Timer::Role => self.flush_over_at(),
@@ -782,7 +810,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::BurstEnd => self.burst_over(now, emit),
             Timer::BootEnd => self.finish_boot(now, emit),
             Timer::AnchorCheck => {
-                if let Some(ends) = self.listen.check_ends() {
+                if let Some(ends) = self.check_ends() {
                     self.anchor_checked(ends - self.config.boot_listen, now, emit);
                 }
             }
@@ -822,7 +850,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         [
             // Where a sleepy node may receive duty-cycled again: decided
             // last (`sniff`), once the jobs have taken the radio or not.
-            self.listen.window_ends(),
+            self.window_ends(),
             // The send queue's feed, in `schedule` after what the event
             // freed and before the jobs.
             self.feed_wakeup(),
@@ -960,11 +988,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn received(&mut self, bytes: &[u8], rssi: i16, now: Instant, emit: &mut dyn FnMut(Action)) {
         let decoded = Packet::decode(bytes);
         self.set_aside_own(decoded.ok(), bytes.len(), now);
-        if let Some(s) = self.sleep_mut().filter(|s| s.dark) {
-            // Back in reach: its anchor's rotations count from here.
-            s.dark = false;
-            s.misses = 0;
-        }
+        self.in_reach();
         // A decoded frame proves this image works with another node's
         // (spec "Updates over the mesh"); a piece names no sender, but no
         // node hears its own.
@@ -1042,9 +1066,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             AppCommand::ClearMapPoint => self.clear_map_point(),
             AppCommand::Fix { position } => {
-                self.gps.fixed(self.sleepy());
+                self.gps_fixed();
                 self.fix(position, now, emit);
-                self.gps.after_fix(self.sleepy(), self.far());
+                self.gps_after_fix();
                 self.follow_power(now, emit);
             }
             AppCommand::NoFix => self.motion.no_fix(),
@@ -1178,7 +1202,7 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
         // Its readiness changes at the first.
         self.own.app_ready_at = earlier(self.send_ready_at(now), self.ready_ends_at(now));
         if woke.get() {
-            self.listen.radio_used();
+            self.radio_used();
         }
         self.sniff(now, emit);
         self.keep(emit);

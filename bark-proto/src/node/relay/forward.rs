@@ -37,11 +37,11 @@ use crate::tables::budget::{
     hold, told, told_up, wait_units, ACK_AIRTIME, BAN, HEARTBEAT_RESERVE, LONGEST_TOLD,
     REPLY_RESERVE,
 };
-use crate::tables::delivery::{Pushed, Queued};
+use crate::tables::delivery::{Holds, Pushed, Queued};
 use crate::tables::neighbours::{Neighbour, Neighbours};
 use crate::tables::records::{Record, HELD};
 use crate::tables::send_queue::{Kind, Message, Outgoing, State, ENTRIES, HOP_WAIT, SEND_QUEUE};
-use crate::time::{earlier, Duration, Instant};
+use crate::time::{earlier, Duration, Instant, Mark};
 use crate::wire::{data_header_len, Ack, Data, Hops, Packet, MAX_HOPS, MAX_PAYLOAD};
 
 /// What a received DATA packet is (spec "Receiving DATA").
@@ -315,9 +315,9 @@ pub(super) struct Forwarding {
     /// The send queue may have room for the delivery queue: a hand-over
     /// ended or the delivery queue changed.
     pub(super) feed_due: bool,
-    /// The second it began to drain for a reboot, or [`u32::MAX`]: whole
-    /// seconds fit beside `feed_due` and suffice for a bound of minutes.
-    pub(super) drain_from_s: u32,
+    /// The second it began to drain for a reboot: whole seconds fit
+    /// beside `feed_due` and suffice for a bound of minutes.
+    pub(super) drain_from: Option<Mark>,
     /// When the send queue was last looked at with nothing to send: the
     /// earliest end of a wait or a ban that held an entry back.
     pub(super) wake: Option<Instant>,
@@ -335,7 +335,7 @@ impl Forwarding {
     pub(super) const IDLE: Forwarding = Forwarding {
         flight: Flight::NONE,
         feed_due: false,
-        drain_from_s: u32::MAX,
+        drain_from: None,
         wake: None,
         feed_at: None,
         delivery_retry_at: Instant::ZERO,
@@ -351,10 +351,9 @@ pub(super) struct OwnMessage {
     /// Refusals in a row by banned neighbours: each doubles the hold
     /// before it is offered again (`budget::hold`).
     pub(super) refusals: u8,
-    /// While the node is anchorless, the whole second it turned so,
-    /// rounded up; [`u32::MAX`] otherwise. Whole seconds fit beside
-    /// `refusals`.
-    pub(super) alone_from_s: u32,
+    /// While the node is anchorless, the whole second it turned so. Whole
+    /// seconds fit beside `refusals`.
+    pub(super) alone_from: Option<Mark>,
     /// Before this the application is not offered a send
     /// (spec "A sleepy node's own message").
     pub(super) retry_at: Instant,
@@ -368,7 +367,7 @@ impl OwnMessage {
     pub(super) const NONE: OwnMessage = OwnMessage {
         id: None,
         refusals: 0,
-        alone_from_s: u32::MAX,
+        alone_from: None,
         retry_at: Instant::ZERO,
         app_ready_at: None,
     };
@@ -1549,7 +1548,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let record = self.records.get(id);
         q.hops = record.map_or(out.hops.saturating_sub(1), Record::highest_hops);
         q.wrong = record.map_or(out.wrong, Record::highest_wrong);
-        q.waits_for = by;
+        q.holds = Holds::For(by);
         self.make_room(now, emit);
         let pushed = self.delivery.push(q);
         debug_assert!(pushed != Pushed::Full, "a place was found for it");
@@ -1587,7 +1586,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             let Some(q) = self
                 .delivery
                 .iter()
-                .find(|q| q.waits() && self.waited(q.waits_for, now))
+                .find(|q| q.waits_for().is_some_and(|id| self.waited(id, now)))
                 .copied()
             else {
                 return;
@@ -1756,12 +1755,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// it once it anchors or relays.
     pub(super) fn note_alone(&mut self, now: Instant) {
         let alone = self.anchorless();
-        let s = &mut self.own.alone_from_s;
-        *s = match (alone, *s) {
-            (false, _) => u32::MAX,
-            // Rounded up, so that the wait is never shorter.
-            (true, u32::MAX) => now.as_micros().div_ceil(1_000_000) as u32,
-            (true, from) => from,
+        let from = &mut self.own.alone_from;
+        *from = match alone {
+            false => None,
+            true => Some(from.unwrap_or(Mark::of(now))),
         };
     }
 
@@ -1771,8 +1768,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// (spec "Sleepy nodes alone"). What it forwards for others is not
     /// held.
     fn alone_ends(&self) -> Option<Instant> {
-        let s = Some(self.own.alone_from_s).filter(|&s| s != u32::MAX)?;
-        Some(Instant::from_micros(u64::from(s) * 1_000_000) + self.config.delivery_ttl)
+        Some(self.own.alone_from?.at() + self.config.delivery_ttl)
     }
 
     /// The application's message is now `own`; a new one, or none, has
