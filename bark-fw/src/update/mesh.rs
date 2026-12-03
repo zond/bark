@@ -736,6 +736,9 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
     let mut refused: Option<u32> = None;
     // Blocks of the image gathered that failed their check.
     let mut failed: u8 = 0;
+    // The block being decoded, for the bench's line as its decode starts.
+    #[cfg(feature = "bench")]
+    let mut decoding: Option<u8> = None;
     // Each part of a pass ends in an await, so that none runs on into the
     // next within one poll (`README.md`, "Work beside the radio").
     loop {
@@ -778,6 +781,18 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
             }
             None => Poll::Idle,
         };
+        // So that a run can count the task's polls from here to the line
+        // of the block decoded.
+        #[cfg(feature = "bench")]
+        {
+            let now = STORE.lock(|s| s.borrow().decoding());
+            if core::mem::replace(&mut decoding, now) != now {
+                if let Some(b) = now {
+                    embassy_futures::yield_now().await;
+                    log::info!("update: block {} decoding", b);
+                }
+            }
+        }
         match polled {
             Poll::Again => embassy_futures::yield_now().await,
             // A program of a part may end well before a page's typical

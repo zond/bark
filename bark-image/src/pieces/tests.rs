@@ -599,6 +599,52 @@ fn every_block_of_the_image_is_taken() {
     assert_eq!(store.offer(3, 0, &piece), Offer::Busy);
 }
 
+/// A full block decoded from none of its data pieces, the worst case,
+/// takes the steps `bark-fw/README.md` gives ("Bench build"), by which a
+/// bench run tells the update's task at work from one woken without end;
+/// one from its data pieces alone takes a fifteenth of them.
+#[test]
+fn a_block_decoded_from_coded_pieces_takes_its_steps() {
+    let built = build(4 * DATA * PIECE, 5, None, false);
+    let steps = |first: usize| {
+        let mut flash = Ram::new();
+        let mut store = Store::open(&mut flash).unwrap();
+        store.begin(built.image);
+        let mut feeder = Feeder::new(&built, 1);
+        feeder.settle(&mut store, &mut flash).unwrap();
+        for k in 0..built.image.pieces(0) {
+            store.offer(0, k, &encode_piece(&built.blocks[0], k).unwrap());
+            feeder.settle(&mut store, &mut flash).unwrap();
+        }
+        let n = usize::from(built.image.pieces(1));
+        for j in 0..n {
+            let k = ((first + j) % CODED) as u8;
+            store.offer(1, k, &encode_piece(&built.blocks[1], k).unwrap());
+            if j + 1 < n {
+                feeder.settle(&mut store, &mut flash).unwrap();
+            }
+        }
+        assert_eq!(store.decoding(), None);
+        let mut steps = 0;
+        let mut seen = None;
+        loop {
+            steps += 1;
+            match store.poll(&mut flash).unwrap() {
+                Poll::Idle => break,
+                Poll::Decoded(b) => assert_eq!(b, 1),
+                _ => {}
+            }
+            seen = seen.or(store.decoding());
+        }
+        assert_eq!(seen, Some(1));
+        assert_eq!(store.decoded(), 2);
+        steps
+    };
+    let coded = steps(DATA);
+    assert!((130_000..140_000).contains(&coded), "{coded} steps");
+    assert!(steps(0) * 15 < coded);
+}
+
 #[test]
 fn a_new_image_clears_the_old_and_forget_clears_the_head() {
     let old = small();

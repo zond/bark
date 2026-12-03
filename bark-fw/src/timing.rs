@@ -129,13 +129,16 @@ impl core::fmt::Display for Span {
 // The tasks.
 
 /// A task's longest poll since the minute's line, less the interrupts in
-/// it, in cycles, and the place in it that took longest ([`at`]); and how
-/// many times it was polled since, which tells a task that is woken
-/// without end.
+/// it, in cycles, and the place in it that took longest ([`at`]); how
+/// many times it was polled since, and its polls' time, less the
+/// interrupts, which together tell a task woken without end, its polls
+/// short, from one at work a step a poll.
 pub struct Longest {
     name: &'static str,
     longest: Mutex<ThreadModeRawMutex, Cell<(u32, &'static str)>>,
     polls: AtomicU32,
+    /// Cycles: a minute's are fewer than the counter's 67 s.
+    busy: AtomicU32,
 }
 
 impl Longest {
@@ -144,6 +147,7 @@ impl Longest {
             name,
             longest: Mutex::new(Cell::new((0, "-"))),
             polls: AtomicU32::new(0),
+            busy: AtomicU32::new(0),
         }
     }
 }
@@ -274,6 +278,7 @@ impl<F: Future> Future for Timed<F> {
             (own_since(g.began), g.longest.1)
         });
         task.polls.fetch_add(1, Relaxed);
+        task.busy.fetch_add(own, Relaxed);
         task.longest.lock(|l| {
             if own > l.get().0 {
                 l.set((own, place));
@@ -344,17 +349,18 @@ impl core::fmt::Display for Beside {
 static MINUTE_FROM: AtomicU32 = AtomicU32::new(0);
 
 /// Once a minute, with the busy estimates: each task's longest poll since
-/// the last, less the interrupts in it, and where, and its polls; the
-/// interrupts' time and their longest span.
+/// the last, less the interrupts in it, and where, its polls and their
+/// time; the interrupts' time and their longest span.
 pub fn log_minute() {
     for task in TASKS {
         let (longest, at) = task.longest.lock(|l| l.replace((0, "-")));
         log::info!(
-            "bench: longest poll task={} us={} at={} polls={}",
+            "bench: longest poll task={} us={} at={} polls={} busy_us={}",
             task.name,
             us(longest),
             at,
-            task.polls.swap(0, Relaxed)
+            task.polls.swap(0, Relaxed),
+            us(task.busy.swap(0, Relaxed))
         );
     }
     let total = IN_INTERRUPTS.load(Relaxed);
