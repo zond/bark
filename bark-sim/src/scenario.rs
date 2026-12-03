@@ -102,19 +102,10 @@ pub struct ProtocolOverrides {
     pub heartbeat_max_ms: Option<u64>,
     pub ack_timeout_ms: Option<u64>,
     pub hop_attempts: Option<u8>,
-    pub demote_after_failures: Option<u8>,
-    pub neighbour_expiry_rotations: Option<u8>,
-    pub fade_retry_ms: Option<u64>,
     pub delivery_ttl_ms: Option<u64>,
-    pub busy_ema_inverse: Option<u16>,
     pub sweep_interval_ms: Option<u64>,
-    pub busy_threshold_db: Option<u8>,
-    pub move_threshold_percent: Option<u8>,
     pub move_dwell_ms: Option<u64>,
     pub move_wait_max_ms: Option<u64>,
-    pub lbt_attempts: Option<u8>,
-    pub lbt_backoff_max_ms: Option<u64>,
-    pub hop_backoff_max_ms: Option<u64>,
     pub retry_backoff_ms: Option<u64>,
     pub boot_listen_ms: Option<u64>,
     pub sleepy_listens: Option<bool>,
@@ -153,20 +144,11 @@ impl ProtocolOverrides {
         set!(heartbeat_max, heartbeat_max_ms, ms);
         set!(ack_timeout, ack_timeout_ms, ms);
         set!(hop_attempts);
-        set!(demote_after_failures);
-        set!(neighbour_expiry_rotations);
-        set!(fade_retry, fade_retry_ms, ms);
         set!(delivery_ttl, delivery_ttl_ms, ms);
-        set!(busy_ema_inverse);
         set!(sweep_interval, sweep_interval_ms, ms);
-        set!(hop_backoff_max, hop_backoff_max_ms, ms);
         set!(retry_backoff, retry_backoff_ms, ms);
-        set!(busy_threshold_db);
-        set!(move_threshold_percent);
         set!(move_dwell, move_dwell_ms, ms);
         set!(move_wait_max, move_wait_max_ms, ms);
-        set!(lbt_attempts);
-        set!(lbt_backoff_max, lbt_backoff_max_ms, ms);
         set!(boot_listen, boot_listen_ms, ms);
         set!(sleepy_listens);
         set!(fixed_after, fixed_after_ms, ms);

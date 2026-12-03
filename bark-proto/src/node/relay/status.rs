@@ -173,7 +173,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if busy {
             let checks = checks + 1;
             self.radio.asking.current = Some((to, tell, checks));
-            match mac::check_again(checks, &self.config, &mut self.rng, now) {
+            match mac::check_again(checks, &mut self.rng, now) {
                 Some(at) => self.radio.asking.ready_at = at,
                 None => {
                     self.status_done(to, tell);

@@ -50,50 +50,19 @@ pub struct Config {
     /// Per-hop transmit attempts before giving up on a neighbour (spec
     /// "Hand-over").
     pub hop_attempts: u8,
-    /// Longest random wait of a hand-over after a busy listen-before-talk
-    /// check (spec "Hand-over").
-    pub hop_backoff_max: Duration,
     /// Unit of the random wait before a retry after a missing ACK: retry
     /// `k` waits up to `2^k` units (spec "Retry wait").
     pub retry_backoff: Duration,
-    /// Failed hand-overs in a row before a neighbour is demoted (spec
-    /// "Neighbour table").
-    pub demote_after_failures: u8,
-    /// Neighbour expiry in heartbeat rotations (spec "Neighbour table").
-    pub neighbour_expiry_rotations: u8,
-    /// Rotations a demotion lasts without an ACK (spec "Neighbour table").
-    pub demotion_rotations: u8,
-    /// The length of a fade: how long a sleepy node's own message waits
-    /// before it is offered again to an anchor that did not answer, the
-    /// first of the doubling waits (spec "A sleepy node's own message");
-    /// how often mail handed on at turning sleepy is routed again with no
-    /// live neighbour (spec "Sleepy nodes"); and the gap between a relay's
-    /// answers to an anchorless beat (spec "Sleepy nodes alone").
-    pub fade_retry: Duration,
     /// The delivery queue's stale age and the least the network keeps a
     /// node's mail (spec "Sleepy nodes").
     pub delivery_ttl: Duration,
-    /// Delivery retry interval under `sleepy_listens`, besides the retry on
-    /// each beat; for that research switch only.
-    pub delivery_retry: Duration,
-    /// Busy-estimate EMA coefficient as 1/N (spec "Busy estimate").
-    pub busy_ema_inverse: u16,
     /// Interval between 13-channel RSSI sweeps (spec "Busy estimate").
     pub sweep_interval: Duration,
-    /// Busy threshold above noise floor in dB (spec "Busy estimate").
-    pub busy_threshold_db: u8,
-    /// Move if `busy[home] − min(busy)` exceeds this for `move_dwell` (spec "Channel moves").
-    pub move_threshold_percent: u8,
-    /// See `move_threshold_percent`.
+    /// How long the home channel must stay busier than the least busy by
+    /// the move threshold before the node moves (spec "Channel moves").
     pub move_dwell: Duration,
     /// Maximum random wait before moving (spec "Channel moves").
     pub move_wait_max: Duration,
-    /// Heartbeat listen-before-talk checks before the heartbeat is skipped,
-    /// with a random 0–`lbt_backoff_max` wait after each busy one (spec
-    /// "Heartbeat").
-    pub lbt_attempts: u8,
-    /// See `lbt_attempts`.
-    pub lbt_backoff_max: Duration,
     /// A node's first rotation, by whose end every relay in range has been
     /// heard (spec "Channel at boot": 13 × 15 s = 195 s).
     pub boot_listen: Duration,
@@ -273,14 +242,14 @@ pub const fn heartbeat_interval(id: NodeId, config: &Config) -> Duration {
 /// How long a noise reading keeps half its weight in its channel's floor
 /// (spec "Busy estimate"). A node that does not sweep reads its floor only
 /// at its beats, at most a beat period, 300 s, apart, and one beat under a
-/// passing signal can give all `lbt_attempts` of its checks loud. With a
+/// passing signal can give all [`LBT_ATTEMPTS`] of its checks loud. With a
 /// half-life of that many beat periods, the readings before a halving keep
 /// at least those checks' weight after it, so the checks cannot move the
 /// median. That is 900 s, much longer than any exchange holds a channel,
 /// a hand-over with every attempt 3.1 s (spec "Delivery"); a floor follows
 /// a change in about a half-life, so a longer one is no better.
 pub const fn noise_half_life(config: &Config) -> Duration {
-    crate::tables::heard::beat_period(config.delivery_ttl).mul(config.lbt_attempts as u64)
+    crate::tables::heard::beat_period(config.delivery_ttl).mul(LBT_ATTEMPTS as u64)
 }
 
 const _: () = assert!(noise_half_life(&Config::DEFAULT).as_micros() == 900_000_000);
@@ -292,8 +261,7 @@ const _: () = assert!(noise_half_life(&Config::DEFAULT).as_micros() == 900_000_0
 pub const fn heartbeat_lag(config: &Config) -> Duration {
     let attempt = time_on_air(MAX_FRAME as u8, LONG_PREAMBLE_SYMBOLS).as_micros()
         + config.ack_timeout.as_micros();
-    let backoffs =
-        config.lbt_backoff_max.as_micros() * config.lbt_attempts.saturating_sub(1) as u64;
+    let backoffs = LBT_BACKOFF_MAX.as_micros() * (LBT_ATTEMPTS - 1) as u64;
     Duration::from_micros(attempt + backoffs)
 }
 
@@ -312,13 +280,12 @@ pub const BURST_CLEAR: Duration = HEARTBEAT_DEAF.mul(CHANNELS as u64);
 /// is back on its home channel, to 13 listen-before-talk backoffs later,
 /// the span the 13 heartbeats of a paced burst gave their answers:
 /// 247 ms to 2 847 ms.
-pub const fn answer_window(config: &Config) -> (Duration, Duration) {
-    let spread = config.lbt_backoff_max.mul(CHANNELS as u64);
-    (
-        BURST_CLEAR,
-        Duration::from_micros(BURST_CLEAR.as_micros() + spread.as_micros()),
-    )
-}
+pub const ANSWER_WINDOW: (Duration, Duration) = (
+    BURST_CLEAR,
+    Duration::from_micros(
+        BURST_CLEAR.as_micros() + LBT_BACKOFF_MAX.mul(CHANNELS as u64).as_micros(),
+    ),
+);
 
 /// How long a burst runs after its last heartbeat, until every answer is in
 /// (spec "Heartbeat"): the window's end, an answer's lateness,
@@ -326,14 +293,12 @@ pub const fn answer_window(config: &Config) -> (Duration, Duration) {
 pub const fn burst_tail(config: &Config) -> Duration {
     let airtime = time_on_air(HEARTBEAT_LEN as u8, crate::radio::MIN_PREAMBLE_SYMBOLS);
     Duration::from_micros(
-        answer_window(config).1.as_micros()
-            + heartbeat_lag(config).as_micros()
-            + airtime.as_micros(),
+        ANSWER_WINDOW.1.as_micros() + heartbeat_lag(config).as_micros() + airtime.as_micros(),
     )
 }
 
 const _: () = assert!(BURST_CLEAR.as_micros() == 247_000);
-const _: () = assert!(answer_window(&Config::DEFAULT).1.as_micros() == 2_847_000);
+const _: () = assert!(ANSWER_WINDOW.1.as_micros() == 2_847_000);
 const _: () = assert!(burst_tail(&Config::DEFAULT).as_micros() == 3_734_200);
 
 /// The most wrong hops a search may take by default (spec "Hop count",
@@ -378,6 +343,22 @@ pub const CARRY_AFTER: Duration = {
 
 const _: () = assert!(CARRY_AFTER.as_micros() == 72_000_000);
 
+/// The listen-before-talk checks a heartbeat, a status frame or a piece of
+/// an update gets before it is given up, with a random wait of up to
+/// [`LBT_BACKOFF_MAX`] after each busy one (spec "Heartbeat").
+pub const LBT_ATTEMPTS: u8 = 3;
+
+/// See [`LBT_ATTEMPTS`].
+pub const LBT_BACKOFF_MAX: Duration = Duration::from_millis(200);
+
+/// The length of a fade: how long a sleepy node's own message waits before
+/// it is offered again to an anchor that did not answer, the first of the
+/// doubling waits (spec "A sleepy node's own message"); how often mail
+/// handed on at turning sleepy is routed again with no live neighbour (spec
+/// "Sleepy nodes"); and the gap between a relay's answers to an anchorless
+/// beat (spec "Sleepy nodes alone").
+pub const FADE_RETRY: Duration = Duration::from_secs(60);
+
 /// Longest heartbeat interval (spec "Heartbeat": 15 s); the first rotation derives from it.
 const HEARTBEAT_MAX: Duration = Duration::from_secs(15);
 
@@ -387,7 +368,7 @@ const SWEEP_INTERVAL: Duration = Duration::from_secs(CHANNELS as u64);
 
 /// The busy estimate's window (spec "Busy estimate": 30 minutes), as the
 /// samples a channel gets in it.
-const BUSY_EMA_INVERSE: u16 =
+pub const BUSY_EMA_INVERSE: u16 =
     (Duration::from_secs(30 * 60).as_micros() / SWEEP_INTERVAL.as_micros()) as u16;
 
 const _: () = assert!(BUSY_EMA_INVERSE == 138);
@@ -404,22 +385,11 @@ impl Config {
         heartbeat_max: HEARTBEAT_MAX,
         ack_timeout: crate::tables::ACK_TIMEOUT,
         hop_attempts: crate::tables::HOP_ATTEMPTS,
-        hop_backoff_max: Duration::from_millis(50),
         retry_backoff: crate::tables::RETRY_BACKOFF,
-        demote_after_failures: crate::tables::DEMOTE_AFTER_FAILURES,
-        neighbour_expiry_rotations: 3,
-        demotion_rotations: 3,
-        fade_retry: Duration::from_secs(60),
         delivery_ttl: Duration::from_secs(600),
-        delivery_retry: Duration::from_secs(60),
-        busy_ema_inverse: BUSY_EMA_INVERSE,
         sweep_interval: SWEEP_INTERVAL,
-        busy_threshold_db: 6,
-        move_threshold_percent: 5,
         move_dwell: Duration::from_secs(600),
         move_wait_max: Duration::from_secs(300),
-        lbt_attempts: 3,
-        lbt_backoff_max: Duration::from_millis(200),
         boot_listen: HEARTBEAT_MAX.mul(CHANNELS as u64),
         stored: None,
         own_reboot: false,

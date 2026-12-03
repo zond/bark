@@ -9,7 +9,7 @@
 //!
 //! With [`Config::sleepy_listens`], a research switch, a node heard is
 //! taken to listen all the time: its messages go at once, and after an
-//! unanswered one every `delivery_retry` as well as on its beats.
+//! unanswered one every [`DELIVERY_RETRY`] as well as on its beats.
 //!
 //! [`Config::sleepy_listens`]: crate::Config::sleepy_listens
 
@@ -23,6 +23,10 @@ use crate::tables::delivery::{Holds, Queued};
 use crate::tables::send_queue::{Kind, Outgoing};
 use crate::time::{earlier, Duration, Instant};
 use crate::wire::{data_header_len, Hops, MAX_HOPS};
+
+/// How often a delivery is tried again under `sleepy_listens`, besides the
+/// retry on each beat; for that research switch only.
+const DELIVERY_RETRY: Duration = Duration::from_secs(60);
 
 /// The count a message that arrived with `hops` goes on with.
 pub(super) fn onward(hops: Hops) -> Hops {
@@ -333,12 +337,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         Some(
             self.forwarding
                 .delivery_retry_at
-                .max(oldest + self.config.delivery_retry),
+                .max(oldest + DELIVERY_RETRY),
         )
     }
 
     pub(super) fn delivery_retry(&mut self, now: Instant) {
-        self.forwarding.delivery_retry_at = now + self.config.delivery_retry;
+        self.forwarding.delivery_retry_at = now + DELIVERY_RETRY;
         self.feed(true, now);
     }
 

@@ -29,6 +29,10 @@ pub const ACK_TIMEOUT: Duration = Duration::from_millis(100);
 /// step 6).
 pub const HOP_ATTEMPTS: u8 = 3;
 
+/// The longest random wait of a hand-over after a busy listen-before-talk
+/// check (spec "Hand-over").
+pub const HOP_BACKOFF_MAX: Duration = Duration::from_millis(50);
+
 /// Failed hand-overs in a row, with no answer between, that demote a
 /// neighbour (spec "Neighbour table"). Three, not two:
 /// the third offer comes 4.74 s after the first failure, after the 2.41 s

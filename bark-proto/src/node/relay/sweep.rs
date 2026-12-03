@@ -7,6 +7,11 @@ use crate::tables::busy::percent;
 use crate::time::{Duration, Instant};
 use crate::wire::{Packet, Update};
 
+/// How much busier than the least busy channel, in points of the busy
+/// estimate, the home channel must stay for the node to move (spec
+/// "Channel moves").
+const MOVE_THRESHOLD_PERCENT: u8 = 5;
+
 /// The busy sweep (spec "Busy estimate").
 pub(super) struct Sweep {
     next_at: Instant,
@@ -200,8 +205,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .map(|c| self.radio.busy().fraction(c))
             .min()
             .unwrap_or(0);
-        self.radio.busy().fraction(self.home).saturating_sub(min)
-            > percent(self.config.move_threshold_percent)
+        self.radio.busy().fraction(self.home).saturating_sub(min) > percent(MOVE_THRESHOLD_PERCENT)
     }
 
     /// The random wait before a move is over: the node moves its home to

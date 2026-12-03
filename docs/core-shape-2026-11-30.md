@@ -213,8 +213,8 @@ Who sets each of the protocol's numbers to another value than the design's:
 
 | set by | fields |
 |---|---|
-| nobody | `hop_backoff_max`, `demote_after_failures`, `neighbour_expiry_rotations`, `demotion_rotations`, `fade_retry`, `delivery_retry`, `busy_ema_inverse`, `busy_threshold_db`, `move_threshold_percent`, `move_dwell`, `move_wait_max`, `lbt_attempts`, `lbt_backoff_max` |
-| tests only, to shorten a wait or reach a case | `heartbeat_min`, `heartbeat_max`, `sweep_interval`, `boot_listen`, `ack_timeout`, `retry_backoff`, `hop_attempts`, `delivery_ttl`, `fixed_after`, `gps_after_power`, `wrong_hop_cap` |
+| nobody | `hop_backoff_max`, `demote_after_failures`, `neighbour_expiry_rotations`, `demotion_rotations`, `fade_retry`, `delivery_retry`, `busy_ema_inverse`, `busy_threshold_db`, `move_threshold_percent`, `lbt_attempts`, `lbt_backoff_max` |
+| tests only, to shorten a wait or reach a case | `heartbeat_min`, `heartbeat_max`, `sweep_interval`, `boot_listen`, `move_dwell`, `move_wait_max`, `ack_timeout`, `retry_backoff`, `hop_attempts`, `delivery_ttl`, `fixed_after`, `gps_after_power`, `wrong_hop_cap` |
 
 ### How it will be
 
@@ -234,6 +234,10 @@ them.
 3. The scenario's overrides.
 
 Each lands with the same simulator output before and after.
+
+Step 1 is done (2026-12-03): the eleven numbers nobody set are constants, and
+the scenario's overrides of them are gone. The simulator's output is the same
+to the byte on 21 scenarios.
 
 Findings 10 to 12 of `docs/good-order-2026-11-29.md` (queues of one written for
 N, two stored layouts numbered by hand, one type for three kinds of command and

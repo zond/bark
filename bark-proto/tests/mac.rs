@@ -443,7 +443,7 @@ fn duty_budget_defers_heartbeats_and_never_drops_them() {
     // budget allows it again, or as soon after as listen-before-talk takes:
     // a few milliseconds, or its backoffs when B's heartbeat is on the
     // channel (spec "Heartbeat").
-    let lbt = fast.lbt_backoff_max.mul(fast.lbt_attempts as u64);
+    let lbt = bark_proto::node::LBT_BACKOFF_MAX.mul(bark_proto::node::LBT_ATTEMPTS as u64);
     let mut checked = 0;
     for until in &deferrals {
         if *until >= end {

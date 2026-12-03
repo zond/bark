@@ -2,7 +2,7 @@
 //! "Heartbeat", "Nodes"): it knows the relays in reach when the burst has
 //! run. One turned by its power does not.
 
-use bark_proto::node::{answer_window, burst_tail, BURST_CLEAR};
+use bark_proto::node::{burst_tail, ANSWER_WINDOW, BURST_CLEAR};
 use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::wire::HEARTBEAT_LEN;
 use bark_proto::{Config, Duration, Instant};
@@ -67,7 +67,7 @@ fn ring(seed: u64, action: ScriptAction) -> Scenario {
 /// at most.
 fn overlap() -> f64 {
     let a = time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).as_micros() as f64;
-    let (from, to) = answer_window(&Config::default());
+    let (from, to) = ANSWER_WINDOW;
     let t = (to - from).as_micros() as f64;
     2.0 * a / t - (a / t).powi(2)
 }

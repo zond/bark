@@ -19,11 +19,19 @@ use crate::radio::{full_frame_rssi_above_noise_db, Channel, CHANNELS};
 use crate::sniff::anchorless_beat_period;
 use crate::tables::budget::{hold, BAN, LONGEST_BAN, LONGEST_TOLD};
 use crate::tables::heard::beat_period;
+use crate::tables::DEMOTE_AFTER_FAILURES;
 use crate::time::{Duration, Instant};
 use crate::wire::Heartbeat;
 
 /// Table capacity (spec "Neighbour table").
 pub const NEIGHBOURS: usize = 64;
+
+/// The heartbeat rotations after which a neighbour not heard expires
+/// (spec "Neighbour table").
+const EXPIRY_ROTATIONS: u64 = 3;
+
+/// The rotations a demotion lasts without an ACK (spec "Neighbour table").
+const DEMOTION_ROTATIONS: u64 = 3;
 
 /// One neighbouring relay.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -252,9 +260,9 @@ impl NeighbourParams {
             (c.heartbeat_min.as_micros() + c.heartbeat_max.as_micros()) * CHANNELS as u64 / 2,
         );
         NeighbourParams {
-            demote_after: c.demote_after_failures,
-            demotion: mean_rotation.mul(c.demotion_rotations as u64),
-            expire_after: mean_rotation.mul(c.neighbour_expiry_rotations as u64),
+            demote_after: DEMOTE_AFTER_FAILURES,
+            demotion: mean_rotation.mul(DEMOTION_ROTATIONS),
+            expire_after: mean_rotation.mul(EXPIRY_ROTATIONS),
             stale_after: c.heartbeat_max.mul(CHANNELS as u64),
             anchorless_expire_after: Duration::from_micros(
                 anchorless_beat_period(c.delivery_ttl).as_micros() * (2 * CHANNELS as u64)

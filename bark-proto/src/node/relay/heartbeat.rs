@@ -6,7 +6,9 @@ use super::anchor::drift;
 use super::{Job, Node, Stage, Timer};
 use crate::event::{Action, AppEvent, Frame, Trace};
 use crate::ids::NodeId;
-use crate::node::{answer_window, burst_tail, heartbeat_interval, heartbeat_lag, mac};
+use crate::node::{
+    burst_tail, heartbeat_interval, heartbeat_lag, mac, ANSWER_WINDOW, FADE_RETRY, LBT_BACKOFF_MAX,
+};
 use crate::radio::{time_on_air, Channel, CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::budget::REPLY_RESERVE;
@@ -613,7 +615,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// a fade for two of its beat periods (spec "Sleepy nodes alone").
     pub(super) fn answers(&self) -> u8 {
         let span = self.anchorless_period().mul(2).as_micros();
-        span.div_ceil(self.config.fade_retry.as_micros().max(1)) as u8
+        span.div_ceil(FADE_RETRY.as_micros().max(1)) as u8
     }
 
     /// Whether the node answers: a relay neither carried nor leaving, for
@@ -631,8 +633,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if !self.may_answer() || self.booting() {
             return None;
         }
-        self.neighbours
-            .answer_due(self.config.fade_retry, self.answers())
+        self.neighbours.answer_due(FADE_RETRY, self.answers())
     }
 
     /// Whether the answer to a ping due now goes: one a heartbeat interval
@@ -806,9 +807,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             if let (_, Beat::Answer(_)) = next {
                 // Every relay that heard the beat answers it: spread them
                 // so they do not all check the channel at once.
-                let wait = self
-                    .rng
-                    .duration(Duration::ZERO, self.config.lbt_backoff_max);
+                let wait = self.rng.duration(Duration::ZERO, LBT_BACKOFF_MAX);
                 self.radio.beacon.ready_at = now + wait;
                 return false;
             }
@@ -877,7 +876,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if busy {
             self.radio.beacon.busy_checks += 1;
             let checks = self.radio.beacon.busy_checks;
-            match mac::check_again(checks, &self.config, &mut self.rng, now) {
+            match mac::check_again(checks, &mut self.rng, now) {
                 Some(at) => self.radio.beacon.ready_at = at,
                 None => {
                     emit(Action::Trace(Trace::HeartbeatSkipped {
@@ -921,7 +920,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     self.radio.beacon.ping.answer_from = now + interval;
                 }
             }
-            Beat::Answer(id) => self.neighbours.answer_sent(id, now, self.config.fade_retry),
+            Beat::Answer(id) => self.neighbours.answer_sent(id, now, FADE_RETRY),
             Beat::Reach => {
                 if let Some(r) = &mut self.radio.beacon.reach {
                     r.left &= !channel_bit(channel);
@@ -1023,7 +1022,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// within a heartbeat interval of the last answer (spec "Heartbeat",
     /// answers).
     fn pinged(&mut self, id: NodeId, home: Channel, now: Instant) {
-        let (from, to) = answer_window(&self.config);
+        let (from, to) = ANSWER_WINDOW;
         let at = now + self.rng.duration(from, to);
         let p = &mut self.radio.beacon.ping;
         if at < p.answer_from {
