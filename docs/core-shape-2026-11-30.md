@@ -172,7 +172,69 @@ that no run reached: a node that turns sleepy starts with nothing kept of an
 earlier time as a sleepy node, where the duty-cycled receive's end was kept
 before.
 
-## 3. One polite sender, 4. constants once
+## 3. One polite sender
 
-To be planned here as each is reached (`docs/good-order-2026-11-29.md`, findings 7
-to 12).
+### How it is
+
+A heartbeat, a status frame and a piece of an update are each sent the same way
+(spec "Heartbeat"): the bucket is asked, the channel is checked, a busy check
+is followed by a random backoff, and the third busy check gives the frame up.
+The count, the backoff and the giving up are written out in each of the three.
+
+### How it will be
+
+`mac::check_again` says the rule: from the busy checks so far, when to check
+again, or that the frame is given up. Each job keeps what is its own: what it
+sends next, the reserve it leaves in the bucket, and what giving up means for
+it. The hand-over is not one of them: it gives up by time, not by count, with a
+shorter backoff (spec "Hand-over"), and has its own type (`node/transfer.rs`).
+
+The frame under way stays with each job. A common type for it would add a
+field to the status job, whose three fit in 16 bytes, and would say nothing the
+rule does not.
+
+Done (2026-12-03): the simulator's output is the same to the byte on 21
+scenarios.
+
+## 4. Constants once
+
+### How it is
+
+`Config` has 34 fields of three kinds, not told apart: what the board or the
+driver knows of this node (its position, identity, transmit power, stored
+state, battery levels, image version, the kind of reboot), the protocol's
+numbers, and switches for research (`sleepy_listens`, `home_override`). Most of
+the protocol's numbers exist twice, as a constant and as the field that
+`Config::DEFAULT` fills from it, and the code reads some from the one and some
+from the other. The simulator's scenario can override 25 of them; no scenario
+file does, and its tests set five.
+
+Who sets each of the protocol's numbers to another value than the design's:
+
+| set by | fields |
+|---|---|
+| nobody | `hop_backoff_max`, `demote_after_failures`, `neighbour_expiry_rotations`, `demotion_rotations`, `fade_retry`, `delivery_retry`, `busy_ema_inverse`, `busy_threshold_db`, `move_threshold_percent`, `move_dwell`, `move_wait_max`, `lbt_attempts`, `lbt_backoff_max` |
+| tests only, to shorten a wait or reach a case | `heartbeat_min`, `heartbeat_max`, `sweep_interval`, `boot_listen`, `ack_timeout`, `retry_backoff`, `hop_attempts`, `delivery_ttl`, `fixed_after`, `gps_after_power`, `wrong_hop_cap` |
+
+### How it will be
+
+- A number nobody sets is a constant, beside the rule it belongs to, read from
+  there alone.
+- `Config` is three parts, each named for what it is: the node's own facts, the
+  times and counts a test may change, and the research switches.
+- The scenario's overrides are those that remain.
+
+The firmware reads the design's values as constants and so needs no room for
+them.
+
+### Order of work
+
+1. The numbers nobody sets, a few at a time by the rule they belong to.
+2. The split of `Config` in three.
+3. The scenario's overrides.
+
+Each lands with the same simulator output before and after.
+
+Findings 10 to 12 of `docs/good-order-2026-11-29.md` (queues of one written for
+N, two stored layouts numbered by hand, one type for three kinds of command and
+one for two kinds of reason) are planned here when reached.

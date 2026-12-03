@@ -876,17 +876,16 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let beat = self.radio.beacon.current.map(|(_, b)| b);
         if busy {
             self.radio.beacon.busy_checks += 1;
-            if self.radio.beacon.busy_checks >= self.config.lbt_attempts {
-                emit(Action::Trace(Trace::HeartbeatSkipped {
-                    channel: f.channel,
-                    regular: beat == Some(Beat::Slot) && !self.sleepy(),
-                }));
-                self.heartbeat_done(now, false);
-            } else {
-                self.radio.beacon.ready_at = now
-                    + self
-                        .rng
-                        .duration(Duration::ZERO, self.config.lbt_backoff_max);
+            let checks = self.radio.beacon.busy_checks;
+            match mac::check_again(checks, &self.config, &mut self.rng, now) {
+                Some(at) => self.radio.beacon.ready_at = at,
+                None => {
+                    emit(Action::Trace(Trace::HeartbeatSkipped {
+                        channel: f.channel,
+                        regular: beat == Some(Beat::Slot) && !self.sleepy(),
+                    }));
+                    self.heartbeat_done(now, false);
+                }
             }
             return;
         }

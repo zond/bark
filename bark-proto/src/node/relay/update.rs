@@ -1233,11 +1233,11 @@ impl Spread {
             if slot {
                 self.current = None;
                 self.busy_checks = 0;
-            } else if self.busy_checks >= v.config.lbt_attempts {
+            } else if let Some(at) = mac::check_again(self.busy_checks, v.config, rng, now) {
+                self.ready_at = at;
+            } else {
                 // As a heartbeat is skipped: the piece waits its pace.
                 self.sent_piece(rng, c, None, false, now);
-            } else {
-                self.ready_at = now + rng.duration(Duration::ZERO, v.config.lbt_backoff_max);
             }
             return;
         }
