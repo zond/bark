@@ -341,7 +341,7 @@ mod tests {
 
     /// Seconds between two readings of a channel by the sweep.
     fn round() -> u64 {
-        Config::default().sweep_interval.as_micros() / 1_000_000
+        Config::default().numbers.sweep_interval.as_micros() / 1_000_000
     }
 
     fn half_life() -> u64 {
@@ -612,7 +612,8 @@ mod tests {
     #[test]
     fn a_node_reading_once_a_beat_follows_as_fast_as_one_that_sweeps() {
         let config = Config::default();
-        let period = crate::tables::heard::beat_period(config.delivery_ttl).as_micros() / 1_000_000;
+        let period =
+            crate::tables::heard::beat_period(config.numbers.delivery_ttl).as_micros() / 1_000_000;
         let home = ch(3);
         let follow = |seed: Option<u32>| {
             let mut b = BusyEstimator::from_config(&config);

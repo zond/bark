@@ -8,6 +8,7 @@
 
 mod common;
 
+use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::status::ReadingAge;
 use bark_proto::{
     AppCommand, BatteryLevels, Config, Duration, Instant, MsgId, Position, Relay, Stored,
@@ -35,9 +36,15 @@ fn row() -> Harness<Relay> {
     let nodes = (0..5)
         .map(|i| {
             let config = Config {
-                position: pos(200.0 * i as f64),
-                battery: Some(BatteryLevels::DESIGN),
-                gps_after_power: AFTER_POWER,
+                node: NodeFacts {
+                    position: pos(200.0 * i as f64),
+                    battery: Some(BatteryLevels::DESIGN),
+                    ..NodeFacts::DEFAULT
+                },
+                numbers: Numbers {
+                    gps_after_power: AFTER_POWER,
+                    ..Numbers::DEFAULT
+                },
                 ..Config::default()
             };
             (Relay::new(config, i as u64 + 1), true)
@@ -155,9 +162,15 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
     let (r, o, s) = (0, 1, 2);
     let config = |east: f64, seed: u64, external: bool| {
         let c = Config {
-            position: pos(east),
-            battery: Some(BatteryLevels::DESIGN),
-            gps_after_power: AFTER_POWER,
+            node: NodeFacts {
+                position: pos(east),
+                battery: Some(BatteryLevels::DESIGN),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                gps_after_power: AFTER_POWER,
+                ..Numbers::DEFAULT
+            },
             ..Config::default()
         };
         (Relay::new(c, seed), external)
@@ -251,8 +264,11 @@ fn the_status_tells_the_latest_signal_and_its_age() {
     h.run_for(secs(40 * 60));
     assert_eq!(told(&h), (35, ReadingAge::from_minutes(minutes + 40)));
     let config = Config {
-        position: pos(0.0),
-        node_id: h.nodes[0].core.id(),
+        node: NodeFacts {
+            position: pos(0.0),
+            node_id: h.nodes[0].core.id(),
+            ..NodeFacts::DEFAULT
+        },
         ..Config::default()
     };
     h.reboot(0, Relay::new(config, 9));
@@ -264,7 +280,10 @@ const HOUR: u64 = 3600;
 /// One relay on USB at `pos(0.0)`, alone, with `config`'s changes.
 fn alone(config: Config, seed: u64) -> Harness<Relay> {
     let config = Config {
-        position: pos(0.0),
+        node: NodeFacts {
+            position: pos(0.0),
+            ..config.node
+        },
         ..config
     };
     Harness::powered(vec![(Relay::new(config, seed), true)])
@@ -316,7 +335,10 @@ fn after_a_still_day_it_rests_and_searches() {
 fn the_day_counts_from_its_first_fix() {
     let mut h = alone(
         Config {
-            placed: false,
+            node: NodeFacts {
+                placed: false,
+                ..NodeFacts::DEFAULT
+            },
             ..Config::default()
         },
         2,
@@ -357,7 +379,10 @@ fn carried_its_day_starts_over() {
     let fixed_after = secs(600);
     let mut h = alone(
         Config {
-            fixed_after,
+            numbers: Numbers {
+                fixed_after,
+                ..Numbers::DEFAULT
+            },
             ..Config::default()
         },
         4,
@@ -405,8 +430,14 @@ fn carried_its_day_starts_over() {
 fn past_its_hour_on_battery_it_keeps_the_battery_rule() {
     let mut h = alone(
         Config {
-            battery: Some(BatteryLevels::DESIGN),
-            gps_after_power: secs(2 * HOUR),
+            node: NodeFacts {
+                battery: Some(BatteryLevels::DESIGN),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                gps_after_power: secs(2 * HOUR),
+                ..Numbers::DEFAULT
+            },
             ..Config::default()
         },
         5,
@@ -432,9 +463,12 @@ fn past_its_hour_on_battery_it_keeps_the_battery_rule() {
 fn reboot(h: &mut Harness<Relay>, stored: Stored, seed: u64) {
     let core = Relay::new(
         Config {
-            position: pos(0.0),
-            node_id: h.nodes[0].core.id(),
-            stored: Some(stored),
+            node: NodeFacts {
+                position: pos(0.0),
+                node_id: h.nodes[0].core.id(),
+                stored: Some(stored),
+                ..NodeFacts::DEFAULT
+            },
             ..Config::default()
         },
         seed,
@@ -522,7 +556,10 @@ fn a_far_fix_after_a_restart_keeps_it_on() {
 fn a_sleepy_spell_pauses_its_still_time() {
     let mut h = alone(
         Config {
-            battery: Some(BatteryLevels::DESIGN),
+            node: NodeFacts {
+                battery: Some(BatteryLevels::DESIGN),
+                ..NodeFacts::DEFAULT
+            },
             ..Config::default()
         },
         12,

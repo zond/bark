@@ -23,9 +23,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.radio.sweep.restart(now);
         // One with no place is carried at none: its first fix is its
         // place, fixed (`relay/motion.rs`).
-        if self.motion.placed() && self.config.stored.is_some_and(|s| s.carried) {
+        if self.motion.placed() && self.config.node.stored.is_some_and(|s| s.carried) {
             // Still since now: no clock ran while it was off.
-            self.motion = Motion::carried_at(self.config.position, now);
+            self.motion = Motion::carried_at(self.config.node.position, now);
         }
         // At a random phase of its interval: nodes that boot together, after
         // a power cut, would otherwise heartbeat in step whenever their
@@ -85,7 +85,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             relays: self.relays_known(now),
             ends: None,
         }));
-        let chooses = self.config.home_override.is_none() && self.config.stored.is_none();
+        let chooses =
+            self.config.switches.home_override.is_none() && self.config.node.stored.is_none();
         if self.sleepy() {
             if chooses && !self.home_is_quietest() {
                 let home = self.quietest();

@@ -42,7 +42,7 @@ pub struct Status {
     /// How long ago that reading was.
     pub gps_age: ReadingAge,
     /// The version of the firmware image it runs, 0 if not known
-    /// ([`crate::Config::version`]).
+    /// ([`crate::NodeFacts::version`]).
     pub version: u32,
     /// The image it gathers over the mesh, all zero when none.
     pub gathering: Gathering,

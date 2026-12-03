@@ -254,7 +254,7 @@ macro_rules! view {
             neighbours: &$node.neighbours,
             config: &$node.config,
             home: $node.home,
-            position: $node.config.position,
+            position: $node.config.node.position,
             id: $node.id,
             spreads: $node.stage == Stage::Running && !$node.sleepy(),
             sleepy: $node.sleepy(),
@@ -349,7 +349,7 @@ impl Spread {
         now: Instant,
         channel: Channel,
     ) -> Option<Section> {
-        let version = v.config.version;
+        let version = v.config.node.version;
         if self.serves_sleepy(v, now, channel) {
             return self.streamed(version);
         }
@@ -821,7 +821,9 @@ impl Spread {
         for (j, m) in v.neighbours.live(now) {
             complete[j] = Self::complete_of(v, m, image);
         }
-        let mine = self.section(v.config.version).map_or(0, |s| s.complete);
+        let mine = self
+            .section(v.config.node.version)
+            .map_or(0, |s| s.complete);
         v.neighbours
             .live(now)
             .filter(|(_, n)| {
@@ -860,7 +862,7 @@ impl Spread {
     /// heartbeat's lag, a sleepy node's rotation being its beat.
     fn lease(v: &View<'_>, n: &Neighbour) -> Duration {
         let rotation = match n.sleepy {
-            true => beat_period(v.config.delivery_ttl),
+            true => beat_period(v.config.numbers.delivery_ttl),
             false => heartbeat_interval(n.id, v.config).mul(u64::from(CHANNELS)),
         };
         rotation.mul(LEASE_ROTATIONS) + heartbeat_lag(v.config)
@@ -1327,7 +1329,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub(super) fn section_sent(&mut self, now: Instant, channel: Channel) {
         let sleepy = self.sleepy();
         self.spread
-            .section_sent(self.config.version, sleepy, now, channel);
+            .section_sent(self.config.node.version, sleepy, now, channel);
     }
 
     pub(super) fn holds_image(&mut self, image: Image, now: Instant) {
@@ -1422,6 +1424,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 mod tests {
     use super::*;
     use crate::node::Config;
+    use crate::node::{Numbers, Switches};
     use crate::tables::send_queue::{Message, Outgoing};
 
     /// The pace is a floor: alone and idle, the next piece goes after the
@@ -1702,8 +1705,14 @@ mod tests {
         use crate::position::Position;
         use crate::wire::Heartbeat;
         let config = Config {
-            boot_listen: Duration::from_secs(1),
-            home_override: Channel::new(3),
+            numbers: Numbers {
+                boot_listen: Duration::from_secs(1),
+                ..Numbers::DEFAULT
+            },
+            switches: Switches {
+                home_override: Channel::new(3),
+                ..Switches::DEFAULT
+            },
             ..Config::default()
         };
         let fed = fed_within(&config);
@@ -1717,7 +1726,7 @@ mod tests {
         let table = t0 + Duration::from_secs(60);
         // The forger, heard at `t` with its section.
         let forger = |r: &mut crate::Relay, t: Instant| {
-            let me = r.config.position;
+            let me = r.config.node.position;
             let at = Position {
                 lat: me.lat + 5_000,
                 ..me
@@ -1833,8 +1842,14 @@ mod tests {
         use crate::position::Position;
         use crate::wire::Heartbeat;
         let config = Config {
-            boot_listen: Duration::from_secs(1),
-            home_override: Channel::new(3),
+            numbers: Numbers {
+                boot_listen: Duration::from_secs(1),
+                ..Numbers::DEFAULT
+            },
+            switches: Switches {
+                home_override: Channel::new(3),
+                ..Switches::DEFAULT
+            },
             ..Config::default()
         };
         let mut r = crate::Relay::new(config, 1);
@@ -1846,7 +1861,7 @@ mod tests {
             key: 0,
         };
         r.holds_image(image, now);
-        let me = r.config.position;
+        let me = r.config.node.position;
         let at = Position {
             lat: me.lat + 5_000,
             ..me
@@ -1905,8 +1920,14 @@ mod tests {
         use crate::position::Position;
         use crate::wire::Heartbeat;
         let config = Config {
-            boot_listen: Duration::from_secs(1),
-            home_override: Channel::new(3),
+            numbers: Numbers {
+                boot_listen: Duration::from_secs(1),
+                ..Numbers::DEFAULT
+            },
+            switches: Switches {
+                home_override: Channel::new(3),
+                ..Switches::DEFAULT
+            },
             ..Config::default()
         };
         let mut r = crate::Relay::new(config, 1);
@@ -1920,7 +1941,7 @@ mod tests {
         // It holds three blocks; the better holder all five, nearer the
         // gatherer, on another channel.
         r.gather(image, 3, t0);
-        let me = r.config.position;
+        let me = r.config.node.position;
         let node = |lat: i32, home: u8, n: u64| {
             let at = Position {
                 lat: me.lat + lat,
@@ -1992,8 +2013,14 @@ mod tests {
         use crate::position::Position;
         use crate::wire::Heartbeat;
         let config = Config {
-            boot_listen: Duration::from_secs(1),
-            home_override: Channel::new(3),
+            numbers: Numbers {
+                boot_listen: Duration::from_secs(1),
+                ..Numbers::DEFAULT
+            },
+            switches: Switches {
+                home_override: Channel::new(3),
+                ..Switches::DEFAULT
+            },
             ..Config::default()
         };
         let mut r = crate::Relay::new(config, 1);
@@ -2006,7 +2033,7 @@ mod tests {
         };
         r.holds_image(image(2), t0);
         r.gather(image(3), 0, t0);
-        let me = r.config.position;
+        let me = r.config.node.position;
         let at = Position {
             lat: me.lat + 5_000,
             ..me
@@ -2066,7 +2093,7 @@ mod tests {
         if Spread::stalled(v, n, now) {
             return true;
         }
-        let mine = s.section(v.config.version).map_or(0, |s| s.complete);
+        let mine = s.section(v.config.node.version).map_or(0, |s| s.complete);
         let far = n.local.distance2(Point::default());
         !v.neighbours.live(now).any(|(_, m)| {
             let k = Spread::complete_of(v, m, image);
@@ -2088,8 +2115,14 @@ mod tests {
         let (mut yes, mut no) = (0, 0);
         for round in 0..300 {
             let config = Config {
-                boot_listen: Duration::from_secs(1),
-                home_override: Channel::new(3),
+                numbers: Numbers {
+                    boot_listen: Duration::from_secs(1),
+                    ..Numbers::DEFAULT
+                },
+                switches: Switches {
+                    home_override: Channel::new(3),
+                    ..Switches::DEFAULT
+                },
                 ..Config::default()
             };
             let mut r = crate::Relay::new(config, round);
@@ -2105,7 +2138,7 @@ mod tests {
                 0 => r.holds_image(image, now),
                 _ => r.gather(image, rng.range(2, u64::from(blocks) - 1) as u8, now),
             }
-            let me = r.config.position;
+            let me = r.config.node.position;
             let plane = r.plane;
             for i in 0..rng.range(1, NEIGHBOURS as u64) {
                 let sleepy = rng.range(0, 3) == 0;

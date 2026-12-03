@@ -32,7 +32,7 @@ pub enum Kept {
 /// still alive has an instant.
 pub const fn remembered_within(config: &Config) -> Duration {
     let p = NeighbourParams::from_config(config);
-    let mut d = config.delivery_ttl.as_micros();
+    let mut d = config.numbers.delivery_ttl.as_micros();
     let expiries = [
         p.expire_after,
         p.sleepy_expire_after,
@@ -57,7 +57,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.neighbours.kept(now).map(Kept::Neighbour).chain(
             self.records
                 .kept(
-                    self.config.delivery_ttl,
+                    self.config.numbers.delivery_ttl,
                     move |id: MsgId| Some(id) == own,
                     now,
                 )
@@ -73,7 +73,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub fn remember(&mut self, kept: &Kept, ago: Duration, now: Instant) -> bool {
         let then = Then::before(now, ago);
         match kept {
-            Kept::Record(b) => self.records.restore(b, then, self.config.delivery_ttl, now),
+            Kept::Record(b) => self
+                .records
+                .restore(b, then, self.config.numbers.delivery_ttl, now),
             Kept::Neighbour(b) => {
                 let Some(mut n) = self.neighbours.restore(b, then, &self.plane, now).copied()
                 else {
@@ -246,7 +248,7 @@ mod tests {
     #[test]
     fn a_record_past_the_delivery_ttl_is_not_kept() {
         let config = Config::default();
-        assert_eq!(config.delivery_ttl, s(600));
+        assert_eq!(config.numbers.delivery_ttl, s(600));
         let mut r = Relay::new(config, 7);
         let now = at(5_000);
         record(&mut r, 1, now - s(600));

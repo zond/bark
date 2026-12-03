@@ -143,7 +143,7 @@ enum Timer {
     /// entry goes, and the message waits for it no longer (spec "Delivery
     /// queue").
     WaitedExpiry,
-    /// With [`Config::sleepy_listens`], the delivery queue is offered again
+    /// With [`Switches::sleepy_listens`], the delivery queue is offered again
     /// to the nodes not heard to listen.
     DeliveryRetry,
     /// An unproven gather of an update is given up (spec "Updates over the
@@ -433,19 +433,20 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// `config` and `seed`: everything it held is gone.
     pub fn reset(&mut self, config: Config, seed: u64) {
         let mut rng = Rng::new(seed);
-        let mut node_id = config.node_id;
+        let mut node_id = config.node.node_id;
         while node_id == NodeId::NONE {
             node_id = NodeId::from_u64(rng.next_u64());
         }
         let mut config = config;
         // A fixed node stands where it stood before the reboot (spec
         // "Position").
-        if let Some(s) = config.stored.filter(|s| !s.carried) {
-            config.position = s.place;
+        if let Some(s) = config.node.stored.filter(|s| !s.carried) {
+            config.node.position = s.place;
         }
         let home = config
+            .switches
             .home_override
-            .or(config.stored.map(|s| s.home))
+            .or(config.node.stored.map(|s| s.home))
             .unwrap_or_else(|| random_channel(&mut rng));
         let rotation = random_channel(&mut rng);
         // Every field by name, so that a new one cannot be left out. The
@@ -478,20 +479,21 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             own,
             spread,
         } = self;
-        *stored = config.stored;
+        *stored = config.node.stored;
         *id = node_id;
-        *plane = LocalPlane::new(config.position);
+        *plane = LocalPlane::new(config.node.position);
         *h = home;
         *stage = Stage::Off;
         // It counts on from what it had stood still, once it is a relay
         // that stands at its place (`relay/gps.rs`).
         *still_min = config
+            .node
             .stored
             .filter(|s| !s.carried)
             .map_or(0, |s| u16::from(s.still_hours) * 60);
         *still_counted = None;
         *mode = Self::mode_at_boot();
-        *battery = Battery::at_boot(config.stored, Self::low_at_boot(&config));
+        *battery = Battery::at_boot(config.node.stored, Self::low_at_boot(&config));
         *gps_reading = gps::Reading::NONE;
         *radio = Radio::new(
             &config,
@@ -537,9 +539,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// The position in this node's address and the one it works by (spec
     /// "Addresses", "Beats"): its own, or a sleepy node's anchor's.
-    /// `Config::position` stays its own place, for when it relays again.
+    /// `NodeFacts::position` stays its own place, for when it relays again.
     pub fn address(&self) -> Position {
-        self.anchor().map_or(self.config.position, |a| a.position)
+        self.anchor()
+            .map_or(self.config.node.position, |a| a.position)
     }
 
     /// A sleepy node's anchor, if it has chosen one.
@@ -811,7 +814,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::BootEnd => self.finish_boot(now, emit),
             Timer::AnchorCheck => {
                 if let Some(ends) = self.check_ends() {
-                    self.anchor_checked(ends - self.config.boot_listen, now, emit);
+                    self.anchor_checked(ends - self.config.numbers.boot_listen, now, emit);
                 }
             }
             Timer::AnchorChoice => {
@@ -1033,7 +1036,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     fn set_position(&mut self, position: Position) {
-        self.config.position = position;
+        self.config.node.position = position;
         self.replane();
     }
 
@@ -1166,7 +1169,7 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
                 // Unless the hand-over was given up meanwhile (a displaced record).
                 Some(Job::HandOver) => {
                     self.update_passed(now);
-                    let timeout = self.config.ack_timeout;
+                    let timeout = self.config.numbers.ack_timeout;
                     if let Some((mut h, _)) = self.handover() {
                         if h.state() == State::Radio {
                             h.sent(now, timeout);

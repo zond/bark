@@ -6,6 +6,7 @@
 
 mod common;
 
+use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::wire::Packet;
 use bark_proto::{AppCommand, AppEvent, Config, HeldAt, MsgId, NodeId, Position, Relay, Trace};
 use common::{secs, swap, Harness};
@@ -20,8 +21,14 @@ fn pos(east: f64) -> Position {
 fn relay(east: f64, seed: u64) -> Relay {
     Relay::new(
         Config {
-            position: pos(east),
-            boot_listen: secs(5),
+            node: NodeFacts {
+                position: pos(east),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                boot_listen: secs(5),
+                ..Numbers::DEFAULT
+            },
             ..Config::default()
         },
         seed,
@@ -117,7 +124,7 @@ fn a_forward_carried_across_a_reboot_keeps_its_count_and_its_parent() {
 fn the_applications_own_message_stays_its_own() {
     let mut h = line();
     let (s, m) = (1, 2);
-    let dst = (h.nodes[m].core.config().position, h.nodes[m].core.id());
+    let dst = (h.nodes[m].core.config().node.position, h.nodes[m].core.id());
     let payload = b"my own";
     h.command(
         s,
@@ -171,7 +178,7 @@ fn the_same_message_again_from_the_parent_is_not_taken_twice() {
         lost |= lose;
         lose
     }));
-    let dst = (h.nodes[d].core.config().position, h.nodes[d].core.id());
+    let dst = (h.nodes[d].core.config().node.position, h.nodes[d].core.id());
     let id = sent_to_m(&mut h, dst);
     swap(&mut h, m, relay(300.0, 2), secs(2));
     let arrived = |h: &Harness<Relay>| {

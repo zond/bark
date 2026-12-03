@@ -5,6 +5,7 @@
 mod common;
 
 use bark_proto::gps::{BACKOFF, SEARCH_LIMIT};
+use bark_proto::node::NodeFacts;
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::store::Role;
 use bark_proto::wire::Packet;
@@ -26,7 +27,10 @@ fn at(s: u64) -> Instant {
 fn pair() -> Harness<Relay> {
     let node = |east, seed| {
         let config = Config {
-            position: pos(east),
+            node: NodeFacts {
+                position: pos(east),
+                ..NodeFacts::DEFAULT
+            },
             ..Config::default()
         };
         Relay::new(config, seed)
@@ -164,9 +168,12 @@ fn alone_at_a_map_point(seed: u64) -> Harness<Relay> {
         still_hours: 0,
     };
     let config = Config {
-        placed: false,
-        battery: None,
-        stored: Some(stored),
+        node: NodeFacts {
+            placed: false,
+            battery: None,
+            stored: Some(stored),
+            ..NodeFacts::DEFAULT
+        },
         ..Config::default()
     };
     Harness::powered(vec![(Relay::new(config, seed), false)])

@@ -48,8 +48,8 @@ Boot: the first `handle` call a core receives is `Event::Wakeup`, delivered at s
 whatever `next_wakeup()` says. The core's first rotation (spec "Channel at boot") starts
 there. The driver then reports the power at once, at the same instant (§4); until it does,
 a `Relay` takes itself to be on external power. The driver builds the core with what it
-kept of the core's state before the reboot, if anything, in `Config::stored` (§4), and
-with `Config::own_reboot` true when the boot is a reboot of the node's own, into a new
+kept of the core's state before the reboot, if anything, in `NodeFacts::stored` (§4), and
+with `NodeFacts::own_reboot` true when the boot is a reboot of the node's own, into a new
 image or after a fault or the watchdog, which it tells from the reset's cause; a boot by
 power-on or the reset button begins a burst, and one of its own does not (spec
 "Heartbeat").
@@ -76,7 +76,7 @@ Rules:
    packet RSSI and SNR the radio reports. Nothing is received during an excursion.
 4. **`Transmit` frames** satisfy `preamble_symbols >= radio::MIN_PREAMBLE_SYMBOLS` (12 at
    SF5, SX1262 datasheet §6.1.4) and `len <= MAX_FRAME`. The driver transmits at
-   `Config::tx_power_dbm` on `Frame::channel` with `Frame::preamble_symbols` of preamble,
+   `NodeFacts::tx_power_dbm` on `Frame::channel` with `Frame::preamble_symbols` of preamble,
    then returns to the resting channel. The core asks for the shortest preamble, or for
    `sniff::LONG_PREAMBLE_SYMBOLS` (927, 237.3 ms) on a frame to a node that receives
    duty-cycled (rule 10). The receiver is programmed for the long preamble, the longest a
@@ -137,7 +137,7 @@ Every node has the same application interface: the readiness query
 `AppCommand::ForceRole` and `AppCommand::Battery`, the queries `forced`, `hold`, `battery_left` and
 `battery_drains`, the events
 `AppEvent::Message`, `AppEvent::GivenBack`, `AppEvent::Boot` and `AppEvent::Heard`, the store,
-`Action::Store` and `Config::stored`, the GPS: the request `Action::Locate` and
+`Action::Store` and `NodeFacts::stored`, the GPS: the request `Action::Locate` and
 the queries `gps_tracks` and `fix_in_reach`, and the update: the commands
 `AppCommand::Holds`, `AppCommand::Gather`, `AppCommand::Block`, `AppCommand::Rejected` and
 `AppCommand::Drain`, the actions `Action::Offered`, `Action::StorePiece`, `Action::Unproven`
@@ -246,7 +246,7 @@ handed, 0 when it used none. `Node::status` tells the latest, and how long ago t
 was handed it, whether the GPS runs or rests since; before the first since the node
 started it tells none (spec "Neighbour status", roadmap D237, D251).
 
-`Config::placed` says whether `Config::position` is the node's place: a board built
+`NodeFacts::placed` says whether `NodeFacts::position` is the node's place: a board built
 with one, or the simulator's nodes. Without it and without a stored place the node has
 none (`Node::placed` false): it sends no heartbeat, stores nothing, and takes its first
 accepted fix as its place (roadmap D83). Until then the driver checks its fixes against
@@ -290,10 +290,10 @@ reads it, uncalibrated. The driver sends it only on battery, never on external p
 where the reading is the charger's; once a minute (`bark_driver::BATTERY_EVERY`); and only
 between radio operations, never while the radio transmits, whose current would pull the
 cell down. The core calibrates the readings at a rested full charge and keeps the scale in
-its stored state, and compares them with `Config::battery`'s levels (spec "Sleepy nodes"):
+its stored state, and compares them with `NodeFacts::battery`'s levels (spec "Sleepy nodes"):
 a fixed relay on battery relays until a reading at or below the low level, and a node its
 battery turned sleepy relays again at the high level. A driver whose board reads no
-battery builds the core with `Config::battery` `None`, and its fixed relay then relays
+battery builds the core with `NodeFacts::battery` `None`, and its fixed relay then relays
 on on battery, with no level to turn at. A carried relay on battery turns sleepy at
 once, with or without levels.
 
@@ -376,7 +376,7 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   turn sleepy.
   `AppCommand::Drain(false)` takes messages again. `drained(now)` is when the driver may
   reboot: the send queue, the delivery queue and the inbox empty, but for returns held for
-  sleepy parents, and no reply owed that takes a DATA, or `Config::delivery_ttl` since the
+  sleepy parents, and no reply owed that takes a DATA, or `Numbers::delivery_ttl` since the
   whole second the drain began.
   `held(now)` is every message the node then holds, each once, as `Held { dst_pos, dst_id,
   payload, hops, wrong, at }`: the same message after the reboot, as its long ID,
@@ -417,7 +417,7 @@ heartbeat, goes then. The app sends it, for an empty write to Ask, when the pers
 refreshes the map, before its asks, which the core holds until the burst has run.
 `Node::status(now)` is what the node itself tells when asked: what its screen shows, so a
 driver draws its screen from it too. Two parts of it only the driver knows: the image
-version, `Config::version`, set at build (0 in the simulator), which the heartbeats'
+version, `NodeFacts::version`, set at build (0 in the simulator), which the heartbeats'
 section also tells as the version run, and the battery, the last
 `AppCommand::Battery` reading, which the core keeps. `Status::gathering` is the
 image the core gathers, its version and blocks, the blocks held from the first and the
@@ -438,7 +438,7 @@ what it kept before (node.md "Implementation notes"). The core emits it once the
 known before, and then only when the state changes: the home channel, but a carried sleepy node's, the place a fixed
 node stands, the carried flag, a fixed sleepy node's anchor, whether it is a relay, whether its
 battery turned it sleepy, its battery readings' scale, the drains it learned, and the whole hours a relay has stood
-still, up to 48. The driver hands the last one back in `Config::stored`
+still, up to 48. The driver hands the last one back in `NodeFacts::stored`
 when it builds the core at the next boot; a fresh board has `None`. `Stored::record` lays
 it out as 32 bytes with a checksum, and `Stored::from_record` takes back only a whole
 record. The firmware appends records to one of two pages of flash (`bark-fw/src/store.rs`); the

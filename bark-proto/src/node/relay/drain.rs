@@ -112,7 +112,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             && self.delivery.iter().all(Queued::returns)
             && self.inbox.is_empty()
             && !self.radio.replies.taking();
-        empty || now.since(since) >= self.config.delivery_ttl
+        empty || now.since(since) >= self.config.numbers.delivery_ttl
     }
 
     /// Every message the node holds at `now`, each once, in order: its send
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn a_queued_message_put_back_expires_on_time() {
         let config = Config::default();
-        let ttl = config.delivery_ttl;
+        let ttl = config.numbers.delivery_ttl;
         let mut r = Relay::new(config, 1);
         let node = NodeId([9; 6]);
         let dst_pos = Position::default();

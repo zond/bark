@@ -7,11 +7,11 @@
 //! from here: it goes back into the send queue as a forward once that
 //! neighbour is back or gone (`relay/forward.rs` `release`).
 //!
-//! With [`Config::sleepy_listens`], a research switch, a node heard is
+//! With [`Switches::sleepy_listens`], a research switch, a node heard is
 //! taken to listen all the time: its messages go at once, and after an
 //! unanswered one every [`DELIVERY_RETRY`] as well as on its beats.
 //!
-//! [`Config::sleepy_listens`]: crate::Config::sleepy_listens
+//! [`Switches::sleepy_listens`]: crate::Switches::sleepy_listens
 
 use super::Node;
 use crate::event::{Action, Delivery, DropReason, Trace};
@@ -38,7 +38,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// at `now`: in the window after a beat, or with `sleepy_listens`
     /// whenever it is heard.
     pub(super) fn listening(&self, id: NodeId, now: Instant) -> bool {
-        if self.config.sleepy_listens {
+        if self.config.switches.sleepy_listens {
             return self.heard.get(id).is_some();
         }
         self.heard.awake(id, now)
@@ -57,7 +57,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let Some(n) = self.heard.get(node).copied() else {
             return Ok(());
         };
-        let listens = if self.config.sleepy_listens {
+        let listens = if self.config.switches.sleepy_listens {
             !n.missed || retry
         } else {
             self.heard.awake(node, now)
@@ -70,7 +70,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // Outside its window, and not known to be out of reach, its oldest
         // but a return, which never goes so and keeps nothing newer
         // waiting (spec "Return to parent").
-        let early = !listens && !self.config.sleepy_listens && !n.missed;
+        let early = !listens && !self.config.switches.sleepy_listens && !n.missed;
         if !listens && !early {
             return Ok(());
         }
@@ -241,7 +241,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 .or_else(|| self.neighbours.get(q.node).map(|n| n.home))
                 .unwrap_or(self.home);
             // One attempt: the flush only gives each message a chance.
-            let once = self.config.hop_attempts.saturating_sub(1);
+            let once = self.config.numbers.hop_attempts.saturating_sub(1);
             (home, LONG_PREAMBLE_SYMBOLS, once)
         };
         let out = Outgoing {
@@ -325,12 +325,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .min()
     }
 
-    /// With [`Config::sleepy_listens`](crate::node::Config::sleepy_listens),
+    /// With [`Switches::sleepy_listens`](crate::node::Switches::sleepy_listens),
     /// when the queue is next offered to the nodes not heard to listen: a
     /// retry after the last, and none sooner than one after its oldest
     /// message came, which was offered then.
     pub(super) fn delivery_retry_at(&self) -> Option<Instant> {
-        if !self.config.sleepy_listens {
+        if !self.config.switches.sleepy_listens {
             return None;
         }
         let oldest = self.delivery.iter().map(|q| q.enqueued).min()?;

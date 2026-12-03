@@ -4,6 +4,7 @@
 //! moment anything waits for, so a step takes no time of its own and any
 //! lateness or earliness is the driver's.
 
+use bark_proto::node::{NodeFacts, Numbers, Switches};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -1146,10 +1147,18 @@ fn a_hold_is_bounded() {
 
 fn relay_config(position: Position) -> Config {
     Config {
-        position,
-        home_override: Some(ch(3)),
-        boot_listen: Duration::from_secs(1),
-        ..Config::default()
+        node: NodeFacts {
+            position,
+            ..NodeFacts::DEFAULT
+        },
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Some(ch(3)),
+            ..Switches::DEFAULT
+        },
     }
 }
 

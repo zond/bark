@@ -121,7 +121,7 @@ const DUE: u8 = 1;
 /// near.
 const FOLLOW: u8 = 2;
 
-/// It has been on battery longer than [`crate::node::Config::gps_after_power`]: its
+/// It has been on battery longer than [`crate::node::Numbers::gps_after_power`]: its
 /// GPS rests.
 const AFTER_POWER_OVER: u8 = 4;
 
@@ -355,7 +355,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if !s.anchorless {
             return None;
         }
-        let ttl = self.config.delivery_ttl;
+        let ttl = self.config.numbers.delivery_ttl;
         let next = searches.tried_at.map_or(Instant::ZERO, |t| t.at() + ttl);
         Some(next.max(searches.allowed_at()))
     }
@@ -367,7 +367,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // Once past, past until external power ([`Self::gps_plugged`]): the
         // flush of a relay leaving restarts `unplugged` for its own bound,
         // and its GPS is not to wake for it at a low battery.
-        let past_hour = after_power_ends(&s, self.config.gps_after_power).is_some_and(|t| now >= t);
+        let past_hour =
+            after_power_ends(&s, self.config.numbers.gps_after_power).is_some_and(|t| now >= t);
         if let Some(w) = self.gps_watch_mut().filter(|_| past_hour) {
             w.set(AFTER_POWER_OVER, true);
         }
@@ -419,7 +420,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Mode::Sleepy(sleep) => (sleep.searches.due, self.sleepy_at(&s)),
             Mode::Relay(_, w) => (
                 w.has(DUE) || w.has(STILL_DUE),
-                after_power_ends(&s, self.config.gps_after_power)
+                after_power_ends(&s, self.config.numbers.gps_after_power)
                     .filter(|_| !w.has(AFTER_POWER_OVER)),
             ),
         };

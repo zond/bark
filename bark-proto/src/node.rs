@@ -23,10 +23,21 @@ pub use relay::{
     SleepyNode, CLOCK_DRIFT_PPM,
 };
 
-/// Protocol parameters. Defaults are the design's values; the simulator
-/// sweeps them.
+/// What a node is built with: its own facts, the protocol's numbers and the
+/// research switches. The defaults are the design's values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
+    /// What the board and its driver know of this node.
+    pub node: NodeFacts,
+    /// The protocol's times and counts.
+    pub numbers: Numbers,
+    /// Switches for research and tests.
+    pub switches: Switches,
+}
+
+/// What the board and its driver know of this node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NodeFacts {
     /// Own position.
     pub position: Position,
     /// Whether `position` is the node's place, as on a bench board or in the
@@ -35,12 +46,29 @@ pub struct Config {
     pub placed: bool,
     /// The node's ID; a node given [`NodeId::NONE`] draws one from its seed.
     pub node_id: NodeId,
-    /// Research switch, off in the design: holders send to a sleepy node
-    /// whenever they hold a message for it, as if it listened all the time,
-    /// to separate what sending on the beat costs.
-    pub sleepy_listens: bool,
     /// Transmit power in dBm, at most `radio::MAX_ERP_DBM` minus antenna gain.
     pub tx_power_dbm: i8,
+    /// What the node stored before its last reboot
+    /// (node.md "Implementation notes"); `None` for a fresh board.
+    pub stored: Option<Stored>,
+    /// This boot is a reboot of the node's own, into a new image or after
+    /// a fault or the watchdog, not a power-on or a press of its reset
+    /// button: it begins no burst (spec "Heartbeat"). The driver tells it
+    /// from the reset's cause.
+    pub own_reboot: bool,
+    /// The battery levels between which a fixed relay on battery relays
+    /// (spec "Sleepy nodes"). `None` for a driver that reports no battery:
+    /// with no low level to turn at, the relay relays on.
+    pub battery: Option<BatteryLevels>,
+    /// The firmware image version its status tells
+    /// (spec "Neighbour status"); 0 where none is known.
+    pub version: u32,
+}
+
+/// The protocol's times and counts that a test may set to others than the
+/// design's, to shorten a wait or reach a case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Numbers {
     /// Heartbeat interval bounds ([`heartbeat_interval`], spec "Heartbeat").
     pub heartbeat_min: Duration,
     /// See `heartbeat_min`.
@@ -66,16 +94,6 @@ pub struct Config {
     /// A node's first rotation, by whose end every relay in range has been
     /// heard (spec "Channel at boot": 13 × 15 s = 195 s).
     pub boot_listen: Duration,
-    /// What the node stored before its last reboot
-    /// (node.md "Implementation notes"); `None` for a fresh board.
-    pub stored: Option<Stored>,
-    /// This boot is a reboot of the node's own, into a new image or after
-    /// a fault or the watchdog, not a power-on or a press of its reset
-    /// button: it begins no burst (spec "Heartbeat"). The driver tells it
-    /// from the reset's cause.
-    pub own_reboot: bool,
-    /// Fixed home channel for bench work; the move rule is off while set.
-    pub home_override: Option<Channel>,
     /// How long a carried node's fixes must stay within [`CARRY_RADIUS_M`]
     /// of one place before it is fixed again (spec "Position"). Long, so a
     /// node that stops a while does not take mail it would strand.
@@ -86,16 +104,20 @@ pub struct Config {
     /// a relay unplugged for a moment keeps its fix, and an hour of the
     /// GPS's 38 mA is 5 % of the cell.
     pub gps_after_power: Duration,
-    /// The battery levels between which a fixed relay on battery relays
-    /// (spec "Sleepy nodes"). `None` for a driver that reports no battery:
-    /// with no low level to turn at, the relay relays on.
-    pub battery: Option<BatteryLevels>,
-    /// The firmware image version its status tells
-    /// (spec "Neighbour status"); 0 where none is known.
-    pub version: u32,
     /// The most wrong hops a search may take: a relay that would send a
     /// higher wrong-hop count drops the message (spec "Hop count").
     pub wrong_hop_cap: u8,
+}
+
+/// Switches for research and tests; no node in the field sets one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switches {
+    /// Research switch, off in the design: holders send to a sleepy node
+    /// whenever they hold a message for it, as if it listened all the time,
+    /// to separate what sending on the beat costs.
+    pub sleepy_listens: bool,
+    /// Fixed home channel for bench work; the move rule is off while set.
+    pub home_override: Option<Channel>,
 }
 
 /// A calibrated battery reading, millivolts, at which a fixed relay on
@@ -234,8 +256,8 @@ pub const INTERVALS: u64 = 256;
 /// Node `id`'s fixed heartbeat interval, from the last byte of its ID (spec
 /// "Heartbeat"), so a neighbour that hears one knows when the next comes.
 pub const fn heartbeat_interval(id: NodeId, config: &Config) -> Duration {
-    let min = config.heartbeat_min.as_micros();
-    let span = config.heartbeat_max.as_micros().saturating_sub(min);
+    let min = config.numbers.heartbeat_min.as_micros();
+    let span = config.numbers.heartbeat_max.as_micros().saturating_sub(min);
     Duration::from_micros(min + span * id.last() as u64 / INTERVALS)
 }
 
@@ -249,7 +271,7 @@ pub const fn heartbeat_interval(id: NodeId, config: &Config) -> Duration {
 /// a hand-over with every attempt 3.1 s (spec "Delivery"); a floor follows
 /// a change in about a half-life, so a longer one is no better.
 pub const fn noise_half_life(config: &Config) -> Duration {
-    crate::tables::heard::beat_period(config.delivery_ttl).mul(LBT_ATTEMPTS as u64)
+    crate::tables::heard::beat_period(config.numbers.delivery_ttl).mul(LBT_ATTEMPTS as u64)
 }
 
 const _: () = assert!(noise_half_life(&Config::DEFAULT).as_micros() == 900_000_000);
@@ -260,7 +282,7 @@ const _: () = assert!(noise_half_life(&Config::DEFAULT).as_micros() == 900_000_0
 /// for), plus two listen-before-talk backoffs, 400 ms: 872.8 ms.
 pub const fn heartbeat_lag(config: &Config) -> Duration {
     let attempt = time_on_air(MAX_FRAME as u8, LONG_PREAMBLE_SYMBOLS).as_micros()
-        + config.ack_timeout.as_micros();
+        + config.numbers.ack_timeout.as_micros();
     let backoffs = LBT_BACKOFF_MAX.as_micros() * (LBT_ATTEMPTS - 1) as u64;
     Duration::from_micros(attempt + backoffs)
 }
@@ -376,11 +398,29 @@ const _: () = assert!(BUSY_EMA_INVERSE == 138);
 impl Config {
     /// The design's values, as a constant.
     pub const DEFAULT: Config = Config {
+        node: NodeFacts::DEFAULT,
+        numbers: Numbers::DEFAULT,
+        switches: Switches::DEFAULT,
+    };
+}
+
+impl NodeFacts {
+    /// A node at no place of its own, with nothing stored.
+    pub const DEFAULT: NodeFacts = NodeFacts {
         position: Position { lat: 0, lon: 0 },
         placed: true,
         node_id: NodeId::NONE,
-        sleepy_listens: false,
         tx_power_dbm: 10,
+        stored: None,
+        own_reboot: false,
+        battery: None,
+        version: 0,
+    };
+}
+
+impl Numbers {
+    /// The design's values.
+    pub const DEFAULT: Numbers = Numbers {
         heartbeat_min: crate::tables::budget::HEARTBEAT_EVERY,
         heartbeat_max: HEARTBEAT_MAX,
         ack_timeout: crate::tables::ACK_TIMEOUT,
@@ -391,14 +431,17 @@ impl Config {
         move_dwell: Duration::from_secs(600),
         move_wait_max: Duration::from_secs(300),
         boot_listen: HEARTBEAT_MAX.mul(CHANNELS as u64),
-        stored: None,
-        own_reboot: false,
-        home_override: None,
         fixed_after: Duration::from_secs(4 * 3600),
         gps_after_power: Duration::from_secs(3600),
-        battery: None,
-        version: 0,
         wrong_hop_cap: WRONG_HOP_CAP,
+    };
+}
+
+impl Switches {
+    /// All off.
+    pub const DEFAULT: Switches = Switches {
+        sleepy_listens: false,
+        home_override: None,
     };
 }
 

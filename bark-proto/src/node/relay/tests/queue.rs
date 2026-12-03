@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::event::DropReason;
+use crate::node::{Numbers, Switches};
 use crate::tables::records::Record;
 use crate::tables::send_queue::{Message, State};
 
@@ -12,11 +13,17 @@ use crate::tables::send_queue::{Message, State};
 fn quiet_relay() -> (Relay, Instant) {
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -45,7 +52,7 @@ fn heard_at(r: &mut Relay, id: NodeId, at: Position, now: Instant) {
 
 /// `r`'s position moved by `lat` and `lon`.
 fn off(r: &Relay, lat: i32, lon: i32) -> Position {
-    let me = r.config.position;
+    let me = r.config.node.position;
     Position {
         lat: me.lat + lat,
         lon: me.lon + lon,
@@ -166,7 +173,7 @@ fn a_reoccupied_slot_ends_the_routes_kept_to_it() {
 #[test]
 fn a_message_that_ends_here_counts_nowhere() {
     let (mut r, now, b, c, _) = two_ways();
-    let here = r.config.position;
+    let here = r.config.node.position;
     queue(&mut r, now, here, 1, 2);
     assert_eq!(toward(&r, 0), None);
     assert_eq!((ahead(&r, b, now), ahead(&r, c, now)), (0, 0));
@@ -375,7 +382,7 @@ fn the_wait_for_room_counts_the_attempts_left() {
     use crate::tables::budget::{told_up, ACK_AIRTIME, REPLY_RESERVE};
     use crate::wire::MAX_PAYLOAD;
     let (mut r, mut now, _, _, far) = two_ways();
-    assert_eq!(r.config.hop_attempts, 3);
+    assert_eq!(r.config.numbers.hop_attempts, 3);
     for (i, tries) in [0, 1, 2].into_iter().enumerate() {
         queue_payload(&mut r, now, far, &[i as u8; MAX_PAYLOAD], 2);
         r.queue.get_mut(i).unwrap().tries = tries;

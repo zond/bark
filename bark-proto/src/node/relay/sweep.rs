@@ -177,7 +177,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// reading of another channel loses the packets whose preamble starts
     /// in a 0.8 ms window around it (spec "Busy estimate").
     pub(super) fn sweep_step(&self) -> Duration {
-        self.config.sweep_interval.div(CHANNELS as u64)
+        self.config.numbers.sweep_interval.div(CHANNELS as u64)
     }
 
     pub(super) fn start_sweep(&mut self, emit: &mut dyn FnMut(Action)) -> bool {
@@ -194,7 +194,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return;
         }
         // Once per round of the channels.
-        if self.stage == Stage::Running && self.config.home_override.is_none() && self.sweeping() {
+        if self.stage == Stage::Running
+            && self.config.switches.home_override.is_none()
+            && self.sweeping()
+        {
             self.move_rule(now);
         }
     }
@@ -225,7 +228,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     pub(super) fn move_rule(&mut self, now: Instant) {
         let excess = self.excess();
-        let (dwell, wait_max) = (self.config.move_dwell, self.config.move_wait_max);
+        let (dwell, wait_max) = (
+            self.config.numbers.move_dwell,
+            self.config.numbers.move_wait_max,
+        );
         self.radio.sweep.move_rule(
             excess,
             dwell,

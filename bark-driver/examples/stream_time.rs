@@ -11,6 +11,7 @@
 //! The 3-neighbour case is about what the boards on the bench run:
 //! `cargo run --release -p bark-driver --example stream_time`.
 
+use bark_proto::node::{NodeFacts, Numbers, Switches};
 use std::time::Instant as Wall;
 
 use bark_proto::radio::{time_on_air, Channel};
@@ -62,11 +63,19 @@ struct Call {
 fn run(neighbours: usize) -> (Vec<Call>, u64) {
     let home = ch(3);
     let config = Config {
-        position: Position::from_degrees(50.45, 30.52),
-        home_override: Some(home),
-        boot_listen: Duration::from_secs(1),
-        version: 6,
-        ..Config::default()
+        node: NodeFacts {
+            position: Position::from_degrees(50.45, 30.52),
+            version: 6,
+            ..NodeFacts::DEFAULT
+        },
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Some(home),
+            ..Switches::DEFAULT
+        },
     };
     let image = Image {
         version: 7,

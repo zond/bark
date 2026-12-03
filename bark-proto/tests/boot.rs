@@ -6,6 +6,7 @@
 
 mod common;
 
+use bark_proto::node::NodeFacts;
 use bark_proto::node::{burst_tail, ANSWER_WINDOW, BURST_CLEAR};
 use bark_proto::radio::{CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
@@ -22,7 +23,10 @@ fn pos(east: f64) -> Position {
 
 fn config(east: f64) -> Config {
     Config {
-        position: pos(east),
+        node: NodeFacts {
+            position: pos(east),
+            ..NodeFacts::DEFAULT
+        },
         ..Config::default()
     }
 }
@@ -83,7 +87,7 @@ fn delivered(h: &Harness<Relay>, i: usize, id: MsgId) -> bool {
 }
 
 fn send(h: &mut Harness<Relay>, from: usize, to: usize, text: &[u8]) -> MsgId {
-    let dst_pos = h.nodes[to].core.config().position;
+    let dst_pos = h.nodes[to].core.config().node.position;
     let dst_id = h.nodes[to].core.id();
     h.command(
         from,
@@ -116,7 +120,7 @@ fn a_relay_bursts_and_is_answered() {
     let burst: Vec<_> = beats.iter().take(CHANNELS as usize).collect();
     assert!(burst.iter().all(|x| x.4 && x.1 == RELAY), "{burst:?}");
     assert!(
-        burst[0].0 < planted + c.heartbeat_max,
+        burst[0].0 < planted + c.numbers.heartbeat_max,
         "its first heartbeat"
     );
     let channels: std::collections::HashSet<u8> = burst.iter().map(|b| b.2).collect();
@@ -166,7 +170,10 @@ fn a_relay_bursts_and_is_answered() {
 fn a_relay_s_reboot_of_its_own_begins_no_burst() {
     let (a, b) = (0, 1);
     let restarted = Config {
-        own_reboot: true,
+        node: NodeFacts {
+            own_reboot: true,
+            ..config(300.0).node
+        },
         ..config(300.0)
     };
     let mut h = Harness::powered(vec![node(0.0, true, 1), (Relay::new(restarted, 2), true)]);
@@ -216,7 +223,7 @@ fn a_booting_relay_takes_a_text_once_it_hears_a_relay() {
 /// the whole second, rounded up (spec "Sleepy nodes alone").
 fn alone_ends(since: Instant) -> Instant {
     let s = since.as_micros().div_ceil(1_000_000);
-    Instant::from_micros(s * 1_000_000) + Config::default().delivery_ttl
+    Instant::from_micros(s * 1_000_000) + Config::default().numbers.delivery_ttl
 }
 
 /// Run until node `i` turns anchorless; when it did.
@@ -316,7 +323,7 @@ fn a_node_newly_anchorless_forwards_for_others() {
 #[test]
 fn a_sleepy_node_alone_is_anchorless_after_its_first_rotation() {
     let mut h = Harness::powered(vec![node(0.0, false, 5)]);
-    let rotation = Config::default().boot_listen.mul(2);
+    let rotation = Config::default().numbers.boot_listen.mul(2);
     h.run_until(Instant::ZERO + rotation - secs(1), |_| false);
     assert!(!h.nodes[0].core.anchorless());
     let ran = burst_ran(&h, 0, Instant::ZERO);
@@ -392,7 +399,10 @@ fn a_sleepy_node_s_boot_takes_the_strongest_after_its_burst() {
 fn a_sleepy_node_beside_a_relay_in_its_first_rotation() {
     let (r, s) = (0, 1);
     let restarted = Config {
-        own_reboot: true,
+        node: NodeFacts {
+            own_reboot: true,
+            ..config(0.0).node
+        },
         ..config(0.0)
     };
     let mut h = Harness::powered(vec![
@@ -440,11 +450,11 @@ fn a_sleepy_node_beside_only_a_carried_relay_is_anchorless() {
     h.start_at(s, t0);
     let heard = |h: &Harness<Relay>| h.nodes[s].core.neighbours().count() == 1;
     assert!(
-        h.run_until(t0 + Config::default().boot_listen, heard),
+        h.run_until(t0 + Config::default().numbers.boot_listen, heard),
         "it hears it"
     );
     assert!(h.nodes[s].core.anchor().is_none() && h.nodes[s].core.booting());
-    let rotation = Config::default().boot_listen.mul(2);
+    let rotation = Config::default().numbers.boot_listen.mul(2);
     assert!(h.run_until(t0 + rotation + secs(5), |h| h.nodes[s].core.anchorless()));
     assert!(h.now >= t0 + rotation);
 }
@@ -458,14 +468,20 @@ fn a_sleepy_node_s_reboot_of_its_own_or_with_no_place_begins_no_burst() {
     for placed in [true, false] {
         let (r, s) = (0, 1);
         let sleepy = Config {
-            own_reboot: placed,
-            placed,
+            node: NodeFacts {
+                own_reboot: placed,
+                placed,
+                ..config(20.0).node
+            },
             ..config(20.0)
         };
         let mut h = Harness::powered(vec![node(0.0, true, 29), (Relay::new(sleepy, 30), false)]);
         h.link(r, s);
         h.start_at(s, at(400));
-        h.run_until(at(400) + Config::default().boot_listen.mul(2), |_| false);
+        h.run_until(
+            at(400) + Config::default().numbers.boot_listen.mul(2),
+            |_| false,
+        );
         if !placed {
             h.command(
                 s,
@@ -503,7 +519,10 @@ fn sleepy_burst_in(home: u8, noise: impl Fn(u8) -> i16) -> usize {
         still_hours: 0,
     };
     let sleepy = Config {
-        stored: Some(stored),
+        node: NodeFacts {
+            stored: Some(stored),
+            ..config(0.0).node
+        },
         ..config(0.0)
     };
     let mut h = Harness::powered(vec![(Relay::new(sleepy, 31), false)]);
@@ -542,7 +561,7 @@ fn a_relay_booting_in_noise_may_choose_the_channel_it_read_first() {
     h.noise.insert(0, DESK_DBM);
     h.start_at(0, at(10));
     let ran = |h: &Harness<Relay>| h.now > at(10) && !h.nodes[0].core.booting();
-    assert!(h.run_until(at(10) + Config::default().boot_listen.mul(2), ran));
+    assert!(h.run_until(at(10) + Config::default().numbers.boot_listen.mul(2), ran));
     let busy = h.nodes[0].core.busy();
     for c in bark_proto::Channel::all() {
         assert_eq!(busy.fraction(c), 0, "channel {}", c.index());
@@ -561,11 +580,14 @@ fn a_restarted_relay_comes_back_on_its_stored_home() {
     let stored = h.nodes[b].stored.expect("kept");
     let home = h.nodes[b].core.home();
     assert_eq!(stored.home, home);
-    assert_eq!(stored.place, h.nodes[b].core.config().position);
+    assert_eq!(stored.place, h.nodes[b].core.config().node.position);
     let core = Relay::new(
         Config {
-            node_id: h.nodes[b].core.id(),
-            stored: Some(stored),
+            node: NodeFacts {
+                node_id: h.nodes[b].core.id(),
+                stored: Some(stored),
+                ..config(300.0).node
+            },
             ..config(300.0)
         },
         70,
@@ -604,9 +626,12 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
             s,
             Relay::new(
                 Config {
-                    node_id: h.nodes[s].core.id(),
-                    stored: Some(stored),
-                    own_reboot: restarted,
+                    node: NodeFacts {
+                        node_id: h.nodes[s].core.id(),
+                        stored: Some(stored),
+                        own_reboot: restarted,
+                        ..config(50.0).node
+                    },
                     ..config(50.0)
                 },
                 90,
@@ -616,7 +641,7 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
         assert_eq!(h.nodes[s].core.anchor(), Some(anchor));
         assert!(!h.nodes[s].core.booting());
         let home = h.nodes[r].core.home().index();
-        let interval = Config::default().heartbeat_max;
+        let interval = Config::default().numbers.heartbeat_max;
         h.run_until(back + interval + secs(1), |_| false);
         let beats: Vec<_> = heartbeats_of(&h, s, back);
         let on_home: Vec<_> = beats.iter().filter(|b| b.2 == home).collect();
@@ -629,7 +654,10 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
         assert!(on_home[0].0 < back + Duration::from_millis(300));
         let pings = beats.iter().filter(|b| b.4).count();
         assert_eq!(pings, if restarted { 0 } else { CHANNELS as usize });
-        h.run_until(back + Config::default().boot_listen + secs(10), |_| false);
+        h.run_until(
+            back + Config::default().numbers.boot_listen + secs(10),
+            |_| false,
+        );
         assert_eq!(h.nodes[s].core.anchor(), Some(anchor));
     }
 }

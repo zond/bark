@@ -7,6 +7,7 @@
 mod common;
 
 use bark_proto::node::{burst_tail, heartbeat_interval, heartbeat_lag, ANSWER_WINDOW, BURST_CLEAR};
+use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::radio::{Channel, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::wire::{Packet, HEARTBEAT_LEN};
 use bark_proto::{
@@ -24,8 +25,14 @@ fn pos(east: f64) -> Position {
 
 fn config(east: f64, home: Option<u8>) -> Config {
     Config {
-        position: pos(east),
-        home_override: home.map(ch),
+        node: NodeFacts {
+            position: pos(east),
+            ..NodeFacts::DEFAULT
+        },
+        switches: Switches {
+            home_override: home.map(ch),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     }
 }
@@ -257,11 +264,14 @@ fn plugging_in_sends_no_burst() {
 /// as a relay's.
 #[test]
 fn the_button_bursts_in_the_first_rotation() {
-    let rotation = Config::default().boot_listen;
+    let rotation = Config::default().numbers.boot_listen;
     for after in [3, 30, 200] {
         let (a, b, s) = (0, 1, 2);
         let restarted = Config {
-            own_reboot: true,
+            node: NodeFacts {
+                own_reboot: true,
+                ..config(20.0, None).node
+            },
             ..config(20.0, None)
         };
         let mut h = Harness::powered(vec![
@@ -404,15 +414,21 @@ fn an_anchorless_node_turned_relay_bursts_with_the_ordinary_preamble() {
 #[test]
 fn an_answer_is_answered_by_no_one() {
     let short = Config {
-        boot_listen: secs(1),
-        heartbeat_min: secs(5),
+        numbers: Numbers {
+            boot_listen: secs(1),
+            heartbeat_min: secs(5),
+            ..config(0.0, Some(3)).numbers
+        },
         ..config(0.0, Some(3))
     };
     let mut h = Harness::new(vec![
         Relay::new(short, 91),
         Relay::new(
             Config {
-                position: pos(300.0),
+                node: NodeFacts {
+                    position: pos(300.0),
+                    ..short.node
+                },
                 ..short
             },
             92,
@@ -539,7 +555,7 @@ fn a_burst_holds_hand_overs_asks_and_sweeps() {
     h.command(s, AppCommand::Scan);
     let pinged = |h: &Harness<Relay>| !heartbeats(h, s, t0).is_empty();
     assert!(h.run_until(t0 + secs(1), pinged));
-    let dst_pos = h.nodes[a].core.config().position;
+    let dst_pos = h.nodes[a].core.config().node.position;
     let dst_id = h.nodes[a].core.id();
     h.command(
         s,
@@ -611,7 +627,7 @@ fn a_hand_over_under_way_goes_on_through_a_burst() {
         false
     }));
     let t0 = h.now;
-    let dst_pos = h.nodes[a].core.config().position;
+    let dst_pos = h.nodes[a].core.config().node.position;
     let dst_id = h.nodes[a].core.id();
     h.command(
         s,
@@ -707,8 +723,11 @@ fn the_app_begins_a_burst() {
     let mut lost = Harness::powered(vec![(
         Relay::new(
             Config {
-                placed: false,
-                own_reboot: true,
+                node: NodeFacts {
+                    placed: false,
+                    own_reboot: true,
+                    ..config(0.0, None).node
+                },
                 ..config(0.0, None)
             },
             62,
@@ -804,7 +823,7 @@ fn a_relay_forgets_a_neighbour_s_slots_at_its_burst() {
         })
     };
     // Its next regular heartbeat on this channel comes within a rotation.
-    let rotation = Config::default().boot_listen;
+    let rotation = Config::default().numbers.boot_listen;
     while !regular(&h) {
         assert!(h.now < t0 + rotation + secs(1));
         assert!(!entry(&h).slotted);
@@ -990,7 +1009,7 @@ fn the_first_rotation_moves_no_home_while_a_burst_runs() {
     h.run_until(at(1), |_| false);
     let home = h.nodes[b].core.home();
     h.jam(b, home);
-    let ends = Instant::ZERO + Config::default().boot_listen;
+    let ends = Instant::ZERO + Config::default().numbers.boot_listen;
     h.run_until(ends - Duration::from_millis(500), |_| false);
     assert_eq!(moved_at(&h, b, Instant::ZERO), None);
     let t0 = h.now;
@@ -1033,7 +1052,8 @@ fn a_move_waits_for_the_burst() {
         h
     };
     let c = Config::default();
-    let limit = |h: &Harness<Relay>| h.now + c.move_dwell + c.move_wait_max + secs(300);
+    let limit =
+        |h: &Harness<Relay>| h.now + c.numbers.move_dwell + c.numbers.move_wait_max + secs(300);
     // Unhindered, the relay moves at `t`.
     let mut first = setup();
     let t0 = first.now;
@@ -1117,8 +1137,11 @@ fn an_ask_is_answered_while_the_burst_goes() {
 fn the_button_on_a_node_with_no_place_begins_no_burst() {
     let (a, s) = (0, 1);
     let lost = Config {
-        placed: false,
-        own_reboot: true,
+        node: NodeFacts {
+            placed: false,
+            own_reboot: true,
+            ..config(20.0, None).node
+        },
         ..config(20.0, None)
     };
     let mut h = Harness::powered(vec![

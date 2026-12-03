@@ -123,38 +123,33 @@ impl ProtocolOverrides {
         let mut c = Config::default();
         let ms = Duration::from_millis;
         macro_rules! set {
-            ($f:ident) => {
+            ($g:ident.$f:ident) => {
                 if let Some(v) = self.$f {
-                    c.$f = v;
+                    c.$g.$f = v;
                 }
             };
-            ($f:ident, $src:ident, ms) => {
+            ($g:ident.$f:ident, $src:ident, ms) => {
                 if let Some(v) = self.$src {
-                    c.$f = ms(v);
-                }
-            };
-            ($f:ident, $src:ident, us) => {
-                if let Some(v) = self.$src {
-                    c.$f = Duration::from_micros(v);
+                    c.$g.$f = ms(v);
                 }
             };
         }
-        set!(tx_power_dbm);
-        set!(heartbeat_min, heartbeat_min_ms, ms);
-        set!(heartbeat_max, heartbeat_max_ms, ms);
-        set!(ack_timeout, ack_timeout_ms, ms);
-        set!(hop_attempts);
-        set!(delivery_ttl, delivery_ttl_ms, ms);
-        set!(sweep_interval, sweep_interval_ms, ms);
-        set!(retry_backoff, retry_backoff_ms, ms);
-        set!(move_dwell, move_dwell_ms, ms);
-        set!(move_wait_max, move_wait_max_ms, ms);
-        set!(boot_listen, boot_listen_ms, ms);
-        set!(sleepy_listens);
-        set!(fixed_after, fixed_after_ms, ms);
-        set!(gps_after_power, gps_after_power_ms, ms);
-        set!(wrong_hop_cap);
-        set!(own_reboot);
+        set!(node.tx_power_dbm);
+        set!(numbers.heartbeat_min, heartbeat_min_ms, ms);
+        set!(numbers.heartbeat_max, heartbeat_max_ms, ms);
+        set!(numbers.ack_timeout, ack_timeout_ms, ms);
+        set!(numbers.hop_attempts);
+        set!(numbers.delivery_ttl, delivery_ttl_ms, ms);
+        set!(numbers.sweep_interval, sweep_interval_ms, ms);
+        set!(numbers.retry_backoff, retry_backoff_ms, ms);
+        set!(numbers.move_dwell, move_dwell_ms, ms);
+        set!(numbers.move_wait_max, move_wait_max_ms, ms);
+        set!(numbers.boot_listen, boot_listen_ms, ms);
+        set!(switches.sleepy_listens);
+        set!(numbers.fixed_after, fixed_after_ms, ms);
+        set!(numbers.gps_after_power, gps_after_power_ms, ms);
+        set!(numbers.wrong_hop_cap);
+        set!(node.own_reboot);
         c
     }
 }
@@ -567,7 +562,7 @@ impl Default for Vehicles {
 }
 
 /// A node held on one home channel from its boot, for a scenario that
-/// needs two nodes on one channel (`Config::home_override`): it neither
+/// needs two nodes on one channel (`Switches::home_override`): it neither
 /// chooses nor moves its home, and a sleepy one does not follow its
 /// anchor's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1170,14 +1165,17 @@ mod tests {
             ..Default::default()
         };
         let c = o.config();
-        assert_eq!(c.ack_timeout, Duration::from_millis(250));
-        assert_eq!(c.tx_power_dbm, 7);
-        assert_eq!(c.wrong_hop_cap, 32);
+        assert_eq!(c.numbers.ack_timeout, Duration::from_millis(250));
+        assert_eq!(c.node.tx_power_dbm, 7);
+        assert_eq!(c.numbers.wrong_hop_cap, 32);
         assert_eq!(
-            Config::default().wrong_hop_cap,
+            Config::default().numbers.wrong_hop_cap,
             bark_proto::node::WRONG_HOP_CAP
         );
-        assert_eq!(c.heartbeat_min, Config::default().heartbeat_min);
+        assert_eq!(
+            c.numbers.heartbeat_min,
+            Config::default().numbers.heartbeat_min
+        );
     }
 
     #[test]

@@ -32,7 +32,7 @@ const CAUSES: [(u32, &str); 9] = [
 
 impl Cause {
     /// The boot is a reboot of the node's own, which begins no burst
-    /// (spec "Heartbeat"; `bark_proto::Config::own_reboot`): a soft
+    /// (spec "Heartbeat"; `bark_proto::NodeFacts::own_reboot`): a soft
     /// reset, which the firmware asks for to reboot into a new image or
     /// its bootloader, and after a panic or a fault, and which the board's
     /// bootloader makes after a UF2 copy and the loader after a swap that

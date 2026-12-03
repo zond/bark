@@ -53,7 +53,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             neighbours: self.neighbour_counts(now),
             gps_cn0,
             gps_age,
-            version: self.config.version,
+            version: self.config.node.version,
             gathering: self.spread.gathering_status(),
         }
     }

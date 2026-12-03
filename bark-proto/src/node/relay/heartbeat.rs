@@ -358,7 +358,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// relay's at its first heartbeat, at `first`; a reboot of the node's
     /// own begins none (spec "Heartbeat"). A relay's slots follow its burst.
     pub(super) fn boot_burst(&mut self, first: Instant, now: Instant) {
-        if self.config.own_reboot {
+        if self.config.node.own_reboot {
             return;
         }
         self.radio.beacon.ping.burst = Burst::Owed {
@@ -590,12 +590,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub(super) fn beat_interval(&mut self) -> Duration {
         if self.radio.beacon.quick > 0 {
             self.radio.beacon.quick -= 1;
-            return self
-                .rng
-                .duration(self.config.heartbeat_min, self.config.heartbeat_max);
+            return self.rng.duration(
+                self.config.numbers.heartbeat_min,
+                self.config.numbers.heartbeat_max,
+            );
         }
         let period = if self.anchored_sleepy() {
-            beat_period(self.config.delivery_ttl)
+            beat_period(self.config.numbers.delivery_ttl)
         } else {
             self.anchorless_period()
         };
@@ -844,7 +845,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 .radio
                 .budget()
                 .allowed_at(airtime, Duration::ZERO, now)
-                .unwrap_or(now + self.config.heartbeat_max);
+                .unwrap_or(now + self.config.numbers.heartbeat_max);
             self.radio.beacon.ready_at = until;
             emit(Action::Trace(Trace::HeartbeatDeferred { until }));
             return false;
@@ -1059,7 +1060,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .map(|n| n.rssi);
         let heard = self.neighbours.heard(&hb, position, rssi, &self.plane, now);
         if let Some(a) = average {
-            let rotation = self.config.boot_listen;
+            let rotation = self.config.numbers.boot_listen;
             self.surprise(rssi as f32 - a, rotation, now, emit);
         }
         // When it started: a heartbeat's slot is its start, give or take

@@ -268,7 +268,7 @@ mod tests {
         }
         // At the mean anchorless interval, three quarters of the period:
         // the least there is 181 ms, and this cycle costs 4 % more.
-        let ttl = crate::node::Config::default().delivery_ttl;
+        let ttl = crate::node::Config::default().numbers.delivery_ttl;
         let p = anchorless_beat_period(ttl).as_micros() as f64 * 0.75;
         let cost = |c: f64| RX_CURRENT_UA as f64 * on / c + TX_CURRENT_UA as f64 * c / p;
         let least = (RX_CURRENT_UA as f64 * on * p / TX_CURRENT_UA as f64).sqrt();

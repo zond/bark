@@ -12,6 +12,7 @@
 //! D83, D133). Its seed comes from the chip's random number generator
 //! (`docs/core-interface.md`, "What the driver must simulate or implement").
 
+use bark_proto::node::NodeFacts;
 use core::mem::MaybeUninit;
 
 use bark_driver::{App, Driver, Outgoing, Ready, Request};
@@ -561,7 +562,7 @@ fn neighbours_page(
             .clamp(i8::MIN.into(), i8::MAX.into()) as i8,
         next,
         own: match core.placed() {
-            true => core.config().position,
+            true => core.config().node.position,
             false => Position::default(),
         },
     };
@@ -671,27 +672,28 @@ pub fn config(stored: Option<Stored>, reset: bark_fw_logic::reset::Cause) -> Con
     }
     let stored = bark_fw_logic::store::as_built(stored, built, crate::power::ON_BATTERY);
     Config {
-        position,
-        placed: built.is_some(),
-        node_id: crate::node_id(),
-        tx_power_dbm: MAX_TX_DBM,
-        stored,
-        own_reboot,
-        // The board reads its battery (`battery.rs`). On the bench's USB,
-        // built to report battery (`power.rs`), the readings are the
-        // charger's, so no levels apply to them; it boots sleepy by its
-        // record (`as_built`) and stays so. A discharge bench build's
-        // levels no reading reaches, so that it relays until the cell is
-        // flat (roadmap D190).
-        battery: match (crate::power::ON_BATTERY, crate::discharge::BENCH) {
-            (_, true) => Some(BatteryLevels {
-                low_mv: 0,
-                high_mv: 0,
-            }),
-            (true, false) => None,
-            (false, false) => Some(BatteryLevels::DESIGN),
+        node: NodeFacts {
+            position,
+            placed: built.is_some(),
+            node_id: crate::node_id(),
+            tx_power_dbm: MAX_TX_DBM,
+            stored,
+            own_reboot, // The board reads its battery (`battery.rs`). On the bench's USB,
+            // built to report battery (`power.rs`), the readings are the
+            // charger's, so no levels apply to them; it boots sleepy by its
+            // record (`as_built`) and stays so. A discharge bench build's
+            // levels no reading reaches, so that it relays until the cell is
+            // flat (roadmap D190).
+            battery: match (crate::power::ON_BATTERY, crate::discharge::BENCH) {
+                (_, true) => Some(BatteryLevels {
+                    low_mv: 0,
+                    high_mv: 0,
+                }),
+                (true, false) => None,
+                (false, false) => Some(BatteryLevels::DESIGN),
+            },
+            version: crate::update::BARK_IMAGE_VERSION,
         },
-        version: crate::update::BARK_IMAGE_VERSION,
         ..Config::default()
     }
 }
@@ -752,7 +754,7 @@ pub async fn run<'a>(
     config: &Config,
     clock: &'a Clock,
 ) -> ! {
-    let dbm = config.tx_power_dbm.clamp(MIN_TX_DBM, MAX_TX_DBM);
+    let dbm = config.node.tx_power_dbm.clamp(MIN_TX_DBM, MAX_TX_DBM);
     let app = LinkApp {
         battery,
         clock,
@@ -798,8 +800,8 @@ pub async fn run<'a>(
 fn log_start(config: &Config, dbm: i8) {
     log::info!(
         "node id={:02x?} at {} power_dbm={} usb={}",
-        config.node_id.0,
-        config.position,
+        config.node.node_id.0,
+        config.node.position,
         dbm,
         crate::power::reported()
     );

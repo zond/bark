@@ -36,13 +36,13 @@ pub struct HeardParams {
 impl HeardParams {
     /// From the protocol configuration.
     pub const fn from_config(config: &Config) -> HeardParams {
-        let attempt = attempt_span(config.ack_timeout).as_micros();
-        let span = attempt * config.hop_attempts as u64
-            + retry_waits(config.retry_backoff, config.hop_attempts).as_micros();
+        let attempt = attempt_span(config.numbers.ack_timeout).as_micros();
+        let span = attempt * config.numbers.hop_attempts as u64
+            + retry_waits(config.numbers.retry_backoff, config.numbers.hop_attempts).as_micros();
         let under_way = time_on_air(MAX_FRAME as u8, MIN_PREAMBLE_SYMBOLS).as_micros()
-            + config.ack_timeout.as_micros();
+            + config.numbers.ack_timeout.as_micros();
         HeardParams {
-            keep: beat_period(config.delivery_ttl).mul(2),
+            keep: beat_period(config.numbers.delivery_ttl).mul(2),
             awake: Duration::from_micros(under_way + span),
             linger: Duration::from_micros(span),
         }
@@ -250,7 +250,7 @@ mod tests {
     fn params_follow_the_design() {
         let p = HeardParams::from_config(&Config::default());
         assert_eq!(
-            beat_period(Config::default().delivery_ttl),
+            beat_period(Config::default().numbers.delivery_ttl),
             Duration::from_secs(300)
         );
         assert_eq!(p.keep, Duration::from_secs(600));

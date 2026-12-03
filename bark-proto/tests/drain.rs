@@ -6,6 +6,7 @@
 
 mod common;
 
+use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::tables::delivery::DELIVERY_QUEUE;
 use bark_proto::tables::neighbours::NeighbourParams;
 use bark_proto::{
@@ -28,8 +29,14 @@ fn pos(east: f64, north: f64) -> Position {
 fn relay(east: f64, north: f64, seed: u64) -> Relay {
     Relay::new(
         Config {
-            position: pos(east, north),
-            boot_listen: secs(5),
+            node: NodeFacts {
+                position: pos(east, north),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                boot_listen: secs(5),
+                ..Numbers::DEFAULT
+            },
             ..Config::default()
         },
         seed,
@@ -37,7 +44,7 @@ fn relay(east: f64, north: f64, seed: u64) -> Relay {
 }
 
 fn knows(h: &Harness<Relay>, a: usize, b: usize) -> bool {
-    let target = h.nodes[b].core.config().position;
+    let target = h.nodes[b].core.config().node.position;
     h.nodes[a].core.neighbours().any(|n| n.position == target)
 }
 
@@ -76,7 +83,7 @@ fn load(
     close: Option<Instant>,
     until: Instant,
 ) -> (Vec<MsgId>, Option<Instant>) {
-    let (dst_pos, dst_id) = (h.nodes[d].core.config().position, h.nodes[d].core.id());
+    let (dst_pos, dst_id) = (h.nodes[d].core.config().node.position, h.nodes[d].core.id());
     let mut sent = Vec::new();
     let mut closed = None;
     while h.now < until {
@@ -129,7 +136,7 @@ fn a_draining_relay_under_load_takes_nothing_and_empties_within_the_bound() {
         ],
         &[(0, m), (1, m), (2, m), (3, m), (m, d)],
     );
-    let ttl = Config::default().delivery_ttl;
+    let ttl = Config::default().numbers.delivery_ttl;
     let mut k = 0;
     let latest = h.now + secs(300);
     let (sent, closed) = load(&mut h, (&sources, m, d), &mut k, Some(latest), latest + ttl);
@@ -192,7 +199,7 @@ fn a_message_held_past_the_bound_is_put_back_after_the_reboot() {
     let (s, m) = (0, 1);
     let mut h = build(vec![relay(0.0, 0.0, 1), relay(300.0, 0.0, 2)], &[(s, m)]);
     let dark = NodeId([9; 6]);
-    let dst_pos = h.nodes[m].core.config().position;
+    let dst_pos = h.nodes[m].core.config().node.position;
     let payload = b"for a node that sleeps";
     h.command(
         s,
@@ -212,7 +219,7 @@ fn a_message_held_past_the_bound_is_put_back_after_the_reboot() {
     let since = h.now;
     h.command(m, AppCommand::Drain(true));
     let close = h.now;
-    let ttl = Config::default().delivery_ttl;
+    let ttl = Config::default().numbers.delivery_ttl;
     // The bound counts from the whole second at or after the close.
     h.run_until(close + ttl - secs(1), |_| false);
     assert!(!h.nodes[m].core.drained(h.now), "drained before the bound");
@@ -255,7 +262,7 @@ fn a_neighbour_hears_a_draining_relay_leaving() {
     // Within a worst-case rotation its heartbeat reaches every channel,
     // and within two the neighbour's channel while it is not sending its
     // own.
-    let rotations = Config::default().boot_listen.mul(2);
+    let rotations = Config::default().numbers.boot_listen.mul(2);
     assert!(h.run_until(h.now + rotations, leaving), "not heard leaving");
     h.command(m, AppCommand::Drain(false));
     assert!(
@@ -304,7 +311,7 @@ fn for_a_draining_node(dark: bool) -> (Harness<Relay>, MsgId, [usize; 4]) {
     );
     let lid = h.nodes[l].core.id();
     h.command(l, AppCommand::Drain(true));
-    let rotation = Config::default().boot_listen;
+    let rotation = Config::default().numbers.boot_listen;
     let leaving = |h: &Harness<Relay>| {
         [n, m].iter().all(|&i| {
             h.nodes[i]
@@ -314,7 +321,7 @@ fn for_a_draining_node(dark: bool) -> (Harness<Relay>, MsgId, [usize; 4]) {
         })
     };
     assert!(h.run_until(h.now + rotation, leaving), "not heard leaving");
-    let dst_pos = h.nodes[l].core.config().position;
+    let dst_pos = h.nodes[l].core.config().node.position;
     let dst_id = if dark { NodeId([9; 6]) } else { lid };
     let payload = b"for a node that is leaving";
     h.command(
@@ -344,7 +351,7 @@ fn a_message_for_a_draining_node_waits_at_its_neighbour_until_it_is_back() {
         let (mut h, id, [_, n, m, l]) = for_a_draining_node(dark);
         let lid = h.nodes[l].core.id();
         // The drain's whole bound, then the swap off the air.
-        let ttl = Config::default().delivery_ttl;
+        let ttl = Config::default().numbers.delivery_ttl;
         h.run_until(h.now + ttl, |_| false);
         assert!(!h.nodes[m].core.knows(id), "passed round to M");
         assert!(h.nodes[n].core.holding().any(|x| x == id));
@@ -359,7 +366,7 @@ fn a_message_for_a_draining_node_waits_at_its_neighbour_until_it_is_back() {
                 delivered(h, l).contains(&id)
             }
         };
-        let rotation = Config::default().boot_listen;
+        let rotation = Config::default().numbers.boot_listen;
         assert!(
             h.run_until(h.now + rotation + secs(60), arrived),
             "not delivered after the swap, dark {dark}"
@@ -409,11 +416,11 @@ fn a_message_waits_no_longer_once_its_node_expires() {
 #[test]
 fn a_message_that_waits_past_the_ttl_goes_as_a_stale_one() {
     let (mut h, id, [s, n, m, _]) = for_a_draining_node(false);
-    let ttl = Config::default().delivery_ttl;
+    let ttl = Config::default().numbers.delivery_ttl;
     h.run_until(h.now + ttl + secs(1), |_| false);
     assert!(h.nodes[n].core.holding().any(|x| x == id), "gone early");
     // Messages for nodes N holds mail for fill its delivery queue.
-    let dst_pos = h.nodes[n].core.config().position;
+    let dst_pos = h.nodes[n].core.config().node.position;
     let expired = |h: &Harness<Relay>| {
         h.nodes[n].traces.iter().any(|(_, t)| {
             *t == Trace::Dropped {
@@ -464,12 +471,12 @@ fn two_neighbours_draining_in_turn_do_not_hold_each_other_up() {
         ],
         &[(n, l), (l, b)],
     );
-    let rotation = Config::default().boot_listen;
-    let ttl = Config::default().delivery_ttl;
+    let rotation = Config::default().numbers.boot_listen;
+    let ttl = Config::default().numbers.delivery_ttl;
     let nid = h.nodes[n].core.id();
     h.command(n, AppCommand::Drain(true));
     h.run_until(h.now + rotation, |_| false);
-    let (dst_pos, payload) = (h.nodes[n].core.config().position, b"to N");
+    let (dst_pos, payload) = (h.nodes[n].core.config().node.position, b"to N");
     h.command(
         b,
         AppCommand::Send {

@@ -6,6 +6,7 @@
 
 mod common;
 
+use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::radio::Channel;
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::store::Role;
@@ -27,8 +28,14 @@ const STILL: u64 = 600;
 /// A node at `east`, and whether it is on external power at boot.
 fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
     let config = Config {
-        position: pos(east),
-        fixed_after: secs(STILL),
+        node: NodeFacts {
+            position: pos(east),
+            ..NodeFacts::DEFAULT
+        },
+        numbers: Numbers {
+            fixed_after: secs(STILL),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     (Relay::new(config, seed), external)
@@ -51,9 +58,15 @@ fn carried_node(east: f64, seed: u64) -> (Relay, bool) {
         still_hours: 0,
     };
     let config = Config {
-        position: pos(east),
-        fixed_after: secs(STILL),
-        stored: Some(stored),
+        node: NodeFacts {
+            position: pos(east),
+            stored: Some(stored),
+            ..NodeFacts::DEFAULT
+        },
+        numbers: Numbers {
+            fixed_after: secs(STILL),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     (Relay::new(config, seed), false)
@@ -225,7 +238,7 @@ fn a_sleepy_node_with_an_anchor_takes_no_fix() {
     assert_eq!(traced(&h, s, Trace::FarFix), 0);
     assert_eq!(traced(&h, s, Trace::Changed), 0);
     assert_eq!(traced(&h, s, Trace::AnchorCheck), 0);
-    assert_eq!(h.nodes[s].core.config().position, pos(20.0));
+    assert_eq!(h.nodes[s].core.config().node.position, pos(20.0));
     assert_eq!(h.nodes[s].core.address(), pos(0.0));
     let beats = heartbeats(&h, s, before);
     assert!(!beats.is_empty() && beats.iter().all(|b| b.0 == SLEEPY));
@@ -260,7 +273,7 @@ fn an_anchorless_node_measures_its_fixes_and_keeps_the_flag_at_an_anchor() {
     // Still anchorless, a fix within the carried radius of its place
     // leaves it there.
     fix(&mut h, l, stop + 40.0);
-    assert_eq!(h.nodes[l].core.config().position, pos(stop + 10.0));
+    assert_eq!(h.nodes[l].core.config().node.position, pos(stop + 10.0));
     // Carried again as R comes in reach, it anchors carried, and stays so
     // however long its fixes stand, since it takes none.
     let stop = walk_until_carried(&mut h, l, stop + 40.0);
@@ -270,7 +283,7 @@ fn an_anchorless_node_measures_its_fixes_and_keeps_the_flag_at_an_anchor() {
     assert_eq!(h.nodes[l].core.anchor().map(|a| a.id), Some(rid));
     stand(&mut h, l, stop, STILL + 120);
     assert!(h.nodes[l].core.carried());
-    assert_eq!(h.nodes[l].core.config().position, pos(stop));
+    assert_eq!(h.nodes[l].core.config().node.position, pos(stop));
     assert_eq!(h.nodes[l].core.address(), pos(0.0));
     assert_eq!(last_type(&h, l), SLEEPY | CARRIED);
 }
@@ -316,7 +329,7 @@ fn a_carried_sleepy_node_plugged_in_is_a_carried_relay() {
         "C hears T"
     );
     // A text to C's position for T is searched on, not queued at C.
-    let dst = h.nodes[c].core.config().position;
+    let dst = h.nodes[c].core.config().node.position;
     let text = b"for T at the walker";
     h.command(
         o,
@@ -338,10 +351,10 @@ fn a_carried_sleepy_node_plugged_in_is_a_carried_relay() {
     // Still on its charger: fixed after STILL, where it stands then.
     stand(&mut h, c, stop + 5.0, STILL + 60);
     assert!(!h.nodes[c].core.carried());
-    assert_eq!(h.nodes[c].core.config().position, pos(stop + 5.0));
+    assert_eq!(h.nodes[c].core.config().node.position, pos(stop + 5.0));
     h.run_for(secs(30));
     assert_eq!(last_type(&h, c), RELAY);
-    let dst = h.nodes[c].core.config().position;
+    let dst = h.nodes[c].core.config().node.position;
     let text = b"for T at a relay that stays";
     h.command(
         o,
@@ -378,13 +391,13 @@ fn a_still_sleepy_node_plugged_in_keeps_its_place() {
     let here = 100.0;
     h.run_for(secs(10));
     fix(&mut h, s, here);
-    assert_eq!(h.nodes[s].core.config().position, pos(20.0));
+    assert_eq!(h.nodes[s].core.config().node.position, pos(20.0));
     for k in 1..=10 {
         h.run_for(secs(10));
         fix(&mut h, s, here + 40.0 * (k % 2) as f64);
     }
     assert!(!h.nodes[s].core.carried());
-    assert_eq!(h.nodes[s].core.config().position, pos(20.0));
+    assert_eq!(h.nodes[s].core.config().node.position, pos(20.0));
     assert_eq!(traced(&h, s, Trace::FarFix), 0);
     assert_eq!(last_type(&h, s), RELAY);
 }
@@ -405,7 +418,7 @@ fn a_sleepy_node_plugged_in_takes_its_first_fix_as_its_place() {
         h.run_for(secs(wait));
         fix(&mut h, s, 300.0);
         let first = if carried { 20.0 } else { 300.0 };
-        assert_eq!(h.nodes[s].core.config().position, pos(first));
+        assert_eq!(h.nodes[s].core.config().node.position, pos(first));
         for _ in 0..10 {
             h.run_for(secs(10));
             fix(&mut h, s, 300.0);
@@ -442,7 +455,7 @@ fn a_map_point_fixes_any_node() {
             },
         );
         assert!(!h.nodes[n].core.carried(), "external: {external}");
-        assert_eq!(h.nodes[n].core.config().position, pos(700.0));
+        assert_eq!(h.nodes[n].core.config().node.position, pos(700.0));
         h.run_for(secs(5));
         assert_eq!(traced(&h, n, Trace::Changed), changes + 1);
         let want = if external { RELAY } else { SLEEPY };
@@ -463,14 +476,14 @@ fn a_map_point_fixes_any_node() {
         // No fix replaces a map point: only the application
         // clears it, and the next accepted fix is the place.
         fix(&mut h, n, 900.0);
-        assert_eq!(h.nodes[n].core.config().position, pos(700.0));
+        assert_eq!(h.nodes[n].core.config().node.position, pos(700.0));
         h.command(n, AppCommand::ClearMapPoint);
         let since = h.now;
         h.run_until(at(5000), |h| last_heartbeat_since(h, n, since).is_some());
         let after = last_heartbeat_since(&h, n, since).expect("a heartbeat");
         assert!(!after.map_point, "external: {external}");
         fix(&mut h, n, 900.0);
-        assert_eq!(h.nodes[n].core.config().position, pos(900.0));
+        assert_eq!(h.nodes[n].core.config().node.position, pos(900.0));
         assert!(!h.nodes[n].core.carried(), "external: {external}");
     }
 }

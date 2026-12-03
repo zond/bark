@@ -4,6 +4,7 @@
 
 mod common;
 
+use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::update::{sweep_pieces, Image, FASTEST, GAP, PACE, SERVED_CHANNELS};
 use bark_proto::wire::{Packet, Update};
 use bark_proto::{AppCommand, Config, Instant, Position, Relay};
@@ -20,7 +21,10 @@ fn pos(east: f64) -> Position {
 fn relay(east: f64, seed: u64) -> Relay {
     Relay::new(
         Config {
-            position: pos(east),
+            node: NodeFacts {
+                position: pos(east),
+                ..NodeFacts::DEFAULT
+            },
             ..Config::default()
         },
         seed,
@@ -31,8 +35,14 @@ fn relay(east: f64, seed: u64) -> Relay {
 fn relay_on(east: f64, seed: u64, home: u8) -> Relay {
     Relay::new(
         Config {
-            position: pos(east),
-            home_override: bark_proto::Channel::new(home),
+            node: NodeFacts {
+                position: pos(east),
+                ..NodeFacts::DEFAULT
+            },
+            switches: Switches {
+                home_override: bark_proto::Channel::new(home),
+                ..Switches::DEFAULT
+            },
             ..Config::default()
         },
         seed,
@@ -367,19 +377,31 @@ fn a_block_that_fails_its_hash_is_gathered_again_and_not_served() {
 /// listens for that frame (spec "Updates over the mesh").
 #[test]
 fn a_sleepy_node_gathers_after_its_anchor_s_slot_heartbeats() {
-    let boot = Config::default().boot_listen;
+    let boot = Config::default().numbers.boot_listen;
     let anchor = Relay::new(
         Config {
-            position: pos(0.0),
-            boot_listen: secs(5),
+            node: NodeFacts {
+                position: pos(0.0),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                boot_listen: secs(5),
+                ..Numbers::DEFAULT
+            },
             ..Config::default()
         },
         21,
     );
     let sleepy = Relay::new(
         Config {
-            position: pos(50.0),
-            boot_listen: boot,
+            node: NodeFacts {
+                position: pos(50.0),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                boot_listen: boot,
+                ..Numbers::DEFAULT
+            },
             ..Config::default()
         },
         22,
@@ -452,17 +474,28 @@ fn only_its_anchor_streams_to_a_sleepy_node() {
     let holder = |east, seed| {
         Relay::new(
             Config {
-                position: pos(east),
-                boot_listen: secs(5),
-                home_override: bark_proto::Channel::new(4),
-                ..Config::default()
+                node: NodeFacts {
+                    position: pos(east),
+                    ..NodeFacts::DEFAULT
+                },
+                numbers: Numbers {
+                    boot_listen: secs(5),
+                    ..Numbers::DEFAULT
+                },
+                switches: Switches {
+                    home_override: bark_proto::Channel::new(4),
+                    ..Switches::DEFAULT
+                },
             },
             seed,
         )
     };
     let sleepy = Relay::new(
         Config {
-            position: pos(50.0),
+            node: NodeFacts {
+                position: pos(50.0),
+                ..NodeFacts::DEFAULT
+            },
             ..Config::default()
         },
         23,
@@ -564,9 +597,15 @@ fn a_quota_short_by_lost_pieces_is_made_up() {
 fn relay_running(east: f64, seed: u64, home: u8, version: u32) -> Relay {
     Relay::new(
         Config {
-            position: pos(east),
-            home_override: bark_proto::Channel::new(home),
-            version,
+            node: NodeFacts {
+                position: pos(east),
+                version,
+                ..NodeFacts::DEFAULT
+            },
+            switches: Switches {
+                home_override: bark_proto::Channel::new(home),
+                ..Switches::DEFAULT
+            },
             ..Config::default()
         },
         seed,
@@ -588,7 +627,7 @@ fn sectioned(h: &Harness<Relay>, i: usize) -> Vec<(Instant, bark_proto::Channel)
 /// the most a heartbeat waits behind its slot (spec "Heartbeat").
 fn longest_rotation() -> bark_proto::Duration {
     let c = Config::default();
-    c.heartbeat_max.mul(13) + bark_proto::node::heartbeat_lag(&c)
+    c.numbers.heartbeat_max.mul(13) + bark_proto::node::heartbeat_lag(&c)
 }
 
 /// Boot is a change: a node that knows the version it runs and holds no
@@ -1006,15 +1045,24 @@ fn the_unproven_bound_is_two_sweeps_a_rotation_and_a_lease() {
 fn a_burst_begins_no_run_of_pieces() {
     let anchor = Relay::new(
         Config {
-            position: pos(0.0),
-            boot_listen: secs(5),
+            node: NodeFacts {
+                position: pos(0.0),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                boot_listen: secs(5),
+                ..Numbers::DEFAULT
+            },
             ..Config::default()
         },
         21,
     );
     let sleepy = Relay::new(
         Config {
-            position: pos(50.0),
+            node: NodeFacts {
+                position: pos(50.0),
+                ..NodeFacts::DEFAULT
+            },
             ..Config::default()
         },
         22,

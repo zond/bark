@@ -5,7 +5,7 @@
 //! The radio may receive duty-cycled (`docs/core-interface.md`, "Radio",
 //! rule 10) whenever the node has nothing under way and is neither in a
 //! window, nor in its burst, nor listening to watch, choose or check its
-//! anchor, until it next needs the radio. With [`Config::sleepy_listens`],
+//! anchor, until it next needs the radio. With [`Switches::sleepy_listens`],
 //! a research switch, it never does.
 
 use super::{Anchor, Mode, Node, Stage};
@@ -79,7 +79,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// How often a sleepy node without an anchor beats, at most (spec
     /// "Sleepy nodes alone").
     pub(super) fn anchorless_period(&self) -> Duration {
-        anchorless_beat_period(self.config.delivery_ttl)
+        anchorless_beat_period(self.config.numbers.delivery_ttl)
     }
 
     /// Whether the radio may receive duty-cycled at `now`. Only a node with
@@ -90,7 +90,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return false;
         };
         let window = s.anchor.is_some() && now < s.awake_until;
-        !self.config.sleepy_listens
+        !self.config.switches.sleepy_listens
             && self.stage == Stage::Running
             && !window
             && !self.burst_runs(now)
@@ -209,7 +209,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// The anchor a sleepy node watches for, if it watches: not while it
     /// checks its anchor, which it does awake.
     fn watched(&self) -> Option<Anchor> {
-        let keeps = !self.config.sleepy_listens && !self.checking();
+        let keeps = !self.config.switches.sleepy_listens && !self.checking();
         self.anchor().filter(|_| keeps)
     }
 
@@ -453,7 +453,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             match to {
                 Some(to) => self.take_anchor(&to, now, emit),
-                None if self.config.sleepy_listens => self.leave_anchor(now),
+                None if self.config.switches.sleepy_listens => self.leave_anchor(now),
                 None => self.check_anchor(now, emit),
             }
             return to.is_some();
@@ -471,22 +471,25 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 id: a.id,
                 position: a.position,
             }));
-            if a.home != self.home && self.config.home_override.is_none() {
+            if a.home != self.home && self.config.switches.home_override.is_none() {
                 let from = self.home;
                 self.retune(a.home, now, emit);
                 self.rewatch(from, now);
                 // Its holder learns the new channel only from a beat there,
                 // and every node of the anchor follows on the same
                 // heartbeat: spread the beats (spec "Beats").
-                let soon = now + self.rng.duration(Duration::ZERO, self.config.heartbeat_max);
+                let soon = now
+                    + self
+                        .rng
+                        .duration(Duration::ZERO, self.config.numbers.heartbeat_max);
                 self.radio.beacon.beat_by(soon);
             }
         }
         let Some(to) = to else {
             return false;
         };
-        let choosing = now + self.config.boot_listen;
-        let chooses = first && !self.config.sleepy_listens;
+        let choosing = now + self.config.numbers.boot_listen;
+        let chooses = first && !self.config.switches.sleepy_listens;
         if let Some(s) = self.sleep_mut().filter(|_| chooses) {
             s.choosing = Some(choosing);
         }
@@ -505,7 +508,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             id: to.id,
             position: to.position,
         }));
-        if self.config.home_override.is_none() {
+        if self.config.switches.home_override.is_none() {
             self.retune(to.home, now, emit);
         }
         if self.sleep().is_some_and(|s| s.sniff_until.is_some()) {
@@ -524,7 +527,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if let Some(f) = self.follow_mut() {
             *f = Follow::Watch(None);
         }
-        let keep = self.anchored_sleepy() && !self.config.sleepy_listens;
+        let keep = self.anchored_sleepy() && !self.config.switches.sleepy_listens;
         self.neighbours
             .pin(self.anchor().filter(|_| keep).map(|a| a.id));
     }
@@ -558,10 +561,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Listen a worst-case rotation to check the anchor
     /// (spec "Relay choice").
     pub(super) fn check_anchor(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        if self.config.sleepy_listens || self.checking() {
+        if self.config.switches.sleepy_listens || self.checking() {
             return;
         }
-        let ends = now + self.config.boot_listen;
+        let ends = now + self.config.numbers.boot_listen;
         let Some(f) = self.follow_mut() else {
             return;
         };
