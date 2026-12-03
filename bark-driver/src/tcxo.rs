@@ -47,6 +47,13 @@ pub const CONFIRM: u8 = 4;
 /// was a cold start.
 pub const STILL_RUNNING: Duration = Duration::from_millis(1);
 
+/// How long a restart's probe keeps the oscillator off before its start:
+/// nearly the longest a restart comes after, as the oscillator runs down
+/// while it is off and the delay found must serve every restart. A probe
+/// at the gap a CAD's return happens to take, 455 us, passed a delay that
+/// a restart 546 us after stopping then failed (bench, 2026-12-02).
+pub const RESTART_WAIT: Duration = Duration::from_micros(900);
+
 /// How long a cold probe keeps the oscillator off before its start: twice
 /// [`STILL_RUNNING`], so that every such probe is a cold start.
 pub const COLD_WAIT: Duration = Duration::from_millis(2);
