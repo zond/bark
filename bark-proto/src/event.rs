@@ -225,8 +225,8 @@ pub enum UpdateStore {
     Rejected(u32),
 }
 
-/// Why a node dropped a message, or refused one (spec "Forwarding"), for
-/// logs and metrics through [`Trace`]; the network sends no failure notices.
+/// Why a node ended a message it held (spec "Forwarding"), for logs and
+/// metrics through [`Trace::Dropped`]; the network sends no failure notices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DropReason {
     /// A message with no application to go back to, handed on when its
@@ -239,19 +239,11 @@ pub enum DropReason {
     /// Sending it on would need a wrong-hop count above the cap
     /// ([`crate::Numbers::wrong_hop_cap`], spec "Hop count").
     WrongHopCap,
-    /// No place for its record (spec "Message records"). Refused; the table
+    /// No place for its record (spec "Message records"); the table
     /// outnumbers the send queue's places, so this does not happen.
     NoRecord,
     /// The send queue had no place (spec "Send queue").
     SendQueueFull,
-    /// The duty-cycle bucket could not fit it (spec "Duty cycle cap").
-    Budget,
-    /// Every neighbour that could take it is banned
-    /// (spec "Receiving DATA"). Refused.
-    Banned,
-    /// The queue for its next hop would make it wait too long (spec
-    /// "Receiving DATA", "Send queue"). Refused.
-    SameHop,
     /// The hand-over back to the parent failed (spec "Return to parent").
     ReturnFailed,
     /// The parent answered the return seen (spec "Return to parent").
@@ -283,11 +275,37 @@ pub enum DropReason {
     /// The application's message, given back to it
     /// ([`AppEvent::GivenBack`], which says why).
     GivenBack,
+    /// An ACK took it, and when the ACK had left, the place there had been
+    /// for it was gone, for what the refusal names (spec "The ACK"). Its
+    /// sender is done with it, so it ends here.
+    NoPlaceLeft(Refused),
+}
+
+/// Why a node refused a DATA packet (spec "Receiving DATA"), for logs and
+/// metrics through [`Trace::Refused`]. Not an end: its sender still holds
+/// the message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Refused {
+    /// No place for its record (spec "Message records"); the table
+    /// outnumbers the send queue's places, so this does not happen.
+    NoRecord,
+    /// The send queue had no place (spec "Send queue").
+    SendQueueFull,
+    /// The duty-cycle bucket could not fit it, or the ACK that would take
+    /// it (spec "Duty cycle cap").
+    Budget,
+    /// Every neighbour that could take it is banned
+    /// (spec "Receiving DATA").
+    Banned,
+    /// The queue for its next hop would make it wait too long (spec
+    /// "Receiving DATA", "Send queue").
+    SameHop,
+    /// The delivery queue had no room for it (spec "Delivery queue").
+    DeliveryFull,
     /// The node drains for a reboot into a new image (spec "Send queue").
-    /// Refused.
     Draining,
     /// Received, and the ACK that takes it could not go out
-    /// (spec "The ACK"). Refused.
+    /// (spec "The ACK").
     Unanswered,
 }
 
@@ -513,7 +531,7 @@ pub enum Trace {
         /// The message.
         msg_id: MsgId,
         /// Why.
-        reason: DropReason,
+        reason: Refused,
     },
     /// The receiver of a hand-over refused it (spec "Bans").
     TurnedAway {

@@ -3,7 +3,7 @@
 
 extern crate std;
 use super::*;
-use crate::event::{Frame, Trace};
+use crate::event::{Frame, Refused, Trace};
 use crate::node::mac;
 use crate::node::{NodeFacts, Numbers, Switches};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
@@ -1018,7 +1018,6 @@ fn a_neighbour_s_burst_is_no_way_on() {
 /// neighbours, each packet would go back its own way.
 #[test]
 fn a_packet_that_has_travelled_takes_a_hop_place() {
-    use crate::event::DropReason;
     use crate::wire::{Data, MAX_PAYLOAD};
     let hour = Duration::from_secs(3600);
     let config = Config {
@@ -1083,16 +1082,10 @@ fn a_packet_that_has_travelled_takes_a_hop_place() {
             .map(|o| o.place);
         (place, refused)
     };
-    assert_eq!(
-        offer(&mut r, &mut now, 1, 0),
-        (None, Some(DropReason::Budget))
-    );
+    assert_eq!(offer(&mut r, &mut now, 1, 0), (None, Some(Refused::Budget)));
     assert_eq!(offer(&mut r, &mut now, 2, 2), (Some(2), None));
     assert_eq!(offer(&mut r, &mut now, 3, 2), (Some(1), None));
-    assert_eq!(
-        offer(&mut r, &mut now, 4, 2),
-        (None, Some(DropReason::Budget))
-    );
+    assert_eq!(offer(&mut r, &mut now, 4, 2), (None, Some(Refused::Budget)));
     r.queue.retain(|_, o| o.place != 1);
     assert_eq!(offer(&mut r, &mut now, 5, 2), (Some(1), None));
     assert_eq!(r.queue.regular(), 0);
@@ -1895,7 +1888,7 @@ fn offer_data(
     dst: Position,
     tag: u8,
     hops: u32,
-) -> (Option<u8>, Option<crate::event::DropReason>) {
+) -> (Option<u8>, Option<Refused>) {
     let (place, refused, _) = offer_dropped(r, now, dst, tag, hops);
     (place, refused)
 }
@@ -1910,7 +1903,7 @@ fn offer_dropped(
     hops: u32,
 ) -> (
     Option<u8>,
-    Option<crate::event::DropReason>,
+    Option<Refused>,
     Option<crate::event::DropReason>,
 ) {
     use crate::wire::{Data, MAX_PAYLOAD};
@@ -3129,7 +3122,6 @@ fn the_application_s_message_is_given_back_while_its_way_on_is_taken() {
 /// hop, is taken.
 #[test]
 fn a_second_message_for_a_banned_neighbour_waits_at_its_sender() {
-    use crate::event::DropReason;
     use crate::tables::budget::told;
     use crate::wire::{Ack, Data, MAX_PAYLOAD};
     let (mut r, mut now, far) = with_every_neighbour_banned();
@@ -3194,7 +3186,7 @@ fn a_second_message_for_a_banned_neighbour_waits_at_its_sender() {
         assert_eq!(offer(&mut r, &mut now, tag, 2, far), (None, None));
     }
     let (why, wait) = offer(&mut r, &mut now, places + 1, 2, far);
-    assert_eq!(why, Some(DropReason::SameHop));
+    assert_eq!(why, Some(Refused::SameHop));
     // The excess, a service time, rounded up, or the rest of the ban,
     // rounded down, whichever is longer.
     let wait = wait.expect("refused, with a wait");
@@ -3222,7 +3214,6 @@ fn a_second_message_for_a_banned_neighbour_waits_at_its_sender() {
 /// never less than the rest of the neighbour's ban.
 #[test]
 fn refusals_at_the_gate_are_told_a_line() {
-    use crate::event::DropReason;
     use crate::tables::budget::told;
     use crate::wire::{Ack, Data, MAX_PAYLOAD};
     let (mut r, mut now, far) = with_every_neighbour_banned();
@@ -3279,7 +3270,7 @@ fn refusals_at_the_gate_are_told_a_line() {
     let start = now;
     for (k, tag) in (places + 1..places + 5).enumerate() {
         let (why, wait) = offer(&mut r, &mut now, tag);
-        assert_eq!(why, Some(DropReason::SameHop));
+        assert_eq!(why, Some(Refused::SameHop));
         // A hundred milliseconds pass between offers; each is told when
         // its place is within the budget, rounded up to a code.
         let wait = wait.expect("told a wait");
@@ -3808,7 +3799,7 @@ fn the_application_s_refused_message_alone_waits_for_the_refuser() {
 /// newer message takes its place.
 #[test]
 fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
-    use crate::event::{AppEvent, DropReason};
+    use crate::event::AppEvent;
     use crate::tables::delivery::INBOX;
     use crate::wire::Data;
     let (mut r, mut now, _) = with_every_neighbour_banned();
@@ -3861,7 +3852,7 @@ fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
     assert_eq!(r.inbox_len(), INBOX);
     let (_, taken, refused) = offer(&mut r, &mut now, 100);
     assert!(!taken);
-    assert_eq!(refused, Some(DropReason::DeliveryFull));
+    assert_eq!(refused, Some(Refused::DeliveryFull));
     // Only the oldest is confirmed.
     assert!(!r.confirm(ids[1]));
     assert_eq!(r.inbox().map(|(id, p)| (id, p[0])), Some((ids[0], 0)));

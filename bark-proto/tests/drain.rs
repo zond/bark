@@ -10,8 +10,8 @@ use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::tables::delivery::DELIVERY_QUEUE;
 use bark_proto::tables::neighbours::NeighbourParams;
 use bark_proto::{
-    AppCommand, AppEvent, Config, DropReason, HeldAt, Instant, MsgId, NodeId, Position, Relay,
-    Trace, UpdateStore,
+    AppCommand, AppEvent, Config, DropReason, HeldAt, Instant, MsgId, NodeId, Position, Refused,
+    Relay, Trace, UpdateStore,
 };
 use common::{secs, swap, Harness};
 use std::collections::HashSet;
@@ -145,7 +145,7 @@ fn a_draining_relay_under_load_takes_nothing_and_empties_within_the_bound() {
     let at = h.now;
     assert!(h.nodes[m].core.drained(at), "not drained within the bound");
     assert!(h.nodes[m].core.held(at).next().is_none(), "held at the end");
-    let refused = |h: &Harness<Relay>, why: Option<DropReason>| {
+    let refused = |h: &Harness<Relay>, why: Option<Refused>| {
         h.nodes[m].traces.iter().filter(|(t, _)| *t >= close).any(
             |(_, t)| matches!(t, Trace::Refused { reason, .. } if why.is_none_or(|w| w == *reason)),
         )
@@ -155,10 +155,11 @@ fn a_draining_relay_under_load_takes_nothing_and_empties_within_the_bound() {
         at.since(close),
         sent.len()
     );
-    assert!(refused(&h, Some(DropReason::Draining)));
-    let others = h.nodes[m].traces.iter().filter(|(t, _)| *t >= close).any(
-        |(_, t)| matches!(t, Trace::Refused { reason, .. } if *reason != DropReason::Draining),
-    );
+    assert!(refused(&h, Some(Refused::Draining)));
+    let others =
+        h.nodes[m].traces.iter().filter(|(t, _)| *t >= close).any(
+            |(_, t)| matches!(t, Trace::Refused { reason, .. } if *reason != Refused::Draining),
+        );
     assert!(!others, "refused for another reason while draining");
     assert!(!h.accepts(m));
     // Nothing the network took is lost: each message is delivered or

@@ -584,16 +584,16 @@ impl LoadStats {
     }
 }
 
-/// Why a node dropped a message, as `Trace::Dropped` reports it. The
-/// protocol sends no failure notice, so a loss is visible only where it
-/// happened.
-pub use bark_proto::DropReason;
+/// Why a node dropped a message, as `Trace::Dropped` reports it, or refused
+/// one, as `Trace::Refused` does. The protocol sends no failure notice, so a
+/// loss is visible only where it happened.
+pub use bark_proto::{DropReason, Refused};
 
 /// `DropCounts`, its counter per reason and its methods, from one list
 /// of the reasons.
 macro_rules! drop_counts {
-    ($($(#[$attr:meta])* $field:ident: $reason:ident,)*) => {
-        /// Drop counters by reason.
+    ($($(#[$attr:meta])* $field:ident,)*) => {
+        /// Counters by reason, of messages dropped or of DATA refused.
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
         pub struct DropCounts {
             $($(#[$attr])* pub $field: u64,)*
@@ -603,12 +603,6 @@ macro_rules! drop_counts {
             /// The number of reasons.
             pub const N: usize = [$(stringify!($field),)*].len();
 
-            pub fn add(&mut self, r: DropReason) {
-                let c = match r {
-                    $(DropReason::$reason => &mut self.$field,)*
-                };
-                *c += 1;
-            }
 
             /// Every counter with its name, as in the JSON output.
             pub fn fields(&self) -> [(&'static str, u64); Self::N] {
@@ -628,68 +622,110 @@ macro_rules! drop_counts {
 drop_counts! {
     /// Mail handed on when its node turned sleepy, with no neighbour left
     /// there (spec "Sleepy nodes", "Return to parent").
-    no_route: NoRoute,
+    no_route,
     /// The hop cap (spec "Hop count").
-    hop_cap: HopCap,
+    hop_cap,
     /// The wrong-hop cap (spec "Hop count"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
-    wrong_hop_cap: WrongHopCap,
+    wrong_hop_cap,
     /// No place for its record (spec "Message records").
-    no_record: NoRecord,
+    no_record,
     /// The send queue was full (spec "Send queue").
-    send_queue_full: SendQueueFull,
+    send_queue_full,
     /// The duty-cycle budget (spec "Duty cycle cap").
-    budget: Budget,
+    budget,
     /// Fresh work refused while every way on was banned
     /// (spec "Receiving DATA").
-    banned: Banned,
+    banned,
     /// Refused while another message here went to the same next hop
     /// (spec "Receiving DATA"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
-    same_hop: SameHop,
+    same_hop,
     /// The return to the parent failed (spec "Return to parent").
-    return_failed: ReturnFailed,
+    return_failed,
     /// The parent answered the return seen (spec "Return to parent");
     /// left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
-    return_seen: ReturnSeen,
+    return_seen,
     /// A return to a sleepy parent found no place in the delivery queue
     /// (spec "Return to parent"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
-    return_no_place: ReturnNoPlace,
+    return_no_place,
     /// A return's sleepy parent was no longer heard
     /// (spec "Return to parent"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
-    return_unheard: ReturnUnheard,
+    return_unheard,
     /// A return the flush of a relay turning sleepy did not deliver
     /// (spec "Return to parent"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
-    return_not_flushed: ReturnNotFlushed,
+    return_not_flushed,
     /// A held return gave its place up to a message for a node
     /// (spec "Delivery queue"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
-    return_evicted: ReturnEvicted,
+    return_evicted,
     /// A return held when its relay rebooted into a new image
     /// (spec "Return to parent"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
-    return_rebooted: ReturnRebooted,
+    return_rebooted,
     /// The delivery TTL ran out (spec "Delivery queue").
-    queue_expired: QueueExpired,
+    queue_expired,
     /// The delivery queue was full (spec "Delivery queue").
-    delivery_full: DeliveryFull,
+    delivery_full,
     /// The payload was too long (spec "Packet formats").
-    payload_too_long: PayloadTooLong,
+    payload_too_long,
     /// The application's message given back to it, for the why the
     /// application's counters tell (spec "Addresses").
-    given_back: GivenBack,
+    given_back,
     /// Received and not taken because the ACK that takes it could not go
     /// out (spec "The ACK"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
-    unanswered: Unanswered,
+    unanswered,
     /// Refused while the node drained for a reboot into a new image
     /// (spec "Send queue"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
-    draining: Draining,
+    draining,
+}
+
+impl DropCounts {
+    /// Count a message dropped. One an ACK took that found its place gone
+    /// counts under what took the place.
+    pub fn add(&mut self, r: DropReason) {
+        let c = match r {
+            DropReason::NoRoute => &mut self.no_route,
+            DropReason::HopCap => &mut self.hop_cap,
+            DropReason::WrongHopCap => &mut self.wrong_hop_cap,
+            DropReason::NoRecord => &mut self.no_record,
+            DropReason::SendQueueFull => &mut self.send_queue_full,
+            DropReason::ReturnFailed => &mut self.return_failed,
+            DropReason::ReturnSeen => &mut self.return_seen,
+            DropReason::ReturnNoPlace => &mut self.return_no_place,
+            DropReason::ReturnUnheard => &mut self.return_unheard,
+            DropReason::ReturnEvicted => &mut self.return_evicted,
+            DropReason::ReturnRebooted => &mut self.return_rebooted,
+            DropReason::ReturnNotFlushed => &mut self.return_not_flushed,
+            DropReason::QueueExpired => &mut self.queue_expired,
+            DropReason::DeliveryFull => &mut self.delivery_full,
+            DropReason::PayloadTooLong => &mut self.payload_too_long,
+            DropReason::GivenBack => &mut self.given_back,
+            DropReason::NoPlaceLeft(r) => return self.add_refused(r),
+        };
+        *c += 1;
+    }
+
+    /// Count a DATA refused.
+    pub fn add_refused(&mut self, r: Refused) {
+        let c = match r {
+            Refused::NoRecord => &mut self.no_record,
+            Refused::SendQueueFull => &mut self.send_queue_full,
+            Refused::Budget => &mut self.budget,
+            Refused::Banned => &mut self.banned,
+            Refused::SameHop => &mut self.same_hop,
+            Refused::DeliveryFull => &mut self.delivery_full,
+            Refused::Draining => &mut self.draining,
+            Refused::Unanswered => &mut self.unanswered,
+        };
+        *c += 1;
+    }
 }
 
 /// What became of the returns to sleepy parents

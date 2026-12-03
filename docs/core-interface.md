@@ -372,7 +372,7 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
 
 - `UpdateStore::Drain(true)`: the driver has staged an image and will reboot into it
   (spec "Send queue", "Updates over the mesh", the install). From then the node refuses
-  every DATA that would give it work, `DropReason::Draining`, with a place in the room's
+  every DATA that would give it work, `Refused::Draining`, with a place in the room's
   line, a take it answered before standing, `accepts_send` is false, and its heartbeats
   carry the leaving flag (spec "Packet formats"), as they do while a relay flushes to
   turn sleepy.

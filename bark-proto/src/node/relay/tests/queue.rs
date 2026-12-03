@@ -4,7 +4,7 @@
 //! that counts each entry as often as it may still be sent (spec "Bans").
 
 use super::*;
-use crate::event::DropReason;
+use crate::event::Refused;
 use crate::node::{Numbers, Switches};
 use crate::tables::records::Record;
 use crate::tables::send_queue::{Message, State};
@@ -329,7 +329,7 @@ fn offer_full(
     now: &mut Instant,
     from: u32,
     dst: Position,
-) -> (Option<DropReason>, Option<Duration>) {
+) -> (Option<Refused>, Option<Duration>) {
     use crate::tables::budget::told;
     use crate::wire::{Ack, Data, MAX_PAYLOAD};
     let payload = [from as u8; MAX_PAYLOAD];
@@ -400,7 +400,7 @@ fn the_wait_for_room_counts_the_attempts_left() {
     let (want, short) = (told_for(left), told_for(once));
     assert!(want > short, "{want:?} against {short:?}");
     let (why, wait) = offer_full(&mut r, &mut now, 9, far);
-    assert_eq!(why, Some(DropReason::Budget));
+    assert_eq!(why, Some(Refused::Budget));
     assert_eq!(wait, Some(want));
 }
 
@@ -419,7 +419,7 @@ fn the_room_s_line_goes_on_from_the_place() {
     let first = start + BAN.mul(35).div(2);
     r.forwarding.promised = first;
     let (why, wait) = offer_full(&mut r, &mut now, 1, far);
-    assert_eq!(why, Some(DropReason::Budget));
+    assert_eq!(why, Some(Refused::Budget));
     assert_eq!(wait, Some(BAN.mul(18)), "rounded up");
     // The second, a reply later, is a ban behind the first's place, not
     // behind the wait it was told.
@@ -427,7 +427,7 @@ fn the_room_s_line_goes_on_from_the_place() {
     assert_eq!(r.forwarding.promised, second);
     let at = now;
     let (why, wait) = offer_full(&mut r, &mut now, 2, far);
-    assert_eq!(why, Some(DropReason::Budget));
+    assert_eq!(why, Some(Refused::Budget));
     assert_eq!(wait, Some(told_up(second.since(at))));
     assert_eq!(r.forwarding.promised, second + BAN);
 }

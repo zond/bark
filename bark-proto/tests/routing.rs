@@ -10,8 +10,8 @@ use bark_proto::tables::budget::{hold, BAN};
 use bark_proto::tables::neighbours::{Neighbour, Neighbours};
 use bark_proto::wire::{Packet, ACK_LEN};
 use bark_proto::{
-    AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, NodeId, Position, Relay,
-    Trace, Why,
+    AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, NodeId, Position, Refused,
+    Relay, Trace, Why,
 };
 use common::{ch, secs, Harness};
 
@@ -2713,15 +2713,15 @@ fn duty_budget_defers_forwarding_and_never_drops() {
         .collect();
     deferred.sort();
     deferred.dedup();
-    let refused = |why: DropReason| {
+    let refused = |why: Refused| {
         tf.iter()
             .filter(|t| matches!(t, Trace::Refused { reason, .. } if *reason == why))
             .count()
     };
     let (full, broke, ahead) = (
-        refused(DropReason::SendQueueFull),
-        refused(DropReason::Budget),
-        refused(DropReason::SameHop),
+        refused(Refused::SendQueueFull),
+        refused(Refused::Budget),
+        refused(Refused::SameHop),
     );
     let busy_sent = h.nodes[f]
         .sent
