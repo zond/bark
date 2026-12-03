@@ -472,7 +472,7 @@ impl App for TestApp {
 
 type TestDriver<C, R = FakeRadio> = Driver<C, R, FakeClock, TestApp>;
 
-fn driver<C: Core>(core: C, world: &World, early: Duration) -> TestDriver<C> {
+fn driver<C: bark_driver::Board>(core: C, world: &World, early: Duration) -> TestDriver<C> {
     let radio = FakeRadio {
         world: world.clone(),
         cad_busy: false,
@@ -486,7 +486,10 @@ fn driver<C: Core>(core: C, world: &World, early: Duration) -> TestDriver<C> {
 }
 
 /// One step, moving the clock whenever the step waits.
-fn step<C: Core, R: Radio<Error = Infallible>>(d: &mut TestDriver<C, R>, world: &World) {
+fn step<C: bark_driver::Board, R: Radio<Error = Infallible>>(
+    d: &mut TestDriver<C, R>,
+    world: &World,
+) {
     let mut fut = pin!(d.step());
     loop {
         match poll_once(fut.as_mut()) {
@@ -496,7 +499,7 @@ fn step<C: Core, R: Radio<Error = Infallible>>(d: &mut TestDriver<C, R>, world: 
     }
 }
 
-fn run_until<C: Core, R: Radio<Error = Infallible>>(
+fn run_until<C: bark_driver::Board, R: Radio<Error = Infallible>>(
     d: &mut TestDriver<C, R>,
     world: &World,
     until: Instant,
@@ -584,6 +587,12 @@ fn frame(channel: Channel, bytes: &[u8]) -> Frame {
     };
     f.bytes[..bytes.len()].copy_from_slice(bytes);
     f
+}
+
+impl bark_driver::Board for Scripted {
+    fn battery(&mut self, millivolts: u16, now: Instant, _: &mut dyn FnMut(Action)) {
+        self.seen.push((now, format!("battery {millivolts}")));
+    }
 }
 
 impl Core for Scripted {
@@ -1169,7 +1178,7 @@ fn relay_config(position: Position) -> Config {
 fn a_relay_runs_through_the_loop() {
     let world = World::default();
     let me = Position::from_degrees(50.45, 30.52);
-    let relay = Relay::new(relay_config(me), 7);
+    let relay = Boxed(Box::new(Relay::new(relay_config(me), 7)));
     let my_id = relay.id();
     let mut d = driver(relay, &world, Duration::ZERO);
     d.app_mut().outgoing = Some((
@@ -1259,7 +1268,7 @@ fn a_relay_runs_through_the_loop() {
 fn a_heartbeat_skipped_on_every_channel_brings_the_radio_back() {
     let world = World::default();
     let me = Position::from_degrees(50.45, 30.52);
-    let relay = Relay::new(relay_config(me), 7);
+    let relay = Boxed(Box::new(Relay::new(relay_config(me), 7)));
     let mut d = Driver::new(
         relay,
         FakeRadio {
@@ -1529,7 +1538,7 @@ fn the_power_reaches_the_core_at_boot_and_at_each_change() {
 }
 
 /// On battery the driver reads the battery at once and then once every
-/// `BATTERY_EVERY`, and reports each reading to the core; on USB it reads
+/// `BATTERY_EVERY`, and hands each reading to the node; on USB it reads
 /// none (`docs/core-interface.md`, "Application").
 #[test]
 fn the_battery_reaches_the_core_once_a_minute_on_battery() {
@@ -1544,7 +1553,7 @@ fn the_battery_reaches_the_core_once_a_minute_on_battery() {
     run_until(&mut d, &world, at_ms(200_000));
     let readings: Vec<u64> = seen(&d)
         .iter()
-        .filter(|(_, s)| *s == "Platform(Battery { millivolts: 3900 })")
+        .filter(|(_, s)| *s == "battery 3900")
         .map(|(t, _)| *t)
         .collect();
     let every = bark_driver::BATTERY_EVERY.as_micros();
@@ -1556,6 +1565,19 @@ fn the_battery_reaches_the_core_once_a_minute_on_battery() {
 
 /// A relay behind a box, as the firmware keeps one behind a static.
 struct Boxed(Box<Relay>);
+
+impl core::ops::Deref for Boxed {
+    type Target = Relay;
+
+    fn deref(&self) -> &Relay {
+        &self.0
+    }
+}
+
+impl bark_driver::Board for Boxed {
+    // No battery is read in these tests.
+    fn battery(&mut self, _: u16, _: Instant, _: &mut dyn FnMut(Action)) {}
+}
 
 impl Core for Boxed {
     fn handle(&mut self, event: Event<'_>, now: Instant, emit: &mut dyn FnMut(Action)) {
@@ -1677,7 +1699,11 @@ fn the_gps_follows_the_core() {
 fn a_placed_relay_on_usb_tracks() {
     let world = World::default();
     let me = Position::from_degrees(50.45, 30.52);
-    let mut d = driver(Relay::new(relay_config(me), 7), &world, Duration::ZERO);
+    let mut d = driver(
+        Boxed(Box::new(Relay::new(relay_config(me), 7))),
+        &world,
+        Duration::ZERO,
+    );
     d.app_mut().power = Some(true);
     run_until(&mut d, &world, Instant::ZERO + Duration::from_secs(5));
     assert!(!d.core().on_map_point());
@@ -1690,7 +1716,12 @@ const BOOT_READING: u32 = 1;
 
 /// Steps until the clock reaches `until`, at most `max`: a loop that never
 /// waits takes steps without moving the clock and runs out of them.
-fn run_bounded<C: Core>(d: &mut TestDriver<C>, world: &World, until: Instant, max: u32) {
+fn run_bounded<C: bark_driver::Board>(
+    d: &mut TestDriver<C>,
+    world: &World,
+    until: Instant,
+    max: u32,
+) {
     let mut steps = 0;
     while world.now() < until {
         assert!(

@@ -480,7 +480,7 @@ impl Default for Power {
 pub struct Battery {
     pub on: bool,
     /// A cell's charge, mAh, as the core counts it
-    /// (`bark_proto::drain::CELL_MAH`).
+    /// (`bark_node::drain::CELL_MAH`).
     pub capacity_mah: f64,
     /// Each cell's capacity as a share of `capacity_mah`, drawn uniformly
     /// between the two.
@@ -511,7 +511,7 @@ impl Default for Battery {
     fn default() -> Self {
         Battery {
             on: false,
-            capacity_mah: bark_proto::drain::CELL_MAH as f64,
+            capacity_mah: bark_node::drain::CELL_MAH as f64,
             cell: [1.0, 1.0],
             charge_on_usb: [1.0, 1.0],
             charge_on_battery: [1.0, 1.0],

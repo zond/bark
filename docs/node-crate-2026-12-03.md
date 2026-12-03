@@ -146,3 +146,15 @@ writes to its flash wait and the simulator's do not, so each keeps its own
 loop over the same rules, and no trait is needed. The simulator now checks
 its kept tables as a board does.
 
+**Step 4, the battery, 2026-12-03.** As planned above. `bark_node::battery`
+holds the readings' calibration, the cell's curve and levels and the
+drain (`drain`); `bark_node::store` the record a node keeps, the core's
+part and the battery's, in the bytes it had. The core is told
+`Platform::Battery { level, low }`, and `NodeFacts::reads_battery` in place
+of the levels. The driver hands a reading to its core through
+`bark_driver::Board`, which the firmware's core in static memory implements
+with its battery beside it; the simulator's nodes each have one. The tests
+of the calibration, the levels and the drain are the node crate's; the
+core's are of the role it takes from what it is told. The node outside
+its tables is smaller by the drain's state.
+

@@ -138,8 +138,8 @@ The application: the readiness query `accepts_send`, the inbox's `inbox`,
 `AppCommand::Scan`, and the events `AppEvent::Message`, `AppEvent::GivenBack`,
 `AppEvent::Boot`, `AppEvent::Heard` and `AppEvent::Status`. The board:
 `Platform::Fix`, `Platform::NoFix`, `Platform::Signal`, `Platform::Power`,
-`Platform::ForceRole` and `Platform::Battery`, the queries `forced`, `hold`,
-`battery_left` and `battery_drains`, the store, `Action::Store` and
+`Platform::ForceRole` and `Platform::Battery`, the queries `forced` and `hold`,
+the store, `Action::Store` and
 `NodeFacts::stored`, and the GPS: the request `Action::Locate` and the queries
 `gps_tracks` and `fix_in_reach`. The update's store: `UpdateStore::Holds`,
 `UpdateStore::Gather`, `UpdateStore::Block`, `UpdateStore::Rejected` and
@@ -287,25 +287,25 @@ relay or is on battery at its low level; the screen shows the label of the role 
 or none (node.md "Screen and buttons"). A reboot forgets the force. `bark-driver`
 takes it as `Request::ForceRole`.
 
-`Platform::Battery` reports the battery's voltage in millivolts as the board's converter
-reads it, uncalibrated. The driver sends it only on battery, never on external power,
-where the reading is the charger's; once a minute (`bark_driver::BATTERY_EVERY`); and only
-between radio operations, never while the radio transmits, whose current would pull the
-cell down. The core calibrates the readings at a rested full charge and keeps the scale in
-its stored state, and compares them with `NodeFacts::battery`'s levels (spec "Sleepy nodes"):
-a fixed relay on battery relays until a reading at or below the low level, and a node its
-battery turned sleepy relays again at the high level. A driver whose board reads no
-battery builds the core with `NodeFacts::battery` `None`, and its fixed relay then relays
-on on battery, with no level to turn at. A carried relay on battery turns sleepy at
-once, with or without levels.
+`Platform::Battery` reports what the battery read: the charge left, as the node's status
+tells it, and whether the battery is low. The driver works both out of the board's
+reading (`bark_node::battery`): it calibrates the readings at a rested full charge, puts
+them on the cell's curve, and holds them against its levels (spec "Sleepy nodes"), low
+from a reading at or below the low level until one at or above the high level. It reads
+only on battery, never on external power, where the reading is the charger's; once a
+minute (`bark_driver::BATTERY_EVERY`); and only between radio operations, never while the
+radio transmits, whose current would pull the cell down. A fixed relay on battery relays
+until it is told the battery is low, and a node its battery turned sleepy relays again
+once told it is not. On external power what the battery read before is void: the core
+is not low, and its status says USB, then not read until the next reading. A driver whose
+board reads no battery builds the core with `NodeFacts::reads_battery` false and never
+tells it low: its fixed relay then relays on on battery, and does not boot sleepy by a
+battery. A carried relay on battery turns sleepy at once, whatever its battery reads.
 
-With the levels the core also learns from the readings how fast the cell drains, as a
-relay and as a sleepy node (node.md "The battery", How long the battery lasts;
-`bark_proto::drain`). `Node::battery_left(now)` is how long the node can go on as it runs
-now, a relay to the low level and a sleepy node to empty, `None` on external power, before a reading or without levels, for the
-driver's screen; `Node::battery_drains()` the two drains, percent of the cell an hour; and
-`Trace::Drain { sleepy, measured, rate }` each closed sample, in ten-thousandths of a
-percent an hour, for a log.
+The driver also learns from the readings how fast the cell drains, as a relay and as a
+sleepy node (node.md "The battery", How long the battery lasts; `bark_node::drain`), and
+keeps the calibration and the drains with the core's stored state, in one record
+(`bark_node::store`).
 
 A message for this node's application waits in its inbox, oldest first, until the
 application confirms it (spec "Phone link"; roadmap D122). The core announces each with

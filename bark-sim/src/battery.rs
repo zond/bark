@@ -18,9 +18,9 @@ use bark_proto::sniff::{RX_CURRENT_UA, SNIFF_CURRENT_NA, TX_CURRENT_UA};
 use bark_proto::{Event, Instant, Platform};
 
 /// The cell's reading, V, at charge `soc`, 0 to 1: the core's curve
-/// (`bark_proto::node::cell_mv`), straight between its whole percents.
+/// (`bark_node::battery::cell_mv`), straight between its whole percents.
 pub fn cell_v(soc: f64) -> f64 {
-    use bark_proto::node::cell_mv;
+    use bark_node::battery::cell_mv;
     let x = soc.clamp(0.0, 1.0) * 100.0;
     let i = (x.floor() as u8).min(99);
     let (lo, hi) = (f64::from(cell_mv(i)), f64::from(cell_mv(i + 1)));
@@ -178,7 +178,14 @@ impl Sim {
         // Put back first: a reading may turn a node, which is counted.
         self.battery = Some(m);
         for (i, millivolts) in readings {
-            self.deliver(i, Event::Platform(Platform::Battery { millivolts }));
+            let local = self.clocks[i as usize].local(self.now);
+            let b = &mut self.batteries[i as usize];
+            let running = b.running(&self.relays[i as usize]);
+            if let Some(r) = b.read(millivolts, running, local) {
+                let (level, low) = (r.level, r.low);
+                self.deliver(i, Event::Platform(Platform::Battery { level, low }));
+            }
+            self.battery_kept(i);
         }
         let mut m = self.battery.take().expect("put back");
         self.battery_row(&mut m);
@@ -300,8 +307,8 @@ mod tests {
     fn the_curve_and_the_levels() {
         let mv = |soc: f64| (cell_v(soc) * 1000.0).round() as u16;
         assert!((0..1000).all(|i| cell_v(i as f64 / 1000.0) < cell_v((i + 1) as f64 / 1000.0)));
-        assert_eq!(mv(1.0), bark_proto::node::BATTERY_FULL_MV);
-        let levels = bark_proto::BatteryLevels::DESIGN;
+        assert_eq!(mv(1.0), bark_node::battery::BATTERY_FULL_MV);
+        let levels = bark_node::battery::BatteryLevels::DESIGN;
         assert_eq!(mv(0.2), levels.low_mv);
         assert_eq!(mv(0.3), levels.high_mv);
     }

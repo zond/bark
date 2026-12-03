@@ -288,6 +288,7 @@ dependencies = [
  "bark-image",
  "bark-link",
  "bark-proto",
+ "libm",
  "sha2",
 ]
 

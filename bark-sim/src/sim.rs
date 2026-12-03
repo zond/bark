@@ -31,6 +31,7 @@ use bark_app_layer::command;
 use bark_app_layer::mailbox::{Arrival as Kept, Mailbox, Person, RamRing};
 use bark_link::phones::{Name, Phones};
 use bark_node::app::{App, Outgoing, Placed};
+use bark_node::battery::{Battery, BatteryLevels};
 use bark_node::carry::SLOT_LEN;
 use bark_node::sender::Sender;
 use bark_proto::node::{NodeFacts, Switches};
@@ -878,7 +879,11 @@ pub struct Sim {
     next_tx: Vec<TxMark>,
     /// Per node, what it last asked to keep across a reboot, and how
     /// often it asked: in all, and after the settle time.
-    pub(crate) stored: Vec<Option<Stored>>,
+    pub(crate) stored: Vec<Option<bark_node::store::Stored>>,
+    /// Each node's battery as its driver knows it (`bark_node::battery`),
+    /// and the levels of a driver that reads one.
+    pub(crate) batteries: Vec<Battery>,
+    levels: Option<BatteryLevels>,
     store_writes: Vec<StoreCount>,
     /// The destinations of the texts offered at scripted boots.
     boot_rng: Stream,
@@ -1094,9 +1099,8 @@ impl Sim {
         let mut base = sc.protocol.config();
         // A node whose driver reads its battery has the design's levels
         // (`battery.rs`); without `[battery]` no driver reports one.
-        if sc.battery.on {
-            base.node.battery = Some(bark_proto::BatteryLevels::DESIGN);
-        }
+        base.node.reads_battery = sc.battery.on;
+        let levels = sc.battery.on.then_some(BatteryLevels::DESIGN);
         let radio = sc.radio.clone();
         let origin: Origin = sc.origin;
         let xy: Vec<Xy> = placed.iter().map(|p| p.xy).collect();
@@ -1196,8 +1200,6 @@ impl Sim {
                     map_point: false,
                     anchor: None,
                     role: bark_proto::store::Role::Relay,
-                    battery_scale: None,
-                    drain: None,
                     still_hours: hours,
                 })
             })
@@ -1373,7 +1375,20 @@ impl Sim {
             handovers: Default::default(),
             boots: Boots::new(n),
             next_tx: vec![TxMark::None; n],
-            stored,
+            batteries: stored
+                .iter()
+                .map(|s| Battery::at_boot(Default::default(), levels, s.map(|s| s.role)))
+                .collect(),
+            levels,
+            stored: stored
+                .into_iter()
+                .map(|s| {
+                    s.map(|core| bark_node::store::Stored {
+                        core,
+                        battery: Default::default(),
+                    })
+                })
+                .collect(),
             store_writes: vec![StoreCount::default(); n],
             boot_rng: Stream::new(sc.seed, Purpose::BootText, 0),
         };
@@ -2432,11 +2447,9 @@ impl Sim {
             | Action::Trace(Trace::SlotPiece(_)) => self.update_action(node, a),
             Action::Transmit(f) | Action::Serve(f) => self.transmit(node, f, scripted),
             Action::App(e) => self.app_event(node, e),
-            Action::Store(s) => {
-                self.stored[node as usize] = Some(s);
-                let w = &mut self.store_writes[node as usize];
-                w.all += 1;
-                w.settled += u32::from(self.now >= self.settle);
+            Action::Store(core) => {
+                let battery = self.batteries[node as usize].kept();
+                self.keep(node, bark_node::store::Stored { core, battery });
             }
             Action::Trace(Trace::Dropped { msg_id, reason }) => {
                 self.power_trace(node, &Trace::Dropped { msg_id, reason });
@@ -3965,7 +3978,39 @@ impl Sim {
     pub(crate) fn power_on(&mut self, node: u32) {
         self.deliver(node, Event::Wakeup);
         let external = self.external(node);
+        self.tell_power(node, external);
+    }
+
+    /// Tell `node`'s battery and its core its power.
+    pub(crate) fn tell_power(&mut self, node: u32, external: bool) {
+        let local = self.clocks[node as usize].local(self.now);
+        self.batteries[node as usize].power(external, local);
         self.deliver(node, Event::Platform(Platform::Power { external }));
+        self.battery_kept(node);
+    }
+
+    /// `node` writes `record`, what it keeps across a reboot.
+    fn keep(&mut self, node: u32, record: bark_node::store::Stored) {
+        self.stored[node as usize] = Some(record);
+        let w = &mut self.store_writes[node as usize];
+        w.all += 1;
+        w.settled += u32::from(self.now >= self.settle);
+    }
+
+    /// `node`'s battery may keep something new: written with the core's
+    /// part, once the core has given one.
+    pub(crate) fn battery_kept(&mut self, node: u32) {
+        let battery = self.batteries[node as usize].kept();
+        if let Some(r) = self.stored[node as usize].filter(|r| r.battery != battery) {
+            self.keep(node, bark_node::store::Stored { battery, ..r });
+        }
+    }
+
+    /// `node` boots: its battery as its flash keeps it.
+    pub(crate) fn battery_boots(&mut self, node: u32) {
+        let s = self.stored[node as usize];
+        let kept = s.map(|s| s.battery).unwrap_or_default();
+        self.batteries[node as usize] = Battery::at_boot(kept, self.levels, s.map(|s| s.core.role));
     }
 
     /// Whether `node` is on external power now (`power.rs`).
@@ -4005,13 +4050,14 @@ impl Sim {
         // restart is a person's, by the power or the reset button.
         let config = Config {
             node: NodeFacts {
-                stored: self.stored[node as usize],
+                stored: self.stored[node as usize].map(|s| s.core),
                 own_reboot: false,
                 ..r.config().node
             },
             ..*r.config()
         };
         *r = Relay::new(config, seed);
+        self.battery_boots(node);
         self.power_on(node);
         // The flash keeps the image and the gather, as it keeps the stored
         // state, unless wiped.

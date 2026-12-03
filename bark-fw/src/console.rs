@@ -81,7 +81,7 @@ use bark_fw_logic::line::{Line, LineError};
 use bark_image::boot::cut::{choose, Phase};
 use bark_image::boot::{blocking, CHUNK};
 use bark_image::HEADER_LEN;
-use bark_proto::BatteryLevels;
+use bark_node::battery::BatteryLevels;
 
 /// Log target of command echo lines; the log formatter prints them bare,
 /// after a `>`.
@@ -940,7 +940,7 @@ impl<'a> Console<'a> {
             Command::Status(reset) => self.status(reset).await,
             Command::Survey(n) => self.print_survey(n).await,
             Command::Discharge(false) => {
-                crate::discharge::print(kept().stored.and_then(|s| s.battery_scale)).await
+                crate::discharge::print(kept().stored.and_then(|s| s.battery.scale)).await
             }
             Command::Discharge(true) => crate::discharge::erase(),
             Command::Help => {
@@ -1535,10 +1535,10 @@ fn public() -> bool {
 
 /// The battery drains the node image learned and kept, a relay's and a
 /// sleepy node's, in ten-thousandths of a percent of the cell an hour, as
-/// its log gives them (`bark_proto::drain`); the seeds before it learned.
+/// its log gives them (`bark_node::drain`); the seeds before it learned.
 fn drains() -> [u32; 2] {
-    use bark_proto::drain::{Drain, Running};
-    let d = Drain::from_kept(kept().stored.and_then(|s| s.drain));
+    use bark_node::drain::{Drain, Running};
+    let d = Drain::from_kept(kept().stored.and_then(|s| s.battery.drain));
     [Running::Relay, Running::Sleepy].map(|r| (d.rate(r) * 10_000.0) as u32)
 }
 

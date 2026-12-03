@@ -493,7 +493,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .map_or(0, |s| u16::from(s.still_hours) * 60);
         *still_counted = None;
         *mode = Self::mode_at_boot();
-        *battery = Battery::at_boot(config.node.stored, Self::low_at_boot(&config));
+        *battery = Battery::at_boot(Self::low_at_boot(&config));
         *gps_reading = gps::Reading::NONE;
         *radio = Radio::new(
             &config,
@@ -736,7 +736,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// place and, if sleepy, the home it had when last fixed, and no anchor:
     /// one that boots elsewhere chooses afresh.
     fn to_keep(&self, place: Position) -> Stored {
-        let (battery_scale, drain) = self.battery.kept();
         let carried = self.motion.carried();
         let kept = self.stored.filter(|_| carried);
         Stored {
@@ -754,8 +753,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     by_battery: s.by_battery,
                 },
             },
-            battery_scale,
-            drain,
             still_hours: (self.still_min / 60).min(u16::from(STILL_KEPT_H)) as u8,
         }
     }
@@ -1080,8 +1077,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.force(now, emit);
                 self.follow_power(now, emit);
             }
-            Platform::Battery { millivolts } => {
-                self.battery_read(millivolts, now, emit);
+            Platform::Battery { level, low } => {
+                self.battery_read(level, low);
                 self.follow_power(now, emit);
             }
             Platform::Fix { position } => {

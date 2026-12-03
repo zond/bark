@@ -11,7 +11,7 @@ use crate::metrics::{LeftFate, PowerMetrics};
 use crate::rng::{Purpose, Stream};
 use crate::sim::{key, Ev, Sim};
 use bark_proto::wire::Packet;
-use bark_proto::{Delivery, Event, Frame, MsgId, NodeId, Platform};
+use bark_proto::{Delivery, Frame, MsgId, NodeId};
 use std::collections::HashMap;
 
 /// The switching nodes and what is followed of them.
@@ -145,7 +145,7 @@ impl Sim {
                 m.back[usize::from(leaving)] += 1;
             }
         }
-        self.deliver(node, Event::Platform(Platform::Power { external }));
+        self.tell_power(node, external);
         self.set_presence(node);
     }
 

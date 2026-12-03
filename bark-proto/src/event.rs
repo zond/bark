@@ -179,11 +179,17 @@ pub enum Platform {
     /// the next change of external power (spec "Nodes"). A flip, not a
     /// target, since the button is one input and the core knows the role.
     ForceRole,
-    /// The battery's voltage, uncalibrated, read on battery once a minute
-    /// while the radio does not transmit (spec "Sleepy nodes").
+    /// What the battery read, on battery once a minute while the radio
+    /// does not transmit, as the driver works it out of the board's
+    /// reading (spec "Sleepy nodes").
     Battery {
-        /// Millivolts.
-        millivolts: u16,
+        /// The charge left, as the node's status tells it
+        /// (spec "Neighbour status").
+        level: crate::status::Battery,
+        /// At or below the level at which a fixed relay on battery turns
+        /// sleepy, and not at or above the level at which it relays
+        /// again since.
+        low: bool,
     },
 }
 
@@ -681,17 +687,6 @@ pub enum Trace {
     CarriedOnBattery,
     /// A relay on battery reached its low battery level; it turns sleepy.
     BatteryLow,
-    /// A sample of the battery's drain closed (`drain.rs`): what it
-    /// measured and the estimate after it, in ten-thousandths of a
-    /// percent of the cell an hour.
-    Drain {
-        /// It ran sleepy; else as a relay.
-        sleepy: bool,
-        /// The sample's drain.
-        measured: i32,
-        /// The estimate.
-        rate: u32,
-    },
     /// The node turned sleepy, or a relay, by its power
     /// (spec "Sleepy nodes"); not while it boots.
     Role {

@@ -6,7 +6,7 @@
 mod common;
 
 use bark_proto::node::NodeFacts;
-use bark_proto::{BatteryLevels, Config, Forced, Platform, Position, Relay, SleepyNode, Trace};
+use bark_proto::{Config, Forced, Platform, Position, Relay, SleepyNode, Trace};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -19,13 +19,11 @@ fn pos(east: f64) -> Position {
 /// How long these tests watch that a role holds, in seconds.
 const A_WHILE: u64 = 1800;
 
-const LEVELS: BatteryLevels = BatteryLevels::DESIGN;
-
-fn config(east: f64, battery: Option<BatteryLevels>) -> Config {
+fn config(east: f64, reads_battery: bool) -> Config {
     Config {
         node: NodeFacts {
             position: pos(east),
-            battery,
+            reads_battery,
             ..NodeFacts::DEFAULT
         },
         ..Config::default()
@@ -40,8 +38,19 @@ fn force(h: &mut Harness<Relay>, i: usize) {
     h.command(i, Platform::ForceRole);
 }
 
-fn battery(h: &mut Harness<Relay>, i: usize, millivolts: u16) {
-    h.command(i, Platform::Battery { millivolts });
+fn battery(h: &mut Harness<Relay>, i: usize, low: bool) {
+    h.command(i, told(low));
+}
+
+/// A reading as the driver tells it: low, or half full.
+fn told(low: bool) -> Platform {
+    use bark_proto::status::Battery;
+    let level = if low {
+        Battery::Low
+    } else {
+        Battery::Percent(50)
+    };
+    Platform::Battery { level, low }
 }
 
 fn relaying(h: &Harness<Relay>, i: usize) -> bool {
@@ -50,10 +59,10 @@ fn relaying(h: &Harness<Relay>, i: usize) -> bool {
 
 /// Two relays on USB in reach of each other, settled; node 0 with
 /// `battery` levels.
-fn pair(seed: u64, battery: Option<BatteryLevels>) -> Harness<Relay> {
+fn pair(seed: u64, battery: bool) -> Harness<Relay> {
     let mut h = Harness::powered(vec![
         (Relay::new(config(0.0, battery), seed), true),
-        (Relay::new(config(300.0, Some(LEVELS)), seed + 1), true),
+        (Relay::new(config(300.0, true), seed + 1), true),
     ]);
     h.link(0, 1);
     h.run_until(common::at(600), |_| false);
@@ -81,7 +90,7 @@ fn carry(h: &mut Harness<Relay>, r: usize) {
 #[test]
 fn a_forced_sleepy_node_on_usb_stays_sleepy_until_the_power_changes() {
     let (r, o) = (0, 1);
-    let mut h = pair(11, Some(LEVELS));
+    let mut h = pair(11, true);
     force(&mut h, r);
     assert_eq!(h.nodes[r].core.forced(), Some(Forced::Sleepy));
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
@@ -102,14 +111,14 @@ fn a_forced_sleepy_node_on_usb_stays_sleepy_until_the_power_changes() {
 #[test]
 fn a_forced_sleepy_node_on_battery_relays_when_plugged_in() {
     let r = 0;
-    let mut h = pair(21, Some(LEVELS));
+    let mut h = pair(21, true);
     power(&mut h, r, false);
-    battery(&mut h, r, LEVELS.high_mv + 300);
+    battery(&mut h, r, false);
     h.run_for(secs(60));
     assert!(relaying(&h, r), "a fixed relay on battery relays (D81)");
     force(&mut h, r);
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
-    battery(&mut h, r, LEVELS.high_mv + 300);
+    battery(&mut h, r, false);
     h.run_for(secs(A_WHILE));
     assert!(h.nodes[r].core.sleepy(), "not by its battery");
     power(&mut h, r, true);
@@ -123,7 +132,7 @@ fn a_forced_sleepy_node_on_battery_relays_when_plugged_in() {
 #[test]
 fn a_forced_relay_on_battery_stays_a_relay_until_the_power_changes() {
     let r = 0;
-    let mut h = pair(31, None);
+    let mut h = pair(31, false);
     power(&mut h, r, false);
     carry(&mut h, r);
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
@@ -147,15 +156,15 @@ fn a_forced_relay_on_battery_stays_a_relay_until_the_power_changes() {
 #[test]
 fn a_low_battery_turns_a_forced_relay_sleepy() {
     let r = 0;
-    let mut h = pair(41, Some(LEVELS));
+    let mut h = pair(41, true);
     power(&mut h, r, false);
-    battery(&mut h, r, LEVELS.high_mv + 300);
+    battery(&mut h, r, false);
     carry(&mut h, r);
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     force(&mut h, r);
     assert_eq!(h.nodes[r].core.forced(), Some(Forced::Relay));
     assert!(relaying(&h, r));
-    battery(&mut h, r, LEVELS.low_mv);
+    battery(&mut h, r, true);
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     assert_eq!(h.nodes[r].core.forced(), None);
     let low = h.nodes[r]
@@ -174,7 +183,7 @@ fn a_low_battery_turns_a_forced_relay_sleepy() {
 #[test]
 fn each_flip_turns_the_role_and_keeps_it_forced() {
     let r = 0;
-    let mut h = pair(51, Some(LEVELS));
+    let mut h = pair(51, true);
     force(&mut h, r);
     assert_eq!(h.nodes[r].core.forced(), Some(Forced::Sleepy));
     force(&mut h, r);
@@ -203,9 +212,9 @@ fn each_flip_turns_the_role_and_keeps_it_forced() {
 #[test]
 fn a_leaving_relay_flips_to_relay() {
     let r = 0;
-    let mut h = pair(57, Some(LEVELS));
+    let mut h = pair(57, true);
     power(&mut h, r, false);
-    battery(&mut h, r, LEVELS.high_mv + 300);
+    battery(&mut h, r, false);
     carry(&mut h, r);
     assert!(h.nodes[r].core.leaving() || h.nodes[r].core.sleepy());
     force(&mut h, r);
@@ -218,7 +227,7 @@ fn a_leaving_relay_flips_to_relay() {
 /// A node with no room for a relay's mail is never forced to relay.
 #[test]
 fn a_sleepy_node_without_room_is_not_forced() {
-    let mut h = Harness::powered(vec![(SleepyNode::new(config(0.0, Some(LEVELS)), 61), true)]);
+    let mut h = Harness::powered(vec![(SleepyNode::new(config(0.0, true), 61), true)]);
     h.run_until(common::at(600), |_| false);
     h.command(0, Platform::ForceRole);
     assert_eq!(h.nodes[0].core.forced(), None);

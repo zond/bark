@@ -449,6 +449,18 @@ struct Reading {
     at: Instant,
 }
 
+/// The core as the driver drives it, with what the node works out of its
+/// board's readings before its core is told (`bark_node::battery`).
+pub trait Board: Core {
+    /// The battery's uncalibrated reading in millivolts, on battery, at
+    /// `now`: the node tells its core what comes of it
+    /// ([`Platform::Battery`]), whose actions go to `emit`.
+    fn battery(&mut self, millivolts: u16, now: Instant, emit: &mut dyn FnMut(Action));
+}
+
+/// What tells the core something at an instant, with where its actions go.
+type Told<'a, C> = dyn FnMut(&mut C, Instant, &mut dyn FnMut(Action)) + 'a;
+
 /// The loop: one core, one radio, one clock, one application.
 pub struct Driver<C, R, K, A> {
     core: C,
@@ -510,7 +522,7 @@ pub struct Driver<C, R, K, A> {
     stats: Stats,
 }
 
-impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
+impl<C: Board, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
     /// A driver for `core`, transmitting at `tx_dbm` conducted
     /// (`NodeFacts::tx_power_dbm`).
     pub fn new(core: C, radio: R, clock: K, app: A, tx_dbm: i8) -> Self {
@@ -866,8 +878,10 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
         self.battery_at = Some(now + BATTERY_EVERY);
         match self.app.battery().await {
             Some(millivolts) => {
-                self.deliver(Event::Platform(Platform::Battery { millivolts }))
-                    .await
+                self.tell(false, &mut |core, now, emit| {
+                    core.battery(millivolts, now, emit)
+                })
+                .await
             }
             None => Ok(()),
         }
@@ -991,15 +1005,29 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
     /// Hand `event` to the core, keep what it asks for, and follow a change
     /// of resting channel at once.
     async fn deliver(&mut self, event: Event<'_>) -> Result<(), R::Error> {
-        let now = self.clock.now();
         let lbt = matches!(event, Event::LbtDone { .. });
+        let mut event = Some(event);
+        self.tell(lbt, &mut |core, now, emit| {
+            if let Some(event) = event.take() {
+                core.handle(event, now, emit)
+            }
+        })
+        .await
+    }
+
+    /// Have the core told something by `told`, once, keep what it asks
+    /// for, and follow a change of resting channel at once. `lbt`: it is
+    /// told the end of a listen before talk. Not generic over `told`, so
+    /// that the image holds what follows once.
+    async fn tell(&mut self, lbt: bool, told: &mut Told<'_, C>) -> Result<(), R::Error> {
+        let now = self.clock.now();
         let mut resting = self.resting;
         let mut excursion = self.excursion;
         let mut sniff = self.sniff_until;
         let mut search = self.search_until;
         let mut skipped = 0u16;
         let app = &mut self.app;
-        self.core.handle(event, now, &mut |action| match action {
+        told(&mut self.core, now, &mut |action| match action {
             Action::Listen(c) => {
                 resting = Some(c);
                 sniff = None;

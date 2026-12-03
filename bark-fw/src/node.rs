@@ -19,12 +19,12 @@ use bark_driver::{App, Driver, Outgoing, Ready, Request};
 use bark_fw_logic::given_back::{why_text, Given};
 use bark_link::Status;
 use bark_node::app::{Parts, Placed};
+pub use bark_node::battery::Battery as Cell;
+use bark_node::battery::BatteryLevels;
 use bark_node::install::{Install, Seen};
 use bark_node::sender::Sender;
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{
-    AppEvent, BatteryLevels, Config, Core, Event, Instant, MsgId, Position, Stored, Why,
-};
+use bark_proto::{AppEvent, Config, Core, Event, Instant, MsgId, Platform, Position, Stored, Why};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer};
@@ -588,7 +588,7 @@ fn publish_ring(status: Status) {
 /// leaves to turn sleepy shows as sleepy, the role it is turning to; and
 /// what a hold of the button gives, as the core takes it
 /// (node.md "Screen and buttons").
-fn screen(core: &Role, now: Instant) -> bark_screen::State {
+fn screen(core: &Role, cell: &Cell, now: Instant) -> bark_screen::State {
     use bark_proto::status::Battery as Told;
     use bark_proto::Forced;
     use bark_screen::{Battery, Hold};
@@ -606,8 +606,8 @@ fn screen(core: &Role, now: Instant) -> bark_screen::State {
         anchored: s.anchored,
         carried: s.carried,
         battery,
-        battery_left: core
-            .battery_left(now)
+        battery_left: cell
+            .left(core, now)
             .map(|d| bark_screen::Left::from_minutes((d.as_micros() / 60_000_000) as u32)),
         heard: s.neighbours.heard,
         strong: s.neighbours.strong,
@@ -674,24 +674,37 @@ pub fn config(stored: Option<Stored>, reset: bark_fw_logic::reset::Cause) -> Con
             node_id: crate::node_id(),
             tx_power_dbm: MAX_TX_DBM,
             stored,
-            own_reboot, // The board reads its battery (`battery.rs`). On the bench's USB,
-            // built to report battery (`power.rs`), the readings are the
-            // charger's, so no levels apply to them; it boots sleepy by its
-            // record (`as_built`) and stays so. A discharge bench build's
-            // levels no reading reaches, so that it relays until the cell is
-            // flat (roadmap D190).
-            battery: match (crate::power::ON_BATTERY, crate::discharge::BENCH) {
-                (_, true) => Some(BatteryLevels {
-                    low_mv: 0,
-                    high_mv: 0,
-                }),
-                (true, false) => None,
-                (false, false) => Some(BatteryLevels::DESIGN),
-            },
+            own_reboot,
+            reads_battery: levels().is_some(),
             version: crate::update::BARK_IMAGE_VERSION,
         },
         ..Config::default()
     }
+}
+
+/// The battery's levels (`bark_node::battery`). On the bench's USB, built
+/// to report battery (`power.rs`), the readings are the charger's, so no
+/// levels apply to them; the node boots sleepy by its record (`as_built`)
+/// and stays so. A discharge bench build's levels no reading reaches, so
+/// that it relays until the cell is flat (roadmap D190).
+fn levels() -> Option<BatteryLevels> {
+    match (crate::power::ON_BATTERY, crate::discharge::BENCH) {
+        (_, true) => Some(BatteryLevels {
+            low_mv: 0,
+            high_mv: 0,
+        }),
+        (true, false) => None,
+        (false, false) => Some(BatteryLevels::DESIGN),
+    }
+}
+
+/// The node's battery at boot, with what the flash kept of it.
+pub fn cell(stored: Option<bark_node::store::Stored>) -> Cell {
+    let kept = stored.map(|s| s.battery).unwrap_or_default();
+    let role =
+        bark_fw_logic::store::as_built(stored.map(|s| s.core), BUILT, crate::power::ON_BATTERY)
+            .map(|s| s.role);
+    Cell::at_boot(kept, levels(), role)
 }
 
 /// All zero bytes are a node, though not a set-up one. rustc checks that
@@ -742,8 +755,7 @@ type NodeApp<'a> = crate::bench::App<LinkApp<'a>>;
 /// an image gathered over the mesh, keeps its flash tidy and logs its
 /// counters every [`REPORT_EVERY`].
 pub async fn run<'a>(
-    core: &'static mut Role,
-    deaf: bool,
+    node: Static,
     radio: Radio<'a>,
     battery: Battery<'a>,
     kept: &'a mut Kept,
@@ -764,7 +776,7 @@ pub async fn run<'a>(
         crate::bench::App::from(app),
         crate::bench::Logged::new(radio),
     );
-    let mut driver = Driver::new(Static { core, deaf }, radio, clock, app, dbm);
+    let mut driver = Driver::new(node, radio, clock, app, dbm);
     log_start(config, dbm);
     let mut install = Install::new();
     let mut report = Report::new();
@@ -847,9 +859,10 @@ fn publish(
         (now - t).as_millis()
     });
     let plan = bark_node::install::plan(staged, moment);
-    publish_status(core, now, driver.app().battery_mv, plan.installing);
+    let cell = &driver.core().cell;
+    publish_status(core, cell, now, driver.app().battery_mv, plan.installing);
     serve_reads(core, now);
-    crate::display::publish(screen(core, now));
+    crate::display::publish(screen(core, cell, now));
     // A request the step was woken for and did not take is answered no: a
     // message the core does not take now.
     crate::ble::answer(core::mem::take(&mut driver.app_mut().serving));
@@ -864,11 +877,17 @@ fn publish(
 }
 
 /// What the phones read of the node, and the power the update checks.
-fn publish_status(core: &Role, now: Instant, battery_mv: u16, installing: Option<u32>) {
+fn publish_status(
+    core: &Role,
+    cell: &Cell,
+    now: Instant,
+    battery_mv: u16,
+    installing: Option<u32>,
+) {
     let status = status(core, now, battery_mv, installing);
     crate::update::note_power(crate::update::Power {
         external: status.external_power,
-        battery_mv: core.battery_millivolts(battery_mv),
+        battery_mv: cell.millivolts(battery_mv),
     });
     publish_ring(status);
 }
@@ -970,7 +989,7 @@ resets={} configured={} cold_starts={} tcxo_us={} tcxo_errors={} restarts={} res
             crate::update::mesh::taken(),
             crate::update::mesh::phase(),
             Time(crate::utc::time()),
-            Drain(driver.core().core, now)
+            Drain(driver.core().core, &driver.core().cell, now)
         );
     }
 }
@@ -1009,15 +1028,15 @@ impl core::fmt::Display for Time {
 /// The battery's estimate for the 10 s line, on battery: the time left as
 /// the node runs now in minutes, and the drains learned, a relay's and a
 /// sleepy node's, in ten-thousandths of a percent of the cell an hour, as
-/// the core's `Drain` trace gives them at each sample (`bark_proto::drain`).
-struct Drain<'a>(&'a Role, Instant);
+/// the `Drain` line gives them at each sample (`bark_node::drain`).
+struct Drain<'a>(&'a Role, &'a Cell, Instant);
 
 impl core::fmt::Display for Drain<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let Some(left) = self.0.battery_left(self.1) else {
+        let Some(left) = self.1.left(self.0, self.2) else {
             return Ok(());
         };
-        let [relay, sleepy] = self.0.battery_drains().map(|r| (r * 10_000.0) as u32);
+        let [relay, sleepy] = self.1.drains().map(|r| (r * 10_000.0) as u32);
         write!(
             f,
             " battery_left_min={} drain_relay={} drain_sleepy={}",
@@ -1031,9 +1050,35 @@ impl core::fmt::Display for Drain<'_> {
 /// The core in static memory: at 93 KiB a relay is kept out of every
 /// task's future and stack. `deaf`: a bench image's deafness
 /// (`update::Boot`).
-struct Static {
-    core: &'static mut Role,
-    deaf: bool,
+pub struct Static {
+    pub core: &'static mut Role,
+    /// The node's battery, from its board's readings.
+    pub cell: Cell,
+    pub deaf: bool,
+}
+
+impl bark_driver::Board for Static {
+    fn battery(&mut self, millivolts: u16, now: Instant, emit: &mut dyn FnMut(bark_proto::Action)) {
+        let running = self.cell.running(self.core);
+        if let Some(read) = self.cell.read(millivolts, running, now) {
+            if let Some(step) = read.step {
+                // Ten-thousandths of a percent of the cell an hour.
+                let e4 = |pph: f32| (pph * 10_000.0) as i32;
+                log::info!(
+                    "Drain {{ sleepy: {}, measured: {}, rate: {} }}",
+                    step.running == bark_node::drain::Running::Sleepy,
+                    e4(step.measured),
+                    e4(step.rate)
+                );
+            }
+            let told = Platform::Battery {
+                level: read.level,
+                low: read.low,
+            };
+            self.core.handle(Event::Platform(told), now, emit);
+        }
+        crate::store::keep_battery(self.cell.kept());
+    }
 }
 
 impl Core for Static {
@@ -1042,7 +1087,18 @@ impl Core for Static {
         if self.deaf && matches!(event, Event::Received { .. }) {
             return;
         }
-        self.core.handle(event, now, emit)
+        // The battery is told the power its core is told.
+        let power = match event {
+            Event::Platform(Platform::Power { external }) => Some(external),
+            _ => None,
+        };
+        if let Some(external) = power {
+            self.cell.power(external, now);
+        }
+        self.core.handle(event, now, emit);
+        if power.is_some() {
+            crate::store::keep_battery(self.cell.kept());
+        }
     }
 
     fn next_wakeup(&self) -> Option<Instant> {

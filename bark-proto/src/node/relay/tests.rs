@@ -35,21 +35,19 @@ fn sizes() {
     // Most of the spread is a bit for each piece of each of the 48 blocks
     // an image can have.
     let spread = core::mem::size_of::<update::Spread>();
-    let drain = core::mem::size_of::<crate::drain::Drain>();
     let reading = core::mem::size_of::<gps::Reading>();
     // Its burst and the answer it owes another's.
     let ping = core::mem::size_of::<heartbeat::Ping>();
     std::println!(
-        "Relay {relay} B, tables {tables} B, kept {kept} B, spread {spread} B, drain {drain} B, \
+        "Relay {relay} B, tables {tables} B, kept {kept} B, spread {spread} B, \
          GPS reading {reading} B, ping {ping} B"
     );
     assert!(spread <= 2048, "{spread}");
-    assert!(drain <= 16, "{drain}");
     assert!(reading <= 8, "{reading}");
     assert!(ping <= 72, "{ping}");
     // Signed: a node smaller than its parts would show as a large margin
     // rather than wrap.
-    let outside = relay as i64 - (tables + kept + spread + drain + reading + ping) as i64;
+    let outside = relay as i64 - (tables + kept + spread + reading + ping) as i64;
     std::println!(
         "outside its tables {outside} B of 1024, margin {} B",
         1024 - outside
@@ -5160,21 +5158,24 @@ fn a_status_frame_on_a_busy_channel_is_given_up() {
 }
 
 /// The battery as the status tells it: USB on external power, else the
-/// charge of the last reading, not read before the first, low at or
-/// below the low level.
+/// charge its last reading was told to be, not read before the first and
+/// after external power.
 #[test]
 fn the_status_tells_the_battery() {
     use crate::status::Battery;
     let (mut r, now, _, _) = with_two_neighbours();
     let cmd = |r: &mut Relay, c: Platform| r.handle(Event::Platform(c), now, &mut |_| {});
     assert_eq!(r.status(now).battery, Battery::NotRead);
-    cmd(&mut r, Platform::Battery { millivolts: 3900 });
-    let p = crate::node::battery_percent(3900).unwrap();
-    assert_eq!(r.status(now).battery, Battery::Percent(p));
-    cmd(&mut r, Platform::Battery { millivolts: 3400 });
+    let told = |level, low| Platform::Battery { level, low };
+    cmd(&mut r, told(Battery::Percent(62), false));
+    assert_eq!(r.status(now).battery, Battery::Percent(62));
+    cmd(&mut r, told(Battery::Low, true));
     assert_eq!(r.status(now).battery, Battery::Low);
     cmd(&mut r, Platform::Power { external: true });
     assert_eq!(r.status(now).battery, Battery::Usb);
+    // What it read before the charger is void after it.
+    cmd(&mut r, Platform::Power { external: false });
+    assert_eq!(r.status(now).battery, Battery::NotRead);
 }
 
 /// A relay that hears neighbours at `lats` north of it, nearer a far
@@ -5780,7 +5781,6 @@ fn a_hold_ends_a_leave() {
 /// none (spec "Nodes"; node.md "Screen and buttons").
 #[test]
 fn a_hold_ends_a_leave_but_a_low_battery_s() {
-    use crate::node::BatteryLevels;
     for low in [false, true] {
         let mut now = Instant::ZERO;
         let (mut r, _) = leaving_with_mail(17, &mut now);
@@ -5788,9 +5788,9 @@ fn a_hold_ends_a_leave_but_a_low_battery_s() {
         // second the battery low.
         r.battery.force(None);
         if low {
-            r.config.node.battery = Some(BatteryLevels::DESIGN);
+            let level = crate::status::Battery::Low;
             r.handle(
-                Event::Platform(Platform::Battery { millivolts: 3000 }),
+                Event::Platform(Platform::Battery { level, low: true }),
                 now,
                 &mut |_| {},
             );
@@ -6016,14 +6016,13 @@ fn a_ping_answered_too_soon_keeps_no_later_one_from_its_answer() {
 /// booting on external power, keeps it.
 #[test]
 fn no_role_is_kept_before_the_power_is_reported() {
-    use crate::node::BatteryLevels;
     use crate::store::{Role, Stored};
     let place = Position::from_degrees(50.45, 30.52);
     for (relay, external, levels) in [
-        (false, false, None),
-        (false, false, Some(BatteryLevels::DESIGN)),
-        (true, true, None),
-        (true, true, Some(BatteryLevels::DESIGN)),
+        (false, false, false),
+        (false, false, true),
+        (true, true, false),
+        (true, true, true),
     ] {
         let stored = Stored {
             home: Channel::new(3).unwrap(),
@@ -6035,15 +6034,13 @@ fn no_role_is_kept_before_the_power_is_reported() {
                 true => Role::Relay,
                 false => Role::Sleepy { by_battery: false },
             },
-            battery_scale: None,
-            drain: None,
             still_hours: 0,
         };
         let config = Config {
             node: NodeFacts {
                 position: place,
                 stored: Some(stored),
-                battery: levels,
+                reads_battery: levels,
                 ..NodeFacts::DEFAULT
             },
             ..Config::default()
@@ -6063,7 +6060,7 @@ fn no_role_is_kept_before_the_power_is_reported() {
             &mut keep,
         );
         drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(60));
-        let case = (relay, external, levels.is_some());
+        let case = (relay, external, levels);
         assert!(kept.iter().all(|&k| k == relay), "{case:?}: {kept:?}");
         assert_eq!(
             r.stored.map(|s| s.role == Role::Relay),

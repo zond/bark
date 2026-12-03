@@ -163,14 +163,12 @@ fn alone_at_a_map_point(seed: u64) -> Harness<Relay> {
         map_point: true,
         anchor: None,
         role: Role::Sleepy { by_battery: false },
-        battery_scale: None,
-        drain: None,
         still_hours: 0,
     };
     let config = Config {
         node: NodeFacts {
             placed: false,
-            battery: None,
+            reads_battery: false,
             stored: Some(stored),
             ..NodeFacts::DEFAULT
         },

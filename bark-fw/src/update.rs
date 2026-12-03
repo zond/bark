@@ -18,7 +18,7 @@ use bark_image::boot::{cut, start, swap_requested, Shared, StageError, Stager, S
 use bark_image::layout::{LOADER, PAGE};
 use bark_image::sign::{Key, KEYS};
 use bark_image::{Header, HEADER_LEN};
-use bark_proto::BatteryLevels;
+use bark_node::battery::BatteryLevels;
 use embassy_nrf::nvmc::Nvmc;
 use embassy_nrf::{peripherals, wdt, Peri};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;

@@ -26,7 +26,8 @@
 
 use bark_image::layout::{PAGE, STORE};
 use bark_link::phones::{self, Load, Phones, Record, RECORDS};
-use bark_proto::store::{Role, Stored, RECORD_LEN};
+use bark_node::store::{Stored, RECORD_LEN};
+use bark_proto::store::Role;
 use bark_proto::Position;
 use embedded_storage_async::nor_flash::NorFlash;
 
@@ -144,7 +145,7 @@ pub struct Log {
 /// What the store holds last of each kind.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Kept {
-    /// The core's state (`NodeFacts::stored`).
+    /// The core's state (`NodeFacts::stored`) and the battery's.
     pub stored: Option<Stored>,
     /// The phone's UTC offset, in minutes.
     pub offset_min: Option<i16>,
@@ -378,11 +379,11 @@ impl<F: NorFlash> Store<F> {
 /// a discharge bench build, which would then relay at a high reading
 /// (spec "Sleepy nodes").
 pub fn as_built(
-    stored: Option<Stored>,
+    stored: Option<bark_proto::Stored>,
     place: Option<Position>,
     on_battery: bool,
-) -> Option<Stored> {
-    stored.map(|s| Stored {
+) -> Option<bark_proto::Stored> {
+    stored.map(|s| bark_proto::Stored {
         place: place.unwrap_or(s.place),
         carried: s.carried && place.is_none(),
         map_point: s.map_point && place.is_none(),

@@ -25,7 +25,7 @@ use bark_fw_logic::line::Line;
 use bark_node::sender::Sender;
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::wire::{BENCH_FIRST, FORMAT, MAX_PAYLOAD};
-use bark_proto::{AppEvent, Core, Duration, Frame, MsgId, NodeId, Position, Stored, MAX_FRAME};
+use bark_proto::{AppEvent, Duration, Frame, MsgId, NodeId, Position, Stored, MAX_FRAME};
 use embassy_futures::select::{select, Either};
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
@@ -436,7 +436,7 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
 /// Between two of the driver's steps: the transmit power asked for, the
 /// cold delay raised to its floor, after the boot's search or a probe
 /// below set it lower, and the carrier.
-pub async fn serve<C: Core, K: Clock, A: bark_driver::App>(
+pub async fn serve<C: bark_driver::Board, K: Clock, A: bark_driver::App>(
     driver: &mut Driver<C, Logged<Radio<'_>>, K, A>,
 ) {
     let (tx_dbm, floor, carrier) = ASKED.lock(|a| {

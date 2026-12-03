@@ -12,14 +12,13 @@
 
 use crate::rng::{stream_seed, Purpose, Stream};
 use crate::sim::{secs, Ev, Sim};
+use bark_node::battery::BatteryLevels;
 use bark_node::carry::{decode, put_back, slots, Back, SLOT_LEN};
 use bark_node::install::{self as policy, Links, Moment};
 use bark_node::tables::{self, Header, Writing};
 use bark_proto::node::NodeFacts;
 use bark_proto::update::Image;
-use bark_proto::{
-    BatteryLevels, Config, Core, Duration, Event, HeldAt, Instant, MsgId, Relay, UpdateStore,
-};
+use bark_proto::{Config, Core, Duration, Event, HeldAt, Instant, MsgId, Relay, UpdateStore};
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
 
@@ -257,13 +256,8 @@ impl Sim {
     /// Whether a swap may start on `node`'s power; without cells in the
     /// run, a battery is taken to allow it.
     fn swap_allowed(&self, node: u32) -> bool {
-        let levels = self.relays[node as usize]
-            .config()
-            .node
-            .battery
-            .unwrap_or(BatteryLevels::DESIGN);
         let mv = self.millivolts(node).unwrap_or(u16::MAX);
-        levels.swap_allowed(self.external[node as usize], mv)
+        BatteryLevels::DESIGN.swap_allowed(self.external[node as usize], mv)
     }
 
     /// The firmware's step for a staged image (`bark-fw/src/node.rs`): ask
@@ -362,7 +356,7 @@ impl Sim {
         // (spec "Heartbeat").
         let config = Config {
             node: NodeFacts {
-                stored: self.stored[i],
+                stored: self.stored[i].map(|s| s.core),
                 version: image.map_or(r.config().node.version, |im| im.version),
                 own_reboot: true,
                 ..r.config().node
@@ -370,6 +364,8 @@ impl Sim {
             ..*r.config()
         };
         *r = Relay::new(config, seed);
+        self.battery_boots(node);
+        let r = &mut self.relays[i];
         let local = self.clocks[i].local(self.now);
         let m = self.install.as_mut().expect("installs");
         let written = core::mem::take(&mut m.tables[i]);

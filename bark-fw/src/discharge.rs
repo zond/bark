@@ -183,7 +183,7 @@ mod console {
     /// dropped (`bark_image::discharge::Line` has the sample's line, its
     /// check last); `scale` is the calibration the node image keeps, in
     /// 2^-15, by which a reading is multiplied before the levels read it
-    /// (`bark_proto::Stored::battery_scale`). The header gives both
+    /// (`bark_node::battery::Kept`). The header gives both
     /// intervals, a node image's and a bench build's, as each sample says
     /// which took it.
     pub async fn print(scale: Option<u16>) {
