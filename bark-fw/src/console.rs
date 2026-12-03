@@ -75,13 +75,14 @@ use embassy_sync::pipe::Pipe;
 use embassy_time::{Duration, Instant, Timer};
 
 use crate::clock::Clock;
-use crate::radio::{Error, Radio, MAX_LEN, MAX_TX_DBM, MIN_TX_DBM};
+use crate::radio::Radio;
 use crate::update::{decimal, ConsoleStager, External, Flash, Power, Refused};
 use bark_fw_logic::line::{Line, LineError};
 use bark_image::boot::cut::{choose, Phase};
 use bark_image::boot::{blocking, CHUNK};
 use bark_image::HEADER_LEN;
 use bark_node::battery::BatteryLevels;
+use bark_parts::radio::{Error, MAX_LEN, MAX_TX_DBM, MIN_TX_DBM};
 
 /// Log target of command echo lines; the log formatter prints them bare,
 /// after a `>`.

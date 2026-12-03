@@ -1,6 +1,7 @@
 //! The LILYGO T-Echo as the node, the console and the loader share it:
 //! its pin map, the CPU's clock as a wait ([`Cycles`]) and the external
-//! flash on its pins ([`flash`]).
+//! flash on its pins ([`flash`]). Nothing here needs an executor, a
+//! clock or an interrupt, as the loader has none.
 //!
 //! Every pin the board wires to the nRF52840, grouped by function, as the
 //! embassy peripheral that owns it. Groups the firmware does not use yet are

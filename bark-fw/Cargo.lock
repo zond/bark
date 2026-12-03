@@ -89,6 +89,7 @@ dependencies = [
  "bark-image",
  "bark-link",
  "bark-node",
+ "bark-parts",
  "bark-proto",
  "bark-screen",
  "cortex-m",
@@ -158,6 +159,21 @@ dependencies = [
  "bark-proto",
  "libm",
  "sha2",
+]
+
+[[package]]
+name = "bark-parts"
+version = "0.1.0"
+dependencies = [
+ "bark-board",
+ "bark-driver",
+ "bark-image",
+ "bark-proto",
+ "cortex-m",
+ "embassy-nrf",
+ "embassy-time",
+ "embedded-hal-async",
+ "lora-phy",
 ]
 
 [[package]]

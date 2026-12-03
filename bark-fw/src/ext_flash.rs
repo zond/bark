@@ -68,8 +68,9 @@ pub use bark_image::ext_flash::CHUNK;
 
 // A transfer of a chunk is one stretch of work beside the radio.
 const _: () = assert!(
-    bark_image::ext_flash::read_us(CHUNK) as u64 <= crate::radio::STRETCH.as_micros()
-        && bark_image::ext_flash::program_us(CHUNK) as u64 <= crate::radio::STRETCH.as_micros()
+    bark_image::ext_flash::read_us(CHUNK) as u64 <= bark_parts::radio::STRETCH.as_micros()
+        && bark_image::ext_flash::program_us(CHUNK) as u64
+            <= bark_parts::radio::STRETCH.as_micros()
 );
 
 #[cfg(not(feature = "console"))]

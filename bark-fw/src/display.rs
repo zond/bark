@@ -31,7 +31,7 @@ use embassy_time::{with_timeout, Duration, Instant, Timer};
 
 use bark_screen::{Picture, HEIGHT, ROW_BYTES};
 
-use crate::radio::RAIL_SETTLE;
+use bark_parts::radio::RAIL_SETTLE;
 
 /// A full refresh as the board's label gives it, 2 s (`bark_board::Eink`).
 const REFRESH: Duration = Duration::from_millis(bark_screen::schedule::REFRESH_MS);

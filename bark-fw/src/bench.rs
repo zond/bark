@@ -31,7 +31,8 @@ use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::signal::Signal;
 
-use crate::radio::{Radio, MAX_TX_DBM, MIN_TX_DBM};
+use crate::radio::Radio;
+use bark_parts::radio::{MAX_TX_DBM, MIN_TX_DBM};
 
 /// The bench build's sync word, 0x21 as the SX126x writes it: neither
 /// the nodes' 0x12 (0x1424) nor LoRaWAN's 0x34 (0x3444) in either half,

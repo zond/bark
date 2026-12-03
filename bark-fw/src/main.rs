@@ -597,7 +597,7 @@ async fn run_console(
     let flash = board.flash;
     let radio_task = async {
         let t0 = clock.now();
-        match radio::boot(
+        match bark_parts::radio::boot(
             board.radio,
             board.power,
             p.spi2,
@@ -605,6 +605,7 @@ async fn run_console(
             radio::Thermometer::Sensor(embassy_nrf::temp::Temp::new(p.temp, Irqs)),
             &clock,
             channel,
+            radio::SYNC_WORD,
         )
         .await
         {
@@ -927,7 +928,7 @@ async fn node_radio(n: NodeRadio) {
             s.home
         });
     let t0 = clock.now();
-    match radio::boot(
+    match bark_parts::radio::boot(
         n.radio,
         n.power,
         n.spi,
@@ -935,6 +936,7 @@ async fn node_radio(n: NodeRadio) {
         radio::Thermometer::Mpsl(n.mpsl),
         &clock,
         channel,
+        radio::SYNC_WORD,
     )
     .await
     {

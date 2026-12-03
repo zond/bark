@@ -30,6 +30,8 @@ bark-driver = { path = "../bark-driver" }
 bark-image = { path = "../bark-image", features = ["lfclk"] }
 # The board's pins and its external flash on them, shared with the loader.
 bark-board = { path = "board" }
+# Its parts as tasks drive them, shared with the console.
+bark-parts = { path = "parts" }
 # What a node does above the core, shared with the simulator.
 bark-node = { path = "../bark-node" }
 # The firmware's decisions, tested on the host (`logic/`).

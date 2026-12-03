@@ -1,0 +1,7 @@
+//! The LILYGO T-Echo's parts as tasks drive them, on the board's pins
+//! (`bark_board`): what the node and the console both run, under an
+//! executor and the embassy clock.
+
+#![no_std]
+
+pub mod radio;

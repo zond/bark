@@ -31,7 +31,8 @@ use embassy_time::{Duration, Timer};
 
 use crate::battery::Battery;
 use crate::clock::Clock;
-use crate::radio::{Radio, MAX_TX_DBM, MIN_TX_DBM};
+use crate::radio::Radio;
+use bark_parts::radio::{MAX_TX_DBM, MIN_TX_DBM};
 
 /// The node: every board runs the full one, which can be a relay.
 pub type Role = bark_proto::Relay;
