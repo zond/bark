@@ -1292,10 +1292,8 @@ phone in its resolving list; at boot the log says `ble: resolving list
 holds N keys, the 8 records need 8`, an error if N is less, as the
 controller's documentation does not give it.
 
-The log says `ble: pairing, the code shown`, in a bench-only build with
-the code, `ble: pairing, the code shown: 123456`, so that the bench
-pairs a phone without reading the screen, and never in another build,
-whose cable must not stand in for being at the node; then `ble: paired,
+The log says `ble: pairing, the code shown: 123456`, so that a host on
+the node's cable pairs without its screen being read; then `ble: paired,
 Added(2), phone ..`, `Again(..)` or `Took(..)`, `ble: pairing refused,
 every record in use; the screen says PHONES FULL` or `ble: pairing
 failed ..`, and at boot `phones: 2 paired, 3 kept, room 5, public true`
@@ -1433,8 +1431,7 @@ person's home.
 Phones lists the records and removes one's bond, home
 or both, or makes its key the owner's (spec "Phone link", Phones, The
 node's owner): a write of 1 draws a fresh code on the screen, `CONFIRM`
-and six digits, for 30 s, logged in a bench-only build as a pairing's
-is; a write of 2 with a record's number, what to do and that code does
+and six digits, for 30 s, logged as a pairing's is; a write of 2 with a record's number, what to do and that code does
 it, within the 30 s and on one try (`bark_link::phones::Code`), a
 removed bond's phone's link closed and the bond gone from the host. Node's `room` says how many more phones may pair.
 Each change to what Phones lists, made by any writer of the records

@@ -39,8 +39,9 @@ stay open.
 The pairing is LE Secure Connections with passkey entry (Vol 3 Part H
 §2.3.5.6.3): the node shows a six-digit passkey on its screen as soon as
 the pairing asks for it ([screen and buttons](node.md#screen-and-buttons)) and
-the person types it into the phone; only a bench build also writes it to
-its USB log (roadmap D226). Every paired phone may do all that any paired
+the person types it into the phone. The node also writes it to its USB
+log: a cable to the node is being at the node, as reading its screen is
+(roadmap D268). Every paired phone may do all that any paired
 phone does. The app pairs only once the phone holds no bond for the node:
 it has the phone remove any first, and where the phone keeps the bond it
 tells the person and does not pair (roadmap D194).

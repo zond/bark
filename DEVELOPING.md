@@ -115,7 +115,7 @@ rustup target add thumbv7em-none-eabihf
 ```
 
 A build for the bench alone, which also takes images signed by the bench
-key and logs the pairing code, is made with `BARK_BENCH_ONLY=1`
+key, is made with `BARK_BENCH_ONLY=1`
 (`bark-fw/README.md`).
 
 See `bark-fw/README.md` for packaging the UF2, with the loader, and

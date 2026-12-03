@@ -162,8 +162,8 @@ const IMAGE: &str = match console::SURVEY {
 const IMAGE: &str = "node";
 
 /// Built with `BARK_BENCH_ONLY=1`: an image for the bench alone, which
-/// takes images signed by the bench key (`build.rs`), logs the codes the
-/// screen shows, and allows the bench's own build switches and commands.
+/// takes images signed by the bench key (`build.rs`) and allows the
+/// bench's own build switches and commands.
 /// Any other value fails the build rather than guess.
 pub const BENCH_ONLY: bool = match option_env!("BARK_BENCH_ONLY") {
     None => false,
