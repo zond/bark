@@ -4,4 +4,8 @@
 
 #![no_std]
 
+pub mod battery;
+pub mod power;
+pub mod protect;
 pub mod radio;
+pub mod touch;

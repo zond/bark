@@ -127,7 +127,7 @@ Rules:
     (spec "Sleepy nodes", "Delivery", "Relay choice", "Heartbeat"); a node that is not
     sleepy never does.
 
-The modulation is fixed (SF5, 125 kHz, CR 4/5, `radio.rs`) and is not negotiated.
+The modulation is fixed (SF5, 125 kHz, CR 4/5, `bark-fw/parts/src/radio.rs`) and is not negotiated.
 
 ## 4. Application
 

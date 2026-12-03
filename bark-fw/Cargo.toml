@@ -63,11 +63,6 @@ cortex-m-rt = { version = "=0.7.7", features = ["set-vtor"] }
 # seen at all: panic-persist writes it to RAM (PANDUMP in memory.x) and
 # soft-resets; main logs it over USB.
 panic-persist = { version = "=0.3.0", features = ["utf8"] }
-# SX1262 driver: a copy of lora-phy at lora-rs revision 7a9c2ec (2026-10-06),
-# newer than crates.io 3.0.1 (roadmap D4, D20). That revision reports payload
-# and header CRC failures as errors instead of handing the buffer up as a
-# packet. vendor/README.md says how the copy is kept.
-lora-phy = { path = "vendor/lora-phy" }
 # The flash traits embassy-nrf's NVMC driver implements, for the stored
 # state (src/store.rs), and the partitions that share the NVMC between it
 # and the update (src/update.rs); their async forms, which the update's
@@ -98,8 +93,6 @@ bark-screen = { path = "../bark-screen" }
 heapless = "=0.9.3"
 # The clock the external flash's driver waits by (src/ext_flash.rs).
 embedded-hal = "=1.0.0"
-# The SpiDevice trait lora-phy takes, implemented over the SPIM bus driven blocking (src/radio.rs).
-embedded-hal-async = "=1.0.0"
 
 [build-dependencies]
 # memory.x is written from the layout table.

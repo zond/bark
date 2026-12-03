@@ -29,7 +29,7 @@ reads whether USB power is present from the nRF52840's VBUS detection
 and the `USBDETECTED` and `USBREMOVED` events) and reports it to the core
 at boot and at every change (`Platform::Power`, `src/power.rs`). On
 battery it reads the cell once a minute between radio operations
-(`Platform::Battery`, `src/battery.rs`). The core is a relay on USB; on
+(`Platform::Battery`, `parts/src/battery.rs`). The core is a relay on USB; on
 battery a carried one turns sleepy at once and a fixed one when its
 battery is low (spec "Sleepy nodes"; roadmap D152). A person at the
 board may force the other role by holding the user button 3 s, until
@@ -475,7 +475,7 @@ build does not rebuild by itself: `cargo clean` first.
    A board running this firmware takes the same step from the serial
    port, without the button: `stty -F /dev/ttyACM0 1200` (its port by
    ID is `/dev/serial/by-id/*bark*`) resets it into the bootloader with
-   its drive (`src/touch.rs`). Any other rate, the log's included, does
+   its drive (`parts/src/touch.rs`). Any other rate, the log's included, does
    nothing.
 3. Copy the UF2 to it:
    ```
@@ -544,7 +544,7 @@ nothing by itself now.
 The log's line after the banner, and the `boot:` line, say
 `protection=on` or `off`, the build code and what UICR.APPROTECT holds.
 On build code F, `off` means UICR holds `HwDisabled` and `APPROTECT.DISABLE`
-reads `SwDisable` with `APPROTECT.FORCEPROTECT` unset (`src/protect.rs`).
+reads `SwDisable` with `APPROTECT.FORCEPROTECT` unset (`parts/src/protect.rs`).
 
 ## Updates
 
@@ -2051,7 +2051,7 @@ and logged first, the chip is calibrated at the longest oscillator delay,
 4 ms, since the calibrations run on a frequency that settles after the
 oscillator starts, and before it next listens the boot's measurements
 below, both oscillator delays and the reading inside a CAD, are taken
-again. `src/radio.rs` is the chip on this board, one command at a
+again. `parts/src/radio.rs` is the chip on this board, one command at a
 time: power-up, the pins, the SPI bus, and the encoding of each command
 from `lora-phy`, copied into `vendor/lora-phy` from revision `7a9c2ec` of
 the lora-rs `main` branch (2026-10-06; roadmap D4, D20); `vendor/README.md`

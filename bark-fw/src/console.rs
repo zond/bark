@@ -60,9 +60,9 @@
 
 use core::fmt;
 
-use crate::battery::Battery;
 use bark_driver::sx1262::{Start, TxTiming};
 use bark_driver::{Failure, Heard};
+use bark_parts::battery::Battery;
 use bark_proto::radio::{
     time_on_air, Channel, CHANNELS, DUTY_CYCLE_PERCENT, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME,
 };
@@ -1324,7 +1324,7 @@ impl<'a> Console<'a> {
     /// What the board runs on now, the battery read. It has no core, so
     /// its reading is uncalibrated.
     async fn power(&mut self) -> Power {
-        let external = crate::power::usb();
+        let external = bark_parts::power::usb();
         Power {
             external,
             battery_mv: if external {
