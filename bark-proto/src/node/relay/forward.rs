@@ -29,6 +29,7 @@ use crate::geo::{LocalPlane, Point};
 use crate::ids::{MsgId, NodeId};
 use crate::node::transfer::{Check, Flight, HandOver, Missed, Owed, Take, IN_FLIGHT};
 use crate::node::Rng;
+use crate::node::FADE_RETRY;
 use crate::node::{heartbeat_interval, mac, OWNER_RADIUS_M};
 use crate::position::Position;
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
@@ -2119,7 +2120,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn waits_alone(&self, record: &Record, now: Instant) -> Option<Instant> {
         let mail = record.parent().is_none() && record.tag().is_none();
         let alone = self.neighbours.ways_on(now).next().is_none();
-        (self.sleepy() && mail && alone).then(|| now + self.config.fade_retry)
+        (self.sleepy() && mail && alone).then(|| now + FADE_RETRY)
     }
 
     /// Why an origin's search that has no candidate left gives the message
@@ -2337,11 +2338,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if out.state != State::Radio {
             return;
         }
-        let backoff = self.config.hop_backoff_max;
         let Some((mut h, rng)) = self.handover() else {
             return;
         };
-        match h.checked(busy, now, rng, backoff) {
+        match h.checked(busy, now, rng) {
             Check::Clear => self.transmit_current(out, now, emit),
             Check::Busy => {}
             Check::GaveUp => self.handover_gave_up(out, now, emit),
@@ -2775,7 +2775,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     .filter(|&t| t > now)
                     .unwrap_or(now);
                 let silences = neighbour.map_or(1, |n| n.fail_count.max(1));
-                let mut fade = self.config.fade_retry;
+                let mut fade = FADE_RETRY;
                 for _ in 1..silences {
                     fade = fade.mul(2).min(self.config.delivery_ttl);
                 }

@@ -1,11 +1,11 @@
 //! Per-channel busy estimate (spec "Busy estimate"), in integer arithmetic.
 //!
 //! `busy[c]` is fixed point with [`ONE`] meaning "always busy". Its
-//! first `busy_ema_inverse` samples use `1/n` for the `n`th, a plain
+//! first [`BUSY_EMA_INVERSE`] samples use `1/n` for the `n`th, a plain
 //! running mean, so a node just booted has an unbiased estimate after its
 //! one-rotation listen (spec "Channel at boot") rather than one dragged
 //! towards a start value. Integer division biases it by less than
-//! `busy_ema_inverse / ONE` (8.2 × 10⁻⁶ at 1/138). Which home readings are
+//! `BUSY_EMA_INVERSE / ONE` (8.2 × 10⁻⁶ at 1/138). Which home readings are
 //! the node's own traffic and set aside is the relay's call
 //! (`node/relay.rs`).
 //!
@@ -28,12 +28,16 @@
 //! seconds follow a change in the same time. The 1 dB bins are a first
 //! choice for open item O11.
 
-use crate::node::{noise_half_life, Config};
+use crate::node::{noise_half_life, Config, BUSY_EMA_INVERSE};
 use crate::radio::{Channel, CHANNELS};
 use crate::time::{Duration, Instant};
 
 /// Fixed-point one: a channel that is always busy.
 pub const ONE: u32 = 1 << 24;
+
+/// How far above its channel's noise floor a reading is busy, in dB (spec
+/// "Busy estimate").
+pub const BUSY_THRESHOLD_DB: u8 = 6;
 
 /// `percent` %, in fixed point.
 pub const fn percent(percent: u8) -> u32 {
@@ -222,14 +226,9 @@ impl BusyEstimator {
         }
     }
 
-    /// From `config.busy_ema_inverse`, `config.busy_threshold_db` and
-    /// [`noise_half_life`].
+    /// With the design's coefficient and threshold, and [`noise_half_life`].
     pub const fn from_config(config: &Config) -> BusyEstimator {
-        BusyEstimator::new(
-            config.busy_ema_inverse,
-            config.busy_threshold_db,
-            noise_half_life(config),
-        )
+        BusyEstimator::new(BUSY_EMA_INVERSE, BUSY_THRESHOLD_DB, noise_half_life(config))
     }
 
     /// Fade the readings to `now`: the floors read until the next call
@@ -368,7 +367,7 @@ mod tests {
             }
             t += 1;
         }
-        let n = Config::default().busy_ema_inverse as u32;
+        let n = BUSY_EMA_INVERSE as u32;
         assert!(b.fraction(ch(2)) > ONE - n);
         // And decays with time constant n samples: (1 − 1/n)ⁿ ≈ e⁻¹ after n.
         for _ in 0..n {

@@ -1244,7 +1244,8 @@ impl Sim {
                     .expect("offsets 0..=2 have a rejection"),
             )
         });
-        let busy_signal_mw = phy::mw(noise_dbm) * (phy::mw(base.busy_threshold_db as f64) - 1.0);
+        let busy_signal_mw = phy::mw(noise_dbm)
+            * (phy::mw(bark_proto::tables::busy::BUSY_THRESHOLD_DB as f64) - 1.0);
 
         let mut sim = Sim {
             curve: ErrorCurve::new(&radio),

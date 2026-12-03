@@ -14,7 +14,7 @@ use crate::node::Rng;
 use crate::radio::Channel;
 use crate::tables::fixed::FixedVec;
 use crate::tables::send_queue::{Message, Outgoing, State, Wait};
-use crate::tables::{retry_window, LBT_GIVE_UP};
+use crate::tables::{retry_window, HOP_BACKOFF_MAX, LBT_GIVE_UP};
 use crate::time::{Duration, Instant};
 use crate::wire::{Ack, Data};
 
@@ -161,13 +161,7 @@ impl<'a> HandOver<'a> {
     }
 
     /// The listen-before-talk check completed.
-    pub(crate) fn checked(
-        &mut self,
-        busy: bool,
-        now: Instant,
-        rng: &mut Rng,
-        backoff_max: Duration,
-    ) -> Check {
+    pub(crate) fn checked(&mut self, busy: bool, now: Instant, rng: &mut Rng) -> Check {
         if !busy {
             return Check::Clear;
         }
@@ -179,7 +173,7 @@ impl<'a> HandOver<'a> {
         }
         self.wait(
             Wait::Backoff,
-            now + rng.duration(Duration::ZERO, backoff_max),
+            now + rng.duration(Duration::ZERO, HOP_BACKOFF_MAX),
         );
         Check::Busy
     }
@@ -633,7 +627,7 @@ mod tests {
             assert!(t.due(now));
             t.begin_lbt(now);
             assert_eq!(t.state(), State::Radio);
-            assert_eq!(t.checked(false, now, &mut rng, ms(50)), Check::Clear);
+            assert_eq!(t.checked(false, now, &mut rng), Check::Clear);
             t.sent(now, ms(100));
             assert!(t.awaiting_ack());
             assert_eq!(
@@ -670,8 +664,8 @@ mod tests {
         t.start(at(0));
         assert!(!t.acked(expect), "nothing sent yet");
         t.begin_lbt(at(0));
-        t.checked(false, at(0), &mut rng, ms(50));
-        t.checked(false, at(1), &mut rng, ms(50));
+        t.checked(false, at(0), &mut rng);
+        t.checked(false, at(1), &mut rng);
         t.sent(at(2), ms(100));
         assert!(!t.acked(ack(8)));
         assert!(
@@ -719,7 +713,7 @@ mod tests {
         loop {
             t.begin_lbt(now);
             checks += 1;
-            match t.checked(true, now, &mut rng, ms(50)) {
+            match t.checked(true, now, &mut rng) {
                 Check::Busy => {
                     assert_eq!(t.state(), State::Waiting(Wait::Backoff));
                     now = t.flight.until;
@@ -734,10 +728,7 @@ mod tests {
         // A retry starts a fresh 500 ms.
         t.start(now);
         t.begin_lbt(now);
-        assert_eq!(
-            t.checked(true, now + ms(499), &mut rng, ms(50)),
-            Check::Busy
-        );
+        assert_eq!(t.checked(true, now + ms(499), &mut rng), Check::Busy);
     }
 
     #[test]
@@ -752,7 +743,7 @@ mod tests {
             let mut now = from;
             loop {
                 t.begin_lbt(now);
-                match t.checked(true, now, rng, ms(50)) {
+                match t.checked(true, now, rng) {
                     Check::Busy => now = t.flight.until,
                     Check::GaveUp => return now,
                     Check::Clear => unreachable!(),
@@ -769,11 +760,8 @@ mod tests {
         assert_eq!(t.flight.until, until);
         // A fresh 500 ms once it listens again.
         t.begin_lbt(until);
-        assert_eq!(
-            t.checked(true, until + ms(499), &mut rng, ms(50)),
-            Check::Busy
-        );
-        t.checked(false, until + ms(500), &mut rng, ms(50));
+        assert_eq!(t.checked(true, until + ms(499), &mut rng), Check::Busy);
+        t.checked(false, until + ms(500), &mut rng);
         t.sent(until + ms(500), ms(100));
         assert_eq!(
             t.timeout(until + ms(600), 3, &mut rng, ms(50)),
@@ -796,12 +784,12 @@ mod tests {
         let mut t = HandOver::of(&mut out, &mut flight, me);
         t.start(at(0));
         t.begin_lbt(at(0));
-        assert_eq!(t.checked(true, at(0), &mut rng, ms(50)), Check::Busy);
+        assert_eq!(t.checked(true, at(0), &mut rng), Check::Busy);
         t.defer(at(60_000));
         assert_eq!(t.state(), State::Waiting(Wait::Budget));
         t.begin_lbt(at(60_000));
         assert_eq!(
-            t.checked(true, at(60_000), &mut rng, ms(50)),
+            t.checked(true, at(60_000), &mut rng),
             Check::Busy,
             "a minute of waiting for the budget is not a busy channel"
         );

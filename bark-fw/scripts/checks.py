@@ -42,7 +42,7 @@ STACK_FLOOR = 24 * 1024
 
 # A heartbeat's listen-before-talk: three checks, each busy one followed
 # by a random wait of up to 200 ms (spec "Heartbeat"; bark-proto Config,
-# lbt_attempts and lbt_backoff_max): the first check is at most 400 ms
+# LBT_ATTEMPTS and LBT_BACKOFF_MAX): the first check is at most 400 ms
 # before the skip.
 LBT_SPAN_S = (3 - 1) * 0.200
 # The error in mapping a board's uptime to the host's clock (`HostClock`):

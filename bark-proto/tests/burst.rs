@@ -6,7 +6,7 @@
 
 mod common;
 
-use bark_proto::node::{answer_window, burst_tail, heartbeat_interval, heartbeat_lag, BURST_CLEAR};
+use bark_proto::node::{burst_tail, heartbeat_interval, heartbeat_lag, ANSWER_WINDOW, BURST_CLEAR};
 use bark_proto::radio::{Channel, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::wire::{Packet, HEARTBEAT_LEN};
 use bark_proto::{
@@ -877,7 +877,7 @@ fn sixty_four_relays_answer_a_burst() {
     // answers.
     let before = h.nodes[0].core.neighbours().count();
     h.command(0, AppCommand::Scan);
-    let (_, to) = answer_window(&Config::default());
+    let (_, to) = ANSWER_WINDOW;
     let all_in = t0 + bound();
     h.run_until(all_in + secs(5), |_| false);
     let answers: usize = (1..=n as usize)

@@ -6,7 +6,7 @@
 
 mod common;
 
-use bark_proto::node::{answer_window, burst_tail, BURST_CLEAR};
+use bark_proto::node::{burst_tail, ANSWER_WINDOW, BURST_CLEAR};
 use bark_proto::radio::{CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::wire::Packet;
@@ -142,7 +142,7 @@ fn a_relay_bursts_and_is_answered() {
         .collect();
     assert_eq!(answers.len(), 1, "{answers:?}");
     assert_eq!(answers[0].3, MIN_PREAMBLE_SYMBOLS);
-    let (from, _) = answer_window(&c);
+    let (from, _) = ANSWER_WINDOW;
     assert!(answers[0].0 >= heard_at + from);
     let ran = burst[CHANNELS as usize - 1].0 + burst_tail(&c);
     assert!(answers[0].0 < ran);

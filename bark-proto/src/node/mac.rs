@@ -2,12 +2,11 @@
 //! (`docs/core-interface.md`, "Radio", rule 1), and frame building.
 
 use crate::event::{Action, Frame, MAX_FRAME};
-use crate::node::Rng;
+use crate::node::{Rng, LBT_ATTEMPTS, LBT_BACKOFF_MAX};
 use crate::radio::{time_on_air, Channel};
 
 use crate::time::{Duration, Instant};
 use crate::wire::Packet;
-use crate::Config;
 
 /// Encode `packet` as a frame. Only for packets whose payload the caller
 /// has bounded, which is every packet the MAC sends.
@@ -30,14 +29,8 @@ pub(crate) fn airtime(f: &Frame) -> Duration {
 /// accord: a heartbeat, a status frame or a piece of an update (spec
 /// "Heartbeat"). When it checks again, a random backoff from `now`; `None`
 /// once `checks` busy ones give the frame up.
-pub(crate) fn check_again(
-    checks: u8,
-    config: &Config,
-    rng: &mut Rng,
-    now: Instant,
-) -> Option<Instant> {
-    (checks < config.lbt_attempts)
-        .then(|| now + rng.duration(Duration::ZERO, config.lbt_backoff_max))
+pub(crate) fn check_again(checks: u8, rng: &mut Rng, now: Instant) -> Option<Instant> {
+    (checks < LBT_ATTEMPTS).then(|| now + rng.duration(Duration::ZERO, LBT_BACKOFF_MAX))
 }
 
 /// What the outstanding excursion is.

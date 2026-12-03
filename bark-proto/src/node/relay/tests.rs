@@ -3866,8 +3866,8 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
     r.handle(Event::Wakeup, now, &mut |a| actions.push(a));
     let waits = r.queue.iter().last().unwrap();
     assert_eq!(waits.msg_id(), id);
-    assert_eq!(waits.not_before, now + r.config.fade_retry);
-    let later = now + r.config.fade_retry.mul(3) + Duration::from_secs(1);
+    assert_eq!(waits.not_before, now + crate::node::FADE_RETRY);
+    let later = now + crate::node::FADE_RETRY.mul(3) + Duration::from_secs(1);
     drive_all(&mut r, &mut now, later, Vec::new(), &mut |_, a| {
         actions.push(a)
     });
@@ -3883,7 +3883,7 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
     let slot = r.neighbours.slot_of(name(60)).unwrap();
     r.records.get_mut(id).unwrap().handed_to(slot);
     let mut actions = Vec::new();
-    let until = now + r.config.fade_retry + Duration::from_secs(1);
+    let until = now + crate::node::FADE_RETRY + Duration::from_secs(1);
     drive_all(&mut r, &mut now, until, Vec::new(), &mut |_, a| {
         actions.push(a)
     });
@@ -5641,7 +5641,7 @@ fn ping(r: &mut Relay, asker: NodeId, now: Instant) -> Vec<Action> {
 fn an_answer_to_a_ping_keeps_the_reply_reserve() {
     use crate::tables::budget::REPLY_RESERVE;
     let tail = crate::node::burst_tail(&Config::default());
-    let (from, to) = crate::node::answer_window(&Config::default());
+    let (from, to) = crate::node::ANSWER_WINDOW;
     let mut seen = Vec::new();
     for seed in 0..40 {
         let low = seed % 4 == 3;
@@ -5764,7 +5764,7 @@ fn a_leaving_relay_answers_no_ping() {
 /// the first waits past the second's arrival only a share of the time.
 #[test]
 fn a_ping_answered_too_soon_keeps_no_later_one_from_its_answer() {
-    let (_, to) = crate::node::answer_window(&Config::default());
+    let (_, to) = crate::node::ANSWER_WINDOW;
     for seed in 0..40 {
         let (mut r, mut now, pending) = ping_heard(25 + seed, name(5), 400);
         let interval = crate::node::heartbeat_interval(r.id, &r.config);
