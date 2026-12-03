@@ -13,7 +13,7 @@ above the core, they each wrote:
 | what | in the firmware | in the simulator |
 |---|---|---|
 | who sent a message, by its tag | `bark-fw/logic` `given_back::Sender`, tags 0 to 255 | three constants in `sim.rs` |
-| a message given back: who gets it, whether it goes again | `node.rs` `given_back`, `given_back::goes_again` | `sim.rs` `kept_given_back`, `reply_given_back`, `text_given_back` |
+| a message given back: who gets it, whether it goes again | `node.rs` `given_back`, `given_back::goes_again` | `sim.rs` `reply_given_back`, `text_given_back`, `install.rs` `kept_given_back` |
 | the inbox's oldest message into the mailbox, confirmed once written | `node.rs` `place`, `placed` | `sim.rs` `mailbox_takes` |
 | the mailbox's replies offered while the core takes one | `node.rs` `ready`, `take` | `sim.rs` `mailbox_offer` |
 | the install: drain, the quiet moment, the reboot | `bark-fw/logic` `install`, `node.rs` | `bark-sim` `install.rs` |
