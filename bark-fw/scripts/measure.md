@@ -125,8 +125,8 @@ result read and cleared: 8 symbols at SF5 ≈ 2.2 ms), `rest_us` (back to
 listening at home, the oscillator restarted with the short delay since a
 CAD ends in STDBY_RC, DS Table 13-73). Under the beacon its `busy` count
 is the CAD flag's alone and should match the beacon's duty. `lbt` reads
-inside the CAD and adds `dbm`, the reading on the footing of one while listening, and
-`inside_dbm` as read, `read_us`, `after_us` (a reading after the CAD, only
+inside the CAD and adds `dbm`, the reading the verdict uses, and
+`inside_dbm`, the one read inside the CAD, `read_us`, `after_us` (a reading after the CAD, only
 if the self-check at boot chose that) and `total_us`; `tcxo` shows the
 delay in use, the last probe and `lbt_read`, the self-check's choice.
 B's frames are on air 10 % of the time, so about 5 of the 50 CADs land on

@@ -1852,7 +1852,7 @@ retune times.
 | `tx <k> <hex\|len>` | send one frame on k: hex bytes (`0a0b…`, or `0x…` to force hex), or a bench frame of len bytes (1 to 3 decimal digits) | `prepare_us`, `tx_us` (SetTx to TxDone), `airtime_us` (datasheet formula), `excess_us`, `rest_us` (back to listening) |
 | `rx <k> [ms]` | listen on k for ms (default 10 000), reporting every frame; what is typed meanwhile runs after | per frame: `len`, `rssi_dbm`, `snr_db`, `crc=ok\|error`, `bytes`, or for a survey frame its sender's `survey_power_dbm` and `seq` in place of the bytes; for a heartbeat also its sender's `id`, the newest `format` it speaks, `map_point` and its `home`; at the end the count of `frames` and `crc_errors` |
 | `cad <k>` | one CAD on k alone (8 symbols, the driver's fixed setting), nothing read inside it: the CAD flag by itself, against `lbt` | `busy`, `prepare_us`, `cad_us` (SetCAD to its result read and cleared), `rest_us` |
-| `lbt <k>` | one listen-before-talk on k: the CAD with the RSSI read inside it, then home (roadmap D88) | `busy`, `dbm` (on the footing of a reading while listening), `inside_dbm` (as read), `prepare_us`, `read_us`, `cad_us`, `after_us` (a reading after the CAD, if the self-check chose that), `rest_us`, `total_us` |
+| `lbt <k>` | one listen-before-talk on k: the CAD with the RSSI read inside it, then home (roadmap D88) | `busy`, `dbm` (the reading the verdict uses), `inside_dbm` (the one read inside the CAD), `prepare_us`, `read_us`, `cad_us`, `after_us` (a reading after the CAD, if the self-check chose that), `rest_us`, `total_us` |
 | `tcxo` | the oscillator's two delays and how they got there (roadmap D193) | a line with `delay_us` (cold), `restart_us`, `cold_starts`, `restarts`, `last_start` and its `last_gap_us` (how long the oscillator had been off), `lbt_read`; then a `cold` and a `restart` line, each with `delay_us`, `step_us`, `probes`, `errors` (starts in use that failed), `settled_qc` (die quarter degrees when the delay settled), `due_from_s` (uptime from which a 3 °C move makes a probe due), `due_by_s` (uptime at which one is due anyway), and the last probe's `last_probe_us`, `last_ok`, `last_at_s`, `last_temp_qc`, `last_gap_us` |
 | `probe` | probe both delays now, two steps below those in use, as the schedule does | `took_us`, then the `tcxo` lines |
 | `recover` | reset the radio and measure again what the boot measured, as the node does after a radio error or a heartbeat skipped on every channel (roadmap D192) | `took_us`, then the `tcxo` lines |
@@ -2127,12 +2127,14 @@ after a day without an error whatever the temperature did. The console's
 A listen-before-talk reads the channel's RSSI four symbol periods into the
 CAD, where the bench found the reading settled; the datasheet documents
 `GetRssiInst` for receive only, so at boot the radio takes five pairs of
-readings on its home channel, one inside a CAD and one while listening,
-and keeps the median difference as the offset it takes off every reading
-inside a CAD. If a pair has no reading inside, or the offset is beyond
-12 dB, twice the largest the bench saw, the reading is taken after the CAD
-instead, with the receiver started on the channel and settled, 1.1 ms more.
-The choice and the offset are logged at boot (`radio up`, `lbt reading`).
+readings on its home channel, one inside a CAD and one while listening.
+If a pair has no reading inside, or the median difference is beyond 12 dB,
+twice the largest the bench saw under a signal, the reading is taken after
+the CAD instead, with the receiver started on the channel and settled,
+1.1 ms more. The difference is not taken off the readings: on a quiet
+channel it is within 2 dB, and a larger one is a frame on the air during
+the check (roadmap D270). The choice and the differences are logged at
+boot (`radio up`, `lbt reading`).
 
 A heartbeat skipped on every channel with no check found clear in between
 is taken to mean the radio reads wrong, not that the air is full (spec

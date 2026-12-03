@@ -104,13 +104,16 @@ pub const IRQ_SLACK: Duration = Duration::from_micros(2 * (tcxo::MAX.as_micros()
 pub const NO_READING_DBM: i16 = -127;
 
 /// Pairs the boot's self-check takes, a reading inside a CAD against one
-/// while listening: enough for a median to shrug off a pair a frame hit.
+/// while listening.
 pub const SELF_CHECK_PAIRS: usize = 5;
 
-/// The largest offset the self-check accepts, dB: twice the 7 dB the bench
-/// saw under a signal (within 2 dB on a quiet channel). The datasheet
-/// documents `GetRssiInst` for receive only, so a chip that fails the
-/// check is read after the CAD instead.
+/// The largest median difference the self-check accepts, dB: twice the
+/// 7 dB the bench saw under a signal. The datasheet documents
+/// `GetRssiInst` for receive only, so a chip that fails the check is read
+/// after the CAD instead. The difference is not taken off the readings:
+/// on a quiet channel it is within 2 dB on every board measured, and a
+/// larger one is a frame on the air during the check, which lasts longer
+/// than the pairs (`docs/lbt-offset-2026-12-03.md`).
 pub const SELF_CHECK_LIMIT_DB: i16 = 12;
 
 /// The receiver's packet parameters: the longest preamble, as DS §6.1.4
@@ -336,12 +339,8 @@ impl Held {
 /// Where a listen-before-talk reads the channel's RSSI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LbtRead {
-    /// Inside the CAD, four symbol periods in, less this offset in dB
-    /// from a reading while listening, measured at boot.
-    Inside {
-        /// The offset.
-        offset_db: i16,
-    },
+    /// Inside the CAD, four symbol periods in.
+    Inside,
     /// After the CAD, with the receiver started on the channel and
     /// settled: the self-check at boot failed.
     After,
@@ -352,7 +351,7 @@ pub enum LbtRead {
 pub struct LbtTiming {
     /// The CAD saw a preamble.
     pub busy: bool,
-    /// The reading, on the footing of one while listening.
+    /// The reading the verdict uses.
     pub dbm: i16,
     /// The reading as read inside the CAD, if one was.
     pub inside_dbm: Option<i16>,
@@ -1064,18 +1063,17 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         Ok(s)
     }
 
-    /// Listen before talking on `channel`: the CAD and the reading, on
-    /// the footing of a reading while listening. Leaves the chip in
-    /// standby, or listening on `channel` if the reading is taken after
-    /// the CAD.
+    /// Listen before talking on `channel`: the CAD and the reading. Leaves
+    /// the chip in standby, or listening on `channel` if the reading is
+    /// taken after the CAD.
     pub async fn lbt(&mut self, channel: Channel) -> Result<LbtTiming, Error<C::Error>> {
         let c = self.cad(channel, true).await?;
         let mut after = Duration::ZERO;
         let dbm = match (self.lbt, c.inside) {
-            (LbtRead::Inside { offset_db }, Some(dbm)) => dbm - offset_db,
+            (LbtRead::Inside, Some(dbm)) => dbm,
             // No reading: the top of the scale, so the core does not
             // transmit on a check it never got.
-            (LbtRead::Inside { .. }, None) => crate::FAILED_RSSI_DBM,
+            (LbtRead::Inside, None) => crate::FAILED_RSSI_DBM,
             (LbtRead::After, _) => {
                 let t = self.clock.now();
                 self.listen(channel).await?;
@@ -1329,7 +1327,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         diffs.sort_unstable();
         self.lbt = match diffs.get(pairs / 2) {
             Some(&median) if pairs == SELF_CHECK_PAIRS && median.abs() <= SELF_CHECK_LIMIT_DB => {
-                LbtRead::Inside { offset_db: median }
+                LbtRead::Inside
             }
             _ => LbtRead::After,
         };
@@ -2069,7 +2067,7 @@ mod tests {
         let r = radio.restart();
         assert_eq!(r.delay, SHORT_STEP.mul(2));
         assert_eq!(r.probes as usize, 4 + CONFIRM as usize);
-        assert_eq!(radio.lbt_read(), LbtRead::Inside { offset_db: 4 });
+        assert_eq!(radio.lbt_read(), LbtRead::Inside);
         assert_eq!(radio.held().mode, Mode::Rx);
         assert_eq!(radio.held().freq, Some(ch(3)));
         assert_eq!(radio.stats().resets, 0);
@@ -2090,7 +2088,7 @@ mod tests {
         let (mut radio, cmds, _) = booted(board());
         take(&cmds);
         let t = run(radio.lbt(ch(5))).unwrap();
-        assert_eq!((t.busy, t.inside_dbm, t.dbm), (false, Some(-75), -79));
+        assert_eq!((t.busy, t.inside_dbm, t.dbm), (false, Some(-75), -75));
         assert_eq!(
             take(&cmds),
             [
@@ -2557,7 +2555,7 @@ mod tests {
         );
         assert_eq!(radio.cold().probes, 2 * probes);
         assert_eq!(radio.cold().delay, Duration::from_micros(500));
-        assert_eq!(radio.lbt_read(), LbtRead::Inside { offset_db: 2 });
+        assert_eq!(radio.lbt_read(), LbtRead::Inside);
         assert!(cmds.ends_with(&[Cmd::Rx, Cmd::Errors]));
         assert_eq!(radio.held().mode, Mode::Rx);
         assert_eq!(radio.stats().resets, 1);
@@ -2795,7 +2793,7 @@ mod tests {
         assert!(t.after > RSSI_SETTLE);
         assert_eq!(radio.held().mode, Mode::Rx);
         assert_eq!(radio.held().freq, Some(ch(5)));
-        // An offset beyond the limit fails it too.
+        // A difference beyond the limit fails it too.
         let mut b = board();
         b.inside_dbm = -50;
         let (radio, _, _) = booted(b);
