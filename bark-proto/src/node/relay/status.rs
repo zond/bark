@@ -10,7 +10,7 @@ use crate::radio::MIN_PREAMBLE_SYMBOLS;
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::status::Status;
 use crate::tables::budget::REPLY_RESERVE;
-use crate::time::{Duration, Instant};
+use crate::time::Instant;
 use crate::wire::{Packet, StatusFrame};
 
 /// The status job's state, in 16 bytes: the node's state outside its
@@ -173,14 +173,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if busy {
             let checks = checks + 1;
             self.radio.asking.current = Some((to, tell, checks));
-            if checks >= self.config.lbt_attempts {
-                self.status_done(to, tell);
-                emit(Action::Trace(Trace::StatusGivenUp { to, answer: tell }));
-            } else {
-                self.radio.asking.ready_at = now
-                    + self
-                        .rng
-                        .duration(Duration::ZERO, self.config.lbt_backoff_max);
+            match mac::check_again(checks, &self.config, &mut self.rng, now) {
+                Some(at) => self.radio.asking.ready_at = at,
+                None => {
+                    self.status_done(to, tell);
+                    emit(Action::Trace(Trace::StatusGivenUp { to, answer: tell }));
+                }
             }
             return;
         }
