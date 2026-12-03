@@ -24,10 +24,10 @@
 //! in `relay/delivery.rs`.
 
 use super::{Job, Node};
-use crate::event::{Action, AppEvent, Delivery, DropReason, Frame, Trace, Why, MAX_FRAME};
+use crate::event::{Action, AppEvent, Delivery, DropReason, Frame, Refused, Trace, Why, MAX_FRAME};
 use crate::geo::{LocalPlane, Point};
 use crate::ids::{MsgId, NodeId};
-use crate::node::transfer::{Check, Flight, HandOver, Missed, Owed, Take, IN_FLIGHT};
+use crate::node::transfer::{Check, Flight, HandOver, Missed, Owed, Take};
 use crate::node::Rng;
 use crate::node::FADE_RETRY;
 use crate::node::{heartbeat_interval, mac, OWNER_RADIUS_M};
@@ -96,7 +96,7 @@ struct Room {
 #[derive(Clone, Copy, Debug)]
 struct Verdict {
     arrival: Arrival,
-    refusal: Option<DropReason>,
+    refusal: Option<Refused>,
     /// Its way on, for a refusal's place in that way's line.
     way: Option<NodeId>,
     /// The rest of the ban on its way on, for the wait a refusal tells.
@@ -380,11 +380,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.queue.current().filter(|o| o.in_flight())
     }
 
-    /// Hand-overs under way, against [`IN_FLIGHT`].
-    fn flights(&self) -> usize {
-        usize::from(self.in_flight().is_some())
-    }
-
     pub(super) fn handover_idle(&self) -> bool {
         self.in_flight().is_none()
     }
@@ -422,7 +417,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     #[allow(clippy::too_many_arguments)]
     fn refusal_wait(
         &mut self,
-        reason: DropReason,
+        reason: Refused,
         airtime: Duration,
         pushback: Duration,
         way: Option<NodeId>,
@@ -430,13 +425,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> Duration {
-        if matches!(reason, DropReason::SameHop | DropReason::Banned) {
+        if matches!(reason, Refused::SameHop | Refused::Banned) {
             if let Some(wait) = way.and_then(|to| self.line_wait(to, gate, pushback, now, emit)) {
                 return wait;
             }
         }
         let room = match reason {
-            DropReason::Budget | DropReason::SendQueueFull => {
+            Refused::Budget | Refused::SendQueueFull => {
                 // Each queued frame as often as it may still go: on a
                 // lossy link the queue takes that long, and a sender told
                 // less comes back to be refused again. Past the bucket's
@@ -679,23 +674,23 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         hops: Hops,
         freed: bool,
         now: Instant,
-    ) -> Result<u8, DropReason> {
+    ) -> Result<u8, Refused> {
         let current = self.queue.current().filter(|_| freed);
         let current_air = current.map_or(Duration::ZERO, Outgoing::airtime);
         let queued = self.queue.airtime() - current_air;
         let regular = self.regular() - usize::from(current.is_some_and(|o| o.place == 0));
         let needs = queued + airtime + spend.unwrap_or(Duration::ZERO) + REPLY_RESERVE;
         let why = if regular >= SEND_QUEUE {
-            DropReason::SendQueueFull
+            Refused::SendQueueFull
         } else if self.radio.budget().available(now) < needs {
-            DropReason::Budget
+            Refused::Budget
         } else {
             return Ok(0);
         };
         let freed_place = current.map(|o| o.place).filter(|&k| k > 0);
         match self.queue.free_place(hops, freed_place) {
             Some(place) => Ok(place),
-            None if spend.is_none() && why == DropReason::Budget => Ok(0),
+            None if spend.is_none() && why == Refused::Budget => Ok(0),
             None => Err(why),
         }
     }
@@ -707,7 +702,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         airtime: Duration,
         spend: Duration,
         now: Instant,
-    ) -> Option<DropReason> {
+    ) -> Option<Refused> {
         self.admit(airtime, Some(spend), 0, false, now).err()
     }
 
@@ -715,11 +710,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// the regular room now, if it cannot (spec "Delivery queue"). It goes
     /// ahead of everything queued (spec "Delivery"), so the bucket need fit
     /// only its own frame.
-    pub(super) fn no_room_to_deliver(&self, airtime: Duration, now: Instant) -> Option<DropReason> {
+    pub(super) fn no_room_to_deliver(&self, airtime: Duration, now: Instant) -> Option<Refused> {
         if self.regular() >= SEND_QUEUE {
-            Some(DropReason::SendQueueFull)
+            Some(Refused::SendQueueFull)
         } else if !self.affordable(airtime, now) {
-            Some(DropReason::Budget)
+            Some(Refused::Budget)
         } else {
             None
         }
@@ -1056,7 +1051,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if !self.can_reply(ACK_AIRTIME, now) {
             emit(Action::Trace(Trace::Refused {
                 msg_id: id,
-                reason: DropReason::Budget,
+                reason: Refused::Budget,
             }));
             emit(Action::Trace(Trace::Silent {
                 msg_id: id,
@@ -1095,7 +1090,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let refusal = if !arrival.acts() {
             None
         } else if self.draining() {
-            Some(DropReason::Draining)
+            Some(Refused::Draining)
         } else {
             self.room(d, &arrival, heads, gate, Some(ACK_AIRTIME), completes, now)
                 .err()
@@ -1120,7 +1115,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         d: &Data<'_>,
         returned: bool,
         now: Instant,
-    ) -> Result<(Arrival, Room), DropReason> {
+    ) -> Result<(Arrival, Room), Refused> {
         let arrival = self.arrival(d, returned, now);
         if !arrival.acts() {
             return Ok((arrival, Room::default()));
@@ -1187,23 +1182,23 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         spend: Option<Duration>,
         completes: bool,
         now: Instant,
-    ) -> Result<Room, DropReason> {
+    ) -> Result<Room, Refused> {
         let record_at = match a.case {
             Case::New => self.record_place(),
             _ => None,
         };
         if a.case == Case::New && record_at.is_none() {
-            return Err(DropReason::NoRecord);
+            return Err(Refused::NoRecord);
         }
         if gate.is_some_and(|g| g.over) {
-            return Err(DropReason::SameHop);
+            return Err(Refused::SameHop);
         }
         if a.owner {
             if !self.has_room_for(d.dst_id, now) {
-                return Err(DropReason::DeliveryFull);
+                return Err(Refused::DeliveryFull);
             }
             if spend.is_some_and(|spend| !self.affordable(spend, now)) {
-                return Err(DropReason::Budget);
+                return Err(Refused::Budget);
             }
             return Ok(Room {
                 record_at,
@@ -1217,7 +1212,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // ring of relays the refusals would keep each other up.
         let banned = heads.is_some_and(|(_, ban)| ban > now);
         if spend.is_some() && a.fresh && (self.bans_end(now).is_some() || banned) {
-            return Err(DropReason::Banned);
+            return Err(Refused::Banned);
         }
         Ok(Room {
             record_at,
@@ -1298,7 +1293,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let d = take.data(self.id);
         match self.when_taken(&d, take.returned, now) {
             Ok((a, room)) => self.act_on(&d, a, room, now, emit),
-            Err(why) => self.drop_msg(d.msg_id(), why, emit),
+            Err(why) => self.drop_msg(d.msg_id(), DropReason::NoPlaceLeft(why), emit),
         }
     }
 
@@ -1308,7 +1303,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if let Some(msg_id) = self.radio.replies.untaken() {
             emit(Action::Trace(Trace::Refused {
                 msg_id,
-                reason: DropReason::Unanswered,
+                reason: Refused::Unanswered,
             }));
         }
     }
@@ -1755,7 +1750,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Note when the node turned anchorless, each time it does, and forget
     /// it once it anchors or relays.
     pub(super) fn note_alone(&mut self, now: Instant) {
-        let alone = self.anchorless();
+        let alone = self.in_anchorless_mode();
         let from = &mut self.own.alone_from;
         *from = match alone {
             false => None,
@@ -1915,7 +1910,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return;
         }
         self.make_way(now);
-        while self.flights() < IN_FLIGHT {
+        while self.handover_idle() {
             let Some(i) = self.pick(now) else {
                 return;
             };
@@ -2142,7 +2137,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             && self
                 .neighbours
                 .get(parent)
-                .is_none_or(|n| n.sleepy && !n.alone())
+                .is_none_or(|n| n.sleepy && !n.in_anchorless_mode())
     }
 
     /// Whether this node is the holder of `id`, a sleepy node with an
@@ -2157,7 +2152,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             && self
                 .neighbours
                 .get(id)
-                .is_none_or(|n| n.sleepy && !n.alone())
+                .is_none_or(|n| n.sleepy && !n.in_anchorless_mode())
     }
 
     /// The return of `out` to the sleepy node `parent`, which this node

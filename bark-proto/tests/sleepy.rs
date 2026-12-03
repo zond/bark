@@ -11,7 +11,7 @@ use bark_proto::tables::heard::{beat_period, HeardParams};
 use bark_proto::wire::{Data, Packet};
 use bark_proto::{
     AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, NodeId, Position, Relay,
-    Trace, Why,
+    Trace, UpdateStore, Why,
 };
 use common::{secs, Harness};
 
@@ -347,7 +347,7 @@ fn sleepy_nodes_alone_meet_and_route() {
         "its own position"
     );
     assert!(h.nodes[1].core.anchor().is_none());
-    assert!(h.nodes[1].core.anchorless());
+    assert!(h.nodes[1].core.in_anchorless_mode());
     let b: Vec<_> = beats(&h, 1)
         .into_iter()
         .filter(|b| b.0 >= at(400))
@@ -490,7 +490,7 @@ fn a_sleepy_node_alone_takes_no_message() {
     h.run_until(at(400), |_| false);
     assert!(!h.accepts(0));
     h.run_until(at(1400), |_| false);
-    assert!(h.nodes[0].core.anchorless());
+    assert!(h.nodes[0].core.in_anchorless_mode());
     assert!(!h.accepts(0), "anchorless and alone");
 }
 
@@ -1402,7 +1402,7 @@ fn a_pocket_learns_its_way_out_from_long_beats() {
     };
     let limit = at(400) + rotation.mul(2) + beat_period(Config::default().numbers.delivery_ttl);
     assert!(h.run_until(limit, knows_s));
-    assert!(h.nodes[a].core.anchorless());
+    assert!(h.nodes[a].core.in_anchorless_mode());
     let anchor = h.nodes[s].core.anchor().map(|x| x.id);
     assert_eq!(anchor, Some(h.nodes[r].core.id()));
     let n = *h.nodes[a].core.neighbours().find(|n| n.id == sid).unwrap();
@@ -1795,7 +1795,7 @@ fn a_sleepy_node_s_ask_is_answered_while_its_anchor_streams_an_update() {
             h.run_until(at(1200), |_| false);
             let anchor = h.nodes[s].core.anchor().expect("an anchor").id;
             assert_eq!(anchor, h.nodes[relay].core.id());
-            h.deliver_app(relay, AppCommand::Holds(image));
+            h.deliver_app(relay, UpdateStore::Holds(image));
             h.run_for(secs(600));
             let pieces = |h: &Harness<Relay>| {
                 h.nodes[relay]

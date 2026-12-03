@@ -14,7 +14,7 @@
 //! [`Switches::sleepy_listens`]: crate::Switches::sleepy_listens
 
 use super::Node;
-use crate::event::{Action, Delivery, DropReason, Trace};
+use crate::event::{Action, Delivery, DropReason, Refused, Trace};
 use crate::ids::{MsgId, NodeId};
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
@@ -111,7 +111,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // windows (spec "Delivery queue").
         match self.no_room_to_deliver(airtime, now) {
             None => {}
-            Some(DropReason::SendQueueFull) => return Err(None),
+            Some(Refused::SendQueueFull) => return Err(None),
             Some(_) => return Err(self.radio.budget().allowed_at(airtime, REPLY_RESERVE, now)),
         }
         let _ = self.queue.push(out);
@@ -259,7 +259,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let airtime = out.airtime();
         match self.no_room_to_deliver(airtime, now) {
             None => {}
-            Some(DropReason::SendQueueFull) => return Err(None),
+            Some(Refused::SendQueueFull) => return Err(None),
             Some(_) => return Err(self.radio.budget().allowed_at(airtime, REPLY_RESERVE, now)),
         }
         if let Some(e) = self.delivery.iter_mut().find(|e| e.msg_id == q.msg_id) {

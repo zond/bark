@@ -435,7 +435,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             carried: self.motion.carried(),
             placed: self.motion.placed(),
             anchored: self.anchored_sleepy(),
-            anchorless: self.anchorless(),
+            anchorless: self.in_anchorless_mode(),
             unplugged: self.unplugged(),
             still_min: self.still_min,
         }

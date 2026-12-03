@@ -262,7 +262,7 @@ pub enum ScriptAction {
     /// Unplug it: on battery from now.
     Unplug,
     /// A person holds the node's button: its role flips
-    /// (`AppCommand::ForceRole`).
+    /// (`Platform::ForceRole`).
     Hold,
     /// A person reloads the node's map in the app: it asks who is in reach
     /// (`AppCommand::Scan`).

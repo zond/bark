@@ -15,12 +15,12 @@ fn accepts_send(&self, now: Instant) -> bool;
 ```
 
 One struct, `Node`, for every node; its power makes it a relay or a sleepy node
-(`AppCommand::Power`, §4; spec "Nodes", "Sleepy nodes"). `Relay` is the node with its
+(`Platform::Power`, §4; spec "Nodes", "Sleepy nodes"). `Relay` is the node with its
 heard table and delivery queue, and `SleepyNode` the node without them, which a sleepy
 node does not keep: it is sleepy whatever its power, for a driver whose node never
 switches, and a `Relay` on battery keeps them empty and behaves the same (§6). `Node::sleepy()` says which it is now. A sleepy node's radio receives
 duty-cycled whenever the node is not in a window or listening for its anchor's heartbeat;
-when and until when, the core says with `Action::Sniff` (§3 rule 10). `Node::anchorless()`
+when and until when, the core says with `Action::Sniff` (§3 rule 10). `Node::in_anchorless_mode()`
 says whether it is a sleepy node without an anchor (spec "Sleepy nodes alone").
 
 The core never blocks, never sleeps, never allocates, and never reads a clock: `now` is an
@@ -131,19 +131,21 @@ The modulation is fixed (SF5, 125 kHz, CR 4/5, `radio.rs`) and is not negotiated
 
 ## 4. Application
 
-Every node has the same application interface: the readiness query
-`accepts_send`, the inbox's `inbox`, `inbox_len` and `confirm`, the commands `AppCommand::Send`, `AppCommand::SetPosition`,
-`AppCommand::ClearMapPoint`, `AppCommand::Fix`, `AppCommand::NoFix`, `AppCommand::Signal`, `AppCommand::Power`,
-`AppCommand::ForceRole` and `AppCommand::Battery`, the queries `forced`, `hold`, `battery_left` and
-`battery_drains`, the events
-`AppEvent::Message`, `AppEvent::GivenBack`, `AppEvent::Boot` and `AppEvent::Heard`, the store,
-`Action::Store` and `NodeFacts::stored`, the GPS: the request `Action::Locate` and
-the queries `gps_tracks` and `fix_in_reach`, and the update: the commands
-`AppCommand::Holds`, `AppCommand::Gather`, `AppCommand::Block`, `AppCommand::Rejected` and
-`AppCommand::Drain`, the actions `Action::Offered`, `Action::StorePiece`, `Action::Unproven`
-and `Action::Serve`, the queries
-`drained`, `held` and `remembered` and the call `remember`, and a neighbour's status: the
-commands `AppCommand::Ask` and `AppCommand::Scan` and the event `AppEvent::Status`.
+Every node has the same interface above the radio, in three parts by who speaks.
+The application: the readiness query `accepts_send`, the inbox's `inbox`,
+`inbox_len` and `confirm`, the commands `AppCommand::Send`,
+`AppCommand::SetPosition`, `AppCommand::ClearMapPoint`, `AppCommand::Ask` and
+`AppCommand::Scan`, and the events `AppEvent::Message`, `AppEvent::GivenBack`,
+`AppEvent::Boot`, `AppEvent::Heard` and `AppEvent::Status`. The board:
+`Platform::Fix`, `Platform::NoFix`, `Platform::Signal`, `Platform::Power`,
+`Platform::ForceRole` and `Platform::Battery`, the queries `forced`, `hold`,
+`battery_left` and `battery_drains`, the store, `Action::Store` and
+`NodeFacts::stored`, and the GPS: the request `Action::Locate` and the queries
+`gps_tracks` and `fix_in_reach`. The update's store: `UpdateStore::Holds`,
+`UpdateStore::Gather`, `UpdateStore::Block`, `UpdateStore::Rejected` and
+`UpdateStore::Drain`, the actions `Action::Offered`, `Action::StorePiece`,
+`Action::Unproven` and `Action::Serve`, the queries `drained`, `held` and
+`remembered` and the call `remember`.
 
 `AppCommand::Send` originates a message to `(dst_pos, dst_id)` with an opaque payload of
 at most 224 bytes (§7) and a one-byte `tag`, which of the application's senders it is
@@ -223,7 +225,7 @@ processor and drains the battery.
 `AppCommand::SetPosition` sets own position from a map point set in the app, which wins
 over GPS: the node takes it and is fixed (spec "Position"). `AppCommand::ClearMapPoint`
 clears it: the node stays where it is and its next accepted fix is its place (roadmap
-D84). `AppCommand::Fix` hands the core a GPS fix that passed the checks of spec
+D84). `Platform::Fix` hands the core a GPS fix that passed the checks of spec
 "Position": the satellites' C/N0, which the driver makes from what the receiver reports,
 and the distance to the relays the node knows, which it asks of the core with
 `fix_in_reach(position)`: within the hearing radius, 3 km (`gps::HEARING_RADIUS_M`), of
@@ -235,12 +237,12 @@ anchor's, which it beats and rebuilds the short positions it hears near, and
 `Node::address` gives it (roadmap D70, D72, D91). A node's address changes with its
 position, and a relay's sleepy nodes' with it (spec "Node identity").
 
-`AppCommand::NoFix` says the GPS runs but gives no fix the driver hands: the receiver
+`Platform::NoFix` says the GPS runs but gives no fix the driver hands: the receiver
 lost its fix, its satellites failed the C/N0 check, or the fix was beyond reach. The
 driver sends it at the change from handing fixes to not, and the time until the next fix
 does not count towards a run of far fixes (spec "Position", roadmap D136).
 
-`AppCommand::Signal { cn0 }` is the receiver's latest reading, sent about once a second
+`Platform::Signal { cn0 }` is the receiver's latest reading, sent about once a second
 while it runs: the mean C/N0 of the satellites it used, whether or not the fix is
 handed, 0 when it used none. `Node::status` tells the latest, and how long ago the core
 was handed it, whether the GPS runs or rests since; before the first since the node
@@ -253,7 +255,7 @@ accepted fix as its place (roadmap D83). Until then the driver checks its fixes 
 no neighbour, since the core cannot rebuild their positions.
 
 `Action::Locate(until)` asks the driver to run the GPS until `until` and hand the first
-fix that passes its checks as `AppCommand::Fix`, then stop it; a later one moves the end,
+fix that passes its checks as `Platform::Fix`, then stop it; a later one moves the end,
 and one at or before `now` ends the search at once. A sleepy node asks while it has no
 anchor, and ends the search under way when it takes one (spec "Beats", roadmap D80, D91);
 a resting relay asks at boot, when it turns relay and at its radio's sign of motion, and
@@ -265,27 +267,27 @@ power and for a fixed relay's first hour on battery until it has stood still a d
 follows a far fix and while it is carried, never with a map point; a sleepy node's never, a carried node's on battery among
 them. The driver reads it after every `handle` call, as
 it reads `next_wakeup`, runs the receiver while it holds and keeps it in standby when it
-does not, but for a search under way, and hands each fix as `AppCommand::Fix`. The end of
+does not, but for a search under way, and hands each fix as `Platform::Fix`. The end of
 that hour is a wakeup of its own, as are the still day's end and
 each search after it.
 
-`AppCommand::Power` says whether external power, USB, is present. The driver sends it
+`Platform::Power` says whether external power, USB, is present. The driver sends it
 right after the boot wakeup and at every change, and may repeat it. On external power
 the node is a relay, on battery sleepy (spec "Nodes"): while it boots, from the report
 on; running, from the change on, as spec "Sleepy nodes" says.
 
-`AppCommand::ForceRole` gives the node the role `hold()` names, for a person at the node
+`Platform::ForceRole` gives the node the role `hold()` names, for a person at the node
 who holds its button (spec "Nodes", roadmap D160, D252): a relay that is not leaving turns
 sleepy, leaving as at its low battery, and a sleepy node or one that leaves turns relay at
 once and bursts, ending a burst that runs (spec "Heartbeat"). The node is then forced, which `forced()` tells, until
-an `AppCommand::Power` that changes the power, and a forced relay on battery still turns
+an `Platform::Power` that changes the power, and a forced relay on battery still turns
 sleepy at its low battery level, either of which returns it to the power's rules.
 `hold()` is `None` where a hold would not be taken: a sleepy or leaving node that cannot
 relay or is on battery at its low level; the screen shows the label of the role it names,
 or none (node.md "Screen and buttons"). A reboot forgets the force. `bark-driver`
 takes it as `Request::ForceRole`.
 
-`AppCommand::Battery` reports the battery's voltage in millivolts as the board's converter
+`Platform::Battery` reports the battery's voltage in millivolts as the board's converter
 reads it, uncalibrated. The driver sends it only on battery, never on external power,
 where the reading is the charger's; once a minute (`bark_driver::BATTERY_EVERY`); and only
 between radio operations, never while the radio transmits, whose current would pull the
@@ -324,7 +326,7 @@ and decides what to send and when; their bytes, the code that makes them, the fl
 they wait in, the policy and the signature check are the driver's. In the simulator
 the pieces carry no bytes and a block decodes when its count of distinct pieces is in.
 
-- `AppCommand::Holds(image)`: the image the node holds whole and has checked, the one
+- `UpdateStore::Holds(image)`: the image the node holds whole and has checked, the one
   it runs or one staged after its signature passed, with its name, version, block
   count, the pieces of its last block and its key; at boot and after each change. The
   core tells it in its heartbeats' section and serves it, while it gathers a newer image
@@ -333,14 +335,14 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
 - `Action::Offered(image)`: a relay that holds blocks 0 and 1 of an image named it,
   above the version the node runs, the image it holds and the one it has proven; once for
   each image, and not while the core holds the version off. The driver answers
-  `AppCommand::Gather { image, from }` if its policy takes it, `from` the first block it
+  `UpdateStore::Gather { image, from }` if its policy takes it, `from` the first block it
   lacks, 0 unless it gathered some before a reboot, which it may also say at boot
   unasked for a gather it has proven again; else it answers nothing. The keys and the
   signatures stay out of the core, which keeps no answer.
 - The proof: once blocks 0 and 1 have decoded the driver checks the header's signature
   and that its table hash is the table's (spec "Updates over the mesh"), and only then
   answers `Block` for the second of them; a gather holding both is proven. If the proof
-  fails, or the image whole fails at its staging, it answers `AppCommand::Rejected(version)`:
+  fails, or the image whole fails at its staging, it answers `UpdateStore::Rejected(version)`:
   the core gathers it no more and holds the version off for `update::unproven_within`. A
   gather not yet proven is fed only by a `Block` that passed, a proven one by every piece
   it takes. One not yet proven and not fed for `update::unproven_within` the core
@@ -351,7 +353,7 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
 - `Action::StorePiece(piece)`: keep this piece. The core hands pieces of every block
   the node lacks, each once, of an image of at most 48 blocks, so the driver holds at
   most a lane of 64 a block, 48 lanes (`bark-image`, `pieces.rs`). When a
-  block's pieces decode it answers `AppCommand::Block { index, ok }`, `ok` if the block
+  block's pieces decode it answers `UpdateStore::Block { index, ok }`, `ok` if the block
   matched its hash; the core then takes no more of it, or takes its pieces again.
   Once every block has decoded the driver checks the image and says `Holds`.
 - `Action::Serve(frame)`: transmit this piece frame as `Transmit`, after writing into
@@ -368,13 +370,13 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   to confirm it (spec "Updates over the mesh", the install). `update::heard_within`
   is how long it waits, from its start.
 
-- `AppCommand::Drain(true)`: the driver has staged an image and will reboot into it
+- `UpdateStore::Drain(true)`: the driver has staged an image and will reboot into it
   (spec "Send queue", "Updates over the mesh", the install). From then the node refuses
-  every DATA that would give it work, `DropReason::Draining`, with a place in the room's
+  every DATA that would give it work, `Refused::Draining`, with a place in the room's
   line, a take it answered before standing, `accepts_send` is false, and its heartbeats
   carry the leaving flag (spec "Packet formats"), as they do while a relay flushes to
   turn sleepy.
-  `AppCommand::Drain(false)` takes messages again. `drained(now)` is when the driver may
+  `UpdateStore::Drain(false)` takes messages again. `drained(now)` is when the driver may
   reboot: the send queue, the delivery queue and the inbox empty, but for returns held for
   sleepy parents, and no reply owed that takes a DATA, or `Numbers::delivery_ttl` since the
   whole second the drain began.
@@ -419,7 +421,7 @@ refreshes the map, before its asks, which the core holds until the burst has run
 driver draws its screen from it too. Two parts of it only the driver knows: the image
 version, `NodeFacts::version`, set at build (0 in the simulator), which the heartbeats'
 section also tells as the version run, and the battery, the last
-`AppCommand::Battery` reading, which the core keeps. `Status::gathering` is the
+`Platform::Battery` reading, which the core keeps. `Status::gathering` is the
 image the core gathers, its version and blocks, the blocks held from the first and the
 pieces of the next, all zero when none (roadmap D158). `bark-driver` takes the
 application's ask as `Request::Ask`, and its scan as `Request::Scan`, and hands the

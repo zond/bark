@@ -10,7 +10,7 @@ use crate::sim::{key, secs, Ev, Sim};
 use bark_proto::radio::time_on_air;
 use bark_proto::update::{Image, Piece, BLOCK_PIECES};
 use bark_proto::wire::{Packet, Update, HEARTBEAT_LEN, PIECE_BYTES};
-use bark_proto::{Action, AppCommand, Duration, Frame, Instant, Trace};
+use bark_proto::{Action, Duration, Frame, Instant, Trace, UpdateStore};
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -52,7 +52,7 @@ pub struct UpdateRun {
     /// Per node: when it came to hold the image.
     pub holds_at: Vec<Option<Instant>>,
     /// Commands the driver owes cores, handed after the event at hand.
-    pub owed: Vec<(u32, AppCommand<'static>)>,
+    pub owed: Vec<(u32, UpdateStore)>,
     /// The series: one row every [`SAMPLE_US`].
     series: String,
     /// Airtime of the update by kind (heartbeat sections, none, pieces),
@@ -211,13 +211,12 @@ impl UpdateRun {
     /// it holds whole, and a gather whose proof it holds from the first
     /// block it lacks, the blocks after that taken again; one not proven
     /// is forgotten, as the core's bound on it does not outlast a reboot.
-    pub fn rebooted(&mut self, node: u32, wiped: bool) -> Vec<AppCommand<'static>> {
+    pub fn rebooted(&mut self, node: u32, wiped: bool) -> Vec<UpdateStore> {
         let i = node as usize;
         if wiped {
             self.held[i] = None;
         }
-        let mut told: Vec<AppCommand<'static>> =
-            self.held[i].map(AppCommand::Holds).into_iter().collect();
+        let mut told: Vec<UpdateStore> = self.held[i].map(UpdateStore::Holds).into_iter().collect();
         let proven = (0..bark_proto::update::PROOF_BLOCKS).all(|b| self.has.contains(&(node, b)));
         match self.gathers[i].filter(|_| proven && !wiped) {
             Some(image) => {
@@ -227,7 +226,7 @@ impl UpdateRun {
                 self.has.retain(|k| k.0 != node || k.1 < from);
                 self.kept.retain(|k, _| k.0 != node);
                 self.decoded[i] = from;
-                told.push(AppCommand::Gather { image, from });
+                told.push(UpdateStore::Gather { image, from });
             }
             None => {
                 self.gathers[i] = None;
@@ -256,7 +255,7 @@ impl UpdateRun {
         self.has.retain(|k| k.0 != node);
         self.decoded[node as usize] = 0;
         self.owed
-            .push((node, AppCommand::Gather { image, from: 0 }));
+            .push((node, UpdateStore::Gather { image, from: 0 }));
     }
 
     /// The core gave up the image it gathered unproven: its pieces are
@@ -340,7 +339,7 @@ impl UpdateRun {
         let all = usize::from(*d) == self.needs.len();
         self.owed.push((
             node,
-            AppCommand::Block {
+            UpdateStore::Block {
                 index: p.block,
                 ok: true,
             },
@@ -348,7 +347,7 @@ impl UpdateRun {
         if all {
             let image = self.gathers[node as usize].take().unwrap_or(self.image);
             self.held[node as usize] = Some(image);
-            self.owed.push((node, AppCommand::Holds(image)));
+            self.owed.push((node, UpdateStore::Holds(image)));
             let at = match image == self.next {
                 true => &mut self.next_holds_at,
                 false => &mut self.holds_at,

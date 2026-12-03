@@ -501,7 +501,7 @@ fn status(core: &Role, now: Instant, battery_mv: u16, installing: Option<u32>) -
         map_point: core.on_map_point(),
         placed: core.placed(),
         booting: core.booting(),
-        anchorless: core.anchorless(),
+        anchorless: core.in_anchorless_mode(),
         relays: core.relays_known(now),
         boot_left_s: 0,
         address: core.address(),

@@ -7,7 +7,7 @@
 
 use crate::sim::{key, Sim};
 use bark_proto::wire::Packet;
-use bark_proto::{DropReason, Event, Frame, Instant, MsgId, NodeId, Trace};
+use bark_proto::{Event, Frame, Instant, MsgId, NodeId, Refused, Trace};
 use std::collections::{HashMap, HashSet};
 
 /// What is followed of the hand-overs between events.
@@ -311,8 +311,8 @@ impl Sim {
 
     /// A relay refused the relay DATA it is being handed, if it is that:
     /// see `metrics::HopPlaceRefusals`.
-    fn note_refusal(&mut self, node: u32, msg_id: MsgId, reason: DropReason) {
-        if !matches!(reason, DropReason::Budget | DropReason::SendQueueFull) {
+    fn note_refusal(&mut self, node: u32, msg_id: MsgId, reason: Refused) {
+        if !matches!(reason, Refused::Budget | Refused::SendQueueFull) {
             return;
         }
         let Some((at, id, from, _)) = self.handovers.rx_data else {

@@ -10,8 +10,8 @@ use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::tables::delivery::DELIVERY_QUEUE;
 use bark_proto::tables::neighbours::NeighbourParams;
 use bark_proto::{
-    AppCommand, AppEvent, Config, DropReason, HeldAt, Instant, MsgId, NodeId, Position, Relay,
-    Trace,
+    AppCommand, AppEvent, Config, DropReason, HeldAt, Instant, MsgId, NodeId, Position, Refused,
+    Relay, Trace, UpdateStore,
 };
 use common::{secs, swap, Harness};
 use std::collections::HashSet;
@@ -89,7 +89,7 @@ fn load(
     while h.now < until {
         let full = h.nodes[m].core.holding().count() >= 10;
         if closed.is_none() && close.is_some_and(|c| h.now >= c || full) {
-            h.command(m, AppCommand::Drain(true));
+            h.command(m, UpdateStore::Drain(true));
             closed = Some(h.now);
         }
         for &s in sources {
@@ -145,7 +145,7 @@ fn a_draining_relay_under_load_takes_nothing_and_empties_within_the_bound() {
     let at = h.now;
     assert!(h.nodes[m].core.drained(at), "not drained within the bound");
     assert!(h.nodes[m].core.held(at).next().is_none(), "held at the end");
-    let refused = |h: &Harness<Relay>, why: Option<DropReason>| {
+    let refused = |h: &Harness<Relay>, why: Option<Refused>| {
         h.nodes[m].traces.iter().filter(|(t, _)| *t >= close).any(
             |(_, t)| matches!(t, Trace::Refused { reason, .. } if why.is_none_or(|w| w == *reason)),
         )
@@ -155,10 +155,11 @@ fn a_draining_relay_under_load_takes_nothing_and_empties_within_the_bound() {
         at.since(close),
         sent.len()
     );
-    assert!(refused(&h, Some(DropReason::Draining)));
-    let others = h.nodes[m].traces.iter().filter(|(t, _)| *t >= close).any(
-        |(_, t)| matches!(t, Trace::Refused { reason, .. } if *reason != DropReason::Draining),
-    );
+    assert!(refused(&h, Some(Refused::Draining)));
+    let others =
+        h.nodes[m].traces.iter().filter(|(t, _)| *t >= close).any(
+            |(_, t)| matches!(t, Trace::Refused { reason, .. } if *reason != Refused::Draining),
+        );
     assert!(!others, "refused for another reason while draining");
     assert!(!h.accepts(m));
     // Nothing the network took is lost: each message is delivered or
@@ -217,7 +218,7 @@ fn a_message_held_past_the_bound_is_put_back_after_the_reboot() {
         "not queued at its owner"
     );
     let since = h.now;
-    h.command(m, AppCommand::Drain(true));
+    h.command(m, UpdateStore::Drain(true));
     let close = h.now;
     let ttl = Config::default().numbers.delivery_ttl;
     // The bound counts from the whole second at or after the close.
@@ -258,13 +259,13 @@ fn a_neighbour_hears_a_draining_relay_leaving() {
             .any(|n| n.id == id && n.leaving)
     };
     assert!(!leaving(&h));
-    h.command(m, AppCommand::Drain(true));
+    h.command(m, UpdateStore::Drain(true));
     // Within a worst-case rotation its heartbeat reaches every channel,
     // and within two the neighbour's channel while it is not sending its
     // own.
     let rotations = Config::default().numbers.boot_listen.mul(2);
     assert!(h.run_until(h.now + rotations, leaving), "not heard leaving");
-    h.command(m, AppCommand::Drain(false));
+    h.command(m, UpdateStore::Drain(false));
     assert!(
         h.run_until(h.now + rotations, |h| !leaving(h)),
         "still leaving"
@@ -310,7 +311,7 @@ fn for_a_draining_node(dark: bool) -> (Harness<Relay>, MsgId, [usize; 4]) {
         &[(s, n), (n, m), (n, l), (m, l)],
     );
     let lid = h.nodes[l].core.id();
-    h.command(l, AppCommand::Drain(true));
+    h.command(l, UpdateStore::Drain(true));
     let rotation = Config::default().numbers.boot_listen;
     let leaving = |h: &Harness<Relay>| {
         [n, m].iter().all(|&i| {
@@ -474,7 +475,7 @@ fn two_neighbours_draining_in_turn_do_not_hold_each_other_up() {
     let rotation = Config::default().numbers.boot_listen;
     let ttl = Config::default().numbers.delivery_ttl;
     let nid = h.nodes[n].core.id();
-    h.command(n, AppCommand::Drain(true));
+    h.command(n, UpdateStore::Drain(true));
     h.run_until(h.now + rotation, |_| false);
     let (dst_pos, payload) = (h.nodes[n].core.config().node.position, b"to N");
     h.command(
@@ -488,7 +489,7 @@ fn two_neighbours_draining_in_turn_do_not_hold_each_other_up() {
     );
     let id = MsgId::of(dst_pos, nid, payload);
     assert!(h.run_until(h.now + secs(60), |h| waits(h, l, id, nid)));
-    h.command(l, AppCommand::Drain(true));
+    h.command(l, UpdateStore::Drain(true));
     let close = h.now;
     assert!(!h.nodes[l].core.drained(h.now), "L holds the message");
     // N holds nothing: it reboots at once, and is off the air for its

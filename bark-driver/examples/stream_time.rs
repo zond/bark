@@ -12,14 +12,14 @@
 //! `cargo run --release -p bark-driver --example stream_time`.
 
 use bark_proto::node::{NodeFacts, Numbers, Switches};
+use bark_proto::{
+    Action, Config, Core, Duration, Event, Instant, NodeId, Position, Relay, UpdateStore, MAX_FRAME,
+};
 use std::time::Instant as Wall;
 
 use bark_proto::radio::{time_on_air, Channel};
 use bark_proto::update::{Image, Section, SECTION_LEN};
 use bark_proto::wire::{encode_section, Heartbeat, Packet};
-use bark_proto::{
-    Action, AppCommand, Config, Core, Duration, Event, Instant, NodeId, Position, Relay, MAX_FRAME,
-};
 
 /// Simulated time.
 const RUN: Duration = Duration::from_secs(900);
@@ -191,7 +191,11 @@ fn run(neighbours: usize) -> (Vec<Call>, u64) {
         }
         if !held && now > Instant::ZERO + Duration::from_secs(5) {
             held = true;
-            relay.handle(Event::App(AppCommand::Holds(image)), now, &mut |_| {});
+            relay.handle(
+                Event::UpdateStore(UpdateStore::Holds(image)),
+                now,
+                &mut |_| {},
+            );
         }
     }
     (calls, pieces)

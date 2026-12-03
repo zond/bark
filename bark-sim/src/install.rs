@@ -19,6 +19,7 @@ use bark_proto::node::NodeFacts;
 use bark_proto::update::Image;
 use bark_proto::{
     AppCommand, BatteryLevels, Config, Core, Duration, Event, HeldAt, Instant, MsgId, Relay,
+    UpdateStore,
 };
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
@@ -303,7 +304,7 @@ impl Sim {
                 let row = m.row[i].expect("staged");
                 m.rows[row].drained_from.get_or_insert(self.now);
             }
-            self.deliver(node, Event::App(AppCommand::Drain(want)));
+            self.deliver(node, Event::UpdateStore(UpdateStore::Drain(want)));
         }
         if policy::quiet(moment) {
             self.install_reboot(node);
@@ -406,7 +407,7 @@ impl Sim {
             self.app_event(node, bark_proto::AppEvent::Message { msg_id });
         }
         if let Some(im) = image {
-            self.deliver(node, Event::App(AppCommand::Holds(im)));
+            self.deliver(node, Event::UpdateStore(UpdateStore::Holds(im)));
         }
         self.set_presence(node);
         self.offer(node);

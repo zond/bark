@@ -82,12 +82,34 @@ pub enum Event<'a> {
     },
     /// Completion of [`Action::Transmit`]: the frame has left the antenna.
     TxDone,
-    /// A command from the application (phone over BLE, serial console, or
-    /// the simulator's traffic generator).
+    /// A command from the application.
     App(AppCommand<'a>),
+    /// The board tells of itself.
+    Platform(Platform),
+    /// The driver's store of the update's images tells or asks.
+    UpdateStore(UpdateStore),
 }
 
-/// Commands from the application side.
+impl<'a> From<AppCommand<'a>> for Event<'a> {
+    fn from(cmd: AppCommand<'a>) -> Self {
+        Event::App(cmd)
+    }
+}
+
+impl From<Platform> for Event<'_> {
+    fn from(told: Platform) -> Self {
+        Event::Platform(told)
+    }
+}
+
+impl From<UpdateStore> for Event<'_> {
+    fn from(told: UpdateStore) -> Self {
+        Event::UpdateStore(told)
+    }
+}
+
+/// Commands from the application: a person's phone, the mailbox, a serial
+/// console, or the simulator's traffic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppCommand<'a> {
     /// Originate a message to `(dst_pos, dst_id)`, whose ID is
@@ -113,6 +135,22 @@ pub enum AppCommand<'a> {
     },
     /// Clear the map point (spec "Position"); the driver hands fixes again.
     ClearMapPoint,
+    /// Ask a neighbour for its status (spec "Neighbour status"). An answer,
+    /// if one comes, is [`AppEvent::Status`]; an unknown node is not asked.
+    Ask {
+        /// The neighbour.
+        neighbour: NodeId,
+    },
+    /// Ask who is in reach: begin a burst, which the relays in reach
+    /// answer, unless one runs, the node has no place or it flushes to
+    /// turn sleepy (spec "Heartbeat", "The neighbour map").
+    Scan,
+}
+
+/// What the board tells of itself: its power, its battery, its GPS and its
+/// button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
     /// A GPS fix that passed the driver's plausibility checks (spec
     /// "Position"); the core decides whether it takes it as its position.
     Fix {
@@ -147,6 +185,12 @@ pub enum AppCommand<'a> {
         /// Millivolts.
         millivolts: u16,
     },
+}
+
+/// What the driver's store of the update's images tells and asks (spec
+/// "Updates over the mesh").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateStore {
     /// The image this node holds whole and has checked, the one it runs
     /// or one staged after its signature passed: at boot and after each
     /// change (spec "Updates over the mesh").
@@ -160,16 +204,6 @@ pub enum AppCommand<'a> {
         /// The first block missing.
         from: u8,
     },
-    /// Ask a neighbour for its status (spec "Neighbour status"). An answer,
-    /// if one comes, is [`AppEvent::Status`]; an unknown node is not asked.
-    Ask {
-        /// The neighbour.
-        neighbour: NodeId,
-    },
-    /// Ask who is in reach: begin a burst, which the relays in reach
-    /// answer, unless one runs, the node has no place or it flushes to
-    /// turn sleepy (spec "Heartbeat", "The neighbour map").
-    Scan,
     /// Take no message from now, `true`, so that what the node holds
     /// drains before it reboots into a staged image; or take them again,
     /// `false` (spec "Updates over the mesh"). While draining,
@@ -191,8 +225,8 @@ pub enum AppCommand<'a> {
     Rejected(u32),
 }
 
-/// Why a node dropped a message, or refused one (spec "Forwarding"), for
-/// logs and metrics through [`Trace`]; the network sends no failure notices.
+/// Why a node ended a message it held (spec "Forwarding"), for logs and
+/// metrics through [`Trace::Dropped`]; the network sends no failure notices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DropReason {
     /// A message with no application to go back to, handed on when its
@@ -205,19 +239,11 @@ pub enum DropReason {
     /// Sending it on would need a wrong-hop count above the cap
     /// ([`crate::Numbers::wrong_hop_cap`], spec "Hop count").
     WrongHopCap,
-    /// No place for its record (spec "Message records"). Refused; the table
+    /// No place for its record (spec "Message records"); the table
     /// outnumbers the send queue's places, so this does not happen.
     NoRecord,
     /// The send queue had no place (spec "Send queue").
     SendQueueFull,
-    /// The duty-cycle bucket could not fit it (spec "Duty cycle cap").
-    Budget,
-    /// Every neighbour that could take it is banned
-    /// (spec "Receiving DATA"). Refused.
-    Banned,
-    /// The queue for its next hop would make it wait too long (spec
-    /// "Receiving DATA", "Send queue"). Refused.
-    SameHop,
     /// The hand-over back to the parent failed (spec "Return to parent").
     ReturnFailed,
     /// The parent answered the return seen (spec "Return to parent").
@@ -249,11 +275,37 @@ pub enum DropReason {
     /// The application's message, given back to it
     /// ([`AppEvent::GivenBack`], which says why).
     GivenBack,
+    /// An ACK took it, and when the ACK had left, the place there had been
+    /// for it was gone, for what the refusal names (spec "The ACK"). Its
+    /// sender is done with it, so it ends here.
+    NoPlaceLeft(Refused),
+}
+
+/// Why a node refused a DATA packet (spec "Receiving DATA"), for logs and
+/// metrics through [`Trace::Refused`]. Not an end: its sender still holds
+/// the message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Refused {
+    /// No place for its record (spec "Message records"); the table
+    /// outnumbers the send queue's places, so this does not happen.
+    NoRecord,
+    /// The send queue had no place (spec "Send queue").
+    SendQueueFull,
+    /// The duty-cycle bucket could not fit it, or the ACK that would take
+    /// it (spec "Duty cycle cap").
+    Budget,
+    /// Every neighbour that could take it is banned
+    /// (spec "Receiving DATA").
+    Banned,
+    /// The queue for its next hop would make it wait too long (spec
+    /// "Receiving DATA", "Send queue").
+    SameHop,
+    /// The delivery queue had no room for it (spec "Delivery queue").
+    DeliveryFull,
     /// The node drains for a reboot into a new image (spec "Send queue").
-    /// Refused.
     Draining,
     /// Received, and the ACK that takes it could not go out
-    /// (spec "The ACK"). Refused.
+    /// (spec "The ACK").
     Unanswered,
 }
 
@@ -382,7 +434,7 @@ pub enum Action {
     /// only when it changes.
     Store(Stored),
     /// Run the GPS until this instant and hand the first fix that passes
-    /// the checks as [`AppCommand::Fix`], then stop it; a later `Locate`
+    /// the checks as [`Platform::Fix`], then stop it; a later `Locate`
     /// moves the end, and one at or before now ends the search at once
     /// (spec "Position", "Beats").
     Locate(Instant),
@@ -391,13 +443,13 @@ pub enum Action {
     Trace(Trace),
     /// A neighbour that holds an image's proof named it, newer than the
     /// image this node runs or has proven, once an image: if the driver's
-    /// policy takes it, the driver answers [`AppCommand::Gather`]; else
+    /// policy takes it, the driver answers [`UpdateStore::Gather`]; else
     /// nothing. Once the node holds blocks 0 and 1 the driver checks them
-    /// before it answers [`AppCommand::Block`] for the second, and answers
-    /// [`AppCommand::Rejected`] if they fail.
+    /// before it answers [`UpdateStore::Block`] for the second, and answers
+    /// [`UpdateStore::Rejected`] if they fail.
     Offered(Image),
     /// Keep this piece of the block the node gathers until the block
-    /// decodes; then answer [`AppCommand::Block`]. Each piece comes once.
+    /// decodes; then answer [`UpdateStore::Block`]. Each piece comes once.
     StorePiece(Piece),
     /// The image the node gathers, of this version, is given up unproven:
     /// it took no piece within [`crate::update::unproven_within`]. The node
@@ -479,7 +531,7 @@ pub enum Trace {
         /// The message.
         msg_id: MsgId,
         /// Why.
-        reason: DropReason,
+        reason: Refused,
     },
     /// The receiver of a hand-over refused it (spec "Bans").
     TurnedAway {
@@ -646,7 +698,7 @@ pub enum Trace {
         /// Sleepy now; else a relay.
         sleepy: bool,
     },
-    /// A person forced the node's role (`AppCommand::ForceRole`).
+    /// A person forced the node's role (`Platform::ForceRole`).
     Forced {
         /// Sleepy; else a relay.
         sleepy: bool,

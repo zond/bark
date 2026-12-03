@@ -3,7 +3,7 @@
 
 extern crate std;
 use super::*;
-use crate::event::{Frame, Trace};
+use crate::event::{Frame, Refused, Trace};
 use crate::node::mac;
 use crate::node::{NodeFacts, Numbers, Switches};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
@@ -228,7 +228,7 @@ fn a_sleepy_node_owns_no_other_node_s_message() {
         Instant::ZERO + Duration::from_secs(5),
         pending,
     );
-    assert!(r.anchorless());
+    assert!(r.in_anchorless_mode());
     // Past the hold of a node newly anchorless (spec "Sleepy nodes alone").
     let held = now + config.numbers.delivery_ttl + Duration::from_secs(1);
     drive(&mut r, &mut now, held);
@@ -295,8 +295,8 @@ fn on_battery<const H: usize, const Q: usize>(r: &mut Node<H, Q>) -> Vec<Action>
         }
     };
     r.handle(Event::Wakeup, Instant::ZERO, &mut keep);
-    let power = AppCommand::Power { external: false };
-    r.handle(Event::App(power), Instant::ZERO, &mut keep);
+    let power = Platform::Power { external: false };
+    r.handle(Event::Platform(power), Instant::ZERO, &mut keep);
     assert!(r.sleepy());
     pending
 }
@@ -1018,7 +1018,6 @@ fn a_neighbour_s_burst_is_no_way_on() {
 /// neighbours, each packet would go back its own way.
 #[test]
 fn a_packet_that_has_travelled_takes_a_hop_place() {
-    use crate::event::DropReason;
     use crate::wire::{Data, MAX_PAYLOAD};
     let hour = Duration::from_secs(3600);
     let config = Config {
@@ -1083,16 +1082,10 @@ fn a_packet_that_has_travelled_takes_a_hop_place() {
             .map(|o| o.place);
         (place, refused)
     };
-    assert_eq!(
-        offer(&mut r, &mut now, 1, 0),
-        (None, Some(DropReason::Budget))
-    );
+    assert_eq!(offer(&mut r, &mut now, 1, 0), (None, Some(Refused::Budget)));
     assert_eq!(offer(&mut r, &mut now, 2, 2), (Some(2), None));
     assert_eq!(offer(&mut r, &mut now, 3, 2), (Some(1), None));
-    assert_eq!(
-        offer(&mut r, &mut now, 4, 2),
-        (None, Some(DropReason::Budget))
-    );
+    assert_eq!(offer(&mut r, &mut now, 4, 2), (None, Some(Refused::Budget)));
     r.queue.retain(|_, o| o.place != 1);
     assert_eq!(offer(&mut r, &mut now, 5, 2), (Some(1), None));
     assert_eq!(r.queue.regular(), 0);
@@ -1895,7 +1888,7 @@ fn offer_data(
     dst: Position,
     tag: u8,
     hops: u32,
-) -> (Option<u8>, Option<crate::event::DropReason>) {
+) -> (Option<u8>, Option<Refused>) {
     let (place, refused, _) = offer_dropped(r, now, dst, tag, hops);
     (place, refused)
 }
@@ -1910,7 +1903,7 @@ fn offer_dropped(
     hops: u32,
 ) -> (
     Option<u8>,
-    Option<crate::event::DropReason>,
+    Option<Refused>,
     Option<crate::event::DropReason>,
 ) {
     use crate::wire::{Data, MAX_PAYLOAD};
@@ -2610,7 +2603,11 @@ fn a_message_for_this_node_is_taken_when_its_ack_has_gone_out() {
         let mut r = Relay::new(config, 1);
         let mut now = Instant::ZERO;
         drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-        r.handle(Event::App(AppCommand::Power { external }), now, &mut |_| {});
+        r.handle(
+            Event::Platform(Platform::Power { external }),
+            now,
+            &mut |_| {},
+        );
         let until = now + Duration::from_secs(2);
         drive(&mut r, &mut now, until);
         let d = Data {
@@ -3125,7 +3122,6 @@ fn the_application_s_message_is_given_back_while_its_way_on_is_taken() {
 /// hop, is taken.
 #[test]
 fn a_second_message_for_a_banned_neighbour_waits_at_its_sender() {
-    use crate::event::DropReason;
     use crate::tables::budget::told;
     use crate::wire::{Ack, Data, MAX_PAYLOAD};
     let (mut r, mut now, far) = with_every_neighbour_banned();
@@ -3190,7 +3186,7 @@ fn a_second_message_for_a_banned_neighbour_waits_at_its_sender() {
         assert_eq!(offer(&mut r, &mut now, tag, 2, far), (None, None));
     }
     let (why, wait) = offer(&mut r, &mut now, places + 1, 2, far);
-    assert_eq!(why, Some(DropReason::SameHop));
+    assert_eq!(why, Some(Refused::SameHop));
     // The excess, a service time, rounded up, or the rest of the ban,
     // rounded down, whichever is longer.
     let wait = wait.expect("refused, with a wait");
@@ -3218,7 +3214,6 @@ fn a_second_message_for_a_banned_neighbour_waits_at_its_sender() {
 /// never less than the rest of the neighbour's ban.
 #[test]
 fn refusals_at_the_gate_are_told_a_line() {
-    use crate::event::DropReason;
     use crate::tables::budget::told;
     use crate::wire::{Ack, Data, MAX_PAYLOAD};
     let (mut r, mut now, far) = with_every_neighbour_banned();
@@ -3275,7 +3270,7 @@ fn refusals_at_the_gate_are_told_a_line() {
     let start = now;
     for (k, tag) in (places + 1..places + 5).enumerate() {
         let (why, wait) = offer(&mut r, &mut now, tag);
-        assert_eq!(why, Some(DropReason::SameHop));
+        assert_eq!(why, Some(Refused::SameHop));
         // A hundred milliseconds pass between offers; each is told when
         // its place is within the budget, rounded up to a code.
         let wait = wait.expect("told a wait");
@@ -3804,7 +3799,7 @@ fn the_application_s_refused_message_alone_waits_for_the_refuser() {
 /// newer message takes its place.
 #[test]
 fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
-    use crate::event::{AppEvent, DropReason};
+    use crate::event::AppEvent;
     use crate::tables::delivery::INBOX;
     use crate::wire::Data;
     let (mut r, mut now, _) = with_every_neighbour_banned();
@@ -3857,7 +3852,7 @@ fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
     assert_eq!(r.inbox_len(), INBOX);
     let (_, taken, refused) = offer(&mut r, &mut now, 100);
     assert!(!taken);
-    assert_eq!(refused, Some(DropReason::DeliveryFull));
+    assert_eq!(refused, Some(Refused::DeliveryFull));
     // Only the oldest is confirmed.
     assert!(!r.confirm(ids[1]));
     assert_eq!(r.inbox().map(|(id, p)| (id, p[0])), Some((ids[0], 0)));
@@ -4197,7 +4192,7 @@ fn returning_to(
     let s = name(50);
     if anchorless {
         r.mode = Mode::Sleepy(Sleep::new(false));
-        assert!(r.anchorless());
+        assert!(r.in_anchorless_mode());
     }
     r.motion.set_carried(carried);
     if heard {
@@ -4911,8 +4906,8 @@ fn a_status_tells_the_image_gathered() {
         last: 20,
         key: 0,
     };
-    let gather = AppCommand::Gather { image, from: 14 };
-    r.handle(Event::App(gather), now, &mut |_| {});
+    let gather = UpdateStore::Gather { image, from: 14 };
+    r.handle(Event::UpdateStore(gather), now, &mut |_| {});
     assert_eq!(
         r.status(now).gathering,
         Gathering {
@@ -5171,14 +5166,14 @@ fn a_status_frame_on_a_busy_channel_is_given_up() {
 fn the_status_tells_the_battery() {
     use crate::status::Battery;
     let (mut r, now, _, _) = with_two_neighbours();
-    let cmd = |r: &mut Relay, c: AppCommand<'_>| r.handle(Event::App(c), now, &mut |_| {});
+    let cmd = |r: &mut Relay, c: Platform| r.handle(Event::Platform(c), now, &mut |_| {});
     assert_eq!(r.status(now).battery, Battery::NotRead);
-    cmd(&mut r, AppCommand::Battery { millivolts: 3900 });
+    cmd(&mut r, Platform::Battery { millivolts: 3900 });
     let p = crate::node::battery_percent(3900).unwrap();
     assert_eq!(r.status(now).battery, Battery::Percent(p));
-    cmd(&mut r, AppCommand::Battery { millivolts: 3400 });
+    cmd(&mut r, Platform::Battery { millivolts: 3400 });
     assert_eq!(r.status(now).battery, Battery::Low);
-    cmd(&mut r, AppCommand::Power { external: true });
+    cmd(&mut r, Platform::Power { external: true });
     assert_eq!(r.status(now).battery, Battery::Usb);
 }
 
@@ -5570,9 +5565,9 @@ fn forced_alone(seed: u64, now: &mut Instant) -> (Relay, Vec<Action>) {
         pending,
     );
     *now = Instant::ZERO + Duration::from_secs(1000);
-    assert!(r.anchorless());
+    assert!(r.in_anchorless_mode());
     let mut pending = Vec::new();
-    let force = Event::App(AppCommand::ForceRole);
+    let force = Event::Platform(Platform::ForceRole);
     r.handle(force, *now, &mut |a| pending.push(a));
     assert!(!r.sleepy() && r.bursting());
     (r, pending)
@@ -5604,7 +5599,7 @@ fn the_burst_says_the_turn_to_relay() {
         }
         let turned = now;
         let mut pending = Vec::new();
-        r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| {
+        r.handle(Event::Platform(Platform::ForceRole), now, &mut |a| {
             pending.push(a)
         });
         let interval = crate::node::heartbeat_interval(r.id, &r.config);
@@ -5649,7 +5644,7 @@ fn the_burst_says_the_turn_to_relay() {
 fn a_flush_ends_the_burst_at_its_start() {
     let mut now = Instant::ZERO;
     let (mut r, mut pending) = forced_alone(9, &mut now);
-    r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| {
+    r.handle(Event::Platform(Platform::ForceRole), now, &mut |a| {
         pending.push(a)
     });
     assert!(r.forced() == Some(Forced::Sleepy) && !r.bursting());
@@ -5697,7 +5692,7 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
     let spend = r.radio.budget().available(*now) - Duration::from_millis(300);
     r.radio.budget_mut().record(spend, *now);
     let mut pending = Vec::new();
-    r.handle(Event::App(AppCommand::ForceRole), *now, &mut |a| {
+    r.handle(Event::Platform(Platform::ForceRole), *now, &mut |a| {
         pending.push(a)
     });
     assert!(r.leaving());
@@ -5739,10 +5734,14 @@ fn a_hold_ends_a_leave() {
     let slot = r.radio.beacon.due_at();
     let mut pending = Vec::new();
     let mut traces = Vec::new();
-    r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| match a {
-        Action::Trace(t) => traces.push(t),
-        a => pending.push(a),
-    });
+    r.handle(
+        Event::Platform(Platform::ForceRole),
+        now,
+        &mut |a| match a {
+            Action::Trace(t) => traces.push(t),
+            a => pending.push(a),
+        },
+    );
     assert!(!r.leaving() && !r.sleepy());
     assert_eq!(r.forced(), Some(Forced::Relay));
     assert!(r.bursting());
@@ -5768,7 +5767,7 @@ fn a_hold_ends_a_leave() {
     assert!(!r.leaving() && !r.sleepy());
     assert!(r.delivery.iter().any(|q| q.msg_id == id), "still kept");
     let mut pending = Vec::new();
-    r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| {
+    r.handle(Event::Platform(Platform::ForceRole), now, &mut |a| {
         pending.push(a)
     });
     assert!(r.leaving() || r.sleepy());
@@ -5791,7 +5790,7 @@ fn a_hold_ends_a_leave_but_a_low_battery_s() {
         if low {
             r.config.node.battery = Some(BatteryLevels::DESIGN);
             r.handle(
-                Event::App(AppCommand::Battery { millivolts: 3000 }),
+                Event::Platform(Platform::Battery { millivolts: 3000 }),
                 now,
                 &mut |_| {},
             );
@@ -5799,7 +5798,7 @@ fn a_hold_ends_a_leave_but_a_low_battery_s() {
         }
         assert!(r.leaving());
         assert_eq!(r.hold(), (!low).then_some(Forced::Relay), "low {low}");
-        r.handle(Event::App(AppCommand::ForceRole), now, &mut |_| {});
+        r.handle(Event::Platform(Platform::ForceRole), now, &mut |_| {});
         assert_eq!(r.leaving(), low, "low {low}");
         assert_eq!(r.forced(), (!low).then_some(Forced::Relay), "low {low}");
     }
@@ -5948,7 +5947,11 @@ fn a_relay_answers_one_ping_an_interval() {
 fn a_leaving_relay_answers_no_ping() {
     use crate::tables::budget::REPLY_RESERVE;
     let (mut r, mut now, _) = ping_heard(23, name(5), 400);
-    r.handle(Event::App(AppCommand::Drain(true)), now, &mut |_| {});
+    r.handle(
+        Event::UpdateStore(UpdateStore::Drain(true)),
+        now,
+        &mut |_| {},
+    );
     assert!(r.leaving_air());
     let pending = ping(&mut r, name(6), now);
     let until = now + Duration::from_secs(4);
@@ -6054,7 +6057,11 @@ fn no_role_is_kept_before_the_power_is_reported() {
             }
         };
         r.handle(Event::Wakeup, now, &mut keep);
-        r.handle(Event::App(AppCommand::Power { external }), now, &mut keep);
+        r.handle(
+            Event::Platform(Platform::Power { external }),
+            now,
+            &mut keep,
+        );
         drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(60));
         let case = (relay, external, levels.is_some());
         assert!(kept.iter().all(|&k| k == relay), "{case:?}: {kept:?}");
@@ -6131,7 +6138,7 @@ fn a_message_whose_id_collides_with_one_delivered_is_not_lost() {
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     r.handle(
-        Event::App(AppCommand::Power { external: true }),
+        Event::Platform(Platform::Power { external: true }),
         now,
         &mut |_| {},
     );
@@ -6343,7 +6350,7 @@ fn alone_at_the_pair(seed: u64) -> (Relay, Instant) {
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     r.handle(
-        Event::App(AppCommand::Power { external: true }),
+        Event::Platform(Platform::Power { external: true }),
         now,
         &mut |_| {},
     );
@@ -6589,7 +6596,7 @@ fn a_relay_without_a_place_rests_its_gps_after_its_hour() {
         }
     };
     r.handle(Event::Wakeup, now, &mut keep);
-    let power = Event::App(AppCommand::Power { external: true });
+    let power = Event::Platform(Platform::Power { external: true });
     r.handle(power, now, &mut keep);
     drive_from(
         &mut r,
@@ -6599,7 +6606,7 @@ fn a_relay_without_a_place_rests_its_gps_after_its_hour() {
     );
     let unplugged = now;
     let mut pending = Vec::new();
-    let power = Event::App(AppCommand::Power { external: false });
+    let power = Event::Platform(Platform::Power { external: false });
     r.handle(power, now, &mut |a| {
         if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
             pending.push(a);
@@ -6720,7 +6727,7 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
         }
     };
     r.handle(Event::Wakeup, now, &mut |a| keep(&mut pending, a));
-    let power = Event::App(AppCommand::Power { external: true });
+    let power = Event::Platform(Platform::Power { external: true });
     r.handle(power, now, &mut |a| keep(&mut pending, a));
     let old = r.home;
     let quiet = Channel::new((old.index() + 1) % crate::radio::CHANNELS).expect("a channel");
@@ -6837,7 +6844,7 @@ fn a_node_turned_relay_counts_no_slot_it_slept_through() {
     let past = to + Duration::from_millis(1);
     drive(&mut r, &mut now, past);
     now = now.max(past);
-    let power = Event::App(AppCommand::Power { external: true });
+    let power = Event::Platform(Platform::Power { external: true });
     r.handle(power, now, &mut |_| {});
     assert!(!r.sleepy());
     r.handle(Event::Wakeup, now, &mut |_| {});
@@ -7245,7 +7252,7 @@ fn a_relay_with_no_place_tells_no_move() {
     let me = Position::from_degrees(50.45, 30.52);
     let mut pending = Vec::new();
     r.handle(
-        Event::App(AppCommand::Fix { position: me }),
+        Event::Platform(Platform::Fix { position: me }),
         now,
         &mut |a| pending.push(a),
     );
@@ -7275,7 +7282,7 @@ fn turning_sleepy_ends_a_move_s_heartbeats() {
     let sent = sent_on_band(&mut r, &mut now, until, pending, &|c| c == busy);
     assert_eq!(told(&sent, old).len(), 3);
     let mut pending = Vec::new();
-    r.handle(Event::App(AppCommand::ForceRole), now, &mut |a| {
+    r.handle(Event::Platform(Platform::ForceRole), now, &mut |a| {
         pending.push(a)
     });
     assert!(r.sleepy());

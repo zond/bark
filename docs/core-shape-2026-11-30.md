@@ -243,6 +243,20 @@ Steps 2 and 3 are done (2026-12-03): `Config` is `NodeFacts`, `Numbers` and
 `Switches`, and the scenario overrides only what is left in them. The
 simulator's output is the same to the byte on 21 scenarios.
 
-Findings 10 to 12 of `docs/good-order-2026-11-29.md` (queues of one written for
-N, two stored layouts numbered by hand, one type for three kinds of command and
-one for two kinds of reason) are planned here when reached.
+## 5. One as one, named offsets, types by what they are
+
+Findings 10 to 12 of `docs/good-order-2026-11-29.md`.
+
+| | how it was | how it is |
+|---|---|---|
+| the reply owed | a queue of `REPLIES`, 1, with loops over it | an option |
+| the hand-over in flight | counted against `IN_FLIGHT`, 1 | there is one or none |
+| the neighbours' and the records' kept bytes | offsets as numbers, twice each | each field's place named, derived from the one before; the same bytes |
+| the core's inputs | `AppCommand` for a person's commands, the board's readings and the update store's answers | `AppCommand`, `Platform`, `UpdateStore`, an event each |
+| why a message ended, why a DATA was refused | `DropReason` for both | `DropReason` and `Refused`; an end for a place gone after the ACK names the refusal |
+
+Done (2026-12-03), each with the same simulator output on 21 scenarios. Left
+for later phases: the driver's `Request`, which repeats the three inputs as
+one list (the node crate); the simulator's counters, which keep one set of
+names for ends and refusals (the simulator); the header of the tables kept
+over a swap, numbered by hand in `bark-app-layer` (the node crate).

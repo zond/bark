@@ -39,7 +39,7 @@ impl Sim {
             }
             Trace::HeartbeatSkipped { .. } => c.heartbeats_skipped += 1,
             Trace::HeartbeatDeferred { .. } => c.heartbeats_deferred += 1,
-            Trace::Refused { reason, .. } => c.refused.add(reason),
+            Trace::Refused { reason, .. } => c.refused.add_refused(reason),
             Trace::TurnedAway { .. } => c.turned_away += 1,
             Trace::HandOverDeferred { .. } => c.handovers_deferred += 1,
             Trace::ChannelBusy { .. } => {

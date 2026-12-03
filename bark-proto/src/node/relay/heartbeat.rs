@@ -682,7 +682,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Beat::Burst | Beat::PingAnswer(_) => MIN_PREAMBLE_SYMBOLS,
             // A sleepy node receives duty-cycled.
             Beat::Answer(_) | Beat::Reach => LONG_PREAMBLE_SYMBOLS,
-            _ if self.anchorless() => LONG_PREAMBLE_SYMBOLS,
+            _ if self.in_anchorless_mode() => LONG_PREAMBLE_SYMBOLS,
             // An anchorless neighbour listens on its home too.
             Beat::Sleepy if anchored && reaches_home => LONG_PREAMBLE_SYMBOLS,
             _ => MIN_PREAMBLE_SYMBOLS,

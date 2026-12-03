@@ -7,7 +7,8 @@ mod common;
 use bark_proto::node::NodeFacts;
 use bark_proto::wire::Packet;
 use bark_proto::{
-    AppCommand, AppEvent, BatteryLevels, Config, Delivery, Instant, MsgId, Position, Relay, Trace,
+    AppCommand, AppEvent, BatteryLevels, Config, Delivery, Instant, MsgId, Platform, Position,
+    Relay, Trace,
 };
 use common::{secs, Harness};
 
@@ -38,7 +39,7 @@ fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
 fn low(h: &mut Harness<Relay>, i: usize) {
     h.command(
         i,
-        AppCommand::Battery {
+        Platform::Battery {
             millivolts: LEVELS.low_mv,
         },
     );
@@ -47,7 +48,7 @@ fn low(h: &mut Harness<Relay>, i: usize) {
 fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
     h.command(
         i,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(east),
         },
     );
@@ -65,7 +66,7 @@ fn at(s: u64) -> Instant {
 }
 
 fn power(h: &mut Harness<Relay>, i: usize, external: bool) {
-    h.command(i, AppCommand::Power { external });
+    h.command(i, Platform::Power { external });
 }
 
 fn traced(h: &Harness<Relay>, i: usize, want: Trace) -> usize {
@@ -381,7 +382,7 @@ fn a_lone_relay_turned_sleepy_is_anchorless_and_plugged_in_again_a_relay() {
     power(&mut h, r, false);
     low(&mut h, r);
     h.run_for(secs(60));
-    assert!(h.nodes[r].core.anchorless());
+    assert!(h.nodes[r].core.in_anchorless_mode());
     h.run_for(secs(300));
     power(&mut h, r, true);
     assert!(!h.nodes[r].core.sleepy());

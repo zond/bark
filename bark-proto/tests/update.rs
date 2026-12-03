@@ -7,7 +7,7 @@ mod common;
 use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::update::{sweep_pieces, Image, FASTEST, GAP, PACE, SERVED_CHANNELS};
 use bark_proto::wire::{Packet, Update};
-use bark_proto::{AppCommand, Config, Instant, Position, Relay};
+use bark_proto::{AppCommand, Config, Instant, Position, Relay, UpdateStore};
 use common::{at, secs, Harness, Updates};
 
 fn pos(east: f64) -> Position {
@@ -77,7 +77,7 @@ fn mesh(n: usize) -> Harness<Relay> {
         });
     }
     h.run_until(at(400), |_| false);
-    h.deliver_app(0, AppCommand::Holds(IMAGE));
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
     h.nodes[0].updates.as_mut().unwrap().holds_at = Some(h.now);
     h
 }
@@ -159,7 +159,7 @@ fn update_frames_go_on_at_most_two_channels_in_a_pace() {
 fn a_node_that_holds_the_image_is_offered_nothing_and_two_holders_share_the_pace() {
     let mut h = mesh(3);
     // Node 1 holds the same image already: it is offered nothing.
-    h.deliver_app(1, AppCommand::Holds(IMAGE));
+    h.deliver_app(1, UpdateStore::Holds(IMAGE));
     let start = h.now;
     h.run_until(start + secs(2 * 3600), |_| false);
     assert!(h.nodes[1].updates.as_ref().unwrap().offered.is_empty());
@@ -228,7 +228,7 @@ fn todays_image_crosses_a_hop_in_about_one_sweep() {
         });
     }
     h.run_until(at(400), |_| false);
-    h.deliver_app(0, AppCommand::Holds(image));
+    h.deliver_app(0, UpdateStore::Holds(image));
     let start = h.now;
     let done = h.run_until(start + secs(12 * 3600), |h| {
         h.nodes[1..]
@@ -300,7 +300,7 @@ fn a_relay_serves_the_blocks_it_holds_before_the_whole_image() {
         });
     }
     h.run_until(at(400), |_| false);
-    h.deliver_app(0, AppCommand::Holds(image));
+    h.deliver_app(0, UpdateStore::Holds(image));
     let start = h.now;
     let done = h.run_until(start + secs(24 * 3600), |h| {
         h.nodes[2].updates.as_ref().unwrap().holds_at.is_some()
@@ -344,7 +344,7 @@ fn a_block_that_fails_its_hash_is_gathered_again_and_not_served() {
     }
     h.nodes[1].updates.as_mut().unwrap().fail_once = Some(1);
     h.run_until(at(400), |_| false);
-    h.deliver_app(0, AppCommand::Holds(IMAGE));
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
     let start = h.now;
     let done = h.run_until(start + secs(10 * 3600), |h| {
         h.nodes[1..]
@@ -419,7 +419,7 @@ fn a_sleepy_node_gathers_after_its_anchor_s_slot_heartbeats() {
         h.nodes[1].core.anchor().is_some(),
         "the sleepy node has an anchor"
     );
-    h.deliver_app(0, AppCommand::Holds(IMAGE));
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
     let start = h.now;
     let done = h.run_until(start + secs(12 * 3600), |h| {
         h.nodes[1].updates.as_ref().unwrap().holds_at.is_some()
@@ -522,8 +522,8 @@ fn only_its_anchor_streams_to_a_sleepy_node() {
     let other = (0..2)
         .find(|&i| h.nodes[i].core.address() != anchor.position)
         .unwrap();
-    h.deliver_app(0, AppCommand::Holds(IMAGE));
-    h.deliver_app(1, AppCommand::Holds(IMAGE));
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    h.deliver_app(1, UpdateStore::Holds(IMAGE));
     let done = h.run_until(h.now + secs(12 * 3600), |h| {
         h.nodes[2].updates.as_ref().unwrap().holds_at.is_some()
     });
@@ -537,7 +537,7 @@ fn only_its_anchor_streams_to_a_sleepy_node() {
 #[test]
 fn a_section_rides_one_rotation_an_hour_when_nothing_changes() {
     let mut h = mesh(2);
-    h.deliver_app(1, AppCommand::Holds(IMAGE));
+    h.deliver_app(1, UpdateStore::Holds(IMAGE));
     let start = h.now;
     h.run_until(start + secs(5 * 3600 / 2), |_| false);
     let beats = |with: bool| {
@@ -672,7 +672,7 @@ fn a_gatherer_s_section_rides_on_its_helper_s_channel_each_rotation() {
         });
     }
     h.run_until(at(400), |_| false);
-    h.deliver_app(0, AppCommand::Holds(image));
+    h.deliver_app(0, UpdateStore::Holds(image));
     let start = h.now;
     let done = h.run_until(start + secs(12 * 3600), |h| {
         h.nodes[1].updates.as_ref().unwrap().holds_at.is_some()
@@ -728,7 +728,7 @@ fn a_holder_answers_a_lagging_neighbour_once_a_rotation() {
         h.start_at(i, at(s));
     }
     h.run_until(at(400), |_| false);
-    h.deliver_app(0, AppCommand::Holds(IMAGE));
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
     h.run_until(at(3000), |_| false);
     let told = sectioned(&h, 0);
     let between = |a: u64, b: u64| told.iter().filter(|t| t.0 >= at(a) && t.0 < at(b)).count();
@@ -762,8 +762,8 @@ fn a_gatherer_that_hears_only_a_holder_elsewhere_is_served() {
             });
         }
         h.run_until(at(400), |_| false);
-        h.deliver_app(1, AppCommand::Holds(IMAGE));
-        h.deliver_app(2, AppCommand::Holds(IMAGE));
+        h.deliver_app(1, UpdateStore::Holds(IMAGE));
+        h.deliver_app(2, UpdateStore::Holds(IMAGE));
         let start = h.now;
         let done = h.run_until(start + secs(2 * 3600), |h| {
             h.nodes[0].updates.as_ref().unwrap().holds_at.is_some()
@@ -795,7 +795,7 @@ fn a_gatherer_does_not_flee_the_pieces_sent_to_it() {
         });
     }
     h.run_until(at(400), |_| false);
-    h.deliver_app(0, AppCommand::Holds(image));
+    h.deliver_app(0, UpdateStore::Holds(image));
     let start = h.now;
     let mut most = 0;
     let mut t = start;
@@ -918,7 +918,7 @@ fn a_section_of_a_node_that_holds_no_block_offers_nothing() {
     let mut h = line();
     forge(&mut h, 2, forged(0));
     h.run_for(secs(60));
-    h.deliver_app(0, AppCommand::Holds(IMAGE));
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
     release_everywhere(&mut h);
     assert!(!offered_forged(&h, 1), "offered the forged version");
 }
@@ -933,7 +933,7 @@ fn a_forged_holder_does_not_hold_the_release_back() {
     forge(&mut h, 2, forged(2));
     h.run_for(secs(60));
     assert!(offered_forged(&h, 1));
-    h.deliver_app(0, AppCommand::Holds(IMAGE));
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
     release_everywhere(&mut h);
     // Node 0 hears only node 1, which never held a block of it.
     assert!(!offered_forged(&h, 0), "the forged version spread");
@@ -985,7 +985,7 @@ fn an_image_nobody_holds_is_given_up_and_held_off() {
 #[test]
 fn a_proven_gather_is_not_given_up_for_a_claim() {
     let mut h = line();
-    h.deliver_app(0, AppCommand::Holds(IMAGE));
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
     let proven = |h: &Harness<Relay>| h.nodes[1].core.gathering().is_some_and(|g| g.1 >= 2);
     assert!(h.run_until(h.now + secs(3600), proven));
     for k in 1..=5 {
@@ -1018,7 +1018,7 @@ fn an_image_whose_proof_fails_is_held_off() {
     let mut h = line();
     forge(&mut h, 2, forged(2));
     assert!(h.nodes[1].core.gathering().is_some());
-    h.deliver_app(1, AppCommand::Rejected(FORGED));
+    h.deliver_app(1, UpdateStore::Rejected(FORGED));
     assert_eq!(h.nodes[1].core.gathering(), None);
     forge(&mut h, 2, forged(2));
     h.run_for(secs(60));
@@ -1077,7 +1077,7 @@ fn a_burst_begins_no_run_of_pieces() {
     }
     h.run_until(at(1200), |_| false);
     assert!(h.nodes[1].core.anchor().is_some());
-    h.deliver_app(0, AppCommand::Holds(IMAGE));
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
     let some = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().pieces.is_empty();
     assert!(h.run_until(h.now + secs(600), some));
     let home = h.nodes[0].core.home();

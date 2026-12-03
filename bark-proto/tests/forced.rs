@@ -6,7 +6,7 @@
 mod common;
 
 use bark_proto::node::NodeFacts;
-use bark_proto::{AppCommand, BatteryLevels, Config, Forced, Position, Relay, SleepyNode, Trace};
+use bark_proto::{BatteryLevels, Config, Forced, Platform, Position, Relay, SleepyNode, Trace};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -33,15 +33,15 @@ fn config(east: f64, battery: Option<BatteryLevels>) -> Config {
 }
 
 fn power(h: &mut Harness<Relay>, i: usize, external: bool) {
-    h.command(i, AppCommand::Power { external });
+    h.command(i, Platform::Power { external });
 }
 
 fn force(h: &mut Harness<Relay>, i: usize) {
-    h.command(i, AppCommand::ForceRole);
+    h.command(i, Platform::ForceRole);
 }
 
 fn battery(h: &mut Harness<Relay>, i: usize, millivolts: u16) {
-    h.command(i, AppCommand::Battery { millivolts });
+    h.command(i, Platform::Battery { millivolts });
 }
 
 fn relaying(h: &Harness<Relay>, i: usize) -> bool {
@@ -66,7 +66,7 @@ fn carry(h: &mut Harness<Relay>, r: usize) {
     while !h.nodes[r].core.carried() {
         h.command(
             r,
-            AppCommand::Fix {
+            Platform::Fix {
                 position: pos(east),
             },
         );
@@ -220,7 +220,7 @@ fn a_leaving_relay_flips_to_relay() {
 fn a_sleepy_node_without_room_is_not_forced() {
     let mut h = Harness::powered(vec![(SleepyNode::new(config(0.0, Some(LEVELS)), 61), true)]);
     h.run_until(common::at(600), |_| false);
-    h.command(0, AppCommand::ForceRole);
+    h.command(0, Platform::ForceRole);
     assert_eq!(h.nodes[0].core.forced(), None);
     assert!(h.nodes[0].core.sleepy());
 }

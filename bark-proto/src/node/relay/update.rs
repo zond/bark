@@ -451,7 +451,7 @@ impl Spread {
             })
     }
 
-    /// `AppCommand::Holds`.
+    /// `UpdateStore::Holds`.
     pub(super) fn holds_image(&mut self, image: Image, rng: &mut Rng, now: Instant) {
         if self.own == Some(image) {
             return;
@@ -467,7 +467,7 @@ impl Spread {
         self.section_at = now;
     }
 
-    /// `AppCommand::Gather`: the node gathers `image`, holding the blocks
+    /// `UpdateStore::Gather`: the node gathers `image`, holding the blocks
     /// before `from` already, proven if they are the proof's.
     pub(super) fn gather(
         &mut self,
@@ -535,7 +535,7 @@ impl Spread {
         }
     }
 
-    /// `AppCommand::Rejected`: its proof or its staging failed, and it takes
+    /// `UpdateStore::Rejected`: its proof or its staging failed, and it takes
     /// no offer of it for [`unproven_within`].
     pub(super) fn rejected(&mut self, config: &Config, version: u32, now: Instant) {
         self.drop_gather(version, now);

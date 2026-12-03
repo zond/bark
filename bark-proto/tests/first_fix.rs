@@ -7,7 +7,7 @@ mod common;
 use bark_proto::node::NodeFacts;
 use bark_proto::store::Role;
 use bark_proto::wire::Packet;
-use bark_proto::{AppCommand, Channel, Config, Instant, Position, Relay, Stored};
+use bark_proto::{AppCommand, Channel, Config, Instant, Platform, Position, Relay, Stored};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -72,7 +72,7 @@ fn a_relay_with_no_place_waits_for_its_first_fix() {
     assert!(h.nodes[1].stored.is_none());
     h.command(
         1,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(300.0),
         },
     );
@@ -100,7 +100,7 @@ fn a_relay_with_no_place_waits_for_its_first_fix() {
         h.run_for(secs(1));
         h.command(
             1,
-            AppCommand::Fix {
+            Platform::Fix {
                 position: pos(300.0 + (k % 3) as f64 * 10.0),
             },
         );
@@ -139,7 +139,7 @@ fn a_sleepy_node_with_no_place_waits_for_its_first_fix() {
     assert_eq!(searches, 1, "{:?}", h.nodes[1].located);
     h.command(
         1,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(30.0),
         },
     );
@@ -166,7 +166,7 @@ fn a_fix_is_in_reach_near_a_known_relay() {
     assert!(h.nodes[0].core.neighbours().next().is_none());
     h.command(
         1,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(300.0),
         },
     );
@@ -224,7 +224,7 @@ fn a_node_stored_as_carried_has_no_place() {
     assert!(h.nodes[1].core.fix_in_reach(pos(300.0)));
     h.command(
         1,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(300.0),
         },
     );
@@ -246,12 +246,12 @@ fn a_node_stored_as_carried_has_no_place() {
 fn a_node_with_no_place_plugged_in_takes_its_first_fix() {
     let mut h = pair(false);
     h.run_until(at(1000), |_| false);
-    h.command(1, AppCommand::Power { external: true });
+    h.command(1, Platform::Power { external: true });
     assert!(!h.nodes[1].core.placed());
     h.run_for(secs(120));
     h.command(
         1,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(30.0),
         },
     );

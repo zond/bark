@@ -11,7 +11,7 @@ mod common;
 use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::status::ReadingAge;
 use bark_proto::{
-    AppCommand, BatteryLevels, Config, Duration, Instant, MsgId, Position, Relay, Stored,
+    AppCommand, BatteryLevels, Config, Duration, Instant, MsgId, Platform, Position, Relay, Stored,
 };
 use common::{secs, Harness};
 
@@ -71,7 +71,7 @@ fn searches(h: &Harness<Relay>, from: Instant) -> usize {
 fn resting() -> Harness<Relay> {
     let mut h = row();
     h.run_until(at(600), |_| false);
-    h.command(0, AppCommand::Power { external: false });
+    h.command(0, Platform::Power { external: false });
     h
 }
 
@@ -87,7 +87,7 @@ fn it_runs_on_usb_and_for_its_hour_after_power() {
     h.run_until(at(600 + 310), |_| false);
     assert!(!h.nodes[0].core.sleepy());
     assert!(!h.nodes[0].core.gps_tracks());
-    h.command(0, AppCommand::Power { external: true });
+    h.command(0, Platform::Power { external: true });
     assert!(h.nodes[0].core.gps_tracks());
     assert_eq!(searches(&h, Instant::ZERO), 0);
 }
@@ -128,14 +128,14 @@ fn a_far_fix_keeps_it_on() {
     assert!(!h.nodes[0].core.gps_tracks());
     h.command(
         0,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(300.0),
         },
     );
     assert!(h.nodes[0].core.gps_tracks());
     h.command(
         0,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(10.0),
         },
     );
@@ -144,7 +144,7 @@ fn a_far_fix_keeps_it_on() {
         h.run_until(at(1100 + s), |_| false);
         h.command(
             0,
-            AppCommand::Fix {
+            Platform::Fix {
                 position: pos(300.0 + s as f64),
             },
         );
@@ -191,10 +191,10 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
         h.nodes[s].core.anchor().map(|a| a.id),
         Some(h.nodes[r].core.id())
     );
-    h.command(r, AppCommand::Power { external: false });
+    h.command(r, Platform::Power { external: false });
     h.command(
         r,
-        AppCommand::Battery {
+        Platform::Battery {
             millivolts: BatteryLevels::DESIGN.high_mv + 100,
         },
     );
@@ -220,7 +220,7 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
     assert!(h.nodes[r].core.delivery_queue().any(|(m, _)| m == id));
     h.command(
         r,
-        AppCommand::Battery {
+        Platform::Battery {
             millivolts: BatteryLevels::DESIGN.low_mv,
         },
     );
@@ -246,17 +246,17 @@ fn the_status_tells_the_latest_signal_and_its_age() {
     assert!(h.nodes[0].core.gps_tracks());
     // A reading under the floor of 22 dB-Hz, whose fix the firmware
     // drops, is told all the same.
-    h.command(0, AppCommand::Signal { cn0: 17 });
+    h.command(0, Platform::Signal { cn0: 17 });
     assert_eq!(told(&h), (17, ReadingAge(0)));
-    h.command(0, AppCommand::Signal { cn0: 0 });
+    h.command(0, Platform::Signal { cn0: 0 });
     assert_eq!(told(&h), (0, ReadingAge(0)), "no satellite used");
-    h.command(0, AppCommand::Signal { cn0: 35 });
+    h.command(0, Platform::Signal { cn0: 35 });
     h.run_for(secs(59));
     assert_eq!(told(&h), (35, ReadingAge(0)));
     h.run_for(secs(1));
     assert_eq!(told(&h), (35, ReadingAge(1)));
     // On battery past its hour the GPS rests, and the reading stands.
-    h.command(0, AppCommand::Power { external: false });
+    h.command(0, Platform::Power { external: false });
     h.run_for(AFTER_POWER + secs(60));
     assert!(!h.nodes[0].core.gps_tracks());
     let minutes = (AFTER_POWER.as_micros() / 60_000_000 + 2) as u32;
@@ -345,7 +345,7 @@ fn the_day_counts_from_its_first_fix() {
     );
     h.run_until(at(30 * HOUR), |_| false);
     assert!(h.nodes[0].core.gps_tracks());
-    h.command(0, AppCommand::Fix { position: pos(0.0) });
+    h.command(0, Platform::Fix { position: pos(0.0) });
     assert!(h.nodes[0].core.placed());
     h.run_until(at(54 * HOUR - 60), |_| false);
     assert!(h.nodes[0].core.gps_tracks());
@@ -365,7 +365,7 @@ fn a_map_point_starts_the_day_over() {
     assert!(h.nodes[0].core.gps_tracks());
     h.run_until(at(30 * HOUR), |_| false);
     assert!(h.nodes[0].core.gps_tracks());
-    h.command(0, AppCommand::Fix { position: pos(5.0) });
+    h.command(0, Platform::Fix { position: pos(5.0) });
     h.run_until(at(54 * HOUR - 60), |_| false);
     assert!(h.nodes[0].core.gps_tracks());
     h.run_until(at(54 * HOUR + 60), |_| false);
@@ -391,7 +391,7 @@ fn carried_its_day_starts_over() {
     assert!(!h.nodes[0].core.gps_tracks());
     h.command(
         0,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(300.0),
         },
     );
@@ -400,7 +400,7 @@ fn carried_its_day_starts_over() {
         h.run_until(at(25 * HOUR + s), |_| false);
         h.command(
             0,
-            AppCommand::Fix {
+            Platform::Fix {
                 position: pos(300.0 + s as f64),
             },
         );
@@ -412,7 +412,7 @@ fn carried_its_day_starts_over() {
         h.run_until(at(t), |_| false);
         h.command(
             0,
-            AppCommand::Fix {
+            Platform::Fix {
                 position: pos(400.0),
             },
         );
@@ -443,10 +443,10 @@ fn past_its_hour_on_battery_it_keeps_the_battery_rule() {
         5,
     );
     h.run_until(at(30 * HOUR), |_| false);
-    h.command(0, AppCommand::Power { external: false });
+    h.command(0, Platform::Power { external: false });
     h.command(
         0,
-        AppCommand::Battery {
+        Platform::Battery {
             millivolts: BatteryLevels::DESIGN.high_mv + 100,
         },
     );
@@ -491,7 +491,7 @@ fn its_still_time_survives_a_restart() {
     assert_eq!(searched_at(&h, boot).len(), 1, "a search at boot");
     h.command(
         0,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(10.0),
         },
     );
@@ -535,7 +535,7 @@ fn a_far_fix_after_a_restart_keeps_it_on() {
     assert!(!h.nodes[0].core.gps_tracks());
     h.command(
         0,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(300.0),
         },
     );
@@ -543,7 +543,7 @@ fn a_far_fix_after_a_restart_keeps_it_on() {
     h.run_until(boot + secs(30), |_| false);
     h.command(
         0,
-        AppCommand::Fix {
+        Platform::Fix {
             position: pos(20.0),
         },
     );
@@ -567,12 +567,12 @@ fn a_sleepy_spell_pauses_its_still_time() {
     h.run_until(at(25 * HOUR), |_| false);
     let before = h.nodes[0].stored.expect("kept").still_hours;
     assert!(before >= 24);
-    h.command(0, AppCommand::ForceRole);
+    h.command(0, Platform::ForceRole);
     h.run_until(at(26 * HOUR), |h| h.nodes[0].core.sleepy());
     assert!(h.nodes[0].core.sleepy());
     h.run_until(at(40 * HOUR), |_| false);
     let turned = h.now;
-    h.command(0, AppCommand::ForceRole);
+    h.command(0, Platform::ForceRole);
     assert!(!h.nodes[0].core.sleepy());
     assert!(!h.nodes[0].core.gps_tracks());
     assert_eq!(searched_at(&h, turned).len(), 1);

@@ -1520,9 +1520,9 @@ fn the_power_reaches_the_core_at_boot_and_at_each_change() {
         seen(&d),
         [
             (0, "boot"),
-            (0, "App(Power { external: true })"),
+            (0, "Platform(Power { external: true })"),
             (100_000, "wakeup"),
-            (100_000, "App(Power { external: false })"),
+            (100_000, "Platform(Power { external: false })"),
             (300_000, "wakeup")
         ]
     );
@@ -1544,7 +1544,7 @@ fn the_battery_reaches_the_core_once_a_minute_on_battery() {
     run_until(&mut d, &world, at_ms(200_000));
     let readings: Vec<u64> = seen(&d)
         .iter()
-        .filter(|(_, s)| *s == "App(Battery { millivolts: 3900 })")
+        .filter(|(_, s)| *s == "Platform(Battery { millivolts: 3900 })")
         .map(|(t, _)| *t)
         .collect();
     let every = bark_driver::BATTERY_EVERY.as_micros();
@@ -1843,7 +1843,7 @@ fn a_signal_with_nothing_behind_it_is_no_readiness() {
         seen(&d),
         [
             (0, "boot"),
-            (0, "App(Power { external: true })"),
+            (0, "Platform(Power { external: true })"),
             (100_000, "wakeup"),
             (200_000, "wakeup")
         ]
@@ -1910,14 +1910,14 @@ fn an_update_goes_between_the_core_and_the_application() {
     let told: Vec<&str> = seen(&d)
         .into_iter()
         .map(|(_, s)| s)
-        .filter(|s| s.starts_with("App"))
+        .filter(|s| s.starts_with("UpdateStore"))
         .collect();
     assert_eq!(
         told,
         [
-            format!("App(Gather {{ image: {:?}, from: 0 }})", image()),
-            "App(Block { index: 1, ok: true })".into(),
-            format!("App(Holds({:?}))", image()),
+            format!("UpdateStore(Gather {{ image: {:?}, from: 0 }})", image()),
+            "UpdateStore(Block { index: 1, ok: true })".into(),
+            format!("UpdateStore(Holds({:?}))", image()),
         ]
     );
 }
