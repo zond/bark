@@ -23,7 +23,7 @@ case "$3" in
   # pack and sign them (bark-fw/scripts). bark-app-layer is linked into
   # the firmware.
   fw)
-    paths=(bark-fw bark-loader bark-proto bark-image bark-driver bark-link
+    paths=(bark-fw bark-loader bark-proto bark-node bark-image bark-driver bark-link
       bark-app-layer bark-screen Cargo.toml Cargo.lock) ;;
   # The app, and of bark-app-layer what the app's tests check it against:
   # the app layer is one format on both ends, the firmware's in Rust and

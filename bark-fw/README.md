@@ -852,7 +852,7 @@ confirmed itself.
   message`, and takes them again, `update: taking messages again until
   the reboot may come`, once either fails; while it drains, Status's
   `installing` tells its phones the version (`node.rs`; roadmap D182). It reboots at the first quiet
-  moment (`bark_image::policy::quiet`): the core drained
+  moment (`bark_node::install::quiet`): the core drained
   (`Relay::drained`: nothing in its send queue, its delivery queue or
   its inbox, or 600 s since it began), the mailbox's writes done, and
   no exchange with a phone half done (`ble::doing`: a write not yet

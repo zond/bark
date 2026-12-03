@@ -1,6 +1,6 @@
 //! What the node still holds when it reboots into an image gathered over
 //! the mesh, kept across the reboot (spec "Updates over the mesh", the
-//! install; roadmap D201; `bark_app_layer::carry`): written to its region
+//! install; roadmap D201; `bark_node::carry`): written to its region
 //! of the external flash just before the reset, and at the boot after it
 //! put back where it was, after the tables kept with it. The application's
 //! own message, if the node held one, is offered to the core again as the
@@ -11,10 +11,10 @@
 //! message is back the region is erased; a reset before then puts them
 //! back again, and the network knows each by its ID.
 
-use bark_app_layer::carry::{decode, encode, erased, HELD_MAX, SLOT_LEN};
 use bark_driver::Outgoing;
 use bark_image::layout::external::{CARRY, SECTOR};
 use bark_image::layout::Region;
+use bark_node::carry::{decode, encode, erased, HELD_MAX, SLOT_LEN};
 use bark_proto::wire::MAX_PAYLOAD;
 use bark_proto::{Duration, Held, HeldAt, MsgId};
 use embedded_storage::nor_flash::ReadNorFlash;
@@ -107,7 +107,7 @@ impl Carry {
                     dst_pos: m.dst_pos,
                     dst_id: m.dst_id,
                     len: m.payload.len(),
-                    tag: bark_fw_logic::given_back::Sender::Carried.tag(),
+                    tag: bark_node::sender::Sender::Carried.tag(),
                 }
             });
         if out.is_none() {

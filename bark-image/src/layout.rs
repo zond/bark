@@ -160,7 +160,7 @@ pub mod external {
     const DISCHARGE_SECTORS: u32 = 8;
 
     /// Sectors for the tables kept across a reboot into a new image
-    /// (`bark_app_layer::tables`): 29 215 bytes at most, 7.1 sectors; the 8
+    /// (`bark_node::tables`): 29 215 bytes at most, 7.1 sectors; the 8
     /// the chip had left.
     const TABLES_SECTORS: u32 = 8;
 
@@ -174,7 +174,7 @@ pub mod external {
     /// reads the chip learns nothing from them.
     pub const MAILBOX: Region = Region::pages_from(PIECES.end(), MAILBOX_SECTORS);
     /// The messages a node still holds when it reboots into a new image
-    /// (`bark_app_layer::carry`): a 256-byte slot for each of the 167 it
+    /// (`bark_node::carry`): a 256-byte slot for each of the 167 it
     /// holds at most. Their payloads are sealed by their senders.
     pub const CARRY: Region = Region::pages_from(MAILBOX.end(), CARRY_SECTORS);
     /// The battery's discharge log (`crate::discharge`), kept across

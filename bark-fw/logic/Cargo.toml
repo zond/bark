@@ -8,8 +8,11 @@ description = "The firmware's decisions, as functions of plain values, tested on
 publish = false
 
 [dependencies]
-# The quiet moment's rule (`bark_image::policy`), without the flash code.
+# The store's pages and the trial's length, without the flash code.
 bark-image = { path = "../../bark-image", default-features = false }
+# Who sent a message, and what a node's phone links are doing
+# (`bark_node::sender`, `install`).
+bark-node = { path = "../../bark-node" }
 # The bench build's commands name nodes, channels and places
 # (`src/bench.rs`).
 bark-proto = { path = "../../bark-proto" }

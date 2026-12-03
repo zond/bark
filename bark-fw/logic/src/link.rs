@@ -1,9 +1,9 @@
 //! The phone link's decisions (spec "Phone link"): what a link may ask
 //! of the attribute table, when the node takes another link, which link
 //! is a guest's and when it ends, and what the links are doing for a
-//! reboot (`bark_image::policy::quiet`).
+//! reboot (`bark_node::install::quiet`).
 
-use bark_image::policy::Links;
+use bark_node::install::Links;
 
 /// An ATT request as [`allowed`] judges it, by what it touches.
 #[derive(Clone, Copy, Debug)]

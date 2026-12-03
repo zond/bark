@@ -1,8 +1,8 @@
 //! The reboot into an image gathered over the mesh, as the firmware's
 //! driver does it (spec "Updates over the mesh"; `bark-fw/src/node.rs`,
-//! `carry.rs`): a staged node drains as `bark_image::policy` says, and at
+//! `carry.rs`): a staged node drains as `bark_node::install` says, and at
 //! the quiet moment keeps what its core holds and its tables in the
-//! firmware's flash formats (`bark_app_layer::carry`, `tables`), goes off
+//! firmware's flash formats (`bark_node::carry`, `tables`), goes off
 //! the air for the swap, and boots a new core that takes them back.
 //!
 //! The image becomes whole from the update's pieces (`update.rs`, with
@@ -12,9 +12,10 @@
 
 use crate::rng::{stream_seed, Purpose, Stream};
 use crate::sim::{secs, Ev, Sim};
-use bark_app_layer::carry::{decode, encode, HELD_MAX, SLOT_LEN};
-use bark_app_layer::tables::{self, Check, Header};
-use bark_image::policy::{self, Links, Moment};
+use bark_node::carry::{decode, encode, HELD_MAX, SLOT_LEN};
+use bark_node::install::{self as policy, Links, Moment};
+use bark_node::sender::Sender;
+use bark_node::tables::{self, Check, Header};
 use bark_proto::node::NodeFacts;
 use bark_proto::update::Image;
 use bark_proto::{
@@ -431,7 +432,7 @@ impl Sim {
             dst_pos: h.dst_pos,
             dst_id: h.dst_id,
             payload: h.payload,
-            tag: crate::sim::KEPT,
+            tag: Sender::Carried.tag(),
         };
         self.deliver(node, Event::App(cmd));
         true

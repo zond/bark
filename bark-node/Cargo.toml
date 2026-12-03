@@ -1,0 +1,18 @@
+[package]
+name = "bark-node"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "What one node does above the protocol core, the same on a board and in the simulator: who sent a message, the install of an image, and what the core holds kept across it."
+
+[dependencies]
+bark-proto = { path = "../bark-proto" }
+# The paired records, whose places are the first tags (`src/sender.rs`).
+bark-link = { path = "../bark-link" }
+# The check over the kept tables (`src/tables.rs`).
+sha2 = { version = "=0.10.9", default-features = false }
+
+[dev-dependencies]
+# The flash's longest erase, which the install's wait is counted in.
+bark-image = { path = "../bark-image" }

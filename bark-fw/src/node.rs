@@ -16,9 +16,10 @@ use bark_proto::node::NodeFacts;
 use core::mem::MaybeUninit;
 
 use bark_driver::{App, Driver, Outgoing, Ready, Request};
-use bark_fw_logic::given_back::{goes_again, why_text, Given, Sender};
-use bark_fw_logic::install::{Install, Seen};
+use bark_fw_logic::given_back::{why_text, Given};
 use bark_link::Status;
+use bark_node::install::{Install, Seen};
+use bark_node::sender::{goes_again, Sender};
 use bark_proto::wire::MAX_PAYLOAD;
 use bark_proto::{AppEvent, BatteryLevels, Config, Core, Event, Instant, Position, Stored, Why};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -836,7 +837,7 @@ fn place_inbox_head(driver: &mut NodeDriver<'_>) {
 ///
 /// An image gathered over the mesh and staged: the node drains, and the
 /// reboot into it waits for a moment that loses nothing
-/// (`bark_image::policy`). The phones are told while it drains, and since
+/// (`bark_node::install`). The phones are told while it drains, and since
 /// the told status is a notification not yet sent, the reboot waits for
 /// it.
 fn publish(
@@ -850,7 +851,7 @@ fn publish(
     let moment = install.moment(seen, embassy_time::Instant::now(), |now, t| {
         (now - t).as_millis()
     });
-    let plan = bark_fw_logic::install::plan(staged, moment);
+    let plan = bark_node::install::plan(staged, moment);
     publish_status(core, now, driver.app().battery_mv, plan.installing);
     serve_reads(core, now);
     crate::display::publish(screen(core, now));
@@ -974,7 +975,7 @@ resets={} configured={} cold_starts={} tcxo_us={} tcxo_errors={} restarts={} res
 }
 
 /// What the node is doing as a step ends, for the install's moment
-/// (`bark_fw_logic::install`).
+/// (`bark_node::install`).
 fn seen(core: &Role, now: Instant) -> Seen {
     let drained = core.drained(now);
     let writing = !crate::mailbox::idle();

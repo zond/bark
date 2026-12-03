@@ -281,6 +281,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bark-node"
+version = "0.1.0"
+dependencies = [
+ "bark-image",
+ "bark-link",
+ "bark-proto",
+ "sha2",
+]
+
+[[package]]
 name = "bark-proto"
 version = "0.1.0"
 dependencies = [
@@ -303,6 +313,7 @@ dependencies = [
  "bark-app-layer",
  "bark-image",
  "bark-link",
+ "bark-node",
  "bark-proto",
  "serde",
  "serde_json",

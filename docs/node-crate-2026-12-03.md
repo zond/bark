@@ -92,3 +92,15 @@ Steps 1 to 3 do not touch the core. Step 4 changes the contract in
 - How much of step 4 the 1 KiB of the node's state outside its tables gains.
 - The firmware's image: the same code in another crate should cost nothing; it
   is measured at each step.
+
+## Done
+
+**Step 1, 2026-12-03.** `bark-node` holds `sender` (`Sender`, and whether a
+node's own message goes again), `install` (the moment, the drain, the quiet
+moment, the loop's state and the plan for a step), `carry` and `tables`.
+Left where they were: whether a node gathers an offered image
+(`bark_image::policy::takes`), which is about the keys an image is signed
+with; and what each phone was given back (`bark-fw/logic` `given_back`),
+which is the phone link's. The simulator's traffic is its node's first
+record's, its mailbox's replies and kept messages are `Sender::Mailbox` and
+`Sender::Carried`. The node image is 120 B smaller.

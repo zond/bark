@@ -55,6 +55,9 @@ In order:
 bark-proto/   no_std protocol core: packet codecs, tables, routing, MAC state
               machine. No I/O of its own: no executor, no radio driver, time
               passed in, no allocation. docs/core-interface.md is its contract.
+bark-node/    no_std: what one node does above the core, the same on a
+              board and in the simulator: who sent a message, the install
+              of an image, and what the core holds kept across it.
 bark-driver/  no_std loop that drives the core against a radio and a clock;
               the firmware runs it on the board, its tests on the host
               against a fake radio.

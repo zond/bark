@@ -1,10 +1,70 @@
 //! The reboot into an image gathered over the mesh and staged
 //! (spec "Updates over the mesh", the install): after each step of its
-//! driver the node's loop looks at the moment (`bark_image::policy`),
-//! drains its core while a swap may come, and reboots once the moment is
-//! quiet. This is the loop's own state for it, and the plan for a step.
+//! driver the node's loop looks at the moment, drains its core while a
+//! swap may come, and reboots once the moment is quiet. The rule, the
+//! loop's own state for it, and the plan for a step.
 
-use bark_image::policy::{drains, quiet, Links, Moment};
+/// What the node is doing when an image it gathered is checked and
+/// staged, and it would reboot into it.
+#[derive(Clone, Copy, Debug)]
+pub struct Moment {
+    /// What its phones' links are doing.
+    pub links: Links,
+    /// Its core holds nothing a reset would lose, or has drained for the
+    /// bound (`bark_proto::Relay::drained`).
+    pub drained: bool,
+    /// Its mailbox writes to its flash.
+    pub writing: bool,
+    /// The phone's update is under way.
+    pub phone_update: bool,
+    /// A swap may start on its power: on USB, or on a battery above the
+    /// low level.
+    pub swap_allowed: bool,
+    /// How long it has waited for its mailbox and its phones since its
+    /// core drained, ms.
+    pub waited_ms: u64,
+}
+
+/// The longest the reboot waits for the mailbox's writes once the core
+/// has drained, ms: the six ops its queue holds
+/// (`bark_app_layer::flash_ring::OPS`), each a sector erase's 12 ms
+/// (`ext_flash::ERASE_MAX_US`).
+pub const WRITE_WAIT_MS: u64 = 6 * 12;
+
+/// The longest the reboot waits for an exchange with a phone half done
+/// once the core has drained, ms: the ATT and Security Manager timeouts,
+/// 30 s each (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4). Without a
+/// bound a phone that writes without pause would hold the reboot back for
+/// good.
+pub const EXCHANGE_WAIT_MS: u64 = 30_000;
+
+/// What the node's phone links are doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Links {
+    /// No phone is linked.
+    None,
+    /// Linked, and nothing is half done.
+    Idle,
+    /// A transfer is mid-way on one: a request written and not yet
+    /// answered, a notification not yet sent, or a pairing.
+    MidWay,
+}
+
+/// Whether the node drains for the reboot, taking no message: only while
+/// a swap can come (spec "Updates over the mesh").
+pub fn drains(m: Moment) -> bool {
+    m.swap_allowed && !m.phone_update
+}
+
+/// Whether the node reboots into the staged image now
+/// (spec "Updates over the mesh"). A standing link does not hold it back:
+/// else a home node whose paired phone stays in reach would never install.
+pub fn quiet(m: Moment) -> bool {
+    drains(m)
+        && m.drained
+        && (!m.writing || m.waited_ms >= WRITE_WAIT_MS)
+        && (m.links != Links::MidWay || m.waited_ms >= EXCHANGE_WAIT_MS)
+}
 
 /// What the node is doing as a step ends, but for how long it has waited.
 #[derive(Clone, Copy, Debug)]
@@ -105,7 +165,137 @@ impl<T: Copy> Install<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bark_image::policy::{EXCHANGE_WAIT_MS, WRITE_WAIT_MS};
+
+    fn moment() -> Moment {
+        Moment {
+            links: Links::None,
+            drained: true,
+            writing: false,
+            phone_update: false,
+            swap_allowed: true,
+            waited_ms: 0,
+        }
+    }
+
+    #[test]
+    fn a_quiet_moment_has_nothing_under_way() {
+        assert!(drains(moment()));
+        assert!(quiet(moment()));
+    }
+
+    #[test]
+    fn a_standing_idle_link_does_not_hold_the_reboot_back() {
+        assert!(quiet(Moment {
+            links: Links::Idle,
+            ..moment()
+        }));
+    }
+
+    #[test]
+    fn a_transfer_mid_way_holds_it_back() {
+        assert!(!quiet(Moment {
+            links: Links::MidWay,
+            ..moment()
+        }));
+    }
+
+    #[test]
+    fn a_phone_update_holds_it_back_and_opens_the_node() {
+        for links in [Links::None, Links::Idle] {
+            let m = Moment {
+                links,
+                phone_update: true,
+                ..moment()
+            };
+            assert!(!quiet(m) && !drains(m));
+        }
+    }
+
+    #[test]
+    fn a_message_held_within_the_bound_holds_it_back() {
+        for links in [Links::None, Links::Idle] {
+            let m = Moment {
+                links,
+                drained: false,
+                ..moment()
+            };
+            assert!(!quiet(m) && drains(m));
+        }
+    }
+
+    #[test]
+    fn a_mailbox_write_holds_it_back() {
+        assert!(!quiet(Moment {
+            writing: true,
+            ..moment()
+        }));
+    }
+
+    /// The write bound is the mailbox's queue at the flash's longest op.
+    #[test]
+    fn the_write_bound_is_a_full_queue_of_erases() {
+        let erase_ms = u64::from(bark_image::ext_flash::ERASE_MAX_US) / 1000;
+        assert_eq!(WRITE_WAIT_MS % erase_ms, 0);
+        assert_eq!(WRITE_WAIT_MS / erase_ms, 6);
+    }
+
+    /// The mailbox and a phone hold the reboot back only within their
+    /// bounds, counted while the core is drained.
+    #[test]
+    fn a_write_and_an_exchange_are_waited_for_within_their_bounds() {
+        for (busy, bound) in [
+            (
+                Moment {
+                    writing: true,
+                    ..moment()
+                },
+                WRITE_WAIT_MS,
+            ),
+            (
+                Moment {
+                    links: Links::MidWay,
+                    ..moment()
+                },
+                EXCHANGE_WAIT_MS,
+            ),
+        ] {
+            assert!(!quiet(Moment {
+                waited_ms: bound - 1,
+                ..busy
+            }));
+            assert!(quiet(Moment {
+                waited_ms: bound,
+                ..busy
+            }));
+        }
+        // Not past the core's own drain, nor while it may not drain.
+        let late = Moment {
+            waited_ms: EXCHANGE_WAIT_MS,
+            links: Links::MidWay,
+            writing: true,
+            ..moment()
+        };
+        assert!(!quiet(Moment {
+            drained: false,
+            ..late
+        }));
+        assert!(!quiet(Moment {
+            phone_update: true,
+            ..late
+        }));
+    }
+
+    #[test]
+    fn a_low_battery_holds_it_back_and_opens_the_node() {
+        for links in [Links::None, Links::Idle] {
+            let m = Moment {
+                links,
+                swap_allowed: false,
+                ..moment()
+            };
+            assert!(!quiet(m) && !drains(m));
+        }
+    }
 
     fn seen() -> Seen {
         Seen {
@@ -191,7 +381,7 @@ mod tests {
         assert_eq!(i.moment(busy, 100, ms).waited_ms, 0);
         assert_eq!(i.moment(busy, 150, ms).waited_ms, 50);
         let m = i.moment(busy, 100 + EXCHANGE_WAIT_MS, ms);
-        assert!(bark_image::policy::quiet(m));
+        assert!(quiet(m));
     }
 
     #[test]

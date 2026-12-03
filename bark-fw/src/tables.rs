@@ -1,7 +1,7 @@
 //! The node's neighbour table and message records, kept across the
 //! reboot into an image gathered over the mesh
 //! (spec "Updates over the mesh", the install; roadmap D180;
-//! `bark_app_layer::tables`): written to their region of the external
+//! `bark_node::tables`): written to their region of the external
 //! flash just before the reset, and given back to the core at the first
 //! boot of the new image, aged by the time the swap took, then erased.
 //!
@@ -10,9 +10,9 @@
 //! (`bark_image::boot::time`), with the time from the tables' taking to
 //! the reset and from the boot to their return, which the clock measures.
 
-use bark_app_layer::tables::{bytes, Check, Header, HEADER_LEN, MAX_LEN};
 use bark_image::ext_flash::PROGRAM_PAGE;
 use bark_image::layout::external::TABLES;
+use bark_node::tables::{bytes, Check, Header, HEADER_LEN, MAX_LEN};
 use bark_proto::Duration;
 use embedded_storage::nor_flash::ReadNorFlash;
 
