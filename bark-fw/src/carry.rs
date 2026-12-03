@@ -14,8 +14,8 @@
 use bark_image::layout::external::{CARRY, SECTOR};
 use bark_image::layout::Region;
 use bark_node::app::App;
-use bark_node::carry::{decode, encode, erased, HELD_MAX, SLOT_LEN};
-use bark_proto::{Duration, Held, HeldAt};
+use bark_node::carry::{decode, erased, put_back, slots, Back, HELD_MAX, SLOT_LEN};
+use bark_proto::{Duration, Held};
 use embedded_storage::nor_flash::ReadNorFlash;
 
 use crate::ext_flash;
@@ -52,14 +52,14 @@ impl Carry {
         let mut s = [0; SLOT_LEN];
         let (mut back, mut lost) = (0, 0);
         while self.written < SLOTS && read(self.written, &mut s) && !erased(&s) {
-            match decode(&s) {
-                Some(m) if m.at == HeldAt::Own => app.keep(self.written),
-                Some(m) if core.put_back(&m, ago, now) => back += 1,
-                Some(m) => {
-                    log::error!("carry: id={:08x} not put back", m.msg_id().wire().0);
+            match put_back(core, &s, ago, now) {
+                Back::Own => app.keep(self.written),
+                Back::Core => back += 1,
+                Back::NoRoom(id) => {
+                    log::error!("carry: id={:08x} not put back", id.wire().0);
                     lost += 1;
                 }
-                None => {
+                Back::Torn => {
                     log::error!("carry: slot {} fails its check", self.written);
                     lost += 1;
                 }
@@ -99,31 +99,18 @@ impl Carry {
 /// by its ID. `own` is the slot of the application's own message kept
 /// before and not taken since, read before the region is erased: it is
 /// written again.
-pub async fn keep<'a>(own: Option<&[u8; SLOT_LEN]>, held: impl Iterator<Item = Held<'a>>) {
+pub async fn keep<'a>(own: Option<[u8; SLOT_LEN]>, held: impl Iterator<Item = Held<'a>> + 'a) {
     ext_flash::erase_region(CARRY, "carry").await;
     let (mut slot, mut kept) = (0, 0);
-    if let Some(s) = own {
-        match ext_flash::program(CARRY.start, s).await {
-            Ok(()) => {
-                log::info!("carry: own message kept again");
-                kept += 1;
-            }
-            Err(e) => log::error!("carry: own message lost: {:?}", e),
-        }
-        slot += 1;
-    }
-    for m in held.take(SLOTS - slot) {
-        let Some(s) = encode(&m) else { continue };
+    for s in slots(own, held) {
+        let id = decode(&s).map_or(0, |m| m.msg_id().wire().0);
         let at = CARRY.start + (slot * SLOT_LEN) as u32;
         match ext_flash::program(at, &s).await {
             Ok(()) => {
-                log::info!(
-                    "carry: id={:08x} kept across the reboot",
-                    m.msg_id().wire().0
-                );
+                log::info!("carry: id={:08x} kept across the reboot", id);
                 kept += 1;
             }
-            Err(e) => log::error!("carry: id={:08x} lost: {:?}", m.msg_id().wire().0, e),
+            Err(e) => log::error!("carry: id={:08x} lost: {:?}", id, e),
         }
         // A failed program may have written part of the slot, so the next
         // takes a fresh one; the boot skips this one by its check.

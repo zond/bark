@@ -10,7 +10,9 @@
 use bark_proto::tables::delivery::{DELIVERY_QUEUE, INBOX};
 use bark_proto::tables::send_queue::{HOP_SLOTS, SEND_QUEUE};
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{Channel, Duration, Held, HeldAt, NodeId, Position, WireId};
+use bark_proto::{
+    Channel, Duration, Held, HeldAt, Instant, MsgId, NodeId, Position, Relay, WireId,
+};
 
 /// Bytes of a slot: a program page of the external flash (ZD25WQ16B
 /// datasheet, "Page Program"), so that each is one write.
@@ -159,6 +161,43 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
     (m.msg_id().wire() == WireId(u32::from_be_bytes(id_bytes))).then_some(m)
 }
 
+/// The slots a node writes at its reboot, in order, [`HELD_MAX`] at most:
+/// the application's own message kept at the reboot before and not taken
+/// since, `own`, then what the core holds.
+pub fn slots<'a>(
+    own: Option<[u8; SLOT_LEN]>,
+    held: impl Iterator<Item = Held<'a>> + 'a,
+) -> impl Iterator<Item = [u8; SLOT_LEN]> + 'a {
+    own.into_iter()
+        .chain(held.filter_map(|m| encode(&m)))
+        .take(HELD_MAX)
+}
+
+/// What became of a kept slot at the boot after the swap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Back {
+    /// The application's own message: its to offer again, as the core
+    /// keeps no message it did not take.
+    Own,
+    /// Back in the core, where it was.
+    Core,
+    /// The core had no room for it.
+    NoRoom(MsgId),
+    /// The slot fails its check.
+    Torn,
+}
+
+/// Put the message kept in slot `s` back into `core`, new after the swap,
+/// at `now`, `ago` after it was taken.
+pub fn put_back(core: &mut Relay, s: &[u8; SLOT_LEN], ago: Duration, now: Instant) -> Back {
+    match decode(s) {
+        None => Back::Torn,
+        Some(m) if m.at == HeldAt::Own => Back::Own,
+        Some(m) if core.put_back(&m, ago, now) => Back::Core,
+        Some(m) => Back::NoRoom(m.msg_id()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,5 +291,23 @@ mod tests {
     fn the_most_a_node_holds() {
         assert_eq!(HELD_MAX, 39 + 64 + 41 + 23);
         assert_eq!(CHECK, 255);
+    }
+
+    #[test]
+    fn the_own_message_kept_before_is_written_first_and_the_slots_are_bounded() {
+        let own = encode(&held(b"own", HeldAt::Own)).unwrap();
+        let more = (0..HELD_MAX + 3).map(|_| {
+            held(
+                b"held",
+                HeldAt::Inbox {
+                    age: Duration::ZERO,
+                },
+            )
+        });
+        let written: std::vec::Vec<_> = slots(Some(own), more).collect();
+        assert_eq!(written.len(), HELD_MAX);
+        assert_eq!(written[0], own);
+        assert_eq!(decode(&written[1]).unwrap().payload, b"held");
+        assert_eq!(slots(None, core::iter::empty()).count(), 0);
     }
 }

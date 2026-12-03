@@ -12,7 +12,7 @@
 
 use bark_image::ext_flash::PROGRAM_PAGE;
 use bark_image::layout::external::TABLES;
-use bark_node::tables::{bytes, Check, Header, HEADER_LEN, MAX_LEN};
+use bark_node::tables::{give_back, whole, Header, Writing, HEADER_LEN, MAX_LEN};
 use bark_proto::Duration;
 use embedded_storage::nor_flash::ReadNorFlash;
 
@@ -37,13 +37,10 @@ pub async fn keep(core: &Role, taken: embassy_time::Instant) {
     let mut page = [0xFFu8; PAGE];
     let mut fill = 0;
     let mut at = TABLES.start + HEADER_LEN as u32;
-    let mut check = Check::new();
-    let mut counts = [0u16; 2];
+    let mut writing = Writing::new();
     let mut failed = false;
     for k in core.remembered(now) {
-        counts[usize::from(matches!(k, bark_proto::Kept::Record(_)))] += 1;
-        let mut b = bytes(&k);
-        check.add(b);
+        let mut b = writing.entry(&k);
         while !b.is_empty() {
             let n = b.len().min(PAGE - fill);
             page[fill..fill + n].copy_from_slice(&b[..n]);
@@ -62,7 +59,8 @@ pub async fn keep(core: &Role, taken: embassy_time::Instant) {
         return;
     }
     let written_us = taken.elapsed().as_micros() as u32;
-    let header = Header::new(counts[0], counts[1], written_us, check);
+    let counts = writing.counts();
+    let header = writing.header(written_us);
     match ext_flash::program(TABLES.start, &header.encode()).await {
         Ok(()) => log::info!(
             "tables: {} neighbours and {} records kept across the reboot",
@@ -73,11 +71,9 @@ pub async fn keep(core: &Role, taken: embassy_time::Instant) {
     }
 }
 
-/// Entry `i` of the tables `h` heads, read into `buf`.
-fn read<'a>(h: &Header, i: usize, buf: &'a mut [u8; PAGE]) -> Option<&'a [u8]> {
-    let (at, len) = h.place(i);
-    let b = &mut buf[..len];
-    (ext_flash::with(|c| c.read(TABLES.start + at as u32, b)) == Some(Ok(()))).then_some(b)
+/// Read the tables' bytes at `at` from the header's start into `out`.
+fn read(at: usize, out: &mut [u8]) -> bool {
+    ext_flash::with(|c| c.read(TABLES.start + at as u32, out)) == Some(Ok(()))
 }
 
 /// At boot, after `update::started`: give `core` the tables kept, if the
@@ -103,20 +99,17 @@ pub async fn restore(core: &mut Role, swapped: Option<u32>) -> Option<Duration> 
         return None;
     };
     // A torn write fails the check and gives nothing back.
-    let mut check = Check::new();
-    for i in 0..h.entries() {
-        match read(&h, i, &mut buf) {
-            Some(b) => check.add(b),
-            None => {
-                erase().await;
-                return None;
-            }
+    match whole(&h, read) {
+        Some(true) => {}
+        Some(false) => {
+            log::warn!("tables: the write was cut short; erased unused");
+            erase().await;
+            return None;
         }
-    }
-    if !h.matches(check) {
-        log::warn!("tables: the write was cut short; erased unused");
-        erase().await;
-        return None;
+        None => {
+            erase().await;
+            return None;
+        }
     }
     let now = crate::clock::core_now();
     let ago = Duration::from_micros(
@@ -124,15 +117,7 @@ pub async fn restore(core: &mut Role, swapped: Option<u32>) -> Option<Duration> 
             + u64::from(h.written_us)
             + embassy_time::Instant::now().as_micros(),
     );
-    let mut back = [0u16; 2];
-    for i in 0..h.entries() {
-        let Some(k) = read(&h, i, &mut buf).and_then(|b| h.entry(i, b)) else {
-            continue;
-        };
-        if core.remember(&k, ago, now) {
-            back[usize::from(matches!(k, bark_proto::Kept::Record(_)))] += 1;
-        }
-    }
+    let back = give_back(core, &h, read, ago, now);
     log::info!(
         "tables: {} of {} neighbours and {} of {} records back, {} ms away assumed",
         back[0],

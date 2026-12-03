@@ -898,7 +898,7 @@ async fn reboot_into(core: &Role, own: Option<usize>, version: u32) -> ! {
     let mut slot = [0; bark_node::carry::SLOT_LEN];
     let own = own
         .filter(|&s| crate::carry::read(s, &mut slot))
-        .map(|_| &slot);
+        .map(|_| slot);
     if own.is_some() || core.held(now).next().is_some() {
         crate::carry::keep(own, core.held(now)).await;
     }

@@ -12,9 +12,9 @@
 
 use crate::rng::{stream_seed, Purpose, Stream};
 use crate::sim::{secs, Ev, Sim};
-use bark_node::carry::{decode, encode, HELD_MAX, SLOT_LEN};
+use bark_node::carry::{decode, put_back, slots, Back, SLOT_LEN};
 use bark_node::install::{self as policy, Links, Moment};
-use bark_node::tables::{self, Check, Header};
+use bark_node::tables::{self, Header, Writing};
 use bark_proto::node::NodeFacts;
 use bark_proto::update::Image;
 use bark_proto::{
@@ -144,16 +144,13 @@ impl InstallModel {
 /// writes them (`bark-fw/src/tables.rs`), and how many neighbour entries
 /// and records they hold.
 fn written_tables(core: &Relay, now: Instant) -> (Vec<u8>, [usize; 2]) {
-    let mut check = Check::new();
+    let mut writing = Writing::new();
     let mut body = Vec::new();
-    let mut counts = [0; 2];
     for k in core.remembered(now) {
-        counts[usize::from(matches!(k, bark_proto::Kept::Record(_)))] += 1;
-        check.add(tables::bytes(&k));
-        body.extend_from_slice(tables::bytes(&k));
+        body.extend_from_slice(writing.entry(&k));
     }
-    let h = Header::new(counts[0] as u16, counts[1] as u16, 0, check);
-    let mut out = h.encode().to_vec();
+    let counts = writing.counts().map(usize::from);
+    let mut out = writing.header(0).encode().to_vec();
     out.extend(body);
     (out, counts)
 }
@@ -163,24 +160,25 @@ fn written_tables(core: &Relay, now: Instant) -> (Vec<u8>, [usize; 2]) {
 /// the neighbour entries and records it took back, and how long before
 /// `now` they were taken.
 fn take_back(core: &mut Relay, written: &[u8], now: Instant) -> ([usize; 2], Option<Duration>) {
-    let mut back = [0; 2];
     let Some(h) = written
         .get(..tables::HEADER_LEN)
         .and_then(|b| Header::decode(b.try_into().ok()?))
     else {
-        return (back, None);
+        return ([0; 2], None);
+    };
+    let read = |at: usize, out: &mut [u8]| match written.get(at..at + out.len()) {
+        Some(b) => {
+            out.copy_from_slice(b);
+            true
+        }
+        None => false,
     };
     let ago = Duration::from_micros(SWAP_US + u64::from(h.written_us));
-    for i in 0..h.entries() {
-        let (at, len) = h.place(i);
-        let Some(k) = written.get(at..at + len).and_then(|b| h.entry(i, b)) else {
-            return (back, Some(ago));
-        };
-        if core.remember(&k, ago, now) {
-            back[usize::from(matches!(k, bark_proto::Kept::Record(_)))] += 1;
-        }
+    if tables::whole(&h, read) != Some(true) {
+        return ([0; 2], Some(ago));
     }
-    (back, Some(ago))
+    let back = tables::give_back(core, &h, read, ago, now);
+    (back.map(usize::from), Some(ago))
 }
 
 impl Sim {
@@ -310,11 +308,9 @@ impl Sim {
     fn install_reboot(&mut self, node: u32) {
         let i = node as usize;
         let local = self.clocks[i].local(self.now);
-        let slots: Vec<[u8; SLOT_LEN]> = self.relays[i]
-            .held(local)
-            .take(HELD_MAX)
-            .filter_map(|h| encode(&h))
-            .collect();
+        // Its own message kept before and not yet taken is kept again.
+        let own = self.apps[i].reboot();
+        let slots: Vec<[u8; SLOT_LEN]> = slots(own, self.relays[i].held(local)).collect();
         // The returns it holds for sleepy parents the reboot drops
         // (spec "Return to parent").
         let dropped: Vec<MsgId> = self.relays[i].held_returns().collect();
@@ -329,7 +325,7 @@ impl Sim {
         let row = m.row[i].expect("staged");
         let r = &mut m.rows[row];
         r.rebooted = Some(self.now);
-        r.kept = slots.len();
+        r.kept = slots.len() - usize::from(own.is_some());
         r.kept_delivering = delivering;
         r.refused = refused - m.refused_before[i];
         r.tables[..2].copy_from_slice(&counts);
@@ -340,8 +336,6 @@ impl Sim {
             }
         }
         m.carry[i].extend(slots);
-        // Its own message kept before and not yet taken is kept again.
-        m.carry[i].extend(self.apps[i].reboot());
         m.phase[i] = Phase::Swapping;
         self.power_off(node, "rebooting into the staged image");
         self.push(self.now + Duration::from_micros(SWAP_US), Ev::Swapped(node));
@@ -386,11 +380,11 @@ impl Sim {
         let ago = ago.unwrap_or(r.config().numbers.delivery_ttl);
         let mut lost = Vec::new();
         for s in core::mem::take(&mut m.carry[i]) {
-            let h = decode(&s).expect("a slot kept is whole");
-            if h.at == HeldAt::Own {
-                self.apps[i].keep(s);
-            } else if !r.put_back(&h, ago, local) {
-                lost.push(h.msg_id());
+            match put_back(r, &s, ago, local) {
+                Back::Own => self.apps[i].keep(s),
+                Back::Core => {}
+                Back::NoRoom(id) => lost.push(id),
+                Back::Torn => unreachable!("a slot kept is whole"),
             }
         }
         for id in lost {

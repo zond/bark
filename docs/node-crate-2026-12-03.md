@@ -119,3 +119,13 @@ first reboot, still waited to be offered. If its core held anything, the
 region was erased and that message lost; if not, the region was left, and the
 boot put every message of the first reboot back a second time. The node's
 own untaken message is now kept again, as the simulator did.
+
+**Step 3, 2026-12-03.** What is kept across the swap and put back is the
+node crate's: `carry::slots`, the slots a node writes, its own untaken
+message first; `carry::put_back`, what becomes of each at the boot;
+`tables::Writing`, `whole` and `give_back`, the tables written, checked and
+given to the new core. Not one function over a trait, as planned: a board's
+writes to its flash wait and the simulator's do not, so each keeps its own
+loop over the same rules, and no trait is needed. The simulator now checks
+its kept tables as a board does.
+
