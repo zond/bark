@@ -13,6 +13,8 @@ bark-board = { path = "../board" }
 # time, and the protocol's modulation.
 bark-driver = { path = "../../bark-driver" }
 bark-proto = { path = "../../bark-proto" }
+# The picture the panel is sent (`display`).
+bark-screen = { path = "../../bark-screen" }
 bark-image = { path = "../../bark-image" }
 # SX1262 driver: a copy of lora-phy at lora-rs revision 7a9c2ec (2026-10-06),
 # newer than crates.io 3.0.1 (roadmap D4, D20). That revision reports payload
@@ -31,3 +33,5 @@ cortex-m = "=0.7.9"
 # The SpiDevice trait lora-phy takes, implemented over the SPIM bus
 # driven blocking (`radio`).
 embedded-hal-async = "=1.0.0"
+# The flash traits the external flash is staged through (`ext_flash`).
+embedded-storage = "=0.3.2"

@@ -10,8 +10,8 @@ use core::fmt;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 
-use crate::display::Outcome;
 use bark_image::lfclk::{Found, Source};
+use bark_parts::display::Outcome;
 
 /// The facts, each set once by the part that learns it.
 #[derive(Clone, Copy, Default)]

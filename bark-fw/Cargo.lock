@@ -167,6 +167,7 @@ dependencies = [
  "bark-driver",
  "bark-image",
  "bark-proto",
+ "bark-screen",
  "cortex-m",
  "embassy-futures",
  "embassy-nrf",
@@ -174,6 +175,7 @@ dependencies = [
  "embassy-time",
  "embassy-usb",
  "embedded-hal-async",
+ "embedded-storage",
  "log",
  "lora-phy",
 ]

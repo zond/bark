@@ -39,7 +39,9 @@ mod clock;
 #[cfg(feature = "console")]
 mod console;
 mod discharge;
+#[cfg(not(feature = "console"))]
 mod display;
+#[cfg(not(feature = "console"))]
 mod ext_flash;
 mod fault;
 #[cfg(not(feature = "console"))]
@@ -566,7 +568,7 @@ async fn run_console(
         {
             Ok(radio) => {
                 radio_up(&radio, &clock, t0);
-                ext_flash::init(flash);
+                bark_parts::ext_flash::init(flash);
                 update::started(shared);
                 console::Console::new(radio, &clock, battery, shared, external)
                     .run(&mut lines)
@@ -580,7 +582,12 @@ async fn run_console(
     let picture = boot_picture(hex);
     // After the radio's future, which raises the switched rail first
     // thing.
-    let shown = display::show(board.eink, p.twispi1, Irqs, &picture);
+    // Shown once, and the panel left asleep with it, for good.
+    let shown = async {
+        let mut screen = bark_parts::display::Screen::new(board.eink, p.twispi1, Irqs).await;
+        screen.draw(&picture).await;
+        core::future::pending::<()>().await
+    };
     join3(on_usb_only(board.green), radio_task, shown).await;
 }
 

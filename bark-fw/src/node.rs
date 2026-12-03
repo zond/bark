@@ -957,7 +957,7 @@ impl Report {
         self.at += REPORT_EVERY;
         if core::mem::take(&mut self.first) {
             let mut facts = crate::boot::facts();
-            facts.display = crate::display::OUTCOME.lock(core::cell::Cell::get);
+            facts.display = bark_parts::display::OUTCOME.lock(core::cell::Cell::get);
             // A map point keeps the GPS at rest by rule (spec "Position").
             let map_point = driver.core().core.on_map_point();
             log::info!("boot: {} map_point={}", facts, map_point);

@@ -120,21 +120,21 @@ pub fn flash(nvmc: Nvmc<'static>) -> &'static Flash {
 
 /// The external flash, where an image is staged.
 #[cfg(feature = "console")]
-pub type External = Shared<crate::ext_flash::Kept>;
+pub type External = Shared<bark_parts::ext_flash::Kept>;
 
 /// The console's stager: both flashes blocking, the CPU its own.
 #[cfg(feature = "console")]
 pub type ConsoleStager = Stager<
     bark_image::boot::Blocking<'static, Nvmc<'static>>,
     bark_image::boot::Blocking<'static, Nvmc<'static>>,
-    bark_image::boot::Blocking<'static, crate::ext_flash::Kept>,
+    bark_image::boot::Blocking<'static, bark_parts::ext_flash::Kept>,
 >;
 
 /// The external flash, once.
 #[cfg(feature = "console")]
 pub fn external() -> &'static External {
     static EXTERNAL: static_cell::StaticCell<External> = static_cell::StaticCell::new();
-    EXTERNAL.init(Mutex::new(RefCell::new(crate::ext_flash::Kept)))
+    EXTERNAL.init(Mutex::new(RefCell::new(bark_parts::ext_flash::Kept)))
 }
 
 /// What the image's trial tells the tasks that wait on it, one signal for
