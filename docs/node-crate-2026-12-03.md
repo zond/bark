@@ -110,6 +110,27 @@ Steps 1 to 3 do not touch the core. Step 4 changes the contract in
 The simulator's output is to be the same but for the status after an
 unplugging.
 
+## Step 4, the rest: what should stay in the core
+
+Read again before the move, the three other rules are not the battery's kind.
+
+- **The role**, by power, battery and a person's hold, and **carried or
+  fixed**, from the fixes: the specification defines both ("Nodes", "Sleepy
+  nodes", "Position"), and other nodes read their result in every heartbeat.
+  They are the protocol's, and stay in the core. The plan was wrong to
+  call them the node's own.
+- **A relay's GPS schedule** is the node's own by the documents (node.md,
+  "A relay's GPS"), but it is not decided alone: it reads every fixed
+  neighbour's heartbeat against the place it expects, the node's anchor
+  and its stage, and it sets the core's next wakeup. Outside the core it
+  would need a feed of what each heartbeat was heard at and a timer of its
+  own beside the core's. That is more contract than it removes; it stays,
+  unless the user wants it out.
+
+So step 4 ends with the battery, the one rule that reads nothing of the
+network. The core keeps its floating point for the radio, the plane and
+the GPS watch's test.
+
 ## Done
 
 **Step 1, 2026-12-03.** `bark-node` holds `sender` (`Sender`, and whether a
