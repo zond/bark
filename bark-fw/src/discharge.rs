@@ -1,20 +1,13 @@
 //! The battery's discharge log on the external flash
-//! (`bark_image::discharge`, roadmap D178): the node samples its cell an
-//! hour apart on battery and at each boot and change of power or mode,
-//! and says at boot what the log holds; the console prints it
-//! (`discharge`) and erases it (`discharge erase`).
+//! (`bark_image::discharge`, roadmap D178, D269): a bench build's node
+//! samples its cell an hour apart on battery and at each boot and change
+//! of power or mode, and says at boot what the log holds; the console
+//! prints it (`discharge`) and erases it (`discharge erase`).
 //!
 //! A discharge bench build ([`BENCH`], roadmap D190) empties the cell in
 //! about a day to learn the curve's shape: it relays at any battery level
 //! (`node.rs`), keeps its GPS tracking as a steady load (`gps.rs`), and
 //! samples every ten minutes, marking each sample.
-
-use bark_image::discharge::LEN;
-use bark_image::ext_flash::PROGRAM_PAGE;
-use bark_image::layout::external::DISCHARGE;
-use embedded_storage::nor_flash::ReadNorFlash;
-
-use crate::ext_flash;
 
 /// A discharge bench build, from `BARK_DISCHARGE_BENCH=1` at build time:
 /// a bench-only node image only, as it ignores the battery's low level and
@@ -31,8 +24,8 @@ pub const BENCH: bool = match option_env!("BARK_DISCHARGE_BENCH") {
             "BARK_DISCHARGE_BENCH needs BARK_BENCH_ONLY=1"
         );
         assert!(
-            !cfg!(feature = "console"),
-            "BARK_DISCHARGE_BENCH is a node image's, not the console's"
+            cfg!(feature = "bench"),
+            "BARK_DISCHARGE_BENCH needs the bench build, which writes the log"
         );
         assert!(
             option_env!("BARK_ON_BATTERY").is_none(),
@@ -44,41 +37,52 @@ pub const BENCH: bool = match option_env!("BARK_DISCHARGE_BENCH") {
 // Checked in every build, the console's too, where nothing reads it.
 const _: bool = BENCH;
 
-/// Slots in the region.
-const SLOTS: u32 = DISCHARGE.len / LEN as u32;
+/// The log's slots as both sides read them.
+#[cfg(any(feature = "bench", feature = "console"))]
+mod slots {
+    use bark_image::discharge::LEN;
+    use bark_image::ext_flash::PROGRAM_PAGE;
+    use bark_image::layout::external::DISCHARGE;
+    use embedded_storage::nor_flash::ReadNorFlash;
 
-/// The region's slots as the log reads them, a program page at a time,
-/// so that a pass over the region wakes the chip once a page, not once a
-/// record. A page that cannot be read reads as erased.
-fn reader() -> impl FnMut(u32, &mut [u8; LEN]) {
-    let mut page = [0u8; PROGRAM_PAGE as usize];
-    let mut held: Option<u32> = None;
-    move |offset, out| {
-        let start = offset - offset % PROGRAM_PAGE;
-        if held != Some(start) {
-            if ext_flash::with(|c| c.read(DISCHARGE.start + start, &mut page)) != Some(Ok(())) {
-                page.fill(0xff);
+    use crate::ext_flash;
+
+    /// Slots in the region.
+    pub const SLOTS: u32 = DISCHARGE.len / LEN as u32;
+
+    /// The region's slots as the log reads them, a program page at a time,
+    /// so that a pass over the region wakes the chip once a page, not once a
+    /// record. A page that cannot be read reads as erased.
+    pub fn reader() -> impl FnMut(u32, &mut [u8; LEN]) {
+        let mut page = [0u8; PROGRAM_PAGE as usize];
+        let mut held: Option<u32> = None;
+        move |offset, out| {
+            let start = offset - offset % PROGRAM_PAGE;
+            if held != Some(start) {
+                if ext_flash::with(|c| c.read(DISCHARGE.start + start, &mut page)) != Some(Ok(())) {
+                    page.fill(0xff);
+                }
+                held = Some(start);
             }
-            held = Some(start);
+            let at = (offset - start) as usize;
+            out.copy_from_slice(&page[at..at + LEN]);
         }
-        let at = (offset - start) as usize;
-        out.copy_from_slice(&page[at..at + LEN]);
     }
 }
 
-#[cfg(not(feature = "console"))]
+#[cfg(feature = "bench")]
 pub use node::Log;
 
-/// The node's side: the samples taken and written.
-#[cfg(not(feature = "console"))]
+/// The bench node's side: the samples taken and written.
+#[cfg(feature = "bench")]
 mod node {
     use bark_image::discharge::{Now, Ring, Sampler, Summary};
     use bark_image::layout::external::DISCHARGE;
 
-    use super::{reader, SLOTS};
+    use super::slots::{reader, SLOTS};
     use crate::ext_flash;
 
-    /// The log as the node's loop keeps it.
+    /// The log as the bench's application keeps it (`bench::App`).
     pub struct Log {
         /// The ring and when to sample, once [`Log::open`] found the chip.
         kept: Option<(Ring, Sampler)>,
@@ -175,7 +179,7 @@ mod console {
     use bark_image::layout::external::DISCHARGE;
     use embedded_storage::nor_flash::NorFlash;
 
-    use super::{reader, SLOTS};
+    use super::slots::{reader, SLOTS};
     use crate::ext_flash;
 
     /// Every sample, oldest first, a line each between a header and an

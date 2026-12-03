@@ -114,13 +114,12 @@ pub struct LinkApp<'a> {
 }
 
 /// What the node's loop keeps beside the core: what it held across the
-/// reboot into a gathered image (`carry.rs`), the application's step,
-/// which offers its own kept message again (`bark_node::app`), and the
-/// battery's discharge log (`discharge.rs`).
+/// reboot into a gathered image (`carry.rs`), and the application's step,
+/// which offers its own kept message again
+/// (`bark_node::app`).
 pub struct Kept {
     pub carry: crate::carry::Carry,
     pub app: bark_node::app::App<usize>,
-    pub discharge: crate::discharge::Log,
 }
 
 /// The board's parts of the application's step: the kept slots on the
@@ -313,7 +312,6 @@ impl Board for LinkApp<'_> {
     async fn battery(&mut self) -> Option<u16> {
         let mv = self.battery.read().await;
         self.battery_mv = mv;
-        self.kept.discharge.read(mv);
         Some(mv)
     }
 
@@ -799,16 +797,16 @@ pub async fn run<'a>(
             let own = driver.app_mut().kept.app.reboot();
             reboot_into(driver.core().core, own, version).await;
         }
-        let sleepy = driver.core().core.sleepy();
         let kept = &mut *driver.app_mut().kept;
         kept.carry.tidy(&kept.app).await;
-        kept.discharge.note(sleepy).await;
         report.log_if_due(&driver, now);
         #[cfg(feature = "bench")]
         {
             let core = &driver.core().core;
             crate::bench::log_busy(core.busy(), core.home());
             crate::bench::serve(&mut driver).await;
+            let sleepy = driver.core().core.sleepy();
+            driver.app_mut().discharge.note(sleepy).await;
         }
     }
 }

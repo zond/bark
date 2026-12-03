@@ -62,11 +62,11 @@ leaves the bench with them by mistake; any other value fails the
 build. `scripts/bench.py` sets it, and the
 released console is built with it.
 
-`BARK_DISCHARGE_BENCH=1` at build time, in a bench-only node image,
-makes a board that empties its cell in about a day, to learn the
+`BARK_DISCHARGE_BENCH=1` at build time, in a bench build (Bench build,
+below), makes a board that empties its cell in about a day, to learn the
 curve's shape (Discharge log, below; roadmap D190). The build fails
-without `BARK_BENCH_ONLY=1`, with the console, beside `BARK_ON_BATTERY`, or
-for any other value. The node logs `bench build: DISCHARGE BENCH ..`
+without `BARK_BENCH_ONLY=1`, without `--features bench`, beside
+`BARK_ON_BATTERY`, or for any other value. The node logs `bench build: DISCHARGE BENCH ..`
 after its `node id=` line, and its screen says `DISCHARGE BENCH` in
 place of the image's line and of the ID under the code, so that the
 board is not taken for a node.
@@ -392,7 +392,7 @@ On the external flash, in sectors of 4 KiB:
 | coded pieces | `0x0E4000` | 772 KiB, 193 sectors | a head of what has been gathered and a lane of four sectors, 64 pieces of 256 bytes, for each of an image's 48 blocks at most, for the update over the mesh (`bark-image` `pieces.rs`, roadmap D151) |
 | mailbox ring | `0x1A5000` | 256 KiB, 64 sectors | 1024 items, 44 days at 23 a day (`docs/app-layer-2026-11-05.md`, section 5; Mailbox, below); sealed to the phone, so not secret |
 | carried | `0x1E5000` | 44 KiB, 11 sectors | what the node still holds when it reboots into an image gathered over the mesh, 167 messages at most, a page each, put back where it was after the reboot (Updates, below; roadmap D201) |
-| discharge log | `0x1F0000` | 32 KiB, 8 sectors | the battery's samples, 2048 at most, a sample an hour on battery (Discharge log, below) |
+| discharge log | `0x1F0000` | 32 KiB, 8 sectors | a bench build's samples of the battery, 2048 at most, a sample an hour on battery (Discharge log, below) |
 | tables | `0x1F8000` | 32 KiB, 8 sectors | the neighbour table and message records the node keeps across a reboot into an image gathered over the mesh, 25 248 bytes at most, given back to the core after it, aged by the swap's length, then erased (Updates, below; roadmap D180) |
 
 RAM, 256 KiB: `0x20000000..0x20000008` is left to the MBR;
@@ -1866,7 +1866,7 @@ retune times.
 | `ping <k>` | send an 18-byte ping on k, wait 1 s at home for the pong | `rtt_us` from TxDone to the pong, against the 100 ms ACK timeout (spec "Hand-over") |
 | `status [reset]` | node ID, uptime, battery mV, channel, power, counters, the radio's `resets`, `configured` (times the whole configuration was sent), `cold_starts` and `tcxo_us`, whether the node is public, from the bond, and the battery drains the node image kept; `reset` zeroes the counters | |
 | `survey [n]` | a survey build's noise log, the newest n minutes (default all), oldest first | the survey's channel and progress, then per minute `t_s`, `p10` and `median`, 13 values each |
-| `discharge [erase]` | the node image's discharge log (Discharge log, below), oldest first; `erase` erases it | a header with `slots`, `every_s`, `bench_every_s` and the calibration `scale` the node keeps, then per sample `seq`, `utc_s`, `uptime_s`, `mv`, `external`, `sleepy`, `gps`, `bench`, `why` and `crc`, the CRC-16 of the line's text before it, then `discharge end samples=N` |
+| `discharge [erase]` | a bench build's discharge log (Discharge log, below), oldest first; `erase` erases it | a header with `slots`, `every_s`, `bench_every_s` and the calibration `scale` the node keeps, then per sample `seq`, `utc_s`, `uptime_s`, `mv`, `external`, `sleepy`, `gps`, `bench`, `why` and `crc`, the CRC-16 of the line's text before it, then `discharge end samples=N` |
 | `stage <header hex>` | start staging an image (Updates) | `version`, `length`, `sha256`, or why it is refused |
 | `chunk <offset> <hex>` | write up to 256 bytes of it, at the offset the last chunk ended | `next` |
 | `commit` | check it, record it for the loader and ask for the swap | `version`, `length`, or why it is refused |
@@ -2266,12 +2266,12 @@ on average (`bark_proto::sniff`). No figure for the whole board is claimed here;
 ## Discharge log
 
 The board has no fuel gauge, and the level it shows is read off the
-cell's voltage by a curve (roadmap D169, D210). To learn that curve, the
-node keeps a log of its cell's voltage on the external flash, so that a
-discharge
-from full to empty, days to weeks on battery where no host reads the
-USB log, can be read afterwards (roadmap D178; `src/discharge.rs`,
-`bark-image` `discharge.rs`).
+cell's voltage by a curve (roadmap D169, D210). To learn that curve, a
+bench build's node (Bench build, above) keeps a log of its cell's voltage
+on the external flash, so that a discharge from full to empty, days to
+weeks on battery where no host reads the USB log, can be read afterwards
+(roadmap D178, D269; `src/discharge.rs`, `bark-image` `discharge.rs`). A
+released node writes none.
 
 It takes a sample at the first reading after a boot, at once on USB; at
 each reading an hour after the last sample on battery; at the first
@@ -2288,7 +2288,7 @@ sector after the newest is erased whole before it is written, losing
 the oldest 256 samples, since the discharge to read is the one just
 ended. It is kept across reboots and image swaps.
 
-At boot the node logs `discharge: N samples over H h, A mV to B mV`.
+At boot the bench build logs `discharge: N samples over H h, A mV to B mV`.
 To read it all, stage a console image (`scripts/image.py stage`) and
 run `discharge`; `scripts/discharge.py PORT --csv run.csv` sends the
 command, writes the samples to a CSV and fits the curve over the last
