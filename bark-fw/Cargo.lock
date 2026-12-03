@@ -168,6 +168,7 @@ dependencies = [
  "bark-image",
  "bark-proto",
  "cortex-m",
+ "embassy-futures",
  "embassy-nrf",
  "embassy-sync",
  "embassy-time",

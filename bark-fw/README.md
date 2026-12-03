@@ -2391,7 +2391,7 @@ console's line: type a bare Enter before the first command.
 `scripts/image.py stage` does so itself. Your user needs to be in the
 `dialout` group (or `uucp`, depending on the distribution).
 
-A line reaches the host whole or not at all (`src/usb_log.rs`,
+A line reaches the host whole or not at all (`parts/src/usb_log.rs`,
 `bark_driver::record`). The logger formats each record into one line
 buffer, then copies it into the ring only if the ring has room for all
 of it; otherwise it drops the whole record and counts it, and once a

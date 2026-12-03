@@ -8,7 +8,7 @@ No dependencies beyond Python 3; tested by test_checks.py beside this file.
 A log is what `bench.py capture` and the scenario runner write: each line
 the board sent, after the host's clock in seconds when the host has one.
 Every line the firmware logs starts `[ <uptime s> <LEVEL> ]`
-(bark-fw/src/usb_log.rs).
+(bark-fw/parts/src/usb_log.rs).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ STATUS_PERIOD_S = 10.0
 STATUS_SLACK_S = 0.5
 # The longest a line waits in the board before the host can read it: the
 # log's 4096-byte ring drained at one 64-byte packet per 1 ms USB frame
-# (bark-fw/src/usb_log.rs, RING and PIECE; update.rs, LOG_DRAIN).
+# (bark-fw/parts/src/usb_log.rs, RING and PIECE; update.rs, LOG_DRAIN).
 LOG_DRAIN_S = 4096 / 64 * 0.001
 
 # The stack: what a node image must keep free beyond the most it has used,
@@ -55,7 +55,7 @@ CLOCK_SLACK_S = 3 * STATUS_PERIOD_S * 250e-6 + 0.001
 
 # The host's clock in front of a line (bench.py, `capture`).
 HOST = re.compile(r"^(\d+\.\d+) (.*)$")
-# The firmware's line header (usb_log.rs); found anywhere, so that two
+# The firmware's line header (parts/src/usb_log.rs); found anywhere, so that two
 # records the host joined into one line are told apart.
 HEADER = re.compile(r"\[\s*(\d+\.\d+)\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s*\]\s?")
 BANNER = re.compile(r"^bark-fw \S+ on .*?, (node|console) image version (\d+), id=([0-9a-f]{12})")
@@ -223,7 +223,7 @@ def gaps(log: Log, end: float | None = None, silent_at_end: bool = False) -> lis
 
     - a line broken by the host (`parse`), or a driver line it joined;
     - the firmware's own count of records it had no room for
-      (`log: N records dropped`, usb_log.rs);
+      (`log: N records dropped`, parts/src/usb_log.rs);
     - two uptime lines of one boot further apart than the period allows;
     - two lines of one boot, or the last line and `end`, the run's end,
       further apart on the host's clock than the period and the log's

@@ -9,3 +9,5 @@ pub mod power;
 pub mod protect;
 pub mod radio;
 pub mod touch;
+pub mod usb;
+pub mod usb_log;
