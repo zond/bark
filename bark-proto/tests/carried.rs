@@ -6,6 +6,7 @@
 
 mod common;
 
+use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::wire::Packet;
 use bark_proto::{
@@ -25,13 +26,26 @@ fn pos(east: f64) -> Position {
 /// first rotation of `tests/sleepy.rs` for one that is not sleepy.
 fn node(east: f64, sleepy: bool, seed: u64) -> (Relay, bool) {
     let config = Config {
-        fixed_after: secs(600),
+        numbers: Numbers {
+            fixed_after: secs(600),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
-    let boot_listen = if sleepy { config.boot_listen } else { secs(5) };
+    let boot_listen = if sleepy {
+        config.numbers.boot_listen
+    } else {
+        secs(5)
+    };
     let config = Config {
-        position: pos(east),
-        boot_listen,
+        node: NodeFacts {
+            position: pos(east),
+            ..config.node
+        },
+        numbers: Numbers {
+            boot_listen,
+            ..config.numbers
+        },
         ..config
     };
     (Relay::new(config, seed), !sleepy)
@@ -114,9 +128,9 @@ fn a_relay_turns_carried_after_a_run_of_far_fixes_and_fixed_after_staying() {
     let r = 0;
     let mut h = Harness::powered(vec![node(0.0, false, 1)]);
     h.run_until(at(100), |_| false);
-    let home = h.nodes[r].core.config().position;
+    let home = h.nodes[r].core.config().node.position;
     fix(&mut h, r, 240.0);
-    assert_eq!(h.nodes[r].core.config().position, home, "within 250 m");
+    assert_eq!(h.nodes[r].core.config().node.position, home, "within 250 m");
     fix(&mut h, r, 300.0);
     assert_eq!(traced(&h, r, Trace::FarFix), 1);
     h.run_for(secs(30));
@@ -130,15 +144,15 @@ fn a_relay_turns_carried_after_a_run_of_far_fixes_and_fixed_after_staying() {
         fix(&mut h, r, 320.0 + 14.0 * k as f64);
     }
     assert!(!h.nodes[r].core.carried(), "70 s of far fixes");
-    assert_eq!(h.nodes[r].core.config().position, home);
+    assert_eq!(h.nodes[r].core.config().node.position, home);
     h.run_for(secs(2));
     fix(&mut h, r, 420.0);
     assert!(h.nodes[r].core.carried());
-    assert_eq!(h.nodes[r].core.config().position, pos(420.0));
+    assert_eq!(h.nodes[r].core.config().node.position, pos(420.0));
     h.run_for(secs(30));
     assert!(flagged(&h, r));
     fix(&mut h, r, 460.0);
-    assert_eq!(h.nodes[r].core.config().position, pos(460.0));
+    assert_eq!(h.nodes[r].core.config().node.position, pos(460.0));
     // Standing at 800 m, within 250 m of where it stopped.
     for k in 0..=10 {
         fix(&mut h, r, 800.0 + (k % 3) as f64 * 100.0);
@@ -153,9 +167,9 @@ fn a_relay_turns_carried_after_a_run_of_far_fixes_and_fixed_after_staying() {
         1,
         "fixed again"
     );
-    let stop = h.nodes[r].core.config().position;
+    let stop = h.nodes[r].core.config().node.position;
     fix(&mut h, r, 1200.0);
-    assert_eq!(h.nodes[r].core.config().position, stop);
+    assert_eq!(h.nodes[r].core.config().node.position, stop);
     h.run_for(secs(30));
     assert!(!flagged(&h, r));
 }
@@ -258,12 +272,12 @@ fn a_sleepy_node_takes_a_far_fix_and_keeps_its_place_through_a_near_one() {
     let mut h = Harness::powered(vec![node(0.0, true, 2)]);
     h.run_until(at(10), |_| false);
     fix(&mut h, 0, 100.0);
-    assert_eq!(h.nodes[0].core.config().position, pos(0.0));
+    assert_eq!(h.nodes[0].core.config().node.position, pos(0.0));
     fix(&mut h, 0, 500.0);
-    assert_eq!(h.nodes[0].core.config().position, pos(500.0));
+    assert_eq!(h.nodes[0].core.config().node.position, pos(500.0));
     h.run_for(secs(10));
     fix(&mut h, 0, 30.0);
-    assert_eq!(h.nodes[0].core.config().position, pos(0.0));
+    assert_eq!(h.nodes[0].core.config().node.position, pos(0.0));
     assert!(!h.nodes[0].core.carried());
 }
 
@@ -378,7 +392,7 @@ fn a_carried_node_queues_mail_for_nobody() {
             assert!(h.nodes[r].core.carried());
             h.run_until(h.now + secs(400), |_| false);
         }
-        let dst = h.nodes[r].core.config().position;
+        let dst = h.nodes[r].core.config().node.position;
         let id = send(&mut h, o, dst, NodeId([9; 6]), b"for a sleepy node");
         h.run_for(secs(30));
         let queued = h.nodes[r]
@@ -449,7 +463,7 @@ fn mail_for_a_node_heard_as_a_relay_goes_to_it() {
     h.link(r, x);
     h.start_at(x, at(600));
     h.run_until(at(400), |_| false);
-    let (dst, xid) = (h.nodes[x].core.config().position, h.nodes[x].core.id());
+    let (dst, xid) = (h.nodes[x].core.config().node.position, h.nodes[x].core.id());
     let id = send(&mut h, o, dst, xid, b"for a relay");
     h.run_for(secs(30));
     assert!(h.nodes[r]

@@ -178,7 +178,7 @@ impl Sim {
         };
         if let (AddrFate::Received, Some((msg, to))) = (fate, answer) {
             if matches!(kind, AddrKind::RelayData | AddrKind::SleepyData) {
-                let deadline = self.now + self.relay(d).config().ack_timeout;
+                let deadline = self.now + self.relay(d).config().numbers.ack_timeout;
                 let leaf = kind == AddrKind::SleepyData;
                 self.addressed
                     .awaiting

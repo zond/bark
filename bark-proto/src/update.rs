@@ -141,6 +141,7 @@ pub const HEARD_ROTATIONS: u64 = 3;
 pub const fn heard_within(config: &crate::Config) -> Duration {
     Duration::from_micros(
         config
+            .numbers
             .heartbeat_max
             .mul(crate::radio::CHANNELS as u64)
             .mul(HEARD_ROTATIONS)
@@ -205,7 +206,10 @@ const _: () = assert!(SWEEP_PIECES == 3763);
 /// 872.8 ms = 104 866 s, 29.1 h, at the design's timing
 /// (spec "Updates over the mesh").
 pub const fn unproven_within(config: &crate::Config) -> Duration {
-    let rotation = config.heartbeat_max.mul(crate::radio::CHANNELS as u64);
+    let rotation = config
+        .numbers
+        .heartbeat_max
+        .mul(crate::radio::CHANNELS as u64);
     Duration::from_micros(
         rotation.as_micros()
             + PACE.mul(2 * SWEEP_PIECES).as_micros()
@@ -225,7 +229,10 @@ pub const fn unproven_within(config: &crate::Config) -> Duration {
 /// (spec "Updates over the mesh"). A gather that is fed holds its place
 /// against any claim.
 pub const fn fed_within(config: &crate::Config) -> Duration {
-    let rotation = config.heartbeat_max.mul(crate::radio::CHANNELS as u64);
+    let rotation = config
+        .numbers
+        .heartbeat_max
+        .mul(crate::radio::CHANNELS as u64);
     Duration::from_micros(
         SECTION_EVERY.as_micros()
             + rotation.mul(LEASE_ROTATIONS).as_micros()

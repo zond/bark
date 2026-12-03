@@ -92,13 +92,13 @@ impl Motion {
     /// Fixed where `config` puts it after a boot. A carried node's stored
     /// place is where it last stood, so it is no place (spec "Position").
     pub(super) const fn at_boot(config: &Config) -> Motion {
-        match config.stored {
+        match config.node.stored {
             Some(s) if !s.carried && s.map_point => Motion::Fixed {
-                at: config.position,
+                at: config.node.position,
                 by: By::MapPoint,
             },
-            Some(s) if !s.carried => Motion::fixed(config.position),
-            _ if config.placed => Motion::fixed(config.position),
+            Some(s) if !s.carried => Motion::fixed(config.node.position),
+            _ if config.node.placed => Motion::fixed(config.node.position),
             _ => Motion::Unplaced,
         }
     }
@@ -373,7 +373,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             &self.plane,
             sleepy,
             self.anchored_sleepy(),
-            self.config.fixed_after,
+            self.config.numbers.fixed_after,
             now,
         );
         let Fixed::Measured {
@@ -405,7 +405,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// place moved says so at once.
     fn place_at(&mut self, at: Position, now: Instant) {
         let had = self.motion.placed();
-        let moved = at != self.config.position;
+        let moved = at != self.config.node.position;
         if !had {
             self.first_place(at, now);
         }
@@ -433,6 +433,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Plugged in ([`Motion::plugged_in`]).
     pub(super) fn fixed_here(&mut self, now: Instant) {
-        self.motion.plugged_in(self.config.position, now);
+        self.motion.plugged_in(self.config.node.position, now);
     }
 }

@@ -918,6 +918,7 @@ async fn node_radio(n: NodeRadio) {
     // channel if one is stored, else the first.
     let channel = n
         .config
+        .node
         .stored
         .map_or(bark_proto::Channel::new(0).expect("in the plan"), |s| {
             s.home
@@ -943,7 +944,7 @@ async fn node_radio(n: NodeRadio) {
             let ago = tables::restore(n.core, boot.swapped).await;
             // Unknown, the time away is taken as the delivery TTL: a queued
             // message is then stale, never fresher than it is.
-            let ago = ago.unwrap_or(n.core.config().delivery_ttl);
+            let ago = ago.unwrap_or(n.core.config().numbers.delivery_ttl);
             // The loop's, held here so that one copy lies in this task's
             // future, not one in each of the two futures.
             let mut kept = node::Kept {

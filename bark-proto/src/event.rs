@@ -203,7 +203,7 @@ pub enum DropReason {
     /// (spec "Hop count").
     HopCap,
     /// Sending it on would need a wrong-hop count above the cap
-    /// ([`crate::Config::wrong_hop_cap`], spec "Hop count").
+    /// ([`crate::Numbers::wrong_hop_cap`], spec "Hop count").
     WrongHopCap,
     /// No place for its record (spec "Message records"). Refused; the table
     /// outnumbers the send queue's places, so this does not happen.
@@ -378,7 +378,7 @@ pub enum Action {
     /// Tell the application something.
     App(AppEvent),
     /// Keep this across a reboot, in place of what was kept before, and
-    /// hand it back in [`crate::Config::stored`] at the next boot. Emitted
+    /// hand it back in [`crate::NodeFacts::stored`] at the next boot. Emitted
     /// only when it changes.
     Store(Stored),
     /// Run the GPS until this instant and hand the first fix that passes

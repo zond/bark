@@ -81,7 +81,7 @@ impl Sim {
                 self.carried_metrics().plugged_in += u64::from(after);
             }
             Trace::Role { sleepy: false } if self.relays[node as usize].placed() => {
-                let at = self.relays[node as usize].config().position;
+                let at = self.relays[node as usize].config().node.position;
                 let c = self.carried_metrics();
                 c.plugged_fixed.push(None);
                 let k = c.plugged_fixed.len() - 1;
@@ -234,7 +234,7 @@ impl Sim {
             if self.now.since(t) <= bark_proto::gps::SEARCH_LIMIT {
                 let truly = self.origin.position(self.place(n));
                 let m = bark_proto::geo::LocalPlane::new(before).distance_m(before, truly);
-                let kept = self.relays[n as usize].config().position == before;
+                let kept = self.relays[n as usize].config().node.position == before;
                 self.carried_metrics().plugged_fixed[k] = Some((kept, f64::from(m)));
             }
         }

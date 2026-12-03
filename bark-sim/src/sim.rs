@@ -30,6 +30,7 @@ use crate::walk::{MovingLink, Walks};
 use bark_app_layer::command;
 use bark_app_layer::mailbox::{Arrival as Kept, Mailbox, Person, RamRing};
 use bark_link::phones::{Name, Phones};
+use bark_proto::node::{NodeFacts, Switches};
 use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::sniff::{DETECT_SYMBOLS, LONG_PREAMBLE_SYMBOLS};
 use bark_proto::{
@@ -1092,14 +1093,14 @@ impl Sim {
         // A node whose driver reads its battery has the design's levels
         // (`battery.rs`); without `[battery]` no driver reports one.
         if sc.battery.on {
-            base.battery = Some(bark_proto::BatteryLevels::DESIGN);
+            base.node.battery = Some(bark_proto::BatteryLevels::DESIGN);
         }
         let radio = sc.radio.clone();
         let origin: Origin = sc.origin;
         let xy: Vec<Xy> = placed.iter().map(|p| p.xy).collect();
         let positions: Vec<Position> = xy.iter().map(|&p| origin.position(p)).collect();
         let names: Vec<Option<String>> = placed.iter().map(|p| p.name.clone()).collect();
-        let tx_dbm = vec![base.tx_power_dbm as f64; n];
+        let tx_dbm = vec![base.node.tx_power_dbm as f64; n];
         let site: Vec<Site> = placed.iter().map(PlacedNode::site).collect();
         let people: Vec<u32> = (0..n as u32)
             .filter(|&i| placed[i as usize].person)
@@ -1118,7 +1119,7 @@ impl Sim {
                 &sc.movement,
                 &sc.vehicles,
                 &sc.links,
-                base.tx_power_dbm as f64,
+                base.node.tx_power_dbm as f64,
                 radio.cutoff_dbm(),
                 &xy,
                 &site,
@@ -1200,10 +1201,16 @@ impl Sim {
             })
             .collect();
         let config_for = |i: usize| Config {
-            position: positions[i],
-            node_id: ids[i],
-            home_override: homes[i],
-            stored: stored[i],
+            node: NodeFacts {
+                position: positions[i],
+                node_id: ids[i],
+                stored: stored[i],
+                ..base.node
+            },
+            switches: Switches {
+                home_override: homes[i],
+                ..base.switches
+            },
             ..base
         };
         let relays: Vec<Relay> = (0..n)
@@ -3385,7 +3392,7 @@ impl Sim {
     /// protocol's.
     pub fn reachable(&self, src: u32, dst: Position) -> bool {
         let relay_at = |p: Position| {
-            (0..self.n_relays).find(|&r| self.relays[r as usize].config().position == p)
+            (0..self.n_relays).find(|&r| self.relays[r as usize].config().node.position == p)
         };
         let from = if src < self.n_relays {
             Some(src)
@@ -3455,7 +3462,7 @@ impl Sim {
     /// walks, the position its core holds.
     fn relay_position(&self, relay: u32) -> Position {
         if self.walks.as_ref().is_some_and(|w| w.walks(relay)) {
-            self.relays[relay as usize].config().position
+            self.relays[relay as usize].config().node.position
         } else {
             self.positions[relay as usize]
         }
@@ -3576,7 +3583,7 @@ impl Sim {
     fn text_given_back(&mut self, node: u32, msg_id: MsgId, retry_at: Instant, why: Why) {
         let again = match why {
             Why::Busy => {
-                let patience = self.relays[node as usize].config().delivery_ttl;
+                let patience = self.relays[node as usize].config().numbers.delivery_ttl;
                 let local = self.clocks[node as usize].local(self.now);
                 let wait = retry_at.since(local);
                 // Told to wait past its patience, the application gives up
@@ -3991,8 +3998,11 @@ impl Sim {
         // The flash survives: the core gets back what it kept. A scripted
         // restart is a person's, by the power or the reset button.
         let config = Config {
-            stored: self.stored[node as usize],
-            own_reboot: false,
+            node: NodeFacts {
+                stored: self.stored[node as usize],
+                own_reboot: false,
+                ..r.config().node
+            },
             ..*r.config()
         };
         *r = Relay::new(config, seed);
@@ -4544,7 +4554,7 @@ mod tests {
             let mut sim = Sim::new(&sc).unwrap();
             sim.run();
             let n = sim.metrics.research.gps_nodes[0][0];
-            let moved = sim.relay(n).config().position != sim.positions[n as usize];
+            let moved = sim.relay(n).config().node.position != sim.positions[n as usize];
             (sim.metrics.research.fixes[0], moved)
         };
         let (f, moved) = fault(FaultKind::Jump, false);
@@ -4915,7 +4925,7 @@ mod tests {
     #[test]
     fn pairs_of_messages_with_one_id() {
         let (pos, dst) = (
-            Config::default().position,
+            Config::default().node.position,
             Relay::new(Config::default(), 1).id(),
         );
         let [a, b] = [61_134_650u32, 67_108_870].map(|n| MsgId::of(pos, dst, &n.to_le_bytes()));

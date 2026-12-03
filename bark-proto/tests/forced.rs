@@ -5,6 +5,7 @@
 
 mod common;
 
+use bark_proto::node::NodeFacts;
 use bark_proto::{AppCommand, BatteryLevels, Config, Forced, Position, Relay, SleepyNode, Trace};
 use common::{secs, Harness};
 
@@ -22,8 +23,11 @@ const LEVELS: BatteryLevels = BatteryLevels::DESIGN;
 
 fn config(east: f64, battery: Option<BatteryLevels>) -> Config {
     Config {
-        position: pos(east),
-        battery,
+        node: NodeFacts {
+            position: pos(east),
+            battery,
+            ..NodeFacts::DEFAULT
+        },
         ..Config::default()
     }
 }

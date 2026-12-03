@@ -15,6 +15,7 @@
 //! also with every neighbour banned, when nothing may go.
 
 extern crate std;
+use crate::node::{NodeFacts, Numbers, Switches};
 use std::println;
 use std::time::Instant as Wall;
 use std::vec::Vec;
@@ -67,10 +68,18 @@ struct Bench {
 impl Bench {
     fn new(n: usize, payload: usize) -> Bench {
         let config = Config {
-            position: Position::from_degrees(50.45, 30.52),
-            home_override: Some(ch(3)),
-            boot_listen: Duration::from_secs(1),
-            ..Config::default()
+            node: NodeFacts {
+                position: Position::from_degrees(50.45, 30.52),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                boot_listen: Duration::from_secs(1),
+                ..Numbers::DEFAULT
+            },
+            switches: Switches {
+                home_override: Some(ch(3)),
+                ..Switches::DEFAULT
+            },
         };
         let neighbours = (0..n)
             .map(|i| {

@@ -4,6 +4,7 @@
 
 mod common;
 
+use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::radio::MIN_PREAMBLE_SYMBOLS;
 use bark_proto::sniff::{anchorless_beat_period, LONG_PREAMBLE_SYMBOLS};
 use bark_proto::tables::heard::{beat_period, HeardParams};
@@ -33,10 +34,20 @@ fn node(east: f64, sleepy: bool, seed: u64) -> (Relay, bool) {
 }
 
 fn node_with(east: f64, sleepy: bool, seed: u64, config: Config) -> (Relay, bool) {
-    let boot_listen = if sleepy { config.boot_listen } else { secs(5) };
+    let boot_listen = if sleepy {
+        config.numbers.boot_listen
+    } else {
+        secs(5)
+    };
     let config = Config {
-        position: pos(east, 0.0),
-        boot_listen,
+        node: NodeFacts {
+            position: pos(east, 0.0),
+            ..config.node
+        },
+        numbers: Numbers {
+            boot_listen,
+            ..config.numbers
+        },
         ..config
     };
     (Relay::new(config, seed), !sleepy)
@@ -104,14 +115,17 @@ fn a_sleepy_node_beats_on_its_anchor_s_channel_slowly() {
     let sleepy = &h.nodes[s].core;
     let anchor = sleepy.anchor().expect("an anchor");
     assert_eq!(anchor.id, h.nodes[strong].core.id());
-    assert_eq!(sleepy.address(), h.nodes[strong].core.config().position);
+    assert_eq!(
+        sleepy.address(),
+        h.nodes[strong].core.config().node.position
+    );
     let home = h.nodes[strong].core.home();
     assert_eq!(h.resting(s), Some(home));
     // From its last choice on, which it says with a beat at once and one
     // within a heartbeat interval: before it, it beats where it boots and
     // to its first anchor.
     let all = beats(&h, s);
-    let quick = Config::default().heartbeat_max + secs(1);
+    let quick = Config::default().numbers.heartbeat_max + secs(1);
     let chose = (0..all.len() - 1)
         .rev()
         .find(|&k| all[k + 1].0.since(all[k].0) <= quick)
@@ -122,8 +136,8 @@ fn a_sleepy_node_beats_on_its_anchor_s_channel_slowly() {
     assert!(b.iter().all(|&(_, c, sleepy)| c == home && sleepy));
     let c = Config::default();
     let gap = |k: usize| b[k + 1].0.since(b[k].0);
-    assert!(gap(0) >= c.heartbeat_min && gap(0) <= c.heartbeat_max + secs(1));
-    let period = beat_period(c.delivery_ttl);
+    assert!(gap(0) >= c.numbers.heartbeat_min && gap(0) <= c.numbers.heartbeat_max + secs(1));
+    let period = beat_period(c.numbers.delivery_ttl);
     for k in 1..b.len() - 1 {
         assert!(
             gap(k) >= period.div(2) && gap(k) <= period + secs(1),
@@ -152,7 +166,7 @@ fn a_sleepy_node_anchors_at_the_first_relay_and_then_takes_the_strongest() {
         let anchored = |h: &Harness<Relay>| h.nodes[s].core.anchor().is_some();
         // The weak relay's heartbeat visits the node's channel within a
         // rotation of the node's start.
-        let rotation = Config::default().heartbeat_max.mul(13);
+        let rotation = Config::default().numbers.heartbeat_max.mul(13);
         assert!(h.run_until(at(10) + rotation + secs(1), anchored));
         let first = h.now;
         let id_of = |h: &Harness<Relay>, i: usize| h.nodes[i].core.id();
@@ -187,7 +201,10 @@ fn a_message_for_a_sleepy_node_goes_at_once_with_the_long_preamble() {
     for listens in [false, true] {
         let (r, s) = (0, 1);
         let config = Config {
-            sleepy_listens: listens,
+            switches: Switches {
+                sleepy_listens: listens,
+                ..Switches::DEFAULT
+            },
             ..Config::default()
         };
         let mut h = Harness::powered(vec![
@@ -250,7 +267,10 @@ fn a_message_for_a_sleepy_node_goes_at_once_with_the_long_preamble() {
 fn a_sleepy_node_is_a_last_resort() {
     let (o, a, s, d) = (0, 1, 2, 3);
     let one = Config {
-        home_override: bark_proto::Channel::new(4),
+        switches: Switches {
+            home_override: bark_proto::Channel::new(4),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut h = Harness::powered(vec![
@@ -318,7 +338,7 @@ fn sleepy_nodes_alone_meet_and_route() {
     h.link(0, 1);
     h.link(1, 2);
     // Two rotations of their beats, by when each has heard the other's.
-    let rotation = anchorless_beat_period(Config::default().delivery_ttl)
+    let rotation = anchorless_beat_period(Config::default().numbers.delivery_ttl)
         .mul(bark_proto::radio::CHANNELS as u64);
     h.run_until(at(195) + rotation.mul(2), |_| false);
     assert_eq!(
@@ -354,7 +374,7 @@ fn sleepy_nodes_alone_meet_and_route() {
         .count();
     assert_eq!(n, 2);
     assert!(h.nodes[1].core.heard_nodes().is_empty());
-    let longest = anchorless_beat_period(Config::default().delivery_ttl)
+    let longest = anchorless_beat_period(Config::default().numbers.delivery_ttl)
         .mul(3)
         .div(2)
         + secs(1);
@@ -414,7 +434,7 @@ fn a_relay_answers_an_anchorless_beat_and_brings_the_node_in() {
     let mut h = Harness::powered(vec![node(0.0, true, 37), node(400.0, false, 38)]);
     h.link(s, r);
     h.start_at(r, at(600));
-    let rotation = anchorless_beat_period(Config::default().delivery_ttl)
+    let rotation = anchorless_beat_period(Config::default().numbers.delivery_ttl)
         .mul(bark_proto::radio::CHANNELS as u64);
     let limit = at(600) + rotation.mul(2);
     assert!(h.run_until(limit, |h| h.nodes[s].core.anchor().is_some()));
@@ -595,7 +615,7 @@ fn a_sleepy_node_whose_anchor_is_silent_tries_again() {
         )
         .map(|(t, _)| *t)
         .collect();
-    let attempts = Config::default().hop_attempts as usize;
+    let attempts = Config::default().numbers.hop_attempts as usize;
     assert!(firsts.len() >= 3 * attempts, "{} frames", firsts.len());
     let gap = firsts[attempts].since(firsts[attempts - 1]);
     assert!(gap >= secs(60), "offered again after {gap:?}");
@@ -610,7 +630,10 @@ fn a_sleepy_node_whose_anchor_is_silent_tries_again() {
 fn a_sleepy_node_moves_only_to_a_much_stronger_node() {
     let (first, second, s) = (0, 1, 2);
     let quiet = |home: u8| Config {
-        home_override: bark_proto::Channel::new(home),
+        switches: Switches {
+            home_override: bark_proto::Channel::new(home),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut h = Harness::powered(vec![
@@ -621,7 +644,10 @@ fn a_sleepy_node_moves_only_to_a_much_stronger_node() {
             true,
             53,
             Config {
-                sleepy_listens: true,
+                switches: Switches {
+                    sleepy_listens: true,
+                    ..Switches::DEFAULT
+                },
                 ..Config::default()
             },
         ),
@@ -965,7 +991,7 @@ fn a_burst_goes_on_one_beat_and_the_node_sniffs_a_hand_over_after_the_last() {
     h.link(r, s);
     h.start_at(s, at(10));
     h.run_until(at(1000), |_| false);
-    let attempts = Config::default().hop_attempts as usize;
+    let attempts = Config::default().numbers.hop_attempts as usize;
     let mut lost = 0;
     h.lose = Some(Box::new(move |_, _, to, bytes| {
         let data = to == s && matches!(Packet::decode(bytes), Ok(Packet::Data(_)));
@@ -1075,7 +1101,7 @@ fn heartbeats_out_of_slot_do_not_move_the_watch() {
         ping: false,
         regular: false,
         id: relay.id(),
-        short: relay.config().position.short(),
+        short: relay.config().node.position.short(),
     };
     let mut answer = Frame {
         channel: home,
@@ -1137,7 +1163,7 @@ fn a_node_whose_anchor_is_gone_chooses_again() {
     assert!(h.run_until(gone + secs(1000), moved));
     // Two rotations at the longest interval, and the rotation it listens.
     let c = Config::default();
-    let most = c.heartbeat_max.mul(13 * 3) + secs(1);
+    let most = c.numbers.heartbeat_max.mul(13 * 3) + secs(1);
     assert!(h.now.since(gone) <= most, "{:?}", h.now.since(gone));
     assert!(h.nodes[s]
         .traces
@@ -1178,7 +1204,7 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
     assert!(h.run_until(at_move + secs(600), follows));
     let c = Config::default();
     assert!(
-        h.now.since(at_move) <= c.heartbeat_max.mul(13) + secs(1),
+        h.now.since(at_move) <= c.numbers.heartbeat_max.mul(13) + secs(1),
         "{:?}",
         h.now.since(at_move)
     );
@@ -1192,7 +1218,7 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
     let id = h.nodes[s].core.id();
     let known =
         |h: &Harness<Relay>| h.nodes[r].core.heard_nodes().get(id).map(|n| n.home) == Some(new);
-    assert!(h.run_until(followed + c.heartbeat_max + secs(1), known));
+    assert!(h.run_until(followed + c.numbers.heartbeat_max + secs(1), known));
     assert!(beats(&h, s)
         .iter()
         .any(|&(t, on, sleepy)| t >= followed && on == new && sleepy));
@@ -1202,7 +1228,7 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
     // few slots on, the rest a rotation apart, and all are heard (spec
     // "Relay choice", asleep).
     h.unjam(r, old);
-    h.run_until(followed + c.boot_listen.mul(4), |_| false);
+    h.run_until(followed + c.numbers.boot_listen.mul(4), |_| false);
     let watches: Vec<bool> = h.nodes[s]
         .traces
         .iter()
@@ -1231,7 +1257,10 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
 fn a_holder_that_moves_sends_on_its_new_channel_to_who_listens() {
     let (r, s) = (0, 1);
     let config = Config {
-        sleepy_listens: true,
+        switches: Switches {
+            sleepy_listens: true,
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut h = Harness::powered(vec![
@@ -1307,7 +1336,7 @@ fn an_unanswered_delivery_waits_for_the_next_beat() {
     h.start_at(s, at(10));
     h.run_until(at(1000), |_| false);
     let id = send(&mut h, r, s, b"lost thrice");
-    let attempts = Config::default().hop_attempts as usize;
+    let attempts = Config::default().numbers.hop_attempts as usize;
     let mut lost = 0;
     h.lose = Some(Box::new(move |_, _, to, bytes| {
         let data = to == s && matches!(Packet::decode(bytes), Ok(Packet::Data(_)));
@@ -1349,7 +1378,10 @@ fn an_unanswered_delivery_waits_for_the_next_beat() {
 fn a_pocket_learns_its_way_out_from_long_beats() {
     let (r, s, a) = (0, 1, 2);
     let on = |c: u8| Config {
-        home_override: bark_proto::Channel::new(c),
+        switches: Switches {
+            home_override: bark_proto::Channel::new(c),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut h = Harness::powered(vec![
@@ -1359,7 +1391,7 @@ fn a_pocket_learns_its_way_out_from_long_beats() {
     ]);
     h.link(r, s);
     h.link(s, a);
-    let rotation = anchorless_beat_period(Config::default().delivery_ttl)
+    let rotation = anchorless_beat_period(Config::default().numbers.delivery_ttl)
         .mul(bark_proto::radio::CHANNELS as u64);
     let sid = h.nodes[s].core.id();
     let knows_s = |h: &Harness<Relay>| {
@@ -1368,7 +1400,7 @@ fn a_pocket_learns_its_way_out_from_long_beats() {
             .neighbours()
             .any(|n| n.id == sid && n.last_resort())
     };
-    let limit = at(400) + rotation.mul(2) + beat_period(Config::default().delivery_ttl);
+    let limit = at(400) + rotation.mul(2) + beat_period(Config::default().numbers.delivery_ttl);
     assert!(h.run_until(limit, knows_s));
     assert!(h.nodes[a].core.anchorless());
     let anchor = h.nodes[s].core.anchor().map(|x| x.id);
@@ -1404,7 +1436,10 @@ fn a_pocket_learns_its_way_out_from_long_beats() {
     );
     // A takes its text once it has been anchorless a delivery TTL
     // (spec "Sleepy nodes alone").
-    assert!(h.run_until(h.now + Config::default().delivery_ttl, |h| h.accepts(a)));
+    assert!(
+        h.run_until(h.now + Config::default().numbers.delivery_ttl, |h| h
+            .accepts(a))
+    );
     let id = send(&mut h, a, r, b"out of the pocket");
     assert!(h.run_until(h.now + secs(20), |h| delivered_at(h, r, id).is_some()));
     let data = |i: usize| {
@@ -1425,7 +1460,7 @@ fn a_pocket_learns_its_way_out_from_long_beats() {
         .all(|&p| p == bark_proto::radio::MIN_PREAMBLE_SYMBOLS));
     // Each of S's beats goes on A's channel too, just before it.
     let from = h.now;
-    h.run_for(beat_period(Config::default().delivery_ttl).mul(6));
+    h.run_for(beat_period(Config::default().numbers.delivery_ttl).mul(6));
     let sent: Vec<_> = beats(&h, s)
         .into_iter()
         .filter(|b| b.0 >= from)
@@ -1721,10 +1756,18 @@ fn a_sleepy_node_s_ask_is_answered_while_its_anchor_streams_an_update() {
     let (relay, s) = (0, 1);
     let at_home = |east: f64, seed: u64, home: u8| {
         let config = Config {
-            position: pos(east, 0.0),
-            boot_listen: secs(5),
-            home_override: bark_proto::Channel::new(home),
-            ..Config::default()
+            node: NodeFacts {
+                position: pos(east, 0.0),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                boot_listen: secs(5),
+                ..Numbers::DEFAULT
+            },
+            switches: Switches {
+                home_override: bark_proto::Channel::new(home),
+                ..Switches::DEFAULT
+            },
         };
         (Relay::new(config, seed), true)
     };
@@ -1787,7 +1830,11 @@ fn a_sleepy_node_s_floor_follows_its_own_channel_checks() {
     // 8 dB up: over the 6 dB that count as busy above the old floor.
     h.noise.insert(s, common::NOISE_DBM + 8);
     h.run_until(at(3600 + 4 * 3600), |_| false);
-    let period = bark_proto::Config::default().delivery_ttl.as_micros() / 2;
+    let period = bark_proto::Config::default()
+        .numbers
+        .delivery_ttl
+        .as_micros()
+        / 2;
     let due = (4 * 3600 * 1_000_000 / period) as usize;
     let sent = beats(&h, s).len() - before;
     // The first checks are busy against the old floor, then it has moved.
@@ -1813,7 +1860,11 @@ fn a_sleepy_node_s_floor_comes_back_up_after_a_quiet_spell() {
     let before = beats(&h, s).len();
     h.run_until(at(3600 + 3 * 3600 + 3600), |_| false);
     // Beats a random half to one period apart: 16 an hour on average.
-    let period = bark_proto::Config::default().delivery_ttl.as_micros() / 2;
+    let period = bark_proto::Config::default()
+        .numbers
+        .delivery_ttl
+        .as_micros()
+        / 2;
     let due = (3600 * 1_000_000 * 4 / (3 * period)) as usize;
     let sent = beats(&h, s).len() - before;
     assert!(sent + 3 >= due, "{sent} of {due} beats went");
@@ -1828,7 +1879,10 @@ fn a_relay_and_its_sleepy_node_beat_on_a_channel_louder_than_the_others() {
     let (relay, s) = (0, 1);
     let loud = bark_proto::Channel::new(9).unwrap();
     let pinned = Config {
-        home_override: Some(loud),
+        switches: Switches {
+            home_override: Some(loud),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let run = |spur: bool| {
@@ -1910,7 +1964,10 @@ fn a_sleeping_node_s_watch_ignores_its_anchor_s_answers() {
     let (r, s, x) = (0, 1, 2);
     let home = bark_proto::Channel::new(4).unwrap();
     let pinned = Config {
-        home_override: Some(home),
+        switches: Switches {
+            home_override: Some(home),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut h = Harness::powered(vec![
@@ -1977,18 +2034,24 @@ fn a_sleeping_node_keeps_its_anchor_through_its_bursts() {
     // Switched on again, with what it kept.
     let stored = h.nodes[r].stored;
     let config = Config {
-        position: pos(0.0, 0.0),
-        boot_listen: secs(5),
-        stored,
+        node: NodeFacts {
+            position: pos(0.0, 0.0),
+            stored,
+            ..NodeFacts::DEFAULT
+        },
+        numbers: Numbers {
+            boot_listen: secs(5),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let t1 = h.now;
     h.reboot(r, Relay::new(config, 151));
     assert_eq!(h.nodes[r].core.id(), rid);
-    h.run_until(t1 + Config::default().boot_listen.mul(4), |_| false);
+    h.run_until(t1 + Config::default().numbers.boot_listen.mul(4), |_| false);
     assert!(checks_of(&h, s, t1) <= 1);
     assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid), "kept");
-    let late = watches(&h, s, t1 + Config::default().boot_listen.mul(3));
+    let late = watches(&h, s, t1 + Config::default().numbers.boot_listen.mul(3));
     assert!(
         !late.is_empty() && late.iter().all(|&(heard, _)| heard),
         "{late:?}"
@@ -2076,7 +2139,7 @@ fn checking_the_anchor() {
         };
         assert!(h.run_until(t0 + secs(1000), checking), "{heard:?}");
         let tc = h.now;
-        let listen = Config::default().boot_listen;
+        let listen = Config::default().numbers.boot_listen;
         match heard {
             Heard::Nothing => {}
             Heard::Burst => {

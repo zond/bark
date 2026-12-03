@@ -2,6 +2,7 @@
 
 mod common;
 
+use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::radio::{time_on_air, CHANNELS, DUTY_CYCLE_WINDOW, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::tables::budget::{BUDGET, DEPTH};
 use bark_proto::wire::{Packet, HEARTBEAT_LEN};
@@ -21,7 +22,10 @@ fn pos(east: f64, north: f64) -> Position {
 fn relay(east: f64, seed: u64) -> Relay {
     Relay::new(
         Config {
-            position: pos(east, 0.0),
+            node: NodeFacts {
+                position: pos(east, 0.0),
+                ..NodeFacts::DEFAULT
+            },
             ..Config::default()
         },
         seed,
@@ -29,7 +33,7 @@ fn relay(east: f64, seed: u64) -> Relay {
 }
 
 fn knows(h: &Harness<Relay>, a: usize, b: usize) -> bool {
-    let (id, position) = (h.nodes[b].core.id(), h.nodes[b].core.config().position);
+    let (id, position) = (h.nodes[b].core.id(), h.nodes[b].core.config().node.position);
     h.nodes[a]
         .core
         .neighbours()
@@ -38,7 +42,7 @@ fn knows(h: &Harness<Relay>, a: usize, b: usize) -> bool {
 
 /// Worst case for one rotation: thirteen heartbeats at the longest interval.
 fn rotation(c: &Config) -> Duration {
-    c.heartbeat_max.mul(CHANNELS as u64)
+    c.numbers.heartbeat_max.mul(CHANNELS as u64)
 }
 
 /// A relay switched on bursts at its first heartbeat (spec "Heartbeat"),
@@ -52,7 +56,8 @@ fn rotation(c: &Config) -> Duration {
 #[test]
 fn two_relays_discover_each_other_in_their_first_burst() {
     let c = Config::default();
-    let burst = c.heartbeat_max + bark_proto::node::BURST_CLEAR + bark_proto::node::burst_tail(&c);
+    let burst =
+        c.numbers.heartbeat_max + bark_proto::node::BURST_CLEAR + bark_proto::node::burst_tail(&c);
     let mut worst = Duration::ZERO;
     let mut total = Duration::ZERO;
     let mut late = 0;
@@ -60,7 +65,7 @@ fn two_relays_discover_each_other_in_their_first_burst() {
     for seed in 0..seeds {
         let mut h = Harness::new(vec![relay(0.0, 2 * seed), relay(500.0, 2 * seed + 1)]);
         h.link(0, 1);
-        let boot_end = Instant::ZERO + c.boot_listen;
+        let boot_end = Instant::ZERO + c.numbers.boot_listen;
         assert!(
             h.run_until(boot_end + rotation(&c), |h| knows(h, 0, 1)
                 && knows(h, 1, 0)),
@@ -97,8 +102,14 @@ fn sweep_reads_one_channel_at_a_time_spread_over_the_interval() {
     // turn, so the relay is off its home for one reading at a time.
     let home = ch(4);
     let c = Config {
-        position: pos(0.0, 0.0),
-        home_override: Some(home),
+        node: NodeFacts {
+            position: pos(0.0, 0.0),
+            ..NodeFacts::DEFAULT
+        },
+        switches: Switches {
+            home_override: Some(home),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut h = Harness::new(vec![Relay::new(c, 5)]);
@@ -112,7 +123,7 @@ fn sweep_reads_one_channel_at_a_time_spread_over_the_interval() {
         .filter(|c| c.0 >= from && matches!(c.2, Action::Rssi(_)))
         .copied()
         .collect();
-    let step = c.sweep_interval.div(CHANNELS as u64);
+    let step = c.numbers.sweep_interval.div(CHANNELS as u64);
     let expected = to.since(from).as_micros() / step.as_micros();
     assert!(
         sweep.len() as u64 + 1 >= expected && sweep.len() as u64 <= expected + 1,
@@ -150,7 +161,7 @@ fn sweep_reads_one_channel_at_a_time_spread_over_the_interval() {
 fn heartbeat_rotates_through_every_channel_in_order() {
     let c = Config::default();
     let mut h = Harness::new(vec![relay(0.0, 7)]);
-    let end = Instant::ZERO + c.boot_listen + rotation(&c).mul(2);
+    let end = Instant::ZERO + c.numbers.boot_listen + rotation(&c).mul(2);
     h.run_until(end, |_| false);
     let interval = bark_proto::node::heartbeat_interval(h.nodes[0].core.id(), &c);
     let home = h.nodes[0].core.home();
@@ -188,7 +199,7 @@ fn heartbeat_rotates_through_every_channel_in_order() {
         let gap = t1.since(t0);
         // Its own fixed interval, from its ID; the listen-before-talk
         // checks on an idle channel take about the same time each.
-        assert!(interval >= c.heartbeat_min && interval < c.heartbeat_max);
+        assert!(interval >= c.numbers.heartbeat_min && interval < c.numbers.heartbeat_max);
         assert!(
             gap.as_micros().abs_diff(interval.as_micros()) <= 1000,
             "{gap:?} against {interval:?}"
@@ -196,7 +207,7 @@ fn heartbeat_rotates_through_every_channel_in_order() {
         let Ok(Packet::Heartbeat(hb)) = Packet::decode(f0.payload()) else {
             panic!("not a heartbeat")
         };
-        let me = h.nodes[0].core.config().position;
+        let me = h.nodes[0].core.config().node.position;
         assert_eq!(
             (hb.home, hb.id, hb.position(me), hb.sleepy, hb.regular),
             (
@@ -217,7 +228,7 @@ fn boot_avoids_busy_channels_and_spreads_ties() {
     // other three. (With twelve jammed, fewer than a tenth of the readings
     // are quiet and the floor of all channels, a 10th percentile, rises to the
     // carrier: every channel then looks idle. `tables/busy.rs`.)
-    let chosen = Instant::ZERO + Config::default().boot_listen + secs(1);
+    let chosen = Instant::ZERO + Config::default().numbers.boot_listen + secs(1);
     for first in [0u8, 1, 4] {
         let free = [first, first + 4, first + 8];
         let mut h = Harness::new(vec![relay(0.0, first as u64)]);
@@ -246,7 +257,10 @@ fn boot_avoids_busy_channels_and_spreads_ties() {
 #[test]
 fn home_override_skips_the_choice() {
     let c = Config {
-        home_override: Some(ch(4)),
+        switches: Switches {
+            home_override: Some(ch(4)),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut h = Harness::new(vec![Relay::new(c, 1)]);
@@ -268,14 +282,20 @@ fn a_busy_home_moves_and_is_told_on_every_channel() {
     let c = Config::default();
     let mut h = Harness::new(vec![relay(0.0, 3), relay(400.0, 4)]);
     h.link(0, 1);
-    h.run_until(Instant::ZERO + c.boot_listen, |_| false);
+    h.run_until(Instant::ZERO + c.numbers.boot_listen, |_| false);
     let old = h.nodes[0].core.home();
     let mut h = Harness::new(vec![
         relay(0.0, 3),
         Relay::new(
             Config {
-                position: pos(400.0, 0.0),
-                home_override: Some(old),
+                node: NodeFacts {
+                    position: pos(400.0, 0.0),
+                    ..NodeFacts::DEFAULT
+                },
+                switches: Switches {
+                    home_override: Some(old),
+                    ..Switches::DEFAULT
+                },
                 ..Config::default()
             },
             4,
@@ -283,7 +303,7 @@ fn a_busy_home_moves_and_is_told_on_every_channel() {
     ]);
     h.link(0, 1);
     // Past A's first rotation, whose end would choose a home as well.
-    let boot_end = Instant::ZERO + c.boot_listen;
+    let boot_end = Instant::ZERO + c.numbers.boot_listen;
     h.run_until(boot_end, |_| false);
     h.run_until(boot_end + rotation(&c), |h| knows(h, 1, 0));
     assert!(knows(&h, 1, 0));
@@ -306,12 +326,12 @@ fn a_busy_home_moves_and_is_told_on_every_channel() {
     };
     // The estimate must first cross 5 %, then hold for the dwell, then the
     // random wait: well within dwell + wait + a few minutes.
-    let limit = jam_at + c.move_dwell + c.move_wait_max + secs(120);
+    let limit = jam_at + c.numbers.move_dwell + c.numbers.move_wait_max + secs(120);
     assert!(h.run_until(limit, moved), "no move");
     let (moved_at, new) = (h.now, h.nodes[0].core.home());
     assert_ne!(new, old);
     assert!(
-        moved_at.since(jam_at) >= c.move_dwell,
+        moved_at.since(jam_at) >= c.numbers.move_dwell,
         "moved before the dwell"
     );
     assert_eq!(h.resting(0), Some(new));
@@ -342,7 +362,7 @@ fn a_busy_home_moves_and_is_told_on_every_channel() {
     );
     assert!(told.iter().all(|(_, hb)| hb.home == new));
     // No second move: the new home is quiet.
-    h.run_for(c.move_dwell + c.move_wait_max);
+    h.run_for(c.numbers.move_dwell + c.numbers.move_wait_max);
     let moves = h.nodes[0]
         .traces
         .iter()
@@ -364,19 +384,35 @@ fn two_relays_at_one_position_are_two_nodes() {
     let mut h = Harness::new(vec![
         Relay::new(
             Config {
-                position: p,
-                home_override: Some(ch(2)),
-                boot_listen: secs(10),
-                ..c
+                node: NodeFacts {
+                    position: p,
+                    ..c.node
+                },
+                numbers: Numbers {
+                    boot_listen: secs(10),
+                    ..c.numbers
+                },
+                switches: Switches {
+                    home_override: Some(ch(2)),
+                    ..c.switches
+                },
             },
             1,
         ),
         Relay::new(
             Config {
-                position: p,
-                home_override: Some(ch(2)),
-                boot_listen: rotation(&c),
-                ..c
+                node: NodeFacts {
+                    position: p,
+                    ..c.node
+                },
+                numbers: Numbers {
+                    boot_listen: rotation(&c),
+                    ..c.numbers
+                },
+                switches: Switches {
+                    home_override: Some(ch(2)),
+                    ..c.switches
+                },
             },
             2,
         ),
@@ -384,7 +420,7 @@ fn two_relays_at_one_position_are_two_nodes() {
     h.link(0, 1);
     h.start_at(1, at(60));
     h.run_until(at(60) + rotation(&c).mul(3), |_| false);
-    assert_eq!(h.nodes[1].core.config().position, p);
+    assert_eq!(h.nodes[1].core.config().node.position, p);
     assert_ne!(h.nodes[0].core.id(), h.nodes[1].core.id());
     assert!(
         knows(&h, 1, 0) && knows(&h, 0, 1),
@@ -398,23 +434,35 @@ fn duty_budget_defers_heartbeats_and_never_drops_them() {
     // 10 % cap. The harness panics if any hour holds more than 360 s. B
     // watches A throughout.
     let fast = Config {
-        heartbeat_min: Duration::from_millis(50),
-        heartbeat_max: Duration::from_millis(50),
-        boot_listen: secs(1),
-        home_override: Some(ch(5)),
+        numbers: Numbers {
+            heartbeat_min: Duration::from_millis(50),
+            heartbeat_max: Duration::from_millis(50),
+            boot_listen: secs(1),
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Some(ch(5)),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut h = Harness::new(vec![
         Relay::new(
             Config {
-                position: pos(0.0, 0.0),
+                node: NodeFacts {
+                    position: pos(0.0, 0.0),
+                    ..fast.node
+                },
                 ..fast
             },
             1,
         ),
         Relay::new(
             Config {
-                position: pos(300.0, 0.0),
+                node: NodeFacts {
+                    position: pos(300.0, 0.0),
+                    ..NodeFacts::DEFAULT
+                },
                 ..Config::default()
             },
             2,

@@ -4,6 +4,7 @@
 
 mod common;
 
+use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::store::Role;
 use bark_proto::tables::budget::{hold, BAN};
 use bark_proto::tables::neighbours::{Neighbour, Neighbours};
@@ -30,8 +31,14 @@ fn pos(east: f64, north: f64) -> Position {
 fn relay(east: f64, north: f64, seed: u64) -> Relay {
     Relay::new(
         Config {
-            position: pos(east, north),
-            boot_listen: secs(5),
+            node: NodeFacts {
+                position: pos(east, north),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                boot_listen: secs(5),
+                ..Numbers::DEFAULT
+            },
             ..Config::default()
         },
         seed,
@@ -43,7 +50,7 @@ fn core(h: &Harness<Relay>, i: usize) -> &Relay {
 }
 
 fn position(h: &Harness<Relay>, i: usize) -> Position {
-    core(h, i).config().position
+    core(h, i).config().node.position
 }
 
 fn knows(h: &Harness<Relay>, a: usize, b: usize) -> bool {
@@ -61,7 +68,7 @@ fn discover(h: &mut Harness<Relay>, pairs: &[(usize, usize)]) {
     });
     assert!(found, "neighbours not discovered");
     let c = Config::default();
-    let burst = c.heartbeat_max
+    let burst = c.numbers.heartbeat_max
         + bark_proto::node::heartbeat_lag(&c).mul(bark_proto::CHANNELS as u64)
         + bark_proto::node::burst_tail(&c);
     let quiet = h.now.max(Instant::ZERO + burst);
@@ -434,20 +441,34 @@ fn a_split_heals_at_a_sender_that_waits() {
     let relay_with = |east, north, seed, config: Config, home| {
         Relay::new(
             Config {
-                position: pos(east, north),
-                boot_listen: secs(5),
-                home_override: Some(ch(home)),
-                ..config
+                node: NodeFacts {
+                    position: pos(east, north),
+                    ..config.node
+                },
+                numbers: Numbers {
+                    boot_listen: secs(5),
+                    ..config.numbers
+                },
+                switches: Switches {
+                    home_override: Some(ch(home)),
+                    ..config.switches
+                },
             },
             seed,
         )
     };
     let listening = Config {
-        sweep_interval: secs(3600),
+        numbers: Numbers {
+            sweep_interval: secs(3600),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let at_once = Config {
-        retry_backoff: Duration::ZERO,
+        numbers: Numbers {
+            retry_backoff: Duration::ZERO,
+            ..listening.numbers
+        },
         ..listening
     };
     let mut h = build(
@@ -716,7 +737,10 @@ fn a_kept_neighbour_is_waited_for_when_its_ban_has_grown() {
 /// "Delivery queue").
 fn brief(config: Config) -> Config {
     Config {
-        delivery_ttl: secs(400),
+        numbers: Numbers {
+            delivery_ttl: secs(400),
+            ..config.numbers
+        },
         ..config
     }
 }
@@ -725,8 +749,14 @@ fn brief(config: Config) -> Config {
 fn relay_with(east: f64, north: f64, seed: u64, config: Config) -> Relay {
     Relay::new(
         Config {
-            position: pos(east, north),
-            boot_listen: secs(5),
+            node: NodeFacts {
+                position: pos(east, north),
+                ..config.node
+            },
+            numbers: Numbers {
+                boot_listen: secs(5),
+                ..config.numbers
+            },
             ..config
         },
         seed,
@@ -782,11 +812,17 @@ fn returns(h: &Harness<Relay>, i: usize, id: MsgId) -> usize {
 fn a_return_to_a_parent_that_gave_up_on_the_child_ends_there() {
     let (p, c, s, t, d) = (0, 1, 2, 3, 4);
     let hasty = Config {
-        retry_backoff: Duration::ZERO,
+        numbers: Numbers {
+            retry_backoff: Duration::ZERO,
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let patient = Config {
-        hop_attempts: 80,
+        numbers: Numbers {
+            hop_attempts: 80,
+            ..hasty.numbers
+        },
         ..hasty
     };
     // One at a time: built together, they would overflow a test's stack.
@@ -855,8 +891,11 @@ fn a_child_offered_the_message_again_by_a_parent_it_forgot_answers_seen() {
     use bark_proto::tables::delivery::DELIVERY_QUEUE;
     let (p, c, q) = (0, 1, 2);
     let quick = Config {
-        heartbeat_min: secs(1),
-        heartbeat_max: secs(2),
+        numbers: Numbers {
+            heartbeat_min: secs(1),
+            heartbeat_max: secs(2),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     // One at a time: built together, they would overflow a test's stack.
@@ -961,11 +1000,17 @@ fn a_child_offered_the_message_again_by_a_parent_it_forgot_answers_seen() {
 fn a_copy_with_a_count_already_seen_is_not_a_retransmission() {
     let (x, y, z, w, d) = (0, 1, 2, 3, 4);
     let hasty = Config {
-        retry_backoff: Duration::ZERO,
+        numbers: Numbers {
+            retry_backoff: Duration::ZERO,
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let patient = Config {
-        hop_attempts: 20,
+        numbers: Numbers {
+            hop_attempts: 20,
+            ..hasty.numbers
+        },
         ..hasty
     };
     // One at a time: built together, they would overflow a test's stack.
@@ -1025,8 +1070,11 @@ fn a_copy_with_a_count_already_seen_is_not_a_retransmission() {
 fn a_return_does_not_go_back_and_forth() {
     let (p, c) = (0, 1);
     let patient = Config {
-        hop_attempts: 20,
-        retry_backoff: Duration::ZERO,
+        numbers: Numbers {
+            hop_attempts: 20,
+            retry_backoff: Duration::ZERO,
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     // One at a time: built together, they would overflow a test's stack.
@@ -1115,7 +1163,10 @@ fn a_split_met_again_merges() {
     use bark_proto::tables::delivery::DELIVERY_QUEUE;
     let (x, y, z, p) = (0, 1, 2, 3);
     let hasty = Config {
-        retry_backoff: Duration::ZERO,
+        numbers: Numbers {
+            retry_backoff: Duration::ZERO,
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     // One at a time: built together, they would overflow a test's stack.
@@ -2071,7 +2122,10 @@ fn a_message_outlives_the_delivery_ttl_on_its_way() {
                 0.0,
                 131,
                 Config {
-                    delivery_ttl: short,
+                    numbers: Numbers {
+                        delivery_ttl: short,
+                        ..Numbers::DEFAULT
+                    },
                     ..Config::default()
                 },
             ),
@@ -2138,10 +2192,18 @@ fn a_return_goes_to_the_parent_s_home_as_it_is_now() {
     let fixed = |east: f64, north: f64, home: u8, seed: u64| {
         Relay::new(
             Config {
-                position: pos(east, north),
-                boot_listen: secs(5),
-                home_override: Some(ch(home)),
-                ..Config::default()
+                node: NodeFacts {
+                    position: pos(east, north),
+                    ..NodeFacts::DEFAULT
+                },
+                numbers: Numbers {
+                    boot_listen: secs(5),
+                    ..Numbers::DEFAULT
+                },
+                switches: Switches {
+                    home_override: Some(ch(home)),
+                    ..Switches::DEFAULT
+                },
             },
             seed,
         )
@@ -2149,24 +2211,29 @@ fn a_return_goes_to_the_parent_s_home_as_it_is_now() {
     let mut nodes = vec![
         Relay::new(
             Config {
-                position: pos(0.0, 0.0),
-                boot_listen: secs(5),
-                move_dwell: dwell,
-                move_wait_max: Duration::ZERO,
-                // A round of the channels a second, so that the move comes
-                // within a second of the dwell.
-                sweep_interval: secs(1),
-                stored: Some(Stored {
-                    home: old,
-                    place: pos(0.0, 0.0),
-                    carried: false,
-                    map_point: false,
-                    anchor: None,
-                    role: Role::Relay,
-                    battery_scale: None,
-                    drain: None,
-                    still_hours: 0,
-                }),
+                node: NodeFacts {
+                    position: pos(0.0, 0.0),
+                    stored: Some(Stored {
+                        home: old,
+                        place: pos(0.0, 0.0),
+                        carried: false,
+                        map_point: false,
+                        anchor: None,
+                        role: Role::Relay,
+                        battery_scale: None,
+                        drain: None,
+                        still_hours: 0,
+                    }),
+                    ..NodeFacts::DEFAULT
+                },
+                numbers: Numbers {
+                    boot_listen: secs(5),
+                    move_dwell: dwell,
+                    move_wait_max: Duration::ZERO, // A round of the channels a second, so that the move comes
+                    // within a second of the dwell.
+                    sweep_interval: secs(1),
+                    ..Numbers::DEFAULT
+                },
                 ..Config::default()
             },
             141,
@@ -2276,10 +2343,18 @@ fn replies_stay_within_the_reserve() {
     let fixed = |east: f64, north: f64, home: u8, seed: u64| {
         Relay::new(
             Config {
-                position: pos(east, north),
-                boot_listen: secs(5),
-                home_override: Some(ch(home)),
-                ..Config::default()
+                node: NodeFacts {
+                    position: pos(east, north),
+                    ..NodeFacts::DEFAULT
+                },
+                numbers: Numbers {
+                    boot_listen: secs(5),
+                    ..Numbers::DEFAULT
+                },
+                switches: Switches {
+                    home_override: Some(ch(home)),
+                    ..Switches::DEFAULT
+                },
             },
             seed,
         )
@@ -2385,7 +2460,7 @@ fn a_relay_does_not_flee_its_own_traffic() {
     let mut h = build(vec![relay(0.0, 0.0, 51), relay(400.0, 0.0, 52)], &[(o, d)]);
     let c = Config::default();
     let start = h.now;
-    let end = start + c.move_dwell + c.move_wait_max + secs(600);
+    let end = start + c.numbers.move_dwell + c.numbers.move_wait_max + secs(600);
     let mut k = 0u32;
     while h.now < end {
         let mut text = [0u8; MAX_PAYLOAD];
@@ -2428,10 +2503,18 @@ fn home_and_away_are_measured_alike() {
     let fixed = |east: f64, north: f64, home: u8, seed: u64| {
         Relay::new(
             Config {
-                position: pos(east, north),
-                boot_listen: secs(5),
-                home_override: Some(ch(home)),
-                ..Config::default()
+                node: NodeFacts {
+                    position: pos(east, north),
+                    ..NodeFacts::DEFAULT
+                },
+                numbers: Numbers {
+                    boot_listen: secs(5),
+                    ..Numbers::DEFAULT
+                },
+                switches: Switches {
+                    home_override: Some(ch(home)),
+                    ..Switches::DEFAULT
+                },
             },
             seed,
         )
@@ -2525,11 +2608,19 @@ fn duty_budget_defers_forwarding_and_never_drops() {
     let fixed = |east: f64, home: u8, hop_attempts: u8, seed: u64| {
         Relay::new(
             Config {
-                position: pos(east, 0.0),
-                boot_listen: secs(5),
-                home_override: Some(ch(home)),
-                hop_attempts,
-                ..Config::default()
+                node: NodeFacts {
+                    position: pos(east, 0.0),
+                    ..NodeFacts::DEFAULT
+                },
+                numbers: Numbers {
+                    boot_listen: secs(5),
+                    hop_attempts,
+                    ..Numbers::DEFAULT
+                },
+                switches: Switches {
+                    home_override: Some(ch(home)),
+                    ..Switches::DEFAULT
+                },
             },
             seed,
         )
@@ -3133,8 +3224,14 @@ fn an_ack_goes_at_once_and_the_take_is_final_with_it() {
             0.0,
             seed,
             Config {
-                home_override: Some(ch(home)),
-                sweep_interval: secs(3600),
+                numbers: Numbers {
+                    sweep_interval: secs(3600),
+                    ..Numbers::DEFAULT
+                },
+                switches: Switches {
+                    home_override: Some(ch(home)),
+                    ..Switches::DEFAULT
+                },
                 ..Config::default()
             },
         )
@@ -3177,7 +3274,10 @@ fn busy_channel(
     with_x: bool,
 ) -> (Harness<Relay>, bark_proto::Channel) {
     let pinned = |c: u8, config: Config| Config {
-        home_override: bark_proto::Channel::new(c),
+        switches: Switches {
+            home_override: bark_proto::Channel::new(c),
+            ..config.switches
+        },
         ..config
     };
     let (o, b, c, d, x) = (0, 1, 2, 3, 4);
@@ -3270,7 +3370,10 @@ fn a_busy_channel_holds_a_return_until_it_clears() {
             north,
             seed,
             Config {
-                home_override: bark_proto::Channel::new(c),
+                switches: Switches {
+                    home_override: bark_proto::Channel::new(c),
+                    ..Switches::DEFAULT
+                },
                 ..Config::default()
             },
         )
@@ -3348,7 +3451,7 @@ fn a_refusal_after_a_busy_channel_sends_the_message_round() {
 #[test]
 fn a_message_waits_for_a_channel_past_the_delivery_ttl() {
     let config = Config::default();
-    let ttl = config.delivery_ttl;
+    let ttl = config.numbers.delivery_ttl;
     let half_life = bark_proto::node::noise_half_life(&config);
     let (mut h, b_home) = busy_channel(201, config, false);
     let (o, _b, c, d) = (0, 1, 2, 3);
@@ -3374,7 +3477,7 @@ fn a_message_waits_for_a_channel_past_the_delivery_ttl() {
 #[test]
 fn steady_interference_becomes_the_floor_and_the_node_sends_again() {
     let config = Config::default();
-    let ttl = config.delivery_ttl;
+    let ttl = config.numbers.delivery_ttl;
     let half_life = bark_proto::node::noise_half_life(&config);
     let (mut h, b_home) = busy_channel(201, config, false);
     let (o, b, d) = (0, 1, 3);

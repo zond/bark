@@ -7,6 +7,7 @@
 mod common;
 
 use bark_proto::node::BATTERY_FULL_MV;
+use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::store::Role;
 use bark_proto::{AppCommand, BatteryLevels, Config, Position, Relay, Trace};
 use common::{secs, Harness};
@@ -27,9 +28,15 @@ const LEVELS: BatteryLevels = BatteryLevels::DESIGN;
 
 fn config(east: f64) -> Config {
     Config {
-        position: pos(east),
-        gps_after_power: secs(AFTER_POWER),
-        battery: Some(LEVELS),
+        node: NodeFacts {
+            position: pos(east),
+            battery: Some(LEVELS),
+            ..NodeFacts::DEFAULT
+        },
+        numbers: Numbers {
+            gps_after_power: secs(AFTER_POWER),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     }
 }
@@ -151,8 +158,11 @@ fn a_relay_carried_on_battery_leaves_at_once() {
 fn reboot_on_battery(h: &mut Harness<Relay>, r: usize, stored: bark_proto::Stored, seed: u64) {
     let core = Relay::new(
         Config {
-            node_id: h.nodes[r].core.id(),
-            stored: Some(stored),
+            node: NodeFacts {
+                node_id: h.nodes[r].core.id(),
+                stored: Some(stored),
+                ..config(0.0).node
+            },
             ..config(0.0)
         },
         seed,
@@ -212,7 +222,7 @@ fn a_node_its_battery_turned_sleepy_knows_it_after_a_reboot() {
         reboot_on_battery(&mut h, r, stored, 72);
         h.run_for(secs(2));
         assert_eq!(h.nodes[r].core.booting(), !anchored, "anchored {anchored}");
-        let rotations = Config::default().boot_listen.mul(2);
+        let rotations = Config::default().numbers.boot_listen.mul(2);
         h.run_for(rotations + secs(60));
         let core = &h.nodes[r].core;
         assert!(core.sleepy(), "anchored {anchored}: before any reading");
@@ -285,7 +295,7 @@ fn a_reading_during_its_boot_decides_at_the_boot_s_end() {
         let case = (mv, before);
         let core = &h.nodes[r].core;
         assert!(core.booting() && core.sleepy(), "{case:?}");
-        let rotations = Config::default().boot_listen.mul(2);
+        let rotations = Config::default().numbers.boot_listen.mul(2);
         assert!(h.run_until(h.now + rotations, |h| !h.nodes[r].core.booting()));
         h.run_for(secs(1));
         assert_eq!(h.nodes[r].core.sleepy(), !relays, "{case:?}");
@@ -313,7 +323,7 @@ fn plugged_in_at_its_boot_it_relays_once_the_boot_ends() {
     assert!(!h.nodes[r].core.sleepy());
     power(&mut h, r, false);
     assert!(h.nodes[r].core.sleepy());
-    let rotations = Config::default().boot_listen.mul(2);
+    let rotations = Config::default().numbers.boot_listen.mul(2);
     assert!(h.run_until(h.now + rotations, |h| !h.nodes[r].core.booting()));
     h.run_for(secs(1));
     assert!(!h.nodes[r].core.sleepy());
@@ -339,8 +349,14 @@ fn a_carried_node_its_battery_turned_sleepy_relays_once_fixed() {
         still_hours: 0,
     };
     let config = Config {
-        stored: Some(stored),
-        fixed_after: secs(still),
+        node: NodeFacts {
+            stored: Some(stored),
+            ..config(0.0).node
+        },
+        numbers: Numbers {
+            fixed_after: secs(still),
+            ..config(0.0).numbers
+        },
         ..config(0.0)
     };
     let mut h = Harness::powered(vec![(Relay::new(config, 75), false)]);
@@ -377,8 +393,11 @@ fn without_levels_or_room_to_relay_the_flag_is_not_taken() {
         still_hours: 0,
     };
     let unread = Config {
-        stored: Some(stored),
-        battery: None,
+        node: NodeFacts {
+            stored: Some(stored),
+            battery: None,
+            ..config(0.0).node
+        },
         ..config(0.0)
     };
     let mut h = Harness::powered(vec![(Relay::new(unread, 76), false)]);
@@ -388,7 +407,10 @@ fn without_levels_or_room_to_relay_the_flag_is_not_taken() {
     let kept = h.nodes[0].stored.expect("kept");
     assert_eq!(kept.role, Role::Sleepy { by_battery: false });
     let built = Config {
-        stored: Some(stored),
+        node: NodeFacts {
+            stored: Some(stored),
+            ..config(0.0).node
+        },
         ..config(0.0)
     };
     let mut h = Harness::powered(vec![(bark_proto::SleepyNode::new(built, 77), false)]);
@@ -409,8 +431,11 @@ fn without_levels_a_fixed_relay_relays_on() {
     let r = 0;
     let unread = |seed, stored| {
         let config = Config {
-            battery: None,
-            stored,
+            node: NodeFacts {
+                battery: None,
+                stored,
+                ..config(0.0).node
+            },
             ..config(0.0)
         };
         Relay::new(config, seed)

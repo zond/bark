@@ -239,6 +239,10 @@ Step 1 is done (2026-12-03): the eleven numbers nobody set are constants, and
 the scenario's overrides of them are gone. The simulator's output is the same
 to the byte on 21 scenarios.
 
+Steps 2 and 3 are done (2026-12-03): `Config` is `NodeFacts`, `Numbers` and
+`Switches`, and the scenario overrides only what is left in them. The
+simulator's output is the same to the byte on 21 scenarios.
+
 Findings 10 to 12 of `docs/good-order-2026-11-29.md` (queues of one written for
 N, two stored layouts numbered by hand, one type for three kinds of command and
 one for two kinds of reason) are planned here when reached.

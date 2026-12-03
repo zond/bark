@@ -257,19 +257,22 @@ impl NeighbourParams {
     /// From the protocol configuration (spec "Neighbour table").
     pub const fn from_config(c: &Config) -> NeighbourParams {
         let mean_rotation = Duration::from_micros(
-            (c.heartbeat_min.as_micros() + c.heartbeat_max.as_micros()) * CHANNELS as u64 / 2,
+            (c.numbers.heartbeat_min.as_micros() + c.numbers.heartbeat_max.as_micros())
+                * CHANNELS as u64
+                / 2,
         );
         NeighbourParams {
             demote_after: DEMOTE_AFTER_FAILURES,
             demotion: mean_rotation.mul(DEMOTION_ROTATIONS),
             expire_after: mean_rotation.mul(EXPIRY_ROTATIONS),
-            stale_after: c.heartbeat_max.mul(CHANNELS as u64),
+            stale_after: c.numbers.heartbeat_max.mul(CHANNELS as u64),
             anchorless_expire_after: Duration::from_micros(
-                anchorless_beat_period(c.delivery_ttl).as_micros() * (2 * CHANNELS as u64)
+                anchorless_beat_period(c.numbers.delivery_ttl).as_micros() * (2 * CHANNELS as u64)
                     + heartbeat_lag(c).as_micros(),
             ),
-            sleepy_expire_after: beat_period(c.delivery_ttl).mul(2),
-            anchorless_rotation: anchorless_beat_period(c.delivery_ttl).mul(CHANNELS as u64),
+            sleepy_expire_after: beat_period(c.numbers.delivery_ttl).mul(2),
+            anchorless_rotation: anchorless_beat_period(c.numbers.delivery_ttl)
+                .mul(CHANNELS as u64),
         }
     }
 

@@ -142,7 +142,7 @@ fn a_hundred_relays_switched_on_together() {
     }
     sc.boot = Default::default();
     let mut sim = Sim::new(&sc).expect("builds");
-    let by = Config::default().heartbeat_max.as_micros() as f64 / 1e6 + burst_s();
+    let by = Config::default().numbers.heartbeat_max.as_micros() as f64 / 1e6 + burst_s();
     sim.run_until(at(by));
     let known: Vec<usize> = (0..100)
         .map(|i| sim.relay(i).neighbours().filter(|n| !n.sleepy).count())

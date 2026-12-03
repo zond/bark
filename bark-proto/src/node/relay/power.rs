@@ -70,8 +70,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// it sleepy (spec "Sleepy nodes"). Not without battery levels, which
     /// would never read high.
     pub(super) fn low_at_boot(config: &Config) -> bool {
-        config.battery.is_some()
+        config.node.battery.is_some()
             && config
+                .node
                 .stored
                 .is_some_and(|s| s.role == Role::Sleepy { by_battery: true })
     }
@@ -93,7 +94,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// (spec "Channel at boot").
     pub(super) fn boot_end(&self, from: Instant) -> Instant {
         let rotations = if self.sleepy() { 2 } else { 1 };
-        from + self.config.boot_listen.mul(rotations)
+        from + self.config.numbers.boot_listen.mul(rotations)
     }
 
     /// A booting node's first rotation ends again by its mode, which has
@@ -127,6 +128,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             let kept = Self::can_relay()
                 && self
                     .config
+                    .node
                     .stored
                     .is_some_and(|s| s.role == Role::Relay && !s.carried);
             let turns = sleepy && !kept;
@@ -148,7 +150,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.begin_slots(now);
             }
             let ends = self.boot_ends_again();
-            let anchor = self.config.stored.and_then(|s| s.anchor);
+            let anchor = self.config.node.stored.and_then(|s| s.anchor);
             if let Some(a) = anchor.filter(|_| sleepy && self.anchor().is_none()) {
                 self.resume_anchor(a, now, emit);
             } else {
@@ -246,7 +248,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub(super) fn battery_read(&mut self, raw_mv: u16, now: Instant, emit: &mut dyn FnMut(Action)) {
         let running = self.running();
         self.battery
-            .read(raw_mv, self.config.battery, running, now, emit);
+            .read(raw_mv, self.config.node.battery, running, now, emit);
     }
 
     /// How the node runs now, for learning its drain; `None` while it
@@ -265,7 +267,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// without battery levels.
     pub fn battery_left(&self, now: Instant) -> Option<Duration> {
         // Without levels it follows their rules, not its drain.
-        self.config.battery?;
+        self.config.node.battery?;
         let relay = matches!(self.mode, Mode::Relay(Power::Battery(_), _));
         self.battery.left(relay, now)
     }
@@ -346,7 +348,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         Some(if self.flushed() {
             Instant::ZERO
         } else {
-            since + self.config.delivery_ttl
+            since + self.config.numbers.delivery_ttl
         })
     }
 

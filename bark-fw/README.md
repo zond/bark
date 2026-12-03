@@ -1800,7 +1800,7 @@ for a reboot, a panic or a fault, `lockup`, `debug`, an `off-` wake, or
 `power-on` for none, joined with `+` when more than one is set.
 
 From it the node tells a reboot of its own from a person's boot, as the
-core asks (`Config::own_reboot`): a boot by power-on or the reset
+core asks (`NodeFacts::own_reboot`): a boot by power-on or the reset
 button sends a burst, a reboot of its own does not (spec "Heartbeat").
 Its own is any boot whose causes hold `software`, `watchdog` or
 `lockup` (`bark_fw_logic::reset::Cause::own`). A soft reset is how the
@@ -2037,7 +2037,7 @@ driver's steps; `text`, `payload`, `power` and `scan` reach the core at
 its next step.
 
 The home channel cannot be pinned at run time: the core takes
-`Config::home_override` only as it starts, and pinning it later needs a
+`Switches::home_override` only as it starts, and pinning it later needs a
 command in the core or a setting kept across a reboot outside the store.
 
 ## Radio driver

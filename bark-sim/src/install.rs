@@ -15,6 +15,7 @@ use crate::sim::{secs, Ev, Sim};
 use bark_app_layer::carry::{decode, encode, HELD_MAX, SLOT_LEN};
 use bark_app_layer::tables::{self, Check, Header};
 use bark_image::policy::{self, Links, Moment};
+use bark_proto::node::NodeFacts;
 use bark_proto::update::Image;
 use bark_proto::{
     AppCommand, BatteryLevels, Config, Core, Duration, Event, HeldAt, Instant, MsgId, Relay,
@@ -264,6 +265,7 @@ impl Sim {
     fn swap_allowed(&self, node: u32) -> bool {
         let levels = self.relays[node as usize]
             .config()
+            .node
             .battery
             .unwrap_or(BatteryLevels::DESIGN);
         let mv = self.millivolts(node).unwrap_or(u16::MAX);
@@ -367,9 +369,12 @@ impl Sim {
         // A reboot of its own into the image begins no burst
         // (spec "Heartbeat").
         let config = Config {
-            stored: self.stored[i],
-            version: image.map_or(r.config().version, |im| im.version),
-            own_reboot: true,
+            node: NodeFacts {
+                stored: self.stored[i],
+                version: image.map_or(r.config().node.version, |im| im.version),
+                own_reboot: true,
+                ..r.config().node
+            },
             ..*r.config()
         };
         *r = Relay::new(config, seed);
@@ -380,7 +385,7 @@ impl Sim {
         m.rows[row].tables[2..].copy_from_slice(&back);
         // Unknown, the time away is taken as the delivery TTL: a queued
         // message is then stale, never fresher than it is.
-        let ago = ago.unwrap_or(r.config().delivery_ttl);
+        let ago = ago.unwrap_or(r.config().numbers.delivery_ttl);
         let mut own = VecDeque::new();
         let mut lost = Vec::new();
         for s in core::mem::take(&mut m.carry[i]) {
@@ -482,7 +487,7 @@ impl Sim {
         let staged = m.rows.len();
         let rebooted: Vec<&InstallRow> = m.rows.iter().filter(|r| r.rebooted.is_some()).collect();
         let back = m.rows.iter().filter(|r| r.back.is_some()).count();
-        let bound = self.relays.first().map(|r| r.config().delivery_ttl);
+        let bound = self.relays.first().map(|r| r.config().numbers.delivery_ttl);
         let _ = writeln!(
             out,
             "installs: {staged} staged, {} rebooted, {back} back",

@@ -5,6 +5,7 @@ extern crate std;
 use super::*;
 use crate::event::{Frame, Trace};
 use crate::node::mac;
+use crate::node::{NodeFacts, Numbers, Switches};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::budget::BAN;
 use crate::tables::send_queue::HOP_WAIT;
@@ -76,7 +77,10 @@ fn sizes() {
 #[test]
 fn a_sleepy_node_without_the_po_box_is_a_sleepy_relay() {
     let config = Config {
-        boot_listen: Duration::from_secs(1),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut full = Relay::new(config, 5);
@@ -96,7 +100,10 @@ fn a_sleepy_node_without_the_po_box_is_a_sleepy_relay() {
 #[test]
 fn a_sleepy_node_keeps_no_heard_table() {
     let config = Config {
-        boot_listen: Duration::from_secs(1),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 6);
@@ -120,7 +127,7 @@ fn a_sleepy_node_keeps_no_heard_table() {
         ping: false,
         regular: false,
         id: other,
-        short: config.position.short(),
+        short: config.node.position.short(),
     };
     let mut buf = [0; crate::event::MAX_FRAME];
     let len = Packet::Heartbeat(beat).encode(&mut buf).unwrap();
@@ -148,7 +155,10 @@ fn the_first_frame_heard_is_told_once() {
         Duration::from_micros(3 * 13 * 15_000_000 + 872_800)
     );
     let config = Config {
-        boot_listen: Duration::from_secs(1),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 7);
@@ -181,7 +191,7 @@ fn the_first_frame_heard_is_told_once() {
         ping: false,
         regular: true,
         id,
-        short: config.position.short(),
+        short: config.node.position.short(),
     };
     let mut buf = [0; crate::event::MAX_FRAME];
     // Its own ID, as no radio hears its own frame.
@@ -203,7 +213,10 @@ fn the_first_frame_heard_is_told_once() {
 #[test]
 fn a_sleepy_node_owns_no_other_node_s_message() {
     let config = Config {
-        boot_listen: Duration::from_secs(1),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 7);
@@ -217,13 +230,13 @@ fn a_sleepy_node_owns_no_other_node_s_message() {
     );
     assert!(r.anchorless());
     // Past the hold of a node newly anchorless (spec "Sleepy nodes alone").
-    let held = now + config.delivery_ttl + Duration::from_secs(1);
+    let held = now + config.numbers.delivery_ttl + Duration::from_secs(1);
     drive(&mut r, &mut now, held);
     now = now.max(held);
     hear_neighbour(&mut r, &mut now, name(77), true);
     assert!(r.accepts_send(now));
     let send = AppCommand::Send {
-        dst_pos: config.position,
+        dst_pos: config.node.position,
         dst_id: name(78),
         payload: b"for another",
         tag: 0,
@@ -239,7 +252,10 @@ fn a_sleepy_node_owns_no_other_node_s_message() {
 #[test]
 fn the_record_of_a_message_held_is_not_remembered() {
     let config = Config {
-        boot_listen: Duration::from_secs(1),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 7);
@@ -252,13 +268,13 @@ fn the_record_of_a_message_held_is_not_remembered() {
         pending,
     );
     // Past the hold of a node newly anchorless (spec "Sleepy nodes alone").
-    let held = now + config.delivery_ttl + Duration::from_secs(1);
+    let held = now + config.numbers.delivery_ttl + Duration::from_secs(1);
     drive(&mut r, &mut now, held);
     now = now.max(held);
     hear_neighbour(&mut r, &mut now, name(77), true);
     assert!(r.accepts_send(now));
     let send = AppCommand::Send {
-        dst_pos: config.position,
+        dst_pos: config.node.position,
         dst_id: name(78),
         payload: b"held over the reboot",
         tag: 0,
@@ -386,7 +402,10 @@ fn drive_band<const H: usize, const Q: usize>(
 fn the_first_choice_ends_without_the_anchor() {
     use crate::wire::Heartbeat;
     let config = Config {
-        boot_listen: Duration::from_secs(10),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(10),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut s = Relay::new(config, 5);
@@ -408,7 +427,7 @@ fn the_first_choice_ends_without_the_anchor() {
             ping: false,
             regular: true,
             id: anchor,
-            short: config.position.short(),
+            short: config.node.position.short(),
         };
         let mut bytes = [0u8; crate::event::MAX_FRAME];
         let n = Packet::Heartbeat(hb).encode(&mut bytes).unwrap();
@@ -468,7 +487,10 @@ fn the_first_choice_ends_without_the_anchor() {
 fn a_reset_relay_is_a_new_one() {
     use crate::ids::NodeId;
     let config = Config {
-        boot_listen: Duration::from_secs(1),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut used = Relay::new(config, 1);
@@ -476,7 +498,7 @@ fn a_reset_relay_is_a_new_one() {
     drive(&mut used, &mut now, Instant::ZERO + Duration::from_secs(30));
     hear_neighbour(&mut used, &mut now, name(77), false);
     let send = AppCommand::Send {
-        dst_pos: config.position,
+        dst_pos: config.node.position,
         dst_id: NodeId([1; 6]),
         payload: b"queued",
         tag: 0,
@@ -485,7 +507,10 @@ fn a_reset_relay_is_a_new_one() {
     assert_eq!(used.holding().count(), 1);
 
     let other = Config {
-        position: Position::from_degrees(50.45, 30.52),
+        node: NodeFacts {
+            position: Position::from_degrees(50.45, 30.52),
+            ..config.node
+        },
         ..config
     };
     used.reset(other, 2);
@@ -512,11 +537,17 @@ fn a_delivery_waits_for_the_bucket_within_the_window() {
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -528,7 +559,7 @@ fn a_delivery_waits_for_the_bucket_within_the_window() {
     r.heard.heard(node, r.home, now);
     // Short of the DATA and the reply reserve by what the bucket refills
     // well within the window.
-    let dst = r.config.position;
+    let dst = r.config.node.position;
     let short = Duration::from_millis(20);
     let data = Data {
         wrong: 0,
@@ -595,11 +626,17 @@ fn a_delivery_goes_ahead_of_the_queue_in_the_bucket_too() {
     use crate::wire::{Data, MAX_PAYLOAD};
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -608,7 +645,7 @@ fn a_delivery_goes_ahead_of_the_queue_in_the_bucket_too() {
     now = Instant::ZERO + Duration::from_secs(10);
     let node = NodeId([7; 6]);
     r.heard.heard(node, r.home, now);
-    let dst = r.config.position;
+    let dst = r.config.node.position;
     // Forwards waiting for a ban, a quarter of the bucket's depth.
     let mut queued = Duration::ZERO;
     for k in 0..10u8 {
@@ -680,11 +717,17 @@ fn a_packet_that_cannot_be_answered_is_not_taken() {
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: Duration::from_secs(1),
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: Duration::from_secs(1),
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -697,7 +740,7 @@ fn a_packet_that_cannot_be_answered_is_not_taken() {
         sender_home: home,
         dst_hop: r.id(),
         src_hop: name(from),
-        dst_pos: r.config.position,
+        dst_pos: r.config.node.position,
         dst_id: r.id(),
         hops: 1,
         payload: text,
@@ -837,11 +880,17 @@ fn the_application_waits_for_room() {
     use crate::tables::delivery::DELIVERY_QUEUE;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -856,7 +905,7 @@ fn the_application_waits_for_room() {
 
     // Messages for a sleepy node at this relay's position that is not
     // heard fill the delivery queue.
-    let me = r.config.position;
+    let me = r.config.node.position;
     let send = |r: &mut Relay, k: u8, now| {
         let cmd = AppCommand::Send {
             dst_pos: me,
@@ -880,7 +929,7 @@ fn the_application_waits_for_room() {
     );
     // A delivery TTL on the oldest is stale and makes way for the held
     // one; the others stay, and the application may send again.
-    let ttl = r.config.delivery_ttl;
+    let ttl = r.config.numbers.delivery_ttl;
     let until = now + ttl + Duration::from_secs(1);
     drive(&mut r, &mut now, until);
     assert!(!r.queue.iter().any(|o| o.held()));
@@ -914,11 +963,17 @@ fn the_application_waits_for_room() {
 fn a_neighbour_s_burst_is_no_way_on() {
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -926,7 +981,7 @@ fn a_neighbour_s_burst_is_no_way_on() {
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     hear_neighbour(&mut r, &mut now, name(77), false);
     assert!(r.accepts_send(now));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let ping = Heartbeat {
         sleepy: true,
         anchorless: true,
@@ -967,11 +1022,17 @@ fn a_packet_that_has_travelled_takes_a_hop_place() {
     use crate::wire::{Data, MAX_PAYLOAD};
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -982,8 +1043,8 @@ fn a_packet_that_has_travelled_takes_a_hop_place() {
     let spend = r.radio.budget().available(now) - Duration::from_millis(300);
     r.radio.budget_mut().record(spend, now);
     let far = Position {
-        lat: r.config.position.lat + 100_000,
-        ..r.config.position
+        lat: r.config.node.position.lat + 100_000,
+        ..r.config.node.position
     };
     let home = Channel::new(5).unwrap();
     let offer = |r: &mut Relay, now: &mut Instant, tag: u8, hops: u32| {
@@ -1046,11 +1107,17 @@ fn a_waiting_message_keeps_its_record() {
     use crate::wire::{Data, MAX_PAYLOAD};
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -1061,8 +1128,8 @@ fn a_waiting_message_keeps_its_record() {
     let spend = r.radio.budget().available(now) - Duration::from_millis(300);
     r.radio.budget_mut().record(spend, now);
     let far = Position {
-        lat: r.config.position.lat + 100_000,
-        ..r.config.position
+        lat: r.config.node.position.lat + 100_000,
+        ..r.config.node.position
     };
     let offer = |r: &mut Relay, now: &mut Instant, tag: u8, hops: u32| {
         let payload = [tag; MAX_PAYLOAD];
@@ -1132,17 +1199,23 @@ fn waiting_entries_keep_arrival_order_through_bans() {
     use crate::wire::{Ack, Data, Heartbeat};
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let b = Position {
         lat: me.lat + 5_000,
         ..me
@@ -1274,17 +1347,23 @@ fn a_message_that_waited_keeps_its_turn() {
     use crate::wire::{Ack, Data};
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     // D is A's best way north; E, north-east, its second, and the only
     // way east.
     let d_pos = Position {
@@ -1416,17 +1495,23 @@ fn the_offer_keeps_the_mark() {
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let d_pos = Position {
         lat: me.lat + 10_000,
         ..me
@@ -1493,17 +1578,23 @@ fn an_answer_to_another_sender_is_not_ours() {
     use crate::wire::{Ack, Data, Heartbeat};
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let d_pos = Position {
         lat: me.lat + 5_000,
         ..me
@@ -1630,16 +1721,22 @@ fn a_neighbour_that_answers_stays_live() {
     use crate::wire::{Ack, Data};
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     // Past the burst of its boot.
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(20));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let d_pos = Position {
         lat: me.lat + 5_000,
         ..me
@@ -1744,17 +1841,23 @@ fn a_neighbour_that_answers_stays_live() {
 fn with_every_neighbour_banned() -> (Relay, Instant, Position) {
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     for k in 1..=2 {
         let at = Position {
             lat: me.lat + 5_000 * k,
@@ -1908,7 +2011,7 @@ fn a_hand_over_stamps_its_count_at_its_first_transmission() {
     use crate::wire::{Ack, Data};
     let (mut r, start, far) = with_every_neighbour_banned();
     let mut now = start + BAN;
-    let me = r.config.position;
+    let me = r.config.node.position;
     let [near, nearest] = [1, 2].map(|k| Position {
         lat: me.lat + 5_000 * k,
         ..me
@@ -2052,7 +2155,7 @@ fn a_copy_after_the_addressed_relay_took_it_is_only_acked() {
     use crate::wire::{Ack, Data};
     let (mut r, start, _) = with_every_neighbour_banned();
     let mut now = start + BAN;
-    let me = r.config.position;
+    let me = r.config.node.position;
     let addressed = Position {
         lat: me.lat + 10_000,
         ..me
@@ -2151,17 +2254,23 @@ fn handing_to_the_nearer(text: &[u8]) -> (Relay, Instant, MsgId, Position, Posit
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let [d_pos, e_pos] = [10_000, 5_000].map(|k| Position {
         lat: me.lat + k,
         ..me
@@ -2217,7 +2326,7 @@ fn handing_to_the_nearer(text: &[u8]) -> (Relay, Instant, MsgId, Position, Posit
 /// sleepy node without an anchor, a little north of it: it has a live
 /// neighbour, as its application's message needs (spec "Receiving DATA").
 fn hear_neighbour(r: &mut Relay, now: &mut Instant, id: NodeId, alone: bool) {
-    let me = r.config.position;
+    let me = r.config.node.position;
     let p = Position {
         lat: me.lat + 10_000,
         ..me
@@ -2485,11 +2594,17 @@ fn a_message_for_this_node_is_taken_when_its_ack_has_gone_out() {
     for external in [true, false] {
         let hour = Duration::from_secs(3600);
         let config = Config {
-            boot_listen: Duration::from_secs(1),
-            home_override: Channel::new(3),
-            sweep_interval: hour,
-            heartbeat_min: hour,
-            heartbeat_max: hour,
+            numbers: Numbers {
+                boot_listen: Duration::from_secs(1),
+                sweep_interval: hour,
+                heartbeat_min: hour,
+                heartbeat_max: hour,
+                ..Numbers::DEFAULT
+            },
+            switches: Switches {
+                home_override: Channel::new(3),
+                ..Switches::DEFAULT
+            },
             ..Config::default()
         };
         let mut r = Relay::new(config, 1);
@@ -2503,7 +2618,7 @@ fn a_message_for_this_node_is_taken_when_its_ack_has_gone_out() {
             sender_home: Channel::new(5).unwrap(),
             dst_hop: r.id(),
             src_hop: name(1),
-            dst_pos: r.config.position,
+            dst_pos: r.config.node.position,
             dst_id: r.id(),
             hops: 1,
             payload: b"for me",
@@ -2554,15 +2669,21 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
     use crate::radio::CHANNELS;
     use crate::wire::Data;
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: Duration::from_secs(3600),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: Duration::from_secs(3600),
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let f_pos = Position {
         lat: me.lat + 5_000,
         ..me
@@ -2681,7 +2802,10 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
     use crate::radio::time_on_air;
     use crate::update::{Section, SECTION_LEN};
     let config = Config {
-        boot_listen: Duration::from_secs(1),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let other = name(77);
@@ -2708,7 +2832,7 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
             ping: false,
             regular: true,
             id: other,
-            short: config.position.short(),
+            short: config.node.position.short(),
         };
         let mut buf = [0; crate::event::MAX_FRAME];
         let mut len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
@@ -2750,7 +2874,10 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
 #[test]
 fn a_burst_or_a_change_waits_for_the_watch() {
     let config = Config {
-        boot_listen: Duration::from_secs(1),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     for change in [false, true] {
@@ -2774,7 +2901,7 @@ fn a_burst_or_a_change_waits_for_the_watch() {
             ping: false,
             regular: true,
             id: name(77),
-            short: config.position.short(),
+            short: config.node.position.short(),
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
         assert!(r.anchored_sleepy());
@@ -3207,18 +3334,24 @@ fn handing_between_with(
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     assert!(!r.booting() && r.placed());
-    let me = r.config.position;
+    let me = r.config.node.position;
     let at = |n: i32, e: i32| Position {
         lat: me.lat + n,
         lon: me.lon + e,
@@ -3428,7 +3561,7 @@ fn an_unanswered_sleepy_node_is_left_to_its_anchor() {
         now = now.max(until);
         assert!(now < end, "{:?}", data_preambles(&sent));
     }
-    let attempts = usize::from(r.config.hop_attempts);
+    let attempts = usize::from(r.config.numbers.hop_attempts);
     let mut want = std::vec![(e, LONG_PREAMBLE_SYMBOLS); attempts];
     want.push((d, MIN_PREAMBLE_SYMBOLS));
     assert_eq!(data_preambles(&sent), want);
@@ -3447,17 +3580,23 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let at = |n: i32| Position {
         lat: me.lat + n,
         lon: me.lon,
@@ -3530,7 +3669,7 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
 /// node's beat only where it is not (spec "Owner", "Next hop").
 #[test]
 fn an_owner_hands_to_the_addressed_neighbour_at_once() {
-    let me = Relay::new(Config::default(), 1).config.position;
+    let me = Relay::new(Config::default(), 1).config.node.position;
     let c = id_of(Position {
         lat: me.lat + 50,
         lon: me.lon,
@@ -3547,17 +3686,23 @@ fn own_refused(lats: &[i32], bans: u8) -> (Relay, Instant, Vec<(Instant, Frame)>
     use crate::wire::Ack;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let at = |k: i32| Position {
         lat: me.lat + k,
         ..me
@@ -3630,8 +3775,8 @@ fn the_application_s_refused_message_goes_round_the_refuser() {
     let (lats, bans) = ([10_000, 5_000], 8);
     let (r, refused_at, sent) = own_refused(&lats, bans);
     let e = Position {
-        lat: r.config.position.lat + 5_000,
-        ..r.config.position
+        lat: r.config.node.position.lat + 5_000,
+        ..r.config.node.position
     };
     assert_eq!(data_to(&sent), [(id_of(e), 1)], "E");
     assert!(first_data(&sent) < refused_at + BAN, "at once");
@@ -3645,8 +3790,8 @@ fn the_application_s_refused_message_alone_waits_for_the_refuser() {
     let bans = 4;
     let (r, refused_at, sent) = own_refused(&[10_000], bans);
     let d = Position {
-        lat: r.config.position.lat + 10_000,
-        ..r.config.position
+        lat: r.config.node.position.lat + 10_000,
+        ..r.config.node.position
     };
     assert_eq!(data_to(&sent), [(id_of(d), 1)], "D again");
     assert!(first_data(&sent) >= refused_at + told(bans));
@@ -3664,7 +3809,7 @@ fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
     use crate::wire::Data;
     let (mut r, mut now, _) = with_every_neighbour_banned();
     let me = r.id();
-    let at = r.config.position;
+    let at = r.config.node.position;
     // Offer a message for this node's application; whether it was taken
     // and, refused, why.
     let offer = |r: &mut Relay, now: &mut Instant, tag: u8| {
@@ -3720,7 +3865,7 @@ fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
     let (_, taken, _) = offer(&mut r, &mut now, 101);
     assert!(taken, "a confirmed message makes room");
     // Once the oldest is stale, a newer message takes its place.
-    now += r.config.delivery_ttl;
+    now += r.config.numbers.delivery_ttl;
     let (_, taken, refused) = offer(&mut r, &mut now, 102);
     assert!(taken && refused.is_none());
     assert_eq!(r.inbox_len(), INBOX);
@@ -3733,16 +3878,19 @@ fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
 fn neighbour_counts_tell_heard_strong_and_proven() {
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let margin = Neighbours::margin_dbm(r.radio.busy().noise_floor_dbm(r.home));
     let mut ids = Vec::new();
     for (k, rssi) in [
@@ -3790,11 +3938,17 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -3802,7 +3956,7 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     now = Instant::ZERO + Duration::from_secs(10);
     let node = NodeId([7; 6]);
-    let dst = r.config.position;
+    let dst = r.config.node.position;
     // Held with count 0, its node's own: no hop place takes it.
     let id = MsgId::of(dst, node, b"held");
     let mut record = crate::tables::records::Record::new(id, None, (0, 0), now);
@@ -3904,11 +4058,17 @@ fn holding_for(node: NodeId) -> (Relay, Instant, crate::wire::Data<'static>) {
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -3919,7 +4079,7 @@ fn holding_for(node: NodeId) -> (Relay, Instant, crate::wire::Data<'static>) {
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
         src_hop: name(1),
-        dst_pos: r.config.position,
+        dst_pos: r.config.node.position,
         dst_id: node,
         hops: 2,
         payload: b"held",
@@ -3981,7 +4141,7 @@ fn a_held_message_without_its_record_is_delivered_from_its_highest_count() {
         ping: false,
         regular: false,
         id: s,
-        short: r.config.position.short(),
+        short: r.config.node.position.short(),
     };
     let sent = hear(&mut r, &mut now, &Packet::Heartbeat(beat));
     let sent = match data_to(&sent).is_empty() {
@@ -4017,17 +4177,23 @@ fn returning_to(
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let s = name(50);
     if anchorless {
         r.mode = Mode::Sleepy(Sleep::new(false));
@@ -4117,7 +4283,7 @@ fn a_return_to_a_sleepy_parent_goes_in_its_window() {
         })
         .collect();
     // Unanswered here, it is offered all its attempts.
-    let attempts = r.config.hop_attempts as usize;
+    let attempts = r.config.numbers.hop_attempts as usize;
     assert_eq!(
         data,
         [(s, NOBODY, 1, MIN_PREAMBLE_SYMBOLS)].repeat(attempts)
@@ -4148,7 +4314,7 @@ fn a_held_return_answered_seen_leaves_the_delivery_queue() {
         ping: false,
         regular: false,
         id: s,
-        short: r.config.position.short(),
+        short: r.config.node.position.short(),
     };
     let sent = hear(&mut r, &mut now, &Packet::Heartbeat(beat));
     let sent = match data_to(&sent).is_empty() {
@@ -4220,7 +4386,7 @@ fn a_held_return_gives_its_place_to_a_message_for_a_node() {
     use crate::tables::delivery::{Queued, DELIVERY_QUEUE};
     let (mut r, id, _, _) = returning_to_sleepy(true, false);
     let now = Instant::ZERO + Duration::from_secs(10);
-    let me = r.config.position;
+    let me = r.config.node.position;
     for k in 1..DELIVERY_QUEUE as u32 {
         let q = Queued::new(
             MsgId::test(1000 + k),
@@ -4275,14 +4441,14 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
         ping: false,
         regular: false,
         id: s,
-        short: r.config.position.short(),
+        short: r.config.node.position.short(),
     };
     hear(&mut r, &mut now, &Packet::Heartbeat(beat));
     now += Duration::from_secs(10);
     r.queue.retain(|_, o| !o.kind.delivers());
     assert!(!r.listening(s, now));
-    let mail_id = MsgId::of(r.config.position, s, b"for S");
-    let mail = Queued::new(mail_id, r.config.position, s, b"for S", now).unwrap();
+    let mail_id = MsgId::of(r.config.node.position, s, b"for S");
+    let mail = Queued::new(mail_id, r.config.node.position, s, b"for S", now).unwrap();
     r.delivery.push(mail);
     assert!(r.delivery.iter().next().is_some_and(|q| q.msg_id == id));
     let _ = r.try_deliver(s, false, now);
@@ -4306,7 +4472,10 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
     use crate::tables::records::Record;
     use crate::tables::send_queue::{Kind, Message, Outgoing};
     let config = Config {
-        boot_listen: Duration::from_secs(1),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 7);
@@ -4318,14 +4487,14 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
     r.mode = Mode::Sleepy(Sleep {
         anchor: Some(Anchored::new(Anchor {
             id: name(61),
-            position: r.config.position,
+            position: r.config.node.position,
         })),
         ..Sleep::new(false)
     });
     assert!(r.anchored_sleepy());
     let far = Position {
-        lat: r.config.position.lat + 100_000,
-        ..r.config.position
+        lat: r.config.node.position.lat + 100_000,
+        ..r.config.node.position
     };
     let id = MsgId::of(far, NOBODY, b"mine");
     let at = r.record_place().unwrap();
@@ -4387,14 +4556,22 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
     use crate::wire::Ack;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
-        // No burst, which would hold the hand-over (spec "Heartbeat").
-        own_reboot: true,
-        ..Config::default()
+        node: NodeFacts {
+            // No burst, which would hold the hand-over (spec "Heartbeat").
+            own_reboot: true,
+            ..NodeFacts::DEFAULT
+        },
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
@@ -4403,8 +4580,8 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
     let expiry = r.neighbours.expiry_of(name(77)).unwrap();
     now = expiry - Duration::from_millis(50);
     let far = Position {
-        lat: r.config.position.lat + 100_000,
-        ..r.config.position
+        lat: r.config.node.position.lat + 100_000,
+        ..r.config.node.position
     };
     let send = AppCommand::Send {
         dst_pos: far,
@@ -4457,11 +4634,17 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
 fn readiness_ends_on_time_when_the_last_neighbour_goes() {
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -4585,11 +4768,17 @@ fn the_application_s_message_goes_back_when_the_last_neighbour_goes() {
     use crate::tables::send_queue::{Kind, Message, Outgoing};
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -4600,8 +4789,8 @@ fn the_application_s_message_goes_back_when_the_last_neighbour_goes() {
     let expiry = r.neighbours.expiry_of(name(77)).unwrap();
     // Held, as by a wait of its own, past the expiry.
     let far = Position {
-        lat: r.config.position.lat + 100_000,
-        ..r.config.position
+        lat: r.config.node.position.lat + 100_000,
+        ..r.config.node.position
     };
     let id = MsgId::of(far, NOBODY, b"kept");
     r.own.id = Some(id);
@@ -4652,18 +4841,26 @@ fn the_application_s_message_goes_back_when_the_last_neighbour_goes() {
 fn with_two_neighbours() -> (Relay, Instant, NodeId, NodeId) {
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
-        version: 9,
-        ..Config::default()
+        node: NodeFacts {
+            version: 9,
+            ..NodeFacts::DEFAULT
+        },
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let mut ids = [NOBODY; 2];
     for (i, (k, home, sleepy)) in [(1, 5, false), (2, 7, true)].into_iter().enumerate() {
         let at = Position {
@@ -5000,17 +5197,23 @@ fn first_hop_among(
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let at = |k: i32| Position {
         lat: me.lat + k,
         ..me
@@ -5064,7 +5267,7 @@ fn first_hop_among(
 /// demoted for it (spec "Next hop").
 #[test]
 fn a_leaving_neighbour_is_gone_round_while_another_is_left() {
-    let me = Config::default().position;
+    let me = Config::default().node.position;
     let id = |k: i32| {
         id_of(Position {
             lat: me.lat + k,
@@ -5148,18 +5351,24 @@ fn first_hand_over_from(
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
-        wrong_hop_cap: cap,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            wrong_hop_cap: cap,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    let me = r.config.position;
+    let me = r.config.node.position;
     let at = |k: i32| Position {
         lat: me.lat + k,
         ..me
@@ -5225,7 +5434,7 @@ fn first_hand_over_from(
 /// (spec "Hop count").
 #[test]
 fn a_hand_over_away_from_the_destination_is_a_wrong_hop() {
-    let me = Relay::new(Config::default(), 1).config.position;
+    let me = Relay::new(Config::default(), 1).config.node.position;
     let id = |k: i32| {
         id_of(Position {
             lat: me.lat + k,
@@ -5254,7 +5463,7 @@ fn a_hand_over_away_from_the_destination_is_a_wrong_hop() {
 /// a wrong one ends the message (spec "Hop count").
 #[test]
 fn a_wrong_hop_past_the_cap_ends_the_message() {
-    let me = Relay::new(Config::default(), 1).config.position;
+    let me = Relay::new(Config::default(), 1).config.node.position;
     let id = |k: i32| {
         id_of(Position {
             lat: me.lat + k,
@@ -5330,7 +5539,10 @@ fn the_largest_hop_count_ends_a_search() {
 /// holds.
 #[test]
 fn the_default_wrong_hop_cap() {
-    assert_eq!(Config::default().wrong_hop_cap, crate::node::WRONG_HOP_CAP);
+    assert_eq!(
+        Config::default().numbers.wrong_hop_cap,
+        crate::node::WRONG_HOP_CAP
+    );
     assert_eq!(crate::node::WRONG_HOP_CAP, 64);
 }
 
@@ -5460,7 +5672,7 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
     let until = *now + Duration::from_secs(20);
     drive_from(&mut r, now, until, pending);
     let node = NodeId([7; 6]);
-    let me = r.config.position;
+    let me = r.config.node.position;
     let hb = Heartbeat {
         sleepy: true,
         anchorless: false,
@@ -5551,7 +5763,7 @@ fn a_hold_ends_a_leave() {
         "no heartbeat at the change: {hbs:?}"
     );
     // The relay it is now does not turn sleepy when the flush's end comes.
-    let flush = r.config.delivery_ttl;
+    let flush = r.config.numbers.delivery_ttl;
     drive(&mut r, &mut now, turned + flush + Duration::from_secs(60));
     assert!(!r.leaving() && !r.sleepy());
     assert!(r.delivery.iter().any(|q| q.msg_id == id), "still kept");
@@ -5577,7 +5789,7 @@ fn a_hold_ends_a_leave_but_a_low_battery_s() {
         // second the battery low.
         r.battery.force(None);
         if low {
-            r.config.battery = Some(BatteryLevels::DESIGN);
+            r.config.node.battery = Some(BatteryLevels::DESIGN);
             r.handle(
                 Event::App(AppCommand::Battery { millivolts: 3000 }),
                 now,
@@ -5619,7 +5831,7 @@ fn ping(r: &mut Relay, asker: NodeId, now: Instant) -> Vec<Action> {
         ping: true,
         regular: false,
         id: asker,
-        short: r.config.position.short(),
+        short: r.config.node.position.short(),
     };
     let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
     let event = Event::Received {
@@ -5825,9 +6037,12 @@ fn no_role_is_kept_before_the_power_is_reported() {
             still_hours: 0,
         };
         let config = Config {
-            position: place,
-            stored: Some(stored),
-            battery: levels,
+            node: NodeFacts {
+                position: place,
+                stored: Some(stored),
+                battery: levels,
+                ..NodeFacts::DEFAULT
+            },
             ..Config::default()
         };
         let mut r = Relay::new(config, 7);
@@ -5856,7 +6071,7 @@ fn no_role_is_kept_before_the_power_is_reported() {
 fn sharing_an_id() -> (Position, NodeId, [[u8; 4]; 2]) {
     let (pos, dst, pair) = crate::ids::sharing_an_id();
     let r = Relay::new(Config::default(), 1);
-    assert_eq!((r.config.position, r.id()), (pos, dst));
+    assert_eq!((r.config.node.position, r.id()), (pos, dst));
     (pos, dst, pair)
 }
 
@@ -5897,16 +6112,22 @@ fn a_message_whose_id_collides_with_one_delivered_is_not_lost() {
     use crate::event::AppEvent;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let (pos, dst, pair) = sharing_an_id();
     let mut r = Relay::new(config, 1);
-    assert_eq!((r.config.position, r.id()), (pos, dst));
+    assert_eq!((r.config.node.position, r.id()), (pos, dst));
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     r.handle(
@@ -5958,16 +6179,24 @@ fn handing_the_first(next: NodeId, next_pos: Position) -> (Relay, Instant, [[u8;
     let hour = Duration::from_secs(3600);
     let (pos, dst, pair) = sharing_an_id();
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
-        position: Position {
-            lat: pos.lat + 20_000,
-            ..pos
+        node: NodeFacts {
+            position: Position {
+                lat: pos.lat + 20_000,
+                ..pos
+            },
+            ..NodeFacts::DEFAULT
         },
-        ..Config::default()
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
     };
     let mut r = Relay::new(config, 2);
     let mut now = Instant::ZERO;
@@ -6097,11 +6326,17 @@ fn hear_traces(r: &mut Relay, now: &mut Instant, p: &Packet<'_>) -> Vec<Trace> {
 fn alone_at_the_pair(seed: u64) -> (Relay, Instant) {
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, seed);
@@ -6269,7 +6504,10 @@ fn a_data_sharing_the_id_of_one_handed_on_is_taken() {
 #[test]
 fn a_check_under_a_preamble_gives_no_reading() {
     let config = Config {
-        boot_listen: Duration::from_secs(1),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 7);
@@ -6335,10 +6573,13 @@ fn a_check_under_a_preamble_gives_no_reading() {
 #[test]
 fn a_relay_without_a_place_rests_its_gps_after_its_hour() {
     let config = Config {
-        placed: false,
+        node: NodeFacts {
+            placed: false,
+            ..NodeFacts::DEFAULT
+        },
         ..Config::default()
     };
-    let after_power = config.gps_after_power;
+    let after_power = config.numbers.gps_after_power;
     let mut r = Relay::new(config, 1);
     let mut now = Instant::ZERO;
     let mut pending = Vec::new();
@@ -6404,11 +6645,17 @@ fn a_bucket_spent_under_the_ack_does_not_end_the_message() {
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
-        boot_listen: Duration::from_secs(1),
-        home_override: Channel::new(3),
-        sweep_interval: hour,
-        heartbeat_min: hour,
-        heartbeat_max: hour,
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            sweep_interval: hour,
+            heartbeat_min: hour,
+            heartbeat_max: hour,
+            ..Numbers::DEFAULT
+        },
+        switches: Switches {
+            home_override: Channel::new(3),
+            ..Switches::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 1);
@@ -6419,7 +6666,7 @@ fn a_bucket_spent_under_the_ack_does_not_end_the_message() {
         sender_home: Channel::new(5).unwrap(),
         dst_hop: r.id(),
         src_hop: name(1),
-        dst_pos: r.config.position,
+        dst_pos: r.config.node.position,
         dst_id: r.id(),
         hops: 1,
         payload: b"for me",
@@ -6483,7 +6730,7 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
     let mut before = Vec::new();
     loop {
         if pending.is_empty() && beat.is_some_and(|b| now >= Instant::ZERO + b) {
-            let me = r.config.position;
+            let me = r.config.node.position;
             let hb = Heartbeat {
                 sleepy: false,
                 anchorless: false,
@@ -6566,7 +6813,7 @@ fn a_node_turned_relay_counts_no_slot_it_slept_through() {
     drive_from(&mut r, &mut now, booted, pending);
     now = now.max(booted);
     assert!(r.sleepy() && r.stage == Stage::Running);
-    let me = r.config.position;
+    let me = r.config.node.position;
     let hb = Heartbeat {
         sleepy: false,
         anchorless: false,
@@ -6602,7 +6849,10 @@ fn a_node_turned_relay_counts_no_slot_it_slept_through() {
 /// ahead of its next slot at `now`.
 fn before_a_slot(seed: u64, before_slot: Duration) -> (Relay, Instant) {
     let config = Config {
-        boot_listen: Duration::from_secs(30),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(30),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, seed);
@@ -6650,7 +6900,7 @@ fn queue_forward(r: &mut Relay, now: &mut Instant, home: Channel) -> NodeId {
     use crate::tables::records::Record;
     use crate::tables::send_queue::Outgoing;
     use crate::wire::Data;
-    let me = r.config.position;
+    let me = r.config.node.position;
     let p = Position {
         lat: me.lat + 10_000,
         ..me
@@ -6941,7 +7191,10 @@ fn a_burst_during_a_move_goes_before_the_rest() {
 #[test]
 fn the_first_rotation_s_move_is_told() {
     let config = Config {
-        boot_listen: Duration::from_secs(30),
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(30),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 6);
@@ -6965,8 +7218,14 @@ fn the_first_rotation_s_move_is_told() {
 #[test]
 fn a_relay_with_no_place_tells_no_move() {
     let config = Config {
-        boot_listen: Duration::from_secs(30),
-        placed: false,
+        node: NodeFacts {
+            placed: false,
+            ..NodeFacts::DEFAULT
+        },
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(30),
+            ..Numbers::DEFAULT
+        },
         ..Config::default()
     };
     let mut r = Relay::new(config, 11);
@@ -7051,7 +7310,7 @@ fn a_move_s_heartbeat_waits_again_after_a_reply_spends_the_bucket() {
     let sent = sent_on_band(&mut r, &mut now, until, pending, &taken);
     assert!(sent.is_empty() && !first.get(), "{sent:?}");
     // A DATA for it comes meanwhile; its ACK goes at once.
-    let me = r.config.position;
+    let me = r.config.node.position;
     let data = Data {
         wrong: 0,
         sender_home: r.home,

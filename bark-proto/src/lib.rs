@@ -36,7 +36,7 @@ pub use event::{
 pub use ids::{MsgId, NodeId, WireId};
 pub use node::{
     remembered_within, Anchor, BatteryLevels, Config, Core, Forced, Held, HeldAt, Kept, Load,
-    NeighbourCounts, Node, Relay, SleepyNode,
+    NeighbourCounts, Node, NodeFacts, Numbers, Relay, SleepyNode, Switches,
 };
 pub use position::{Position, ShortName};
 pub use radio::{Channel, CHANNELS};

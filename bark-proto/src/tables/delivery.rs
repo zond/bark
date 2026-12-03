@@ -224,7 +224,7 @@ impl<const N: usize> DeliveryQueue<N> {
 
     /// An empty queue with `config.delivery_ttl`.
     pub const fn from_config(config: &Config) -> DeliveryQueue<N> {
-        DeliveryQueue::new(config.delivery_ttl)
+        DeliveryQueue::new(config.numbers.delivery_ttl)
     }
 
     /// Number of queued messages.
@@ -271,7 +271,7 @@ impl<const N: usize> DeliveryQueue<N> {
     /// What [`DeliveryQueue::from_config`] builds, made where the queue
     /// lies, with no copy of it on the stack.
     pub fn reset(&mut self, config: &Config) {
-        self.ttl = config.delivery_ttl;
+        self.ttl = config.numbers.delivery_ttl;
         self.entries.clear();
     }
 
@@ -396,6 +396,6 @@ mod tests {
     #[test]
     fn size_follows_the_heard_table_and_ttl() {
         let c = Config::default();
-        assert_eq!(queue_for(HEARD, c.delivery_ttl), DELIVERY_QUEUE);
+        assert_eq!(queue_for(HEARD, c.numbers.delivery_ttl), DELIVERY_QUEUE);
     }
 }

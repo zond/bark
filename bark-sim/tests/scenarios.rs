@@ -229,7 +229,8 @@ fn s1_parses_and_runs() {
         "A hears B"
     );
     let c = bark_proto::Config::default();
-    let settled = bark_proto::Instant::ZERO + c.boot_listen + c.heartbeat_max.mul(13);
+    let settled =
+        bark_proto::Instant::ZERO + c.numbers.boot_listen + c.numbers.heartbeat_max.mul(13);
     assert_eq!(
         settled.as_micros() as f64 / 1e6,
         sc.settle_s,
@@ -443,7 +444,8 @@ fn s2_block_smoke() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scenarios/s2-block.toml");
     let sc = Scenario::load(&path).expect("S2 parses");
     let c = bark_proto::Config::default();
-    let settled = (c.boot_listen + c.heartbeat_max.mul(13)).as_micros() as f64 / 1e6;
+    let settled =
+        (c.numbers.boot_listen + c.numbers.heartbeat_max.mul(13)).as_micros() as f64 / 1e6;
     assert_eq!(settled, sc.settle_s, "settle time derived as in S1");
     let mut sim = Sim::new(&sc).expect("S2 builds");
     sim.run();
@@ -651,7 +653,11 @@ fn mesh_routes_bursts_and_a_restart() {
 fn on_the_desk_a_text_reaches_its_node_at_once() {
     let sc = scenario("desk.toml");
     let settle = sc.settle_s;
-    let beat = bark_proto::Config::default().heartbeat_min.as_micros() as f64 / 1e6;
+    let beat = bark_proto::Config::default()
+        .numbers
+        .heartbeat_min
+        .as_micros() as f64
+        / 1e6;
     // Every placement is one point, numbered in order.
     let d = sc
         .nodes
@@ -802,9 +808,9 @@ fn a_restarted_relay_boots_again_with_its_identity() {
         .link("A", "B", -100.0);
     let mut sim = Sim::new(&sc).unwrap();
     let c = bark_proto::Config::default();
-    let settled = Instant::ZERO + c.boot_listen + c.heartbeat_max.mul(13);
+    let settled = Instant::ZERO + c.numbers.boot_listen + c.numbers.heartbeat_max.mul(13);
     sim.run_until(settled);
-    let position = sim.relay(0).config().position;
+    let position = sim.relay(0).config().node.position;
     assert!(!sim.relay(0).booting());
     assert_eq!(sim.relay(0).neighbours().count(), 1);
     let home = sim.relay(0).home();
@@ -812,8 +818,10 @@ fn a_restarted_relay_boots_again_with_its_identity() {
     assert!(sim.relay(0).booting());
     assert_eq!(sim.relay(0).home(), home);
     assert_eq!(sim.relay(0).neighbours().count(), 0);
-    assert_eq!(sim.relay(0).config().position, position);
-    sim.run_until(settled + c.boot_listen + c.heartbeat_max.mul(13) + Duration::from_secs(1));
+    assert_eq!(sim.relay(0).config().node.position, position);
+    sim.run_until(
+        settled + c.numbers.boot_listen + c.numbers.heartbeat_max.mul(13) + Duration::from_secs(1),
+    );
     assert!(!sim.relay(0).booting());
     assert_eq!(sim.relay(0).neighbours().count(), 1);
     assert_eq!(sim.resting(0), Some(home));

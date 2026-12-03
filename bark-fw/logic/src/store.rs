@@ -144,7 +144,7 @@ pub struct Log {
 /// What the store holds last of each kind.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Kept {
-    /// The core's state (`Config::stored`).
+    /// The core's state (`NodeFacts::stored`).
     pub stored: Option<Stored>,
     /// The phone's UTC offset, in minutes.
     pub offset_min: Option<i16>,

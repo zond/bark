@@ -352,7 +352,7 @@ pub trait App {
     /// while the radio transmits.
     async fn battery(&mut self) -> Option<u16>;
 
-    /// Keep `stored` across a reboot, for `Config::stored` at the next
+    /// Keep `stored` across a reboot, for `NodeFacts::stored` at the next
     /// boot (`docs/core-interface.md`, "Application").
     fn store(&mut self, stored: &Stored);
 
@@ -525,7 +525,7 @@ pub struct Driver<C, R, K, A> {
 
 impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
     /// A driver for `core`, transmitting at `tx_dbm` conducted
-    /// (`Config::tx_power_dbm`).
+    /// (`NodeFacts::tx_power_dbm`).
     pub fn new(core: C, radio: R, clock: K, app: A, tx_dbm: i8) -> Self {
         Driver {
             core,

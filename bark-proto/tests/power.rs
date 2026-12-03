@@ -4,6 +4,7 @@
 
 mod common;
 
+use bark_proto::node::NodeFacts;
 use bark_proto::wire::Packet;
 use bark_proto::{
     AppCommand, AppEvent, BatteryLevels, Config, Delivery, Instant, MsgId, Position, Relay, Trace,
@@ -23,8 +24,11 @@ const LEVELS: BatteryLevels = BatteryLevels::DESIGN;
 /// and whether it is on external power at boot.
 fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
     let config = Config {
-        position: pos(east),
-        battery: Some(LEVELS),
+        node: NodeFacts {
+            position: pos(east),
+            battery: Some(LEVELS),
+            ..NodeFacts::DEFAULT
+        },
         ..Config::default()
     };
     (Relay::new(config, seed), external)
@@ -134,7 +138,7 @@ fn the_power_at_boot_sets_the_role() {
     assert!(h.nodes[late].core.booting());
     power(&mut h, late, true);
     h.link(r, late);
-    let rotation = Config::default().boot_listen;
+    let rotation = Config::default().numbers.boot_listen;
     h.run_until(at(rotation.as_micros() / 1_000_000 + 1), |_| false);
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.booting());
     assert!(!h.nodes[late].core.sleepy() && !h.nodes[late].core.booting());
@@ -424,7 +428,7 @@ fn a_change_of_flag_heartbeats_at_once(external: bool) {
         h.run_for(secs(1));
     }
     assert_eq!(changes(&h, r), 1);
-    assert_eq!(h.nodes[r].core.config().position, pos(east - 1.4));
+    assert_eq!(h.nodes[r].core.config().node.position, pos(east - 1.4));
 }
 
 /// A relay that turns sleepy says so on the channel it was at home on:

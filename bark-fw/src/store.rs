@@ -1,6 +1,6 @@
 //! The node's stored state in flash (roadmap D73, D241; spec
 //! "Implementation notes"): what the core asks to keep (`Action::Store`),
-//! handed back at the next boot in `Config::stored`; the phone's UTC
+//! handed back at the next boot in `NodeFacts::stored`; the phone's UTC
 //! offset (`utc.rs`); and the node's phones (`phones.rs`), their records,
 //! progress and settings. `bark_fw_logic::store` keeps them on two pages,
 //! `bark_image::layout::STORE`, that take turns, so a power cut at any

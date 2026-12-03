@@ -442,7 +442,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 // less comes back to be refused again. Past the bucket's
                 // depth, what is queued goes as the bucket refills, so
                 // the time is the refill of all of it.
-                let queued = self.queue.airtime_left(self.config.hop_attempts);
+                let queued = self.queue.airtime_left(self.config.numbers.hop_attempts);
                 let need = airtime + queued + ACK_AIRTIME + REPLY_RESERVE;
                 self.radio.budget().refilled_at(need, now).since(now)
             }
@@ -860,7 +860,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.sleepy() || self.motion.carried() || self.leaving() {
             return false;
         }
-        if dst == self.config.position {
+        if dst == self.config.node.position {
             return true;
         }
         if self.booting() {
@@ -1007,7 +1007,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // that it took it, and ends that hand-over.
         let completes = !repeat && self.handing(id, d.src_hop);
         let v = self.verdict(&d, completes, now);
-        let deadline = now + self.config.ack_timeout;
+        let deadline = now + self.config.numbers.ack_timeout;
         let air = self.data_airtime(d.payload.len(), d.hops.saturating_add(1));
         if let Some(g) = v.gate {
             emit(Action::Trace(Trace::WayWait {
@@ -1769,7 +1769,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// (spec "Sleepy nodes alone"). What it forwards for others is not
     /// held.
     fn alone_ends(&self) -> Option<Instant> {
-        Some(self.own.alone_from?.at() + self.config.delivery_ttl)
+        Some(self.own.alone_from?.at() + self.config.numbers.delivery_ttl)
     }
 
     /// The application's message is now `own`; a new one, or none, has
@@ -2256,7 +2256,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let longer = time_on_air(MAX_FRAME as u8, preamble)
             .as_micros()
             .saturating_sub(time_on_air(MAX_FRAME as u8, MIN_PREAMBLE_SYMBOLS).as_micros());
-        self.config.retry_backoff + Duration::from_micros(longer)
+        self.config.numbers.retry_backoff + Duration::from_micros(longer)
     }
 
     /// Address the current frame as its receiver is now, before each
@@ -2314,7 +2314,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .radio
             .budget()
             .allowed_at(airtime, REPLY_RESERVE, now)
-            .unwrap_or(now + self.config.heartbeat_max);
+            .unwrap_or(now + self.config.numbers.heartbeat_max);
         if let Some((mut h, _)) = self.handover() {
             h.defer(until);
         }
@@ -2432,7 +2432,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             Some(r) => {
                 let wrong = u16::from(r.highest_wrong()) + u16::from(self.wrong_hop(out));
-                match wrong > u16::from(self.config.wrong_hop_cap) {
+                match wrong > u16::from(self.config.numbers.wrong_hop_cap) {
                     true => Err(DropReason::WrongHopCap),
                     false => Ok((r.highest_hops() + 1, wrong as u8)),
                 }
@@ -2466,7 +2466,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let plane = LocalPlane::new(m.dst_pos());
         let origin = Point::default();
         let (mine, theirs) = (
-            plane.point(self.config.position).distance2(origin),
+            plane.point(self.config.node.position).distance2(origin),
             plane.point(to.position).distance2(origin),
         );
         theirs >= mine
@@ -2489,7 +2489,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // A failed delivery stays in the delivery queue and waits for
             // its node's next beat, so a give-up counts as an attempt.
             Kind::Deliver | Kind::Direct => {
-                let (max, retry) = (self.config.hop_attempts, self.retry_unit());
+                let (max, retry) = (self.config.numbers.hop_attempts, self.retry_unit());
                 let Some((mut h, rng)) = self.handover() else {
                     return;
                 };
@@ -2777,7 +2777,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 let silences = neighbour.map_or(1, |n| n.fail_count.max(1));
                 let mut fade = FADE_RETRY;
                 for _ in 1..silences {
-                    fade = fade.mul(2).min(self.config.delivery_ttl);
+                    fade = fade.mul(2).min(self.config.numbers.delivery_ttl);
                 }
                 if let Some(current) = self.queue.current_mut() {
                     current.not_before = ban.max(now + fade);
@@ -2911,7 +2911,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// The ACK did not come in time: the hand-over tries again or fails.
     pub(super) fn ack_wait_over(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let (max, retry) = (self.config.hop_attempts, self.retry_unit());
+        let (max, retry) = (self.config.numbers.hop_attempts, self.retry_unit());
         let missed = self
             .handover()
             .and_then(|(mut h, rng)| h.timeout(now, max, rng, retry));

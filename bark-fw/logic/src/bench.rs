@@ -10,7 +10,8 @@ use bark_proto::{Config, NodeId, Position};
 /// busy channel, its dwell and its longest wait (spec "Channel moves"), so
 /// that a jammed relay has time to move and no longer.
 pub const CARRIER_MAX_S: u32 = (2
-    * (Config::DEFAULT.move_dwell.as_micros() + Config::DEFAULT.move_wait_max.as_micros())
+    * (Config::DEFAULT.numbers.move_dwell.as_micros()
+        + Config::DEFAULT.numbers.move_wait_max.as_micros())
     / 1_000_000) as u32;
 
 /// The lowest level `loud` takes, dBm: the SX1262 reads RSSI as a byte's

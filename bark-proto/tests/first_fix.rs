@@ -4,6 +4,7 @@
 
 mod common;
 
+use bark_proto::node::NodeFacts;
 use bark_proto::store::Role;
 use bark_proto::wire::Packet;
 use bark_proto::{AppCommand, Channel, Config, Instant, Position, Relay, Stored};
@@ -23,11 +24,17 @@ fn at(s: u64) -> Instant {
 /// A relay at 0 m, placed, and node 1 with no place, on USB or not.
 fn pair(external: bool) -> Harness<Relay> {
     let placed = Config {
-        position: pos(0.0),
+        node: NodeFacts {
+            position: pos(0.0),
+            ..NodeFacts::DEFAULT
+        },
         ..Config::default()
     };
     let unplaced = Config {
-        placed: false,
+        node: NodeFacts {
+            placed: false,
+            ..NodeFacts::DEFAULT
+        },
         ..Config::default()
     };
     let mut h = Harness::powered(vec![
@@ -70,7 +77,7 @@ fn a_relay_with_no_place_waits_for_its_first_fix() {
         },
     );
     assert!(!h.nodes[1].core.carried());
-    assert_eq!(h.nodes[1].core.config().position, pos(300.0));
+    assert_eq!(h.nodes[1].core.config().node.position, pos(300.0));
     h.run_until(at(620), |_| false);
     let sent = heartbeats(&h, 1, at(600), pos(0.0));
     assert!(sent.len() > bark_proto::CHANNELS as usize, "{}", sent.len());
@@ -99,7 +106,7 @@ fn a_relay_with_no_place_waits_for_its_first_fix() {
         );
     }
     assert!(!h.nodes[1].core.carried());
-    assert_eq!(h.nodes[1].core.config().position, pos(300.0));
+    assert_eq!(h.nodes[1].core.config().node.position, pos(300.0));
 }
 
 /// A map point places a node with no place as a fix would.
@@ -139,7 +146,7 @@ fn a_sleepy_node_with_no_place_waits_for_its_first_fix() {
     assert!(!h.nodes[1].core.carried());
     let anchor = h.nodes[1].core.anchor().expect("an anchor");
     assert_eq!(anchor.position, pos(0.0));
-    assert_eq!(h.nodes[1].core.config().position, pos(30.0));
+    assert_eq!(h.nodes[1].core.config().node.position, pos(30.0));
     let since = h.now;
     h.run_until(at(2000), |_| false);
     let sent = heartbeats(&h, 1, since, pos(0.0));
@@ -191,12 +198,18 @@ fn a_node_stored_as_carried_has_no_place() {
         still_hours: 0,
     };
     let unplaced = Config {
-        placed: false,
-        stored: Some(stored),
+        node: NodeFacts {
+            placed: false,
+            stored: Some(stored),
+            ..NodeFacts::DEFAULT
+        },
         ..Config::default()
     };
     let placed = Config {
-        position: pos(0.0),
+        node: NodeFacts {
+            position: pos(0.0),
+            ..NodeFacts::DEFAULT
+        },
         ..Config::default()
     };
     let mut h = Harness::powered(vec![
@@ -217,7 +230,7 @@ fn a_node_stored_as_carried_has_no_place() {
     );
     let node = &h.nodes[1].core;
     assert!(node.placed() && !node.carried());
-    assert_eq!(node.config().position, pos(300.0));
+    assert_eq!(node.config().node.position, pos(300.0));
     assert_eq!(node.neighbours().next().map(|n| n.position), Some(pos(0.0)));
     assert!(node.fix_in_reach(pos(350.0)));
     h.run_until(at(620), |_| false);
@@ -244,5 +257,5 @@ fn a_node_with_no_place_plugged_in_takes_its_first_fix() {
     );
     let node = &h.nodes[1].core;
     assert!(node.placed() && !node.carried());
-    assert_eq!(node.config().position, pos(30.0));
+    assert_eq!(node.config().node.position, pos(30.0));
 }
