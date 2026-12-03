@@ -15,14 +15,12 @@
 #![warn(missing_docs)]
 
 pub mod card;
-pub mod carry;
 pub mod command;
 pub mod flash_ring;
 pub mod keys;
 pub mod mailbox;
 pub mod plain;
 pub mod seal;
-pub mod tables;
 pub mod text;
 
 #[cfg(test)]

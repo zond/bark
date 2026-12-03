@@ -232,7 +232,7 @@ image is whole when the node holds every block; with `[install]` each
 node chosen by `share` holds it at a time drawn uniformly within
 `over_s` from `from_s`, the settle time by default, without the pieces.
 After every event at a node with an image staged the driver asks its
-core to drain while `bark_image::policy::drains` says so, and reboots
+core to drain while `bark_node::install::drains` says so, and reboots
 it once `policy::quiet` says so, with no phone links and no mailbox
 write under way, as the simulator has none. It keeps what the core
 holds (`Relay::held`) in the slots the firmware writes to its flash,

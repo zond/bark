@@ -37,9 +37,9 @@ pub const EPOCH: Duration = Duration::from_micros(
 /// erased and each page programmed at the chip's maximum, and the bytes
 /// over the bus. 0.7 s.
 const WRITE_MAX_US: u64 = {
-    use bark_app_layer::tables::MAX_LEN;
     use bark_image::ext_flash::{ERASE_MAX_US, PROGRAM_MAX_US, PROGRAM_PAGE};
     use bark_image::layout::external::SECTOR;
+    use bark_node::tables::MAX_LEN;
     let len = MAX_LEN as u64;
     len.div_ceil(SECTOR as u64) * ERASE_MAX_US as u64
         + len.div_ceil(PROGRAM_PAGE as u64) * PROGRAM_MAX_US as u64

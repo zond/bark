@@ -30,6 +30,7 @@ use crate::walk::{MovingLink, Walks};
 use bark_app_layer::command;
 use bark_app_layer::mailbox::{Arrival as Kept, Mailbox, Person, RamRing};
 use bark_link::phones::{Name, Phones};
+use bark_node::sender::Sender;
 use bark_proto::node::{NodeFacts, Switches};
 use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::sniff::{DETECT_SYMBOLS, LONG_PREAMBLE_SYMBOLS};
@@ -373,14 +374,9 @@ pub enum Fate {
     },
 }
 
-/// The tag a node's application sends a text of the traffic model with
-/// ([`AppCommand::Send`]), by which a give-back finds its sender.
-pub(crate) const TRAFFIC: u8 = 0;
-/// The tag of a mailbox's reply.
-pub(crate) const MAILBOX: u8 = 1;
-/// The tag of a message kept across a reboot into a new image
-/// (`install.rs`), offered again ahead of what is new.
-pub(crate) const KEPT: u8 = 2;
+/// Who sends a text of the traffic model ([`AppCommand::Send`]): the
+/// node's one person, as the phone of its first record.
+pub(crate) const TRAFFIC: Sender = Sender::Record(0);
 
 pub(crate) struct OriginRecord {
     src: u32,
@@ -2862,9 +2858,9 @@ impl Sim {
                 tag,
             } => {
                 self.metrics.app.given_back.add(why);
-                match tag {
-                    KEPT => self.kept_given_back(node, msg_id, why),
-                    MAILBOX => self.reply_given_back(node, msg_id, why),
+                match Sender::of(tag) {
+                    Sender::Carried => self.kept_given_back(node, msg_id, why),
+                    Sender::Mailbox => self.reply_given_back(node, msg_id, why),
                     _ => self.text_given_back(node, msg_id, retry_at, why),
                 }
                 return;
@@ -3666,7 +3662,7 @@ impl Sim {
             dst_pos: o.dst_pos,
             dst_id: o.dst_id,
             payload,
-            tag: TRAFFIC,
+            tag: TRAFFIC.tag(),
         };
         self.deliver(src, Event::App(cmd));
     }
@@ -3737,7 +3733,7 @@ impl Sim {
             dst_pos: o.address.position,
             dst_id: o.address.node,
             payload: &out[..o.len],
-            tag: MAILBOX,
+            tag: Sender::Mailbox.tag(),
         };
         self.deliver(src, Event::App(cmd));
     }
@@ -3754,7 +3750,7 @@ impl Sim {
             dst_pos: self.relays[dst as usize].address(),
             dst_id: self.node_id(dst),
             payload,
-            tag: TRAFFIC,
+            tag: TRAFFIC.tag(),
         };
         self.deliver(src, Event::App(cmd));
         true

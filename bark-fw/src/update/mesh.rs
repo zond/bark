@@ -272,7 +272,7 @@ pub fn staged() -> Option<u32> {
 
 // The write bound is the mailbox's queue at the flash's longest op.
 const _: () = assert!(
-    policy::WRITE_WAIT_MS
+    bark_node::install::WRITE_WAIT_MS
         == bark_app_layer::flash_ring::OPS as u64 * bark_image::ext_flash::ERASE_MAX_US as u64
             / 1000
 );

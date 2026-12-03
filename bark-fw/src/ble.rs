@@ -42,7 +42,6 @@ use core::mem::MaybeUninit;
 use bark_app_layer::mailbox::{Confirming, Search};
 use bark_fw_logic::given_back::{Given, GivenBacks, To};
 use bark_fw_logic::link::{self, Access};
-use bark_image::policy::Links;
 use bark_link::neighbours;
 use bark_link::phones::{Keys, RECORDS};
 use bark_link::turn::Turn;
@@ -50,6 +49,7 @@ use bark_link::update::{Command, Piece, Progress, Refusal};
 use bark_link::{
     le_bytes, seconds_left, uuid, GivenBack, Malformed, Message, Node, Status, ATT_MTU,
 };
+use bark_node::install::Links;
 use bark_proto::wire::MAX_PAYLOAD;
 use bark_proto::{Instant, NodeId, Position, WireId};
 use embassy_futures::select::{select, select3, Either, Either3};
@@ -1287,7 +1287,7 @@ pub fn links() -> usize {
 }
 
 /// What the links are doing, for a reboot into an image gathered over
-/// the mesh (`bark_image::policy::quiet`). Mid-way is what a reset would
+/// the mesh (`bark_node::install::quiet`). Mid-way is what a reset would
 /// cut: a request written that the node has not answered, or whose reply
 /// is not yet sent, a notification not yet sent, such as a message given
 /// back, and a pairing. A link that is up and doing none of these is
