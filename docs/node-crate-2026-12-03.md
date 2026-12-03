@@ -93,6 +93,23 @@ Steps 1 to 3 do not touch the core. Step 4 changes the contract in
 - The firmware's image: the same code in another crate should cost nothing; it
   is measured at each step.
 
+## Step 4, first part: the battery
+
+| what | how it is | how it will be |
+|---|---|---|
+| a reading | the core is told the raw millivolts (`Platform::Battery`); it calibrates them, follows the charge and the rest after it, holds the low level's hysteresis and learns the drain | `bark_node::battery::Battery` does all of it; the core is told the result, `Platform::Battery { level, low }`: the charge left as its status tells it, and whether the battery is low |
+| external power | `Platform::Power`, which also starts and ends the battery's charge | the same event to the core, for its role; the node's battery is told beside it |
+| on external power | the core clears the low mark, and its status says USB | the same: what the battery read before the charger is void, so the level is not read until the next reading. Until now the status gave the last reading before the charge for up to a minute after the unplugging |
+| the role a person forced | kept in the core's battery state, as a change of power ends it | in the core's role state |
+| the calibration and the drains, stored | fields of the core's `Stored` | the node crate's, stored beside the core's record in the same bytes as now |
+| time left, the drains, a calibrated reading, whether a swap may start | read from the core | read from the node's battery, which asks the core only how it runs: sleepy, a relay, leaving, its GPS tracking |
+| a step of the learned drain | a trace through the core's actions | what a reading returns; the firmware logs it and the simulator counts it as before |
+| the cell's curve, its levels, the drain's figures | constants of the core, in floating point | the node crate's |
+| whether the node reads a battery | `Config.node.battery`, its levels or none | one bit for the core, which must not boot sleepy by a battery it will never read high; the levels are the node crate's |
+
+The simulator's output is to be the same but for the status after an
+unplugging.
+
 ## Done
 
 **Step 1, 2026-12-03.** `bark-node` holds `sender` (`Sender`, and whether a
