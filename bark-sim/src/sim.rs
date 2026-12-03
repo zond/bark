@@ -30,10 +30,13 @@ use crate::walk::{MovingLink, Walks};
 use bark_app_layer::command;
 use bark_app_layer::mailbox::{Arrival as Kept, Mailbox, Person, RamRing};
 use bark_link::phones::{Name, Phones};
+use bark_node::app::{App, Outgoing, Placed};
+use bark_node::carry::SLOT_LEN;
 use bark_node::sender::Sender;
 use bark_proto::node::{NodeFacts, Switches};
 use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::sniff::{DETECT_SYMBOLS, LONG_PREAMBLE_SYMBOLS};
+use bark_proto::wire::MAX_PAYLOAD;
 use bark_proto::{
     Action, AppCommand, AppEvent, Channel, Config, Core, Duration, Event, Frame, Instant, MsgId,
     NodeId, Platform, Position, Relay, Stored, Trace, UpdateStore, Why, WireId, MAX_FRAME,
@@ -815,6 +818,9 @@ pub struct Sim {
     pub(crate) origins: Vec<OriginRecord>,
     /// Per node, the message its application waits to send.
     offers: Vec<Option<Offer>>,
+    /// Each node's application above its core, as on a board
+    /// (`bark_node::app`): a kept slot is its bytes.
+    pub(crate) apps: Vec<App<[u8; SLOT_LEN]>>,
     /// Per node, its mailbox if it is a person's home (spec "Mailbox"),
     /// on a ring in RAM of the board's 256 slots, and its records.
     pub(crate) mailboxes: Vec<Option<Box<Home>>>,
@@ -1333,6 +1339,7 @@ impl Sim {
             leaf_nodes: HashMap::new(),
             origins: Vec::new(),
             offers: (0..n).map(|_| None).collect(),
+            apps: vec![App::new(); n],
             with_mailboxes: mailboxes.iter().any(Option::is_some),
             returns_held: Default::default(),
             mailboxes,
@@ -2163,7 +2170,10 @@ impl Sim {
         let reply_due = self.mailboxes[node as usize]
             .as_ref()
             .is_some_and(|h| h.mailbox.reply_due());
-        if self.offers[node as usize].is_some() || reply_due || self.has_kept(node) {
+        if self.offers[node as usize].is_some()
+            || reply_due
+            || self.apps[node as usize].kept_waits()
+        {
             self.offer(node);
         }
     }
@@ -2845,8 +2855,20 @@ impl Sim {
                 debug_assert_eq!(id, msg_id, "the oldest is the newest");
                 payload[..bytes.len()].copy_from_slice(bytes);
                 let len = bytes.len() as u8;
-                core.confirm(id);
-                if self.mailbox_takes(node, id, &payload[..len as usize]) {
+                let mut parts = Parts {
+                    sim: self,
+                    node,
+                    took: false,
+                };
+                let mut app = parts.sim.apps[node as usize];
+                app.place(&mut parts, Some((id, &payload[..len as usize])));
+                if let Some(id) = app.placed(&mut parts) {
+                    parts.sim.relays[node as usize].confirm(id);
+                    app.confirmed();
+                }
+                let took = parts.took;
+                self.apps[node as usize] = app;
+                if took {
                     return;
                 }
                 (len, payload)
@@ -2858,11 +2880,14 @@ impl Sim {
                 tag,
             } => {
                 self.metrics.app.given_back.add(why);
-                match Sender::of(tag) {
-                    Sender::Carried => self.kept_given_back(node, msg_id, why),
-                    Sender::Mailbox => self.reply_given_back(node, msg_id, why),
-                    _ => self.text_given_back(node, msg_id, retry_at, why),
-                }
+                let mut app = self.apps[node as usize];
+                let mut parts = Parts {
+                    sim: self,
+                    node,
+                    took: false,
+                };
+                app.given_back(&mut parts, msg_id, retry_at, why, tag);
+                self.apps[node as usize] = app;
                 return;
             }
             AppEvent::Boot { .. } | AppEvent::Heard | AppEvent::Status { .. } => return,
@@ -3337,7 +3362,9 @@ impl Sim {
             .enumerate()
             .filter(|(i, _)| alive(*i))
             .filter_map(|(_, o)| o.as_ref().map(|o| o.tag));
-        let kept = self.install.iter().flat_map(|m| m.waiting());
+        let own = self.apps.iter().filter_map(|a| a.own());
+        let own = own.filter_map(|s| bark_node::carry::decode(&s).map(|m| m.msg_id()));
+        let kept = self.install.iter().flat_map(|m| m.waiting()).chain(own);
         relays
             .chain(kept)
             .filter_map(|id| self.msg_tags.get(&id).copied())
@@ -3614,19 +3641,6 @@ impl Sim {
         true
     }
 
-    /// A core gave a mailbox's reply back: busy or with no neighbour it
-    /// goes again; for no way it is dropped, as one lost on its way is
-    /// (spec "Mailbox").
-    fn reply_given_back(&mut self, node: u32, msg_id: MsgId, why: Why) {
-        if why == Why::NoWay {
-            self.metrics.app.replies_no_way += 1;
-            return;
-        }
-        if let Some(h) = self.mailboxes[node as usize].as_mut() {
-            h.mailbox.given_back(msg_id);
-        }
-    }
-
     /// Hand `src`'s waiting message to its core, if the core takes one now.
     pub(crate) fn offer(&mut self, src: u32) {
         let now = self.now;
@@ -3635,14 +3649,31 @@ impl Sim {
         if !ready {
             return;
         }
-        // What the node kept across a reboot goes before what is new.
-        if self.offer_kept(src) {
-            return;
-        }
-        let Some(o) = self.offers[src as usize].take() else {
-            self.mailbox_offer(src);
+        let mut payload = [0u8; MAX_PAYLOAD];
+        let mut app = self.apps[src as usize];
+        let mut parts = Parts {
+            sim: self,
+            node: src,
+            took: false,
+        };
+        let out = app.take(&mut parts, &mut payload);
+        self.apps[src as usize] = app;
+        let Some(o) = out else {
             return;
         };
+        let cmd = AppCommand::Send {
+            dst_pos: o.dst_pos,
+            dst_id: o.dst_id,
+            payload: &payload[..o.len],
+            tag: o.tag,
+        };
+        self.deliver(src, Event::App(cmd));
+    }
+
+    /// `src`'s waiting text of the traffic model, taken by its core now.
+    fn text_taken(&mut self, src: u32, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
+        let now = self.now;
+        let o = self.offers[src as usize].take()?;
         self.offered.insert(o.tag, o);
         self.origins[o.tag as usize].taken_at = Some(now);
         let wait = now.since(self.origins[o.tag as usize].t);
@@ -3651,20 +3682,19 @@ impl Sim {
             app.waited += 1;
             app.longest_wait_us = app.longest_wait_us.max(wait.as_micros());
         }
-        let mut payload = [0u8; MAX_FRAME];
+        let len = o.len as usize;
+        payload[..len].fill(0);
         payload[..4].copy_from_slice(&o.tag.to_le_bytes());
-        let payload = &payload[..o.len as usize];
         // The ID the core gives it (docs/core-interface.md, "Wire-format
         // choices made here"), to follow its traces and drops.
-        let id = MsgId::of(o.dst_pos, o.dst_id, payload);
+        let id = MsgId::of(o.dst_pos, o.dst_id, &payload[..len]);
         self.metrics.app.id_pairs += self.msg_tags.insert(id, o.tag);
-        let cmd = AppCommand::Send {
+        Some(Outgoing {
             dst_pos: o.dst_pos,
             dst_id: o.dst_id,
-            payload,
+            len,
             tag: TRAFFIC.tag(),
-        };
-        self.deliver(src, Event::App(cmd));
+        })
     }
 
     /// The mailbox key of node `node`'s home in a run of `seed`: drawn
@@ -3716,26 +3746,6 @@ impl Sim {
             // A ring in RAM writes at once, so its queue is never full.
             Kept::Busy => unreachable!("a ring in RAM is never busy"),
         }
-    }
-
-    /// The mailbox's next reply, handed to the core while its application
-    /// has no message of its own: the one place the send slot is shared,
-    /// as in the firmware.
-    fn mailbox_offer(&mut self, src: u32) {
-        let mut out = [0u8; bark_proto::wire::MAX_PAYLOAD];
-        let Some(o) = self.mailboxes[src as usize]
-            .as_mut()
-            .and_then(|h| h.mailbox.next(&mut out))
-        else {
-            return;
-        };
-        let cmd = AppCommand::Send {
-            dst_pos: o.address.position,
-            dst_id: o.address.node,
-            payload: &out[..o.len],
-            tag: Sender::Mailbox.tag(),
-        };
-        self.deliver(src, Event::App(cmd));
     }
 
     /// Hand `payload` from `src`'s application to `dst`, if its core takes
@@ -4249,6 +4259,78 @@ impl MsgTags {
         *texts += 1;
         *texts - 1
     }
+}
+
+/// The simulator's parts of a node's application (`bark_node::app`): a
+/// ring in RAM, the traffic model's texts, and the run's counters.
+struct Parts<'a> {
+    sim: &'a mut Sim,
+    node: u32,
+    /// The mailbox took the payload placed: it is not counted as a text.
+    took: bool,
+}
+
+impl bark_node::app::Parts for Parts<'_> {
+    type Slot = [u8; SLOT_LEN];
+
+    fn kept(&mut self, slot: Self::Slot, out: &mut [u8; SLOT_LEN]) -> bool {
+        *out = slot;
+        true
+    }
+
+    fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
+        self.sim.text_taken(self.node, payload)
+    }
+
+    fn reply(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
+        let h = self.sim.mailboxes[self.node as usize].as_mut()?;
+        let o = h.mailbox.next(payload)?;
+        Some(Outgoing {
+            dst_pos: o.address.position,
+            dst_id: o.address.node,
+            len: o.len,
+            tag: Sender::Mailbox.tag(),
+        })
+    }
+
+    fn kept_offered(&mut self, _: MsgId) {
+        self.sim.kept_offered();
+    }
+
+    fn kept_given_back(&mut self, msg_id: MsgId, why: Why, ours: bool, again: bool) {
+        self.sim
+            .kept_given_back(self.node, msg_id, why, ours && again);
+    }
+
+    /// Busy or with no neighbour it goes again; for no way it is dropped,
+    /// as one lost on its way is (spec "Mailbox").
+    fn reply_given_back(&mut self, msg_id: MsgId, _: Why, again: bool) {
+        if !again {
+            self.sim.metrics.app.replies_no_way += 1;
+        } else if let Some(h) = self.sim.mailboxes[self.node as usize].as_mut() {
+            h.mailbox.given_back(msg_id);
+        }
+    }
+
+    fn person_given_back(&mut self, _: u8, msg_id: MsgId, retry_at: Instant, why: Why) {
+        self.sim.text_given_back(self.node, msg_id, retry_at, why);
+    }
+
+    fn arrive(&mut self, msg_id: MsgId, payload: &[u8]) -> Placed {
+        self.took = self.sim.mailbox_takes(self.node, msg_id, payload);
+        Placed::Taken
+    }
+
+    // A ring in RAM writes at once.
+    fn idle(&mut self) -> bool {
+        true
+    }
+
+    fn holds(&mut self, _: u32) -> bool {
+        true
+    }
+
+    fn not_written(&mut self, _: MsgId) {}
 }
 
 #[cfg(test)]

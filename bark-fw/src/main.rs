@@ -949,9 +949,10 @@ async fn node_radio(n: NodeRadio) {
             // future, not one in each of the two futures.
             let mut kept = node::Kept {
                 carry: carry::Carry::new(),
+                app: bark_node::app::App::new(),
                 discharge,
             };
-            kept.carry.put_back(n.core, ago).await;
+            kept.carry.put_back(n.core, ago, &mut kept.app).await;
             ble::MAY_START.signal(());
             node::run(
                 n.core, boot.deaf, radio, n.battery, &mut kept, &n.config, &clock,

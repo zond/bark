@@ -14,13 +14,11 @@ use crate::rng::{stream_seed, Purpose, Stream};
 use crate::sim::{secs, Ev, Sim};
 use bark_node::carry::{decode, encode, HELD_MAX, SLOT_LEN};
 use bark_node::install::{self as policy, Links, Moment};
-use bark_node::sender::Sender;
 use bark_node::tables::{self, Check, Header};
 use bark_proto::node::NodeFacts;
 use bark_proto::update::Image;
 use bark_proto::{
-    AppCommand, BatteryLevels, Config, Core, Duration, Event, HeldAt, Instant, MsgId, Relay,
-    UpdateStore,
+    BatteryLevels, Config, Core, Duration, Event, HeldAt, Instant, MsgId, Relay, UpdateStore,
 };
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
@@ -95,11 +93,9 @@ pub(crate) struct InstallModel {
     image: Vec<Option<Image>>,
     /// A check of the moment is queued.
     due: Vec<bool>,
-    /// The messages kept across the reboot not yet put back or offered
-    /// again, in the slots the firmware writes.
+    /// The messages kept across the reboot, until the node is back, in
+    /// the slots the firmware writes.
     carry: Vec<VecDeque<[u8; SLOT_LEN]>>,
-    /// The slot offered last, until its message is given back.
-    offered: Vec<Option<[u8; SLOT_LEN]>>,
     /// The tables kept across the reboot, as the firmware writes them.
     tables: Vec<Vec<u8>>,
     /// Per node, its row in `rows` while it installs.
@@ -121,7 +117,6 @@ impl InstallModel {
             image: vec![None; n],
             due: vec![false; n],
             carry: vec![VecDeque::new(); n],
-            offered: vec![None; n],
             tables: vec![Vec::new(); n],
             row: vec![None; n],
             refused_before: vec![0; n],
@@ -136,12 +131,11 @@ impl InstallModel {
         self.phase[node as usize] == Phase::Swapping
     }
 
-    /// The messages kept across reboots and not yet offered again.
+    /// The messages kept across reboots by nodes not yet back.
     pub(crate) fn waiting(&self) -> impl Iterator<Item = MsgId> + '_ {
         self.carry
             .iter()
             .flatten()
-            .chain(self.offered.iter().flatten())
             .filter_map(|s| decode(s).map(|m| m.msg_id()))
     }
 }
@@ -346,6 +340,8 @@ impl Sim {
             }
         }
         m.carry[i].extend(slots);
+        // Its own message kept before and not yet taken is kept again.
+        m.carry[i].extend(self.apps[i].reboot());
         m.phase[i] = Phase::Swapping;
         self.power_off(node, "rebooting into the staged image");
         self.push(self.now + Duration::from_micros(SWAP_US), Ev::Swapped(node));
@@ -388,17 +384,15 @@ impl Sim {
         // Unknown, the time away is taken as the delivery TTL: a queued
         // message is then stale, never fresher than it is.
         let ago = ago.unwrap_or(r.config().numbers.delivery_ttl);
-        let mut own = VecDeque::new();
         let mut lost = Vec::new();
         for s in core::mem::take(&mut m.carry[i]) {
             let h = decode(&s).expect("a slot kept is whole");
             if h.at == HeldAt::Own {
-                own.push_back(s);
+                self.apps[i].keep(s);
             } else if !r.put_back(&h, ago, local) {
                 lost.push(h.msg_id());
             }
         }
-        m.carry[i] = own;
         for id in lost {
             self.message_dropped(node, id, bark_proto::DropReason::SendQueueFull);
         }
@@ -414,28 +408,11 @@ impl Sim {
         self.offer(node);
     }
 
-    /// Offer `node`'s core its application's own message kept across the
-    /// reboot, ahead of what is new: whether it was.
-    pub(crate) fn offer_kept(&mut self, node: u32) -> bool {
-        let i = node as usize;
-        let Some(m) = self.install.as_mut() else {
-            return false;
-        };
-        let Some(s) = m.carry[i].pop_front() else {
-            return false;
-        };
-        // The one offered before and not given back was taken.
-        m.offered[i] = Some(s);
-        m.offered_again[0] += 1;
-        let h = decode(&s).expect("a slot kept is whole");
-        let cmd = AppCommand::Send {
-            dst_pos: h.dst_pos,
-            dst_id: h.dst_id,
-            payload: h.payload,
-            tag: Sender::Carried.tag(),
-        };
-        self.deliver(node, Event::App(cmd));
-        true
+    /// A node's own kept message is offered again.
+    pub(crate) fn kept_offered(&mut self) {
+        if let Some(m) = self.install.as_mut() {
+            m.offered_again[0] += 1;
+        }
     }
 
     /// Every node's reboot into its image, in the order they were staged.
@@ -443,36 +420,24 @@ impl Sim {
         self.install.as_ref().map_or(&[], |m| &m.rows)
     }
 
-    /// Whether `node` has kept messages to offer.
-    pub(crate) fn has_kept(&self, node: u32) -> bool {
-        self.install
-            .as_ref()
-            .is_some_and(|m| !m.carry[node as usize].is_empty())
-    }
-
-    /// The core gave back `msg_id`, a kept message, for `why`: the one
-    /// offered last, busy or with no neighbour, is offered again first;
-    /// for no way, or one offered before it, it ends, as a text of the
-    /// traffic model or a mailbox's reply does (`sim.rs`).
-    pub(crate) fn kept_given_back(&mut self, node: u32, msg_id: MsgId, why: bark_proto::Why) {
-        let i = node as usize;
-        let Some(m) = self.install.as_mut() else {
-            return;
-        };
-        let ours = m.offered[i]
-            .and_then(|s| decode(&s).map(|h| h.msg_id()))
-            .is_some_and(|id| id == msg_id);
-        if ours && why != bark_proto::Why::NoWay {
-            let s = m.offered[i].take().expect("offered");
-            m.carry[i].push_front(s);
-            m.offered_again[1] += 1;
+    /// The core gave back `msg_id`, a kept message, for `why`. If
+    /// `again`, it is the one offered last and is offered again first.
+    /// Else, given back for no way, or one offered before the last, it
+    /// ends, as a text of the traffic model or a mailbox's reply does
+    /// (`sim.rs`).
+    pub(crate) fn kept_given_back(
+        &mut self,
+        node: u32,
+        msg_id: MsgId,
+        why: bark_proto::Why,
+        again: bool,
+    ) {
+        if again {
+            if let Some(m) = self.install.as_mut() {
+                m.offered_again[1] += 1;
+            }
             return;
         }
-        if ours {
-            m.offered[i] = None;
-        }
-        // For no way, or one offered before the last, whose slot the node
-        // no longer has to offer again: it ends here.
         match self.msg_tag(msg_id) {
             Some(_) => self.mark_ended(msg_id, crate::sim::Fate::GivenBack { node, why }),
             None if why == bark_proto::Why::NoWay => self.metrics.app.replies_no_way += 1,

@@ -104,3 +104,18 @@ with; and what each phone was given back (`bark-fw/logic` `given_back`),
 which is the phone link's. The simulator's traffic is its node's first
 record's, its mailbox's replies and kept messages are `Sender::Mailbox` and
 `Sender::Carried`. The node image is 120 B smaller.
+
+**Step 2, 2026-12-03.** `bark_node::app::App` is the application's step: the
+send slot's order (the node's own kept message, a person's, the mailbox's
+reply), where a give-back goes, and the inbox's oldest message placed in the
+mailbox and confirmed once written. A board and the simulator each give it
+their `Parts`. `Outgoing` is the node crate's, and the driver uses it. The
+mailbox stays where it is: the firmware's is shared with its phone link's
+tasks. The node image is 0.6 KiB smaller.
+
+One fault found and mended with it, in the firmware alone: a node that
+rebooted into an image a second time while its own message, kept at the
+first reboot, still waited to be offered. If its core held anything, the
+region was erased and that message lost; if not, the region was left, and the
+boot put every message of the first reboot back a second time. The node's
+own untaken message is now kept again, as the simulator did.

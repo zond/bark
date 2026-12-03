@@ -18,10 +18,13 @@ use core::mem::MaybeUninit;
 use bark_driver::{App, Driver, Outgoing, Ready, Request};
 use bark_fw_logic::given_back::{why_text, Given};
 use bark_link::Status;
+use bark_node::app::{Parts, Placed};
 use bark_node::install::{Install, Seen};
-use bark_node::sender::{goes_again, Sender};
+use bark_node::sender::Sender;
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{AppEvent, BatteryLevels, Config, Core, Event, Instant, Position, Stored, Why};
+use bark_proto::{
+    AppEvent, BatteryLevels, Config, Core, Event, Instant, MsgId, Position, Stored, Why,
+};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer};
@@ -107,30 +110,150 @@ pub struct LinkApp<'a> {
     serving: bool,
     /// The power last told the driver.
     power: Option<bool>,
-    /// The core's inbox's oldest message while the node places it
-    /// ([`LinkApp::place`]).
-    placing: Option<Placing>,
     kept: &'a mut Kept,
 }
 
-/// What the node's loop keeps on the external flash beside the core: what
-/// it held across the reboot into a gathered image (`carry.rs`) and the
+/// What the node's loop keeps beside the core: what it held across the
+/// reboot into a gathered image (`carry.rs`), the application's step,
+/// which offers its own kept message again (`bark_node::app`), and the
 /// battery's discharge log (`discharge.rs`).
 pub struct Kept {
     pub carry: crate::carry::Carry,
+    pub app: bark_node::app::App<usize>,
     pub discharge: crate::discharge::Log,
 }
 
-/// The core's inbox's oldest message, into the ring, every node's (spec
-/// "Mailbox"; "Phone link", Receiving), a paired phone's and a guest's
-/// alike, and confirmed to the core once its slot is written, so that one
-/// taken is not lost to a reboot meanwhile.
-#[derive(Clone, Copy)]
-struct Placing {
-    id: bark_proto::MsgId,
-    /// The item it was kept as: confirmed to the core only once the ring
-    /// holds it written, and placed again if its write failed.
-    kept: Option<u32>,
+/// The board's parts of the application's step: the kept slots on the
+/// external flash, the phones' messages, and the mailbox's ring, which
+/// takes every node's messages (spec "Mailbox"; "Phone link", Receiving),
+/// a paired phone's and a guest's alike.
+struct Board {
+    now: Instant,
+}
+
+impl Parts for Board {
+    type Slot = usize;
+
+    fn kept(&mut self, slot: usize, out: &mut [u8; bark_node::carry::SLOT_LEN]) -> bool {
+        crate::carry::read(slot, out)
+    }
+
+    /// The phone's message, if it wrote one (`ble.rs`, Send).
+    fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
+        crate::ble::take_send(|dst_pos, dst_id, p, tag| {
+            payload[..p.len()].copy_from_slice(p);
+            let id = bark_proto::MsgId::of(dst_pos, dst_id, p);
+            log::info!(
+                "ble: send id={:08x} len={} taken tag={}",
+                id.wire().0,
+                p.len(),
+                tag
+            );
+            Outgoing {
+                dst_pos,
+                dst_id,
+                len: p.len(),
+                tag,
+            }
+        })
+    }
+
+    fn reply(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
+        if !crate::store::phones_kept() {
+            return None;
+        }
+        let out = crate::mailbox::with(|m| m.next(payload)).flatten()?;
+        if out.number == 0 {
+            log::info!(
+                "mailbox: reply id={:08x} len={} summary, taken",
+                out.msg_id.wire().0,
+                out.len
+            );
+        } else {
+            log::info!(
+                "mailbox: reply id={:08x} len={} item {} taken",
+                out.msg_id.wire().0,
+                out.len,
+                out.number
+            );
+        }
+        Some(Outgoing {
+            dst_pos: out.address.position,
+            dst_id: out.address.node,
+            len: out.len,
+            tag: Sender::Mailbox.tag(),
+        })
+    }
+
+    fn kept_offered(&mut self, msg_id: MsgId) {
+        log::info!("carry: id={:08x} offered again", msg_id.wire().0);
+    }
+
+    fn kept_given_back(&mut self, msg_id: MsgId, why: Why, ours: bool, _again: bool) {
+        log::info!(
+            "carry: id={:08x} given back why={} ours={}",
+            msg_id.wire().0,
+            why_text(why),
+            ours
+        );
+    }
+
+    fn reply_given_back(&mut self, msg_id: MsgId, why: Why, again: bool) {
+        log::info!(
+            "mailbox: reply id={:08x} given back why={} again={}",
+            msg_id.wire().0,
+            why_text(why),
+            again
+        );
+        if again {
+            crate::mailbox::with(|m| m.given_back(msg_id));
+        }
+    }
+
+    fn person_given_back(&mut self, tag: u8, msg_id: MsgId, retry_at: Instant, why: Why) {
+        log::warn!(
+            "given back id={:08x} tag={} why={} retry_in_ms={}",
+            msg_id.wire().0,
+            tag,
+            why_text(why),
+            retry_at.since(self.now).as_micros() / 1000
+        );
+        crate::ble::given_back(
+            tag,
+            Given {
+                msg_id: msg_id.wire(),
+                retry_at,
+                why,
+            },
+        );
+    }
+
+    fn arrive(&mut self, msg_id: MsgId, payload: &[u8]) -> Placed {
+        use bark_app_layer::mailbox::Arrival;
+        let placed = match crate::mailbox::arrive(msg_id.wire(), payload) {
+            Some(Arrival::Busy) => return Placed::Busy,
+            Some(Arrival::Kept(n)) => Placed::Kept(n),
+            _ => Placed::Taken,
+        };
+        log::info!(
+            "ring: id={:08x} tag={:02x?} kept",
+            msg_id.wire().0,
+            bark_app_layer::seal::recipient_of(payload)
+        );
+        placed
+    }
+
+    fn idle(&mut self) -> bool {
+        crate::mailbox::idle()
+    }
+
+    fn holds(&mut self, item: u32) -> bool {
+        crate::mailbox::holds(item)
+    }
+
+    fn not_written(&mut self, msg_id: MsgId) {
+        log::warn!("ring: id={:08x} not written; placed again", msg_id.wire().0);
+    }
 }
 
 impl App for LinkApp<'_> {
@@ -211,7 +334,7 @@ impl App for LinkApp<'_> {
         }
         // What is placed for good, confirmed to the core.
         if let Some(id) = self.placed() {
-            self.placing = None;
+            self.kept.app.confirmed();
             return Some(Request::Confirm(id));
         }
         // The rest is the application's own (`serve_own`).
@@ -236,41 +359,11 @@ impl App for LinkApp<'_> {
         })
     }
 
-    /// The one place the core's application send slot is shared: the
-    /// application's own message kept across a reboot first (`carry.rs`),
-    /// then the phone's message, then the mailbox's reply (spec "Mailbox").
     fn take(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
-        // What the network took before a reboot goes before what is new.
-        if let Some(out) = self.kept.carry.take(payload) {
-            return Some(out);
-        }
-        self.phone_message(payload).or_else(|| {
-            if !crate::store::phones_kept() {
-                return None;
-            }
-            let out = crate::mailbox::with(|m| m.next(payload)).flatten()?;
-            if out.number == 0 {
-                log::info!(
-                    "mailbox: reply id={:08x} len={} summary, taken",
-                    out.msg_id.wire().0,
-                    out.len
-                );
-            } else {
-                log::info!(
-                    "mailbox: reply id={:08x} len={} item {} taken",
-                    out.msg_id.wire().0,
-                    out.len,
-                    out.number
-                );
-            }
-            Some(Outgoing {
-                dst_pos: out.address.position,
-                dst_id: out.address.node,
-                len: out.len,
-                tag: Sender::Mailbox.tag(),
-            })
-        })
+        let now = bark_driver::Clock::now(&self.clock);
+        self.kept.app.take(&mut Board { now }, payload)
     }
+
     fn message(&mut self, event: &AppEvent) {
         let now = bark_driver::Clock::now(&self.clock);
         match event {
@@ -280,7 +373,10 @@ impl App for LinkApp<'_> {
                 retry_at,
                 why,
                 tag,
-            } => self.given_back(*msg_id, *retry_at, *why, *tag, now),
+            } => self
+                .kept
+                .app
+                .given_back(&mut Board { now }, *msg_id, *retry_at, *why, *tag),
             AppEvent::Boot { relays, ends } => {
                 let left = ends.map(|t| t.since(now).as_micros() / 1_000_000);
                 log::info!("boot relays={} first_rotation_left_s={:?}", relays, left);
@@ -375,117 +471,16 @@ impl LinkApp<'_> {
     }
 
     /// The message placed, once the ring has it written, to confirm to
-    /// the core. One whose write the flash did not take is not: it is
-    /// placed again, the core holding it meanwhile (`docs/core-interface.md`,
-    /// the inbox).
-    fn placed(&mut self) -> Option<bark_proto::MsgId> {
-        let p = self.placing?;
-        if !crate::mailbox::idle() {
-            return None;
-        }
-        if p.kept.is_some_and(|n| !crate::mailbox::holds(n)) {
-            log::warn!("ring: id={:08x} not written; placed again", p.id.wire().0);
-            self.placing = None;
-            return None;
-        }
-        Some(p.id)
+    /// the core.
+    fn placed(&mut self) -> Option<MsgId> {
+        let now = bark_driver::Clock::now(&self.clock);
+        self.kept.app.placed(&mut Board { now })
     }
 
-    /// Place the core's inbox's oldest message as it arrives ([`Placing`]),
-    /// once.
-    fn place(&mut self, oldest: Option<(bark_proto::MsgId, &[u8])>) {
-        if self.placing.is_some() {
-            return;
-        }
-        let Some((id, payload)) = oldest else {
-            return;
-        };
-        let kept = match crate::mailbox::arrive(id.wire(), payload) {
-            // The ring takes it once its queue has room again.
-            Some(bark_app_layer::mailbox::Arrival::Busy) => return,
-            Some(bark_app_layer::mailbox::Arrival::Kept(n)) => Some(n),
-            _ => None,
-        };
-        log::info!(
-            "ring: id={:08x} tag={:02x?} kept",
-            id.wire().0,
-            bark_app_layer::seal::recipient_of(payload)
-        );
-        self.placing = Some(Placing { id, kept });
-    }
-
-    /// The phone's message, if it wrote one (`ble.rs`, Send).
-    fn phone_message(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
-        crate::ble::take_send(|dst_pos, dst_id, p, tag| {
-            payload[..p.len()].copy_from_slice(p);
-            let id = bark_proto::MsgId::of(dst_pos, dst_id, p);
-            log::info!(
-                "ble: send id={:08x} len={} taken tag={}",
-                id.wire().0,
-                p.len(),
-                tag
-            );
-            Outgoing {
-                dst_pos,
-                dst_id,
-                len: p.len(),
-                tag,
-            }
-        })
-    }
-
-    /// The core gave back a message sent with `tag`, to its sender
-    /// (`bark_fw_logic::given_back`).
-    fn given_back(
-        &mut self,
-        msg_id: bark_proto::MsgId,
-        retry_at: Instant,
-        why: Why,
-        tag: u8,
-        now: Instant,
-    ) {
-        let again = goes_again(why);
-        match Sender::of(tag) {
-            Sender::Carried => {
-                let ours = self.kept.carry.given_back(msg_id, again);
-                log::info!(
-                    "carry: id={:08x} given back why={} ours={}",
-                    msg_id.wire().0,
-                    why_text(why),
-                    ours
-                );
-            }
-            Sender::Mailbox => {
-                log::info!(
-                    "mailbox: reply id={:08x} given back why={} again={}",
-                    msg_id.wire().0,
-                    why_text(why),
-                    again
-                );
-                if again {
-                    crate::mailbox::with(|m| m.given_back(msg_id));
-                }
-            }
-            // A bench build's command, which its own App reads first.
-            Sender::Bench => {}
-            Sender::Record(_) | Sender::Guest(_) => {
-                log::warn!(
-                    "given back id={:08x} tag={} why={} retry_in_ms={}",
-                    msg_id.wire().0,
-                    tag,
-                    why_text(why),
-                    retry_at.since(now).as_micros() / 1000
-                );
-                crate::ble::given_back(
-                    tag,
-                    Given {
-                        msg_id: msg_id.wire(),
-                        retry_at,
-                        why,
-                    },
-                );
-            }
-        }
+    /// Place the core's inbox's oldest message as it arrives.
+    fn place(&mut self, oldest: Option<(MsgId, &[u8])>) {
+        let now = bark_driver::Clock::now(&self.clock);
+        self.kept.app.place(&mut Board { now }, oldest);
     }
 }
 
@@ -762,7 +757,6 @@ pub async fn run<'a>(
         battery_mv: 0,
         serving: false,
         power: None,
-        placing: None,
         kept,
     };
     #[cfg(feature = "bench")]
@@ -781,11 +775,12 @@ pub async fn run<'a>(
         let now = bark_driver::Clock::now(&clock);
         place_inbox_head(&mut driver);
         if let Some(version) = publish(&mut driver, &mut install, now) {
-            reboot_into(driver.core().core, version).await;
+            let own = driver.app_mut().kept.app.reboot();
+            reboot_into(driver.core().core, own, version).await;
         }
         let sleepy = driver.core().core.sleepy();
         let kept = &mut *driver.app_mut().kept;
-        kept.carry.tidy().await;
+        kept.carry.tidy(&kept.app).await;
         kept.discharge.note(sleepy).await;
         report.log_if_due(&driver, now);
         #[cfg(feature = "bench")]
@@ -888,8 +883,10 @@ fn serve_reads(core: &Role, now: Instant) {
 }
 
 /// At the quiet moment the node keeps what the core still holds and its
-/// tables, ends the phones' links first, and reboots into `version`.
-async fn reboot_into(core: &Role, version: u32) -> ! {
+/// tables, ends the phones' links first, and reboots into `version`. Its
+/// own message kept at the reboot before, in the slot `own` if the core
+/// has not taken it since, is kept again.
+async fn reboot_into(core: &Role, own: Option<usize>, version: u32) -> ! {
     log::info!(
         "update: rebooting into version {} at a quiet moment",
         version
@@ -898,8 +895,12 @@ async fn reboot_into(core: &Role, version: u32) -> ! {
     // from.
     let taken = embassy_time::Instant::now();
     let now = crate::clock::core(taken);
-    if core.held(now).next().is_some() {
-        crate::carry::keep(core.held(now)).await;
+    let mut slot = [0; bark_node::carry::SLOT_LEN];
+    let own = own
+        .filter(|&s| crate::carry::read(s, &mut slot))
+        .map(|_| &slot);
+    if own.is_some() || core.held(now).next().is_some() {
+        crate::carry::keep(own, core.held(now)).await;
     }
     crate::ble::close_all().await;
     // Last, so that the time it took is known after the reset.

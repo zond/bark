@@ -223,20 +223,7 @@ pub trait Clock {
     fn hold(&self, t: Instant);
 }
 
-/// A message the application wants to send.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Outgoing {
-    /// The destination's position (spec "Addresses").
-    pub dst_pos: Position,
-    /// The destination node.
-    pub dst_id: NodeId,
-    /// Payload bytes copied into the buffer given to [`App::take`].
-    pub len: usize,
-    /// Which of the application's senders it is from, opaque to the core,
-    /// which hands it back in [`AppEvent::GivenBack`]
-    /// (`docs/core-interface.md`, "Application").
-    pub tag: u8,
-}
+pub use bark_node::app::Outgoing;
 
 /// What the application asks of the node besides a message to send
 /// (`docs/core-interface.md`, "Application").
