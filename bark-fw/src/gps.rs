@@ -35,11 +35,7 @@ use embassy_sync::signal::Signal;
 
 /// Raw GSA and GSV sentences kept for the bench's line on a fix without
 /// C/N0: none in the node image, whose stack wants the 736 bytes.
-const SENTENCES_KEPT: usize = if cfg!(feature = "console") {
-    bark_driver::gnss::RAW
-} else {
-    0
-};
+const SENTENCES_KEPT: usize = 0;
 
 /// The receiver's rate (module documentation).
 const BAUD: uarte::Baudrate = uarte::Baudrate::Baud9600;

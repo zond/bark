@@ -76,9 +76,10 @@ bark-fw/      T-Echo firmware: embassy-nrf and a vendored lora-phy around
               (TrouBLE over Nordic's controller).
               Its own Cargo workspace, cross-compiled. In it,
               `board/` is the board's pins and its external flash on
-              them, which the loader uses too; `parts/` the parts a
-              task drives, the radio first, for the node and the
-              console.
+              them, which the loader uses too; `parts/` what the
+              node and the console both run, the radio first;
+              `console/` the measurement console, a program of its
+              own.
 bark-loader/  the loader the board's bootloader starts: swaps in a staged
               firmware image and swaps it back if it does not confirm
               itself. Its own Cargo workspace, cross-compiled.

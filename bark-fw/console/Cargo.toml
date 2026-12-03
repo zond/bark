@@ -1,0 +1,40 @@
+[package]
+name = "bark-console"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+repository = "https://github.com/zond/bark"
+description = "The bring-up measurement console for the LILYGO T-Echo, in place of the node."
+publish = false
+
+[dependencies]
+bark-proto = { path = "../../bark-proto" }
+bark-driver = { path = "../../bark-driver" }
+# The flash layout and the staging of an image.
+bark-image = { path = "../../bark-image" }
+bark-board = { path = "../board" }
+# What the console and the node both run.
+bark-parts = { path = "../parts" }
+# The battery's levels and the drain the node learned, which it prints.
+bark-node = { path = "../../bark-node" }
+# The command line and what the node's stored pages hold.
+bark-fw-logic = { path = "../logic" }
+# The picture shown at boot.
+bark-screen = { path = "../../bark-screen" }
+static_cell = "=2.1.1"
+# The features the node's manifest explains (`../Cargo.toml`).
+embassy-nrf = { version = "=0.11.0", features = ["nrf52840", "time-driver-rtc1", "gpiote", "reset-pin-as-gpio", "unstable-pac"] }
+embassy-executor = { version = "=0.10.0", features = ["platform-cortex-m", "executor-thread"] }
+embassy-time = "=0.5.1"
+embassy-usb = "=0.6.0"
+embassy-futures = "=0.1.2"
+embassy-sync = "=0.8.0"
+log = { version = "=0.4.34", features = ["max_level_info", "release_max_level_info"] }
+cortex-m = "=0.7.9"
+cortex-m-rt = { version = "=0.7.7", features = ["set-vtor"] }
+panic-persist = { version = "=0.3.0", features = ["utf8"] }
+embedded-storage = "=0.3.2"
+embassy-embedded-hal = "=0.6.0"
+# The critical section alone, the one the node runs under: it masks every
+# interrupt but the three the MPSL's radio timing needs.
+nrf-mpsl = { version = "=0.4.0", features = ["nrf52840", "critical-section-impl"] }

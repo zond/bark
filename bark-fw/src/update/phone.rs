@@ -76,7 +76,8 @@ impl Phone {
     /// header in the record: that one is running, and nothing is held.
     pub fn new(internal: &'static SharedFlash, flash: &'static super::Flash) -> Phone {
         let committed = match swap_requested(flash) {
-            Ok(true) => super::recorded(flash).filter(|h| h.version > super::BARK_IMAGE_VERSION),
+            Ok(true) => bark_parts::update::recorded(flash)
+                .filter(|h| h.version > super::BARK_IMAGE_VERSION),
             _ => None,
         };
         let phone = Phone {

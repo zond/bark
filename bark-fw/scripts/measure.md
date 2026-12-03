@@ -2,7 +2,7 @@
 
 Written 2026-10-14, step 5 2026-10-20, before any board has run this
 firmware. Command
-syntax and output fields are in `src/console.rs` and `README.md`.
+syntax and output fields are in `console/src/console.rs` and `README.md`.
 A quoted name after "spec" is a heading of `docs/protocol.md`.
 
 The table at the end has one row per field of `RadioParams` in
@@ -12,7 +12,7 @@ values into a scenario's `[radio]` table (see the end).
 ## Setup
 
 - Two boards, A and B, flashed with the same console UF2 (built with
-  `cargo build --release --features console`), both on USB to one
+  `cargo build --release -p bark-console`), both on USB to one
   laptop (or B on a battery with its own laptop for range tests).
 - Log each session to a file: `picocom --logfile A-<date>.log /dev/ttyACM0`.
   Lines starting with `>` are the commands typed; every result is one

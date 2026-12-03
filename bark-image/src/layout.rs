@@ -226,7 +226,7 @@ pub const PANIC_DUMP: Region = Region {
 };
 
 /// Where the firmware's fault handler leaves its record for the next boot,
-/// beside the panic message and kept the same way (`bark-fw/src/fault.rs`).
+/// beside the panic message and kept the same way (`bark-fw/parts/src/fault.rs`).
 pub const FAULT: Region = Region {
     start: PANIC_DUMP.end(),
     len: FAULT_LEN,

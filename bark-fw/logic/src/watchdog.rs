@@ -1,5 +1,5 @@
 //! The watchdog's timeout and its feeding (`bark-fw/README.md`, "Hangs and
-//! faults"; `src/update.rs`, `watchdog`).
+//! faults"; `parts/src/update.rs`, `watchdog`).
 
 /// The watchdog's clock, the 32.768 kHz low-frequency clock (nRF52840
 /// Product Specification, WDT).

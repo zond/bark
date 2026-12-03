@@ -246,6 +246,19 @@ pub struct Hardware<T> {
 /// `T` and the clock `K`.
 pub type Radio<T, K> = Sx1262<Hardware<T>, K>;
 
+/// The radio's start, logged: `us` from power to listening.
+pub fn log_up<T: Thermometer, K: bark_driver::Clock>(radio: &Radio<T, K>, us: u32) {
+    log::info!(
+        "radio up in {} us, tcxo {} us after {} probes, restart {} us after {}, lbt reading {:?}",
+        us,
+        radio.cold().delay.as_micros(),
+        radio.cold().probes,
+        radio.restart_delay().as_micros(),
+        radio.restart().probes,
+        radio.lbt_read()
+    );
+}
+
 /// What the radio fails with.
 pub type Error = sx1262::Error<RadioError>;
 

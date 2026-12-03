@@ -2,7 +2,8 @@
 //! (`bark_image::discharge`, roadmap D178, D269): a bench build's node
 //! samples its cell an hour apart on battery and at each boot and change
 //! of power or mode, and says at boot what the log holds; the console
-//! prints it (`discharge`) and erases it (`discharge erase`).
+//! (`bark-console`) prints it (`discharge`) and erases it
+//! (`discharge erase`).
 //!
 //! A discharge bench build ([`BENCH`], roadmap D190) empties the cell in
 //! about a day to learn the curve's shape: it relays at any battery level
@@ -20,7 +21,7 @@ pub const BENCH: bool = match option_env!("BARK_DISCHARGE_BENCH") {
             "BARK_DISCHARGE_BENCH is 1 or unset"
         );
         assert!(
-            crate::BENCH_ONLY,
+            bark_parts::update::BENCH_ONLY,
             "BARK_DISCHARGE_BENCH needs BARK_BENCH_ONLY=1"
         );
         assert!(
@@ -34,41 +35,6 @@ pub const BENCH: bool = match option_env!("BARK_DISCHARGE_BENCH") {
         true
     }
 };
-// Checked in every build, the console's too, where nothing reads it.
-const _: bool = BENCH;
-
-/// The log's slots as both sides read them.
-#[cfg(any(feature = "bench", feature = "console"))]
-mod slots {
-    use bark_image::discharge::LEN;
-    use bark_image::ext_flash::PROGRAM_PAGE;
-    use bark_image::layout::external::DISCHARGE;
-    use embedded_storage::nor_flash::ReadNorFlash;
-
-    use bark_parts::ext_flash;
-
-    /// Slots in the region.
-    pub const SLOTS: u32 = DISCHARGE.len / LEN as u32;
-
-    /// The region's slots as the log reads them, a program page at a time,
-    /// so that a pass over the region wakes the chip once a page, not once a
-    /// record. A page that cannot be read reads as erased.
-    pub fn reader() -> impl FnMut(u32, &mut [u8; LEN]) {
-        let mut page = [0u8; PROGRAM_PAGE as usize];
-        let mut held: Option<u32> = None;
-        move |offset, out| {
-            let start = offset - offset % PROGRAM_PAGE;
-            if held != Some(start) {
-                if ext_flash::with(|c| c.read(DISCHARGE.start + start, &mut page)) != Some(Ok(())) {
-                    page.fill(0xff);
-                }
-                held = Some(start);
-            }
-            let at = (offset - start) as usize;
-            out.copy_from_slice(&page[at..at + LEN]);
-        }
-    }
-}
 
 #[cfg(feature = "bench")]
 pub use node::Log;
@@ -79,8 +45,8 @@ mod node {
     use bark_image::discharge::{Now, Ring, Sampler, Summary};
     use bark_image::layout::external::DISCHARGE;
 
-    use super::slots::{reader, SLOTS};
     use crate::ext_flash;
+    use bark_parts::discharge::{reader, SLOTS};
 
     /// The log as the bench's application keeps it (`bench::App`).
     pub struct Log {
@@ -165,67 +131,6 @@ mod node {
             {
                 log::warn!("discharge: sample not written: {:?}", e);
             }
-        }
-    }
-}
-
-#[cfg(feature = "console")]
-pub use console::{erase, print};
-
-/// The console's side: the log printed and erased.
-#[cfg(feature = "console")]
-mod console {
-    use bark_image::discharge::{Oldest, BENCH_EVERY_S, EVERY_S};
-    use bark_image::layout::external::DISCHARGE;
-    use embedded_storage::nor_flash::NorFlash;
-
-    use super::slots::{reader, SLOTS};
-    use bark_parts::ext_flash;
-
-    /// Every sample, oldest first, a line each between a header and an
-    /// end line, each line once the log has room for it, so that none is
-    /// dropped (`bark_image::discharge::Line` has the sample's line, its
-    /// check last); `scale` is the calibration the node image keeps, in
-    /// 2^-15, by which a reading is multiplied before the levels read it
-    /// (`bark_node::battery::Kept`). The header gives both
-    /// intervals, a node image's and a bench build's, as each sample says
-    /// which took it.
-    pub async fn print(scale: Option<u16>) {
-        let (every, bench) = (EVERY_S, BENCH_EVERY_S);
-        crate::log_room().await;
-        match scale {
-            Some(k) => log::info!(
-                "discharge slots={} every_s={} bench_every_s={} scale={}",
-                SLOTS,
-                every,
-                bench,
-                k
-            ),
-            None => log::info!(
-                "discharge slots={} every_s={} bench_every_s={} scale=none",
-                SLOTS,
-                every,
-                bench
-            ),
-        }
-        let mut read = reader();
-        let mut it = Oldest::start(SLOTS, &mut read);
-        let mut count = 0;
-        while let Some(s) = it.next(&mut read) {
-            count += 1;
-            crate::log_room().await;
-            log::info!("{}", s.line());
-        }
-        crate::log_room().await;
-        log::info!("discharge end samples={}", count);
-    }
-
-    /// Erase the log.
-    pub fn erase() {
-        match ext_flash::with(|c| c.erase(DISCHARGE.start, DISCHARGE.end())) {
-            Some(Ok(())) => log::info!("discharge erased"),
-            Some(Err(e)) => log::warn!("discharge: erase failed: {:?}", e),
-            None => log::warn!("discharge: no external flash"),
         }
     }
 }

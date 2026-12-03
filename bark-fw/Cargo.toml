@@ -13,11 +13,11 @@ publish = false
 # The copied driver is a dependency, not a member: its tests need its own
 # repository.
 exclude = ["vendor"]
+# The bring-up measurement console (README, Console), a program of its own.
+members = ["console"]
 
 [features]
 default = []
-# Run the bring-up measurement console (README, Console) instead of the core.
-console = []
 # The node build with the bench's commands on the serial port (README,
 # Bench build); never a release.
 bench = []
@@ -93,8 +93,6 @@ bark-screen = { path = "../bark-screen" }
 heapless = "=0.9.3"
 
 [build-dependencies]
-# memory.x is written from the layout table.
-bark-image = { path = "../bark-image", default-features = false }
 # The built place is converted to counts by the core's conversion.
 bark-proto = { path = "../bark-proto" }
 
