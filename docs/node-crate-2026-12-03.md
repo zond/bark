@@ -124,8 +124,7 @@ Read again before the move, the three other rules are not the battery's kind.
   neighbour's heartbeat against the place it expects, the node's anchor
   and its stage, and it sets the core's next wakeup. Outside the core it
   would need a feed of what each heartbeat was heard at and a timer of its
-  own beside the core's. That is more contract than it removes; it stays,
-  unless the user wants it out.
+  own beside the core's. That is more contract than it removes; it stays.
 
 So step 4 ends with the battery, the one rule that reads nothing of the
 network. The core keeps its floating point for the radio, the plane and
