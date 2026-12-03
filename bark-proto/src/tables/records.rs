@@ -373,8 +373,32 @@ impl Records {
     }
 }
 
+/// Where each field of a record kept across a reset begins
+/// ([`Records::kept`]): the message's ID; its parent, or the origin's tag in
+/// the parent's first byte; the node it last came from; the parent's home
+/// channel; the two hop counts, three bytes each; the wrong hops; the
+/// flags; the tried set; and when it was last active.
+const AT_ID: usize = 0;
+const AT_PARENT: usize = AT_ID + ID;
+const AT_LAST_FROM: usize = AT_PARENT + ID;
+const AT_PARENT_HOME: usize = AT_LAST_FROM + ID;
+const AT_HIGHEST_HOPS: usize = AT_PARENT_HOME + 1;
+const AT_LAST_HOPS: usize = AT_HIGHEST_HOPS + HOPS;
+const AT_HIGHEST_WRONG: usize = AT_LAST_HOPS + HOPS;
+const AT_FLAGS: usize = AT_HIGHEST_WRONG + 1;
+const AT_HANDED: usize = AT_FLAGS + 1;
+const AT_LAST_ACTIVE: usize = AT_HANDED + 8;
+
+/// Bytes of an ID, a message's or a node's.
+const ID: usize = 6;
+
+/// Bytes of a hop count as kept.
+const HOPS: usize = 3;
+
 /// Bytes of a record kept across a reset ([`Records::kept`]).
-pub const KEPT_LEN: usize = 39;
+pub const KEPT_LEN: usize = AT_LAST_ACTIVE + super::kept::LEN;
+
+const _: () = assert!(KEPT_LEN == 39);
 
 impl Records {
     /// Every record active within `ttl` of `now`, as kept across a reset,
@@ -393,21 +417,23 @@ impl Records {
             .filter(move |r| now.since(r.last_active) < ttl && !left_out(r.id))
             .map(move |r| {
                 let mut b = [0u8; KEPT_LEN];
-                b[0..6].copy_from_slice(&r.id.to_bytes());
+                let mut set =
+                    |at: usize, bytes: &[u8]| b[at..at + bytes.len()].copy_from_slice(bytes);
+                set(AT_ID, &r.id.to_bytes());
                 // The origin has no parent: its tag takes the parent's
                 // first byte, so the layout is the same for every record.
                 match r.flags & OWN != 0 {
-                    true => b[6] = r.tag,
-                    false => b[6..12].copy_from_slice(&r.parent.0),
+                    true => set(AT_PARENT, &[r.tag]),
+                    false => set(AT_PARENT, &r.parent.0),
                 }
-                b[12..18].copy_from_slice(&r.last_from.0);
-                b[18] = r.parent_home.index();
-                b[19..22].copy_from_slice(&r.highest_hops.to_be_bytes()[1..]);
-                b[22..25].copy_from_slice(&r.last_hops.to_be_bytes()[1..]);
-                b[25] = r.highest_wrong;
-                b[26] = r.flags;
-                b[27..35].copy_from_slice(&r.handed.to_be_bytes());
-                put(&mut b[35..39], r.last_active, now, Round::Earlier);
+                set(AT_LAST_FROM, &r.last_from.0);
+                set(AT_PARENT_HOME, &[r.parent_home.index()]);
+                set(AT_HIGHEST_HOPS, &r.highest_hops.to_be_bytes()[1..]);
+                set(AT_LAST_HOPS, &r.last_hops.to_be_bytes()[1..]);
+                set(AT_HIGHEST_WRONG, &[r.highest_wrong]);
+                set(AT_FLAGS, &[r.flags]);
+                set(AT_HANDED, &r.handed.to_be_bytes());
+                put(&mut b[AT_LAST_ACTIVE..], r.last_active, now, Round::Earlier);
                 b
             })
     }
@@ -424,31 +450,32 @@ impl Records {
         ttl: Duration,
         now: Instant,
     ) -> bool {
-        let Some(last_active) = super::kept::get(&b[35..39], then) else {
+        let Some(last_active) = super::kept::get(&b[AT_LAST_ACTIVE..], then) else {
             return false;
         };
         let (Ok(id), Ok(parent), Ok(last_from), Ok(handed)) = (
-            b[0..6].try_into(),
-            b[6..12].try_into(),
-            b[12..18].try_into(),
-            b[27..35].try_into(),
+            b[AT_ID..AT_ID + ID].try_into(),
+            b[AT_PARENT..AT_PARENT + ID].try_into(),
+            b[AT_LAST_FROM..AT_LAST_FROM + ID].try_into(),
+            b[AT_HANDED..AT_HANDED + 8].try_into(),
         ) else {
             return false;
         };
-        let Some(parent_home) = Channel::new(b[18]) else {
+        let Some(parent_home) = Channel::new(b[AT_PARENT_HOME]) else {
             return false;
         };
-        let own = b[26] & OWN != 0;
+        let hops = |at: usize| Hops::from_be_bytes([0, b[at], b[at + 1], b[at + 2]]).min(MAX_HOPS);
+        let own = b[AT_FLAGS] & OWN != 0;
         let r = Record {
             id: MsgId::from_bytes(id),
             parent: if own { NodeId::NONE } else { NodeId(parent) },
-            tag: if own { b[6] } else { 0 },
+            tag: if own { b[AT_PARENT] } else { 0 },
             last_from: NodeId(last_from),
             parent_home,
-            highest_wrong: b[25],
-            flags: b[26],
-            highest_hops: Hops::from_be_bytes([0, b[19], b[20], b[21]]).min(MAX_HOPS),
-            last_hops: Hops::from_be_bytes([0, b[22], b[23], b[24]]).min(MAX_HOPS),
+            highest_wrong: b[AT_HIGHEST_WRONG],
+            flags: b[AT_FLAGS],
+            highest_hops: hops(AT_HIGHEST_HOPS),
+            last_hops: hops(AT_LAST_HOPS),
             handed: u64::from_be_bytes(handed),
             last_active,
         };

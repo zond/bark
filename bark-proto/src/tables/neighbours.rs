@@ -992,8 +992,38 @@ impl Neighbours {
     }
 }
 
+/// Where each field of a neighbour entry kept across a reset begins
+/// ([`Neighbours::kept`]): its slot, its ID, its position, its home channel,
+/// its format, its flags, [`KEPT_TIMES`] times, and what it counts.
+const AT_SLOT: usize = 0;
+const AT_ID: usize = AT_SLOT + 1;
+const AT_POSITION: usize = AT_ID + 6;
+const AT_HOME: usize = AT_POSITION + 7;
+const AT_FORMAT: usize = AT_HOME + 1;
+const AT_FLAGS: usize = AT_FORMAT + 1;
+const AT_TIMES: usize = AT_FLAGS + 1;
+const AT_RSSI: usize = AT_TIMES + KEPT_TIMES * super::kept::LEN;
+const AT_FAIL_COUNT: usize = AT_RSSI + 4;
+const AT_BEATS: usize = AT_FAIL_COUNT + 1;
+const AT_BEAT_ON: usize = AT_BEATS + 1;
+const AT_ANSWERED: usize = AT_BEAT_ON + 1;
+const AT_SERVICE: usize = AT_ANSWERED + 1;
+const AT_TOLD: usize = AT_SERVICE + 4;
+
+/// The times kept of an entry, in this order: last heard, demoted, banned
+/// until, its beat, taken, and its line's end.
+const KEPT_TIMES: usize = 6;
+const LAST_HEARD: usize = 0;
+const DEMOTED_AT: usize = 1;
+const BANNED_UNTIL: usize = 2;
+const BEAT_AT: usize = 3;
+const TAKEN_AT: usize = 4;
+const LINE_END: usize = 5;
+
 /// Bytes of a neighbour entry kept across a reset ([`Neighbours::kept`]).
-pub const KEPT_LEN: usize = 57;
+pub const KEPT_LEN: usize = AT_TOLD + 4;
+
+const _: () = assert!(KEPT_LEN == 57);
 
 const MAP_POINT: u8 = 1;
 const SLEEPY: u8 = 2;
@@ -1014,11 +1044,11 @@ impl Neighbours {
         use super::kept::{put, Round, LEN};
         self.slots().map(move |(slot, n)| {
             let mut b = [0u8; KEPT_LEN];
-            b[0] = slot as u8;
-            b[1..7].copy_from_slice(&n.id.0);
-            b[7..14].copy_from_slice(&n.position.encode());
-            b[14] = n.home.index();
-            b[15] = n.format;
+            b[AT_SLOT] = slot as u8;
+            b[AT_ID..AT_POSITION].copy_from_slice(&n.id.0);
+            b[AT_POSITION..AT_HOME].copy_from_slice(&n.position.encode());
+            b[AT_HOME] = n.home.index();
+            b[AT_FORMAT] = n.format;
             let flags = [
                 (n.map_point, MAP_POINT),
                 (n.sleepy, SLEEPY),
@@ -1028,29 +1058,27 @@ impl Neighbours {
                 (n.unanswered, UNANSWERED),
                 (n.leaving, LEAVING),
             ];
-            b[16] = flags
+            b[AT_FLAGS] = flags
                 .iter()
                 .filter(|(on, _)| *on)
                 .fold(0, |f, (_, bit)| f | bit);
-            let mut at = 17;
-            for (t, round) in [
-                (n.last_heard, Round::Earlier),
-                (n.demoted_at, Round::Earlier),
-                (n.banned_until, Round::Later),
-                (n.beat_at, Round::Earlier),
-                (n.taken_at, Round::Earlier),
-                (n.line_end, Round::Later),
+            for (k, t, round) in [
+                (LAST_HEARD, n.last_heard, Round::Earlier),
+                (DEMOTED_AT, n.demoted_at, Round::Earlier),
+                (BANNED_UNTIL, n.banned_until, Round::Later),
+                (BEAT_AT, n.beat_at, Round::Earlier),
+                (TAKEN_AT, n.taken_at, Round::Earlier),
+                (LINE_END, n.line_end, Round::Later),
             ] {
-                put(&mut b[at..at + LEN], t, now, round);
-                at += LEN;
+                put(&mut b[AT_TIMES + k * LEN..], t, now, round);
             }
-            b[41..45].copy_from_slice(&n.rssi.to_bits().to_be_bytes());
-            b[45] = n.fail_count;
-            b[46] = n.beats;
-            b[47] = n.beat_on.index();
-            b[48] = n.answered;
-            b[49..53].copy_from_slice(&n.service.to_be_bytes());
-            b[53..57].copy_from_slice(&n.told.to_be_bytes());
+            b[AT_RSSI..AT_FAIL_COUNT].copy_from_slice(&n.rssi.to_bits().to_be_bytes());
+            b[AT_FAIL_COUNT] = n.fail_count;
+            b[AT_BEATS] = n.beats;
+            b[AT_BEAT_ON] = n.beat_on.index();
+            b[AT_ANSWERED] = n.answered;
+            b[AT_SERVICE..AT_TOLD].copy_from_slice(&n.service.to_be_bytes());
+            b[AT_TOLD..].copy_from_slice(&n.told.to_be_bytes());
             b
         })
     }
@@ -1067,43 +1095,43 @@ impl Neighbours {
         now: Instant,
     ) -> Option<&Neighbour> {
         use super::kept::{get, LEN};
-        let slot = usize::from(b[0]);
+        let slot = usize::from(b[AT_SLOT]);
         if self.slots.get(slot)?.is_some() {
             return None;
         }
         let word = |at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-        let at = |k: usize| get(&b[17 + k * LEN..], then);
-        let position = Position::decode(b[7..14].try_into().ok()?);
-        let flag = |bit: u8| b[16] & bit != 0;
+        let at = |k: usize| get(&b[AT_TIMES + k * LEN..], then);
+        let position = Position::decode(b[AT_POSITION..AT_HOME].try_into().ok()?);
+        let flag = |bit: u8| b[AT_FLAGS] & bit != 0;
         let n = Neighbour {
-            id: NodeId(b[1..7].try_into().ok()?),
+            id: NodeId(b[AT_ID..AT_POSITION].try_into().ok()?),
             position,
             local: plane.point(position),
-            home: Channel::new(b[14])?,
-            format: b[15],
+            home: Channel::new(b[AT_HOME])?,
+            format: b[AT_FORMAT],
             map_point: flag(MAP_POINT),
             update: Told::NONE,
-            last_heard: at(0)?,
-            demoted_at: at(1).unwrap_or(Instant::ZERO),
-            banned_until: at(2).unwrap_or(Instant::ZERO),
-            rssi: f32::from_bits(word(41)),
-            fail_count: b[45],
+            last_heard: at(LAST_HEARD)?,
+            demoted_at: at(DEMOTED_AT).unwrap_or(Instant::ZERO),
+            banned_until: at(BANNED_UNTIL).unwrap_or(Instant::ZERO),
+            rssi: f32::from_bits(word(AT_RSSI)),
+            fail_count: b[AT_FAIL_COUNT],
             sleepy: flag(SLEEPY),
             anchorless: flag(ANCHORLESS),
             carried: flag(CARRIED),
             // Until a heartbeat without it, as any.
             leaving: flag(LEAVING),
-            beats: b[46],
-            beat_at: at(3).unwrap_or(Instant::ZERO),
-            beat_on: Channel::new(b[47])?,
+            beats: b[AT_BEATS],
+            beat_at: at(BEAT_AT).unwrap_or(Instant::ZERO),
+            beat_on: Channel::new(b[AT_BEAT_ON])?,
             // Its slots are timed from a heartbeat the clock still holds.
-            slotted: flag(SLOTTED) && at(3).is_some(),
+            slotted: flag(SLOTTED) && at(BEAT_AT).is_some(),
             away_base: None,
-            answered: b[48],
-            service: word(49),
-            told: word(53),
-            taken_at: at(4).unwrap_or(Instant::ZERO),
-            line_end: at(5).unwrap_or(Instant::ZERO),
+            answered: b[AT_ANSWERED],
+            service: word(AT_SERVICE),
+            told: word(AT_TOLD),
+            taken_at: at(TAKEN_AT).unwrap_or(Instant::ZERO),
+            line_end: at(LINE_END).unwrap_or(Instant::ZERO),
             unanswered: flag(UNANSWERED),
             ask: false,
             still_s: 0,
