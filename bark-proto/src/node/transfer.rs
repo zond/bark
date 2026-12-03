@@ -12,17 +12,14 @@
 use crate::ids::{MsgId, NodeId};
 use crate::node::Rng;
 use crate::radio::Channel;
-use crate::tables::fixed::FixedVec;
 use crate::tables::send_queue::{Message, Outgoing, State, Wait};
 use crate::tables::{retry_window, HOP_BACKOFF_MAX, LBT_GIVE_UP};
 use crate::time::{Duration, Instant};
 use crate::wire::{Ack, Data};
 
-/// How many hand-overs the node has in flight at most: one, so the radio
-/// listens at home for the ACK of the frame it sent (spec "Hand-over").
-pub(crate) const IN_FLIGHT: usize = 1;
-
-/// What the radio side keeps of the hand-over in flight.
+/// What the radio side keeps of the hand-over in flight. There is one at
+/// most, so the radio listens at home for the ACK of the frame it sent
+/// (spec "Hand-over").
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Flight {
     until: Instant,
@@ -384,23 +381,20 @@ impl Owed {
     }
 }
 
-/// How many replies a node can owe at once. One: a second packet would be
-/// answered only after the first reply, when its sender may have stopped
-/// waiting. A relay takes or refuses a packet only when [`Replies::can_owe`]
-/// its reply; otherwise it stays silent and the sender's retry brings it
-/// again.
-pub(crate) const REPLIES: usize = 1;
-
-/// The replies this node owes, in order (spec "The ACK"). One is abandoned
-/// once its sender has stopped waiting; one that took a DATA then leaves it
-/// untaken ([`Replies::untaken`]).
+/// The reply this node owes (spec "The ACK"). One at most: a second packet
+/// would be answered only after the first reply, when its sender may have
+/// stopped waiting. A relay takes or refuses a packet only when
+/// [`Replies::can_owe`] its reply; otherwise it stays silent and the
+/// sender's retry brings it again. The reply is abandoned once its sender
+/// has stopped waiting; one that took a DATA then leaves it untaken
+/// ([`Replies::untaken`]).
 ///
-/// `sending` says whether the first owed reply is on the radio now: a
+/// `sending` says whether the owed reply is on the radio now: a
 /// packet can arrive meanwhile, as the driver may hold a check while a
 /// reception ends (`docs/core-interface.md`, "Radio", rule 8).
 #[derive(Clone)]
 pub(crate) struct Replies {
-    owed: FixedVec<Owed, REPLIES>,
+    owed: Option<Owed>,
     /// The reply being sent takes a DATA for this node, so the node listens
     /// on for the next (spec "Delivery").
     renew: bool,
@@ -411,30 +405,15 @@ pub(crate) struct Replies {
 
 impl Replies {
     pub(crate) const fn new() -> Self {
-        let none = Owed {
-            msg: MsgId::UNUSED,
-            from: NodeId::NONE,
-            to: NodeId::NONE,
-            refused: false,
-            wait: 0,
-            seen: false,
-            channel: match Channel::new(0) {
-                Some(c) => c,
-                None => unreachable!(),
-            },
-            deadline: Instant::ZERO,
-            takes: None,
-        };
         Replies {
-            owed: FixedVec::new(none),
+            owed: None,
             renew: false,
             untaken: None,
         }
     }
 
-    /// Whether `reply` to `msg` on `channel` can be owed now: the queue
-    /// has a place, or holds that reply already, for an earlier copy of
-    /// the packet.
+    /// Whether `reply` to `msg` on `channel` can be owed now: none is owed,
+    /// or that reply is, for an earlier copy of the packet.
     pub(crate) fn can_owe(
         &mut self,
         reply: Ack,
@@ -444,22 +423,19 @@ impl Replies {
         now: Instant,
     ) -> bool {
         self.forget_late(sending, now);
-        !self.owed.is_full() || self.owes(reply, msg, channel)
+        self.owed.is_none() || self.owes(reply, msg, channel)
     }
 
     fn owes(&self, reply: Ack, msg: MsgId, channel: Channel) -> bool {
         self.owed
-            .as_slice()
-            .iter()
-            .any(|o| o.msg == msg && o.reply() == reply && o.channel == channel)
+            .is_some_and(|o| o.msg == msg && o.reply() == reply && o.channel == channel)
     }
 
     /// Owe `reply` to `msg` on `channel` until `deadline`; `renews` says whether it
     /// takes a DATA for this node, `takes` is the DATA to act on once it has
     /// gone out. A reply owed already answers this copy too, and takes its
-    /// `renews`. With no place left, the oldest not yet started gives way;
-    /// if that one is being sent, `reply` is not owed and the one on the
-    /// radio keeps its own.
+    /// `renews`. Another owed and not yet started gives way; if it is being
+    /// sent, `reply` is not owed and the one on the radio keeps its own.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn owe(
         &mut self,
@@ -477,39 +453,29 @@ impl Replies {
             self.renew = renews;
             return;
         }
-        if self.owed.is_full() {
+        if self.owed.is_some() {
             if sending {
                 return;
             }
-            self.give_up(0);
+            self.give_up();
         }
         self.renew = renews;
-        let _ = self
-            .owed
-            .push(Owed::new(reply, msg, channel, deadline, takes));
+        self.owed = Some(Owed::new(reply, msg, channel, deadline, takes));
     }
 
-    /// Drop the owed replies whose senders have stopped waiting, but the
-    /// one being sent.
+    /// Drop the owed reply if its sender has stopped waiting, unless it is
+    /// being sent.
     fn forget_late(&mut self, sending: bool, now: Instant) {
-        let mut i = 0;
-        while i < self.owed.len() {
-            let o = self.owed.as_slice()[i];
-            if (sending && i == 0) || o.deadline > now {
-                i += 1;
-            } else {
-                self.give_up(i);
-            }
+        if !sending && self.owed.is_some_and(|o| o.deadline <= now) {
+            self.give_up();
         }
     }
 
-    /// Remove the `i`-th owed reply unsent, noting the DATA it leaves
-    /// untaken.
-    fn give_up(&mut self, i: usize) {
-        if let Some(id) = self.owed.as_slice().get(i).and_then(Owed::untaken) {
+    /// Remove the owed reply unsent, noting the DATA it leaves untaken.
+    fn give_up(&mut self) {
+        if let Some(id) = self.owed.take().and_then(|o| o.untaken()) {
             self.untaken = Some(id);
         }
-        self.owed.remove(i);
     }
 
     /// The message of a reply abandoned since last asked, whose DATA the
@@ -521,44 +487,38 @@ impl Replies {
     /// The messages whose DATA an owed reply takes: held from the reply
     /// on, until it has gone or been given up.
     pub(crate) fn takes(&self) -> impl Iterator<Item = MsgId> + '_ {
-        self.owed.as_slice().iter().filter_map(Owed::untaken)
+        self.owed.iter().filter_map(Owed::untaken)
     }
 
-    /// The reply to start sending now, the first owed; asked only while
+    /// The reply to start sending now; asked only while
     /// the radio is free.
     pub(crate) fn due(&mut self, now: Instant) -> Option<Owed> {
         self.forget_late(false, now);
-        self.owed.as_slice().first().copied()
+        self.owed
     }
 
     /// Whether a reply is owed.
     pub(crate) fn pending(&self) -> bool {
-        self.owed.len() > 0
+        self.owed.is_some()
     }
 
     /// Whether an owed reply takes a DATA, which the node acts on once it
     /// has gone out.
     pub(crate) fn taking(&self) -> bool {
-        self.owed.as_slice().iter().any(|o| o.takes.is_some())
+        self.owed.is_some_and(|o| o.takes.is_some())
     }
 
-    /// Give up the first owed reply: no budget for it.
+    /// Give up the owed reply: no budget for it.
     pub(crate) fn abandon(&mut self) {
         self.renew = false;
-        if self.pending() {
-            self.give_up(0);
-        }
+        self.give_up();
     }
 
     /// The reply being sent left the antenna. Returns whether the node
     /// listens on for the next DATA, and the DATA the reply took, to act
     /// on now.
     pub(crate) fn sent(&mut self) -> (bool, Option<Take>) {
-        let takes = if self.pending() {
-            self.owed.remove(0).takes
-        } else {
-            None
-        };
+        let takes = self.owed.take().and_then(|o| o.takes);
         (core::mem::take(&mut self.renew), takes)
     }
 }

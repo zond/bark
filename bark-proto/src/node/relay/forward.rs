@@ -27,7 +27,7 @@ use super::{Job, Node};
 use crate::event::{Action, AppEvent, Delivery, DropReason, Frame, Trace, Why, MAX_FRAME};
 use crate::geo::{LocalPlane, Point};
 use crate::ids::{MsgId, NodeId};
-use crate::node::transfer::{Check, Flight, HandOver, Missed, Owed, Take, IN_FLIGHT};
+use crate::node::transfer::{Check, Flight, HandOver, Missed, Owed, Take};
 use crate::node::Rng;
 use crate::node::FADE_RETRY;
 use crate::node::{heartbeat_interval, mac, OWNER_RADIUS_M};
@@ -378,11 +378,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// The send queue's current entry while its hand-over is under way.
     pub(super) fn in_flight(&self) -> Option<&Outgoing> {
         self.queue.current().filter(|o| o.in_flight())
-    }
-
-    /// Hand-overs under way, against [`IN_FLIGHT`].
-    fn flights(&self) -> usize {
-        usize::from(self.in_flight().is_some())
     }
 
     pub(super) fn handover_idle(&self) -> bool {
@@ -1915,7 +1910,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return;
         }
         self.make_way(now);
-        while self.flights() < IN_FLIGHT {
+        while self.handover_idle() {
             let Some(i) = self.pick(now) else {
                 return;
             };
