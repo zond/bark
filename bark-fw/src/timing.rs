@@ -21,7 +21,7 @@ use embassy_nrf::pac::Interrupt as Irq;
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 
-use crate::radio::CPU_HZ;
+use bark_board::CPU_HZ;
 
 const CYCLES_PER_US: u32 = (CPU_HZ / 1_000_000) as u32;
 

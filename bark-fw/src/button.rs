@@ -1,4 +1,4 @@
-//! The user button (`board::Buttons`, P1.10), the one input a person
+//! The user button (`bark_board::Buttons`, P1.10), the one input a person
 //! uses: pressed briefly it flips the screen between the code and the
 //! lines (`bark_screen::schedule`), held for [`LONG_PRESS`] it flips the
 //! role (spec "Nodes", roadmap D160, D206).

@@ -154,7 +154,7 @@ charge_on_battery = [0.2, 1.0]
 # and an hour's rest on battery; the relays here are on USB for under an
 # hour before the outage, so they read uncalibrated.
 gain_error = 0.03
-# The battery divider's drain, about 12 µA (bark-fw/src/board.rs); the
+# The battery divider's drain, about 12 µA (bark-fw/board); the
 # microcontroller is not modelled, the GPS while it runs is
 # (`bark-sim/src/gps.rs`).
 relay_ua = 12.0

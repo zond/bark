@@ -24,6 +24,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bark-board"
+version = "0.1.0"
+dependencies = [
+ "bark-image",
+ "cortex-m",
+ "embassy-nrf",
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
 name = "bark-image"
 version = "0.1.0"
 dependencies = [
@@ -43,6 +53,7 @@ dependencies = [
 name = "bark-loader"
 version = "0.1.0"
 dependencies = [
+ "bark-board",
  "bark-image",
  "cortex-m",
  "cortex-m-rt",

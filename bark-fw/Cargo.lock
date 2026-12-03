@@ -59,6 +59,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bark-board"
+version = "0.1.0"
+dependencies = [
+ "bark-image",
+ "cortex-m",
+ "embassy-nrf",
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
 name = "bark-driver"
 version = "0.1.0"
 dependencies = [
@@ -73,6 +83,7 @@ name = "bark-fw"
 version = "0.1.0"
 dependencies = [
  "bark-app-layer",
+ "bark-board",
  "bark-driver",
  "bark-fw-logic",
  "bark-image",

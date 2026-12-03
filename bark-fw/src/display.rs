@@ -3,7 +3,7 @@
 //! (`bark-screen`) at boot and again when it changes, seldom ([`run`]),
 //! the panel asleep between.
 //!
-//! The 1.54" panel (GDEH0154D67, 200 × 200, `board::Eink`) is driven by
+//! The 1.54" panel (GDEH0154D67, 200 × 200, `bark_board::Eink`) is driven by
 //! an SSD1681, whose commands below are from its datasheet's command
 //! table ("DS"). The controller holds the picture in its own RAM, one bit
 //! a pixel, so after one full refresh it can be put in deep sleep, where
@@ -31,10 +31,9 @@ use embassy_time::{with_timeout, Duration, Instant, Timer};
 
 use bark_screen::{Picture, HEIGHT, ROW_BYTES};
 
-use crate::board;
 use crate::radio::RAIL_SETTLE;
 
-/// A full refresh as the board's label gives it, 2 s (`board::Eink`).
+/// A full refresh as the board's label gives it, 2 s (`bark_board::Eink`).
 const REFRESH: Duration = Duration::from_millis(bark_screen::schedule::REFRESH_MS);
 
 /// How long after MASTER_ACTIVATION BUSY must have risen: far more than
@@ -206,7 +205,7 @@ struct Screen {
 
 impl Screen {
     async fn new(
-        pins: board::Eink,
+        pins: bark_board::Eink,
         spim: Peri<'static, peripherals::TWISPI1>,
         irq: impl Binding<TWISPI1, spim::InterruptHandler<peripherals::TWISPI1>> + 'static,
     ) -> Screen {
@@ -264,7 +263,7 @@ impl Screen {
 /// Show `picture` and leave the panel asleep with it, for good.
 #[cfg(feature = "console")]
 pub async fn show(
-    pins: board::Eink,
+    pins: bark_board::Eink,
     spim: Peri<'static, peripherals::TWISPI1>,
     irq: impl Binding<TWISPI1, spim::InterruptHandler<peripherals::TWISPI1>> + 'static,
     picture: &Picture,
@@ -439,7 +438,7 @@ mod node {
     /// shown about one refresh after it. Each picture is drawn to its end
     /// before the next is considered, so none starts while a refresh runs.
     pub async fn run(
-        pins: board::Eink,
+        pins: bark_board::Eink,
         spim: Peri<'static, peripherals::TWISPI1>,
         irq: impl Binding<TWISPI1, spim::InterruptHandler<peripherals::TWISPI1>> + 'static,
         fixed: bark_screen::Fixed<'static>,

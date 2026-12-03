@@ -2246,7 +2246,7 @@ What stays, and is not this firmware's to fix without a board:
 - The GPS's standby: 20 µA with WAKEUP low (L76K Hardware Design,
   Table 2), if the pin's polarity is as taken (`src/gps.rs`); its cost
   per day in each state is in `docs/gps-time-2026-11-05.md`.
-- The battery divider, about 12 µA all the time (`board.rs`, Battery).
+- The battery divider, about 12 µA all the time (`bark_board`, Battery).
 - The nRF52840's regulator runs as an LDO (embassy's default); the DC-DC
   needs an inductor the T-Echo may or may not have.
 - The e-paper's controller is in deep sleep after the boot picture; its

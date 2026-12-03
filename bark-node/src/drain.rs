@@ -20,7 +20,7 @@ use bark_proto::Duration;
 /// takes in what they leave out in proportion.
 pub const CELL_MAH: u32 = 767;
 
-/// The battery divider's constant drain, µA (`bark-fw/src/board.rs`).
+/// The battery divider's constant drain, µA (`bark-fw/board`).
 const DIVIDER_UA: u32 = 12;
 
 /// A relay's radio on battery, µA: listening at 5.8 mA and transmitting

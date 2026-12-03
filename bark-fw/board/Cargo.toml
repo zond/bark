@@ -1,0 +1,19 @@
+[package]
+name = "bark-board"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+repository = "https://github.com/zond/bark"
+description = "The LILYGO T-Echo's pins and parts, shared by the node, the console and the loader."
+publish = false
+
+[dependencies]
+# The external flash's driver, which `flash` puts on its pins.
+bark-image = { path = "../../bark-image" }
+# `reset-pin-as-gpio`: the reset button's pin, P0.18, is named here, and
+# is a pin only with it (bark-fw's Cargo.toml says what it keeps
+# embassy-nrf's init from writing; the loader does not run that init).
+embassy-nrf = { version = "=0.11.0", features = ["nrf52840", "reset-pin-as-gpio"] }
+cortex-m = "=0.7.9"
+# The clock the external flash's driver waits by.
+embedded-hal = "=1.0.0"

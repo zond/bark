@@ -24,8 +24,8 @@ use lora_phy::mod_traits::{InterfaceVariant, RadioKind};
 use lora_phy::sx126x::{self, Sx126x, TcxoCtrlVoltage};
 use lora_phy::DelayNs;
 
-use crate::board;
 use crate::clock::Clock;
+use bark_board::CPU_HZ;
 
 // bark's modulation is a compile-time choice of the core; the driver wants
 // enum values, so tie the two together here.
@@ -60,7 +60,7 @@ const SYNC_WORD: u16 = 0x1424;
 #[cfg(feature = "bench")]
 const SYNC_WORD: u16 = crate::bench::SYNC_WORD;
 
-/// The TCXO's supply on DIO3 (`board.rs`).
+/// The TCXO's supply on DIO3 (`bark_board`).
 const TCXO_VOLTAGE: TcxoCtrlVoltage = TcxoCtrlVoltage::Ctrl1V8;
 
 /// Cold start to STDBY_RC, the longest switching time in DS Table 8-2; a
@@ -83,9 +83,6 @@ const RESET_PULSE_US: u32 = 200;
 /// gated on BUSY, so only the ramp itself is assumed.
 pub const RAIL_SETTLE: embassy_time::Duration =
     embassy_time::Duration::from_micros(bark_image::ext_flash::RAIL_SETTLE_US as u64);
-
-/// nRF52840 CPU clock, Hz (nRF52840 Product Specification, CLOCK).
-pub const CPU_HZ: u64 = 64_000_000;
 
 /// The longest any other task holds the processor between two awaits
 /// (`README.md`, "Work beside the radio"): a quarter of the window the
@@ -280,8 +277,8 @@ pub type Error = sx1262::Error<RadioError>;
 /// NRESET and waits for BUSY low before its first command.
 #[allow(clippy::too_many_arguments)]
 pub async fn boot<'a>(
-    pins: board::Radio,
-    power: board::Power,
+    pins: bark_board::Radio,
+    power: bark_board::Power,
     spim: Peri<'static, peripherals::SPI2>,
     irq: impl Binding<SPI2, spim::InterruptHandler<peripherals::SPI2>> + 'static,
     temp: Thermometer<'a>,

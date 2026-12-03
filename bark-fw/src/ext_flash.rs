@@ -17,28 +17,10 @@
 
 use core::cell::RefCell;
 
-use bark_image::ext_flash::{BitBang, Chip as Driver, Error};
-use embassy_nrf::gpio::{Input, Level, Output, OutputDrive, Pull};
+use bark_board::flash::Chip;
+use bark_image::ext_flash::Error;
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
-use embedded_hal::delay::DelayNs;
-
-use crate::board;
-use crate::radio::CPU_HZ;
-
-/// A wait counted in the CPU's cycles: embassy-time's ticks of 30.5 µs
-/// are too coarse for the chip's 8 µs.
-pub struct Cycles;
-
-impl DelayNs for Cycles {
-    fn delay_ns(&mut self, ns: u32) {
-        cortex_m::asm::delay((u64::from(ns) * CPU_HZ).div_ceil(1_000_000_000) as u32);
-    }
-}
-
-/// The chip on its pins.
-pub type Chip =
-    Driver<BitBang<Output<'static>, Output<'static>, Output<'static>, Input<'static>, Cycles>>;
 
 static CHIP: Mutex<ThreadModeRawMutex, RefCell<Option<Chip>>> = Mutex::new(RefCell::new(None));
 
@@ -49,25 +31,10 @@ static CHIP: Mutex<ThreadModeRawMutex, RefCell<Option<Chip>>> = Mutex::new(RefCe
 /// `radio::boot` succeeds): a pin driven high into an unpowered chip
 /// feeds it through its protection diodes. The rail stays up from then
 /// on.
-pub fn init(pins: board::Flash) {
-    let bus = BitBang {
-        cs: Output::new(pins.cs, Level::High, OutputDrive::Standard),
-        clk: Output::new(pins.sck, Level::Low, OutputDrive::Standard),
-        di: Output::new(pins.io0, Level::Low, OutputDrive::Standard),
-        // DO floats while the chip sleeps; pulled down, the input stays at
-        // a rail, and the pull costs current only while the chip drives a
-        // one.
-        dout: Input::new(pins.io1, Pull::Down),
-        delay: Cycles,
-    };
-    // The board has no pull-ups on WP# and HOLD#: a low WP# locks the
-    // status register, a low HOLD# pauses a command. Held high for good;
-    // dropping an Output would disconnect its pin.
-    core::mem::forget((
-        Output::new(pins.io2, Level::High, OutputDrive::Standard),
-        Output::new(pins.io3, Level::High, OutputDrive::Standard),
-    ));
-    let mut chip = Driver::new(bus);
+pub fn init(pins: bark_board::Flash) {
+    let (mut chip, held) = bark_board::flash::on(pins);
+    // Held high for good.
+    core::mem::forget(held);
     match chip.init() {
         Ok(status) => {
             log::info!(

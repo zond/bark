@@ -1,7 +1,9 @@
-//! LILYGO T-Echo pin map.
+//! The LILYGO T-Echo as the node, the console and the loader share it:
+//! its pin map, the CPU's clock as a wait ([`Cycles`]) and the external
+//! flash on its pins ([`flash`]).
 //!
 //! Every pin the board wires to the nRF52840, grouped by function, as the
-//! embassy peripheral that owns it. Groups this firmware does not use yet are
+//! embassy peripheral that owns it. Groups the firmware does not use yet are
 //! listed anyway so later work starts from here instead of re-researching the
 //! board. Source: `docs/implementation-research-2026-10-14.md` §2, checked
 //! against the board's back label, read on the bench 2026-10-30, which
@@ -23,8 +25,9 @@
 //! Nothing is configured here: a pin is in its reset state (input,
 //! disconnected) until a driver takes it.
 
-// Most groups are documentation until their driver exists.
-#![allow(dead_code)]
+#![no_std]
+
+pub mod flash;
 
 use embassy_nrf::peripherals::{
     P0_02, P0_03, P0_04, P0_05, P0_07, P0_12, P0_13, P0_14, P0_16, P0_17, P0_18, P0_19, P0_20,
@@ -34,6 +37,7 @@ use embassy_nrf::peripherals::{
 use embassy_nrf::Peri;
 #[cfg(doc)]
 use embassy_nrf::Peripherals;
+use embedded_hal::delay::DelayNs;
 
 /// SX1262 LoRa transceiver on SPI.
 ///
@@ -208,10 +212,11 @@ pub struct Board {
 /// caller's `Peripherals`: the pins become owned by the `Board`, the rest of
 /// it (peripheral instances, unwired pins) stays usable, and the compiler
 /// rejects any later use of a moved pin. No `unsafe`.
+#[macro_export]
 macro_rules! take_board {
     ($p:ident) => {
-        $crate::board::Board {
-            radio: $crate::board::Radio {
+        $crate::Board {
+            radio: $crate::Radio {
                 sck: $p.P0_19,
                 miso: $p.P0_23,
                 mosi: $p.P0_22,
@@ -221,18 +226,18 @@ macro_rules! take_board {
                 dio1: $p.P0_20,
                 dio3: $p.P0_21,
             },
-            power: $crate::board::Power {
+            power: $crate::Power {
                 radio_en: $p.P0_13,
                 rail_on: $p.P0_12,
             },
-            gps: $crate::board::Gps {
+            gps: $crate::Gps {
                 rx: $p.P1_09,
                 tx: $p.P1_08,
                 standby: $p.P1_02,
                 reset: $p.P1_05,
                 pps: $p.P1_04,
             },
-            eink: $crate::board::Eink {
+            eink: $crate::Eink {
                 sclk: $p.P0_31,
                 mosi: $p.P0_29,
                 miso: $p.P1_06,
@@ -242,22 +247,22 @@ macro_rules! take_board {
                 busy: $p.P0_03,
                 backlight: $p.P1_11,
             },
-            buttons: $crate::board::Buttons {
+            buttons: $crate::Buttons {
                 user: $p.P1_10,
                 reset: $p.P0_18,
             },
-            leds: $crate::board::Leds {
+            leds: $crate::Leds {
                 red: $p.P1_03,
                 green: $p.P1_01,
                 blue: $p.P0_14,
             },
-            battery: $crate::board::Battery { adc: $p.P0_04 },
-            i2c: $crate::board::I2c {
+            battery: $crate::Battery { adc: $p.P0_04 },
+            i2c: $crate::I2c {
                 sda: $p.P0_26,
                 scl: $p.P0_27,
                 rtc_int: $p.P0_16,
             },
-            flash: $crate::board::Flash {
+            flash: $crate::Flash {
                 sck: $p.P1_14,
                 cs: $p.P1_15,
                 io0: $p.P1_12,
@@ -269,4 +274,17 @@ macro_rules! take_board {
         }
     };
 }
-pub(crate) use take_board;
+
+/// The CPU's clock (nRF52840 Product Specification, CLOCK).
+pub const CPU_HZ: u64 = 64_000_000;
+
+/// A wait counted in the CPU's cycles: embassy-time's ticks of 30.5 µs
+/// are too coarse for the external flash's 8 µs, and the loader has no
+/// other clock.
+pub struct Cycles;
+
+impl DelayNs for Cycles {
+    fn delay_ns(&mut self, ns: u32) {
+        cortex_m::asm::delay((u64::from(ns) * CPU_HZ).div_ceil(1_000_000_000) as u32);
+    }
+}

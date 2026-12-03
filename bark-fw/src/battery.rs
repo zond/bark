@@ -1,5 +1,5 @@
 //! The battery's voltage, read on AIN2 behind the board's 2:1 divider
-//! (`board.rs`, Battery) by the SAADC at gain 1/6 against its internal
+//! (`bark_board`, Battery) by the SAADC at gain 1/6 against its internal
 //! 0.6 V reference: 3.6 V full scale at the pin, 7.2 V at the cell, in
 //! 12 bits (nRF52840 Product Specification, SAADC).
 //!
@@ -53,7 +53,7 @@ impl<'a> Battery<'a> {
     }
 }
 
-/// A sample's millivolts at the cell: raw × 2 × 3600 / 4096 (`board.rs`,
+/// A sample's millivolts at the cell: raw × 2 × 3600 / 4096 (`bark_board`,
 /// Battery).
 pub fn millivolts(raw: i16) -> u16 {
     (i32::from(raw).max(0) * 7200 / 4096) as u16

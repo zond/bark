@@ -30,7 +30,6 @@ mod battery;
 mod bench;
 #[cfg(not(feature = "console"))]
 mod ble;
-mod board;
 #[cfg(not(feature = "console"))]
 mod boot;
 #[cfg(not(feature = "console"))]
@@ -288,7 +287,7 @@ async fn main(spawner: Spawner) {
         },
         p.RNG.reborrow(),
     );
-    let board = board::take_board!(p);
+    let board = bark_board::take_board!(p);
     let hex = start_usb_and_log(spawner, board.usbd);
     #[cfg(feature = "console")]
     let lf_found = None;
@@ -419,7 +418,7 @@ impl Clocks {
         // The 32.768 kHz clock's source, before the MPSL takes the clock. The
         // embassy clock, on RTC1, stands still while the crystal starts, up to
         // `lfclk::START_MS`, so the wait counts the CPU's cycles.
-        let lf_found = lfclk::probe(&mut ext_flash::Cycles);
+        let lf_found = lfclk::probe(&mut bark_board::Cycles);
         boot::note(|f| f.lfclk = Some(lf_found));
         let mpsl = ble::mpsl(parts, lf_found.source);
         // The core's seed, before the controller takes the generator.
@@ -574,10 +573,10 @@ struct ConsoleChip {
 /// The board's pins the console takes.
 #[cfg(feature = "console")]
 struct ConsoleBoard {
-    radio: board::Radio,
-    power: board::Power,
-    flash: board::Flash,
-    eink: board::Eink,
+    radio: bark_board::Radio,
+    power: bark_board::Power,
+    flash: bark_board::Flash,
+    eink: bark_board::Eink,
     green: embassy_nrf::Peri<'static, peripherals::P1_01>,
 }
 
@@ -644,10 +643,10 @@ struct NodeChip {
 /// The board's pins the node's tasks take.
 #[cfg(not(feature = "console"))]
 struct NodeBoard {
-    radio: board::Radio,
-    power: board::Power,
-    flash: board::Flash,
-    eink: board::Eink,
+    radio: bark_board::Radio,
+    power: bark_board::Power,
+    flash: bark_board::Flash,
+    eink: bark_board::Eink,
     green: embassy_nrf::Peri<'static, peripherals::P1_01>,
     user: embassy_nrf::Peri<'static, peripherals::P1_10>,
 }
@@ -898,9 +897,9 @@ async fn trial(internal: &'static store::SharedFlash) {
 /// What the radio's task takes.
 #[cfg(not(feature = "console"))]
 struct NodeRadio {
-    radio: board::Radio,
-    power: board::Power,
-    flash: board::Flash,
+    radio: bark_board::Radio,
+    power: bark_board::Power,
+    flash: bark_board::Flash,
     spi: embassy_nrf::Peri<'static, peripherals::SPI2>,
     mpsl: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>,
     shared: &'static update::Flash,
@@ -978,7 +977,7 @@ async fn node_radio(n: NodeRadio) {
 #[cfg(not(feature = "console"))]
 #[embassy_executor::task]
 async fn screen(
-    pins: board::Eink,
+    pins: bark_board::Eink,
     spim: embassy_nrf::Peri<'static, peripherals::TWISPI1>,
     fixed: bark_screen::Fixed<'static>,
 ) {
@@ -1009,7 +1008,7 @@ async fn on_usb_only(
 ) {
     use embassy_futures::select::{select, Either};
     use embassy_nrf::gpio::{Level, Output, OutputDrive};
-    // LED assumed active low (board.rs, Leds): start dark.
+    // LED assumed active low (`bark_board`, Leds): start dark.
     let mut green = Output::new(pin, Level::High, OutputDrive::Standard);
     let mut half_periods: u32 = 0;
     // The crystal, held for USB while on it: asked of the MPSL, which owns

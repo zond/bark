@@ -74,7 +74,9 @@ bark-sim/     discrete-event simulator and scenario runner (std, host).
 bark-fw/      T-Echo firmware: embassy-nrf and a vendored lora-phy around
               bark-driver and bark-proto, and the phone link's BLE stack
               (TrouBLE over Nordic's controller).
-              Its own Cargo workspace, cross-compiled.
+              Its own Cargo workspace, cross-compiled. In it,
+              `board/` is the board's pins and its external flash on
+              them, which the loader uses too.
 bark-loader/  the loader the board's bootloader starts: swaps in a staged
               firmware image and swaps it back if it does not confirm
               itself. Its own Cargo workspace, cross-compiled.
