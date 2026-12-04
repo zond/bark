@@ -93,7 +93,7 @@ until the node is carried or a fix is near again.
 
 | | |
 |---|---|
-| first on battery | an hour: 38 mA for an hour is 5 % of the cell ([the battery](#the-battery)), and a relay unplugged for a moment keeps its fix |
+| first on battery | an hour: the GPS's 29 mA on battery (L76K Hardware Design, Table 2), the current the cell's 767 mAh are measured in ([the battery](#the-battery)), is 4 % of the cell in an hour, and a relay unplugged for a moment keeps its fix |
 | still | a day, 24 h, the owner's choice: running, the GPS draws 38 mA of a node's 54 mA on USB (`docs/solar-test-2026-11-24.md`) |
 | searches while still | every 30 min in the second still day, every hour after it, the owner's choices: a search to its limit of 60 s at 38 mA adds at most 1.3 and 0.6 mA |
 | fading | σ = 4 dB ([relay choice](protocol.md#relay-choice), roadmap D38) |

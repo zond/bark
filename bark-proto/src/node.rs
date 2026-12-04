@@ -103,7 +103,7 @@ pub struct Numbers {
     /// loss of power, a boot or a turn to relay, before it rests
     /// (node.md "A relay's GPS"):
     /// a relay unplugged for a moment keeps its fix, and an hour of the
-    /// GPS's 38 mA is 5 % of the cell.
+    /// GPS's 29 mA on battery is 4 % of the cell.
     pub gps_after_power: Duration,
     /// The most wrong hops a search may take: a relay that would send a
     /// higher wrong-hop count drops the message (spec "Hop count").
