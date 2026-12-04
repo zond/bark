@@ -167,9 +167,9 @@ pub async fn host_input(data: &[u8]) {
 }
 
 /// Drops the image gathered and the versions given up, so that a run may
-/// use versions an earlier run did, then reboots: the core keeps the
-/// image it was told to gather, and names it in its heartbeats, until it
-/// starts again.
+/// use versions an earlier run did, then reboots, after which neither the
+/// core nor the store names the image; the update's task tells the core
+/// of the drop, as for a phone's update, which the reboot makes moot.
 async fn forget() {
     match forget_gathered().await {
         Ok(()) => {
@@ -204,8 +204,7 @@ pub fn update_opened(
 }
 
 /// The image gathered and the versions given up are dropped, unless the
-/// staged slot is taken. The update's task's own state and the core's
-/// still name the image until the node reboots.
+/// staged slot is taken.
 async fn forget_gathered() -> Result<(), &'static str> {
     use crate::update::mesh;
     let (flash, internal) = loop {

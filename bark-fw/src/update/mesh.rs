@@ -116,8 +116,11 @@ static FILLED: Mutex<ThreadModeRawMutex, RefCell<[u8; PIECE]>> =
 /// The phone's update asks the task to forget the image it gathers, from
 /// the link whose turn the update is (`ble::Update`): whether it held
 /// one, once the store has let go of the slot, or none if the slot is the
-/// mesh's, an image being staged in it or staged. The bench's `forget`
-/// asks it too, in runs that begin no phone's update meanwhile.
+/// mesh's, an image being staged in it or staged. The store's decoded
+/// blocks lie in the slot the phone's image is staged into, so the gather
+/// cannot outlast it; the core is told (`UpdateStore::Dropped`). The
+/// bench's `forget` asks it too, in runs that begin no phone's update
+/// meanwhile.
 static FORGET: Ask<(), Option<bool>> = Ask::new();
 
 /// The piece the core most likely serves next, built while the one before
@@ -1011,7 +1014,16 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                 if held {
                     forget_gathered();
                     set_phase(idle());
-                    gather = None;
+                }
+                // The core was told of the gather as the store began it,
+                // and is told it ends: the version is not given up.
+                if let Some(g) = gather.take() {
+                    tell(UpdateStore::Dropped(g.image)).await;
+                    embassy_futures::yield_now().await;
+                    log::info!(
+                        "update: version {} gathered no more: the staged slot is taken",
+                        g.image.version
+                    );
                 }
                 forgetting = Some((mark, held));
             }

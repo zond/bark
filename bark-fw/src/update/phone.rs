@@ -115,6 +115,16 @@ impl Phone {
     pub async fn begin(&mut self, header: &[u8; HEADER_LEN]) -> Result<(), Refusal> {
         self.staging = None;
         self.publish();
+        // A header refused costs the mesh's gather nothing.
+        crate::at("verify");
+        if let Err(e) = bark_image::boot::admit(
+            header,
+            super::BARK_IMAGE_VERSION,
+            &bark_parts::update::BARK_SIGNING_KEYS,
+        ) {
+            log::warn!("update: begin refused={:?}", e);
+            return Err(self.refuse(refusal(Refused::Stage(e))));
+        }
         if !super::mesh::yield_to_phone().await {
             log::warn!("update: begin refused=Busy: an image from the mesh is being staged");
             return Err(self.refuse(Refusal::Busy));
