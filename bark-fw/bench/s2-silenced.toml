@@ -15,7 +15,8 @@
 # nothing: only the run's setup has a board forget (scripts/scenario.py).
 
 about = "the middle relay silenced during a text and an update, then a sleepy node's anchor"
-duration_s = 14400.0
+# 41 blocks at about 330 s each, and the silences: 14 700 s on the boards.
+duration_s = 18000.0
 
 [[boards]]
 name = "A"
