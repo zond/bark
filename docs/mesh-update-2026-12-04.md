@@ -176,8 +176,8 @@ it is not built.
 ## B, step 1: the list
 
 Written 2026-12-04, before the specification is touched. Three things
-differ from the table under "The changes" above, and wait for the user's
-word with the rest:
+differ from the table under "The changes" above; the user agreed to them
+the same day:
 
 - **Versions take turns, not relays.** A piece names no sender and a
   section no helper, and A, which would have named one, is not built. So
@@ -223,3 +223,53 @@ Not changed, and a forger's lever today as after B: a node keeps at most
 four images of its neighbours' sections, and a fifth takes the place of
 the lowest version. Four forged versions above a release, from four
 forged nodes, leave its holders kept as naming none.
+
+## B, steps 2 and 3: the specification, reviewed
+
+The text is on the branch `update-table-proof`. Three agents read it,
+one to break it, one to edit it hard, and a third after the corrections.
+What they found and what was done, where it changes the list above:
+
+| found | done |
+|---|---|
+| "ask" is the neighbour status's word | the step is a **seek** |
+| a forged relay taken for the helper heard the seek alone, as its section went on that relay's channel only | while a node seeks, every regular heartbeat carries its section, naming the image sought. The lease without a seek stays, now for every channel |
+| a heartbeat lost left a channel's holders without the seek | the same: every heartbeat, not one a channel |
+| an image that fails as it is staged, or was swapped back, counted again each round | its version is kept in the page of versions given up, and the policy takes none kept there |
+| a sleepy node listened after its anchor's heartbeat only while it gathered | while it seeks or gathers |
+| a relay standing back for a better holder (rule 3, D247) stops only once the section has told the same for a lease, and a seek ends first | no relay stands back for block 0 |
+| a proof checked as the lease ended was thrown away | the seek ends once a block 0 being checked is checked |
+| block 0's pieces were dropped at each seek's end | kept until another image is sought |
+| a section naming a real version with other blocks made its proof fail | the round is over images, not versions; the node already keeps them so |
+| what a forger can still do was understated | "What the protocol omits" tells three things: four forged images from four nodes hide every release below them; a starved gather beside a forged image is named a lease a round, too short for a relay that stands back to stop; a forged seek draws up to 32 pieces from each holder |
+
+Left for the code's step: the bytes a node keeps for an update, 1 960
+today, and the other documents the change reaches
+(`core-interface.md`, `bark-fw/README.md`).
+
+## B, step 4: the code's shape
+
+Read: `bark-image/src/pieces.rs`, the core's `node/relay/update.rs` and
+`update.rs`, the driver's `Updates`, the simulator's `update.rs`, the
+firmware's `update/mesh.rs`.
+
+| | how it is | how it will be |
+|---|---|---|
+| the core's state, `Spread` | one `gather`, proven or not; four versions held off; the last version offered | a `gather`, always proven; a `seek` beside it, the image, the pieces of block 0 handed on and when it began; the place in the round; for each of the four images kept, whether the policy was asked and took it |
+| `Gather::proven`, `PROOF_BLOCKS` 2, `streamed`, `Hold`, `hold_off`, `held_off`, `expire`, `unproven_within`, `Action::Unproven`, `Updates::unproven` | | gone |
+| the policy's answer | `UpdateStore::Gather` in answer to `Action::Offered` | `UpdateStore::Takes(image)`: the offer counts |
+| a seek to the driver | | `Action::Seek(image)` as it begins; block 0's pieces by `Action::StorePiece`, which are the seek's alone, as a gather holds block 0 |
+| the driver's answers to a seek | | `UpdateStore::Gather { image, from: 1 }` once block 0 proves, and its store begins then; `UpdateStore::Block { index: 0, ok: false }` for a block 0 that fails, whose pieces are taken again |
+| `UpdateStore::Rejected(version)` | proof or staging failed; held off | staging failed: the gather ends and the image counts no more; the driver keeps the version in the page of versions given up |
+| the section | `section`, `streamed`, `restates_on` | one function of the seek, the gather and the held image; a seek's on every regular heartbeat |
+| standing back, `streams_to` | for any block | not for a section with `complete` 0 |
+| `Image::pieces(0)` | 32 + 8 × blocks | 210 + 8 × (blocks − 1) |
+| `bark-image`: `Table`, `Tabling`, `check_proof`, `name` | the name, the entries, the table's own entry; the proof of a header and a table | the header's 210 bytes and the entries; the proof of a table alone; `name` goes |
+| `bark-image`: the table sought | | a type of its own in memory: three pieces at most, decoded as any block is, proven, then handed to the store |
+| `bark-image`: `Store` | begins on an offer; proves at block 1 | begins with a proven table, which it writes to its head; checks block 1's header against it; after a reset proves it again |
+| the simulator's store | counts pieces; a forged image never decodes | the same with a seek: a forged image's block 0 never passes |
+| the firmware's task | offer, gather, proof at block 1, `unproven` | offer, seek in memory, proof, begin the store, gather |
+
+Built in two parts, each by an agent in its own checkout: the image
+crate, the core, the driver and the simulator first, judged by the
+simulations below; then the firmware.
