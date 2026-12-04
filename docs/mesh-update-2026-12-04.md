@@ -377,3 +377,25 @@ Over seeds 1 to 24, `main` against the branch: every node holds the
 image in all 24 on both; the median node 13.7 h and 13.5 h, the last
 relay 17.3 h and 17.8 h, the last sleepy node 27.5 h and 28.0 h, pieces
 sent 135 100 and 134 600, pieces lost to sleepy nodes 1.3 % and 1.5 %.
+
+## B, step 5: the firmware's part and its review
+
+The firmware follows the change in one task: a table sought in memory,
+its proof, the store begun when the core asks. A review set to break it
+found four faults that change no rule, mended: an update from a phone
+made the store forget a gather the core went on believing in; an offer
+waiting in a queue of 8 could be lost for good, and a forger could fill
+it; the store's answer to a gather could come after the seek had ended;
+and a staged image was claimed and not served until the reboot.
+
+Two findings change a rule, agreed by the user 2026-12-04:
+
+| | was | is |
+|---|---|---|
+| a table that fails its proof | taken again from its first piece, within the seek | ends the seek |
+| a version given up | whenever its staging fails | when the image fails its check as it is staged; after a flash error the image is kept and staged again |
+
+The first bounds the signature check, 45 ms, at one a seek: a table of
+one piece otherwise costs a check for every forged frame, about 30 % of
+the processor. A real table spoiled by a bad piece waits for the next
+seek, a lease at most in the round of one image.
