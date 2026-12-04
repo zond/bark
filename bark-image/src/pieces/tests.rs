@@ -736,6 +736,53 @@ fn a_table_sought_takes_its_pieces() {
     assert_eq!(t.take(200, &piece(200)), Offer::Kept);
 }
 
+/// A table decoded a part at a time is the table decoded whole, and takes
+/// no piece while it decodes.
+#[test]
+fn a_table_decoded_in_parts_is_the_table() {
+    let built = build(44 * DATA * PIECE, 30);
+    let whole = sought(&built, 100);
+    let mut t = Table::seek(built.image);
+    for j in 0..usize::from(built.image.pieces(0)) {
+        let k = (100 + j) as u8;
+        t.take(k, &encode_piece(&built.blocks[0], k).unwrap());
+    }
+    let mut parts = 0;
+    while !t.decode_part(16) {
+        parts += 1;
+        assert!(t.complete());
+        assert_eq!(t.bytes(), None);
+        assert_eq!(
+            t.take(7, &encode_piece(&built.blocks[0], 7).unwrap()),
+            Offer::Enough
+        );
+    }
+    assert_eq!(parts, PIECE.div_ceil(16) - 1);
+    assert_eq!(t.bytes(), whole.bytes());
+    assert!(t.decode_part(16));
+}
+
+/// A table reset to another image holds none of the pieces it took.
+#[test]
+fn a_table_reset_seeks_its_new_image() {
+    let built = build(44 * DATA * PIECE, 30);
+    let other = build(3 * DATA * PIECE, 31);
+    let mut t = sought(&built, 0);
+    t.reset(other.image);
+    assert_eq!(t.image(), other.image);
+    assert_eq!(t.bytes(), None);
+    assert!(!t.complete());
+    let n = usize::from(other.image.pieces(0));
+    for k in 0..n as u8 {
+        assert_eq!(
+            t.take(k, &encode_piece(&other.blocks[0], k).unwrap()),
+            Offer::Kept
+        );
+    }
+    assert!(t.decode());
+    assert_eq!(t.bytes(), sought(&other, 0).bytes());
+}
+
 #[test]
 fn every_block_of_the_image_is_taken() {
     let built = build(9 * DATA * PIECE, 12);

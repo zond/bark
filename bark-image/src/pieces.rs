@@ -558,6 +558,8 @@ pub struct Table {
     indices: [u8; TABLE_PIECES],
     /// Pieces taken.
     taken: u8,
+    /// Bytes of each piece decoded so far ([`Table::decode_part`]).
+    decoding: u8,
     decoded: bool,
 }
 
@@ -593,8 +595,16 @@ impl Table {
             bytes: [0; TABLE_BYTES],
             indices: [0; TABLE_PIECES],
             taken: 0,
+            decoding: 0,
             decoded: false,
         }
+    }
+
+    /// Seek `image` in place of what it held: no piece of it yet. Field by
+    /// field, so that no whole table passes through the stack.
+    pub fn reset(&mut self, image: Image) {
+        self.image = image;
+        self.again();
     }
 
     /// The image it is of.
@@ -633,6 +643,17 @@ impl Table {
     /// Give the table back from the pieces taken, in place, a byte of each
     /// at a time, so that it needs no second buffer: whether it did.
     pub fn decode(&mut self) -> bool {
+        self.complete() && self.decode_part(PIECE)
+    }
+
+    /// [`Table::decode`] a part at a time: the next `bytes` of each piece,
+    /// so that a caller can await between parts; whether the table is now
+    /// decoded. Each byte of a piece decodes from the same byte of every
+    /// piece taken, so the parts give what one pass gives.
+    pub fn decode_part(&mut self, bytes: usize) -> bool {
+        if self.decoded {
+            return true;
+        }
         if !self.complete() {
             return false;
         }
@@ -648,7 +669,9 @@ impl Table {
                 *f = points.factor(&at, j);
             }
         }
-        for k in 0..PIECE {
+        let from = usize::from(self.decoding);
+        let to = PIECE.min(from + bytes);
+        for k in from..to {
             let coded: [u8; TABLE_PIECES] =
                 core::array::from_fn(|j| if j < n { self.bytes[j * PIECE + k] } else { 0 });
             for (i, row) in factors.iter().enumerate().take(n) {
@@ -659,14 +682,17 @@ impl Table {
                     .fold(0, |sum, (&f, &c)| sum ^ mul(f, c));
             }
         }
-        self.decoded = true;
-        true
+        const _: () = assert!(PIECE <= u8::MAX as usize);
+        self.decoding = to as u8;
+        self.decoded = to == PIECE;
+        self.decoded
     }
 
     /// Its pieces failed, as a table or as a proof: none is kept, and they
     /// are taken again.
     pub fn again(&mut self) {
         self.taken = 0;
+        self.decoding = 0;
         self.decoded = false;
     }
 
