@@ -933,3 +933,25 @@ fn a_wrong_image_is_a_verdict_and_a_flash_error_is_not() {
         assert!(!e.verdict(), "{e:?}");
     }
 }
+
+/// An image staged over USB forgets the mesh store's gather: the store's
+/// head is erased, and the store opens with no image.
+#[test]
+fn a_staging_over_usb_forgets_the_gather() {
+    use crate::layout::external::{PIECES, SECTOR};
+    let board = board(&a());
+    let mut head = part(&board.external, PIECES);
+    head.write(0, &[0x5a; 16]).unwrap();
+    super::forget_gathered(&board.external).unwrap();
+    let mut back = [0u8; 16];
+    part(&board.external, PIECES).read(0, &mut back).unwrap();
+    assert_eq!(back, [0xff; 16]);
+    // The sector after the head is left alone.
+    let mut lane = part(&board.external, PIECES);
+    lane.write(SECTOR, &[0x5a; 16]).unwrap();
+    super::forget_gathered(&board.external).unwrap();
+    part(&board.external, PIECES)
+        .read(SECTOR, &mut back)
+        .unwrap();
+    assert_eq!(back, [0x5a; 16]);
+}

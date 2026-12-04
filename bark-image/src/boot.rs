@@ -412,6 +412,31 @@ pub struct Stager<R, S, D> {
     next: u32,
 }
 
+/// Forget the image the mesh's store gathers, on `external`: its head,
+/// the first sector of [`crate::layout::external::PIECES`], erased, so
+/// that the store opens with none (`crate::pieces`). Its decoded blocks
+/// lie in the staged slot, so an image staged by a person, over USB by a
+/// program that runs no store, takes the gather's place this way before
+/// it writes the slot.
+pub fn forget_gathered<E: NorFlash>(external: &Shared<E>) -> Result<(), FlashError> {
+    use crate::layout::external::{PIECES, SECTOR};
+    part(external, PIECES).erase(0, SECTOR).map_err(flash_error)
+}
+
+/// A header [`admit`] passed: one that may be staged.
+#[derive(Clone, Copy, Debug)]
+pub struct Admitted {
+    header: Header,
+    signed: [u8; HEADER_LEN],
+}
+
+impl Admitted {
+    /// The header, decoded.
+    pub fn header(&self) -> &Header {
+        &self.header
+    }
+}
+
 /// Whether the header `bytes` may be staged, before anything is written:
 /// a header this firmware reads, above the running image's `running`
 /// version, and signed by one of its `keys`. The signature covers the
@@ -421,7 +446,7 @@ pub fn admit(
     bytes: &[u8; HEADER_LEN],
     running: u32,
     keys: &[Key; KEYS],
-) -> Result<Header, StageError> {
+) -> Result<Admitted, StageError> {
     let header = Header::decode(bytes).map_err(StageError::Header)?;
     if header.version <= running {
         return Err(StageError::Version {
@@ -430,7 +455,10 @@ pub fn admit(
         });
     }
     sign::verify(bytes, keys).map_err(StageError::Signature)?;
-    Ok(header)
+    Ok(Admitted {
+        header,
+        signed: *bytes,
+    })
 }
 
 impl<R: AsyncNorFlash, S: AsyncNorFlash, D: AsyncNorFlash> Stager<R, S, D> {
@@ -438,14 +466,23 @@ impl<R: AsyncNorFlash, S: AsyncNorFlash, D: AsyncNorFlash> Stager<R, S, D> {
     /// running image's `running` version and signed by one of its
     /// `keys`. Forgets any image staged before.
     pub async fn begin(
-        mut record: R,
-        mut state: S,
+        record: R,
+        state: S,
         dfu: D,
         bytes: &[u8; HEADER_LEN],
         running: u32,
         keys: &[Key; KEYS],
     ) -> Result<Self, StageError> {
-        let header = admit(bytes, running, keys)?;
+        Self::start(record, state, dfu, admit(bytes, running, keys)?).await
+    }
+
+    /// [`Stager::begin`] of a header [`admit`] passed already.
+    pub async fn start(
+        mut record: R,
+        mut state: S,
+        dfu: D,
+        admitted: Admitted,
+    ) -> Result<Self, StageError> {
         let mut word = AlignedBuffer([0u8; 4]);
         let now = FirmwareState::new(&mut state, &mut word.0)
             .get_state()
@@ -460,8 +497,8 @@ impl<R: AsyncNorFlash, S: AsyncNorFlash, D: AsyncNorFlash> Stager<R, S, D> {
             state,
             dfu,
             origin: Origin::Person,
-            header,
-            signed: *bytes,
+            header: admitted.header,
+            signed: admitted.signed,
             next: 0,
         })
     }
