@@ -233,6 +233,8 @@ impl Phone {
                     power.external,
                     power.battery_mv
                 );
+                // A staging its check refused is gone, and the slot free.
+                self.publish();
                 Err(self.refuse(refusal(e)))
             }
         }

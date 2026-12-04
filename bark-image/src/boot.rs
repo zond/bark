@@ -257,7 +257,9 @@ pub fn start<F: NorFlash>(flash: &Shared<F>) -> Result<Started, FlashError> {
         // magic is cleared, which needs no erase, so that the running
         // image's header beside it is kept whatever a power cut leaves:
         // a write cut part way clears only some bits, and any bit cleared
-        // ends the magic. A header unchecked is never the running image's,
+        // ends the magic. It is the word's second write since the page's
+        // erase, the most a word takes (nRF52840 Product Specification,
+        // NVMC, nWRITE: 2). A header unchecked is never the running image's,
         // which the loader checked before its swap, or `uf2.py` wrote
         // checked; the running one's is at `RUNNING_AT`.
         if bytes[..MAGIC.len()] == MAGIC && word(&mut record, CHECKED_AT)? != CHECKED {
