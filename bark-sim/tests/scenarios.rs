@@ -1213,6 +1213,13 @@ fn a_forged_section(seed: u64) {
     assert!(u.forged_offered.is_subset(&u.forged_heard), "it spread");
     assert!(u.forged_seeks > 0, "nobody sought it");
     assert!(u.forged_failed > 0, "no table of it was checked");
+    // A failed check ends its seek: one check a seek at most.
+    assert!(
+        u.forged_failed <= u.forged_seeks as u64,
+        "{} checks failed in {} seeks",
+        u.forged_failed,
+        u.forged_seeks
+    );
     assert_eq!(u.forged_gathers, 0, "a store began with its table");
     // On a node's own clock, which runs within 100 ppm of the shared rate.
     assert!(

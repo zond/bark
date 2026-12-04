@@ -620,9 +620,10 @@ impl Spread {
     /// `UpdateStore::Proof`: the table of `image` was checked. It answers
     /// the seek only while all of the table's pieces are handed and none
     /// was answered: else it is stale, of a table the driver dropped when
-    /// another image was sought. One that failed is taken again from its
-    /// first piece; one that proves stays proven while no other image is
-    /// sought, and the node asks its store to gather the image.
+    /// another image was sought. One that failed ends the seek, its pieces
+    /// dropped, as a seek that ended without a proof; one that proves stays
+    /// proven while no other image is sought, and the node asks its store
+    /// to gather the image.
     pub(super) fn proof(
         &mut self,
         v: &View<'_>,
@@ -639,7 +640,11 @@ impl Spread {
             return;
         };
         if !ok {
+            // The driver dropped the table with its pieces, and the seek
+            // ends, so that pieces not of the image cost one signature's
+            // check a seek (spec "Updates over the mesh", the proof).
             s.seen = [0; PIECES.div_ceil(8)];
+            self.end_seek(now);
             return;
         }
         s.proven = true;
@@ -695,8 +700,8 @@ impl Spread {
         }
     }
 
-    /// `UpdateStore::Rejected`: the image gathered, of `version`, failed as
-    /// it was staged or could not begin. The gather ends, and no image of
+    /// `UpdateStore::Rejected`: the image gathered, of `version`, failed its
+    /// check as it was staged, or cannot fit the slot. The gather ends, and no image of
     /// that version counts any more.
     pub(super) fn rejected(&mut self, v: &View<'_>, version: u32, now: Instant) {
         if self.gather.is_some_and(|g| g.image.version == version) {
@@ -2014,7 +2019,7 @@ mod tests {
 
     /// A table that proves has the core ask the store to gather its image,
     /// and the gather begins, in place of the older one, when the store
-    /// answers; a table that fails is taken again, and the seek waits at its
+    /// answers; a table that fails ends its seek, and the seek waits at its
     /// lease for one being checked (spec "Updates over the mesh").
     #[test]
     fn a_proof_replaces_an_older_gather() {
@@ -2034,9 +2039,21 @@ mod tests {
         assert!(piece(&mut r, 5, 0, 4, t1));
         assert_eq!(r.spread.seek_at(), None, "a table being checked");
         assert!(!piece(&mut r, 5, 0, 5, t1), "none while it is checked");
+        // A table that fails ends the seek: no piece of it is taken, and
+        // the image is sought again once the gather fed meanwhile starves
+        // and a lease after the round's oldest.
         assert_eq!(proof(&mut r, image(5, 0), false, t1), []);
-        assert_eq!(r.spread.seek_at(), Some(t1 + lease), "taken again");
-        assert!(piece(&mut r, 5, 0, 4, t1), "from its first piece");
+        assert_eq!(r.seeking(), None, "the seek ended");
+        assert!(!piece(&mut r, 5, 0, 4, t1), "not taken again");
+        assert_eq!(step(&mut r, t1), None, "the gather was fed");
+        let t1 = t1 + fed;
+        assert_eq!(r.spread.seek_at(), Some(t1));
+        hear(&mut r, holder, holding(image(5, 0)), t1);
+        assert_eq!(step(&mut r, t1), None, "a lease's rest after the oldest");
+        let t1 = t1 + lease;
+        hear(&mut r, holder, holding(image(5, 0)), t1);
+        assert_eq!(step(&mut r, t1), Some(image(5, 0)));
+        assert!(piece(&mut r, 5, 0, 4, t1), "from none");
         // At its lease the seek waits for the table being checked.
         hear(&mut r, holder, holding(image(5, 0)), t1 + lease);
         assert_eq!(step(&mut r, t1 + lease), None);

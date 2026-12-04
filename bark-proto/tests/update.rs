@@ -1135,12 +1135,12 @@ fn a_burst_begins_no_run_of_pieces() {
 }
 
 /// A relay whose driver finds that no table of [`IMAGE`] proves, as a
-/// forged one would not: it seeks the image a lease at a time, takes the
-/// table's pieces again after each failed check, and nothing begins its
-/// store; no piece of another block goes to its driver (spec "Updates over
-/// the mesh").
+/// forged one would not: each failed check ends its seek, so that one
+/// seek costs one check, the image is sought again a lease at a time, and
+/// nothing begins its store; no piece of another block goes to its driver
+/// (spec "Updates over the mesh").
 #[test]
-fn a_table_that_fails_its_proof_is_sought_a_lease_at_a_time() {
+fn a_table_that_fails_its_proof_ends_its_seek() {
     let mut h = line();
     h.nodes[1].updates.as_mut().unwrap().forged = Some(IMAGE.version);
     h.deliver_app(0, UpdateStore::Holds(IMAGE));
@@ -1158,12 +1158,32 @@ fn a_table_that_fails_its_proof_is_sought_a_lease_at_a_time() {
             _ => {}
         }
         assert_eq!(h.nodes[1].core.gathering(), None);
+        // A seek ends at its failed check, not at its lease: the one image
+        // is sought again only after a lease's rest.
+        let u = h.nodes[1].updates.as_ref().unwrap();
+        if u.proofs.last().is_some_and(|p| h.now.since(p.0) < secs(10)) {
+            assert_eq!(h.nodes[1].core.seeking(), None, "at {:?}", h.now);
+        }
     }
     let u = h.nodes[1].updates.as_ref().unwrap();
     let seeks = u.sought.iter().filter(|s| s.1 == IMAGE).count();
     let failed = u.proofs.iter().filter(|p| p.1 == IMAGE && !p.2).count();
     assert!(seeks >= 3, "sought {seeks} times in three hours");
-    assert!(failed > seeks, "{failed} checks failed in {seeks} seeks");
+    assert!(
+        failed >= seeks - 1,
+        "{failed} checks failed in {seeks} seeks"
+    );
+    // At most one check between a seek and the next.
+    let seek_times: Vec<Instant> = u.sought.iter().map(|s| s.0).collect();
+    for w in seek_times.windows(2) {
+        let checks = u
+            .proofs
+            .iter()
+            .filter(|p| p.0 >= w[0] && p.0 < w[1])
+            .count();
+        assert!(checks <= 1, "{checks} checks in the seek from {:?}", w[0]);
+    }
+
     assert!(longest <= longest_lease() + secs(10), "{longest:?}");
     assert!(u.begun.is_empty(), "the store began {:?}", u.begun);
     assert!(u.pieces.iter().all(|p| p.1.block == 0));

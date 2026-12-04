@@ -204,7 +204,7 @@ pub enum UpdateStore {
     /// Block 0 of `image`, the one sought ([`Action::Seek`]), decoded
     /// from the pieces handed and was checked: `ok` if it proves the image,
     /// which the driver then keeps until its store begins it or another
-    /// image is sought; else its pieces are dropped and taken again. Said
+    /// image is sought; else its pieces are dropped and the seek ends. Said
     /// for every block 0 whose pieces are in, at once: the check waits on
     /// nothing.
     Proof {
@@ -240,11 +240,10 @@ pub enum UpdateStore {
         /// It matched its entry.
         ok: bool,
     },
-    /// The image the node gathers, of this version, failed as it was
-    /// staged: the gather ends, and no image of the version counts any
-    /// more. The driver keeps the version
-    /// among those given up, which its policy takes no more (spec "Updates
-    /// over the mesh").
+    /// The image the node gathers, of this version, failed its check as
+    /// it was staged: the gather ends, and no image of the version counts
+    /// any more. The driver keeps the version among those given up, which
+    /// its policy takes no more (spec "Updates over the mesh").
     Rejected(u32),
 }
 
