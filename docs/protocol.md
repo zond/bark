@@ -1794,7 +1794,7 @@ naming none.
    |---|---|
    | a seek begins | while an offer counts and the node has no gather **fed**, one proven or that took a piece, within **3 990.9 s**: the hour between a holder's rotations of sections, and the longest lease, 390.9 s (rule 3; `bark-proto`, `update.rs`, `fed_within`) |
    | for which image | the newest that counts; after a seek that ended without a proof, the next that counts below that one, images of one version in the order of their key, blocks and last block. After the oldest the node seeks none for one lease of its own, so that its neighbours hear what it gathers or holds, and then the newest again |
-   | a seek ends | when its block 0 passes; else one lease of the node's own (rule 3) after it began, once a block 0 being checked is checked |
+   | a seek ends | when its block 0 passes, or once its image no longer counts; else one lease of the node's own (rule 3) after it began, once a block 0 being checked is checked |
    | when block 0 passes | the node gathers the image from block 1, in place of any gather it had |
    | a gather ends | when its image is installed, or fails as it is staged, after which the node's policy takes that version no more |
    | at a reboot | a seek is forgotten; a gather is proven again from the block 0 its store kept |
@@ -1914,7 +1914,7 @@ before then swaps the previous image back (roadmap D79).
 | none heard within 3 × 195 s + 872.8 ms = 585.9 s of its start | it resets itself, and the loader swaps the previous image back |
 | the image back | keeps the failed image's version in a page of flash that no copy over USB erases, as it does that of an image that failed as it was staged, and its policy takes no image of a version kept there. The page holds 1 024 versions; when full it is erased and starts again with the newest |
 
-**What a node keeps** for an update: 2 032 bytes beside the tables, and
+**What a node keeps** for an update: 2 008 bytes beside the tables, and
 18 bytes in each neighbour's entry (`core-interface.md`, Memory).
 
 ## What the protocol omits
