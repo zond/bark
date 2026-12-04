@@ -5,13 +5,18 @@
 //! (`WakerRegistration::register`), so two tasks waiting on it wake each
 //! other until it is free, and the processor does not sleep meanwhile. A
 //! [`Queue`] keeps a waker for each of `N` waiters, and wakes them in the
-//! order they came.
+//! order they came. [`Shared`] is a thing with the turn at it, and
+//! [`Ask`] a task's request of another with its reply.
 
+use core::cell::RefCell;
 use core::ops::{Deref, DerefMut};
+
+use bark_fw_logic::ask::{self, Mark};
 
 use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, RawMutex};
 use embassy_sync::mutex::{Mutex, MutexGuard};
 use embassy_sync::semaphore::{FairSemaphore, Semaphore as _};
+use embassy_sync::signal::Signal;
 
 /// A turn that `N` tasks may wait for at once.
 pub struct Queue<const N: usize>(FairSemaphore<CriticalSectionRawMutex, N>);
@@ -75,5 +80,75 @@ impl<M: RawMutex, T, D> Deref for Taken<M, T, D> {
 impl<M: RawMutex, T, D> DerefMut for Taken<M, T, D> {
     fn deref_mut(&mut self) -> &mut T {
         &mut self.thing
+    }
+}
+
+type Held<Q, R> =
+    embassy_sync::blocking_mutex::Mutex<CriticalSectionRawMutex, RefCell<ask::Held<Q, R>>>;
+
+/// A request one task makes of another, and that task's reply
+/// (`bark_fw_logic::ask`). One task asks at a time: where several may,
+/// they take turns first ([`Queue`]).
+pub struct Ask<Q, R> {
+    held: Held<Q, R>,
+    asked: Signal<CriticalSectionRawMutex, ()>,
+    answered: Signal<CriticalSectionRawMutex, ()>,
+}
+
+/// The request given up as its asker stops waiting: with its reply, or
+/// dropped before it.
+struct Asking<'a, Q, R>(&'a Held<Q, R>);
+
+impl<Q, R> Drop for Asking<'_, Q, R> {
+    fn drop(&mut self) {
+        self.0.lock(|h| h.borrow_mut().give_up());
+    }
+}
+
+impl<Q, R> Ask<Q, R> {
+    pub const fn new() -> Self {
+        Ask {
+            held: Held::new(RefCell::new(ask::Held::new())),
+            asked: Signal::new(),
+            answered: Signal::new(),
+        }
+    }
+
+    /// Ask `request` of the task and wait for the reply. Dropped before
+    /// it comes, the request is given up.
+    pub async fn ask(&self, request: Q) -> R {
+        self.answered.reset();
+        self.held.lock(|h| h.borrow_mut().ask(request));
+        let _asking = Asking(&self.held);
+        self.asked.signal(());
+        loop {
+            self.answered.wait().await;
+            if let Some(reply) = self.held.lock(|h| h.borrow_mut().reply()) {
+                return reply;
+            }
+        }
+    }
+
+    /// The task's: resolves when a request may wait; [`Ask::take`] says.
+    pub async fn asked(&self) {
+        self.asked.wait().await
+    }
+
+    /// Whether a request waits to be taken.
+    pub fn waits(&self) -> bool {
+        self.held.lock(|h| h.borrow().waits())
+    }
+
+    /// The task's: the request that waits.
+    pub fn take(&self) -> Option<(Mark, Q)> {
+        self.held.lock(|h| h.borrow_mut().take())
+    }
+
+    /// The task's: `reply` to the request taken under `mark`, dropped if
+    /// its asker gave up.
+    pub fn answer(&self, mark: Mark, reply: R) {
+        if self.held.lock(|h| h.borrow_mut().answer(mark, reply)) {
+            self.answered.signal(());
+        }
     }
 }

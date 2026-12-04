@@ -4,10 +4,11 @@
 //! `i + 1` of the same block; a coded piece takes tens of ms to build,
 //! longer than a sleepy node listens between two pieces of a run.
 //!
-//! One piece is kept, named by its image, block and index and by the
-//! store's generation at its build. It is handed out only for exactly that
-//! name and generation, and only once; anything else drops it, and the
-//! piece asked for is built then.
+//! One piece is kept, named by its image, block and index. It is handed
+//! out only for exactly that name, and only once; anything else drops it,
+//! and the piece asked for is built then. The task that builds it drops
+//! it as the store it was built from begins or forgets an image
+//! ([`Ahead::forget`]).
 
 use bark_proto::update::PIECES;
 use bark_proto::wire::PIECE_BYTES;
@@ -24,7 +25,7 @@ pub fn next(n: Named) -> Named {
 
 /// The one piece built ahead.
 pub struct Ahead {
-    kept: Option<(Named, u32)>,
+    kept: Option<Named>,
     bytes: [u8; PIECE_BYTES],
 }
 
@@ -41,21 +42,20 @@ impl Ahead {
         bytes: [0; PIECE_BYTES],
     };
 
-    /// Keep `bytes`, piece `named` as built from the store of `generation`.
-    pub fn keep(&mut self, named: Named, generation: u32, bytes: &[u8; PIECE_BYTES]) {
-        self.kept = Some((named, generation));
+    /// Keep `bytes`, piece `named`.
+    pub fn keep(&mut self, named: Named, bytes: &[u8; PIECE_BYTES]) {
+        self.kept = Some(named);
         self.bytes = *bytes;
     }
 
-    /// Write the piece kept into `out` if it is `asked`, built from the
-    /// store of `generation`; whether it was. The piece kept goes either
-    /// way.
-    pub fn take(&mut self, asked: Named, generation: u32, out: &mut [u8; PIECE_BYTES]) -> bool {
-        let hit = self.kept.take() == Some((asked, generation));
-        if hit {
-            *out = self.bytes;
-        }
-        hit
+    /// The piece kept, if it is `asked`. The piece kept goes either way.
+    pub fn take(&mut self, asked: Named) -> Option<&[u8; PIECE_BYTES]> {
+        (self.kept.take() == Some(asked)).then_some(&self.bytes)
+    }
+
+    /// Drop the piece kept.
+    pub fn forget(&mut self) {
+        self.kept = None;
     }
 }
 
@@ -78,50 +78,40 @@ mod tests {
 
     #[test]
     fn only_the_exact_piece_is_handed_out() {
-        let mut out = piece(0);
         let named = (8, 4, 100);
         for asked in [(9, 4, 100), (8, 5, 100), (8, 4, 101), (8, 4, 99)] {
             let mut a = Ahead::EMPTY;
-            a.keep(named, 1, &piece(0xaa));
-            assert!(!a.take(asked, 1, &mut out), "{:?}", asked);
-            assert_eq!(out, piece(0));
+            a.keep(named, &piece(0xaa));
+            assert!(a.take(asked).is_none(), "{:?}", asked);
             // A miss drops it: the piece is not handed out later either.
-            assert!(!a.take(named, 1, &mut out));
+            assert!(a.take(named).is_none());
         }
         let mut a = Ahead::EMPTY;
-        a.keep(named, 1, &piece(0xaa));
-        assert!(a.take(named, 1, &mut out));
-        assert_eq!(out, piece(0xaa));
+        a.keep(named, &piece(0xaa));
+        assert_eq!(a.take(named), Some(&piece(0xaa)));
         // Once.
-        out = piece(0);
-        assert!(!a.take(named, 1, &mut out));
-        assert_eq!(out, piece(0));
+        assert!(a.take(named).is_none());
     }
 
     #[test]
-    fn a_piece_of_another_store_generation_is_dropped() {
-        let mut out = piece(0);
+    fn a_piece_forgotten_is_not_handed_out() {
         let mut a = Ahead::EMPTY;
-        a.keep((8, 4, 100), 1, &piece(0xaa));
-        assert!(!a.take((8, 4, 100), 2, &mut out));
-        assert_eq!(out, piece(0));
+        a.keep((8, 4, 100), &piece(0xaa));
+        a.forget();
+        assert!(a.take((8, 4, 100)).is_none());
     }
 
     #[test]
     fn nothing_kept_hands_out_nothing() {
-        let mut out = piece(0);
         let mut a = Ahead::EMPTY;
-        assert!(!a.take((0, 0, 0), 0, &mut out));
-        assert_eq!(out, piece(0));
+        assert!(a.take((0, 0, 0)).is_none());
     }
 
     #[test]
     fn the_newest_kept_wins() {
-        let mut out = piece(0);
         let mut a = Ahead::EMPTY;
-        a.keep((8, 4, 100), 1, &piece(0xaa));
-        a.keep((8, 4, 101), 1, &piece(0xbb));
-        assert!(a.take((8, 4, 101), 1, &mut out));
-        assert_eq!(out, piece(0xbb));
+        a.keep((8, 4, 100), &piece(0xaa));
+        a.keep((8, 4, 101), &piece(0xbb));
+        assert_eq!(a.take((8, 4, 101)), Some(&piece(0xbb)));
     }
 }

@@ -207,17 +207,16 @@ pub fn update_opened(
 /// staged slot is taken. The update's task's own state and the core's
 /// still name the image until the node reboots.
 async fn forget_gathered() -> Result<(), &'static str> {
-    use crate::update::mesh::{self, Phase};
+    use crate::update::mesh;
     let (flash, internal) = loop {
         if let Some(f) = OPENED.lock(Cell::get) {
             break f;
         }
         OPENED_NOW.wait().await;
     };
-    if matches!(mesh::phase(), Phase::Installing(_) | Phase::Staged(_)) || mesh::slot_taken(flash) {
+    if mesh::slot_taken(flash) || mesh::forget().await.is_none() {
         return Err("the staged slot is taken");
     }
-    mesh::let_go().await;
     let page = internal.part(bark_image::layout::GIVEN_UP);
     bark_image::given_up::clear(page)
         .await
