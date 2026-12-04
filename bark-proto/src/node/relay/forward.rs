@@ -135,8 +135,8 @@ enum Failure {
 }
 
 /// Where an entry of `kind` stands once its hand-over failed:
-/// `own_at_anchor`, a sleepy node's own message; `gone`, its receiver is
-/// demoted or no longer in the neighbour table.
+/// `own_at_anchor`, a sleepy node's own message at its anchor; `gone`, its
+/// receiver is demoted or no longer in the neighbour table.
 fn failure(kind: Kind, own_at_anchor: bool, gone: bool) -> Failure {
     match kind {
         Kind::Deliver => Failure::Deliver,
@@ -2727,7 +2727,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// (spec "Hand-over").
     fn handover_failed(&mut self, out: Outgoing, now: Instant, emit: &mut dyn FnMut(Action)) {
         let (id, to) = (out.msg_id(), out.to);
-        let own_at_anchor = self.sleepy() && out.hops == 0;
+        // Only a hand-over to the anchor the node has now: one that went
+        // elsewhere, or whose anchor changed meanwhile, fails as any
+        // forward does.
+        let own_at_anchor =
+            self.sleepy() && out.hops == 0 && self.anchor().is_some_and(|a| a.id == to);
         let mut gone = false;
         if !out.kind.delivers() {
             if out.preamble >= LONG_PREAMBLE_SYMBOLS && to == out.message.dst_id() {
@@ -2774,14 +2778,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 for _ in 1..silences {
                     fade = fade.mul(2).min(self.config.numbers.delivery_ttl);
                 }
-                // The anchor changed during the hand-over: the wait for the
-                // one that did not answer ended before it began.
-                let waits = self.anchor().is_some_and(|a| a.id == to);
                 if let Some(current) = self.queue.current_mut() {
-                    if waits {
-                        current.not_before = ban.max(now + fade);
-                        current.for_anchor = true;
-                    }
+                    current.not_before = ban.max(now + fade);
+                    current.for_anchor = true;
                     current.tries = 0;
                 }
             }
