@@ -860,8 +860,12 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
         }
     }
     // A gather a reset left is told before any ask is taken, so that the
-    // core and the store name one image from the start.
-    let mut gather = kept_gather(flash).await;
+    // core and the store name one image from the start. A store that
+    // could not open gathers none.
+    let mut gather = match USABLE.load(Ordering::Relaxed) {
+        true => kept_gather(flash).await,
+        false => None,
+    };
     if let Some(g) = gather.as_ref() {
         tell(UpdateStore::Gather {
             image: g.image,

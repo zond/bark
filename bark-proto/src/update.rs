@@ -22,8 +22,8 @@ pub struct Image {
     /// Pieces in the last block, 1 to [`BLOCK_PIECES`]: with `blocks`, the
     /// pieces of every block ([`Image::pieces`]).
     pub last: u8,
-    /// The key whose signature its block table carries, for the policy
-    /// test.
+    /// The key whose signature its block table carries: the policy takes
+    /// only a key the node holds, and the proof checks under it.
     pub key: u8,
 }
 
@@ -176,8 +176,8 @@ pub const fn heard_within(config: &crate::Config) -> Duration {
     )
 }
 
-/// Bytes of a heartbeat's section: the version it runs (4), the newest
-/// image's version (4), key (1), blocks (1), last block's pieces (1), the
+/// Bytes of a heartbeat's section: the version it runs (4), its image's
+/// version (4), key (1), blocks (1), last block's pieces (1), the
 /// blocks it holds from the first (1), and the pieces it holds of the
 /// block after them (1).
 pub const SECTION_LEN: usize = 13;

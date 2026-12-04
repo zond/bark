@@ -843,12 +843,7 @@ impl Spread {
     /// is newer than what this node runs, holds and gathers, the policy
     /// took it, and a neighbour that may stream to this node offers it.
     fn counts(&self, v: &View<'_>, image: &Image, now: Instant) -> bool {
-        self.above(v, image)
-            && self
-                .answers
-                .iter()
-                .flatten()
-                .any(|a| a.takes == Some(true) && a.image == *image)
+        self.wanted(v, image)
             && v.neighbours.live(now).any(|(_, n)| {
                 Self::offerer(v, n)
                     && v.neighbours
