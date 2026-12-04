@@ -143,7 +143,7 @@ def build_image(name: str, env: dict[str, str], version: int, out: Path, serves:
     `serves` holds its image to serve it over the mesh (uf2.py --header);
     `forged = "signature"` spoils that image's signature first
     (image.forge_signature)."""
-    cargo_build(FW, {**env, "BARK_IMAGE_VERSION": str(version)}, ["bench"])
+    cargo_build(FW, {**env, "BARK_IMAGE_VERSION": str(version)}, ["--features", "bench"])
     out.mkdir(parents=True, exist_ok=True)
     elf = out / f"{name}.elf"
     shutil.copyfile(ELF, elf)
