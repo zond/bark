@@ -818,8 +818,10 @@ confirmed itself.
   named with, which it holds, the entries hash to the header's table
   hash, and the padding is zero. It tells the core at once, `update:
   table of version N proven`, or `update: table of version N not proven
-  (...); its pieces taken again`. A seek uses no flash, so an image
-  nobody can prove costs the node only the seek.
+  (...); its seek ends`: the table is dropped with its pieces, and the
+  next seek of the image starts from none. A seek uses no flash and
+  checks one signature at most, so an image nobody can prove costs the
+  node a seek and a signature's check a seek.
 - *What it gathers.* When the core asks to gather an image whose table
   proved, the store on the external flash (`bark_image::pieces`) begins
   it with that table, in place of any image it gathered, `update:
@@ -875,11 +877,15 @@ confirmed itself.
   read again each minute. An image staged stays in the store until the
   reboot, and the core is told the node holds it (`Holds`), so that it
   serves it meanwhile; the boot into it forgets it as no longer newer.
-  An image that fails, or one that does not fit the slot, is given up:
-  its version goes in the page of versions given up, `update: version N
-  given up: never gathered again (Image)`, the reason after it, which
-  the policy takes no more, and the core is told
-  (`UpdateStore::Rejected`). The node then drains (spec
+  An image that fails its check as it is staged, its header, version,
+  signature, hash or table wrong, or one that does not fit the slot, is
+  given up: its version goes in the page of versions given up, `update:
+  version N given up: never gathered again (Image)`, which the policy
+  takes no more, and the core is told (`UpdateStore::Rejected`). A
+  staging that the flash or the node's state cut short is no verdict on
+  the image: it stays whole in the store, `update: version N not staged
+  (Flash); staged again in 60 s`, and the core is told nothing. Once
+  staged, the node drains (spec
   "Send queue", "Updates over the mesh"; roadmap D170): while its power
   allows a swap and no phone update is under way, it asks the core to
   take no message, `update: draining for the reboot: the node takes no
@@ -1721,7 +1727,7 @@ worked out from the bus and the datasheets):
 
 | Where | How long | Why it stays |
 |---|---|---|
-| `sign::verify`, a header's Ed25519 signature, with the table's hash beside it at a proof: once a boot for the running image, and for a gather the store kept; at the proof of each table sought once its pieces are in, a refused one too; and at each image staged | 45.6 ms at boot, measured; 41.7 ms at a proof refused (2026-12-02) | one call into the library; once a boot, once a table decoded and once an image staged |
+| `sign::verify`, a header's Ed25519 signature, with the table's hash beside it at a proof: once a boot for the running image, and for a gather the store kept; at the proof of each table sought once its pieces are in, a refused one too; and at each image staged | 45.6 ms at boot, measured; 41.7 ms at a proof refused (2026-12-02) | one call into the library; once a boot, once a seek at most, as a table that fails ends its seek, and once an image staged |
 | the phone link's start, its host's key pair | 286 ms, measured, 1.4 s after boot, the radio up | once a boot |
 | the phone link's host while a phone is linked | 1.4 to 1.75 ms a poll, measured | not yet known what |
 | a phone link's slot while a phone is linked | up to 9 ms a poll, measured | not yet known what |

@@ -220,7 +220,7 @@ class Forged(unittest.TestCase):
             logs[label].append(line(start + 25, 30.0, "update: offered version=3 blocks=39 key=255: taken"))
             logs[label].append(line(start + 25, 30.0, "update: seeking version=3 blocks=39 key=255"))
             proof = ("update: table of version 3 proven" if a_proves and label == "A"
-                     else "update: table of version 3 not proven (Signature(Bad)); its pieces taken again")
+                     else "update: table of version 3 not proven (Signature(Bad)); its seek ends")
             logs[label].append(line(start + 260, 265.0, proof))
         for label, text in logs.items():
             text.sort(key=lambda x: float(x.split()[0]))
