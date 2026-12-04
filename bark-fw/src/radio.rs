@@ -17,7 +17,4 @@ impl bark_parts::radio::Thermometer for Thermometer<'_> {
 }
 
 /// The sync word: the nodes', or the bench build's own (`bench.rs`).
-#[cfg(not(feature = "bench"))]
-pub const SYNC_WORD: u16 = bark_parts::radio::SYNC_WORD;
-#[cfg(feature = "bench")]
-pub const SYNC_WORD: u16 = crate::bench::SYNC_WORD;
+pub const SYNC_WORD: u16 = crate::build::SYNC_WORD;

@@ -132,12 +132,6 @@ pub async fn reboot() -> ! {
     base::reboot(&crate::LOGGER).await
 }
 
-/// Wait for the log to reach the host.
-#[cfg(feature = "bench")]
-pub async fn drained() {
-    crate::LOGGER.drained().await
-}
-
 pub use phone::{holds_slot, note_power, power, Phone};
 
 mod phone;

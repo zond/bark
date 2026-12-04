@@ -1195,9 +1195,9 @@ fn slot(
     name: &'static str,
     update: &'static Update,
 ) -> impl core::future::Future<Output = ()> {
-    timed!(
-        LINK,
-        serve(i, stack, advertising, server, gatt, name, update)
+    crate::build::timed(
+        crate::Task::Link,
+        serve(i, stack, advertising, server, gatt, name, update),
     )
 }
 
