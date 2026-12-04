@@ -201,9 +201,6 @@ pub enum UpdateStore {
     /// or one staged after its signature passed: at boot and after each
     /// change (spec "Updates over the mesh").
     Holds(Image),
-    /// The driver's policy takes `image`, in answer to [`Action::Offered`]:
-    /// the offer counts, and the node may seek it.
-    Takes(Image),
     /// Block 0 of `image`, the one sought ([`Action::Seek`]), decoded
     /// from the pieces handed and was checked: `ok` if it proves the image,
     /// which the driver then keeps until its store begins it or another
@@ -467,11 +464,6 @@ pub enum Action {
     /// A protocol event for logs and the simulator's metrics; a driver may
     /// ignore it.
     Trace(Trace),
-    /// A neighbour that holds an image's proof offered it, newer than the
-    /// image this node runs, holds and gathers, once an image: if the
-    /// driver's policy takes it, the driver answers
-    /// [`UpdateStore::Takes`]; else nothing.
-    Offered(Image),
     /// The node seeks this image's table, block 0: the driver keeps the
     /// pieces that come for it in memory, those of the image it sought
     /// last if it is the same, else none, and a table that proved stays

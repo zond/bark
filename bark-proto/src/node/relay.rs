@@ -1013,7 +1013,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.spread.beat_heard(now);
                 self.heard(hb, bytes.len(), rssi, now, emit);
                 if let Some(section) = crate::wire::decode_section(bytes) {
-                    self.section_heard(hb.id, hb.sleepy, section, now, emit);
+                    self.section_heard(hb.id, hb.sleepy, section, now);
                 }
                 // After the section, which says what the anchor holds.
                 if self.spread.take_slot_heard() {
@@ -1095,7 +1095,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn update_store(&mut self, told: UpdateStore, now: Instant, emit: &mut dyn FnMut(Action)) {
         match told {
             UpdateStore::Holds(image) => self.holds_image(image, now),
-            UpdateStore::Takes(image) => self.spread.takes(image, now),
             UpdateStore::Proof { image, ok } => self.proof(image, ok, now, emit),
             UpdateStore::Gather { image, held } => self.gather(image, held, now),
             UpdateStore::Block { image, index, ok } => self.spread.block_done(image, index, ok),
@@ -1259,6 +1258,14 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
 
     fn fix_in_reach(&self, position: Position) -> bool {
         Node::fix_in_reach(self, position)
+    }
+
+    fn offered(&self) -> Option<crate::update::Image> {
+        Node::offered(self)
+    }
+
+    fn policy(&mut self, image: crate::update::Image, takes: bool, now: Instant) {
+        Node::policy(self, image, takes, now)
     }
 
     fn next_wakeup(&self) -> Option<Instant> {

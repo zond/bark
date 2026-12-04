@@ -198,11 +198,12 @@ impl Seek {
     }
 }
 
-/// The driver's policy's answer for an image offered.
+/// An image offered and the driver's policy's answer, none until the
+/// driver gives it ([`Spread::offered`], [`Spread::policy`]).
 #[derive(Clone, Copy, Debug)]
 struct Answer {
     image: Image,
-    takes: bool,
+    takes: Option<bool>,
 }
 
 /// What the node keeps of the images spreading
@@ -214,8 +215,10 @@ pub(super) struct Spread {
     /// The gather it asked the store to begin (`Action::Gather`), not yet
     /// answered.
     asked: Option<Image>,
-    /// The policy's answers, at most one for each image the neighbour table
-    /// keeps.
+    /// The images offered and the policy's answers, at most one for each
+    /// image the neighbour table keeps. The core cannot ask the driver, so
+    /// it keeps each image until the driver has answered, and the answer
+    /// while the table keeps the image.
     answers: [Option<Answer>; IMAGES],
     /// The image the round of seeks last sought; none to begin with the
     /// newest.
@@ -669,14 +672,27 @@ impl Spread {
         }
     }
 
-    /// `UpdateStore::Takes`: the policy takes `image`.
-    pub(super) fn takes(&mut self, image: Image, now: Instant) {
+    /// An image offered whose policy the driver has not yet given
+    /// (`Core::offered`).
+    pub(super) fn offered(&self) -> Option<Image> {
+        self.answers
+            .iter()
+            .flatten()
+            .find(|a| a.takes.is_none())
+            .map(|a| a.image)
+    }
+
+    /// The driver's policy on `image` (`Core::policy`): if it takes it, the
+    /// node looks for a seek.
+    pub(super) fn policy(&mut self, image: Image, takes: bool, now: Instant) {
         for a in self.answers.iter_mut().flatten() {
             if a.image == image {
-                a.takes = true;
+                a.takes = Some(takes);
             }
         }
-        self.look(now);
+        if takes {
+            self.look(now);
+        }
     }
 
     /// `UpdateStore::Rejected`: the image gathered, of `version`, failed as
@@ -690,7 +706,7 @@ impl Spread {
         }
         for a in self.answers.iter_mut().flatten() {
             if a.image.version == version {
-                a.takes = false;
+                a.takes = Some(false);
             }
         }
         if self.asked.is_some_and(|a| a.version == version) {
@@ -723,7 +739,7 @@ impl Spread {
                 .answers
                 .iter()
                 .flatten()
-                .any(|a| a.takes && a.image == *image)
+                .any(|a| a.takes == Some(true) && a.image == *image)
     }
 
     /// The seek under way ends; the driver keeps what it holds of the
@@ -826,7 +842,7 @@ impl Spread {
                 .answers
                 .iter()
                 .flatten()
-                .any(|a| a.takes && a.image == *image)
+                .any(|a| a.takes == Some(true) && a.image == *image)
             && v.neighbours.live(now).any(|(_, n)| {
                 Self::offerer(v, n)
                     && v.neighbours
@@ -853,7 +869,7 @@ impl Spread {
     /// A heartbeat of `from`, a relay that may stream to this node if
     /// `offerer`, carried `section`, which the neighbour table keeps (spec
     /// "Updates over the mesh"): an image it offers that is newer than what
-    /// this node holds is offered to the driver's policy once, and a
+    /// this node holds waits for the driver's policy, asked once, and a
     /// neighbour that lags is answered with a rotation of this node's
     /// section.
     pub(super) fn section_heard(
@@ -862,7 +878,6 @@ impl Spread {
         section: Section,
         offerer: bool,
         now: Instant,
-        emit: &mut dyn FnMut(Action),
     ) {
         let told = section.image.map_or(0, |i| i.version).max(section.runs);
         let lags = self
@@ -882,7 +897,7 @@ impl Spread {
             return;
         }
         if let Some(a) = self.answers.iter().flatten().find(|a| a.image == image) {
-            if a.takes && self.active().is_none() && self.look_at.is_none() {
+            if a.takes == Some(true) && self.active().is_none() && self.look_at.is_none() {
                 self.look(now);
             }
             return;
@@ -895,11 +910,7 @@ impl Spread {
         let Some(k) = free else {
             return;
         };
-        self.answers[k] = Some(Answer {
-            image,
-            takes: false,
-        });
-        emit(Action::Offered(image));
+        self.answers[k] = Some(Answer { image, takes: None });
     }
 
     /// Its regular heartbeat went on its home channel: a relay whose sleepy
@@ -1614,6 +1625,16 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.spread.proof(&v, image, ok, now, emit);
     }
 
+    /// An image offered whose policy the driver has not yet given.
+    pub fn offered(&self) -> Option<Image> {
+        self.spread.offered()
+    }
+
+    /// The driver's policy on `image`, which [`Node::offered`] named.
+    pub fn policy(&mut self, image: Image, takes: bool, now: Instant) {
+        self.spread.policy(image, takes, now);
+    }
+
     pub(super) fn rejected(&mut self, version: u32, now: Instant) {
         let v = view!(self);
         self.spread.rejected(&v, version, now);
@@ -1639,13 +1660,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         sleepy: bool,
         section: Section,
         now: Instant,
-        emit: &mut dyn FnMut(Action),
     ) {
         self.neighbours.section_heard(from, section, now);
         let v = view!(self);
         // A sleepy node serves nothing, so it offers nothing.
         let offerer = !sleepy && (!v.sleepy || v.anchor == Some(from));
-        self.spread.section_heard(&v, section, offerer, now, emit);
+        self.spread.section_heard(&v, section, offerer, now);
     }
 
     /// Its regular heartbeat went on its home channel
@@ -1840,14 +1860,10 @@ mod tests {
     ) -> Option<Image> {
         let plane = r.plane;
         r.neighbours.heard(&hb, at, -80, &plane, t);
-        let mut offered = None;
-        r.section_heard(hb.id, hb.sleepy, section, t, &mut |a| {
-            if let Action::Offered(i) = a {
-                offered = Some(i);
-            }
-        });
+        r.section_heard(hb.id, hb.sleepy, section, t);
+        let offered = r.spread.offered();
         if let Some(i) = offered {
-            r.spread.takes(i, t);
+            r.spread.policy(i, true, t);
         }
         offered
     }

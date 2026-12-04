@@ -142,10 +142,10 @@ The application: the readiness query `accepts_send`, the inbox's `inbox`,
 the store, `Action::Store` and
 `NodeFacts::stored`, and the GPS: the request `Action::Locate` and the queries
 `gps_tracks` and `fix_in_reach`. The update's store: `UpdateStore::Holds`,
-`UpdateStore::Takes`, `UpdateStore::Proof`, `UpdateStore::Gather`, `UpdateStore::Block`,
-`UpdateStore::Rejected` and `UpdateStore::Drain`, the actions `Action::Offered`,
-`Action::Seek`, `Action::Gather`, `Action::StorePiece` and `Action::Serve`, the queries `drained`,
-`held` and `remembered` and the call `remember`.
+`UpdateStore::Proof`, `UpdateStore::Gather`, `UpdateStore::Block`,
+`UpdateStore::Rejected` and `UpdateStore::Drain`, the actions
+`Action::Seek`, `Action::Gather`, `Action::StorePiece` and `Action::Serve`, the queries
+`offered`, `drained`, `held` and `remembered` and the calls `policy` and `remember`.
 
 `AppCommand::Send` originates a message to `(dst_pos, dst_id)` with an opaque payload of
 at most 224 bytes (§7) and a one-byte `tag`, which of the application's senders it is
@@ -331,12 +331,14 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   pieces of its last block and its key; at boot and after each change. The core tells
   it in its heartbeats' section, but while it seeks another, and serves it (spec
   "Updates over the mesh").
-- `Action::Offered(image)`: a relay that holds block 0 of an image named it, above the
-  version the node runs, the image it holds and the one it gathers; once for each image
-  the neighbour table keeps. The driver answers `UpdateStore::Takes(image)` if its policy
-  takes it, else nothing; a policy takes no version the driver keeps among those given up.
-  The core keeps the answer while the table keeps the image; the keys and the signatures
-  stay out of the core.
+- `offered()`: an image a relay that holds its block 0 named, above the version the node
+  runs, the image it holds and the one it gathers, whose policy the driver has not yet
+  given; one for each image the neighbour table keeps, which the core keeps until it is
+  answered. The driver re-reads it after each call and answers each at once with
+  `policy(image, takes, now)`, `takes` if its policy takes it; a policy takes no version
+  the driver keeps among those given up. The core keeps the answer while the table keeps
+  the image; the keys and the signatures stay out of the core. One that takes it may begin
+  a seek at the core's next wakeup, which may then be `now`.
 - `Action::Seek(image)`: the core seeks the image's table, block 0 (spec "Updates over
   the mesh", rule 1). It does so while an image the policy took is offered and no gather
   was fed within `update::fed_within`, each image a lease of its own at a time, and none
@@ -430,9 +432,10 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   least `remembered_within(config)`, the swap and the tables' write before the boot
   (`bark-fw/src/clock.rs`).
 
-`bark-driver` hands these to its update's store, `Updates::offered`,
-`Updates::seek`, `Updates::gather`, `Updates::store_piece` and `Updates::serve`, and the store's answers
-come back from `Updates::told` as the commands themselves, which the driver delivers.
+`bark-driver` asks its update's store's policy, `Updates::takes`, of each image
+`offered()` names after a call, and hands the actions to the store, `Updates::seek`,
+`Updates::gather`, `Updates::store_piece` and `Updates::serve`; the store's answers come
+back from `Updates::told` as the commands themselves, which the driver delivers.
 The firmware's application is `bark-fw/src/update/mesh.rs` (§5).
 
 **A neighbour's status** (spec "Neighbour status"). `AppCommand::Ask { neighbour }` asks

@@ -2115,6 +2115,12 @@ impl Sim {
         self.was_booting = c.booting();
         let received = matches!(ev, Event::Received { .. });
         c.handle(ev, clock.local(now), &mut |a| buf.push(a));
+        // The policy, asked of each image the step left offered: with an
+        // update the driver takes every image, without one none.
+        while let Some(image) = c.offered() {
+            let takes = self.update.as_mut().is_some_and(|u| u.offered(node, image));
+            c.policy(image, takes, clock.local(now));
+        }
         let (regular, places) = c.queue_use();
         let peak = &mut self.queue_peaks[node as usize];
         peak.regular = peak.regular.max(regular as u16);
@@ -2447,8 +2453,7 @@ impl Sim {
             Action::Listen(c) => self.listen(node, c),
             Action::Lbt(c) => self.check(node, ExKind::Lbt, c, scripted),
             Action::Rssi(c) => self.check(node, ExKind::Rssi, c, scripted),
-            Action::Offered(_)
-            | Action::Seek(_)
+            Action::Seek(_)
             | Action::Gather(_)
             | Action::StorePiece(_)
             | Action::Trace(Trace::SlotPiece(_)) => self.update_action(node, a),

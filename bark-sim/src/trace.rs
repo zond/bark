@@ -279,9 +279,6 @@ impl Tracer {
             Action::Store(s) => {
                 let _ = write!(what, "store {s:?}");
             }
-            Action::Offered(image) => {
-                let _ = write!(what, "offered image version {}", image.version);
-            }
             Action::StorePiece(p) => {
                 let _ = write!(what, "store piece {} of block {}", p.index, p.block);
             }

@@ -545,6 +545,18 @@ impl<C: Core> Harness<C> {
             }
             self.apply(i, a);
         }
+        // The policy, asked of each image offered: one with an update's
+        // store takes every image, one without takes none.
+        while let Some(image) = self.nodes[i].core.offered() {
+            let takes = match self.nodes[i].updates.as_mut() {
+                Some(u) => {
+                    u.offered.push((now, image));
+                    true
+                }
+                None => false,
+            };
+            self.nodes[i].core.policy(image, takes, now);
+        }
         for cmd in answers {
             self.handle(i, Event::UpdateStore(cmd));
         }
@@ -591,7 +603,7 @@ impl<C: Core> Harness<C> {
             Action::Store(s) => self.nodes[i].stored = Some(s),
             Action::Locate(until) => self.nodes[i].located.push((now, until)),
             Action::Trace(t) => self.nodes[i].traces.push((now, t)),
-            Action::Offered(_) | Action::Seek(_) | Action::Gather(_) | Action::StorePiece(_) => {}
+            Action::Seek(_) | Action::Gather(_) | Action::StorePiece(_) => {}
             Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_) | Action::Serve(_) => {
                 let n = &self.nodes[i];
                 assert!(
@@ -682,10 +694,6 @@ impl Updates {
     /// What the driver tells the core after `a`.
     fn answer(&mut self, now: Instant, a: &Action) -> Option<[Option<UpdateStore>; 2]> {
         match *a {
-            Action::Offered(image) => {
-                self.offered.push((now, image));
-                Some([Some(UpdateStore::Takes(image)), None])
-            }
             Action::Seek(image) => {
                 self.sought.push((now, image));
                 if self.seek.is_none_or(|(i, _, _)| i != image) {

@@ -333,10 +333,11 @@ pub trait Updates {
     /// a request is ([`App::request`]).
     fn told(&mut self) -> Option<UpdateStore>;
 
-    /// A neighbour holds `image`'s proof, and it is newer than what the
-    /// node runs, holds and gathers (`Action::Offered`): if the store's
-    /// policy takes it, it answers `UpdateStore::Takes`.
-    fn offered(&mut self, image: &Image);
+    /// Whether the store's policy takes `image`, which a neighbour that
+    /// holds its proof offers, newer than what the node runs, holds and
+    /// gathers (`Core::offered`): answered at once, as the driver hands
+    /// the answer to the core after the step that heard the offer.
+    fn takes(&mut self, image: &Image) -> bool;
 
     /// The node seeks `image`'s table (`Action::Seek`): keep its pieces in
     /// memory, those already kept if it is the image sought before, and
@@ -1054,11 +1055,15 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 }
                 log::info!("{:?}", t)
             }
-            Action::Offered(image) => app.offered(&image),
             Action::Seek(image) => app.seek(&image),
             Action::Gather(image) => app.gather(&image),
             Action::StorePiece(piece) => app.store_piece(&piece),
         });
+        // The policy on each image the step left offered.
+        while let Some(image) = self.core.offered() {
+            let takes = self.app.takes(&image);
+            self.core.policy(image, takes, now);
+        }
         let took = self.clock.now().since(now);
         self.stats.events += 1;
         self.stats.longest_handle = self.stats.longest_handle.max(took);
@@ -1169,7 +1174,6 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             | Action::Store(_)
             | Action::Locate(_)
             | Action::Trace(_)
-            | Action::Offered(_)
             | Action::Seek(_)
             | Action::Gather(_)
             | Action::StorePiece(_) => {

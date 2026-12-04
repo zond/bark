@@ -269,11 +269,11 @@ impl UpdateRun {
     }
 
     /// The policy takes every image offered.
-    pub fn offered(&mut self, node: u32, image: Image) {
+    pub fn offered(&mut self, node: u32, image: Image) -> bool {
         if image == self.forged {
             self.forged_offered.insert(node);
         }
-        self.owed.push((node, UpdateStore::Takes(image)));
+        true
     }
 
     /// The core seeks `image`'s table: the pieces kept are those of the
@@ -865,7 +865,6 @@ impl Sim {
             return;
         };
         match a {
-            Action::Offered(image) => u.offered(node, image),
             Action::Seek(image) => u.seek(node, image, self.now),
             Action::Gather(image) => {
                 let staged = self.install.as_ref().is_some_and(|m| m.staged(node));
