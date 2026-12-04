@@ -9,9 +9,6 @@
 //! wrong, locks the processor up instead, and the chip resets itself and
 //! records a lockup (nRF52840 Product Specification, POWER, RESETREAS).
 
-#[cfg(feature = "bench")]
-use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
-
 use bark_fw_logic::reset::{Cause, Fault, WORDS};
 use bark_image::layout::FAULT;
 use cortex_m::peripheral::SCB;
@@ -80,10 +77,6 @@ pub fn previous() -> Option<Fault> {
     Fault::read(&w)
 }
 
-/// The causes [`read_cause`] read, for the bench build's status.
-#[cfg(feature = "bench")]
-static CAUSE: AtomicU32 = AtomicU32::new(0);
-
 /// The causes of the reset that started this boot, read once at boot and
 /// cleared, as the register keeps every cause until it is (Product
 /// Specification, POWER, RESETREAS), so that the next boot reads its own.
@@ -94,13 +87,5 @@ pub fn read_cause() -> Cause {
     let bits = POWER.resetreas().read().0;
     // Written ones clear.
     POWER.resetreas().write_value(Resetreas(bits));
-    #[cfg(feature = "bench")]
-    CAUSE.store(bits, Relaxed);
     Cause(bits)
-}
-
-/// What [`read_cause`] read at this boot.
-#[cfg(feature = "bench")]
-pub fn cause() -> Cause {
-    Cause(CAUSE.load(Relaxed))
 }

@@ -114,7 +114,7 @@ const SDC_MEM: usize = LINKS * PER_LINK + LINKS_SHARED + ADV_SET + FAL;
 const ADV_UNITS: u64 = match option_env!("BARK_ADV_INTERVAL_MS") {
     None => 1636,
     Some(ms) => {
-        let us = crate::update::decimal(ms) as u64 * 1000;
+        let us = bark_parts::update::decimal(ms) as u64 * 1000;
         assert!(
             us.is_multiple_of(625),
             "BARK_ADV_INTERVAL_MS is a multiple of 5"

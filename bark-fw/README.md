@@ -20,8 +20,8 @@ one of two things, chosen when it is built:
 | Build | Runs |
 |---|---|
 | `cargo build --release` | the protocol core: a relay on USB, and on battery what its motion and its battery make it |
-| `cargo build --release --features console` | the measurement console (below) |
-| `BARK_SURVEY=<k> cargo build --release --features console` | the console as a survey on channel k, for a board left away from the host (Survey build, below) |
+| `cargo build --release -p bark-console` | the measurement console (below), `target/thumbv7em-none-eabihf/release/bark-console` |
+| `BARK_SURVEY=<k> cargo build --release -p bark-console` | the console as a survey on channel k, for a board left away from the host (Survey build, below) |
 
 Every board runs the same node. Its role is not a setting: the firmware
 reads whether USB power is present from the nRF52840's VBUS detection
@@ -173,7 +173,7 @@ Phase 2:
 Verified on the host:
 
 - `cargo build --release` and `cargo clippy -- -D warnings` pass with
-  each build, plain, with `--features console` and with `BARK_BENCH_ONLY=1`.
+  each build, plain, the console (`-p bark-console`) and with `BARK_BENCH_ONLY=1`.
 - The ELF's first loadable byte (the vector table) is at `0x06000`, the
   initial stack pointer is `0x20040000`. The bench-only node image is
   530 784 B of flash (`.vector_table`, `.text`, `.rodata` and `.data`)
@@ -352,7 +352,7 @@ the SoftDevice it came with erased, it jumps to `0x01000`, the MBR's end
 which starts the firmware from the slot above it and can swap in a
 staged image (Updates, below; roadmap D79). One table,
 `bark-image/src/layout.rs`, gives every region; the build scripts of the
-firmware and of the loader write each one's `memory.x` from it, with a
+firmware (`parts/build.rs`) and of the loader write each one's `memory.x` from it, with a
 symbol for each internal region, which `scripts/uf2.py` reads from the
 ELF. Pages are 4 KiB, the erase unit (nRF52840 Product Specification,
 NVMC).
@@ -551,7 +551,7 @@ reads `SwDisable` with `APPROTECT.FORCEPROTECT` unset (`parts/src/protect.rs`).
 A new image is staged on the external flash by the running firmware,
 swapped in by the loader at the next boot, and kept only if it confirms
 itself (roadmap D79, D139, `docs/mesh-update-2026-10-25.md`). The firmware's side is
-`src/update.rs`; both sides of the swap are in `bark-image/src/boot.rs`,
+`parts/src/update.rs`, and the node's own `src/update.rs`; both sides of the swap are in `bark-image/src/boot.rs`,
 where the host tests run them.
 
 **The image.** A 256-byte header, laid out in spec "Updates over the mesh",
@@ -748,11 +748,11 @@ From a console build, over its serial port: `stage <header hex>`,
 a bench-only build holds the bench key as well, below:
 
 ```
-BARK_BENCH_ONLY=1 BARK_IMAGE_VERSION=2 cargo build --release --features console
-scripts/image.py pack target/thumbv7em-none-eabihf/release/bark-fw target/v2.img
+BARK_BENCH_ONLY=1 BARK_IMAGE_VERSION=2 cargo build --release -p bark-console
+scripts/image.py pack target/thumbv7em-none-eabihf/release/bark-console target/v2.img
 scripts/image.py sign target/v2.img keys/bench.pem --key-id 255
-BARK_BENCH_ONLY=1 BARK_IMAGE_VERSION=1 cargo build --release --features console
-scripts/uf2.py --loader ../bark-loader/target/thumbv7em-none-eabihf/release/bark-loader target/thumbv7em-none-eabihf/release/bark-fw target/bark.uf2
+BARK_BENCH_ONLY=1 BARK_IMAGE_VERSION=1 cargo build --release -p bark-console
+scripts/uf2.py --loader ../bark-loader/target/thumbv7em-none-eabihf/release/bark-loader target/thumbv7em-none-eabihf/release/bark-console target/bark.uf2
 # copy target/bark.uf2 to the board, then:
 scripts/image.py stage target/v2.img /dev/ttyACM0 --reboot
 ```
@@ -1023,7 +1023,7 @@ reached (roadmap Phase 2, "Resets at chosen moments of a swap").
 
 **Keys.** A firmware holds up to three public keys, each under an id,
 a byte from 1 to 255 that names the key in a signature, and each 32
-bytes (`build.rs`); they are kept under their own symbol, from which
+bytes (`parts/build.rs`); they are kept under their own symbol, from which
 the scripts read them. Every build holds the project's keys,
 `keys/project.pub`, one `id:hex` a line, so that a node takes the
 project's releases whichever build it runs (roadmap D154). A
@@ -1762,7 +1762,7 @@ The board's bootloader feeds a running watchdog while it waits for a
 UF2 (its `bootloader.c`, read in its source of 2026-11, not checked
 against the boards' 0.6.1), so a board the bench keeps there stays there.
 
-**Faults.** The fault handler (`src/fault.rs`) writes a record of ten
+**Faults.** The fault handler (`parts/src/fault.rs`) writes a record of ten
 words to `0x200003D8..0x20000400` (`bark_image::layout::FAULT`), RAM
 that a reset and the bootloader leave as it is, and resets the chip: the
 exception's number, the PC, LR and xPSR the processor stacked as it took
@@ -1834,7 +1834,7 @@ in standby when the core does not want it (`src/gps.rs`).
 
 ## Console
 
-Built with `--features console`. The serial port carries the log and takes
+Built with `-p bark-console`, a program of its own (`console/`). The serial port carries the log and takes
 commands. Type a command and
 Enter; the firmware echoes it as a line starting with `>`, and every result
 is a log line of `key=value` fields, so a saved transcript separates

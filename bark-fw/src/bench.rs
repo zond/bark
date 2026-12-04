@@ -43,11 +43,6 @@ use bark_parts::radio::{MAX_TX_DBM, MIN_TX_DBM};
 pub const SYNC_WORD: u16 = 0x2414;
 use crate::timing::Beside;
 
-const _: () = assert!(
-    !cfg!(feature = "console"),
-    "the bench build is a node build: not with the console"
-);
-
 /// What the commands asked of the node and it has not yet done. Every
 /// part of it is touched from tasks alone, in thread mode.
 struct Asked {
@@ -244,7 +239,7 @@ fn status() {
     let tx_dbm = TX_DBM.lock(Cell::get);
     log::info!(
         "bench: status reset={} power={:?} tx_dbm={:?} tcxo_floor_us={:?} loud={:?} stack_used={} of {}",
-        crate::fault::cause(),
+        bark_fw_logic::reset::Cause(crate::boot::facts().reset.map_or(0, |c| c.0)),
         power,
         tx_dbm,
         floor.map(|f| f.as_micros()),

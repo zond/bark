@@ -1,4 +1,4 @@
-//! The radio on this board (`bark_parts::radio`) as this build runs it:
+//! The radio on this board (`bark_parts::radio`) as the node runs it:
 //! its clock, its thermometer and its sync word.
 
 use crate::clock::Clock;
@@ -6,25 +6,13 @@ use crate::clock::Clock;
 /// The radio.
 pub type Radio<'a> = bark_parts::radio::Radio<Thermometer<'a>, &'a Clock>;
 
-/// The processor's die temperature sensor: the sensor itself, or the
-/// MPSL's reading of it once the MPSL owns it (`ble.rs`).
-pub enum Thermometer<'a> {
-    /// The sensor.
-    #[cfg(feature = "console")]
-    Sensor(embassy_nrf::temp::Temp<'a>),
-    /// The MPSL's reading.
-    #[cfg(not(feature = "console"))]
-    Mpsl(&'a nrf_mpsl::MultiprotocolServiceLayer<'static>),
-}
+/// The processor's die temperature, as the MPSL reads its sensor, which
+/// it owns (`ble.rs`).
+pub struct Thermometer<'a>(pub &'a nrf_mpsl::MultiprotocolServiceLayer<'static>);
 
 impl bark_parts::radio::Thermometer for Thermometer<'_> {
     async fn quarters(&mut self) -> i32 {
-        match self {
-            #[cfg(feature = "console")]
-            Thermometer::Sensor(t) => t.read().await.to_bits(),
-            #[cfg(not(feature = "console"))]
-            Thermometer::Mpsl(m) => m.get_temperature().raw(),
-        }
+        self.0.get_temperature().raw()
     }
 }
 

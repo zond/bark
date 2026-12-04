@@ -154,11 +154,12 @@ jobs:
     runs-on: ubuntu-latest
     env:
       N: ${{ needs.version.outputs.n }}
-      # Read by the firmware at build time (src/update.rs). No BARK_LAT or
+      # Read by the firmware at build time (parts/src/update.rs). No BARK_LAT or
       # BARK_LON: a released node takes its place from its GPS or from the
       # phone, never from the build.
       BARK_IMAGE_VERSION: ${{ needs.version.outputs.n }}
       ELF: target/thumbv7em-none-eabihf/release/bark-fw
+      CONSOLE_ELF: target/thumbv7em-none-eabihf/release/bark-console
       LOADER: ../bark-loader/target/thumbv7em-none-eabihf/release/bark-loader
     steps:
       - uses: actions/checkout@v7
@@ -235,11 +236,11 @@ jobs:
 
       # The measurement console (bark-fw/README.md, "Console") is what the
       # bench flashes to measure the radio and to stage images. Shipping it
-      # spares a person a toolchain, and it costs one more build of the
-      # firmware crate alone, its dependencies already built. With the
+      # spares a person a toolchain, and it costs one more build of a
+      # small crate, most of its dependencies already built. With the
       # loader, so it starts on any board. Bench-only, as a bench image:
       # it takes images signed by the bench key (bark-fw/README.md).
-      - run: cargo build --release --features console
+      - run: cargo build --release -p bark-console
         working-directory: bark-fw
         env:
           BARK_BENCH_ONLY: "1"
@@ -247,7 +248,7 @@ jobs:
       - name: Package the console
         working-directory: bark-fw
         run: |
-          python3 -I scripts/uf2.py --loader "$LOADER" "$ELF" "../dist/bark-console-$N.uf2"
+          python3 -I scripts/uf2.py --loader "$LOADER" "$CONSOLE_ELF" "../dist/bark-console-$N.uf2"
           python3 -I scripts/uf2.py --check "../dist/bark-console-$N.uf2"
 
       - uses: actions/upload-artifact@v7

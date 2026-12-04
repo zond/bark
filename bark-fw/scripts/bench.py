@@ -47,6 +47,9 @@ import uf2  # noqa: E402  (beside this script: the ELF's symbols)
 
 FW = Path(__file__).resolve().parent.parent
 ELF = FW / "target/thumbv7em-none-eabihf/release/bark-fw"
+# The measurement console, a program of its own in the firmware's workspace.
+CONSOLE = ["-p", "bark-console"]
+CONSOLE_ELF = FW / "target/thumbv7em-none-eabihf/release/bark-console"
 LOADER = FW.parent / "bark-loader"
 LOADER_ELF = LOADER / "target/thumbv7em-none-eabihf/release/bark-loader"
 OUT = FW / "target/bench"
@@ -95,24 +98,25 @@ def full_id(short: str, known: list[str] | None = None) -> str:
 # ---- build ---------------------------------------------------------------
 
 
-def cargo_build(where: Path, env: dict[str, str], features: list[str]) -> None:
-    """A release build in `where` with `env` and no other BARK_ variable
+def cargo_build(where: Path, env: dict[str, str], args: list[str]) -> None:
+    """A release build in `where` with `args`, `env` and no other BARK_ variable
     from the shell. Bench-only, so that the board takes images signed by
     the bench key (README)."""
     env = {"BARK_BENCH_ONLY": "1", **env}
     e = {k: v for k, v in os.environ.items() if not k.startswith("BARK_")}
     e.update(env)
-    cmd = ["cargo", "build", "--release"] + (["--features", ",".join(features)] if features else [])
+    cmd = ["cargo", "build", "--release", *args]
     print(" ".join(f"{k}={v}" for k, v in env.items()), " ".join(cmd), f"({where.name})", flush=True)
     subprocess.run(cmd, cwd=where, env=e, check=True)
 
 
 def cargo(env: dict[str, str], console: bool, out: Path) -> None:
-    cargo_build(FW, env, ["console"] if console else [])
-    subprocess.run([sys.executable, FW / "scripts/uf2.py", ELF, out], cwd=FW, check=True)
-    size = subprocess.run(["size", ELF], capture_output=True, text=True)
+    elf = CONSOLE_ELF if console else ELF
+    cargo_build(FW, env, CONSOLE if console else [])
+    subprocess.run([sys.executable, FW / "scripts/uf2.py", elf, out], cwd=FW, check=True)
+    size = subprocess.run(["size", elf], capture_output=True, text=True)
     text, data = size.stdout.splitlines()[-1].split()[:2]
-    start, end = uf2.region(uf2.symbols(ELF.read_bytes()), "__bootloader_active")
+    start, end = uf2.region(uf2.symbols(elf.read_bytes()), "__bootloader_active")
     print(f"{out.name}: image {int(text) + int(data)} B of the {end - start} B slot\n", flush=True)
 
 
@@ -139,7 +143,7 @@ def build_image(name: str, env: dict[str, str], version: int, out: Path, serves:
     `serves` holds its image to serve it over the mesh (uf2.py --header);
     `forged = "signature"` spoils that image's signature first
     (image.forge_signature)."""
-    cargo_build(FW, {**env, "BARK_IMAGE_VERSION": str(version)}, ["bench"])
+    cargo_build(FW, {**env, "BARK_IMAGE_VERSION": str(version)}, ["--features", "bench"])
     out.mkdir(parents=True, exist_ok=True)
     elf = out / f"{name}.elf"
     shutil.copyfile(ELF, elf)

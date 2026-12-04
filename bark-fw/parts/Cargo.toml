@@ -15,14 +15,21 @@ bark-driver = { path = "../../bark-driver" }
 bark-proto = { path = "../../bark-proto" }
 # The picture the panel is sent (`display`).
 bark-screen = { path = "../../bark-screen" }
-bark-image = { path = "../../bark-image" }
+# The flash layout, the staging and confirmation of an image, and the
+# 32.768 kHz clock's source.
+bark-image = { path = "../../bark-image", features = ["lfclk"] }
+# The battery's levels, for the rule on a swap (`update`).
+bark-node = { path = "../../bark-node" }
+# The reset's causes and the watchdog's arithmetic, tested on the host.
+bark-fw-logic = { path = "../logic" }
 # SX1262 driver: a copy of lora-phy at lora-rs revision 7a9c2ec (2026-10-06),
 # newer than crates.io 3.0.1 (roadmap D4, D20). That revision reports payload
 # and header CRC failures as errors instead of handing the buffer up as a
 # packet. ../vendor/README.md says how the copy is kept.
 lora-phy = { path = "../vendor/lora-phy" }
-# `gpiote`: the radio's BUSY and DIO1 lines are waited on.
-embassy-nrf = { version = "=0.11.0", features = ["nrf52840", "gpiote"] }
+# `gpiote`: the radio's BUSY and DIO1 lines are waited on. `unstable-pac`:
+# the ID is read from FICR (`id`), the reset's causes from POWER (`fault`).
+embassy-nrf = { version = "=0.11.0", features = ["nrf52840", "gpiote", "unstable-pac"] }
 embassy-time = "=0.5.1"
 embassy-sync = "=0.8.0"
 embassy-futures = "=0.1.2"
@@ -30,8 +37,17 @@ log = "=0.4.34"
 # The touch pad's request arrives over USB (`touch`).
 embassy-usb = "=0.6.0"
 cortex-m = "=0.7.9"
+# The fault handlers (`fault`).
+cortex-m-rt = "=0.7.7"
+# The internal flash behind one lock (`update`).
+static_cell = "=2.1.1"
 # The SpiDevice trait lora-phy takes, implemented over the SPIM bus
 # driven blocking (`radio`).
 embedded-hal-async = "=1.0.0"
 # The flash traits the external flash is staged through (`ext_flash`).
 embedded-storage = "=0.3.2"
+embedded-storage-async = "=0.4.2"
+
+[build-dependencies]
+# memory.x is written from the layout table.
+bark-image = { path = "../../bark-image", default-features = false }

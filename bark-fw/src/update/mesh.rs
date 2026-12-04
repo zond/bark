@@ -37,9 +37,10 @@ use embassy_sync::signal::Signal;
 use embassy_time::{with_timeout, Duration, Timer};
 use embedded_storage::nor_flash::ReadNorFlash;
 
-use super::{Power, BARK_IMAGE_VERSION, BARK_SIGNING_KEYS};
+use super::{Power, BARK_IMAGE_VERSION};
 use crate::ext_flash::{Dfu, CHUNK};
 use crate::store::SharedFlash;
+use bark_parts::update::BARK_SIGNING_KEYS;
 
 const _: () = assert!(PIECE == PIECE_BYTES);
 

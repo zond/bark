@@ -400,7 +400,7 @@ fn parse(line: &str) -> Result<Command<'_>, &'static str> {
         }
         "commit" => Command::Commit,
         "reboot" => Command::Reboot,
-        "cut" if crate::BENCH_ONLY => {
+        "cut" if bark_parts::update::BENCH_ONLY => {
             let phase = match arg() {
                 Some("swap") => Phase::Swap,
                 Some("back") => Phase::Back,
@@ -495,7 +495,9 @@ struct Id;
 
 impl fmt::Display for Id {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(core::str::from_utf8(&crate::node_id_hex()).expect("hex digits are ASCII"))
+        f.write_str(
+            core::str::from_utf8(&bark_parts::id::node_id_hex()).expect("hex digits are ASCII"),
+        )
     }
 }
 
@@ -946,7 +948,7 @@ impl<'a> Console<'a> {
             Command::Discharge(true) => crate::discharge::erase(),
             Command::Help => {
                 log::info!("{}", HELP);
-                if crate::BENCH_ONLY {
+                if bark_parts::update::BENCH_ONLY {
                     log::info!("{}", HELP_BENCH_ONLY);
                 }
             }

@@ -47,7 +47,7 @@ import image  # noqa: E402  (beside this script: pack, stage)
 
 FW = bench.FW
 LOADER = FW.parent / "bark-loader"
-ELF = bench.ELF
+ELF = bench.CONSOLE_ELF
 LOADER_ELF = LOADER / "target/thumbv7em-none-eabihf/release/bark-loader"
 OUT = FW / "target/swapbench"
 PORT = "/dev/serial/by-id/usb-bark_bark_T-Echo_{}-if00"
@@ -76,7 +76,7 @@ def build_image(kind: str, version: int) -> Path:
         env = {"BARK_BENCH_ONLY": "1", "BARK_IMAGE_VERSION": str(version)}
         if kind == "panic":
             env["BARK_UPDATE_BENCH"] = "panic"
-        cargo(FW, env, ["--features", "console"])
+        cargo(FW, env, bench.CONSOLE)
         data, v = image.pack(ELF.read_bytes())
         assert v == version
         out.write_bytes(data)
@@ -99,7 +99,7 @@ def cargo(where: Path, env: dict[str, str], args: list[str]) -> None:
 def setup(node: str, log) -> None:
     """The bench loader and a console image of version 1 on the board."""
     cargo(LOADER, {"BARK_BENCH_ONLY": "1", "BARK_LOADER_BENCH": "reset"}, [])
-    cargo(FW, {"BARK_BENCH_ONLY": "1", "BARK_IMAGE_VERSION": "1"}, ["--features", "console"])
+    cargo(FW, {"BARK_BENCH_ONLY": "1", "BARK_IMAGE_VERSION": "1"}, bench.CONSOLE)
     uf2 = OUT / "base.uf2"
     subprocess.run([sys.executable, "-I", FW / "scripts/uf2.py", "--loader", LOADER_ELF, ELF, uf2], check=True)
     bench.off(node)

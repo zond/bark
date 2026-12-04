@@ -60,6 +60,30 @@ pub trait Format {
     fn line(record: &log::Record<'_>, line: &mut Line<RECORD>);
 }
 
+/// The line every build writes: the time since boot, the level and the
+/// message.
+pub fn stamped(record: &log::Record<'_>, line: &mut Line<RECORD>) {
+    use core::fmt::Write as _;
+    let ms = embassy_time::Instant::now().as_millis();
+    let _ = write!(
+        line,
+        "[{:>6}.{:03} {:<5}] {}",
+        ms / 1000,
+        ms % 1000,
+        record.level(),
+        record.args()
+    );
+}
+
+/// [`stamped`], as a build with no line of its own writes its log.
+pub struct Stamped;
+
+impl Format for Stamped {
+    fn line(record: &log::Record<'_>, line: &mut Line<RECORD>) {
+        stamped(record, line)
+    }
+}
+
 /// The global logger, its lines written by `F`, with a ring of `N` bytes
 /// ([`RING`], or a build's own). All zeros, so that it lies in .bss and
 /// flash holds no copy of it.
@@ -91,6 +115,13 @@ impl<F: Format, const N: usize> Logger<F, N> {
         while self.ring.free_capacity() < RECORD {
             self.drained.wait().await;
         }
+    }
+
+    /// Waits as long as a full ring takes to reach a host that reads it:
+    /// the ring at one packet and the empty one that ends its transfer, a
+    /// 1 ms frame each (USB 2.0 full speed, bulk).
+    pub async fn drained(&self) {
+        embassy_time::Timer::after(Duration::from_millis((2 * N / PIECE) as u64)).await
     }
 
     /// Formats `record` and puts it in the ring whole; false if it was

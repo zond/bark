@@ -69,6 +69,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "bark-console"
+version = "0.1.0"
+dependencies = [
+ "bark-board",
+ "bark-driver",
+ "bark-fw-logic",
+ "bark-image",
+ "bark-node",
+ "bark-parts",
+ "bark-proto",
+ "bark-screen",
+ "cortex-m",
+ "cortex-m-rt",
+ "embassy-embedded-hal",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-nrf",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb",
+ "embedded-storage",
+ "log",
+ "nrf-mpsl",
+ "panic-persist",
+ "static_cell",
+]
+
+[[package]]
 name = "bark-driver"
 version = "0.1.0"
 dependencies = [
@@ -164,10 +192,13 @@ version = "0.1.0"
 dependencies = [
  "bark-board",
  "bark-driver",
+ "bark-fw-logic",
  "bark-image",
+ "bark-node",
  "bark-proto",
  "bark-screen",
  "cortex-m",
+ "cortex-m-rt",
  "embassy-futures",
  "embassy-nrf",
  "embassy-sync",
@@ -175,8 +206,10 @@ dependencies = [
  "embassy-usb",
  "embedded-hal-async",
  "embedded-storage",
+ "embedded-storage-async",
  "log",
  "lora-phy",
+ "static_cell",
 ]
 
 [[package]]

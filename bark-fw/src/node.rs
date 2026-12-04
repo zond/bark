@@ -652,7 +652,7 @@ const PERSON_BOOT: bool = match option_env!("BARK_PERSON_BOOT") {
             "BARK_PERSON_BOOT is 1 or unset"
         );
         assert!(
-            crate::BENCH_ONLY,
+            bark_parts::update::BENCH_ONLY,
             "BARK_PERSON_BOOT needs BARK_BENCH_ONLY=1"
         );
         true

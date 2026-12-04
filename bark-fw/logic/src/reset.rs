@@ -1,6 +1,6 @@
 //! What a reset leaves for the next boot to log (`bark-fw/README.md`,
 //! "Hangs and faults"): the causes the chip records, and the record the
-//! fault handler writes (`src/fault.rs`).
+//! fault handler writes (`parts/src/fault.rs`).
 
 use core::fmt;
 
