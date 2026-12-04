@@ -26,7 +26,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use bark_fw_logic::ahead::{self, Ahead, Named};
 use bark_fw_logic::ask::Mark;
-use bark_fw_logic::mesh::{self as logic, Kept, Seek, Slot};
+use bark_fw_logic::mesh::{self as logic, Kept, Seek, Slot, Unstaged};
 use bark_image::boot::StageError;
 use bark_image::code::{Encoder, PIECE};
 use bark_image::ext_flash::POLL_US;
@@ -756,36 +756,13 @@ fn seeking() -> Seeking {
     })
 }
 
-/// Why a whole image gathered was not staged. Each is given up alike for
-/// now; the kinds are apart so that a flash's fault can be told from a
-/// wrong image.
-#[derive(Clone, Copy, Debug)]
-enum Unstaged {
-    /// The image is wrong: its header, version, signature, hash or
-    /// table, or it does not fit the slot.
-    Image,
-    /// The flash failed, reading its header or as it was staged: the
-    /// image may be right.
-    Flash,
-    /// The staging refused it for the node's state, not the image's: a
-    /// swap asked for meanwhile, or the power.
-    Node,
-}
-
-impl Unstaged {
-    fn of(e: StageError) -> Unstaged {
-        match e {
-            StageError::Header(_)
-            | StageError::Version { .. }
-            | StageError::Signature(_)
-            | StageError::Hash
-            | StageError::Table => Unstaged::Image,
-            StageError::Flash(_) => Unstaged::Flash,
-            StageError::Busy
-            | StageError::Offset { .. }
-            | StageError::Chunk
-            | StageError::Incomplete { .. } => Unstaged::Node,
-        }
+/// Why a staging of `e` did not end: a verdict on the image, or one cut
+/// short.
+fn unstaged(e: StageError) -> Unstaged {
+    match e {
+        e if e.verdict() => Unstaged::Image,
+        StageError::Flash(_) => Unstaged::Flash,
+        _ => Unstaged::Node,
     }
 }
 
@@ -891,7 +868,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                 match checked {
                     Ok(()) => log::info!("update: table of version {} proven", image.version),
                     Err(e) => log::warn!(
-                        "update: table of version {} not proven ({:?}); its pieces taken again",
+                        "update: table of version {} not proven ({:?}); its seek ends",
                         image.version,
                         e
                     ),
@@ -977,19 +954,35 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
             if power_at.is_none_or(|t| now >= t) {
                 let power = super::power();
                 if super::swap_allowed(power) {
-                    gather = None;
                     match install(internal, &i, power).await {
                         Ok(()) => {
                             // The store keeps the image until the reboot,
                             // which forgets it as no longer above the
                             // running one: the node holds it, and serves it.
+                            gather = None;
                             set_phase(Phase::Staged(i.version));
                             tell(UpdateStore::Holds(i)).await;
                         }
-                        Err(why) => {
+                        Err(why) if why.gives_up() => {
+                            gather = None;
                             forget_gathered();
                             set_phase(idle());
                             give_up(flash, internal, i.version, why).await;
+                        }
+                        Err(why) => {
+                            // No verdict on the image: it stays whole in
+                            // the store, and is staged again.
+                            set_phase(gathering(&i));
+                            embassy_futures::yield_now().await;
+                            log::warn!(
+                                "update: version {} not staged ({:?}); staged again in {} s",
+                                i.version,
+                                why,
+                                POWER_AGAIN.as_secs()
+                            );
+                            if let Some(g) = gather.as_mut() {
+                                g.power_at = Some(Instant::now() + POWER_AGAIN);
+                            }
                         }
                     }
                 } else {
@@ -1176,9 +1169,9 @@ fn gathering(i: &Image) -> Phase {
     }
 }
 
-/// The image of `version` was not staged: kept in the page of versions
+/// The image of `version` is wrong, `why`: kept in the page of versions
 /// given up, which the policy takes no more, and the core told
-/// (`UpdateStore::Rejected`). Whatever `why`, as yet.
+/// (`UpdateStore::Rejected`).
 async fn give_up(
     flash: &super::Flash,
     internal: &'static SharedFlash,
@@ -1230,7 +1223,7 @@ async fn install(internal: &'static SharedFlash, i: &Image, power: Power) -> Res
         Ok(s) => Some(s),
         Err(e) => {
             log::error!("update: version {} refused={:?}", i.version, e);
-            return Err(Unstaged::of(e));
+            return Err(unstaged(e));
         }
     };
     crate::at("commit");
@@ -1246,7 +1239,7 @@ async fn install(internal: &'static SharedFlash, i: &Image, power: Power) -> Res
         Err(e) => {
             log::error!("update: version {} refused={:?}", i.version, e);
             Err(match e {
-                super::Refused::Stage(e) => Unstaged::of(e),
+                super::Refused::Stage(e) => unstaged(e),
                 super::Refused::Nothing | super::Refused::BatteryLow => Unstaged::Node,
             })
         }

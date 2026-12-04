@@ -139,6 +139,29 @@ pub fn kept(image: Image, running: u32, given_up: bool, busy: Option<Busy>) -> K
     }
 }
 
+/// Why a whole image gathered was not staged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unstaged {
+    /// A verdict on the image: its header, version, signature, hash or
+    /// table is wrong, or it does not fit the slot.
+    Image,
+    /// The flash failed, reading the image's header or as it was staged:
+    /// the image may be right.
+    Flash,
+    /// The node's state cut the staging short, a swap asked meanwhile or
+    /// the power: the image may be right.
+    Node,
+}
+
+impl Unstaged {
+    /// Whether the version is given up, and the core told it is rejected:
+    /// only on a verdict on the image. Otherwise the gather stays whole in
+    /// the store and is staged again.
+    pub fn gives_up(self) -> bool {
+        self == Unstaged::Image
+    }
+}
+
 /// The table the core seeks (`Action::Seek`), as the driver keeps it
 /// beside its pieces: the image sought, whether its table proved it, and
 /// whether its seek is yet to be logged. Its pieces are kept while the
@@ -311,6 +334,13 @@ mod tests {
         assert_eq!(kept(i, 10, false, None), Kept::NotAbove);
         assert_eq!(kept(i, 8, true, None), Kept::GivenUp);
         assert_eq!(kept(i, 8, false, Some(Busy::Swap)), Kept::Busy(Busy::Swap));
+    }
+
+    #[test]
+    fn only_a_verdict_on_the_image_gives_it_up() {
+        assert!(Unstaged::Image.gives_up());
+        assert!(!Unstaged::Flash.gives_up());
+        assert!(!Unstaged::Node.gives_up());
     }
 
     #[test]
