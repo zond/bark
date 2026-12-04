@@ -627,10 +627,6 @@ type Queue = crate::turn::Queue<LINKS>;
 
 /// One request at a time goes to the node, from whichever link.
 static ASKING: Queue = Queue::new();
-/// One slot at a time waits for the advertising ([`Advertising`]).
-static ADVERTISING: Queue = Queue::new();
-/// One link at a time waits for the update ([`Update`]).
-static UPDATING: Queue = Queue::new();
 /// Raised for each link when its phone is to be notified: the status or a
 /// message given back.
 static NOTIFY: [Signal<CriticalSectionRawMutex, Notify>; LINKS] = [const { Signal::new() }; LINKS];
@@ -1046,20 +1042,8 @@ async fn inbox_read(from: From) {
 
 type Stack = trouble_host::Stack<'static, SoftdeviceController<'static>, DefaultPacketPool>;
 
-/// The update a paired phone stages, across its links. Only the link
-/// whose turn it is ([`UPDATING`]) waits here: see [`staging`].
-type Update = embassy_sync::mutex::Mutex<NoopRawMutex, Staging>;
-
-/// The update, after any other link's turn at it.
-async fn staging(
-    update: &'static Update,
-) -> (
-    embassy_sync::mutex::MutexGuard<'static, NoopRawMutex, Staging>,
-    impl Drop,
-) {
-    let turn = UPDATING.turn().await;
-    (update.lock().await, turn)
-}
+/// The update a paired phone stages, across its links, a link at a time.
+type Update = crate::turn::Shared<NoopRawMutex, Staging, LINKS>;
 
 /// The update, and room for the header a begin carries, kept here rather
 /// than in every link's task, as one is staged at a time.
@@ -1068,11 +1052,11 @@ pub struct Staging {
     header: [u8; bark_link::update::HEADER_LEN],
 }
 
-/// The advertising, which one slot does at a time. Only the slot whose
-/// turn it is ([`ADVERTISING`]) waits here.
-type Advertising = embassy_sync::mutex::Mutex<
+/// The advertising, which one slot does at a time.
+type Advertising = crate::turn::Shared<
     NoopRawMutex,
     Peripheral<'static, SoftdeviceController<'static>, DefaultPacketPool>,
+    LINKS,
 >;
 
 /// Run the host, and the links' slots each in a task of its own
@@ -1213,8 +1197,7 @@ async fn serve(
 ) {
     loop {
         let conn = {
-            let _turn = ADVERTISING.turn().await;
-            let mut p = advertising.lock().await;
+            let mut p = advertising.take().await;
             loop {
                 let public = public();
                 let paired = crate::phones::read(|p| p.paired());
@@ -1716,7 +1699,7 @@ impl Serving<'_, '_, '_> {
                         self.slot
                     );
                     if record_of(self.conn).is_some() {
-                        staging(self.update).await.0.phone.link_closed();
+                        self.update.take().await.phone.link_closed();
                     }
                     // A pairing cut short leaves no code on the screen.
                     if LINK.lock(|l| l.borrow().phones[self.slot].pairing) {
@@ -1970,7 +1953,7 @@ impl Serving<'_, '_, '_> {
         let h = w.handle();
         after.wrote_changes = h == self.changes.0;
         Some(if h == link.image.handle {
-            let taken = write_image(w, &mut staging(update).await.0.phone).await;
+            let taken = write_image(w, &mut update.take().await.phone).await;
             // A write without response has no answer to refuse with; the
             // phone reads Update instead.
             match w.payload().incoming() {
@@ -1978,7 +1961,7 @@ impl Serving<'_, '_, '_> {
                 _ => taken,
             }
         } else if h == link.update.handle {
-            let (mut u, _turn) = staging(update).await;
+            let mut u = update.take().await;
             let answer = write_update(w, &mut u).await;
             after.reboot = answer == Ok(true);
             let _ = self.conn.set(&link.update, &progress(&u.phone));
@@ -2370,8 +2353,7 @@ fn refresh(
     turn_moved();
     let status = status_now(slot).encode();
     let staged = update
-        .try_lock()
-        .ok()
+        .try_take()
         .and_then(|u| conn.set(&link.update, &progress(&u.phone)).err());
     for e in [
         staged,

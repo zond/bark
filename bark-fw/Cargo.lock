@@ -122,7 +122,6 @@ dependencies = [
  "bark-screen",
  "cortex-m",
  "cortex-m-rt",
- "embassy-embedded-hal",
  "embassy-executor",
  "embassy-futures",
  "embassy-nrf",
