@@ -347,8 +347,9 @@ pub trait Updates {
 
     /// Gather `image`, whose table proved (`Action::Gather`): the store
     /// begins it with that table once it is opened, resuming a gather of
-    /// it that it kept, and answers `UpdateStore::Gather` from the first
-    /// block it lacks, or `UpdateStore::Rejected` if it cannot begin it.
+    /// it that it kept, and answers `UpdateStore::Gather` with the blocks
+    /// it holds. A store that cannot take an image now, or that no longer
+    /// holds the table proven, does not answer.
     fn gather(&mut self, image: &Image);
 
     /// Keep this piece (`Action::StorePiece`): of the table sought if its
