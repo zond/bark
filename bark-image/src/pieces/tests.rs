@@ -656,6 +656,15 @@ fn the_table_carries_one_signature() {
         c.header()[SIGNED_LEN + 1..ONE_SLOT],
         two[SIGNED_LEN + sign::SLOT_LEN + 1..SIGNED_LEN + 2 * sign::SLOT_LEN]
     );
+    // A first slot of junk under the key, the real signature in the
+    // second: the table carries the one that verifies.
+    let mut junk = one;
+    junk[SIGNED_LEN + sign::SLOT_LEN..SIGNED_LEN + 2 * sign::SLOT_LEN]
+        .copy_from_slice(&one[SIGNED_LEN..ONE_SLOT]);
+    junk[SIGNED_LEN + 1..ONE_SLOT].fill(0x33);
+    let d = Table::new(&junk, &keys_held(false)).unwrap();
+    assert_eq!(d.header(), one);
+    assert!(sign::verify(&d.header(), &keys_held(false)).is_ok());
     // A header no held key signed makes no table.
     assert_eq!(
         Table::new(&one, &[Key::NONE; KEYS]).map(|t| t.image()),

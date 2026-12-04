@@ -69,11 +69,20 @@ pub enum SignatureError {
     Bad,
 }
 
-/// The id of the first key of `keys` under which a signature in `header`
-/// verifies: the key an image is named with over the mesh (spec "Updates
-/// over the mesh").
+/// A signature that verified, and the id of its key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Signed {
+    /// The byte naming the key.
+    pub id: u8,
+    /// The signature.
+    pub signature: [u8; SIGNATURE_LEN],
+}
+
+/// The first key of `keys` under which a signature in `header` verifies,
+/// and that signature: the key an image is named with over the mesh (spec
+/// "Updates over the mesh").
 #[cfg(feature = "verify")]
-pub fn verify(header: &[u8; HEADER_LEN], keys: &[Key; KEYS]) -> Result<u8, SignatureError> {
+pub fn verify(header: &[u8; HEADER_LEN], keys: &[Key; KEYS]) -> Result<Signed, SignatureError> {
     let message = &header[..SIGNED_LEN];
     let slots = || {
         header[SIGNED_LEN..]
@@ -98,24 +107,14 @@ pub fn verify(header: &[u8; HEADER_LEN], keys: &[Key; KEYS]) -> Result<u8, Signa
                 .verify(message, &Signature::new(signature))
                 .is_ok()
             {
-                return Ok(key.id);
+                return Ok(Signed {
+                    id: key.id,
+                    signature,
+                });
             }
         }
     }
     Err(found)
-}
-
-/// The signature in `header`'s first slot that names key `id`.
-pub fn signature(header: &[u8; HEADER_LEN], id: u8) -> Option<[u8; SIGNATURE_LEN]> {
-    let slot = header[SIGNED_LEN..]
-        .as_chunks::<SLOT_LEN>()
-        .0
-        .iter()
-        .take(HEADER_SLOTS)
-        .find(|slot| id != NONE && slot[0] == id)?;
-    let mut signature = [0u8; SIGNATURE_LEN];
-    signature.copy_from_slice(&slot[1..]);
-    Some(signature)
 }
 
 #[cfg(all(test, feature = "verify"))]
@@ -162,7 +161,7 @@ mod tests {
     fn a_signature_by_a_held_key_verifies() {
         let mut h = header();
         sign(&mut h, 0, 1, 1);
-        assert_eq!(verify(&h, &keys(&[key(1, 1)])), Ok(1));
+        assert_eq!(verify(&h, &keys(&[key(1, 1)])).map(|s| s.id), Ok(1));
     }
 
     #[test]
@@ -170,7 +169,10 @@ mod tests {
         let mut h = header();
         sign(&mut h, 0, 9, 9);
         sign(&mut h, 1, 2, 2);
-        assert_eq!(verify(&h, &keys(&[key(1, 1), key(2, 2)])), Ok(2));
+        assert_eq!(
+            verify(&h, &keys(&[key(1, 1), key(2, 2)])).map(|s| s.id),
+            Ok(2)
+        );
     }
 
     /// Of two signatures that verify, the one of the key held first: the
@@ -180,20 +182,35 @@ mod tests {
         let mut h = header();
         sign(&mut h, 0, 2, 2);
         sign(&mut h, 1, 1, 1);
-        assert_eq!(verify(&h, &keys(&[key(1, 1), key(2, 2)])), Ok(1));
-        assert_eq!(verify(&h, &keys(&[key(2, 2), key(1, 1)])), Ok(2));
         assert_eq!(
-            signature(&h, 1),
-            Some(*signer(1).sk.sign(&h[..SIGNED_LEN], None))
+            verify(&h, &keys(&[key(1, 1), key(2, 2)])).map(|s| s.id),
+            Ok(1)
         );
-        assert_eq!(signature(&h, 3), None);
-        assert_eq!(signature(&header(), NONE), None);
+        assert_eq!(
+            verify(&h, &keys(&[key(2, 2), key(1, 1)])).map(|s| s.id),
+            Ok(2)
+        );
+        let first = verify(&h, &keys(&[key(1, 1), key(2, 2)])).unwrap();
+        assert_eq!(first.signature, *signer(1).sk.sign(&h[..SIGNED_LEN], None));
+    }
+
+    /// Two slots naming one key: the signature given is the one that
+    /// verified, not the first slot's.
+    #[test]
+    fn the_signature_given_is_the_one_that_verified() {
+        let mut h = header();
+        h[SIGNED_LEN] = 1;
+        h[SIGNED_LEN + 1..SIGNED_LEN + SLOT_LEN].fill(0x33);
+        sign(&mut h, 1, 1, 1);
+        let signed = verify(&h, &keys(&[key(1, 1)])).unwrap();
+        assert_eq!(signed.id, 1);
+        assert_eq!(signed.signature, *signer(1).sk.sign(&h[..SIGNED_LEN], None));
     }
 
     #[test]
     fn an_unsigned_header_is_refused() {
         assert_eq!(
-            verify(&header(), &keys(&[key(1, 1)])),
+            verify(&header(), &keys(&[key(1, 1)])).map(|s| s.id),
             Err(SignatureError::Unsigned)
         );
     }
@@ -203,7 +220,7 @@ mod tests {
         let mut h = header();
         sign(&mut h, 0, 3, 3);
         assert_eq!(
-            verify(&h, &keys(&[key(1, 1)])),
+            verify(&h, &keys(&[key(1, 1)])).map(|s| s.id),
             Err(SignatureError::UnknownKey)
         );
     }
@@ -213,7 +230,10 @@ mod tests {
         let mut h = header();
         // Names key 1, made with another.
         sign(&mut h, 0, 1, 2);
-        assert_eq!(verify(&h, &keys(&[key(1, 1)])), Err(SignatureError::Bad));
+        assert_eq!(
+            verify(&h, &keys(&[key(1, 1)])).map(|s| s.id),
+            Err(SignatureError::Bad)
+        );
     }
 
     #[test]
@@ -224,7 +244,7 @@ mod tests {
             let mut h = signed;
             h[at] ^= 1;
             assert_eq!(
-                verify(&h, &keys(&[key(1, 1)])),
+                verify(&h, &keys(&[key(1, 1)])).map(|s| s.id),
                 Err(SignatureError::Bad),
                 "byte {at}"
             );
@@ -268,9 +288,12 @@ mod tests {
     #[test]
     fn a_signature_from_the_script_verifies() {
         let mut h = bench_signed();
-        assert_eq!(verify(&h, &built(true)), Ok(255));
+        assert_eq!(verify(&h, &built(true)).map(|s| s.id), Ok(255));
         h[8] ^= 1;
-        assert_eq!(verify(&h, &built(true)), Err(SignatureError::Bad));
+        assert_eq!(
+            verify(&h, &built(true)).map(|s| s.id),
+            Err(SignatureError::Bad)
+        );
     }
 
     /// The header of the release v46's `bark-fw-46.img`, signed by the
@@ -295,14 +318,17 @@ mod tests {
     /// A node of any build takes the project's release.
     #[test]
     fn a_release_is_taken_by_a_bench_only_build_and_any_other() {
-        assert_eq!(verify(&release_signed(), &built(true)), Ok(1));
-        assert_eq!(verify(&release_signed(), &built(false)), Ok(1));
+        assert_eq!(verify(&release_signed(), &built(true)).map(|s| s.id), Ok(1));
+        assert_eq!(
+            verify(&release_signed(), &built(false)).map(|s| s.id),
+            Ok(1)
+        );
     }
 
     #[test]
     fn only_a_bench_only_build_takes_the_bench_key() {
         assert_eq!(
-            verify(&bench_signed(), &built(false)),
+            verify(&bench_signed(), &built(false)).map(|s| s.id),
             Err(SignatureError::UnknownKey)
         );
     }

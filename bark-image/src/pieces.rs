@@ -577,13 +577,11 @@ impl Table {
     /// node names it, and [`Table::header`] the header it serves in block 1.
     pub fn new(header: &[u8; HEADER_LEN], keys: &[Key; KEYS]) -> Result<Table, ProofError> {
         let h = Header::decode(header).map_err(ProofError::Header)?;
-        let key = sign::verify(header, keys).map_err(ProofError::Signature)?;
-        let image = held(h.length, h.version, key).ok_or(ProofError::Shape)?;
-        let signature = sign::signature(header, key)
-            .ok_or(ProofError::Signature(SignatureError::UnknownKey))?;
+        let signed = sign::verify(header, keys).map_err(ProofError::Signature)?;
+        let image = held(h.length, h.version, signed.id).ok_or(ProofError::Shape)?;
         let mut t = Table::seek(image);
         t.bytes[..SIGNED_LEN].copy_from_slice(&header[..SIGNED_LEN]);
-        t.bytes[SIGNED_LEN..TABLE_HEAD].copy_from_slice(&signature);
+        t.bytes[SIGNED_LEN..TABLE_HEAD].copy_from_slice(&signed.signature);
         t.decoded = true;
         Ok(t)
     }

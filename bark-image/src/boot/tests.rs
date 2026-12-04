@@ -539,7 +539,7 @@ fn an_image_written_by_other_means_is_checked_and_swapped_in() {
     // The record keeps the header as signed, as from the phone.
     let signed = recorded(&board);
     assert_eq!(signed, header_for(&b, RUNNING + 1));
-    assert_eq!(sign::verify(&signed, &keys()), Ok(1));
+    assert_eq!(sign::verify(&signed, &keys()).map(|s| s.id), Ok(1));
     assert_eq!(boot(&board), Ok(Boot::Trial));
     assert_eq!(active(&board, b.len()), b);
 }
@@ -561,7 +561,7 @@ fn the_record_keeps_the_header_as_signed() {
     let signed = recorded(&board);
     assert_eq!(signed, header_for(&b, RUNNING + 1));
     // The key that signed it, which the node names once it runs it.
-    assert_eq!(sign::verify(&signed, &keys()), Ok(1));
+    assert_eq!(sign::verify(&signed, &keys()).map(|s| s.id), Ok(1));
     assert_eq!(boot(&board), Ok(Boot::Trial));
     assert_eq!(start(&board.internal), Ok(Started::Confirmed));
     assert_eq!(recorded(&board), header_for(&b, RUNNING + 1));
