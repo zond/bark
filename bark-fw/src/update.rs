@@ -12,8 +12,8 @@ use embassy_sync::signal::Signal;
 use embassy_time::Timer;
 
 pub use base::{
-    commit, feed, flash, reboot_allowed, stage, swap_allowed, watchdog, Flash, Power, Refused,
-    Watchdog, BARK_IMAGE_VERSION,
+    admit, commit, feed, flash, reboot_allowed, stage, swap_allowed, watchdog, Flash, Power,
+    Refused, Watchdog, BARK_IMAGE_VERSION,
 };
 use base::{Standing, HEARD_WITHIN};
 

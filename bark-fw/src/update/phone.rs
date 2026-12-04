@@ -117,22 +117,25 @@ impl Phone {
         self.publish();
         // A header refused costs the mesh's gather nothing.
         crate::at("verify");
-        if let Err(e) = bark_image::boot::admit(
-            header,
-            super::BARK_IMAGE_VERSION,
-            &bark_parts::update::BARK_SIGNING_KEYS,
-        ) {
-            log::warn!("update: begin refused={:?}", e);
-            return Err(self.refuse(refusal(Refused::Stage(e))));
-        }
+        let admitted = match super::admit(header) {
+            Ok(a) => a,
+            Err(e) => {
+                log::warn!("update: begin refused={:?}", e);
+                return Err(self.refuse(refusal(Refused::Stage(e))));
+            }
+        };
+        // The slot is the phone's from the mesh's forget until the staging
+        // has begun or failed, so that no gather begins in it meanwhile.
+        TAKEN.lock(|t| t.set(true));
         if !super::mesh::yield_to_phone().await {
+            self.publish();
             log::warn!("update: begin refused=Busy: an image from the mesh is being staged");
             return Err(self.refuse(Refusal::Busy));
         }
         let internal = self.internal;
         let part = |r| internal.part(r);
         crate::at("stage");
-        let begun = super::stage(part(RECORD), part(STATE), Dfu, header).await;
+        let begun = super::stage(part(RECORD), part(STATE), Dfu, admitted).await;
         match begun {
             Ok(s) => {
                 log::info!(
@@ -146,6 +149,7 @@ impl Phone {
                 Ok(())
             }
             Err(e) => {
+                self.publish();
                 log::warn!("update: begin refused={:?}", e);
                 Err(self.refuse(refusal(Refused::Stage(e))))
             }

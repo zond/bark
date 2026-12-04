@@ -957,7 +957,19 @@ impl<'a> Console<'a> {
                 decode_hex(hex, &mut header);
                 self.staging = None;
                 let (record, state, dfu) = blocking(self.flash, self.external);
-                match crate::update::stage(record, state, dfu, &header).await {
+                let begun = match crate::update::admit(&header) {
+                    Ok(a) => crate::update::stage(record, state, dfu, a).await,
+                    Err(e) => Err(e),
+                };
+                // The mesh's store keeps its decoded blocks in the slot
+                // this image is written to: its gather is forgotten first,
+                // or the node would go on with blocks no longer there.
+                let begun = begun.and_then(|s| {
+                    bark_image::boot::forget_gathered(self.external)
+                        .map(|()| s)
+                        .map_err(bark_image::boot::StageError::Flash)
+                });
+                match begun {
                     Ok(s) => {
                         let h = s.header();
                         log::info!(
