@@ -374,9 +374,11 @@ struct TestApp {
     /// What it queues, without a signal, when the core hands it a message,
     /// as a mailbox does a reply to a fetch.
     reply: Option<(Outgoing, Vec<u8>)>,
-    /// The images offered and the pieces handed to it, and the byte it
-    /// fills a piece served with, `None` if it cannot.
+    /// The images offered, sought and gathered and the pieces handed to
+    /// it, and the byte it fills a piece served with, `None` if it cannot.
     offered: Vec<Image>,
+    sought: Vec<Image>,
+    gathered: Vec<Image>,
     pieces: Vec<Piece>,
     fill: Option<u8>,
 }
@@ -487,7 +489,13 @@ impl Updates for TestApp {
         self.pieces.push(*piece);
     }
 
-    fn seek(&mut self, _: &Image) {}
+    fn seek(&mut self, image: &Image) {
+        self.sought.push(*image);
+    }
+
+    fn gather(&mut self, image: &Image) {
+        self.gathered.push(*image);
+    }
 
     async fn serve(&mut self, frame: &mut Frame) -> bool {
         let Some(b) = self.fill else {
@@ -1953,17 +1961,24 @@ fn an_update_goes_between_the_core_and_the_application() {
         bytes: [7; PIECE_BYTES],
     };
     core.then.push((at_ms(10), Action::Offered(image())));
+    core.then.push((at_ms(10), Action::Seek(image())));
+    core.then.push((at_ms(10), Action::Gather(image())));
     core.then.push((at_ms(10), Action::StorePiece(piece)));
     let mut d = driver(core, &world, Duration::ZERO);
     run_until(&mut d, &world, at_ms(100));
     assert_eq!(d.app().offered, [image()]);
+    assert_eq!(d.app().sought, [image()]);
+    assert_eq!(d.app().gathered, [image()]);
     assert_eq!(d.app().pieces, [piece]);
     d.app_mut().push_told(UpdateStore::Gather {
         image: image(),
-        from: 0,
+        from: 1,
     });
-    d.app_mut()
-        .push_told(UpdateStore::Block { index: 1, ok: true });
+    d.app_mut().push_told(UpdateStore::Block {
+        image: image(),
+        index: 1,
+        ok: true,
+    });
     d.app_mut().push_told(UpdateStore::Holds(image()));
     step(&mut d, &world);
     let told: Vec<&str> = seen(&d)
@@ -1974,8 +1989,11 @@ fn an_update_goes_between_the_core_and_the_application() {
     assert_eq!(
         told,
         [
-            format!("UpdateStore(Gather {{ image: {:?}, from: 0 }})", image()),
-            "UpdateStore(Block { index: 1, ok: true })".into(),
+            format!("UpdateStore(Gather {{ image: {:?}, from: 1 }})", image()),
+            format!(
+                "UpdateStore(Block {{ image: {:?}, index: 1, ok: true }})",
+                image()
+            ),
             format!("UpdateStore(Holds({:?}))", image()),
         ]
     );

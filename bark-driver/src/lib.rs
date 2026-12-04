@@ -340,10 +340,16 @@ pub trait Updates {
 
     /// The node seeks `image`'s table (`Action::Seek`): keep its pieces in
     /// memory, those already kept if it is the image sought before, and
-    /// once they decode prove it, answering `UpdateStore::Gather` from
-    /// block 1 as the store begins it, or `UpdateStore::Block` for block 0,
-    /// not `ok`.
+    /// once they are in decode and check them, answering at once
+    /// `UpdateStore::Proof`, and keeping a table that proves until the
+    /// core asks to gather it or seeks another image.
     fn seek(&mut self, image: &Image);
+
+    /// Gather `image`, whose table proved (`Action::Gather`): the store
+    /// begins it with that table once it is opened, resuming a gather of
+    /// it that it kept, and answers `UpdateStore::Gather` from the first
+    /// block it lacks, or `UpdateStore::Rejected` if it cannot begin it.
+    fn gather(&mut self, image: &Image);
 
     /// Keep this piece (`Action::StorePiece`): of the table sought if its
     /// block is 0, else of the image gathered, whose block it completes
@@ -1049,6 +1055,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             }
             Action::Offered(image) => app.offered(&image),
             Action::Seek(image) => app.seek(&image),
+            Action::Gather(image) => app.gather(&image),
             Action::StorePiece(piece) => app.store_piece(&piece),
         });
         let took = self.clock.now().since(now);
@@ -1163,6 +1170,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             | Action::Trace(_)
             | Action::Offered(_)
             | Action::Seek(_)
+            | Action::Gather(_)
             | Action::StorePiece(_) => {
                 unreachable!("only excursions are kept")
             }

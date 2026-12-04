@@ -1092,13 +1092,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    fn update_store(&mut self, told: UpdateStore, now: Instant) {
+    fn update_store(&mut self, told: UpdateStore, now: Instant, emit: &mut dyn FnMut(Action)) {
         match told {
             UpdateStore::Holds(image) => self.holds_image(image, now),
             UpdateStore::Takes(image) => self.spread.takes(image, now),
+            UpdateStore::Proof { image, ok } => self.proof(image, ok, now, emit),
             UpdateStore::Gather { image, from } => self.gather(image, from, now),
-            UpdateStore::Block { index, ok } => self.spread.block_done(index, ok),
-            UpdateStore::Rejected(version) => self.spread.rejected(version, now),
+            UpdateStore::Block { image, index, ok } => self.spread.block_done(image, index, ok),
+            UpdateStore::Rejected(version) => self.rejected(version, now),
             UpdateStore::Drain(on) => self.drain(on, now),
         }
     }
@@ -1199,7 +1200,7 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
             },
             Event::App(cmd) => self.app(cmd, now, emit),
             Event::Platform(told) => self.platform(told, now, emit),
-            Event::UpdateStore(told) => self.update_store(told, now),
+            Event::UpdateStore(told) => self.update_store(told, now, emit),
         }
         if !matches!(
             event,

@@ -204,10 +204,22 @@ pub enum UpdateStore {
     /// The driver's policy takes `image`, in answer to [`Action::Offered`]:
     /// the offer counts, and the node may seek it.
     Takes(Image),
+    /// Block 0 of `image`, the one sought ([`Action::Seek`]), decoded
+    /// from the pieces handed and was checked: `ok` if it proves the image,
+    /// which the driver then keeps until [`Action::Gather`] or another
+    /// seek; else its pieces are dropped and taken again. Said for every
+    /// block 0 whose pieces are in, at once: the check waits on nothing.
+    Proof {
+        /// The image sought.
+        image: Image,
+        /// It proves the image.
+        ok: bool,
+    },
     /// The store gathers `image` from block `from` on, having begun with
-    /// its table, block 0, which proved it: once a table sought proves,
-    /// `from` 1, in place of any gather, and at boot for one the store kept
-    /// and proved again, from the first block it lacks.
+    /// its table, block 0, which proved it: in answer to
+    /// [`Action::Gather`] once the store has begun it, or resumed it if it
+    /// kept it, and at boot, unasked, for a gather the store kept and
+    /// proved again, unless the core asked for one first.
     Gather {
         /// The image.
         image: Image,
@@ -219,20 +231,22 @@ pub enum UpdateStore {
     /// `false` (spec "Updates over the mesh"). While draining,
     /// [`crate::Core::accepts_send`] is false.
     Drain(bool),
-    /// The block the node gathers decoded from its stored pieces
-    /// ([`Action::StorePiece`]); `ok` if it matched its hash, else the node
-    /// gathers it again. Block 0 is the table sought, said only when it
-    /// fails to decode or to prove, and taken again.
+    /// A block, 1 or later, of the image the node gathers decoded from its
+    /// stored pieces ([`Action::StorePiece`]); `ok` if it matched its
+    /// entry, else the node gathers it again.
     Block {
+        /// The image gathered.
+        image: Image,
         /// The block.
         index: u8,
-        /// It matched its hash.
+        /// It matched its entry.
         ok: bool,
     },
     /// The image the node gathers, of this version, failed as it was
-    /// staged: the gather ends, and no image of the version counts any
-    /// more. The driver keeps the version among those given up, which its
-    /// policy takes no more (spec "Updates over the mesh").
+    /// staged, or its store could not begin it: the gather ends, and no
+    /// image of the version counts any more. The driver keeps the version
+    /// among those given up, which its policy takes no more (spec "Updates
+    /// over the mesh").
     Rejected(u32),
 }
 
@@ -459,11 +473,17 @@ pub enum Action {
     Offered(Image),
     /// The node seeks this image's table, block 0: the driver keeps the
     /// pieces that come for it in memory, those of the image it sought
-    /// last if it is the same, else none. Once they decode it checks the
-    /// table's proof, and answers [`UpdateStore::Gather`] if it passes,
-    /// [`UpdateStore::Block`] for block 0, not `ok`, if not
-    /// (spec "Updates over the mesh").
+    /// last if it is the same, else none, and a table that proved stays
+    /// proven. Once they are in it decodes and checks them, and answers
+    /// [`UpdateStore::Proof`] (spec "Updates over the mesh").
     Seek(Image),
+    /// Gather this image, whose block 0 the driver said proves it
+    /// ([`UpdateStore::Proof`]): the store begins it with that table, in
+    /// place of any gather, once it has read what a reset left, so that a
+    /// gather it kept of this image goes on, and answers
+    /// [`UpdateStore::Gather`]; a store that cannot begin it answers
+    /// [`UpdateStore::Rejected`].
+    Gather(Image),
     /// Keep this piece until its block decodes: block 0's is of the table
     /// sought ([`Action::Seek`]), any other of a block the node gathers,
     /// answered with [`UpdateStore::Block`]. Each piece comes once.

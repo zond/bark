@@ -81,6 +81,8 @@ pub(crate) enum Ev {
     Update,
     /// The update's first relay is given a second release.
     UpdateNext,
+    /// The forger is given its image, `true`, or restarts without it.
+    Forge(bool),
     /// A row of the update's series.
     UpdateSample,
     /// A node's image, gathered over the mesh, is whole and staged
@@ -1917,6 +1919,7 @@ impl Sim {
                 }
             }
             Ev::UpdateSample => self.update_sample(),
+            Ev::Forge(on) => self.forge(on),
             Ev::Stage(n) => self.stage(n, None),
             Ev::Install(n) => self.check_moment(n),
             Ev::Swapped(n) => self.swapped(n),
@@ -2446,6 +2449,7 @@ impl Sim {
             Action::Rssi(c) => self.check(node, ExKind::Rssi, c, scripted),
             Action::Offered(_)
             | Action::Seek(_)
+            | Action::Gather(_)
             | Action::StorePiece(_)
             | Action::Trace(Trace::SlotPiece(_)) => self.update_action(node, a),
             Action::Transmit(f) | Action::Serve(f) => self.transmit(node, f, scripted),
@@ -2466,11 +2470,7 @@ impl Sim {
     }
 
     /// `node` sends `f`: what is counted of it, then the frame goes out.
-    fn transmit(&mut self, node: u32, mut f: Frame, scripted: bool) {
-        // The piece's bytes are the driver's; here there are none.
-        if let Some(u) = self.update.as_ref() {
-            u.forge(node, &mut f, self.now);
-        }
+    fn transmit(&mut self, node: u32, f: Frame, scripted: bool) {
         self.update_transmit(node, &f);
         let mark = std::mem::take(&mut self.next_tx[node as usize]);
         let air = time_on_air(f.len, f.preamble_symbols).as_micros();

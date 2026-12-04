@@ -10,7 +10,7 @@ use crate::sim::{key, secs, Ev, Sim};
 use bark_proto::radio::time_on_air;
 use bark_proto::update::{Image, Piece, BLOCK_PIECES, ENTRY, TABLE_HEAD};
 use bark_proto::wire::{Packet, Update, HEARTBEAT_LEN, PIECE_BYTES};
-use bark_proto::{Action, Duration, Frame, Instant, Trace, UpdateStore};
+use bark_proto::{Action, Duration, Event, Frame, Instant, Trace, UpdateStore};
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -47,9 +47,10 @@ pub struct UpdateRun {
     pub at: Instant,
     /// Per node and block from 1: pieces handed to it of its gather.
     kept: std::collections::HashMap<(u32, u8), u16>,
-    /// Per node, the image whose table it seeks or sought last, and the
-    /// pieces of it kept in memory until another image is sought.
-    sought: Vec<Option<(Image, usize)>>,
+    /// Per node, the image whose table it seeks or sought last, the pieces
+    /// of it kept in memory until another image is sought, and whether
+    /// they proved it.
+    sought: Vec<Option<(Image, usize, bool)>>,
     /// Per node: blocks decoded.
     decoded: Vec<u8>,
     /// Per node: when it came to hold the image.
@@ -101,8 +102,14 @@ pub struct UpdateRun {
     heard_by: std::collections::HashSet<(u32, u8, u8)>,
     /// The forger and when it stops (`scenario::UpdateSpec::forger`).
     pub forger: Option<(u32, Instant)>,
-    /// The image its sections name.
+    /// The image it holds, whose table proves nothing.
     pub forged: Image,
+    /// Its table's pieces stored, the checks of it that failed, and the
+    /// gathers of it begun, which must be none: a forged table never
+    /// reaches the store.
+    pub forged_pieces: u64,
+    pub forged_failed: u64,
+    pub forged_gathers: u64,
     /// The nodes that heard the forger's section, and those offered its
     /// image.
     pub forged_heard: std::collections::BTreeSet<u32>,
@@ -184,6 +191,9 @@ impl UpdateRun {
                 version: FORGED,
                 ..image
             },
+            forged_pieces: 0,
+            forged_failed: 0,
+            forged_gathers: 0,
             forged_heard: std::collections::BTreeSet::new(),
             forged_offered: std::collections::BTreeSet::new(),
             forged_seeks: 0,
@@ -249,6 +259,14 @@ impl UpdateRun {
         told
     }
 
+    /// The forger is given its image, which its flash keeps, or restarts
+    /// without it (`Sim::forge`).
+    pub fn forger_holds(&mut self, on: bool) -> Option<u32> {
+        let (forger, _) = self.forger?;
+        self.held[forger as usize] = on.then_some(self.forged);
+        Some(forger)
+    }
+
     /// The policy takes every image offered.
     pub fn offered(&mut self, node: u32, image: Image) {
         if image == self.forged {
@@ -261,8 +279,8 @@ impl UpdateRun {
     /// image sought before if it is this one, else none.
     pub fn seek(&mut self, node: u32, image: Image, now: Instant) {
         let i = node as usize;
-        if self.sought[i].is_none_or(|(s, _)| s != image) {
-            self.sought[i] = Some((image, 0));
+        if self.sought[i].is_none_or(|(s, _, _)| s != image) {
+            self.sought[i] = Some((image, 0, false));
         }
         if image == self.forged {
             self.forged_seeks += 1;
@@ -307,28 +325,26 @@ impl UpdateRun {
         self.forged_heard.insert(node);
     }
 
-    /// A heartbeat of the forger, while it forges, carries the forged
-    /// section in place of its own.
-    pub fn forge(&self, node: u32, f: &mut bark_proto::Frame, now: Instant) {
-        use bark_proto::update::{Section, SECTION_LEN};
-        use bark_proto::wire::{encode_section, Packet, HEARTBEAT_LEN};
-        if self
-            .forger
-            .is_none_or(|(n, until)| n != node || now >= until)
-            || !matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_)))
-        {
-            return;
+    /// The core asks the store to gather `image`, whose table proved: it
+    /// begins with the table, in place of any gather.
+    pub fn gather(&mut self, node: u32, image: Image) {
+        let i = node as usize;
+        assert_eq!(
+            self.sought[i],
+            Some((image, self.needs[0], true)),
+            "node {node} asked to gather a table not proven"
+        );
+        if image == self.forged {
+            self.forged_gathers += 1;
         }
-        let section = Section {
-            runs: 1,
-            image: Some(self.forged),
-            complete: 1,
-            have: 0,
-        };
-        let mut b = [0u8; SECTION_LEN];
-        encode_section(&section, &mut b);
-        f.bytes[HEARTBEAT_LEN..HEARTBEAT_LEN + SECTION_LEN].copy_from_slice(&b);
-        f.len = (HEARTBEAT_LEN + SECTION_LEN) as u8;
+        self.sought[i] = None;
+        self.gathers[i] = Some(image);
+        self.kept.retain(|k, _| k.0 != node);
+        self.has.retain(|k| k.0 != node);
+        self.has.insert((node, 0));
+        self.decoded[i] = 1;
+        self.owed
+            .push((node, UpdateStore::Gather { image, from: 1 }));
     }
 
     /// A piece kept. Block 0's is of the table sought, which decodes at
@@ -338,35 +354,32 @@ impl UpdateRun {
     pub fn piece(&mut self, node: u32, p: Piece, now: Instant) {
         let i = node as usize;
         if p.block == 0 {
-            let Some((image, k)) = self.sought[i].as_mut() else {
+            let Some((image, k, proven)) = self.sought[i].as_mut() else {
                 return;
             };
+            assert!(!*proven, "node {node} handed a piece of a table proven");
+            let image = *image;
+            if image == self.forged {
+                self.forged_pieces += 1;
+            }
             *k += 1;
             if *k != self.needs[0] {
                 return;
             }
-            let image = *image;
-            if image == self.forged {
-                *k = 0;
-                let failed = UpdateStore::Block {
-                    index: 0,
-                    ok: false,
-                };
-                self.owed.push((node, failed));
-                return;
+            let ok = image != self.forged;
+            match ok {
+                true => *proven = true,
+                false => {
+                    *k = 0;
+                    self.forged_failed += 1;
+                }
             }
-            // The store begins with the table, in place of any gather.
-            self.sought[i] = None;
-            self.gathers[i] = Some(image);
-            self.kept.retain(|k, _| k.0 != node);
-            self.has.retain(|k| k.0 != node);
-            self.has.insert((node, 0));
-            self.decoded[i] = 1;
-            if let Some(t) = self.began.remove(&node) {
-                self.proved_after.push(now.since(t));
+            if ok {
+                if let Some(t) = self.began.remove(&node) {
+                    self.proved_after.push(now.since(t));
+                }
             }
-            self.owed
-                .push((node, UpdateStore::Gather { image, from: 1 }));
+            self.owed.push((node, UpdateStore::Proof { image, ok }));
             return;
         }
         let Some(image) = self.gathers[i] else {
@@ -385,6 +398,7 @@ impl UpdateRun {
         self.owed.push((
             node,
             UpdateStore::Block {
+                image,
                 index: p.block,
                 ok: true,
             },
@@ -596,10 +610,13 @@ impl UpdateRun {
             let s = |d: bark_proto::Duration| d.as_micros() / 1_000_000;
             let _ = writeln!(
                 out,
-                "# the forged image: heard by {}, offered to {}, seeks {}, longest s {}, in all s {}, by nodes that held a release s {}",
+                "# the forged image: heard by {}, offered to {}, seeks {}, its table's pieces stored {}, checks failed {}, gathers {}, longest s {}, in all s {}, by nodes that held a release s {}",
                 self.forged_heard.len(),
                 self.forged_offered.len(),
                 self.forged_seeks,
+                self.forged_pieces,
+                self.forged_failed,
+                self.forged_gathers,
                 s(self.forged_longest),
                 s(self.forged_total),
                 s(self.hidden_total),
@@ -741,7 +758,15 @@ impl Sim {
             let until = u
                 .forged_until_s
                 .map_or(Instant::MAX, |s| Instant::ZERO + secs(s));
-            run.forger = Some((resolve(placed, name)?, until));
+            let forger = resolve(placed, name)?;
+            if forger == holder {
+                return Err("[update] forger is the relay given the release".into());
+            }
+            run.forger = Some((forger, until));
+            self.push(Instant::ZERO, Ev::Forge(true));
+            if until < Instant::MAX {
+                self.push(until, Ev::Forge(false));
+            }
         }
         self.update = Some(run);
         self.push(at, Ev::Update);
@@ -750,6 +775,24 @@ impl Sim {
             self.push(Instant::ZERO + secs(s), Ev::UpdateNext);
         }
         Ok(())
+    }
+
+    /// The forger is given its image, or restarts without it.
+    pub(crate) fn forge(&mut self, on: bool) {
+        let Some(u) = self.update.as_mut() else {
+            return;
+        };
+        let forged = u.forged;
+        let Some(forger) = u.forger_holds(on) else {
+            return;
+        };
+        match on {
+            true if self.nodes[forger as usize].alive => {
+                self.deliver(forger, Event::UpdateStore(UpdateStore::Holds(forged)))
+            }
+            true => {}
+            false => self.restart(forger),
+        }
     }
 
     /// The update's run, if the scenario has one.
@@ -816,6 +859,7 @@ impl Sim {
         match a {
             Action::Offered(image) => u.offered(node, image),
             Action::Seek(image) => u.seek(node, image, self.now),
+            Action::Gather(image) => u.gather(node, image),
             Action::StorePiece(p) => {
                 if self.relays[node as usize].sleepy() {
                     u.stored_sleepy += 1;

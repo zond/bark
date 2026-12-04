@@ -1133,3 +1133,138 @@ fn a_burst_begins_no_run_of_pieces() {
         "a run after it"
     );
 }
+
+/// A relay whose driver finds that no table of [`IMAGE`] proves, as a
+/// forged one would not: it seeks the image a lease at a time, takes the
+/// table's pieces again after each failed check, and nothing begins its
+/// store; no piece of another block goes to its driver (spec "Updates over
+/// the mesh").
+#[test]
+fn a_table_that_fails_its_proof_is_sought_a_lease_at_a_time() {
+    let mut h = line();
+    h.nodes[1].updates.as_mut().unwrap().forged = Some(IMAGE.version);
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let start = h.now;
+    let mut stretch: Option<Instant> = None;
+    let mut longest = bark_proto::Duration::ZERO;
+    while h.now < start + secs(3 * 3600) {
+        h.run_for(secs(10));
+        match (h.nodes[1].core.seeking(), stretch) {
+            (Some(_), None) => stretch = Some(h.now),
+            (None, Some(t)) => {
+                longest = longest.max(h.now.since(t));
+                stretch = None;
+            }
+            _ => {}
+        }
+        assert_eq!(h.nodes[1].core.gathering(), None);
+    }
+    let u = h.nodes[1].updates.as_ref().unwrap();
+    let seeks = u.sought.iter().filter(|s| s.1 == IMAGE).count();
+    let failed = u.proofs.iter().filter(|p| p.1 == IMAGE && !p.2).count();
+    assert!(seeks >= 3, "sought {seeks} times in three hours");
+    assert!(failed > seeks, "{failed} checks failed in {seeks} seeks");
+    assert!(longest <= longest_lease() + secs(10), "{longest:?}");
+    assert!(u.begun.is_empty(), "the store began {:?}", u.begun);
+    assert!(u.pieces.iter().all(|p| p.1.block == 0));
+    // Node 2 hears only node 1, which never offered the image.
+    assert!(h.nodes[2].updates.as_ref().unwrap().offered.is_empty());
+}
+
+/// A sleepy node that seeks listens after its anchor's regular heartbeat,
+/// where the anchor's pieces come, and every beat it sends while it seeks
+/// carries its section: here a table that never proves, so that each seek
+/// lasts its lease (spec "Updates over the mesh").
+#[test]
+fn a_sleepy_node_that_seeks_listens_after_its_anchor_s_heartbeat() {
+    let anchor = Relay::new(
+        Config {
+            node: NodeFacts {
+                position: pos(0.0),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                boot_listen: secs(5),
+                ..Numbers::DEFAULT
+            },
+            ..Config::default()
+        },
+        21,
+    );
+    let sleepy = Relay::new(
+        Config {
+            node: NodeFacts {
+                position: pos(50.0),
+                ..NodeFacts::DEFAULT
+            },
+            ..Config::default()
+        },
+        22,
+    );
+    let mut h = Harness::powered(vec![(anchor, true), (sleepy, false)]);
+    h.link(0, 1);
+    for n in &mut h.nodes {
+        n.updates = Some(Updates {
+            needs: NEEDS.to_vec(),
+            ..Updates::default()
+        });
+    }
+    h.nodes[1].updates.as_mut().unwrap().forged = Some(IMAGE.version);
+    h.run_until(at(1200), |_| false);
+    assert!(h.nodes[1].core.anchor().is_some());
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let start = h.now;
+    // Each stretch of seeking, sampled.
+    let mut seeking: Vec<(Instant, Instant)> = Vec::new();
+    while h.now < start + secs(4 * 3600) {
+        h.run_for(secs(1));
+        if h.nodes[1].core.seeking().is_some() {
+            match seeking.last_mut() {
+                Some(s) if s.1 + secs(1) >= h.now => s.1 = h.now,
+                _ => seeking.push((h.now, h.now)),
+            }
+        }
+    }
+    assert!(seeking.len() >= 2, "{seeking:?}");
+    let u = h.nodes[1].updates.as_ref().unwrap();
+    assert!(u.proofs.len() >= 2, "{:?}", u.proofs);
+    assert!(u.begun.is_empty());
+    // Every piece it took came right after its anchor's heartbeat on its
+    // home channel, in the run that follows it.
+    let home = h.nodes[0].core.home();
+    let beats: Vec<Instant> = h.nodes[0]
+        .sent
+        .iter()
+        .filter(|(_, f)| f.channel == home)
+        .filter(
+            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.regular),
+        )
+        .map(|(t, _)| *t)
+        .collect();
+    assert!(!u.pieces.is_empty());
+    for (t, p) in &u.pieces {
+        assert_eq!(p.block, 0);
+        assert!(
+            beats.iter().any(|b| t > b && t.since(*b) < secs(3)),
+            "a piece at {t:?} not after a heartbeat"
+        );
+    }
+    // Every beat within a stretch of seeking told the seek.
+    let mut told = 0;
+    for (t, f) in &h.nodes[1].sent {
+        if !matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_))) {
+            continue;
+        }
+        if !seeking.iter().any(|s| *t > s.0 && *t < s.1) {
+            continue;
+        }
+        let section = bark_proto::wire::decode_section(f.payload());
+        assert_eq!(
+            section.map(|s| (s.image, s.complete)),
+            Some((Some(IMAGE), 0)),
+            "a beat at {t:?} while it seeks"
+        );
+        told += 1;
+    }
+    assert!(told >= 2, "{told} beats while it sought");
+}

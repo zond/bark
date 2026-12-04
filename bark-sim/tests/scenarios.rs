@@ -1152,12 +1152,13 @@ fn nodes_reboot_into_a_staged_image_within_the_bound() {
     }
 }
 
-/// A relay whose heartbeats claim an image of a version far above any
-/// release, from the start to an hour into a release given eight hours
-/// in: the nodes that hear it seek that image a lease at a time, its
-/// table never coming, gather none of it, and no other node is offered
-/// it; the release still comes to every node (spec "Updates over the
-/// mesh").
+/// A relay that holds an image of a version far above any release whose
+/// table proves nothing, from the start to an hour into a release given
+/// eight hours in, and streams its table to those that seek it: the nodes
+/// that hear it seek that image a lease at a time, take its table's pieces
+/// and fail its check, begin no store with it, and no other node is
+/// offered it; the release still comes to every node (spec "Updates over
+/// the mesh").
 #[test]
 fn a_forged_section_holds_no_node_and_spreads_no_further() {
     a_forged_section(1);
@@ -1198,12 +1199,21 @@ fn a_forged_section(seed: u64) {
         .filter(|&i| u.holds_at[i].is_none())
         .collect();
     println!(
-        "heard the forger {:?}, offered its image {:?}, seeks of it {}, longest {longest:?}, in all {:?}, by holders of a release {:?}, without the release {lacking:?}",
-        u.forged_heard, u.forged_offered, u.forged_seeks, u.forged_total, u.hidden_total
+        "heard the forger {:?}, offered its image {:?}, seeks of it {}, its table's pieces stored {}, checks failed {}, gathers {}, longest {longest:?}, in all {:?}, by holders of a release {:?}, without the release {lacking:?}",
+        u.forged_heard,
+        u.forged_offered,
+        u.forged_seeks,
+        u.forged_pieces,
+        u.forged_failed,
+        u.forged_gathers,
+        u.forged_total,
+        u.hidden_total
     );
     assert!(!u.forged_offered.is_empty(), "nobody took the forged image");
     assert!(u.forged_offered.is_subset(&u.forged_heard), "it spread");
     assert!(u.forged_seeks > 0, "nobody sought it");
+    assert!(u.forged_failed > 0, "no table of it was checked");
+    assert_eq!(u.forged_gathers, 0, "a store began with its table");
     // On a node's own clock, which runs within 100 ppm of the shared rate.
     assert!(
         longest <= lease.mul(10_001).div(10_000),

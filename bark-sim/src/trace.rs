@@ -288,6 +288,9 @@ impl Tracer {
             Action::Seek(image) => {
                 let _ = write!(what, "seek image version {}", image.version);
             }
+            Action::Gather(image) => {
+                let _ = write!(what, "gather image version {}", image.version);
+            }
             Action::Lbt(_) | Action::Rssi(_) => return,
         }
         self.line(t, node, &what);
