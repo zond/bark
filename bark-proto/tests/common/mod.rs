@@ -129,8 +129,12 @@ pub struct Updates {
     /// Answers to the tables checked are kept here, not delivered, while
     /// set: for a test to deliver late.
     pub hold_proofs: Option<Vec<UpdateStore>>,
-    /// The gathers the store began, when the core asked.
+    /// The gathers the core asked for, and those the store began.
+    pub asked: Vec<(Instant, bark_proto::update::Image)>,
     pub begun: Vec<(Instant, bark_proto::update::Image)>,
+    /// The store cannot take an image now, as while a swap is asked or an
+    /// image is on trial: a gather asked is not answered.
+    pub refuses: bool,
     pub gathering: Option<bark_proto::update::Image>,
     /// Pieces kept of each block, and the blocks decoded.
     pub kept: HashMap<u8, usize>,
@@ -715,6 +719,10 @@ impl Updates {
                 }
             }
             Action::Gather(image) => {
+                self.asked.push((now, image));
+                if self.refuses {
+                    return None;
+                }
                 assert_eq!(
                     self.seek,
                     Some((image, self.needs[0], true)),
@@ -728,7 +736,7 @@ impl Updates {
                 self.decoded = 1;
                 self.passed = vec![None; self.needs.len()];
                 self.passed[0] = Some(now);
-                Some([Some(UpdateStore::Gather { image, from: 1 }), None])
+                Some([Some(UpdateStore::Gather { image, held: 1 }), None])
             }
             Action::StorePiece(p) => {
                 self.pieces.push((now, p));

@@ -206,25 +206,26 @@ pub enum UpdateStore {
     Takes(Image),
     /// Block 0 of `image`, the one sought ([`Action::Seek`]), decoded
     /// from the pieces handed and was checked: `ok` if it proves the image,
-    /// which the driver then keeps until [`Action::Gather`] or another
-    /// seek; else its pieces are dropped and taken again. Said for every
-    /// block 0 whose pieces are in, at once: the check waits on nothing.
+    /// which the driver then keeps until its store begins it or another
+    /// image is sought; else its pieces are dropped and taken again. Said
+    /// for every block 0 whose pieces are in, at once: the check waits on
+    /// nothing.
     Proof {
         /// The image sought.
         image: Image,
         /// It proves the image.
         ok: bool,
     },
-    /// The store gathers `image` from block `from` on, having begun with
-    /// its table, block 0, which proved it: in answer to
-    /// [`Action::Gather`] once the store has begun it, or resumed it if it
-    /// kept it, and at boot, unasked, for a gather the store kept and
-    /// proved again, unless the core asked for one first.
+    /// The store gathers `image`, having begun with its table, block 0,
+    /// which proved it: in answer to [`Action::Gather`] once the store has
+    /// begun it, or resumed it if it kept it, and at boot, unasked, for a
+    /// gather the store kept and proved again, unless the core asked for
+    /// one first.
     Gather {
         /// The image.
         image: Image,
-        /// The first block missing, 1 or later.
-        from: u8,
+        /// The blocks the store holds, a bit each, block 0's among them.
+        held: u64,
     },
     /// Take no message from now, `true`, so that what the node holds
     /// drains before it reboots into a staged image; or take them again,
@@ -243,8 +244,8 @@ pub enum UpdateStore {
         ok: bool,
     },
     /// The image the node gathers, of this version, failed as it was
-    /// staged, or its store could not begin it: the gather ends, and no
-    /// image of the version counts any more. The driver keeps the version
+    /// staged: the gather ends, and no image of the version counts any
+    /// more. The driver keeps the version
     /// among those given up, which its policy takes no more (spec "Updates
     /// over the mesh").
     Rejected(u32),
@@ -481,8 +482,9 @@ pub enum Action {
     /// ([`UpdateStore::Proof`]): the store begins it with that table, in
     /// place of any gather, once it has read what a reset left, so that a
     /// gather it kept of this image goes on, and answers
-    /// [`UpdateStore::Gather`]; a store that cannot begin it answers
-    /// [`UpdateStore::Rejected`].
+    /// [`UpdateStore::Gather`]. A store that cannot take an image now, or a
+    /// driver that no longer holds that table proven, does not answer; the
+    /// core asks again at its next seek of the image.
     Gather(Image),
     /// Keep this piece until its block decodes: block 0's is of the table
     /// sought ([`Action::Seek`]), any other of a block the node gathers,

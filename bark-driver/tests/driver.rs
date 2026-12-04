@@ -1972,7 +1972,7 @@ fn an_update_goes_between_the_core_and_the_application() {
     assert_eq!(d.app().pieces, [piece]);
     d.app_mut().push_told(UpdateStore::Gather {
         image: image(),
-        from: 1,
+        held: 1,
     });
     d.app_mut().push_told(UpdateStore::Block {
         image: image(),
@@ -1989,7 +1989,7 @@ fn an_update_goes_between_the_core_and_the_application() {
     assert_eq!(
         told,
         [
-            format!("UpdateStore(Gather {{ image: {:?}, from: 1 }})", image()),
+            format!("UpdateStore(Gather {{ image: {:?}, held: 1 }})", image()),
             format!(
                 "UpdateStore(Block {{ image: {:?}, index: 1, ok: true }})",
                 image()

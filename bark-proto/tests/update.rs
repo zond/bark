@@ -1268,3 +1268,71 @@ fn a_sleepy_node_that_seeks_listens_after_its_anchor_s_heartbeat() {
     }
     assert!(told >= 2, "{told} beats while it sought");
 }
+
+/// A seek waits at its lease for the check of a table whose pieces are
+/// all handed, and a proof that comes late still begins the gather; the
+/// same answer again changes nothing (spec "Updates over the mesh").
+#[test]
+fn a_late_proof_still_begins_the_gather() {
+    let mut h = line();
+    h.nodes[1].updates.as_mut().unwrap().hold_proofs = Some(Vec::new());
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let checked = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().proofs.is_empty();
+    assert!(h.run_until(h.now + secs(3600), checked));
+    h.run_for(longest_lease() + secs(60));
+    assert_eq!(
+        h.nodes[1].core.seeking(),
+        Some(IMAGE),
+        "waits for the check"
+    );
+    let held = h.nodes[1]
+        .updates
+        .as_mut()
+        .unwrap()
+        .hold_proofs
+        .take()
+        .unwrap();
+    assert_eq!(
+        held,
+        [UpdateStore::Proof {
+            image: IMAGE,
+            ok: true
+        }]
+    );
+    h.deliver_app(1, held[0]);
+    h.deliver_app(1, held[0]);
+    let u = h.nodes[1].updates.as_ref().unwrap();
+    assert_eq!(u.begun.len(), 1);
+    assert_eq!(h.nodes[1].core.gathering(), Some((IMAGE, 1)));
+    assert_eq!(h.nodes[1].core.seeking(), None);
+}
+
+/// A store that cannot take an image, as while a swap is asked or an image
+/// is on trial, does not answer the gather asked: the node seeks on to its
+/// lease, takes no piece of another block, and asks again at its next seek
+/// of the image without seeking the table again; once the store can, the
+/// image comes whole (spec "Updates over the mesh").
+#[test]
+fn a_gather_not_answered_is_asked_again() {
+    let mut h = line();
+    h.nodes[1].updates.as_mut().unwrap().refuses = true;
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let asked = |h: &Harness<Relay>| h.nodes[1].updates.as_ref().unwrap().asked.len();
+    assert!(h.run_until(h.now + secs(3 * 3600), |h| asked(h) >= 3));
+    let u = h.nodes[1].updates.as_ref().unwrap();
+    assert_eq!(h.nodes[1].core.gathering(), None);
+    assert!(u.begun.is_empty());
+    assert_eq!(u.sought.len(), 1, "the table sought once: {:?}", u.sought);
+    assert_eq!(u.proofs.len(), 1);
+    assert!(u.pieces.iter().all(|p| p.1.block == 0));
+    // Each ask a seek of its own, which ends at its lease.
+    let times: Vec<Instant> = u.asked.iter().map(|a| a.0).collect();
+    assert!(
+        times.windows(2).all(|w| w[1].since(w[0]) >= secs(60)),
+        "{times:?}"
+    );
+    h.nodes[1].updates.as_mut().unwrap().refuses = false;
+    assert!(h.run_until(h.now + secs(3 * 3600), |h| {
+        h.nodes[1].updates.as_ref().unwrap().holds_at.is_some()
+    }));
+}

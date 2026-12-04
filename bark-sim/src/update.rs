@@ -110,6 +110,8 @@ pub struct UpdateRun {
     pub forged_pieces: u64,
     pub forged_failed: u64,
     pub forged_gathers: u64,
+    /// Gathers asked while an image was staged, not answered.
+    pub gathers_refused: u64,
     /// The nodes that heard the forger's section, and those offered its
     /// image.
     pub forged_heard: std::collections::BTreeSet<u32>,
@@ -194,6 +196,7 @@ impl UpdateRun {
             forged_pieces: 0,
             forged_failed: 0,
             forged_gathers: 0,
+            gathers_refused: 0,
             forged_heard: std::collections::BTreeSet::new(),
             forged_offered: std::collections::BTreeSet::new(),
             forged_seeks: 0,
@@ -230,8 +233,7 @@ impl UpdateRun {
     /// `node` rebooted, its flash kept unless `wiped`: what its driver
     /// tells the new core (`docs/core-interface.md`, the update). The image
     /// it holds whole, and a gather, proven again from the table its store
-    /// kept, from the first block it lacks, the blocks after that taken
-    /// again. A seek is forgotten.
+    /// kept, with every block it holds. A seek is forgotten.
     pub fn rebooted(&mut self, node: u32, wiped: bool, now: Instant) -> Vec<UpdateStore> {
         let i = node as usize;
         if wiped {
@@ -243,12 +245,11 @@ impl UpdateRun {
         let mut told: Vec<UpdateStore> = self.held[i].map(UpdateStore::Holds).into_iter().collect();
         match self.gathers[i].filter(|_| !wiped) {
             Some(image) => {
-                let from = (0..image.blocks)
-                    .find(|&b| !self.has.contains(&(node, b)))
-                    .unwrap_or(image.blocks);
-                self.has.retain(|k| k.0 != node || k.1 < from);
-                self.decoded[i] = from;
-                told.push(UpdateStore::Gather { image, from });
+                let held = (0..image.blocks)
+                    .filter(|&b| self.has.contains(&(node, b)))
+                    .fold(0u64, |held, b| held | 1 << b);
+                self.decoded[i] = held.count_ones() as u8;
+                told.push(UpdateStore::Gather { image, held });
             }
             None => {
                 self.gathers[i] = None;
@@ -326,9 +327,15 @@ impl UpdateRun {
     }
 
     /// The core asks the store to gather `image`, whose table proved: it
-    /// begins with the table, in place of any gather.
-    pub fn gather(&mut self, node: u32, image: Image) {
+    /// begins with the table, in place of any gather, unless `staged`, an
+    /// image staged for the swap holding the slot, when it does not
+    /// answer.
+    pub fn gather(&mut self, node: u32, image: Image, staged: bool) {
         let i = node as usize;
+        if staged {
+            self.gathers_refused += 1;
+            return;
+        }
         assert_eq!(
             self.sought[i],
             Some((image, self.needs[0], true)),
@@ -344,7 +351,7 @@ impl UpdateRun {
         self.has.insert((node, 0));
         self.decoded[i] = 1;
         self.owed
-            .push((node, UpdateStore::Gather { image, from: 1 }));
+            .push((node, UpdateStore::Gather { image, held: 1 }));
     }
 
     /// A piece kept. Block 0's is of the table sought, which decodes at
@@ -597,7 +604,7 @@ impl UpdateRun {
             |q: usize| proved.get((proved.len() * q / 100).min(proved.len().saturating_sub(1)));
         let _ = writeln!(
             out,
-            "# proofs, s from the first seek: {}, median {:?}, p90 {:?}, p99 {:?}, most {:?}; sought unproven at the end {}, first sought at s {:?}",
+            "# proofs, s from the first seek: {}, median {:?}, p90 {:?}, p99 {:?}, most {:?}; sought unproven at the end {}, first sought at s {:?}; gathers asked while staged {}",
             proved.len(),
             at(50),
             at(90),
@@ -605,6 +612,7 @@ impl UpdateRun {
             proved.last(),
             self.began.len(),
             self.began.values().map(|t| t.as_micros() / 1_000_000).min(),
+            self.gathers_refused,
         );
         if self.forger.is_some() {
             let s = |d: bark_proto::Duration| d.as_micros() / 1_000_000;
@@ -859,7 +867,13 @@ impl Sim {
         match a {
             Action::Offered(image) => u.offered(node, image),
             Action::Seek(image) => u.seek(node, image, self.now),
-            Action::Gather(image) => u.gather(node, image),
+            Action::Gather(image) => {
+                let staged = self.install.as_ref().is_some_and(|m| m.staged(node));
+                self.update
+                    .as_mut()
+                    .expect("an update")
+                    .gather(node, image, staged)
+            }
             Action::StorePiece(p) => {
                 if self.relays[node as usize].sleepy() {
                     u.stored_sleepy += 1;

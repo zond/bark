@@ -110,6 +110,12 @@ pub(crate) struct InstallModel {
 }
 
 impl InstallModel {
+    /// Whether `node` has an image staged, or is in its swap: its store
+    /// takes no gather then.
+    pub(crate) fn staged(&self, node: u32) -> bool {
+        self.phase[node as usize] != Phase::Running
+    }
+
     fn new(n: usize) -> InstallModel {
         InstallModel {
             phase: vec![Phase::Running; n],
