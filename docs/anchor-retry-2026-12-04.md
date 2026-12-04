@@ -68,3 +68,25 @@ routing then applies the new anchor's ban as for any send. The wait
 after a refusal or for a ban is another wait and is kept, so the
 message's wait has to be told apart by its cause where the two can
 meet.
+
+## 5. Built and reviewed
+
+An agent built it in the core, in its own checkout, with seven tests
+(`relay/tests/anchor_wait.rs`). The wait keeps its cause: a queued
+message's wait is marked as the anchor's where the anchor's silence
+sets it, and every other wait clears the mark, since a relay's own
+message refused and told to wait stays queued when the node turns
+sleepy and takes its first anchor. A node that turns relay has no
+anchor, and the wait ends there too.
+
+The adversarial review found one fault: a hand-over's failure was
+taken as the anchor's whatever its receiver, with the wait alone left
+out when the receiver was not the anchor, so a message handed to
+another hop could be offered again at once. A failure is now the
+anchor's only at the anchor the node has; any other fails as a forward
+does. It can be reached only with the anchor's entry expired, which
+the ordinary build does not let happen. Recorded and left: no test
+shows that the queue is looked at again within a burst, and the test
+of a node turned relay does not follow the message to its send.
+
+The firmware builds with it: 39 blocks, as `main`.
