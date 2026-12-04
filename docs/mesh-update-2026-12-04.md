@@ -1,0 +1,165 @@
+# The update over the mesh: two causes, two changes proposed
+
+2026-12-04. A proposal for the user's decision; nothing here is built, and
+the specification is unchanged. It is the first step of the good-order
+plan's work on the update (`good-order-2026-11-29.md`): what goes wrong,
+with figures, and then the fewest rules that mend it.
+
+## How it runs today
+
+The rules are spec "Updates over the mesh". Measured on `main` of today:
+
+**The simulator.** `scenarios/mesh-spread.toml`, 25 relays and 25 sleepy
+nodes in 2.5 km square, with `[update]` and today's node image, 592 608
+bytes: 39 blocks, 2 403 pieces. Seeds 1 to 12, four days each
+(`bark-sim sp<seed>.toml --duration-s 345600 --update ..`).
+
+| | least | most |
+|---|---|---|
+| every node holds the image | 12 of 12 seeds | |
+| the median node holds it after | 12.2 h | 18.3 h |
+| the last relay | 10.1 h | 29.8 h |
+| the last sleepy node | 24.1 h | 31.1 h |
+| pieces sent | 125 345 | 144 716 |
+| pieces sent to relays that lacked them, lost | 9.3 % | 19.8 % |
+| pieces sent to sleepy nodes after their anchor's heartbeat, lost | 0.2 % | 3.1 % |
+| pieces from a relay not at home on the channel, sent within a pace of another such relay's | 34.4 % | 51.9 % |
+
+**The boards.** One hop, three boards on a desk (bench scenario
+`a4-relay-update`, 2026-12-04): 3.6 h and 4.3 h. The floor, every piece a
+gap of 4.16 s after the last, is 2.8 h. Six boards (`a9-many-update`,
+2026-12-03): every board within the run's 22 h.
+
+## What goes wrong
+
+### 1. The holders guess who serves a gatherer
+
+A piece names no sender, and a gatherer's section names no helper. So:
+
+- each relay that holds a block the gatherer lacks works out, from the
+  sections it hears itself, whether it is the best holder for it (rule 3:
+  not at home there, holds more, no farther, more blocks from the first,
+  lower ID);
+- the gatherer works out, by the same order over what it hears, which
+  relay its pieces probably came from, and sends its section on that
+  relay's channel.
+
+The two answers differ whenever the two hear different relays, and
+neither side can tell. The figures above show the cost: where relays
+guess, a third to a half of their pieces go out beside another relay's
+for the same gatherer, and 9 to 20 % of the pieces a relay needs are
+lost. Where the sender is known, a sleepy node's anchor, 0.2 to 3 % are.
+
+It has been mended four times, each a rule on top:
+
+| | |
+|---|---|
+| D146 | one holder a channel: before it the pieces took 7 % of each channel's time |
+| D196 | a bit in the section, "I hear a relay at home that holds my block", since a relay elsewhere stood back for one the gatherer did not hear: no piece in twelve simulated hours |
+| D200 | D196 withdrawn with the standing back it served |
+| D247 | a holder stops standing back once the gatherer's section has told the same for a lease, with 2 bytes more in every neighbour's entry: at seed 10 a relay sat at block 1 for the rest of the run |
+
+### 2. A node gives its store to an image before it knows the image is real
+
+A section is not signed. A node that hears an offer begins to gather, and
+its one store holds that image from then on. Only blocks 0 and 1, 66
+pieces, prove the image: the header's signature is in block 1. Until
+then the gather is "unproven", and most of rule 1 is about that state:
+
+| rule today | why it is there |
+|---|---|
+| an unproven gather is fed only by a block that passes its check (D249) | a forger's junk pieces kept a forged gather alive for good |
+| an unproven gather unfed for 3 990.9 s gives way to an older image, and is held off | a forged version hid every real image below it |
+| held off only while the older gather is fed (D245) | so that the hold ends when the older image starves too |
+| an unproven gather unfed for 104 866 s is given up | so that it ends at all |
+| a relay that holds one image and gathers another unproven names the one it holds, except on its helper's channel (D248) | a forged name hid the release the relay held, for up to 29.1 h |
+| at a reboot an unproven gather is forgotten, a proven one proven again | the store kept an image nobody had checked |
+
+Three timers, two kinds of feeding and two names in one section, all for
+a state that exists only because the proof comes with the image and not
+before it.
+
+### 3. The firmware's store
+
+Not protocol, and listed so that it is not lost: the store of pieces is
+1 067 lines in the firmware and 2 203 in the core, with the unproven
+state in both. Until this week a phone's update made the store forget
+behind the task that gathers, which went on with a stale image; that is
+mended on the firmware's branch. What the core is told when the store is
+taken from it is part of change B below.
+
+## The changes
+
+### A. A gatherer names the relay it asks
+
+| | how it is | how it will be |
+|---|---|---|
+| the section of a node that gathers | 13 bytes | 19: the ID of the relay it asks follows. A heartbeat with it is 32 bytes, 24.64 ms, against 22.08 ms |
+| whom a gatherer asks | nobody; it guesses whose pieces it hears | the first relay it hears whose section says it holds a block the gatherer lacks: one at home on its own channel, else most blocks from the first, then lowest ID, as the guess is ordered today |
+| when it asks another | when its guess changes | when no piece has fed it for a lease, 391 s at the longest: the next in that order, and round again |
+| where its section goes | every heartbeat on the guessed helper's home channel | every heartbeat on the asked relay's home channel |
+| whom a relay streams to | each gatherer it is the best holder for, by rule 3's third item, and not while standing back, unless the gatherer's section has stalled | each gatherer that names it, on a lease as today |
+| a sleepy gatherer | its anchor streams, known by the address in its beat (D215) | it names its anchor, as any gatherer names a relay: one rule |
+| the neighbour's entry | 2 bytes for how long its section has told the same | not kept |
+
+Rule 3's third item goes whole, and D247 with it. The lease, the two
+channels, the sweep, the tail, the gap and the pace stay as they are. A
+gatherer still takes every piece it hears.
+
+### B. The table carries the header, so the table is the proof
+
+| | how it is | how it will be |
+|---|---|---|
+| block 0 | the image's name, 8 bytes of each block's hash, 8 of their own: 2 pieces for today's image | the header's first 210 bytes, which hold the signatures, in place of the name, then the same: 3 pieces for today's image, and for the largest |
+| the proof | blocks 0 and 1, 66 pieces, in the store | block 0, at most 3 pieces, 741 bytes, held in memory |
+| a node offered a newer version | begins to gather it | asks for its table. It gathers the image, and its store begins it, once the table proves it |
+| what an offer can displace | an unproven gather at once, a proven one unfed for 3 990.9 s | a gather unfed for 3 990.9 s. Every gather is proven |
+| a table that does not come or does not prove within a lease | — | the node asks the next relay that offers a version above its own, each in turn |
+| unproven gathers: their feeding, their giving way, the hold-off, 104 866 s, the reboot rule | six rows of rule 1 | none of them |
+| a relay that holds one image and asks for another | names the held one, and the gathered one on its helper's channel | the same, said once: a section offers what the node holds, and the one that carries an ask names what it asks for |
+
+A forged offer then costs a node a lease of asking, 391 s at the longest,
+and never a block of its store. The order in which a node tries offers
+is the part I am least sure of; the forger scenarios the simulator has
+decide it.
+
+### What neither changes
+
+The pieces, the code, the pace and the gap, the runs to sleepy nodes,
+the install and everything after it.
+
+## What it costs
+
+- **On the air.** A: 2.56 ms more in a gatherer's heartbeats on one
+  channel, about one a rotation. B: one piece more of block 0.
+- **Versions.** The heartbeat's section and the table's layout change.
+  Every board is updated together before the first deployment, so the
+  air format stays 1 (`AGENTS.md`). A gather under way at the update is
+  forgotten.
+- **Work.** A is the smaller: the core's `update.rs`, the neighbour
+  table, the wire. B reaches `bark-image`, the core, the firmware's store
+  and the simulator's forger.
+
+## How they are judged
+
+Each alone against `main` on the same seeds, and they land only if
+nothing is worse:
+
+- the twelve seeds above: every node holds the image; the last relay's
+  and the last sleepy node's time; pieces sent; pieces lost; pieces
+  beside another relay's;
+- the three update scenarios of `bark-sim/tests/scenarios.rs` on their
+  seeds, the forger's among them, and for B the hours a forged name
+  hides a release;
+- the district with texts, as `mesh-update-2026-11-07.md` ran it:
+  delivery and latency unchanged;
+- then the boards: `a4`, `a5`, `a9`.
+
+A is expected to bring the relays' loss towards the sleepy nodes' and to
+cut the pieces sent; by how much is what the run is for. If it does not,
+it is not built.
+
+## What the user decides
+
+1. A: yes or no.
+2. B: yes or no, or only after A has been measured.
