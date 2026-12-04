@@ -120,21 +120,21 @@ pub fn flash(nvmc: Nvmc<'static>) -> &'static Flash {
 
 /// The external flash, where an image is staged.
 #[cfg(feature = "console")]
-pub type External = Shared<crate::ext_flash::Kept>;
+pub type External = Shared<bark_parts::ext_flash::Kept>;
 
 /// The console's stager: both flashes blocking, the CPU its own.
 #[cfg(feature = "console")]
 pub type ConsoleStager = Stager<
     bark_image::boot::Blocking<'static, Nvmc<'static>>,
     bark_image::boot::Blocking<'static, Nvmc<'static>>,
-    bark_image::boot::Blocking<'static, crate::ext_flash::Kept>,
+    bark_image::boot::Blocking<'static, bark_parts::ext_flash::Kept>,
 >;
 
 /// The external flash, once.
 #[cfg(feature = "console")]
 pub fn external() -> &'static External {
     static EXTERNAL: static_cell::StaticCell<External> = static_cell::StaticCell::new();
-    EXTERNAL.init(Mutex::new(RefCell::new(crate::ext_flash::Kept)))
+    EXTERNAL.init(Mutex::new(RefCell::new(bark_parts::ext_flash::Kept)))
 }
 
 /// What the image's trial tells the tasks that wait on it, one signal for
@@ -586,7 +586,7 @@ pub fn reboot_allowed(flash: &Flash, power: Power) -> bool {
 /// buffer at one 64-byte packet and the empty one that ends its transfer
 /// (`usb_log`), a 1 ms frame each (USB 2.0 full speed, bulk).
 const LOG_DRAIN: Duration =
-    Duration::from_millis((2 * crate::usb_log::RING / crate::usb_log::PIECE) as u64);
+    Duration::from_millis((2 * crate::LOG_RING / bark_parts::usb_log::PIECE) as u64);
 
 /// Reset the chip, to let the loader swap, once the log has reached the
 /// host.

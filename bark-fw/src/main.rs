@@ -39,7 +39,9 @@ mod clock;
 #[cfg(feature = "console")]
 mod console;
 mod discharge;
+#[cfg(not(feature = "console"))]
 mod display;
+#[cfg(not(feature = "console"))]
 mod ext_flash;
 mod fault;
 #[cfg(not(feature = "console"))]
@@ -64,7 +66,6 @@ mod timing;
 #[cfg(not(feature = "console"))]
 mod turn;
 mod update;
-mod usb_log;
 #[cfg(not(feature = "console"))]
 mod utc;
 
@@ -72,15 +73,16 @@ mod utc;
 use core::fmt::Write as _;
 
 use bark_image::lfclk;
+use bark_parts::usb_log;
 use bark_proto::NodeId;
 use embassy_executor::Spawner;
 #[cfg(feature = "console")]
 use embassy_futures::join::join3;
 use embassy_nrf::config::{Config, HfclkSource, LfclkSource};
-use embassy_nrf::usb::vbus_detect::{self, HardwareVbusDetect};
+use embassy_nrf::usb::vbus_detect;
 use embassy_nrf::{bind_interrupts, peripherals, spim, usb};
 use embassy_time::Instant;
-use embassy_usb::class::cdc_acm::{CdcAcmClass, State};
+use embassy_usb::class::cdc_acm::CdcAcmClass;
 use panic_persist as _;
 // The critical section, in both builds: it masks every interrupt but the
 // MPSL's radio timing (`ble.rs`); the console links it for that alone.
@@ -139,15 +141,6 @@ bind_interrupts!(struct Irqs {
 /// (`ble.rs`), and above its low-priority work at 4.
 #[cfg(not(feature = "console"))]
 const APP_PRIORITY: embassy_nrf::interrupt::Priority = embassy_nrf::interrupt::Priority::P2;
-
-/// USB vendor ID of pid.codes, the open-source VID registry.
-const USB_VID: u16 = 0x1209;
-/// pid.codes test PID 0x0001, "reserved for use in private testing"; it must
-/// not ship on a distributed device. Register a bark PID before that.
-const USB_PID: u16 = 0x0001;
-
-/// Full-speed bulk and control endpoint size (USB 2.0 §5.5.3, §5.8.3).
-const USB_PACKET: u16 = 64;
 
 /// Which image this is, for the display and the log.
 #[cfg(feature = "console")]
@@ -445,50 +438,16 @@ fn start_usb_and_log(
 
     // Its buffers live in a static, since the device runs in a task of its
     // own for as long as the firmware runs.
-    let driver = usb::Driver::new(usbd, Irqs, HardwareVbusDetect::new(Irqs));
-    let mut usb_config = embassy_usb::Config::new(USB_VID, USB_PID);
-    usb_config.manufacturer = Some("bark");
-    usb_config.product = Some("bark T-Echo");
-    usb_config.serial_number = Some(serial);
-    // Current we ask the host for, mA: one unit load, granted by every port
-    // without negotiation (USB 2.0 §7.2.1).
-    usb_config.max_power = 100;
-    usb_config.max_packet_size_0 = USB_PACKET as u8;
-    static USB: static_cell::StaticCell<UsbParts> = static_cell::StaticCell::new();
-    let UsbParts {
-        config_descriptor,
-        bos_descriptor,
-        msos_descriptor,
-        control_buf,
-        cdc_state,
-        touch,
-    } = USB.init(UsbParts {
-        config_descriptor: [0; 128],
-        bos_descriptor: [0; 16],
-        msos_descriptor: [0; 256],
-        control_buf: [0; 64],
-        cdc_state: State::new(),
-        // The serial port's way into the bootloader (`bark_parts::touch`).
-        touch: bark_parts::touch::Touch,
-    });
-    let mut builder = embassy_usb::Builder::new(
-        driver,
-        usb_config,
-        config_descriptor,
-        bos_descriptor,
-        msos_descriptor,
-        control_buf,
-    );
-    // Before the class, so that it sees the line coding first.
-    builder.handler(touch);
-    let class = CdcAcmClass::new(&mut builder, cdc_state, USB_PACKET);
-    spawner.spawn(usb_device(builder.build()).expect("spawned once"));
+    static USB: static_cell::StaticCell<bark_parts::usb::Parts> = static_cell::StaticCell::new();
+    let parts = USB.init(bark_parts::usb::Parts::new());
+    let (device, class) = bark_parts::usb::build(usbd, Irqs, serial, parts);
+    spawner.spawn(usb_device(device).expect("spawned once"));
 
     // The global logger, installed now; its task drains it to the host
     // once the device is configured, which a host that reads only while
     // the port is open sees as lines waiting at the open, and feeds what
     // the host sends to the console.
-    if log::set_logger(&LOGGER).is_ok() {
+    if log::set_logger(&Log).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
     }
     spawner.spawn(log_sink(class).expect("spawned once"));
@@ -609,7 +568,7 @@ async fn run_console(
         {
             Ok(radio) => {
                 radio_up(&radio, &clock, t0);
-                ext_flash::init(flash);
+                bark_parts::ext_flash::init(flash);
                 update::started(shared);
                 console::Console::new(radio, &clock, battery, shared, external)
                     .run(&mut lines)
@@ -623,7 +582,12 @@ async fn run_console(
     let picture = boot_picture(hex);
     // After the radio's future, which raises the switched rail first
     // thing.
-    let shown = display::show(board.eink, p.twispi1, Irqs, &picture);
+    // Shown once, and the panel left asleep with it, for good.
+    let shown = async {
+        let mut screen = bark_parts::display::Screen::new(board.eink, p.twispi1, Irqs).await;
+        screen.draw(&picture).await;
+        core::future::pending::<()>().await
+    };
     join3(on_usb_only(board.green), radio_task, shown).await;
 }
 
@@ -747,22 +711,32 @@ fn read_stored(
     (flash, kept.stored, kept.offset_min)
 }
 
-/// The USB device's buffers and its two handlers, kept for as long as it
-/// runs.
-struct UsbParts {
-    config_descriptor: [u8; 128],
-    bos_descriptor: [u8; 16],
-    msos_descriptor: [u8; 256],
-    control_buf: [u8; 64],
-    cdc_state: State<'static>,
-    touch: bark_parts::touch::Touch,
+type UsbDriver = bark_parts::usb::Driver;
+
+/// The log's ring, bytes (`bark_parts::usb_log::RING`). The bench build
+/// logs each frame it sends and each check before it, three lines a
+/// heartbeat, so a burst at boot adds 39 lines there (37 and 39 records
+/// dropped, two boards, 2026-11-29): twice the size.
+pub const LOG_RING: usize = usb_log::RING * if cfg!(feature = "bench") { 2 } else { 1 };
+
+/// The log (`bark_parts::usb_log`).
+static LOGGER: usb_log::Logger<Line, LOG_RING> = usb_log::Logger::new();
+
+/// The global logger: [`LOGGER`], its time counted as the log's in the
+/// bench build's longest poll.
+struct Log;
+
+impl log::Log for Log {
+    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+        LOGGER.enabled(metadata)
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        during("log", || LOGGER.log(record))
+    }
+
+    fn flush(&self) {}
 }
-
-type UsbDriver = usb::Driver<'static, HardwareVbusDetect>;
-
-/// The log (`usb_log.rs`). All zeros, so it lies in .bss and flash holds no
-/// copy of it.
-static LOGGER: usb_log::Logger = usb_log::Logger::new();
 
 /// Waits until the log has room for a whole line (`usb_log::Logger::room`).
 #[cfg(feature = "console")]
@@ -773,22 +747,26 @@ async fn log_room() {
 /// One log line as the host reads it, before its line end: the time since
 /// boot, the level and the message; in the console, the host's own command
 /// echoed.
-fn log_line(record: &log::Record<'_>, line: &mut bark_driver::record::Line<{ usb_log::RECORD }>) {
-    use core::fmt::Write as _;
-    #[cfg(feature = "console")]
-    if record.target() == console::ECHO {
-        let _ = write!(line, "> {}", record.args());
-        return;
+struct Line;
+
+impl usb_log::Format for Line {
+    fn line(record: &log::Record<'_>, line: &mut bark_driver::record::Line<{ usb_log::RECORD }>) {
+        use core::fmt::Write as _;
+        #[cfg(feature = "console")]
+        if record.target() == console::ECHO {
+            let _ = write!(line, "> {}", record.args());
+            return;
+        }
+        let ms = Instant::now().as_millis();
+        let _ = write!(
+            line,
+            "[{:>6}.{:03} {:<5}] {}",
+            ms / 1000,
+            ms % 1000,
+            record.level(),
+            record.args()
+        );
     }
-    let ms = Instant::now().as_millis();
-    let _ = write!(
-        line,
-        "[{:>6}.{:03} {:<5}] {}",
-        ms / 1000,
-        ms % 1000,
-        record.level(),
-        record.args()
-    );
 }
 
 /// The USB device.

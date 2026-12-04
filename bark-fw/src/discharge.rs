@@ -45,7 +45,7 @@ mod slots {
     use bark_image::layout::external::DISCHARGE;
     use embedded_storage::nor_flash::ReadNorFlash;
 
-    use crate::ext_flash;
+    use bark_parts::ext_flash;
 
     /// Slots in the region.
     pub const SLOTS: u32 = DISCHARGE.len / LEN as u32;
@@ -180,7 +180,7 @@ mod console {
     use embedded_storage::nor_flash::NorFlash;
 
     use super::slots::{reader, SLOTS};
-    use crate::ext_flash;
+    use bark_parts::ext_flash;
 
     /// Every sample, oldest first, a line each between a header and an
     /// end line, each line once the log has room for it, so that none is

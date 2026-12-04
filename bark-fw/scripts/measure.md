@@ -320,7 +320,7 @@ From the trace of duty-cycled receive:
 - The level between pulses: everything on the board but the radio. The
   GPS is powered and dominates it (README); the rest is the MCU asleep,
   the battery divider's 12 µA, the external flash in deep power-down
-  (0.5 µA typical, `src/ext_flash.rs`) and the parts not driven.
+  (0.5 µA typical, `parts/src/ext_flash.rs`) and the parts not driven.
 - The external flash's part: the same level from an image whose
   `node_radio` skips `ext_flash::init`, same board, same battery.
   About 11.5 µA higher if the command works (12 µA standby against

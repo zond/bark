@@ -38,11 +38,8 @@ use bark_proto::MAX_FRAME;
 /// here; once it is full, new lines are dropped, so the banner survives.
 /// A node logs 2048 bytes in its first 1.7 s and some 500 more before a
 /// host that waited for the port has opened it (four boards, 2026-11-13);
-/// twice that, for a slower host. The bench build logs each frame it sends
-/// and each check before it, three lines a heartbeat, so a burst at boot
-/// adds 39 lines there (37 and 39 records dropped, two boards, 2026-11-29):
-/// twice again.
-pub const RING: usize = if cfg!(feature = "bench") { 8192 } else { 4096 };
+/// twice that, for a slower host.
+pub const RING: usize = 4096;
 
 /// The longest line, bytes, with its end: the console's report of a
 /// received frame, its bytes in hex at two digits each, and 128 for the
@@ -52,24 +49,34 @@ pub const RECORD: usize = 2 * MAX_FRAME + 128;
 
 /// What the ring takes under one critical section, and what the port
 /// sends in one packet: the bulk endpoint's size.
-pub const PIECE: usize = crate::USB_PACKET as usize;
+pub const PIECE: usize = crate::usb::PACKET as usize;
 
 /// How often a loss is reported.
 const REPORT: Duration = Duration::from_secs(60);
 
-/// The global logger.
-pub struct Logger {
-    ring: Pipe<CriticalSectionRawMutex, RING>,
+/// How a build writes its lines.
+pub trait Format {
+    /// `record` as a line, before its line end.
+    fn line(record: &log::Record<'_>, line: &mut Line<RECORD>);
+}
+
+/// The global logger, its lines written by `F`, with a ring of `N` bytes
+/// ([`RING`], or a build's own). All zeros, so that it lies in .bss and
+/// flash holds no copy of it.
+pub struct Logger<F, const N: usize> {
+    format: core::marker::PhantomData<fn() -> F>,
+    ring: Pipe<CriticalSectionRawMutex, N>,
     line: Mutex<ThreadModeRawMutex, RefCell<Line<RECORD>>>,
     drops: Drops,
     /// The port took bytes from the ring.
     drained: Signal<CriticalSectionRawMutex, ()>,
 }
 
-impl Logger {
+impl<F: Format, const N: usize> Logger<F, N> {
     /// Empty, nothing dropped.
-    pub const fn new() -> Logger {
+    pub const fn new() -> Logger<F, N> {
         Logger {
+            format: core::marker::PhantomData,
             ring: Pipe::new(),
             line: Mutex::new(RefCell::new(Line::new())),
             drops: Drops::new(),
@@ -80,7 +87,6 @@ impl Logger {
     /// Waits until the ring has room for the longest line, which the next
     /// line logged before an await then takes whole. While the port is
     /// closed nothing drains it, and this waits for the host.
-    #[cfg(feature = "console")]
     pub async fn room(&self) {
         while self.ring.free_capacity() < RECORD {
             self.drained.wait().await;
@@ -95,16 +101,14 @@ impl Logger {
             self.drops.count();
             return false;
         }
-        let whole = crate::during("log", || {
-            self.line.lock(|line| {
-                let Ok(mut line) = line.try_borrow_mut() else {
-                    return false;
-                };
-                line.clear();
-                crate::log_line(record, &mut line);
-                put_whole(line.finish(), self.ring.free_capacity(), PIECE, |b| {
-                    self.ring.try_write(b).unwrap_or(0)
-                })
+        let whole = self.line.lock(|line| {
+            let Ok(mut line) = line.try_borrow_mut() else {
+                return false;
+            };
+            line.clear();
+            F::line(record, &mut line);
+            put_whole(line.finish(), self.ring.free_capacity(), PIECE, |b| {
+                self.ring.try_write(b).unwrap_or(0)
             })
         });
         if !whole {
@@ -180,7 +184,13 @@ impl Logger {
     }
 }
 
-impl log::Log for Logger {
+impl<F: Format, const N: usize> Default for Logger<F, N> {
+    fn default() -> Logger<F, N> {
+        Logger::new()
+    }
+}
+
+impl<F: Format, const N: usize> log::Log for Logger<F, N> {
     fn enabled(&self, _: &log::Metadata<'_>) -> bool {
         true
     }

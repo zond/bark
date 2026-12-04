@@ -5,7 +5,11 @@
 #![no_std]
 
 pub mod battery;
+pub mod display;
+pub mod ext_flash;
 pub mod power;
 pub mod protect;
 pub mod radio;
 pub mod touch;
+pub mod usb;
+pub mod usb_log;

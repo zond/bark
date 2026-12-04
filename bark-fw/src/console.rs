@@ -99,7 +99,7 @@ pub async fn host_input(data: &[u8]) {
 /// Longest command line, bytes.
 const LINE: usize = 600;
 // Its echo, `> ` and the line, is one log line, not cut.
-const _: () = assert!(LINE + 2 + 2 <= crate::usb_log::RECORD);
+const _: () = assert!(LINE + 2 + 2 <= bark_parts::usb_log::RECORD);
 
 /// Command lines assembled from [`INPUT`].
 pub struct Lines(Line<LINE>);

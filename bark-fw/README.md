@@ -299,7 +299,7 @@ Unverified, in the order they will fail if wrong:
   (`src/store.rs`, roadmap D73). Not yet run on a board: the turn to the
   other page and the boot that chooses between them (roadmap D241).
 - The external flash drops from standby to deep power-down, 12 µA to
-  0.5 µA typical (`src/ext_flash.rs`,
+  0.5 µA typical (`parts/src/ext_flash.rs`,
   `docs/external-flash-2026-11-06.md`); `scripts/measure.md` step 5 sees
   it or not.
 - The chip's behaviour beyond what the datasheet says, beyond what
@@ -328,7 +328,7 @@ Unverified, in the order they will fail if wrong:
   `docs/gps-time-2026-11-05.md`, "On the bench").
 - The display (Display, below): BUSY falls after the reset, the software
   reset and the refresh, the picture comes out black on white the right
-  way up (`ROTATION` in `src/display.rs` turns it if not), and the
+  way up (`ROTATION` in `bark-screen` turns it if not), and the
   controller's deep sleep keeps it on the glass.
 
 ## Toolchain
@@ -1061,7 +1061,7 @@ start, kept apart, can.
 
 ## Display
 
-The 1.54" e-paper (200 × 200, SSD1681 controller, `src/display.rs`)
+The 1.54" e-paper (200 × 200, SSD1681 controller, `parts/src/display.rs`)
 says what a person needs to tell boards apart and to see how a node is
 doing without a phone. The text comes from a 5 × 7 bitmap font of the
 digits, the capital letters and a few signs, scaled by whole pixels.
@@ -2255,7 +2255,7 @@ What stays, and is not this firmware's to fix without a board:
 The external flash sits in standby at 12 µA unless told otherwise, so
 the node puts it in deep power-down, 0.5 µA typical, once the radio has
 raised the rail that feeds it, and wakes it only for a read or a write
-(`src/ext_flash.rs`).
+(`parts/src/ext_flash.rs`).
 
 The radio's part is the cycle above, 0.11 to 0.14 mA, plus its beats and
 the windows after them (spec "Beats"); without an anchor each beat is a
@@ -2391,7 +2391,7 @@ console's line: type a bare Enter before the first command.
 `scripts/image.py stage` does so itself. Your user needs to be in the
 `dialout` group (or `uucp`, depending on the distribution).
 
-A line reaches the host whole or not at all (`src/usb_log.rs`,
+A line reaches the host whole or not at all (`parts/src/usb_log.rs`,
 `bark_driver::record`). The logger formats each record into one line
 buffer, then copies it into the ring only if the ring has room for all
 of it; otherwise it drops the whole record and counts it, and once a

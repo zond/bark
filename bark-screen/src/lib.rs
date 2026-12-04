@@ -1,6 +1,6 @@
 //! What a node shows on its 1.54" e-paper, 200 × 200, drawn as the panel
 //! controller's RAM image (node.md "Screen and buttons"). Building the picture
-//! needs no hardware, so it is tested here; `bark-fw/src/display.rs` sends
+//! needs no hardware, so it is tested here; `bark-fw/parts/src/display.rs` sends
 //! it. Text is a 5 × 7 bitmap font scaled up by whole pixels.
 
 #![no_std]
