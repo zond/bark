@@ -1904,7 +1904,7 @@ before then swaps the previous image back (roadmap D79).
 | none heard within 3 × 195 s + 872.8 ms = 585.9 s of its start | it resets itself, and the loader swaps the previous image back |
 | the image back | keeps the failed image's version in a page of flash that no copy over USB erases, as it does that of an image that failed as it was staged, and its policy takes no image of a version kept there. The page holds 1 024 versions; when full it is erased and starts again with the newest |
 
-**What a node keeps** for an update: 1 960 bytes beside the tables, and
+**What a node keeps** for an update: 2 032 bytes beside the tables, and
 18 bytes in each neighbour's entry (`core-interface.md`, Memory).
 
 ## What the protocol omits

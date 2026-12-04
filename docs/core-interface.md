@@ -142,10 +142,10 @@ The application: the readiness query `accepts_send`, the inbox's `inbox`,
 the store, `Action::Store` and
 `NodeFacts::stored`, and the GPS: the request `Action::Locate` and the queries
 `gps_tracks` and `fix_in_reach`. The update's store: `UpdateStore::Holds`,
-`UpdateStore::Gather`, `UpdateStore::Block`, `UpdateStore::Rejected` and
-`UpdateStore::Drain`, the actions `Action::Offered`, `Action::StorePiece`,
-`Action::Unproven` and `Action::Serve`, the queries `drained`, `held` and
-`remembered` and the call `remember`.
+`UpdateStore::Takes`, `UpdateStore::Gather`, `UpdateStore::Block`,
+`UpdateStore::Rejected` and `UpdateStore::Drain`, the actions `Action::Offered`,
+`Action::Seek`, `Action::StorePiece` and `Action::Serve`, the queries `drained`,
+`held` and `remembered` and the call `remember`.
 
 `AppCommand::Send` originates a message to `(dst_pos, dst_id)` with an opaque payload of
 at most 224 bytes (§7) and a one-byte `tag`, which of the application's senders it is
@@ -327,32 +327,38 @@ they wait in, the policy and the signature check are the driver's. In the simula
 the pieces carry no bytes and a block decodes when its count of distinct pieces is in.
 
 - `UpdateStore::Holds(image)`: the image the node holds whole and has checked, the one
-  it runs or one staged after its signature passed, with its name, version, block
-  count, the pieces of its last block and its key; at boot and after each change. The
-  core tells it in its heartbeats' section and serves it, while it gathers a newer image
-  not yet proven too, but on its helper's home channel, where it tells the gather (spec
+  it runs or one staged after its signature passed, with its version, block count, the
+  pieces of its last block and its key; at boot and after each change. The core tells
+  it in its heartbeats' section, but while it seeks another, and serves it (spec
   "Updates over the mesh").
-- `Action::Offered(image)`: a relay that holds blocks 0 and 1 of an image named it,
-  above the version the node runs, the image it holds and the one it has proven; once for
-  each image, and not while the core holds the version off. The driver answers
-  `UpdateStore::Gather { image, from }` if its policy takes it, `from` the first block it
-  lacks, 0 unless it gathered some before a reboot, which it may also say at boot
-  unasked for a gather it has proven again; else it answers nothing. The keys and the
-  signatures stay out of the core, which keeps no answer.
-- The proof: once blocks 0 and 1 have decoded the driver checks the header's signature
-  and that its table hash is the table's (spec "Updates over the mesh"), and only then
-  answers `Block` for the second of them; a gather holding both is proven. If the proof
-  fails, or the image whole fails at its staging, it answers `UpdateStore::Rejected(version)`:
-  the core gathers it no more and holds the version off for `update::unproven_within`. A
-  gather not yet proven is fed only by a `Block` that passed, a proven one by every piece
-  it takes. One not yet proven and not fed for `update::unproven_within` the core
-  gives up with `Action::Unproven(version)`, holds off as well, and the driver forgets its
-  pieces. One it leaves for an older image, unfed for `update::fed_within`, it holds off
-  for as long at most, and only while its gather of an older image has been fed
-  within `update::fed_within`.
-- `Action::StorePiece(piece)`: keep this piece. The core hands pieces of every block
-  the node lacks, each once, of an image of at most 48 blocks, so the driver holds at
-  most a lane of 64 a block, 48 lanes (`bark-image`, `pieces.rs`). When a
+- `Action::Offered(image)`: a relay that holds block 0 of an image named it, above the
+  version the node runs, the image it holds and the one it gathers; once for each image
+  the neighbour table keeps. The driver answers `UpdateStore::Takes(image)` if its policy
+  takes it, else nothing; a policy takes no version the driver keeps among those given up.
+  The core keeps the answer while the table keeps the image; the keys and the signatures
+  stay out of the core.
+- `Action::Seek(image)`: the core seeks the image's table, block 0 (spec "Updates over
+  the mesh", rule 1). It does so while an image the policy took is offered and no gather
+  was fed within `update::fed_within`, each image a lease of its own at a time, and none
+  for a lease after the oldest. The driver keeps block 0's pieces, three of 247 B at
+  most, in memory, those it kept if the image is the one it sought last, else none
+  (`bark-image`, `pieces.rs`, `Table`). Once they decode it checks the table: the
+  header's signature, and that its table hash is that of the entries. If it passes the
+  store begins the image with the table, and the driver answers
+  `UpdateStore::Gather { image, from: 1 }`: the core gathers it in place of any gather
+  and the seek ends. If it fails it answers `UpdateStore::Block { index: 0, ok: false }`
+  and takes the pieces again. A seek that has handed as many pieces as the table is
+  made of waits for one of the two answers before its lease ends it.
+- `UpdateStore::Gather { image, from }` also comes at boot, unasked, for a gather the
+  store kept and proved again from the table in its head, `from` the first block it
+  lacks; a gather always holds its table, so `from` is 1 or more. A gather is fed by its
+  proof and by every piece it takes. If the image whole fails at its staging the driver
+  answers `UpdateStore::Rejected(version)` and keeps the version among those given up:
+  the core gathers it no more and no image of that version counts any more.
+- `Action::StorePiece(piece)`: keep this piece. The core hands each piece once: of
+  block 0 of the image it seeks, which the driver keeps beside the store, and of every
+  block the node lacks of its gather, of an image of at most 48 blocks, so the store
+  holds at most a lane of 64 a block, 47 lanes (`bark-image`, `pieces.rs`). When a
   block's pieces decode it answers `UpdateStore::Block { index, ok }`, `ok` if the block
   matched its hash; the core then takes no more of it, or takes its pieces again.
   Once every block has decoded the driver checks the image and says `Holds`.
@@ -400,7 +406,7 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   (`bark-fw/src/clock.rs`).
 
 `bark-driver` hands these to its update's store, `Updates::offered`,
-`Updates::store_piece`, `Updates::unproven` and `Updates::serve`, and the store's answers
+`Updates::seek`, `Updates::store_piece` and `Updates::serve`, and the store's answers
 come back from `Updates::told` as the commands themselves, which the driver delivers.
 The firmware's application is `bark-fw/src/update/mesh.rs` (§5).
 
@@ -462,7 +468,7 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 | Battery (§4), on battery | `[battery]`'s cells, read once a minute (`bark-sim/src/battery.rs`) | the SAADC on AIN2 behind the board's 2:1 divider, eight samples averaged, its offset calibrated before each reading (`bark-fw/src/battery.rs`) |
 | GPS (§4) | `Action::Locate` starts a search, one at or before now ends it; a fix after a hot or a cold start under the sky, none indoors for the share `[gps] no_sky`; `gps_tracks` read after each call, its time counted at the receiver's current, a walking relay handed a fix at each heartbeat while it holds; with `[gps] checks`, `fix_in_reach` asked of each fix (`bark-sim/src/gps.rs`, `sim.rs`) | `bark-driver` keeps the search's end and tells the application to rest, search or track after each call (`bark_driver::Gps`), ends a search at the first fix in reach, and asks `fix_in_reach` of each fix; the L76K's NMEA over UARTE1, its WAKEUP line high to run and low for standby, the UART off at rest (`bark-fw/src/gps.rs`) |
 | Store (§4) | the last `Stored` per node, kept across `restart`, dropped at `wipe` | a log of records on one of two flash pages, `STORE`, that take turns, so a power cut leaves one whole, written after the step that asked, through the MPSL's flash timeslots (`bark-fw/src/store.rs`, `bark-fw/logic/src/store.rs`, `bark-image/src/layout.rs`) |
-| Update (§4) | the policy takes every image offered; a piece kept is counted, and a block decodes at its count of pieces, the release's proof passing; a piece's bytes are not written; a scenario's forger puts a section naming an image nobody holds in its heartbeats (`bark-sim/src/update.rs`) | `Holds` for the running image if the record's header is its version's and the slot hashes to it; the policy of `bark_image::policy`; the pieces in the external flash's store, a step at a time; a piece served coded from the slot or the decoded blocks, or not sent if not filled within 372.8 ms; the image checked and staged as from the phone, and a reboot at a quiet moment; at its first boot the image confirms itself at `AppEvent::Heard`, or, with none within `update::heard_within` of its start, resets for the swap back, and the image back gives it up (`bark-fw/src/update/mesh.rs`, `update.rs` `trial`, `bark-fw/README.md` "Updates") |
+| Update (§4) | the policy takes every image offered; a piece kept is counted, and a block decodes at its count of pieces, a release's table proving it and a forged one never; a piece's bytes are not written; a scenario's forger puts a section naming an image nobody holds in its heartbeats (`bark-sim/src/update.rs`) | `Holds` for the running image if the record's header is its version's and the slot hashes to it; the policy of `bark_image::policy`; a table sought in RAM and proved, then the pieces in the external flash's store, a step at a time; a piece served coded from the slot or the decoded blocks, or not sent if not filled within 372.8 ms; the image checked and staged as from the phone, and a reboot at a quiet moment; at its first boot the image confirms itself at `AppEvent::Heard`, or, with none within `update::heard_within` of its start, resets for the swap back, and the image back gives it up (`bark-fw/src/update/mesh.rs`, `update.rs` `trial`, `bark-fw/README.md` "Updates") |
 | Inbox (§4) | the application reads and confirms each message at once | the node keeps the oldest in its mailbox's ring and confirms it once its slot is written; the phones read their own from the ring (`bark-fw/src/node.rs`, spec "Phone link", Receiving) |
 | Give-back (§4) | a tag for the traffic model's texts, the mailbox and what a node kept across a reboot; a text goes again for busy while young enough and for no neighbour, and ends for no way; a mailbox's reply and a kept message go again but for no way (`bark-sim/src/sim.rs`, `install.rs`) | a tag for each paired record, the guest's link, the mailbox, the message carried across a reboot and the bench; a phone's give-back is its Given back value, a record's kept in RAM across its links, a guest's dropped with its link; the mailbox's reply and the carried message go again but for no way; the bench's is logged (`bark-fw/logic/src/given_back.rs`, `bark-fw/src/node.rs`, `ble.rs`) |
 
@@ -490,7 +496,7 @@ hold the 546 messages a relay can handle in the 162.9 s a full send queue takes 
 ban per place, plus the 103 the send queue
 holds, whose records are never given up (spec "Message records"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Relay` is
-100 728 B (98.4 KiB): the tables and, in under 1 KiB around them, the
+100 688 B (98.3 KiB) on a 64-bit host: the tables and, in under 1 KiB around them, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
 its padding (roadmap D157),
@@ -498,18 +504,20 @@ and its stored state as handed back and as last kept, 80 B, its burst and the an
 owes another's, 56 B (spec "Heartbeat"), what it learns of its
 battery's drain, 16 B (spec "Sleepy nodes"), its GPS's latest reading and when it came,
 8 B (spec "Neighbour status"), and beside them what it keeps
-of the update, 1 960 B, with 18 B of each neighbour's entry for its heartbeats' section,
+of the update, 2 032 B, most of it a bit for each piece of each block of a gather and of
+the table sought, with 18 B of each neighbour's entry for its heartbeats' section,
 when it was heard and how long it had told the same, 2 B that fit the entry's padding
 (roadmap D247), and the four images the sections name kept once in the table, 48 B (spec
 "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"). A
-`SleepyNode` is 83 104 B (81.2 KiB), without the heard table and the delivery
+`SleepyNode` is 83 064 B (81.1 KiB), without the heard table and the delivery
 queue, 17.2 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
 tests can have. There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
 (`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 53 192 B,
 `bark-fw/scripts/uf2.py --stack` on the release build of 2026-11-21,
 against a floor of 24 576 B (`bark-fw/README.md`, "Tasks and the stack").
-Checked by the tests in `tables/mod.rs` and `node/relay/tests.rs`.
+Checked by the tests in `tables/mod.rs` and `node/relay/tests.rs`, whose `sizes`
+prints the figures (2026-12-04).
 
 That holds only if the relay is not built on the stack. `Relay::new` returns a relay by
 value, and on the board's target building one took 174 KiB of stack in the
