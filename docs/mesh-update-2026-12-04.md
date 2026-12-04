@@ -399,3 +399,33 @@ The first bounds the signature check, 45 ms, at one a seek: a table of
 one piece otherwise costs a check for every forged frame, about 30 % of
 the processor. A real table spoiled by a bad piece waits for the next
 seek, a lease at most in the round of one image.
+
+A last review before the boards, of the whole branch, found more, all
+mended: a node with no working store sought for ever, since the policy
+is now answered without the store's task; holders sent blocks from 1 to
+a node that only seeks; a staging cut short by the flash was tried
+again every minute, each try an erase of a page, and now waits twice as
+long each time; an answer to a gather could be set aside as stale,
+leaving the core and the store on different images, so the core now
+takes every such answer as what the store gathers; an update begun from
+a phone could start in the staged slot while a gather began there; and
+an image staged over USB left the store's gather behind it, to fail
+later and be given up.
+
+The store's decoded blocks lie in the staged slot, which a phone's
+image is written into, so a gather cannot outlast a phone's update: the
+store drops it, the core is told, and the version may be sought again.
+The spec's line for when a gather ends says so; agreed by the user,
+2026-12-04.
+
+Over seeds 1 to 24 after these: every node holds the image in all 24;
+the median node 13.6 h, the last relay 18.0 h, the last sleepy node
+27.9 h, pieces lost to sleepy nodes 1.4 %. Seeds 18 and 24 changed,
+holders no longer streaming to seekers; the others are as before.
+
+Then read whole by the author of this note: the core's part, the table
+and the store, the firmware's task and the phone's begin. One fault
+more: a store whose head could not be read at boot still told the core
+of the gather a reset left. The decision is D271.
+
+Still to do: the boards, scenarios a4, a5, a8, a9 and s3, and a phone.
