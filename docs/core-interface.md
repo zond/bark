@@ -328,9 +328,10 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
 
 - `UpdateStore::Holds(image)`: the image the node holds whole and has checked, the one
   it runs or one staged after its signature passed, with its version, block count, the
-  pieces of its last block and its key; at boot and after each change. The core tells
-  it in its heartbeats' section, but while it seeks another, and serves it (spec
-  "Updates over the mesh").
+  pieces of its last block and its key; at boot and after each change. An image gathered
+  and staged is held from its staging, and the driver keeps its blocks until the reboot,
+  so that it serves what it holds. The core tells it in its heartbeats' section, but
+  while it seeks another, and serves it (spec "Updates over the mesh").
 - `offered()`: an image a relay that holds its block 0 named, above the version the node
   runs, the image it holds and the one it gathers, whose policy the driver has not yet
   given; one for each image the neighbour table keeps, which the core keeps until it is
@@ -351,7 +352,10 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   key the image is named with, which it holds, that the table hash is that of the
   entries, and that the padding is zero. It answers `UpdateStore::Proof { image, ok }`
   at once, the check waiting on nothing, so a seek that has handed as many pieces as the
-  table is made of waits for it at its lease. A table that fails is dropped and its
+  table is made of waits for it at its lease. "At once" is bounded by the driver's other
+  work: in the firmware by the staging of a whole image, about 6 s, and at boot by the
+  running image's hash and, for an image on trial, by its trial, at most
+  `update::heard_within`, 585.9 s; a `Proof` that comes after its seek ended is stale. A table that fails is dropped and its
   pieces taken again; one that proves the driver keeps until its store begins it or
   another image is sought.
 - `Action::Gather(image)`: the table of the image sought proved and the node still wants
@@ -359,7 +363,10 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   no `Seek`. The store begins the image with that table, in place of any gather, once it
   has read what a reset left (`Store::begin` answers `Begin::Opening` until then), so
   that a gather of the image it kept is resumed, not cleared, and the driver answers
-  `UpdateStore::Gather { image, held }`. The core begins the gather only then; until
+  `UpdateStore::Gather { image, held }` as the store begins or resumes it, before it has
+  cleared what it clears: pieces handed meanwhile are refused, as on the air. A
+  `Gather` of the image the store gathers already is answered from the store; one of an
+  image older than the store's is not answered. The core begins the gather only then; until
   then the seek goes on as it is, its section telling every piece of the table, so that
   no holder streams to it, and ends at its lease. A store that cannot take an image now,
   while a swap is asked, the running image is on trial or a phone's staging holds the
@@ -369,7 +376,7 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   `held`, a bit each, block 0 among them, those past a block it lacks too
   (`Store::held`), so that the core takes no piece of a block the store holds. It comes
   in answer to `Action::Gather`, and at boot, unasked, for a gather the store kept and
-  proved again from the table in its head, unless the core asked for a gather first. The
+  proved again from the table in its head, before the driver takes any ask. The
   core takes the one it asked for if the image is still newer than what the node runs,
   holds and gathers, and one unasked only while it gathers none and asked for none. A
   gather is fed by its beginning and by every piece it takes. If the image whole fails
