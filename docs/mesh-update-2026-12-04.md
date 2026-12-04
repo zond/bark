@@ -224,7 +224,25 @@ four images of its neighbours' sections, and a fifth takes the place of
 the lowest version. Four forged versions above a release, from four
 forged nodes, leave its holders kept as naming none.
 
-## B, steps 2 and 3
+## B, steps 2 and 3: the specification, reviewed
 
-The specification's text is on the branch `update-table-proof`. Two
-agents review it apart, one set to break it and one to edit it hard.
+The text is on the branch `update-table-proof`. Three agents read it,
+one to break it, one to edit it hard, and a third after the corrections.
+What they found and what was done, where it changes the list above:
+
+| found | done |
+|---|---|
+| "ask" is the neighbour status's word | the step is a **seek** |
+| a forged relay taken for the helper heard the seek alone, as its section went on that relay's channel only | while a node seeks, every regular heartbeat carries its section, naming the image sought. The lease without a seek stays, now for every channel |
+| a heartbeat lost left a channel's holders without the seek | the same: every heartbeat, not one a channel |
+| an image that fails as it is staged, or was swapped back, counted again each round | its version is kept in the page of versions given up, and the policy takes none kept there |
+| a sleepy node listened after its anchor's heartbeat only while it gathered | while it seeks or gathers |
+| a relay standing back for a better holder (rule 3, D247) stops only once the section has told the same for a lease, and a seek ends first | no relay stands back for block 0 |
+| a proof checked as the lease ended was thrown away | the seek ends once a block 0 being checked is checked |
+| block 0's pieces were dropped at each seek's end | kept until another image is sought |
+| a section naming a real version with other blocks made its proof fail | the round is over images, not versions; the node already keeps them so |
+| what a forger can still do was understated | "What the protocol omits" tells three things: four forged images from four nodes hide every release below them; a starved gather beside a forged image is named a lease a round, too short for a relay that stands back to stop; a forged seek draws up to 32 pieces from each holder |
+
+Left for the code's step: the bytes a node keeps for an update, 1 960
+today, and the other documents the change reaches
+(`core-interface.md`, `bark-fw/README.md`).
