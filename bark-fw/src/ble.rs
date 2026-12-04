@@ -432,17 +432,14 @@ pub enum Request {
     /// before it, its bits of them cleared: its record's last confirmed
     /// moves to it ([`write_confirm`]).
     Confirm(Confirming),
-    /// Set or clear the map point.
-    MapPoint(bark_link::MapPoint),
     /// The phone's time and UTC offset.
     Clock(bark_link::Clock),
     /// The page of the neighbour table from this slot, which the phone
     /// reads now.
     Neighbours(u8),
-    /// Ask this neighbour for its status (spec "Neighbour status").
-    Ask(NodeId),
-    /// Ask who is in reach: a burst (spec "Heartbeat").
-    Scan,
+    /// What the core is asked, as the driver takes it: the map point set
+    /// or cleared, a neighbour asked for its status, a burst.
+    Core(bark_driver::Request),
 }
 
 /// Which phone a request is from: its link's slot, and the record whose
@@ -2580,7 +2577,11 @@ async fn write_map_point(
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
 ) -> Result<(), AttErrorCode> {
     let m = value(w, bark_link::MapPoint::decode)?;
-    ask(from, Request::MapPoint(m)).await;
+    let request = match m {
+        bark_link::MapPoint::Set(position) => bark_driver::Request::SetPosition(position),
+        bark_link::MapPoint::Clear => bark_driver::Request::ClearMapPoint,
+    };
+    ask(from, Request::Core(request)).await;
     Ok(())
 }
 
@@ -2875,10 +2876,10 @@ async fn write_ask(
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
 ) -> Result<(), AttErrorCode> {
     let request = match value(w, bark_link::Ask::decode)? {
-        bark_link::Ask::Neighbour(id) => Request::Ask(id),
-        bark_link::Ask::Scan => Request::Scan,
+        bark_link::Ask::Neighbour(id) => bark_driver::Request::Ask(id),
+        bark_link::Ask::Scan => bark_driver::Request::Scan,
     };
-    ask(from, request).await;
+    ask(from, Request::Core(request)).await;
     Ok(())
 }
 

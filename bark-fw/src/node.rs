@@ -350,21 +350,16 @@ impl App for LinkApp<'_> {
         }
         // The rest is the application's own (`serve_own`).
         crate::ble::take_request(|_, r| match *r {
-            Link::MapPoint(bark_link::MapPoint::Set(position)) => {
-                log::info!("ble: map point {}", position);
-                Some((Request::SetPosition(position), true))
-            }
-            Link::MapPoint(bark_link::MapPoint::Clear) => {
-                log::info!("ble: map point cleared");
-                Some((Request::ClearMapPoint, true))
-            }
-            Link::Ask(id) => {
-                log::info!("ble: ask {:02x?}", id.0);
-                Some((Request::Ask(id), true))
-            }
-            Link::Scan => {
-                log::info!("ble: scan");
-                Some((Request::Scan, true))
+            Link::Core(request) => {
+                match request {
+                    Request::SetPosition(position) => log::info!("ble: map point {}", position),
+                    Request::ClearMapPoint => log::info!("ble: map point cleared"),
+                    Request::Ask(id) => log::info!("ble: ask {:02x?}", id.0),
+                    Request::Scan => log::info!("ble: scan"),
+                    // The node's own, above: no link asks it.
+                    Request::Confirm(_) => {}
+                }
+                Some((request, true))
             }
             Link::Send { .. } | Link::Confirm(_) | Link::Clock(_) | Link::Neighbours(_) => None,
         })
