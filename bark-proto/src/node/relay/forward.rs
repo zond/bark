@@ -1959,7 +1959,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 }
                 Routed::Wait(t) => {
                     if let Some(current) = self.queue.current_mut() {
-                        current.not_before = t;
+                        current.wait(t);
                     }
                 }
                 // Only if the state changed since the pick; the next
@@ -2633,7 +2633,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                         // ACKs.
                         let until = now + wait.max(hold(self.own.refusals));
                         if let Some(current) = self.queue.current_mut() {
-                            current.not_before = until;
+                            current.wait(until);
                         }
                     }
                 }
@@ -2648,7 +2648,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Refusal::Waits => {
                 let tries = self.handover().map_or(0, |(mut h, _)| h.refused());
                 if let Some(current) = self.queue.current_mut() {
-                    current.not_before = now + wait;
+                    current.wait(now + wait);
                     current.tries = tries;
                 }
             }
@@ -2776,6 +2776,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 }
                 if let Some(current) = self.queue.current_mut() {
                     current.not_before = ban.max(now + fade);
+                    current.for_anchor = true;
                     current.tries = 0;
                 }
             }
