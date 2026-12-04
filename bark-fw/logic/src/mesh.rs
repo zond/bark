@@ -11,12 +11,11 @@ use bark_proto::update::Image;
 pub enum Busy {
     /// A gathered image is being checked and staged in it.
     Staging,
-    /// A gathered image is staged in it, to be swapped in at the reboot.
-    Staged,
     /// The phone's update holds it.
     Phone,
-    /// A swap is asked for: an image staged from the phone or over USB
-    /// waits for the reboot.
+    /// A swap is asked for: an image staged from the phone, over USB or
+    /// from the mesh waits for the reboot. A gathered image staged asks
+    /// for it as its staging ends.
     Swap,
 }
 
@@ -25,7 +24,6 @@ impl Busy {
     pub const fn text(self) -> &'static str {
         match self {
             Busy::Staging => "an image is being staged",
-            Busy::Staged => "an image is staged",
             Busy::Phone => "the phone's update holds the slot",
             Busy::Swap => "a swap is asked for",
         }
@@ -37,8 +35,6 @@ impl Busy {
 pub struct Slot {
     /// An image gathered over the mesh is being checked and staged.
     pub staging: bool,
-    /// One is staged.
-    pub staged: bool,
     /// The phone's update holds the slot.
     pub phone: bool,
     /// The loader is asked to swap at the next boot.
@@ -51,8 +47,6 @@ pub struct Slot {
 pub fn busy(slot: Slot) -> Option<Busy> {
     if slot.staging {
         Some(Busy::Staging)
-    } else if slot.staged {
-        Some(Busy::Staged)
     } else if slot.phone {
         Some(Busy::Phone)
     } else if slot.swap_asked {
@@ -68,13 +62,18 @@ pub enum Gather {
     /// The store can take no image now: no answer, and the core asks
     /// again at its next seek of the image.
     NotNow(Busy),
-    /// The store gathers the image already: the answer once it takes
-    /// pieces.
+    /// The store gathers the image already: answered from the store.
     Gathers,
-    /// The store begins the image with the table that proved it.
+    /// The store gathers a newer image: no answer. The core asks only for
+    /// an image above the one it gathers, and is told of the store's as
+    /// it begins, the one a reset left before the task takes any ask, so
+    /// this answers only a stale ask.
+    Older,
+    /// The store begins the image with the table that proved, in place
+    /// of the older one it gathered, and the core is told at once.
     Begin,
     /// The table of the image is not held proven: another image was
-    /// sought since. No answer.
+    /// sought since, or the store began it and let it go. No answer.
     NotProven,
 }
 
@@ -90,6 +89,8 @@ pub fn gather(
         Gather::NotNow(b)
     } else if gathering == Some(asked) {
         Gather::Gathers
+    } else if gathering.is_some_and(|g| g.version > asked.version) {
+        Gather::Older
     } else if proven == Some(asked) {
         Gather::Begin
     } else {
@@ -97,49 +98,114 @@ pub fn gather(
     }
 }
 
-/// What becomes of the gather a reset left in the store.
+/// What becomes of the gather a reset left in the store, before its
+/// table is proven again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kept {
-    /// It goes on, told to the core once the store takes pieces.
-    GoesOn,
+    /// It goes on if the table the store kept proves it again.
+    Prove,
     /// It is forgotten: its version is not above the running one.
     NotAbove,
     /// It is forgotten: its version was given up.
     GivenUp,
     /// It is forgotten: the staged slot holds another image.
     Busy(Busy),
-    /// It is forgotten: the table the store kept does not prove it, or
-    /// the store kept none.
-    NotProven,
 }
 
 impl Kept {
     /// As the log says it, for one forgotten.
     pub const fn text(self) -> &'static str {
         match self {
-            Kept::GoesOn => "goes on",
+            Kept::Prove => "to be proven",
             Kept::NotAbove => "not above the running version",
             Kept::GivenUp => "given up",
             Kept::Busy(b) => b.text(),
-            Kept::NotProven => "its table does not prove it",
         }
     }
 }
 
-/// Whether the gather of `image` a reset left goes on: newer than the
-/// running version, not given up, the slot not `busy` ([`busy`]), and
-/// its table, proven again, `proven`.
-pub fn kept(image: Image, running: u32, given_up: bool, busy: Option<Busy>, proven: bool) -> Kept {
+/// Whether the gather of `image` a reset left may go on, by the checks
+/// that cost nothing: newer than the running version, not given up, and
+/// the slot not `busy`. The signature's check comes after.
+pub fn kept(image: Image, running: u32, given_up: bool, busy: Option<Busy>) -> Kept {
     if image.version <= running {
         Kept::NotAbove
     } else if given_up {
         Kept::GivenUp
     } else if let Some(b) = busy {
         Kept::Busy(b)
-    } else if !proven {
-        Kept::NotProven
     } else {
-        Kept::GoesOn
+        Kept::Prove
+    }
+}
+
+/// The table the core seeks (`Action::Seek`), as the driver keeps it
+/// beside its pieces: the image sought, whether its table proved it, and
+/// whether its seek is yet to be logged. Its pieces are kept while the
+/// same image is sought again, and a table that proved stays proven,
+/// until another image is sought or the store begins this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seek {
+    image: Option<Image>,
+    proven: bool,
+    unlogged: bool,
+}
+
+impl Seek {
+    /// Nothing sought.
+    pub const NONE: Seek = Seek {
+        image: None,
+        proven: false,
+        unlogged: false,
+    };
+
+    /// The core seeks `image`: whether the pieces kept are another
+    /// image's, to be dropped.
+    pub fn sought(&mut self, image: Image) -> bool {
+        let other = self.image != Some(image);
+        if other {
+            self.image = Some(image);
+            self.proven = false;
+        }
+        self.unlogged = true;
+        other
+    }
+
+    /// The image whose table's pieces are kept, if one is sought.
+    pub fn image(&self) -> Option<Image> {
+        self.image
+    }
+
+    /// Its table was checked, `ok` if it proved the image.
+    pub fn checked(&mut self, ok: bool) {
+        self.proven = self.image.is_some() && ok;
+    }
+
+    /// The image whose table is held proven.
+    pub fn proven(&self) -> Option<Image> {
+        self.image.filter(|_| self.proven)
+    }
+
+    /// The store begins the image with its table: none is sought.
+    pub fn begun(&mut self) {
+        *self = Seek::NONE;
+    }
+
+    /// The image sought, once after each seek of it, for the log.
+    pub fn unlogged(&mut self) -> Option<Image> {
+        match core::mem::take(&mut self.unlogged) {
+            true => self.image,
+            false => None,
+        }
+    }
+
+    /// What the 10 s line shows of it beside the image the store gathers:
+    /// the image sought and whether its table proved, unless it is the
+    /// one gathered.
+    pub fn shown(&self, gathering: Option<Image>) -> Option<(Image, bool)> {
+        self.image
+            .filter(|&i| Some(i) != gathering)
+            .map(|i| (i, self.proven))
     }
 }
 
@@ -167,17 +233,10 @@ mod tests {
             (
                 Slot {
                     staging: true,
-                    ..Slot::default()
-                },
-                Busy::Staging,
-            ),
-            (
-                Slot {
-                    staged: true,
                     swap_asked: true,
                     ..Slot::default()
                 },
-                Busy::Staged,
+                Busy::Staging,
             ),
             (
                 Slot {
@@ -203,7 +262,7 @@ mod tests {
     fn a_proven_table_begins_the_store() {
         let i = image(9);
         assert_eq!(gather(i, None, None, Some(i)), Gather::Begin);
-        // In place of another gather.
+        // In place of an older gather.
         assert_eq!(gather(i, None, Some(image(8)), Some(i)), Gather::Begin);
     }
 
@@ -212,6 +271,17 @@ mod tests {
         let i = image(9);
         assert_eq!(gather(i, None, Some(i), None), Gather::Gathers);
         assert_eq!(gather(i, None, Some(i), Some(i)), Gather::Gathers);
+    }
+
+    /// A stale ask for an older image leaves the newer gather as it is,
+    /// told or not.
+    #[test]
+    fn an_older_image_asked_does_not_replace_a_newer_gather() {
+        let older = image(8);
+        assert_eq!(
+            gather(older, None, Some(image(9)), Some(older)),
+            Gather::Older
+        );
     }
 
     #[test]
@@ -227,24 +297,87 @@ mod tests {
     #[test]
     fn a_busy_slot_answers_no_gather() {
         let i = image(9);
-        for b in [Busy::Staging, Busy::Staged, Busy::Phone, Busy::Swap] {
+        for b in [Busy::Staging, Busy::Phone, Busy::Swap] {
             assert_eq!(gather(i, Some(b), None, Some(i)), Gather::NotNow(b));
             assert_eq!(gather(i, Some(b), Some(i), Some(i)), Gather::NotNow(b));
         }
     }
 
     #[test]
-    fn a_kept_gather_goes_on_only_if_proven_again_and_still_wanted() {
+    fn a_kept_gather_is_proven_only_if_still_wanted() {
         let i = image(9);
-        let free = None;
-        assert_eq!(kept(i, 8, false, free, true), Kept::GoesOn);
-        assert_eq!(kept(i, 8, false, free, false), Kept::NotProven);
-        assert_eq!(kept(i, 9, false, free, true), Kept::NotAbove);
-        assert_eq!(kept(i, 10, false, free, true), Kept::NotAbove);
-        assert_eq!(kept(i, 8, true, free, true), Kept::GivenUp);
-        assert_eq!(
-            kept(i, 8, false, Some(Busy::Swap), true),
-            Kept::Busy(Busy::Swap)
-        );
+        assert_eq!(kept(i, 8, false, None), Kept::Prove);
+        assert_eq!(kept(i, 9, false, None), Kept::NotAbove);
+        assert_eq!(kept(i, 10, false, None), Kept::NotAbove);
+        assert_eq!(kept(i, 8, true, None), Kept::GivenUp);
+        assert_eq!(kept(i, 8, false, Some(Busy::Swap)), Kept::Busy(Busy::Swap));
+    }
+
+    #[test]
+    fn the_same_image_sought_again_keeps_its_pieces() {
+        let mut s = Seek::NONE;
+        assert_eq!(s.image(), None);
+        assert!(s.sought(image(9)));
+        assert!(!s.sought(image(9)));
+        assert_eq!(s.image(), Some(image(9)));
+    }
+
+    #[test]
+    fn another_image_sought_drops_the_pieces_and_the_proof() {
+        let mut s = Seek::NONE;
+        s.sought(image(9));
+        s.checked(true);
+        assert_eq!(s.proven(), Some(image(9)));
+        assert!(s.sought(image(10)));
+        assert_eq!(s.proven(), None);
+        // The same version under another key is another image.
+        assert!(s.sought(Image {
+            key: 1,
+            ..image(10)
+        }));
+    }
+
+    #[test]
+    fn a_proof_sticks_until_the_store_begins_the_image() {
+        let mut s = Seek::NONE;
+        s.sought(image(9));
+        assert_eq!(s.proven(), None);
+        s.checked(false);
+        assert_eq!(s.proven(), None);
+        s.checked(true);
+        // Sought again, as the core does a lease later, it stays proven.
+        s.sought(image(9));
+        assert_eq!(s.proven(), Some(image(9)));
+        s.begun();
+        assert_eq!(s.proven(), None);
+        assert_eq!(s.image(), None);
+        // Nothing sought proves nothing.
+        s.checked(true);
+        assert_eq!(s.proven(), None);
+    }
+
+    #[test]
+    fn each_seek_is_logged_once() {
+        let mut s = Seek::NONE;
+        assert_eq!(s.unlogged(), None);
+        s.sought(image(9));
+        assert_eq!(s.unlogged(), Some(image(9)));
+        assert_eq!(s.unlogged(), None);
+        s.sought(image(9));
+        assert_eq!(s.unlogged(), Some(image(9)));
+    }
+
+    #[test]
+    fn the_line_shows_an_image_sought_but_not_the_one_gathered() {
+        let mut s = Seek::NONE;
+        assert_eq!(s.shown(None), None);
+        s.sought(image(9));
+        assert_eq!(s.shown(None), Some((image(9), false)));
+        assert_eq!(s.shown(Some(image(8))), Some((image(9), false)));
+        assert_eq!(s.shown(Some(image(9))), None);
+        s.checked(true);
+        assert_eq!(s.shown(None), Some((image(9), true)));
+        s.begun();
+        assert_eq!(s.shown(None), None);
     }
 }
