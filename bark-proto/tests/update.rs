@@ -1289,6 +1289,43 @@ fn a_sleepy_node_that_seeks_listens_after_its_anchor_s_heartbeat() {
     assert!(told >= 2, "{told} beats while it sought");
 }
 
+/// A holder facing a node that seeks sends it block 0 alone, and once
+/// the seeker's section tells every piece of it, no more than the tail
+/// a stream may outlast a seek by; never a piece of another block (spec
+/// "Updates over the mesh").
+#[test]
+fn a_holder_sends_a_seeker_its_table_and_nothing_more() {
+    let mut h = line();
+    h.nodes[1].updates.as_mut().unwrap().hold_proofs = Some(Vec::new());
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let checked = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().proofs.is_empty();
+    assert!(h.run_until(h.now + secs(3600), checked));
+    let whole = h.now;
+    h.run_for(longest_lease() + secs(60));
+    assert_eq!(
+        h.nodes[1].core.seeking(),
+        Some(IMAGE),
+        "waits for the check"
+    );
+    let pieces = |from: Instant| -> Vec<u8> {
+        h.nodes[0]
+            .sent
+            .iter()
+            .filter(|(t, _)| *t >= from)
+            .filter_map(|(_, f)| match Packet::decode(f.payload()) {
+                Ok(Packet::Update(Update::Piece { block, .. })) => Some(block),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(
+        pieces(Instant::ZERO).iter().all(|&b| b == 0),
+        "only the table"
+    );
+    let after = pieces(whole).len();
+    assert!(after <= 28, "{after} pieces after the whole table was told");
+}
+
 /// A seek waits at its lease for the check of a table whose pieces are
 /// all handed, and a proof that comes late still begins the gather; the
 /// same answer again changes nothing (spec "Updates over the mesh").

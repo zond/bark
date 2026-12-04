@@ -245,11 +245,10 @@ pub enum UpdateStore {
     /// any more. The driver keeps the version among those given up, which
     /// its policy takes no more (spec "Updates over the mesh").
     Rejected(u32),
-    /// The store no longer holds `image`, the one gathered or, staged,
-    /// held: an image from a phone or over USB took its place in the
-    /// staged slot. The gather ends, or the node no longer holds it, and
-    /// the version is not given up: the image may count and be sought
-    /// again (spec "Updates over the mesh"). Of another image it is stale.
+    /// The store no longer gathers `image`: an image from a phone or over
+    /// USB took its place in the staged slot. The gather ends, and the
+    /// version is not given up: the image may count and be sought again
+    /// (spec "Updates over the mesh"). Of another image it is stale.
     Dropped(Image),
 }
 
