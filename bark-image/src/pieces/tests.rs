@@ -136,6 +136,7 @@ impl Rng {
 }
 
 /// An image as a holder packs it.
+#[derive(Clone)]
 struct Built {
     image: Image,
     /// The header and the firmware, padded to whole pieces.
@@ -148,21 +149,28 @@ fn sha(bytes: &[u8]) -> [u8; HASH_LEN] {
     Sha256::digest(bytes).into()
 }
 
-/// An image of a random header, zero past its signature slots as a packed
-/// one is, and `firmware` random bytes.
+/// Where the header's first slot's signature ends.
+const ONE_SLOT: usize = SIGNED_LEN + 1 + SIGNATURE_LEN;
+
+/// An image of a random header with one signature slot, naming key 1, as
+/// the mesh carries one, and `firmware` random bytes.
 fn build(firmware: usize, seed: u64) -> Built {
     let mut rng = Rng(seed);
     let mut stream: Vec<u8> = (0..HEADER_LEN + firmware)
         .map(|_| rng.next() as u8)
         .collect();
-    stream[TABLE_HEAD..HEADER_LEN].fill(0);
+    stream[SIGNED_LEN] = 1;
+    stream[ONE_SLOT..HEADER_LEN].fill(0);
     from_stream(stream)
 }
 
 /// An image of `stream`, its header and firmware, as [`build`] makes it:
-/// its table the header's first bytes and each other block's entry.
+/// its table the header's signed bytes, its first slot's signature and
+/// each other block's entry, the image named with the slot's key.
 fn from_stream(mut stream: Vec<u8>) -> Built {
-    let mut table = stream[..TABLE_HEAD].to_vec();
+    let mut table = stream[..SIGNED_LEN].to_vec();
+    table.extend_from_slice(&stream[SIGNED_LEN + 1..ONE_SLOT]);
+    let key = stream[SIGNED_LEN];
     stream.resize(stream.len().next_multiple_of(PIECE), 0);
     let pieces: Vec<[u8; PIECE]> = stream
         .chunks(PIECE)
@@ -183,7 +191,7 @@ fn from_stream(mut stream: Vec<u8>) -> Built {
         blocks: blocks.len() as u8,
         last: blocks.last().unwrap().len() as u8,
         version: 7,
-        key: 1,
+        key,
     };
     for (b, data) in blocks.iter().enumerate() {
         assert_eq!(usize::from(image.pieces(b as u8)), data.len());
@@ -425,18 +433,27 @@ fn a_block_that_fails_its_hash_is_gathered_again() {
     check(&built, &store, &mut flash);
 }
 
-/// Block 1's header is the table's first bytes, then zeros: a header that
-/// differs in a signature slot, or past the slots, fails its block, whose
-/// entry leaves the header out.
+/// Block 1's header is the one the table gives, every byte of it: a
+/// header that differs in the key's byte or the signature, that carries a
+/// second slot, or a byte past it, fails its block, whose entry leaves the
+/// header out (spec "Updates over the mesh").
 #[test]
 fn a_header_not_the_tables_fails_its_block() {
     let built = small();
     let table = sought(&built, 9);
-    let mut other = built.stream.clone();
-    other[TABLE_HEAD - 1] ^= 1;
-    let mut past = built.stream.clone();
-    past[TABLE_HEAD] = 1;
-    for stream in [other, past] {
+    let header: [u8; HEADER_LEN] = built.stream[..HEADER_LEN].try_into().unwrap();
+    assert_eq!(table.header(), header);
+    let changed = |at: usize, to: u8| {
+        let mut s = built.stream.clone();
+        s[at] = to;
+        s
+    };
+    for stream in [
+        changed(SIGNED_LEN, 2),
+        changed(ONE_SLOT - 1, !built.stream[ONE_SLOT - 1]),
+        changed(ONE_SLOT, 2),
+        changed(HEADER_LEN - 1, 1),
+    ] {
         let mut wrong = from_stream(stream);
         // The entries alike, the header not the table's.
         wrong.blocks[0] = built.blocks[0].clone();
@@ -470,6 +487,34 @@ fn proof_keys() -> [Key; KEYS] {
     k
 }
 
+/// A second key held, and another's signer.
+fn other_signer() -> ed25519_compact::KeyPair {
+    ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new([5; 32]))
+}
+
+/// The keys held: key 4 of [`signer`], and key 6 of [`other_signer`] first
+/// if `other`.
+fn keys_held(other: bool) -> [Key; KEYS] {
+    let mut k = proof_keys();
+    if other {
+        k[0] = Key {
+            id: 6,
+            public: *other_signer().pk,
+        };
+    }
+    k
+}
+
+/// `built`'s header with a signature by [`other_signer`], key 6, in its
+/// second slot.
+fn second_slot(built: &Built) -> [u8; HEADER_LEN] {
+    let mut h: [u8; HEADER_LEN] = built.stream[..HEADER_LEN].try_into().unwrap();
+    let signature = *other_signer().sk.sign(&h[..SIGNED_LEN], None);
+    h[SIGNED_LEN + sign::SLOT_LEN] = 6;
+    h[SIGNED_LEN + sign::SLOT_LEN + 1..SIGNED_LEN + 2 * sign::SLOT_LEN].copy_from_slice(&signature);
+    h
+}
+
 /// An image of random firmware under a header of `version`, `table` its
 /// table hash, signed by [`signer`] in its first slot.
 fn signed(firmware: usize, version: u32, table: Option<[u8; HASH_LEN]>) -> Built {
@@ -492,7 +537,6 @@ fn signed(firmware: usize, version: u32, table: Option<[u8; HASH_LEN]>) -> Built
     stream.extend_from_slice(&body);
     let mut built = from_stream(stream);
     built.image.version = version;
-    built.image.key = 4;
     built
 }
 
@@ -503,7 +547,7 @@ fn signed(firmware: usize, version: u32, table: Option<[u8; HASH_LEN]>) -> Built
 /// mesh").
 #[test]
 fn the_table_proves_the_image() {
-    let firmware = 40 * DATA * PIECE + 500;
+    let firmware = 44 * DATA * PIECE + 500;
     let built = signed(firmware, 9, None);
     assert_eq!(built.blocks[0].len(), 3);
     let image = built.image;
@@ -514,7 +558,8 @@ fn the_table_proves_the_image() {
     assert_eq!((h.version, h.length), (9, firmware as u32));
     // The table the holder makes of what it holds is the same.
     let header: &[u8; HEADER_LEN] = built.stream[..HEADER_LEN].try_into().unwrap();
-    let mut made = Table::new(image, header);
+    let mut made = Table::new(header, &keys).unwrap();
+    assert_eq!(made.image(), image);
     let mut tabling = Tabling::new();
     tabling.feed(&mut made, &built.stream[..HEADER_LEN + firmware]);
     let hashes = tabling.finish(&mut made);
@@ -584,11 +629,80 @@ fn the_table_proves_the_image() {
     );
 }
 
+/// The table carries the one signature of the key it is named with, so a
+/// header's second slot is not in it: a holder whose header also carries
+/// another key's signature makes the same table, serves the same header in
+/// block 1, and names the image with the first key it holds under which a
+/// signature verifies (spec "Updates over the mesh").
+#[test]
+fn the_table_carries_one_signature() {
+    let firmware = 3 * DATA * PIECE + 77;
+    let built = signed(firmware, 9, None);
+    let one: [u8; HEADER_LEN] = built.stream[..HEADER_LEN].try_into().unwrap();
+    let two = second_slot(&built);
+    let a = Table::new(&one, &keys_held(true)).unwrap();
+    let b = Table::new(&two, &keys_held(false)).unwrap();
+    assert_eq!(a.image(), built.image);
+    assert_eq!(a.bytes(), b.bytes());
+    assert_eq!(a.header(), one);
+    assert_eq!(b.header(), one);
+    // Named with the first key held that verifies: key 6, then its header
+    // carries key 6's signature alone.
+    let c = Table::new(&two, &keys_held(true)).unwrap();
+    assert_eq!(c.image().key, 6);
+    assert_eq!(c.header()[SIGNED_LEN], 6);
+    assert_eq!(c.header()[ONE_SLOT..], [0; HEADER_LEN - ONE_SLOT]);
+    assert_eq!(
+        c.header()[SIGNED_LEN + 1..ONE_SLOT],
+        two[SIGNED_LEN + sign::SLOT_LEN + 1..SIGNED_LEN + 2 * sign::SLOT_LEN]
+    );
+    // A header no held key signed makes no table.
+    assert_eq!(
+        Table::new(&one, &[Key::NONE; KEYS]).map(|t| t.image()),
+        Err(ProofError::Signature(SignatureError::UnknownKey))
+    );
+}
+
+/// The signature must be that of the key the image is named with, which
+/// the node holds, and the padding zero: a table named with another held
+/// key, a key not held, or a byte past its entries, does not prove.
+#[test]
+fn the_proof_checks_every_byte_of_the_table() {
+    let firmware = 3 * DATA * PIECE + 77;
+    let built = signed(firmware, 9, None);
+    let image = built.image;
+    let keys = keys_held(true);
+    assert!(check_proof(&sought(&built, 0), 8, &keys).is_ok());
+    // The same bytes, named with key 6, which did not sign them.
+    let mut renamed = built.clone();
+    renamed.image.key = 6;
+    assert_eq!(
+        check_proof(&sought(&renamed, 0), 8, &keys),
+        Err(ProofError::Signature(SignatureError::Bad))
+    );
+    // Named with a key not held.
+    renamed.image.key = 9;
+    assert_eq!(
+        check_proof(&sought(&renamed, 0), 8, &keys),
+        Err(ProofError::Signature(SignatureError::UnknownKey))
+    );
+    // A byte of the padding.
+    let len = TABLE_HEAD + ENTRY * usize::from(image.blocks - 1);
+    assert!(len < PIECE);
+    let mut padded = built.clone();
+    padded.blocks[0][0][PIECE - 1] = 1;
+    assert_eq!(
+        check_proof(&sought(&padded, 0), 8, &keys),
+        Err(ProofError::Padding)
+    );
+}
+
 /// A table sought takes each coded piece once and as many as it is made
 /// of; one that failed takes them again.
 #[test]
 fn a_table_sought_takes_its_pieces() {
-    let built = build(40 * DATA * PIECE, 30);
+    // A table of three pieces.
+    let built = build(44 * DATA * PIECE, 30);
     let block = &built.blocks[0];
     let piece = |k: u8| encode_piece(block, k).unwrap();
     let mut t = Table::seek(built.image);
@@ -728,11 +842,11 @@ fn the_store_and_a_table_sought_take_under_5_kb() {
 #[test]
 fn a_holder_makes_the_blocks_a_gatherer_takes() {
     let firmware = 3 * DATA * PIECE + 1234;
-    let built = build(firmware, 21);
+    let built = signed(firmware, 7, None);
     let header: &[u8; HEADER_LEN] = built.stream[..HEADER_LEN].try_into().unwrap();
-    let image = held(firmware as u32, 7, 1).unwrap();
+    let image = held(firmware as u32, 7, 4).unwrap();
     assert_eq!(image, built.image);
-    let mut table = Table::new(image, header);
+    let mut table = Table::new(header, &proof_keys()).unwrap();
     let mut tabling = Tabling::new();
     for chunk in built.stream[..HEADER_LEN + firmware].chunks(1000) {
         tabling.feed(&mut table, chunk);
@@ -744,7 +858,7 @@ fn a_holder_makes_the_blocks_a_gatherer_takes() {
     );
     assert_eq!(hash.table, table_hash(&table.bytes, image.blocks));
     // Fed by halves, a part at a time, as the firmware feeds it.
-    let mut halves = Table::new(image, header);
+    let mut halves = Table::new(header, &proof_keys()).unwrap();
     let mut tabling = Tabling::new();
     for chunk in built.stream[..HEADER_LEN + firmware].chunks(64) {
         tabling.firmware(chunk);
@@ -894,6 +1008,25 @@ fn the_record_keeps_the_image_and_the_head_its_table() {
     assert_eq!(again.lacks(), Some(1));
 }
 
+/// A proof that comes while the store still reads what a reset left
+/// begins nothing, so that the gather it kept is resumed, not cleared.
+#[test]
+fn a_proof_before_the_store_is_opened_waits() {
+    let built = small();
+    let (mut flash, _) = gathered(&built, 28);
+    let mut store = Store::EMPTY;
+    store.reopen();
+    let table = sought(&built, 0);
+    assert_eq!(store.begin(&table), Begin::Opening);
+    while !store.opened() {
+        assert_eq!(store.begin(&table), Begin::Opening);
+        store.poll(&mut flash).unwrap();
+    }
+    assert_eq!(store.begin(&table), Begin::Resumed);
+    while store.poll(&mut flash).unwrap() != Poll::Idle {}
+    assert!(store.whole());
+}
+
 /// A holder makes every coded piece of a one-piece table, of full blocks
 /// and of a short last block, as the gatherer's blocks are, and any of
 /// them gives the block back.
@@ -901,9 +1034,9 @@ fn the_record_keeps_the_image_and_the_head_its_table() {
 fn a_holder_serves_every_piece_of_every_block() {
     // Pieces 64 + 64 + 53 behind the table, the last padded.
     let firmware = 181 * PIECE - HEADER_LEN - 100;
-    let built = build(firmware, 23);
+    let built = signed(firmware, 7, None);
     let header: &[u8; HEADER_LEN] = built.stream[..HEADER_LEN].try_into().unwrap();
-    let image = held(firmware as u32, 7, 1).unwrap();
+    let image = held(firmware as u32, 7, 4).unwrap();
     assert_eq!(image, built.image);
     assert_eq!(
         (0..image.blocks)
@@ -911,7 +1044,8 @@ fn a_holder_serves_every_piece_of_every_block() {
             .collect::<Vec<_>>(),
         [1, 64, 64, 53]
     );
-    let mut table = Table::new(image, header);
+    let mut table = Table::new(header, &proof_keys()).unwrap();
+    assert_eq!(&table.header(), header);
     let mut tabling = Tabling::new();
     tabling.feed(&mut table, &built.stream[..HEADER_LEN + firmware]);
     tabling.finish(&mut table);

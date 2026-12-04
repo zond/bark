@@ -4,19 +4,20 @@
 //! image, written into the staged slot as `crate::boot::Stager` writes it
 //! (spec "Updates over the mesh"; `docs/mesh-update-2026-10-25.md`).
 //!
-//! Block 0, the [`Table`], is the header's first [`TABLE_HEAD`] bytes, its
-//! signed part and its signature slots, then an entry for each other
-//! block. The signatures cover the hash of the entries ([`table_hash`]),
-//! so block 0 alone proves the image ([`check_proof`]) and, by its
-//! entries, every other block. Block 1's entry hashes the block from the
-//! header's end, which the table carries itself.
+//! Block 0, the [`Table`], is the header's signed bytes and one signature
+//! of them, that of the key the image is named with, [`TABLE_HEAD`] bytes,
+//! then an entry for each other block. The signature covers the hash of
+//! the entries ([`table_hash`]), so block 0 alone proves the image
+//! ([`check_proof`]) and, by its entries, every other block. Block 1's
+//! entry hashes the block from the header's end: the header in block 1 is
+//! the one the table gives ([`Table::header`]), checked whole.
 //!
-//! **Where it goes**, in [`PIECES`]' 193 sectors:
+//! **Where it goes**, in [`PIECES`]' 189 sectors:
 //!
 //! | Sector | Holds |
 //! |---|---|
 //! | 0, the head | the image gathered and its check; a byte for each block, cleared once it is decoded and written; the block table, written as the store begins; the header |
-//! | 1 to 192 | lanes of four sectors, 64 slots: block `b`'s pieces in lane `b - 1`; [`LANES`], 47, are used of the region's 48 |
+//! | 1 to 188 | [`LANES`], 47, of four sectors, 64 slots: block `b`'s pieces in lane `b - 1` |
 //!
 //! A slot is a page of 256 bytes: the piece, its block, its index and a
 //! CRC-32 of those 249 bytes. A slot cut short by a power cut
@@ -74,7 +75,7 @@ use crate::code::{mul, mul_add_part, At, Points, CODED, DATA, PIECE, WEIGH_ROWS}
 use crate::ext_flash::{self, Bus, Chip, CHUNK, PROGRAM_PAGE};
 use crate::layout::external::{DFU, PIECES, SECTOR};
 use crate::layout::ACTIVE;
-use crate::sign::{self, Key, SignatureError, HEADER_SLOTS, KEYS, SIGNED_LEN, SLOT_LEN};
+use crate::sign::{self, Key, SignatureError, KEYS, SIGNATURE_LEN, SIGNED_LEN};
 use crate::{Header, HeaderError, HASH_LEN, HEADER_LEN};
 
 /// An image to gather, as a neighbour's heartbeat names it.
@@ -158,9 +159,9 @@ pub const ENTRY: usize = 8;
 /// "Updates over the mesh"): a lane each for the others.
 pub const MAX_BLOCKS: usize = bark_proto::update::MAX_BLOCKS;
 
-/// Bytes of the header the table begins with: the signed bytes and the
-/// signature slots, 210.
-pub const TABLE_HEAD: usize = SIGNED_LEN + HEADER_SLOTS * SLOT_LEN;
+/// Bytes the table begins with: the header's signed bytes and one
+/// signature of them, 144.
+pub const TABLE_HEAD: usize = SIGNED_LEN + SIGNATURE_LEN;
 
 /// The longest table's pieces: 3.
 pub const TABLE_PIECES: usize = table_len(MAX_BLOCKS as u8).div_ceil(PIECE);
@@ -168,8 +169,8 @@ pub const TABLE_PIECES: usize = table_len(MAX_BLOCKS as u8).div_ceil(PIECE);
 /// Bytes of the longest table's pieces, 741.
 pub const TABLE_BYTES: usize = TABLE_PIECES * PIECE;
 
-/// Bytes of the table of an image of `blocks`: the header's first
-/// [`TABLE_HEAD`], then an entry for each other block.
+/// Bytes of the table of an image of `blocks`: [`TABLE_HEAD`], then an
+/// entry for each other block.
 const fn table_len(blocks: u8) -> usize {
     TABLE_HEAD + ENTRY * (blocks.saturating_sub(1) as usize)
 }
@@ -208,7 +209,7 @@ const _: () = {
     assert!(MAX_BLOCKS <= 64);
     // The largest image fits the running slot behind its header.
     assert!(MAX_BLOCKS <= 1 + (HEADER_LEN as u32 + ACTIVE.len).div_ceil(BLOCK_BYTES) as usize);
-    assert!(LANES <= crate::layout::external::PIECE_LANES as usize);
+    assert!(LANES == crate::layout::external::PIECE_LANES as usize);
     assert!(RECORD_LEN as u32 <= DONE_AT);
     assert!(DONE_AT + MAX_BLOCKS as u32 <= TABLE_AT);
     assert!(TABLE_AT + TABLE_BYTES as u32 <= HEADER_AT);
@@ -216,7 +217,7 @@ const _: () = {
     assert!(HEADER_AT.is_multiple_of(PROGRAM_PAGE));
     assert!(TABLE_AT.is_multiple_of(PROGRAM_PAGE));
     // The protocol's table is the one made here.
-    assert!(TABLE_HEAD == bark_proto::update::TABLE_HEAD && TABLE_HEAD <= HEADER_LEN);
+    assert!(TABLE_HEAD == bark_proto::update::TABLE_HEAD);
     assert!(ENTRY == bark_proto::update::ENTRY);
     assert!(TABLE_PIECES == bark_proto::update::TABLE_PIECES as usize);
 };
@@ -353,8 +354,8 @@ fn from_record(r: &[u8; RECORD_LEN]) -> Option<Image> {
 }
 
 /// The table hash a header carries of the table `table` of an image of
-/// `blocks`: the SHA-256 of its entries, not of the header's bytes before
-/// them, which the hash is part of.
+/// `blocks`: the SHA-256 of its entries, not of the signed bytes and the
+/// signature before them, which the hash is part of.
 pub fn table_hash(table: &[u8], blocks: u8) -> [u8; HASH_LEN] {
     let end = table_len(blocks.max(1)).min(table.len());
     Sha256::digest(&table[TABLE_HEAD.min(end)..end]).into()
@@ -443,22 +444,27 @@ pub enum ProofError {
     Version(u32),
     /// Its length does not give the blocks the section named.
     Shape,
-    /// No signature verifies under a key this firmware holds.
+    /// The signature does not verify under the key the image is named
+    /// with, or this firmware does not hold that key.
     Signature(SignatureError),
     /// The entries do not hash to the header's table hash.
     Table,
+    /// The last piece's padding is not zero.
+    Padding,
     /// The table is not decoded, or the store kept none.
     Unread,
 }
 
-/// Whether `table`, block 0 of its image as decoded, proves it: a header
-/// of the image's version, above `running`, whose length gives the
-/// image's blocks, signed by one of `keys`, whose table hash is that of
-/// the entries. Every other block is then the signer's by its entry
-/// (spec "Updates over the mesh").
+/// Whether `table`, block 0 of its image as decoded, proves it: signed
+/// bytes of the image's version, above `running`, whose length gives the
+/// image's blocks, signed by the key the image is named with, which is one
+/// of `keys`, whose table hash is that of the entries, and zeros after
+/// them. Every byte of block 0 is then the signer's, and every other block
+/// by its entry (spec "Updates over the mesh").
 pub fn check_proof(table: &Table, running: u32, keys: &[Key; KEYS]) -> Result<Header, ProofError> {
     let image = table.image;
     let bytes = table.bytes().ok_or(ProofError::Unread)?;
+    // The header with that one signature, in its first slot.
     let header = table.header();
     let h = Header::decode(&header).map_err(ProofError::Header)?;
     if h.version != image.version || h.version <= running {
@@ -472,6 +478,10 @@ pub fn check_proof(table: &Table, running: u32, keys: &[Key; KEYS]) -> Result<He
     sign::verify(&header, keys).map_err(ProofError::Signature)?;
     if table_hash(bytes, image.blocks) != h.table {
         return Err(ProofError::Table);
+    }
+    let pieces = usize::from(image.pieces(0)) * PIECE;
+    if table.bytes[bytes.len()..pieces].iter().any(|&b| b != 0) {
+        return Err(ProofError::Padding);
     }
     Ok(h)
 }
@@ -500,9 +510,10 @@ pub fn piece_offset(block: u8, i: usize) -> u32 {
 }
 
 /// Data piece `i` of block `block`, 1 or later, of an image a node
-/// holds as its `header` and `length` bytes of firmware, which `read`
-/// gives from the firmware's start: the header's bytes, then the
-/// firmware's, then zeros to the piece's end.
+/// holds as its `length` bytes of firmware, which `read` gives from the
+/// firmware's start, behind `header`, the one its table gives
+/// ([`Table::header`]): the header's bytes, then the firmware's, then
+/// zeros to the piece's end.
 pub fn held_piece<E>(
     header: &[u8; HEADER_LEN],
     length: u32,
@@ -534,9 +545,9 @@ pub fn held_piece<E>(
 /// Block 0 of an image, in RAM: made by a holder from the image it holds
 /// ([`Table::new`], [`Tabling`]), or gathered from its coded pieces by a
 /// node that seeks the image ([`Table::seek`], [`Table::take`]) and decoded
-/// in place ([`Table::decode`]). As it travels: the header's first
-/// [`TABLE_HEAD`] bytes, an entry for each other block, then zeros to the
-/// last piece's end.
+/// in place ([`Table::decode`]). As it travels: the header's signed bytes
+/// and the signature of the key the image is named with, an entry for each
+/// other block, then zeros to the last piece's end.
 #[derive(Clone)]
 pub struct Table {
     image: Image,
@@ -559,13 +570,22 @@ impl Table {
         key: 0,
     });
 
-    /// The table of `image` that `header` heads, its entries yet to be
-    /// made.
-    pub fn new(image: Image, header: &[u8; HEADER_LEN]) -> Table {
+    /// The table of the image a node holds behind `header`, its entries
+    /// yet to be made ([`Tabling`]): named with the first of `keys` under
+    /// which a signature of it verifies, and carrying that signature alone
+    /// (spec "Updates over the mesh"). [`Table::image`] is the image as the
+    /// node names it, and [`Table::header`] the header it serves in block 1.
+    pub fn new(header: &[u8; HEADER_LEN], keys: &[Key; KEYS]) -> Result<Table, ProofError> {
+        let h = Header::decode(header).map_err(ProofError::Header)?;
+        let key = sign::verify(header, keys).map_err(ProofError::Signature)?;
+        let image = held(h.length, h.version, key).ok_or(ProofError::Shape)?;
+        let signature = sign::signature(header, key)
+            .ok_or(ProofError::Signature(SignatureError::UnknownKey))?;
         let mut t = Table::seek(image);
-        t.bytes[..TABLE_HEAD].copy_from_slice(&header[..TABLE_HEAD]);
+        t.bytes[..SIGNED_LEN].copy_from_slice(&header[..SIGNED_LEN]);
+        t.bytes[SIGNED_LEN..TABLE_HEAD].copy_from_slice(&signature);
         t.decoded = true;
-        t
+        Ok(t)
     }
 
     /// The table of `image` sought: no piece of it yet.
@@ -652,17 +672,22 @@ impl Table {
         self.decoded = false;
     }
 
-    /// The table, once decoded: the header's first [`TABLE_HEAD`] bytes
-    /// and the entries.
+    /// The table, once decoded: the signed bytes, the signature and the
+    /// entries.
     pub fn bytes(&self) -> Option<&[u8]> {
         self.decoded
             .then(|| &self.bytes[..table_len(self.image.blocks).min(TABLE_BYTES)])
     }
 
-    /// The header it carries: its first [`TABLE_HEAD`] bytes, then zeros.
-    fn header(&self) -> [u8; HEADER_LEN] {
+    /// The header it gives, as block 1 carries it: the signed bytes, the
+    /// key the image is named with and the signature in the first slot,
+    /// then zeros.
+    pub fn header(&self) -> [u8; HEADER_LEN] {
         let mut h = [0u8; HEADER_LEN];
-        h[..TABLE_HEAD].copy_from_slice(&self.bytes[..TABLE_HEAD]);
+        h[..SIGNED_LEN].copy_from_slice(&self.bytes[..SIGNED_LEN]);
+        h[SIGNED_LEN] = self.image.key;
+        h[SIGNED_LEN + 1..SIGNED_LEN + 1 + SIGNATURE_LEN]
+            .copy_from_slice(&self.bytes[SIGNED_LEN..TABLE_HEAD]);
         h
     }
 
@@ -795,8 +820,12 @@ pub enum Begin {
     Resumed,
     /// A new image: the store clears its regions first.
     Started,
+    /// The store is still reading what a reset left ([`Store::opened`]):
+    /// nothing is done, so that a gather it kept is not lost; begin again
+    /// once it is opened.
+    Opening,
     /// A table not decoded, or of an image with no header or too large
-    /// for the running slot.
+    /// for the running slot: never one [`check_proof`] passed.
     Unfit,
 }
 
@@ -928,7 +957,8 @@ struct Decode {
     /// The factors for each data piece of the group.
     at: [Option<At>; GROUP],
     sha: Sha256,
-    /// Block 1's header is the table's; `None` until it is compared.
+    /// Block 1's header is the one the table gives; `None` until it is
+    /// compared.
     header_ok: Option<bool>,
     out: [[u8; PIECE]; GROUP],
 }
@@ -1089,9 +1119,13 @@ impl Store {
 
     /// Gather the image `table` proves, from its table: go on with it if
     /// it is the one gathered, else clear what is kept, write the table
-    /// into the head and start.
+    /// into the head and start. Not before the store is opened, since what
+    /// a reset left is known only then.
     pub fn begin(&mut self, table: &Table) -> Begin {
         let image = table.image;
+        if !self.opened() {
+            return Begin::Opening;
+        }
         let Some(bytes) = table.bytes() else {
             return Begin::Unfit;
         };
@@ -1650,12 +1684,7 @@ impl Store {
             // Block 1's header, a step of its own, before the group's
             // first part is hashed.
             if d.header_ok.is_none() {
-                // The table's copy, then zeros.
-                let header = &d.out.as_flattened()[..HEADER_LEN];
-                d.header_ok = Some(
-                    header[..TABLE_HEAD] == table.bytes[..TABLE_HEAD]
-                        && header[TABLE_HEAD..].iter().all(|&b| b == 0),
-                );
+                d.header_ok = Some(d.out.as_flattened()[..HEADER_LEN] == table.header());
                 return Ok(Poll::Again);
             }
             // The group hashed a part a step.

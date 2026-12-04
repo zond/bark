@@ -22,9 +22,9 @@ pub const SAMPLE_US: u64 = 600_000_000;
 
 /// The pieces each block of an image of `bytes` bytes is made of
 /// (spec "Updates over the mesh"): block 0 the block table, the header's
-/// first 210 bytes and 8 bytes of each other block's hash, two pieces up
-/// to 36 blocks, three up to 48; then the image in blocks of
-/// [`BLOCK_PIECES`] pieces, the last shorter.
+/// 80 signed bytes, one signature and 8 bytes of each other block's hash,
+/// one piece up to 13 blocks, two up to 44, three up to 48; then the image
+/// in blocks of [`BLOCK_PIECES`] pieces, the last shorter.
 pub fn blocks(bytes: u32) -> Vec<usize> {
     let pieces = (bytes as usize).div_ceil(PIECE_BYTES);
     let full = pieces / BLOCK_PIECES;

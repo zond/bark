@@ -63,7 +63,8 @@ pub const HASH_LEN: usize = 32;
 /// 12  length of the image in bytes, u32 little-endian
 /// 16  SHA-256 of the image's bytes
 /// 48  SHA-256 of the entries of its block table (`pieces`), so that the
-///     table, which begins with bytes 0..210, proves the rest
+///     table, which begins with bytes 0..80 and one signature of them,
+///     proves the rest
 /// 80  2 slots of 65 bytes, each a byte naming a key, then an Ed25519
 ///     signature (RFC 8032) of bytes 0..80 by that key; zero if empty
 /// 210 46 bytes, zero

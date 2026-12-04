@@ -70,40 +70,52 @@ pub enum SignatureError {
 }
 
 /// The id of the first key of `keys` under which a signature in `header`
-/// verifies.
+/// verifies: the key an image is named with over the mesh (spec "Updates
+/// over the mesh").
 #[cfg(feature = "verify")]
 pub fn verify(header: &[u8; HEADER_LEN], keys: &[Key; KEYS]) -> Result<u8, SignatureError> {
     let message = &header[..SIGNED_LEN];
-    let mut found = SignatureError::Unsigned;
-    for slot in header[SIGNED_LEN..]
+    let slots = || {
+        header[SIGNED_LEN..]
+            .as_chunks::<SLOT_LEN>()
+            .0
+            .iter()
+            .take(HEADER_SLOTS)
+            .filter(|slot| slot[0] != NONE)
+    };
+    if slots().next().is_none() {
+        return Err(SignatureError::Unsigned);
+    }
+    let mut found = SignatureError::UnknownKey;
+    for key in keys.iter().filter(|k| k.id != NONE) {
+        for slot in slots().filter(|slot| slot[0] == key.id) {
+            found = SignatureError::Bad;
+            let mut signature = [0u8; SIGNATURE_LEN];
+            signature.copy_from_slice(&slot[1..]);
+            // Refuses a weak key and a signature not in its one canonical
+            // form (RFC 8032, 5.1.7), which no honest signer makes.
+            if PublicKey::new(key.public)
+                .verify(message, &Signature::new(signature))
+                .is_ok()
+            {
+                return Ok(key.id);
+            }
+        }
+    }
+    Err(found)
+}
+
+/// The signature in `header`'s first slot that names key `id`.
+pub fn signature(header: &[u8; HEADER_LEN], id: u8) -> Option<[u8; SIGNATURE_LEN]> {
+    let slot = header[SIGNED_LEN..]
         .as_chunks::<SLOT_LEN>()
         .0
         .iter()
         .take(HEADER_SLOTS)
-    {
-        let id = slot[0];
-        if id == NONE {
-            continue;
-        }
-        let Some(key) = keys.iter().find(|k| k.id == id) else {
-            if found == SignatureError::Unsigned {
-                found = SignatureError::UnknownKey;
-            }
-            continue;
-        };
-        found = SignatureError::Bad;
-        let mut signature = [0u8; SIGNATURE_LEN];
-        signature.copy_from_slice(&slot[1..]);
-        // Refuses a weak key and a signature not in its one canonical
-        // form (RFC 8032, 5.1.7), which no honest signer makes.
-        if PublicKey::new(key.public)
-            .verify(message, &Signature::new(signature))
-            .is_ok()
-        {
-            return Ok(id);
-        }
-    }
-    Err(found)
+        .find(|slot| id != NONE && slot[0] == id)?;
+    let mut signature = [0u8; SIGNATURE_LEN];
+    signature.copy_from_slice(&slot[1..]);
+    Some(signature)
 }
 
 #[cfg(all(test, feature = "verify"))]
@@ -159,6 +171,23 @@ mod tests {
         sign(&mut h, 0, 9, 9);
         sign(&mut h, 1, 2, 2);
         assert_eq!(verify(&h, &keys(&[key(1, 1), key(2, 2)])), Ok(2));
+    }
+
+    /// Of two signatures that verify, the one of the key held first: the
+    /// key the image is named with, whatever slot it is in.
+    #[test]
+    fn the_first_key_held_names_the_image() {
+        let mut h = header();
+        sign(&mut h, 0, 2, 2);
+        sign(&mut h, 1, 1, 1);
+        assert_eq!(verify(&h, &keys(&[key(1, 1), key(2, 2)])), Ok(1));
+        assert_eq!(verify(&h, &keys(&[key(2, 2), key(1, 1)])), Ok(2));
+        assert_eq!(
+            signature(&h, 1),
+            Some(*signer(1).sk.sign(&h[..SIGNED_LEN], None))
+        );
+        assert_eq!(signature(&h, 3), None);
+        assert_eq!(signature(&header(), NONE), None);
     }
 
     #[test]

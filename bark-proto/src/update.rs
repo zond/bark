@@ -10,7 +10,8 @@ use crate::tables::budget;
 use crate::time::Duration;
 
 /// An image as a heartbeat's section describes it. A version names one
-/// image; block 0 carries its header's signed bytes and signatures.
+/// image; block 0 carries its header's signed bytes and the signature of
+/// the key it is named with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Image {
     /// The signed version number.
@@ -21,14 +22,14 @@ pub struct Image {
     /// Pieces in the last block, 1 to [`BLOCK_PIECES`]: with `blocks`, the
     /// pieces of every block ([`Image::pieces`]).
     pub last: u8,
-    /// Which of the signers' keys signed it, for the policy test.
+    /// The key whose signature its block table carries, for the policy
+    /// test.
     pub key: u8,
 }
 
 impl Image {
     /// The distinct pieces that give back block `b`, 0 past the last. The
-    /// table holds the header's first [`TABLE_HEAD`] bytes and 8 of each
-    /// other block's hash.
+    /// table holds [`TABLE_HEAD`] bytes and 8 of each other block's hash.
     pub fn pieces(&self, b: u8) -> u8 {
         match b {
             0 => table_pieces(self.blocks),
@@ -39,10 +40,10 @@ impl Image {
     }
 }
 
-/// Bytes of the header that begin block 0: its 80 signed bytes and its two
-/// signature slots of 65 (`bark-image`, `lib.rs`, which asserts the two
-/// agree).
-pub const TABLE_HEAD: usize = 210;
+/// Bytes that begin block 0: the header's 80 signed bytes and one
+/// signature of them, 64 bytes (`bark-image`, `pieces.rs`, which asserts
+/// the two agree).
+pub const TABLE_HEAD: usize = 144;
 
 /// Bytes of a block's entry in the table: the first of its SHA-256.
 pub const ENTRY: usize = 8;
@@ -57,7 +58,11 @@ const fn table_pieces(blocks: u8) -> u8 {
 /// image keeps of it.
 pub const TABLE_PIECES: u8 = table_pieces(MAX_BLOCKS as u8);
 
+// One piece up to 13 blocks, two up to 44, three up to 48 (spec "Updates
+// over the mesh").
 const _: () = assert!(TABLE_PIECES == 3);
+const _: () = assert!(table_pieces(13) == 1 && table_pieces(14) == 2);
+const _: () = assert!(table_pieces(44) == 2 && table_pieces(45) == 3);
 
 /// Any this many distinct pieces of a block give it back.
 pub const BLOCK_PIECES: usize = 64;
