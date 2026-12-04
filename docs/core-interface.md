@@ -378,26 +378,27 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   `held`, a bit each, block 0 among them, those past a block it lacks too
   (`Store::held`), so that the core takes no piece of a block the store holds. It comes
   in answer to `Action::Gather`, and at boot, unasked, for a gather the store kept and
-  proved again from the table in its head, before the driver takes any ask. The
-  core takes the one it asked for if the image is still newer than what the node runs,
-  holds and gathers, and one unasked only while it gathers none and asked for none. A
-  gather is fed by its beginning and by every piece it takes. If the image whole fails
-  its check as it is staged, a verdict on the image, the driver answers
-  `UpdateStore::Rejected(version)` and keeps the version among those given up; a staging
-  that the flash or the node's state cut short is no verdict, and the driver keeps the
-  gather whole and stages it again: the core gathers it no more and no image of that version
-  counts any more.
-- `UpdateStore::Dropped(image)`: the store no longer holds `image`, the one gathered, or
-  the one staged from the mesh and held: an image from a phone or over USB took its
-  place in the staged slot, which the two share. The core ends that gather, or holds that
-  image no more, and awaits no `Gather` of it, and the version is not given up: the image
-  may count and be sought again, from none. Of another image it changes nothing. A driver
-  that still holds the image it runs says so again with `Holds`.
+  proved again from the table in its head, before the driver takes any ask. The driver
+  tells it as the store begins or resumes a gather and its answers come in order, so it
+  is what the store gathers now: the core takes it, asked or not, in place of any gather,
+  ending a seek of the image and answering its ask of it. The driver begins no image
+  older than the one its store gathers (an ask of one is not answered) and none no newer
+  than what the node runs and holds, and the core does not take such a one, so the two
+  name one image: at boot the store's kept gather, then each the store begins. A gather
+  is fed by its beginning and by every piece it takes.
+- `UpdateStore::Rejected(version)`: the image whole failed its check as it was staged, a
+  verdict on the image: the core gathers it no more and no image of that version counts
+  any more; the driver keeps the version among those given up. A staging that the flash
+  or the node's state cut short is no verdict: the driver keeps the gather whole and
+  stages it again, and tells the core nothing.
+- `UpdateStore::Dropped(image)`: the store no longer gathers `image`: an image from a phone
+  or over USB took its place in the staged slot, which the two share. The core ends that
+  gather, and the version is not given up: the image may count and be sought again, from
+  none. Of another image it changes nothing.
 - Every answer names its image, and one the core no longer waits for is stale and changes
   nothing: a `Proof` that comes while the core has not handed all of the table's pieces
   of that image, after another image was sought, or a second one; a `Block` of another
-  image than the one gathered; a `Gather` neither asked for nor, at boot, unasked while
-  the core gathers and asks for none.
+  image than the one gathered.
 - `Action::StorePiece(piece)`: keep this piece. The core hands each piece once: of
   block 0 of the image it seeks, which the driver keeps beside the store, until they are
   as many as the table is made of, and of every block the node lacks of its gather, of
@@ -541,7 +542,7 @@ hold the 546 messages a relay can handle in the 162.9 s a full send queue takes 
 ban per place, plus the 103 the send queue
 holds, whose records are never given up (spec "Message records"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Relay` is
-100 664 B (98.3 KiB) on a 64-bit host: the tables and, in under 1 KiB around them, the
+100 680 B (98.3 KiB) on a 64-bit host: the tables and, in under 1 KiB around them, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
 its padding (roadmap D157),
@@ -549,12 +550,12 @@ and its stored state as handed back and as last kept, 80 B, its burst and the an
 owes another's, 56 B (spec "Heartbeat"), what it learns of its
 battery's drain, 16 B (spec "Sleepy nodes"), its GPS's latest reading and when it came,
 8 B (spec "Neighbour status"), and beside them what it keeps
-of the update, 2 008 B, most of it a bit for each piece of each block of a gather but its
+of the update, 2 024 B, most of it a bit for each piece of each block of a gather but its
 table and of the table sought, with 18 B of each neighbour's entry for its heartbeats' section,
 when it was heard and how long it had told the same, 2 B that fit the entry's padding
 (roadmap D247), and the four images the sections name kept once in the table, 48 B (spec
 "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"). A
-`SleepyNode` is 83 040 B (81.1 KiB), without the heard table and the delivery
+`SleepyNode` is 83 056 B (81.1 KiB), without the heard table and the delivery
 queue, 17.2 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
 tests can have. There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM

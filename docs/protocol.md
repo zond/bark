@@ -1797,7 +1797,7 @@ naming none.
    | | |
    |---|---|
    | a seek begins | while an offer counts and the node has no gather **fed**, one proven or that took a piece, within **3 990.9 s**: the hour between a holder's rotations of sections, and the longest lease, 390.9 s (rule 3; `bark-proto`, `update.rs`, `fed_within`) |
-   | for which image | the newest that counts; after a seek that ended without a proof, the next that counts below that one, images of one version in the order of their key, blocks and last block. After the oldest the node seeks none for one lease of its own, so that its neighbours hear what it gathers or holds, and then the newest again |
+   | for which image | the newest that counts; after a seek that ended without its store beginning the image, the next that counts below that one, images of one version in the order of their key, blocks and last block. After the oldest the node seeks none for one lease of its own, so that its neighbours hear what it gathers or holds, and then the newest again |
    | a seek ends | when its block 0 passes and its store begins the image, or fails the proof, or once the node holds or gathers that version or a newer one, or its policy takes it no more; else one lease of the node's own (rule 3) after it began, once a block 0 being checked is checked |
    | when block 0 passes | the node gathers the image from block 1 as soon as its store can take it, in place of any gather it had; until then the seek goes on to its lease |
    | a gather ends | when its image is installed, or fails its check as it is staged, after which the node's policy takes that version no more, or when an image from a phone or over USB takes its place in the store, after which the version may be sought again |
@@ -1919,7 +1919,7 @@ before then swaps the previous image back (roadmap D79).
 | none heard within 3 × 195 s + 872.8 ms = 585.9 s of its start | it resets itself, and the loader swaps the previous image back |
 | the image back | keeps the failed image's version in a page of flash that no copy over USB erases, as it does that of an image that failed its check as it was staged, and its policy takes no image of a version kept there. The page holds 1 024 versions; when full it is erased and starts again with the newest |
 
-**What a node keeps** for an update: 2 008 bytes beside the tables, and
+**What a node keeps** for an update: 2 024 bytes beside the tables, and
 18 bytes in each neighbour's entry (`core-interface.md`, Memory).
 
 ## What the protocol omits
@@ -1956,7 +1956,7 @@ radio range can forge any frame, within its duty cycle:
   A block of a gather is taken again: about a frame each time it is
   gathered keeps it from ever completing, and keeps the gather fed, so
   that the node seeks no newer image. One among a table's pieces ends
-  that seek after one signature's check: a frame a seek keeps the table
+  that seek after at most one signature's check: a frame a seek keeps the table
   from ever proving. Nothing bounds it
   ([updates over the mesh](#updates-over-the-mesh)).
 
