@@ -843,6 +843,25 @@ fn the_versions_given_up_round_trip_and_start_again_on_a_full_page() {
     assert_eq!(given_up::contains(&board.internal, version(0)), Ok(true));
 }
 
+/// A version a firmware gives up as it runs, through a flash that may
+/// wait, is kept as one given up at boot is, once.
+#[test]
+fn a_version_given_up_after_boot_is_kept() {
+    let board = board(&a());
+    let page = || BlockingAsync::new(part(&board.internal, crate::layout::GIVEN_UP));
+    given_up::add(&board.internal, 7).unwrap();
+    now(given_up::add_after(&board.internal, page(), 9)).unwrap();
+    now(given_up::add_after(&board.internal, page(), 9)).unwrap();
+    assert_eq!(given_up::contains(&board.internal, 7), Ok(true));
+    assert_eq!(given_up::contains(&board.internal, 9), Ok(true));
+    let mut words = [0u8; 12];
+    part(&board.internal, crate::layout::GIVEN_UP)
+        .read(0, &mut words)
+        .unwrap();
+    assert_eq!(words[..8], [7, 0, 0, 0, 9, 0, 0, 0]);
+    assert_eq!(words[8..], [0xff; 4]);
+}
+
 #[test]
 fn the_versions_given_up_are_all_forgotten_by_a_clear() {
     let board = board(&a());

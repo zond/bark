@@ -1,4 +1,4 @@
-//! Whether the firmware gathers an image spreading over the mesh (spec
+//! Whether the firmware takes an image spreading over the mesh (spec
 //! "Updates over the mesh"). Pure, so that the host tests it.
 
 use crate::sign::{Key, KEYS, NONE};
@@ -12,21 +12,22 @@ pub struct Offer {
     pub key: u8,
     /// The running image's version.
     pub running: u32,
-    /// The staged slot is the phone's: its update is staged or
-    /// committed, or a swap is asked for.
-    pub slot_taken: bool,
+    /// The node gave up an image of this version: it was swapped back, or
+    /// failed as it was staged (`crate::given_up`).
+    pub given_up: bool,
 }
 
 /// Whether the node takes the image, to seek and gather it: above the
-/// version it runs, said to be signed by a key it holds, and while the
-/// phone does not hold the staged slot. The signature itself is checked
-/// once the image's table, block 0, has come (`pieces::check_proof`), and
-/// again as the whole image is staged.
+/// version it runs, said to be signed by a key it holds, and of a version
+/// it has not given up. The signature itself is checked once the image's
+/// table, block 0, has come (`pieces::check_proof`), and again as the
+/// whole image is staged. Whether the store can take an image just now is
+/// not the policy's: the answer stands while the offer does.
 pub fn takes(offer: Offer, keys: &[Key; KEYS]) -> bool {
     offer.version > offer.running
         && offer.key != NONE
         && keys.iter().any(|k| k.id == offer.key)
-        && !offer.slot_taken
+        && !offer.given_up
 }
 
 #[cfg(test)]
@@ -45,7 +46,7 @@ mod tests {
             version: 8,
             key: 2,
             running: 7,
-            slot_taken: false,
+            given_up: false,
         }
     }
 
@@ -84,11 +85,11 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_taken_while_the_phone_holds_the_slot() {
-        let busy = Offer {
-            slot_taken: true,
+    fn a_version_given_up_is_not_taken() {
+        let given_up = Offer {
+            given_up: true,
             ..offer()
         };
-        assert!(!takes(busy, &keys()));
+        assert!(!takes(given_up, &keys()));
     }
 }
