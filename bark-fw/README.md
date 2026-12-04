@@ -376,7 +376,7 @@ Inside:
 | loader state | `0x05000` | 4 KiB | the swap's request, progress and confirmation (embassy-boot's state page: 2 + 4 words a slot page, 910 of its 1024); a UF2 writes it erased |
 | firmware, running | `0x06000` | 908 KiB, 227 pages | the CPU runs from internal flash; everything up to the record |
 | staged image's record | `0xE9000` | 4 KiB | its header, and the loader's word that it matched it; inside, since it holds the hash the firmware checked before it staged, and the last page the bootloader's drive writes, so every UF2 writes it erased |
-| given up | `0xEA000` | 4 KiB | the versions of the images the node swapped back, 1 024, which it never gathers again (Updates, below); outside every UF2, so a copy over USB keeps them |
+| given up | `0xEA000` | 4 KiB | the versions of the images the node swapped back or that failed as they were staged from the mesh, 1 024, which it never gathers again (Updates, below); outside every UF2, so a copy over USB keeps them |
 | spare | `0xEB000` | 28 KiB, 7 pages | unused, outside every UF2: for secrets to come; its pages hold what earlier layouts left, so a use erases them first |
 | stored state | `0xF2000` | 8 KiB, 2 pages | the node's stored state (`src/store.rs`, roadmap D73, D241): the core's, the phone's UTC offset and the phones' records, their bonds' keys and mailbox keys among them; two pages that take turns, so a power cut leaves one whole; the first was the spare's last before D241; secret, so above `0xEA000` |
 | bootloader | `0xF4000` | 38 KiB | the bootloader's linker script |
@@ -389,7 +389,8 @@ On the external flash, in sectors of 4 KiB:
 | Region | Start | Size | Why |
 |---|---|---|---|
 | firmware, staged | `0x000000` | 912 KiB, 228 sectors | one sector larger than the running slot, which embassy-boot's swap needs; after a swap it holds the previous image |
-| coded pieces | `0x0E4000` | 772 KiB, 193 sectors | a head of what has been gathered and a lane of four sectors, 64 pieces of 256 bytes, for each of an image's 48 blocks at most, for the update over the mesh (`bark-image` `pieces.rs`, roadmap D151) |
+| coded pieces | `0x0E4000` | 756 KiB, 189 sectors | a head of what has been gathered and a lane of four sectors, 64 pieces of 256 bytes, for each of an image's blocks but its table, 47 at most, for the update over the mesh (`bark-image` `pieces.rs`, roadmap D151); the table waits in RAM until it proves the image |
+| spare | `0x1A1000` | 16 KiB, 4 sectors | unused, a lane's room, so that the mailbox and the regions after it stay where nodes have written them |
 | mailbox ring | `0x1A5000` | 256 KiB, 64 sectors | 1024 items, 44 days at 23 a day (`docs/app-layer-2026-11-05.md`, section 5; Mailbox, below); sealed to the phone, so not secret |
 | carried | `0x1E5000` | 44 KiB, 11 sectors | what the node still holds when it reboots into an image gathered over the mesh, 167 messages at most, a page each, put back where it was after the reboot (Updates, below; roadmap D201) |
 | discharge log | `0x1F0000` | 32 KiB, 8 sectors | a bench build's samples of the battery, 2048 at most, a sample an hour on battery (Discharge log, below) |
@@ -789,31 +790,53 @@ core does, calibrated; the console, without a core, uncalibrated.
 confirmed itself.
 
 - *What it holds.* The record keeps the header of the image swapped in.
-  If that header is the running version's and the active slot hashes to
-  it, the node holds the image: it makes block 0, the table, from the
-  slot, tells the core (`Holds`) and serves its pieces. A UF2 made
-  without `scripts/uf2.py --header` (below) leaves no header, and a
-  swap back leaves the newer image's, so such a node serves nothing until it takes an image over the mesh or the phone.
-- *What it gathers.* When the core offers a neighbour's image, the node
-  gathers it if the version is above its own, the key the heartbeat
-  names is one it holds, and neither the phone's update nor a swap holds
-  the staged slot (`bark_image::policy::takes`). The pieces go into the
-  store on the external flash (`bark_image::pieces`), a step at a time of
-  at most 16 bytes over the bus, the executor free between and the
-  chip's erases and programs waited out with a timer (Work beside the
-  radio, below). Once blocks 0 and 1 have decoded the node checks the
-  proof, `pieces::check_proof`: the header is the version offered, above
-  its own, its length gives the blocks offered, a signature verifies
-  under a key it holds, and its table hash is the table's; only then does
-  it tell the core block 1 passed, `update: version N proven by its
-  blocks 0 and 1`. A proof that fails forgets the image, `update: version
-  N not proven by its blocks 0 and 1 (...); forgotten`, and the core holds
-  the version off. The core gives up a gather not yet proven that takes
-  no piece for its bound (spec "Updates over the mesh"),
-  `update: version N given up unproven; forgotten`. A reset keeps what was gathered, and the node goes on with
-  it if it is still newer than the running image and its blocks 0 and 1
-  prove it again; one not yet proven is forgotten, since the core's bound
-  does not outlast a reset.
+  If that header is the running version's, a signature in it verifies
+  under a key the node holds and the active slot hashes to it, the node
+  holds the image: it makes block 0, the table, from the header's signed
+  bytes, the signature of the first such key and the slot, tells the core
+  (`Holds`), naming the image with that key, and serves its pieces, block
+  1 with the header carrying that one signature (spec "Updates over the
+  mesh"). A UF2 made without `scripts/uf2.py --header` (below) leaves no
+  header, and a swap back leaves the newer image's, so such a node serves
+  nothing until it takes an image over the mesh or the phone; nor does
+  one whose header no key it holds verifies, `update: the running image's
+  header proves nothing here (...)`, but in the bench build, which serves
+  it as a forger would (Bench build, below).
+- *What it seeks.* When the core offers a neighbour's image, the node's
+  policy takes it if the version is above its own, the key the heartbeat
+  names is one it holds, and the version is not among those it gave up
+  (`bark_image::policy::takes`): `update: offered version=N blocks=B
+  key=K: taken`. The core may then seek the image's table, block 0,
+  `update: seeking version=N blocks=B key=K`, and the node keeps the
+  table's pieces in RAM, three at most, until another image is sought.
+  Once they are in it decodes them, 16 bytes of each piece between two
+  awaits, and checks the proof, `pieces::check_proof`: the signed bytes
+  are of the version sought, above its own, their length gives the
+  blocks offered, the signature verifies under the key the image is
+  named with, which it holds, the entries hash to the header's table
+  hash, and the padding is zero. It tells the core at once, `update:
+  table of version N proven`, or `update: table of version N not proven
+  (...); its pieces taken again`. A seek uses no flash, so an image
+  nobody can prove costs the node only the seek.
+- *What it gathers.* When the core asks to gather an image whose table
+  proved, the store on the external flash (`bark_image::pieces`) begins
+  it with that table, in place of any image it gathered, `update:
+  gathering version=N blocks=B (Started)`, and once its regions are
+  cleared tells the core the blocks it holds, `update: the store takes
+  pieces of version N, K of B blocks held`. From then the pieces of
+  blocks 1 on go into the store, a step at a time of at most 16 bytes
+  over the bus, the executor free between and the chip's erases and
+  programs waited out with a timer (Work beside the radio, below); block
+  1's header is checked against the table's. The store begins no image
+  while a gathered image is being staged or is staged, the phone's
+  update holds the slot or a swap is asked for, `update: table of
+  version N proven; not gathered now: ...`, and the core asks again at
+  its next seek. A reset keeps what was gathered, the table among it,
+  and the node goes on with it if it is still newer than the running
+  image, not given up and its table proves it again, `update: going on
+  gathering version=N blocks=B, its table proven again`; else it is
+  forgotten, `update: version N gathered before is not wanted (...);
+  forgotten`. A seek is not kept.
 - *What it serves.* A piece of the running image is coded from the
   slot's bytes, memory-mapped in the internal flash; one of a block it
   gathered and decoded, from the external flash, 16 bytes at a time. A
@@ -843,9 +866,14 @@ confirmed itself.
   signature are checked as `update::stage` does, the slot is hashed
   against the header, the record written and the swap asked for
   (`Stager::written`, `update::commit`), on the one reading of the power
-  that let the staging start, since the staging erases the record. An
-  image that fails is not taken again until the node reboots, and the
-  core is told (`UpdateStore::Rejected`). The node then drains (spec
+  that let the staging start, since the staging erases the record. Until
+  the power allows a swap the whole image waits as a gather does, `update:
+  version N whole; waiting for the power a swap needs`, and the power is
+  read again each minute. An image that fails, or one that does not fit
+  the slot, is given up: its version goes in the page of versions given
+  up, `update: version N given up: never gathered again`, which the
+  policy takes no more, and
+  the core is told (`UpdateStore::Rejected`). The node then drains (spec
   "Send queue", "Updates over the mesh"; roadmap D170): while its power
   allows a swap and no phone update is under way, it asks the core to
   take no message, `update: draining for the reboot: the node takes no
@@ -890,12 +918,13 @@ confirmed itself.
   `not taken, given up`.
 - *With the phone's update.* A phone's begin gives up an image the node
   gathers, and is refused, Busy, while a gathered image is being staged
-  or is staged; the mesh takes no image while the phone's is staged or
-  committed.
+  or is staged; the store begins no image over the mesh while the
+  phone's is staged or committed.
 
 The 10 s line ends in `update=`: `idle`, `holds:8 serving:B:N` (the last
 block served and its pieces so far), `gathering:8 blocks:K/B`,
-`installing:8` or `staged:8`.
+`installing:8` or `staged:8`, then, while it keeps the table of an image
+sought, `sought:9`, or `sought:9 proven` once the table proved it.
 
 A bench of two boards: A holds version 8, B runs version 7, or 0, a UF2
 bench build, which takes any. A holds an image only with its header in
@@ -920,18 +949,21 @@ the board serves nothing. Both hold the key image 8 is signed with: the project'
 8 of 471 064 bytes travels in 31 blocks, the last of 53 pieces:
 
 ```
-A: update: holds version=8 blocks=31 name=[..] key=255
+A: update: holds version=8 blocks=31 key=255 hash=[..]
 B: update: offered version=8 blocks=31 key=255: taken
-B: update: gathering version=8 blocks=31 (Started)
+B: update: seeking version=8 blocks=31 key=255
 A: update: serving block=0 piece=113 (1 of this block) built=now
-B: update: block 0 decoded and written, 1 of 31
+B: update: table of version 8 proven
+B: update: gathering version=8 blocks=31 (Started)
+B: update: the store takes pieces of version 8, 1 of 31 blocks held
+B: update: block 1 decoded and written, 2 of 31
 B: update: block 7 failed its check; gathered again
 B: update: version=8 length=471064 whole and checked: the loader swaps it in at the next boot
 B: update: draining for the reboot: the node takes no message
 B: update: rebooting into version 8 at a quiet moment
 B: reboot
 B: update: version 8 confirmed
-B: update: holds version=8 blocks=31 name=[..] key=255
+B: update: holds version=8 blocks=31 key=255 hash=[..]
 ```
 
 A full block takes at least a holder's 80 pieces, its 64 and the loss
@@ -944,8 +976,8 @@ a piece in time; `block N failed its check` more than now and then, that
 pieces arrive wrong. The second failure of one image's blocks logs
 `update: blocks of version N keep failing their check: two builds under
 one number?`: the mesh names an image by its version, so pieces of two
-builds flashed under one version mix. The `name=` of a `holds` line,
-the first bytes of the build's own name, tells such builds apart.
+builds flashed under one version mix. The `hash=` of a `holds` line,
+the first bytes of the image's SHA-256, tells such builds apart.
 
 The revert, on the same two boards: A holds version 9 built deaf, and B,
 running version 8, gathers it (roadmap Phase 2, "An image that hears no
@@ -1684,12 +1716,12 @@ worked out from the bus and the datasheets):
 
 | Where | How long | Why it stays |
 |---|---|---|
-| `sign::verify`, a header's Ed25519 signature: once a boot for the running image, at the proof of each image gathered once its blocks 0 and 1 are in, a refused one too, and at each image staged | 45.6 ms at boot, measured; 41.7 ms at a proof refused (2026-12-02) | one call into the library; once a boot and twice an image gathered |
+| `sign::verify`, a header's Ed25519 signature, with the table's hash beside it at a proof: once a boot for the running image, and for a gather the store kept; at the proof of each table sought once its pieces are in, a refused one too; and at each image staged | 45.6 ms at boot, measured; 41.7 ms at a proof refused (2026-12-02) | one call into the library; once a boot, once a table decoded and once an image staged |
 | the phone link's start, its host's key pair | 286 ms, measured, 1.4 s after boot, the radio up | once a boot |
 | the phone link's host while a phone is linked | 1.4 to 1.75 ms a poll, measured | not yet known what |
 | a phone link's slot while a phone is linked | up to 9 ms a poll, measured | not yet known what |
 | the screen's pictures at boot | 0.9 and 3.3 ms, measured | the first two of a boot; no other was drawn in 2 h |
-| the end of the running image's hash at boot (`update/mesh.rs`, `finish`): the last block, the table's own entry, the firmware's hash | some ten blocks of SHA-256, up to 2.7 ms, worked out | once a boot |
+| the end of the running image's hash at boot (`update/mesh.rs`, `finish`): the last block, the entries' hash, the firmware's hash | some ten blocks of SHA-256, up to 2.7 ms, worked out | once a boot |
 | the GPS's line on a first fix whose satellites give no C/N0 | about 0.3 ms, worked out | once a search, only on a sky that gives none |
 | the MPSL's interrupt (RTC0) | 10.6 ms, measured, once as a board finished its image | most likely an erase part of the internal flash (below) |
 | the mailbox's opening at boot (`mailbox.rs`, `open`), in the main task | every slot read, about 2.1 s, measured, and each item's number, up to 85 ms more, worked out | before the node's loop and the phone link start; it builds the index the rest reads instead |
@@ -1957,11 +1989,18 @@ command is echoed as `bench> <line>`, and what it does is logged in
 | `status` | `reset`, the causes of the reset that started this boot, as the boot read them (Hangs and faults, above); the `power` told; `tx_dbm`; `tcxo_floor_us`; `loud`, the channel and level, or `None`; `stack_used` of the stack's size |
 | `spin` | keep the processor in a loop, so that no task runs, as a task that never yields does, once `bench: spinning, every task stopped, until the watchdog resets the node` has reached the host; the watchdog resets the node within 600 s (Hangs and faults, above) |
 | `fault` | log `bench: faulting`, then read past the end of RAM, a bus fault, and should that read pass, run an undefined instruction; the fault handler records the fault and resets the node at once |
-| `forget` | drop what the node keeps of images other than its own, the image it gathers over the mesh and the versions it gave up (Updates), so that a bench run can use the versions an earlier run used; logged `bench: forgot the image gathered and the versions given up`, then a reboot, as the core keeps the image it was told to gather until it starts again. It waits for the update over the mesh to open its store after a boot. Refused, `bench: forget refused: <why>`, while the staged slot holds an image to swap in or the phone's update holds it |
+| `forget` | drop what the node keeps of images other than its own, the image it gathers over the mesh and the versions it gave up (Updates), so that a bench run can use the versions an earlier run used; logged `bench: forgot the image gathered and the versions given up`, then a reboot, as the core keeps the image it was told to gather until it starts again. It waits for the update over the mesh to open its store after a boot. Refused, `bench: forget refused: <why>`, while an image gathered over the mesh is being staged or is staged, a swap is asked for, or the phone's update holds the staged slot |
 
 The rest the bench's checks read is in the node's own lines: the radio's
 errors in the 10 s line, and a message dropped and a heartbeat skipped
 as busy in the core's traces (`Dropped`, `HeartbeatSkipped`).
+
+It serves a running image whose header no key it holds verifies, as a
+forger would: block 0 made of the signed bytes and the first slot's
+signature, named with that slot's key, logged `bench: the running
+image's header proves nothing here; served as a forger serves it,
+key=<k>` (bench scenario `a8-forged-update`). A node of any build refuses
+its table at the proof.
 
 It also logs each transmission as it ends, `tx ch=<k> airtime_us=<n>`,
 so that the bench can tell which board sent when another found a channel
@@ -1991,7 +2030,8 @@ in. A task's place is what it last said it was doing (`crate::at`): a
 step of the update's store (`slot`, `erase`, `find`, `weigh`, `sum`,
 `write`, `scan`, `open`, `clear`, `wait` for the chip, …), `fill` for a
 piece served, `verify`, `hash` and `finish` for the running image at
-boot, `offer`, `stage`,
+boot, `verify` for a proof too, `table` for a part of the decode of a
+table sought, `offer`, `give up`, `stage`,
 `commit`, `read`, `program`, `log` for a log line, or `-`; a poll's
 place is the one it spent longest at.
 
