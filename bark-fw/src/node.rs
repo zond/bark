@@ -417,12 +417,16 @@ impl Updates for LinkApp<'_> {
         crate::update::mesh::offered(image);
     }
 
-    fn store_piece(&mut self, piece: &bark_proto::update::Piece) {
-        crate::update::mesh::store_piece(piece);
+    fn seek(&mut self, image: &bark_proto::update::Image) {
+        crate::update::mesh::seek(image);
     }
 
-    fn unproven(&mut self, version: u32) {
-        crate::update::mesh::unproven(version);
+    fn gather(&mut self, image: &bark_proto::update::Image) {
+        crate::update::mesh::gather(image);
+    }
+
+    fn store_piece(&mut self, piece: &bark_proto::update::Piece) {
+        crate::update::mesh::store_piece(piece);
     }
 
     async fn serve(&mut self, frame: &mut bark_proto::Frame) -> bool {

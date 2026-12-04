@@ -214,13 +214,50 @@ async fn forget_gathered() -> Result<(), &'static str> {
         }
         OPENED_NOW.wait().await;
     };
-    if mesh::slot_taken(flash) || mesh::forget().await.is_none() {
+    if let Some(busy) = mesh::busy(flash) {
+        return Err(busy.text());
+    }
+    if mesh::forget().await.is_none() {
         return Err("the staged slot is taken");
     }
     let page = internal.part(bark_image::layout::GIVEN_UP);
     bark_image::given_up::clear(page)
         .await
         .map_err(|_| "the page of versions given up was not erased")
+}
+
+/// The table of a running image whose header proves nothing under the
+/// keys this build holds, made as a forger makes one: the signed bytes and
+/// the first slot's signature, named with that slot's key, its entries
+/// still to be made (bench scenario `a8-forged-update`). A table is
+/// handed its pieces as they travel, and a table's first pieces as data
+/// pieces, indices 0 on, decode to themselves (`bark_image::code`).
+pub fn forged_table(header: &[u8; bark_image::HEADER_LEN]) -> Option<bark_image::pieces::Table> {
+    use bark_image::code::PIECE;
+    use bark_image::pieces::{held, Table, TABLE_HEAD};
+    use bark_image::sign::SIGNED_LEN;
+    let h = bark_image::Header::decode(header).ok()?;
+    let image = held(h.length, h.version, header[SIGNED_LEN])?;
+    let mut head = [0u8; TABLE_HEAD];
+    head[..SIGNED_LEN].copy_from_slice(&header[..SIGNED_LEN]);
+    head[SIGNED_LEN..].copy_from_slice(&header[SIGNED_LEN + 1..TABLE_HEAD + 1]);
+    let mut table = Table::seek(image);
+    for i in 0..image.pieces(0) {
+        let mut piece = [0u8; PIECE];
+        let at = usize::from(i) * PIECE;
+        if at < TABLE_HEAD {
+            let n = (TABLE_HEAD - at).min(PIECE);
+            piece[..n].copy_from_slice(&head[at..at + n]);
+        }
+        table.take(i, &piece);
+    }
+    table.decode().then(|| {
+        log::warn!(
+            "bench: the running image's header proves nothing here; served as a forger serves it, key={}",
+            image.key
+        );
+        table
+    })
 }
 
 /// The block the update over the mesh was decoding at its last step.
@@ -541,12 +578,16 @@ impl<A: bark_driver::Updates> bark_driver::Updates for App<A> {
         self.inner.offered(image)
     }
 
-    fn store_piece(&mut self, piece: &bark_proto::update::Piece) {
-        self.inner.store_piece(piece)
+    fn seek(&mut self, image: &bark_proto::update::Image) {
+        self.inner.seek(image)
     }
 
-    fn unproven(&mut self, version: u32) {
-        self.inner.unproven(version)
+    fn gather(&mut self, image: &bark_proto::update::Image) {
+        self.inner.gather(image)
+    }
+
+    fn store_piece(&mut self, piece: &bark_proto::update::Piece) {
+        self.inner.store_piece(piece)
     }
 
     async fn serve(&mut self, frame: &mut Frame) -> bool {
