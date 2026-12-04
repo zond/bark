@@ -902,3 +902,34 @@ fn the_versions_given_up_are_all_forgotten_by_a_clear() {
 }
 
 mod cut;
+
+/// A verdict on the image is told from a staging the flash or the node's
+/// state cut short, which may be tried again.
+#[test]
+fn a_wrong_image_is_a_verdict_and_a_flash_error_is_not() {
+    use crate::HeaderError;
+    use embedded_storage::nor_flash::NorFlashErrorKind;
+    let verdicts = [
+        StageError::Header(HeaderError::Magic),
+        StageError::Version {
+            running: 2,
+            staged: 1,
+        },
+        StageError::Signature(crate::sign::SignatureError::Bad),
+        StageError::Hash,
+        StageError::Table,
+    ];
+    for e in verdicts {
+        assert!(e.verdict(), "{e:?}");
+    }
+    let not = [
+        StageError::Flash(FlashError(NorFlashErrorKind::Other)),
+        StageError::Busy,
+        StageError::Offset { expected: 0 },
+        StageError::Chunk,
+        StageError::Incomplete { got: 0 },
+    ];
+    for e in not {
+        assert!(!e.verdict(), "{e:?}");
+    }
+}

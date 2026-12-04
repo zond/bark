@@ -337,6 +337,27 @@ pub enum StageError {
     Flash(FlashError),
 }
 
+impl StageError {
+    /// Whether it is a verdict on the image: its header, version,
+    /// signature, hash or table is wrong, and staging it again gives the
+    /// same. A flash that failed, a swap asked meanwhile or a chunk out of
+    /// place is no verdict on the image.
+    pub fn verdict(&self) -> bool {
+        match self {
+            StageError::Header(_)
+            | StageError::Version { .. }
+            | StageError::Signature(_)
+            | StageError::Hash
+            | StageError::Table => true,
+            StageError::Busy
+            | StageError::Offset { .. }
+            | StageError::Chunk
+            | StageError::Incomplete { .. }
+            | StageError::Flash(_) => false,
+        }
+    }
+}
+
 impl From<FlashError> for StageError {
     fn from(e: FlashError) -> Self {
         StageError::Flash(e)
