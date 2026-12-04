@@ -176,8 +176,8 @@ it is not built.
 ## B, step 1: the list
 
 Written 2026-12-04, before the specification is touched. Three things
-differ from the table under "The changes" above, and wait for the user's
-word with the rest:
+differ from the table under "The changes" above; the user agreed to them
+the same day:
 
 - **Versions take turns, not relays.** A piece names no sender and a
   section no helper, and A, which would have named one, is not built. So
@@ -223,3 +223,8 @@ Not changed, and a forger's lever today as after B: a node keeps at most
 four images of its neighbours' sections, and a fifth takes the place of
 the lowest version. Four forged versions above a release, from four
 forged nodes, leave its holders kept as naming none.
+
+## B, steps 2 and 3
+
+The specification's text is on the branch `update-table-proof`. Two
+agents review it apart, one set to break it and one to edit it hard.
