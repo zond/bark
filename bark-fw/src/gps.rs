@@ -33,10 +33,6 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::signal::Signal;
 
-/// Raw GSA and GSV sentences kept for the bench's line on a fix without
-/// C/N0: none in the node image, whose stack wants the 736 bytes.
-const SENTENCES_KEPT: usize = 0;
-
 /// The receiver's rate (module documentation).
 const BAUD: uarte::Baudrate = uarte::Baudrate::Baud9600;
 
@@ -174,7 +170,7 @@ async fn work(mut p: Parts) {
     let mut config = uarte::Config::default();
     config.baudrate = BAUD;
     let mut want = if LOAD_ONLY { Gps::Track } else { Gps::Rest };
-    let mut nmea = Nmea::<SENTENCES_KEPT>::default();
+    let mut nmea = Nmea::default();
     let mut buf = [0u8; READ];
     loop {
         while !runs(want) {
@@ -227,17 +223,16 @@ async fn work(mut p: Parts) {
                         }
                     }
                     // A first fix with satellites but none of their C/N0
-                    // found: the sentences, once a search, for the bench.
+                    // found: the kinds of sentence sent, once a search.
                     if let Some(f) = first.filter(|f| f.satellites > 0 && f.cn0.count == 0) {
                         log::warn!(
-                            "gps: no c/n0 for {} sats, {} listed, {} in view, bad_sentences={}, told={}; sentences{}; last{}",
+                            "gps: no c/n0 for {} sats, {} listed, {} in view, bad_sentences={}, told={}; sentences{}",
                             f.satellites,
                             f.cn0.listed,
                             f.cn0.in_view,
                             nmea.bad,
                             told,
-                            Lines(nmea.addresses()),
-                            Lines(nmea.last_gsa_gsv())
+                            Lines(nmea.addresses())
                         );
                     }
                 }

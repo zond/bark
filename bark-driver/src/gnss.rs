@@ -35,11 +35,6 @@ pub const OUTPUT: &[u8] = b"$PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0*02\r\n";
 /// Sentence addresses kept for the bench, the kinds the receiver sent.
 const ADDRESSES: usize = 8;
 
-/// GSA and GSV sentences kept as they came, for the bench: one per talker
-/// and kind, and per system for a combined talker's GSA, so three systems
-/// fill six. `KEPT` may be zero, 736 bytes less.
-pub const RAW: usize = 8;
-
 /// The lowest mean C/N0, dB-Hz, of the satellites of a fix that is taken
 /// (spec "Position", O18): the level at which the L76K can still acquire a
 /// satellite, 18 dB below the open sky's 40 dB-Hz
@@ -220,9 +215,8 @@ impl core::fmt::Display for Given {
     }
 }
 
-/// The parser's state between bytes, keeping `KEPT` raw sentences for
-/// the bench.
-pub struct Nmea<const KEPT: usize = RAW> {
+/// The parser's state between bytes.
+pub struct Nmea {
     line: [u8; LINE],
     len: usize,
     /// The bytes since `$` overran [`LINE`]: the line is dropped.
@@ -236,16 +230,13 @@ pub struct Nmea<const KEPT: usize = RAW> {
     n_seen: usize,
     satellites: u8,
     hdop_tenths: u16,
-    /// The last GSA and GSV sentences, for the bench: the address and, for
-    /// a GSA, its system field's first byte; the line; its length.
-    raw: [([u8; 6], [u8; LINE], usize); KEPT],
     /// The addresses of the sentences taken, in the order first seen.
     addresses: [[u8; 5]; ADDRESSES],
     /// Sentences dropped for their checksum or their length.
     pub bad: u32,
 }
 
-impl<const KEPT: usize> Default for Nmea<KEPT> {
+impl Default for Nmea {
     fn default() -> Self {
         Nmea {
             line: [0; LINE],
@@ -258,7 +249,6 @@ impl<const KEPT: usize> Default for Nmea<KEPT> {
             n_seen: 0,
             satellites: 0,
             hdop_tenths: 0,
-            raw: [([0; 6], [0; LINE], 0); KEPT],
             addresses: [[0; 5]; ADDRESSES],
             bad: 0,
         }
@@ -392,7 +382,7 @@ fn utc(time: &[u8], date: &[u8]) -> Option<u64> {
     u64::try_from(d * 86_400 + i64::from(h * 3600 + m * 60 + s)).ok()
 }
 
-impl<const KEPT: usize> Nmea<KEPT> {
+impl Nmea {
     /// Take the receiver's bytes; `fix` is called with each second's
     /// [`Fix`].
     pub fn feed(&mut self, bytes: &[u8], fix: &mut impl FnMut(Fix)) {
@@ -467,7 +457,6 @@ impl<const KEPT: usize> Nmea<KEPT> {
                 if new_group {
                     self.n_used = 0;
                 }
-                self.keep(head, f[17].first().copied().unwrap_or(0), line);
                 let system = match (system(talker), number(f[17])) {
                     (0, Some(s)) => s as u8,
                     (s, _) => s,
@@ -485,7 +474,6 @@ impl<const KEPT: usize> Nmea<KEPT> {
                 if new_group {
                     self.n_seen = 0;
                 }
-                self.keep(head, 0, line);
                 let system = system(talker);
                 // After the three counts, a satellite is four fields:
                 // number, elevation, azimuth, C/N0; a field may follow,
@@ -541,27 +529,6 @@ impl<const KEPT: usize> Nmea<KEPT> {
     /// order first seen.
     pub fn addresses(&self) -> impl Iterator<Item = &[u8]> + Clone {
         self.addresses.iter().filter(|a| a[0] != 0).map(|a| &a[..])
-    }
-
-    /// Keep `line` as the last of its address and `system`.
-    fn keep(&mut self, head: &[u8], system: u8, line: &[u8]) {
-        let mut key = [0; 6];
-        key[..5].copy_from_slice(head);
-        key[5] = system;
-        let slot = self.raw.iter().position(|r| r.0 == key);
-        let Some(i) = slot.or_else(|| self.raw.iter().position(|r| r.2 == 0)) else {
-            return;
-        };
-        let r = &mut self.raw[i];
-        r.0 = key;
-        r.1[..line.len()].copy_from_slice(line);
-        r.2 = line.len();
-    }
-
-    /// The last GSA and GSV sentences of each talker, from `$` to the
-    /// checksum, in the order first seen.
-    pub fn last_gsa_gsv(&self) -> impl Iterator<Item = &[u8]> + Clone {
-        self.raw.iter().filter(|r| r.2 > 0).map(|r| &r.1[..r.2])
     }
 
     /// The C/N0 of the satellites used, as last reported.
@@ -737,9 +704,6 @@ mod tests {
         );
         assert!(f.cn0.real());
         assert_eq!(n.bad, 0);
-        // A GSA of each system, the last GSV of each talker.
-        let raw: Vec<_> = n.last_gsa_gsv().map(|l| l[..6].to_vec()).collect();
-        assert_eq!(raw, [b"$GNGSA", b"$GNGSA", b"$GPGSV", b"$BDGSV"]);
         // The next second starts its groups afresh.
         let again = fixes(&mut n, &second());
         assert_eq!(again[0].cn0, f.cn0);
