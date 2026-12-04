@@ -222,6 +222,7 @@ class Forged(unittest.TestCase):
             proof = ("update: table of version 3 proven" if a_proves and label == "A"
                      else "update: table of version 3 not proven (Signature(Bad)); its seek ends")
             logs[label].append(line(start + 260, 265.0, proof))
+            logs[label].append(line(start + 1060, 1065.0, proof))
         for label, text in logs.items():
             text.sort(key=lambda x: float(x.split()[0]))
             write(d / f"{self.IDS[label]}.log", "".join(text))

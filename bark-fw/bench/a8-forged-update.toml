@@ -17,7 +17,8 @@ about = "an image whose header nobody signed is installed nowhere"
 # A4's relays (2026-11-17). Block 0 alone is two pieces for an image of
 # 39 blocks, 28 s at the pace after the 210 s to the first. A refusal ends
 # the seek, and a node seeks it again after resting a lease, so the half
-# hour sees it refused more than once, once a seek.
+# hour sees it refused more than once; that a seek checks one table at
+# most the core's and the simulator's tests check.
 duration_s = 1800.0
 
 [[boards]]
@@ -64,7 +65,8 @@ why = "its table sought"
 [[pass]]
 boards = ["A", "B"]
 line = '^update: table of version ${C.version} not proven \(Signature\(Bad\)\); its seek ends$'
-why = "refused at the proof"
+count = 2
+why = "refused at the proof, in more than one seek"
 
 [[pass]]
 boards = ["A", "B"]

@@ -934,9 +934,18 @@ confirmed itself.
   core, `update: version N gathered no more: the staged slot is taken`
   (`UpdateStore::Dropped`); the version is not given up, and the node may
   seek it again. A begin refused on its header costs the gather nothing.
-  A begin is refused, Busy, while a gathered image is being staged or is
-  staged; the store begins no image over the mesh while the phone's is
-  staged or committed.
+  The slot is the phone's from that forget until its staging has begun
+  or failed. A begin is refused, Busy, while a gathered image is being
+  staged or is staged; the store begins no image over the mesh while the
+  phone's is staged or committed. The console, which runs no store,
+  erases the store's head before it stages an image over USB, so that
+  the node finds no gather at its next boot.
+- *Without a store.* A node with no external flash, or whose store's head
+  cannot be read at boot, takes no image offered, `update: offered
+  version=N: not taken, no store this boot`, so that it seeks none.
+- *A staging cut short.* It is tried again after a minute, then after
+  twice as long each time (`bark_fw_logic::mesh::staging_again_s`): each
+  try erases the record's page and hashes the image.
 
 The 10 s line ends in `update=`: `idle`, `holds:8 serving:B:N` (the last
 block served and its pieces so far), `gathering:8 blocks:K/B`,
