@@ -1610,7 +1610,7 @@ a message from its application only while the anchor is not banned.
 | | |
 |---|---|
 | refused | back to the application with the wait the refusal asks ([bans](#bans)); the node takes no message of the application's until that wait is over ([addresses](#addresses)) |
-| unanswered | tried again after 60 s, doubled for each unanswered hand-over to the anchor in a row up to the delivery TTL, 600 s, or when the anchor's ban ends if later; until the anchor, or the anchor the node chooses next ([relay choice](#relay-choice)), takes it (roadmap D54) |
+| unanswered | tried again until taken: after 60 s, doubled for each unanswered hand-over to that anchor in a row up to the delivery TTL, 600 s, or when the anchor's ban ends if later. The wait is for the anchor that did not answer: taking another anchor, or leaving it for none ([relay choice](#relay-choice)), ends it (roadmap D54, D273) |
 | no live neighbour left | back to the application, no neighbour ([receiving DATA](#receiving-data)) |
 | returned by the anchor | its search found no way: back to the application, no way ([return to parent](#return-to-parent)) |
 

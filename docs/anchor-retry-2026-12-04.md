@@ -1,0 +1,70 @@
+# A waiting message goes to the new anchor at once
+
+2026-12-04. A change to what a sleepy node does with its own message
+when it changes its anchor; no packet changes. Cleared by the user the
+same day. The plan and its record, in the order of `AGENTS.md`,
+"Changing the protocol".
+
+## What goes wrong
+
+A sleepy node's own message that its anchor does not answer waits 60 s,
+doubled for each unanswered hand-over in a row, up to 600 s
+(spec "A sleepy node's own message"). The wait keeps the node from
+spending battery and airtime on an anchor that does not answer. The
+wait already begun is kept when the node takes another anchor, though
+its reason is gone.
+
+Measured on the boards, scenario `s2-silenced`, 2026-12-04: the anchor
+switched off 10 s before the message.
+
+| seconds after the message was taken | |
+|---|---|
+| 1, 61, 182, 423 | handed to the silent anchor, unanswered: waits of 60, 120, 240, 480 s |
+| 431 | the node takes another relay as its anchor |
+| 904 | the 480 s over: handed to the anchor, taken, delivered |
+
+The message waited 473 s with an anchor that answered.
+
+## 1. The list
+
+| | is | will be |
+|---|---|---|
+| the wait of a sleepy node's own message after an unanswered hand-over | runs out whatever the node's anchor becomes | ends when the node's anchor becomes another relay or none: the message then goes as the section's first paragraph says, to the new anchor or, with none, as a relay sends |
+| the doubling | counts the unanswered hand-overs to the anchor in a row, kept with the relay's entry among the neighbours | the same: an anchor not tried before waits 60 s after its first; one the node comes back to, its entry still held, goes on from its count |
+| the new anchor's ban | holds the message | the same |
+
+## 2 and 3. The specification, reviewed
+
+One row of "A sleepy node's own message" changed. Two reviews, apart,
+one to break the rule and one to edit it:
+
+- "Sent at once" promised more than the rule gives: the new anchor's
+  ban, the send queue and the beat that goes first still apply. The row
+  now says only that the wait ends.
+- The row no longer said that the tries go on until one is taken.
+  Restored.
+- The count is the relay's, not the message's: "to that anchor".
+- A node whose anchors both fall silent in turn sends more than before.
+  An anchor changes at a check, which comes after two rotations without
+  the anchor's heartbeat and a listen of a rotation, so at most about
+  once in 325 s; each change now gives a hand-over at once and those
+  60 s and 180 s after it, about 33 an hour against 6 at the full
+  wait. It needs two relays that are heard and do not answer, and each
+  hand-over is 3 frames of 36 ms: 3.6 s of airtime an hour at the
+  worst. Accepted.
+- A hand-over of the node's own message to a next hop that is not its
+  anchor takes the same wait in the code, which the row gives only to
+  the anchor. Not this change's; looked at while the code is open.
+
+## 4. The code's shape
+
+The wait is the message's `not_before` in the send queue
+(`relay/forward.rs`, `handover_failed`, `Failure::OwnAtAnchor`). The
+anchor changes in one place, `relay/anchor.rs` `set_anchor`, which
+also runs when the same anchor moved. There, when the anchor's ID is
+another or none, the node's own message waiting after an unanswered
+hand-over has its wait ended, and the queue is looked at again; the
+routing then applies the new anchor's ban as for any send. The wait
+after a refusal or for a ban is another wait and is kept, so the
+message's wait has to be told apart by its cause where the two can
+meet.
