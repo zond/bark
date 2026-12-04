@@ -865,6 +865,38 @@ impl Spread {
         fits(image) && image.version > runs.max(own).max(gathers)
     }
 
+    /// `UpdateStore::Dropped`: the store no longer holds `image`. A gather
+    /// of it ends, a whole image of it is no longer held, and a gather
+    /// asked of it is no longer awaited; what the core knew of its table
+    /// goes, as the driver dropped it. The version is not given up: the
+    /// image may count again. Of another image it changes nothing.
+    pub(super) fn dropped(&mut self, v: &View<'_>, image: Image, now: Instant) {
+        let mut any = false;
+        if self.gather.is_some_and(|g| g.image == image) {
+            self.gather = None;
+            self.helper = None;
+            any = true;
+        }
+        if self.own == Some(image) {
+            self.own = None;
+            any = true;
+        }
+        if self.asked == Some(image) {
+            self.asked = None;
+            any = true;
+        }
+        if !any {
+            return;
+        }
+        if let Some(s) = self.seek.as_mut().filter(|s| s.image == image) {
+            s.proven = false;
+            s.seen = [0; PIECES.div_ceil(8)];
+        }
+        self.section_at = now;
+        self.look(now);
+        self.seek_counts(v, now);
+    }
+
     /// Whether `n`'s section may offer this node an image: a relay's, and
     /// to a sleepy node only its anchor's, as they alone stream to it.
     fn offerer(v: &View<'_>, n: &Neighbour) -> bool {
@@ -1640,6 +1672,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.spread.policy(image, takes, now);
     }
 
+    pub(super) fn dropped(&mut self, image: Image, now: Instant) {
+        let v = view!(self);
+        self.spread.dropped(&v, image, now);
+    }
+
     pub(super) fn rejected(&mut self, version: u32, now: Instant) {
         let v = view!(self);
         self.spread.rejected(&v, version, now);
@@ -2015,6 +2052,49 @@ mod tests {
         let mut out = std::vec::Vec::new();
         r.seek_step(t, &mut |a| out.push(a));
         out
+    }
+
+    /// A gather the store drops, as a phone's image takes its slot, ends;
+    /// its version is not given up, so the image counts and is sought
+    /// again. A `Dropped` of another image changes nothing (spec "Updates
+    /// over the mesh").
+    #[test]
+    fn a_dropped_gather_ends_and_its_image_is_sought_again() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let fed = fed_within(&r.config);
+        let holder = neighbour(&r, 7, 5, 5_000);
+        hear(&mut r, holder, holding(image(5, 0)), t0);
+        r.gather(image(5, 0), below(1), t0);
+        assert_eq!(r.gathering(), Some((image(5, 0), 1)));
+        r.dropped(image(6, 0), t0);
+        r.dropped(image(5, 1), t0);
+        assert_eq!(r.gathering(), Some((image(5, 0), 1)), "stale");
+        r.dropped(image(5, 0), t0);
+        assert_eq!(r.gathering(), None);
+        assert_eq!(r.image(), Some(image(2, 0)), "what it runs is held");
+        let t1 = t0 + Duration::from_secs(1);
+        hear(&mut r, holder, holding(image(5, 0)), t1);
+        assert_eq!(step(&mut r, t1), Some(image(5, 0)), "sought again");
+        // A gather does not hold seeks off once dropped.
+        assert!(t1 < t0 + fed);
+    }
+
+    /// A whole image the store dropped, as staged from the mesh and then
+    /// given up its slot, is no longer told nor served.
+    #[test]
+    fn a_dropped_whole_image_is_no_longer_held() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        r.holds_image(image(5, 0), t0);
+        assert_eq!(r.image(), Some(image(5, 0)));
+        let section = r.heartbeat_section(t0, Channel::new(3).unwrap());
+        assert_eq!(section.and_then(|s| s.image), Some(image(5, 0)));
+        r.dropped(image(5, 0), t0);
+        assert_eq!(r.image(), None);
+        let section = r.heartbeat_section(t0, Channel::new(3).unwrap());
+        assert_eq!(section.and_then(|s| s.image), None, "nothing to offer");
+        assert_eq!(r.spread.streams(), None, "nothing to serve");
     }
 
     /// A table that proves has the core ask the store to gather its image,

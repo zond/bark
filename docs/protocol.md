@@ -1800,7 +1800,7 @@ naming none.
    | for which image | the newest that counts; after a seek that ended without a proof, the next that counts below that one, images of one version in the order of their key, blocks and last block. After the oldest the node seeks none for one lease of its own, so that its neighbours hear what it gathers or holds, and then the newest again |
    | a seek ends | when its block 0 passes and its store begins the image, or fails the proof, or once the node holds or gathers that version or a newer one, or its policy takes it no more; else one lease of the node's own (rule 3) after it began, once a block 0 being checked is checked |
    | when block 0 passes | the node gathers the image from block 1 as soon as its store can take it, in place of any gather it had; until then the seek goes on to its lease |
-   | a gather ends | when its image is installed, or fails its check as it is staged, after which the node's policy takes that version no more |
+   | a gather ends | when its image is installed, or fails its check as it is staged, after which the node's policy takes that version no more, or when an image from a phone or over USB takes its place in the store, after which the version may be sought again |
    | at a reboot | a seek is forgotten; a gather is proven again from the block 0 its store kept |
 
    A seek is a gather of block 0 alone to the rules below. A holder

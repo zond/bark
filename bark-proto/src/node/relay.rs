@@ -1099,6 +1099,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             UpdateStore::Gather { image, held } => self.gather(image, held, now),
             UpdateStore::Block { image, index, ok } => self.spread.block_done(image, index, ok),
             UpdateStore::Rejected(version) => self.rejected(version, now),
+            UpdateStore::Dropped(image) => self.dropped(image, now),
             UpdateStore::Drain(on) => self.drain(on, now),
         }
     }

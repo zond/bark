@@ -143,7 +143,7 @@ the store, `Action::Store` and
 `NodeFacts::stored`, and the GPS: the request `Action::Locate` and the queries
 `gps_tracks` and `fix_in_reach`. The update's store: `UpdateStore::Holds`,
 `UpdateStore::Proof`, `UpdateStore::Gather`, `UpdateStore::Block`,
-`UpdateStore::Rejected` and `UpdateStore::Drain`, the actions
+`UpdateStore::Rejected`, `UpdateStore::Dropped` and `UpdateStore::Drain`, the actions
 `Action::Seek`, `Action::Gather`, `Action::StorePiece` and `Action::Serve`, the queries
 `offered`, `drained`, `held` and `remembered` and the calls `policy` and `remember`.
 
@@ -387,6 +387,12 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   that the flash or the node's state cut short is no verdict, and the driver keeps the
   gather whole and stages it again: the core gathers it no more and no image of that version
   counts any more.
+- `UpdateStore::Dropped(image)`: the store no longer holds `image`, the one gathered, or
+  the one staged from the mesh and held: an image from a phone or over USB took its
+  place in the staged slot, which the two share. The core ends that gather, or holds that
+  image no more, and awaits no `Gather` of it, and the version is not given up: the image
+  may count and be sought again, from none. Of another image it changes nothing. A driver
+  that still holds the image it runs says so again with `Holds`.
 - Every answer names its image, and one the core no longer waits for is stale and changes
   nothing: a `Proof` that comes while the core has not handed all of the table's pieces
   of that image, after another image was sought, or a second one; a `Block` of another
