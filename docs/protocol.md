@@ -1794,8 +1794,8 @@ naming none.
    |---|---|
    | a seek begins | while an offer counts and the node has no gather **fed**, one proven or that took a piece, within **3 990.9 s**: the hour between a holder's rotations of sections, and the longest lease, 390.9 s (rule 3; `bark-proto`, `update.rs`, `fed_within`) |
    | for which image | the newest that counts; after a seek that ended without a proof, the next that counts below that one, images of one version in the order of their key, blocks and last block. After the oldest the node seeks none for one lease of its own, so that its neighbours hear what it gathers or holds, and then the newest again |
-   | a seek ends | when its block 0 passes, or once its image no longer counts; else one lease of the node's own (rule 3) after it began, once a block 0 being checked is checked |
-   | when block 0 passes | the node gathers the image from block 1, in place of any gather it had |
+   | a seek ends | when its block 0 passes and its store begins the image, or once the node holds or gathers that version or a newer one, or its policy takes it no more; else one lease of the node's own (rule 3) after it began, once a block 0 being checked is checked |
+   | when block 0 passes | the node gathers the image from block 1 as soon as its store can take it, in place of any gather it had; until then the seek goes on to its lease |
    | a gather ends | when its image is installed, or fails as it is staged, after which the node's policy takes that version no more |
    | at a reboot | a seek is forgotten; a gather is proven again from the block 0 its store kept |
 
