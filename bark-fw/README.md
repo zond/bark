@@ -806,7 +806,9 @@ confirmed itself.
   policy takes it if the version is above its own, the key the heartbeat
   names is one it holds, and the version is not among those it gave up
   (`bark_image::policy::takes`): `update: offered version=N blocks=B
-  key=K: taken`. The core may then seek the image's table, block 0,
+  key=K: taken`. It is asked in the radio's task, after the step that
+  heard the offer: the page of versions given up is read in 256-byte
+  parts of the memory-mapped flash, some 80 µs for a full page. The core may then seek the image's table, block 0,
   `update: seeking version=N blocks=B key=K`, and the node keeps the
   table's pieces in RAM, three at most, until another image is sought.
   Once they are in it decodes them, 16 bytes of each piece between two
@@ -821,10 +823,11 @@ confirmed itself.
 - *What it gathers.* When the core asks to gather an image whose table
   proved, the store on the external flash (`bark_image::pieces`) begins
   it with that table, in place of any image it gathered, `update:
-  gathering version=N blocks=B (Started)`, and once its regions are
-  cleared tells the core the blocks it holds, `update: the store takes
-  pieces of version N, K of B blocks held`. From then the pieces of
-  blocks 1 on go into the store, a step at a time of at most 16 bytes
+  gathering version=N blocks=B (Started)`, and tells the core at once
+  the blocks it holds, block 0 among them; asked again for the image it
+  gathers, it tells them again. Pieces that come while the store clears
+  its regions are refused, as lost on the air; then the pieces of blocks
+  1 on go into the store, a step at a time of at most 16 bytes
   over the bus, the executor free between and the chip's erases and
   programs waited out with a timer (Work beside the radio, below); block
   1's header is checked against the table's. The store begins no image
@@ -834,9 +837,9 @@ confirmed itself.
   its next seek. A reset keeps what was gathered, the table among it,
   and the node goes on with it if it is still newer than the running
   image, not given up and its table proves it again, `update: going on
-  gathering version=N blocks=B, its table proven again`; else it is
-  forgotten, `update: version N gathered before is not wanted (...);
-  forgotten`. A seek is not kept.
+  gathering version=N blocks=B, its table proven again`, and tells the
+  core before it takes any ask; else it is forgotten, `update: version N
+  gathered before is not wanted (...); forgotten`. A seek is not kept.
 - *What it serves.* A piece of the running image is coded from the
   slot's bytes, memory-mapped in the internal flash; one of a block it
   gathered and decoded, from the external flash, 16 bytes at a time. A
@@ -869,11 +872,14 @@ confirmed itself.
   that let the staging start, since the staging erases the record. Until
   the power allows a swap the whole image waits as a gather does, `update:
   version N whole; waiting for the power a swap needs`, and the power is
-  read again each minute. An image that fails, or one that does not fit
-  the slot, is given up: its version goes in the page of versions given
-  up, `update: version N given up: never gathered again`, which the
-  policy takes no more, and
-  the core is told (`UpdateStore::Rejected`). The node then drains (spec
+  read again each minute. An image staged stays in the store until the
+  reboot, and the core is told the node holds it (`Holds`), so that it
+  serves it meanwhile; the boot into it forgets it as no longer newer.
+  An image that fails, or one that does not fit the slot, is given up:
+  its version goes in the page of versions given up, `update: version N
+  given up: never gathered again (Image)`, the reason after it, which
+  the policy takes no more, and the core is told
+  (`UpdateStore::Rejected`). The node then drains (spec
   "Send queue", "Updates over the mesh"; roadmap D170): while its power
   allows a swap and no phone update is under way, it asks the core to
   take no message, `update: draining for the reboot: the node takes no
@@ -955,8 +961,7 @@ B: update: seeking version=8 blocks=31 key=255
 A: update: serving block=0 piece=113 (1 of this block) built=now
 B: update: table of version 8 proven
 B: update: gathering version=8 blocks=31 (Started)
-B: update: the store takes pieces of version 8, 1 of 31 blocks held
-B: update: block 1 decoded and written, 2 of 31
+B: update: block 1 of version 8 decoded and written, 2 of 31
 B: update: block 7 failed its check; gathered again
 B: update: version=8 length=471064 whole and checked: the loader swaps it in at the next boot
 B: update: draining for the reboot: the node takes no message
@@ -2031,7 +2036,7 @@ step of the update's store (`slot`, `erase`, `find`, `weigh`, `sum`,
 `write`, `scan`, `open`, `clear`, `wait` for the chip, …), `fill` for a
 piece served, `verify`, `hash` and `finish` for the running image at
 boot, `verify` for a proof too, `table` for a part of the decode of a
-table sought, `offer`, `give up`, `stage`,
+table sought, `give up`, `stage`,
 `commit`, `read`, `program`, `log` for a log line, or `-`; a poll's
 place is the one it spent longest at.
 

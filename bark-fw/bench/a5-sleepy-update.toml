@@ -43,6 +43,13 @@ board = "S"
 line = '^update: gathering version=${R.version} blocks=\d+ \(Started\)$'
 why = "and the store begun with it"
 
+# The core hands the store pieces only of the image it gathers, so a
+# block of the image decoded says the two gather one image.
+[[pass]]
+board = "S"
+line = '^update: block \d+ of version ${R.version} decoded and written'
+why = "the core and the store gather the same image"
+
 [[pass]]
 board = "S"
 line = '^update: version ${R.version} confirmed'
