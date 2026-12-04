@@ -928,10 +928,15 @@ confirmed itself.
   and is swapped back and given up if it hears none within 585.9 s
   (The firmware, above). An offer of an image given up is logged
   `not taken, given up`.
-- *With the phone's update.* A phone's begin gives up an image the node
-  gathers, and is refused, Busy, while a gathered image is being staged
-  or is staged; the store begins no image over the mesh while the
-  phone's is staged or committed.
+- *With the phone's update.* The phone's image is staged into the slot
+  the store writes its decoded blocks to, so a phone's begin whose header
+  passes its checks gives up an image the node gathers and tells the
+  core, `update: version N gathered no more: the staged slot is taken`
+  (`UpdateStore::Dropped`); the version is not given up, and the node may
+  seek it again. A begin refused on its header costs the gather nothing.
+  A begin is refused, Busy, while a gathered image is being staged or is
+  staged; the store begins no image over the mesh while the phone's is
+  staged or committed.
 
 The 10 s line ends in `update=`: `idle`, `holds:8 serving:B:N` (the last
 block served and its pieces so far), `gathering:8 blocks:K/B`,
@@ -2000,7 +2005,7 @@ command is echoed as `bench> <line>`, and what it does is logged in
 | `status` | `reset`, the causes of the reset that started this boot, as the boot read them (Hangs and faults, above); the `power` told; `tx_dbm`; `tcxo_floor_us`; `loud`, the channel and level, or `None`; `stack_used` of the stack's size |
 | `spin` | keep the processor in a loop, so that no task runs, as a task that never yields does, once `bench: spinning, every task stopped, until the watchdog resets the node` has reached the host; the watchdog resets the node within 600 s (Hangs and faults, above) |
 | `fault` | log `bench: faulting`, then read past the end of RAM, a bus fault, and should that read pass, run an undefined instruction; the fault handler records the fault and resets the node at once |
-| `forget` | drop what the node keeps of images other than its own, the image it gathers over the mesh and the versions it gave up (Updates), so that a bench run can use the versions an earlier run used; logged `bench: forgot the image gathered and the versions given up`, then a reboot, as the core keeps the image it was told to gather until it starts again. It waits for the update over the mesh to open its store after a boot. Refused, `bench: forget refused: <why>`, while an image gathered over the mesh is being staged or is staged, a swap is asked for, or the phone's update holds the staged slot |
+| `forget` | drop what the node keeps of images other than its own, the image it gathers over the mesh and the versions it gave up (Updates), so that a bench run can use the versions an earlier run used; logged `bench: forgot the image gathered and the versions given up`, then a reboot, after which neither the core nor the store names the image. It waits for the update over the mesh to open its store after a boot. Refused, `bench: forget refused: <why>`, while an image gathered over the mesh is being staged or is staged, a swap is asked for, or the phone's update holds the staged slot |
 
 The rest the bench's checks read is in the node's own lines: the radio's
 errors in the 10 s line, and a message dropped and a heartbeat skipped
