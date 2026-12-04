@@ -162,6 +162,25 @@ impl Unstaged {
     }
 }
 
+/// Doublings of [`STAGING_AGAIN_S`] after which the wait grows no more:
+/// `2^15` minutes is 22.8 days.
+const DOUBLINGS: u8 = 15;
+
+/// The first wait before a staging cut short is tried again: a minute.
+pub const STAGING_AGAIN_S: u32 = 60;
+
+/// How long a whole image waits before its staging is tried again, after
+/// `failed` stagings of it that the flash or the node's state cut short:
+/// a minute, then twice as long after each. Each try erases the record
+/// page of the internal flash, rated for 10 000 erases (nRF52840 Product
+/// Specification, NVMC, endurance), and hashes the image for some 6 s, so
+/// a fault that stays costs ever less; a reboot starts again from a
+/// minute.
+pub fn staging_again_s(failed: u8) -> u32 {
+    let doublings = failed.saturating_sub(1).min(DOUBLINGS);
+    STAGING_AGAIN_S << doublings
+}
+
 /// The table the core seeks (`Action::Seek`), as the driver keeps it
 /// beside its pieces: the image sought, whether its table proved it, and
 /// whether its seek is yet to be logged. Its pieces are kept while the
@@ -341,6 +360,15 @@ mod tests {
         assert!(Unstaged::Image.gives_up());
         assert!(!Unstaged::Flash.gives_up());
         assert!(!Unstaged::Node.gives_up());
+    }
+
+    #[test]
+    fn a_staging_cut_short_waits_twice_as_long_each_time() {
+        assert_eq!(staging_again_s(1), 60);
+        assert_eq!(staging_again_s(2), 120);
+        assert_eq!(staging_again_s(3), 240);
+        assert_eq!(staging_again_s(16), 60 << 15);
+        assert_eq!(staging_again_s(u8::MAX), 60 << 15, "no overflow");
     }
 
     #[test]

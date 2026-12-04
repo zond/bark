@@ -22,7 +22,7 @@
 //! blocks of the gathered image on the external one.
 
 use core::cell::{Cell, RefCell};
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use bark_fw_logic::ahead::{self, Ahead, Named};
 use bark_fw_logic::ask::Mark;
@@ -131,6 +131,18 @@ static AHEAD: Mutex<ThreadModeRawMutex, RefCell<Ahead>> = Mutex::new(RefCell::ne
 /// The pieces the core took, for the 10 s line.
 static TAKEN: AtomicU32 = AtomicU32::new(0);
 
+/// The store can work this boot: cleared when the node has no external
+/// flash, or the store's head could not be read, so that the policy takes
+/// no image no store can gather, and no seek waits for a proof nobody
+/// makes. Until the task has looked, as while a new image is on trial, it
+/// is taken to work: a proof then comes late, within the bound the
+/// interface states.
+static USABLE: AtomicBool = AtomicBool::new(true);
+
+fn unusable() {
+    USABLE.store(false, Ordering::Relaxed);
+}
+
 /// The store forgets the image it gathers (`Store::forget`).
 fn forget_gathered() {
     STORE.lock(|s| s.borrow_mut().forget());
@@ -228,6 +240,13 @@ pub fn request() -> Option<UpdateStore> {
 /// image, of the version, the key and the page of versions given up,
 /// read whole in some 80 µs at most (`bark_image::given_up`).
 pub fn takes(flash: &super::Flash, image: &Image) -> bool {
+    if !USABLE.load(Ordering::Relaxed) {
+        log::info!(
+            "update: offered version={}: not taken, no store this boot",
+            image.version
+        );
+        return false;
+    }
     let gave_up = given_up(flash, image.version);
     let o = policy::Offer {
         version: image.version,
@@ -393,6 +412,7 @@ pub async fn run(flash: &'static super::Flash, internal: &'static SharedFlash) -
     super::kept_for_mesh().await;
     if crate::ext_flash::with(|_| ()).is_none() {
         log::error!("update: no external flash; nothing gathered or served");
+        unusable();
         core::future::pending::<()>().await;
     }
     work(flash, internal).await
@@ -775,6 +795,8 @@ struct Gathering {
     image: Image,
     /// Blocks of it that failed their check.
     failed: u8,
+    /// Its stagings the flash or the node's state cut short.
+    unstaged: u8,
     /// Whole, when the power is next read for its swap.
     power_at: Option<Instant>,
 }
@@ -784,6 +806,7 @@ impl Gathering {
         Gathering {
             image,
             failed: 0,
+            unstaged: 0,
             power_at: None,
         }
     }
@@ -828,7 +851,10 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
             Some(Ok(Poll::Busy)) => Timer::after_micros(POLL_US.into()).await,
             Some(Ok(_)) => embassy_futures::yield_now().await,
             _ => {
-                log::error!("update: the store's head could not be read");
+                log::error!(
+                    "update: the store's head could not be read; nothing gathered this boot"
+                );
+                unusable();
                 break;
             }
         }
@@ -915,8 +941,9 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                         SOUGHT.lock(|s| st.borrow_mut().begin(&s.borrow().table))
                     });
                     match begun {
-                        // Not reached: the store opens before the loop.
-                        Begin::Opening => asked = Some(i),
+                        // Not reached: the store opens before the loop, and
+                        // one that could not is not used, nor offered to.
+                        Begin::Opening => {}
                         Begin::Unfit => {
                             log::warn!("update: version {} does not fit the slot", i.version);
                             give_up(flash, internal, i.version, Unstaged::Image).await;
@@ -976,16 +1003,19 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                             // No verdict on the image: it stays whole in
                             // the store, and is staged again.
                             set_phase(gathering(&i));
+                            let wait = gather.as_mut().map_or(0, |g| {
+                                g.unstaged = g.unstaged.saturating_add(1);
+                                let s = logic::staging_again_s(g.unstaged);
+                                g.power_at = Some(Instant::now() + Duration::from_secs(s.into()));
+                                s
+                            });
                             embassy_futures::yield_now().await;
                             log::warn!(
                                 "update: version {} not staged ({:?}); staged again in {} s",
                                 i.version,
                                 why,
-                                POWER_AGAIN.as_secs()
+                                wait
                             );
-                            if let Some(g) = gather.as_mut() {
-                                g.power_at = Some(Instant::now() + POWER_AGAIN);
-                            }
                         }
                     }
                 } else {
@@ -1034,7 +1064,10 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                 FORGET.answer(mark, Some(held));
             }
         }
-        let polled = match step() {
+        // A store that could not open is not stepped: it would fail again
+        // each pass.
+        let stepped = USABLE.load(Ordering::Relaxed).then(step).flatten();
+        let polled = match stepped {
             Some(Ok(p)) => p,
             Some(Err(e)) => {
                 log::error!("update: the store's flash failed: {:?}", e);
