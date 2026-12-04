@@ -35,6 +35,16 @@ silent = true
 
 [[pass]]
 board = "S"
+line = '^update: table of version ${R.version} proven$'
+why = "its table sought and proven"
+
+[[pass]]
+board = "S"
+line = '^update: gathering version=${R.version} blocks=\d+ \(Started\)$'
+why = "and the store begun with it"
+
+[[pass]]
+board = "S"
 line = '^update: version ${R.version} confirmed'
 why = "installed and confirmed"
 

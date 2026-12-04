@@ -211,14 +211,17 @@ class Forged(unittest.TestCase):
             logs[label] = [line(start + t, 5.0 + t, f"uptime {int(5 + t)} s") for t in range(0, 1801, 10)]
             logs[label].append(line(start + 1, 6.0, f"bark-fw image version {v}"))
         logs["C"] += [
-            line(start + 2, 7.0, "update: holds version=3 blocks=39 name=Some([b0, d5, da, e6]) key=255"),
-            line(start + 360, 365.0, "update: serving block=1 piece=39 (1 of this block) built=now"),
+            line(start + 2, 7.0, "bench: the running image's header proves nothing here; "
+                 "served as a forger serves it, key=255"),
+            line(start + 2, 7.0, "update: holds version=3 blocks=39 key=255 hash=[b0, d5, da, e6]"),
+            line(start + 240, 245.0, "update: serving block=0 piece=39 (1 of this block) built=now"),
         ]
         for label in "AB":
             logs[label].append(line(start + 25, 30.0, "update: offered version=3 blocks=39 key=255: taken"))
-            proof = ("update: version 3 proven by its blocks 0 and 1" if a_proves and label == "A"
-                     else "update: version 3 not proven by its blocks 0 and 1 (Signature(Bad)); forgotten")
-            logs[label].append(line(start + 610, 615.0, proof))
+            logs[label].append(line(start + 25, 30.0, "update: seeking version=3 blocks=39 key=255"))
+            proof = ("update: table of version 3 proven" if a_proves and label == "A"
+                     else "update: table of version 3 not proven (Signature(Bad)); its pieces taken again")
+            logs[label].append(line(start + 260, 265.0, proof))
         for label, text in logs.items():
             text.sort(key=lambda x: float(x.split()[0]))
             write(d / f"{self.IDS[label]}.log", "".join(text))
@@ -240,7 +243,7 @@ class Forged(unittest.TestCase):
             ok, report = scenario.judge_dir(self.run_dir(Path(d), True), None, {}, None)
         self.assertFalse(ok)
         failed = [r for r in report if r.startswith("FAIL")]
-        self.assertEqual([r.split(" (")[0] for r in failed], ["FAIL 4", "FAIL 5"], report)
+        self.assertEqual([r.split(" (")[0] for r in failed], ["FAIL 6", "FAIL 7"], report)
 
 
 class FromALine(unittest.TestCase):

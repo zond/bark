@@ -70,6 +70,13 @@ boards = ["A", "B"]
 kept = { before = '^mailbox: id=[0-9a-f]{8} kept as (?P<v>\d+)', after = '^mailbox: home=\w+ oldest=\d+ newest=(?P<v>\d+)', compare = "not_less" }
 why = "the mail kept"
 
+# A reboot goes on with the gather the store kept, its table proven
+# again from the store's head.
+[[pass]]
+boards = ["A", "B"]
+line = '^update: going on gathering version=${C.version} blocks=\d+, its table proven again$'
+why = "the gather resumed"
+
 [[pass]]
 boards = ["A", "B"]
 line = '^update: version ${C.version} confirmed'

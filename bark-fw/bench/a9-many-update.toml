@@ -52,6 +52,18 @@ name = "second"
 
 [[pass]]
 boards = ["A", "B", "C", "D"]
+line = '^update: table of version ${E.version} proven$'
+within_s = 36000.0
+why = "the first image's table proven"
+
+[[pass]]
+boards = ["A", "B", "C", "D", "E"]
+line = '^update: table of version ${F.version} proven$'
+after = "second"
+why = "the second image's table proven"
+
+[[pass]]
+boards = ["A", "B", "C", "D"]
 line = '^update: version ${E.version} confirmed'
 within_s = 36000.0
 why = "the first image installed and confirmed before the second came"

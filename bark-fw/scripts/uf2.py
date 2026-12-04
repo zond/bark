@@ -263,8 +263,8 @@ ENTRY = 8
 def table_hash(firmware: bytes) -> bytes:
     """The header's table hash of an image of `firmware`: the SHA-256 of
     the table's entries of blocks 1 on, each the first 8 bytes of the
-    SHA-256 of its bytes. Block 1's leaves out the header, which its name
-    and signatures check, so the table does not depend on the header."""
+    SHA-256 of its bytes. Block 1's leaves out the header, whose signed
+    bytes the signature checks and which holds the table hash itself."""
     import hashlib
 
     packed = bytes(HEADER_LEN) + firmware

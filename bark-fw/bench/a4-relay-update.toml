@@ -29,6 +29,21 @@ silent = true
 
 [[pass]]
 boards = ["A", "B"]
+line = '^update: seeking version=${C.version} '
+why = "its table sought"
+
+[[pass]]
+boards = ["A", "B"]
+line = '^update: table of version ${C.version} proven$'
+why = "its table proven"
+
+[[pass]]
+boards = ["A", "B"]
+line = '^update: gathering version=${C.version} blocks=\d+ \(Started\)$'
+why = "and the store begun with it"
+
+[[pass]]
+boards = ["A", "B"]
 line = '^update: version ${C.version} confirmed'
 why = "installed and confirmed"
 
