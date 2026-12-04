@@ -286,7 +286,7 @@ impl Host for LinkApp<'_> {
                 }
                 Either6::Third(()) => crate::gps::waiting().then_some(Ready::Driver),
                 Either6::Fourth(()) => {
-                    publish_ring(crate::ble::LINK.lock(|l| l.borrow().status));
+                    publish_ring(crate::ble::status());
                     // A reply held until the records were kept goes now.
                     let reply = offer
                         && crate::store::phones_kept()
@@ -461,10 +461,9 @@ impl LinkApp<'_> {
             _ => None,
         });
         let Some(ring) = own else {
-            return crate::ble::LINK.lock(|l| match l.borrow().request {
-                None => None,
-                Some((_, Link::Neighbours(_))) => Some(Ready::Own),
-                Some(_) => Some(Ready::Driver),
+            return crate::ble::waiting(|_, r| match r {
+                Link::Neighbours(_) => Ready::Own,
+                _ => Ready::Driver,
             });
         };
         if let Some(i) = confirmed {
@@ -472,7 +471,7 @@ impl LinkApp<'_> {
         }
         // What the phone reads after its answer shows its write.
         if ring {
-            publish_ring(crate::ble::LINK.lock(|l| l.borrow().status));
+            publish_ring(crate::ble::status());
         }
         crate::ble::answer(false);
         self.placed().map(|_| Ready::Driver)
