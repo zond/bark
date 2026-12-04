@@ -316,3 +316,37 @@ which took 66 pieces; a proof now takes three, so nearly every node is
 gathering the first release when the second appears. The other way, a
 gatherer that also seeks, would let a forged image take half of every
 gatherer's sections.
+
+## B, step 5: the first part's review, and one signature in the table
+
+An agent set to break the first part's code found one fault in the
+format and four in the code.
+
+**The format.** The table carried the header's bytes 0–209, two
+signature slots among them, and the proof asked only that one slot
+verify. A copy of a real table with the other slot changed therefore
+passed. The node then held block 1's header against the changed one,
+failed block 1 for good, a reboot included, and passed the changed
+table on. No key was needed.
+
+| | was | is, agreed by the user 2026-12-04 |
+|---|---|---|
+| the table's first part | the header's bytes 0–209 | its bytes 0–79, then the one signature of the key the section names: 144 bytes |
+| the table | 210 + 8 × (blocks − 1) bytes, three pieces from 37 blocks | 144 + 8 × (blocks − 1) bytes, two pieces up to 44 blocks, three up to 48 |
+| the proof | a signature verifies under a held key | the signature verifies under the key named, which the node holds; the padding is zero |
+| block 1's header | the table's 210 bytes, then zeros | the 80 bytes, the key and its signature in the first slot, then zeros |
+| an image with two signatures | travelled whole | keeps the named one over the mesh; whole from a phone or over USB |
+
+A key is still changed as before: a release signed with the old key
+holds both, and the next is signed with the new one. A node that missed
+the first of the two takes the second from a phone or over USB.
+
+**The code**, mended with it:
+
+- a seek went on when its image no longer counted, and a gather could
+  begin for an image not above what the node holds;
+- a seek waited for its driver's answer without a bound;
+- the driver's answers did not name their image and could reach the
+  next seek;
+- a store begun before it was opened could wipe a gather it would have
+  taken up again.
