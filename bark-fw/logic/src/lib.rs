@@ -9,6 +9,7 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod ahead;
+pub mod ask;
 pub mod bench;
 pub mod given_back;
 pub mod line;

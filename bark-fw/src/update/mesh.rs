@@ -20,6 +20,7 @@ use core::cell::{Cell, RefCell};
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use bark_fw_logic::ahead::{self, Ahead, Named};
+use bark_fw_logic::ask::Mark;
 use bark_image::code::{Encoder, PIECE};
 use bark_image::ext_flash::POLL_US;
 use bark_image::layout::{ACTIVE, RECORD, STATE};
@@ -40,6 +41,7 @@ use embedded_storage::nor_flash::ReadNorFlash;
 use super::{Power, BARK_IMAGE_VERSION};
 use crate::ext_flash::{Dfu, CHUNK};
 use crate::store::SharedFlash;
+use crate::turn::Ask;
 use bark_parts::update::BARK_SIGNING_KEYS;
 
 const _: () = assert!(PIECE == PIECE_BYTES);
@@ -74,38 +76,34 @@ struct ToTask {
     /// A piece went into the store's queue, or the store let go of its
     /// image.
     piece_in: Signal<CriticalSectionRawMutex, ()>,
-    /// A piece the core serves, to fill.
-    serve: Signal<CriticalSectionRawMutex, Named>,
 }
 
 static TO_TASK: ToTask = ToTask {
     offered: Signal::new(),
     unproven: Signal::new(),
     piece_in: Signal::new(),
-    serve: Signal::new(),
 };
 
-/// The task's answer to [`ToTask::serve`]: the piece named and whether its
-/// bytes were written into `out`, so that a fill that came too late is
-/// never taken for the next piece's.
-struct Filled {
-    served: Signal<CriticalSectionRawMutex, (Named, bool)>,
-    out: Mutex<ThreadModeRawMutex, RefCell<[u8; PIECE]>>,
-}
+/// A piece the core serves, which the radio's task asks this one to fill:
+/// whether its bytes are in [`FILLED`].
+static SERVE: Ask<Named, bool> = Ask::new();
 
-static FILLED: Filled = Filled {
-    served: Signal::new(),
-    out: Mutex::new(RefCell::new([0; PIECE])),
-};
+/// The piece filled last, written by this task before it answers and read
+/// by the radio's as it takes the answer.
+static FILLED: Mutex<ThreadModeRawMutex, RefCell<[u8; PIECE]>> =
+    Mutex::new(RefCell::new([0; PIECE]));
+
+/// The phone's update asks the task to forget the image it gathers, from
+/// the link whose turn the update is (`ble::Update`): whether it held
+/// one, once the store has let go of the slot, or none if the slot is the
+/// mesh's, an image being staged in it or staged. The bench's `forget`
+/// asks it too, in runs that begin no phone's update meanwhile.
+static FORGET: Ask<(), Option<bool>> = Ask::new();
 
 /// The piece the core most likely serves next, built while the one before
-/// it is on the air (`bark_fw_logic::ahead`).
+/// it is on the air (`bark_fw_logic::ahead`); dropped as the store begins
+/// or forgets an image, since it may be built from the store's bytes.
 static AHEAD: Mutex<ThreadModeRawMutex, RefCell<Ahead>> = Mutex::new(RefCell::new(Ahead::EMPTY));
-
-/// Counts each change of the image the store gathers, its begin and its
-/// forget, so that a piece built ahead from the store before is never
-/// served.
-static GENERATION: AtomicU32 = AtomicU32::new(0);
 
 /// The pieces the core took, for the 10 s line.
 static TAKEN: AtomicU32 = AtomicU32::new(0);
@@ -113,7 +111,7 @@ static TAKEN: AtomicU32 = AtomicU32::new(0);
 /// The store forgets the image it gathers (`Store::forget`).
 fn forget_gathered() {
     STORE.lock(|s| s.borrow_mut().forget());
-    GENERATION.fetch_add(1, Ordering::Relaxed);
+    AHEAD.lock(|a| a.borrow_mut().forget());
 }
 
 /// Where the update stands, for the log and the quiet moment.
@@ -230,17 +228,7 @@ pub async fn serve(frame: &mut Frame) -> bool {
         return false;
     };
     let named = (version, block, index);
-    FILLED.served.reset();
-    TO_TASK.serve.signal(named);
-    let filled = async {
-        loop {
-            let (n, ok) = FILLED.served.wait().await;
-            if n == named {
-                return ok;
-            }
-        }
-    };
-    let Ok(true) = with_timeout(FILL_WITHIN, filled).await else {
+    let Ok(true) = with_timeout(FILL_WITHIN, SERVE.ask(named)).await else {
         log::warn!(
             "update: piece block={} index={} not filled; not sent",
             block,
@@ -249,9 +237,7 @@ pub async fn serve(frame: &mut Frame) -> bool {
         return false;
     };
     let end = usize::from(frame.len);
-    FILLED
-        .out
-        .lock(|o| frame.bytes[PIECE_HEADER_LEN..end].copy_from_slice(&o.borrow()[..]));
+    FILLED.lock(|p| frame.bytes[PIECE_HEADER_LEN..end].copy_from_slice(&p.borrow()[..]));
     true
 }
 
@@ -297,28 +283,28 @@ pub fn ask_drain(want: bool) -> bool {
 /// slot is the mesh's and the phone is refused. Resolves once the store
 /// has let go of the slot.
 pub async fn yield_to_phone() -> bool {
-    if matches!(phase(), Phase::Installing(_) | Phase::Staged(_)) {
-        return false;
+    match forget().await {
+        Some(held) => {
+            if held {
+                log::info!("update: the phone's update replaces the image gathered");
+            }
+            true
+        }
+        None => false,
     }
-    if let_go().await {
-        log::info!("update: the phone's update replaces the image gathered");
-    }
-    true
 }
 
-/// The store forgets the image gathered, if it holds one; whether it did.
-/// Resolves once the store has let go of the slot, its head erased, so
-/// that a reset finds no image.
-pub async fn let_go() -> bool {
-    let held = STORE.lock(|s| s.borrow().image().is_some());
-    if held {
-        forget_gathered();
-        TO_TASK.piece_in.signal(());
+/// Ask the task to forget the image it gathers: whether it held one, once
+/// the store has let go of the slot, its head erased, so that a reset
+/// finds no image; none if the slot is the mesh's, an image being staged
+/// in it or staged.
+pub async fn forget() -> Option<bool> {
+    // Refused here while an image is staged: the task takes no ask until
+    // it is done, which waits for the power a swap needs.
+    if matches!(phase(), Phase::Installing(_) | Phase::Staged(_)) {
+        return None;
     }
-    while STORE.lock(|s| s.borrow().busy()) {
-        Timer::after_micros(bark_image::ext_flash::PROGRAM_TYP_US.into()).await;
-    }
-    held
+    FORGET.ask(()).await
 }
 
 // The task.
@@ -339,15 +325,17 @@ pub async fn run(flash: &'static super::Flash, internal: &'static SharedFlash) -
 /// future as they, so that its state shares room with the staging's: a
 /// piece asked for while a whole image is checked and staged, about 6 s,
 /// is not filled in time.
-async fn answer(flash: &super::Flash, named: Named) {
-    let generation = GENERATION.load(Ordering::Relaxed);
+async fn answer(flash: &super::Flash, (mark, named): (Mark, Named)) {
     let ahead = AHEAD.lock(|a| {
-        FILLED
-            .out
-            .lock(|o| a.borrow_mut().take(named, generation, &mut o.borrow_mut()))
+        let mut a = a.borrow_mut();
+        let built = a.take(named);
+        if let Some(piece) = built {
+            FILLED.lock(|p| *p.borrow_mut() = *piece);
+        }
+        built.is_some()
     });
     let ok = ahead || fill(flash, named, false).await;
-    FILLED.served.signal((named, ok));
+    SERVE.answer(mark, ok);
     // The radio's task takes the piece before its line is formatted, and
     // the line is a stretch of its own.
     embassy_futures::yield_now().await;
@@ -369,16 +357,15 @@ async fn answer(flash: &super::Flash, named: Named) {
     fill(flash, ahead::next(named), true).await;
 }
 
-/// Piece `named` into `FILLED`, or into `AHEAD` if `ahead`, which a piece
-/// asked for meanwhile cuts short: coded from the block's data pieces,
+/// Piece `named` into [`FILLED`], or into [`AHEAD`] if `ahead`, which a
+/// piece asked for meanwhile cuts short: coded from the block's data pieces,
 /// read one at a time, those of the external flash [`CHUNK`] bytes at a
 /// time and those of the running image summed [`SUMMED_AT_ONCE`] bytes at
 /// a time; the executor runs between each and the next, and between the
 /// steps that weigh the code's points. Whether it was built.
 async fn fill(flash: &super::Flash, named: Named, ahead: bool) -> bool {
     let (version, block, index) = named;
-    let generation = GENERATION.load(Ordering::Relaxed);
-    let wanted = || !ahead || !TO_TASK.serve.signaled();
+    let wanted = || !ahead || !SERVE.waits();
     let running = RUNNING.lock(|r| {
         r.borrow()
             .as_ref()
@@ -450,10 +437,8 @@ async fn fill(flash: &super::Flash, named: Named, ahead: bool) -> bool {
     crate::at("fill");
     let out = encoder.finish();
     match ahead {
-        // Kept under the store's generation at the start: one that changed
-        // meanwhile may have read another image's bytes.
-        true => AHEAD.lock(|a| a.borrow_mut().keep(named, generation, &out)),
-        false => FILLED.out.lock(|o| *o.borrow_mut() = out),
+        true => AHEAD.lock(|a| a.borrow_mut().keep(named, &out)),
+        false => FILLED.lock(|p| *p.borrow_mut() = out),
     }
     true
 }
@@ -692,6 +677,9 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
     let mut refused: Option<u32> = None;
     // Blocks of the image gathered that failed their check.
     let mut failed: u8 = 0;
+    // An ask to forget the image gathered, taken and not yet answered,
+    // and whether an image was held.
+    let mut forgetting: Option<(Mark, bool)> = None;
     // Each part of a pass ends in an await, so that none runs on into the
     // next within one poll (`README.md`, "Work beside the radio").
     loop {
@@ -722,8 +710,29 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
             told = false;
             embassy_futures::yield_now().await;
         }
-        if let Some(named) = TO_TASK.serve.try_take() {
-            answer(flash, named).await;
+        if let Some(asked) = SERVE.take() {
+            answer(flash, asked).await;
+        }
+        if let Some((mark, ())) = FORGET.take() {
+            if staged().is_some() {
+                // The slot is the mesh's.
+                FORGET.answer(mark, None);
+            } else {
+                let held = STORE.lock(|s| s.borrow().image().is_some());
+                if held {
+                    forget_gathered();
+                    set_phase(idle());
+                    gather = None;
+                    told = false;
+                }
+                forgetting = Some((mark, held));
+            }
+        }
+        // Answered once the store has let go of the slot.
+        if !STORE.lock(|s| s.borrow().busy()) {
+            if let Some((mark, held)) = forgetting.take() {
+                FORGET.answer(mark, Some(held));
+            }
         }
         let polled = match step() {
             Some(Ok(p)) => p,
@@ -813,13 +822,19 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
             Poll::Idle => {
                 // Staged, it only serves until the reboot.
                 while staged().is_some() {
-                    answer(flash, TO_TASK.serve.wait().await).await;
+                    select(SERVE.asked(), FORGET.asked()).await;
+                    if let Some(asked) = SERVE.take() {
+                        answer(flash, asked).await;
+                    }
+                    if let Some((mark, ())) = FORGET.take() {
+                        FORGET.answer(mark, None);
+                    }
                 }
                 let wait = select4(
                     select(TO_TASK.offered.wait(), TO_TASK.unproven.wait()),
                     TO_TASK.piece_in.wait(),
                     until_ready(gather, told),
-                    TO_TASK.serve.wait(),
+                    select(SERVE.asked(), FORGET.asked()),
                 )
                 .await;
                 match wait {
@@ -841,7 +856,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                         }
                         embassy_futures::yield_now().await;
                     }
-                    Either4::Fourth(named) => answer(flash, named).await,
+                    // Taken at the loop's top.
                     _ => {}
                 }
             }
@@ -926,7 +941,7 @@ async fn offer(flash: &super::Flash, image: &Image, refused: Option<u32>) -> Opt
     embassy_futures::yield_now().await;
     crate::at("offer");
     let begun = STORE.lock(|s| s.borrow_mut().begin(*image));
-    GENERATION.fetch_add(1, Ordering::Relaxed);
+    AHEAD.lock(|a| a.borrow_mut().forget());
     match begun {
         Begin::Unfit => {
             log::warn!("update: version {} does not fit the slot", image.version);

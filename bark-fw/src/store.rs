@@ -28,10 +28,10 @@ use bark_image::layout::STORE;
 use bark_link::phones;
 use bark_node::store::Stored;
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use embassy_embedded_hal::flash::partition::{self, Partition};
 use embassy_futures::select::{select3, Either3};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
+use embedded_storage::nor_flash::{NorFlashError, NorFlashErrorKind};
 use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, ReadNorFlash};
 
 /// What the store's task is to write next: the core's state and the
@@ -142,34 +142,27 @@ async fn work(mut flash: Flash) {
 
 /// The tasks that may wait for the flash at once: the store's, the mesh
 /// update's and its trial's, the phone link whose turn the update is
-/// (`ble::UPDATING`), and the bench's `forget`.
+/// (`ble::Update`), and the bench's `forget`.
 const USERS: usize = 5;
 
 type Mpsl = nrf_mpsl::Flash<'static>;
 
 /// The MPSL's flash, shared by the store and the updates, a region each
 /// ([`SharedFlash::part`]).
-pub struct SharedFlash {
-    flash: embassy_sync::mutex::Mutex<CriticalSectionRawMutex, Mpsl>,
-    /// Only the task whose turn it is waits for `flash`.
-    turn: crate::turn::Queue<USERS>,
-}
+pub struct SharedFlash(crate::turn::Shared<CriticalSectionRawMutex, Mpsl, USERS>);
 
 /// The shared flash, once.
 pub fn shared(flash: Mpsl) -> &'static SharedFlash {
     static FLASH: static_cell::StaticCell<SharedFlash> = static_cell::StaticCell::new();
-    FLASH.init(SharedFlash {
-        flash: embassy_sync::mutex::Mutex::new(flash),
-        turn: crate::turn::Queue::new(),
-    })
+    FLASH.init(SharedFlash(crate::turn::Shared::new(flash)))
 }
 
 impl SharedFlash {
     /// The region `r` of the flash.
     pub fn part(&'static self, r: bark_image::layout::Region) -> Part {
         Part {
-            pages: Partition::new(&self.flash, r.start, r.len),
-            turn: &self.turn,
+            flash: self,
+            region: r,
         }
     }
 }
@@ -177,24 +170,53 @@ impl SharedFlash {
 /// A region of the shared flash. Each read, write and erase waits its
 /// turn at the flash.
 pub struct Part {
-    pages: Partition<'static, CriticalSectionRawMutex, Mpsl>,
-    turn: &'static crate::turn::Queue<USERS>,
+    flash: &'static SharedFlash,
+    region: bark_image::layout::Region,
+}
+
+/// A flash operation's failure: the MPSL's, or a place outside the part.
+#[derive(Debug)]
+pub enum Error {
+    Flash(nrf_mpsl::FlashError),
+    OutOfBounds,
+}
+
+impl NorFlashError for Error {
+    fn kind(&self) -> NorFlashErrorKind {
+        match self {
+            Error::Flash(e) => e.kind(),
+            Error::OutOfBounds => NorFlashErrorKind::OutOfBounds,
+        }
+    }
+}
+
+impl Part {
+    /// Where `len` bytes at `offset` of the part are in the flash.
+    fn at(&self, offset: u32, len: usize) -> Result<u32, Error> {
+        match offset.checked_add(len as u32) {
+            Some(end) if end <= self.region.len => Ok(self.region.start + offset),
+            _ => Err(Error::OutOfBounds),
+        }
+    }
 }
 
 impl ErrorType for Part {
-    type Error = partition::Error<<Mpsl as ErrorType>::Error>;
+    type Error = Error;
 }
 
 impl ReadNorFlash for Part {
     const READ_SIZE: usize = <Mpsl as ReadNorFlash>::READ_SIZE;
 
-    async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Self::Error> {
-        let _turn = self.turn.turn().await;
-        self.pages.read(offset, bytes).await
+    async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Error> {
+        let at = self.at(offset, bytes.len())?;
+        let mut flash = self.flash.0.take().await;
+        ReadNorFlash::read(&mut *flash, at, bytes)
+            .await
+            .map_err(Error::Flash)
     }
 
     fn capacity(&self) -> usize {
-        self.pages.capacity()
+        self.region.len as usize
     }
 }
 
@@ -202,14 +224,23 @@ impl NorFlash for Part {
     const WRITE_SIZE: usize = <Mpsl as NorFlash>::WRITE_SIZE;
     const ERASE_SIZE: usize = <Mpsl as NorFlash>::ERASE_SIZE;
 
-    async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
-        let _turn = self.turn.turn().await;
-        self.pages.write(offset, bytes).await
+    async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Error> {
+        let at = self.at(offset, bytes.len())?;
+        let mut flash = self.flash.0.take().await;
+        NorFlash::write(&mut *flash, at, bytes)
+            .await
+            .map_err(Error::Flash)
     }
 
-    async fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error> {
-        let _turn = self.turn.turn().await;
-        self.pages.erase(from, to).await
+    async fn erase(&mut self, from: u32, to: u32) -> Result<(), Error> {
+        if from > to {
+            return Err(Error::OutOfBounds);
+        }
+        let at = self.at(from, (to - from) as usize)?;
+        let mut flash = self.flash.0.take().await;
+        NorFlash::erase(&mut *flash, at, at + (to - from))
+            .await
+            .map_err(Error::Flash)
     }
 }
 
@@ -235,8 +266,8 @@ impl Flash {
     /// The pages, and the last whole entry of each kind they hold.
     pub fn open(flash: &'static SharedFlash) -> (Flash, Kept) {
         let mut f = flash
-            .flash
-            .try_lock()
+            .0
+            .try_take()
             .expect("nothing writes before the store opens");
         let (log, kept) = bark_fw_logic::store::scan(|at, r| f.read(STORE.start + at, r).is_ok());
         drop(f);
@@ -274,8 +305,6 @@ impl Flash {
     }
 }
 
-type Error = partition::Error<nrf_mpsl::FlashError>;
-
 /// A flash operation's failure, the MPSL's error as its nRF errno,
 /// negated: its `Debug` names every errno, 0.8 KB of flash for a line
 /// that should never print.
@@ -285,9 +314,9 @@ impl core::fmt::Display for Failed {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         use nrf_mpsl::FlashError;
         match self.0 {
-            partition::Error::Flash(FlashError::Mpsl(e)) => write!(f, "mpsl {}", i32::from(e)),
-            partition::Error::Flash(FlashError::Unaligned) => f.write_str("unaligned"),
-            partition::Error::Flash(FlashError::OutOfBounds) | partition::Error::OutOfBounds => {
+            Error::Flash(FlashError::Mpsl(e)) => write!(f, "mpsl {}", i32::from(e)),
+            Error::Flash(FlashError::Unaligned) => f.write_str("unaligned"),
+            Error::Flash(FlashError::OutOfBounds) | Error::OutOfBounds => {
                 f.write_str("out of bounds")
             }
         }
