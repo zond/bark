@@ -172,3 +172,54 @@ it is not built.
   elsewhere do not hear each other's pieces there.
 - **B is built**, by the steps of `AGENTS.md`, "Changing the protocol",
   once the firmware's work is on `main`.
+
+## B, step 1: the list
+
+Written 2026-12-04, before the specification is touched. Three things
+differ from the table under "The changes" above, and wait for the user's
+word with the rest:
+
+- **Versions take turns, not relays.** A piece names no sender and a
+  section no helper, and A, which would have named one, is not built. So
+  a node cannot ask one relay. It names a version, and whoever holds it
+  and hears streams its table.
+- **A lease without an ask in every round.** A relay's section on one
+  channel names what it asks for and not what it holds. Were a forged
+  version asked for without a pause, the relays at home on that channel
+  would never hear the release the relay holds.
+- **The table has no entry of its own.** The header's signature covers
+  the hash of the table's entries, so the proof checks every byte of
+  block 0 that is used.
+
+| | how it is | how it will be |
+|---|---|---|
+| block 0 | the name, 32 bytes; 8 bytes of the hash of each block from 1; 8 of the hash of all that. 32 + 8 × blocks bytes: one piece up to 26 blocks, two up to 48 | the header's bytes 0 to 209, its signed part and both signatures; then 8 bytes of the hash of each block from 1. 202 + 8 × blocks bytes: two pieces up to 36 blocks, three up to 48 |
+| the image's name | the SHA-256 of the header's signed 80 bytes, carried by block 0 | not used on the air: the signed bytes themselves are in block 0 |
+| block 1 | begins with the header, checked against the name | begins with the header, checked against block 0's copy: the same 210 bytes, then zeros |
+| the header, and the image as packed | | unchanged; the format stays 2 |
+| the proof | blocks 0 and 1 in the store: the header's version, shape and signature, and its table hash against block 0 | block 0 alone, the same four checks, on its pieces held in memory, 741 bytes at most |
+| a block 0 that decodes and fails | its own entry fails: gathered again. Its proof fails: the image is forgotten and held off for 104 866 s | its proof fails: its pieces are taken again, as any block's, while the ask lasts |
+| a section offers its image | when it holds blocks 0 and 1: `complete` 2 or more | when it holds block 0: `complete` 1 or more |
+| a node that hears an offer above what it runs, holds and gathers, and its policy takes | gathers it: its store begins the image | **asks** for it: it takes the pieces of block 0 only, in memory. Once they prove the image it gathers it, from block 1, and its store begins it then |
+| how many at once | one gather | one gather, and one ask beside it |
+| when it asks | at once without a gather; with an unproven gather at once for a newer image, after 3 990.9 s unfed for an older; with a proven gather after 3 990.9 s unfed, for a newer | while it has no gather fed within 3 990.9 s |
+| how long an ask lasts | 104 866 s unfed, then given up and held off for as long | its own lease: two of its rotations and a heartbeat's lateness, 391 s at the longest; a sleepy node's two beat periods and the lateness, 601 s |
+| an ask that ends unproven | | the next begins: for the newest version offered below the one just asked for. After the oldest the node asks for none for a lease, and then begins again with the newest |
+| a gather | proven or not | proven. It ends when the image is installed or rejected, or when a newer image's ask proves |
+| what a gatherer's section names | its gather; while that is unproven and it holds another image whole, the held one, except on its helper's home channel (D248) | on the home channel of its ask's helper, the image asked for, with `complete` 0. Elsewhere, and while it asks for none, what it would without the ask: its gather, else the image it holds |
+| where the ask's section goes | every regular heartbeat on the helper's home channel; a sleepy node's every beat | the same. The helper is, as today, the best holder it hears of that version |
+| an anchor's heartbeat that its sleepy nodes gather from | names what it streams them, not an unproven gather | names what it streams them, not its ask |
+| whom a relay streams to, the lease, the two channels, the sweep, the tail, the gap, the pace, the runs | | unchanged. An asker's section says it lacks block 0, and block 0 is what a stream begins with |
+| pieces of blocks from 1 heard while asking | kept in the store | not taken: the store has not begun |
+| fed | a proven gather by every piece; an unproven one by a block that passes (D249) | a gather by every piece it takes |
+| unproven gathers giving way, the hold-off and its four versions, 104 866 s | rule 1's table | gone |
+| at a reboot | an unproven gather forgotten, a proven one proven again | a gather is proven again from the table its store kept; an ask is not kept |
+| a version rejected: staging failed, or its policy refuses | held off for 104 866 s | policy: asked of the firmware once, as today. Staging: the image is forgotten and may be asked for again in its turn |
+| what the core tells the driver | `Offered`, `StorePiece`, `Unproven` | `Offered`, `StorePiece` for a table's piece and for a gather's; `Unproven` goes |
+| what a forged offer costs | the store, for up to 3 990.9 s while a real offer waits; a release hidden on the forger's channel for up to 29.1 h (D248) | no store. An ask's lease in each round: with the four images a node keeps of its neighbours' sections all forged, four leases in five, 26 minutes of every 33 on the forger's home channel |
+| what junk pieces of block 0 cost | the block fails and is gathered again, without bound, as for any block | the same, and the proof is checked once for every table decoded |
+
+Not changed, and a forger's lever today as after B: a node keeps at most
+four images of its neighbours' sections, and a fifth takes the place of
+the lowest version. Four forged versions above a release, from four
+forged nodes, leave its holders kept as naming none.
