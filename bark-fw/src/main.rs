@@ -13,18 +13,6 @@
 #![no_std]
 #![no_main]
 
-/// The future `run`, each of its polls timed as `timing::$task`'s in the
-/// bench build (`timing.rs`), as it is in others.
-macro_rules! timed {
-    ($task:ident, $run:expr) => {{
-        #[cfg(feature = "bench")]
-        let run = crate::timing::timed(&crate::timing::$task, $run);
-        #[cfg(not(feature = "bench"))]
-        let run = $run;
-        run
-    }};
-}
-
 #[cfg(feature = "bench")]
 mod bench;
 mod ble;
@@ -32,7 +20,6 @@ mod boot;
 mod button;
 mod carry;
 mod clock;
-mod discharge;
 mod display;
 mod ext_flash;
 mod gps;
@@ -41,11 +28,11 @@ mod node;
 mod phones;
 mod power;
 mod radio;
+#[cfg(not(feature = "bench"))]
+mod release;
 mod stack;
 mod store;
 mod tables;
-#[cfg(feature = "bench")]
-mod timing;
 mod turn;
 mod update;
 mod utc;
@@ -60,41 +47,50 @@ use embassy_nrf::{bind_interrupts, peripherals, spim, usb};
 use embassy_usb::class::cdc_acm::CdcAcmClass;
 use panic_persist as _;
 
-/// Where the task being polled is, for the bench build's longest poll
-/// (`timing::at`); nothing in other builds.
-#[inline(always)]
-pub fn at(_place: &'static str) {
-    #[cfg(feature = "bench")]
-    timing::at(_place);
-}
+/// What the build has at the places a bench build adds to the node: the
+/// bench's commands, logs and timings (`bench.rs`), or nothing
+/// (`release.rs`).
+#[cfg(feature = "bench")]
+use self::bench as build;
+#[cfg(not(feature = "bench"))]
+use self::release as build;
 
-/// `f`, its time counted at `place` in the bench build's longest poll,
-/// and the task back where it was after.
-#[inline(always)]
-pub fn during<R>(_place: &'static str, f: impl FnOnce() -> R) -> R {
-    #[cfg(feature = "bench")]
-    let was = timing::place();
-    #[cfg(feature = "bench")]
-    timing::at(_place);
-    let r = f();
-    #[cfg(feature = "bench")]
-    timing::at(was);
-    r
+pub use build::{at, during};
+
+/// A task, for the bench build's timing of its polls (`bench/timing.rs`).
+#[derive(Clone, Copy)]
+pub enum Task {
+    Update,
+    /// The phone link's host; each link's slot is [`Task::Link`].
+    Phone,
+    Link,
+    Gps,
+    Screen,
+    Store,
+    Mailbox,
+    Log,
+    Usb,
+    Mpsl,
+    Trial,
+    Led,
+    Button,
+    Touch,
+    Watchdog,
 }
 
 // The MPSL's interrupts beside ours (`ble.rs`); TEMP is the MPSL's. The
-// bench build times each (`timing.rs`).
+// bench build times each (`bench/timing.rs`).
 bind_interrupts!(struct Irqs {
-    USBD => #[cfg(feature = "bench")] timing::Enter, usb::InterruptHandler<peripherals::USBD>, #[cfg(feature = "bench")] timing::Leave;
-    CLOCK_POWER => #[cfg(feature = "bench")] timing::Enter, vbus_detect::InterruptHandler, bark_parts::power::InterruptHandler, power::Changed, nrf_mpsl::ClockInterruptHandler, #[cfg(feature = "bench")] timing::Leave;
-    SPI2 => #[cfg(feature = "bench")] timing::Enter, spim::InterruptHandler<peripherals::SPI2>, #[cfg(feature = "bench")] timing::Leave;
-    TWISPI1 => #[cfg(feature = "bench")] timing::Enter, spim::InterruptHandler<peripherals::TWISPI1>, #[cfg(feature = "bench")] timing::Leave;
-    SAADC => #[cfg(feature = "bench")] timing::Enter, embassy_nrf::saadc::InterruptHandler, #[cfg(feature = "bench")] timing::Leave;
-    EGU0_SWI0 => #[cfg(feature = "bench")] timing::Enter, nrf_mpsl::LowPrioInterruptHandler, #[cfg(feature = "bench")] timing::Leave;
-    RADIO => #[cfg(feature = "bench")] timing::Enter, nrf_mpsl::HighPrioInterruptHandler, #[cfg(feature = "bench")] timing::Leave;
-    TIMER0 => #[cfg(feature = "bench")] timing::Enter, nrf_mpsl::HighPrioInterruptHandler, #[cfg(feature = "bench")] timing::Leave;
-    RTC0 => #[cfg(feature = "bench")] timing::Enter, nrf_mpsl::HighPrioInterruptHandler, #[cfg(feature = "bench")] timing::Leave;
-    UARTE1 => #[cfg(feature = "bench")] timing::Enter, embassy_nrf::uarte::InterruptHandler<peripherals::UARTE1>, #[cfg(feature = "bench")] timing::Leave;
+    USBD => build::Enter, usb::InterruptHandler<peripherals::USBD>, build::Leave;
+    CLOCK_POWER => build::Enter, vbus_detect::InterruptHandler, bark_parts::power::InterruptHandler, power::Changed, nrf_mpsl::ClockInterruptHandler, build::Leave;
+    SPI2 => build::Enter, spim::InterruptHandler<peripherals::SPI2>, build::Leave;
+    TWISPI1 => build::Enter, spim::InterruptHandler<peripherals::TWISPI1>, build::Leave;
+    SAADC => build::Enter, embassy_nrf::saadc::InterruptHandler, build::Leave;
+    EGU0_SWI0 => build::Enter, nrf_mpsl::LowPrioInterruptHandler, build::Leave;
+    RADIO => build::Enter, nrf_mpsl::HighPrioInterruptHandler, build::Leave;
+    TIMER0 => build::Enter, nrf_mpsl::HighPrioInterruptHandler, build::Leave;
+    RTC0 => build::Enter, nrf_mpsl::HighPrioInterruptHandler, build::Leave;
+    UARTE1 => build::Enter, embassy_nrf::uarte::InterruptHandler<peripherals::UARTE1>, build::Leave;
 });
 
 /// The priority of every interrupt of ours in the node build: below the
@@ -123,8 +119,7 @@ async fn main(spawner: Spawner) {
     let reset = bark_parts::fault::read_cause();
     stack::paint();
     let mut p = embassy_nrf::init(chip_config());
-    #[cfg(feature = "bench")]
-    timing::start();
+    build::start();
     let clocks = Clocks::start(
         ble::MpslParts {
             rtc0: p.RTC0,
@@ -360,7 +355,7 @@ fn start_node(
         id: hex,
         image: IMAGE,
         version: update::BARK_IMAGE_VERSION,
-        discharge_bench: discharge::BENCH,
+        discharge_bench: build::DISCHARGE_BENCH,
     };
     spawner.spawn(screen(board.eink, chip.twispi1, fixed).expect("spawned once"));
     spawner.spawn(user_button(board.user).expect("spawned once"));
@@ -401,14 +396,8 @@ fn read_stored(
 
 type UsbDriver = bark_parts::usb::Driver;
 
-/// The log's ring, bytes (`bark_parts::usb_log::RING`). The bench build
-/// logs each frame it sends and each check before it, three lines a
-/// heartbeat, so a burst at boot adds 39 lines there (37 and 39 records
-/// dropped, two boards, 2026-11-29): twice the size.
-pub const LOG_RING: usize = usb_log::RING * if cfg!(feature = "bench") { 2 } else { 1 };
-
 /// The log (`bark_parts::usb_log`).
-pub static LOGGER: usb_log::Logger<usb_log::Stamped, LOG_RING> = usb_log::Logger::new();
+pub static LOGGER: usb_log::Logger<usb_log::Stamped, { build::LOG_RING }> = usb_log::Logger::new();
 
 /// The global logger: [`LOGGER`], its time counted as the log's in the
 /// bench build's longest poll.
@@ -429,30 +418,26 @@ impl log::Log for Log {
 /// The USB device.
 #[embassy_executor::task]
 async fn usb_device(mut device: embassy_usb::UsbDevice<'static, UsbDriver>) {
-    timed!(USB, device.run()).await
+    crate::build::timed(crate::Task::Usb, device.run()).await
 }
 
 /// The log, to the host, and what the host types: commands for the bench
 /// build, nothing to any other.
 #[embassy_executor::task]
 async fn log_sink(class: CdcAcmClass<'static, UsbDriver>) {
-    #[cfg(feature = "bench")]
-    let input = bench::host_input;
-    #[cfg(not(feature = "bench"))]
-    let input = async |_: &[u8]| {};
-    timed!(LOG, LOGGER.run(class, input)).await
+    build::timed(Task::Log, LOGGER.run(class, build::host_input)).await
 }
 
 /// The bootloader from the serial port (`bark_parts::touch`).
 #[embassy_executor::task]
 async fn touch_task() {
-    timed!(TOUCH, bark_parts::touch::run()).await
+    crate::build::timed(crate::Task::Touch, bark_parts::touch::run()).await
 }
 
 /// The watchdog's feeding (`update::feed`).
 #[embassy_executor::task]
 async fn watchdog(dog: update::Watchdog) {
-    timed!(WATCHDOG, update::feed(dog)).await
+    crate::build::timed(crate::Task::Watchdog, update::feed(dog)).await
 }
 
 /// The LED and the crystal while on USB (`bark_parts::power::on_usb_only`):
@@ -463,13 +448,13 @@ async fn blink(
     mpsl: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>,
 ) {
     let hold = async || mpsl.request_hfclk().await.ok();
-    timed!(LED, bark_parts::power::on_usb_only(pin, hold)).await
+    crate::build::timed(crate::Task::Led, bark_parts::power::on_usb_only(pin, hold)).await
 }
 
 /// The MPSL's own work (`ble.rs`).
 #[embassy_executor::task]
 async fn mpsl_task(mpsl: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>) {
-    timed!(MPSL, mpsl.run()).await
+    crate::build::timed(crate::Task::Mpsl, mpsl.run()).await
 }
 
 /// The phone link: the controller once the image has confirmed itself
@@ -487,9 +472,9 @@ async fn phone(
     match ble::controller(parts, rng, mpsl) {
         Ok(c) => {
             let image = update::BARK_IMAGE_VERSION;
-            timed!(
-                PHONE,
-                ble::run(spawner, c, node_id(), image, internal, flash)
+            crate::build::timed(
+                crate::Task::Phone,
+                ble::run(spawner, c, node_id(), image, internal, flash),
             )
             .await
         }
@@ -501,13 +486,13 @@ async fn phone(
 /// The update over the mesh (`update::mesh`).
 #[embassy_executor::task]
 async fn mesh(flash: &'static update::Flash, internal: &'static store::SharedFlash) {
-    timed!(UPDATE, update::mesh::run(flash, internal)).await
+    crate::build::timed(crate::Task::Update, update::mesh::run(flash, internal)).await
 }
 
 /// A gathered image's trial (`update::trial`).
 #[embassy_executor::task]
 async fn trial(internal: &'static store::SharedFlash) {
-    timed!(TRIAL, update::trial(internal)).await
+    crate::build::timed(crate::Task::Trial, update::trial(internal)).await
 }
 
 /// What the radio's task takes.
@@ -595,11 +580,11 @@ async fn screen(
     spim: embassy_nrf::Peri<'static, peripherals::TWISPI1>,
     fixed: bark_screen::Fixed<'static>,
 ) {
-    timed!(SCREEN, display::run(pins, spim, Irqs, fixed)).await
+    crate::build::timed(crate::Task::Screen, display::run(pins, spim, Irqs, fixed)).await
 }
 
 /// The user button (`button.rs`).
 #[embassy_executor::task]
 async fn user_button(pin: embassy_nrf::Peri<'static, peripherals::P1_10>) {
-    timed!(BUTTON, button::run(pin)).await
+    crate::build::timed(crate::Task::Button, button::run(pin)).await
 }

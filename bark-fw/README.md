@@ -1981,7 +1981,7 @@ that has run a while can read one fixed level, about −77 dBm, whatever
 the channel's (roadmap D225): the line shows how often and after how
 long the running read does so, and that the kept one does not.
 
-The bench build times the work beside the radio (`timing.rs`, Work
+The bench build times the work beside the radio (`src/bench/timing.rs`, Work
 beside the radio, above) in the processor's cycles: each task's polls,
 less the interrupts that came during them, and each interrupt bound in
 `main.rs`, from its first handler to its last, one that comes inside
@@ -2272,7 +2272,7 @@ cell's voltage by a curve (roadmap D169, D210). To learn that curve, a
 bench build's node (Bench build, above) keeps a log of its cell's voltage
 on the external flash, so that a discharge from full to empty, days to
 weeks on battery where no host reads the USB log, can be read afterwards
-(roadmap D178, D269; `src/discharge.rs`, `bark-image` `discharge.rs`). A
+(roadmap D178, D269; `src/bench/discharge.rs`, `bark-image` `discharge.rs`). A
 released node writes none.
 
 It takes a sample at the first reading after a boot, at once on USB; at

@@ -696,7 +696,7 @@ pub fn config(stored: Option<Stored>, reset: bark_fw_logic::reset::Cause) -> Con
 /// and stays so. A discharge bench build's levels no reading reaches, so
 /// that it relays until the cell is flat (roadmap D190).
 fn levels() -> Option<BatteryLevels> {
-    match (crate::power::ON_BATTERY, crate::discharge::BENCH) {
+    match (crate::power::ON_BATTERY, crate::build::DISCHARGE_BENCH) {
         (_, true) => Some(BatteryLevels {
             low_mv: 0,
             high_mv: 0,
@@ -745,17 +745,11 @@ type NodeDriver<'a> = Driver<Static, NodeRadio<'a>, &'a Clock, NodeApp<'a>>;
 
 /// The radio the driver runs: in a bench build each transmission is
 /// logged (`bench.rs`).
-#[cfg(not(feature = "bench"))]
-type NodeRadio<'a> = Radio<'a>;
-#[cfg(feature = "bench")]
-type NodeRadio<'a> = crate::bench::Logged<Radio<'a>>;
+type NodeRadio<'a> = crate::build::Radio<Radio<'a>>;
 
 /// The application the driver runs: the phone link's, in a bench build
 /// under the bench's commands (`bench.rs`).
-#[cfg(not(feature = "bench"))]
-type NodeApp<'a> = LinkApp<'a>;
-#[cfg(feature = "bench")]
-type NodeApp<'a> = crate::bench::App<LinkApp<'a>>;
+type NodeApp<'a> = crate::build::App<LinkApp<'a>>;
 
 /// Run the core forever: after each step of the driver, the node's loop
 /// places the core's inbox's head in the ring, publishes what the phones
@@ -779,11 +773,7 @@ pub async fn run<'a>(
         power: None,
         kept,
     };
-    #[cfg(feature = "bench")]
-    let (app, radio) = (
-        crate::bench::App::from(app),
-        crate::bench::Logged::new(radio),
-    );
+    let (app, radio) = crate::build::wrap(app, radio);
     let mut driver = Driver::new(node, radio, clock, app, dbm);
     log_start(config, dbm);
     let mut install = Install::new();
@@ -801,13 +791,8 @@ pub async fn run<'a>(
         let kept = &mut *driver.app_mut().kept;
         kept.carry.tidy(&kept.app).await;
         report.log_if_due(&driver, now);
-        #[cfg(feature = "bench")]
-        {
-            let core = &driver.core().core;
-            crate::bench::log_busy(core.busy(), core.home());
-            crate::bench::serve(&mut driver).await;
-            let sleepy = driver.core().core.sleepy();
-            driver.app_mut().discharge.note(sleepy).await;
+        if let Some(more) = crate::build::after_step(&mut driver) {
+            more.await;
         }
     }
 }
@@ -821,7 +806,7 @@ fn log_start(config: &Config, dbm: i8) {
         dbm,
         crate::power::reported()
     );
-    if crate::discharge::BENCH {
+    if crate::build::DISCHARGE_BENCH {
         log::warn!(
             "bench build: DISCHARGE BENCH (BARK_DISCHARGE_BENCH): relays at any battery level, GPS tracking, a discharge sample every {} s",
             bark_image::discharge::BENCH_EVERY_S

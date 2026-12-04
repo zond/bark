@@ -100,7 +100,7 @@ FIT_FROM_PERCENT = 3.0
 FULL_WITHIN_MV = 60
 
 # How long the console takes to print the log at most: 2048 lines, each
-# as soon as the log has room (bark-fw/src/discharge.rs), with room.
+# as soon as the log has room (bark-fw/src/bench/discharge.rs), with room.
 READ_S = 30
 
 LINE = re.compile(

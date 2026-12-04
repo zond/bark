@@ -12,8 +12,12 @@
 //! oscillator's cold delay at its floor and sends a carrier; and the
 //! radio, wrapped in [`Logged`], which reads a channel at the level
 //! `loud` asks for. `forget` asks the update over the mesh
-//! (`update::mesh::forget`), as the phone's update asks it to give up the
+//! ([`forget_gathered`]), as the phone's update asks it to give up the
 //! image gathered.
+//!
+//! The node's sources reach all of it as `crate::build`, which in a build
+//! that is no bench build is `release.rs`: the same names, with nothing
+//! behind them.
 
 use core::cell::{Cell, RefCell};
 
@@ -31,7 +35,6 @@ use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::signal::Signal;
 
-use crate::radio::Radio;
 use bark_parts::radio::{MAX_TX_DBM, MIN_TX_DBM};
 
 /// The bench build's sync word, 0x21 as the SX126x writes it: neither
@@ -41,7 +44,47 @@ use bark_parts::radio::{MAX_TX_DBM, MIN_TX_DBM};
 /// home as a neighbour and gather its release, which has the higher
 /// version, and the node would relay through boards a test silences.
 pub const SYNC_WORD: u16 = 0x2414;
-use crate::timing::Beside;
+
+/// The log's ring, bytes. The bench build logs each frame it sends and
+/// each check before it, three lines a heartbeat, so a burst at boot adds
+/// 39 lines there (37 and 39 records dropped at `bark_parts::usb_log::RING`,
+/// two boards, 2026-11-29): twice the size.
+pub const LOG_RING: usize = bark_parts::usb_log::RING * 2;
+
+mod discharge;
+mod timing;
+
+pub use discharge::BENCH as DISCHARGE_BENCH;
+use timing::Beside;
+pub use timing::{at, during, start, timed, Enter, Leave};
+
+/// The radio the driver runs on.
+pub type Radio<R> = Logged<R>;
+
+/// The application and the radio the driver runs, under the bench's.
+pub fn wrap<A, R>(app: A, radio: R) -> (App<A>, Logged<R>) {
+    (App::from(app), Logged::new(radio))
+}
+
+/// After each of the driver's steps: the minute's lines, what the
+/// commands asked of the driver, and the discharge log's sample. A wait
+/// the node's loop begins only if given one, as a release build gives
+/// none (`release.rs`).
+pub fn after_step<'d, 'r, K: Clock, A: bark_driver::Host>(
+    driver: &'d mut Driver<crate::node::Static, Logged<crate::radio::Radio<'r>>, K, App<A>>,
+) -> Option<impl core::future::Future<Output = ()> + use<'d, 'r, K, A>> {
+    Some(stepped(driver))
+}
+
+async fn stepped<K: Clock, A: bark_driver::Host>(
+    driver: &mut Driver<crate::node::Static, Logged<crate::radio::Radio<'_>>, K, App<A>>,
+) {
+    let core = &driver.core().core;
+    log_busy(core.busy(), core.home());
+    serve(driver).await;
+    let sleepy = driver.core().core.sleepy();
+    driver.app_mut().discharge.note(sleepy).await;
+}
 
 /// What the commands asked of the node and it has not yet done. Every
 /// part of it is touched from tasks alone, in thread mode.
@@ -128,7 +171,7 @@ pub async fn host_input(data: &[u8]) {
 /// image it was told to gather, and names it in its heartbeats, until it
 /// starts again.
 async fn forget() {
-    match crate::update::mesh::forget().await {
+    match forget_gathered().await {
         Ok(()) => {
             log::info!("bench: forgot the image gathered and the versions given up");
             crate::update::reboot().await
@@ -137,11 +180,72 @@ async fn forget() {
     }
 }
 
+/// The update over the mesh's flashes, once its task has opened the store:
+/// a forget before then would be undone as it opens. Held in thread mode,
+/// where every task runs, as the MPSL's flash is no `Sync`.
+static OPENED: embassy_sync::blocking_mutex::ThreadModeMutex<Cell<Option<Flashes>>> =
+    embassy_sync::blocking_mutex::ThreadModeMutex::new(Cell::new(None));
+
+type Flashes = (
+    &'static crate::update::Flash,
+    &'static crate::store::SharedFlash,
+);
+
+/// [`OPENED`] was set.
+static OPENED_NOW: Signal<ThreadModeRawMutex, ()> = Signal::new();
+
+/// The update over the mesh opened its store.
+pub fn update_opened(
+    flash: &'static crate::update::Flash,
+    internal: &'static crate::store::SharedFlash,
+) {
+    OPENED.lock(|o| o.set(Some((flash, internal))));
+    OPENED_NOW.signal(());
+}
+
+/// The image gathered and the versions given up are dropped, unless the
+/// staged slot is taken. The update's task's own state and the core's
+/// still name the image until the node reboots.
+async fn forget_gathered() -> Result<(), &'static str> {
+    use crate::update::mesh::{self, Phase};
+    let (flash, internal) = loop {
+        if let Some(f) = OPENED.lock(Cell::get) {
+            break f;
+        }
+        OPENED_NOW.wait().await;
+    };
+    if matches!(mesh::phase(), Phase::Installing(_) | Phase::Staged(_)) || mesh::slot_taken(flash) {
+        return Err("the staged slot is taken");
+    }
+    mesh::let_go().await;
+    let page = internal.part(bark_image::layout::GIVEN_UP);
+    bark_image::given_up::clear(page)
+        .await
+        .map_err(|_| "the page of versions given up was not erased")
+}
+
+/// The block the update over the mesh was decoding at its last step.
+static DECODING: Mutex<ThreadModeRawMutex, Cell<Option<u8>>> = Mutex::new(Cell::new(None));
+
+/// The update over the mesh stepped its store: a line as a block's decode
+/// starts, so that a run can count the task's polls from here to the line
+/// of the block decoded.
+pub fn update_stepped(
+    decoding: impl FnOnce() -> Option<u8>,
+) -> Option<impl core::future::Future<Output = ()>> {
+    let now = decoding();
+    let began = now.filter(|_| DECODING.lock(|d| d.replace(now)) != now)?;
+    Some(async move {
+        embassy_futures::yield_now().await;
+        log::info!("update: block {} decoding", began);
+    })
+}
+
 /// Stop every task, as a task that never yields does, once the log has
 /// reached the host: the watchdog's to end (README, "Hangs and faults").
 async fn spin() -> ! {
     log::warn!("bench: spinning, every task stopped, until the watchdog resets the node");
-    crate::update::drained().await;
+    crate::LOGGER.drained().await;
     loop {
         cortex_m::asm::nop();
     }
@@ -152,7 +256,7 @@ async fn spin() -> ! {
 /// next boot logs the handler's record (`fault.rs`).
 async fn fault() -> ! {
     log::warn!("bench: faulting");
-    crate::update::drained().await;
+    crate::LOGGER.drained().await;
     // SAFETY: none; the read is meant to fault.
     unsafe { core::ptr::read_volatile(bark_image::layout::RAM.end() as *const u32) };
     cortex_m::asm::udf()
@@ -260,7 +364,7 @@ static BUSY_AT: Mutex<ThreadModeRawMutex, Cell<Option<embassy_time::Instant>>> =
 /// Once a minute: each channel's busy estimate in tenths of a percent and
 /// its noise floor, with the home channel, which the move rule compares
 /// (spec "Channel moves").
-pub fn log_busy(busy: &bark_proto::tables::busy::BusyEstimator, home: Channel) {
+fn log_busy(busy: &bark_proto::tables::busy::BusyEstimator, home: Channel) {
     use bark_proto::tables::busy::ONE;
     let now = embassy_time::Instant::now();
     if BUSY_AT.lock(Cell::get).is_some_and(|at| now < at) {
@@ -280,7 +384,7 @@ pub fn log_busy(busy: &bark_proto::tables::busy::BusyEstimator, home: Channel) {
         tenths,
         floors
     );
-    crate::timing::log_minute();
+    timing::log_minute();
 }
 
 /// The node's application under the bench's commands: a message is offered
@@ -291,8 +395,8 @@ pub struct App<A> {
     /// The power last given to the driver.
     reported: Option<bool>,
     /// The battery's discharge log, which only this build writes
-    /// (`discharge.rs`).
-    pub discharge: crate::discharge::Log,
+    /// (`bench/discharge.rs`).
+    discharge: discharge::Log,
 }
 
 impl<A> From<A> for App<A> {
@@ -301,7 +405,7 @@ impl<A> From<A> for App<A> {
         App {
             inner,
             reported: None,
-            discharge: crate::discharge::Log::open(),
+            discharge: discharge::Log::open(),
         }
     }
 }
@@ -454,8 +558,8 @@ impl<A: bark_driver::Updates> bark_driver::Updates for App<A> {
 /// Between two of the driver's steps: the transmit power asked for, the
 /// cold delay raised to its floor, after the boot's search or a probe
 /// below set it lower, and the carrier.
-pub async fn serve<C: bark_driver::WithBattery, K: Clock, A: bark_driver::Host>(
-    driver: &mut Driver<C, Logged<Radio<'_>>, K, A>,
+async fn serve<C: bark_driver::WithBattery, K: Clock, A: bark_driver::Host>(
+    driver: &mut Driver<C, Logged<crate::radio::Radio<'_>>, K, A>,
 ) {
     let (tx_dbm, floor, carrier) = ASKED.lock(|a| {
         let mut a = a.borrow_mut();
@@ -492,7 +596,12 @@ const CARRIER_LEN: u8 = 2;
 
 /// Transmit on `channel` for `seconds`, frame after frame, at `dbm`. A
 /// bench transmission: it keeps to no duty cycle.
-async fn send_carrier(radio: &mut Logged<Radio<'_>>, channel: Channel, seconds: u32, dbm: i8) {
+async fn send_carrier(
+    radio: &mut Logged<crate::radio::Radio<'_>>,
+    channel: Channel,
+    seconds: u32,
+    dbm: i8,
+) {
     let mut frame = Frame {
         channel,
         preamble_symbols: MIN_PREAMBLE_SYMBOLS,
@@ -636,9 +745,9 @@ impl<R> core::ops::DerefMut for Logged<R> {
     }
 }
 
-impl<'a> bark_driver::Radio for Logged<Radio<'a>> {
-    type Error = <Radio<'a> as bark_driver::Radio>::Error;
-    const DEAF_TO: Option<NodeId> = <Radio<'a> as bark_driver::Radio>::DEAF_TO;
+impl<'a> bark_driver::Radio for Logged<crate::radio::Radio<'a>> {
+    type Error = <crate::radio::Radio<'a> as bark_driver::Radio>::Error;
+    const DEAF_TO: Option<NodeId> = <crate::radio::Radio<'a> as bark_driver::Radio>::DEAF_TO;
 
     async fn listen(&mut self, channel: Channel) -> Result<bool, Self::Error> {
         self.radio.listen(channel).await
@@ -666,9 +775,9 @@ impl<'a> bark_driver::Radio for Logged<Radio<'a>> {
     async fn lbt(&mut self, channel: Channel) -> Result<(bool, i16), Self::Error> {
         self.log_checked();
         // As the radio's own listen-before-talk, its phases kept.
-        crate::timing::check_begins();
+        timing::check_begins();
         let t = Sx1262::lbt(&mut self.radio, channel).await?;
-        let beside = crate::timing::check_ends();
+        let beside = timing::check_ends();
         let inside = matches!(self.radio.lbt_read(), LbtRead::Inside);
         let none = (inside && t.inside_dbm.is_none()).then_some((t, beside));
         self.checked = Some((channel, t.busy, t.dbm, none));

@@ -45,8 +45,7 @@ pub fn force_waiting() -> bool {
     FORCE.load(Ordering::Relaxed)
 }
 
-/// A long press, from the bench's command.
-#[cfg(feature = "bench")]
+/// A long press, the button's or the bench's command's.
 pub fn hold() {
     FORCE.store(true, Ordering::Relaxed);
     crate::node::WAKE.button_held();
@@ -70,8 +69,7 @@ pub async fn run(pin: Peri<'static, P1_10>) -> ! {
             crate::display::pressed();
         } else {
             log::info!("button: held {} s, flipping the role", LONG_PRESS.as_secs());
-            FORCE.store(true, Ordering::Relaxed);
-            crate::node::WAKE.button_held();
+            hold();
             // The core takes it at its next step, within milliseconds;
             // the lines are drawn once it has, so that they show the
             // role it took, while the button is still held.

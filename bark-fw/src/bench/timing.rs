@@ -23,6 +23,8 @@ use embassy_sync::blocking_mutex::Mutex;
 
 use bark_board::CPU_HZ;
 
+use crate::Task;
+
 const CYCLES_PER_US: u32 = (CPU_HZ / 1_000_000) as u32;
 
 /// Count the processor's cycles; once at boot, before any task.
@@ -133,7 +135,7 @@ impl core::fmt::Display for Span {
 /// many times it was polled since, and its polls' time, less the
 /// interrupts, which together tell a task woken without end, its polls
 /// short, from one at work a step a poll.
-pub struct Longest {
+struct Longest {
     name: &'static str,
     longest: Mutex<ThreadModeRawMutex, Cell<(u32, &'static str)>>,
     polls: AtomicU32,
@@ -152,22 +154,22 @@ impl Longest {
     }
 }
 
-pub static UPDATE: Longest = Longest::new("update");
+static UPDATE: Longest = Longest::new("update");
 /// The phone link's host; each link's slot is [`LINK`].
-pub static PHONE: Longest = Longest::new("phone");
-pub static LINK: Longest = Longest::new("link");
-pub static GPS: Longest = Longest::new("gps");
-pub static SCREEN: Longest = Longest::new("screen");
-pub static STORE: Longest = Longest::new("store");
-pub static MAILBOX: Longest = Longest::new("mailbox");
-pub static LOG: Longest = Longest::new("log");
-pub static USB: Longest = Longest::new("usb");
-pub static MPSL: Longest = Longest::new("mpsl");
-pub static TRIAL: Longest = Longest::new("trial");
-pub static LED: Longest = Longest::new("led");
-pub static BUTTON: Longest = Longest::new("button");
-pub static TOUCH: Longest = Longest::new("touch");
-pub static WATCHDOG: Longest = Longest::new("watchdog");
+static PHONE: Longest = Longest::new("phone");
+static LINK: Longest = Longest::new("link");
+static GPS: Longest = Longest::new("gps");
+static SCREEN: Longest = Longest::new("screen");
+static STORE: Longest = Longest::new("store");
+static MAILBOX: Longest = Longest::new("mailbox");
+static LOG: Longest = Longest::new("log");
+static USB: Longest = Longest::new("usb");
+static MPSL: Longest = Longest::new("mpsl");
+static TRIAL: Longest = Longest::new("trial");
+static LED: Longest = Longest::new("led");
+static BUTTON: Longest = Longest::new("button");
+static TOUCH: Longest = Longest::new("touch");
+static WATCHDOG: Longest = Longest::new("watchdog");
 
 static TASKS: [&Longest; 15] = [
     &UPDATE, &PHONE, &LINK, &GPS, &SCREEN, &STORE, &MAILBOX, &LOG, &USB, &MPSL, &TRIAL, &LED,
@@ -215,7 +217,7 @@ fn own_since((cycles, interrupts): (u32, u32)) -> u32 {
 }
 
 /// Where the task being polled is, `-` outside a timed poll.
-pub fn place() -> &'static str {
+fn place() -> &'static str {
     SEGMENT.lock(|s| s.get().map_or("-", |g| g.place))
 }
 
@@ -228,6 +230,15 @@ pub fn at(place: &'static str) {
             s.set(Some(g));
         }
     });
+}
+
+/// `f`, its time counted at `place`, and the place before it from then on.
+pub fn during<R>(place: &'static str, f: impl FnOnce() -> R) -> R {
+    let was = self::place();
+    at(place);
+    let r = f();
+    at(was);
+    r
 }
 
 /// What ran beside the radio's task over a listen-before-talk.
@@ -248,7 +259,24 @@ static WINDOW: Mutex<ThreadModeRawMutex, Cell<Window>> = Mutex::new(Cell::new(Wi
 }));
 
 /// `run`, each poll timed as `task`'s.
-pub fn timed<F: Future>(task: &'static Longest, run: F) -> Timed<F> {
+pub fn timed<F: Future>(task: Task, run: F) -> Timed<F> {
+    let task = match task {
+        Task::Update => &UPDATE,
+        Task::Phone => &PHONE,
+        Task::Link => &LINK,
+        Task::Gps => &GPS,
+        Task::Screen => &SCREEN,
+        Task::Store => &STORE,
+        Task::Mailbox => &MAILBOX,
+        Task::Log => &LOG,
+        Task::Usb => &USB,
+        Task::Mpsl => &MPSL,
+        Task::Trial => &TRIAL,
+        Task::Led => &LED,
+        Task::Button => &BUTTON,
+        Task::Touch => &TOUCH,
+        Task::Watchdog => &WATCHDOG,
+    };
     Timed { task, run }
 }
 

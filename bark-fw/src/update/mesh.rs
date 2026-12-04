@@ -309,7 +309,7 @@ pub async fn yield_to_phone() -> bool {
 /// The store forgets the image gathered, if it holds one; whether it did.
 /// Resolves once the store has let go of the slot, its head erased, so
 /// that a reset finds no image.
-async fn let_go() -> bool {
+pub async fn let_go() -> bool {
     let held = STORE.lock(|s| s.borrow().image().is_some());
     if held {
         forget_gathered();
@@ -319,46 +319,6 @@ async fn let_go() -> bool {
         Timer::after_micros(bark_image::ext_flash::PROGRAM_TYP_US.into()).await;
     }
     held
-}
-
-// The bench's side (`crate::bench`).
-
-/// The flashes, once the task has opened the store: a forget before then
-/// would be undone as it opens. Held in thread mode, where every task
-/// runs, as the MPSL's flash is no `Sync`.
-#[cfg(feature = "bench")]
-static OPENED: ThreadModeMutex<Cell<Option<Flashes>>> = ThreadModeMutex::new(Cell::new(None));
-
-#[cfg(feature = "bench")]
-type Flashes = (&'static super::Flash, &'static SharedFlash);
-
-#[cfg(feature = "bench")]
-use embassy_sync::blocking_mutex::ThreadModeMutex;
-
-/// [`OPENED`] was set.
-#[cfg(feature = "bench")]
-static OPENED_NOW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-
-/// The bench's `forget`: the image gathered and the versions given up are
-/// dropped, unless the staged slot is taken. The task's own state and the
-/// core's still name the image until the node reboots.
-#[cfg(feature = "bench")]
-pub async fn forget() -> Result<(), &'static str> {
-    use bark_image::layout::GIVEN_UP;
-    let (flash, internal) = loop {
-        if let Some(f) = OPENED.lock(Cell::get) {
-            break f;
-        }
-        OPENED_NOW.wait().await;
-    };
-    if matches!(phase(), Phase::Installing(_) | Phase::Staged(_)) || slot_taken(flash) {
-        return Err("the staged slot is taken");
-    }
-    let_go().await;
-    let page = internal.part(GIVEN_UP);
-    bark_image::given_up::clear(page)
-        .await
-        .map_err(|_| "the page of versions given up was not erased")
 }
 
 // The task.
@@ -634,7 +594,7 @@ fn step() -> Option<Result<Poll, bark_image::ext_flash::Error>> {
 }
 
 /// Whether the phone's update or a swap holds the staged slot.
-fn slot_taken(flash: &super::Flash) -> bool {
+pub fn slot_taken(flash: &super::Flash) -> bool {
     super::phone::holds_slot() || bark_image::boot::swap_requested(flash) == Ok(true)
 }
 
@@ -724,11 +684,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
             );
         }
     }
-    #[cfg(feature = "bench")]
-    {
-        OPENED.lock(|o| o.set(Some((flash, internal))));
-        OPENED_NOW.signal(());
-    }
+    crate::build::update_opened(flash, internal);
     // The image to tell the core of once the store takes pieces.
     let mut told = false;
     // An image whose header failed its checks: not taken again until a
@@ -736,9 +692,6 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
     let mut refused: Option<u32> = None;
     // Blocks of the image gathered that failed their check.
     let mut failed: u8 = 0;
-    // The block being decoded, for the bench's line as its decode starts.
-    #[cfg(feature = "bench")]
-    let mut decoding: Option<u8> = None;
     // Each part of a pass ends in an await, so that none runs on into the
     // next within one poll (`README.md`, "Work beside the radio").
     loop {
@@ -781,17 +734,8 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
             }
             None => Poll::Idle,
         };
-        // So that a run can count the task's polls from here to the line
-        // of the block decoded.
-        #[cfg(feature = "bench")]
-        {
-            let now = STORE.lock(|s| s.borrow().decoding());
-            if core::mem::replace(&mut decoding, now) != now {
-                if let Some(b) = now {
-                    embassy_futures::yield_now().await;
-                    log::info!("update: block {} decoding", b);
-                }
-            }
+        if let Some(more) = crate::build::update_stepped(|| STORE.lock(|s| s.borrow().decoding())) {
+            more.await;
         }
         match polled {
             Poll::Again => embassy_futures::yield_now().await,

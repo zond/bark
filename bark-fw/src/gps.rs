@@ -84,14 +84,14 @@ fn news<R>(f: impl FnOnce(&mut News) -> R) -> R {
     })
 }
 /// The receiver runs, its WAKEUP line high, for the discharge log
-/// (`discharge.rs`): it draws some 29 mA then (spec "Sleepy nodes").
-static AWAKE: AtomicBool = AtomicBool::new(false);
+/// (`bench/discharge.rs`): it draws some 29 mA then (spec "Sleepy nodes").
+pub static AWAKE: AtomicBool = AtomicBool::new(false);
 
 /// A discharge bench build's receiver tracks from boot on, whatever the
 /// node asks, as the steady load that empties the cell in a day, and
 /// hands the node no fix, so that the board's role does not follow its
 /// fixes' wander: a carried node on battery is sleepy (roadmap D190, D152).
-const LOAD_ONLY: bool = crate::discharge::BENCH;
+const LOAD_ONLY: bool = crate::build::DISCHARGE_BENCH;
 
 /// The node's side: run the GPS as `gps` says.
 pub fn want(gps: Gps) {
@@ -122,12 +122,6 @@ fn signal(cn0: u8) {
 /// asked. It hands this before the fix waiting, which came after.
 pub fn take_lost() -> bool {
     news(|n| core::mem::take(&mut n.lost))
-}
-
-/// Whether the receiver runs now.
-#[cfg(feature = "bench")]
-pub fn awake() -> bool {
-    AWAKE.load(Ordering::Relaxed)
 }
 
 /// The node's side: whether anything its wake was raised for waits,
@@ -172,7 +166,7 @@ fn runs(gps: Gps) -> bool {
 
 #[embassy_executor::task]
 pub fn run(p: Parts) -> impl core::future::Future<Output = ()> {
-    timed!(GPS, work(p))
+    crate::build::timed(crate::Task::Gps, work(p))
 }
 
 async fn work(mut p: Parts) {

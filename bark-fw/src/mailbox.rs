@@ -202,7 +202,7 @@ pub async fn clear(s: &Search, n: u32) -> Option<Confirming> {
 /// external flash.
 #[embassy_executor::task]
 pub fn run() -> impl core::future::Future<Output = ()> {
-    timed!(MAILBOX, work())
+    crate::build::timed(crate::Task::Mailbox, work())
 }
 
 async fn work() {

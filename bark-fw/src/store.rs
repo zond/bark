@@ -110,7 +110,7 @@ pub fn phones_kept() -> bool {
 /// Write what the node and the phone link hand, for ever.
 #[embassy_executor::task]
 pub fn run(flash: Flash) -> impl core::future::Future<Output = ()> {
-    timed!(STORE, work(flash))
+    crate::build::timed(crate::Task::Store, work(flash))
 }
 
 async fn work(mut flash: Flash) {
