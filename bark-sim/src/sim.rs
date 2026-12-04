@@ -2169,6 +2169,9 @@ impl Sim {
             }
         }
         self.after_install_event(node);
+        if let Some(u) = self.update.as_mut() {
+            u.sought_now(node, self.relays[node as usize].seeking(), self.now);
+        }
         self.gps_account(node);
         let st = &mut self.nodes[node as usize];
         if st.wake_at != wake {
@@ -2442,7 +2445,7 @@ impl Sim {
             Action::Lbt(c) => self.check(node, ExKind::Lbt, c, scripted),
             Action::Rssi(c) => self.check(node, ExKind::Rssi, c, scripted),
             Action::Offered(_)
-            | Action::Unproven(_)
+            | Action::Seek(_)
             | Action::StorePiece(_)
             | Action::Trace(Trace::SlotPiece(_)) => self.update_action(node, a),
             Action::Transmit(f) | Action::Serve(f) => self.transmit(node, f, scripted),
@@ -4064,7 +4067,7 @@ impl Sim {
         let told = self
             .update
             .as_mut()
-            .map(|u| u.rebooted(node, kind == BootKind::Wipe))
+            .map(|u| u.rebooted(node, kind == BootKind::Wipe, self.now))
             .unwrap_or_default();
         for c in told {
             self.deliver(node, Event::UpdateStore(c));

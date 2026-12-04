@@ -135,10 +135,11 @@ pub mod external {
     /// The chip's end, 16 Mbit (datasheet, "Features").
     pub const END: u32 = 2 * 1024 * 1024;
 
-    /// Blocks of an image the mesh carries, the table's among them, each a
-    /// lane of four sectors, 64 pieces of 256 bytes, since a node keeps the
-    /// pieces of every block it lacks (`crate::pieces`). As many as the chip
-    /// holds beside the other regions: 47 blocks of image, 743 KB packed.
+    /// Lanes of four sectors, 64 pieces of 256 bytes, for the blocks of an
+    /// image the mesh carries but its table, since a node keeps the pieces
+    /// of every block it lacks (`crate::pieces`): 47 blocks of image, 743
+    /// KB packed. The region keeps a 48th from when the table had a lane
+    /// too, so that the regions after it stay where they are.
     pub const PIECE_LANES: u32 = 48;
 
     /// Sectors for coded pieces: a head of what has been gathered, then a

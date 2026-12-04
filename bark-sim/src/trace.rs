@@ -285,8 +285,8 @@ impl Tracer {
             Action::StorePiece(p) => {
                 let _ = write!(what, "store piece {} of block {}", p.index, p.block);
             }
-            Action::Unproven(version) => {
-                let _ = write!(what, "image version {version} unproven, given up");
+            Action::Seek(image) => {
+                let _ = write!(what, "seek image version {}", image.version);
             }
             Action::Lbt(_) | Action::Rssi(_) => return,
         }

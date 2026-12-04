@@ -3,6 +3,7 @@
 //! and an image gathered through the external flash's driver on a fake
 //! chip.
 
+use core::mem::size_of;
 use std::vec;
 use std::vec::Vec;
 
@@ -147,39 +148,32 @@ fn sha(bytes: &[u8]) -> [u8; HASH_LEN] {
     Sha256::digest(bytes).into()
 }
 
-/// An image of a random header and `firmware` random bytes, named `name`
-/// or by the hash of its header's signed bytes; `resigned`, its signature
-/// slots changed after it was named.
-fn build(firmware: usize, seed: u64, name: Option<[u8; HASH_LEN]>, resigned: bool) -> Built {
+/// An image of a random header, zero past its signature slots as a packed
+/// one is, and `firmware` random bytes.
+fn build(firmware: usize, seed: u64) -> Built {
     let mut rng = Rng(seed);
-    let stream: Vec<u8> = (0..HEADER_LEN + firmware)
+    let mut stream: Vec<u8> = (0..HEADER_LEN + firmware)
         .map(|_| rng.next() as u8)
         .collect();
-    from_stream(stream, name, resigned)
+    stream[TABLE_HEAD..HEADER_LEN].fill(0);
+    from_stream(stream)
 }
 
-/// An image of `stream`, its header and firmware, as [`build`] makes it.
-fn from_stream(mut stream: Vec<u8>, name: Option<[u8; HASH_LEN]>, resigned: bool) -> Built {
-    let name = name.unwrap_or_else(|| sha(&stream[..SIGNED_LEN]));
-    if resigned {
-        for b in &mut stream[SIGNED_LEN..HEADER_LEN] {
-            *b ^= 0x5a;
-        }
-    }
+/// An image of `stream`, its header and firmware, as [`build`] makes it:
+/// its table the header's first bytes and each other block's entry.
+fn from_stream(mut stream: Vec<u8>) -> Built {
+    let mut table = stream[..TABLE_HEAD].to_vec();
     stream.resize(stream.len().next_multiple_of(PIECE), 0);
     let pieces: Vec<[u8; PIECE]> = stream
         .chunks(PIECE)
         .map(|c| c.try_into().unwrap())
         .collect();
     let mut blocks: Vec<Vec<[u8; PIECE]>> = pieces.chunks(DATA).map(|c| c.to_vec()).collect();
-    let mut table = name.to_vec();
     for (b, data) in blocks.iter().enumerate() {
         // Block 1's entry leaves out the header.
         let from = if b == 0 { HEADER_LEN } else { 0 };
         table.extend_from_slice(&sha(&data.as_flattened()[from..])[..ENTRY]);
     }
-    let own = sha(&table);
-    table.extend_from_slice(&own[..ENTRY]);
     table.resize(table.len().next_multiple_of(PIECE), 0);
     blocks.insert(
         0,
@@ -201,9 +195,26 @@ fn from_stream(mut stream: Vec<u8>, name: Option<[u8; HASH_LEN]>, resigned: bool
     }
 }
 
+/// The table of `built` as a node that seeks it gathers it: coded pieces
+/// from `first` on, decoded.
+fn sought(built: &Built, first: usize) -> Table {
+    let mut t = Table::seek(built.image);
+    let n = usize::from(built.image.pieces(0));
+    for j in 0..n {
+        let k = ((first + j) % CODED) as u8;
+        assert_eq!(
+            t.take(k, &encode_piece(&built.blocks[0], k).unwrap()),
+            Offer::Kept
+        );
+    }
+    assert!(t.complete());
+    assert!(t.decode());
+    t
+}
+
 /// Table and two blocks, of 64 pieces and of 5.
 fn small() -> Built {
-    build(69 * PIECE - HEADER_LEN - 100, 1, None, false)
+    build(69 * PIECE - HEADER_LEN - 100, 1)
 }
 
 /// Hands pieces to the store as holders would: each block's from a
@@ -284,10 +295,8 @@ where
 {
     assert!(store.whole());
     let table = built.blocks[0].as_flattened();
-    assert_eq!(
-        store.table().unwrap(),
-        &table[..store.table().unwrap().len()]
-    );
+    let kept = store.table().unwrap().bytes().unwrap();
+    assert_eq!(kept, &table[..kept.len()]);
     let header = store.header(flash).unwrap().unwrap();
     assert_eq!(&header[..], &built.stream[..HEADER_LEN]);
     let firmware = &built.stream[HEADER_LEN..];
@@ -295,16 +304,16 @@ where
     flash.read(DFU.start, &mut dfu).unwrap();
     assert!(dfu == firmware, "the staged slot differs");
     let mut again = Store::open(flash).unwrap();
-    assert_eq!(again.begin(built.image), Begin::Resumed);
+    assert_eq!(again.table().unwrap().bytes(), Some(kept));
+    assert_eq!(again.begin(&sought(built, 0)), Begin::Resumed);
     while again.poll(flash).unwrap() != Poll::Idle {}
     assert!(again.whole());
-    assert_eq!(again.table(), store.table());
 }
 
 fn gathered(built: &Built, seed: u64) -> (Ram, Feeder) {
     let mut flash = Ram::new();
     let mut store = Store::open(&mut flash).unwrap();
-    assert_eq!(store.begin(built.image), Begin::Started);
+    assert_eq!(store.begin(&sought(built, seed as usize)), Begin::Started);
     let mut feeder = Feeder::new(built, seed);
     feeder.gather(built, &mut store, &mut flash).unwrap();
     check(built, &store, &mut flash);
@@ -320,71 +329,82 @@ fn the_check_is_crc_32() {
 fn an_image_is_gathered() {
     let built = small();
     let (flash, feeder) = gathered(&built, 2);
-    // The short last block comes whole first.
-    let decoded = [Poll::Decoded(0), Poll::Decoded(2), Poll::Decoded(1)];
+    // The short last block comes whole first; the table came with `begin`.
+    let decoded = [Poll::Decoded(2), Poll::Decoded(1)];
     assert_eq!(feeder.events, decoded);
-    // Clearing: the head, the three blocks' lanes and the 5 sectors of the
-    // image, 18;
-    // the record; every slot in 16 programs of up to `CHUNK` bytes; the
-    // table's slot, its 16 parts and its byte; block 1's 64 slots and its
-    // byte, block 2's 5 slots and its byte, and 1 096 writes of the two
-    // blocks' header and image, each group's two pieces in parts of up to
-    // `CHUNK` bytes, split also where a page or the header ends; the lanes
-    // of the three blocks erased, 12.
+    // Clearing: the head, the two blocks' lanes and the 5 sectors of the
+    // image, 14; the record; the table's piece in 16 parts of up to
+    // `CHUNK` bytes and its byte; every slot in 16 programs; block 1's 64
+    // slots and its byte, block 2's 5 slots and its byte, and 1 096 writes
+    // of the two blocks' header and image, each group's two pieces in parts
+    // of up to `CHUNK` bytes, split also where a page or the header ends;
+    // the lanes of the two blocks erased, 8.
     let slot = WRITTEN.div_ceil(CHUNK);
     assert_eq!(slot, 16);
     assert_eq!(
         flash.ops,
-        18 + 1 + (slot + 16 + 1) + (64 * slot + 1) + (5 * slot + 1) + 1096 + 12
+        14 + 1 + (16 + 1) + (64 * slot + 1) + (5 * slot + 1) + 1096 + 8
     );
 }
 
 #[test]
 fn a_larger_image_is_gathered_a_lane_a_block() {
     // Eight blocks of image, each in a lane of its own.
-    let built = build(7 * DATA * PIECE + 3000, 3, None, false);
+    let built = build(7 * DATA * PIECE + 3000, 3);
     assert_eq!(built.image.blocks, 9);
     let (_, feeder) = gathered(&built, 4);
-    assert_eq!(feeder.events.len(), 9);
+    assert_eq!(feeder.events.len(), 8);
 }
 
 #[test]
 fn the_largest_image_is_gathered() {
-    // The most the lanes hold: 47 blocks of image behind the header.
-    let built = build((MAX_BLOCKS - 1) * DATA * PIECE - HEADER_LEN, 5, None, false);
+    // The most the lanes hold: 47 blocks of image behind the header, the
+    // table in three pieces.
+    let built = build((MAX_BLOCKS - 1) * DATA * PIECE - HEADER_LEN, 5);
     assert_eq!(usize::from(built.image.blocks), MAX_BLOCKS);
+    assert_eq!(built.blocks[0].len(), TABLE_PIECES);
     gathered(&built, 6);
-    let mut too_large = built.image;
-    too_large.last = DATA as u8;
-    too_large.blocks += 1;
+    let mut too_large = Table::seek(Image {
+        last: DATA as u8,
+        blocks: built.image.blocks + 1,
+        ..built.image
+    });
+    too_large.decoded = true;
     let mut flash = Ram::new();
     let mut store = Store::open(&mut flash).unwrap();
-    assert_eq!(store.begin(too_large), Begin::Unfit);
+    assert_eq!(store.begin(&too_large), Begin::Unfit);
+    assert_eq!(store.begin(&Table::seek(built.image)), Begin::Unfit);
 }
 
 #[test]
 fn a_power_cut_at_every_operation_loses_nothing() {
     let built = small();
+    let table = sought(&built, 7);
     let (clean, _) = gathered(&built, 7);
     let mut tested = 0;
     for budget in 0..clean.ops {
         let mut flash = Ram::new();
         flash.budget = Some(budget);
         let mut store = Store::open(&mut flash).unwrap();
-        store.begin(built.image);
+        store.begin(&table);
         let mut feeder = Feeder::new(&built, 7);
         let mut cuts = 0;
         while let Err(Cut) = feeder.gather(&built, &mut store, &mut flash) {
             cuts += 1;
             flash.revive();
             store = Store::open(&mut flash).unwrap();
-            assert_ne!(store.begin(built.image), Begin::Unfit);
+            // The table the head kept, if it kept it whole, is the one
+            // written: the firmware proves it again before it goes on.
+            if let Some(kept) = store.table() {
+                assert_eq!(kept.bytes(), table.bytes(), "cut at operation {budget}");
+            }
+            assert_ne!(store.begin(&table), Begin::Unfit);
         }
         assert_eq!(cuts, 1, "cut at operation {budget}");
         tested += 1;
         check(&built, &store, &mut flash);
     }
-    assert_eq!(tested, 2266);
+    assert_eq!(tested, clean.ops);
 }
 
 #[test]
@@ -392,7 +412,7 @@ fn a_block_that_fails_its_hash_is_gathered_again() {
     let built = small();
     let mut flash = Ram::new();
     let mut store = Store::open(&mut flash).unwrap();
-    store.begin(built.image);
+    store.begin(&sought(&built, 8));
     let mut feeder = Feeder::new(&built, 8);
     let k = feeder.next[1];
     let mut forged = encode_piece(&built.blocks[1], k).unwrap();
@@ -405,58 +425,35 @@ fn a_block_that_fails_its_hash_is_gathered_again() {
     check(&built, &store, &mut flash);
 }
 
+/// Block 1's header is the table's first bytes, then zeros: a header that
+/// differs in a signature slot, or past the slots, fails its block, whose
+/// entry leaves the header out.
 #[test]
-fn a_false_table_is_gathered_again() {
+fn a_header_not_the_tables_fails_its_block() {
     let built = small();
-    let mut flash = Ram::new();
-    let mut store = Store::open(&mut flash).unwrap();
-    store.begin(built.image);
-    let mut feeder = Feeder::new(&built, 9);
-    let k = feeder.next[0];
-    let mut forged = encode_piece(&built.blocks[0], k).unwrap();
-    forged[0] ^= 0x80;
-    feeder.forged = Some((0, k, forged));
-    feeder.gather(&built, &mut store, &mut flash).unwrap();
-    assert_eq!(feeder.events[0], Poll::Failed(0));
-    check(&built, &store, &mut flash);
-}
-
-#[test]
-fn a_header_whose_signed_bytes_are_not_the_name_fails_its_block() {
-    // The table names the image, the header's signed bytes hash to
-    // something else.
-    let built = build(3000, 10, Some([7; HASH_LEN]), false);
-    let mut flash = Ram::new();
-    let mut store = Store::open(&mut flash).unwrap();
-    store.begin(built.image);
-    let mut feeder = Feeder::new(&built, 11);
-    for _ in 0..20 {
-        for b in 0..2 {
-            for _ in 0..3 {
-                let k = feeder.next[b];
-                feeder.next[b] += 1;
-                store.offer(b as u8, k, &encode_piece(&built.blocks[b], k).unwrap());
-            }
+    let table = sought(&built, 9);
+    let mut other = built.stream.clone();
+    other[TABLE_HEAD - 1] ^= 1;
+    let mut past = built.stream.clone();
+    past[TABLE_HEAD] = 1;
+    for stream in [other, past] {
+        let mut wrong = from_stream(stream);
+        // The entries alike, the header not the table's.
+        wrong.blocks[0] = built.blocks[0].clone();
+        let mut flash = Ram::new();
+        let mut store = Store::open(&mut flash).unwrap();
+        store.begin(&table);
+        let mut feeder = Feeder::new(&wrong, 11);
+        for _ in 0..80 {
+            let k = feeder.next[1];
+            feeder.next[1] = ((usize::from(k) + 1) % CODED) as u8;
+            store.offer(1, k, &encode_piece(&wrong.blocks[1], k).unwrap());
+            feeder.settle(&mut store, &mut flash).unwrap();
         }
-        feeder.settle(&mut store, &mut flash).unwrap();
+        assert!(feeder.events.iter().all(|&e| e == Poll::Failed(1)));
+        assert!(!feeder.events.is_empty());
+        assert_eq!(store.lacks(), Some(1));
     }
-    assert_eq!(feeder.events[0], Poll::Decoded(0));
-    assert!(feeder.events[1..].iter().all(|&e| e == Poll::Failed(1)));
-    assert!(feeder.events.len() > 2);
-    assert_eq!(store.lacks(), Some(1));
-}
-
-#[test]
-fn an_image_signed_again_keeps_its_name() {
-    // Other signature slots, the same signed bytes: the same name and the
-    // same table, and the block passes; the signatures are checked once
-    // blocks 0 and 1 are held.
-    let first = build(3000, 19, None, false);
-    let again = build(3000, 19, None, true);
-    assert_eq!(first.image, again.image);
-    assert_ne!(first.stream, again.stream);
-    assert_eq!(first.blocks[0], again.blocks[0]);
-    gathered(&again, 20);
 }
 
 /// The key the proof's tests sign with.
@@ -493,51 +490,64 @@ fn signed(firmware: usize, version: u32, table: Option<[u8; HASH_LEN]>) -> Built
     h[SIGNED_LEN + 1..SIGNED_LEN + sign::SLOT_LEN].copy_from_slice(&signature);
     let mut stream = h.to_vec();
     stream.extend_from_slice(&body);
-    let mut built = from_stream(stream, None, false);
+    let mut built = from_stream(stream);
     built.image.version = version;
     built.image.key = 4;
     built
 }
 
-/// Blocks 0 and 1 of an image signed by a held key, whose header names
-/// its table, prove it; a table, a version, a shape or a key not the
-/// header's does not (spec "Updates over the mesh").
+/// Block 0 alone, of an image signed by a held key whose header carries
+/// the hash of its entries, proves it, gathered from coded pieces in RAM
+/// and again as the store kept it after a reset; a table, a version, a
+/// shape or a key not the header's does not (spec "Updates over the
+/// mesh").
 #[test]
-fn the_first_two_blocks_prove_the_image() {
-    let firmware = 2 * DATA * PIECE + 500;
+fn the_table_proves_the_image() {
+    let firmware = 40 * DATA * PIECE + 500;
     let built = signed(firmware, 9, None);
-    let (mut flash, _) = gathered(&built, 31);
-    let store = {
-        let mut s = Store::open(&mut flash).unwrap();
-        s.begin(built.image);
-        while s.poll(&mut flash).unwrap() != Poll::Idle {}
-        s
-    };
-    let header = store.header(&mut flash).unwrap().unwrap();
-    let table = store.table().unwrap();
+    assert_eq!(built.blocks[0].len(), 3);
     let image = built.image;
     let keys = proof_keys();
-    let h = check_proof(&header, table, &image, 8, &keys).unwrap();
+    // From the last three coded pieces, none of them data.
+    let table = sought(&built, CODED - 3);
+    let h = check_proof(&table, 8, &keys).unwrap();
     assert_eq!((h.version, h.length), (9, firmware as u32));
-    // The table the holder makes of what it holds hashes the same.
-    let mut made = Table::new(image, &name(&header));
+    // The table the holder makes of what it holds is the same.
+    let header: &[u8; HEADER_LEN] = built.stream[..HEADER_LEN].try_into().unwrap();
+    let mut made = Table::new(image, header);
     let mut tabling = Tabling::new();
     tabling.feed(&mut made, &built.stream[..HEADER_LEN + firmware]);
     let hashes = tabling.finish(&mut made);
     assert_eq!(hashes.table, h.table);
     assert_eq!(hashes.firmware, h.hash);
-    assert_eq!(&made.bytes[..table.len()], table);
-    // Running it already, or another version than the section's.
-    assert_eq!(
-        check_proof(&header, table, &image, 9, &keys),
-        Err(ProofError::Version(9))
-    );
+    assert_eq!(made.bytes(), table.bytes());
+    // The store begins with it, and after a reset it proves again.
+    let mut flash = Ram::new();
+    let mut store = Store::open(&mut flash).unwrap();
+    assert_eq!(store.begin(&table), Begin::Started);
+    Feeder::new(&built, 1)
+        .settle(&mut store, &mut flash)
+        .unwrap();
+    assert_eq!(store.lacks(), Some(1));
+    let store = Store::open(&mut flash).unwrap();
+    assert_eq!(store.lacks(), Some(1));
+    assert_eq!(check_proof(store.table().unwrap(), 8, &keys), Ok(h));
+    // Running it already, or another version than the one sought.
+    assert_eq!(check_proof(&table, 9, &keys), Err(ProofError::Version(9)));
+    let as_sought = |image: Image| {
+        let mut t = Table::seek(image);
+        for k in 0..3 {
+            t.take(k, &built.blocks[0][usize::from(k)]);
+        }
+        assert!(t.decode());
+        t
+    };
     let other = Image {
         version: 10,
         ..image
     };
     assert_eq!(
-        check_proof(&header, table, &other, 8, &keys),
+        check_proof(&as_sought(other), 8, &keys),
         Err(ProofError::Version(9))
     );
     let longer = Image {
@@ -545,54 +555,87 @@ fn the_first_two_blocks_prove_the_image() {
         ..image
     };
     assert_eq!(
-        check_proof(&header, table, &longer, 8, &keys),
+        check_proof(&as_sought(longer), 8, &keys),
         Err(ProofError::Shape)
     );
     assert_eq!(
-        check_proof(&header, table, &image, 8, &[Key::NONE; KEYS]),
+        check_proof(&table, 8, &[Key::NONE; KEYS]),
         Err(ProofError::Signature(SignatureError::UnknownKey))
     );
-    let mut table2 = table.to_vec();
-    table2[HASH_LEN] ^= 1;
-    assert_eq!(
-        check_proof(&header, &table2, &image, 8, &keys),
-        Err(ProofError::Table)
-    );
-    // Signed, but naming another table.
+    // An entry changed.
+    let mut junk = built.blocks[0][1];
+    junk[3] ^= 1;
+    let mut t = Table::seek(image);
+    t.take(0, &built.blocks[0][0]);
+    t.take(1, &junk);
+    t.take(2, &built.blocks[0][2]);
+    assert!(t.decode());
+    assert_eq!(check_proof(&t, 8, &keys), Err(ProofError::Table));
+    // Signed, but carrying another table's hash.
     let wrong = signed(firmware, 9, Some([1; HASH_LEN]));
-    let header = &wrong.stream[..HEADER_LEN].try_into().unwrap();
-    let table = &wrong.blocks[0].as_flattened()[..table.len()];
     assert_eq!(
-        check_proof(header, table, &wrong.image, 8, &keys),
+        check_proof(&sought(&wrong, 0), 8, &keys),
         Err(ProofError::Table)
     );
+    // Not decoded.
+    assert_eq!(
+        check_proof(&Table::seek(image), 8, &keys),
+        Err(ProofError::Unread)
+    );
+}
+
+/// A table sought takes each coded piece once and as many as it is made
+/// of; one that failed takes them again.
+#[test]
+fn a_table_sought_takes_its_pieces() {
+    let built = build(40 * DATA * PIECE, 30);
+    let block = &built.blocks[0];
+    let piece = |k: u8| encode_piece(block, k).unwrap();
+    let mut t = Table::seek(built.image);
+    assert_eq!(t.piece(0), None);
+    assert_eq!(t.bytes(), None);
+    assert!(!t.decode());
+    assert_eq!(t.take(NONE, &piece(0)), Offer::Outside);
+    assert_eq!(t.take(200, &piece(200)), Offer::Kept);
+    assert_eq!(t.take(200, &piece(200)), Offer::Held);
+    assert_eq!(t.take(7, &piece(7)), Offer::Kept);
+    assert!(!t.complete());
+    assert_eq!(t.take(1, &piece(1)), Offer::Kept);
+    assert!(t.complete());
+    assert_eq!(t.take(2, &piece(2)), Offer::Enough);
+    assert!(t.decode());
+    assert_eq!(t.take(2, &piece(2)), Offer::Decoded);
+    for (i, p) in block.iter().enumerate() {
+        assert_eq!(t.piece(i), Some(p));
+    }
+    t.again();
+    assert_eq!(t.bytes(), None);
+    assert_eq!(t.take(200, &piece(200)), Offer::Kept);
 }
 
 #[test]
 fn every_block_of_the_image_is_taken() {
-    let built = build(9 * DATA * PIECE, 12, None, false);
+    let built = build(9 * DATA * PIECE, 12);
     let mut flash = Ram::new();
     let mut store = Store::open(&mut flash).unwrap();
     let piece = [0u8; PIECE];
-    assert_eq!(store.offer(0, 0, &piece), Offer::NotReady);
-    store.begin(built.image);
-    assert_eq!(store.offer(0, 0, &piece), Offer::NotReady);
+    assert_eq!(store.offer(1, 0, &piece), Offer::NotReady);
+    store.begin(&sought(&built, 12));
+    assert_eq!(store.offer(1, 0, &piece), Offer::NotReady);
     let mut feeder = Feeder::new(&built, 13);
     feeder.settle(&mut store, &mut flash).unwrap();
-    assert_eq!(store.lacks(), Some(0));
+    assert_eq!(store.lacks(), Some(1));
+    assert_eq!(store.offer(0, 0, &piece), Offer::Decoded);
     assert_eq!(store.offer(4, 255, &piece), Offer::Outside);
     assert_eq!(store.offer(built.image.blocks, 0, &piece), Offer::Outside);
-    let table = &built.blocks[0][0];
-    assert_eq!(store.offer(0, 9, table), Offer::Kept);
-    assert_eq!(store.offer(0, 9, table), Offer::Held);
-    assert_eq!(store.offer(0, 10, table), Offer::Enough);
+    assert_eq!(store.offer(1, 9, &piece), Offer::Kept);
+    assert_eq!(store.offer(1, 9, &piece), Offer::Held);
     // The last block, far from the first lacked, is taken too.
     let last = built.image.blocks - 1;
     assert_eq!(store.offer(last, 0, &piece), Offer::Kept);
     assert_eq!(store.offer(5, 0, &piece), Offer::Busy);
     feeder.settle(&mut store, &mut flash).unwrap();
-    assert_eq!(feeder.events, [Poll::Decoded(0)]);
-    assert_eq!(store.offer(0, 1, table), Offer::Decoded);
+    assert!(feeder.events.is_empty());
     assert_eq!(store.offer(last, 0, &piece), Offer::Held);
     assert_eq!(store.offer(5, 0, &piece), Offer::Kept);
     assert_eq!(store.offer(6, 0, &piece), Offer::Kept);
@@ -605,17 +648,14 @@ fn every_block_of_the_image_is_taken() {
 /// one from its data pieces alone takes a fifteenth of them.
 #[test]
 fn a_block_decoded_from_coded_pieces_takes_its_steps() {
-    let built = build(4 * DATA * PIECE, 5, None, false);
+    let built = build(4 * DATA * PIECE, 5);
+    let table = sought(&built, 0);
     let steps = |first: usize| {
         let mut flash = Ram::new();
         let mut store = Store::open(&mut flash).unwrap();
-        store.begin(built.image);
+        store.begin(&table);
         let mut feeder = Feeder::new(&built, 1);
         feeder.settle(&mut store, &mut flash).unwrap();
-        for k in 0..built.image.pieces(0) {
-            store.offer(0, k, &encode_piece(&built.blocks[0], k).unwrap());
-            feeder.settle(&mut store, &mut flash).unwrap();
-        }
         let n = usize::from(built.image.pieces(1));
         for j in 0..n {
             let k = ((first + j) % CODED) as u8;
@@ -649,9 +689,9 @@ fn a_block_decoded_from_coded_pieces_takes_its_steps() {
 fn a_new_image_clears_the_old_and_forget_clears_the_head() {
     let old = small();
     let (mut flash, _) = gathered(&old, 14);
-    let new = build(5000, 15, None, false);
+    let new = build(5000, 15);
     let mut store = Store::open(&mut flash).unwrap();
-    assert_eq!(store.begin(new.image), Begin::Started);
+    assert_eq!(store.begin(&sought(&new, 0)), Begin::Started);
     let mut feeder = Feeder::new(&new, 16);
     feeder.gather(&new, &mut store, &mut flash).unwrap();
     check(&new, &store, &mut flash);
@@ -663,10 +703,10 @@ fn a_new_image_clears_the_old_and_forget_clears_the_head() {
 
 #[test]
 fn an_image_is_gathered_through_the_driver() {
-    let built = build(2 * DATA * PIECE, 17, None, false);
+    let built = build(2 * DATA * PIECE, 17);
     let mut chip = fake::chip();
     let mut store = Store::open(&mut chip).unwrap();
-    store.begin(built.image);
+    store.begin(&sought(&built, 17));
     let mut feeder = Feeder::new(&built, 18);
     feeder.gather(&built, &mut store, &mut chip).unwrap();
     check(&built, &store, &mut chip);
@@ -675,21 +715,24 @@ fn an_image_is_gathered_through_the_driver() {
 }
 
 #[test]
-fn the_store_takes_under_4_kib() {
+fn the_store_and_a_table_sought_take_under_5_kb() {
     // On this 64-bit host; the decode's factors take half as many bytes on
-    // the chip. The lanes' sets of pieces held are 48 × 32 B of it.
-    std::println!("Store {} B", core::mem::size_of::<Store>());
-    assert!(core::mem::size_of::<Store>() <= 4000);
+    // the chip. The lanes' sets of pieces held are 47 × 32 B of the store,
+    // the table it began with 741 B.
+    let (store, table) = (size_of::<Store>(), size_of::<Table>());
+    std::println!("Store {store} B, Table {table} B");
+    assert!(store <= 4250);
+    assert!(table <= 760);
 }
 
 #[test]
 fn a_holder_makes_the_blocks_a_gatherer_takes() {
     let firmware = 3 * DATA * PIECE + 1234;
-    let built = build(firmware, 21, None, false);
+    let built = build(firmware, 21);
     let header: &[u8; HEADER_LEN] = built.stream[..HEADER_LEN].try_into().unwrap();
     let image = held(firmware as u32, 7, 1).unwrap();
     assert_eq!(image, built.image);
-    let mut table = Table::new(image, &name(header));
+    let mut table = Table::new(image, header);
     let mut tabling = Tabling::new();
     for chunk in built.stream[..HEADER_LEN + firmware].chunks(1000) {
         tabling.feed(&mut table, chunk);
@@ -701,7 +744,7 @@ fn a_holder_makes_the_blocks_a_gatherer_takes() {
     );
     assert_eq!(hash.table, table_hash(&table.bytes, image.blocks));
     // Fed by halves, a part at a time, as the firmware feeds it.
-    let mut halves = Table::new(image, &name(header));
+    let mut halves = Table::new(image, header);
     let mut tabling = Tabling::new();
     for chunk in built.stream[..HEADER_LEN + firmware].chunks(64) {
         tabling.firmware(chunk);
@@ -798,7 +841,7 @@ fn every_step_moves_at_most_a_chunk() {
     // Three blocks, the pieces drawn at random, so that groups lack data
     // pieces and read every piece of their block; then reopened, so that
     // the head and every slot are read again.
-    let built = build(2 * DATA * PIECE, 24, None, false);
+    let built = build(2 * DATA * PIECE, 24);
     let mut flash = Metered {
         ram: Ram::new(),
         since_done: 0,
@@ -806,13 +849,13 @@ fn every_step_moves_at_most_a_chunk() {
         programs: 0,
     };
     let mut store = Store::open(&mut flash).unwrap();
-    store.begin(built.image);
+    store.begin(&sought(&built, 25));
     let mut feeder = Feeder::new(&built, 25);
     feeder.gather(&built, &mut store, &mut flash).unwrap();
     assert!(store.whole());
     let read = flash.reads;
     let mut again = Store::open(&mut flash).unwrap();
-    assert_eq!(again.begin(built.image), Begin::Resumed);
+    assert_eq!(again.begin(&sought(&built, 0)), Begin::Resumed);
     while again.poll(&mut flash).unwrap() != Poll::Idle {}
     assert!(again.whole());
     // Some 4 000 slots were read again, a 256-byte slot in 16 steps.
@@ -837,15 +880,18 @@ fn a_step_waits_for_another_users_program() {
 }
 
 #[test]
-fn the_record_keeps_the_version_and_key() {
+fn the_record_keeps_the_image_and_the_head_its_table() {
     let built = small();
+    let table = sought(&built, 27);
     let mut flash = Ram::new();
     let mut store = Store::open(&mut flash).unwrap();
-    store.begin(built.image);
+    store.begin(&table);
     while store.poll(&mut flash).unwrap() != Poll::Idle {}
     assert!(store.ready());
     let again = Store::open(&mut flash).unwrap();
     assert_eq!(again.image(), Some(built.image));
+    assert_eq!(again.table().unwrap().bytes(), table.bytes());
+    assert_eq!(again.lacks(), Some(1));
 }
 
 /// A holder makes every coded piece of a one-piece table, of full blocks
@@ -855,7 +901,7 @@ fn the_record_keeps_the_version_and_key() {
 fn a_holder_serves_every_piece_of_every_block() {
     // Pieces 64 + 64 + 53 behind the table, the last padded.
     let firmware = 181 * PIECE - HEADER_LEN - 100;
-    let built = build(firmware, 23, None, false);
+    let built = build(firmware, 23);
     let header: &[u8; HEADER_LEN] = built.stream[..HEADER_LEN].try_into().unwrap();
     let image = held(firmware as u32, 7, 1).unwrap();
     assert_eq!(image, built.image);
@@ -865,7 +911,7 @@ fn a_holder_serves_every_piece_of_every_block() {
             .collect::<Vec<_>>(),
         [1, 64, 64, 53]
     );
-    let mut table = Table::new(image, &name(header));
+    let mut table = Table::new(image, header);
     let mut tabling = Tabling::new();
     tabling.feed(&mut table, &built.stream[..HEADER_LEN + firmware]);
     tabling.finish(&mut table);

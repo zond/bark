@@ -334,16 +334,20 @@ pub trait Updates {
     fn told(&mut self) -> Option<UpdateStore>;
 
     /// A neighbour holds `image`'s proof, and it is newer than what the
-    /// node runs or has proven (`Action::Offered`): if the store's policy
-    /// takes it, it answers `UpdateStore::Gather`.
+    /// node runs, holds and gathers (`Action::Offered`): if the store's
+    /// policy takes it, it answers `UpdateStore::Takes`.
     fn offered(&mut self, image: &Image);
 
-    /// The core gave up the image gathered, of `version`, unproven
-    /// (`Action::Unproven`): forget its pieces.
-    fn unproven(&mut self, version: u32);
+    /// The node seeks `image`'s table (`Action::Seek`): keep its pieces in
+    /// memory, those already kept if it is the image sought before, and
+    /// once they decode prove it, answering `UpdateStore::Gather` from
+    /// block 1 as the store begins it, or `UpdateStore::Block` for block 0,
+    /// not `ok`.
+    fn seek(&mut self, image: &Image);
 
-    /// Keep this piece of the image gathered (`Action::StorePiece`); a
-    /// block it completes comes back as `UpdateStore::Block`.
+    /// Keep this piece (`Action::StorePiece`): of the table sought if its
+    /// block is 0, else of the image gathered, whose block it completes
+    /// comes back as `UpdateStore::Block`.
     fn store_piece(&mut self, piece: &Piece);
 
     /// Fill in the bytes of the piece `frame`'s header names, from
@@ -1044,8 +1048,8 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 log::info!("{:?}", t)
             }
             Action::Offered(image) => app.offered(&image),
+            Action::Seek(image) => app.seek(&image),
             Action::StorePiece(piece) => app.store_piece(&piece),
-            Action::Unproven(version) => app.unproven(version),
         });
         let took = self.clock.now().since(now);
         self.stats.events += 1;
@@ -1158,8 +1162,8 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             | Action::Locate(_)
             | Action::Trace(_)
             | Action::Offered(_)
-            | Action::StorePiece(_)
-            | Action::Unproven(_) => {
+            | Action::Seek(_)
+            | Action::StorePiece(_) => {
                 unreachable!("only excursions are kept")
             }
         };

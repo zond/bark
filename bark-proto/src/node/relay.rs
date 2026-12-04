@@ -146,9 +146,9 @@ enum Timer {
     /// With [`Switches::sleepy_listens`], the delivery queue is offered again
     /// to the nodes not heard to listen.
     DeliveryRetry,
-    /// An unproven gather of an update is given up (spec "Updates over the
-    /// mesh").
-    UpdateExpiry,
+    /// A seek of an update's image ends, or one begins (spec "Updates over
+    /// the mesh").
+    Seek,
 }
 
 /// The timers in the order `fire` runs them. A slot's edge comes first,
@@ -174,7 +174,7 @@ const TIMERS: [Timer; 16] = [
     Timer::HeardExpiry,
     Timer::WaitedExpiry,
     Timer::DeliveryRetry,
-    Timer::UpdateExpiry,
+    Timer::Seek,
 ];
 
 /// A sleepy node's anchor: the node that is not sleepy whose home channel
@@ -795,7 +795,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::HeardExpiry => self.heard.next_expiry(),
             Timer::WaitedExpiry => self.waited_expiry(),
             Timer::DeliveryRetry => self.delivery_retry_at(),
-            Timer::UpdateExpiry => self.spread.expires_at(&self.config),
+            Timer::Seek => self.spread.seek_at(),
         }
     }
 
@@ -828,7 +828,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::HeardExpiry => self.heard.expire(now),
             Timer::WaitedExpiry => self.neighbours.expire(now),
             Timer::DeliveryRetry => self.delivery_retry(now),
-            Timer::UpdateExpiry => self.spread.expire(&self.config, now, emit),
+            Timer::Seek => self.seek_step(now, emit),
         }
     }
 
@@ -1095,9 +1095,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn update_store(&mut self, told: UpdateStore, now: Instant) {
         match told {
             UpdateStore::Holds(image) => self.holds_image(image, now),
+            UpdateStore::Takes(image) => self.spread.takes(image, now),
             UpdateStore::Gather { image, from } => self.gather(image, from, now),
-            UpdateStore::Block { index, ok } => self.spread.block_done(index, ok, now),
-            UpdateStore::Rejected(version) => self.spread.rejected(&self.config, version, now),
+            UpdateStore::Block { index, ok } => self.spread.block_done(index, ok),
+            UpdateStore::Rejected(version) => self.spread.rejected(version, now),
             UpdateStore::Drain(on) => self.drain(on, now),
         }
     }

@@ -17,10 +17,11 @@ pub struct Offer {
     pub slot_taken: bool,
 }
 
-/// Whether the node gathers the image: above the version it runs, said to
-/// be signed by a key it holds, and while the phone does not hold the
-/// staged slot. The signature itself is checked once blocks 0 and 1 have
-/// come (`pieces::check_proof`), and again as the whole image is staged.
+/// Whether the node takes the image, to seek and gather it: above the
+/// version it runs, said to be signed by a key it holds, and while the
+/// phone does not hold the staged slot. The signature itself is checked
+/// once the image's table, block 0, has come (`pieces::check_proof`), and
+/// again as the whole image is staged.
 pub fn takes(offer: Offer, keys: &[Key; KEYS]) -> bool {
     offer.version > offer.running
         && offer.key != NONE

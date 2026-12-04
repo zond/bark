@@ -201,13 +201,17 @@ pub enum UpdateStore {
     /// or one staged after its signature passed: at boot and after each
     /// change (spec "Updates over the mesh").
     Holds(Image),
-    /// Gather `image` from block `from` on: the driver's policy takes it,
-    /// in answer to [`Action::Offered`], or at boot for one gathered in
-    /// part before.
+    /// The driver's policy takes `image`, in answer to [`Action::Offered`]:
+    /// the offer counts, and the node may seek it.
+    Takes(Image),
+    /// The store gathers `image` from block `from` on, having begun with
+    /// its table, block 0, which proved it: once a table sought proves,
+    /// `from` 1, in place of any gather, and at boot for one the store kept
+    /// and proved again, from the first block it lacks.
     Gather {
         /// The image.
         image: Image,
-        /// The first block missing.
+        /// The first block missing, 1 or later.
         from: u8,
     },
     /// Take no message from now, `true`, so that what the node holds
@@ -217,17 +221,18 @@ pub enum UpdateStore {
     Drain(bool),
     /// The block the node gathers decoded from its stored pieces
     /// ([`Action::StorePiece`]); `ok` if it matched its hash, else the node
-    /// gathers it again.
+    /// gathers it again. Block 0 is the table sought, said only when it
+    /// fails to decode or to prove, and taken again.
     Block {
         /// The block.
         index: u8,
         /// It matched its hash.
         ok: bool,
     },
-    /// The driver gave up the image it gathers, of this version: its
-    /// header, its table or its bytes failed their checks. The node
-    /// gathers it no more, and takes no offer of it for
-    /// [`crate::update::unproven_within`] (spec "Updates over the mesh").
+    /// The image the node gathers, of this version, failed as it was
+    /// staged: the gather ends, and no image of the version counts any
+    /// more. The driver keeps the version among those given up, which its
+    /// policy takes no more (spec "Updates over the mesh").
     Rejected(u32),
 }
 
@@ -447,21 +452,22 @@ pub enum Action {
     /// A protocol event for logs and the simulator's metrics; a driver may
     /// ignore it.
     Trace(Trace),
-    /// A neighbour that holds an image's proof named it, newer than the
-    /// image this node runs or has proven, once an image: if the driver's
-    /// policy takes it, the driver answers [`UpdateStore::Gather`]; else
-    /// nothing. Once the node holds blocks 0 and 1 the driver checks them
-    /// before it answers [`UpdateStore::Block`] for the second, and answers
-    /// [`UpdateStore::Rejected`] if they fail.
+    /// A neighbour that holds an image's proof offered it, newer than the
+    /// image this node runs, holds and gathers, once an image: if the
+    /// driver's policy takes it, the driver answers
+    /// [`UpdateStore::Takes`]; else nothing.
     Offered(Image),
-    /// Keep this piece of the block the node gathers until the block
-    /// decodes; then answer [`UpdateStore::Block`]. Each piece comes once.
-    StorePiece(Piece),
-    /// The image the node gathers, of this version, is given up unproven:
-    /// it took no piece within [`crate::update::unproven_within`]. The node
-    /// gathers it no more, and the driver forgets its pieces
+    /// The node seeks this image's table, block 0: the driver keeps the
+    /// pieces that come for it in memory, those of the image it sought
+    /// last if it is the same, else none. Once they decode it checks the
+    /// table's proof, and answers [`UpdateStore::Gather`] if it passes,
+    /// [`UpdateStore::Block`] for block 0, not `ok`, if not
     /// (spec "Updates over the mesh").
-    Unproven(u32),
+    Seek(Image),
+    /// Keep this piece until its block decodes: block 0's is of the table
+    /// sought ([`Action::Seek`]), any other of a block the node gathers,
+    /// answered with [`UpdateStore::Block`]. Each piece comes once.
+    StorePiece(Piece),
     /// Transmit this piece frame as [`Action::Transmit`] does, after
     /// writing into it, from [`crate::wire::PIECE_HEADER_LEN`] on, the
     /// bytes of the piece its header names, of the image the node holds;
