@@ -286,7 +286,7 @@ impl Host for LinkApp<'_> {
                 }
                 Either6::Third(()) => crate::gps::waiting().then_some(Ready::Driver),
                 Either6::Fourth(()) => {
-                    publish_ring(crate::ble::LINK.lock(|l| l.borrow().status));
+                    publish_ring(crate::ble::status());
                     // A reply held until the records were kept goes now.
                     let reply = offer
                         && crate::store::phones_kept()
@@ -350,21 +350,16 @@ impl App for LinkApp<'_> {
         }
         // The rest is the application's own (`serve_own`).
         crate::ble::take_request(|_, r| match *r {
-            Link::MapPoint(bark_link::MapPoint::Set(position)) => {
-                log::info!("ble: map point {}", position);
-                Some((Request::SetPosition(position), true))
-            }
-            Link::MapPoint(bark_link::MapPoint::Clear) => {
-                log::info!("ble: map point cleared");
-                Some((Request::ClearMapPoint, true))
-            }
-            Link::Ask(id) => {
-                log::info!("ble: ask {:02x?}", id.0);
-                Some((Request::Ask(id), true))
-            }
-            Link::Scan => {
-                log::info!("ble: scan");
-                Some((Request::Scan, true))
+            Link::Core(request) => {
+                match request {
+                    Request::SetPosition(position) => log::info!("ble: map point {}", position),
+                    Request::ClearMapPoint => log::info!("ble: map point cleared"),
+                    Request::Ask(id) => log::info!("ble: ask {:02x?}", id.0),
+                    Request::Scan => log::info!("ble: scan"),
+                    // The node's own, above: no link asks it.
+                    Request::Confirm(_) => {}
+                }
+                Some((request, true))
             }
             Link::Send { .. } | Link::Confirm(_) | Link::Clock(_) | Link::Neighbours(_) => None,
         })
@@ -461,10 +456,9 @@ impl LinkApp<'_> {
             _ => None,
         });
         let Some(ring) = own else {
-            return crate::ble::LINK.lock(|l| match l.borrow().request {
-                None => None,
-                Some((_, Link::Neighbours(_))) => Some(Ready::Own),
-                Some(_) => Some(Ready::Driver),
+            return crate::ble::waiting(|_, r| match r {
+                Link::Neighbours(_) => Ready::Own,
+                _ => Ready::Driver,
             });
         };
         if let Some(i) = confirmed {
@@ -472,7 +466,7 @@ impl LinkApp<'_> {
         }
         // What the phone reads after its answer shows its write.
         if ring {
-            publish_ring(crate::ble::LINK.lock(|l| l.borrow().status));
+            publish_ring(crate::ble::status());
         }
         crate::ble::answer(false);
         self.placed().map(|_| Ready::Driver)
