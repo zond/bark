@@ -674,7 +674,7 @@ impl<'a> bark_driver::Radio for Logged<Radio<'a>> {
         crate::timing::check_begins();
         let t = Sx1262::lbt(&mut self.radio, channel).await?;
         let beside = crate::timing::check_ends();
-        let inside = matches!(self.radio.lbt_read(), LbtRead::Inside { .. });
+        let inside = matches!(self.radio.lbt_read(), LbtRead::Inside);
         let none = (inside && t.inside_dbm.is_none()).then_some((t, beside));
         self.checked = Some((channel, t.busy, t.dbm, none));
         Ok((t.busy, t.dbm))
