@@ -159,7 +159,16 @@ A is expected to bring the relays' loss towards the sleepy nodes' and to
 cut the pieces sent; by how much is what the run is for. If it does not,
 it is not built.
 
-## What the user decides
+## Decided
 
-1. A: yes or no.
-2. B: yes or no, or only after A has been measured.
+2026-12-04, by the user:
+
+- **A is not built.** Nodes tell their state and their neighbours act on
+  it alone; a gatherer naming a relay is a request to one node. Several
+  senders are also less of a fault than section 1 above makes them: any
+  64 distinct pieces give a block back, and 1.9 to 4.1 % of the pieces a
+  gathering relay heard were ones it had. What they cost is airtime on
+  the gatherer's channel and some collisions, as relays at home
+  elsewhere do not hear each other's pieces there.
+- **B is built**, by the steps of `AGENTS.md`, "Changing the protocol",
+  once the firmware's work is on `main`.
