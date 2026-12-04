@@ -206,15 +206,19 @@ fn keys(n: u8) -> Keys {
 
 fn stored(n: u32) -> Stored {
     Stored {
-        home: Channel::new((n % 13) as u8).unwrap(),
-        place: Position::from_degrees(50.0 + f64::from(n) * 1e-4, 30.5),
-        carried: n % 2 == 1,
-        map_point: false,
-        anchor: None,
-        role: Role::Relay,
-        battery_scale: Some(n as u16),
-        drain: None,
-        still_hours: 0,
+        core: bark_proto::Stored {
+            home: Channel::new((n % 13) as u8).unwrap(),
+            place: Position::from_degrees(50.0 + f64::from(n) * 1e-4, 30.5),
+            carried: n % 2 == 1,
+            map_point: false,
+            anchor: None,
+            role: Role::Relay,
+            still_hours: 0,
+        },
+        battery: bark_node::battery::Kept {
+            scale: Some(n as u16),
+            drain: None,
+        },
     }
 }
 
@@ -524,17 +528,17 @@ fn a_page_of_another_layout_is_discarded() {
 /// otherwise the record is as stored.
 #[test]
 fn a_build_hands_the_core_its_record_as_built() {
-    let s = stored(1);
+    let s = stored(1).core;
     assert!(s.role == Role::Relay && s.carried);
     assert_eq!(as_built(Some(s), None, false), Some(s));
     assert_eq!(as_built(None, None, true), None);
     let on_battery = as_built(Some(s), None, true);
-    let sleepy = Stored {
+    let sleepy = bark_proto::Stored {
         role: Role::Sleepy { by_battery: false },
         ..s
     };
     assert_eq!(on_battery, Some(sleepy));
-    let by_battery = Stored {
+    let by_battery = bark_proto::Stored {
         role: Role::Sleepy { by_battery: true },
         ..s
     };
@@ -542,7 +546,7 @@ fn a_build_hands_the_core_its_record_as_built() {
     assert_eq!(as_built(Some(by_battery), None, true), Some(sleepy));
     let here = Position::from_degrees(50.1, 30.6);
     let placed = as_built(Some(s), Some(here), false);
-    let want = Stored {
+    let want = bark_proto::Stored {
         place: here,
         carried: false,
         map_point: false,

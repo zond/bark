@@ -7,12 +7,11 @@
 //! for the mail a relay holds, and stays sleepy whatever its power.
 
 use super::{gps, Config, Mode, Node, Power, Sleep, Stage};
-use crate::drain::Running;
 use crate::event::{Action, AppEvent, Trace};
 use crate::store::Role;
 use crate::tables::delivery::{Holds, Queued};
 use crate::tables::send_queue::{Outgoing, State};
-use crate::time::{Duration, Instant};
+use crate::time::Instant;
 
 /// The role a person forced on a node (spec "Nodes").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +69,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// it sleepy (spec "Sleepy nodes"). Not without battery levels, which
     /// would never read high.
     pub(super) fn low_at_boot(config: &Config) -> bool {
-        config.node.battery.is_some()
+        config.node.reads_battery
             && config
                 .node
                 .stored
@@ -118,7 +117,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     pub(super) fn power(&mut self, external: bool, now: Instant, emit: &mut dyn FnMut(Action)) {
         let sleepy = !external || !Self::can_relay();
-        self.battery.power(external, now);
+        self.battery.power(external);
         if self.battery.forced().is_some() {
             return;
         }
@@ -245,42 +244,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }));
     }
 
-    pub(super) fn battery_read(&mut self, raw_mv: u16, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let running = self.running();
-        self.battery
-            .read(raw_mv, self.config.node.battery, running, now, emit);
-    }
-
-    /// How the node runs now, for learning its drain; `None` while it
-    /// leaves, which lasts a TTL at most, and while a relay's GPS tracks,
-    /// whose 29 mA would be taken for the relay's own drain.
-    fn running(&self) -> Option<Running> {
-        match self.mode {
-            Mode::Sleepy(_) => Some(Running::Sleepy),
-            Mode::Relay(Power::Battery(_), _) if !self.gps_tracks() => Some(Running::Relay),
-            Mode::Relay(..) => None,
-        }
-    }
-
-    /// How long the node can go on as it runs now (spec "Sleepy nodes").
-    /// `None` on external power, before a reading, past the time, and
-    /// without battery levels.
-    pub fn battery_left(&self, now: Instant) -> Option<Duration> {
-        // Without levels it follows their rules, not its drain.
-        self.config.node.battery?;
-        let relay = matches!(self.mode, Mode::Relay(Power::Battery(_), _));
-        self.battery.left(relay, now)
-    }
-
-    /// The drains learned, a relay's and a sleepy node's, in percent of
-    /// the cell an hour.
-    pub fn battery_drains(&self) -> [f32; 2] {
-        self.battery.drains()
-    }
-
-    /// A driver's battery reading, calibrated once there is a calibration.
-    pub fn battery_millivolts(&self, raw_mv: u16) -> u16 {
-        self.battery.millivolts(raw_mv)
+    pub(super) fn battery_read(&mut self, level: crate::status::Battery, low: bool) {
+        self.battery.read(level, low);
     }
 
     /// What the node's power, battery and place call for now, if anything

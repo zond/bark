@@ -1,0 +1,507 @@
+//! The node's application above its core (`docs/core-interface.md`,
+//! "Application"): the one place its send slot is shared, where a message
+//! given back goes, and the inbox's oldest message into the mailbox,
+//! confirmed once written. A board and the simulator give it their own
+//! [`Parts`]: a ring on a flash and phones, or a ring in RAM and counters.
+
+use crate::carry::{decode, SLOT_LEN};
+use crate::sender::{goes_again, Sender};
+use bark_proto::wire::MAX_PAYLOAD;
+use bark_proto::{Instant, MsgId, NodeId, Position, Why};
+
+/// A message the application wants to send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outgoing {
+    /// The destination's position (spec "Addresses").
+    pub dst_pos: Position,
+    /// The destination node.
+    pub dst_id: NodeId,
+    /// Payload bytes copied into the buffer given with the ask.
+    pub len: usize,
+    /// Which of the application's senders it is from
+    /// ([`Sender`]), which the core hands back with a give-back.
+    pub tag: u8,
+}
+
+/// What the mailbox did with a payload placed in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placed {
+    /// Its queue of writes is full: placed again later.
+    Busy,
+    /// Kept as this item, to be written.
+    Kept(u32),
+    /// Taken, with nothing to write.
+    Taken,
+}
+
+/// What a node's application is made of.
+pub trait Parts {
+    /// Where the node keeps a message across a reboot.
+    type Slot: Copy;
+
+    /// Read the kept `slot` into `out`: whether it could be read.
+    fn kept(&mut self, slot: Self::Slot, out: &mut [u8; SLOT_LEN]) -> bool;
+
+    /// A person's message, if one waits, into `payload`.
+    fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing>;
+
+    /// The mailbox's next reply, if one is due, into `payload`
+    /// (spec "Mailbox").
+    fn reply(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing>;
+
+    /// The kept message is offered again.
+    fn kept_offered(&mut self, msg_id: MsgId);
+
+    /// A kept message was given back for `why`: the one offered last if
+    /// `ours`, and then offered again if `again`.
+    fn kept_given_back(&mut self, msg_id: MsgId, why: Why, ours: bool, again: bool);
+
+    /// The mailbox's reply was given back for `why`, to go again if
+    /// `again`.
+    fn reply_given_back(&mut self, msg_id: MsgId, why: Why, again: bool);
+
+    /// The message of the person `tag` names was given back for `why`,
+    /// its wait, if busy, over at `retry_at`.
+    fn person_given_back(&mut self, tag: u8, msg_id: MsgId, retry_at: Instant, why: Why);
+
+    /// A payload the core delivered, into the mailbox.
+    fn arrive(&mut self, msg_id: MsgId, payload: &[u8]) -> Placed;
+
+    /// Whether every write the mailbox was asked for is done.
+    fn idle(&mut self) -> bool;
+
+    /// Whether the mailbox holds `item`, written or queued to be.
+    fn holds(&mut self, item: u32) -> bool;
+
+    /// The mailbox did not write `msg_id`: it is placed again.
+    fn not_written(&mut self, msg_id: MsgId);
+}
+
+/// The core's inbox's oldest message while the node places it: confirmed
+/// to the core only once the mailbox holds it written, so that one taken
+/// is not lost to a reboot meanwhile, and placed again if its write
+/// failed.
+#[derive(Clone, Copy, Debug)]
+struct Placing {
+    id: MsgId,
+    item: Option<u32>,
+}
+
+/// The application's state above the core.
+#[derive(Clone, Copy, Debug)]
+pub struct App<S> {
+    /// The slot of the application's own message kept across a reboot,
+    /// until the core has taken it.
+    own: Option<S>,
+    /// It has been offered and not given back: the next ask shows it was
+    /// taken.
+    offered: bool,
+    placing: Option<Placing>,
+}
+
+impl<S: Copy> Default for App<S> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<S: Copy> App<S> {
+    /// Nothing kept, nothing placed.
+    pub const fn new() -> Self {
+        App {
+            own: None,
+            offered: false,
+            placing: None,
+        }
+    }
+
+    /// At boot: the application's own message is kept in `slot`, to offer
+    /// before what is new.
+    pub fn keep(&mut self, slot: S) {
+        self.own = Some(slot);
+        self.offered = false;
+    }
+
+    /// The slot of the application's own kept message, while the core
+    /// may not have taken it.
+    pub fn own(&self) -> Option<S> {
+        self.own
+    }
+
+    /// At a reboot: the application's own kept message, if the core has
+    /// not taken it, to keep again; nothing is left kept or placed.
+    pub fn reboot(&mut self) -> Option<S> {
+        let own = self.own.filter(|_| !self.offered);
+        *self = App::new();
+        own
+    }
+
+    /// Whether the kept message waits to be offered.
+    pub fn kept_waits(&self) -> bool {
+        self.own.is_some() && !self.offered
+    }
+
+    fn kept_id<P: Parts<Slot = S>>(&self, parts: &mut P) -> Option<MsgId> {
+        let mut s = [0; SLOT_LEN];
+        let slot = self.own?;
+        parts
+            .kept(slot, &mut s)
+            .then(|| decode(&s).map(|m| m.msg_id()))
+            .flatten()
+    }
+
+    /// The one place the core's application send slot is shared, asked
+    /// while the core takes a message: the application's own message kept
+    /// across a reboot first, as the network took it before; then a
+    /// person's; then the mailbox's reply (spec "Mailbox").
+    pub fn take<P: Parts<Slot = S>>(
+        &mut self,
+        parts: &mut P,
+        payload: &mut [u8; MAX_PAYLOAD],
+    ) -> Option<Outgoing> {
+        if core::mem::take(&mut self.offered) {
+            // Not given back: taken.
+            self.own = None;
+        }
+        if let Some(slot) = self.own {
+            let mut s = [0; SLOT_LEN];
+            let kept = parts.kept(slot, &mut s).then(|| decode(&s)).flatten();
+            match kept {
+                Some(m) => {
+                    payload[..m.payload.len()].copy_from_slice(m.payload);
+                    parts.kept_offered(m.msg_id());
+                    self.offered = true;
+                    return Some(Outgoing {
+                        dst_pos: m.dst_pos,
+                        dst_id: m.dst_id,
+                        len: m.payload.len(),
+                        tag: Sender::Carried.tag(),
+                    });
+                }
+                None => self.own = None,
+            }
+        }
+        parts.person(payload).or_else(|| {
+            parts.reply(payload).map(|o| Outgoing {
+                tag: Sender::Mailbox.tag(),
+                ..o
+            })
+        })
+    }
+
+    /// The core gave back `msg_id`, sent with `tag`, for `why`: to its
+    /// sender. One of the node's own goes again unless no way was found
+    /// ([`goes_again`]).
+    pub fn given_back<P: Parts<Slot = S>>(
+        &mut self,
+        parts: &mut P,
+        msg_id: MsgId,
+        retry_at: Instant,
+        why: Why,
+        tag: u8,
+    ) {
+        let again = goes_again(why);
+        match Sender::of(tag) {
+            Sender::Carried => {
+                let ours = self.offered && self.kept_id(parts) == Some(msg_id);
+                if ours {
+                    self.offered = false;
+                    if !again {
+                        self.own = None;
+                    }
+                }
+                parts.kept_given_back(msg_id, why, ours, again);
+            }
+            Sender::Mailbox => parts.reply_given_back(msg_id, why, again),
+            // A bench build's command, which its own application reads.
+            Sender::Bench => {}
+            Sender::Record(_) | Sender::Guest(_) => {
+                parts.person_given_back(tag, msg_id, retry_at, why)
+            }
+        }
+    }
+
+    /// Place the core's inbox's oldest message in the mailbox as it
+    /// arrives, once.
+    pub fn place<P: Parts<Slot = S>>(&mut self, parts: &mut P, oldest: Option<(MsgId, &[u8])>) {
+        if self.placing.is_some() {
+            return;
+        }
+        let Some((id, payload)) = oldest else {
+            return;
+        };
+        let item = match parts.arrive(id, payload) {
+            // The mailbox takes it once its queue has room again.
+            Placed::Busy => return,
+            Placed::Kept(n) => Some(n),
+            Placed::Taken => None,
+        };
+        self.placing = Some(Placing { id, item });
+    }
+
+    /// The message placed, once the mailbox has it written. One whose
+    /// write failed is placed again, the core holding it meanwhile
+    /// (`docs/core-interface.md`, the inbox).
+    pub fn placed<P: Parts<Slot = S>>(&mut self, parts: &mut P) -> Option<MsgId> {
+        let p = self.placing?;
+        if !parts.idle() {
+            return None;
+        }
+        if p.item.is_some_and(|n| !parts.holds(n)) {
+            parts.not_written(p.id);
+            self.placing = None;
+            return None;
+        }
+        Some(p.id)
+    }
+
+    /// The message [`App::placed`] gave is confirmed to the core.
+    pub fn confirmed(&mut self) {
+        self.placing = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::carry::encode;
+    use bark_proto::{Held, HeldAt};
+    use std::vec::Vec;
+
+    const DST: NodeId = NodeId([1, 2, 3, 4, 5, 6]);
+
+    fn slot(payload: &[u8]) -> [u8; SLOT_LEN] {
+        encode(&Held {
+            wrong: 0,
+            dst_pos: Position::from_degrees(50.45, 30.52),
+            dst_id: DST,
+            payload,
+            hops: 0,
+            at: HeldAt::Own,
+        })
+        .expect("fits")
+    }
+
+    fn id_of(s: &[u8; SLOT_LEN]) -> MsgId {
+        decode(s).expect("whole").msg_id()
+    }
+
+    /// A node with a person's message and a reply waiting, a ring that
+    /// writes when told to, and a log of what it was told.
+    #[derive(Default)]
+    struct Node {
+        person: Option<u8>,
+        reply: Option<u8>,
+        said: Vec<&'static str>,
+        ring: Ring,
+    }
+
+    #[derive(Default)]
+    struct Ring {
+        busy: bool,
+        writing: bool,
+        lost: bool,
+    }
+
+    impl Parts for Node {
+        type Slot = [u8; SLOT_LEN];
+
+        fn kept(&mut self, slot: Self::Slot, out: &mut [u8; SLOT_LEN]) -> bool {
+            *out = slot;
+            true
+        }
+
+        fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
+            let b = self.person.take()?;
+            payload[0] = b;
+            Some(out(Sender::Record(2)))
+        }
+
+        fn reply(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
+            let b = self.reply.take()?;
+            payload[0] = b;
+            // Whatever tag the mailbox gives, the reply goes as its own.
+            Some(out(Sender::Bench))
+        }
+
+        fn kept_offered(&mut self, _: MsgId) {
+            self.said.push("kept offered");
+        }
+
+        fn kept_given_back(&mut self, _: MsgId, _: Why, ours: bool, again: bool) {
+            self.said.push(match (ours, again) {
+                (true, true) => "kept again",
+                (true, false) => "kept let go",
+                (false, _) => "kept not ours",
+            });
+        }
+
+        fn reply_given_back(&mut self, _: MsgId, _: Why, again: bool) {
+            self.said.push(if again {
+                "reply again"
+            } else {
+                "reply dropped"
+            });
+        }
+
+        fn person_given_back(&mut self, _: u8, _: MsgId, _: Instant, _: Why) {
+            self.said.push("person told");
+        }
+
+        fn arrive(&mut self, _: MsgId, _: &[u8]) -> Placed {
+            if self.ring.busy {
+                return Placed::Busy;
+            }
+            self.said.push("arrived");
+            Placed::Kept(7)
+        }
+
+        fn idle(&mut self) -> bool {
+            !self.ring.writing
+        }
+
+        fn holds(&mut self, item: u32) -> bool {
+            item == 7 && !self.ring.lost
+        }
+
+        fn not_written(&mut self, _: MsgId) {
+            self.said.push("not written");
+        }
+    }
+
+    fn out(sender: Sender) -> Outgoing {
+        Outgoing {
+            dst_pos: Position::from_degrees(1.0, 2.0),
+            dst_id: DST,
+            len: 1,
+            tag: sender.tag(),
+        }
+    }
+
+    #[test]
+    fn the_kept_message_goes_first_then_a_persons_then_the_reply() {
+        let mut node = Node {
+            person: Some(b'p'),
+            reply: Some(b'r'),
+            ..Node::default()
+        };
+        let mut app = App::new();
+        app.keep(slot(b"kept"));
+        assert!(app.kept_waits());
+        let mut payload = [0; MAX_PAYLOAD];
+        let o = app.take(&mut node, &mut payload).expect("kept");
+        assert_eq!(
+            (o.tag, &payload[..o.len]),
+            (Sender::Carried.tag(), &b"kept"[..])
+        );
+        assert!(!app.kept_waits());
+        // Not given back, it was taken: the person's is next.
+        let o = app.take(&mut node, &mut payload).expect("person");
+        assert_eq!((o.tag, payload[0]), (Sender::Record(2).tag(), b'p'));
+        assert_eq!(app.own(), None);
+        let o = app.take(&mut node, &mut payload).expect("reply");
+        assert_eq!((o.tag, payload[0]), (Sender::Mailbox.tag(), b'r'));
+        assert_eq!(app.take(&mut node, &mut payload), None);
+        assert_eq!(node.said, ["kept offered"]);
+    }
+
+    #[test]
+    fn a_kept_message_given_back_goes_again_but_for_no_way() {
+        let s = slot(b"kept");
+        let at = Instant::ZERO;
+        let carried = Sender::Carried.tag();
+        let mut node = Node::default();
+        let mut app = App::new();
+        app.keep(s);
+        let mut payload = [0; MAX_PAYLOAD];
+        // Given back before it was offered: not the one offered.
+        app.given_back(&mut node, id_of(&s), at, Why::Busy, carried);
+        assert!(app.take(&mut node, &mut payload).is_some());
+        app.given_back(&mut node, id_of(&slot(b"other")), at, Why::Busy, carried);
+        app.given_back(&mut node, id_of(&s), at, Why::Busy, carried);
+        assert!(app.kept_waits());
+        assert!(app.take(&mut node, &mut payload).is_some());
+        app.given_back(&mut node, id_of(&s), at, Why::NoWay, carried);
+        assert_eq!(app.own(), None);
+        assert_eq!(app.take(&mut node, &mut payload), None);
+        assert_eq!(
+            node.said,
+            [
+                "kept not ours",
+                "kept offered",
+                "kept not ours",
+                "kept again",
+                "kept offered",
+                "kept let go"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_give_back_reaches_its_sender() {
+        let mut node = Node::default();
+        let mut app = App::<[u8; SLOT_LEN]>::new();
+        let id = id_of(&slot(b"x"));
+        let at = Instant::ZERO;
+        app.given_back(&mut node, id, at, Why::Busy, Sender::Mailbox.tag());
+        app.given_back(&mut node, id, at, Why::NoWay, Sender::Mailbox.tag());
+        app.given_back(&mut node, id, at, Why::NoWay, Sender::Record(0).tag());
+        app.given_back(&mut node, id, at, Why::Busy, Sender::Guest(200).tag());
+        app.given_back(&mut node, id, at, Why::Busy, Sender::Bench.tag());
+        assert_eq!(
+            node.said,
+            ["reply again", "reply dropped", "person told", "person told"]
+        );
+    }
+
+    #[test]
+    fn a_kept_message_not_taken_is_kept_again_at_a_reboot() {
+        let s = slot(b"kept");
+        let mut node = Node::default();
+        let mut app = App::new();
+        app.keep(s);
+        assert_eq!(app.reboot(), Some(s));
+        assert_eq!(app.own(), None);
+        // Offered and not given back, the core has it.
+        app.keep(s);
+        let mut payload = [0; MAX_PAYLOAD];
+        assert!(app.take(&mut node, &mut payload).is_some());
+        assert_eq!(app.reboot(), None);
+    }
+
+    #[test]
+    fn a_message_is_confirmed_once_the_mailbox_has_it_written() {
+        let id = id_of(&slot(b"in"));
+        let mut node = Node::default();
+        let mut app = App::<[u8; SLOT_LEN]>::new();
+        // A full queue takes it later.
+        node.ring.busy = true;
+        app.place(&mut node, Some((id, b"in")));
+        assert_eq!(app.placed(&mut node), None);
+        node.ring.busy = false;
+        node.ring.writing = true;
+        app.place(&mut node, Some((id, b"in")));
+        // Placed once, and not confirmed while the ring writes.
+        app.place(&mut node, Some((id, b"in")));
+        assert_eq!(app.placed(&mut node), None);
+        node.ring.writing = false;
+        assert_eq!(app.placed(&mut node), Some(id));
+        app.confirmed();
+        assert_eq!(app.placed(&mut node), None);
+        assert_eq!(node.said, ["arrived"]);
+    }
+
+    #[test]
+    fn a_message_whose_write_failed_is_placed_again() {
+        let id = id_of(&slot(b"in"));
+        let mut node = Node::default();
+        let mut app = App::<[u8; SLOT_LEN]>::new();
+        node.ring.lost = true;
+        app.place(&mut node, Some((id, b"in")));
+        assert_eq!(app.placed(&mut node), None);
+        node.ring.lost = false;
+        app.place(&mut node, Some((id, b"in")));
+        assert_eq!(app.placed(&mut node), Some(id));
+        assert_eq!(node.said, ["arrived", "not written", "arrived"]);
+    }
+}

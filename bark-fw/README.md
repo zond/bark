@@ -845,7 +845,7 @@ confirmed itself.
   (`Stager::written`, `update::commit`), on the one reading of the power
   that let the staging start, since the staging erases the record. An
   image that fails is not taken again until the node reboots, and the
-  core is told (`Request::Rejected`). The node then drains (spec
+  core is told (`UpdateStore::Rejected`). The node then drains (spec
   "Send queue", "Updates over the mesh"; roadmap D170): while its power
   allows a swap and no phone update is under way, it asks the core to
   take no message, `update: draining for the reboot: the node takes no
@@ -1375,7 +1375,7 @@ Given back and Recipient have no permission in the attribute
 table, as the host cannot tell a public node from another, and
 `allowed` refuses them on a link that is no record's while the node is
 not public, as the host refused them before. The node's loop puts every
-message for its application into the ring (`src/node.rs`, `Placing`)
+message for its application into the ring (`bark_node::app`, `App::place`)
 and confirms it to the core once it is written. Every phone reads and
 confirms its own from it the same way, by its recipient tag, from its
 place: a paired phone's the last its record says it confirmed, a guest's

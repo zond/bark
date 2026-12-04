@@ -26,7 +26,7 @@
 use bark_fw_logic::store::{Kept, Latest, Store, SLOT_LEN};
 use bark_image::layout::STORE;
 use bark_link::phones;
-use bark_proto::store::Stored;
+use bark_node::store::Stored;
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use embassy_embedded_hal::flash::partition::{self, Partition};
 use embassy_futures::select::{select3, Either3};
@@ -48,9 +48,39 @@ static TO_WRITE: ToWrite = ToWrite {
     phones: Signal::new(),
 };
 
-/// The node's side: keep `stored`, in place of the state kept before.
-pub fn keep(stored: Stored) {
-    TO_WRITE.stored.signal(stored);
+/// The record as the node last gave its parts: the core's, from the
+/// flash at boot and then as the core hands it, and the battery's.
+static RECORD: embassy_sync::blocking_mutex::Mutex<
+    CriticalSectionRawMutex,
+    core::cell::Cell<Option<Stored>>,
+> = embassy_sync::blocking_mutex::Mutex::new(core::cell::Cell::new(None));
+
+/// At boot: the record the flash keeps.
+pub fn kept(stored: Option<Stored>) {
+    RECORD.lock(|r| r.set(stored));
+}
+
+/// The node's side: keep the core's state, in place of the one kept
+/// before, with the battery's part as it is.
+pub fn keep(core: bark_proto::Stored) {
+    let battery = RECORD
+        .lock(|r| r.get())
+        .map(|r| r.battery)
+        .unwrap_or_default();
+    write(Stored { core, battery });
+}
+
+/// The node's side: keep the battery's part if it changed, once the core
+/// has given its own.
+pub fn keep_battery(battery: bark_node::battery::Kept) {
+    if let Some(r) = RECORD.lock(|r| r.get()).filter(|r| r.battery != battery) {
+        write(Stored { battery, ..r });
+    }
+}
+
+fn write(record: Stored) {
+    RECORD.lock(|r| r.set(Some(record)));
+    TO_WRITE.stored.signal(record);
 }
 
 /// The node's side: keep the UTC offset, in place of the one kept before.

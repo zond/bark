@@ -19,7 +19,6 @@
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use bark_driver::Request;
 use bark_fw_logic::ahead::{self, Ahead, Named};
 use bark_image::code::{Encoder, PIECE};
 use bark_image::ext_flash::POLL_US;
@@ -29,7 +28,7 @@ use bark_image::policy;
 use bark_image::{sign, Header, HEADER_LEN};
 use bark_proto::update::{Image, Piece, PROOF_BLOCKS};
 use bark_proto::wire::{Packet, Update, PIECE_BYTES, PIECE_HEADER_LEN};
-use bark_proto::Frame;
+use bark_proto::{Frame, UpdateStore};
 use embassy_futures::select::{select, select4, Either, Either4};
 use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, ThreadModeRawMutex};
 use embassy_sync::blocking_mutex::Mutex;
@@ -63,7 +62,7 @@ struct Running {
 /// What the core is to be told: read by the driver's application
 /// (`node.rs`). A block decoded is never dropped, or the core would wait
 /// for it for ever, so the task waits for room.
-static REQUESTS: Channel<CriticalSectionRawMutex, Request, 4> = Channel::new();
+static REQUESTS: Channel<CriticalSectionRawMutex, UpdateStore, 4> = Channel::new();
 
 /// What the task waits on beside the store's steps.
 struct ToTask {
@@ -190,7 +189,7 @@ pub async fn ready() {
 }
 
 /// The next request for the core.
-pub fn request() -> Option<Request> {
+pub fn request() -> Option<UpdateStore> {
     REQUESTS.try_receive().ok()
 }
 
@@ -280,7 +279,7 @@ const _: () = assert!(
 /// Ask the core to drain, or to take messages again, through the
 /// requests, which wakes the driver's step; whether the ask went in.
 pub fn ask_drain(want: bool) -> bool {
-    let sent = REQUESTS.try_send(Request::Drain(want)).is_ok();
+    let sent = REQUESTS.try_send(UpdateStore::Drain(want)).is_ok();
     if sent {
         match want {
             true => log::info!("update: draining for the reboot: the node takes no message"),
@@ -655,7 +654,7 @@ fn given_up(flash: &super::Flash, version: u32) -> bool {
 const KEEP_FAILING: u8 = 2;
 
 /// Tell the core, waiting for room.
-async fn tell(r: Request) {
+async fn tell(r: UpdateStore) {
     REQUESTS.send(r).await;
 }
 
@@ -675,7 +674,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                 image.key
             );
             set_phase(Phase::Holds(image.version));
-            tell(Request::Holds(image)).await;
+            tell(UpdateStore::Holds(image)).await;
         }
         None => set_phase(Phase::Idle),
     }
@@ -745,7 +744,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
         if let Some(i) = gather.filter(|_| !told) {
             if STORE.lock(|s| s.borrow().ready()) {
                 let from = STORE.lock(|s| s.borrow().lacks()).unwrap_or(i.blocks);
-                tell(Request::Gather { image: i, from }).await;
+                tell(UpdateStore::Gather { image: i, from }).await;
                 told = true;
                 set_phase(gathering(&i));
                 embassy_futures::yield_now().await;
@@ -762,7 +761,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                     refused = Some(i.version);
                     forget_gathered();
                     set_phase(idle());
-                    tell(Request::Rejected(i.version)).await;
+                    tell(UpdateStore::Rejected(i.version)).await;
                 }
             }
             gather = None;
@@ -831,7 +830,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                         );
                         forget_gathered();
                         set_phase(idle());
-                        tell(Request::Rejected(i.version)).await;
+                        tell(UpdateStore::Rejected(i.version)).await;
                         gather = None;
                         told = false;
                     }
@@ -843,7 +842,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                                 i.version
                             );
                         }
-                        tell(Request::Block { index: b, ok: true }).await;
+                        tell(UpdateStore::Block { index: b, ok: true }).await;
                     }
                 }
                 embassy_futures::yield_now().await;
@@ -859,7 +858,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                         gather.map_or(0, |i| i.version)
                     );
                 }
-                tell(Request::Block {
+                tell(UpdateStore::Block {
                     index: b,
                     ok: false,
                 })

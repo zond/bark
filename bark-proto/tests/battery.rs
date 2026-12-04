@@ -6,10 +6,9 @@
 
 mod common;
 
-use bark_proto::node::BATTERY_FULL_MV;
 use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::store::Role;
-use bark_proto::{BatteryLevels, Config, Platform, Position, Relay, Trace};
+use bark_proto::{Config, Platform, Position, Relay, Trace};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -24,13 +23,11 @@ fn pos(east: f64) -> Position {
 /// are counted in it.
 const AFTER_POWER: u64 = 600;
 
-const LEVELS: BatteryLevels = BatteryLevels::DESIGN;
-
 fn config(east: f64) -> Config {
     Config {
         node: NodeFacts {
             position: pos(east),
-            battery: Some(LEVELS),
+            reads_battery: true,
             ..NodeFacts::DEFAULT
         },
         numbers: Numbers {
@@ -49,8 +46,19 @@ fn power(h: &mut Harness<Relay>, i: usize, external: bool) {
     h.command(i, Platform::Power { external });
 }
 
-fn battery(h: &mut Harness<Relay>, i: usize, millivolts: u16) {
-    h.command(i, Platform::Battery { millivolts });
+fn battery(h: &mut Harness<Relay>, i: usize, low: bool) {
+    h.command(i, told(low));
+}
+
+/// A reading as the driver tells it: low, or half full.
+fn told(low: bool) -> Platform {
+    use bark_proto::status::Battery;
+    let level = if low {
+        Battery::Low
+    } else {
+        Battery::Percent(50)
+    };
+    Platform::Battery { level, low }
 }
 
 fn traced(h: &Harness<Relay>, i: usize, want: Trace) -> usize {
@@ -75,21 +83,21 @@ fn a_fixed_relay_on_battery_relays_until_its_battery_is_low() {
     let mut h = pair(11);
     power(&mut h, r, false);
     for _ in 0..3 {
-        battery(&mut h, r, LEVELS.low_mv + 100);
+        battery(&mut h, r, false);
         h.run_for(secs(AFTER_POWER));
     }
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
-    battery(&mut h, r, LEVELS.low_mv);
+    battery(&mut h, r, true);
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     assert_eq!(traced(&h, r, Trace::BatteryLow), 1);
     h.run_for(secs(2));
     assert_eq!(traced(&h, r, Trace::Changed), 1, "its change, at once");
     let oid = h.nodes[o].core.id();
     assert_eq!(h.nodes[r].core.anchor().map(|a| a.id), Some(oid));
-    battery(&mut h, r, LEVELS.high_mv - 1);
+    battery(&mut h, r, true);
     h.run_for(secs(60));
     assert!(h.nodes[r].core.sleepy(), "between the levels");
-    battery(&mut h, r, LEVELS.high_mv);
+    battery(&mut h, r, false);
     h.run_for(secs(1));
     assert!(!h.nodes[r].core.sleepy(), "at the high level");
     assert_eq!(h.nodes[r].core.address(), pos(0.0));
@@ -102,7 +110,7 @@ fn external_power_clears_a_low_battery() {
     let r = 0;
     let mut h = pair(21);
     power(&mut h, r, false);
-    battery(&mut h, r, LEVELS.low_mv - 50);
+    battery(&mut h, r, true);
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     power(&mut h, r, true);
     assert!(!h.nodes[r].core.sleepy());
@@ -116,7 +124,7 @@ fn external_power_clears_a_low_battery() {
 fn a_reading_on_external_power_is_not_taken() {
     let r = 0;
     let mut h = pair(31);
-    battery(&mut h, r, LEVELS.low_mv - 50);
+    battery(&mut h, r, true);
     power(&mut h, r, false);
     h.run_for(secs(2 * AFTER_POWER));
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
@@ -131,7 +139,7 @@ fn a_relay_carried_on_battery_leaves_at_once() {
         let r = 0;
         let mut h = pair(41);
         power(&mut h, r, false);
-        battery(&mut h, r, LEVELS.high_mv + 300);
+        battery(&mut h, r, false);
         let wait = if within { 60 } else { AFTER_POWER + 60 };
         h.run_for(secs(wait));
         assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
@@ -194,7 +202,7 @@ fn a_fixed_relay_rebooted_on_battery_relays_on() {
     let oid = h.nodes[o].core.id();
     assert_eq!(h.nodes[r].core.anchor().map(|a| a.id), Some(oid));
     // Sleepy by its power, not its battery: a high reading keeps it so.
-    battery(&mut h, r, LEVELS.high_mv + 100);
+    battery(&mut h, r, false);
     h.run_for(secs(60));
     assert!(h.nodes[r].core.sleepy());
 }
@@ -210,7 +218,7 @@ fn a_node_its_battery_turned_sleepy_knows_it_after_a_reboot() {
         let (r, o) = (0, 1);
         let mut h = pair(71);
         power(&mut h, r, false);
-        battery(&mut h, r, LEVELS.low_mv);
+        battery(&mut h, r, true);
         assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
         h.run_for(secs(2));
         let stored = h.nodes[r].stored.expect("kept");
@@ -235,13 +243,13 @@ fn a_node_its_battery_turned_sleepy_knows_it_after_a_reboot() {
         );
         let kept = h.nodes[r].stored.expect("kept");
         assert_eq!(kept.role, stored.role, "kept as it was");
-        battery(&mut h, r, LEVELS.high_mv - 1);
+        battery(&mut h, r, true);
         h.run_for(secs(60));
         assert!(
             h.nodes[r].core.sleepy(),
             "anchored {anchored}: between the levels"
         );
-        battery(&mut h, r, LEVELS.high_mv);
+        battery(&mut h, r, false);
         h.run_for(secs(1));
         assert!(
             !h.nodes[r].core.sleepy(),
@@ -257,7 +265,7 @@ fn turned_sleepy_by_its_battery(seed: u64) -> (Harness<Relay>, bark_proto::Store
     let r = 0;
     let mut h = pair(seed);
     power(&mut h, r, false);
-    battery(&mut h, r, LEVELS.low_mv);
+    battery(&mut h, r, true);
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     h.run_for(secs(2));
     let stored = h.nodes[r].stored.expect("kept");
@@ -275,10 +283,11 @@ fn turned_sleepy_by_its_battery(seed: u64) -> (Harness<Relay>, bark_proto::Store
 /// between the levels keeps it sleepy (spec "Sleepy nodes").
 #[test]
 fn a_reading_during_its_boot_decides_at_the_boot_s_end() {
+    // Told high, or still low between the levels.
     let cases = [
-        (LEVELS.high_mv, true, false),
-        (LEVELS.high_mv - 1, false, false),
-        (LEVELS.high_mv, true, true),
+        (false, true, false),
+        (true, false, false),
+        (false, true, true),
     ];
     for (mv, relays, before) in cases {
         let r = 0;
@@ -344,8 +353,6 @@ fn a_carried_node_its_battery_turned_sleepy_relays_once_fixed() {
         map_point: false,
         anchor: None,
         role: Role::Sleepy { by_battery: true },
-        battery_scale: None,
-        drain: None,
         still_hours: 0,
     };
     let config = Config {
@@ -361,7 +368,7 @@ fn a_carried_node_its_battery_turned_sleepy_relays_once_fixed() {
     };
     let mut h = Harness::powered(vec![(Relay::new(config, 75), false)]);
     h.run_for(secs(1));
-    battery(&mut h, r, LEVELS.high_mv + 100);
+    battery(&mut h, r, false);
     h.run_for(secs(60));
     assert!(h.nodes[r].core.carried() && h.nodes[r].core.sleepy());
     let mut stood = 0;
@@ -388,14 +395,12 @@ fn without_levels_or_room_to_relay_the_flag_is_not_taken() {
         map_point: false,
         anchor: None,
         role: Role::Sleepy { by_battery: true },
-        battery_scale: None,
-        drain: None,
         still_hours: 0,
     };
     let unread = Config {
         node: NodeFacts {
             stored: Some(stored),
-            battery: None,
+            reads_battery: false,
             ..config(0.0).node
         },
         ..config(0.0)
@@ -415,24 +420,23 @@ fn without_levels_or_room_to_relay_the_flag_is_not_taken() {
     };
     let mut h = Harness::powered(vec![(bark_proto::SleepyNode::new(built, 77), false)]);
     h.run_for(secs(60));
-    let millivolts = LEVELS.high_mv + 100;
-    h.command(0, Platform::Battery { millivolts });
+    h.command(0, told(false));
     h.run_for(secs(60));
     assert!(h.nodes[0].core.sleepy());
     let kept = h.nodes[0].stored.expect("kept");
     assert_eq!(kept.role, Role::Sleepy { by_battery: false });
 }
 
-/// Without battery levels a fixed relay on battery relays on, with no
-/// level to turn at, whatever its battery reads, and so does one that
-/// reboots on battery.
+/// With a driver that has no battery levels a fixed relay on battery
+/// relays on, never told low whatever its battery reads, and so does one
+/// that reboots on battery.
 #[test]
 fn without_levels_a_fixed_relay_relays_on() {
     let r = 0;
     let unread = |seed, stored| {
         let config = Config {
             node: NodeFacts {
-                battery: None,
+                reads_battery: false,
                 stored,
                 ..config(0.0).node
             },
@@ -444,7 +448,9 @@ fn without_levels_a_fixed_relay_relays_on() {
     h.link(0, 1);
     h.run_until(common::at(600), |_| false);
     power(&mut h, r, false);
-    battery(&mut h, r, LEVELS.low_mv - 100);
+    // As a driver without levels tells a reading far down the curve.
+    let level = bark_proto::status::Battery::Low;
+    h.command(r, Platform::Battery { level, low: false });
     h.run_for(secs(3 * AFTER_POWER));
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
     assert_eq!(traced(&h, r, Trace::Role { sleepy: true }), 0);
@@ -455,131 +461,4 @@ fn without_levels_a_fixed_relay_relays_on() {
     h.reboot(r, unread(61, Some(stored)));
     h.run_for(secs(3 * AFTER_POWER));
     assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
-}
-
-/// A pair whose relay 0 has been on the charger long enough to be full
-/// and was then unplugged, rested for an hour.
-fn rested(seed: u64) -> Harness<Relay> {
-    let mut h = pair(seed);
-    let full = bark_proto::node::BATTERY_CHARGED_AFTER;
-    h.run_until(common::at(0) + full + secs(60), |_| false);
-    power(&mut h, 0, false);
-    h
-}
-
-/// What a board that reads 2.9 % low reads for a calibrated `mv`.
-fn low_board(mv: u16) -> u16 {
-    (u32::from(mv) * 971 / 1000) as u16
-}
-
-/// A full cell's first reading after its rest scales the readings: a
-/// board that reads 2.9 % low is read as full there, and the levels apply
-/// to its scaled readings; a reading within the rest calibrates nothing.
-/// The scale is stored, and a relay rebooted with it reads alike.
-#[test]
-fn a_rested_full_cell_calibrates_the_readings() {
-    let r = 0;
-    let mut h = rested(71);
-    // Within the rest: not yet a full cell's reading.
-    h.run_for(secs(1800));
-    battery(&mut h, r, 3900);
-    assert_eq!(h.nodes[r].stored.and_then(|s| s.battery_scale), None);
-    h.run_for(secs(1801));
-    battery(&mut h, r, low_board(BATTERY_FULL_MV));
-    h.run_for(secs(1));
-    let scale = h.nodes[r].stored.and_then(|s| s.battery_scale);
-    assert!(scale.is_some_and(|s| s > 33_000), "{scale:?}");
-    // Below the low level as read, above it scaled.
-    let above = low_board(LEVELS.low_mv) + 15;
-    assert!(above < LEVELS.low_mv);
-    battery(&mut h, r, above);
-    h.run_for(secs(60));
-    assert!(!h.nodes[r].core.sleepy() && !h.nodes[r].core.leaving());
-    // Kept across a reboot.
-    let stored = h.nodes[r].stored.expect("kept");
-    reboot_on_battery(&mut h, r, stored, 72);
-    h.run_for(secs(400));
-    battery(&mut h, r, above);
-    h.run_for(secs(60));
-    assert!(!h.nodes[r].core.sleepy(), "scaled after the reboot");
-    // Low, scaled.
-    battery(&mut h, r, low_board(LEVELS.low_mv) - 10);
-    assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
-}
-
-/// A reading that would scale by more than the converter's gain error is
-/// no full cell's, and calibrates nothing: the readings stay as they are.
-#[test]
-fn a_calibration_beyond_the_gain_error_is_not_taken() {
-    let r = 0;
-    let mut h = rested(81);
-    h.run_for(secs(3601));
-    // Scale 1.058: a cell that was not full.
-    battery(&mut h, r, 3900);
-    h.run_for(secs(1));
-    assert_eq!(h.nodes[r].stored.and_then(|s| s.battery_scale), None);
-    // Low as read, though not if scaled by 1.058.
-    battery(&mut h, r, LEVELS.low_mv - 50);
-    assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
-}
-
-/// The reading of `percent` on the cell's curve, as a board that reads
-/// 2.9 % low reads it.
-fn reading(percent: f32) -> u16 {
-    low_board(bark_proto::node::cell_mv(percent.round() as u8))
-}
-
-/// A fixed relay on battery whose cell drains faster than its seed says
-/// learns from its readings: after the quiet hour and a sample of 13 h,
-/// its estimate moves toward the drain by the weight of a sample, it
-/// says so and keeps it, and its time left is the time to the low level,
-/// where it turns sleepy. A reboot keeps what it learned.
-#[test]
-fn a_relay_on_battery_learns_its_drain() {
-    use bark_proto::drain::{Running, SAMPLE, TIME_CONSTANT};
-    let r = 0;
-    let mut h = rested(91);
-    h.run_for(secs(3601));
-    battery(&mut h, r, low_board(BATTERY_FULL_MV));
-    let seed = Running::Relay.seed();
-    let truth = 1.0;
-    let start = h.now;
-    let mut level = 100.0;
-    while level > 60.0 && h.nodes[r].stored.and_then(|s| s.drain).is_none() {
-        h.run_for(secs(600));
-        level = 100.0 - truth * h.now.since(start).as_micros() as f32 / 3.6e9;
-        battery(&mut h, r, reading(level));
-    }
-    h.run_for(secs(1));
-    let hours = h.now.since(start).as_micros() as f32 / 3.6e9;
-    let sample_h = SAMPLE.as_micros() as f32 / 3.6e9;
-    // The quiet hour, the sample, and up to a reading's 10 minutes.
-    assert!(
-        (1.0 + sample_h..1.0 + sample_h + 0.5).contains(&hours),
-        "a sample after {hours} h"
-    );
-    let [relay, sleepy] = h.nodes[r].core.battery_drains();
-    let tau_h = TIME_CONSTANT.as_micros() as f32 / 3.6e9;
-    let weight = 1.0 - (-sample_h / tau_h).exp();
-    let want = seed + weight * (truth - seed);
-    assert!((relay - want).abs() < 0.02, "{relay} for {want}");
-    assert_eq!(sleepy, Running::Sleepy.seed());
-    let said = h.nodes[r]
-        .traces
-        .iter()
-        .filter(|(_, t)| matches!(t, Trace::Drain { sleepy: false, .. }))
-        .count();
-    assert_eq!(said, 1);
-    // The time left, from the last reading's level on the curve.
-    let now_level =
-        bark_proto::node::battery_percent(h.nodes[r].core.battery_millivolts(reading(level)));
-    let left = h.nodes[r].core.battery_left(h.now).unwrap();
-    let to_low = (f32::from(now_level.unwrap()) - 20.0) / relay;
-    let left_h = left.as_micros() as f32 / 3.6e9;
-    assert!((left_h - to_low).abs() < 0.02, "{left_h} h for {to_low} h");
-    // Kept across a reboot.
-    let stored = h.nodes[r].stored.expect("kept");
-    reboot_on_battery(&mut h, r, stored, 92);
-    let back = h.nodes[r].core.battery_drains()[0];
-    assert!(((back - relay) / relay).abs() < 0.012, "{back} for {relay}");
 }

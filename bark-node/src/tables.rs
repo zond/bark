@@ -8,7 +8,7 @@
 
 use bark_proto::tables::neighbours::{KEPT_LEN as NEIGHBOUR_LEN, NEIGHBOURS};
 use bark_proto::tables::records::{KEPT_LEN as RECORD_LEN, RECORDS};
-use bark_proto::Kept;
+use bark_proto::{Duration, Instant, Kept, Relay};
 use sha2::{Digest, Sha256};
 
 /// Bytes of the header: a program page of the external flash
@@ -142,6 +142,90 @@ impl Check {
     }
 }
 
+/// The tables as a node writes them at its reboot: each entry counted
+/// and fed to the check as its bytes are written, then the header.
+#[derive(Clone, Default)]
+pub struct Writing {
+    check: Check,
+    counts: [u16; 2],
+}
+
+impl Writing {
+    /// Nothing written yet.
+    pub fn new() -> Writing {
+        Writing::default()
+    }
+
+    /// The bytes of `k`, the next entry, to write after the last.
+    pub fn entry<'a>(&mut self, k: &'a Kept) -> &'a [u8] {
+        self.counts[usize::from(matches!(k, Kept::Record(_)))] += 1;
+        let b = bytes(k);
+        self.check.add(b);
+        b
+    }
+
+    /// The neighbour entries and the records written.
+    pub fn counts(&self) -> [u16; 2] {
+        self.counts
+    }
+
+    /// The header of what was written, `written_us` after the core gave
+    /// the tables.
+    pub fn header(self, written_us: u32) -> Header {
+        Header::new(self.counts[0], self.counts[1], written_us, self.check)
+    }
+}
+
+/// An entry's most bytes.
+const ENTRY_MAX: usize = if NEIGHBOUR_LEN > RECORD_LEN {
+    NEIGHBOUR_LEN
+} else {
+    RECORD_LEN
+};
+
+/// Whether the entries `h` heads are whole, so that a write cut short
+/// gives nothing back; `None` if one could not be read. `read` fills its
+/// buffer from the bytes at an offset from the header's start, and says
+/// whether it could.
+pub fn whole(h: &Header, mut read: impl FnMut(usize, &mut [u8]) -> bool) -> Option<bool> {
+    let mut buf = [0u8; ENTRY_MAX];
+    let mut check = Check::new();
+    for i in 0..h.entries() {
+        let (at, len) = h.place(i);
+        if !read(at, &mut buf[..len]) {
+            return None;
+        }
+        check.add(&buf[..len]);
+    }
+    Some(h.matches(check))
+}
+
+/// Give `core`, new after the swap, the entries `h` heads, at `now`, `ago`
+/// after they were taken: the neighbour entries and the records it took.
+pub fn give_back(
+    core: &mut Relay,
+    h: &Header,
+    mut read: impl FnMut(usize, &mut [u8]) -> bool,
+    ago: Duration,
+    now: Instant,
+) -> [u16; 2] {
+    let mut buf = [0u8; ENTRY_MAX];
+    let mut back = [0; 2];
+    for i in 0..h.entries() {
+        let (at, len) = h.place(i);
+        if !read(at, &mut buf[..len]) {
+            continue;
+        }
+        let Some(k) = h.entry(i, &buf[..len]) else {
+            continue;
+        };
+        if core.remember(&k, ago, now) {
+            back[usize::from(matches!(k, Kept::Record(_)))] += 1;
+        }
+    }
+    back
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,5 +311,40 @@ mod tests {
     fn the_most_it_takes() {
         assert_eq!(MAX_LEN, 256 + 64 * 57 + 649 * 39);
         assert_eq!(MAX_LEN, 29_215);
+    }
+
+    fn bytes_at(written: &[u8]) -> impl FnMut(usize, &mut [u8]) -> bool + '_ {
+        |at, out| match written.get(at..at + out.len()) {
+            Some(b) => {
+                out.copy_from_slice(b);
+                true
+            }
+            None => false,
+        }
+    }
+
+    #[test]
+    fn what_is_written_is_whole_until_a_byte_changes_or_is_missing() {
+        let entries = [
+            Kept::Neighbour([1; NEIGHBOUR_LEN]),
+            Kept::Neighbour([2; NEIGHBOUR_LEN]),
+            Kept::Record([3; RECORD_LEN]),
+        ];
+        let mut writing = Writing::new();
+        let mut body = Vec::new();
+        for k in &entries {
+            body.extend_from_slice(writing.entry(k));
+        }
+        assert_eq!(writing.counts(), [2, 1]);
+        let h = writing.header(5);
+        let mut written = h.encode().to_vec();
+        written.extend(body);
+        let h = Header::decode(written[..HEADER_LEN].try_into().unwrap()).expect("a header");
+        assert_eq!((h.neighbours, h.records, h.written_us), (2, 1, 5));
+        assert_eq!(whole(&h, bytes_at(&written)), Some(true));
+        let last = written.len() - 1;
+        written[last] ^= 1;
+        assert_eq!(whole(&h, bytes_at(&written)), Some(false));
+        assert_eq!(whole(&h, bytes_at(&written[..last])), None);
     }
 }

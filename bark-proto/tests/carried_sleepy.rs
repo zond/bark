@@ -53,8 +53,6 @@ fn carried_node(east: f64, seed: u64) -> (Relay, bool) {
         map_point: false,
         anchor: None,
         role: Role::Sleepy { by_battery: false },
-        battery_scale: None,
-        drain: None,
         still_hours: 0,
     };
     let config = Config {

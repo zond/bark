@@ -223,20 +223,7 @@ pub trait Clock {
     fn hold(&self, t: Instant);
 }
 
-/// A message the application wants to send.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Outgoing {
-    /// The destination's position (spec "Addresses").
-    pub dst_pos: Position,
-    /// The destination node.
-    pub dst_id: NodeId,
-    /// Payload bytes copied into the buffer given to [`App::take`].
-    pub len: usize,
-    /// Which of the application's senders it is from, opaque to the core,
-    /// which hands it back in [`AppEvent::GivenBack`]
-    /// (`docs/core-interface.md`, "Application").
-    pub tag: u8,
-}
+pub use bark_node::app::Outgoing;
 
 /// What the application asks of the node besides a message to send
 /// (`docs/core-interface.md`, "Application").
@@ -250,6 +237,18 @@ pub enum Request {
     SetPosition(Position),
     /// Clear the map point (`AppCommand::ClearMapPoint`).
     ClearMapPoint,
+    /// Ask this neighbour for its status (`AppCommand::Ask`); its answer
+    /// comes back to [`App::message`] as `AppEvent::Status`.
+    Ask(NodeId),
+    /// Ask who is in reach: begin a burst, which the relays in reach
+    /// answer (`AppCommand::Scan`).
+    Scan,
+}
+
+/// What the board reports besides its power and its battery
+/// (`docs/core-interface.md`, "Application").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Report {
     /// A GPS fix that passed the receiver's checks; handed to the core as
     /// `Platform::Fix` if it passes [`Core::fix_in_reach`] too.
     Fix(Position),
@@ -260,40 +259,9 @@ pub enum Request {
     /// used, the fix kept or dropped; 0 as it comes to rest
     /// (`Platform::Signal`, [`gnss::Fix::signal`]).
     Signal(u8),
-    /// The image the node holds whole and checked (`UpdateStore::Holds`).
-    Holds(Image),
-    /// Gather this image from block `from` on (`UpdateStore::Gather`): the
-    /// application's answer to [`App::offered`], or at boot for one
-    /// gathered in part.
-    Gather {
-        /// The image.
-        image: Image,
-        /// The first block it lacks.
-        from: u8,
-    },
-    /// A block of the image gathered decoded, and matched its hash or not
-    /// (`UpdateStore::Block`).
-    Block {
-        /// The block.
-        index: u8,
-        /// It matched.
-        ok: bool,
-    },
-    /// The image gathered, of this version, failed its checks
-    /// (`UpdateStore::Rejected`).
-    Rejected(u32),
-    /// Ask this neighbour for its status (`AppCommand::Ask`); its answer
-    /// comes back to [`App::message`] as `AppEvent::Status`.
-    Ask(NodeId),
-    /// Ask who is in reach: begin a burst, which the relays in reach
-    /// answer (`AppCommand::Scan`).
-    Scan,
     /// A person at the node forces the other role
     /// (`Platform::ForceRole`).
     ForceRole,
-    /// Stop taking messages so the node drains before a reboot into a
-    /// staged image, or take them again (`UpdateStore::Drain`).
-    Drain(bool),
 }
 
 /// What the GPS is to do (`docs/core-interface.md`, "Application"): rest in
@@ -308,7 +276,7 @@ pub enum Gps {
     Track,
 }
 
-/// What [`App::ready`] resolved for (`docs/core-interface.md`,
+/// What [`Host::ready`] resolved for (`docs/core-interface.md`,
 /// "Application").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ready {
@@ -320,19 +288,10 @@ pub enum Ready {
     Own,
 }
 
-/// The application side of the node (`docs/core-interface.md`,
-/// "Application").
+/// The node's application (`docs/core-interface.md`, "Application").
 pub trait App {
-    /// Resolves when something new arrived since it last resolved: a
-    /// [`Request`], a change of power or, if `offer`, a message
-    /// ([`Ready::Driver`], only when the driver will get something); or work
-    /// for the outer loop ([`Ready::Own`]). `offer` is whether the core
-    /// accepts a message now. Cancel-safe (`docs/core-interface.md`,
-    /// "Application").
-    async fn ready(&mut self, offer: bool) -> Ready;
-
     /// The next request waiting, if any. The driver takes every one each
-    /// time [`App::ready`] resolves, before it offers a message.
+    /// time [`Host::ready`] resolves, before it offers a message.
     fn request(&mut self) -> Option<Request>;
 
     /// Hand over the waiting message: its payload into `payload`, the rest
@@ -342,9 +301,11 @@ pub trait App {
     /// What the core tells the application (`docs/core-interface.md`,
     /// "Application").
     fn message(&mut self, event: &AppEvent);
+}
 
-    /// Whether USB power is present now, if the node can tell
-    /// (`docs/core-interface.md`, "Application").
+/// The node's board (`docs/core-interface.md`, "Application").
+pub trait Board {
+    /// Whether USB power is present now, if the node can tell.
     fn power(&mut self) -> Option<bool>;
 
     /// The battery's uncalibrated voltage in millivolts, or `None` if the
@@ -352,17 +313,29 @@ pub trait App {
     /// while the radio transmits.
     async fn battery(&mut self) -> Option<u16>;
 
+    /// The next report waiting, if any, taken as a request is
+    /// ([`App::request`]).
+    fn report(&mut self) -> Option<Report>;
+
     /// Keep `stored` across a reboot, for `NodeFacts::stored` at the next
-    /// boot (`docs/core-interface.md`, "Application").
+    /// boot.
     fn store(&mut self, stored: &Stored);
 
     /// Run the GPS as `gps` says until told otherwise; fixes come back as
-    /// [`Request::Fix`].
+    /// [`Report::Fix`].
     fn gps(&mut self, gps: Gps);
+}
+
+/// The store of the update's images and its policy
+/// (`docs/core-interface.md`, "Application").
+pub trait Updates {
+    /// What the store next tells or asks the core, if anything, taken as
+    /// a request is ([`App::request`]).
+    fn told(&mut self) -> Option<UpdateStore>;
 
     /// A neighbour holds `image`'s proof, and it is newer than what the
-    /// node runs or has proven (`Action::Offered`): if the application's
-    /// policy takes it, it answers [`Request::Gather`].
+    /// node runs or has proven (`Action::Offered`): if the store's policy
+    /// takes it, it answers `UpdateStore::Gather`.
     fn offered(&mut self, image: &Image);
 
     /// The core gave up the image gathered, of `version`, unproven
@@ -370,12 +343,24 @@ pub trait App {
     fn unproven(&mut self, version: u32);
 
     /// Keep this piece of the image gathered (`Action::StorePiece`); a
-    /// block it completes comes back as [`Request::Block`].
+    /// block it completes comes back as `UpdateStore::Block`.
     fn store_piece(&mut self, piece: &Piece);
 
     /// Fill in the bytes of the piece `frame`'s header names, from
     /// `wire::PIECE_HEADER_LEN` on (`Action::Serve`); whether it did.
     async fn serve(&mut self, frame: &mut Frame) -> bool;
+}
+
+/// What hosts the core beside its radio and its clock: its application,
+/// its board and its update's store, and the one wait for all three.
+pub trait Host: App + Board + Updates {
+    /// Resolves when something new arrived since it last resolved: a
+    /// request, a report or a word of the update's store, a change of
+    /// power or, if `offer`, a message ([`Ready::Driver`], only when the
+    /// driver will get something); or work for the outer loop
+    /// ([`Ready::Own`]). `offer` is whether the core accepts a message
+    /// now. Cancel-safe (`docs/core-interface.md`, "Application").
+    async fn ready(&mut self, offer: bool) -> Ready;
 }
 
 /// Counters for the log, and the timings that say whether the loop keeps
@@ -405,13 +390,13 @@ pub struct Stats {
     /// Longest stretch away from the radio while it kept listening: a
     /// frame that ends in it waits in the radio.
     pub longest_away: Duration,
-    /// Times [`App::ready`] resolved for the driver and the application
+    /// Times [`Host::ready`] resolved for the driver and the application
     /// gave nothing, against its contract.
     pub empty_readies: u32,
-    /// Times [`App::ready`] resolved for the application's own turn
+    /// Times [`Host::ready`] resolved for the application's own turn
     /// ([`Ready::Own`]).
     pub own_readies: u32,
-    /// Pieces the application could not fill, not sent ([`App::serve`]).
+    /// Pieces the application could not fill, not sent ([`Updates::serve`]).
     pub unserved: u32,
     /// Wakeups the core still asked for once it had handled them, against
     /// its contract: each held back by [`STUCK_WAKEUP_HOLD`].
@@ -462,6 +447,19 @@ struct Reading {
     at: Instant,
 }
 
+/// The core as the driver drives it, with the node's battery beside it:
+/// what the node works out of a reading before its core is told
+/// (`bark_node::battery`).
+pub trait WithBattery: Core {
+    /// The battery's uncalibrated reading in millivolts, on battery, at
+    /// `now`: the node tells its core what comes of it
+    /// ([`Platform::Battery`]), whose actions go to `emit`.
+    fn battery(&mut self, millivolts: u16, now: Instant, emit: &mut dyn FnMut(Action));
+}
+
+/// What tells the core something at an instant, with where its actions go.
+type Told<'a, C> = dyn FnMut(&mut C, Instant, &mut dyn FnMut(Action)) + 'a;
+
 /// The loop: one core, one radio, one clock, one application.
 pub struct Driver<C, R, K, A> {
     core: C,
@@ -481,7 +479,7 @@ pub struct Driver<C, R, K, A> {
     /// The last fix was dropped as out of reach: the next is logged only
     /// once one is taken again.
     fix_dropped: bool,
-    /// [`App::ready`] last gave nothing: not waited on until the clock or
+    /// [`Host::ready`] last gave nothing: not waited on until the clock or
     /// the radio wakes the loop.
     app_empty: bool,
     /// When an empty readiness was last logged.
@@ -523,7 +521,7 @@ pub struct Driver<C, R, K, A> {
     stats: Stats,
 }
 
-impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
+impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     /// A driver for `core`, transmitting at `tx_dbm` conducted
     /// (`NodeFacts::tx_power_dbm`).
     pub fn new(core: C, radio: R, clock: K, app: A, tx_dbm: i8) -> Self {
@@ -879,64 +877,56 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
         self.battery_at = Some(now + BATTERY_EVERY);
         match self.app.battery().await {
             Some(millivolts) => {
-                self.deliver(Event::Platform(Platform::Battery { millivolts }))
-                    .await
+                self.tell(false, &mut |core, now, emit| {
+                    core.battery(millivolts, now, emit)
+                })
+                .await
             }
             None => Ok(()),
         }
     }
 
-    /// Carry out the application's requests; whether there were any.
+    /// Carry out what the board reports, the update's store tells and
+    /// the application asks, each until it has no more; whether there was
+    /// any.
     async fn requests(&mut self) -> Result<bool, R::Error> {
         let mut any = false;
-        while let Some(request) = self.app.request() {
-            any = true;
-            match request {
-                Request::Confirm(msg_id) => {
-                    self.core.confirm(msg_id);
+        loop {
+            if let Some(report) = self.app.report() {
+                match report {
+                    Report::Fix(position) => self.fix(position).await?,
+                    Report::NoFix => self.deliver(Event::Platform(Platform::NoFix)).await?,
+                    Report::Signal(cn0) => {
+                        self.deliver(Event::Platform(Platform::Signal { cn0 }))
+                            .await?
+                    }
+                    Report::ForceRole => self.deliver(Event::Platform(Platform::ForceRole)).await?,
                 }
-                Request::SetPosition(position) => {
-                    self.deliver(Event::App(AppCommand::SetPosition { position }))
-                        .await?
+            } else if let Some(told) = self.app.told() {
+                self.deliver(Event::UpdateStore(told)).await?;
+            } else if let Some(request) = self.app.request() {
+                match request {
+                    Request::Confirm(msg_id) => {
+                        self.core.confirm(msg_id);
+                    }
+                    Request::SetPosition(position) => {
+                        self.deliver(Event::App(AppCommand::SetPosition { position }))
+                            .await?
+                    }
+                    Request::ClearMapPoint => {
+                        self.deliver(Event::App(AppCommand::ClearMapPoint)).await?
+                    }
+                    Request::Ask(neighbour) => {
+                        self.deliver(Event::App(AppCommand::Ask { neighbour }))
+                            .await?
+                    }
+                    Request::Scan => self.deliver(Event::App(AppCommand::Scan)).await?,
                 }
-                Request::ClearMapPoint => {
-                    self.deliver(Event::App(AppCommand::ClearMapPoint)).await?
-                }
-                Request::Fix(position) => self.fix(position).await?,
-                Request::NoFix => self.deliver(Event::Platform(Platform::NoFix)).await?,
-                Request::Signal(cn0) => {
-                    self.deliver(Event::Platform(Platform::Signal { cn0 }))
-                        .await?
-                }
-                Request::Holds(image) => {
-                    self.deliver(Event::UpdateStore(UpdateStore::Holds(image)))
-                        .await?
-                }
-                Request::Gather { image, from } => {
-                    self.deliver(Event::UpdateStore(UpdateStore::Gather { image, from }))
-                        .await?
-                }
-                Request::Block { index, ok } => {
-                    self.deliver(Event::UpdateStore(UpdateStore::Block { index, ok }))
-                        .await?
-                }
-                Request::Rejected(version) => {
-                    self.deliver(Event::UpdateStore(UpdateStore::Rejected(version)))
-                        .await?
-                }
-                Request::Ask(neighbour) => {
-                    self.deliver(Event::App(AppCommand::Ask { neighbour }))
-                        .await?
-                }
-                Request::Scan => self.deliver(Event::App(AppCommand::Scan)).await?,
-                Request::ForceRole => self.deliver(Event::Platform(Platform::ForceRole)).await?,
-                Request::Drain(on) => {
-                    self.deliver(Event::UpdateStore(UpdateStore::Drain(on)))
-                        .await?
-                }
+            } else {
+                return Ok(any);
             }
+            any = true;
         }
-        Ok(any)
     }
 
     /// Hand the core a fix if it is in reach of the relays the core knows
@@ -1004,15 +994,29 @@ impl<C: Core, R: Radio, K: Clock, A: App> Driver<C, R, K, A> {
     /// Hand `event` to the core, keep what it asks for, and follow a change
     /// of resting channel at once.
     async fn deliver(&mut self, event: Event<'_>) -> Result<(), R::Error> {
-        let now = self.clock.now();
         let lbt = matches!(event, Event::LbtDone { .. });
+        let mut event = Some(event);
+        self.tell(lbt, &mut |core, now, emit| {
+            if let Some(event) = event.take() {
+                core.handle(event, now, emit)
+            }
+        })
+        .await
+    }
+
+    /// Have the core told something by `told`, once, keep what it asks
+    /// for, and follow a change of resting channel at once. `lbt`: it is
+    /// told the end of a listen before talk. Not generic over `told`, so
+    /// that the image holds what follows once.
+    async fn tell(&mut self, lbt: bool, told: &mut Told<'_, C>) -> Result<(), R::Error> {
+        let now = self.clock.now();
         let mut resting = self.resting;
         let mut excursion = self.excursion;
         let mut sniff = self.sniff_until;
         let mut search = self.search_until;
         let mut skipped = 0u16;
         let app = &mut self.app;
-        self.core.handle(event, now, &mut |action| match action {
+        told(&mut self.core, now, &mut |action| match action {
             Action::Listen(c) => {
                 resting = Some(c);
                 sniff = None;

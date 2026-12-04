@@ -7,8 +7,7 @@ mod common;
 use bark_proto::node::NodeFacts;
 use bark_proto::wire::Packet;
 use bark_proto::{
-    AppCommand, AppEvent, BatteryLevels, Config, Delivery, Instant, MsgId, Platform, Position,
-    Relay, Trace,
+    AppCommand, AppEvent, Config, Delivery, Instant, MsgId, Platform, Position, Relay, Trace,
 };
 use common::{secs, Harness};
 
@@ -19,15 +18,13 @@ fn pos(east: f64) -> Position {
     Position::from_degrees(lat, lon + east / (m_per_deg * lat.to_radians().cos()))
 }
 
-const LEVELS: BatteryLevels = BatteryLevels::DESIGN;
-
 /// A node at `east` with the design's first rotation and battery levels,
 /// and whether it is on external power at boot.
 fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
     let config = Config {
         node: NodeFacts {
             position: pos(east),
-            battery: Some(LEVELS),
+            reads_battery: true,
             ..NodeFacts::DEFAULT
         },
         ..Config::default()
@@ -37,12 +34,8 @@ fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
 
 /// Node `i` reads its battery at the low level.
 fn low(h: &mut Harness<Relay>, i: usize) {
-    h.command(
-        i,
-        Platform::Battery {
-            millivolts: LEVELS.low_mv,
-        },
-    );
+    let level = bark_proto::status::Battery::Low;
+    h.command(i, Platform::Battery { level, low: true });
 }
 
 fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {

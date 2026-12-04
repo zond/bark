@@ -681,7 +681,8 @@ fn start_node(
     // radio has raised the rail its ring's flash is on (`node_radio`).
     spawner.spawn(mailbox::run().expect("spawned once"));
     utc::init(utc::ppm(clocks.lf_found.source), offset_min);
-    let config = node::config(stored, reset);
+    let config = node::config(stored.map(|s| s.core), reset);
+    let cell = node::cell(stored);
     let core = node::core(config, clocks.seed);
     // Its flash writes in a task of their own (`store.rs`).
     spawner.spawn(store::run(store).expect("spawned once"));
@@ -696,6 +697,7 @@ fn start_node(
             mpsl,
             shared,
             battery,
+            cell,
             core,
             config,
         })
@@ -740,9 +742,10 @@ fn flashes(
 #[cfg(not(feature = "console"))]
 fn read_stored(
     internal: &'static store::SharedFlash,
-) -> (store::Flash, Option<bark_proto::Stored>, Option<i16>) {
+) -> (store::Flash, Option<bark_node::store::Stored>, Option<i16>) {
     let (flash, kept) = store::Flash::open(internal);
     phones::init(kept.phones.phones());
+    store::kept(kept.stored);
     (flash, kept.stored, kept.offset_min)
 }
 
@@ -902,6 +905,7 @@ struct NodeRadio {
     mpsl: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>,
     shared: &'static update::Flash,
     battery: battery::Battery<'static>,
+    cell: node::Cell,
     core: &'static mut node::Role,
     config: bark_proto::Config,
 }
@@ -949,14 +953,17 @@ async fn node_radio(n: NodeRadio) {
             // future, not one in each of the two futures.
             let mut kept = node::Kept {
                 carry: carry::Carry::new(),
+                app: bark_node::app::App::new(),
                 discharge,
             };
-            kept.carry.put_back(n.core, ago).await;
+            kept.carry.put_back(n.core, ago, &mut kept.app).await;
             ble::MAY_START.signal(());
-            node::run(
-                n.core, boot.deaf, radio, n.battery, &mut kept, &n.config, &clock,
-            )
-            .await;
+            let node = node::Static {
+                core: n.core,
+                cell: n.cell,
+                deaf: boot.deaf,
+            };
+            node::run(node, radio, n.battery, &mut kept, &n.config, &clock).await;
         }
         // Without a radio USB and the log keep running so the error can be
         // read, and the phone link still comes up, so the node can be found,

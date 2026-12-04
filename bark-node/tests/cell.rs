@@ -1,7 +1,7 @@
 //! The cell's curve against the run it was fitted to
-//! (`bark_proto::node::cell_percent`; `docs/discharge-2026-11-11.md`).
+//! (`bark_node::battery::cell_percent`; `docs/discharge-2026-11-11.md`).
 
-use bark_proto::node::cell_percent;
+use bark_node::battery::cell_percent;
 
 /// The run: board f4f5's discharge at a constant 35.4 mA, from the sample
 /// where USB went to the last before the board stopped.

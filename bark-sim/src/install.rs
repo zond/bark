@@ -12,16 +12,13 @@
 
 use crate::rng::{stream_seed, Purpose, Stream};
 use crate::sim::{secs, Ev, Sim};
-use bark_node::carry::{decode, encode, HELD_MAX, SLOT_LEN};
+use bark_node::battery::BatteryLevels;
+use bark_node::carry::{decode, put_back, slots, Back, SLOT_LEN};
 use bark_node::install::{self as policy, Links, Moment};
-use bark_node::sender::Sender;
-use bark_node::tables::{self, Check, Header};
+use bark_node::tables::{self, Header, Writing};
 use bark_proto::node::NodeFacts;
 use bark_proto::update::Image;
-use bark_proto::{
-    AppCommand, BatteryLevels, Config, Core, Duration, Event, HeldAt, Instant, MsgId, Relay,
-    UpdateStore,
-};
+use bark_proto::{Config, Core, Duration, Event, HeldAt, Instant, MsgId, Relay, UpdateStore};
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
 
@@ -95,11 +92,9 @@ pub(crate) struct InstallModel {
     image: Vec<Option<Image>>,
     /// A check of the moment is queued.
     due: Vec<bool>,
-    /// The messages kept across the reboot not yet put back or offered
-    /// again, in the slots the firmware writes.
+    /// The messages kept across the reboot, until the node is back, in
+    /// the slots the firmware writes.
     carry: Vec<VecDeque<[u8; SLOT_LEN]>>,
-    /// The slot offered last, until its message is given back.
-    offered: Vec<Option<[u8; SLOT_LEN]>>,
     /// The tables kept across the reboot, as the firmware writes them.
     tables: Vec<Vec<u8>>,
     /// Per node, its row in `rows` while it installs.
@@ -121,7 +116,6 @@ impl InstallModel {
             image: vec![None; n],
             due: vec![false; n],
             carry: vec![VecDeque::new(); n],
-            offered: vec![None; n],
             tables: vec![Vec::new(); n],
             row: vec![None; n],
             refused_before: vec![0; n],
@@ -136,12 +130,11 @@ impl InstallModel {
         self.phase[node as usize] == Phase::Swapping
     }
 
-    /// The messages kept across reboots and not yet offered again.
+    /// The messages kept across reboots by nodes not yet back.
     pub(crate) fn waiting(&self) -> impl Iterator<Item = MsgId> + '_ {
         self.carry
             .iter()
             .flatten()
-            .chain(self.offered.iter().flatten())
             .filter_map(|s| decode(s).map(|m| m.msg_id()))
     }
 }
@@ -150,16 +143,13 @@ impl InstallModel {
 /// writes them (`bark-fw/src/tables.rs`), and how many neighbour entries
 /// and records they hold.
 fn written_tables(core: &Relay, now: Instant) -> (Vec<u8>, [usize; 2]) {
-    let mut check = Check::new();
+    let mut writing = Writing::new();
     let mut body = Vec::new();
-    let mut counts = [0; 2];
     for k in core.remembered(now) {
-        counts[usize::from(matches!(k, bark_proto::Kept::Record(_)))] += 1;
-        check.add(tables::bytes(&k));
-        body.extend_from_slice(tables::bytes(&k));
+        body.extend_from_slice(writing.entry(&k));
     }
-    let h = Header::new(counts[0] as u16, counts[1] as u16, 0, check);
-    let mut out = h.encode().to_vec();
+    let counts = writing.counts().map(usize::from);
+    let mut out = writing.header(0).encode().to_vec();
     out.extend(body);
     (out, counts)
 }
@@ -169,24 +159,25 @@ fn written_tables(core: &Relay, now: Instant) -> (Vec<u8>, [usize; 2]) {
 /// the neighbour entries and records it took back, and how long before
 /// `now` they were taken.
 fn take_back(core: &mut Relay, written: &[u8], now: Instant) -> ([usize; 2], Option<Duration>) {
-    let mut back = [0; 2];
     let Some(h) = written
         .get(..tables::HEADER_LEN)
         .and_then(|b| Header::decode(b.try_into().ok()?))
     else {
-        return (back, None);
+        return ([0; 2], None);
+    };
+    let read = |at: usize, out: &mut [u8]| match written.get(at..at + out.len()) {
+        Some(b) => {
+            out.copy_from_slice(b);
+            true
+        }
+        None => false,
     };
     let ago = Duration::from_micros(SWAP_US + u64::from(h.written_us));
-    for i in 0..h.entries() {
-        let (at, len) = h.place(i);
-        let Some(k) = written.get(at..at + len).and_then(|b| h.entry(i, b)) else {
-            return (back, Some(ago));
-        };
-        if core.remember(&k, ago, now) {
-            back[usize::from(matches!(k, bark_proto::Kept::Record(_)))] += 1;
-        }
+    if tables::whole(&h, read) != Some(true) {
+        return ([0; 2], Some(ago));
     }
-    (back, Some(ago))
+    let back = tables::give_back(core, &h, read, ago, now);
+    (back.map(usize::from), Some(ago))
 }
 
 impl Sim {
@@ -265,13 +256,8 @@ impl Sim {
     /// Whether a swap may start on `node`'s power; without cells in the
     /// run, a battery is taken to allow it.
     fn swap_allowed(&self, node: u32) -> bool {
-        let levels = self.relays[node as usize]
-            .config()
-            .node
-            .battery
-            .unwrap_or(BatteryLevels::DESIGN);
         let mv = self.millivolts(node).unwrap_or(u16::MAX);
-        levels.swap_allowed(self.external[node as usize], mv)
+        BatteryLevels::DESIGN.swap_allowed(self.external[node as usize], mv)
     }
 
     /// The firmware's step for a staged image (`bark-fw/src/node.rs`): ask
@@ -316,11 +302,9 @@ impl Sim {
     fn install_reboot(&mut self, node: u32) {
         let i = node as usize;
         let local = self.clocks[i].local(self.now);
-        let slots: Vec<[u8; SLOT_LEN]> = self.relays[i]
-            .held(local)
-            .take(HELD_MAX)
-            .filter_map(|h| encode(&h))
-            .collect();
+        // Its own message kept before and not yet taken is kept again.
+        let own = self.apps[i].reboot();
+        let slots: Vec<[u8; SLOT_LEN]> = slots(own, self.relays[i].held(local)).collect();
         // The returns it holds for sleepy parents the reboot drops
         // (spec "Return to parent").
         let dropped: Vec<MsgId> = self.relays[i].held_returns().collect();
@@ -335,7 +319,7 @@ impl Sim {
         let row = m.row[i].expect("staged");
         let r = &mut m.rows[row];
         r.rebooted = Some(self.now);
-        r.kept = slots.len();
+        r.kept = slots.len() - usize::from(own.is_some());
         r.kept_delivering = delivering;
         r.refused = refused - m.refused_before[i];
         r.tables[..2].copy_from_slice(&counts);
@@ -372,7 +356,7 @@ impl Sim {
         // (spec "Heartbeat").
         let config = Config {
             node: NodeFacts {
-                stored: self.stored[i],
+                stored: self.stored[i].map(|s| s.core),
                 version: image.map_or(r.config().node.version, |im| im.version),
                 own_reboot: true,
                 ..r.config().node
@@ -380,6 +364,8 @@ impl Sim {
             ..*r.config()
         };
         *r = Relay::new(config, seed);
+        self.battery_boots(node);
+        let r = &mut self.relays[i];
         let local = self.clocks[i].local(self.now);
         let m = self.install.as_mut().expect("installs");
         let written = core::mem::take(&mut m.tables[i]);
@@ -388,17 +374,15 @@ impl Sim {
         // Unknown, the time away is taken as the delivery TTL: a queued
         // message is then stale, never fresher than it is.
         let ago = ago.unwrap_or(r.config().numbers.delivery_ttl);
-        let mut own = VecDeque::new();
         let mut lost = Vec::new();
         for s in core::mem::take(&mut m.carry[i]) {
-            let h = decode(&s).expect("a slot kept is whole");
-            if h.at == HeldAt::Own {
-                own.push_back(s);
-            } else if !r.put_back(&h, ago, local) {
-                lost.push(h.msg_id());
+            match put_back(r, &s, ago, local) {
+                Back::Own => self.apps[i].keep(s),
+                Back::Core => {}
+                Back::NoRoom(id) => lost.push(id),
+                Back::Torn => unreachable!("a slot kept is whole"),
             }
         }
-        m.carry[i] = own;
         for id in lost {
             self.message_dropped(node, id, bark_proto::DropReason::SendQueueFull);
         }
@@ -414,28 +398,11 @@ impl Sim {
         self.offer(node);
     }
 
-    /// Offer `node`'s core its application's own message kept across the
-    /// reboot, ahead of what is new: whether it was.
-    pub(crate) fn offer_kept(&mut self, node: u32) -> bool {
-        let i = node as usize;
-        let Some(m) = self.install.as_mut() else {
-            return false;
-        };
-        let Some(s) = m.carry[i].pop_front() else {
-            return false;
-        };
-        // The one offered before and not given back was taken.
-        m.offered[i] = Some(s);
-        m.offered_again[0] += 1;
-        let h = decode(&s).expect("a slot kept is whole");
-        let cmd = AppCommand::Send {
-            dst_pos: h.dst_pos,
-            dst_id: h.dst_id,
-            payload: h.payload,
-            tag: Sender::Carried.tag(),
-        };
-        self.deliver(node, Event::App(cmd));
-        true
+    /// A node's own kept message is offered again.
+    pub(crate) fn kept_offered(&mut self) {
+        if let Some(m) = self.install.as_mut() {
+            m.offered_again[0] += 1;
+        }
     }
 
     /// Every node's reboot into its image, in the order they were staged.
@@ -443,36 +410,24 @@ impl Sim {
         self.install.as_ref().map_or(&[], |m| &m.rows)
     }
 
-    /// Whether `node` has kept messages to offer.
-    pub(crate) fn has_kept(&self, node: u32) -> bool {
-        self.install
-            .as_ref()
-            .is_some_and(|m| !m.carry[node as usize].is_empty())
-    }
-
-    /// The core gave back `msg_id`, a kept message, for `why`: the one
-    /// offered last, busy or with no neighbour, is offered again first;
-    /// for no way, or one offered before it, it ends, as a text of the
-    /// traffic model or a mailbox's reply does (`sim.rs`).
-    pub(crate) fn kept_given_back(&mut self, node: u32, msg_id: MsgId, why: bark_proto::Why) {
-        let i = node as usize;
-        let Some(m) = self.install.as_mut() else {
-            return;
-        };
-        let ours = m.offered[i]
-            .and_then(|s| decode(&s).map(|h| h.msg_id()))
-            .is_some_and(|id| id == msg_id);
-        if ours && why != bark_proto::Why::NoWay {
-            let s = m.offered[i].take().expect("offered");
-            m.carry[i].push_front(s);
-            m.offered_again[1] += 1;
+    /// The core gave back `msg_id`, a kept message, for `why`. If
+    /// `again`, it is the one offered last and is offered again first.
+    /// Else, given back for no way, or one offered before the last, it
+    /// ends, as a text of the traffic model or a mailbox's reply does
+    /// (`sim.rs`).
+    pub(crate) fn kept_given_back(
+        &mut self,
+        node: u32,
+        msg_id: MsgId,
+        why: bark_proto::Why,
+        again: bool,
+    ) {
+        if again {
+            if let Some(m) = self.install.as_mut() {
+                m.offered_again[1] += 1;
+            }
             return;
         }
-        if ours {
-            m.offered[i] = None;
-        }
-        // For no way, or one offered before the last, whose slot the node
-        // no longer has to offer again: it ends here.
         match self.msg_tag(msg_id) {
             Some(_) => self.mark_ended(msg_id, crate::sim::Fate::GivenBack { node, why }),
             None if why == bark_proto::Why::NoWay => self.metrics.app.replies_no_way += 1,

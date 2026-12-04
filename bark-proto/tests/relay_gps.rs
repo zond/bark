@@ -10,9 +10,7 @@ mod common;
 
 use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::status::ReadingAge;
-use bark_proto::{
-    AppCommand, BatteryLevels, Config, Duration, Instant, MsgId, Platform, Position, Relay, Stored,
-};
+use bark_proto::{AppCommand, Config, Duration, Instant, MsgId, Platform, Position, Relay, Stored};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -38,7 +36,7 @@ fn row() -> Harness<Relay> {
             let config = Config {
                 node: NodeFacts {
                     position: pos(200.0 * i as f64),
-                    battery: Some(BatteryLevels::DESIGN),
+                    reads_battery: true,
                     ..NodeFacts::DEFAULT
                 },
                 numbers: Numbers {
@@ -164,7 +162,7 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
         let c = Config {
             node: NodeFacts {
                 position: pos(east),
-                battery: Some(BatteryLevels::DESIGN),
+                reads_battery: true,
                 ..NodeFacts::DEFAULT
             },
             numbers: Numbers {
@@ -195,7 +193,8 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
     h.command(
         r,
         Platform::Battery {
-            millivolts: BatteryLevels::DESIGN.high_mv + 100,
+            level: bark_proto::status::Battery::Percent(50),
+            low: false,
         },
     );
     h.run_for(AFTER_POWER + secs(10));
@@ -221,7 +220,8 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
     h.command(
         r,
         Platform::Battery {
-            millivolts: BatteryLevels::DESIGN.low_mv,
+            level: bark_proto::status::Battery::Low,
+            low: true,
         },
     );
     assert!(h.nodes[r].core.leaving());
@@ -431,7 +431,7 @@ fn past_its_hour_on_battery_it_keeps_the_battery_rule() {
     let mut h = alone(
         Config {
             node: NodeFacts {
-                battery: Some(BatteryLevels::DESIGN),
+                reads_battery: true,
                 ..NodeFacts::DEFAULT
             },
             numbers: Numbers {
@@ -447,7 +447,8 @@ fn past_its_hour_on_battery_it_keeps_the_battery_rule() {
     h.command(
         0,
         Platform::Battery {
-            millivolts: BatteryLevels::DESIGN.high_mv + 100,
+            level: bark_proto::status::Battery::Percent(50),
+            low: false,
         },
     );
     h.run_until(at(32 * HOUR - 60), |_| false);
@@ -557,7 +558,7 @@ fn a_sleepy_spell_pauses_its_still_time() {
     let mut h = alone(
         Config {
             node: NodeFacts {
-                battery: Some(BatteryLevels::DESIGN),
+                reads_battery: true,
                 ..NodeFacts::DEFAULT
             },
             ..Config::default()

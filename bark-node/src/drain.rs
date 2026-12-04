@@ -7,11 +7,11 @@
 //! seen over minutes is noise, and samples are long ([`SAMPLE`]) and
 //! averaged over days ([`TIME_CONSTANT`]).
 //!
-//! [`battery_percent`]: crate::node::battery_percent
+//! [`battery_percent`]: crate::battery::battery_percent
 
-use crate::gps::GPS_STANDBY_UA;
-use crate::node::BATTERY_LOW_PERCENT;
-use crate::time::Duration;
+use crate::battery::BATTERY_LOW_PERCENT;
+use bark_proto::gps::GPS_STANDBY_UA;
+use bark_proto::Duration;
 
 /// The cell's charge, mAh, in which the level's percent are: what the
 /// T-Echo's 850 mAh cell gave from full to the board's stop, 21.7 h at
@@ -134,7 +134,7 @@ enum Phase {
 }
 
 /// The estimate (module documentation). Times are whole seconds of the
-/// node's clock, as in `relay/power.rs`; its size counts beside the node's
+/// node's clock, as in `battery.rs`; its size counts beside the node's
 /// tables (`docs/core-interface.md`, "Memory").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drain {
@@ -189,7 +189,7 @@ impl Drain {
     /// was charging, or the scale changed. The cell's voltage settles
     /// within the hour a full cell rests before it calibrates.
     pub fn interrupt(&mut self, now_s: u32) {
-        let rest_s = crate::node::BATTERY_REST.as_micros() / 1_000_000;
+        let rest_s = crate::battery::BATTERY_REST.as_micros() / 1_000_000;
         self.phase = Phase::Quiet {
             until_s: now_s.saturating_add(rest_s as u32),
         };
@@ -296,7 +296,7 @@ impl Drain {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::node::battery_percent;
+    use crate::battery::battery_percent;
 
     #[test]
     fn the_derived_numbers() {
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn the_level_has_the_low_level() {
-        let low = crate::node::BatteryLevels::DESIGN.low_mv;
+        let low = crate::battery::BatteryLevels::DESIGN.low_mv;
         assert_eq!(battery_percent(low + 1), Some(BATTERY_LOW_PERCENT));
     }
 }

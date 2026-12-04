@@ -262,7 +262,7 @@ pub enum Battery {
     #[default]
     NotRead,
     /// At or below the level at which a fixed relay turns sleepy, about
-    /// 20 % (`bark_proto::BatteryLevels::DESIGN`).
+    /// 20 % (`bark_node::battery::BatteryLevels::DESIGN`).
     Low,
     /// About this much of its charge left.
     Percent(u8),
@@ -315,7 +315,7 @@ pub struct State {
     pub carried: bool,
     pub battery: Battery,
     /// How long the node can go on as it runs now, at the drain it has
-    /// measured, if it has an estimate (`bark_proto::drain`).
+    /// measured, if it has an estimate (`bark_node::drain`).
     pub battery_left: Option<Left>,
     /// Neighbours whose heartbeats it hears now.
     pub heard: u8,

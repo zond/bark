@@ -8,5 +8,7 @@ description = "Drives a bark protocol core against a radio and a clock: the firm
 
 [dependencies]
 bark-proto = { path = "../bark-proto" }
+# A message the application sends (`bark_node::app::Outgoing`).
+bark-node = { path = "../bark-node" }
 embassy-futures = "=0.1.2"
 log = "=0.4.34"

@@ -15,13 +15,16 @@
 use bark_proto::node::NodeFacts;
 use core::mem::MaybeUninit;
 
-use bark_driver::{App, Driver, Outgoing, Ready, Request};
+use bark_driver::{App, Board, Driver, Host, Outgoing, Ready, Request, Updates};
 use bark_fw_logic::given_back::{why_text, Given};
 use bark_link::Status;
+use bark_node::app::{Parts, Placed};
+pub use bark_node::battery::Battery as Cell;
+use bark_node::battery::BatteryLevels;
 use bark_node::install::{Install, Seen};
-use bark_node::sender::{goes_again, Sender};
+use bark_node::sender::Sender;
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{AppEvent, BatteryLevels, Config, Core, Event, Instant, Position, Stored, Why};
+use bark_proto::{AppEvent, Config, Core, Event, Instant, MsgId, Platform, Position, Stored, Why};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer};
@@ -107,33 +110,153 @@ pub struct LinkApp<'a> {
     serving: bool,
     /// The power last told the driver.
     power: Option<bool>,
-    /// The core's inbox's oldest message while the node places it
-    /// ([`LinkApp::place`]).
-    placing: Option<Placing>,
     kept: &'a mut Kept,
 }
 
-/// What the node's loop keeps on the external flash beside the core: what
-/// it held across the reboot into a gathered image (`carry.rs`) and the
+/// What the node's loop keeps beside the core: what it held across the
+/// reboot into a gathered image (`carry.rs`), the application's step,
+/// which offers its own kept message again (`bark_node::app`), and the
 /// battery's discharge log (`discharge.rs`).
 pub struct Kept {
     pub carry: crate::carry::Carry,
+    pub app: bark_node::app::App<usize>,
     pub discharge: crate::discharge::Log,
 }
 
-/// The core's inbox's oldest message, into the ring, every node's (spec
-/// "Mailbox"; "Phone link", Receiving), a paired phone's and a guest's
-/// alike, and confirmed to the core once its slot is written, so that one
-/// taken is not lost to a reboot meanwhile.
-#[derive(Clone, Copy)]
-struct Placing {
-    id: bark_proto::MsgId,
-    /// The item it was kept as: confirmed to the core only once the ring
-    /// holds it written, and placed again if its write failed.
-    kept: Option<u32>,
+/// The board's parts of the application's step: the kept slots on the
+/// external flash, the phones' messages, and the mailbox's ring, which
+/// takes every node's messages (spec "Mailbox"; "Phone link", Receiving),
+/// a paired phone's and a guest's alike.
+struct OnBoard {
+    now: Instant,
 }
 
-impl App for LinkApp<'_> {
+impl Parts for OnBoard {
+    type Slot = usize;
+
+    fn kept(&mut self, slot: usize, out: &mut [u8; bark_node::carry::SLOT_LEN]) -> bool {
+        crate::carry::read(slot, out)
+    }
+
+    /// The phone's message, if it wrote one (`ble.rs`, Send).
+    fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
+        crate::ble::take_send(|dst_pos, dst_id, p, tag| {
+            payload[..p.len()].copy_from_slice(p);
+            let id = bark_proto::MsgId::of(dst_pos, dst_id, p);
+            log::info!(
+                "ble: send id={:08x} len={} taken tag={}",
+                id.wire().0,
+                p.len(),
+                tag
+            );
+            Outgoing {
+                dst_pos,
+                dst_id,
+                len: p.len(),
+                tag,
+            }
+        })
+    }
+
+    fn reply(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
+        if !crate::store::phones_kept() {
+            return None;
+        }
+        let out = crate::mailbox::with(|m| m.next(payload)).flatten()?;
+        if out.number == 0 {
+            log::info!(
+                "mailbox: reply id={:08x} len={} summary, taken",
+                out.msg_id.wire().0,
+                out.len
+            );
+        } else {
+            log::info!(
+                "mailbox: reply id={:08x} len={} item {} taken",
+                out.msg_id.wire().0,
+                out.len,
+                out.number
+            );
+        }
+        Some(Outgoing {
+            dst_pos: out.address.position,
+            dst_id: out.address.node,
+            len: out.len,
+            tag: Sender::Mailbox.tag(),
+        })
+    }
+
+    fn kept_offered(&mut self, msg_id: MsgId) {
+        log::info!("carry: id={:08x} offered again", msg_id.wire().0);
+    }
+
+    fn kept_given_back(&mut self, msg_id: MsgId, why: Why, ours: bool, _again: bool) {
+        log::info!(
+            "carry: id={:08x} given back why={} ours={}",
+            msg_id.wire().0,
+            why_text(why),
+            ours
+        );
+    }
+
+    fn reply_given_back(&mut self, msg_id: MsgId, why: Why, again: bool) {
+        log::info!(
+            "mailbox: reply id={:08x} given back why={} again={}",
+            msg_id.wire().0,
+            why_text(why),
+            again
+        );
+        if again {
+            crate::mailbox::with(|m| m.given_back(msg_id));
+        }
+    }
+
+    fn person_given_back(&mut self, tag: u8, msg_id: MsgId, retry_at: Instant, why: Why) {
+        log::warn!(
+            "given back id={:08x} tag={} why={} retry_in_ms={}",
+            msg_id.wire().0,
+            tag,
+            why_text(why),
+            retry_at.since(self.now).as_micros() / 1000
+        );
+        crate::ble::given_back(
+            tag,
+            Given {
+                msg_id: msg_id.wire(),
+                retry_at,
+                why,
+            },
+        );
+    }
+
+    fn arrive(&mut self, msg_id: MsgId, payload: &[u8]) -> Placed {
+        use bark_app_layer::mailbox::Arrival;
+        let placed = match crate::mailbox::arrive(msg_id.wire(), payload) {
+            Some(Arrival::Busy) => return Placed::Busy,
+            Some(Arrival::Kept(n)) => Placed::Kept(n),
+            _ => Placed::Taken,
+        };
+        log::info!(
+            "ring: id={:08x} tag={:02x?} kept",
+            msg_id.wire().0,
+            bark_app_layer::seal::recipient_of(payload)
+        );
+        placed
+    }
+
+    fn idle(&mut self) -> bool {
+        crate::mailbox::idle()
+    }
+
+    fn holds(&mut self, item: u32) -> bool {
+        crate::mailbox::holds(item)
+    }
+
+    fn not_written(&mut self, msg_id: MsgId) {
+        log::warn!("ring: id={:08x} not written; placed again", msg_id.wire().0);
+    }
+}
+
+impl Host for LinkApp<'_> {
     /// At each signal, resolves if the driver, or the node's loop, gets
     /// something for it, and otherwise takes it and waits on: the driver
     /// offers a message that waits, the mailbox's reply among them, by
@@ -179,7 +302,9 @@ impl App for LinkApp<'_> {
             }
         }
     }
+}
 
+impl Board for LinkApp<'_> {
     fn power(&mut self) -> Option<bool> {
         self.power = Some(crate::power::reported());
         self.power
@@ -192,26 +317,36 @@ impl App for LinkApp<'_> {
         Some(mv)
     }
 
-    fn request(&mut self) -> Option<Request> {
-        use crate::ble::Request as Link;
+    fn report(&mut self) -> Option<bark_driver::Report> {
+        use bark_driver::Report;
         if crate::button::take_force() {
-            return Some(Request::ForceRole);
-        }
-        if let Some(r) = crate::update::mesh::request() {
-            return Some(r);
+            return Some(Report::ForceRole);
         }
         if crate::gps::take_lost() {
-            return Some(Request::NoFix);
+            return Some(Report::NoFix);
         }
         if let Some(position) = crate::gps::take_fix() {
-            return Some(Request::Fix(position));
+            return Some(Report::Fix(position));
         }
-        if let Some(cn0) = crate::gps::take_signal() {
-            return Some(Request::Signal(cn0));
-        }
+        crate::gps::take_signal().map(Report::Signal)
+    }
+
+    fn store(&mut self, stored: &Stored) {
+        log::info!("store {:?}", stored);
+        crate::store::keep(*stored);
+    }
+
+    fn gps(&mut self, gps: bark_driver::Gps) {
+        crate::gps::want(gps);
+    }
+}
+
+impl App for LinkApp<'_> {
+    fn request(&mut self) -> Option<Request> {
+        use crate::ble::Request as Link;
         // What is placed for good, confirmed to the core.
         if let Some(id) = self.placed() {
-            self.placing = None;
+            self.kept.app.confirmed();
             return Some(Request::Confirm(id));
         }
         // The rest is the application's own (`serve_own`).
@@ -236,41 +371,11 @@ impl App for LinkApp<'_> {
         })
     }
 
-    /// The one place the core's application send slot is shared: the
-    /// application's own message kept across a reboot first (`carry.rs`),
-    /// then the phone's message, then the mailbox's reply (spec "Mailbox").
     fn take(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
-        // What the network took before a reboot goes before what is new.
-        if let Some(out) = self.kept.carry.take(payload) {
-            return Some(out);
-        }
-        self.phone_message(payload).or_else(|| {
-            if !crate::store::phones_kept() {
-                return None;
-            }
-            let out = crate::mailbox::with(|m| m.next(payload)).flatten()?;
-            if out.number == 0 {
-                log::info!(
-                    "mailbox: reply id={:08x} len={} summary, taken",
-                    out.msg_id.wire().0,
-                    out.len
-                );
-            } else {
-                log::info!(
-                    "mailbox: reply id={:08x} len={} item {} taken",
-                    out.msg_id.wire().0,
-                    out.len,
-                    out.number
-                );
-            }
-            Some(Outgoing {
-                dst_pos: out.address.position,
-                dst_id: out.address.node,
-                len: out.len,
-                tag: Sender::Mailbox.tag(),
-            })
-        })
+        let now = bark_driver::Clock::now(&self.clock);
+        self.kept.app.take(&mut OnBoard { now }, payload)
     }
+
     fn message(&mut self, event: &AppEvent) {
         let now = bark_driver::Clock::now(&self.clock);
         match event {
@@ -280,7 +385,10 @@ impl App for LinkApp<'_> {
                 retry_at,
                 why,
                 tag,
-            } => self.given_back(*msg_id, *retry_at, *why, *tag, now),
+            } => self
+                .kept
+                .app
+                .given_back(&mut OnBoard { now }, *msg_id, *retry_at, *why, *tag),
             AppEvent::Boot { relays, ends } => {
                 let left = ends.map(|t| t.since(now).as_micros() / 1_000_000);
                 log::info!("boot relays={} first_rotation_left_s={:?}", relays, left);
@@ -299,14 +407,11 @@ impl App for LinkApp<'_> {
             }
         }
     }
+}
 
-    fn store(&mut self, stored: &Stored) {
-        log::info!("store {:?}", stored);
-        crate::store::keep(*stored);
-    }
-
-    fn gps(&mut self, gps: bark_driver::Gps) {
-        crate::gps::want(gps);
+impl Updates for LinkApp<'_> {
+    fn told(&mut self) -> Option<bark_proto::UpdateStore> {
+        crate::update::mesh::request()
     }
 
     fn offered(&mut self, image: &bark_proto::update::Image) {
@@ -375,117 +480,16 @@ impl LinkApp<'_> {
     }
 
     /// The message placed, once the ring has it written, to confirm to
-    /// the core. One whose write the flash did not take is not: it is
-    /// placed again, the core holding it meanwhile (`docs/core-interface.md`,
-    /// the inbox).
-    fn placed(&mut self) -> Option<bark_proto::MsgId> {
-        let p = self.placing?;
-        if !crate::mailbox::idle() {
-            return None;
-        }
-        if p.kept.is_some_and(|n| !crate::mailbox::holds(n)) {
-            log::warn!("ring: id={:08x} not written; placed again", p.id.wire().0);
-            self.placing = None;
-            return None;
-        }
-        Some(p.id)
+    /// the core.
+    fn placed(&mut self) -> Option<MsgId> {
+        let now = bark_driver::Clock::now(&self.clock);
+        self.kept.app.placed(&mut OnBoard { now })
     }
 
-    /// Place the core's inbox's oldest message as it arrives ([`Placing`]),
-    /// once.
-    fn place(&mut self, oldest: Option<(bark_proto::MsgId, &[u8])>) {
-        if self.placing.is_some() {
-            return;
-        }
-        let Some((id, payload)) = oldest else {
-            return;
-        };
-        let kept = match crate::mailbox::arrive(id.wire(), payload) {
-            // The ring takes it once its queue has room again.
-            Some(bark_app_layer::mailbox::Arrival::Busy) => return,
-            Some(bark_app_layer::mailbox::Arrival::Kept(n)) => Some(n),
-            _ => None,
-        };
-        log::info!(
-            "ring: id={:08x} tag={:02x?} kept",
-            id.wire().0,
-            bark_app_layer::seal::recipient_of(payload)
-        );
-        self.placing = Some(Placing { id, kept });
-    }
-
-    /// The phone's message, if it wrote one (`ble.rs`, Send).
-    fn phone_message(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
-        crate::ble::take_send(|dst_pos, dst_id, p, tag| {
-            payload[..p.len()].copy_from_slice(p);
-            let id = bark_proto::MsgId::of(dst_pos, dst_id, p);
-            log::info!(
-                "ble: send id={:08x} len={} taken tag={}",
-                id.wire().0,
-                p.len(),
-                tag
-            );
-            Outgoing {
-                dst_pos,
-                dst_id,
-                len: p.len(),
-                tag,
-            }
-        })
-    }
-
-    /// The core gave back a message sent with `tag`, to its sender
-    /// (`bark_fw_logic::given_back`).
-    fn given_back(
-        &mut self,
-        msg_id: bark_proto::MsgId,
-        retry_at: Instant,
-        why: Why,
-        tag: u8,
-        now: Instant,
-    ) {
-        let again = goes_again(why);
-        match Sender::of(tag) {
-            Sender::Carried => {
-                let ours = self.kept.carry.given_back(msg_id, again);
-                log::info!(
-                    "carry: id={:08x} given back why={} ours={}",
-                    msg_id.wire().0,
-                    why_text(why),
-                    ours
-                );
-            }
-            Sender::Mailbox => {
-                log::info!(
-                    "mailbox: reply id={:08x} given back why={} again={}",
-                    msg_id.wire().0,
-                    why_text(why),
-                    again
-                );
-                if again {
-                    crate::mailbox::with(|m| m.given_back(msg_id));
-                }
-            }
-            // A bench build's command, which its own App reads first.
-            Sender::Bench => {}
-            Sender::Record(_) | Sender::Guest(_) => {
-                log::warn!(
-                    "given back id={:08x} tag={} why={} retry_in_ms={}",
-                    msg_id.wire().0,
-                    tag,
-                    why_text(why),
-                    retry_at.since(now).as_micros() / 1000
-                );
-                crate::ble::given_back(
-                    tag,
-                    Given {
-                        msg_id: msg_id.wire(),
-                        retry_at,
-                        why,
-                    },
-                );
-            }
-        }
+    /// Place the core's inbox's oldest message as it arrives.
+    fn place(&mut self, oldest: Option<(MsgId, &[u8])>) {
+        let now = bark_driver::Clock::now(&self.clock);
+        self.kept.app.place(&mut OnBoard { now }, oldest);
     }
 }
 
@@ -593,7 +597,7 @@ fn publish_ring(status: Status) {
 /// leaves to turn sleepy shows as sleepy, the role it is turning to; and
 /// what a hold of the button gives, as the core takes it
 /// (node.md "Screen and buttons").
-fn screen(core: &Role, now: Instant) -> bark_screen::State {
+fn screen(core: &Role, cell: &Cell, now: Instant) -> bark_screen::State {
     use bark_proto::status::Battery as Told;
     use bark_proto::Forced;
     use bark_screen::{Battery, Hold};
@@ -611,8 +615,8 @@ fn screen(core: &Role, now: Instant) -> bark_screen::State {
         anchored: s.anchored,
         carried: s.carried,
         battery,
-        battery_left: core
-            .battery_left(now)
+        battery_left: cell
+            .left(core, now)
             .map(|d| bark_screen::Left::from_minutes((d.as_micros() / 60_000_000) as u32)),
         heard: s.neighbours.heard,
         strong: s.neighbours.strong,
@@ -679,24 +683,37 @@ pub fn config(stored: Option<Stored>, reset: bark_fw_logic::reset::Cause) -> Con
             node_id: crate::node_id(),
             tx_power_dbm: MAX_TX_DBM,
             stored,
-            own_reboot, // The board reads its battery (`battery.rs`). On the bench's USB,
-            // built to report battery (`power.rs`), the readings are the
-            // charger's, so no levels apply to them; it boots sleepy by its
-            // record (`as_built`) and stays so. A discharge bench build's
-            // levels no reading reaches, so that it relays until the cell is
-            // flat (roadmap D190).
-            battery: match (crate::power::ON_BATTERY, crate::discharge::BENCH) {
-                (_, true) => Some(BatteryLevels {
-                    low_mv: 0,
-                    high_mv: 0,
-                }),
-                (true, false) => None,
-                (false, false) => Some(BatteryLevels::DESIGN),
-            },
+            own_reboot,
+            reads_battery: levels().is_some(),
             version: crate::update::BARK_IMAGE_VERSION,
         },
         ..Config::default()
     }
+}
+
+/// The battery's levels (`bark_node::battery`). On the bench's USB, built
+/// to report battery (`power.rs`), the readings are the charger's, so no
+/// levels apply to them; the node boots sleepy by its record (`as_built`)
+/// and stays so. A discharge bench build's levels no reading reaches, so
+/// that it relays until the cell is flat (roadmap D190).
+fn levels() -> Option<BatteryLevels> {
+    match (crate::power::ON_BATTERY, crate::discharge::BENCH) {
+        (_, true) => Some(BatteryLevels {
+            low_mv: 0,
+            high_mv: 0,
+        }),
+        (true, false) => None,
+        (false, false) => Some(BatteryLevels::DESIGN),
+    }
+}
+
+/// The node's battery at boot, with what the flash kept of it.
+pub fn cell(stored: Option<bark_node::store::Stored>) -> Cell {
+    let kept = stored.map(|s| s.battery).unwrap_or_default();
+    let role =
+        bark_fw_logic::store::as_built(stored.map(|s| s.core), BUILT, crate::power::ON_BATTERY)
+            .map(|s| s.role);
+    Cell::at_boot(kept, levels(), role)
 }
 
 /// All zero bytes are a node, though not a set-up one. rustc checks that
@@ -747,8 +764,7 @@ type NodeApp<'a> = crate::bench::App<LinkApp<'a>>;
 /// an image gathered over the mesh, keeps its flash tidy and logs its
 /// counters every [`REPORT_EVERY`].
 pub async fn run<'a>(
-    core: &'static mut Role,
-    deaf: bool,
+    node: Static,
     radio: Radio<'a>,
     battery: Battery<'a>,
     kept: &'a mut Kept,
@@ -762,7 +778,6 @@ pub async fn run<'a>(
         battery_mv: 0,
         serving: false,
         power: None,
-        placing: None,
         kept,
     };
     #[cfg(feature = "bench")]
@@ -770,7 +785,7 @@ pub async fn run<'a>(
         crate::bench::App::from(app),
         crate::bench::Logged::new(radio),
     );
-    let mut driver = Driver::new(Static { core, deaf }, radio, clock, app, dbm);
+    let mut driver = Driver::new(node, radio, clock, app, dbm);
     log_start(config, dbm);
     let mut install = Install::new();
     let mut report = Report::new();
@@ -781,11 +796,12 @@ pub async fn run<'a>(
         let now = bark_driver::Clock::now(&clock);
         place_inbox_head(&mut driver);
         if let Some(version) = publish(&mut driver, &mut install, now) {
-            reboot_into(driver.core().core, version).await;
+            let own = driver.app_mut().kept.app.reboot();
+            reboot_into(driver.core().core, own, version).await;
         }
         let sleepy = driver.core().core.sleepy();
         let kept = &mut *driver.app_mut().kept;
-        kept.carry.tidy().await;
+        kept.carry.tidy(&kept.app).await;
         kept.discharge.note(sleepy).await;
         report.log_if_due(&driver, now);
         #[cfg(feature = "bench")]
@@ -852,9 +868,10 @@ fn publish(
         (now - t).as_millis()
     });
     let plan = bark_node::install::plan(staged, moment);
-    publish_status(core, now, driver.app().battery_mv, plan.installing);
+    let cell = &driver.core().cell;
+    publish_status(core, cell, now, driver.app().battery_mv, plan.installing);
     serve_reads(core, now);
-    crate::display::publish(screen(core, now));
+    crate::display::publish(screen(core, cell, now));
     // A request the step was woken for and did not take is answered no: a
     // message the core does not take now.
     crate::ble::answer(core::mem::take(&mut driver.app_mut().serving));
@@ -869,11 +886,17 @@ fn publish(
 }
 
 /// What the phones read of the node, and the power the update checks.
-fn publish_status(core: &Role, now: Instant, battery_mv: u16, installing: Option<u32>) {
+fn publish_status(
+    core: &Role,
+    cell: &Cell,
+    now: Instant,
+    battery_mv: u16,
+    installing: Option<u32>,
+) {
     let status = status(core, now, battery_mv, installing);
     crate::update::note_power(crate::update::Power {
         external: status.external_power,
-        battery_mv: core.battery_millivolts(battery_mv),
+        battery_mv: cell.millivolts(battery_mv),
     });
     publish_ring(status);
 }
@@ -888,8 +911,10 @@ fn serve_reads(core: &Role, now: Instant) {
 }
 
 /// At the quiet moment the node keeps what the core still holds and its
-/// tables, ends the phones' links first, and reboots into `version`.
-async fn reboot_into(core: &Role, version: u32) -> ! {
+/// tables, ends the phones' links first, and reboots into `version`. Its
+/// own message kept at the reboot before, in the slot `own` if the core
+/// has not taken it since, is kept again.
+async fn reboot_into(core: &Role, own: Option<usize>, version: u32) -> ! {
     log::info!(
         "update: rebooting into version {} at a quiet moment",
         version
@@ -898,8 +923,12 @@ async fn reboot_into(core: &Role, version: u32) -> ! {
     // from.
     let taken = embassy_time::Instant::now();
     let now = crate::clock::core(taken);
-    if core.held(now).next().is_some() {
-        crate::carry::keep(core.held(now)).await;
+    let mut slot = [0; bark_node::carry::SLOT_LEN];
+    let own = own
+        .filter(|&s| crate::carry::read(s, &mut slot))
+        .map(|_| slot);
+    if own.is_some() || core.held(now).next().is_some() {
+        crate::carry::keep(own, core.held(now)).await;
     }
     crate::ble::close_all().await;
     // Last, so that the time it took is known after the reset.
@@ -969,7 +998,7 @@ resets={} configured={} cold_starts={} tcxo_us={} tcxo_errors={} restarts={} res
             crate::update::mesh::taken(),
             crate::update::mesh::phase(),
             Time(crate::utc::time()),
-            Drain(driver.core().core, now)
+            Drain(driver.core().core, &driver.core().cell, now)
         );
     }
 }
@@ -1008,15 +1037,15 @@ impl core::fmt::Display for Time {
 /// The battery's estimate for the 10 s line, on battery: the time left as
 /// the node runs now in minutes, and the drains learned, a relay's and a
 /// sleepy node's, in ten-thousandths of a percent of the cell an hour, as
-/// the core's `Drain` trace gives them at each sample (`bark_proto::drain`).
-struct Drain<'a>(&'a Role, Instant);
+/// the `Drain` line gives them at each sample (`bark_node::drain`).
+struct Drain<'a>(&'a Role, &'a Cell, Instant);
 
 impl core::fmt::Display for Drain<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let Some(left) = self.0.battery_left(self.1) else {
+        let Some(left) = self.1.left(self.0, self.2) else {
             return Ok(());
         };
-        let [relay, sleepy] = self.0.battery_drains().map(|r| (r * 10_000.0) as u32);
+        let [relay, sleepy] = self.1.drains().map(|r| (r * 10_000.0) as u32);
         write!(
             f,
             " battery_left_min={} drain_relay={} drain_sleepy={}",
@@ -1030,9 +1059,35 @@ impl core::fmt::Display for Drain<'_> {
 /// The core in static memory: at 93 KiB a relay is kept out of every
 /// task's future and stack. `deaf`: a bench image's deafness
 /// (`update::Boot`).
-struct Static {
-    core: &'static mut Role,
-    deaf: bool,
+pub struct Static {
+    pub core: &'static mut Role,
+    /// The node's battery, from its board's readings.
+    pub cell: Cell,
+    pub deaf: bool,
+}
+
+impl bark_driver::WithBattery for Static {
+    fn battery(&mut self, millivolts: u16, now: Instant, emit: &mut dyn FnMut(bark_proto::Action)) {
+        let running = self.cell.running(self.core);
+        if let Some(read) = self.cell.read(millivolts, running, now) {
+            if let Some(step) = read.step {
+                // Ten-thousandths of a percent of the cell an hour.
+                let e4 = |pph: f32| (pph * 10_000.0) as i32;
+                log::info!(
+                    "Drain {{ sleepy: {}, measured: {}, rate: {} }}",
+                    step.running == bark_node::drain::Running::Sleepy,
+                    e4(step.measured),
+                    e4(step.rate)
+                );
+            }
+            let told = Platform::Battery {
+                level: read.level,
+                low: read.low,
+            };
+            self.core.handle(Event::Platform(told), now, emit);
+        }
+        crate::store::keep_battery(self.cell.kept());
+    }
 }
 
 impl Core for Static {
@@ -1041,7 +1096,18 @@ impl Core for Static {
         if self.deaf && matches!(event, Event::Received { .. }) {
             return;
         }
-        self.core.handle(event, now, emit)
+        // The battery is told the power its core is told.
+        let power = match event {
+            Event::Platform(Platform::Power { external }) => Some(external),
+            _ => None,
+        };
+        if let Some(external) = power {
+            self.cell.power(external, now);
+        }
+        self.core.handle(event, now, emit);
+        if power.is_some() {
+            crate::store::keep_battery(self.cell.kept());
+        }
     }
 
     fn next_wakeup(&self) -> Option<Instant> {

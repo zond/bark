@@ -13,7 +13,6 @@
 #[cfg(feature = "std")]
 extern crate std;
 
-pub mod drain;
 pub mod event;
 pub mod geo;
 pub mod gps;
@@ -35,8 +34,8 @@ pub use event::{
 };
 pub use ids::{MsgId, NodeId, WireId};
 pub use node::{
-    remembered_within, Anchor, BatteryLevels, Config, Core, Forced, Held, HeldAt, Kept, Load,
-    NeighbourCounts, Node, NodeFacts, Numbers, Relay, SleepyNode, Switches,
+    remembered_within, Anchor, Config, Core, Forced, Held, HeldAt, Kept, Load, NeighbourCounts,
+    Node, NodeFacts, Numbers, Relay, SleepyNode, Switches,
 };
 pub use position::{Position, ShortName};
 pub use radio::{Channel, CHANNELS};

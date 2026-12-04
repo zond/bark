@@ -62,6 +62,7 @@ dependencies = [
 name = "bark-driver"
 version = "0.1.0"
 dependencies = [
+ "bark-node",
  "bark-proto",
  "embassy-futures",
  "log",
@@ -144,6 +145,7 @@ version = "0.1.0"
 dependencies = [
  "bark-link",
  "bark-proto",
+ "libm",
  "sha2",
 ]
 

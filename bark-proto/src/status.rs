@@ -13,7 +13,7 @@ pub enum Battery {
     #[default]
     NotRead,
     /// At or below the level at which a fixed relay turns sleepy, about
-    /// 20 % ([`crate::BatteryLevels::DESIGN`]).
+    /// 20 % (`bark_node::battery::BatteryLevels::DESIGN`).
     Low,
     /// About this much of its charge left, in percent, above the low
     /// level ([`crate::node::battery_percent`]).

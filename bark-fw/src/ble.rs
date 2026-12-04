@@ -679,8 +679,8 @@ fn notify_one(slot: usize, n: Notify) {
 /// The battery step the status is notified at: 1 % of a cell's charge
 /// between 20 % and full on the cell's curve (`BatteryLevels::DESIGN`,
 /// `BATTERY_FULL_MV`), on average, rounded up.
-const BATTERY_STEP_MV: u16 = (bark_proto::node::BATTERY_FULL_MV
-    - bark_proto::BatteryLevels::DESIGN.low_mv)
+const BATTERY_STEP_MV: u16 = (bark_node::battery::BATTERY_FULL_MV
+    - bark_node::battery::BatteryLevels::DESIGN.low_mv)
     .div_ceil(100 - 20);
 
 /// The node's side: publish the status and, for each record, the count
