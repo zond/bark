@@ -90,3 +90,22 @@ shows that the queue is looked at again within a burst, and the test
 of a node turned relay does not follow the message to its send.
 
 The firmware builds with it: 39 blocks, as `main`.
+
+## 6. Simulated
+
+Against `main` on the same seeds, 57 runs of 25 scenarios, the two
+crowded districts over 16 and 12 seeds.
+
+- 13 runs are identical.
+- The dense scenarios deliver the same or a little more, and their
+  slowest deliveries are faster: the 95th percentile of latency goes
+  from 241 to 224 s in `dense-power`, 226 to 214 s in `dense`, 577 to
+  554 s in `grid-down`.
+- `district-x64` and `district-x64-install`, which are overloaded:
+  185 ± 349 and 643 ± 463 more messages delivered, of some 90 000 and
+  79 000. Sleepy nodes take their next message sooner, so more is
+  sent and more is in flight when the run ends, 353 ± 152 and
+  484 ± 319; the share delivered of what was sent moves by
+  −0.21 ± 0.15 and −0.22 ± 0.15 points.
+
+Nothing is established as worse. The decision is D273.
