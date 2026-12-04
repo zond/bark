@@ -16,6 +16,7 @@ use bark_image::{Header, HEADER_LEN};
 use bark_link::update::{Progress, Refusal, State};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::signal::Signal;
 
 use super::{Power, Refused};
 use crate::ext_flash::Dfu;
@@ -57,8 +58,24 @@ pub fn holds_slot() -> bool {
     TAKEN.lock(|t| t.get())
 }
 
+/// Whether an image is begun and not committed: what is dropped once no
+/// paired phone has been linked for a while (`bark_fw_logic::abandoned`).
+static BEGUN: Mutex<CriticalSectionRawMutex, core::cell::Cell<bool>> =
+    Mutex::new(core::cell::Cell::new(false));
+
+/// See [`BEGUN`].
+pub fn begun() -> bool {
+    BEGUN.lock(|b| b.get())
+}
+
+/// [`BEGUN`] or the paired phones' links changed: the wait for an image
+/// left is looked at again (`ble.rs`, `abandoned`).
+pub static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
 /// The update the phone link runs, kept across its connections, so that
-/// a phone that loses the link goes on from the bytes held.
+/// a phone that loses the link goes on from the bytes held; an image
+/// begun and left with no paired phone linked for the delivery TTL is
+/// dropped ([`Phone::abandon`]).
 pub struct Phone {
     internal: &'static SharedFlash,
     /// The NVMC's handle for reading the state page (`update::started`).
@@ -235,6 +252,22 @@ impl Phone {
         Err(self.refuse(Refusal::Battery))
     }
 
+    /// No paired phone has been linked for the delivery TTL: an image
+    /// begun and not committed is dropped, so that the staged slot is the
+    /// mesh's again. The record is left as it is: only a commit writes it.
+    pub fn abandon(&mut self) {
+        if let Some(s) = self.staging.take() {
+            log::info!(
+                "update: version {} dropped with {} of {} bytes held: no paired phone linked for {} s",
+                s.header().version,
+                s.next(),
+                s.header().length,
+                bark_fw_logic::abandoned::KEPT_US / 1_000_000
+            );
+        }
+        self.publish();
+    }
+
     /// The link closed: one line on where the update stands.
     pub fn link_closed(&self) {
         let p = self.progress();
@@ -250,6 +283,8 @@ impl Phone {
     fn publish(&self) {
         let taken = self.staging.is_some() || self.committed.is_some();
         TAKEN.lock(|t| t.set(taken));
+        BEGUN.lock(|b| b.set(self.staging.is_some()));
+        CHANGED.signal(());
     }
 
     fn refuse(&mut self, why: Refusal) -> Refusal {

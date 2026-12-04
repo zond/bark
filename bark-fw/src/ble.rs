@@ -40,6 +40,7 @@ use core::cell::RefCell;
 use core::mem::MaybeUninit;
 
 use bark_app_layer::mailbox::{Confirming, Search};
+use bark_fw_logic::abandoned::{Abandoned, Look};
 use bark_fw_logic::given_back::{Given, GivenBacks, To};
 use bark_fw_logic::link::{self, Access};
 use bark_link::neighbours;
@@ -552,6 +553,9 @@ pub struct State {
     listed: (u8, u8),
     /// Status's `phones`, moved at each change of `listed`.
     phones_told: u8,
+    /// When the last paired phone's link ended, for an image its phone
+    /// began and left ([`abandoned`]).
+    abandoned: Abandoned,
 }
 
 impl State {
@@ -618,6 +622,7 @@ pub static LINK: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(Ref
     confirm: None,
     listed: (0, 0),
     phones_told: 0,
+    abandoned: Abandoned::new(),
 }));
 
 /// The node's answer to the request: taken, or not.
@@ -1042,8 +1047,9 @@ async fn inbox_read(from: From) {
 
 type Stack = trouble_host::Stack<'static, SoftdeviceController<'static>, DefaultPacketPool>;
 
-/// The update a paired phone stages, across its links, a link at a time.
-type Update = crate::turn::Shared<NoopRawMutex, Staging, LINKS>;
+/// The update a paired phone stages, across its links, a link at a time,
+/// and [`abandoned`], which drops an image left.
+type Update = crate::turn::Shared<NoopRawMutex, Staging, { LINKS + 1 }>;
 
 /// The update, and room for the header a begin carries, kept here rather
 /// than in every link's task, as one is staged at a time.
@@ -1143,7 +1149,41 @@ fn start(
         let token = slot(i, stack, advertising, server, gatt, name, update);
         spawner.spawn(token.expect("one task a slot"));
     }
+    spawner.spawn(abandoned(update).expect("one task"));
     stack
+}
+
+/// Drop an image a paired phone began and left, once no paired phone has
+/// been linked for the delivery TTL (`bark_fw_logic::abandoned`; spec
+/// "Phone link", "Updates from the phone"), for ever. It sleeps until
+/// that time, or until the links or the update change.
+#[embassy_executor::task]
+fn abandoned(update: &'static Update) -> impl core::future::Future<Output = ()> {
+    crate::build::timed(crate::Task::Link, async move {
+        let look = || {
+            let now = embassy_time::Instant::now().as_micros();
+            let begun = crate::update::begun();
+            LINK.lock(|l| l.borrow().abandoned.look(now, begun))
+        };
+        loop {
+            match look() {
+                Look::Keep => crate::update::CHANGED.wait().await,
+                Look::Until(t) => {
+                    let at = embassy_time::Instant::from_micros(t);
+                    let _ =
+                        select(embassy_time::Timer::at(at), crate::update::CHANGED.wait()).await;
+                }
+                Look::Drop => {
+                    let mut u = update.take().await;
+                    // Looked at again with the turn held: a phone may have
+                    // linked, or the image moved on, meanwhile.
+                    if look() == Look::Drop {
+                        u.phone.abandon();
+                    }
+                }
+            }
+        }
+    })
 }
 
 /// The host, in its static. Not inlined, as [`server`] is not: its state
@@ -1359,6 +1399,11 @@ pub fn phones_moved() {
         }
         l.listed = now;
         l.phones_told = l.phones_told.wrapping_add(1);
+        if l.abandoned
+            .seen(embassy_time::Instant::now().as_micros(), now.1 != 0)
+        {
+            crate::update::CHANGED.signal(());
+        }
         let paired = (0..LINKS).filter(|&s| {
             let p = &l.phones[s];
             p.live && p.record.is_some_and(|i| bonded & (1 << i) != 0)

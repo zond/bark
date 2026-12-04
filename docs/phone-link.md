@@ -400,8 +400,15 @@ reboot the node refuses is answered with the ATT error 0x81, refused:
 | 7, flash | the flash failed, and the image is forgotten |
 | 8, signature | no signature in the header verifies under a key the node holds |
 
-What is staged lasts across connections until the node resets (roadmap
-D145). An image from the phone keeps itself once the node has started
+An image begun and not committed lasts across connections, so that a phone
+that loses its link goes on from the bytes held (roadmap D145), while a
+paired phone, which may go on with it, is linked, and for the delivery
+TTL, 600 s ([nodes](protocol.md#nodes)), after the last one's link
+ended. Then the node forgets it and Update reads idle: the staged slot is
+the one an update over the mesh gathers into, and an upload a phone left
+must not keep the node from gathering until it resets. A phone that comes
+back later begins again. A committed image lasts until the node resets.
+An image from the phone keeps itself once the node has started
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the install); the app
 tells the person when the node still hears none 585.9 s after it came back
 (roadmap D159, D164; `bark-app/README.md`, "Updating a node").

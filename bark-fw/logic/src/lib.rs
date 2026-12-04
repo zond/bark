@@ -8,6 +8,7 @@
 
 #![cfg_attr(not(test), no_std)]
 
+pub mod abandoned;
 pub mod ahead;
 pub mod ask;
 pub mod bench;

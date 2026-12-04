@@ -732,12 +732,17 @@ external flash's driver with the executor free while the chip erases or
 programs, as the mailbox writes; the commit's hash reads 16 bytes at a
 time and lets the executor run between, about 6 s for the whole image
 (Work beside the radio, below).
-What is staged stays across connections until the node resets. The log
-has a line for each change, none for a piece:
+What is begun stays across connections while a paired phone is linked
+and for the delivery TTL, 600 s, after the last one's link ended; then
+the task `abandoned` in `src/ble.rs` drops it, so that the slot is the
+mesh's again, and Update reads idle (`bark_fw_logic::abandoned`; spec
+"Updates from the phone"). A committed image stays until the node
+resets. The log has a line for each change, none for a piece:
 
 ```
 update: receiving version=8 length=394112 from the phone
 update: link closed with 120960 bytes of version 8 held
+update: version 8 dropped with 120960 of 394112 bytes held: no paired phone linked for 600 s
 update: staged version=8, all 394112 bytes held; commit next
 update: committed version=8 length=394112: the loader swaps it in at the next boot
 update: reboot asked by the phone
@@ -1409,7 +1414,7 @@ static RAM (2026-11-07, `llvm-size`).
 
 Update and Image stage a new image from the phone
 (Updates, above). The BLE task serves them itself and keeps the staging
-across connections (`src/update/phone.rs`); it awaits each piece's
+across connections, until it is left (`src/update/phone.rs`, `abandoned`); it awaits each piece's
 writes before it takes the next request, so the pieces wait in the
 host's queue of 8 meanwhile, which the app's window of seven and its
 read fill. The pieces and the reads of Update are not logged as ATT
