@@ -574,8 +574,8 @@ impl<A: bark_driver::Updates> bark_driver::Updates for App<A> {
         self.inner.told()
     }
 
-    fn offered(&mut self, image: &bark_proto::update::Image) {
-        self.inner.offered(image)
+    fn takes(&mut self, image: &bark_proto::update::Image) -> bool {
+        self.inner.takes(image)
     }
 
     fn seek(&mut self, image: &bark_proto::update::Image) {

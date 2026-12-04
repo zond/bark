@@ -112,6 +112,8 @@ pub struct LinkApp<'a> {
     /// The power last told the driver.
     power: Option<bool>,
     kept: &'a mut Kept,
+    /// The internal flash, memory-mapped, for the update's policy.
+    flash: &'static crate::update::Flash,
 }
 
 /// What the node's loop keeps beside the core: what it held across the
@@ -413,8 +415,8 @@ impl Updates for LinkApp<'_> {
         crate::update::mesh::request()
     }
 
-    fn offered(&mut self, image: &bark_proto::update::Image) {
-        crate::update::mesh::offered(image);
+    fn takes(&mut self, image: &bark_proto::update::Image) -> bool {
+        crate::update::mesh::takes(self.flash, image)
     }
 
     fn seek(&mut self, image: &bark_proto::update::Image) {
@@ -767,6 +769,7 @@ pub async fn run<'a>(
     kept: &'a mut Kept,
     config: &Config,
     clock: &'a Clock,
+    flash: &'static crate::update::Flash,
 ) -> ! {
     let dbm = config.node.tx_power_dbm.clamp(MIN_TX_DBM, MAX_TX_DBM);
     let app = LinkApp {
@@ -776,6 +779,7 @@ pub async fn run<'a>(
         serving: false,
         power: None,
         kept,
+        flash,
     };
     let (app, radio) = crate::build::wrap(app, radio);
     let mut driver = Driver::new(node, radio, clock, app, dbm);
@@ -1124,5 +1128,13 @@ impl Core for Static {
 
     fn fix_in_reach(&self, position: Position) -> bool {
         self.core.fix_in_reach(position)
+    }
+
+    fn offered(&self) -> Option<bark_proto::update::Image> {
+        self.core.offered()
+    }
+
+    fn policy(&mut self, image: bark_proto::update::Image, takes: bool, now: Instant) {
+        self.core.policy(image, takes, now)
     }
 }
