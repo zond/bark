@@ -26,27 +26,13 @@ pub const SLOTS: u32 = GIVEN_UP.len / SLOT;
 /// version, as no release is numbered 2³² − 1.
 const ERASED: u32 = u32::MAX;
 
-/// The version in slot `i`, `None` once the slots in use end.
-fn slot<F: NorFlash>(flash: &Shared<F>, i: u32) -> Result<Option<u32>, FlashError> {
-    let mut word = [0u8; SLOT as usize];
-    part(flash, GIVEN_UP)
-        .read(i * SLOT, &mut word)
-        .map_err(flash_error)?;
-    let version = u32::from_le_bytes(word);
-    Ok((version != ERASED).then_some(version))
-}
+/// Slots read at once: 256 bytes, so that a whole page is 16 reads. The
+/// firmware asks of every image offered, in the radio's task; the internal
+/// flash is memory-mapped, so a full page, 4 KiB copied and 1 024 words
+/// compared, is some 5 000 cycles, 80 µs at 64 MHz.
+const READ_SLOTS: u32 = 64;
 
-/// Whether the node gave up the image of `version`.
-pub fn contains<F: NorFlash>(flash: &Shared<F>, version: u32) -> Result<bool, FlashError> {
-    for i in 0..SLOTS {
-        match slot(flash, i)? {
-            Some(v) if v == version => return Ok(true),
-            Some(_) => {}
-            None => return Ok(false),
-        }
-    }
-    Ok(false)
-}
+const _: () = assert!(SLOTS.is_multiple_of(READ_SLOTS));
 
 /// Where `version` goes in the page.
 enum Place {
@@ -58,15 +44,27 @@ enum Place {
     Erase,
 }
 
+/// Where `version` is or goes: the slots read in order up to the first
+/// erased one.
 fn place<F: NorFlash>(flash: &Shared<F>, version: u32) -> Result<Place, FlashError> {
-    for i in 0..SLOTS {
-        match slot(flash, i)? {
-            Some(v) if v == version => return Ok(Place::Held),
-            Some(_) => {}
-            None => return Ok(Place::At(i * SLOT)),
+    let mut page = part(flash, GIVEN_UP);
+    let mut words = [0u8; (READ_SLOTS * SLOT) as usize];
+    for first in (0..SLOTS).step_by(READ_SLOTS as usize) {
+        page.read(first * SLOT, &mut words).map_err(flash_error)?;
+        for (k, word) in words.as_chunks::<{ SLOT as usize }>().0.iter().enumerate() {
+            match u32::from_le_bytes(*word) {
+                ERASED => return Ok(Place::At((first + k as u32) * SLOT)),
+                v if v == version => return Ok(Place::Held),
+                _ => {}
+            }
         }
     }
     Ok(Place::Erase)
+}
+
+/// Whether the node gave up the image of `version`.
+pub fn contains<F: NorFlash>(flash: &Shared<F>, version: u32) -> Result<bool, FlashError> {
+    Ok(matches!(place(flash, version)?, Place::Held))
 }
 
 /// Give up the image of `version`. Appends it only if absent, as a boot

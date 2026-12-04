@@ -862,6 +862,30 @@ fn a_version_given_up_after_boot_is_kept() {
     assert_eq!(words[8..], [0xff; 4]);
 }
 
+/// A version given up as the firmware runs onto a full page erases it and
+/// starts again with the newest, as one given up at boot does.
+#[test]
+fn a_version_given_up_after_boot_onto_a_full_page_starts_it_again() {
+    let board = board(&a());
+    let page = || BlockingAsync::new(part(&board.internal, crate::layout::GIVEN_UP));
+    let version = |i: u32| 0x5a00_0000 + i;
+    for i in 0..given_up::SLOTS {
+        given_up::add(&board.internal, version(i)).unwrap();
+    }
+    let last = version(given_up::SLOTS - 1);
+    assert_eq!(given_up::contains(&board.internal, last), Ok(true));
+    let next = version(given_up::SLOTS);
+    now(given_up::add_after(&board.internal, page(), next)).unwrap();
+    assert_eq!(given_up::contains(&board.internal, next), Ok(true));
+    assert_eq!(given_up::contains(&board.internal, last), Ok(false));
+    let mut words = [0u8; 8];
+    part(&board.internal, crate::layout::GIVEN_UP)
+        .read(0, &mut words)
+        .unwrap();
+    assert_eq!(words[..4], next.to_le_bytes());
+    assert_eq!(words[4..], [0xff; 4]);
+}
+
 #[test]
 fn the_versions_given_up_are_all_forgotten_by_a_clear() {
     let board = board(&a());
