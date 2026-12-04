@@ -1173,7 +1173,8 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
     }
 
     /// One probe of a restart at `delay`, as in use: a CAD on the channel
-    /// after `home`, then back home. `None` if the gap reached
+    /// after `home`, then back home once the oscillator has been off for
+    /// [`tcxo::RESTART_WAIT`]. `None` if the gap reached
     /// [`tcxo::STILL_RUNNING`], so the start was not a restart.
     async fn probe_restart_once(
         &mut self,
@@ -1191,6 +1192,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         self.set_packet_params(RX_PACKET).await?;
         self.set_tcxo(delay).await?;
         let stopped = self.held.osc_stopped.unwrap_or(Instant::ZERO);
+        self.clock.at(stopped + tcxo::RESTART_WAIT).await;
         let gap = self.clock.now().since(stopped);
         self.held.note(self.chip.rx().await)?;
         self.held.mode = Mode::Rx;
