@@ -375,7 +375,7 @@ Inside:
 | loader | `0x01000` | 16 KiB, 4 pages | where the bootloader jumps with no SoftDevice; 8.8 KiB as built, the fourth page room to grow, since the layout cannot move once boards are in the field; a UF2 with the loader erases what is left of the SoftDevice up to `0x26000` |
 | loader state | `0x05000` | 4 KiB | the swap's request, progress and confirmation (embassy-boot's state page: 2 + 4 words a slot page, 910 of its 1024); a UF2 writes it erased |
 | firmware, running | `0x06000` | 908 KiB, 227 pages | the CPU runs from internal flash; everything up to the record |
-| staged image's record | `0xE9000` | 4 KiB | its header, and the loader's word that it matched it; inside, since it holds the hash the firmware checked before it staged, and the last page the bootloader's drive writes, so every UF2 writes it erased |
+| staged image's record | `0xE9000` | 4 KiB | its header, the loader's word that it matched it, and the header of the image that ran when it was staged, which a swap back finds again (`bark_image::record`); inside, since it holds the hash the firmware checked before it staged, and the last page the bootloader's drive writes, so every UF2 writes it erased |
 | given up | `0xEA000` | 4 KiB | the versions of the images the node swapped back or that failed as they were staged from the mesh, 1 024, which it never gathers again (Updates, below); outside every UF2, so a copy over USB keeps them |
 | spare | `0xEB000` | 28 KiB, 7 pages | unused, outside every UF2: for secrets to come; its pages hold what earlier layouts left, so a use erases them first |
 | stored state | `0xF2000` | 8 KiB, 2 pages | the node's stored state (`src/store.rs`, roadmap D73, D241): the core's, the phone's UTC offset and the phones' records, their bonds' keys and mailbox keys among them; two pages that take turns, so a power cut leaves one whole; the first was the spare's last before D241; secret, so above `0xEA000` |
@@ -603,8 +603,10 @@ A bench build, version 0, takes any signed version.
    finds the chip.
 3. It checks the staged slot's first `length` bytes against the record's
    SHA-256. If they differ, or the record holds no header, it cancels the
-   swap and the running firmware boots, which logs `update: the loader
-   refused the staged image`. If they match, it notes it in the record,
+   swap and the running firmware boots, which logs `update: the staged
+   image was refused, or a reset kept it from the loader` and clears the
+   header's magic, keeping the running image's header beside it. If they
+   match, it notes it in the record,
    so that a swap a power cut stopped half way, whose slot no longer
    matches anything, goes on without the check.
 4. It runs embassy-boot's `prepare_boot`, which swaps the slots, goes on
@@ -704,8 +706,13 @@ build, and the serial port, in a console build. Each begins with the
 checks of `update::stage`, the version and the header's signature
 against the keys the image holds, commits through `update::commit`,
 which checks that every byte came, the battery (below), the hash,
-records the header and asks for the swap, and reboots through
-`update::reboot`, so that a check added there applies to all. `scripts/image.py pack` makes the image
+then records the header and asks for the swap, and reboots through
+`update::reboot`, so that a check added there applies to all. The
+record's page is erased only once every check has passed, and the
+running image's header, the one of its version, is written back beside
+the new one before it; a staging refused or left changes nothing there.
+A power cut between that erase and the write, some 90 ms, leaves the
+node serving no image until it records another. `scripts/image.py pack` makes the image
 either takes and `scripts/image.py sign` signs it; a release carries it,
 signed, as `bark-fw-<F>.img`, and writes its header into the record of
 both its UF2s (`uf2.py --header`, Over the mesh, below), so that a node
@@ -789,15 +796,17 @@ core does, calibrated; the console, without a core, uncalibrated.
 `src/update/mesh.rs`, a task of its own, which starts once the image has
 confirmed itself.
 
-- *What it holds.* The record keeps the header of the image swapped in.
-  If that header is the running version's, a signature in it verifies
+- *What it holds.* The record keeps the header of the image swapped in,
+  and beside it the header of the image that ran when that one was
+  staged; the node takes the one of its own version, the first after a
+  swap, the second after a swap back. If there is one, a signature in it verifies
   under a key the node holds and the active slot hashes to it, the node
   holds the image: it makes block 0, the table, from the header's signed
   bytes, the signature of the first such key and the slot, tells the core
   (`Holds`), naming the image with that key, and serves its pieces, block
   1 with the header carrying that one signature (spec "Updates over the
   mesh"). A UF2 made without `scripts/uf2.py --header` (below) leaves no
-  header, and a swap back leaves the newer image's, so such a node serves
+  header, nor does a swap back onto such an image, so such a node serves
   nothing until it takes an image over the mesh or the phone; nor does
   one whose header no key it holds verifies, `update: the running image's
   header proves nothing here (...)`, but in the bench build, which serves
@@ -871,7 +880,7 @@ confirmed itself.
   signature are checked as `update::stage` does, the slot is hashed
   against the header, the record written and the swap asked for
   (`Stager::written`, `update::commit`), on the one reading of the power
-  that let the staging start, since the staging erases the record. Until
+  that let the staging start. Until
   the power allows a swap the whole image waits as a gather does, `update:
   version N whole; waiting for the power a swap needs`, and the power is
   read again each minute. An image staged stays in the store until the
@@ -945,7 +954,8 @@ confirmed itself.
   version=N: not taken, no store this boot`, so that it seeks none.
 - *A staging cut short.* It is tried again after a minute, then after
   twice as long each time (`bark_fw_logic::mesh::staging_again_s`): each
-  try erases the record's page and hashes the image.
+  try hashes the image, and one cut short after the hash may have erased
+  the record's page.
 
 The 10 s line ends in `update=`: `idle`, `holds:8 serving:B:N` (the last
 block served and its pieces so far), `gathering:8 blocks:K/B`,

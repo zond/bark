@@ -545,7 +545,7 @@ impl From<FlashError> for ChooseError {
 
 /// Choose where a bench loader stops `phase` of the swap asked for: at
 /// operation `op` (`operations`), or nowhere with `None`. Written once the
-/// swap is asked for, as staging erases the record.
+/// swap is asked for, as the staging's finish erases the record.
 pub fn choose<F: NorFlash>(
     internal: &Shared<F>,
     phase: Phase,

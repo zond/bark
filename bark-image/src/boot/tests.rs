@@ -902,6 +902,7 @@ fn the_versions_given_up_are_all_forgotten_by_a_clear() {
 }
 
 mod cut;
+mod record;
 
 /// A verdict on the image is told from a staging the flash or the node's
 /// state cut short, which may be tried again.

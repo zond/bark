@@ -26,7 +26,9 @@ use sha2::{Digest, Sha256};
 
 use crate::layout::external::DFU;
 use crate::layout::{Region, ACTIVE, PAGE, RECORD, STATE};
-use crate::record::{CHECKED, CHECKED_AT, FROM_MESH, HEADER_AT, ORIGIN_AT};
+use crate::record::{
+    self, CHECKED, CHECKED_AT, FROM_MESH, HEADER_AT, ORIGIN_AT, PLACES, RUNNING_AT,
+};
 use crate::sign::{self, Key, SignatureError, KEYS};
 use crate::{Header, HeaderError, HASH_LEN, HEADER_LEN, MAGIC};
 
@@ -230,7 +232,8 @@ pub enum Started {
     },
     /// The loader refused the staged image (`Boot::Refused`), or a reset
     /// came between its record's write and the swap's request, so that it
-    /// was never offered; its record is now forgotten.
+    /// was never offered; its header is now struck out, and the running
+    /// image's kept.
     Refused,
 }
 
@@ -250,9 +253,17 @@ pub fn start<F: NorFlash>(flash: &Shared<F>) -> Result<Started, FlashError> {
     };
     if found == State::Boot {
         // A record never checked, with no swap asked for, is one the
-        // loader refused or one a reset kept from being offered.
+        // loader refused or one a reset kept from being offered. Its
+        // magic is cleared, which needs no erase, so that the running
+        // image's header beside it is kept whatever a power cut leaves:
+        // a write cut part way clears only some bits, and any bit cleared
+        // ends the magic. A header unchecked is never the running image's,
+        // which the loader checked before its swap, or `uf2.py` wrote
+        // checked; the running one's is at `RUNNING_AT`.
         if bytes[..MAGIC.len()] == MAGIC && word(&mut record, CHECKED_AT)? != CHECKED {
-            record.erase(0, RECORD.len).map_err(flash_error)?;
+            record
+                .write(HEADER_AT, &[0; MAGIC.len()])
+                .map_err(flash_error)?;
             return Ok(Started::Refused);
         }
         return Ok(Started::Normal);
@@ -409,6 +420,7 @@ pub struct Stager<R, S, D> {
     /// keeps, so that the image swapped in still names the key that
     /// signed it.
     signed: [u8; HEADER_LEN],
+    running: u32,
     next: u32,
 }
 
@@ -428,6 +440,9 @@ pub fn forget_gathered<E: NorFlash>(external: &Shared<E>) -> Result<(), FlashErr
 pub struct Admitted {
     header: Header,
     signed: [u8; HEADER_LEN],
+    /// The running image's version, by which [`Stager::finish`] finds its
+    /// header.
+    running: u32,
 }
 
 impl Admitted {
@@ -458,6 +473,7 @@ pub fn admit(
     Ok(Admitted {
         header,
         signed: *bytes,
+        running,
     })
 }
 
@@ -476,9 +492,10 @@ impl<R: AsyncNorFlash, S: AsyncNorFlash, D: AsyncNorFlash> Stager<R, S, D> {
         Self::start(record, state, dfu, admit(bytes, running, keys)?).await
     }
 
-    /// [`Stager::begin`] of a header [`admit`] passed already.
+    /// [`Stager::begin`] of a header [`admit`] passed already. The record
+    /// is left as it is until [`Stager::finish`] has checked the image.
     pub async fn start(
-        mut record: R,
+        record: R,
         mut state: S,
         dfu: D,
         admitted: Admitted,
@@ -491,7 +508,6 @@ impl<R: AsyncNorFlash, S: AsyncNorFlash, D: AsyncNorFlash> Stager<R, S, D> {
         if now == State::Swap {
             return Err(StageError::Busy);
         }
-        record.erase(0, RECORD.len).await.map_err(flash_error)?;
         Ok(Stager {
             record,
             state,
@@ -499,6 +515,7 @@ impl<R: AsyncNorFlash, S: AsyncNorFlash, D: AsyncNorFlash> Stager<R, S, D> {
             origin: Origin::Person,
             header: admitted.header,
             signed: admitted.signed,
+            running: admitted.running,
             next: 0,
         })
     }
@@ -565,7 +582,9 @@ impl<R: AsyncNorFlash, S: AsyncNorFlash, D: AsyncNorFlash> Stager<R, S, D> {
     }
 
     /// Check the staged bytes against the header, record it for the
-    /// loader and ask for the swap at the next boot.
+    /// loader, with the running image's own beside it, and ask for the
+    /// swap at the next boot. A staging refused, or never finished,
+    /// leaves the record as it was.
     pub async fn finish(mut self) -> Result<Header, StageError> {
         if self.next != self.header.length {
             return Err(StageError::Incomplete { got: self.next });
@@ -590,6 +609,36 @@ impl<R: AsyncNorFlash, S: AsyncNorFlash, D: AsyncNorFlash> Stager<R, S, D> {
         }
         if entries.finish(self.header.length, |_, _| ()) != self.header.table {
             return Err(StageError::Table);
+        }
+        // The running image's header, wherever the page holds it, in the
+        // buffer the hash is done with, so that a swap back finds it.
+        const _: () = assert!(CHUNK == HEADER_LEN);
+        let running = &mut buf;
+        let mut found = false;
+        for at in PLACES {
+            self.record.read(at, running).await.map_err(flash_error)?;
+            if record::own(running, self.running) {
+                found = true;
+                break;
+            }
+        }
+        // Erased only now, every check passed, so that a staging refused
+        // or abandoned leaves the running image's header. A power cut from
+        // here until it is written again, an erase of 85 ms and a write
+        // of 64 words, 2.6 ms (nRF52840 Product Specification, NVMC),
+        // leaves the page without it: the node then serves no image until
+        // it records another. It is written before the new one, whose
+        // header unchecked, a reset after, is struck out at the start
+        // (`start`) with the running one's kept.
+        self.record
+            .erase(0, RECORD.len)
+            .await
+            .map_err(flash_error)?;
+        if found {
+            self.record
+                .write(RUNNING_AT, running)
+                .await
+                .map_err(flash_error)?;
         }
         self.record
             .write(HEADER_AT, &self.signed)

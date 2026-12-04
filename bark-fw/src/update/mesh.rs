@@ -575,27 +575,34 @@ fn running_piece(flash: &super::Flash, block: u8, i: usize, out: &mut [u8; PIECE
 /// verifies under a key this firmware holds, and the active slot hashes to
 /// it: what the node holds whole and serves, named with the first such key
 /// and carrying that signature alone (spec "Updates over the mesh"). The
-/// record keeps the header of the image swapped in; a UF2 leaves none, and
-/// a swap back leaves the newer one's, which the version tells.
+/// record keeps two headers, found by their version
+/// (`bark_image::record::own`): the image swapped in names itself first,
+/// and after a swap back the image swapped out again finds its own in the
+/// second place; a UF2 made without one leaves neither.
 async fn running(flash: &super::Flash) -> Option<(Image, [u8; 4])> {
     // In a scope of its own, so that the header is not kept in the task's
     // future across the hashing's waits: it is kept once, in `RUNNING`.
     let h = {
         let mut header = [0u8; HEADER_LEN];
-        let at = RECORD.start + bark_image::record::HEADER_AT;
-        flash.lock(|f| f.borrow_mut().read(at, &mut header)).ok()?;
-        let Ok(h) = Header::decode(&header) else {
-            log::info!("update: no header for the running image; it serves none");
-            return None;
-        };
-        if h.version != BARK_IMAGE_VERSION || h.length > ACTIVE.len {
-            log::info!(
-                "update: the record's header is version {}, not the running {}; it serves none",
-                h.version,
-                BARK_IMAGE_VERSION
-            );
-            return None;
+        let mut found = false;
+        for at in bark_image::record::PLACES {
+            let at = RECORD.start + at;
+            flash.lock(|f| f.borrow_mut().read(at, &mut header)).ok()?;
+            if bark_image::record::own(&header, BARK_IMAGE_VERSION) {
+                found = true;
+                break;
+            }
         }
+        let h = match Header::decode(&header) {
+            Ok(h) if found && h.length <= ACTIVE.len => h,
+            _ => {
+                log::info!(
+                    "update: the record holds no header of the running version {}; it serves none",
+                    BARK_IMAGE_VERSION
+                );
+                return None;
+            }
+        };
         crate::at("verify");
         let table = match Table::new(&header, &BARK_SIGNING_KEYS) {
             Ok(t) => t,
@@ -1259,9 +1266,8 @@ async fn install(internal: &'static SharedFlash, i: &Image, power: Power) -> Res
         log::error!("update: version {} whole, its header unread", i.version);
         return Err(Unstaged::Flash);
     }
-    // The record is erased as the staging begins, so the power was read
-    // first, and the same reading goes to the commit: a second, lower one
-    // would refuse it with the record erased.
+    // The commit is judged on the reading of the power that let the
+    // staging start.
     let part = |r| internal.part(r);
     crate::at("stage");
     let written = bark_image::boot::Stager::written(

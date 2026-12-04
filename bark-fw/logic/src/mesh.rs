@@ -171,11 +171,11 @@ pub const STAGING_AGAIN_S: u32 = 60;
 
 /// How long a whole image waits before its staging is tried again, after
 /// `failed` stagings of it that the flash or the node's state cut short:
-/// a minute, then twice as long after each. Each try erases the record
+/// a minute, then twice as long after each. Each try hashes the image for
+/// some 6 s, and one cut short after the hash may have erased the record
 /// page of the internal flash, rated for 10 000 erases (nRF52840 Product
-/// Specification, NVMC, endurance), and hashes the image for some 6 s, so
-/// a fault that stays costs ever less; a reboot starts again from a
-/// minute.
+/// Specification, NVMC, endurance), so a fault that stays costs ever
+/// less; a reboot starts again from a minute.
 pub fn staging_again_s(failed: u8) -> u32 {
     let doublings = failed.saturating_sub(1).min(DOUBLINGS);
     STAGING_AGAIN_S << doublings
