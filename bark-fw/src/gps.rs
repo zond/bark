@@ -129,6 +129,7 @@ pub fn take_lost() -> bool {
 }
 
 /// Whether the receiver runs now.
+#[cfg(feature = "bench")]
 pub fn awake() -> bool {
     AWAKE.load(Ordering::Relaxed)
 }

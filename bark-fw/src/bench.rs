@@ -294,6 +294,9 @@ pub struct App<A> {
     inner: A,
     /// The power last given to the driver.
     reported: Option<bool>,
+    /// The battery's discharge log, which only this build writes
+    /// (`discharge.rs`).
+    pub discharge: crate::discharge::Log,
 }
 
 impl<A> From<A> for App<A> {
@@ -302,6 +305,7 @@ impl<A> From<A> for App<A> {
         App {
             inner,
             reported: None,
+            discharge: crate::discharge::Log::open(),
         }
     }
 }
@@ -409,7 +413,11 @@ impl<A: bark_driver::Board> bark_driver::Board for App<A> {
     }
 
     async fn battery(&mut self) -> Option<u16> {
-        self.inner.battery().await
+        let mv = self.inner.battery().await;
+        if let Some(mv) = mv {
+            self.discharge.read(mv);
+        }
+        mv
     }
 
     fn report(&mut self) -> Option<bark_driver::Report> {

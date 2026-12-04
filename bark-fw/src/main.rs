@@ -943,7 +943,6 @@ async fn node_radio(n: NodeRadio) {
             radio_up(&radio, &clock, t0);
             ext_flash::init(n.flash);
             mailbox::open();
-            let discharge = discharge::Log::open();
             let boot = update::started(n.shared);
             let ago = tables::restore(n.core, boot.swapped).await;
             // Unknown, the time away is taken as the delivery TTL: a queued
@@ -954,7 +953,6 @@ async fn node_radio(n: NodeRadio) {
             let mut kept = node::Kept {
                 carry: carry::Carry::new(),
                 app: bark_node::app::App::new(),
-                discharge,
             };
             kept.carry.put_back(n.core, ago, &mut kept.app).await;
             ble::MAY_START.signal(());
