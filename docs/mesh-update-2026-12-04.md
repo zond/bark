@@ -350,3 +350,30 @@ the first of the two takes the second from a phone or over USB.
   next seek;
 - a store begun before it was opened could wipe a gather it would have
   taken up again.
+
+A second review, of the mended code, found the proof sound, every byte
+of the table checked, and six faults around it, mended in turn:
+
+- a gather taken up again with blocks stored past its first gap stuck
+  on the first of them, a fault `main` has too: the store now tells the
+  core every block it holds;
+- a holder whose header named one key in both slots could send the slot
+  that does not verify;
+- the store could not say that it cannot take an image now, as during a
+  new image's trial: the core now gathers only when the store answers,
+  and the seek goes on to its lease until then;
+- a gather kept from before a reboot could cross one just asked for;
+- a forged heartbeat could end a seek: a seek now ends early only when
+  the node itself holds or gathers that version or a newer one, or its
+  policy takes it no more.
+
+Left as they are: the core waits without a bound for the driver's check
+of a table, which the driver's contract answers at once; and a release
+signed with two keys is named differently by holders whose key lists
+differ, so that their first two blocks spoil each other's. A release
+signed with one key, as a key change needs, has no such case.
+
+Over seeds 1 to 24, `main` against the branch: every node holds the
+image in all 24 on both; the median node 13.7 h and 13.5 h, the last
+relay 17.3 h and 17.8 h, the last sleepy node 27.5 h and 28.0 h, pieces
+sent 135 100 and 134 600, pieces lost to sleepy nodes 1.3 % and 1.5 %.
