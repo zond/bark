@@ -412,6 +412,27 @@ pub struct Stager<R, S, D> {
     next: u32,
 }
 
+/// Whether the header `bytes` may be staged, before anything is written:
+/// a header this firmware reads, above the running image's `running`
+/// version, and signed by one of its `keys`. The signature covers the
+/// hash, which [`Stager::finish`] checks against the staged bytes, so a
+/// refusal here spares sending the image.
+pub fn admit(
+    bytes: &[u8; HEADER_LEN],
+    running: u32,
+    keys: &[Key; KEYS],
+) -> Result<Header, StageError> {
+    let header = Header::decode(bytes).map_err(StageError::Header)?;
+    if header.version <= running {
+        return Err(StageError::Version {
+            running,
+            staged: header.version,
+        });
+    }
+    sign::verify(bytes, keys).map_err(StageError::Signature)?;
+    Ok(header)
+}
+
 impl<R: AsyncNorFlash, S: AsyncNorFlash, D: AsyncNorFlash> Stager<R, S, D> {
     /// Start staging the image the header `bytes` describes, above the
     /// running image's `running` version and signed by one of its
@@ -424,16 +445,7 @@ impl<R: AsyncNorFlash, S: AsyncNorFlash, D: AsyncNorFlash> Stager<R, S, D> {
         running: u32,
         keys: &[Key; KEYS],
     ) -> Result<Self, StageError> {
-        let header = Header::decode(bytes).map_err(StageError::Header)?;
-        if header.version <= running {
-            return Err(StageError::Version {
-                running,
-                staged: header.version,
-            });
-        }
-        // The signature covers the hash, which `finish` checks against
-        // the staged bytes, so a refusal here spares sending the image.
-        sign::verify(bytes, keys).map_err(StageError::Signature)?;
+        let header = admit(bytes, running, keys)?;
         let mut word = AlignedBuffer([0u8; 4]);
         let now = FirmwareState::new(&mut state, &mut word.0)
             .get_state()
