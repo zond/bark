@@ -273,3 +273,46 @@ firmware's `update/mesh.rs`.
 Built in two parts, each by an agent in its own checkout: the image
 crate, the core, the driver and the simulator first, judged by the
 simulations below; then the firmware.
+
+## B, step 5, first part: the image crate, the core, the simulator
+
+Built on `update-table-proof` by an agent, 2026-12-04. Where the code
+differs from the shape above: one `Table` type serves a holder and a
+seek, decoding in place; the store's lanes are the blocks from 1, 47 of
+them. What the specification left open and the build chose: images of
+one version take their turn in falling order of key, blocks and last
+block; the policy's answer is kept while the neighbour table keeps the
+image; a gather's pieces are still taken, and feed it, while a seek
+runs. A node keeps 2 032 bytes for the update, 72 more.
+
+## B, step 6: the simulations
+
+`scenarios/mesh-spread.toml` with today's image, seeds 1 to 12, four
+days, `main` against the branch:
+
+| | `main` | branch |
+|---|---|---|
+| every node holds the image | 12 of 12 | 12 of 12 |
+| the median node, mean of the seeds | 13.8 h | 13.4 h |
+| the last relay, mean | 19.8 h | 18.8 h |
+| the last sleepy node, mean | 27.8 h | 28.5 h |
+| pieces sent, mean | 135 002 | 133 639 |
+| pieces lost to sleepy nodes, mean | 1.27 % | 1.45 % |
+
+Seed by seed the two swing both ways: the last relay at seed 5 went
+from 21.3 h to 34.0 h, at seed 12 from 22.7 h to 9.9 h. Seeds 13 to 24:
+the last relay 14.8 h to 14.4 h in the mean, the slowest 25.9 h to
+17.4 h. The sleepy nodes' loss is block 0's tail after a seek has ended.
+
+The forger's scenario, release at 8 h: on `main` each forged gather held
+a store for 104 866 s. On the branch no store; at seed 1 551 seeks, the
+longest 600.9 s, a sleepy node's lease.
+
+**Worse, and accepted by the user, 2026-12-04:** a release that follows
+another within hours reaches the last node later, at seed 5 after
+21 464 s against 15 524 s. A node that gathers seeks nothing newer until
+its image is installed. `main` has the rule too, for a proven gather,
+which took 66 pieces; a proof now takes three, so nearly every node is
+gathering the first release when the second appears. The other way, a
+gatherer that also seeks, would let a forged image take half of every
+gatherer's sections.
