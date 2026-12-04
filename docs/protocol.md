@@ -1692,7 +1692,7 @@ The blocks:
 
 | block | content |
 |---|---|
-| 0, the block table | the header's bytes 0–209, then the **entry** of each other block, the first 8 bytes of its SHA-256: 210 + 8 × (blocks − 1) bytes, one piece up to 5 blocks, two up to 36, three up to 48 |
+| 0, the block table | the header's bytes 0–79, then one signature of them, 64 bytes, that of the key the section names (below), then the **entry** of each other block, the first 8 bytes of its SHA-256: 144 + 8 × (blocks − 1) bytes, one piece up to 13 blocks, two up to 44, three up to 48; its last piece is padded with zeros |
 | 1 and on | the packed image in blocks of 64 pieces of 247 bytes, the last block shorter and its last piece padded; block 1 begins with the header, and its entry hashes it from the header's end |
 
 Each block is sent as up to 255 coded pieces; any 64 distinct ones of a
@@ -1701,19 +1701,29 @@ block, or as many as it has, give it back (Reed-Solomon over GF(2⁸),
 the table's among them: 47 blocks of packed image, 743 KB, which
 `bark-fw/scripts/image.py pack` enforces.
 
-**The proof.** Block 0 proves the image by itself: the header's
-signatures cover the SHA-256 of the table's entries, which is why block
-1's entry leaves the header out. When a block 0 has decoded, the node's
-firmware checks (`bark-image`, `pieces.rs`, `check_proof`) that:
+Over the mesh an image carries one signature, that of the key its
+holder's section names: of the keys the holder's firmware holds, the first
+under which a signature of the image verifies. The header in block 1 is
+the image's with that signature alone: bytes 0–79, the key's byte and the
+signature in the first slot, then zeros. Every byte of block 0 and of that
+header is then checked, and a node passes on the bytes it took. A hearer
+that holds only an image's other key takes that image from a phone or over
+USB.
 
-- the header is of the version sought, or the one its store gathers, and above the one the node runs;
-- its length gives that image's blocks;
-- a signature verifies under a key it holds;
-- its table hash is that of the entries.
+**The proof.** Block 0 proves the image by itself: the signature covers
+the SHA-256 of the table's entries, which is why block 1's entry leaves
+the header out. When a block 0 has decoded, the node's firmware checks
+(`bark-image`, `pieces.rs`, `check_proof`) that:
+
+- the header's 80 bytes are of the version sought, or the one its store gathers, and above the one the node runs;
+- their length gives that image's blocks;
+- the signature verifies under the key the image is named with, which the node holds;
+- their table hash is that of the entries;
+- the padding is zero.
 
 A block 0 that passes is the image's **proof**. Every other block is
 checked against its entry, and the header in block 1 against the proof's:
-the same 210 bytes, then zeros. A block that fails, block 0 too, is taken
+its 80 bytes, its key and its signature, as above. A block that fails, block 0 too, is taken
 again from its first piece: a relay offers only an image it has proven
 (below), so a block fails by a piece that is not the image's. A node
 whose blocks fail their check twice logs that two builds may carry one
@@ -2038,7 +2048,7 @@ HEARTBEAT first(1) format(1) flags(1) id(6) short_pos(4)                    = 13
           have(1)                                                           = 26
           runs = the version the node runs, 0 for none told;
           version = the image it seeks, gathers or holds, 0 for none;
-          key = which signer's key signed it; blocks = its blocks, 2 to 48;
+          key = the key whose signature its block table carries; blocks = its blocks, 2 to 48;
           last = the pieces of its last block, 1 to 64; complete = the
           blocks the node holds from the first, 1 or more when it offers
           the image; have = the pieces it holds of block `complete`
