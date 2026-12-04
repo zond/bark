@@ -428,4 +428,28 @@ and the store, the firmware's task and the phone's begin. One fault
 more: a store whose head could not be read at boot still told the core
 of the gather a reset left. The decision is D271.
 
-Still to do: the boards, scenarios a4, a5, a8, a9 and s3, and a phone.
+## The record kept, and an upload left
+
+Two faults of the node's own, found in that read and agreed with the
+user, 2026-12-04; neither changes a packet. Both are built on the
+branch; the decision is D272.
+
+| | was | is |
+|---|---|---|
+| the record page | erased as a staging began, so a staging that failed its check or was left, and an image swapped back, left a node that no longer offered the image it ran | erased only once the staged image has passed every check, then written with the staged image's header and beside it the running image's; an image finds its own header by its version |
+| a record the loader refused | erased at the next boot | its magic cleared, a second write to the word, which the chip allows between erases; nothing erased |
+| an upload a phone began and did not commit | held the staged slot until the node reset, so the mesh gathered nothing | kept while a paired phone is linked and for the delivery TTL, 600 s, after the last one's link ended; then dropped |
+
+The loader and the image's format are as they were: the header holds
+the image's own hash and signature, so an image cannot carry it.
+
+Reviewed adversarially: no way found for the loader to take bytes it
+has not checked. One older fault found and mended: a commit refused
+for the image's hash, its table or the flash dropped the upload and
+left the slot marked as held. Recorded and left: the tests model a cut
+during the erase more simply than the flash behaves; traced by hand,
+the real case leaves a page the loader refuses.
+
+Still to do: the boards, scenarios a4, a5, a8, a9 and s3, an image
+swapped back that serves itself again, an upload left and dropped, and
+a phone.
