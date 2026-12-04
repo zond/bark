@@ -344,8 +344,8 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   the mesh", rule 1). It does so while an image the policy took is offered and no gather
   was fed within `update::fed_within`, each image a lease of its own at a time, and none
   for a lease after the oldest. A seek ends early only by the node's own state, once it
-  runs, holds or gathers that version or a newer one, or its policy takes it no more;
-  offers that lapse end it at its lease. The driver keeps block 0's pieces, three of
+  runs, holds or gathers that version or a newer one, its policy takes it no more, or its
+  table fails the proof; offers that lapse end it at its lease. The driver keeps block 0's pieces, three of
   247 B at most, in memory, those it kept if the image is the one it sought last, else
   none (`bark-image`, `pieces.rs`, `Table`). Once they are in it decodes them and checks
   the table (`check_proof`): the signed bytes' version and length, the signature of the
@@ -355,9 +355,11 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   table is made of waits for it at its lease. "At once" is bounded by the driver's other
   work: in the firmware by the staging of a whole image, about 6 s, and at boot by the
   running image's hash and, for an image on trial, by its trial, at most
-  `update::heard_within`, 585.9 s; a `Proof` that comes after its seek ended is stale. A table that fails is dropped and its
-  pieces taken again; one that proves the driver keeps until its store begins it or
-  another image is sought.
+  `update::heard_within`, 585.9 s; a `Proof` that comes after its seek ended is stale.
+  A table that fails is dropped with its pieces, and the core ends the seek, so that a
+  seek costs one signature's check at most; the next seek of the image starts from none.
+  One that proves the driver keeps until its store begins it or another image is
+  sought.
 - `Action::Gather(image)`: the table of the image sought proved and the node still wants
   it, or a later seek of the image finds its table proven, in which case the core sends
   no `Seek`. The store begins the image with that table, in place of any gather, once it
@@ -380,8 +382,10 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   core takes the one it asked for if the image is still newer than what the node runs,
   holds and gathers, and one unasked only while it gathers none and asked for none. A
   gather is fed by its beginning and by every piece it takes. If the image whole fails
-  at its staging the driver answers `UpdateStore::Rejected(version)` and keeps the
-  version among those given up: the core gathers it no more and no image of that version
+  its check as it is staged, a verdict on the image, the driver answers
+  `UpdateStore::Rejected(version)` and keeps the version among those given up; a staging
+  that the flash or the node's state cut short is no verdict, and the driver keeps the
+  gather whole and stages it again: the core gathers it no more and no image of that version
   counts any more.
 - Every answer names its image, and one the core no longer waits for is stale and changes
   nothing: a `Proof` that comes while the core has not handed all of the table's pieces
