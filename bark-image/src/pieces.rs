@@ -1274,6 +1274,16 @@ impl Store {
         self.decode.as_ref().map(|d| d.block)
     }
 
+    /// The blocks decoded and written, a bit each, block 0's once the
+    /// table is in the head: what the driver tells the core it holds
+    /// (`UpdateStore::Gather`), past a block it lacks too.
+    pub fn held(&self) -> u64 {
+        match self.image {
+            Some(_) => self.done,
+            None => 0,
+        }
+    }
+
     /// How many blocks are decoded and written.
     pub fn decoded(&self) -> u8 {
         self.done.count_ones() as u8

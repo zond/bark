@@ -1036,6 +1036,66 @@ fn a_proof_before_the_store_is_opened_waits() {
     assert!(store.whole());
 }
 
+/// A gather resumed after a reset holds every block it decoded, those
+/// past a block it lacks too, and says so: a piece of one of those is
+/// refused as decoded, and the table proved again resumes it.
+#[test]
+fn a_resumed_gather_holds_the_blocks_past_its_gap() {
+    let built = build(5 * DATA * PIECE, 31);
+    assert_eq!(built.image.blocks, 7);
+    let table = sought(&built, 0);
+    let mut flash = Ram::new();
+    let mut store = Store::open(&mut flash).unwrap();
+    assert_eq!(store.begin(&table), Begin::Started);
+    let mut feeder = Feeder::new(&built, 31);
+    feeder.settle(&mut store, &mut flash).unwrap();
+    for b in [1u8, 2, 4, 5] {
+        for k in 0..built.image.pieces(b) {
+            let piece = encode_piece(&built.blocks[usize::from(b)], k).unwrap();
+            assert_eq!(store.offer(b, k, &piece), Offer::Kept);
+            feeder.settle(&mut store, &mut flash).unwrap();
+        }
+    }
+    assert_eq!(store.held(), 0b11_0111);
+    let mut store = Store::open(&mut flash).unwrap();
+    while store.poll(&mut flash).unwrap() != Poll::Idle {}
+    assert_eq!(store.held(), 0b11_0111);
+    assert_eq!(store.lacks(), Some(3));
+    let four = encode_piece(&built.blocks[4], 0).unwrap();
+    assert_eq!(store.offer(4, 0, &four), Offer::Decoded);
+    assert_eq!(store.begin(&table), Begin::Resumed);
+    assert_eq!(store.held(), 0b11_0111);
+}
+
+/// A table of the same version under another key, or of another shape,
+/// is another image: the store kept for the first starts again.
+#[test]
+fn another_image_of_one_version_starts_again() {
+    let built = small();
+    let (mut flash, _) = gathered(&built, 32);
+    for other in [
+        Image {
+            key: 2,
+            ..built.image
+        },
+        Image {
+            last: built.image.last - 1,
+            ..built.image
+        },
+    ] {
+        let mut store = Store::open(&mut flash).unwrap();
+        assert_eq!(store.image(), Some(built.image));
+        let mut t = sought(&built, 0);
+        t.image = other;
+        assert_eq!(store.begin(&t), Begin::Started);
+        while store.poll(&mut flash).unwrap() != Poll::Idle {}
+        // Back to the first, for the next.
+        let mut store = Store::open(&mut flash).unwrap();
+        assert_eq!(store.begin(&sought(&built, 0)), Begin::Started);
+        while store.poll(&mut flash).unwrap() != Poll::Idle {}
+    }
+}
+
 /// A holder makes every coded piece of a one-piece table, of full blocks
 /// and of a short last block, as the gatherer's blocks are, and any of
 /// them gives the block back.
