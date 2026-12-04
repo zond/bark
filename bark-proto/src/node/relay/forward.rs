@@ -2774,9 +2774,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 for _ in 1..silences {
                     fade = fade.mul(2).min(self.config.numbers.delivery_ttl);
                 }
+                // The anchor changed during the hand-over: the wait for the
+                // one that did not answer ended before it began.
+                let waits = self.anchor().is_some_and(|a| a.id == to);
                 if let Some(current) = self.queue.current_mut() {
-                    current.not_before = ban.max(now + fade);
-                    current.for_anchor = true;
+                    if waits {
+                        current.not_before = ban.max(now + fade);
+                        current.for_anchor = true;
+                    }
                     current.tries = 0;
                 }
             }
@@ -2812,6 +2817,28 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.queue.take_current();
                 self.forwarding.feed_due = true;
             }
+        }
+    }
+
+    /// The anchor is another or none: the wait of the node's own message
+    /// for the anchor that left it unanswered ends, and the queue is looked
+    /// at again, where routing weighs the new anchor's ban as for any send
+    /// (spec "A sleepy node's own message").
+    pub(super) fn anchor_wait_ends(&mut self, now: Instant) {
+        let mut ended = false;
+        for i in 0..self.queue.len() {
+            let Some(o) = self.queue.get_mut(i) else {
+                continue;
+            };
+            if o.for_anchor && o.not_before > now {
+                o.wait(now);
+                ended = true;
+            }
+        }
+        if ended {
+            // Not looked at during a burst, the queue would otherwise
+            // sleep to the old wait's end.
+            self.forwarding.wake = earlier(self.forwarding.wake, Some(now));
         }
     }
 

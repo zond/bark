@@ -130,7 +130,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             relays: 0,
             ends: None,
         }));
-        self.set_anchor(Some(a));
+        self.set_anchor(Some(a), now);
         self.anchored();
         // If its boot bursts, the burst goes first, and its heartbeat on
         // the home channel is this beat (`burst_sent`).

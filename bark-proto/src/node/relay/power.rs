@@ -338,7 +338,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Plugged in, or its battery high again: a relay at once.
     fn turn_relay(&mut self, power: Power, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.mode = Mode::Relay(power, gps::Watch::NONE);
-        // Its anchor went with the mode.
+        // Its anchor went with the mode: the wait for it ends.
+        self.anchor_wait_ends(now);
         self.replane();
         self.gps_relay();
         self.fixed_here(now);

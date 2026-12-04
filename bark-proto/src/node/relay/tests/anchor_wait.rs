@@ -1,0 +1,288 @@
+//! The wait of a sleepy node's own message after its anchor left the
+//! hand-over unanswered is for that anchor: taking another, or none, ends
+//! it; the same anchor moved does not (spec "A sleepy node's own
+//! message", unanswered).
+
+use super::*;
+use crate::ids::MsgId;
+use crate::node::FADE_RETRY;
+use crate::tables::send_queue::{Kind, Outgoing};
+
+const A: u32 = 61;
+const B: u32 = 62;
+
+fn s(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+
+/// A sleepy node anchored at A, past its choice. It hears no other
+/// relay, so that its checks of the silent A keep A.
+fn anchored(seed: u64) -> (Relay, Instant) {
+    let config = Config {
+        numbers: Numbers {
+            boot_listen: s(1),
+            ..Numbers::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, seed);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    drive_from(&mut r, &mut now, Instant::ZERO + s(2), pending);
+    hear_neighbour(&mut r, &mut now, name(A), false);
+    let until = now + s(5);
+    drive(&mut r, &mut now, until);
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(A)));
+    (r, now)
+}
+
+/// The queued entry of `id`.
+fn entry(r: &Relay, id: MsgId) -> Outgoing {
+    *r.queue.iter().find(|o| o.msg_id() == id).expect("queued")
+}
+
+/// The node's own message, given by its application at `now`: its ID and
+/// the actions the node asked for.
+fn send_own(r: &mut Relay, now: Instant) -> (MsgId, Vec<Action>) {
+    let far = Position {
+        lat: r.config.node.position.lat + 100_000,
+        ..r.config.node.position
+    };
+    let payload = b"mine";
+    let send = AppCommand::Send {
+        dst_pos: far,
+        dst_id: NOBODY,
+        payload,
+        tag: 3,
+    };
+    let mut pending = Vec::new();
+    r.handle(Event::App(send), now, &mut |a| pending.push(a));
+    (MsgId::of(far, NOBODY, payload), pending)
+}
+
+/// The node's own message, handed to A, which does not answer, until it
+/// waits for A; its ID.
+fn silenced(r: &mut Relay, now: &mut Instant) -> MsgId {
+    let (id, pending) = send_own(r, *now);
+    let start = *now;
+    let mut sent = drive_from(r, now, start, pending);
+    while !entry(r, id).for_anchor {
+        let until = *now + Duration::from_millis(100);
+        sent.extend(drive(r, now, until));
+        *now = (*now).max(until);
+        assert!(*now < start + s(30), "no wait for the anchor");
+    }
+    assert!(data_to(&sent)
+        .iter()
+        .all(|&(to, hops)| (to, hops) == (name(A), 0)));
+    assert!(entry(r, id).not_before >= *now + FADE_RETRY - s(1));
+    id
+}
+
+/// The times of the DATA frames to `to` in `sent`.
+fn datas(sent: &[(Instant, Frame)], to: NodeId) -> Vec<Instant> {
+    sent.iter()
+        .filter_map(|(t, f)| match Packet::decode(f.payload()) {
+            Ok(Packet::Data(d)) if d.dst_hop == to => Some(*t),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `r` has heard the relay `id` at `now`, into its table only: the node
+/// does not weigh it as an anchor of its own accord.
+fn know(r: &mut Relay, id: NodeId, now: Instant) {
+    let me = r.config.node.position;
+    let at = Position {
+        lat: me.lat + 10_000,
+        ..me
+    };
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        regular: false,
+        id,
+        short: at.short(),
+    };
+    r.neighbours.heard(&hb, at, -80, &r.plane, now);
+}
+
+/// `r` takes the relay `id`, known, as its anchor at `now`; the
+/// actions it asked for, woken after, as the core is after any event.
+fn take(r: &mut Relay, id: NodeId, now: Instant) -> Vec<Action> {
+    let to = *r.neighbours.get(id).expect("heard");
+    let mut pending = Vec::new();
+    r.take_anchor(&to, now, &mut |a| pending.push(a));
+    r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+    pending
+}
+
+/// Another anchor taken: the message goes to it at once, after the beat
+/// the node sends there, and an unanswered hand-over to it waits 60 s,
+/// its first silence.
+#[test]
+fn another_anchor_ends_the_wait() {
+    let (mut r, mut now) = anchored(21);
+    let id = silenced(&mut r, &mut now);
+    let old_end = entry(&r, id).not_before;
+    now += s(5);
+    let taken = now;
+    know(&mut r, name(B), now);
+    let pending = take(&mut r, name(B), now);
+    assert!(!entry(&r, id).for_anchor);
+    let sent = drive_from(&mut r, &mut now, taken + s(3), pending);
+    let to_b = datas(&sent, name(B));
+    assert!(!to_b.is_empty(), "handed to B at once");
+    assert!(to_b[0] < taken + s(3) && to_b[0] < old_end - s(40));
+    let beat = heartbeats_in(&sent).first().map(|&(t, _, _)| t);
+    assert!(beat.is_some_and(|b| b < to_b[0]), "the beat first");
+    assert!(datas(&sent, name(A)).is_empty());
+    // B is silent too: its first silence waits 60 s from its last attempt.
+    let mut sent = sent;
+    while !entry(&r, id).for_anchor {
+        let until = now + Duration::from_millis(100);
+        sent.extend(drive(&mut r, &mut now, until));
+        now = now.max(until);
+    }
+    let last = *datas(&sent, name(B)).last().unwrap();
+    let until = last + FADE_RETRY + s(5);
+    let sent = drive(&mut r, &mut now, until);
+    let again = datas(&sent, name(B));
+    let first = again.first().copied();
+    assert!(
+        first.is_some_and(|t| t >= last + FADE_RETRY),
+        "{again:?} after {last:?}"
+    );
+    assert!(datas(&sent, name(A)).is_empty());
+}
+
+/// The same anchor at a new position: the wait stands.
+#[test]
+fn the_same_anchor_moved_keeps_the_wait() {
+    let (mut r, mut now) = anchored(22);
+    let id = silenced(&mut r, &mut now);
+    let end = entry(&r, id).not_before;
+    let mut a = r.anchor().unwrap();
+    a.position.lat += 1000;
+    r.set_anchor(Some(a), now);
+    assert_eq!(entry(&r, id).not_before, end);
+    assert!(entry(&r, id).for_anchor);
+    let sent = drive(&mut r, &mut now, end - s(1));
+    assert!(datas(&sent, name(A)).is_empty(), "not before its wait ends");
+}
+
+/// The anchor left for none: the wait ends and the message goes as a
+/// relay sends it.
+#[test]
+fn no_anchor_ends_the_wait() {
+    let (mut r, mut now) = anchored(23);
+    let id = silenced(&mut r, &mut now);
+    let old_end = entry(&r, id).not_before;
+    now += s(5);
+    r.leave_anchor(now);
+    assert!(r.anchor().is_none());
+    assert!(!entry(&r, id).for_anchor && entry(&r, id).not_before <= now);
+    let mut pending = Vec::new();
+    r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+    let left = now;
+    let sent = drive_from(&mut r, &mut now, left + s(3), pending);
+    let data = data_to(&sent);
+    assert!(!data.is_empty(), "sent at once");
+    assert!(data.iter().all(|&(_, hops)| hops == 1), "as a relay sends");
+    let first = sent
+        .iter()
+        .find(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Data(_))))
+        .map(|(t, _)| *t);
+    assert!(first.is_some_and(|t| t < old_end - s(40)));
+}
+
+/// A new anchor that is banned holds the message until its ban ends.
+#[test]
+fn the_new_anchor_s_ban_holds_the_message() {
+    let (mut r, mut now) = anchored(24);
+    let id = silenced(&mut r, &mut now);
+    now += s(5);
+    let ban = now + s(20);
+    know(&mut r, name(B), now);
+    r.neighbours.refused(name(B), ban);
+    let pending = take(&mut r, name(B), now);
+    let sent = drive_from(&mut r, &mut now, ban + s(5), pending);
+    let to_b = datas(&sent, name(B));
+    assert!(
+        to_b.first().is_some_and(|&t| t >= ban),
+        "{to_b:?} before {ban:?}"
+    );
+    assert!(to_b.first().is_some_and(|&t| t < ban + s(5)));
+    assert_eq!(entry(&r, id).kind, Kind::Forward);
+}
+
+/// A wait of another cause is not ended by an anchor taken: here the
+/// told wait of a refusal, set by hand, which a relay's own message keeps
+/// when the node turns sleepy and takes its first anchor.
+#[test]
+fn another_wait_stands() {
+    let (mut r, mut now) = anchored(25);
+    let id = silenced(&mut r, &mut now);
+    let told = now + s(600);
+    for i in 0..r.queue.len() {
+        if let Some(o) = r.queue.get_mut(i).filter(|o| o.msg_id() == id) {
+            o.wait(told);
+        }
+    }
+    know(&mut r, name(B), now);
+    let pending = take(&mut r, name(B), now);
+    assert_eq!(entry(&r, id).not_before, told);
+    let until = now + s(60);
+    let sent = drive_from(&mut r, &mut now, until, pending);
+    assert!(datas(&sent, name(B)).is_empty());
+}
+
+/// Another anchor taken while the hand-over to the old one is under way:
+/// the old one's silence begins no wait, and the message goes to the new
+/// anchor once that hand-over ends.
+#[test]
+fn an_anchor_left_during_the_hand_over_begins_no_wait() {
+    let (mut r, mut now) = anchored(26);
+    let (id, pending) = send_own(&mut r, now);
+    let start = now;
+    let mut sent = drive_from(&mut r, &mut now, start, pending);
+    while datas(&sent, name(A)).is_empty() {
+        let until = now + Duration::from_millis(10);
+        sent.extend(drive(&mut r, &mut now, until));
+        now = now.max(until);
+        assert!(now < start + s(10), "nothing sent");
+    }
+    assert!(entry(&r, id).in_flight());
+    know(&mut r, name(B), now);
+    let pending = take(&mut r, name(B), now);
+    let taken = now;
+    let sent = drive_from(&mut r, &mut now, taken + s(10), pending);
+    let to_a = datas(&sent, name(A));
+    let to_b = datas(&sent, name(B));
+    let (last_a, first_b) = (to_a.last().copied(), to_b.first().copied());
+    assert!(
+        first_b.is_some_and(|b| last_a.is_none_or(|a| b > a && b < a + s(2))),
+        "{to_a:?} then {to_b:?}"
+    );
+    // B's own silence then begins its wait.
+    assert!(entry(&r, id).for_anchor && entry(&r, id).to == name(B));
+}
+
+/// Turned relay, the node has no anchor, and the wait for it ends.
+#[test]
+fn turned_relay_the_wait_ends() {
+    let (mut r, mut now) = anchored(27);
+    let id = silenced(&mut r, &mut now);
+    now += s(5);
+    let power = Platform::Power { external: true };
+    r.handle(Event::Platform(power), now, &mut |_| {});
+    assert!(!r.sleepy());
+    let o = entry(&r, id);
+    assert!(!o.for_anchor && o.not_before <= now, "{o:?}");
+}
