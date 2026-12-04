@@ -402,6 +402,11 @@ pub async fn forget() -> Option<bool> {
     if matches!(phase(), Phase::Installing(_) | Phase::Staged(_)) {
         return None;
     }
+    // With no store this boot nothing is gathered, and the task takes no
+    // ask.
+    if !USABLE.load(Ordering::Relaxed) {
+        return Some(false);
+    }
     FORGET.ask(()).await
 }
 

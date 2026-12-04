@@ -124,6 +124,14 @@ impl Phone {
                 return Err(self.refuse(refusal(Refused::Stage(e))));
             }
         };
+        // A swap asked for, or an image on trial, which reads as one, holds
+        // the slot: refused here, as the staging would refuse it, before
+        // the mesh's task is asked, which takes no ask while an image is on
+        // trial.
+        if swap_requested(self.flash) == Ok(true) {
+            log::warn!("update: begin refused=Busy: a swap is asked for");
+            return Err(self.refuse(Refusal::Busy));
+        }
         // The slot is the phone's from the mesh's forget until the staging
         // has begun or failed, so that no gather begins in it meanwhile.
         TAKEN.lock(|t| t.set(true));
