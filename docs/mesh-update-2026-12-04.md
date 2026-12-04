@@ -246,3 +246,30 @@ What they found and what was done, where it changes the list above:
 Left for the code's step: the bytes a node keeps for an update, 1 960
 today, and the other documents the change reaches
 (`core-interface.md`, `bark-fw/README.md`).
+
+## B, step 4: the code's shape
+
+Read: `bark-image/src/pieces.rs`, the core's `node/relay/update.rs` and
+`update.rs`, the driver's `Updates`, the simulator's `update.rs`, the
+firmware's `update/mesh.rs`.
+
+| | how it is | how it will be |
+|---|---|---|
+| the core's state, `Spread` | one `gather`, proven or not; four versions held off; the last version offered | a `gather`, always proven; a `seek` beside it, the image, the pieces of block 0 handed on and when it began; the place in the round; for each of the four images kept, whether the policy was asked and took it |
+| `Gather::proven`, `PROOF_BLOCKS` 2, `streamed`, `Hold`, `hold_off`, `held_off`, `expire`, `unproven_within`, `Action::Unproven`, `Updates::unproven` | | gone |
+| the policy's answer | `UpdateStore::Gather` in answer to `Action::Offered` | `UpdateStore::Takes(image)`: the offer counts |
+| a seek to the driver | | `Action::Seek(image)` as it begins; block 0's pieces by `Action::StorePiece`, which are the seek's alone, as a gather holds block 0 |
+| the driver's answers to a seek | | `UpdateStore::Gather { image, from: 1 }` once block 0 proves, and its store begins then; `UpdateStore::Block { index: 0, ok: false }` for a block 0 that fails, whose pieces are taken again |
+| `UpdateStore::Rejected(version)` | proof or staging failed; held off | staging failed: the gather ends and the image counts no more; the driver keeps the version in the page of versions given up |
+| the section | `section`, `streamed`, `restates_on` | one function of the seek, the gather and the held image; a seek's on every regular heartbeat |
+| standing back, `streams_to` | for any block | not for a section with `complete` 0 |
+| `Image::pieces(0)` | 32 + 8 × blocks | 210 + 8 × (blocks − 1) |
+| `bark-image`: `Table`, `Tabling`, `check_proof`, `name` | the name, the entries, the table's own entry; the proof of a header and a table | the header's 210 bytes and the entries; the proof of a table alone; `name` goes |
+| `bark-image`: the table sought | | a type of its own in memory: three pieces at most, decoded as any block is, proven, then handed to the store |
+| `bark-image`: `Store` | begins on an offer; proves at block 1 | begins with a proven table, which it writes to its head; checks block 1's header against it; after a reset proves it again |
+| the simulator's store | counts pieces; a forged image never decodes | the same with a seek: a forged image's block 0 never passes |
+| the firmware's task | offer, gather, proof at block 1, `unproven` | offer, seek in memory, proof, begin the store, gather |
+
+Built in two parts, each by an agent in its own checkout: the image
+crate, the core, the driver and the simulator first, judged by the
+simulations below; then the firmware.
