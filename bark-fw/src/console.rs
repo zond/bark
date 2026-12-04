@@ -60,9 +60,9 @@
 
 use core::fmt;
 
-use crate::battery::Battery;
 use bark_driver::sx1262::{Start, TxTiming};
 use bark_driver::{Failure, Heard};
+use bark_parts::battery::Battery;
 use bark_proto::radio::{
     time_on_air, Channel, CHANNELS, DUTY_CYCLE_PERCENT, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME,
 };
@@ -75,13 +75,14 @@ use embassy_sync::pipe::Pipe;
 use embassy_time::{Duration, Instant, Timer};
 
 use crate::clock::Clock;
-use crate::radio::{Error, Radio, MAX_LEN, MAX_TX_DBM, MIN_TX_DBM};
+use crate::radio::Radio;
 use crate::update::{decimal, ConsoleStager, External, Flash, Power, Refused};
 use bark_fw_logic::line::{Line, LineError};
 use bark_image::boot::cut::{choose, Phase};
 use bark_image::boot::{blocking, CHUNK};
 use bark_image::HEADER_LEN;
 use bark_node::battery::BatteryLevels;
+use bark_parts::radio::{Error, MAX_LEN, MAX_TX_DBM, MIN_TX_DBM};
 
 /// Log target of command echo lines; the log formatter prints them bare,
 /// after a `>`.
@@ -1323,7 +1324,7 @@ impl<'a> Console<'a> {
     /// What the board runs on now, the battery read. It has no core, so
     /// its reading is uncalibrated.
     async fn power(&mut self) -> Power {
-        let external = crate::power::usb();
+        let external = bark_parts::power::usb();
         Power {
             external,
             battery_mv: if external {

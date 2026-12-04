@@ -1472,7 +1472,7 @@ mod tests {
     /// SLEEP to STDBY_RC with the configuration kept (DS Table 8-2).
     const WARM_START: Duration = Duration::from_micros(340);
 
-    /// The firmware's bound on a BUSY wait, `bark-fw/src/radio.rs`
+    /// The firmware's bound on a BUSY wait, `bark-fw/parts/src/radio.rs`
     /// `BUSY_TIMEOUT`: twice a calibration after the longest delay.
     const BUSY_BOUND: Duration = Duration::from_micros(2 * (3500 + tcxo::MAX.as_micros()));
 

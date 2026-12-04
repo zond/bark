@@ -20,7 +20,7 @@ use bark_proto::Duration;
 /// takes in what they leave out in proportion.
 pub const CELL_MAH: u32 = 767;
 
-/// The battery divider's constant drain, µA (`bark-fw/src/board.rs`).
+/// The battery divider's constant drain, µA (`bark-fw/board`).
 const DIVIDER_UA: u32 = 12;
 
 /// A relay's radio on battery, µA: listening at 5.8 mA and transmitting
@@ -75,7 +75,7 @@ const STEP_PERCENT: f32 = 1.0;
 /// drain, has drained one step of the level, 1 % / 0.0772 % an hour =
 /// 13.0 h, rounded up. A step is 6 to 10 mV of the cell between full and
 /// 30 %, three to six of the converter's 1.76 mV steps
-/// (`bark-fw/src/battery.rs`), so a finer level would show noise.
+/// (`bark-fw/parts/src/battery.rs`), so a finer level would show noise.
 pub const SAMPLE: Duration = {
     let hours = STEP_PERCENT / Running::Sleepy.seed();
     Duration::from_secs((hours as u64 + 1) * 3600)

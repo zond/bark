@@ -59,6 +59,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bark-board"
+version = "0.1.0"
+dependencies = [
+ "bark-image",
+ "cortex-m",
+ "embassy-nrf",
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
 name = "bark-driver"
 version = "0.1.0"
 dependencies = [
@@ -73,11 +83,13 @@ name = "bark-fw"
 version = "0.1.0"
 dependencies = [
  "bark-app-layer",
+ "bark-board",
  "bark-driver",
  "bark-fw-logic",
  "bark-image",
  "bark-link",
  "bark-node",
+ "bark-parts",
  "bark-proto",
  "bark-screen",
  "cortex-m",
@@ -90,12 +102,10 @@ dependencies = [
  "embassy-time",
  "embassy-usb",
  "embedded-hal 1.0.0",
- "embedded-hal-async",
  "embedded-storage",
  "embedded-storage-async",
  "heapless 0.9.3",
  "log",
- "lora-phy",
  "nrf-mpsl",
  "nrf-sdc",
  "panic-persist",
@@ -147,6 +157,24 @@ dependencies = [
  "bark-proto",
  "libm",
  "sha2",
+]
+
+[[package]]
+name = "bark-parts"
+version = "0.1.0"
+dependencies = [
+ "bark-board",
+ "bark-driver",
+ "bark-image",
+ "bark-proto",
+ "cortex-m",
+ "embassy-nrf",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb",
+ "embedded-hal-async",
+ "log",
+ "lora-phy",
 ]
 
 [[package]]

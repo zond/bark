@@ -22,8 +22,8 @@ pub struct Facts {
     pub controller: Option<(usize, usize)>,
     /// The GPS's state now (`gps.rs`).
     pub gps: &'static str,
-    /// The debug port's read-out protection as found (`protect.rs`).
-    pub protection: Option<crate::protect::State>,
+    /// The debug port's read-out protection as found (`bark_parts::protect`).
+    pub protection: Option<bark_parts::protect::State>,
     /// The causes of the reset that started the boot (`fault.rs`).
     pub reset: Option<bark_fw_logic::reset::Cause>,
 }

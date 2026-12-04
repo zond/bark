@@ -6,7 +6,7 @@
 //! (`node.rs`), a relay on USB and on battery what its motion and its
 //! battery make it (`power.rs`), or with the `console` feature the
 //! bring-up measurement console (`console.rs`) on the serial port. Reads
-//! the battery (`battery.rs`).
+//! the battery (`bark_parts::battery`).
 //! The node build runs the phone link (`ble.rs`) and the GPS (`gps.rs`);
 //! with the `bench` feature it takes the bench's commands (`bench.rs`).
 
@@ -25,12 +25,10 @@ macro_rules! timed {
     }};
 }
 
-mod battery;
 #[cfg(feature = "bench")]
 mod bench;
 #[cfg(not(feature = "console"))]
 mod ble;
-mod board;
 #[cfg(not(feature = "console"))]
 mod boot;
 #[cfg(not(feature = "console"))]
@@ -52,8 +50,8 @@ mod mailbox;
 mod node;
 #[cfg(not(feature = "console"))]
 mod phones;
+#[cfg(not(feature = "console"))]
 mod power;
-mod protect;
 mod radio;
 #[cfg(not(feature = "console"))]
 mod stack;
@@ -63,7 +61,6 @@ mod store;
 mod tables;
 #[cfg(feature = "bench")]
 mod timing;
-mod touch;
 #[cfg(not(feature = "console"))]
 mod turn;
 mod update;
@@ -92,7 +89,7 @@ use nrf_mpsl as _;
 #[cfg(feature = "console")]
 bind_interrupts!(struct Irqs {
     USBD => usb::InterruptHandler<peripherals::USBD>;
-    CLOCK_POWER => vbus_detect::InterruptHandler, power::InterruptHandler;
+    CLOCK_POWER => vbus_detect::InterruptHandler, bark_parts::power::InterruptHandler;
     SPI2 => spim::InterruptHandler<peripherals::SPI2>;
     TWISPI1 => spim::InterruptHandler<peripherals::TWISPI1>;
     SAADC => embassy_nrf::saadc::InterruptHandler;
@@ -126,7 +123,7 @@ pub fn during<R>(_place: &'static str, f: impl FnOnce() -> R) -> R {
 #[cfg(not(feature = "console"))]
 bind_interrupts!(struct Irqs {
     USBD => #[cfg(feature = "bench")] timing::Enter, usb::InterruptHandler<peripherals::USBD>, #[cfg(feature = "bench")] timing::Leave;
-    CLOCK_POWER => #[cfg(feature = "bench")] timing::Enter, vbus_detect::InterruptHandler, power::InterruptHandler, nrf_mpsl::ClockInterruptHandler, #[cfg(feature = "bench")] timing::Leave;
+    CLOCK_POWER => #[cfg(feature = "bench")] timing::Enter, vbus_detect::InterruptHandler, bark_parts::power::InterruptHandler, power::Changed, nrf_mpsl::ClockInterruptHandler, #[cfg(feature = "bench")] timing::Leave;
     SPI2 => #[cfg(feature = "bench")] timing::Enter, spim::InterruptHandler<peripherals::SPI2>, #[cfg(feature = "bench")] timing::Leave;
     TWISPI1 => #[cfg(feature = "bench")] timing::Enter, spim::InterruptHandler<peripherals::TWISPI1>, #[cfg(feature = "bench")] timing::Leave;
     SAADC => #[cfg(feature = "bench")] timing::Enter, embassy_nrf::saadc::InterruptHandler, #[cfg(feature = "bench")] timing::Leave;
@@ -288,7 +285,7 @@ async fn main(spawner: Spawner) {
         },
         p.RNG.reborrow(),
     );
-    let board = board::take_board!(p);
+    let board = bark_board::take_board!(p);
     let hex = start_usb_and_log(spawner, board.usbd);
     #[cfg(feature = "console")]
     let lf_found = None;
@@ -299,11 +296,11 @@ async fn main(spawner: Spawner) {
     // After the 32.768 kHz clock's probe, as the watchdog holds the clock.
     let dog = update::watchdog(p.WDT);
     spawner.spawn(watchdog(dog).expect("spawned once"));
-    let battery = battery::Battery::new(embassy_nrf::saadc::Saadc::new(
+    let battery = bark_parts::battery::Battery::new(embassy_nrf::saadc::Saadc::new(
         p.SAADC,
         Irqs,
-        battery::Battery::config(),
-        [battery::Battery::channel(board.battery.adc)],
+        bark_parts::battery::Battery::config(),
+        [bark_parts::battery::Battery::channel(board.battery.adc)],
     ));
 
     #[cfg(feature = "console")]
@@ -364,7 +361,7 @@ fn chip_config() -> Config {
     let mut config = Config::default();
     // Not the default, `Allowed`, which on build code F writes
     // UICR.APPROTECT and opens the port at every boot: the firmware leaves
-    // the port as the board came (`protect.rs`).
+    // the port as the board came (`bark_parts::protect`).
     config.debug = embassy_nrf::config::Debug::NotConfigured;
     // USBD needs the 32 MHz crystal oscillator running (nRF52840 Product
     // Specification, USBD chapter). The console starts it at boot, for its
@@ -419,7 +416,7 @@ impl Clocks {
         // The 32.768 kHz clock's source, before the MPSL takes the clock. The
         // embassy clock, on RTC1, stands still while the crystal starts, up to
         // `lfclk::START_MS`, so the wait counts the CPU's cycles.
-        let lf_found = lfclk::probe(&mut ext_flash::Cycles);
+        let lf_found = lfclk::probe(&mut bark_board::Cycles);
         boot::note(|f| f.lfclk = Some(lf_found));
         let mpsl = ble::mpsl(parts, lf_found.source);
         // The core's seed, before the controller takes the generator.
@@ -471,8 +468,8 @@ fn start_usb_and_log(
         msos_descriptor: [0; 256],
         control_buf: [0; 64],
         cdc_state: State::new(),
-        // The serial port's way into the bootloader (`touch.rs`).
-        touch: touch::Touch,
+        // The serial port's way into the bootloader (`bark_parts::touch`).
+        touch: bark_parts::touch::Touch,
     });
     let mut builder = embassy_usb::Builder::new(
         driver,
@@ -525,7 +522,7 @@ fn log_boot(
         bark_proto::radio::SYMBOL_TIME.as_micros(),
         HEARTBEAT_AIRTIME_US,
     );
-    let protection = protect::read();
+    let protection = bark_parts::protect::read();
     log::info!("{}", protection);
     #[cfg(not(feature = "console"))]
     boot::note(|f| f.protection = Some(protection));
@@ -574,10 +571,10 @@ struct ConsoleChip {
 /// The board's pins the console takes.
 #[cfg(feature = "console")]
 struct ConsoleBoard {
-    radio: board::Radio,
-    power: board::Power,
-    flash: board::Flash,
-    eink: board::Eink,
+    radio: bark_board::Radio,
+    power: bark_board::Power,
+    flash: bark_board::Flash,
+    eink: bark_board::Eink,
     green: embassy_nrf::Peri<'static, peripherals::P1_01>,
 }
 
@@ -587,7 +584,7 @@ struct ConsoleBoard {
 async fn run_console(
     p: ConsoleChip,
     board: ConsoleBoard,
-    battery: battery::Battery<'static>,
+    battery: bark_parts::battery::Battery<'static>,
     hex: &'static [u8; 2 * NodeId::LEN],
 ) {
     let shared = update::flash(embassy_nrf::nvmc::Nvmc::new(p.nvmc));
@@ -598,7 +595,7 @@ async fn run_console(
     let flash = board.flash;
     let radio_task = async {
         let t0 = clock.now();
-        match radio::boot(
+        match bark_parts::radio::boot(
             board.radio,
             board.power,
             p.spi2,
@@ -606,6 +603,7 @@ async fn run_console(
             radio::Thermometer::Sensor(embassy_nrf::temp::Temp::new(p.temp, Irqs)),
             &clock,
             channel,
+            radio::SYNC_WORD,
         )
         .await
         {
@@ -644,10 +642,10 @@ struct NodeChip {
 /// The board's pins the node's tasks take.
 #[cfg(not(feature = "console"))]
 struct NodeBoard {
-    radio: board::Radio,
-    power: board::Power,
-    flash: board::Flash,
-    eink: board::Eink,
+    radio: bark_board::Radio,
+    power: bark_board::Power,
+    flash: bark_board::Flash,
+    eink: bark_board::Eink,
     green: embassy_nrf::Peri<'static, peripherals::P1_01>,
     user: embassy_nrf::Peri<'static, peripherals::P1_10>,
 }
@@ -664,7 +662,7 @@ fn start_node(
     clocks: Clocks,
     chip: NodeChip,
     board: NodeBoard,
-    battery: battery::Battery<'static>,
+    battery: bark_parts::battery::Battery<'static>,
     hex: &'static [u8; 2 * NodeId::LEN],
     reset: bark_fw_logic::reset::Cause,
 ) {
@@ -757,7 +755,7 @@ struct UsbParts {
     msos_descriptor: [u8; 256],
     control_buf: [u8; 64],
     cdc_state: State<'static>,
-    touch: touch::Touch,
+    touch: bark_parts::touch::Touch,
 }
 
 type UsbDriver = usb::Driver<'static, HardwareVbusDetect>;
@@ -812,10 +810,10 @@ async fn log_sink(class: CdcAcmClass<'static, UsbDriver>) {
     timed!(LOG, LOGGER.run(class, input)).await
 }
 
-/// The bootloader from the serial port (`touch.rs`).
+/// The bootloader from the serial port (`bark_parts::touch`).
 #[embassy_executor::task]
 async fn touch_task() {
-    timed!(TOUCH, touch::run()).await
+    timed!(TOUCH, bark_parts::touch::run()).await
 }
 
 /// The watchdog's feeding (`update::feed`).
@@ -898,13 +896,13 @@ async fn trial(internal: &'static store::SharedFlash) {
 /// What the radio's task takes.
 #[cfg(not(feature = "console"))]
 struct NodeRadio {
-    radio: board::Radio,
-    power: board::Power,
-    flash: board::Flash,
+    radio: bark_board::Radio,
+    power: bark_board::Power,
+    flash: bark_board::Flash,
     spi: embassy_nrf::Peri<'static, peripherals::SPI2>,
     mpsl: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>,
     shared: &'static update::Flash,
-    battery: battery::Battery<'static>,
+    battery: bark_parts::battery::Battery<'static>,
     cell: node::Cell,
     core: &'static mut node::Role,
     config: bark_proto::Config,
@@ -928,7 +926,7 @@ async fn node_radio(n: NodeRadio) {
             s.home
         });
     let t0 = clock.now();
-    match radio::boot(
+    match bark_parts::radio::boot(
         n.radio,
         n.power,
         n.spi,
@@ -936,6 +934,7 @@ async fn node_radio(n: NodeRadio) {
         radio::Thermometer::Mpsl(n.mpsl),
         &clock,
         channel,
+        radio::SYNC_WORD,
     )
     .await
     {
@@ -978,7 +977,7 @@ async fn node_radio(n: NodeRadio) {
 #[cfg(not(feature = "console"))]
 #[embassy_executor::task]
 async fn screen(
-    pins: board::Eink,
+    pins: bark_board::Eink,
     spim: embassy_nrf::Peri<'static, peripherals::TWISPI1>,
     fixed: bark_screen::Fixed<'static>,
 ) {
@@ -1009,7 +1008,7 @@ async fn on_usb_only(
 ) {
     use embassy_futures::select::{select, Either};
     use embassy_nrf::gpio::{Level, Output, OutputDrive};
-    // LED assumed active low (board.rs, Leds): start dark.
+    // LED assumed active low (`bark_board`, Leds): start dark.
     let mut green = Output::new(pin, Level::High, OutputDrive::Standard);
     let mut half_periods: u32 = 0;
     // The crystal, held for USB while on it: asked of the MPSL, which owns
@@ -1018,12 +1017,12 @@ async fn on_usb_only(
     #[cfg(not(feature = "console"))]
     let mut crystal = None;
     loop {
-        let usb = power::usb();
+        let usb = bark_parts::power::usb();
         if !usb {
             green.set_high();
             #[cfg(not(feature = "console"))]
             drop(crystal.take());
-            power::FOR_LED.wait().await;
+            bark_parts::power::FOR_LED.wait().await;
             continue;
         }
         #[cfg(not(feature = "console"))]
@@ -1031,7 +1030,7 @@ async fn on_usb_only(
             crystal = mpsl.request_hfclk().await.ok();
         }
         let half = embassy_time::Timer::after(BLINK_HALF_PERIOD);
-        if let Either::First(()) = select(half, power::FOR_LED.wait()).await {
+        if let Either::First(()) = select(half, bark_parts::power::FOR_LED.wait()).await {
             green.toggle();
             half_periods = half_periods.wrapping_add(1);
             if half_periods.is_multiple_of(UPTIME_EVERY) {

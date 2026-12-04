@@ -1,4 +1,4 @@
-//! The board's GNSS receiver, a Quectel L76K (`board.rs`, Gps), as its
+//! The board's GNSS receiver, a Quectel L76K (`bark_board`, Gps), as its
 //! core asks: in standby, searching for one fix, or running all the time
 //! (`bark_driver::Gps`, spec "Position", "Beats"; roadmap D80, D82).
 //!
@@ -146,7 +146,7 @@ pub struct Parts {
     pub timer: Peri<'static, peripherals::TIMER2>,
     pub ppi0: Peri<'static, peripherals::PPI_CH0>,
     pub ppi1: Peri<'static, peripherals::PPI_CH1>,
-    pub pins: crate::board::Gps,
+    pub pins: bark_board::Gps,
 }
 
 /// Where the receiver stands, for the log at each change.

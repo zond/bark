@@ -163,7 +163,7 @@ pub fn search_of(i: usize, id: Option<WireId>) -> Option<Search> {
 // through the index in RAM; the item found is then read whole, 2.1 ms,
 // as any item the mailbox hands on is (`README.md`, "Work beside the
 // radio").
-const _: () = assert!(read_us(4) as u64 <= crate::radio::STRETCH.as_micros());
+const _: () = assert!(read_us(4) as u64 <= bark_parts::radio::STRETCH.as_micros());
 
 /// `s` to its end: the item found, its payload in `out`, or none. It
 /// awaits after every step, the last too, so that the item found and what

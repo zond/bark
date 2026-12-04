@@ -9,7 +9,7 @@ D-number.
 ## Screen and buttons
 
 A node has a 200 × 200 e-paper screen, a user button and a reset button
-(`bark-fw/src/board.rs`; drawing: `bark-fw/README.md`, Display). They show
+(`bark-fw/board`; drawing: `bark-fw/README.md`, Display). They show
 and do this:
 
 | | |
