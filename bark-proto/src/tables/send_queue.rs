@@ -221,6 +221,10 @@ pub struct Outgoing {
     pub state: State,
     /// Not handed over before this.
     pub not_before: Instant,
+    /// `not_before` is a sleepy node's wait for its anchor, which left the
+    /// hand-over unanswered: another anchor, or none, ends it
+    /// (spec "A sleepy node's own message").
+    pub for_anchor: bool,
     /// Transmissions that went unanswered: of the hand-over under way,
     /// and of a return or a DATA to a sleepy node kept while it waits; a
     /// refusal does not count.
@@ -273,6 +277,7 @@ impl Outgoing {
             kind,
             state: State::Queued,
             not_before: Instant::ZERO,
+            for_anchor: false,
             tries: 0,
             place: 0,
             waited: false,
@@ -356,6 +361,13 @@ impl Outgoing {
     /// radio or waiting for its ACK.
     pub fn in_flight(&self) -> bool {
         !matches!(self.state, State::Queued | State::Held)
+    }
+
+    /// Not handed over before `until`, for a cause other than its anchor's
+    /// silence.
+    pub fn wait(&mut self, until: Instant) {
+        self.not_before = until;
+        self.for_anchor = false;
     }
 
     /// Whether it has waited for a ban, or a wait of its own, since it was
