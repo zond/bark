@@ -109,3 +109,26 @@ crowded districts over 16 and 12 seeds.
   −0.21 ± 0.15 and −0.22 ± 0.15 points.
 
 Nothing is established as worse. The decision is D273.
+
+## 6, continued. On the boards
+
+Scenario `s2-silenced` on the change, 2026-12-04, 5 h. The sleepy
+node's anchor was switched off 10 s before its message.
+
+| seconds after the message was taken | |
+|---|---|
+| 1, 61, 182 | handed to the silent anchor, unanswered |
+| 323.5 | the node takes another relay as its anchor |
+| 324.0 | handed to the new anchor, taken; the node's next two messages follow within a second |
+
+The message was for the relay switched off, and came back 14 s later
+with no way, as it should. Every check of the scenario passes over the
+run's logs; the run itself is marked failed for a serial port held for
+a moment by the runner's own reset of a board, before the boards were
+flashed.
+
+The scenario was wrong in three places, all mended with this change:
+the node's three messages came 10 s apart, though a node holds one of
+its own at a time; the line it expected of a message given back was
+one the bench build no longer writes; and it ended before 41 blocks
+could arrive.

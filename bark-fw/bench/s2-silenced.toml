@@ -15,8 +15,9 @@
 # nothing: only the run's setup has a board forget (scripts/scenario.py).
 
 about = "the middle relay silenced during a text and an update, then a sleepy node's anchor"
-# 41 blocks at about 330 s each, and the silences: 14 700 s on the boards.
-duration_s = 18000.0
+# 41 blocks at about 330 s each, and the silences: 14 700 s on the boards,
+# 18 000 s for a gatherer that was also the anchor switched off.
+duration_s = 21600.0
 
 [[boards]]
 name = "A"
@@ -130,35 +131,35 @@ do = "on"
 [[pass]]
 any = [
   { board = "C", line = '^message id=${t1.id}$', after = "t1" },
-  { board = "A", line = '^(given back id=|carry: id=|bench: text id=)${t1.id}\b', after = "t1" },
+  { board = "A", line = '^(given back id=|carry: id=|bench: message id=)${t1.id}\b', after = "t1" },
 ]
 why = "the text while B was silent"
 
 [[pass]]
 any = [
   { board = "C", line = '^message id=${t2.id}$', after = "t2" },
-  { board = "A", line = '^(given back id=|carry: id=|bench: text id=)${t2.id}\b', after = "t2" },
+  { board = "A", line = '^(given back id=|carry: id=|bench: message id=)${t2.id}\b', after = "t2" },
 ]
 why = "the text while B was silent again"
 
 [[pass]]
 any = [
   { board = "A", line = '^message id=${sa.id}$', after = "sa" },
-  { board = "S", line = '^(given back id=|carry: id=|bench: text id=)${sa.id}\b', after = "sa" },
+  { board = "S", line = '^(given back id=|carry: id=|bench: message id=)${sa.id}\b', after = "sa" },
 ]
 why = "S to A"
 
 [[pass]]
 any = [
   { board = "B", line = '^message id=${sb.id}$', after = "sb" },
-  { board = "S", line = '^(given back id=|carry: id=|bench: text id=)${sb.id}\b', after = "sb" },
+  { board = "S", line = '^(given back id=|carry: id=|bench: message id=)${sb.id}\b', after = "sb" },
 ]
 why = "S to B"
 
 [[pass]]
 any = [
   { board = "C", line = '^message id=${sc.id}$', after = "sc" },
-  { board = "S", line = '^(given back id=|carry: id=|bench: text id=)${sc.id}\b', after = "sc" },
+  { board = "S", line = '^(given back id=|carry: id=|bench: message id=)${sc.id}\b', after = "sc" },
 ]
 why = "S to C"
 
