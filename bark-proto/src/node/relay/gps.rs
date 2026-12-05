@@ -442,8 +442,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Count the time this relay has stood still up to `now`, by what the
-    /// node has been since it last counted (node.md "A relay's GPS"): a relay that stands at its place counts, a sleepy node pauses
-    /// the count, and anything else ends it. Counted at the start of each
+    /// node has been since it last counted (node.md "A relay's GPS"): a
+    /// relay that stands at its place counts, a sleepy node pauses the
+    /// count, and anything else ends it. Counted at the start of each
     /// event and at its end, so that each stretch is counted by what the
     /// node was through it.
     pub(super) fn count_still(&mut self, now: Instant) {

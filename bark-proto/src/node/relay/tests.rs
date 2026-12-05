@@ -5545,6 +5545,7 @@ fn the_default_wrong_hop_cap() {
     assert_eq!(crate::node::WRONG_HOP_CAP, 64);
 }
 
+mod anchor_wait;
 mod queue;
 
 /// The heartbeats in `sent`.

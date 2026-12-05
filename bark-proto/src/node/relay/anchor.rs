@@ -467,10 +467,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         };
         if let (Some(a), None) = (current, to) {
             // Kept: follow it to a new home, and to a new position.
-            self.set_anchor(Some(Anchor {
-                id: a.id,
-                position: a.position,
-            }));
+            self.set_anchor(
+                Some(Anchor {
+                    id: a.id,
+                    position: a.position,
+                }),
+                now,
+            );
             if a.home != self.home && self.config.switches.home_override.is_none() {
                 let from = self.home;
                 self.retune(a.home, now, emit);
@@ -504,10 +507,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) {
-        self.set_anchor(Some(Anchor {
-            id: to.id,
-            position: to.position,
-        }));
+        self.set_anchor(
+            Some(Anchor {
+                id: to.id,
+                position: to.position,
+            }),
+            now,
+        );
         if self.config.switches.home_override.is_none() {
             self.retune(to.home, now, emit);
         }
@@ -533,9 +539,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// A sleepy node's anchor is `anchor`; a relay has none. The node
-    /// works by its address, so the plane follows it.
-    pub(super) fn set_anchor(&mut self, anchor: Option<Anchor>) {
+    /// works by its address, so the plane follows it. The same anchor
+    /// moved keeps the wait its silence began.
+    pub(super) fn set_anchor(&mut self, anchor: Option<Anchor>, now: Instant) {
         let was = self.address();
+        if self.anchor().map(|a| a.id) != anchor.map(|a| a.id) {
+            self.anchor_wait_ends(now);
+        }
         if let Some(s) = self.sleep_mut() {
             s.anchor = match (s.anchor, anchor) {
                 // The same follow, of an anchor that moved or is another.
@@ -552,7 +562,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Give up an anchor that turned carried, with no other to take: the
     /// node is anchorless (spec "Sleepy nodes alone") and beats at once.
     pub(super) fn leave_anchor(&mut self, now: Instant) {
-        self.set_anchor(None);
+        self.set_anchor(None, now);
         self.anchored();
         self.gps_due();
         self.radio.beacon.beat(now, 0);

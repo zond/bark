@@ -144,6 +144,12 @@ impl<Q, R> Ask<Q, R> {
         self.held.lock(|h| h.borrow_mut().take())
     }
 
+    /// The task's: what `f` makes of the request that waits, which is
+    /// taken if `f` gives a value and waits on if not.
+    pub fn take_if<T>(&self, f: impl FnOnce(&Q) -> Option<T>) -> Option<(Mark, T)> {
+        self.held.lock(|h| h.borrow_mut().take_if(f))
+    }
+
     /// The task's: `reply` to the request taken under `mark`, dropped if
     /// its asker gave up.
     pub fn answer(&self, mark: Mark, reply: R) {

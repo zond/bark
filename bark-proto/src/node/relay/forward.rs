@@ -135,8 +135,8 @@ enum Failure {
 }
 
 /// Where an entry of `kind` stands once its hand-over failed:
-/// `own_at_anchor`, a sleepy node's own message; `gone`, its receiver is
-/// demoted or no longer in the neighbour table.
+/// `own_at_anchor`, a sleepy node's own message at its anchor; `gone`, its
+/// receiver is demoted or no longer in the neighbour table.
 fn failure(kind: Kind, own_at_anchor: bool, gone: bool) -> Failure {
     match kind {
         Kind::Deliver => Failure::Deliver,
@@ -1959,7 +1959,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 }
                 Routed::Wait(t) => {
                     if let Some(current) = self.queue.current_mut() {
-                        current.not_before = t;
+                        current.wait(t);
                     }
                 }
                 // Only if the state changed since the pick; the next
@@ -2633,7 +2633,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                         // ACKs.
                         let until = now + wait.max(hold(self.own.refusals));
                         if let Some(current) = self.queue.current_mut() {
-                            current.not_before = until;
+                            current.wait(until);
                         }
                     }
                 }
@@ -2648,7 +2648,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Refusal::Waits => {
                 let tries = self.handover().map_or(0, |(mut h, _)| h.refused());
                 if let Some(current) = self.queue.current_mut() {
-                    current.not_before = now + wait;
+                    current.wait(now + wait);
                     current.tries = tries;
                 }
             }
@@ -2727,7 +2727,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// (spec "Hand-over").
     fn handover_failed(&mut self, out: Outgoing, now: Instant, emit: &mut dyn FnMut(Action)) {
         let (id, to) = (out.msg_id(), out.to);
-        let own_at_anchor = self.sleepy() && out.hops == 0;
+        // Only a hand-over to the anchor the node has now: one that went
+        // elsewhere, or whose anchor changed meanwhile, fails as any
+        // forward does.
+        let own_at_anchor =
+            self.sleepy() && out.hops == 0 && self.anchor().is_some_and(|a| a.id == to);
         let mut gone = false;
         if !out.kind.delivers() {
             if out.preamble >= LONG_PREAMBLE_SYMBOLS && to == out.message.dst_id() {
@@ -2776,6 +2780,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 }
                 if let Some(current) = self.queue.current_mut() {
                     current.not_before = ban.max(now + fade);
+                    current.for_anchor = true;
                     current.tries = 0;
                 }
             }
@@ -2811,6 +2816,28 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.queue.take_current();
                 self.forwarding.feed_due = true;
             }
+        }
+    }
+
+    /// The anchor is another or none: the wait of the node's own message
+    /// for the anchor that left it unanswered ends, and the queue is looked
+    /// at again, where routing weighs the new anchor's ban as for any send
+    /// (spec "A sleepy node's own message").
+    pub(super) fn anchor_wait_ends(&mut self, now: Instant) {
+        let mut ended = false;
+        for i in 0..self.queue.len() {
+            let Some(o) = self.queue.get_mut(i) else {
+                continue;
+            };
+            if o.for_anchor && o.not_before > now {
+                o.wait(now);
+                ended = true;
+            }
+        }
+        if ended {
+            // Not looked at during a burst, the queue would otherwise
+            // sleep to the old wait's end.
+            self.forwarding.wake = earlier(self.forwarding.wake, Some(now));
         }
     }
 

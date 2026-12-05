@@ -10,10 +10,11 @@
 //! comes from the MPSL (`radio.rs`), and the 32 MHz crystal is asked of
 //! it (`main.rs`).
 //!
-//! The node's side (`node.rs`) and this side meet in [`LINK`]: the node
-//! publishes what the phone reads after every step of its driver, and
-//! takes what the phone writes as requests, one at a time, each answered
-//! before the phone's write is (roadmap D117).
+//! The node's side (`node.rs`) and this side meet in two places: the node
+//! publishes what the phone reads after every step of its driver
+//! ([`PUBLISHED`]), and takes what the phone writes as requests, one at a
+//! time, each answered before the phone's write is ([`REQUEST`]; roadmap
+//! D117). What the links keep of their phones is their own ([`LINK`]).
 //!
 //! The link is the paired phones' (spec "Phone link", Pairing; roadmap
 //! D135, D168): every characteristic of the service needs a link
@@ -36,11 +37,12 @@
 //! task serves itself, across its connections (`update::Phone`; spec
 //! "Phone link", Updates).
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::mem::MaybeUninit;
 
 use bark_app_layer::mailbox::{Confirming, Search};
 use bark_fw_logic::abandoned::{Abandoned, Look};
+use bark_fw_logic::ask::Mark;
 use bark_fw_logic::given_back::{Given, GivenBacks, To};
 use bark_fw_logic::link::{self, Access};
 use bark_link::neighbours;
@@ -415,7 +417,7 @@ fn trouble_host_random(dest: &mut [u8]) {
 
 /// What the phone asks of the node, one at a time: the link answers the
 /// phone's write once the node has answered it.
-// One request at a time lives in [`LINK`]; the small ones costing a
+// One request at a time waits ([`REQUEST`]); the small ones costing a
 // message's room there is what a single place for any request takes.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy)]
@@ -431,17 +433,14 @@ pub enum Request {
     /// before it, its bits of them cleared: its record's last confirmed
     /// moves to it ([`write_confirm`]).
     Confirm(Confirming),
-    /// Set or clear the map point.
-    MapPoint(bark_link::MapPoint),
     /// The phone's time and UTC offset.
     Clock(bark_link::Clock),
     /// The page of the neighbour table from this slot, which the phone
     /// reads now.
     Neighbours(u8),
-    /// Ask this neighbour for its status (spec "Neighbour status").
-    Ask(NodeId),
-    /// Ask who is in reach: a burst (spec "Heartbeat").
-    Scan,
+    /// What the core is asked, as the driver takes it: the map point set
+    /// or cleared, a neighbour asked for its status, a burst.
+    Core(bark_driver::Request),
 }
 
 /// Which phone a request is from: its link's slot, and the record whose
@@ -506,16 +505,37 @@ impl Peer {
     };
 }
 
-/// What the node publishes and the phones read, and the request waiting.
-pub struct State {
+/// What the node publishes and the phones read: written by the node's
+/// loop alone.
+struct Published {
     /// The status but for the countdown, which is read against `boot_ends`,
     /// and what each phone reads of it alone.
-    pub status: Status,
+    status: Status,
     /// When the first rotation ends, while it runs.
-    pub boot_ends: Option<Instant>,
+    boot_ends: Option<Instant>,
     /// For each record, its person's items not yet confirmed, as Status
     /// says them to its phone.
     counts: [u8; RECORDS],
+    /// The last neighbour's status the node was told, which Ask reads
+    /// (spec "Phone link", Ask).
+    told_status: Option<bark_link::Answer>,
+}
+
+/// What the phones were last told of what the node publishes, for when to
+/// tell them again: the publisher's own.
+struct Told {
+    status: Status,
+    counts: [u8; RECORDS],
+    /// The flags byte last logged.
+    flags: Option<u8>,
+}
+
+/// What the links keep of their phones. The links' tasks write it; the
+/// node's loop does at two moments, as it takes a phone's message
+/// ([`take_request`]) and as it gives one back ([`given_back`]): the core
+/// may give a message back in the step that takes it, and the two are
+/// kept in their order by being written as they happen.
+struct State {
     /// What each phone was last given back, a paired phone's kept across
     /// its links.
     given_back: GivenBacks<LINKS>,
@@ -524,9 +544,6 @@ pub struct State {
     /// The node's Node value but for `room`, which [`refresh`] reads from
     /// the records.
     node: Option<Node>,
-    /// The last neighbour's status the node was told, which Ask reads
-    /// (spec "Phone link", Ask).
-    told_status: Option<bark_link::Answer>,
     /// The phones, by their links' slots.
     phones: [Peer; LINKS],
     /// Whose turn it is at the one message the node holds for its phones,
@@ -534,17 +551,6 @@ pub struct State {
     turn: Turn<LINKS>,
     /// The node is public, as it is unless its records say private.
     public: bool,
-    /// The phone's request, until the node answers it.
-    pub request: Option<(From, Request)>,
-    /// The node's answer, until the step that gave it has published what
-    /// it changed ([`answer`]).
-    answer: Option<bool>,
-    /// What the phones were last told of the status and of their counts,
-    /// for when to tell them again.
-    told: Status,
-    told_counts: [u8; RECORDS],
-    /// The flags byte last logged.
-    flags: Option<u8>,
     /// The code of a change to the phones on the screen, if one is (spec "Phone link",
     /// Phones).
     confirm: Option<bark_link::phones::Code>,
@@ -559,12 +565,6 @@ pub struct State {
 }
 
 impl State {
-    /// Move the turn on to `now` (`bark_link::turn`). Whether it moved.
-    fn advance(&mut self, now: Instant) -> bool {
-        let ready = self.status.ready;
-        self.turn.advance(now, ready)
-    }
-
     /// Whether `slot` is a guest's link: the node is public and the link
     /// is not a paired phone's.
     fn guest(&self, slot: usize) -> bool {
@@ -602,31 +602,40 @@ static INBOXES: Mutex<CriticalSectionRawMutex, RefCell<[InboxValue; LINKS]>> =
     Mutex::new(RefCell::new([const { heapless::Vec::new() }; LINKS]));
 type InboxValue = heapless::Vec<u8, { Message::MAX_LEN }>;
 
-/// The state both sides share.
-pub static LINK: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCell::new(State {
+static PUBLISHED: Mutex<CriticalSectionRawMutex, RefCell<Published>> =
+    Mutex::new(RefCell::new(Published {
+        status: Status::EMPTY,
+        boot_ends: None,
+        counts: [0; RECORDS],
+        told_status: None,
+    }));
+
+static TOLD: Mutex<CriticalSectionRawMutex, RefCell<Told>> = Mutex::new(RefCell::new(Told {
     status: Status::EMPTY,
-    boot_ends: None,
     counts: [0; RECORDS],
+    flags: None,
+}));
+
+static LINK: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCell::new(State {
     given_back: GivenBacks::new(),
     numbers: [None; RECORDS],
     node: None,
-    told_status: None,
     phones: [Peer::NONE; LINKS],
     turn: Turn::new(),
     public: true,
-    request: None,
-    answer: None,
-    told: Status::EMPTY,
-    told_counts: [0; RECORDS],
-    flags: None,
     confirm: None,
     listed: (0, 0),
     phones_told: 0,
     abandoned: Abandoned::new(),
 }));
 
-/// The node's answer to the request: taken, or not.
-static ANSWER: Signal<CriticalSectionRawMutex, bool> = Signal::new();
+/// The phone's request of the node, and the node's answer: taken, or
+/// not.
+static REQUEST: crate::turn::Ask<(From, Request), bool> = crate::turn::Ask::new();
+/// The node's answer to the request it took, until the step that gave it
+/// has published what it changed ([`answer`]).
+static ANSWERING: Mutex<CriticalSectionRawMutex, Cell<Option<(Mark, bool)>>> =
+    Mutex::new(Cell::new(None));
 /// A turn that every link's slot may wait for at once.
 type Queue = crate::turn::Queue<LINKS>;
 
@@ -692,12 +701,15 @@ const BATTERY_STEP_MV: u16 = (bark_node::battery::BATTERY_FULL_MV
 /// heard, a count, the address or the version it drains to install, or of
 /// the battery by a step (spec "Phone link", Status).
 pub fn publish(status: Status, counts: Option<[u8; RECORDS]>) {
-    let changed = LINK.lock(|l| {
-        let mut l = l.borrow_mut();
-        let counts = counts.unwrap_or(l.counts);
-        l.counts = counts;
-        l.status = status;
-        let told = l.told;
+    let counts = PUBLISHED.lock(|p| {
+        let mut p = p.borrow_mut();
+        let counts = counts.unwrap_or(p.counts);
+        p.counts = counts;
+        p.status = status;
+        counts
+    });
+    let (changed, flags) = TOLD.lock(|t| {
+        let mut t = t.borrow_mut();
         // The GPS's signal moves every second while it runs, and its age
         // every minute: read, not notified.
         let quiet = |s: Status| Status {
@@ -707,22 +719,20 @@ pub fn publish(status: Status, counts: Option<[u8; RECORDS]>) {
             gps_age: Status::EMPTY.gps_age,
             ..s
         };
-        let changed = quiet(told) != quiet(status)
-            || told.battery_mv.abs_diff(status.battery_mv) >= BATTERY_STEP_MV
-            || l.told_counts != counts;
+        let changed = quiet(t.status) != quiet(status)
+            || t.status.battery_mv.abs_diff(status.battery_mv) >= BATTERY_STEP_MV
+            || t.counts != counts;
         if changed {
-            l.told = status;
-            l.told_counts = counts;
+            t.status = status;
+            t.counts = counts;
         }
-        let turn = l.advance(now());
         // The flags as the phone reads them, at the first publish and each
         // change, for the bench to check reads against.
         let flags = status.encode()[0];
-        let new_flags = l.flags != Some(flags);
-        l.flags = Some(flags);
-        (changed || turn, new_flags.then_some(flags))
+        let new_flags = t.flags != Some(flags);
+        t.flags = Some(flags);
+        (changed, new_flags.then_some(flags))
     });
-    let (changed, flags) = changed;
     if let Some(flags) = flags {
         log::info!(
             "ble: status flags={:#04x} relays={} heard={} address={}",
@@ -732,12 +742,18 @@ pub fn publish(status: Status, counts: Option<[u8; RECORDS]>) {
             status.address
         );
     }
-    if changed {
+    let turn = turn_advanced();
+    if changed || turn {
         notify(Notify {
             status: true,
             ..Notify::default()
         });
     }
+}
+
+/// The status as the node last published it.
+pub fn status() -> Status {
+    PUBLISHED.lock(|p| p.borrow().status)
 }
 
 /// Whether the node is public (spec "Phone link", Public).
@@ -765,7 +781,7 @@ pub fn serve_read(write: impl FnOnce(&Request, &mut [u8; READ_LEN]) -> usize) {
 
 /// The node's side: the first rotation's end, from `AppEvent::Boot`.
 pub fn booting(ends: Option<Instant>) {
-    LINK.lock(|l| l.borrow_mut().boot_ends = ends);
+    PUBLISHED.lock(|p| p.borrow_mut().boot_ends = ends);
 }
 
 /// The node's side: a phone's message was given back, to the phone its
@@ -801,9 +817,9 @@ pub fn given_back(tag: u8, given: Given) {
 /// The node's side: a neighbour told its status, for every paired phone
 /// (spec "Phone link", Ask).
 pub fn told_status(answer: bark_link::Answer) {
+    PUBLISHED.lock(|p| p.borrow_mut().told_status = Some(answer));
     let to = LINK.lock(|l| {
-        let mut l = l.borrow_mut();
-        l.told_status = Some(answer);
+        let l = l.borrow();
         let paired = (0..LINKS).filter(|&i| l.phones[i].live && l.phones[i].record.is_some());
         paired.fold(0u16, |m, i| m | 1 << i)
     });
@@ -820,7 +836,7 @@ pub fn told_status(answer: bark_link::Answer) {
 
 /// The last answer as Ask reads it: empty before the first.
 fn answer_now() -> heapless::Vec<u8, { bark_link::Answer::LEN }> {
-    LINK.lock(|l| match l.borrow().told_status {
+    PUBLISHED.lock(|p| match p.borrow().told_status {
         Some(a) => heapless::Vec::from_slice(&a.encode()).expect("it fits"),
         None => heapless::Vec::new(),
     })
@@ -829,32 +845,40 @@ fn answer_now() -> heapless::Vec<u8, { bark_link::Answer::LEN }> {
 /// The node's side: take the request waiting if `f` takes it, with the
 /// answer `f` gives, which goes to the phone after the step ([`answer`]).
 pub fn take_request<R>(f: impl FnOnce(From, &Request) -> Option<(R, bool)>) -> Option<R> {
-    let taken = LINK.lock(|l| {
-        let mut l = l.borrow_mut();
-        let (from, request) = l.request?;
-        let (r, answer) = f(from, &request)?;
-        if let (Request::Send { .. }, true) = (request, answer) {
-            // A phone's message taken: what it was given back before is
-            // over, and the turn passes on.
+    let (mark, (r, answer, sent)) = REQUEST.take_if(|(from, request)| {
+        let (r, answer) = f(*from, request)?;
+        let sent = matches!(request, Request::Send { .. }).then_some(*from);
+        Some((r, answer, sent.filter(|_| answer)))
+    })?;
+    if let Some(from) = sent {
+        // A phone's message taken: what it was given back before is
+        // over, and the turn passes on.
+        LINK.lock(|l| {
+            let mut l = l.borrow_mut();
             l.given_back.taken(from.slot, from.record);
             l.turn.taken(from.slot);
-        }
-        l.request = None;
-        l.answer = Some(answer);
-        Some(r)
+        });
+    }
+    ANSWERING.lock(|a| a.set(Some((mark, answer))));
+    Some(r)
+}
+
+/// The node's side: what `f` makes of the request that waits, which
+/// waits on.
+pub fn waiting<R>(f: impl FnOnce(From, &Request) -> R) -> Option<R> {
+    let mut seen = None;
+    REQUEST.take_if(|(from, request)| {
+        seen = Some(f(*from, request));
+        None::<()>
     });
-    taken
+    seen
 }
 
 /// The node's side: take the phone's message if one waits, as `f` hands
 /// it to the core with the tag of its sender (`bark_fw_logic::given_back`).
-/// One whose link is down is not taken.
 pub fn take_send<R>(f: impl FnOnce(Position, NodeId, &[u8], u8) -> R) -> Option<R> {
-    let tag = LINK.lock(|l| {
-        let l = l.borrow();
-        let (from, _) = l.request?;
-        l.given_back.tag(from.slot, from.record)
-    })?;
+    let from = waiting(|from, _| from)?;
+    let tag = LINK.lock(|l| l.borrow().given_back.tag(from.slot, from.record))?;
     take_request(|_, r| match r {
         Request::Send {
             dst_pos,
@@ -873,22 +897,26 @@ pub fn take_send<R>(f: impl FnOnce(Position, NodeId, &[u8], u8) -> R) -> Option<
 /// the step took, or one it was woken for and did not take, no; so that
 /// what the phone reads after its write is answered shows the write.
 pub fn answer(woken: bool) {
-    let answer = LINK.lock(|l| {
-        let mut l = l.borrow_mut();
-        if woken && l.request.take().is_some() {
-            l.answer = Some(false);
+    if woken {
+        if let Some((mark, ())) = REQUEST.take_if(|_| Some(())) {
+            ANSWERING.lock(|a| a.set(Some((mark, false))));
         }
-        l.answer.take()
-    });
-    if let Some(a) = answer {
-        ANSWER.signal(a);
+    }
+    if let Some((mark, a)) = ANSWERING.lock(|a| a.take()) {
+        REQUEST.answer(mark, a);
     }
 }
 
-/// How long the link waits for the node's answer: half the ATT
+/// Whether a request waits for the node or for its answer.
+fn asking() -> bool {
+    REQUEST.waits() || ANSWERING.lock(|a| a.get().is_some())
+}
+
+/// How long the link waits for the node to take its request: half the ATT
 /// transaction's 30 s (Vol 3 Part F §3.3.3), so that the phone has its
-/// answer before it gives up. The node answers within one step of its
-/// driver, at most a frame's airtime and a flash erase.
+/// answer before it gives up. The node takes it within one step of its
+/// driver, at most a frame's airtime and a flash erase, and answers what
+/// it took at that step's end.
 const ANSWER_WAIT: embassy_time::Duration = embassy_time::Duration::from_secs(15);
 
 /// Hand `request` from `from` to the node and wait for its answer, after
@@ -897,25 +925,39 @@ async fn ask(from: From, request: Request) -> bool {
     ask_in_time(from, request).await.unwrap_or(false)
 }
 
-/// As [`ask`], none when the node did not answer within [`ANSWER_WAIT`].
+/// As [`ask`], none when the node did not take the request within
+/// [`ANSWER_WAIT`]: the request is given up then, and the node does not
+/// take it later.
 async fn ask_in_time(from: From, request: Request) -> Option<bool> {
     let _one = ASKING.turn().await;
-    ANSWER.reset();
-    LINK.lock(|l| l.borrow_mut().request = Some((from, request)));
-    crate::node::WAKE.link_asks();
-    match embassy_time::with_timeout(ANSWER_WAIT, ANSWER.wait()).await {
-        Ok(answer) => Some(answer),
-        Err(_) => {
-            LINK.lock(|l| l.borrow_mut().request = None);
+    let mut asking = core::pin::pin!(REQUEST.ask((from, request)));
+    // The request is made as `asking` is first polled, before the node is
+    // woken for it.
+    let late = async {
+        crate::node::WAKE.link_asks();
+        embassy_time::Timer::after(ANSWER_WAIT).await
+    };
+    match select(asking.as_mut(), late).await {
+        Either::First(answer) => Some(answer),
+        // Taken, its answer comes at the step's end: a message the node
+        // took is not answered as refused.
+        Either::Second(()) if !REQUEST.waits() => Some(asking.await),
+        Either::Second(()) => {
             log::warn!("ble: the node did not answer");
             None
         }
     }
 }
 
+/// Move the turn on to now (`bark_link::turn`). Whether it moved.
+fn turn_advanced() -> bool {
+    let ready = status().ready;
+    LINK.lock(|l| l.borrow_mut().turn.advance(now(), ready))
+}
+
 /// Move the turn on to now, and tell every phone if it moved.
 fn turn_moved() {
-    if LINK.lock(|l| l.borrow_mut().advance(now())) {
+    if turn_advanced() {
         notify(Notify {
             status: true,
             ..Notify::default()
@@ -932,16 +974,19 @@ fn now() -> Instant {
 /// both none for a guest. It moves no turn: whatever moves it tells every
 /// phone ([`turn_moved`], [`publish`]).
 fn status_now(slot: usize) -> Status {
-    LINK.lock(|l| {
+    let (record, holds, phones) = LINK.lock(|l| {
         let l = l.borrow();
-        let now = now();
         let record = l.phones[slot].record;
+        (record, l.turn.holder() == Some(slot), l.phones_told)
+    });
+    PUBLISHED.lock(|p| {
+        let p = p.borrow();
         Status {
-            ready: l.status.ready && l.turn.holder() == Some(slot),
-            boot_left_s: l.boot_ends.map_or(0, |e| seconds_left(now, e)),
-            inbox: record.map_or(0, |i| l.counts[i]),
-            phones: record.map_or(0, |_| l.phones_told),
-            ..l.status
+            ready: p.status.ready && holds,
+            boot_left_s: p.boot_ends.map_or(0, |e| seconds_left(now(), e)),
+            inbox: record.map_or(0, |i| p.counts[i]),
+            phones: record.map_or(0, |_| phones),
+            ..p.status
         }
     })
 }
@@ -1325,7 +1370,7 @@ pub fn doing() -> Links {
                 busy: p.sending || p.pairing || NOTIFY[i].signaled(),
             }
         });
-        link::doing(l.request.is_some() || l.answer.is_some(), links)
+        link::doing(asking(), links)
     })
 }
 
@@ -2577,7 +2622,11 @@ async fn write_map_point(
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
 ) -> Result<(), AttErrorCode> {
     let m = value(w, bark_link::MapPoint::decode)?;
-    ask(from, Request::MapPoint(m)).await;
+    let request = match m {
+        bark_link::MapPoint::Set(position) => bark_driver::Request::SetPosition(position),
+        bark_link::MapPoint::Clear => bark_driver::Request::ClearMapPoint,
+    };
+    ask(from, Request::Core(request)).await;
     Ok(())
 }
 
@@ -2872,10 +2921,10 @@ async fn write_ask(
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
 ) -> Result<(), AttErrorCode> {
     let request = match value(w, bark_link::Ask::decode)? {
-        bark_link::Ask::Neighbour(id) => Request::Ask(id),
-        bark_link::Ask::Scan => Request::Scan,
+        bark_link::Ask::Neighbour(id) => bark_driver::Request::Ask(id),
+        bark_link::Ask::Scan => bark_driver::Request::Scan,
     };
-    ask(from, request).await;
+    ask(from, Request::Core(request)).await;
     Ok(())
 }
 
