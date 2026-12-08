@@ -340,8 +340,10 @@ Measured with every mending above, seeds 1 and 2, `"stable"` then
 
 So with the model's faults mended, stale addresses cost S4 about 7
 points of delivery and a quarter more airtime when people write to
-anyone at what they last learnt, and nothing when they begin only to
-homes and fixed relays; but then a city of sleepy nodes with homes only
+anyone at what they last learnt. That they cost nothing when people
+begin only to homes and fixed relays is true by construction, as those
+addresses do not go stale, and says nothing of the specification; and
+then a city of sleepy nodes with homes only
 on its placed relays leaves most people unreachable except in a
 conversation they begin, and most texts to a home wait there unread for
 the next fetch, ten a day.
@@ -460,16 +462,19 @@ an event changed, perhaps half of their 8.5 % (2 %).
 **Locks to a neighbouring channel, 2026-12-09** (piece 5's research model, desk
 figures at strong levels). `district` seeds 1 to 3 and `s4-capacity` seeds 1 to 3
 with `acr1_db = 18`, `acr2_db = 30`, `neighbour_lock = true`, against the default
-(difference paired by seed, mean ± standard error):
+(difference paired by seed, mean ± standard error; `~` marks a difference not
+told from noise by Student's t at 95 % on two degrees of freedom, 4.30 standard
+errors, or a zero difference with no spread; corrected after the second review,
+which found the marks of two standard errors too lenient on three seeds):
 
 | | district | s4-capacity |
 |---|---|---|
-| delivered % | 96.82 → −0.04 ± 0.29 | 94.85 → −0.21 ± 0.10 |
-| latency p50, s | 1.63 → +0.62 ± 0.31 | 1.40 → +0.10 ± 0.00 |
-| latency p90, s | 21.1 → +1.3 ± 1.1 | 217 → −0.7 ± 2.6 |
-| airtime, s | 4603 → +80 ± 25 | 49 092 → +1769 ± 302 |
+| delivered % | 96.82 → −0.04 ± 0.29 ~ | 94.85 → −0.21 ± 0.10 ~ |
+| latency p50, s | 1.63 → +0.62 ± 0.31 ~ | 1.40 → +0.10 ± 0.00 |
+| latency p90, s | 21.1 → +1.3 ± 1.1 ~ | 217 → −0.7 ± 2.6 ~ |
+| airtime, s | 4603 → +80 ± 25 ~ | 49 092 → +1769 ± 302 |
 | heartbeats received % | 91.82 → −0.40 ± 0.02 | 94.29 → −0.46 ± 0.09 |
-| refusals | 1 → +0 | 161 → +32 ± 11 |
+| refusals | 1 → +0 ~ | 161 → +32 ± 11 ~ |
 | locks next door | 167 k | 747 k |
 | wanted frames lost to them | 13.0 k | 29.1 k |
 | wall time, s | 20.4 → −0.1 | 200 → −17 ± 2 |
@@ -477,8 +482,112 @@ with `acr1_db = 18`, `acr2_db = 30`, `neighbour_lock = true`, against the defaul
 Of the district's locks (seed 1), 89 % failed at the header, 9 % ran to the end
 corrupted, 0.5 % reached a core, and 13 k frames on the channel were lost to them.
 The mesh absorbs it: delivered texts barely move and the cost shows as retries,
-3.6 % more airtime and a fifth more refusals in the city. Much does not rest on the
+3.6 % more airtime in the city; the fifth more refusals is not told from noise on
+three seeds. Much does not rest on the
 13 channels being independent, at these figures; a field measurement that found
 more locks, or decodes that a core acts on, would change that. (The shorter wall
 time in s4 with the model on is the load of the machine, not the model.)
 
+**The second review, 2026-12-08** (branch `sim-realism-review2`), and the
+user's assumption on homes; what was built:
+
+- `begin = "app"`, the app's rule as `bark-app` `contacts.dart` `towards`
+  and `unasked` code it and roadmap D162 decides it, read from both: a
+  contact has one place they were last known at, from the card's node and
+  link time or their latest text, timed from when it was written (or when
+  it came, if earlier); with no place, the text goes to the home, or
+  nowhere; with no home, to the place whatever its age; to the place
+  while it is under a minute old; past that, the app asks the person
+  between the place and the home, and takes the home for anything not
+  asked, as the model does. Under every rule a place under a minute old
+  may be used. "stable" and "any" stay beside it.
+- Under "stable" a reply goes to the address its text carried only while
+  the text is under `fresh_s` old from when it was written, as the app
+  knows from its `sent`; a text read late through a fetch is answered at
+  the stable address, or not at all, counted.
+- A person whose home is their own node reads its texts at once.
+- `hold_rate = "able"` (the default) holds the rate for each person who
+  can begin a text, so a scenario where few can be begun to carries less
+  than its rate; `"all"` passes the turn of a person who can begin to
+  nobody to another, drawn at random, who can, so that the whole
+  scenario's rate is met. A capacity run should use `"all"`: its variable
+  is the load offered, and with `"able"` the load falls with the share of
+  people who can begin, mixing two causes. With 70 % homed nearly
+  everyone has a homed contact and the two differ little; on `s4-sparse`
+  they differ by a third.
+- The headline says "reached the home or the person" beside "reached the
+  person"; under it, the cohort by where each text was sent, the cohort's
+  texts not delivered by where they are held, and the realised rate over
+  all people. An item lost on its way back from a home is never sent
+  again: the home clears its mark as it hands the reply to its core
+  (`bark-app-layer` `mailbox.rs`, `next_of`; spec "Mailbox", The answer).
+- The seven scenarios still on the address oracle are on contacts traffic
+  at their load, the two installs included, so no scenario with movers or
+  power switching gives people's texts the oracle's address.
+- `scripts/simrun.py` reuses a run only under the same key of its inputs
+  and marks noise by Student's t.
+
+On S4's homes (the reviewer's point): by the specification's own sizing a
+relay serves about 74 people (20 000 people, 269 relays) and keeps eight
+records, so at most about a tenth of the people can have a home at a
+relay placed as such. Under "stable" the rest cannot be begun to. The
+user's assumption (2026-12-08) is that most people who want to receive
+texts have a home: 70 %. The city scenarios therefore place home nodes
+among the people, a household's fixed relay indoors, one for every three
+homed people less the people's relays that stay fixed (`[homes_of_people]
+people_per_node = 3`): S4 has 4 936 relays where it had 269, the strip
+15 934 where it had 807, `district` 678 where it had 538, `dense` none
+added. That changes the radio picture of every one of them; `s4-sparse`
+keeps S4 as it was, with a tenth homed.
+
+Homes reached: in every city scenario everyone who wanted a home got
+one, 69.8 % of the people (`dense`, `dense-movers`, `dense-power`, S4 and
+its variants 13 951 of 20 000 or 14 952; `district` 1 391 of 2 000), at a
+median 26 to 31 m from their home, 59 to 67 m at the 90th percentile and
+172 m at most. `s4-sparse` homes 1 737, and 410 who wanted one find no
+free record within 300 m, at a median of 146 m.
+
+Measured with `scripts/simrun.py`, the mean over the seeds, in the order
+"stable" / "app" (for S4 `"any"` was not run: on every seed of
+`district` and `review-s4-small` it gave the same output as `"app"`
+byte for byte, as a card always carries the home with the place and
+neither rule sends to an old place when there is a home). Delivered is
+"reached the home or the person"; the split is of the texts a delivery
+TTL before the end, as delivered and within 60 / 300 / 600 s:
+
+- `district`, seeds 1 to 6: delivered 95.3 / 94.5 %, reached the person
+  48.6 / 49.7 %, cohort 97.4 / 96.9 %; texts a person an hour 0.949 /
+  0.958 of 0.958; to a home 97 / 90 texts, kept 98.5 / 98.9 %, read
+  28.0 / 27.4 % (within 600 s 26.9 / 26.1 %); to a fixed node 35 / 28,
+  98.1 / 98.8 %; to a sleepy node at its address 28 / 42, 93.0 / 92.3 %;
+  to an out-of-date address 0 / 1. 22 s a run, 298 MB.
+- `review-s4-small`, seeds 1 to 6: delivered 98.4 / 94.3 %, reached the
+  person 20.7 / 41.8 %, cohort 99.3 / 95.4 %; 0.954 / 0.978 texts a
+  person an hour; to a home 2 077 / 1 446, kept 99.8 / 99.8 %, read 17.6
+  / 17.9 % (within 60 s 0.6 / 0.4 %); to a sleepy node at its address
+  173 / 815, 95.2 / 92.8 %; to an out-of-date address 2 / 47, 0 / 7.3 %.
+  50 s a run, 462 MB.
+- `s4-capacity`, seeds 1 and 2: delivered 98.2 / 94.4 %, reached the
+  person 21.4 / 42.0 %, cohort 99.2 / 95.6 %; 0.952 / 0.974 texts a
+  person an hour; to a home 14 459 / 10 121, kept 99.6 / 99.7 %, read
+  18.8 / 18.7 % (within 600 s 5.8 / 5.6 %); to a sleepy node at its
+  address 1 195 / 5 616, 94.6 / 93.4 %; to an out-of-date address 13 /
+  346, 12.4 / 10.5 %; items lost on the way back 60 / 38 of some 10 000
+  fetches. 11.5 min a run, 3.3 GB.
+- `s4-sparse`, seeds 1 and 2, "stable" / "app" / "any": delivered 97.9 /
+  91.0 / 91.0 %, reached the person 25.1 / 85.7 / 85.7 %; texts a person
+  an hour 0.547 / 1.010 / 1.010, as under "stable" only 11 816 people can
+  begin; to a home 7 792 / 1 084, read 17.5 / 19.0 %; to a sleepy node at
+  its address 1 284 / 14 911, 98.3 / 97.6 %; to an out-of-date address 14
+  / 958, 10.8 / 11.7 %. 2.5 min a run, 2.3 GB.
+
+What the split shows: the network carries texts to homes and to current
+addresses alike, 93 to 100 %; a text to an out-of-date address is
+mostly lost, about one in ten delivered; and a text kept at a home
+reaches its person only at their next fetch, ten a day, so that within
+an hour or two under a fifth are read. With 70 % of the people homed,
+"stable" sends nearly every text to a home, and its headline counts the
+home's keeping: by the person, it reaches a fifth to a half as many as
+"app", which sends more texts to where people are while that is under a
+minute old. The headline of one begin rule is therefore not comparable
+with another's without the split.
