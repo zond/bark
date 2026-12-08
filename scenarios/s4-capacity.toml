@@ -43,6 +43,14 @@ sleepy_s = 1800.0
 [clocks]
 drift_ppm = 100.0
 
+# A tenth of the sleepy nodes indoors have no place: their person set no
+# point on the map, and indoors the GPS hears no sky (`[gps] no_sky`). A
+# walker among them takes its place from its first fix outdoors. Nothing
+# measures the share; it is the realism note's guess
+# (docs/simulator-realism-2026-12-09.md).
+[places]
+none = 0.1
+
 # A fifth of the people walk somewhere now and then, as people do in a
 # city whose transport has stopped. A walk is a kilometre on average,
 # twelve minutes at a common walking speed, between stops of an hour: a

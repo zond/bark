@@ -62,6 +62,8 @@ pub enum Purpose {
     /// Which nodes install an image and when it becomes whole
     /// (`scenario::Installs`).
     Install = 23,
+    /// Which sleepy nodes boot with no place (`scenario::Places`).
+    Places = 24,
 }
 
 /// SplitMix64 output function: a bijective 64-bit mixer.

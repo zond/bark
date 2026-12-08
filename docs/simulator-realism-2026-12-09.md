@@ -113,3 +113,30 @@ simulator itself").
 ## Done
 
 (each step is written here as it is done)
+
+**Before any change**, `district`, seeds 1 and 2: delivered 96.9 and
+96.8%; of the texts a delivery TTL before the end 98.6 and 98.0%, within
+60 / 300 / 600 s 93.1 / 96.6 / 98.0 and 91.1 / 94.4 / 96.9% (from the
+per-message table); sleepy nodes listen 1210.5 and 1186.6 s an hour,
+radio 2.06 and 2.02 mA; airtime 4988 and 4660 s; 25.8 and 24.8 s of wall
+time, 247 MB.
+
+**Piece 1**, 2026-12-08. The headline gives the cohort a delivery TTL
+before the end, its shares within 60, 300 and 600 s, and the skipped
+texts; a person out of reach writes; the sleepy radio is counted over
+each node's time on and sleepy (`NodeMetrics::sleepy_us`); `[places]
+none` builds that share of the sleepy nodes indoors unplaced, 0.1 in
+`s4-capacity`, `strip`, `dense`, `district`, `dark-groups`. Two things
+had to follow. A search under way now looks at the sky again when a
+walker starts or ends a walk, else a search begun indoors never ends in
+a fix. And a node with no place tells its phone no address (phone-link.md,
+"Status"), so the old address oracle now gives none for it: before that,
+83 of the 85 texts lost in seed 1 went to such a node's anchor, which
+does not hear it, as it does not beat, and wandered to the wrong-hop cap.
+`district` seeds 1 and 2: delivered 94.6 and 96.2%, cohort 97.0 and
+97.5%, within 60 / 300 / 600 s 89.9 / 94.4 / 96.0 and 88.0 / 93.2 /
+96.0%; 88 and 64 texts not sent for want of an address (165 and 145
+nodes with no place, 1 and 2 placed by a fix by the end); sleepy nodes
+listen 613 and 583 s an hour of being sleepy and on, radio 1.10 and 1.05
+mA: the people's nodes relaying on USB had doubled the old figure;
+airtime 4613 and 4274 s; 24.4 and 21.7 s, 240 MB.

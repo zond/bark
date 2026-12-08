@@ -219,7 +219,8 @@ pub enum TrafficSpec {
 
 /// Leaf availability: alternating exponential available and dark periods.
 /// A dark leaf is out of radio reach (pocket, basement, metro): nothing
-/// reaches it, its transmissions reach nobody, and it originates nothing.
+/// reaches it and its transmissions reach nobody, while its person writes
+/// as before.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Availability {
@@ -402,6 +403,17 @@ pub struct DarkGroup {
 pub struct Clocks {
     /// The most a clock runs fast or slow, parts per million.
     pub drift_ppm: f64,
+}
+
+/// Nodes with no place (spec "Position"): a share of the sleepy nodes
+/// placed indoors boot as a board whose person set no point on the map,
+/// with no position of their own until a fix gives them one. Drawn once
+/// per node from the run's seed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Places {
+    /// The share with no place; 0 for none.
+    pub none: f64,
 }
 
 /// Walking sleepy nodes. A share of them walk: each stops indoors at a
@@ -747,6 +759,8 @@ pub struct Scenario {
     pub boot: Boot,
     /// How their clocks run.
     pub clocks: Clocks,
+    /// Which of them have no place at boot.
+    pub places: Places,
     /// Which of them walk, and how.
     pub movement: Movement,
     /// Which of them ride in vehicles, and how.
@@ -801,6 +815,7 @@ impl Default for Scenario {
             ids: Ids::default(),
             boot: Boot::default(),
             clocks: Clocks::default(),
+            places: Places::default(),
             movement: Movement::default(),
             vehicles: Vehicles::default(),
             shared_ids: Vec::new(),

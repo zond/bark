@@ -198,6 +198,10 @@ pub struct NodeMetrics {
     pub sniff_rx_us: u64,
     /// Time on air after the settle time, µs.
     pub settled_airtime_us: u64,
+    /// Time after the settle time the node was on and sleepy, µs, and its
+    /// time on air then: what a sleepy node's radio current is over.
+    pub sleepy_us: u64,
+    pub sleepy_airtime_us: u64,
     /// For a sleepy node: when it took an anchor after a spell without
     /// one past its first rotation, and when the spell began, s.
     pub anchored_s: Vec<(f64, f64)>,

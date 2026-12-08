@@ -787,6 +787,11 @@ pub struct Sim {
     pending_boot: Vec<bool>,
     /// Each node's clock.
     pub(crate) clocks: Vec<Clock>,
+    /// Since when each node has been on and sleepy, if it is
+    /// ([`Sim::sleepy_clock`]).
+    sleepy_since: Vec<Option<Instant>>,
+    /// The sleepy nodes that booted with no place (`scenario::Places`).
+    pub(crate) unplaced: Vec<u32>,
     /// When each sleepy node first took an anchor.
     first_anchor: Vec<Option<Instant>>,
     /// Per node, when it last changed anchor, and how often.
@@ -1206,9 +1211,22 @@ impl Sim {
                 })
             })
             .collect();
+        // A sleepy node placed indoors may have no place: built with
+        // none, as a board whose person set no point on the map.
+        let unplaced: Vec<bool> = (0..n)
+            .map(|i| {
+                i >= n_relays as usize
+                    && placed[i].indoor
+                    && Stream::new(sc.seed, Purpose::Places, i as u64).chance(sc.places.none)
+            })
+            .collect();
         let config_for = |i: usize| Config {
             node: NodeFacts {
-                position: positions[i],
+                position: match unplaced[i] {
+                    true => Position::default(),
+                    false => positions[i],
+                },
+                placed: !unplaced[i],
                 node_id: ids[i],
                 stored: stored[i],
                 ..base.node
@@ -1331,6 +1349,8 @@ impl Sim {
                 })
                 .collect(),
             pending_boot: vec![true; n],
+            sleepy_since: vec![None; n],
+            unplaced: (0..n as u32).filter(|&i| unplaced[i as usize]).collect(),
             first_anchor: vec![None; n],
             anchor_switch: vec![(None, 0); n],
             anchorless_since: vec![None; n],
@@ -1818,6 +1838,9 @@ impl Sim {
         self.run_until(self.end);
         for n in 0..self.node_count() as u32 {
             self.wake(n);
+            if let Some(t) = self.sleepy_since[n as usize].take() {
+                self.count_sleepy(n, t);
+            }
             // Searches under way count to the end, and the relays' time
             // and walks.
             self.gps_off(n);
@@ -1946,6 +1969,7 @@ impl Sim {
                 }
                 self.power_walk(node, walking);
                 self.carried_walk(node, walking);
+                self.gps_moved(node);
                 self.push(until, Ev::Leg(w));
             }
             Ev::Group(k, dark) => {
@@ -2158,6 +2182,7 @@ impl Sim {
             self.apply(node, a, false);
         }
         self.actions = buf;
+        self.sleepy_clock(node);
         // What the update's driver side owes the cores, after the event.
         let owed = self
             .update
@@ -2260,6 +2285,30 @@ impl Sim {
             if to > from {
                 m.sniff_us += to.since(from).as_micros();
             }
+        }
+    }
+
+    /// Follow whether `node` is on and sleepy, for the time its radio
+    /// current is counted over.
+    fn sleepy_clock(&mut self, node: u32) {
+        let i = node as usize;
+        let sleepy = self.nodes[i].alive && self.relays[i].sleepy();
+        match (self.sleepy_since[i], sleepy) {
+            (None, true) => self.sleepy_since[i] = Some(self.now),
+            (Some(t), false) => {
+                self.sleepy_since[i] = None;
+                self.count_sleepy(node, t);
+            }
+            _ => {}
+        }
+    }
+
+    /// `node` was on and sleepy from `t` until now: count the part after
+    /// the settle time.
+    fn count_sleepy(&mut self, node: u32, t: Instant) {
+        let from = t.max(self.settle);
+        if self.now > from {
+            self.metrics.nodes[node as usize].sleepy_us += self.now.since(from).as_micros();
         }
     }
 
@@ -2479,6 +2528,9 @@ impl Sim {
         self.update_transmit(node, &f);
         let mark = std::mem::take(&mut self.next_tx[node as usize]);
         let air = time_on_air(f.len, f.preamble_symbols).as_micros();
+        if self.now >= self.settle && self.relays[node as usize].sleepy() {
+            self.metrics.nodes[node as usize].sleepy_airtime_us += air;
+        }
         self.metrics
             .boot_airtime
             .add(self.now, mark == TxMark::Burst, mark == TxMark::Answer, air);
@@ -3188,6 +3240,33 @@ impl Sim {
         })
     }
 
+    /// The texts originated at least a delivery TTL before the end, and
+    /// how soon they were delivered.
+    pub(crate) fn cohort(&self) -> crate::summary::Cohort {
+        let ttl = self.relays[0].config().numbers.delivery_ttl;
+        let cohort = self.origins.iter().filter(|o| o.t + ttl <= self.end);
+        let (mut originated, mut delivered) = (0u64, 0u64);
+        let mut within = [0u64; 3];
+        for o in cohort {
+            originated += 1;
+            let Some(d) = o.delivered_at.filter(|_| o.fate == Fate::Delivered) else {
+                continue;
+            };
+            delivered += 1;
+            let s = d.since(o.t).as_micros();
+            for (w, b) in within.iter_mut().zip(crate::summary::WITHIN_S) {
+                *w += u64::from(s <= b * 1_000_000);
+            }
+        }
+        let share = |n: u64| n as f64 / originated.max(1) as f64;
+        crate::summary::Cohort {
+            originated,
+            delivered,
+            delivery_ratio: share(delivered),
+            within: within.map(share),
+        }
+    }
+
     /// Every originated message, in origination order.
     pub fn message_rows(&self) -> Vec<MessageRow> {
         self.messages()
@@ -3485,6 +3564,11 @@ impl Sim {
             return Some(self.relay_position(node));
         }
         let leaf = &self.relays[node as usize];
+        // A node with no place tells its phone no address
+        // (phone-link.md, "Status"), so no card or text carries one.
+        if !leaf.placed() {
+            return None;
+        }
         if switches && !leaf.sleepy() {
             // On USB: its own position, which its core holds.
             return Some(leaf.address());
@@ -3537,8 +3621,9 @@ impl Sim {
     /// message due while the last still waits is skipped. Latency counts
     /// from here, so a busy network shows as latency.
     fn originate(&mut self, src: u32, dst: u32, len: u8) {
-        let st = &self.nodes[src as usize];
-        if !st.alive || !st.present {
+        // A person out of reach writes as any other: the text waits for
+        // the node to take it, and its search for a way out.
+        if !self.nodes[src as usize].alive {
             return;
         }
         if self.offers[src as usize].is_some() {
@@ -4095,6 +4180,7 @@ impl Sim {
         st.resting = None;
         st.wake_at = None;
         self.wakeups.set(node, None);
+        self.sleepy_clock(node);
         self.gps_account(node);
         let st = &mut self.nodes[node as usize];
         st.ex_gen = st.ex_gen.wrapping_add(1);
@@ -4806,6 +4892,125 @@ mod tests {
         assert!(changed > 10, "{changed} changes in the walkers reached");
     }
 
+    /// A text from `src` to `dst` written at `t`, of which nothing is known
+    /// yet.
+    fn record(src: u32, dst: u32, t: Instant) -> OriginRecord {
+        OriginRecord {
+            src,
+            dst,
+            t,
+            fate: Fate::Unaccounted,
+            reachable: true,
+            delivered_at: None,
+            taken_at: None,
+            dropped_at: None,
+            entered_at: None,
+            holder: None,
+            holder_beats: 0,
+            holder_tries: 0,
+            watch: HolderWatch::default(),
+            frames: 0,
+            airtime_us: 0,
+            hops: 0,
+            at_dst: None,
+            distance_m: 0.0,
+            dst_walking: false,
+            src_relay: None,
+            dst_relay: None,
+            to_twin: false,
+            src_moving: false,
+            dst_anchor: None,
+            dst_sleepy: true,
+            dst_carried: false,
+            src_sleepy: false,
+        }
+    }
+
+    /// The cohort is the texts written a delivery TTL before the end, and
+    /// each counts within every bound its latency meets.
+    #[test]
+    fn the_cohort_is_the_texts_a_ttl_before_the_end() {
+        let sc = Scenario::new("cohort", 1, 1000.0).point("A", RoleSpec::Relay, 0.0, 0.0);
+        let mut sim = Sim::new(&sc).unwrap();
+        let at = |s: f64| Instant::ZERO + secs(s);
+        // Written at 0, 100, 300 and 500 s; the last is past the cohort.
+        for (t, latency) in [(0.0, Some(30.0)), (100.0, Some(200.0)), (300.0, None)] {
+            let mut o = record(0, 0, at(t));
+            if let Some(l) = latency {
+                o.fate = Fate::Delivered;
+                o.delivered_at = Some(at(t + l));
+            }
+            sim.origins.push(o);
+        }
+        sim.origins.push(record(0, 0, at(500.0)));
+        let c = sim.cohort();
+        assert_eq!((c.originated, c.delivered), (3, 2));
+        assert_eq!(c.within, [1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0]);
+    }
+
+    /// A person whose node is out of reach writes as any other: the text
+    /// is counted and held.
+    #[test]
+    fn a_person_out_of_reach_writes() {
+        let mut sc = block(4, 400.0);
+        sc.dark_groups.push(crate::scenario::DarkGroup {
+            near: "relay:0".into(),
+            count: 1,
+            at_s: 100.0,
+            for_s: 200.0,
+        });
+        let mut sim = Sim::new(&sc).unwrap();
+        let me = sim.metrics.research.groups[0].members[0];
+        sim.run_until(Instant::ZERO + secs(150.0));
+        assert!(!sim.nodes[me as usize].present);
+        let other = sim.people[0];
+        sim.originate(me, other, 20);
+        assert_eq!(sim.origins.len(), 1);
+        assert_eq!(sim.origins[0].src, me);
+        assert!(sim.held_tags().contains(&0), "held by its node");
+    }
+
+    /// The sleepy radio is counted over the time a node is on and sleepy:
+    /// a sleepy node's whole settled time, a relay's none.
+    #[test]
+    fn sleepy_time_is_counted_while_sleepy_and_on() {
+        let mut sc = block(4, 900.0);
+        sc.settle_s = 300.0;
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let settled = secs(600.0).as_micros();
+        for i in 0..sim.node_count() {
+            let m = &sim.metrics.nodes[i];
+            match (i as u32) < sim.n_relays {
+                true => assert_eq!(m.sleepy_us, 0, "relay {i}"),
+                false => assert_eq!(m.sleepy_us, settled, "sleepy node {i}"),
+            }
+        }
+    }
+
+    /// A share of the sleepy nodes indoors boots with no place; a walker
+    /// takes its place from its first fix under the sky, and a node that
+    /// stays indoors keeps none.
+    #[test]
+    fn nodes_with_no_place_take_one_from_a_fix() {
+        let mut sc = block(4, 3600.0);
+        sc.places.none = 0.5;
+        sc.movement.fraction = 0.5;
+        sc.movement.stop_s = 300.0;
+        let mut sim = Sim::new(&sc).unwrap();
+        let leaves = sim.node_count() as u32 - sim.n_relays;
+        let unplaced = sim.unplaced.clone();
+        let share = unplaced.len() as f64 / leaves as f64;
+        assert!((share - 0.5).abs() < 0.1, "{share}");
+        assert!(unplaced.iter().all(|&i| !sim.relay(i).placed()));
+        sim.run();
+        let walks = |i: u32| sim.walks.as_ref().unwrap().walks(i);
+        let placed = |i: u32| sim.relay(i).placed();
+        assert!(unplaced.iter().any(|&i| walks(i) && placed(i)));
+        assert!(unplaced.iter().all(|&i| walks(i) || !placed(i)));
+        assert!(sim.summary().table().contains("with no place at boot"));
+    }
+
     /// Drops are attributed to the node and reason the core reports, and a
     /// delivery of another copy overrides them.
     #[test]
@@ -4820,35 +5025,7 @@ mod tests {
         let id = |n: u32| MsgId::of(Position::default(), NodeId::NONE, &n.to_le_bytes());
         for n in [7, 8] {
             let tag = sim.origins.len() as u32;
-            sim.origins.push(OriginRecord {
-                src: 0,
-                dst: 2,
-                t: Instant::ZERO,
-                fate: Fate::Unaccounted,
-                reachable: true,
-                delivered_at: None,
-                taken_at: None,
-                dropped_at: None,
-                entered_at: None,
-                holder: None,
-                holder_beats: 0,
-                holder_tries: 0,
-                watch: HolderWatch::default(),
-                frames: 0,
-                airtime_us: 0,
-                hops: 0,
-                at_dst: None,
-                distance_m: 0.0,
-                dst_walking: false,
-                src_relay: None,
-                dst_relay: None,
-                to_twin: false,
-                src_moving: false,
-                dst_anchor: None,
-                dst_sleepy: true,
-                dst_carried: false,
-                src_sleepy: false,
-            });
+            sim.origins.push(record(0, 2, Instant::ZERO));
             sim.msg_tags.insert(id(n), tag);
         }
         sim.message_dropped(1, id(7), DropReason::NoRoute);

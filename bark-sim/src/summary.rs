@@ -62,7 +62,9 @@ pub struct AppSummary {
     pub lost_in_network: DropCounts,
     /// Every message lost, by where and why: `"<node>: <reason>"`.
     pub lost_at: BTreeMap<String, u64>,
-    /// Messages not sent because their destination had no address yet.
+    /// Texts not sent because their sender had no address for anyone it
+    /// would write to: no node has given it one yet, or one with no place
+    /// gives none.
     pub unaddressed: u64,
     /// Messages a core still held at the end, neither delivered nor
     /// reported lost.
@@ -73,14 +75,33 @@ pub struct AppSummary {
     /// Messages to a destination that could not be reached from the
     /// origin at the start of the run (`Sim::reachable`).
     pub unreachable: u64,
-    /// Origination-to-delivery latency.
+    /// Origination-to-delivery latency, of the texts delivered.
     pub latency: Option<Latency>,
+    /// The texts originated at least a delivery TTL before the end.
+    pub cohort: Cohort,
     /// The same messages split by origination time: before the
     /// scenario's settle time, from then until the first scripted
     /// removal, and after it. A message originated as the run ends has
     /// had no time to arrive and is in no phase. Empty phases are left out.
     pub phases: Vec<PhaseSummary>,
 }
+
+/// The texts originated at least a delivery TTL before the end: each has
+/// had the time the network would keep it for, so one not delivered is
+/// lost rather than late.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Cohort {
+    pub originated: u64,
+    pub delivered: u64,
+    /// `delivered / originated`, 0 if nothing was originated.
+    pub delivery_ratio: f64,
+    /// The share of `originated` delivered within 60 s, 300 s and 600 s
+    /// of being written.
+    pub within: [f64; 3],
+}
+
+/// The bounds of [`Cohort::within`], seconds.
+pub const WITHIN_S: [u64; 3] = [60, 300, 600];
 
 /// The pushback applications felt (`docs/core-interface.md`
 /// "Application"): each holds one message until its core takes it.
@@ -198,18 +219,23 @@ pub struct ReturnsSummary {
 /// What sleeping does, after the settle time (`metrics::SleepMetrics`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SleepSummary {
-    /// Listening time per sleepy node and hour, seconds: the time its
-    /// radio did not receive duty-cycled; mean, median and 90th percentile.
+    /// Listening time per sleepy node and hour it was on and sleepy,
+    /// seconds: the time its radio did not receive duty-cycled; the mean
+    /// over all that time, and the median and 90th percentile over the
+    /// nodes that were sleepy.
     pub listen_s_per_h: [f64; 3],
     /// The time it received duty-cycled (`Action::Sniff`) less frames it
     /// caught, which count as listening; as `listen_s_per_h`.
     pub sniff_s_per_h: [f64; 3],
-    /// The radio's mean current per sleepy node, mA, at the currents of
-    /// `bark_proto::sniff`; mean, median and 90th percentile.
+    /// The radio's mean current while on and sleepy, mA, at the currents
+    /// of `bark_proto::sniff`; as `listen_s_per_h`.
     pub current_ma: [f64; 3],
     /// The mean of each part of `current_ma`: listening, receiving
     /// duty-cycled, transmitting.
     pub current_parts_ma: [f64; 3],
+    /// Sleepy nodes that booted with no place (`scenario::Places`), and
+    /// of those, ones that had a place at the end.
+    pub unplaced: (u64, u64),
     /// The GPS's mean current per sleepy node, mA, searching and in
     /// standby (`bark_proto::gps`); mean, median and 90th percentile.
     pub gps_ma: [f64; 3],
@@ -507,6 +533,7 @@ impl Sim {
                 unaccounted,
                 unreachable,
                 latency,
+                cohort: self.cohort(),
                 phases: self.phases(),
             },
             rx: m.rx_total(),
@@ -682,28 +709,43 @@ impl Sim {
             return None;
         }
         let nodes = &self.metrics.nodes[n..];
-        let hour = |us: u64| us as f64 / window as f64 * 3600.0;
+        // The radio's time and current are over the time each node was on
+        // and sleepy, of every node that was: a person's node relaying on
+        // USB, or off, is not sleeping. Duty-cycled receive happens only
+        // while sleepy.
+        let sleeping: Vec<&NodeMetrics> = self
+            .metrics
+            .nodes
+            .iter()
+            .filter(|m| m.sleepy_us > 0)
+            .collect();
+        let hour = |m: &NodeMetrics, us: u64| us as f64 / m.sleepy_us as f64 * 3600.0;
         // Listening: not receiving duty-cycled, or taking a frame it
         // caught then.
-        let listen_us = |m: &NodeMetrics| (window + m.sniff_rx_us).saturating_sub(m.sniff_us);
+        let listen_us = |m: &NodeMetrics| (m.sleepy_us + m.sniff_rx_us).saturating_sub(m.sniff_us);
         let sniff_us = |m: &NodeMetrics| m.sniff_us.saturating_sub(m.sniff_rx_us);
         let parts = |m: &NodeMetrics| {
-            let ua = |us: u64, ua: f64| us as f64 * ua / window as f64 / 1e3;
+            let ua = |us: u64, ua: f64| us as f64 * ua / m.sleepy_us as f64 / 1e3;
             [
                 ua(listen_us(m), RX_CURRENT_UA as f64),
                 ua(sniff_us(m), SNIFF_CURRENT_NA as f64 / 1e3),
-                ua(m.settled_airtime_us, TX_CURRENT_UA as f64),
+                ua(m.sleepy_airtime_us, TX_CURRENT_UA as f64),
             ]
         };
-        // Mean, median and 90th percentile, kept in thousandths.
-        let stats = |f: &dyn Fn(&NodeMetrics) -> f64| {
-            let mut v: Vec<u64> = nodes.iter().map(|m| (f(m) * 1e3) as u64).collect();
-            v.sort_unstable();
-            let mean = v.iter().sum::<u64>() as f64 / v.len() as f64 / 1e3;
-            let at = |p: f64| percentile(&v, p).unwrap_or(0) as f64 / 1e3;
-            [mean, at(50.0), at(90.0)]
+        // The mean over the time sleepy, and the median and 90th
+        // percentile over the nodes, kept in thousandths.
+        let sleepy_us: u64 = sleeping.iter().map(|m| m.sleepy_us).sum();
+        let mean = |f: &dyn Fn(&NodeMetrics) -> f64| {
+            let w = |m: &&NodeMetrics| f(m) * m.sleepy_us as f64;
+            sleeping.iter().map(w).sum::<f64>() / sleepy_us.max(1) as f64
         };
-        let part = |i: usize| nodes.iter().map(|m| parts(m)[i]).sum::<f64>() / nodes.len() as f64;
+        let stats = |f: &dyn Fn(&NodeMetrics) -> f64| {
+            let mut v: Vec<u64> = sleeping.iter().map(|m| (f(m) * 1e3) as u64).collect();
+            v.sort_unstable();
+            let at = |p: f64| percentile(&v, p).unwrap_or(0) as f64 / 1e3;
+            [mean(f), at(50.0), at(90.0)]
+        };
+        let part = |i: usize| mean(&|m| parts(m)[i]);
         let gps = |i: usize| {
             let on = self.gps_on_us(i as u32) as f64 / window as f64;
             (on * GPS_CURRENT_UA as f64 + (1.0 - on) * GPS_STANDBY_UA as f64) / 1e3
@@ -721,10 +763,17 @@ impl Sim {
         let found: u64 = nodes.iter().map(|m| m.gps.fixes).sum();
         let ended: u64 = nodes.iter().map(|m| m.gps.ended).sum();
         Some(SleepSummary {
-            listen_s_per_h: stats(&|m| hour(listen_us(m))),
-            sniff_s_per_h: stats(&|m| hour(sniff_us(m))),
+            listen_s_per_h: stats(&|m| hour(m, listen_us(m))),
+            sniff_s_per_h: stats(&|m| hour(m, sniff_us(m))),
             current_ma: stats(&|m| parts(m).iter().sum()),
             current_parts_ma: [part(0), part(1), part(2)],
+            unplaced: (
+                self.unplaced.len() as u64,
+                self.unplaced
+                    .iter()
+                    .filter(|&&i| self.relay(i).placed())
+                    .count() as u64,
+            ),
             gps_ma,
             gps_searches_per_h: searches as f64 * 3.6e9 / window as f64 / nodes.len() as f64,
             gps_found: found as f64 / searches.max(1) as f64,
@@ -842,10 +891,13 @@ impl Summary {
                 )
             })
             .unwrap_or_else(|| "no latency samples".into());
+        let c = &a.cohort;
         let _ = writeln!(
             s,
             "messages: {} originated, {} delivered ({:.1}%), {} dropped, {} given back, \
-             {} died with their node, {} in flight, {} unaccounted; {lat}",
+             {} died with their node, {} in flight, {} unaccounted, {} skipped; {lat}; \
+             of the {} a delivery TTL before the end, {:.1}% delivered, within 60 / 300 / \
+             600 s {:.1} / {:.1} / {:.1}%",
             a.originated,
             a.delivered,
             100.0 * a.delivery_ratio,
@@ -853,7 +905,13 @@ impl Summary {
             a.lost_given_back.total(),
             a.lost_died,
             a.in_flight,
-            a.unaccounted
+            a.unaccounted,
+            a.offers.skipped,
+            c.originated,
+            100.0 * c.delivery_ratio,
+            100.0 * c.within[0],
+            100.0 * c.within[1],
+            100.0 * c.within[2]
         );
         if a.id_pairs > 0 {
             let _ = writeln!(s, "pairs of messages with one ID: {}", a.id_pairs);
@@ -875,11 +933,7 @@ impl Summary {
             );
         }
         if a.unaddressed > 0 {
-            let _ = writeln!(
-                s,
-                "not sent: {} to a leaf that had not attached yet",
-                a.unaddressed
-            );
+            let _ = writeln!(s, "not sent: {} for want of an address", a.unaddressed);
         }
         for (what, counts) in [
             ("at the origin", a.lost_dropped.minus(&a.lost_in_network)),
@@ -986,7 +1040,7 @@ impl Summary {
             let share = |x: u64| x as f64 / m.anchored.max(1) as f64;
             let _ = writeln!(
                 s,
-                "sleepy nodes listen {:.1} s an hour (median {:.1}, p90 {:.1}); DATA to them received {}, sent where they could not hear it {}, lost otherwise {}; delivery TTL ran out at the anchor {} (node in reach) {} (dark), elsewhere {}; anchor on another channel {:.4}, anchor not hearing {:.4}",
+                "sleepy nodes listen {:.1} s an hour of being sleepy and on (median {:.1}, p90 {:.1}); DATA to them received {}, sent where they could not hear it {}, lost otherwise {}; delivery TTL ran out at the anchor {} (node in reach) {} (dark), elsewhere {}; anchor on another channel {:.4}, anchor not hearing {:.4}",
                 z.listen_s_per_h[0],
                 z.listen_s_per_h[1],
                 z.listen_s_per_h[2],
@@ -1022,6 +1076,13 @@ impl Summary {
                 z.gps_ma[2],
                 z.gps_ma[0] + z.current_ma[0]
             );
+            if z.unplaced.0 > 0 {
+                let _ = writeln!(
+                    s,
+                    "sleepy nodes with no place at boot: {}, of which placed by the end {}",
+                    z.unplaced.0, z.unplaced.1
+                );
+            }
             let f = |x: Option<f64>| x.map_or_else(|| "-".into(), |x| format!("{x:.0}"));
             let (never, p50, p90, last) = z.first_anchor;
             let _ = writeln!(
