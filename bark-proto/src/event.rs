@@ -578,6 +578,8 @@ pub enum AnchorlessWhy {
     /// The anchor turned carried or sleepy, and no other relay is live,
     /// with the research switch `sleepy_listens`, which checks nothing.
     AnchorLeft,
+    /// It turned sleepy, and no relay that holds mail is live.
+    TurnedSleepy,
 }
 
 /// A protocol event worth recording, emitted where it happens.

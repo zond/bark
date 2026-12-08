@@ -420,11 +420,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// channel by it, heard in the watch or out of it, and counts its
     /// misses afresh. A listen that goes on keeps no watch (spec "Relay
     /// choice").
-    pub(super) fn anchor_timed(&mut self, now: Instant) {
+    pub(super) fn anchor_timed(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let Some(a) = self.anchor() else { return };
-        if self.listens_for_anchor() && self.anchor_holds_mail() {
+        if self.anchor_holds_mail() {
             // Heard while it listens: it is there (spec "Relay choice").
-            self.anchored(now);
+            self.listen_over(Listened::Heard, None, now, emit);
         }
         let interval = heartbeat_interval(a.id, &self.config);
         let watch = self
@@ -517,7 +517,16 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         };
         match to {
             Some(to) => {
-                self.take_anchor(&to, now, emit);
+                // A move ends a check or a listen under way.
+                match self.follow() {
+                    Some(Follow::Check { .. }) => {
+                        self.check_over(Checked::Took, Some(to), now, emit)
+                    }
+                    Some(Follow::Listen { .. }) => {
+                        self.listen_over(Listened::Took, Some(to), now, emit)
+                    }
+                    _ => self.take_anchor(&to, now, emit),
+                }
                 true
             }
             None => {
@@ -597,10 +606,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         match to {
             Some(to) => self.take_anchor(&to, now, emit),
             None if self.config.switches.sleepy_listens => {
-                self.leave_anchor(now);
-                emit(Action::Trace(Trace::Anchorless {
-                    why: AnchorlessWhy::AnchorLeft,
-                }));
+                self.leave_anchor(AnchorlessWhy::AnchorLeft, now, emit)
             }
             None => self.begin_check(CheckWhy::AnchorLeft, now, emit),
         }
@@ -762,13 +768,19 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// Give up the anchor with no other to take: the node is anchorless
-    /// (spec "Sleepy nodes alone") and beats at once.
-    pub(super) fn leave_anchor(&mut self, now: Instant) {
+    /// Give up the anchor, if any, with no other to take, for `why`: the
+    /// node is anchorless (spec "Sleepy nodes alone") and beats at once.
+    pub(super) fn leave_anchor(
+        &mut self,
+        why: AnchorlessWhy,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) {
         self.set_anchor(None, now);
         self.pin_anchor();
         self.gps_due();
         self.radio.beacon.beat(now, 0);
+        emit(Action::Trace(Trace::Anchorless { why }));
     }
 
     /// Check the anchor (spec "Relay choice"): by a burst, served by one
@@ -848,6 +860,21 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             _ if silent => Checked::Listens,
             _ => Checked::Kept,
         };
+        self.check_over(outcome, best, now, emit);
+    }
+
+    /// The check ends with `outcome`, `best` the strongest other relay that
+    /// holds mail heard in it: the one way out of a check, traced.
+    fn check_over(
+        &mut self,
+        outcome: Checked,
+        best: Option<Neighbour>,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) {
+        let Some(anchor) = self.anchor().filter(|_| self.checking()) else {
+            return;
+        };
         emit(Action::Trace(Trace::AnchorChecked {
             anchor: anchor.id,
             outcome,
@@ -856,7 +883,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             (Checked::Heard, _) => self.anchored(now),
             (Checked::Took, Some(b)) => self.take_anchor(&b, now, emit),
             (Checked::Listens, _) => {
-                let why = if holds {
+                let why = if self.anchor_holds_mail() {
                     ListenWhy::Silent
                 } else {
                     ListenWhy::AnchorLeft
@@ -913,15 +940,27 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             None if holds => Listened::Unheard,
             None => Listened::Left,
         };
+        self.listen_over(outcome, best, now, emit);
+    }
+
+    /// The listen ends with `outcome`, `best` the strongest relay that
+    /// holds mail heard in it: the one way out of a listen, traced.
+    fn listen_over(
+        &mut self,
+        outcome: Listened,
+        best: Option<Neighbour>,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) {
+        if !self.listens_for_anchor() {
+            return;
+        }
         emit(Action::Trace(Trace::AnchorListened { outcome }));
         match (outcome, best) {
             (Listened::Heard, _) => self.anchored(now),
             (Listened::Took, Some(b)) => self.take_anchor(&b, now, emit),
             (Listened::Anchorless | Listened::Left, _) => {
-                self.leave_anchor(now);
-                emit(Action::Trace(Trace::Anchorless {
-                    why: AnchorlessWhy::Listen,
-                }));
+                self.leave_anchor(AnchorlessWhy::Listen, now, emit)
             }
             _ => self.follow_afresh(true, now),
         }

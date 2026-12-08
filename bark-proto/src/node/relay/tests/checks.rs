@@ -854,10 +854,9 @@ fn an_anchor_turned_carried_in_a_waiting_check_waits_for_its_end() {
 }
 
 /// A heartbeat of the anchor that times its slots ends a listen at once
-/// (spec "Relay choice"); the end is traced as any end of a listen, or the
-/// simulator's "ended heard" count misses the commonest end.
+/// (spec "Relay choice"); the end is traced as any end of a listen.
 #[test]
-fn review_a_listen_ended_by_the_anchor_s_heartbeat_is_traced() {
+fn a_listen_ended_by_the_anchor_s_heartbeat_is_traced() {
     let (mut r, since) = listening(105);
     let mut now = since + secs(30);
     let t = now;
@@ -982,4 +981,70 @@ fn an_anchor_turned_carried_in_the_first_choice_is_left_at_its_end() {
     assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
     run(&mut r, &mut now, ends + secs(1), Vec::new());
     assert_eq!(r.anchor().map(|a| a.id), Some(name(81)));
+}
+
+/// A relay that turns sleepy with no relay in its table is in anchorless
+/// mode, and says why.
+#[test]
+fn a_node_turned_sleepy_alone_is_traced_anchorless() {
+    let mut r = Relay::new(Config::default(), 115);
+    let mut now = Instant::ZERO;
+    let mut pending = Vec::new();
+    r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+    let power = Event::Platform(Platform::Power { external: true });
+    r.handle(power, now, &mut |a| pending.push(a));
+    run(&mut r, &mut now, Instant::ZERO + secs(300), pending);
+    assert!(!r.sleepy() && !r.booting());
+    let mut seen = Vec::new();
+    r.handle(Event::Platform(Platform::ForceRole), now, &mut |a| {
+        seen.push(a)
+    });
+    assert!(r.in_anchorless_mode());
+    let why: Vec<_> = seen
+        .iter()
+        .filter_map(|&a| match a {
+            Action::Trace(Trace::Anchorless { why }) => Some(why),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(why, [crate::event::AnchorlessWhy::TurnedSleepy]);
+}
+
+/// A move to a much stronger relay in a listen ends the listen, and is
+/// traced as its end (spec "Relay choice", switching).
+#[test]
+fn a_switch_in_a_listen_is_traced_as_its_end() {
+    let (mut r, since) = listening(117);
+    let mut now = since + secs(30);
+    let t = now;
+    run(&mut r, &mut now, t, Vec::new());
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let hb = Heartbeat {
+            sleepy: false,
+            anchorless: false,
+            carried: false,
+            home: r.home,
+            format: crate::wire::FORMAT,
+            map_point: false,
+            leaving: false,
+            ping: false,
+            timing: None,
+            id: name(81),
+            short: r.config.node.position.short(),
+            section: None,
+        };
+        let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+        let event = Event::Received {
+            channel: r.home,
+            rssi_dbm: -60,
+            snr_db: 10,
+            bytes: &f.bytes[..f.len as usize],
+        };
+        r.handle(event, now, &mut |a| seen.push((now, a)));
+        now += secs(10);
+    }
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(81)));
+    assert!(r.listen_since().is_none());
+    assert_eq!(listens(&seen).1, [Listened::Took], "{seen:?}");
 }

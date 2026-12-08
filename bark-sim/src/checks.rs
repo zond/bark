@@ -25,8 +25,9 @@ pub(crate) struct Checks {
     listens: [u64; 3],
     /// Listens by how they ended: heard, took, anchorless, unheard, left.
     listened: [u64; 5],
-    /// Turns to anchorless mode: by a listen, by the anchor's leaving.
-    anchorless: [u64; 2],
+    /// Turns to anchorless mode: by a listen, by the anchor's leaving, by
+    /// turning sleepy.
+    anchorless: [u64; 3],
     /// From a check's start to its burst's next heartbeat, µs.
     burst_after: Vec<u64>,
     /// Heartbeats of bursts that sleepy nodes sent.
@@ -50,7 +51,7 @@ pub struct CheckSummary {
     pub unheard: [u64; 2],
     pub listens: [u64; 3],
     pub listened: [u64; 5],
-    pub anchorless: [u64; 2],
+    pub anchorless: [u64; 3],
     /// A check's burst after its start: p50, p90, max, ms, and how many
     /// over a second, as a bucket that waits makes them.
     pub burst_after_ms: (Option<f64>, Option<f64>, Option<f64>, u64),
@@ -102,6 +103,7 @@ fn anchorless(w: AnchorlessWhy) -> usize {
     match w {
         AnchorlessWhy::Listen => 0,
         AnchorlessWhy::AnchorLeft => 1,
+        AnchorlessWhy::TurnedSleepy => 2,
     }
 }
 
@@ -261,12 +263,13 @@ impl CheckSummary {
         let (nb, b50, b90) = self.to_anchored_s;
         let _ = writeln!(
             s,
-            "listens for the anchor: {} (silent 600 s, anchor left, no place: {}); ended heard, took, anchorless, unheard, left: {}; anchorless by a listen {}, by the anchor leaving {}; out of reach to anchorless {na}, p50 {} s, p90 {} s; back in reach to anchored {nb}, p50 {} s, p90 {} s",
+            "listens for the anchor: {} (silent 600 s, anchor left, no place: {}); ended heard, took, anchorless, unheard, left: {}; anchorless by a listen {}, by the anchor leaving {}, by turning sleepy {}; out of reach to anchorless {na}, p50 {} s, p90 {} s; back in reach to anchored {nb}, p50 {} s, p90 {} s",
             self.listens.iter().sum::<u64>(),
             self.listens.map(|x| x.to_string()).join(" "),
             self.listened.map(|x| x.to_string()).join(" "),
             self.anchorless[0],
             self.anchorless[1],
+            self.anchorless[2],
             f(a50),
             f(a90),
             f(b50),

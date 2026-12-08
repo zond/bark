@@ -188,7 +188,7 @@ fn no_anchor_ends_the_wait() {
     let id = silenced(&mut r, &mut now);
     let old_end = entry(&r, id).not_before;
     now += s(5);
-    r.leave_anchor(now);
+    r.leave_anchor(crate::event::AnchorlessWhy::Listen, now, &mut |_| {});
     assert!(r.anchor().is_none());
     assert!(!entry(&r, id).for_anchor && entry(&r, id).not_before <= now);
     let mut pending = Vec::new();
