@@ -814,6 +814,9 @@ pub enum Trace {
     AnchorCheck {
         /// Why.
         why: CheckWhy,
+        /// A burst owed, going or running already serves it; else it
+        /// begins its own.
+        served: bool,
     },
     /// The check of the anchor `anchor` is decided (spec "Relay choice").
     AnchorChecked {

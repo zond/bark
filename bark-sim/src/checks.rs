@@ -1,7 +1,7 @@
 //! A sleepy node's checks of its anchor and its listens for it (spec
 //! "Relay choice"), counted after the settle time: why each began and how
-//! it ended, how late a check's burst began, whether a check missed an
-//! anchor in reach, and how long a node out of reach took to turn
+//! it ended, how late a check's own burst began, whether a check missed
+//! an anchor in reach, and how long a node out of reach took to turn
 //! anchorless and, back in reach, to anchor again.
 
 use crate::sim::{key, Sim};
@@ -21,6 +21,8 @@ pub(crate) struct Checks {
     /// Of the checks that did not hear the anchor: with it in reach on a
     /// fixed link, and not.
     unheard: [u64; 2],
+    /// Checks that heard the anchor carried or sleepy, and did not keep it.
+    left: u64,
     /// Listens by why they began: silent 600 s, the anchor left, no place.
     listens: [u64; 3],
     /// Listens by how they ended: heard, took, anchorless, unheard, left.
@@ -28,15 +30,18 @@ pub(crate) struct Checks {
     /// Turns to anchorless mode: by a listen, by the anchor's leaving, by
     /// turning sleepy.
     anchorless: [u64; 3],
-    /// From a check's start to its burst's next heartbeat, µs.
+    /// From the start of a check that begins its own burst to that burst's
+    /// first heartbeat, µs.
     burst_after: Vec<u64>,
+    /// Checks served by a burst owed, going or running already.
+    served: u64,
     /// Heartbeats of bursts that sleepy nodes sent.
     sleepy_burst_heartbeats: u64,
     /// From going out of reach to anchorless mode, and from back in reach
     /// without an anchor to anchored, µs.
     to_anchorless: Vec<u64>,
     to_anchored: Vec<u64>,
-    /// Per node, the check whose burst has not sent yet, when it went out
+    /// Per node, the check whose own burst has not sent yet, when it went out
     /// of reach, and when it came back without an anchor.
     check_began: Vec<Option<Instant>>,
     dark_since: Vec<Option<Instant>>,
@@ -49,12 +54,15 @@ pub struct CheckSummary {
     pub checks: [u64; 4],
     pub checked: [u64; 4],
     pub unheard: [u64; 2],
+    pub left: u64,
     pub listens: [u64; 3],
     pub listened: [u64; 5],
     pub anchorless: [u64; 3],
-    /// A check's burst after its start: p50, p90, max, ms, and how many
-    /// over a second, as a bucket that waits makes them.
+    /// A check's own burst after its start: p50, p90, max, ms, and how
+    /// many over a second, as a bucket that waits makes them.
     pub burst_after_ms: (Option<f64>, Option<f64>, Option<f64>, u64),
+    /// Checks served by a burst owed, going or running already.
+    pub served: u64,
     /// Bursts per sleepy node and hour after the settle time.
     pub bursts_per_node_hour: f64,
     /// Out of reach to anchorless, back in reach to anchored: how many,
@@ -132,10 +140,11 @@ impl Sim {
         let counted = self.now >= self.settle;
         let now = self.now;
         match *t {
-            Trace::AnchorCheck { why: w } => {
-                self.checks.check_began[n] = Some(now);
+            Trace::AnchorCheck { why: w, served } => {
+                self.checks.check_began[n] = (!served).then_some(now);
                 if counted {
                     self.checks.checks[why(w)] += 1;
+                    self.checks.served += u64::from(served);
                 }
             }
             Trace::Burst if self.relays[n].sleepy() => {
@@ -148,9 +157,20 @@ impl Sim {
                     self.checks.sleepy_burst_heartbeats += 1;
                 }
             }
-            Trace::AnchorChecked { anchor, outcome } if counted => {
+            Trace::AnchorChecked { anchor, outcome } => {
+                // A check that ends before its own burst went measures none.
+                self.checks.check_began[n] = None;
+                if !counted {
+                    return;
+                }
                 self.checks.checked[checked(outcome)] += 1;
-                if outcome != Checked::Heard {
+                let left = self.relays[n]
+                    .neighbour_table()
+                    .get(anchor)
+                    .is_some_and(|e| !e.holds_mail());
+                if left {
+                    self.checks.left += 1;
+                } else if outcome != Checked::Heard {
                     let a = self
                         .relay_index
                         .get(&key(anchor))
@@ -225,6 +245,7 @@ impl Sim {
             checks: c.checks,
             checked: c.checked,
             unheard: c.unheard,
+            left: c.left,
             listens: c.listens,
             listened: c.listened,
             anchorless: c.anchorless,
@@ -234,6 +255,7 @@ impl Sim {
                 after.last().map(|&x| x as f64 / 1e3),
                 over,
             ),
+            served: c.served,
             bursts_per_node_hour: per,
             to_anchorless_s: spread(&c.to_anchorless, 1e6),
             to_anchored_s: spread(&c.to_anchored, 1e6),
@@ -251,12 +273,14 @@ impl CheckSummary {
         let (p50, p90, max, over) = self.burst_after_ms;
         let _ = writeln!(
             s,
-            "checks of the anchor: {} (second miss, reboot, turned sleepy, anchor left: {}); decided heard {h}, took another {t}, listens {l}, kept {k}; not heard with the anchor in reach {in_reach} ({share:.1} % of those in reach), out of reach {out}; burst after the start p50 {} ms, p90 {} ms, max {} ms, over 1 s {over}; sleepy nodes' bursts {:.3} a node-hour",
+            "checks of the anchor: {} (second miss, reboot, turned sleepy, anchor left: {}); decided heard {h}, took another {t}, listens {l}, kept {k}; not heard with the anchor in reach {in_reach} ({share:.1} % of those in reach), out of reach {out}, heard carried or sleepy {}; own burst after the start p50 {} ms, p90 {} ms, max {} ms, over 1 s {over}; served by a burst under way {}; sleepy nodes' bursts {:.3} a node-hour",
             self.checks.iter().sum::<u64>(),
             self.checks.map(|x| x.to_string()).join(" "),
+            self.left,
             f(p50),
             f(p90),
             f(max),
+            self.served,
             self.bursts_per_node_hour
         );
         let (na, a50, a90) = self.to_anchorless_s;

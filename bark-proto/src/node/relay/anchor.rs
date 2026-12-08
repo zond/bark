@@ -811,7 +811,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if let Some(f) = self.follow_mut() {
             *f = Follow::Check { began: now, others };
         }
-        emit(Action::Trace(Trace::AnchorCheck { why }));
+        let served = self.bursting();
+        emit(Action::Trace(Trace::AnchorCheck { why, served }));
         let within = match self.config.switches.check_start {
             CheckStart::AtOnce => Duration::ZERO,
             CheckStart::Burst => BURST_CLEAR,

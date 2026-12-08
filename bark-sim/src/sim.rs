@@ -823,8 +823,6 @@ pub struct Sim {
     /// Heartbeats on air of nodes that are not sleepy, after the settle
     /// time: key to the receivers that lost them, and why.
     pub(crate) beat_losses: HashMap<u64, Vec<(u32, crate::metrics::Outcome)>>,
-    /// Sleepy nodes whose anchor the scenario removed or restarted, and
-    /// when; and, once an anchor hears them again, when that was.
     /// The sleepy nodes' checks of their anchors (`checks.rs`).
     pub(crate) checks: crate::checks::Checks,
     /// Per dark group, whether its members stay in reach of each other.
@@ -832,6 +830,8 @@ pub struct Sim {
     /// Per reboot group, its members and whether their reboots are their
     /// own.
     reboot_groups: Vec<(Vec<u32>, bool)>,
+    /// Sleepy nodes whose anchor the scenario removed or restarted, and
+    /// when; and, once an anchor hears them again, when that was.
     pub(crate) orphans: HashMap<u32, (Instant, Option<Instant>)>,
     pub(crate) origins: Vec<OriginRecord>,
     /// Per node, the message its application waits to send.

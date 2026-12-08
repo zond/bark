@@ -34,7 +34,7 @@ fn run(
 fn checks(seen: &[(Instant, Action)]) -> Vec<(Instant, CheckWhy)> {
     seen.iter()
         .filter_map(|&(t, a)| match a {
-            Action::Trace(Trace::AnchorCheck { why }) => Some((t, why)),
+            Action::Trace(Trace::AnchorCheck { why, .. }) => Some((t, why)),
             _ => None,
         })
         .collect()

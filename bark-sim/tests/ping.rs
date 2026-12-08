@@ -317,7 +317,7 @@ fn nodes_that_reboot_into_an_update_together_burst_not() {
                 &sim.label(i),
                 from,
                 from + 60.0,
-                ": AnchorCheck { why: Reboot }",
+                ": AnchorCheck { why: Reboot,",
             )
         })
         .sum();
