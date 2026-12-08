@@ -727,3 +727,21 @@ node with no place is then without an anchor until it hears a relay.
 3, the specification says what the code does. 4, 5 and 11 as proposed.
 The rest are wording. All are in the specification.
 
+
+### Measured on the boards (2026-12-08)
+
+Four relays on a desk for 25 minutes, 814 slot heartbeats, from the
+core's `SlotHeartbeat` trace and the driver's `tx:` line:
+
+- A slot heartbeat on a clear channel is on air 6.1 to 7.5 ms after its
+  slot, the median 7.1 ms. The simulator has 3.9 ms. The unit of 12 ms
+  keeps 4.5 ms over it; a unit of 8 ms would keep under 1 ms.
+- 103 of the 814 were late, 12 ms or more, up to 436 ms; each carried its
+  timing, and none without a timing was late.
+- The first symbol is on air 2.17 ms after the core asks (1.74 to 2.55),
+  where `TX_START` says 0.71 ms: each timing is about 1.5 ms off. The chip
+  is told to send 1.92 ms after the core asks, where the frame's
+  preparation takes 0.55 ms: the rest is thought to be the trace lines
+  written to the log before the transmission. The driver is changed to
+  write them after it (branch `bt-d`); then measured again, and the
+  constant set from that.
