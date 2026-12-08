@@ -169,6 +169,12 @@ pub(crate) struct Arrival {
     /// One of ours: a packet a receiver can lock to, at our spreading
     /// factor, as opposed to an interferer burst.
     pub frame: bool,
+    /// For a frame over a stored link to a receiver that does not hear its
+    /// channel, which reads none of its power: `dbm` and `mw` are NaN, and
+    /// this is the link's place in the sender's row, from which they are
+    /// worked out when the receiver comes to hear the channel
+    /// (`Sim::hear`). `u32::MAX` otherwise.
+    pub link: u32,
 }
 
 /// What a receiver's demodulator is doing.
@@ -311,6 +317,8 @@ pub(crate) struct AirTx {
     /// Its receivers over links with a walker at either end, from when it
     /// reached the air.
     pub extra: Vec<MovingLink>,
+    /// The fading step when it reached the air.
+    pub fade_tick: u64,
 }
 
 pub(crate) struct Interferer {
@@ -2616,6 +2624,8 @@ impl Sim {
         }
         let first = st.resting.is_none();
         st.resting = Some(c);
+        self.hear(node, c.index());
+        let st = &mut self.nodes[node as usize];
         if !first {
             self.metrics.nodes[node as usize].home_moves += 1;
         }
@@ -2733,6 +2743,7 @@ impl Sim {
             let first_reason = ex.reason_at(now);
             self.abort_lock(node, first_reason);
         }
+        self.hear(node, c.index());
         let st = &mut self.nodes[node as usize];
         st.ex_gen = st.ex_gen.wrapping_add(1);
         let g = st.ex_gen;
@@ -2742,6 +2753,7 @@ impl Sim {
                 // Signals already on the air that overlap the sampling window.
                 let sens = self.sens_dbm + self.noise.at(node, c.index()).rise_db;
                 ex.cad_seen = st.arrivals.iter().any(|a| {
+                    debug_assert!(a.channel != c.index() || !a.dbm.is_nan());
                     a.lora && a.channel == c.index() && a.dbm >= sens && a.end > bounds[0]
                 });
                 // The reading is taken inside the sampling, once the
@@ -2764,6 +2776,7 @@ impl Sim {
                     start: bounds[0],
                     end: bounds[1],
                     extra: Vec::new(),
+                    fade_tick: 0,
                 });
                 ex.slot = Some(slot);
                 let sg = self.slot_gen[slot as usize];
@@ -4177,6 +4190,7 @@ impl Sim {
                         end,
                         lora,
                         frame: false,
+                        link: u32::MAX,
                     },
                     None,
                 );
@@ -4223,6 +4237,7 @@ impl Sim {
                     end,
                     lora,
                     frame: false,
+                    link: u32::MAX,
                 },
                 None,
             );

@@ -462,6 +462,38 @@ impl LinkTable {
         p
     }
 
+    /// The power of `link` on `channel` as [`LinkTable::rx_dbm`] reads it
+    /// at fading step `tick`, the present one or an earlier one, without
+    /// moving any process: for a frame whose power at a receiver is first
+    /// needed after it reached the air. A process read since then is worked
+    /// out again from its start, step by step as it was.
+    pub fn rx_dbm_at(&self, link: &Link, channel: Channel, tick: u64) -> f64 {
+        let c = channel.index() as usize;
+        let mut p = link.base_dbm as f64;
+        if let Some(o) = self.static_offsets.get(link.pair as usize) {
+            p += o[c] as f64;
+        }
+        if let Some(f) = &self.fading {
+            let (a, b) = self.pair_nodes[link.pair as usize];
+            let mut e = f.offsets[link.pair as usize][c];
+            if e.tick == UNREAD || e.tick as u64 > tick {
+                e.db = (f.sigma * normal_at(f.seed, pair_key(a, b), c as u64)) as f32;
+                e.tick = 0;
+            }
+            for t in e.tick as u64 + 1..=tick {
+                let n = normal_fast_at(f.seed, pair_key(a, b), (t << 4) | c as u64);
+                e.db = (f.rho * e.db as f64 + f.innovation * n) as f32;
+            }
+            p += e.db as f64;
+        }
+        p
+    }
+
+    /// The present fading step, 0 without fading.
+    pub fn fading_now(&self) -> u64 {
+        self.fading.as_ref().map_or(0, |f| f.tick)
+    }
+
     /// Fading step, if fading is on.
     pub fn fading_step(&self) -> Option<Duration> {
         self.fading.as_ref().map(|f| f.step)

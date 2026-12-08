@@ -42,6 +42,7 @@ fn interference(
         if a.key == exclude {
             continue;
         }
+        debug_assert!(a.channel.abs_diff(rest) > 2 || !a.dbm.is_nan());
         match a.channel.abs_diff(rest) {
             0 if a.frame && a.dbm <= harmless_dbm => {}
             0 => co += a.mw,
@@ -194,8 +195,21 @@ impl Sim {
         if !self.nodes[src as usize].present {
             return; // A dark leaf transmits into a tunnel.
         }
+        if let Some(tx) = self.txs[slot as usize].as_mut() {
+            tx.fade_tick = self.links.fading_now();
+        }
+        let margin = self.margin_on();
         for i in 0..self.links.row(src).len() {
             let l = self.links.row(src)[i];
+            if !margin && !self.hears(l.rx, ch.index()) {
+                if let Some(sleepy) = beat {
+                    self.nodes[l.rx as usize]
+                        .beats
+                        .push(start, end, ch.index(), sleepy);
+                }
+                self.arrive_unheard(l.rx, tx_key, ch.index(), end, i as u32);
+                continue;
+            }
             let dbm = self.links.rx_dbm(&l, ch);
             if self.margin_on() {
                 self.margin_rx(tx_key, l.rx, dbm);
@@ -208,6 +222,7 @@ impl Sim {
                 end,
                 lora: true,
                 frame: true,
+                link: u32::MAX,
             };
             if let Some(sleepy) = beat {
                 self.nodes[l.rx as usize]
@@ -234,6 +249,7 @@ impl Sim {
                 end,
                 lora: true,
                 frame: true,
+                link: u32::MAX,
             };
             if let Some(sleepy) = beat {
                 self.nodes[l.rx as usize]
@@ -563,6 +579,73 @@ impl Sim {
         }
     }
 
+    /// Whether `b` hears what is on channel `c`: it rests within two
+    /// channels of it, or reads one within two of it, or an observer
+    /// follows every channel there. A frame is worked out in full only at
+    /// the receivers that hear it; the others are only told it is there
+    /// ([`Sim::arrive_unheard`]), since nothing they do reads its power.
+    pub(crate) fn hears(&self, b: u32, c: u8) -> bool {
+        let st = &self.nodes[b as usize];
+        let near = |ch: Channel| ch.index().abs_diff(c) <= 2;
+        st.observer.is_some()
+            || st.resting.is_some_and(near)
+            || st.ex.as_ref().is_some_and(|e| near(e.channel))
+    }
+
+    /// A frame over the `link`-th link of its sender's row reaches `b`,
+    /// which does not hear its channel: placed as [`Sim::arrive`] places
+    /// it at a receiver on another channel, without its power, which is
+    /// worked out if `b` comes to hear the channel while the frame is on
+    /// the air ([`Sim::hear`]). It keeps its place among `b`'s signals,
+    /// since the order they are summed in is part of the result.
+    fn arrive_unheard(&mut self, b: u32, key: u64, channel: u8, end: Instant, link: u32) {
+        let st = &self.nodes[b as usize];
+        if !st.alive || !st.present {
+            return;
+        }
+        self.settle(b);
+        let now = self.now;
+        let st = &mut self.nodes[b as usize];
+        if let Lock::Corrupt(until) = st.lock {
+            if now >= until {
+                st.lock = Lock::Idle;
+            }
+        }
+        st.arrivals.push(Arrival {
+            key,
+            channel,
+            dbm: f64::NAN,
+            mw: f64::NAN,
+            end,
+            lora: true,
+            frame: true,
+            link,
+        });
+    }
+
+    /// `b` comes to hear channel `c`, resting on it or reading it: work out
+    /// the power of the frames on the air within two channels of it.
+    pub(crate) fn hear(&mut self, b: u32, c: u8) {
+        for k in 0..self.nodes[b as usize].arrivals.len() {
+            let a = self.nodes[b as usize].arrivals[k];
+            if !a.dbm.is_nan() || a.channel.abs_diff(c) > 2 {
+                continue;
+            }
+            let tx = self
+                .txs
+                .iter()
+                .flatten()
+                .find(|t| t.key == a.key)
+                .expect("a frame at a receiver is on the air");
+            let l = self.links.row(tx.src)[a.link as usize];
+            let ch = Channel::new(a.channel).expect("a channel");
+            let dbm = self.links.rx_dbm_at(&l, ch, tx.fade_tick);
+            let a = &mut self.nodes[b as usize].arrivals[k];
+            a.dbm = dbm;
+            a.mw = phy::mw(dbm);
+        }
+    }
+
     /// A signal leaves node `b`.
     pub(crate) fn remove_arrival(&mut self, b: u32, key: u64) {
         self.settle(b);
@@ -684,6 +767,7 @@ impl Sim {
     /// In-channel signal power at `b` on channel `c`, adjacent channels
     /// after rejection, mW, excluding `exclude`.
     pub(crate) fn in_channel_mw(&self, b: u32, c: u8, exclude: Option<u64>) -> f64 {
+        debug_assert!(self.hears(b, c));
         let (co, adj) = interference(
             &self.nodes[b as usize].arrivals,
             c,
