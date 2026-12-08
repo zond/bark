@@ -765,3 +765,227 @@ fn the_research_switches_of_a_check() {
     assert_eq!(decided(&seen), [Checked::Took]);
     assert_eq!(r.anchor().map(|a| a.id), Some(name(81)));
 }
+
+// --- Review (bt-c-review): tests written to break the piece. ---
+
+/// [`listening`], but with the relay 81 heard, a ping, 20 s before the
+/// check that begins the listen: live in the table, not heard in the
+/// check, so the check listens.
+fn listening_with_81_live(seed: u64) -> (Relay, Instant) {
+    let (mut r, began) = checking(seed);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = began;
+    let seen = run(&mut r, &mut now, burst_run(began), Vec::new());
+    assert_eq!(decided(&seen), [Checked::Kept]);
+    let first = seen
+        .iter()
+        .find(|(_, a)| matches!(a, Action::Trace(Trace::AnchorChecked { .. })))
+        .unwrap()
+        .0;
+    let second = first + rotation.mul(2);
+    run(&mut r, &mut now, second - secs(20), Vec::new());
+    hear_ping(&mut r, &mut now, 81);
+    let seen = run(&mut r, &mut now, burst_run(second) + secs(1), Vec::new());
+    assert_eq!(decided(&seen), [Checked::Listens], "{seen:?}");
+    let since = r.listen_since().expect("listens");
+    (r, since)
+}
+
+/// Spec "Relay choice", an anchor that turns carried or sleepy: "A node
+/// already in a check or a listen goes on, and its end decides so"; plan
+/// item 7: "takes effect at its end". In a listen, the anchor heard
+/// carried with another relay live in the table: the listen goes on, and
+/// its end, which heard no relay that holds mail in it, turns the node
+/// anchorless.
+#[test]
+fn review_an_anchor_turned_carried_in_a_listen_waits_for_its_end() {
+    let (mut r, since) = listening_with_81_live(101);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = since + secs(30);
+    let t = now;
+    run(&mut r, &mut now, t, Vec::new());
+    hear_from(&mut r, &mut now, name(80), false, true, None);
+    assert_eq!(
+        r.listen_since(),
+        Some(since),
+        "the listen goes on; anchor now {:?}, follow {:?}",
+        r.anchor().map(|a| a.id),
+        r.follow()
+    );
+    let seen = run(&mut r, &mut now, since + rotation + secs(1), Vec::new());
+    assert_eq!(listens(&seen).1, [Listened::Anchorless]);
+}
+
+/// The same in a check whose burst is still owed, waiting for the bucket:
+/// the check goes on, and its end decides.
+#[test]
+fn review_an_anchor_turned_carried_in_a_waiting_check_waits_for_its_end() {
+    use super::super::heartbeat::BURST_AIRTIME;
+    let (mut r, taken) = anchored_by_a_ping(true, 103);
+    let rotation = r.config.numbers.boot_listen;
+    let began = taken + rotation.mul(3);
+    let mut now = taken;
+    run(&mut r, &mut now, began - secs(20), Vec::new());
+    hear_ping(&mut r, &mut now, 81);
+    run(
+        &mut r,
+        &mut now,
+        began - Duration::from_millis(100),
+        Vec::new(),
+    );
+    let spend = r.radio.budget().available(now);
+    r.radio.budget_mut().record(spend, now);
+    let paid = r
+        .radio
+        .budget()
+        .allowed_at(BURST_AIRTIME, REPLY_RESERVE, now)
+        .unwrap();
+    assert!(paid > began + secs(1), "{paid:?} {began:?}");
+    run(
+        &mut r,
+        &mut now,
+        began + Duration::from_millis(500),
+        Vec::new(),
+    );
+    assert!(r.checking());
+    hear_from(&mut r, &mut now, name(80), false, true, None);
+    assert!(
+        r.checking(),
+        "the check goes on; anchor now {:?}, follow {:?}",
+        r.anchor().map(|a| a.id),
+        r.follow()
+    );
+}
+
+/// A heartbeat of the anchor that times its slots ends a listen at once
+/// (spec "Relay choice"); the end is traced as any end of a listen, or the
+/// simulator's "ended heard" count misses the commonest end.
+#[test]
+fn review_a_listen_ended_by_the_anchor_s_heartbeat_is_traced() {
+    let (mut r, since) = listening(105);
+    let mut now = since + secs(30);
+    let t = now;
+    run(&mut r, &mut now, t, Vec::new());
+    let mut seen = Vec::new();
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        timing: None,
+        id: name(80),
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+    let event = Event::Received {
+        channel: r.home,
+        rssi_dbm: -80,
+        snr_db: 10,
+        bytes: &f.bytes[..f.len as usize],
+    };
+    r.handle(event, now, &mut |a| seen.push((now, a)));
+    assert!(r.listen_since().is_none(), "ended at once");
+    assert_eq!(listens(&seen).1, [Listened::Heard], "{seen:?}");
+}
+
+/// A node plugged in while its check's burst waits for the bucket is a
+/// relay, which no rule has burst then (spec "Heartbeat", the table of
+/// what begins a burst; "Sleepy nodes", plugged in: "it heartbeats as a
+/// relay, the first at once"). The check's burst goes with the check.
+#[test]
+fn review_a_check_s_burst_does_not_outlive_the_turn_to_relay() {
+    use super::super::heartbeat::BURST_AIRTIME;
+    let (mut r, taken) = anchored_by_a_ping(true, 107);
+    let rotation = r.config.numbers.boot_listen;
+    let began = taken + rotation.mul(3);
+    let mut now = taken;
+    run(
+        &mut r,
+        &mut now,
+        began - Duration::from_millis(100),
+        Vec::new(),
+    );
+    let spend = r.radio.budget().available(now);
+    r.radio.budget_mut().record(spend, now);
+    let paid = r
+        .radio
+        .budget()
+        .allowed_at(BURST_AIRTIME, REPLY_RESERVE, now)
+        .unwrap();
+    run(
+        &mut r,
+        &mut now,
+        began + Duration::from_millis(500),
+        Vec::new(),
+    );
+    assert!(r.checking() && r.bursting());
+    let mut pending = Vec::new();
+    let power = Event::Platform(Platform::Power { external: true });
+    r.handle(power, now, &mut |a| pending.push(a));
+    assert!(!r.sleepy());
+    let seen = run(&mut r, &mut now, paid + secs(10), pending);
+    assert!(
+        pings(&seen).is_empty(),
+        "the relay sent the check's burst: {:?}",
+        pings(&seen)
+    );
+}
+
+/// A node with no place whose listen heard no relay keeps its anchor and
+/// counts no miss until it hears a frame (spec "Relay choice"). Out of
+/// reach of everything it keeps waking for the anchor's watch each
+/// rotation, and the watch widens by three times the drift since the
+/// anchor's last heartbeat with no bound: a day on, the node listens a
+/// large share of each rotation, against "about a second a rotation"
+/// (spec "Delivery", power).
+#[test]
+fn review_an_unheard_node_s_watch_does_not_grow_without_bound() {
+    let (mut r, taken) = anchored_by_a_ping(false, 109);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = taken;
+    run(&mut r, &mut now, taken + rotation + secs(10), Vec::new());
+    hear_from(&mut r, &mut now, name(80), false, false, None);
+    assert!(r.watch().is_some());
+    let t = now + rotation.mul(4);
+    let seen = run(&mut r, &mut now, t, Vec::new());
+    assert_eq!(
+        listens(&seen),
+        (vec![ListenWhy::NoPlace], vec![Listened::Unheard]),
+        "{seen:?}"
+    );
+    let day = now + secs(24 * 3600);
+    run(&mut r, &mut now, day, Vec::new());
+    assert!(matches!(r.follow(), Some(Follow::Unheard { .. })));
+    let (from, to) = r.watch().expect("it watches");
+    let width = to.since(from);
+    std::println!("watch {width:?} a rotation of {rotation:?}");
+    assert!(
+        width < secs(2),
+        "watch {width:?} a rotation of {rotation:?}"
+    );
+}
+
+/// In its first choice's listen, a node hears its anchor carried with no
+/// other relay live: "with none there, it checks at once" (spec "Relay
+/// choice", an anchor that turns carried or sleepy). The check waits for
+/// the choice's end instead, up to a worst-case rotation.
+#[test]
+fn review_an_anchor_turned_carried_in_the_first_choice_is_checked_at_once() {
+    let (mut r, taken) = anchored_by_a_ping(true, 111);
+    assert!(r.choice_ends().is_some());
+    let mut now = taken + secs(30);
+    let t = now;
+    run(&mut r, &mut now, t, Vec::new());
+    hear_from(&mut r, &mut now, name(80), false, true, None);
+    assert!(
+        r.checking(),
+        "not checked at once; follow {:?}, choice ends {:?}",
+        r.follow(),
+        r.choice_ends()
+    );
+}
