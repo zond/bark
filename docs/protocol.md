@@ -379,11 +379,11 @@ bytes, one more block of five symbols, and nothing on 26
 |---|---|
 | interval | fixed per node, from the last byte b of its ID: T = 5 s + 10 s × b / 256, mean 10 s (roadmap D47, D230) |
 | first heartbeat | at a random time within T after boot |
-| first slot | for a node that has none: a heartbeat interval after its burst's last heartbeat (below); with no burst, its first heartbeat at boot, and for a node that turns relay a random time within T after the turn |
+| first slot | for a node that has none: a heartbeat interval after the last heartbeat of its boot's or its button's burst (below); with no burst, its first heartbeat at boot, and for a node that turns relay a random time within T after the turn |
 | channel | `k ← (k + 1) mod 13` every slot, from a random start, whether the heartbeat went or not |
 | **rotation** | 13 heartbeats: ≈130 s, at most 13 × 15 s = 195 s |
 | lateness | none early; at most 872.8 ms after it is due: a full frame with the long preamble, 372.8 ms, the ACK timeout, 100 ms, and two backoffs of 200 ms. A check held for a reception in progress waits at most that frame |
-| deaf time | 19 ms per heartbeat, 21 ms with its timing |
+| deaf time | 19 ms per heartbeat, 20.6 ms with its timing |
 | clocks | each node's within ±100 ppm of a rate all share: two part by up to 200 ppm (roadmap D230) |
 
 **Procedure.** Retune to channel k; listen-before-talk, up to three checks
@@ -406,18 +406,19 @@ A relay's heartbeat, the burst's apart, tells where its slots are, by its
 
 | | |
 |---|---|
-| the timing | the time from the sender's latest slot on the heartbeat's channel to the heartbeat's start, in units of 12 ms, rounded down; 0 to 13 × T |
+| the timing | the time from the sender's latest slot on the heartbeat's channel to the heartbeat's start, in units of 12 ms, rounded down; a time from 0 to 13 × T |
 | the unit | 12 ms: the smallest with which two bytes, 16 383 units, reach the longest rotation, 195 s. One byte reaches 1 524 ms, past the lateness |
 | the start | when the frame would have begun with an ordinary preamble: its end less the airtime it has with one, so that a hearer need not know its preamble |
 | a slot heartbeat **on time** | one that starts less than 12 ms after its slot: it carries no timing, and no other heartbeat of a relay, the burst's apart, goes without. On a clear channel it starts 3.9 ms after its slot: the listen-before-talk, 3.1 ms, and the turn to transmit (roadmap D88) |
-| a slot heartbeat late | carries its lateness: one byte |
+| a slot heartbeat late | carries its lateness, one byte up to 1 524 ms |
 | another heartbeat (an answer, one at a change or at a channel move) | carries its timing, 0 written out. One with the ordinary preamble that starts on a channel from that channel's slot to the lateness after it, before the slot heartbeat has gone or been skipped, is the slot heartbeat, the only one of that slot: it carries what the slot heartbeat would, and is the answer too |
 
 A sleepy node has no slots, and its heartbeats carry no timing; a burst's
 carry none. A relay knows its slots once its first is set: by the last
-heartbeat of a burst that sets it (the table above), gone or skipped,
-else at its boot or its turn. Before then it sends only its burst's
-heartbeats; an answer or a heartbeat at a change due before then waits.
+heartbeat of its boot's or its button's burst (the table above), gone,
+skipped or ended, else at its boot or its turn. Before then, of
+heartbeats, it sends only its burst's; an answer or a heartbeat at a
+change due before then waits.
 
 A neighbour times a relay's slots by the last of its heartbeats heard
 with neither the ping nor the sleepy flag: started at time t on channel c
@@ -478,7 +479,7 @@ what is held for it after its next beat.
 | a node's boot by power-on or by its reset button, not a reboot of its own (into a new image, or after a fault or the watchdog) | a relay's at its first heartbeat; a sleepy node's at boot, if it has a place ([relay choice](#relay-choice)) |
 | the button turning a node relay ([nodes](#nodes)) | at once, ending one that runs; none if the node has no place |
 | the app ([the neighbour map](phone-link.md#the-neighbour-map)) | at once, unless one runs or the node has no place |
-| a sleepy node that checks its anchor ([relay choice](#relay-choice)) | at once; none if one runs, or the node has no place |
+| a sleepy node that checks its anchor ([relay choice](#relay-choice)) | at a random time within 247 ms; none if one runs, or the node has no place |
 
 A burst begins only if the bucket keeps the reply reserve after its 13
 heartbeats ([duty cycle cap](#duty-cycle-cap)). A node that begins its
@@ -685,11 +686,11 @@ dropped. Two reserves stay in the bucket:
 - Replies that take on no work, refusals and seen answers among them,
   leave one heartbeat's airtime with its timing, 15.68 ms.
 - Forwarding, and the ACK that takes on work, leave the **reply reserve**,
-  866 ms: a heartbeat and 50 refusals. Derivation: over the longest ban,
+  864 ms: a heartbeat and 50 refusals. Derivation: over the longest ban,
   61.0 s, the bucket refills 6 s; 13 heartbeats with their timing take
   204 ms; one DATA per
   155.5 ms gives 391 refusals, 6631 ms; the excess 835 ms is
-  ⌈835 / 17.0⌉ = 50 refusals; plus 15.68 ms.
+  ⌈835 / 17.0⌉ = 50 refusals, 848 ms; plus 15.68 ms.
 
 A relay below the reserve sends only heartbeats and replies. Without
 budget for a reply it stays silent (roadmap D27, D29, D42, D106).
@@ -1406,8 +1407,9 @@ heard, without the margin below (roadmap D49, D254).
 **A listen for the anchor.** The node listens a worst-case rotation, as at
 its first choice. A heartbeat of the anchor that times its slots
 ([heartbeat](#heartbeat)) ends the listen at once. At its end the node
-keeps the anchor if it heard any frame of it, or heard no relay (roadmap
-D51); else it takes the strongest relay it heard.
+keeps the anchor if it heard any frame of it, or heard no relay that
+holds mail (roadmap D51); else it takes the strongest such relay it
+heard. A node back from the dark so keeps its anchor (roadmap D46, D47).
 
 **After a reboot.** A sleepy node that boots with a stored anchor
 ([implementation notes](node.md#implementation-notes)) takes it at once, with no
@@ -1432,15 +1434,18 @@ hears it:
   drift since that heartbeat, 3 × 39 = 117 ms at most over a rotation
   (roadmap D52, D230). As late: the drift, the heartbeat's greatest
   lateness and the airtime of one with an update's section more.
-- A node that took its anchor from a burst's heartbeat and has heard no
-  other of it by the end of its first choice listens for the anchor.
+- A node with no timing for its anchor, when its first choice ends or
+  whenever it takes one, listens for the anchor.
 
 **Checking the anchor.** After two watches in a row without the anchor's
 heartbeat, none that times its slots heard between them, the node begins a burst
-([heartbeat](#heartbeat)); one that cannot, for its bucket or for want of
-a place, listens for the anchor instead. When the burst has run, or one
-that ran already, the node decides as at the end of a listen for the
-anchor, by what it heard since the burst began. A node that heard nothing
+([heartbeat](#heartbeat)), at a random time within 247 ms, a burst on a
+clear band, so that the nodes of one anchor, whose watches close
+together, do not send as one; one that cannot, for its bucket or for want of
+a place, listens for the anchor instead. When the burst has run, or, if
+one ran when the check came, when that one has run, the node decides as
+at the end of a listen for the anchor, by what it heard since the burst
+began. A node that heard nothing
 at all watches for the anchor as before, and checks again only once it
 has heard a frame and then missed two watches more.
 
@@ -1449,8 +1454,9 @@ heartbeat with the carried or the sleepy flag (roadmap D71) leaves it: at
 once for the strongest other relay that is live in its table and not
 carried, else for the strongest a listen for the anchor finds; with none,
 it is in anchorless mode. The carried anchor's
-heartbeats do not end that listen, and a listen or a burst that hears no
-other relay leaves an anchor last heard sleepy or carried all the same. The
+heartbeats do not end that listen, and neither that listen nor a check
+keeps an anchor last heard sleepy or carried: with no other relay heard,
+the node is in anchorless mode. The
 node's address changes as at any switch.
 
 ### Beats
@@ -2061,11 +2067,11 @@ an answer finds it in the neighbour table or carries it in a byte of its
 own.
 
 **The heartbeat's section and timing.** In format 1 a heartbeat is 13
-bytes; then an update's section, 13 more, when at least that many follow
-that are not its timing ([updates over the mesh](#updates-over-the-mesh));
-then, with the timing flag, its timing, one or two bytes
-([heartbeat](#heartbeat)): the count of units in groups of 7 bits, as a
-DATA's hop count is written (below). A later format that appends more
+bytes; then an update's section, 13 more
+([updates over the mesh](#updates-over-the-mesh)), when the heartbeat has
+26 bytes or more, 27 with the timing flag; then, with that flag, its
+timing, one or two bytes ([heartbeat](#heartbeat)): the count of units in
+groups of 7 bits, as a DATA's hop count is written (below). A later format that appends more
 puts it after the timing, and sends the section with an image version of
 0 when it has nothing to say.
 

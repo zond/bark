@@ -77,8 +77,8 @@ Tried and not taken:
 | a neighbour's slots | timed from the last regular heartbeat heard | timed from any heartbeat with neither the ping nor the sleepy flag |
 | a sleepy node's time expected | kept from the earliest regular heartbeat, moved later only by drift; another heartbeat of the anchor moves nothing | set by every heartbeat of the anchor that times its slots |
 | the watch's early side | three drifts | the unit and three drifts |
-| a sleepy node that has no timing for its anchor | times it while it chooses, else listens a rotation | the same; rare, since an answer times its sender |
-| checking the anchor, after two watches without its heartbeat | listens a rotation | begins a burst, and decides when it has run as at the end of the listen: a frame of the anchor heard, or no relay, the anchor stays; else the strongest relay heard |
+| a sleepy node that has no timing for its anchor | times it while it chooses, else listens a rotation | listens a rotation when its first choice ends or whenever it takes such an anchor; rare, since an answer times its sender |
+| checking the anchor, after two watches without its heartbeat | listens a rotation | begins a burst, at a random time within 247 ms, and decides when it has run as at the end of the listen: a frame of the anchor heard, or no relay, the anchor stays; else the strongest relay heard |
 | checking the anchor, nothing heard at all | watches as before, checks again once it has heard a frame | the same |
 | checking the anchor, no burst possible (the bucket, no place) | – | listens a rotation, as it is |
 | the other listens of a rotation (first choice, after a reboot, an anchor turned carried or sleepy, an anchor with no timing) | – | as they are |
@@ -86,7 +86,7 @@ Tried and not taken:
 | an update's run of pieces to sleepy nodes | follows the anchor's regular heartbeat on its home channel | follows its slot heartbeat there only when that is on time |
 | a sleepy node's listen for a piece | after its anchor's regular heartbeat | after its anchor's slot heartbeat on time |
 | the relay's window for a neighbour's heartbeat due | the slot less the lateness and the drift, to the slot plus them and an airtime; 1.84 s | the slot less the unit and the drift, to the same end; about 1 s |
-| the reply reserve | 845 ms, with heartbeats of 14.4 ms | 866 ms, with heartbeats of 15.68 ms |
+| the reply reserve | 845 ms, with heartbeats of 14.4 ms | 864 ms, with heartbeats of 15.68 ms |
 | a heartbeat rejected | – | one with the timing flag and the ping or the sleepy flag, or whose timing is missing or written in more bytes than it needs |
 | ping answers | one a heartbeat interval at most | as they are |
 
@@ -107,6 +107,14 @@ Tried and not taken:
   collided at the anchor. If the anchor's slots have moved meanwhile, by
   a reboot, and the channel is quiet, the node hears no frame in its
   watches and never checks again. Put to the user 2026-12-08.
+- **When the check's burst begins.** The nodes of one anchor miss the
+  same two watches and would begin their bursts within the clocks' drift
+  of each other, about 40 ms, and collide on every channel. The
+  specification has them begin at a random time within 247 ms, a burst's
+  length: far enough apart for the channel's check to see another's
+  heartbeat, near enough for one answer on their shared home channel to
+  reach all of them while their bursts run. To be measured against no
+  delay and against a heartbeat interval, with an anchor that reboots.
 - **A heartbeat held behind another.** The core sends one heartbeat at a
   time, so a slot heartbeat that comes due while an answer waits in its
   backoffs starts later than the lateness allows, past the watch's late
@@ -114,7 +122,7 @@ Tried and not taken:
   this change, to be measured with it.
 - **Figures to measure again as built:** the sleepy node's mean current
   and days (spec "Delivery", power; "Beats"; `node.md`), with the unit
-  of 12 ms and the reserve of 866 ms.
+  of 12 ms and the reserve of 864 ms.
 
 ## Plan
 
@@ -149,3 +157,12 @@ Tried and not taken:
   rotation; one definition of the listen for the anchor; the reserve and
   the channel move's figures with the timing; the flag named timing; the
   term slot heartbeat. The list above is as the specification now reads.
+- 2026-12-08: a second review, to break the corrected text. Taken: the
+  check's burst begins at a random time within 247 ms; a node with no
+  timing for an anchor it takes listens for it, whenever it takes it; a
+  listen or a check never keeps an anchor last heard carried or sleepy;
+  a section is read by the heartbeat's length; the reserve is 864 ms; a
+  burst ended sets the first slot as one gone. Not taken: dropping the
+  rule that makes an answer on the slot's channel the slot heartbeat
+  (the user asked for it); skipping a slot heartbeat held past the
+  lateness (left with the open item above, to be measured).
