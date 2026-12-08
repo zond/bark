@@ -202,3 +202,29 @@ fetch to last item p50 0 and 1 s, p90 8 and 217 s; airtime of fetches
 6.1 and 5.1 s, of replies 4.6 and 10.5 s. Sleepy nodes listen 617 and
 582 s an hour, radio 1.10 and 1.05 mA; airtime 4642 and 4678 s; 22.8 and
 26.3 s, 243 MB.
+
+**`s4-capacity`, seed 1, at each step.** Before: delivered 94.7%,
+cohort 95.9%, within 60 / 300 / 600 s 77.3 / 87.6 / 92.4%; sleepy nodes
+listen 249 s an hour, radio 0.53 mA; airtime 46 643 s; 4 min 51 s,
+2.29 GB. After piece 1: 93.8%, cohort 95.4%, 71.6 / 83.7 / 90.1%; 4 223
+texts not sent for want of an address, 2 008 nodes with no place (49
+placed by a fix); listen 578 s an hour, radio 1.04 mA, as nodes with no
+place search and listen without an anchor; airtime 44 778 s; 3 min 53 s.
+After piece 2: 57.9%, cohort 60.2%, 35.8 / 48.6 / 54.8%; 8 754 texts
+(46.0%) to an address no longer the destination's, of which 2 137
+delivered, 1 093 lost and 5 524 held at the end; 15 815 texts given back
+busy, 1 344 of them past their patience; airtime 122 547 s, the busiest
+node at 9.8% after the settle time; 9 min 44 s. After piece 3: 59.7%,
+cohort 61.7%, 37.6 / 50.9 / 56.4%; 7 867 stale (42.7%); 2 152 people at
+269 homes, every record taken, 4 405 wanting one with none free in reach;
+1 617 texts kept at a home, 341 read through a fetch, 1 276 not read;
+1 373 fetches, 1 116 answered, 170 not made for want of an address; 352
+items said, 341 came, 12 lost on the way back; fetch to last item p50
+2 s, p90 288 s; airtime of fetches 685 s, of replies 4 144 s; listen 575
+s an hour, radio 1.04 mA; airtime 122 476 s; 12 min 48 s, 2.32 GB. The
+stale addresses are real, not a rounding of positions: in S4 every
+anchor's address matches a placed relay's position exactly, and a stale
+text's address is another relay's. A stale text's search spends the
+network's airtime: what was lost to the oracle is a load the specification's
+addresses put on the city. Where those texts wait at the end, and what
+the searches for them cost, is the next thing to look into.
