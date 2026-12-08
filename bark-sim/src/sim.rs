@@ -20,7 +20,7 @@ use crate::links::{LinkTable, NodeRadio, Site};
 use crate::metrics::{DropReason, Metrics, Observer, Outcome};
 use crate::phy::{self, Deaf, ErrorCurve, Loss, RadioParams};
 use crate::queue::{self, Events, Wakeups};
-use crate::rng::{stream_seed, Purpose, Stream};
+use crate::rng::{stream_seed, uniform_at, Purpose, Stream};
 use crate::scenario::{
     resolve, Destination, Ids, PairKind, PairReach, PlacedNode, RoleSpec, Scenario, ScriptAction,
     SharedIds, TrafficSpec,
@@ -236,8 +236,12 @@ pub(crate) struct NodeState {
     pub lock: Lock,
     pub arrivals: Vec<Arrival>,
     pub observer: Option<u32>,
-    pub cad_rng: Stream,
-    pub rx_rng: Stream,
+    /// Frames it has put on the air, and CAD checks it has finished: with
+    /// the node they name each reception's and each CAD's draw
+    /// (`rng::uniform_at`), which two variants of a run then share
+    /// wherever the node sends its n-th frame or makes its n-th check.
+    pub frames: u64,
+    pub checks: u64,
     /// A CAD or RSSI held while a packet is being received
     /// (docs/core-interface.md, "Radio", rule 8), and its generation.
     pub held: Option<(ExKind, Channel)>,
@@ -1224,7 +1228,7 @@ impl Sim {
             .collect();
 
         let nodes: Vec<NodeState> = (0..n)
-            .map(|i| NodeState {
+            .map(|_| NodeState {
                 alive: true,
                 present: true,
                 avail_dark: false,
@@ -1237,8 +1241,8 @@ impl Sim {
                 lock: Lock::Idle,
                 arrivals: Vec::new(),
                 observer: None,
-                cad_rng: Stream::new(sc.seed, Purpose::CadMiss, i as u64),
-                rx_rng: Stream::new(sc.seed, Purpose::Reception, i as u64),
+                frames: 0,
+                checks: 0,
                 held: None,
                 held_gen: 0,
                 restarts: 0,
@@ -2822,7 +2826,10 @@ impl Sim {
         let c = ex.channel;
         let result = match ex.kind {
             ExKind::Lbt => {
-                let miss = ex.cad_seen && st.cad_rng.chance(self.radio.cad_miss_probability);
+                let luck = stream_seed(self.seed, Purpose::CadMiss, u64::from(node));
+                let p = self.radio.cad_miss_probability;
+                let miss = ex.cad_seen && p > 0.0 && uniform_at(luck, st.checks, 0) < p;
+                st.checks += 1;
                 Event::LbtDone {
                     channel: c,
                     busy: ex.cad_seen && !miss,

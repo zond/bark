@@ -15,6 +15,7 @@
 
 use crate::metrics::{AddrFate, LostHow, Outcome, BOOT_MINUTE};
 use crate::phy::{self, Deaf, Loss};
+use crate::rng::{stream_seed, uniform_at, Purpose};
 use crate::sim::{key, Arrival, ExKind, FrameKind, Lock, Rx, Sim};
 use crate::walk::MovingLink;
 use bark_proto::radio::{header_end, CHANNELS, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
@@ -61,6 +62,11 @@ pub(crate) struct Packet {
     /// gives it more chances, not more ways to fail: its symbols together
     /// weigh as much as the minimum.
     pub preamble_weight: f64,
+    /// The frame, as its sender's seed of luck and its count of frames
+    /// sent before it: with the receiver, all a reception's draw depends
+    /// on (`NodeState::frames`).
+    pub luck: u64,
+    pub nth: u64,
 }
 
 impl Rx {
@@ -105,7 +111,10 @@ impl Sim {
             preamble_end: start + SYMBOL_TIME.mul(preamble as u64),
             header_end: start + header_end(preamble),
             preamble_weight: (MIN_PREAMBLE_SYMBOLS as f64 / preamble as f64).min(1.0),
+            luck: stream_seed(self.seed, Purpose::Reception, u64::from(src)),
+            nth: self.nodes[src as usize].frames,
         };
+        self.nodes[src as usize].frames += 1;
         let air = end.since(start).as_micros();
         let frame = tx.frame;
         let decoded = WirePacket::decode(frame.payload()).ok();
@@ -521,7 +530,9 @@ impl Sim {
             }
             if locked {
                 let st = &mut self.nodes[b as usize];
-                let budget = st.rx_rng.exponential(1.0);
+                // Exponential of mean 1; 1 - u is in (0, 1], so the log
+                // is finite.
+                let budget = -(1.0 - uniform_at(p.luck, p.nth, u64::from(b))).ln();
                 st.lock = Lock::Rx(Rx {
                     key: a.key,
                     channel: a.channel,

@@ -598,3 +598,87 @@ fn a_sniffing_receiver_takes_long_preambles_and_misses_most_short_ones() {
     );
     assert_eq!(r.deaf.sniff, short - caught, "{r:?}");
 }
+
+/// Two variants of a run share each reception's draw wherever the same
+/// node sends its n-th frame to the same receiver: here R hears 200 of
+/// T1's frames 2 dB below sensitivity, where half are lost, and in the
+/// second variant also one frame of T2's half-way through. Frame by frame
+/// R's counts agree, apart from T2's frame, although R drew for it.
+#[test]
+fn receptions_share_their_luck_across_variants() {
+    let s = RadioParams::default().sensitivity_dbm();
+    let n = 200;
+    let variant = |extra: bool| {
+        let mut sc = curve_trio(s - 2.0, -90.0);
+        sc.duration_s = 1.0 + n as f64 * 0.2;
+        for i in 0..n {
+            sc = sc.script_tx(1.0 + i as f64 * 0.2, "T1", 3, 64, MIN_PREAMBLE_SYMBOLS);
+        }
+        if extra {
+            sc = sc.script_tx(
+                1.1 + (n / 2) as f64 * 0.2,
+                "T2",
+                3,
+                40,
+                MIN_PREAMBLE_SYMBOLS,
+            );
+        }
+        Sim::new(&sc).expect("scenario builds")
+    };
+    let (mut a, mut b) = (variant(false), variant(true));
+    for i in 0..n {
+        // Each of T1's frames has ended by the next one's start.
+        let t = Instant::from_micros(1_190_000 + i * 200_000);
+        a.run_until(t);
+        b.run_until(t);
+        let (ra, mut rb) = (rx(&a, 2), rx(&b, 2));
+        if i >= n / 2 {
+            assert_eq!(
+                (rb.candidates, rb.delivered),
+                (ra.candidates + 1, ra.delivered + 1)
+            );
+            rb.candidates -= 1;
+            rb.delivered -= 1;
+        }
+        assert_eq!(ra, rb, "after T1's frame {i}");
+    }
+    let r = rx(&a, 2);
+    assert!((60..=140).contains(&r.delivered), "{r:?}");
+}
+
+/// Two variants share each CAD's draw wherever the same node makes its
+/// n-th check: here R checks channel 5 forty times while T1 sends there,
+/// with a miss probability of one half, and in the second variant T1
+/// leaves out the tenth frame. Every other check reads the same.
+#[test]
+fn cad_checks_share_their_luck_across_variants() {
+    let n = 40;
+    let checks = |skip: Option<u64>| {
+        let mut sc = trio(-100.0, -200.0);
+        sc.radio.cad_miss_probability = 0.5;
+        sc.duration_s = 1.0 + n as f64 * 0.2;
+        for i in 0..n {
+            let t = 1.0 + i as f64 * 0.2;
+            if skip != Some(i) {
+                sc = sc.script_tx(t, "T1", 5, 100, 12);
+            }
+            sc = sc.script(t + 0.002, "R", ScriptAction::Lbt, Some(5));
+        }
+        let busy: Vec<bool> = run(&sc)
+            .script_log
+            .iter()
+            .filter_map(|r| match *r {
+                ScriptResult::Lbt { busy, .. } => Some(busy),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(busy.len(), n as usize);
+        busy
+    };
+    let (a, mut b) = (checks(None), checks(Some(9)));
+    assert!(!b[9]);
+    b[9] = a[9];
+    assert_eq!(a, b);
+    let seen = a.iter().filter(|&&x| x).count();
+    assert!((8..=32).contains(&seen), "{seen} of {n} busy");
+}

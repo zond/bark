@@ -7,6 +7,11 @@
 //! sees, and two runs that differ only in a protocol parameter see the same
 //! channel and the same traffic.
 //!
+//! A draw that two variants of a run should share wherever they do the
+//! same thing is instead a pure function of what it is for ([`uniform_at`]):
+//! a reception's luck of its frame and receiver, a CAD's miss of its node
+//! and check, so that one more draw elsewhere shifts none of them.
+//!
 //! The generator is SplitMix64, the same as the core's: 64 bits of state,
 //! full period, every output bit usable.
 
@@ -27,13 +32,14 @@ pub enum Purpose {
     Traffic = 5,
     /// Interferer on/off process.
     Interferer = 6,
-    /// CAD miss draws per node.
+    /// CAD miss draws per node and check (counter-based).
     CadMiss = 7,
     /// Leaf availability (dark phone) process.
     Availability = 8,
     /// Boot time spread per node.
     Boot = 9,
-    /// Symbol error draws per receiving node.
+    /// Symbol error draws per sending node, frame and receiver
+    /// (counter-based).
     Reception = 10,
     /// Node IDs, when drawn at random.
     NodeId = 11,
@@ -132,6 +138,11 @@ fn box_muller(a: u64, b: u64) -> f64 {
     let u1 = 1.0 - unit(a); // (0, 1]
     let u2 = unit(b);
     (-2.0 * u1.ln()).sqrt() * (core::f64::consts::TAU * u2).cos()
+}
+
+/// Counter-based uniform in `[0, 1)`: a pure function of `(seed, a, b)`.
+pub fn uniform_at(seed: u64, a: u64, b: u64) -> f64 {
+    unit(mix(seed ^ mix(a ^ mix(b))))
 }
 
 /// Counter-based standard normal: a pure function of `(seed, a, b)`. Used
