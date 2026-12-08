@@ -35,16 +35,24 @@ pub const RSSI_SETTLE: Duration = SYMBOL_TIME.mul(4);
 pub const MIN_PREAMBLE_SYMBOLS: u16 = 12;
 
 /// From the `now` at which the core emits a transmission to its first
-/// preamble symbol on air, as estimated (`docs/core-interface.md`,
-/// "Radio", rule 11): the driver's preparation of a 9-byte frame measured
-/// on the board, 547 µs, and the 161 µs by which the transmission took
-/// longer than its airtime (`docs/lean-driver-2026-10-30.md`, "Measured on
-/// the board"). The chip's switch to transmit, 126 µs (datasheet Table
-/// 8-2), and its ramp come before the first symbol; the rest of the 161 µs
-/// may come after the last. A heartbeat is longer and takes longer to
-/// prepare. An estimate, not a bound: the bench's `tx:` line measures it.
-/// A heartbeat's timing is reckoned from it (spec "Heartbeat").
-pub const TX_START: Duration = Duration::from_micros(547 + 161);
+/// preamble symbol on air (`docs/core-interface.md`, "Radio", rule 11),
+/// the median of 489 heartbeats of 13 to 28 bytes on four boards, by the
+/// bench's `tx:` line, 2026-12-08: the rest of the core's handling,
+/// 0.46 ms, the driver's preparation of the frame, 0.85 ms, and the chip's
+/// turn to transmit and its ramp, 0.28 ms; 1.39 to 1.94 ms in all. A
+/// heartbeat's timing is reckoned from it (spec "Heartbeat").
+pub const TX_START: Duration = Duration::from_micros(1_590);
+
+/// A listen-before-talk from listening to listening: its preparation,
+/// 430 µs, the detection's 8 symbols and half a symbol of processing,
+/// 2.18 ms, and the return to listening, 510 µs, measured on the board
+/// (`docs/lean-driver-2026-10-30.md`, "Measured on the board"; spec
+/// "Heartbeat").
+pub const LBT_TIME: Duration = Duration::from_micros(430 + 17 * SYMBOL_TIME.as_micros() / 2 + 510);
+
+/// From a transmission's end to listening again, 369 µs, measured on the
+/// board (`docs/lean-driver-2026-10-30.md`, "Measured on the board").
+pub const TX_RETURN: Duration = Duration::from_micros(369);
 
 /// Maximum ERP in dBm (ERC/REC 70-03 Annex 1 band g1, 10 mW; spec "Regulatory limits").
 pub const MAX_ERP_DBM: i8 = 10;

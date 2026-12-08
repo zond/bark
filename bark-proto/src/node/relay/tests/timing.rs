@@ -41,8 +41,9 @@ fn each_heartbeat_tells_the_slots() {
         timing: units(since),
         ..Plan::NONE
     };
-    // On time: on a clear channel it starts 3.9 ms after its slot.
-    let on_time = Duration::from_micros(3_900);
+    // On time: on a clear channel it starts a check and the turn to
+    // transmit after its slot, 4.7 ms.
+    let on_time = crate::radio::LBT_TIME + TX_START;
     assert_eq!(plan(Beat::Slot, c, min, at + on_time), slot(None, false));
     let last = TIMING_UNIT - Duration::from_micros(1);
     assert_eq!(plan(Beat::Slot, c, min, at + last), slot(None, false));
@@ -296,7 +297,7 @@ fn an_answer_after_the_slot_heartbeat_is_no_slot_heartbeat() {
         ),
         "the slot heartbeat went: {traces:?}"
     );
-    // Its answer comes 247 ms or more later.
+    // Its answer comes 253.5 ms or more later.
     let pending = ping_on(&mut r, name(5), s.channel, now);
     let mut frames = Vec::new();
     let mut slots = 0;
