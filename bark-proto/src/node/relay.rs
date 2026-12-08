@@ -146,9 +146,9 @@ enum Timer {
     /// With [`Switches::sleepy_listens`], the delivery queue is offered again
     /// to the nodes not heard to listen.
     DeliveryRetry,
-    /// An unproven gather of an update is given up (spec "Updates over the
-    /// mesh").
-    UpdateExpiry,
+    /// A seek of an update's image ends, or one begins (spec "Updates over
+    /// the mesh").
+    Seek,
 }
 
 /// The timers in the order `fire` runs them. A slot's edge comes first,
@@ -174,7 +174,7 @@ const TIMERS: [Timer; 16] = [
     Timer::HeardExpiry,
     Timer::WaitedExpiry,
     Timer::DeliveryRetry,
-    Timer::UpdateExpiry,
+    Timer::Seek,
 ];
 
 /// A sleepy node's anchor: the node that is not sleepy whose home channel
@@ -795,7 +795,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::HeardExpiry => self.heard.next_expiry(),
             Timer::WaitedExpiry => self.waited_expiry(),
             Timer::DeliveryRetry => self.delivery_retry_at(),
-            Timer::UpdateExpiry => self.spread.expires_at(&self.config),
+            Timer::Seek => self.spread.seek_at(),
         }
     }
 
@@ -828,7 +828,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::HeardExpiry => self.heard.expire(now),
             Timer::WaitedExpiry => self.neighbours.expire(now),
             Timer::DeliveryRetry => self.delivery_retry(now),
-            Timer::UpdateExpiry => self.spread.expire(&self.config, now, emit),
+            Timer::Seek => self.seek_step(now, emit),
         }
     }
 
@@ -1013,7 +1013,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.spread.beat_heard(now);
                 self.heard(hb, bytes.len(), rssi, now, emit);
                 if let Some(section) = crate::wire::decode_section(bytes) {
-                    self.section_heard(hb.id, hb.sleepy, section, now, emit);
+                    self.section_heard(hb.id, hb.sleepy, section, now);
                 }
                 // After the section, which says what the anchor holds.
                 if self.spread.take_slot_heard() {
@@ -1092,12 +1092,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    fn update_store(&mut self, told: UpdateStore, now: Instant) {
+    fn update_store(&mut self, told: UpdateStore, now: Instant, emit: &mut dyn FnMut(Action)) {
         match told {
             UpdateStore::Holds(image) => self.holds_image(image, now),
-            UpdateStore::Gather { image, from } => self.gather(image, from, now),
-            UpdateStore::Block { index, ok } => self.spread.block_done(index, ok, now),
-            UpdateStore::Rejected(version) => self.spread.rejected(&self.config, version, now),
+            UpdateStore::Proof { image, ok } => self.proof(image, ok, now, emit),
+            UpdateStore::Gather { image, held } => self.gather(image, held, now),
+            UpdateStore::Block { image, index, ok } => self.spread.block_done(image, index, ok),
+            UpdateStore::Rejected(version) => self.rejected(version, now),
+            UpdateStore::Dropped(image) => self.dropped(image, now),
             UpdateStore::Drain(on) => self.drain(on, now),
         }
     }
@@ -1198,7 +1200,7 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
             },
             Event::App(cmd) => self.app(cmd, now, emit),
             Event::Platform(told) => self.platform(told, now, emit),
-            Event::UpdateStore(told) => self.update_store(told, now),
+            Event::UpdateStore(told) => self.update_store(told, now, emit),
         }
         if !matches!(
             event,
@@ -1257,6 +1259,14 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
 
     fn fix_in_reach(&self, position: Position) -> bool {
         Node::fix_in_reach(self, position)
+    }
+
+    fn offered(&self) -> Option<crate::update::Image> {
+        Node::offered(self)
+    }
+
+    fn policy(&mut self, image: crate::update::Image, takes: bool, now: Instant) {
+        Node::policy(self, image, takes, now)
     }
 
     fn next_wakeup(&self) -> Option<Instant> {

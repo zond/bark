@@ -923,14 +923,14 @@ fn a_section_of_a_node_that_holds_no_block_offers_nothing() {
     assert!(!offered_forged(&h, 1), "offered the forged version");
 }
 
-/// A forged section that claims the first two blocks of a version far
-/// above the release is offered, but holds nothing back: the release that
-/// follows still reaches every relay, and no relay passes the forged
-/// version on (spec "Updates over the mesh").
+/// A forged section that claims the table of a version far above the
+/// release is offered, but holds nothing back: the release that follows
+/// still reaches every relay, and no relay passes the forged version on
+/// (spec "Updates over the mesh").
 #[test]
 fn a_forged_holder_does_not_hold_the_release_back() {
     let mut h = line();
-    forge(&mut h, 2, forged(2));
+    forge(&mut h, 2, forged(1));
     h.run_for(secs(60));
     assert!(offered_forged(&h, 1));
     h.deliver_app(0, UpdateStore::Holds(IMAGE));
@@ -939,57 +939,54 @@ fn a_forged_holder_does_not_hold_the_release_back() {
     assert!(!offered_forged(&h, 0), "the forged version spread");
 }
 
-/// An image nobody holds, claimed again and again, is given up once it
-/// has taken no piece for the bound, its driver told to forget it, and not
-/// taken again until the hold-off has passed (spec "Updates over the mesh").
-#[test]
-fn an_image_nobody_holds_is_given_up_and_held_off() {
-    let mut h = line();
-    forge(&mut h, 2, forged(2));
-    let (began, _) = *h.nodes[1].updates.as_ref().unwrap().offered.last().unwrap();
-    assert_eq!(
-        h.nodes[1].core.gathering().map(|g| g.0.version),
-        Some(FORGED)
-    );
-    let bound = bark_proto::update::unproven_within(&Config::default());
-    let unproven = |h: &Harness<Relay>| h.nodes[1].updates.as_ref().unwrap().unproven.clone();
-    // Claimed every half hour, within the bound on a claim.
-    while h.now + secs(1800) < began + bound {
-        h.run_for(secs(1800));
-        forge(&mut h, 2, forged(2));
-    }
-    h.run_until(began + bound - secs(1), |_| false);
-    assert!(unproven(&h).is_empty(), "given up early");
-    assert!(h.run_until(began + bound + secs(1), |h| !unproven(h).is_empty()));
-    let (gave_up, version) = unproven(&h)[0];
-    assert_eq!(version, FORGED);
-    assert!(gave_up >= began + bound);
-    assert_eq!(h.nodes[1].core.gathering(), None);
-    // Told again within the hold-off it is not taken; after it, it is.
-    let offers = |h: &Harness<Relay>| h.nodes[1].updates.as_ref().unwrap().offered.len();
-    forge(&mut h, 2, forged(2));
-    h.run_for(secs(60));
-    assert_eq!(offers(&h), 1, "taken again within the hold-off");
-    h.run_until(
-        gave_up + bark_proto::update::unproven_within(&Config::default()),
-        |_| false,
-    );
-    forge(&mut h, 2, forged(2));
-    h.run_for(secs(60));
-    assert_eq!(offers(&h), 2, "not taken after the hold-off");
+/// The lease of a relay in this harness, at most two worst-case rotations
+/// and a heartbeat's lateness.
+fn longest_lease() -> bark_proto::Duration {
+    longest_rotation().mul(2)
 }
 
-/// A gather proven and fed holds its place: a claimant naming ever newer
-/// versions resets none of its progress, and the image comes whole
-/// (spec "Updates over the mesh").
+/// An image nobody holds, claimed once and kept in the table, is sought a
+/// lease at a time, its table never coming, and never gathered: nothing
+/// begins the store (spec "Updates over the mesh").
 #[test]
-fn a_proven_gather_is_not_given_up_for_a_claim() {
+fn an_image_nobody_holds_is_sought_a_lease_at_a_time() {
+    let mut h = line();
+    forge(&mut h, 2, forged(1));
+    let start = h.now;
+    let mut stretch: Option<Instant> = None;
+    let mut longest = bark_proto::Duration::ZERO;
+    while h.now < start + secs(3 * 3600) {
+        h.run_for(secs(10));
+        let seeking = h.nodes[1].core.seeking().map(|i| i.version);
+        match (seeking, stretch) {
+            (Some(FORGED), None) => stretch = Some(h.now),
+            (Some(FORGED), Some(_)) => {}
+            (_, Some(t)) => {
+                longest = longest.max(h.now.since(t));
+                stretch = None;
+            }
+            (_, None) => {}
+        }
+        assert_eq!(h.nodes[1].core.gathering(), None);
+    }
+    let u = h.nodes[1].updates.as_ref().unwrap();
+    let seeks = u.sought.iter().filter(|s| s.1.version == FORGED).count();
+    assert!(seeks >= 3, "sought {seeks} times in three hours");
+    assert!(longest <= longest_lease() + secs(10), "{longest:?}");
+    assert!(u.pieces.is_empty(), "a piece of it went to the driver");
+}
+
+/// A gather that is fed holds its place: a claimant naming ever newer
+/// versions begins no seek, resets none of its progress, and the image
+/// comes whole (spec "Updates over the mesh").
+#[test]
+fn a_fed_gather_is_not_left_for_a_claim() {
     let mut h = line();
     h.deliver_app(0, UpdateStore::Holds(IMAGE));
-    let proven = |h: &Harness<Relay>| h.nodes[1].core.gathering().is_some_and(|g| g.1 >= 2);
-    assert!(h.run_until(h.now + secs(3600), proven));
+    let gathers = |h: &Harness<Relay>| h.nodes[1].core.gathering().is_some_and(|g| g.1 >= 2);
+    assert!(h.run_until(h.now + secs(3600), gathers));
     for k in 1..=5 {
-        let mut claim = forged(2);
+        let mut claim = forged(1);
         claim.image = Some(Image {
             version: FORGED - 10 + k,
             ..IMAGE
@@ -1000,41 +997,41 @@ fn a_proven_gather_is_not_given_up_for_a_claim() {
     assert!(h.run_until(h.now + secs(3600), |h| {
         h.nodes[1].updates.as_ref().unwrap().holds_at.is_some()
     }));
-    // Once it holds the image whole a newer claim is offered, as any is.
     let u = h.nodes[1].updates.as_ref().unwrap();
     let whole = u.holds_at.unwrap();
     assert!(
-        u.offered.iter().all(|o| o.1 == IMAGE || o.0 >= whole),
-        "a claim offered while it gathered: {:?}",
-        u.offered
+        u.sought.iter().all(|s| s.1 == IMAGE || s.0 >= whole),
+        "a claim sought while it gathered: {:?}",
+        u.sought
     );
-    assert_eq!(u.offered.iter().filter(|o| o.1 == IMAGE).count(), 1);
+    assert_eq!(u.sought.iter().filter(|s| s.1 == IMAGE).count(), 1);
 }
 
-/// An image the driver rejects, its proof failed, is gathered no more and
-/// held off (spec "Updates over the mesh").
+/// An image that fails as it is staged ends its gather and counts no
+/// more: its holders' offers begin no seek of it again (spec "Updates over
+/// the mesh").
 #[test]
-fn an_image_whose_proof_fails_is_held_off() {
+fn an_image_that_fails_as_it_is_staged_counts_no_more() {
     let mut h = line();
-    forge(&mut h, 2, forged(2));
-    assert!(h.nodes[1].core.gathering().is_some());
-    h.deliver_app(1, UpdateStore::Rejected(FORGED));
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let gathers = |h: &Harness<Relay>| h.nodes[1].core.gathering().is_some();
+    assert!(h.run_until(h.now + secs(3600), gathers));
+    h.deliver_app(1, UpdateStore::Rejected(IMAGE.version));
     assert_eq!(h.nodes[1].core.gathering(), None);
-    forge(&mut h, 2, forged(2));
-    h.run_for(secs(60));
+    h.run_for(secs(2 * 3600));
     let u = h.nodes[1].updates.as_ref().unwrap();
-    assert_eq!(u.offered.len(), 1, "taken again");
-    assert!(u.unproven.is_empty());
+    assert_eq!(u.sought.iter().filter(|s| s.1 == IMAGE).count(), 1);
+    assert_eq!(h.nodes[1].core.seeking(), None);
+    assert_eq!(h.nodes[1].core.gathering(), None);
 }
 
-/// The bound on a gather unproven is two sweeps of the largest image at
-/// the pace, a rotation and a lease: 104 866 s at the design's timing
-/// (spec "Updates over the mesh").
+/// A gather goes unfed an hour, a lease and a heartbeat's lateness before
+/// a seek may begin beside it: 3 990.9 s at the design's timing (spec
+/// "Updates over the mesh").
 #[test]
-fn the_unproven_bound_is_two_sweeps_a_rotation_and_a_lease() {
+fn a_gather_is_fed_within_an_hour_and_a_lease() {
     let c = Config::default();
     let s = |d: bark_proto::Duration| d.as_micros() / 1_000_000;
-    assert_eq!(s(bark_proto::update::unproven_within(&c)), 104_866);
     assert_eq!(s(bark_proto::update::fed_within(&c)), 3_990);
 }
 
@@ -1135,4 +1132,264 @@ fn a_burst_begins_no_run_of_pieces() {
         pieces_on_home(&h, slot, slot + secs(4)) > 0,
         "a run after it"
     );
+}
+
+/// A relay whose driver finds that no table of [`IMAGE`] proves, as a
+/// forged one would not: each failed check ends its seek, so that one
+/// seek costs one check, the image is sought again a lease at a time, and
+/// nothing begins its store; no piece of another block goes to its driver
+/// (spec "Updates over the mesh").
+#[test]
+fn a_table_that_fails_its_proof_ends_its_seek() {
+    let mut h = line();
+    h.nodes[1].updates.as_mut().unwrap().forged = Some(IMAGE.version);
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let start = h.now;
+    let mut stretch: Option<Instant> = None;
+    let mut longest = bark_proto::Duration::ZERO;
+    while h.now < start + secs(3 * 3600) {
+        h.run_for(secs(10));
+        match (h.nodes[1].core.seeking(), stretch) {
+            (Some(_), None) => stretch = Some(h.now),
+            (None, Some(t)) => {
+                longest = longest.max(h.now.since(t));
+                stretch = None;
+            }
+            _ => {}
+        }
+        assert_eq!(h.nodes[1].core.gathering(), None);
+        // A seek ends at its failed check, not at its lease: the one image
+        // is sought again only after a lease's rest.
+        let u = h.nodes[1].updates.as_ref().unwrap();
+        if u.proofs.last().is_some_and(|p| h.now.since(p.0) < secs(10)) {
+            assert_eq!(h.nodes[1].core.seeking(), None, "at {:?}", h.now);
+        }
+    }
+    let u = h.nodes[1].updates.as_ref().unwrap();
+    let seeks = u.sought.iter().filter(|s| s.1 == IMAGE).count();
+    let failed = u.proofs.iter().filter(|p| p.1 == IMAGE && !p.2).count();
+    assert!(seeks >= 3, "sought {seeks} times in three hours");
+    assert!(
+        failed >= seeks - 1,
+        "{failed} checks failed in {seeks} seeks"
+    );
+    // At most one check between a seek and the next.
+    let seek_times: Vec<Instant> = u.sought.iter().map(|s| s.0).collect();
+    for w in seek_times.windows(2) {
+        let checks = u
+            .proofs
+            .iter()
+            .filter(|p| p.0 >= w[0] && p.0 < w[1])
+            .count();
+        assert!(checks <= 1, "{checks} checks in the seek from {:?}", w[0]);
+    }
+
+    assert!(longest <= longest_lease() + secs(10), "{longest:?}");
+    assert!(u.begun.is_empty(), "the store began {:?}", u.begun);
+    assert!(u.pieces.iter().all(|p| p.1.block == 0));
+    // Node 2 hears only node 1, which never offered the image.
+    assert!(h.nodes[2].updates.as_ref().unwrap().offered.is_empty());
+}
+
+/// A sleepy node that seeks listens after its anchor's regular heartbeat,
+/// where the anchor's pieces come, and every beat it sends while it seeks
+/// carries its section: here a table that never proves, so that each seek
+/// lasts its lease (spec "Updates over the mesh").
+#[test]
+fn a_sleepy_node_that_seeks_listens_after_its_anchor_s_heartbeat() {
+    let anchor = Relay::new(
+        Config {
+            node: NodeFacts {
+                position: pos(0.0),
+                ..NodeFacts::DEFAULT
+            },
+            numbers: Numbers {
+                boot_listen: secs(5),
+                ..Numbers::DEFAULT
+            },
+            ..Config::default()
+        },
+        21,
+    );
+    let sleepy = Relay::new(
+        Config {
+            node: NodeFacts {
+                position: pos(50.0),
+                ..NodeFacts::DEFAULT
+            },
+            ..Config::default()
+        },
+        22,
+    );
+    let mut h = Harness::powered(vec![(anchor, true), (sleepy, false)]);
+    h.link(0, 1);
+    for n in &mut h.nodes {
+        n.updates = Some(Updates {
+            needs: NEEDS.to_vec(),
+            ..Updates::default()
+        });
+    }
+    h.nodes[1].updates.as_mut().unwrap().forged = Some(IMAGE.version);
+    h.run_until(at(1200), |_| false);
+    assert!(h.nodes[1].core.anchor().is_some());
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let start = h.now;
+    // Each stretch of seeking, sampled.
+    let mut seeking: Vec<(Instant, Instant)> = Vec::new();
+    while h.now < start + secs(4 * 3600) {
+        h.run_for(secs(1));
+        if h.nodes[1].core.seeking().is_some() {
+            match seeking.last_mut() {
+                Some(s) if s.1 + secs(1) >= h.now => s.1 = h.now,
+                _ => seeking.push((h.now, h.now)),
+            }
+        }
+    }
+    assert!(seeking.len() >= 2, "{seeking:?}");
+    let u = h.nodes[1].updates.as_ref().unwrap();
+    assert!(u.proofs.len() >= 2, "{:?}", u.proofs);
+    assert!(u.begun.is_empty());
+    // Every piece it took came right after its anchor's heartbeat on its
+    // home channel, in the run that follows it.
+    let home = h.nodes[0].core.home();
+    let beats: Vec<Instant> = h.nodes[0]
+        .sent
+        .iter()
+        .filter(|(_, f)| f.channel == home)
+        .filter(
+            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.regular),
+        )
+        .map(|(t, _)| *t)
+        .collect();
+    assert!(!u.pieces.is_empty());
+    for (t, p) in &u.pieces {
+        assert_eq!(p.block, 0);
+        assert!(
+            beats.iter().any(|b| t > b && t.since(*b) < secs(3)),
+            "a piece at {t:?} not after a heartbeat"
+        );
+    }
+    // Every beat within a stretch of seeking told the seek.
+    let mut told = 0;
+    for (t, f) in &h.nodes[1].sent {
+        if !matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_))) {
+            continue;
+        }
+        if !seeking.iter().any(|s| *t > s.0 && *t < s.1) {
+            continue;
+        }
+        let section = bark_proto::wire::decode_section(f.payload());
+        assert_eq!(
+            section.map(|s| (s.image, s.complete)),
+            Some((Some(IMAGE), 0)),
+            "a beat at {t:?} while it seeks"
+        );
+        told += 1;
+    }
+    assert!(told >= 2, "{told} beats while it sought");
+}
+
+/// A holder facing a node that seeks sends it block 0 alone, and once
+/// the seeker's section tells every piece of it, no more than the tail
+/// a stream may outlast a seek by; never a piece of another block (spec
+/// "Updates over the mesh").
+#[test]
+fn a_holder_sends_a_seeker_its_table_and_nothing_more() {
+    let mut h = line();
+    h.nodes[1].updates.as_mut().unwrap().hold_proofs = Some(Vec::new());
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let checked = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().proofs.is_empty();
+    assert!(h.run_until(h.now + secs(3600), checked));
+    let whole = h.now;
+    h.run_for(longest_lease() + secs(60));
+    assert_eq!(
+        h.nodes[1].core.seeking(),
+        Some(IMAGE),
+        "waits for the check"
+    );
+    let pieces = |from: Instant| -> Vec<u8> {
+        h.nodes[0]
+            .sent
+            .iter()
+            .filter(|(t, _)| *t >= from)
+            .filter_map(|(_, f)| match Packet::decode(f.payload()) {
+                Ok(Packet::Update(Update::Piece { block, .. })) => Some(block),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(
+        pieces(Instant::ZERO).iter().all(|&b| b == 0),
+        "only the table"
+    );
+    let after = pieces(whole).len();
+    assert!(after <= 28, "{after} pieces after the whole table was told");
+}
+
+/// A seek waits at its lease for the check of a table whose pieces are
+/// all handed, and a proof that comes late still begins the gather; the
+/// same answer again changes nothing (spec "Updates over the mesh").
+#[test]
+fn a_late_proof_still_begins_the_gather() {
+    let mut h = line();
+    h.nodes[1].updates.as_mut().unwrap().hold_proofs = Some(Vec::new());
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let checked = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().proofs.is_empty();
+    assert!(h.run_until(h.now + secs(3600), checked));
+    h.run_for(longest_lease() + secs(60));
+    assert_eq!(
+        h.nodes[1].core.seeking(),
+        Some(IMAGE),
+        "waits for the check"
+    );
+    let held = h.nodes[1]
+        .updates
+        .as_mut()
+        .unwrap()
+        .hold_proofs
+        .take()
+        .unwrap();
+    assert_eq!(
+        held,
+        [UpdateStore::Proof {
+            image: IMAGE,
+            ok: true
+        }]
+    );
+    h.deliver_app(1, held[0]);
+    h.deliver_app(1, held[0]);
+    let u = h.nodes[1].updates.as_ref().unwrap();
+    assert_eq!(u.begun.len(), 1);
+    assert_eq!(h.nodes[1].core.gathering(), Some((IMAGE, 1)));
+    assert_eq!(h.nodes[1].core.seeking(), None);
+}
+
+/// A store that cannot take an image, as while a swap is asked or an image
+/// is on trial, does not answer the gather asked: the node seeks on to its
+/// lease, takes no piece of another block, and asks again at its next seek
+/// of the image without seeking the table again; once the store can, the
+/// image comes whole (spec "Updates over the mesh").
+#[test]
+fn a_gather_not_answered_is_asked_again() {
+    let mut h = line();
+    h.nodes[1].updates.as_mut().unwrap().refuses = true;
+    h.deliver_app(0, UpdateStore::Holds(IMAGE));
+    let asked = |h: &Harness<Relay>| h.nodes[1].updates.as_ref().unwrap().asked.len();
+    assert!(h.run_until(h.now + secs(3 * 3600), |h| asked(h) >= 3));
+    let u = h.nodes[1].updates.as_ref().unwrap();
+    assert_eq!(h.nodes[1].core.gathering(), None);
+    assert!(u.begun.is_empty());
+    assert_eq!(u.sought.len(), 1, "the table sought once: {:?}", u.sought);
+    assert_eq!(u.proofs.len(), 1);
+    assert!(u.pieces.iter().all(|p| p.1.block == 0));
+    // Each ask a seek of its own, which ends at its lease.
+    let times: Vec<Instant> = u.asked.iter().map(|a| a.0).collect();
+    assert!(
+        times.windows(2).all(|w| w[1].since(w[0]) >= secs(60)),
+        "{times:?}"
+    );
+    h.nodes[1].updates.as_mut().unwrap().refuses = false;
+    assert!(h.run_until(h.now + secs(3 * 3600), |h| {
+        h.nodes[1].updates.as_ref().unwrap().holds_at.is_some()
+    }));
 }

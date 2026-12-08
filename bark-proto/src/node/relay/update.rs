@@ -1,8 +1,8 @@
 //! Firmware images spreading over the mesh (spec "Updates over the mesh"):
-//! the heartbeat's section, gathering an image's pieces, and streaming the
-//! blocks this node holds to the neighbours that lack them. `Spread` holds
-//! the state and reads the rest of the node through a `View`; the node's
-//! methods at the end wire it in.
+//! the heartbeat's section, seeking an image's table and gathering its
+//! pieces, and streaming the blocks this node holds to the neighbours that
+//! lack them. `Spread` holds the state and reads the rest of the node
+//! through a `View`; the node's methods at the end wire it in.
 
 use super::radio::Radio;
 use super::{Job, Node, Stage};
@@ -16,12 +16,11 @@ use crate::radio::{Channel, CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use crate::status::Gathering;
 use crate::tables::budget::REPLY_RESERVE;
 use crate::tables::heard::beat_period;
-use crate::tables::neighbours::{Neighbour, Neighbours, NEIGHBOURS};
+use crate::tables::neighbours::{Neighbour, Neighbours, IMAGES, NEIGHBOURS};
 use crate::time::{Duration, Instant};
 use crate::update::{
-    fed_within, sweep_pieces, unproven_within, Image, Piece, Section, FULL_FRAME, GAP,
-    LEASE_ROTATIONS, MAX_BLOCKS, PACE, PASS, PIECES, PROOF_BLOCKS, SECTION_EVERY, SERVED_CHANNELS,
-    SLOT_LISTEN,
+    fed_within, sweep_pieces, Image, Piece, Section, BLOCK_PIECES, FULL_FRAME, GAP,
+    LEASE_ROTATIONS, MAX_BLOCKS, PACE, PASS, PIECES, SECTION_EVERY, SERVED_CHANNELS, SLOT_LISTEN,
 };
 use crate::wire::{Packet, Update, PIECE_BYTES};
 
@@ -37,14 +36,9 @@ const SLOT_START: Duration = Duration::from_millis(1);
 /// pace on its home channel.
 const OTHERS: usize = 8;
 
-/// Versions a node holds off at once: one given up unproven or whose
-/// proof failed, and those it left unproven for another while it found
-/// the one whose proof comes.
-const HELD_OFF: usize = 4;
-
 /// What a section tells that starts a rotation of it when it changes: the
-/// version the node runs, its newest image and the blocks of it held from
-/// the first.
+/// version the node runs, the image it names and the blocks of it held
+/// from the first.
 type Told = (u32, Option<u32>, u8);
 
 const ALL_CHANNELS: u16 = (1 << CHANNELS) - 1;
@@ -56,65 +50,106 @@ fn bit(c: Channel) -> u16 {
     1 << c.index()
 }
 
-/// A version the node takes no offer of until a time.
-#[derive(Clone, Copy, Debug)]
-struct Hold {
-    version: u32,
-    until: Instant,
-    /// It was left unfed for an older image: held off only while the
-    /// node's gather of an older image is fed ([`Spread::held_off`]).
-    left: bool,
+/// A set of piece indices, a bit each.
+type Seen = [u8; PIECES.div_ceil(8)];
+
+/// Marks piece `index` in `seen`: whether it was new.
+fn mark(seen: &mut Seen, index: u8) -> bool {
+    let (byte, bit) = (usize::from(index / 8), 1 << (index % 8));
+    let new = seen[byte] & bit == 0;
+    seen[byte] |= bit;
+    new
 }
 
-/// What a node that gathers an image keeps.
+fn count(seen: &Seen) -> u8 {
+    let n: u32 = seen.iter().map(|x| x.count_ones()).sum();
+    n.min(255) as u8
+}
+
+/// The order of the images that count, newest first: by version, then
+/// key, blocks and last block, so that two images of one version take
+/// their turns too (spec "Updates over the mesh").
+fn rank(i: &Image) -> (u32, u8, u8, u8) {
+    (i.version, i.key, i.blocks, i.last)
+}
+
+/// Whether `image` has a table and a block behind it, and no more blocks
+/// than a node takes.
+fn fits(image: &Image) -> bool {
+    (2..=MAX_BLOCKS).contains(&usize::from(image.blocks))
+        && (1..=BLOCK_PIECES).contains(&usize::from(image.last))
+}
+
+/// What a node that gathers an image keeps. It holds the image's table,
+/// block 0, which proved it.
 #[derive(Clone, Copy, Debug)]
 struct Gather {
     image: Image,
     /// The first block it lacks.
     block: u8,
-    /// The pieces of each block handed to the driver, a bit each.
-    seen: [[u8; PIECES.div_ceil(8)]; MAX_BLOCKS],
+    /// The pieces of each block from 1 handed to the driver, a bit each:
+    /// block `b`'s at `b - 1`.
+    seen: [Seen; MAX_BLOCKS - 1],
     /// The blocks that decoded and passed their hash, a bit each.
     done: u64,
-    /// When it began or was last fed, for [`fed_within`] and
-    /// [`unproven_within`]: once proven, by any piece it takes; before,
-    /// only by a block that passes its check, since nothing else in it is
-    /// checked yet and junk pieces would feed it for good.
+    /// When it was proven or last took a piece, for [`fed_within`].
     fed: Instant,
 }
 
 impl Gather {
+    /// A gather of `image` whose store holds the blocks `held`, a bit
+    /// each: block 0, its proof, at least.
+    fn new(image: Image, held: u64, now: Instant) -> Gather {
+        let mut g = Gather {
+            image,
+            block: 0,
+            seen: [[0; PIECES.div_ceil(8)]; MAX_BLOCKS - 1],
+            done: 1,
+            fed: now,
+        };
+        g.store_holds(held);
+        g
+    }
+
+    /// The store holds the blocks `held`, a bit each, wherever they lie:
+    /// one past a block it lacks is not taken again.
+    fn store_holds(&mut self, held: u64) {
+        let blocks = match self.image.blocks {
+            64.. => u64::MAX,
+            b => (1 << b) - 1,
+        };
+        self.done |= held & blocks;
+        while self.block < self.image.blocks && self.holds(self.block) {
+            self.block += 1;
+        }
+    }
+
     fn holds(&self, b: u8) -> bool {
         b < 64 && self.done >> b & 1 == 1
     }
 
-    /// Whether it holds the blocks that prove the image, which its driver
-    /// checked before it said the second of them passed.
-    fn proven(&self) -> bool {
-        (0..PROOF_BLOCKS).all(|b| self.holds(b))
+    /// The pieces handed of block `b`, one it lacks.
+    fn seen(&mut self, b: u8) -> Option<&mut Seen> {
+        if b >= self.image.blocks || self.holds(b) {
+            return None;
+        }
+        self.seen.get_mut(usize::from(b).checked_sub(1)?)
     }
 
     /// Whether piece `index` of block `b` is new for a block it lacks; it
     /// marks it.
     fn take(&mut self, b: u8, index: u8) -> bool {
-        if b >= self.image.blocks || usize::from(b) >= MAX_BLOCKS || self.holds(b) {
-            return false;
-        }
-        let (byte, bit) = (usize::from(index / 8), 1 << (index % 8));
-        let seen = &mut self.seen[usize::from(b)];
-        let new = seen[byte] & bit == 0;
-        seen[byte] |= bit;
-        new
+        self.seen(b).is_some_and(|seen| mark(seen, index))
     }
 
-    /// Block `b` decoded, or failed its hash (`!ok`) and its pieces are
+    /// Block `b` decoded, or failed its check (`!ok`) and its pieces are
     /// taken again: whether it now holds a block it lacked.
     fn decoded(&mut self, b: u8, ok: bool) -> bool {
-        if b >= self.image.blocks || usize::from(b) >= MAX_BLOCKS || self.holds(b) {
+        let Some(seen) = self.seen(b) else {
             return false;
-        }
+        };
         if !ok {
-            self.seen[usize::from(b)] = [0; PIECES.div_ceil(8)];
+            *seen = [0; PIECES.div_ceil(8)];
             return false;
         }
         self.done |= 1 << b;
@@ -125,16 +160,73 @@ impl Gather {
     }
 }
 
+/// The image whose table a node seeks, and what its driver keeps of it
+/// until another image is sought: the table's pieces handed, and whether
+/// they proved it.
+#[derive(Clone, Copy, Debug)]
+struct Seek {
+    image: Image,
+    seen: Seen,
+    /// When the seek ends unless its table proves; none once it ended.
+    ends: Option<Instant>,
+    /// The driver said the table proves the image (`UpdateStore::Proof`):
+    /// it keeps that table until its store begins it or another image is
+    /// sought.
+    proven: bool,
+}
+
+impl Seek {
+    fn new(image: Image) -> Seek {
+        Seek {
+            image,
+            seen: [0; PIECES.div_ceil(8)],
+            ends: None,
+            proven: false,
+        }
+    }
+
+    /// Whether the driver checks a table decoded from the pieces handed:
+    /// it answers at once, and a seek ends at its lease only once it has.
+    fn checking(&self) -> bool {
+        !self.proven && count(&self.seen) >= self.image.pieces(0)
+    }
+
+    /// Whether a piece of its table goes to the driver: not once they are
+    /// all handed, nor once they proved it.
+    fn takes(&self) -> bool {
+        self.ends.is_some() && !self.proven && !self.checking()
+    }
+}
+
+/// An image offered and the driver's policy's answer, none until the
+/// driver gives it ([`Spread::offered`], [`Spread::policy`]).
+#[derive(Clone, Copy, Debug)]
+struct Answer {
+    image: Image,
+    takes: Option<bool>,
+}
+
 /// What the node keeps of the images spreading
 /// (spec "Updates over the mesh", `docs/core-interface.md`, "Memory").
 pub(super) struct Spread {
     own: Option<Image>,
-    /// The version of the last image offered to the driver.
-    offered: Option<u32>,
     gather: Option<Gather>,
-    /// Versions offered no more until a time: given up unproven, left
-    /// unproven for another, or refused by the driver.
-    held_off: [Option<Hold>; HELD_OFF],
+    seek: Option<Seek>,
+    /// The gather it asked the store to begin (`Action::Gather`), not yet
+    /// answered.
+    asked: Option<Image>,
+    /// The images offered and the policy's answers, at most one for each
+    /// image the neighbour table keeps. The core cannot ask the driver, so
+    /// it keeps each image until the driver has answered, and the answer
+    /// while the table keeps the image.
+    answers: [Option<Answer>; IMAGES],
+    /// The image the round of seeks last sought; none to begin with the
+    /// newest.
+    round: Option<Image>,
+    /// After the oldest, no seek begins before this.
+    rest_until: Option<Instant>,
+    /// When a seek may next begin, if an image counts.
+    look_at: Option<Instant>,
     /// The last channels it sent a piece on, and when: the only ones that
     /// can still be within their pace, since a pace holds at most this
     /// many.
@@ -160,9 +252,9 @@ pub(super) struct Spread {
     /// next heartbeat starts a rotation of its section.
     answer: bool,
     told: Option<Told>,
-    /// The neighbour it last took a piece from, as far as it can tell: a
-    /// piece does not name its sender. Its section goes on that one's
-    /// home channel every rotation.
+    /// The neighbour it last took a piece of its gather from, as far as it
+    /// can tell: a piece does not name its sender. Its section goes on
+    /// that one's home channel every rotation.
     helper: Option<NodeId>,
     /// Until when the frame after its regular heartbeat on its home channel
     /// may start, where its sleepy nodes listen.
@@ -192,9 +284,13 @@ impl Spread {
     pub(super) const fn new() -> Spread {
         Spread {
             own: None,
-            offered: None,
             gather: None,
-            held_off: [None; HELD_OFF],
+            seek: None,
+            asked: None,
+            answers: [None; IMAGES],
+            round: None,
+            rest_until: None,
+            look_at: None,
             sent: [None; SERVED_CHANNELS],
             passed: 0,
             cur: [u8::MAX; CHANNELS as usize],
@@ -242,6 +338,8 @@ pub(super) struct View<'a> {
     /// It streams: a relay past its first rotation.
     pub(super) spreads: bool,
     pub(super) sleepy: bool,
+    /// A sleepy node's anchor, the one relay that offers it an image.
+    pub(super) anchor: Option<NodeId>,
     /// Its send queue is empty.
     pub(super) idle: bool,
 }
@@ -258,9 +356,21 @@ macro_rules! view {
             id: $node.id,
             spreads: $node.stage == Stage::Running && !$node.sleepy(),
             sleepy: $node.sleepy(),
+            anchor: $node.anchor().map(|a| a.id),
             idle: $node.queue.is_empty(),
         }
     };
+}
+
+/// A node's lease, as its neighbours give it and as it counts its own
+/// seek: [`LEASE_ROTATIONS`] of its rotations and a heartbeat's lag, a
+/// sleepy node's rotation being its beat (spec "Updates over the mesh").
+fn lease(config: &Config, id: NodeId, sleepy: bool) -> Duration {
+    let rotation = match sleepy {
+        true => beat_period(config.numbers.delivery_ttl),
+        false => heartbeat_interval(id, config).mul(u64::from(CHANNELS)),
+    };
+    rotation.mul(LEASE_ROTATIONS) + heartbeat_lag(config)
 }
 
 impl Spread {
@@ -272,18 +382,30 @@ impl Spread {
         self.gather.map(|g| (g.image, g.block))
     }
 
+    pub(super) fn seeking(&self) -> Option<Image> {
+        self.active().map(|s| s.image)
+    }
+
+    /// The seek under way, if one is.
+    fn active(&self) -> Option<&Seek> {
+        self.seek.as_ref().filter(|s| s.ends.is_some())
+    }
+
     /// Its section; `version` is its build's, 0 for none, when the image
-    /// it holds says what it runs.
-    fn section(&self, version: u32) -> Option<Section> {
+    /// it holds says what it runs. `seek` if the image it seeks goes
+    /// first.
+    fn section(&self, version: u32, seek: bool) -> Option<Section> {
         let runs = match version {
             0 => self.own.map_or(0, |o| o.version),
             v => v,
         };
-        let (image, complete, have) = match (self.gather, self.own) {
-            (Some(g), _) => (Some(g.image), g.block, Self::have(&g)),
-            (None, Some(o)) => (Some(o), o.blocks, 0),
-            (None, None) if runs == 0 => return None,
-            (None, None) => (None, 0, 0),
+        let (image, complete, have) = match (self.active().filter(|_| seek), self.gather, self.own)
+        {
+            (Some(s), _, _) => (Some(s.image), 0, count(&s.seen)),
+            (None, Some(g), _) => (Some(g.image), g.block, Self::have(&g)),
+            (None, None, Some(o)) => (Some(o), o.blocks, 0),
+            (None, None, None) if runs == 0 => return None,
+            (None, None, None) => (None, 0, 0),
         };
         Some(Section {
             runs,
@@ -294,11 +416,8 @@ impl Spread {
     }
 
     fn have(g: &Gather) -> u8 {
-        let have: u32 = g
-            .seen
-            .get(usize::from(g.block))
-            .map_or(0, |b| b.iter().map(|x| x.count_ones()).sum());
-        have.min(255) as u8
+        let at = usize::from(g.block).checked_sub(1);
+        at.and_then(|b| g.seen.get(b)).map_or(0, count)
     }
 
     pub(super) fn gathering_status(&self) -> Gathering {
@@ -310,19 +429,14 @@ impl Spread {
         })
     }
 
-    /// The image it streams: the one it gathers once it is proven, else
-    /// the one it holds whole. Nothing of an image that may be forged goes
-    /// on.
+    /// The image it streams: the one it gathers, else the one it holds
+    /// whole.
     fn streams(&self) -> Option<Image> {
-        self.proven().map(|g| g.image).or(self.own)
-    }
-
-    fn proven(&self) -> Option<Gather> {
-        self.gather.filter(Gather::proven)
+        self.gather.map(|g| g.image).or(self.own)
     }
 
     fn holds_block(&self, b: u8) -> bool {
-        match self.proven() {
+        match self.gather {
             Some(g) => g.holds(b),
             None => self.own.is_some_and(|o| b < o.blocks),
         }
@@ -332,7 +446,7 @@ impl Spread {
     /// changes; the pieces of the next block may be stale, which the
     /// loss margin covers.
     fn told_now(&self, version: u32) -> Option<Told> {
-        self.section(version)
+        self.section(version, true)
             .map(|t| (t.runs, t.image.map(|i| i.version), t.complete))
     }
 
@@ -350,35 +464,16 @@ impl Spread {
         channel: Channel,
     ) -> Option<Section> {
         let version = v.config.node.version;
+        // Its sleepy nodes there hear what it streams them: the relays at
+        // home there do not hear what it seeks.
         if self.serves_sleepy(v, now, channel) {
-            return self.streamed(version);
+            return self.section(version, false);
         }
-        let restates = self.restates_on(v, now) == Some(channel);
-        let due =
-            self.rotation_due(version, now) || self.section_to & bit(channel) != 0 || restates;
-        match due {
-            false => None,
-            // Its helper hears what it gathers; the rest what it streams,
-            // the image it holds whole while the one it gathers is not
-            // proven, or they would take it for holding nothing.
-            true if restates || v.sleepy => self.section(version),
-            true => self.streamed(version),
-        }
-    }
-
-    /// Its section as the image it streams names it: the image it holds
-    /// whole in place of a gather not yet proven, of which its neighbours
-    /// could take nothing.
-    fn streamed(&self, version: u32) -> Option<Section> {
-        match (self.gather, self.own) {
-            (Some(g), Some(own)) if !g.proven() => Some(Section {
-                image: Some(own),
-                complete: own.blocks,
-                have: 0,
-                ..self.section(version)?
-            }),
-            _ => self.section(version),
-        }
+        // Every heartbeat while it seeks, so that one lost costs the seek
+        // one channel's holders for a rotation.
+        let every = self.active().is_some() || self.restates_on(v, now) == Some(channel);
+        let due = every || self.rotation_due(version, now) || self.section_to & bit(channel) != 0;
+        due.then(|| self.section(version, true)).flatten()
     }
 
     /// Whether a heartbeat on `channel` is the one its sleepy nodes hear
@@ -451,8 +546,9 @@ impl Spread {
             })
     }
 
-    /// `UpdateStore::Holds`.
-    pub(super) fn holds_image(&mut self, image: Image, rng: &mut Rng, now: Instant) {
+    /// `UpdateStore::Holds`. A gather of no newer image ends, and a seek
+    /// whose image no longer counts.
+    pub(super) fn holds_image(&mut self, v: &View<'_>, image: Image, rng: &mut Rng, now: Instant) {
         if self.own == Some(image) {
             return;
         }
@@ -463,43 +559,52 @@ impl Spread {
             .is_some_and(|g| g.image.version <= image.version)
         {
             self.gather = None;
+            self.helper = None;
         }
         self.section_at = now;
+        self.look(now);
+        self.seek_counts(v, now);
     }
 
-    /// `UpdateStore::Gather`: the node gathers `image`, holding the blocks
-    /// before `from` already, proven if they are the proof's.
-    pub(super) fn gather(
+    /// `UpdateStore::Gather`: the store gathers `image`, holding the
+    /// blocks `held`. The driver tells it as the store begins or resumes
+    /// a gather, and its answers come in order, so it is what the store
+    /// gathers now, asked or not: the gather under way learns what the
+    /// store holds, and another begins in place of any, its seek ended and
+    /// an ask of it answered. One of an image no newer than what the node
+    /// runs and holds the driver never begins, and is not taken.
+    pub(super) fn told_gather(
         &mut self,
-        config: &Config,
+        v: &View<'_>,
         image: Image,
-        from: u8,
+        held: u64,
         rng: &mut Rng,
         now: Instant,
     ) {
-        if usize::from(image.blocks) > MAX_BLOCKS {
+        if self.asked == Some(image) {
+            self.asked = None;
+        }
+        if let Some(g) = self.gather.as_mut().filter(|g| g.image == image) {
+            g.store_holds(held);
             return;
         }
-        // An unproven image left for an older one is held off while the
-        // older is fed, or the two would take turns.
-        if let Some(old) = self.gather.filter(|g| !g.proven()) {
-            if old.image.version > image.version {
-                self.hold_off(config, old.image.version, true, now);
-            }
+        let runs = v.config.node.version;
+        let own = self.own.map_or(0, |o| o.version);
+        if !fits(&image) || image.version <= runs.max(own) {
+            return;
         }
-        let mut g = Gather {
-            image,
-            block: 0,
-            seen: [[0; PIECES.div_ceil(8)]; MAX_BLOCKS],
-            done: 0,
-            fed: now,
-        };
-        for b in 0..from.min(image.blocks) {
-            g.decoded(b, true);
+        if self.seek.is_some_and(|s| s.image == image) {
+            self.seek = None;
         }
         self.random_starts(rng);
-        self.gather = Some(g);
+        self.gather = Some(Gather::new(image, held, now));
+        self.helper = None;
+        // A new round from the newest, once this one starves.
+        self.round = None;
+        self.rest_until = None;
         self.section_at = now;
+        self.look(now);
+        self.seek_counts(v, now);
     }
 
     /// Each block's pieces from a random start, so that two holders of it
@@ -513,108 +618,281 @@ impl Spread {
         }
     }
 
-    pub(super) fn block_done(&mut self, index: u8, ok: bool, now: Instant) {
-        if let Some(g) = self.gather.as_mut() {
-            let proven = g.proven();
-            if g.decoded(index, ok) && !proven {
-                g.fed = now;
-            }
+    /// `UpdateStore::Proof`: the table of `image` was checked. It answers
+    /// the seek only while all of the table's pieces are handed and none
+    /// was answered: else it is stale, of a table the driver dropped when
+    /// another image was sought. One that failed ends the seek, its pieces
+    /// dropped, as a seek that ended without a proof; one that proves stays
+    /// proven while no other image is sought, and the node asks its store
+    /// to gather the image.
+    pub(super) fn proof(
+        &mut self,
+        v: &View<'_>,
+        image: Image,
+        ok: bool,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) {
+        let Some(s) = self
+            .seek
+            .as_mut()
+            .filter(|s| s.image == image && s.checking())
+        else {
+            return;
+        };
+        if !ok {
+            // The driver dropped the table with its pieces, and the seek
+            // ends, so that pieces not of the image cost one signature's
+            // check a seek (spec "Updates over the mesh", the proof).
+            s.seen = [0; PIECES.div_ceil(8)];
+            self.end_seek(now);
+            return;
+        }
+        s.proven = true;
+        if s.ends.is_some() {
+            self.ask_gather(v, now, emit);
         }
     }
 
-    /// The node gathers the image of `version` no more, and it may be
-    /// offered again.
-    fn drop_gather(&mut self, version: u32, now: Instant) {
+    /// The seek's table is proven: it asks the store to gather the image,
+    /// if the node still wants it. The gather begins with the store's
+    /// answer; until then the seek goes on to its lease, its section
+    /// telling every piece of the table, so that no holder streams to it.
+    fn ask_gather(&mut self, v: &View<'_>, now: Instant, emit: &mut dyn FnMut(Action)) {
+        let Some(s) = self.seek.filter(|s| s.proven) else {
+            return;
+        };
+        if !self.wanted(v, &s.image) {
+            self.end_seek(now);
+            return;
+        }
+        self.asked = Some(s.image);
+        emit(Action::Gather(s.image));
+    }
+
+    /// `UpdateStore::Block`: a block of the gather decoded or failed; of
+    /// another image than the one gathered it is stale.
+    pub(super) fn block_done(&mut self, image: Image, index: u8, ok: bool) {
+        if let Some(g) = self.gather.as_mut().filter(|g| g.image == image) {
+            g.decoded(index, ok);
+        }
+    }
+
+    /// An image offered whose policy the driver has not yet given
+    /// (`Core::offered`).
+    pub(super) fn offered(&self) -> Option<Image> {
+        self.answers
+            .iter()
+            .flatten()
+            .find(|a| a.takes.is_none())
+            .map(|a| a.image)
+    }
+
+    /// The driver's policy on `image` (`Core::policy`): if it takes it, the
+    /// node looks for a seek.
+    pub(super) fn policy(&mut self, image: Image, takes: bool, now: Instant) {
+        for a in self.answers.iter_mut().flatten() {
+            if a.image == image {
+                a.takes = Some(takes);
+            }
+        }
+        if takes {
+            self.look(now);
+        }
+    }
+
+    /// `UpdateStore::Rejected`: the image gathered, of `version`, failed its
+    /// check as it was staged, or cannot fit the slot. The gather ends, and no image of
+    /// that version counts any more.
+    pub(super) fn rejected(&mut self, v: &View<'_>, version: u32, now: Instant) {
         if self.gather.is_some_and(|g| g.image.version == version) {
             self.gather = None;
             self.helper = None;
             self.section_at = now;
         }
-        if self.offered == Some(version) {
-            self.offered = None;
+        for a in self.answers.iter_mut().flatten() {
+            if a.image.version == version {
+                a.takes = Some(false);
+            }
         }
+        if self.asked.is_some_and(|a| a.version == version) {
+            self.asked = None;
+        }
+        self.look(now);
+        self.seek_counts(v, now);
     }
 
-    /// `UpdateStore::Rejected`: its proof or its staging failed, and it takes
-    /// no offer of it for [`unproven_within`].
-    pub(super) fn rejected(&mut self, config: &Config, version: u32, now: Instant) {
-        self.drop_gather(version, now);
-        self.hold_off(config, version, false, now);
-    }
-
-    /// When the gather, if unproven, is given up.
-    pub(super) fn expires_at(&self, config: &Config) -> Option<Instant> {
-        let g = self.gather.filter(|g| !g.proven())?;
-        Some(g.fed + unproven_within(config))
-    }
-
-    /// The gather, unproven and not fed for [`unproven_within`]
-    /// ([`Self::expires_at`]), is given up and held off, and the driver told
-    /// to forget its pieces: a section can name an image nobody holds.
-    pub(super) fn expire(&mut self, config: &Config, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let Some(g) = self.gather else {
+    /// A seek the node no longer wants ends at once (spec "Updates over the
+    /// mesh", rule 1): it came to run, hold or gather that version or a
+    /// newer one, or its policy gave it up. Offers that lapse end it only
+    /// at its lease, so that a forged heartbeat in a holder's name cannot.
+    /// An answer of its driver that comes after is stale, and changes
+    /// nothing.
+    fn seek_counts(&mut self, v: &View<'_>, now: Instant) {
+        let Some(s) = self.active() else {
             return;
         };
-        let version = g.image.version;
-        self.drop_gather(version, now);
-        self.hold_off(config, version, false, now);
-        emit(Action::Unproven(version));
-    }
-
-    /// It takes no offer of `version` for [`unproven_within`]; if it was
-    /// `left` unfed for an older image, only while that is fed.
-    fn hold_off(&mut self, config: &Config, version: u32, left: bool, now: Instant) {
-        let until = now + unproven_within(config);
-        let slot = self
-            .held_off
-            .iter()
-            .position(|h| h.is_none_or(|h| h.version == version || h.until <= now))
-            .unwrap_or_else(|| {
-                let first = self.held_off.iter().flatten().map(|h| h.until).min();
-                self.held_off
-                    .iter()
-                    .position(|h| h.map(|h| h.until) == first)
-                    .unwrap_or(0)
-            });
-        self.held_off[slot] = Some(Hold {
-            version,
-            until,
-            left,
-        });
-        // Offered again once the hold-off ends.
-        if self.offered == Some(version) {
-            self.offered = None;
+        if !self.wanted(v, &s.image) {
+            self.end_seek(now);
         }
     }
 
-    /// Whether it takes no offer of `version` now. One left unfed for an
-    /// older image is held off only while its gather of an older image has
-    /// been fed within [`fed_within`]: once that one starves too, or
-    /// is given up or held whole, the newer may be served after all, and
-    /// a fed gather still keeps its place against a claim nobody serves.
-    fn held_off(&self, config: &Config, version: u32, now: Instant) -> bool {
-        let older_fed = self
-            .gather
-            .is_some_and(|g| g.image.version < version && now < g.fed + fed_within(config));
-        self.held_off
-            .iter()
-            .flatten()
-            .any(|h| h.version == version && now < h.until && (!h.left || older_fed))
+    /// Whether the node wants `image` by its own state alone: newer than
+    /// what it runs, holds and gathers, and taken by its policy.
+    fn wanted(&self, v: &View<'_>, image: &Image) -> bool {
+        self.above(v, image)
+            && self
+                .answers
+                .iter()
+                .flatten()
+                .any(|a| a.takes == Some(true) && a.image == *image)
     }
 
-    /// A heartbeat carried `section` (spec "Updates over the mesh"): an
-    /// image its sender holds the proof of is offered to the driver's
-    /// policy once if it is newer than what this node holds or has proven,
-    /// and a neighbour that lags is answered with a rotation of this
-    /// node's section. Only a sender that may stream to it offers: any
-    /// relay, but to a sleepy node its anchor alone.
+    /// The seek under way ends; the driver keeps what it holds of the
+    /// table until another image is sought.
+    fn end_seek(&mut self, now: Instant) {
+        if let Some(s) = self.seek.as_mut() {
+            s.ends = None;
+        }
+        self.look(now);
+    }
+
+    /// Something changed that may let a seek begin: it is looked at now.
+    fn look(&mut self, now: Instant) {
+        self.look_at = Some(self.look_at.map_or(now, |t| t.min(now)));
+    }
+
+    /// When the seek ends, or one may begin: [`Spread::seek_step`] is due
+    /// then.
+    pub(super) fn seek_at(&self) -> Option<Instant> {
+        match self.active() {
+            // A table being checked is waited for.
+            Some(s) => s.ends.filter(|_| !s.checking()),
+            None => self
+                .look_at
+                .map(|t| self.rest_until.map_or(t, |r| t.max(r))),
+        }
+    }
+
+    /// The seek ends if its lease is over; a seek begins if an image counts
+    /// and no gather was fed within [`fed_within`]: the newest that counts,
+    /// or after a seek the next below it, and after the oldest none for a
+    /// lease (spec "Updates over the mesh").
+    pub(super) fn seek_step(&mut self, v: &View<'_>, now: Instant, emit: &mut dyn FnMut(Action)) {
+        if let Some(s) = self.active().copied() {
+            let wanted = self.wanted(v, &s.image);
+            if wanted && (s.checking() || s.ends.is_some_and(|t| now < t)) {
+                return;
+            }
+            // Ended unproven: what the driver holds of it is kept.
+            self.end_seek(now);
+        }
+        if self.rest_until.is_some_and(|r| now < r) {
+            return;
+        }
+        self.rest_until = None;
+        let mut any = false;
+        let mut next = None;
+        for image in v.neighbours.images().filter(|i| self.counts(v, i, now)) {
+            any = true;
+            let below = self.round.is_none_or(|r| rank(&image) < rank(&r));
+            if below && next.is_none_or(|n| rank(&image) > rank(&n)) {
+                next = Some(image);
+            }
+        }
+        if !any {
+            self.round = None;
+            self.look_at = None;
+            return;
+        }
+        if let Some(g) = self.gather.filter(|g| now < g.fed + fed_within(v.config)) {
+            self.look_at = Some(g.fed + fed_within(v.config));
+            return;
+        }
+        let lease = lease(v.config, v.id, v.sleepy);
+        let Some(image) = next else {
+            // After the oldest: a lease in which its neighbours hear what it
+            // gathers or holds.
+            self.round = None;
+            self.rest_until = Some(now + lease);
+            self.look_at = Some(now + lease);
+            return;
+        };
+        let s = match self.seek.as_mut().filter(|s| s.image == image) {
+            Some(s) => s,
+            None => {
+                // The driver drops the table it held, and so any gather
+                // asked of it.
+                self.asked = None;
+                self.seek.insert(Seek::new(image))
+            }
+        };
+        s.ends = Some(now + lease);
+        let proven = s.proven;
+        self.round = Some(image);
+        self.look_at = None;
+        match proven {
+            // Its driver still holds the table that proved it, as no other
+            // image was sought since: the store is asked again.
+            true => self.ask_gather(v, now, emit),
+            false => emit(Action::Seek(image)),
+        }
+    }
+
+    /// Whether `image`, one of those the neighbour table keeps, counts: it
+    /// is newer than what this node runs, holds and gathers, the policy
+    /// took it, and a neighbour that may stream to this node offers it.
+    fn counts(&self, v: &View<'_>, image: &Image, now: Instant) -> bool {
+        self.wanted(v, image)
+            && v.neighbours.live(now).any(|(_, n)| {
+                Self::offerer(v, n)
+                    && v.neighbours
+                        .section(n)
+                        .is_some_and(|u| u.offers() == Some(*image))
+            })
+    }
+
+    /// Whether `image` is newer than what it runs, holds whole and
+    /// gathers, and of a shape it can take.
+    fn above(&self, v: &View<'_>, image: &Image) -> bool {
+        let runs = v.config.node.version;
+        let own = self.own.map_or(0, |o| o.version);
+        let gathers = self.gather.map_or(0, |g| g.image.version);
+        fits(image) && image.version > runs.max(own).max(gathers)
+    }
+
+    /// `UpdateStore::Dropped`: the store no longer gathers `image`. The
+    /// gather ends, and the version is not given up: the image may count
+    /// and be sought again. Of another image it changes nothing.
+    pub(super) fn dropped(&mut self, v: &View<'_>, image: Image, now: Instant) {
+        if self.gather.is_none_or(|g| g.image != image) {
+            return;
+        }
+        self.gather = None;
+        self.helper = None;
+        self.section_at = now;
+        self.look(now);
+        self.seek_counts(v, now);
+    }
+
+    /// Whether `n`'s section may offer this node an image: a relay's, and
+    /// to a sleepy node only its anchor's, as they alone stream to it.
+    fn offerer(v: &View<'_>, n: &Neighbour) -> bool {
+        !n.sleepy && (!v.sleepy || v.anchor == Some(n.id))
+    }
+
+    /// A heartbeat of `from`, a relay that may stream to this node if
+    /// `offerer`, carried `section`, which the neighbour table keeps (spec
+    /// "Updates over the mesh"): an image it offers that is newer than what
+    /// this node holds waits for the driver's policy, asked once, and a
+    /// neighbour that lags is answered with a rotation of this node's
+    /// section.
     pub(super) fn section_heard(
         &mut self,
         v: &View<'_>,
         section: Section,
-        streams_here: bool,
+        offerer: bool,
         now: Instant,
-        emit: &mut dyn FnMut(Action),
     ) {
         let told = section.image.map_or(0, |i| i.version).max(section.runs);
         let lags = self
@@ -626,33 +904,28 @@ impl Spread {
         if lags && !rotated {
             self.answer = true;
         }
-        let Some(image) = section.offers().filter(|_| streams_here) else {
+        let Some(image) = section.offers().filter(|_| offerer) else {
             return;
         };
-        if self.offered == Some(image.version)
-            || self.own.is_some_and(|o| image.version <= o.version)
-            || usize::from(image.blocks) > MAX_BLOCKS
-            || self.held_off(v.config, image.version, now)
-        {
+        // An image the table does not keep counts for nothing.
+        if !self.above(v, &image) || !v.neighbours.images().any(|i| i == image) {
             return;
         }
-        // A gather that is fed holds its place against any claim. One that
-        // is not gives way: unproven, to an older image, since it may be
-        // named by nobody who holds it; proven, to a newer one, since its
-        // holders may have moved on to that.
-        if let Some(g) = self.gather {
-            let fed = now < g.fed + fed_within(v.config);
-            let newer = image.version > g.image.version;
-            let stays = match g.proven() {
-                true => fed || !newer,
-                false => fed && !newer,
-            };
-            if g.image.version == image.version || stays {
-                return;
+        if let Some(a) = self.answers.iter().flatten().find(|a| a.image == image) {
+            if a.takes == Some(true) && self.active().is_none() && self.look_at.is_none() {
+                self.look(now);
             }
+            return;
         }
-        self.offered = Some(image.version);
-        emit(Action::Offered(image));
+        // A place whose image the table no longer keeps.
+        let free = self
+            .answers
+            .iter()
+            .position(|a| a.is_none_or(|a| !v.neighbours.images().any(|i| i == a.image)));
+        let Some(k) = free else {
+            return;
+        };
+        self.answers[k] = Some(Answer { image, takes: None });
     }
 
     /// Its regular heartbeat went on its home channel: a relay whose sleepy
@@ -696,15 +969,21 @@ impl Spread {
 
     /// A sleepy node heard its anchor's regular heartbeat, the anchor `n`:
     /// whether it listens for the piece after it, as it does while it
-    /// gathers and its anchor holds a block it lacks.
+    /// seeks or gathers and its anchor holds a block it lacks.
     pub(super) fn helped_by(&self, neighbours: &Neighbours, anchor: Option<&Neighbour>) -> bool {
-        let Some(g) = self.gather else {
-            return false;
-        };
-        anchor
+        let Some((i, complete)) = anchor
             .and_then(|n| neighbours.section(n))
             .and_then(|u| u.image.map(|i| (i, u.complete)))
-            .is_some_and(|(i, complete)| i.version == g.image.version && complete > g.block)
+        else {
+            return false;
+        };
+        let seeks = self
+            .active()
+            .is_some_and(|s| s.image.version == i.version && complete > 0);
+        let gathers = self
+            .gather
+            .is_some_and(|g| g.image.version == i.version && complete > g.block);
+        seeks || gathers
     }
 
     /// A heartbeat was heard: a piece that ends within [`SLOT_LISTEN`] is
@@ -714,7 +993,9 @@ impl Spread {
     }
 
     /// A piece was heard; whether it followed a heartbeat or a piece of
-    /// its run within [`SLOT_LISTEN`], so that the next may follow it.
+    /// its run within [`SLOT_LISTEN`], so that the next may follow it. A
+    /// piece of the table it seeks, or of a block it lacks of its gather,
+    /// goes to the driver once; a gather's feeds it.
     pub(super) fn update_heard(
         &mut self,
         v: &View<'_>,
@@ -739,23 +1020,32 @@ impl Spread {
         if usize::from(index) >= PIECES {
             return run;
         }
-        let Some(g) = self.gather.as_mut().filter(|g| g.image.version == version) else {
-            return run;
+        let sought = self
+            .seek
+            .as_mut()
+            .filter(|s| s.takes() && s.image.version == version && block == 0);
+        let gathered = self.gather.as_mut().filter(|g| g.image.version == version);
+        let new = match (sought, gathered) {
+            (Some(s), _) => mark(&mut s.seen, index),
+            (None, Some(g)) => {
+                let new = g.take(block, index);
+                if new {
+                    g.fed = now;
+                    self.helper = self.holder_of(v, block, now).map(|m| m.id);
+                }
+                new
+            }
+            (None, None) => false,
         };
-        if !g.take(block, index) {
-            return run;
+        if new {
+            let mut piece = Piece {
+                block,
+                index,
+                bytes: [0; PIECE_BYTES],
+            };
+            piece.bytes.copy_from_slice(bytes);
+            emit(Action::StorePiece(piece));
         }
-        if g.proven() {
-            g.fed = now;
-        }
-        let mut piece = Piece {
-            block,
-            index,
-            bytes: [0; PIECE_BYTES],
-        };
-        piece.bytes.copy_from_slice(bytes);
-        emit(Action::StorePiece(piece));
-        self.helper = self.holder_of(v, block, now).map(|m| m.id);
         run
     }
 
@@ -771,7 +1061,9 @@ impl Spread {
     /// Whether this node streams to the gatherer `n` on `n`'s channel. To
     /// a sleepy node only as its anchor, the one relay whose slot
     /// heartbeats it wakes for, known by its address. To another whose home
-    /// is this node's, always. Elsewhere, unless a better holder serves it:
+    /// is this node's, always, and to one that seeks, block 0, three pieces
+    /// at most, whose seek ends before it could tell the same for a lease.
+    /// Elsewhere, unless a better holder serves it:
     /// a relay this node hears, at home on another channel than `n`, that
     /// holds more blocks from the first than `n`, lies no farther from `n`
     /// than this node, and holds more of them than this node, or as many
@@ -795,7 +1087,7 @@ impl Spread {
         let Some(u) = v.neighbours.section(n) else {
             return false;
         };
-        if Self::stalled(v, n, now) {
+        if u.complete == 0 || Self::stalled(v, n, now) {
             return true;
         }
         let far = n.local.distance2(Point::default());
@@ -822,7 +1114,7 @@ impl Spread {
             complete[j] = Self::complete_of(v, m, image);
         }
         let mine = self
-            .section(v.config.node.version)
+            .section(v.config.node.version, false)
             .map_or(0, |s| s.complete);
         v.neighbours
             .live(now)
@@ -858,14 +1150,9 @@ impl Spread {
         Neighbours::section_still(n, now).is_some_and(|still| still > Self::lease(v, n))
     }
 
-    /// A gatherer's lease: [`LEASE_ROTATIONS`] of its rotations and a
-    /// heartbeat's lag, a sleepy node's rotation being its beat.
+    /// A gatherer's lease ([`lease`]).
     fn lease(v: &View<'_>, n: &Neighbour) -> Duration {
-        let rotation = match n.sleepy {
-            true => beat_period(v.config.numbers.delivery_ttl),
-            false => heartbeat_interval(n.id, v.config).mul(u64::from(CHANNELS)),
-        };
-        rotation.mul(LEASE_ROTATIONS) + heartbeat_lag(v.config)
+        lease(v.config, n.id, n.sleepy)
     }
 
     fn needs(&self, v: &View<'_>, now: Instant) -> [Need; CHANNELS as usize] {
@@ -881,7 +1168,7 @@ impl Spread {
             if served & 1 << j == 0 {
                 continue;
             }
-            let lacks = |b: u8| b > u.complete || u.have < image.pieces(b);
+            let lacks = |b: u8| Self::lacking(image, &u, b) > 0;
             let Some(from) = (u.complete..image.blocks).find(|&b| self.holds_block(b) && lacks(b))
             else {
                 continue;
@@ -935,18 +1222,29 @@ impl Spread {
         let Some(image) = self.streams() else {
             return 0;
         };
-        let k = image.pieces(b);
         v.neighbours
             .live(now)
             .filter(|&(j, n)| n.home == c && served & 1 << j != 0)
             .filter_map(|(_, n)| Self::gatherer(v, n, image, now))
-            .map(|u| match u.complete.cmp(&b) {
-                core::cmp::Ordering::Greater => 0,
-                core::cmp::Ordering::Equal => k.saturating_sub(u.have),
-                core::cmp::Ordering::Less => k,
-            })
+            .map(|u| Self::lacking(image, &u, b))
             .max()
             .unwrap_or(0)
+    }
+
+    /// The pieces of block `b` of `image` a neighbour's section `u` lacks:
+    /// none of a block before the first it lacks, what it lacks of that
+    /// one, all of any after. A seek, `complete` 0, takes block 0 alone,
+    /// so it lacks no other (spec "Updates over the mesh").
+    fn lacking(image: Image, u: &Section, b: u8) -> u8 {
+        if u.complete == 0 && b > 0 {
+            return 0;
+        }
+        let k = image.pieces(b);
+        match u.complete.cmp(&b) {
+            core::cmp::Ordering::Greater => 0,
+            core::cmp::Ordering::Equal => k.saturating_sub(u.have),
+            core::cmp::Ordering::Less => k,
+        }
     }
 
     /// The block whose piece goes next on channel `c`: the block its sweep
@@ -1333,12 +1631,55 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     pub(super) fn holds_image(&mut self, image: Image, now: Instant) {
-        self.spread.holds_image(image, &mut self.rng, now);
+        let v = view!(self);
+        self.spread.holds_image(&v, image, &mut self.rng, now);
     }
 
-    pub(super) fn gather(&mut self, image: Image, from: u8, now: Instant) {
-        self.spread
-            .gather(&self.config, image, from, &mut self.rng, now);
+    pub(super) fn gather(&mut self, image: Image, held: u64, now: Instant) {
+        let v = view!(self);
+        self.spread.told_gather(&v, image, held, &mut self.rng, now);
+    }
+
+    pub(super) fn proof(
+        &mut self,
+        image: Image,
+        ok: bool,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) {
+        let v = view!(self);
+        self.spread.proof(&v, image, ok, now, emit);
+    }
+
+    /// An image offered whose policy the driver has not yet given.
+    pub fn offered(&self) -> Option<Image> {
+        self.spread.offered()
+    }
+
+    /// The driver's policy on `image`, which [`Node::offered`] named.
+    pub fn policy(&mut self, image: Image, takes: bool, now: Instant) {
+        self.spread.policy(image, takes, now);
+    }
+
+    pub(super) fn dropped(&mut self, image: Image, now: Instant) {
+        let v = view!(self);
+        self.spread.dropped(&v, image, now);
+    }
+
+    pub(super) fn rejected(&mut self, version: u32, now: Instant) {
+        let v = view!(self);
+        self.spread.rejected(&v, version, now);
+    }
+
+    /// The image it seeks, while it seeks one.
+    pub fn seeking(&self) -> Option<Image> {
+        self.spread.seeking()
+    }
+
+    /// A seek ends or begins ([`Spread::seek_step`]).
+    pub(super) fn seek_step(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        let v = view!(self);
+        self.spread.seek_step(&v, now, emit);
     }
 
     /// A heartbeat of `from`, `sleepy` if its flag says so, carried
@@ -1350,15 +1691,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         sleepy: bool,
         section: Section,
         now: Instant,
-        emit: &mut dyn FnMut(Action),
     ) {
         self.neighbours.section_heard(from, section, now);
-        // A sleepy node serves nothing, so it offers nothing.
-        let streams_here =
-            !sleepy && (!self.sleepy() || self.anchor().is_some_and(|a| a.id == from));
         let v = view!(self);
-        self.spread
-            .section_heard(&v, section, streams_here, now, emit);
+        // A sleepy node serves nothing, so it offers nothing.
+        let offerer = !sleepy && (!v.sleepy || v.anchor == Some(from));
+        self.spread.section_heard(&v, section, offerer, now);
     }
 
     /// Its regular heartbeat went on its home channel
@@ -1422,10 +1760,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     use crate::node::Config;
     use crate::node::{Numbers, Switches};
     use crate::tables::send_queue::{Message, Outgoing};
+    use crate::wire::Heartbeat;
 
     /// The pace is a floor: alone and idle, the next piece goes after the
     /// gap; with a frame queued or another sender heard, it keeps the pace.
@@ -1471,28 +1811,15 @@ mod tests {
     #[test]
     fn a_sleepy_node_s_section_offers_nothing() {
         let now = Instant::ZERO + Duration::from_secs(10);
-        let image = Image {
-            version: 9,
-            blocks: 3,
-            last: 7,
-            key: 1,
-        };
         let section = Section {
-            runs: 1,
-            image: Some(image),
-            complete: 2,
-            have: 0,
+            complete: 1,
+            ..holding(image(9, 1))
         };
-        let from = NodeId([1, 2, 3, 4, 5, 6]);
         let offered = |sleepy| {
-            let mut r = crate::Relay::new(Config::default(), 1);
-            let mut got = None;
-            r.section_heard(from, sleepy, section, now, &mut |a| {
-                if let Action::Offered(i) = a {
-                    got = Some(i.version);
-                }
-            });
-            got
+            let mut r = holder_of_2();
+            let (mut hb, at) = neighbour(&r, 7, 5, 5_000);
+            hb.sleepy = sleepy;
+            hear(&mut r, (hb, at), section, now).map(|i| i.version)
         };
         assert_eq!(offered(true), None, "a sleepy sender offers nothing");
         assert_eq!(
@@ -1502,206 +1829,638 @@ mod tests {
         );
     }
 
-    /// What a gather lets through of the images offered: one that is fed
-    /// nothing; unfed, an unproven one an older image, which holds it off,
-    /// and a proven one a newer image; and only a holder of the proof
-    /// offers (spec "Updates over the mesh").
-    #[test]
-    fn what_a_gather_lets_through() {
-        let mut r = crate::Relay::new(Config::default(), 1);
-        let start = Instant::ZERO + Duration::from_secs(10);
-        let unfed = start + fed_within(&r.config);
-        let image = |version| Image {
-            version,
-            blocks: 3,
-            last: 7,
-            key: 1,
+    /// A relay at home on channel 3 that holds version 2 whole, with the
+    /// boot listen short.
+    fn holder_of_2() -> crate::Relay {
+        let config = Config {
+            numbers: Numbers {
+                boot_listen: Duration::from_secs(1),
+                ..Numbers::DEFAULT
+            },
+            switches: Switches {
+                home_override: Channel::new(3),
+                ..Switches::DEFAULT
+            },
+            ..Config::default()
         };
-        let holder = |version| Section {
-            runs: 1,
-            image: Some(image(version)),
-            complete: 2,
-            have: 0,
-        };
-        let offered = |r: &mut crate::Relay, s: Section, now| {
-            let mut got = None;
-            let v = view!(r);
-            r.spread.section_heard(&v, s, true, now, &mut |a| {
-                if let Action::Offered(i) = a {
-                    got = Some(i.version);
-                }
-            });
-            got
-        };
-        let gather = |r: &mut crate::Relay, version, from| r.gather(image(version), from, start);
-        let held_off = |r: &crate::Relay, version, now| r.spread.held_off(&r.config, version, now);
-        // Only a holder of blocks 0 and 1 offers.
-        let lacking = Section {
-            complete: 1,
-            ..holder(9)
-        };
-        assert_eq!(offered(&mut r, lacking, start), None);
-        // Unproven: a newer image at once, an older one once unfed, and
-        // the one left is held off.
-        gather(&mut r, 9, 0);
-        assert_eq!(offered(&mut r, holder(5), start), None);
-        assert_eq!(offered(&mut r, holder(10), start), Some(10));
-        gather(&mut r, 10, 0);
-        assert_eq!(offered(&mut r, holder(5), unfed), Some(5));
-        r.gather(image(5), 0, unfed);
-        assert_eq!(offered(&mut r, holder(10), unfed), None, "held off");
-        // Proven: nothing while fed, a newer one once unfed.
-        gather(&mut r, 6, 2);
-        assert_eq!(offered(&mut r, holder(7), start), None);
-        assert_eq!(offered(&mut r, holder(4), unfed), None);
-        assert_eq!(offered(&mut r, holder(7), unfed), Some(7));
-        // Leaving a gather for a newer one holds nothing off.
-        gather(&mut r, 7, 0);
-        assert!(!held_off(&r, 6, start) && !held_off(&r, 9, start));
-        assert!(held_off(&r, 10, start), "while the older 7 is fed");
+        let mut r = crate::Relay::new(config, 1);
+        r.holds_image(image(2, 0), Instant::ZERO + Duration::from_secs(2));
+        r
     }
 
-    /// `r` hears piece `index` of block 1 of the image of `version`, which
-    /// it gathers, at `now`.
-    fn feed(r: &mut crate::Relay, version: u32, index: u8, now: Instant) {
+    /// An image of version `version` signed by key `key`.
+    fn image(version: u32, key: u8) -> Image {
+        Image {
+            version,
+            blocks: 4,
+            last: 7,
+            key,
+        }
+    }
+
+    /// A relay `n` at home on `home`, `lat` north of `r`.
+    fn neighbour(r: &crate::Relay, n: u64, home: u8, lat: i32) -> (Heartbeat, Position) {
+        let me = r.config.node.position;
+        let at = Position {
+            lat: me.lat + lat,
+            ..me
+        };
+        let hb = Heartbeat {
+            sleepy: false,
+            anchorless: false,
+            carried: false,
+            home: Channel::new(home).unwrap(),
+            format: crate::wire::FORMAT,
+            map_point: false,
+            leaving: false,
+            ping: false,
+            regular: true,
+            id: NodeId::from_u64(n),
+            short: at.short(),
+        };
+        (hb, at)
+    }
+
+    /// `r` hears `n`'s heartbeat with `section` at `t`, and its driver
+    /// takes every image offered: the image offered, if one.
+    fn hear(
+        r: &mut crate::Relay,
+        (hb, at): (Heartbeat, Position),
+        section: Section,
+        t: Instant,
+    ) -> Option<Image> {
+        let plane = r.plane;
+        r.neighbours.heard(&hb, at, -80, &plane, t);
+        r.section_heard(hb.id, hb.sleepy, section, t);
+        let offered = r.spread.offered();
+        if let Some(i) = offered {
+            r.spread.policy(i, true, t);
+        }
+        offered
+    }
+
+    /// A holder's section of `image`.
+    fn holding(image: Image) -> Section {
+        Section {
+            runs: 1,
+            image: Some(image),
+            complete: image.blocks,
+            have: 0,
+        }
+    }
+
+    /// The seek `r` begins at `t`, if one.
+    fn step(r: &mut crate::Relay, t: Instant) -> Option<Image> {
+        let mut sought = None;
+        r.seek_step(t, &mut |a| {
+            if let Action::Seek(i) = a {
+                sought = Some(i);
+            }
+        });
+        sought
+    }
+
+    /// `r` hears piece `index` of `block` of `version`: whether it went to
+    /// the driver.
+    fn piece(r: &mut crate::Relay, version: u32, block: u8, index: u8, t: Instant) -> bool {
         let v = view!(r);
         let bytes = [0; PIECE_BYTES];
         let piece = Update::Piece {
             version,
-            block: 1,
+            block,
             index,
             bytes: &bytes,
         };
-        r.spread.update_heard(&v, piece, now, &mut |_| {});
+        let mut stored = false;
+        r.spread.update_heard(&v, piece, t, &mut |a| {
+            stored |= matches!(a, Action::StorePiece(_));
+        });
+        stored
     }
 
-    /// Whether a holder's section naming `version`, heard at `now`, makes
-    /// `r` offer it to its driver.
-    fn offers(r: &mut crate::Relay, version: u32, now: Instant) -> bool {
-        let section = Section {
-            runs: 1,
-            image: Some(Image {
-                version,
-                blocks: 3,
-                last: 7,
-                key: 1,
-            }),
-            complete: 2,
+    fn own_lease(r: &crate::Relay) -> Duration {
+        lease(&r.config, r.id, false)
+    }
+
+    /// The images that count take turns, newest first, those of one
+    /// version by key; each seek lasts the node's own lease; after the
+    /// oldest, a lease with no seek, and then the newest again (spec
+    /// "Updates over the mesh").
+    #[test]
+    fn seeks_take_turns_newest_first_with_a_lease_without() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let lease = own_lease(&r);
+        let holders = [
+            (neighbour(&r, 7, 5, 5_000), image(4, 1)),
+            (neighbour(&r, 8, 6, 5_000), image(5, 1)),
+            (neighbour(&r, 9, 7, 5_000), image(5, 2)),
+        ];
+        let tell = |r: &mut crate::Relay, t| {
+            for (n, i) in holders {
+                hear(r, n, holding(i), t);
+            }
+        };
+        tell(&mut r, t0);
+        assert!(
+            r.spread.seek_at().is_some_and(|t| t <= t0),
+            "an image counts"
+        );
+        assert_eq!(step(&mut r, t0), Some(image(5, 2)));
+        assert_eq!(r.spread.seek_at(), Some(t0 + lease));
+        let mut t = t0;
+        for next in [image(5, 1), image(4, 1)] {
+            tell(&mut r, t + lease - Duration::from_secs(1));
+            assert_eq!(step(&mut r, t + lease - Duration::from_secs(1)), None);
+            t += lease;
+            assert_eq!(step(&mut r, t), Some(next));
+            assert_eq!(r.seeking(), Some(next));
+        }
+        // After the oldest: none for a lease, its section the image held.
+        t += lease;
+        tell(&mut r, t);
+        assert_eq!(step(&mut r, t), None);
+        assert_eq!(r.seeking(), None);
+        assert_eq!(r.spread.seek_at(), Some(t + lease));
+        let named = r.heartbeat_section(t, Channel::new(9).unwrap());
+        assert_eq!(named.and_then(|s| s.image), Some(image(2, 0)));
+        tell(&mut r, t + lease);
+        assert_eq!(
+            step(&mut r, t + lease),
+            Some(image(5, 2)),
+            "the newest again"
+        );
+    }
+
+    /// No seek begins while a gather was fed within [`fed_within`]: by
+    /// its proof, then by every piece it takes (spec "Updates over the
+    /// mesh").
+    #[test]
+    fn no_seek_begins_while_a_gather_is_fed() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let fed = fed_within(&r.config);
+        r.gather(image(3, 0), below(1), t0);
+        let holder = neighbour(&r, 7, 5, 5_000);
+        hear(&mut r, holder, holding(image(5, 0)), t0);
+        assert_eq!(step(&mut r, t0), None);
+        assert_eq!(r.spread.seek_at(), Some(t0 + fed), "fed by its proof");
+        let t1 = t0 + Duration::from_secs(600);
+        assert!(piece(&mut r, 3, 1, 9, t1), "a piece of the gather");
+        assert!(!piece(&mut r, 3, 1, 9, t1), "once");
+        hear(&mut r, holder, holding(image(5, 0)), t0 + fed);
+        assert_eq!(step(&mut r, t0 + fed), None);
+        assert_eq!(r.spread.seek_at(), Some(t1 + fed), "fed by the piece");
+        hear(&mut r, holder, holding(image(5, 0)), t1 + fed);
+        assert_eq!(step(&mut r, t1 + fed), Some(image(5, 0)));
+        assert_eq!(r.gathering(), Some((image(3, 0), 1)), "beside it");
+        // A gather that starves beside a seek is named on no heartbeat
+        // while the seek lasts.
+        let named = r.heartbeat_section(t1 + fed, Channel::new(9).unwrap());
+        assert_eq!(
+            named.map(|s| (s.image, s.complete)),
+            Some((Some(image(5, 0)), 0))
+        );
+    }
+
+    /// The driver's answer to the table of `image`: the actions the core
+    /// takes.
+    fn proof(r: &mut crate::Relay, image: Image, ok: bool, t: Instant) -> std::vec::Vec<Action> {
+        let mut out = std::vec::Vec::new();
+        r.proof(image, ok, t, &mut |a| out.push(a));
+        out
+    }
+
+    /// The blocks before `n`, a bit each, as the store tells them.
+    fn below(n: u8) -> u64 {
+        (1 << n) - 1
+    }
+
+    /// The actions `r` takes at `t` as its seek ends or begins.
+    fn steps(r: &mut crate::Relay, t: Instant) -> std::vec::Vec<Action> {
+        let mut out = std::vec::Vec::new();
+        r.seek_step(t, &mut |a| out.push(a));
+        out
+    }
+
+    /// A gather the store tells of after the core's ask of it was set
+    /// aside, as another seek began, is what the store gathers: the core
+    /// takes it in place of its own, so that the two gather one image.
+    #[test]
+    fn a_gather_answered_after_its_ask_was_set_aside_is_taken() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        r.gather(image(3, 0), below(1), t0);
+        assert_eq!(r.gathering(), Some((image(3, 0), 1)));
+        r.gather(image(5, 0), below(1), t0);
+        assert_eq!(r.gathering(), Some((image(5, 0), 1)));
+    }
+
+    /// A gather the store drops, as a phone's image takes its slot, ends;
+    /// its version is not given up, so the image counts and is sought
+    /// again. A `Dropped` of another image changes nothing (spec "Updates
+    /// over the mesh").
+    #[test]
+    fn a_dropped_gather_ends_and_its_image_is_sought_again() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let fed = fed_within(&r.config);
+        let holder = neighbour(&r, 7, 5, 5_000);
+        hear(&mut r, holder, holding(image(5, 0)), t0);
+        r.gather(image(5, 0), below(1), t0);
+        assert_eq!(r.gathering(), Some((image(5, 0), 1)));
+        r.dropped(image(6, 0), t0);
+        r.dropped(image(5, 1), t0);
+        assert_eq!(r.gathering(), Some((image(5, 0), 1)), "stale");
+        r.dropped(image(5, 0), t0);
+        assert_eq!(r.gathering(), None);
+        assert_eq!(r.image(), Some(image(2, 0)), "what it runs is held");
+        let t1 = t0 + Duration::from_secs(1);
+        hear(&mut r, holder, holding(image(5, 0)), t1);
+        assert_eq!(step(&mut r, t1), Some(image(5, 0)), "sought again");
+        // A gather does not hold seeks off once dropped.
+        assert!(t1 < t0 + fed);
+    }
+
+    /// A table that proves has the core ask the store to gather its image,
+    /// and the gather begins, in place of the older one, when the store
+    /// answers; a table that fails ends its seek, and the seek waits at its
+    /// lease for one being checked (spec "Updates over the mesh").
+    #[test]
+    fn a_proof_replaces_an_older_gather() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let fed = fed_within(&r.config);
+        let lease = own_lease(&r);
+        r.gather(image(3, 0), below(1), t0);
+        assert_eq!(r.gathering(), Some((image(3, 0), 1)), "kept at boot");
+        let holder = neighbour(&r, 7, 5, 5_000);
+        let t1 = t0 + fed;
+        hear(&mut r, holder, holding(image(5, 0)), t1);
+        assert_eq!(step(&mut r, t1), Some(image(5, 0)));
+        // Block 0 of the image sought, one piece: handed, then checked.
+        assert!(!piece(&mut r, 5, 1, 0, t1), "no other block of it");
+        assert!(piece(&mut r, 3, 1, 0, t1), "the gather's go on");
+        assert!(piece(&mut r, 5, 0, 4, t1));
+        assert_eq!(r.spread.seek_at(), None, "a table being checked");
+        assert!(!piece(&mut r, 5, 0, 5, t1), "none while it is checked");
+        // A table that fails ends the seek: no piece of it is taken, and
+        // the image is sought again once the gather fed meanwhile starves
+        // and a lease after the round's oldest.
+        assert_eq!(proof(&mut r, image(5, 0), false, t1), []);
+        assert_eq!(r.seeking(), None, "the seek ended");
+        assert!(!piece(&mut r, 5, 0, 4, t1), "not taken again");
+        assert_eq!(step(&mut r, t1), None, "the gather was fed");
+        let t1 = t1 + fed;
+        assert_eq!(r.spread.seek_at(), Some(t1));
+        hear(&mut r, holder, holding(image(5, 0)), t1);
+        assert_eq!(step(&mut r, t1), None, "a lease's rest after the oldest");
+        let t1 = t1 + lease;
+        hear(&mut r, holder, holding(image(5, 0)), t1);
+        assert_eq!(step(&mut r, t1), Some(image(5, 0)));
+        assert!(piece(&mut r, 5, 0, 4, t1), "from none");
+        // At its lease the seek waits for the table being checked.
+        hear(&mut r, holder, holding(image(5, 0)), t1 + lease);
+        assert_eq!(step(&mut r, t1 + lease), None);
+        assert_eq!(r.seeking(), Some(image(5, 0)));
+        assert_eq!(
+            proof(&mut r, image(5, 0), true, t1 + lease),
+            [Action::Gather(image(5, 0))]
+        );
+        assert_eq!(proof(&mut r, image(5, 0), true, t1 + lease), [], "once");
+        // The store has not answered: the old gather goes on.
+        assert_eq!(r.gathering(), Some((image(3, 0), 1)));
+        r.gather(image(5, 0), below(1), t1 + lease);
+        assert_eq!(r.gathering(), Some((image(5, 0), 1)));
+        assert_eq!(r.seeking(), None);
+        let named = r.heartbeat_section(t1 + lease, Channel::new(9).unwrap());
+        assert_eq!(
+            named.map(|s| (s.image, s.complete)),
+            Some((Some(image(5, 0)), 1))
+        );
+        // Fed by its proof: no seek of anything for a while.
+        assert_eq!(r.spread.seek_at(), Some(t1 + lease));
+        assert_eq!(step(&mut r, t1 + lease), None);
+    }
+
+    /// A store that resumed a gather it kept tells every block it holds,
+    /// past a block it lacks too: the core takes no piece of those, and
+    /// once the gap is filled it holds every block (spec "Updates over the
+    /// mesh").
+    #[test]
+    fn a_resumed_gather_holds_the_blocks_past_its_gap() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let six = Image {
+            blocks: 6,
+            ..image(3, 0)
+        };
+        r.gather(six, 0b11_0111, t0);
+        assert_eq!(r.gathering(), Some((six, 3)));
+        assert!(!piece(&mut r, 3, 4, 1, t0), "a block the store holds");
+        assert!(!piece(&mut r, 3, 5, 1, t0), "a block the store holds");
+        assert!(piece(&mut r, 3, 3, 1, t0), "the gap");
+        r.spread.block_done(six, 3, true);
+        assert_eq!(r.gathering(), Some((six, 6)));
+    }
+
+    /// A store that cannot take an image now does not answer: the node
+    /// seeks on, its table proven, takes no other block's piece and no
+    /// more of the table, its section telling all of the table so that no
+    /// holder streams to it, and the seek ends at its lease; its next seek
+    /// of the image asks the store again, and seeks nothing (spec "Updates
+    /// over the mesh").
+    #[test]
+    fn a_gather_not_answered_leaves_the_seek_to_its_lease() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let lease = own_lease(&r);
+        let holder = neighbour(&r, 7, 5, 5_000);
+        hear(&mut r, holder, holding(image(5, 0)), t0);
+        assert_eq!(step(&mut r, t0), Some(image(5, 0)));
+        assert!(piece(&mut r, 5, 0, 4, t0));
+        assert_eq!(
+            proof(&mut r, image(5, 0), true, t0),
+            [Action::Gather(image(5, 0))]
+        );
+        assert_eq!(r.seeking(), Some(image(5, 0)));
+        assert_eq!(r.gathering(), None);
+        assert!(!piece(&mut r, 5, 0, 5, t0), "the table is proven");
+        assert!(!piece(&mut r, 5, 1, 5, t0), "no gather");
+        let told = r.heartbeat_section(t0, Channel::new(9).unwrap());
+        assert_eq!(
+            told.map(|s| (s.image, s.complete, s.have)),
+            Some((Some(image(5, 0)), 0, 1))
+        );
+        assert_eq!(r.spread.seek_at(), Some(t0 + lease));
+        hear(&mut r, holder, holding(image(5, 0)), t0 + lease);
+        assert_eq!(steps(&mut r, t0 + lease), [], "the lease without");
+        assert_eq!(r.seeking(), None);
+        let t1 = t0 + lease + lease;
+        hear(&mut r, holder, holding(image(5, 0)), t1);
+        assert_eq!(steps(&mut r, t1), [Action::Gather(image(5, 0))]);
+        assert_eq!(r.seeking(), Some(image(5, 0)));
+        r.gather(image(5, 0), below(1), t1);
+        assert_eq!(r.gathering(), Some((image(5, 0), 1)));
+    }
+
+    /// A proof or a block that names another image than the one it is
+    /// about changes nothing: a proof of an image no longer sought, a
+    /// block of an image not gathered. A gather told is the store's, asked
+    /// or not (spec "Updates over the mesh").
+    #[test]
+    fn a_stale_answer_changes_nothing() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let five = neighbour(&r, 7, 5, 5_000);
+        let four = neighbour(&r, 8, 6, 5_000);
+        hear(&mut r, five, holding(image(5, 0)), t0);
+        hear(&mut r, four, holding(image(4, 0)), t0);
+        assert_eq!(step(&mut r, t0), Some(image(5, 0)));
+        assert!(piece(&mut r, 5, 0, 4, t0), "its table being checked");
+        // Its policy gives it up before the driver answers: the seek ends
+        // at once, and the next begins.
+        r.rejected(5, t0);
+        assert_eq!(r.seeking(), None);
+        assert_eq!(step(&mut r, t0), Some(image(4, 0)));
+        assert_eq!(proof(&mut r, image(5, 0), true, t0), [], "stale");
+        assert_eq!(proof(&mut r, image(5, 0), false, t0), [], "stale");
+        assert_eq!(proof(&mut r, image(4, 0), true, t0), [], "none handed");
+        assert_eq!(r.gathering(), None);
+        assert_eq!(r.seeking(), Some(image(4, 0)));
+        assert!(piece(&mut r, 4, 0, 9, t0), "its own pieces are its own");
+        assert_eq!(proof(&mut r, image(9, 0), true, t0), [], "never sought");
+        assert_eq!(r.seeking(), Some(image(4, 0)));
+        assert_eq!(
+            proof(&mut r, image(4, 0), true, t0),
+            [Action::Gather(image(4, 0))]
+        );
+        // A gather told is what the store gathers now, asked or not: one
+        // told while another is asked is taken, and ends the seek of an
+        // older image; the one asked, told after, takes its place.
+        r.gather(image(6, 0), below(3), t0);
+        assert_eq!(r.gathering(), Some((image(6, 0), 3)));
+        assert_eq!(r.seeking(), None);
+        r.gather(image(4, 0), below(1), t0);
+        assert_eq!(r.gathering(), Some((image(4, 0), 1)));
+        // A block of another image.
+        r.spread.block_done(image(5, 0), 1, true);
+        assert_eq!(r.gathering(), Some((image(4, 0), 1)));
+        r.spread.block_done(image(4, 0), 1, true);
+        assert_eq!(r.gathering(), Some((image(4, 0), 2)));
+    }
+
+    /// A seek ends early only by the node's own state: it came to hold it
+    /// or a newer one, or the store told of a newer gather. A section that
+    /// names nothing, perhaps forged in the holder's name, does not end it;
+    /// its lease does. A gather the store tells of, unasked, is taken only
+    /// if it is newer than what the node runs and holds (spec "Updates over
+    /// the mesh").
+    #[test]
+    fn a_seek_ends_early_only_by_the_node_s_own_state() {
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let seeking = |r: &mut crate::Relay| {
+            let holder = neighbour(r, 7, 5, 5_000);
+            hear(r, holder, holding(image(5, 0)), t0);
+            assert_eq!(step(r, t0), Some(image(5, 0)));
+            holder
+        };
+        // It comes to hold it.
+        let mut r = holder_of_2();
+        seeking(&mut r);
+        r.holds_image(image(5, 0), t0);
+        assert_eq!(r.seeking(), None);
+        assert_eq!(step(&mut r, t0), None);
+        let named = r.heartbeat_section(t0, Channel::new(9).unwrap());
+        assert_eq!(named.and_then(|s| s.image), Some(image(5, 0)));
+        // The store tells of a gather of a newer one it kept.
+        let mut r = holder_of_2();
+        seeking(&mut r);
+        r.gather(image(6, 0), below(2), t0);
+        assert_eq!(r.seeking(), None);
+        assert_eq!(r.gathering(), Some((image(6, 0), 2)));
+        // Its one holder's section names nothing: the seek goes on to its
+        // lease, and then ends.
+        let mut r = holder_of_2();
+        let holder = seeking(&mut r);
+        let gone = Section {
+            image: None,
+            complete: 0,
+            ..holding(image(5, 0))
+        };
+        hear(&mut r, holder, gone, t0);
+        assert_eq!(r.seeking(), Some(image(5, 0)));
+        let ends = t0 + own_lease(&r);
+        assert_eq!(steps(&mut r, ends), []);
+        assert_eq!(r.seeking(), None);
+        // A gather the store tells of that is no newer is not taken.
+        let mut r = holder_of_2();
+        r.gather(image(2, 0), below(1), t0);
+        r.gather(image(1, 0), below(1), t0);
+        assert_eq!(r.gathering(), None);
+    }
+
+    /// The pieces of block 0 handed for an image stay handed across its
+    /// seeks, and are forgotten once another image is sought (spec
+    /// "Updates over the mesh").
+    #[test]
+    fn a_tables_pieces_are_kept_until_another_image_is_sought() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let lease = own_lease(&r);
+        let big = Image {
+            blocks: 48,
+            ..image(5, 0)
+        };
+        let five = neighbour(&r, 7, 5, 5_000);
+        hear(&mut r, five, holding(big), t0);
+        assert_eq!(step(&mut r, t0), Some(big));
+        assert!(piece(&mut r, 5, 0, 10, t0));
+        assert!(piece(&mut r, 5, 0, 11, t0));
+        let have = |r: &crate::Relay, t| {
+            r.heartbeat_section(t, Channel::new(9).unwrap())
+                .map(|s| s.have)
+        };
+        assert_eq!(have(&r, t0), Some(2));
+        // Alone, it is sought again after the lease without a seek.
+        let t1 = t0 + lease + lease;
+        hear(&mut r, five, holding(big), t0 + lease);
+        assert_eq!(step(&mut r, t0 + lease), None);
+        assert!(!piece(&mut r, 5, 0, 12, t0 + lease), "not while it rests");
+        hear(&mut r, five, holding(big), t1);
+        assert_eq!(step(&mut r, t1), Some(big));
+        assert!(!piece(&mut r, 5, 0, 10, t1), "kept");
+        assert_eq!(have(&r, t1), Some(2));
+        // Another image sought: the pieces are forgotten.
+        let four = neighbour(&r, 8, 6, 5_000);
+        let older = Image {
+            blocks: 48,
+            ..image(4, 0)
+        };
+        hear(&mut r, four, holding(older), t1);
+        hear(&mut r, five, holding(big), t1 + lease);
+        assert_eq!(step(&mut r, t1 + lease), Some(older));
+        assert_eq!(step(&mut r, t1 + lease + lease), None, "the rest");
+        let t2 = t1 + lease + lease + lease;
+        hear(&mut r, four, holding(older), t2);
+        hear(&mut r, five, holding(big), t2);
+        assert_eq!(step(&mut r, t2), Some(big));
+        assert!(piece(&mut r, 5, 0, 10, t2), "handed again");
+    }
+
+    /// While it seeks, every heartbeat carries the seek's section, `complete`
+    /// 0 and the table's pieces it has; but an anchor's on its home
+    /// channel, whose sleepy nodes there lack a block it holds, names what
+    /// it streams them (spec "Updates over the mesh").
+    #[test]
+    fn sections_while_seeking() {
+        use crate::position::Position;
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let home = r.home;
+        for c in Channel::all() {
+            r.section_sent(t0, c);
+        }
+        let other = Channel::new(9).unwrap();
+        assert_eq!(r.heartbeat_section(t0, other), None, "a rotation told");
+        let holder = neighbour(&r, 7, 5, 5_000);
+        hear(&mut r, holder, holding(image(5, 0)), t0);
+        assert_eq!(step(&mut r, t0), Some(image(5, 0)));
+        let seek = Section {
+            runs: 2,
+            image: Some(image(5, 0)),
+            complete: 0,
             have: 0,
         };
-        let mut got = false;
-        let v = view!(r);
-        r.spread.section_heard(&v, section, true, now, &mut |a| {
-            got |= matches!(a, Action::Offered(i) if i.version == version);
-        });
-        got
-    }
-
-    /// An unproven gather of a newer image, left unfed for an older one,
-    /// is taken again once the older has itself gone unfed for
-    /// [`fed_within`], or is held whole: a node does not sit on an image
-    /// nobody serves while it refuses the newer its neighbours hold
-    /// (spec "Updates over the mesh").
-    #[test]
-    fn a_version_left_for_an_older_one_is_taken_once_that_starves() {
-        let image = |version| Image {
-            version,
-            blocks: 3,
-            last: 7,
-            key: 1,
+        for c in Channel::all() {
+            assert_eq!(r.heartbeat_section(t0, c), Some(seek), "{c:?}");
+            r.section_sent(t0, c);
+            assert_eq!(r.heartbeat_section(t0, c), Some(seek), "{c:?}, again");
+        }
+        // A sleepy node of its own, at home on its channel, lacks a block.
+        let me = r.config.node.position;
+        let (mut hb, _) = neighbour(&r, 11, home.index(), 0);
+        hb.sleepy = true;
+        let lacking = Section {
+            complete: 1,
+            ..holding(image(2, 0))
         };
-        let config = Config::default();
-        let fed = fed_within(&config);
-        let t0 = Instant::ZERO + Duration::from_secs(10);
-        let left = t0 + fed;
-        let mut r = crate::Relay::new(config, 1);
-        r.gather(image(3), 0, t0);
-        assert!(offers(&mut r, 2, left), "the newer starved: the older");
-        r.gather(image(2), 0, left);
-        assert!(!offers(&mut r, 3, left), "held off");
-        // A block of the older that passes renews its hold.
-        let piece = left + fed - Duration::from_secs(60);
-        r.spread.block_done(0, true, piece);
-        assert!(!offers(&mut r, 3, left + fed), "the older fed");
-        assert!(!offers(&mut r, 3, piece + fed - Duration::from_secs(1)));
-        assert!(offers(&mut r, 3, piece + fed), "the older starved too");
-        // Taken again, the newer holds nothing off: it was not left for an
-        // older one.
-        r.gather(image(3), 0, piece + fed);
-        assert!(!r.spread.held_off(&r.config, 2, piece + fed));
-        // The older held whole ends the hold at once.
-        let mut r = crate::Relay::new(config, 1);
-        r.gather(image(3), 0, t0);
-        assert!(offers(&mut r, 2, left));
-        r.gather(image(2), 0, left);
-        let whole = left + Duration::from_secs(600);
-        assert!(!offers(&mut r, 3, whole));
-        r.holds_image(image(2), whole);
-        assert!(offers(&mut r, 3, whole), "the older held whole");
+        let plane = r.plane;
+        r.neighbours.heard(&hb, Position { ..me }, -80, &plane, t0);
+        r.neighbours.section_heard(hb.id, lacking, t0);
+        let named = |c| r.heartbeat_section(t0, c).and_then(|s| s.image);
+        assert_eq!(named(home), Some(image(2, 0)), "what it streams");
+        assert_eq!(named(other), Some(image(5, 0)), "elsewhere its seek");
     }
 
-    /// A forger that names an image and streams junk pieces of it feeds
-    /// an unproven gather of it no more than its one block that passes,
-    /// the table it can make whole itself: an older real image offered
-    /// takes its place once that block is [`fed_within`] old, and the
-    /// gather is given up [`unproven_within`] after it, junk or not
-    /// (spec "Updates over the mesh").
+    /// A relay elsewhere does not stand back for a better holder from a
+    /// node that seeks: block 0 is three pieces at most, and the seek ends
+    /// before its section could show no progress for a lease (spec
+    /// "Updates over the mesh").
     #[test]
-    fn junk_pieces_feed_no_unproven_gather() {
-        let config = Config::default();
-        let fed = fed_within(&config);
-        let bound = unproven_within(&config);
+    fn no_holder_stands_back_for_a_seek() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let gatherer = neighbour(&r, 7, 5, 5_000);
+        let better = neighbour(&r, 9, 7, 5_200);
+        let told = |complete| Section {
+            complete,
+            have: 0,
+            ..holding(image(2, 0))
+        };
+        hear(&mut r, better, told(4), t0);
+        let served = |r: &crate::Relay| {
+            let v = view!(r);
+            let (j, _) = v.neighbours.by_id(gatherer.0.id).unwrap();
+            r.spread.served(&v, Some(Channel::new(5).unwrap()), t0) & 1 << j != 0
+        };
+        hear(&mut r, gatherer, told(1), t0);
+        assert!(!served(&r), "it stands back for a gatherer");
+        hear(&mut r, gatherer, told(0), t0);
+        assert!(served(&r), "not for a seek");
+    }
+
+    /// A forged section naming an image nobody holds costs a node one
+    /// lease of seeking in each round and no store: no piece of its other
+    /// blocks goes to the driver, nothing begins the store, and between its
+    /// seeks the node names the release it holds (spec "Updates over the
+    /// mesh", "What the protocol omits").
+    #[test]
+    fn a_forged_offer_costs_no_store() {
+        let mut r = holder_of_2();
+        let t0 = Instant::ZERO + Duration::from_secs(100);
+        let lease = own_lease(&r);
         let forged = Image {
-            version: 9,
-            blocks: 3,
-            last: 7,
-            key: 1,
+            version: 0x7fff_ffff,
+            ..image(0, 1)
         };
-        let t0 = Instant::ZERO + Duration::from_secs(10);
-        let table = t0 + Duration::from_secs(60);
-        let junk = |r: &mut crate::Relay, until: Instant| {
-            // A fresh junk piece of block 1 every ten minutes.
-            let mut t = table;
-            let mut index = 0;
-            while t < until {
-                feed(r, 9, index, t);
-                index = index.wrapping_add(1);
-                t += Duration::from_secs(600);
-            }
+        let forger = neighbour(&r, 7, 5, 5_000);
+        let claim = Section {
+            complete: 1,
+            ..holding(forged)
         };
-        let mut r = crate::Relay::new(config, 1);
-        r.gather(forged, 0, t0);
-        r.spread.block_done(0, true, table);
-        junk(&mut r, table + fed);
-        assert!(!offers(&mut r, 5, table + fed - Duration::from_secs(1)));
-        assert!(offers(&mut r, 5, table + fed), "the real image");
-        // Never taken, the forged gather is given up at the bound.
-        let mut r = crate::Relay::new(config, 1);
-        r.gather(forged, 0, t0);
-        r.spread.block_done(0, true, table);
-        junk(&mut r, table + bound);
-        assert!(r
-            .spread
-            .expires_at(&config)
-            .is_some_and(|t| t <= table + bound));
-        let mut given_up = None;
-        r.spread.expire(&config, table + bound, &mut |a| {
-            if let Action::Unproven(v) = a {
-                given_up = Some(v);
+        assert_eq!(hear(&mut r, forger, claim, t0), Some(forged));
+        let mut t = t0;
+        for _ in 0..4 {
+            assert_eq!(hear(&mut r, forger, claim, t), None, "asked once");
+            assert_eq!(step(&mut r, t), Some(forged));
+            for b in 1..forged.blocks {
+                assert!(!piece(&mut r, forged.version, b, 3, t), "no store");
             }
-        });
-        assert_eq!(given_up, Some(9));
+            assert!(r.gathering().is_none());
+            t += lease;
+            assert_eq!(step(&mut r, t), None, "the seek ends");
+            let named = r.heartbeat_section(t, r.home);
+            assert_eq!(named.and_then(|s| s.image), Some(image(2, 0)));
+            t += lease;
+        }
     }
 
-    /// A forger that names a high version, with a table it made whole,
-    /// and streams junk pieces of it, against a relay that holds a release
-    /// whole: the relay goes on naming and streaming the release but to
-    /// the forger; the forged gather is fed once, by its table, and an
-    /// older real release offered once that is [`fed_within`] old takes
-    /// its place and holds it off while fed; a newer real one takes it at
-    /// once (spec "Updates over the mesh").
+    /// A seeker, `complete` 0, is sent block 0 alone: what it lacks of
+    /// it, and nothing once it tells every piece of it (spec "Updates over
+    /// the mesh").
     #[test]
-    fn a_junk_forger_neither_hides_a_release_nor_holds_a_relay() {
+    fn a_holder_sends_a_seeker_its_table_alone() {
         use crate::position::Position;
         use crate::wire::Heartbeat;
         let config = Config {
@@ -1715,124 +2474,59 @@ mod tests {
             },
             ..Config::default()
         };
-        let fed = fed_within(&config);
-        let image = |version| Image {
-            version,
-            blocks: 3,
-            last: 7,
-            key: 1,
-        };
-        let t0 = Instant::ZERO + Duration::from_secs(10);
-        let table = t0 + Duration::from_secs(60);
-        // The forger, heard at `t` with its section.
-        let forger = |r: &mut crate::Relay, t: Instant| {
-            let me = r.config.node.position;
-            let at = Position {
-                lat: me.lat + 5_000,
-                ..me
-            };
-            let hb = Heartbeat {
-                sleepy: false,
-                anchorless: false,
-                carried: false,
-                home: Channel::new(5).unwrap(),
-                format: crate::wire::FORMAT,
-                map_point: false,
-                leaving: false,
-                ping: false,
-                regular: true,
-                id: NodeId::from_u64(7),
-                short: at.short(),
-            };
-            let plane = r.plane;
-            r.neighbours.heard(&hb, at, -80, &plane, t);
-            let claim = Section {
-                runs: 1,
-                image: Some(image(9)),
-                complete: 2,
-                have: 0,
-            };
-            r.neighbours.section_heard(hb.id, claim, t);
-        };
-        let relay = || {
-            let mut r = crate::Relay::new(config, 1);
-            r.holds_image(image(2), t0);
-            forger(&mut r, t0);
-            assert!(offers(&mut r, 9, t0), "the forged section");
-            r.gather(image(9), 0, t0);
-            r.spread.block_done(0, true, table);
-            let mut t = table;
-            let mut index = 0;
-            while t < table + fed {
-                feed(&mut r, 9, index, t);
-                index += 1;
-                t += Duration::from_secs(600);
-            }
-            r
-        };
-        let mut r = relay();
-        let named = |r: &crate::Relay, c: u8, t| {
-            r.heartbeat_section(t, Channel::new(c).unwrap())
-                .and_then(|s| s.image.map(|i| (i.version, s.complete)))
-        };
-        let late = table + fed - Duration::from_secs(1);
-        forger(&mut r, late);
-        assert_eq!(named(&r, 7, late), Some((2, 3)), "it names the release");
-        assert_eq!(named(&r, 5, late), Some((9, 1)), "but to the forger");
-        assert_eq!(r.spread.streams(), Some(image(2)), "and streams it");
-        // The junk fed nothing: a real older release, once the table is
-        // fed_within old, and the forged image is held off while it is fed.
-        assert!(!offers(&mut r, 3, late));
-        assert!(offers(&mut r, 3, table + fed), "an older real release");
-        r.gather(image(3), 0, table + fed);
-        r.spread
-            .block_done(0, true, table + fed + Duration::from_secs(60));
-        assert!(!offers(&mut r, 9, table + fed + Duration::from_secs(120)));
-        // A newer real release takes the forged gather's place at once.
-        let mut r = relay();
-        assert!(offers(&mut r, 10, table + Duration::from_secs(60)));
-    }
-
-    /// A fed older gather holds the newer it left off, for as long as it
-    /// is fed, up to [`unproven_within`]: a section that names a newer
-    /// version nobody holds cannot take a node from an image it is being
-    /// served (spec "Updates over the mesh").
-    #[test]
-    fn a_fed_older_gather_holds_the_newer_off() {
-        let image = |version| Image {
-            version,
-            blocks: 48,
-            last: 7,
-            key: 1,
-        };
-        let config = Config::default();
-        let fed = fed_within(&config);
-        let bound = unproven_within(&config);
-        let t0 = Instant::ZERO + Duration::from_secs(10);
-        let left = t0 + fed;
         let mut r = crate::Relay::new(config, 1);
-        r.gather(image(9), 0, t0);
-        assert!(offers(&mut r, 2, left));
-        r.gather(image(2), 0, left);
-        // A block of the older passes, not yet its proof, nine tenths of
-        // [`fed_within`] apart, past the bound; the newer is offered each
-        // time just before the next.
-        let step = Duration::from_micros(fed.as_micros() * 9 / 10);
-        let mut t = left;
-        let mut index = 2;
-        while t + step < left + bound {
-            r.spread.block_done(index, true, t);
-            index += 1;
-            assert!(
-                !offers(&mut r, 9, t + step - Duration::from_secs(1)),
-                "{t:?}"
-            );
-            t += step;
+        let now = Instant::ZERO + Duration::from_secs(100);
+        let image = Image {
+            version: 2,
+            blocks: 39,
+            last: 7,
+            key: 0,
+        };
+        r.holds_image(image, now);
+        let me = r.config.node.position;
+        let at = Position {
+            lat: me.lat + 5_000,
+            ..me
+        };
+        let hb = Heartbeat {
+            sleepy: false,
+            anchorless: false,
+            carried: false,
+            home: Channel::new(5).unwrap(),
+            format: crate::wire::FORMAT,
+            map_point: false,
+            leaving: false,
+            ping: false,
+            regular: true,
+            id: crate::ids::NodeId::from_u64(at.short().0 as u64),
+            short: at.short(),
+        };
+        let plane = r.plane;
+        r.neighbours.heard(&hb, at, -80, &plane, now);
+        let five = Channel::new(5).unwrap();
+        let seeking = |have: u8| Section {
+            runs: 1,
+            image: Some(image),
+            complete: 0,
+            have,
+        };
+        r.neighbours.section_heard(hb.id, seeking(1), now);
+        let need = r.spread.needs(&view!(r), now)[5];
+        assert_eq!((need.count, need.from), (1, 0));
+        assert_eq!(r.spread.stream_block(&view!(r), five, now), Some(0));
+        let v = view!(r);
+        let served = r.spread.served(&v, Some(five), now);
+        for b in 1..image.blocks {
+            assert_eq!(r.spread.deficit(&v, five, b, served, now), 0, "block {b}");
         }
-        assert!(
-            offers(&mut r, 9, left + bound),
-            "held off at most the bound"
+        r.neighbours
+            .section_heard(hb.id, seeking(image.pieces(0)), now);
+        assert_eq!(
+            r.spread.needs(&view!(r), now)[5].count,
+            0,
+            "the whole table"
         );
+        assert_eq!(r.spread.stream_block(&view!(r), five, now), None);
     }
 
     /// A helper streams to a gatherer only within the lease since its last
@@ -1940,7 +2634,7 @@ mod tests {
         };
         // It holds three blocks; the better holder all five, nearer the
         // gatherer, on another channel.
-        r.gather(image, 3, t0);
+        r.gather(image, below(3), t0);
         let me = r.config.node.position;
         let node = |lat: i32, home: u8, n: u64| {
             let at = Position {
@@ -2004,73 +2698,6 @@ mod tests {
         assert!(!served(&r, stalled), "progress");
     }
 
-    /// A relay that holds one image whole and gathers a newer one not yet
-    /// proven names the one it holds, which it streams, but on its
-    /// helper's home channel the one it gathers; once that is proven, it
-    /// names that everywhere (spec "Updates over the mesh").
-    #[test]
-    fn a_relay_names_what_it_holds_until_its_gather_is_proven() {
-        use crate::position::Position;
-        use crate::wire::Heartbeat;
-        let config = Config {
-            numbers: Numbers {
-                boot_listen: Duration::from_secs(1),
-                ..Numbers::DEFAULT
-            },
-            switches: Switches {
-                home_override: Channel::new(3),
-                ..Switches::DEFAULT
-            },
-            ..Config::default()
-        };
-        let mut r = crate::Relay::new(config, 1);
-        let t0 = Instant::ZERO + Duration::from_secs(2);
-        let image = |version| Image {
-            version,
-            blocks: 4,
-            last: 7,
-            key: 0,
-        };
-        r.holds_image(image(2), t0);
-        r.gather(image(3), 0, t0);
-        let me = r.config.node.position;
-        let at = Position {
-            lat: me.lat + 5_000,
-            ..me
-        };
-        let hb = Heartbeat {
-            sleepy: false,
-            anchorless: false,
-            carried: false,
-            home: Channel::new(5).unwrap(),
-            format: crate::wire::FORMAT,
-            map_point: false,
-            leaving: false,
-            ping: false,
-            regular: true,
-            id: NodeId::from_u64(7),
-            short: at.short(),
-        };
-        let plane = r.plane;
-        r.neighbours.heard(&hb, at, -80, &plane, t0);
-        let holder = Section {
-            runs: 2,
-            image: Some(image(3)),
-            complete: 4,
-            have: 0,
-        };
-        r.neighbours.section_heard(hb.id, holder, t0);
-        let named = |r: &crate::Relay, c: u8| {
-            r.heartbeat_section(t0, Channel::new(c).unwrap())
-                .and_then(|s| s.image.map(|i| (i.version, s.complete)))
-        };
-        assert_eq!(named(&r, 5), Some((3, 0)), "to its helper, the gather");
-        assert_eq!(named(&r, 7), Some((2, 4)), "elsewhere, what it holds");
-        r.spread.block_done(0, true, t0);
-        r.spread.block_done(1, true, t0);
-        assert_eq!(named(&r, 7), Some((3, 2)), "proven, the gather");
-    }
-
     /// Whether this node streams to `n`, worked out alone, as
     /// [`Spread::served`] works it out for the whole table at once for the
     /// gatherers.
@@ -2090,10 +2717,12 @@ mod tests {
         let Some(u) = v.neighbours.section(n) else {
             return false;
         };
-        if Spread::stalled(v, n, now) {
+        if u.complete == 0 || Spread::stalled(v, n, now) {
             return true;
         }
-        let mine = s.section(v.config.node.version).map_or(0, |s| s.complete);
+        let mine = s
+            .section(v.config.node.version, false)
+            .map_or(0, |s| s.complete);
         let far = n.local.distance2(Point::default());
         !v.neighbours.live(now).any(|(_, m)| {
             let k = Spread::complete_of(v, m, image);
@@ -2136,7 +2765,7 @@ mod tests {
             };
             match rng.range(0, 1) {
                 0 => r.holds_image(image, now),
-                _ => r.gather(image, rng.range(2, u64::from(blocks) - 1) as u8, now),
+                _ => r.gather(image, below(rng.range(2, u64::from(blocks) - 1) as u8), now),
             }
             let me = r.config.node.position;
             let plane = r.plane;

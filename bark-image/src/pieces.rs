@@ -1,22 +1,23 @@
-//! The pieces of an image a node gathers over the mesh, kept on the
-//! external flash until their block decodes, and the decoded image,
-//! written into the staged slot as `crate::boot::Stager` writes it (spec
-//! "Updates over the mesh"; `docs/mesh-update-2026-10-25.md`).
+//! The block table of an image a node seeks over the mesh, gathered in RAM
+//! until it proves the image; then the pieces of the image's other blocks,
+//! kept on the external flash until their block decodes, and the decoded
+//! image, written into the staged slot as `crate::boot::Stager` writes it
+//! (spec "Updates over the mesh"; `docs/mesh-update-2026-10-25.md`).
 //!
-//! The image's name is the SHA-256 of the header's first [`SIGNED_LEN`]
-//! bytes, so an image signed again with another key keeps its name. Block
-//! 1's entry in the table hashes the block from the header's end, which
-//! the name and the signatures check instead, so the table does not change
-//! either, and the header can carry the table's hash ([`table_hash`]):
-//! once blocks 0 and 1 are held, [`check_proof`] proves every entry, and
-//! so every block, the signer's.
+//! Block 0, the [`Table`], is the header's signed bytes and one signature
+//! of them, that of the key the image is named with, [`TABLE_HEAD`] bytes,
+//! then an entry for each other block. The signature covers the hash of
+//! the entries ([`table_hash`]), so block 0 alone proves the image
+//! ([`check_proof`]) and, by its entries, every other block. Block 1's
+//! entry hashes the block from the header's end: the header in block 1 is
+//! the one the table gives ([`Table::header`]), checked whole.
 //!
-//! **Where it goes**, in [`PIECES`]' 193 sectors:
+//! **Where it goes**, in [`PIECES`]' 189 sectors:
 //!
 //! | Sector | Holds |
 //! |---|---|
-//! | 0, the head | the image gathered and its check; a byte for each block, cleared once it is decoded and written; the block table; the header |
-//! | 1 to 192 | [`LANES`], 48, lanes of four sectors, 64 slots: block `b`'s pieces in lane `b` |
+//! | 0, the head | the image gathered and its check; a byte for each block, cleared once it is decoded and written; the block table, written as the store begins; the header |
+//! | 1 to 188 | [`LANES`], 47, of four sectors, 64 slots: block `b`'s pieces in lane `b - 1` |
 //!
 //! A slot is a page of 256 bytes: the piece, its block, its index and a
 //! CRC-32 of those 249 bytes. A slot cut short by a power cut
@@ -28,7 +29,7 @@
 //! **Decoding.** A lane with as many pieces as its block has is decoded
 //! twice, two data pieces at a time from one read of each piece
 //! ([`crate::code`]). The first pass checks the block against the table
-//! (and block 1's header against the name); a block that fails is erased
+//! (and block 1's header against the table's); a block that fails is erased
 //! and gathered again ([`Poll::Failed`]). The second pass writes it. So
 //! every byte written is the one that belongs there, and a write done
 //! again after a power cut writes the same bytes. A block none of whose
@@ -41,7 +42,9 @@
 //! every slot written whole. [`Store::reopen`]'s steps read the head and
 //! then every slot, erasing any lane that holds a
 //! block done, a block in another's lane, or too few whole slots. Lost and
-//! done again: pieces queued in RAM, a decode and an erase under way.
+//! done again: pieces queued in RAM, a decode and an erase under way. The
+//! firmware proves the table the head kept again ([`Store::table`]) before
+//! it goes on, and forgets the image if it does not prove.
 //!
 //! **Pacing.** [`Store::poll`] does one step: it sees whether the chip is
 //! done with a program or an erase, its own or another user's, and if so
@@ -57,19 +60,22 @@
 //! ([`crate::boot::swap_requested`]): both write the same slot. Checking
 //! the signature and recording the image for the loader is the firmware's.
 //!
-//! **RAM.** 3 968 B in the node image (`llvm-nm`, 2026-11-15), 1.5 KiB of
-//! it the lanes' sets of pieces held. Decoding two data pieces at a time,
-//! not eight, keeps 1.5 KB for the stack for 6 s more of reads a block.
+//! **RAM.** The store is 4 216 B on a 64-bit host (`size_of`, 2026-12-04),
+//! 1.5 KiB of it the lanes' sets of pieces held and 741 B the table it
+//! began with; it was 3 968 B in the node image when its table was two
+//! pieces (`llvm-nm`, 2026-11-15). A table sought is 756 B more. Decoding
+//! two data pieces at a time, not eight, keeps 1.5 KB for the stack for
+//! 6 s more of reads a block.
 
 use core::cmp::min;
 
 use sha2::{Digest, Sha256};
 
-use crate::code::{mul_add_part, At, Points, CODED, DATA, PIECE, WEIGH_ROWS};
+use crate::code::{mul, mul_add_part, At, Points, CODED, DATA, PIECE, WEIGH_ROWS};
 use crate::ext_flash::{self, Bus, Chip, CHUNK, PROGRAM_PAGE};
 use crate::layout::external::{DFU, PIECES, SECTOR};
 use crate::layout::ACTIVE;
-use crate::sign::{self, Key, SignatureError, KEYS, SIGNED_LEN};
+use crate::sign::{self, Key, SignatureError, KEYS, SIGNATURE_LEN, SIGNED_LEN};
 use crate::{Header, HeaderError, HASH_LEN, HEADER_LEN};
 
 /// An image to gather, as a neighbour's heartbeat names it.
@@ -118,9 +124,15 @@ impl<B: Bus> Flash for Chip<B> {
 /// Bytes of a slot: one page program.
 pub const SLOT: u32 = PROGRAM_PAGE;
 
-/// Blocks whose pieces a node keeps at once: every block of the image,
-/// since a node keeps every piece of every block it lacks.
-pub const LANES: usize = crate::layout::external::PIECE_LANES as usize;
+/// Blocks whose pieces the store keeps at once: every block of the image
+/// but the table, which it begins with, since a node keeps every piece of
+/// every block it lacks.
+pub const LANES: usize = MAX_BLOCKS - 1;
+
+/// The lane of block `b`, 1 or later.
+fn lane_of(b: u8) -> usize {
+    usize::from(b) - 1
+}
 
 const SLOTS_PER_SECTOR: usize = (SECTOR / SLOT) as usize;
 
@@ -143,24 +155,24 @@ const BLOCK_BYTES: u32 = (DATA * PIECE) as u32;
 /// Bytes of a block's entry in the table.
 pub const ENTRY: usize = 8;
 
-/// The most blocks an image can have, the table among them: a lane each,
-/// and no more than fit the running slot behind its header.
-pub const MAX_BLOCKS: usize = {
-    let slot = 1 + (HEADER_LEN as u32 + ACTIVE.len).div_ceil(BLOCK_BYTES) as usize;
-    if slot < LANES {
-        slot
-    } else {
-        LANES
-    }
-};
+/// The most blocks an image can have, the table among them (spec
+/// "Updates over the mesh"): a lane each for the others.
+pub const MAX_BLOCKS: usize = bark_proto::update::MAX_BLOCKS;
 
-/// The longest table's pieces.
-const TABLE_PIECES: usize = table_len(MAX_BLOCKS as u8).div_ceil(PIECE);
+/// Bytes the table begins with: the header's signed bytes and one
+/// signature of them, 144.
+pub const TABLE_HEAD: usize = SIGNED_LEN + SIGNATURE_LEN;
 
-/// Bytes of the table of an image of `blocks`: the name, an entry for
-/// each other block, and its own entry, which checks what precedes it.
+/// The longest table's pieces: 3.
+pub const TABLE_PIECES: usize = table_len(MAX_BLOCKS as u8).div_ceil(PIECE);
+
+/// Bytes of the longest table's pieces, 741.
+pub const TABLE_BYTES: usize = TABLE_PIECES * PIECE;
+
+/// Bytes of the table of an image of `blocks`: [`TABLE_HEAD`], then an
+/// entry for each other block.
 const fn table_len(blocks: u8) -> usize {
-    HASH_LEN + ENTRY * blocks as usize
+    TABLE_HEAD + ENTRY * (blocks.saturating_sub(1) as usize)
 }
 
 // The head: the image's record at its start, then the done bytes, the
@@ -195,14 +207,19 @@ const _: () = {
     assert!(CHECK_AT + 4 <= SLOT as usize);
     // A block's done bit.
     assert!(MAX_BLOCKS <= 64);
-    // The protocol's largest image is the largest a node gathers.
-    assert!(MAX_BLOCKS == bark_proto::update::MAX_BLOCKS);
+    // The largest image fits the running slot behind its header.
+    assert!(MAX_BLOCKS <= 1 + (HEADER_LEN as u32 + ACTIVE.len).div_ceil(BLOCK_BYTES) as usize);
+    assert!(LANES == crate::layout::external::PIECE_LANES as usize);
     assert!(RECORD_LEN as u32 <= DONE_AT);
     assert!(DONE_AT + MAX_BLOCKS as u32 <= TABLE_AT);
-    assert!(TABLE_AT + (TABLE_PIECES * PIECE) as u32 <= HEADER_AT);
+    assert!(TABLE_AT + TABLE_BYTES as u32 <= HEADER_AT);
     assert!(HEADER_AT + HEADER_LEN as u32 <= SECTOR);
     assert!(HEADER_AT.is_multiple_of(PROGRAM_PAGE));
-    assert!(TABLE_PIECES <= GROUP);
+    assert!(TABLE_AT.is_multiple_of(PROGRAM_PAGE));
+    // The protocol's table is the one made here.
+    assert!(TABLE_HEAD == bark_proto::update::TABLE_HEAD);
+    assert!(ENTRY == bark_proto::update::ENTRY);
+    assert!(TABLE_PIECES == bark_proto::update::TABLE_PIECES as usize);
 };
 
 /// CRC-32, ISO-HDLC (ISO/IEC 13239; IEEE 802.3's): reflected polynomial
@@ -308,9 +325,8 @@ fn dfu_sectors(image: &Image) -> u32 {
     (gathered_len(image) - HEADER_LEN as u32).div_ceil(SECTOR)
 }
 
-/// The head's record of `image`. The version and the key are kept so
-/// that after a reset the node says what it gathers before block 1 brings
-/// the header.
+/// The head's record of `image`: what the table the head keeps is of,
+/// and how long it is, read back after a reset.
 fn record(image: &Image) -> [u8; RECORD_LEN] {
     let mut r = [0u8; RECORD_LEN];
     r[0] = image.blocks;
@@ -337,19 +353,12 @@ fn from_record(r: &[u8; RECORD_LEN]) -> Option<Image> {
     fits(&image).then_some(image)
 }
 
-/// The name of the image `header` heads: the SHA-256 of the bytes its
-/// signatures cover.
-pub fn name(header: &[u8; HEADER_LEN]) -> [u8; HASH_LEN] {
-    Sha256::digest(&header[..SIGNED_LEN]).into()
-}
-
 /// The table hash a header carries of the table `table` of an image of
-/// `blocks`: the SHA-256 of its entries of blocks 1 on, not its name,
-/// which hashes the header, nor its own entry, which hashes what precedes
-/// it.
+/// `blocks`: the SHA-256 of its entries, not of the signed bytes and the
+/// signature before them, which the hash is part of.
 pub fn table_hash(table: &[u8], blocks: u8) -> [u8; HASH_LEN] {
-    let end = HASH_LEN + ENTRY * usize::from(blocks.saturating_sub(1));
-    Sha256::digest(&table[HASH_LEN.min(table.len())..end.min(table.len())]).into()
+    let end = table_len(blocks.max(1)).min(table.len());
+    Sha256::digest(&table[TABLE_HEAD.min(end)..end]).into()
 }
 
 /// The entries of an image's table, made from its packed bytes fed in
@@ -426,37 +435,38 @@ impl Default for Entries {
     }
 }
 
-/// Why the first two blocks of an image gathered do not prove it.
+/// Why a table does not prove its image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProofError {
     /// Not a header this firmware reads.
     Header(HeaderError),
-    /// Not the version the section named, or not above the running one.
+    /// Not the version sought or gathered, or not above the running one.
     Version(u32),
     /// Its length does not give the blocks the section named.
     Shape,
-    /// No signature verifies under a key this firmware holds.
+    /// The signature does not verify under the key the image is named
+    /// with, or this firmware does not hold that key.
     Signature(SignatureError),
-    /// The table does not hash to the header's table hash.
+    /// The entries do not hash to the header's table hash.
     Table,
-    /// The header or the table could not be read from the store.
+    /// The last piece's padding is not zero.
+    Padding,
+    /// The table is not decoded, or the store kept none.
     Unread,
 }
 
-/// Whether `header` and `table`, blocks 1 and 0 of `image` as gathered,
-/// prove it: a header of the image's version, above `running`, whose
-/// length gives the image's blocks, signed by one of `keys`, whose table
-/// hash is the table's. Block 1's check already holds the header to the
-/// table's name, so every later block is the signer's by its entry
-/// (spec "Updates over the mesh").
-pub fn check_proof(
-    header: &[u8; HEADER_LEN],
-    table: &[u8],
-    image: &Image,
-    running: u32,
-    keys: &[Key; KEYS],
-) -> Result<Header, ProofError> {
-    let h = Header::decode(header).map_err(ProofError::Header)?;
+/// Whether `table`, block 0 of its image as decoded, proves it: signed
+/// bytes of the image's version, above `running`, whose length gives the
+/// image's blocks, signed by the key the image is named with, which is one
+/// of `keys`, whose table hash is that of the entries, and zeros after
+/// them. Every byte of block 0 is then the signer's, and every other block
+/// by its entry (spec "Updates over the mesh").
+pub fn check_proof(table: &Table, running: u32, keys: &[Key; KEYS]) -> Result<Header, ProofError> {
+    let image = table.image;
+    let bytes = table.bytes().ok_or(ProofError::Unread)?;
+    // The header with that one signature, in its first slot.
+    let header = table.header();
+    let h = Header::decode(&header).map_err(ProofError::Header)?;
     if h.version != image.version || h.version <= running {
         return Err(ProofError::Version(h.version));
     }
@@ -465,9 +475,13 @@ pub fn check_proof(
     if !shape {
         return Err(ProofError::Shape);
     }
-    sign::verify(header, keys).map_err(ProofError::Signature)?;
-    if table_hash(table, image.blocks) != h.table {
+    sign::verify(&header, keys).map_err(ProofError::Signature)?;
+    if table_hash(bytes, image.blocks) != h.table {
         return Err(ProofError::Table);
+    }
+    let pieces = usize::from(image.pieces(0)) * PIECE;
+    if table.bytes[bytes.len()..pieces].iter().any(|&b| b != 0) {
+        return Err(ProofError::Padding);
     }
     Ok(h)
 }
@@ -496,9 +510,10 @@ pub fn piece_offset(block: u8, i: usize) -> u32 {
 }
 
 /// Data piece `i` of block `block`, 1 or later, of an image a node
-/// holds as its `header` and `length` bytes of firmware, which `read`
-/// gives from the firmware's start: the header's bytes, then the
-/// firmware's, then zeros to the piece's end.
+/// holds as its `length` bytes of firmware, which `read` gives from the
+/// firmware's start, behind `header`, the one its table gives
+/// ([`Table::header`]): the header's bytes, then the firmware's, then
+/// zeros to the piece's end.
 pub fn held_piece<E>(
     header: &[u8; HEADER_LEN],
     length: u32,
@@ -527,20 +542,69 @@ pub fn held_piece<E>(
     Ok(())
 }
 
-/// Block 0 of an image a node holds: the name, then 8 bytes of the
-/// SHA-256 of each other block's pieces, the last padded with zeros as it
-/// travels, made by a [`Tabling`].
+/// Block 0 of an image, in RAM: made by a holder from the image it holds
+/// ([`Table::new`], [`Tabling`]), or gathered from its coded pieces by a
+/// node that seeks the image ([`Table::seek`], [`Table::take`]) and decoded
+/// in place ([`Table::decode`]). As it travels: the header's signed bytes
+/// and the signature of the key the image is named with, an entry for each
+/// other block, then zeros to the last piece's end.
+#[derive(Clone)]
 pub struct Table {
     image: Image,
-    bytes: [u8; TABLE_PIECES * PIECE],
+    /// The pieces taken, in the order they came, until decoded; then the
+    /// table's pieces.
+    bytes: [u8; TABLE_BYTES],
+    /// The index of each piece taken.
+    indices: [u8; TABLE_PIECES],
+    /// Pieces taken.
+    taken: u8,
+    /// Bytes of each piece decoded so far ([`Table::decode_part`]).
+    decoding: u8,
+    decoded: bool,
 }
 
 impl Table {
-    /// The table of `image`, named `name`, its entries yet to be made.
-    pub fn new(image: Image, name: &[u8; HASH_LEN]) -> Table {
-        let mut bytes = [0u8; TABLE_PIECES * PIECE];
-        bytes[..HASH_LEN].copy_from_slice(name);
-        Table { image, bytes }
+    /// No image's table, in a store that holds none.
+    const NONE: Table = Table::seek(Image {
+        version: 0,
+        blocks: 0,
+        last: 0,
+        key: 0,
+    });
+
+    /// The table of the image a node holds behind `header`, its entries
+    /// yet to be made ([`Tabling`]): named with the first of `keys` under
+    /// which a signature of it verifies, and carrying that signature alone
+    /// (spec "Updates over the mesh"). [`Table::image`] is the image as the
+    /// node names it, and [`Table::header`] the header it serves in block 1.
+    pub fn new(header: &[u8; HEADER_LEN], keys: &[Key; KEYS]) -> Result<Table, ProofError> {
+        let h = Header::decode(header).map_err(ProofError::Header)?;
+        let signed = sign::verify(header, keys).map_err(ProofError::Signature)?;
+        let image = held(h.length, h.version, signed.id).ok_or(ProofError::Shape)?;
+        let mut t = Table::seek(image);
+        t.bytes[..SIGNED_LEN].copy_from_slice(&header[..SIGNED_LEN]);
+        t.bytes[SIGNED_LEN..TABLE_HEAD].copy_from_slice(&signed.signature);
+        t.decoded = true;
+        Ok(t)
+    }
+
+    /// The table of `image` sought: no piece of it yet.
+    pub const fn seek(image: Image) -> Table {
+        Table {
+            image,
+            bytes: [0; TABLE_BYTES],
+            indices: [0; TABLE_PIECES],
+            taken: 0,
+            decoding: 0,
+            decoded: false,
+        }
+    }
+
+    /// Seek `image` in place of what it held: no piece of it yet. Field by
+    /// field, so that no whole table passes through the stack.
+    pub fn reset(&mut self, image: Image) {
+        self.image = image;
+        self.again();
     }
 
     /// The image it is of.
@@ -548,16 +612,119 @@ impl Table {
         self.image
     }
 
+    /// Keep coded piece `index` of the table sought.
+    pub fn take(&mut self, index: u8, piece: &[u8; PIECE]) -> Offer {
+        let n = self.image.pieces(0);
+        if self.decoded {
+            return Offer::Decoded;
+        }
+        if index == NONE || usize::from(n) > TABLE_PIECES {
+            return Offer::Outside;
+        }
+        let taken = usize::from(self.taken);
+        if self.indices[..taken].contains(&index) {
+            return Offer::Held;
+        }
+        if self.taken >= n {
+            return Offer::Enough;
+        }
+        self.bytes[taken * PIECE..(taken + 1) * PIECE].copy_from_slice(piece);
+        self.indices[taken] = index;
+        self.taken += 1;
+        Offer::Kept
+    }
+
+    /// Whether it holds as many pieces as the table is made of, not yet
+    /// decoded.
+    pub fn complete(&self) -> bool {
+        !self.decoded && self.taken == self.image.pieces(0)
+    }
+
+    /// Give the table back from the pieces taken, in place, a byte of each
+    /// at a time, so that it needs no second buffer: whether it did.
+    pub fn decode(&mut self) -> bool {
+        self.complete() && self.decode_part(PIECE)
+    }
+
+    /// [`Table::decode`] a part at a time: the next `bytes` of each piece,
+    /// so that a caller can await between parts; whether the table is now
+    /// decoded. Each byte of a piece decodes from the same byte of every
+    /// piece taken, so the parts give what one pass gives.
+    pub fn decode_part(&mut self, bytes: usize) -> bool {
+        if self.decoded {
+            return true;
+        }
+        if !self.complete() {
+            return false;
+        }
+        let n = usize::from(self.taken);
+        let Ok(points) = Points::new(&self.indices[..n]) else {
+            // Not reached: the indices are distinct and below `CODED`.
+            return false;
+        };
+        let mut factors = [[0u8; TABLE_PIECES]; TABLE_PIECES];
+        for (i, row) in factors.iter_mut().enumerate().take(n) {
+            let at = points.at(i as u8);
+            for (j, f) in row.iter_mut().enumerate().take(n) {
+                *f = points.factor(&at, j);
+            }
+        }
+        let from = usize::from(self.decoding);
+        let to = PIECE.min(from + bytes);
+        for k in from..to {
+            let coded: [u8; TABLE_PIECES] =
+                core::array::from_fn(|j| if j < n { self.bytes[j * PIECE + k] } else { 0 });
+            for (i, row) in factors.iter().enumerate().take(n) {
+                self.bytes[i * PIECE + k] = row
+                    .iter()
+                    .zip(&coded)
+                    .take(n)
+                    .fold(0, |sum, (&f, &c)| sum ^ mul(f, c));
+            }
+        }
+        const _: () = assert!(PIECE <= u8::MAX as usize);
+        self.decoding = to as u8;
+        self.decoded = to == PIECE;
+        self.decoded
+    }
+
+    /// Its pieces failed, as a table or as a proof: none is kept, and they
+    /// are taken again.
+    pub fn again(&mut self) {
+        self.taken = 0;
+        self.decoding = 0;
+        self.decoded = false;
+    }
+
+    /// The table, once decoded: the signed bytes, the signature and the
+    /// entries.
+    pub fn bytes(&self) -> Option<&[u8]> {
+        self.decoded
+            .then(|| &self.bytes[..table_len(self.image.blocks).min(TABLE_BYTES)])
+    }
+
+    /// The header it gives, as block 1 carries it: the signed bytes, the
+    /// key the image is named with and the signature in the first slot,
+    /// then zeros.
+    pub fn header(&self) -> [u8; HEADER_LEN] {
+        let mut h = [0u8; HEADER_LEN];
+        h[..SIGNED_LEN].copy_from_slice(&self.bytes[..SIGNED_LEN]);
+        h[SIGNED_LEN] = self.image.key;
+        h[SIGNED_LEN + 1..SIGNED_LEN + 1 + SIGNATURE_LEN]
+            .copy_from_slice(&self.bytes[SIGNED_LEN..TABLE_HEAD]);
+        h
+    }
+
     fn set(&mut self, block: u8, entry: &[u8; ENTRY]) {
-        let at = HASH_LEN + ENTRY * usize::from(block - 1);
+        let at = TABLE_HEAD + ENTRY * usize::from(block - 1);
         if let Some(e) = self.bytes.get_mut(at..at + ENTRY) {
             e.copy_from_slice(entry);
         }
     }
 
-    /// Data piece `i` of block 0.
+    /// Data piece `i` of block 0, once decoded.
     pub fn piece(&self, i: usize) -> Option<&[u8; PIECE]> {
-        if i >= usize::from(self.image.pieces(0)) {
+        if !self.decoded || i >= usize::from(self.image.pieces(0)) {
             return None;
         }
         self.bytes[i * PIECE..(i + 1) * PIECE].try_into().ok()
@@ -617,14 +784,11 @@ impl Tabling {
         self.entries.feed(bytes, |b, e| table.set(b, e));
     }
 
-    /// Once every byte was fed: the last block padded into `table`, its
-    /// own entry, and the hashes the header must hold.
+    /// Once every byte was fed: the last block padded into `table`, and
+    /// the hashes the header must hold.
     pub fn finish(self, table: &mut Table) -> Hashes {
         let length = gathered_len(&table.image).saturating_sub(HEADER_LEN as u32);
         let hash = self.entries.finish(length, |b, e| table.set(b, e));
-        let own = table_len(table.image.blocks) - ENTRY;
-        let check = Sha256::digest(&table.bytes[..own]);
-        table.bytes[own..own + ENTRY].copy_from_slice(&check[..ENTRY]);
         Hashes {
             firmware: self.firmware.finalize().into(),
             table: hash,
@@ -680,7 +844,12 @@ pub enum Begin {
     Resumed,
     /// A new image: the store clears its regions first.
     Started,
-    /// An image with no header or too large for the running slot.
+    /// The store is still reading what a reset left ([`Store::opened`]):
+    /// nothing is done, so that a gather it kept is not lost; begin again
+    /// once it is opened.
+    Opening,
+    /// A table not decoded, or of an image with no header or too large
+    /// for the running slot: never one [`check_proof`] passed.
     Unfit,
 }
 
@@ -698,6 +867,8 @@ enum Mode {
     Clear(u32),
     /// Writing the image's record into the head.
     Record,
+    /// Writing the table into the head, this many bytes written.
+    Table(u16),
     /// Reading the slots after a reset.
     Scan { lane: u8, slot: u8 },
     /// Taking pieces.
@@ -770,6 +941,8 @@ enum Op {
     Mark {
         block: u8,
     },
+    /// The table's done byte.
+    Tabled,
     Forget,
     /// Started for an image since given up.
     Orphan,
@@ -808,7 +981,8 @@ struct Decode {
     /// The factors for each data piece of the group.
     at: [Option<At>; GROUP],
     sha: Sha256,
-    /// Block 1's header hashed to the name; `None` until it is hashed.
+    /// Block 1's header is the one the table gives; `None` until it is
+    /// compared.
     header_ok: Option<bool>,
     out: [[u8; PIECE]; GROUP],
 }
@@ -827,7 +1001,7 @@ impl Decode {
         self.next = 0;
         self.part = 0;
         self.read = false;
-        // Block 1's entry leaves out the header, which the name checks.
+        // Block 1's entry leaves out the header, which the table checks.
         self.hashed = match (self.block, group) {
             (1, 0) => HEADER_LEN as u16,
             _ => 0,
@@ -854,11 +1028,11 @@ impl Decode {
 pub struct Store {
     image: Option<Image>,
     mode: Mode,
-    /// A bit for each block decoded and written.
+    /// A bit for each block decoded and written, block 0's once the table
+    /// is in the head.
     done: u64,
-    /// Block 0, once checked.
-    table: [u8; TABLE_PIECES * PIECE],
-    table_known: bool,
+    /// The table it began with, or read from the head after a reset.
+    table: Table,
     lanes: [Lane; LANES],
     queue: [Option<Queued>; QUEUE],
     op: Option<Op>,
@@ -882,8 +1056,7 @@ impl Store {
         image: None,
         mode: Mode::Empty,
         done: 0,
-        table: [0; TABLE_PIECES * PIECE],
-        table_known: false,
+        table: Table::NONE,
         lanes: [Lane::FREE; LANES],
         queue: [None; QUEUE],
         op: None,
@@ -957,27 +1130,41 @@ impl Store {
         let len = usize::from(image.pieces(0)) * PIECE;
         let t = at - blocks;
         if !self.is_done(0) || t >= len {
-            self.table_known = self.is_done(0);
+            self.table.image = image;
+            self.table.decoded = self.is_done(0);
             self.mode = Mode::Scan { lane: 0, slot: 0 };
             return Ok(Poll::Again);
         }
         let n = CHUNK.min(len - t);
-        flash.read(HEAD + TABLE_AT + t as u32, &mut self.table[t..t + n])?;
+        flash.read(HEAD + TABLE_AT + t as u32, &mut self.table.bytes[t..t + n])?;
         self.mode = Mode::Head((at + n) as u16);
         Ok(Poll::Again)
     }
 
-    /// Gather `image`: go on with it if it is the one gathered, else clear
-    /// what is kept and start.
-    pub fn begin(&mut self, image: Image) -> Begin {
+    /// Gather the image `table` proves, from its table: go on with it if
+    /// it is the one gathered, else clear what is kept, write the table
+    /// into the head and start. Not before the store is opened, since what
+    /// a reset left is known only then.
+    pub fn begin(&mut self, table: &Table) -> Begin {
+        let image = table.image;
+        if !self.opened() {
+            return Begin::Opening;
+        }
+        let Some(bytes) = table.bytes() else {
+            return Begin::Unfit;
+        };
         if !fits(&image) {
             return Begin::Unfit;
         }
-        if self.image == Some(image) {
+        if self.image == Some(image) && self.table.bytes() == Some(bytes) {
             return Begin::Resumed;
         }
         self.drop_all();
         self.image = Some(image);
+        // Field by field, so that no whole table passes through the stack.
+        self.table.image = image;
+        self.table.bytes = table.bytes;
+        self.table.decoded = true;
         self.mode = Mode::Clear(0);
         Begin::Started
     }
@@ -995,7 +1182,7 @@ impl Store {
         self.image = None;
         self.mode = Mode::Empty;
         self.done = 0;
-        self.table_known = false;
+        self.table.again();
         self.lanes.fill(Lane::FREE);
         self.queue.fill(None);
         self.decode = None;
@@ -1056,7 +1243,7 @@ impl Store {
         }
         if block == 0 {
             let at = i * PIECE + from;
-            out.copy_from_slice(&self.table[at..at + out.len()]);
+            out.copy_from_slice(&self.table.bytes[at..at + out.len()]);
             return Ok(true);
         }
         let at = piece_offset(block, i) + from as u32;
@@ -1093,6 +1280,7 @@ impl Store {
             Mode::Open | Mode::Head(_) => "open",
             Mode::Clear(_) => "clear",
             Mode::Record => "record",
+            Mode::Table(_) => "table",
             Mode::Scan { .. } => "scan",
             Mode::Forget => "forget",
             Mode::Gather if self.queue[0].is_some() => "slot",
@@ -1112,6 +1300,16 @@ impl Store {
         self.decode.as_ref().map(|d| d.block)
     }
 
+    /// The blocks decoded and written, a bit each, block 0's once the
+    /// table is in the head: what the driver tells the core it holds
+    /// (`UpdateStore::Gather`), past a block it lacks too.
+    pub fn held(&self) -> u64 {
+        match self.image {
+            Some(_) => self.done,
+            None => 0,
+        }
+    }
+
     /// How many blocks are decoded and written.
     pub fn decoded(&self) -> u8 {
         self.done.count_ones() as u8
@@ -1122,12 +1320,10 @@ impl Store {
         self.image.is_some() && self.lacks().is_none() && self.mode == Mode::Gather
     }
 
-    /// The block table, once block 0 is decoded: the name, then 8 bytes of
-    /// each other block's hash, then 8 of its own.
-    pub fn table(&self) -> Option<&[u8]> {
-        let image = self.image?;
-        let len = table_len(image.blocks);
-        self.table_known.then(|| &self.table[..len])
+    /// The table the store began with, once it is in the head, or that a
+    /// reset found there: [`check_proof`] proves it again after a reset.
+    pub fn table(&self) -> Option<&Table> {
+        (self.image.is_some() && self.is_done(0)).then_some(&self.table)
     }
 
     /// The image's header, once block 1 is decoded.
@@ -1160,7 +1356,11 @@ impl Store {
         if self.is_done(block) {
             return Offer::Decoded;
         }
-        let lane_no = usize::from(block);
+        // The table comes only with `begin`.
+        if block == 0 {
+            return Offer::Outside;
+        }
+        let lane_no = lane_of(block);
         let lane = &mut self.lanes[lane_no];
         if lane.erase.is_some() || lane.block.is_some_and(|b| b != block) {
             return Offer::Busy;
@@ -1222,7 +1422,7 @@ impl Store {
             Mode::Empty | Mode::Forget | Mode::Open => Ok(Poll::Idle),
             Mode::Head(at) => self.head_step(flash, image, at),
             Mode::Clear(done) => {
-                let lanes = u32::from(image.blocks) * LANE_SECTORS;
+                let lanes = u32::from(image.blocks - 1) * LANE_SECTORS;
                 let address = match done {
                     0 => HEAD,
                     _ if done <= lanes => LANES_START + (done - 1) * SECTOR,
@@ -1241,6 +1441,21 @@ impl Store {
             Mode::Record => {
                 flash.start_program(HEAD, &record(&image))?;
                 self.started(Op::Record)
+            }
+            Mode::Table(at) => {
+                let len = usize::from(image.pieces(0)) * PIECE;
+                let at = usize::from(at);
+                if at >= len {
+                    flash.start_program(HEAD + DONE_AT, &[0])?;
+                    return self.started(Op::Tabled);
+                }
+                let address = HEAD + TABLE_AT + at as u32;
+                let n = (len - at)
+                    .min(CHUNK)
+                    .min((PROGRAM_PAGE - address % PROGRAM_PAGE) as usize);
+                flash.start_program(address, &self.table.bytes[at..at + n])?;
+                self.mode = Mode::Table((at + n) as u16);
+                self.started(Op::Part)
             }
             Mode::Scan { lane, slot } => {
                 self.scan(flash, usize::from(lane), usize::from(slot))?;
@@ -1269,14 +1484,15 @@ impl Store {
                     return failed.map(Poll::Failed);
                 }
             }
-            Op::Record => self.mode = Mode::Gather,
+            Op::Record => self.mode = Mode::Table(0),
+            Op::Tabled => {
+                self.done |= 1;
+                self.mode = Mode::Gather;
+            }
             Op::Mark { block } => {
                 self.done |= 1 << block;
-                if block == 0 {
-                    self.table_known = true;
-                }
                 self.decode = None;
-                self.lanes[usize::from(block)].erase = Some((0, None));
+                self.lanes[lane_of(block)].erase = Some((0, None));
                 return Some(Poll::Decoded(block));
             }
             Op::Forget => self.mode = Mode::Empty,
@@ -1337,7 +1553,7 @@ impl Store {
                 let need = usize::from(image.pieces(b));
                 !l.mixed
                     && b < image.blocks
-                    && usize::from(b) == lane
+                    && usize::from(b) == lane + 1
                     && !self.is_done(b)
                     && need - min(need, usize::from(l.whole)) <= DATA - usize::from(l.next)
             }
@@ -1368,12 +1584,13 @@ impl Store {
             return self.started(Op::LaneSector { lane: lane as u8 });
         }
         if self.decode.is_some() {
-            return self.decode_step(flash, image);
+            return self.decode_step(flash);
         }
         let ready = self.lanes.iter().enumerate().find_map(|(lane, l)| {
             let b = l.block?;
             let n = usize::from(image.pieces(b));
-            (usize::from(l.whole) >= n && l.taken == l.whole && (b == 0 || self.table_known))
+            // A block is checked against the table's entry.
+            (usize::from(l.whole) >= n && l.taken == l.whole && self.is_done(0))
                 .then_some((lane, b, n))
         });
         match ready {
@@ -1450,7 +1667,7 @@ impl Store {
         Ok(Poll::Again)
     }
 
-    fn decode_step<F: Flash>(&mut self, flash: &mut F, image: Image) -> Result<Poll, F::Error> {
+    fn decode_step<F: Flash>(&mut self, flash: &mut F) -> Result<Poll, F::Error> {
         let Store {
             decode,
             table,
@@ -1501,19 +1718,11 @@ impl Store {
             // Block 1's header, a step of its own, before the group's
             // first part is hashed.
             if d.header_ok.is_none() {
-                let signed = &d.out.as_flattened()[..SIGNED_LEN];
-                // The name block 0 carried, the table's start.
-                d.header_ok =
-                    Some(<[u8; HASH_LEN]>::from(Sha256::digest(signed))[..] == table[..HASH_LEN]);
+                d.header_ok = Some(d.out.as_flattened()[..HEADER_LEN] == table.header());
                 return Ok(Poll::Again);
             }
-            // The group hashed a part a step: block 0, one group, up to its
-            // own entry, at its end, which checks what precedes it.
-            let own = table_len(image.blocks) - ENTRY;
-            let end = match d.block {
-                0 => own,
-                _ => count * PIECE,
-            };
+            // The group hashed a part a step.
+            let end = count * PIECE;
             let hashed = usize::from(d.hashed);
             if hashed < end {
                 let to = end.min(hashed + HASH_PART);
@@ -1521,19 +1730,13 @@ impl Store {
                 d.hashed = to as u16;
                 return Ok(Poll::Again);
             }
-            if d.block == 0 {
-                table[..count * PIECE].copy_from_slice(d.out[..count].as_flattened());
-            }
             if more {
                 d.start_group(d.group + 1);
                 return Ok(Poll::Again);
             }
-            let at = match d.block {
-                0 => own,
-                b => HASH_LEN + ENTRY * usize::from(b - 1),
-            };
+            let at = TABLE_HEAD + ENTRY * usize::from(d.block - 1);
             let hash = core::mem::take(&mut d.sha).finalize();
-            let ok = d.header_ok == Some(true) && hash[..ENTRY] == table[at..at + ENTRY];
+            let ok = d.header_ok == Some(true) && hash[..ENTRY] == table.bytes[at..at + ENTRY];
             if ok {
                 d.writing = true;
                 d.start_group(0);
@@ -1548,15 +1751,10 @@ impl Store {
         let wrote = usize::from(d.wrote);
         if wrote < bytes {
             let at = d.first() * PIECE + wrote;
-            let (address, room) = match d.block {
-                0 => (HEAD + TABLE_AT + at as u32, usize::MAX),
-                b => {
-                    let o = (u32::from(b) - 1) * BLOCK_BYTES + at as u32;
-                    match o.checked_sub(HEADER_LEN as u32) {
-                        None => (HEAD + HEADER_AT + o, HEADER_LEN - o as usize),
-                        Some(o) => (DFU.start + o, usize::MAX),
-                    }
-                }
+            let o = (u32::from(d.block) - 1) * BLOCK_BYTES + at as u32;
+            let (address, room) = match o.checked_sub(HEADER_LEN as u32) {
+                None => (HEAD + HEADER_AT + o, HEADER_LEN - o as usize),
+                Some(o) => (DFU.start + o, usize::MAX),
             };
             let len = (bytes - wrote)
                 .min(CHUNK)

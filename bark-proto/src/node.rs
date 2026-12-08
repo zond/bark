@@ -365,6 +365,19 @@ pub trait Core {
     /// the node knows; the driver hands only such a fix
     /// (`docs/core-interface.md`, "Application").
     fn fix_in_reach(&self, position: Position) -> bool;
+
+    /// An image a neighbour offers, newer than what the node runs, holds
+    /// and gathers, whose policy the driver has not yet given; the driver
+    /// re-reads it after each call and answers each with [`Core::policy`]
+    /// (`docs/core-interface.md`, "Application"). The core keeps it until
+    /// then, one for each image the neighbour table keeps.
+    fn offered(&self) -> Option<crate::update::Image>;
+
+    /// The driver's policy on `image`, which [`Core::offered`] named:
+    /// whether it takes it. The core keeps the answer while the neighbour
+    /// table keeps the image; one that takes it may begin a seek, at the
+    /// core's next wakeup, which may then be `now`.
+    fn policy(&mut self, image: crate::update::Image, takes: bool, now: Instant);
 }
 
 /// SplitMix64: 64 bits of state, full-period, every bit of output usable.

@@ -374,9 +374,11 @@ struct TestApp {
     /// What it queues, without a signal, when the core hands it a message,
     /// as a mailbox does a reply to a fetch.
     reply: Option<(Outgoing, Vec<u8>)>,
-    /// The images offered and the pieces handed to it, and the byte it
-    /// fills a piece served with, `None` if it cannot.
+    /// The images offered, sought and gathered and the pieces handed to
+    /// it, and the byte it fills a piece served with, `None` if it cannot.
     offered: Vec<Image>,
+    sought: Vec<Image>,
+    gathered: Vec<Image>,
     pieces: Vec<Piece>,
     fill: Option<u8>,
 }
@@ -479,15 +481,22 @@ impl Updates for TestApp {
         self.told.pop_front()
     }
 
-    fn offered(&mut self, image: &Image) {
+    fn takes(&mut self, image: &Image) -> bool {
         self.offered.push(*image);
+        image.key == 1
     }
 
     fn store_piece(&mut self, piece: &Piece) {
         self.pieces.push(*piece);
     }
 
-    fn unproven(&mut self, _: u32) {}
+    fn seek(&mut self, image: &Image) {
+        self.sought.push(*image);
+    }
+
+    fn gather(&mut self, image: &Image) {
+        self.gathered.push(*image);
+    }
 
     async fn serve(&mut self, frame: &mut Frame) -> bool {
         let Some(b) = self.fill else {
@@ -586,6 +595,9 @@ struct Scripted {
     accepts_from: Option<Instant>,
     /// Its first wakeup stays due once handled, as a faulty core's would.
     stays: bool,
+    /// Images it offers from the instant given, and the policy's answers.
+    offers: Vec<(Instant, Image)>,
+    answers: Vec<(Image, bool)>,
 }
 
 impl Scripted {
@@ -602,6 +614,8 @@ impl Scripted {
             accepts: false,
             accepts_from: None,
             stays: false,
+            offers: Vec::new(),
+            answers: Vec::new(),
         }
     }
 }
@@ -682,6 +696,20 @@ impl Core for Scripted {
 
     fn fix_in_reach(&self, position: Position) -> bool {
         !self.beyond.contains(&position)
+    }
+
+    fn offered(&self) -> Option<Image> {
+        let now = self.seen.last().map(|(t, _)| *t);
+        self.offers
+            .iter()
+            .find(|(t, i)| now >= Some(*t) && !self.answers.iter().any(|(a, _)| a == i))
+            .map(|(_, i)| *i)
+    }
+
+    fn policy(&mut self, image: Image, takes: bool, now: Instant) {
+        self.answers.push((image, takes));
+        self.seen
+            .push((now, format!("policy {} {takes}", image.version)));
     }
 }
 
@@ -1639,6 +1667,14 @@ impl Core for Boxed {
     fn fix_in_reach(&self, position: Position) -> bool {
         self.0.fix_in_reach(position)
     }
+
+    fn offered(&self) -> Option<Image> {
+        self.0.offered()
+    }
+
+    fn policy(&mut self, image: Image, takes: bool, now: Instant) {
+        self.0.policy(image, takes, now)
+    }
 }
 
 /// A relay set up as the firmware sets one up, in zeroed memory with
@@ -1952,18 +1988,31 @@ fn an_update_goes_between_the_core_and_the_application() {
         index: 9,
         bytes: [7; PIECE_BYTES],
     };
-    core.then.push((at_ms(10), Action::Offered(image())));
+    let refused = Image { key: 2, ..image() };
+    core.offers = vec![(at_ms(10), image()), (at_ms(10), refused)];
+    core.then.push((at_ms(10), Action::Seek(image())));
+    core.then.push((at_ms(10), Action::Gather(image())));
     core.then.push((at_ms(10), Action::StorePiece(piece)));
     let mut d = driver(core, &world, Duration::ZERO);
     run_until(&mut d, &world, at_ms(100));
-    assert_eq!(d.app().offered, [image()]);
+    // The policy asked once of each image offered, and answered at the
+    // step that left them offered.
+    assert_eq!(d.app().offered, [image(), refused]);
+    assert_eq!(d.core().answers, [(image(), true), (refused, false)]);
+    let at = |s: &str| seen(&d).into_iter().find(|(_, x)| *x == s).map(|(t, _)| t);
+    assert_eq!(at("policy 8 true"), at("wakeup"));
+    assert_eq!(d.app().sought, [image()]);
+    assert_eq!(d.app().gathered, [image()]);
     assert_eq!(d.app().pieces, [piece]);
     d.app_mut().push_told(UpdateStore::Gather {
         image: image(),
-        from: 0,
+        held: 1,
     });
-    d.app_mut()
-        .push_told(UpdateStore::Block { index: 1, ok: true });
+    d.app_mut().push_told(UpdateStore::Block {
+        image: image(),
+        index: 1,
+        ok: true,
+    });
     d.app_mut().push_told(UpdateStore::Holds(image()));
     step(&mut d, &world);
     let told: Vec<&str> = seen(&d)
@@ -1974,8 +2023,11 @@ fn an_update_goes_between_the_core_and_the_application() {
     assert_eq!(
         told,
         [
-            format!("UpdateStore(Gather {{ image: {:?}, from: 0 }})", image()),
-            "UpdateStore(Block { index: 1, ok: true })".into(),
+            format!("UpdateStore(Gather {{ image: {:?}, held: 1 }})", image()),
+            format!(
+                "UpdateStore(Block {{ image: {:?}, index: 1, ok: true }})",
+                image()
+            ),
             format!("UpdateStore(Holds({:?}))", image()),
         ]
     );

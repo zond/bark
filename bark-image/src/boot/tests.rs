@@ -539,7 +539,7 @@ fn an_image_written_by_other_means_is_checked_and_swapped_in() {
     // The record keeps the header as signed, as from the phone.
     let signed = recorded(&board);
     assert_eq!(signed, header_for(&b, RUNNING + 1));
-    assert_eq!(sign::verify(&signed, &keys()), Ok(1));
+    assert_eq!(sign::verify(&signed, &keys()).map(|s| s.id), Ok(1));
     assert_eq!(boot(&board), Ok(Boot::Trial));
     assert_eq!(active(&board, b.len()), b);
 }
@@ -561,7 +561,7 @@ fn the_record_keeps_the_header_as_signed() {
     let signed = recorded(&board);
     assert_eq!(signed, header_for(&b, RUNNING + 1));
     // The key that signed it, which the node names once it runs it.
-    assert_eq!(sign::verify(&signed, &keys()), Ok(1));
+    assert_eq!(sign::verify(&signed, &keys()).map(|s| s.id), Ok(1));
     assert_eq!(boot(&board), Ok(Boot::Trial));
     assert_eq!(start(&board.internal), Ok(Started::Confirmed));
     assert_eq!(recorded(&board), header_for(&b, RUNNING + 1));
@@ -843,6 +843,49 @@ fn the_versions_given_up_round_trip_and_start_again_on_a_full_page() {
     assert_eq!(given_up::contains(&board.internal, version(0)), Ok(true));
 }
 
+/// A version a firmware gives up as it runs, through a flash that may
+/// wait, is kept as one given up at boot is, once.
+#[test]
+fn a_version_given_up_after_boot_is_kept() {
+    let board = board(&a());
+    let page = || BlockingAsync::new(part(&board.internal, crate::layout::GIVEN_UP));
+    given_up::add(&board.internal, 7).unwrap();
+    now(given_up::add_after(&board.internal, page(), 9)).unwrap();
+    now(given_up::add_after(&board.internal, page(), 9)).unwrap();
+    assert_eq!(given_up::contains(&board.internal, 7), Ok(true));
+    assert_eq!(given_up::contains(&board.internal, 9), Ok(true));
+    let mut words = [0u8; 12];
+    part(&board.internal, crate::layout::GIVEN_UP)
+        .read(0, &mut words)
+        .unwrap();
+    assert_eq!(words[..8], [7, 0, 0, 0, 9, 0, 0, 0]);
+    assert_eq!(words[8..], [0xff; 4]);
+}
+
+/// A version given up as the firmware runs onto a full page erases it and
+/// starts again with the newest, as one given up at boot does.
+#[test]
+fn a_version_given_up_after_boot_onto_a_full_page_starts_it_again() {
+    let board = board(&a());
+    let page = || BlockingAsync::new(part(&board.internal, crate::layout::GIVEN_UP));
+    let version = |i: u32| 0x5a00_0000 + i;
+    for i in 0..given_up::SLOTS {
+        given_up::add(&board.internal, version(i)).unwrap();
+    }
+    let last = version(given_up::SLOTS - 1);
+    assert_eq!(given_up::contains(&board.internal, last), Ok(true));
+    let next = version(given_up::SLOTS);
+    now(given_up::add_after(&board.internal, page(), next)).unwrap();
+    assert_eq!(given_up::contains(&board.internal, next), Ok(true));
+    assert_eq!(given_up::contains(&board.internal, last), Ok(false));
+    let mut words = [0u8; 8];
+    part(&board.internal, crate::layout::GIVEN_UP)
+        .read(0, &mut words)
+        .unwrap();
+    assert_eq!(words[..4], next.to_le_bytes());
+    assert_eq!(words[4..], [0xff; 4]);
+}
+
 #[test]
 fn the_versions_given_up_are_all_forgotten_by_a_clear() {
     let board = board(&a());
@@ -859,3 +902,57 @@ fn the_versions_given_up_are_all_forgotten_by_a_clear() {
 }
 
 mod cut;
+mod record;
+
+/// A verdict on the image is told from a staging the flash or the node's
+/// state cut short, which may be tried again.
+#[test]
+fn a_wrong_image_is_a_verdict_and_a_flash_error_is_not() {
+    use crate::HeaderError;
+    use embedded_storage::nor_flash::NorFlashErrorKind;
+    let verdicts = [
+        StageError::Header(HeaderError::Magic),
+        StageError::Version {
+            running: 2,
+            staged: 1,
+        },
+        StageError::Signature(crate::sign::SignatureError::Bad),
+        StageError::Hash,
+        StageError::Table,
+    ];
+    for e in verdicts {
+        assert!(e.verdict(), "{e:?}");
+    }
+    let not = [
+        StageError::Flash(FlashError(NorFlashErrorKind::Other)),
+        StageError::Busy,
+        StageError::Offset { expected: 0 },
+        StageError::Chunk,
+        StageError::Incomplete { got: 0 },
+    ];
+    for e in not {
+        assert!(!e.verdict(), "{e:?}");
+    }
+}
+
+/// An image staged over USB forgets the mesh store's gather: the store's
+/// head is erased, and the store opens with no image.
+#[test]
+fn a_staging_over_usb_forgets_the_gather() {
+    use crate::layout::external::{PIECES, SECTOR};
+    let board = board(&a());
+    let mut head = part(&board.external, PIECES);
+    head.write(0, &[0x5a; 16]).unwrap();
+    super::forget_gathered(&board.external).unwrap();
+    let mut back = [0u8; 16];
+    part(&board.external, PIECES).read(0, &mut back).unwrap();
+    assert_eq!(back, [0xff; 16]);
+    // The sector after the head is left alone.
+    let mut lane = part(&board.external, PIECES);
+    lane.write(SECTOR, &[0x5a; 16]).unwrap();
+    super::forget_gathered(&board.external).unwrap();
+    part(&board.external, PIECES)
+        .read(SECTOR, &mut back)
+        .unwrap();
+    assert_eq!(back, [0x5a; 16]);
+}

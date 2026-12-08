@@ -108,25 +108,44 @@ pub struct SimNode<C: Core> {
 }
 
 /// A driver's side of the update without bytes
-/// (spec "Updates over the mesh"): what it was offered, the pieces it kept,
-/// and when it came to hold the image.
+/// (spec "Updates over the mesh", `docs/core-interface.md`): what it was
+/// offered, the pieces it kept, and when it came to hold the image. A
+/// table sought proves its image once its pieces are in, but one of a
+/// version in `forged`; the store begins a gather when the core asks.
 #[derive(Default)]
 pub struct Updates {
     /// Distinct pieces that decode block `b`.
     pub needs: Vec<usize>,
     pub offered: Vec<(Instant, bark_proto::update::Image)>,
+    /// The seeks begun, and when.
+    pub sought: Vec<(Instant, bark_proto::update::Image)>,
     pub pieces: Vec<(Instant, bark_proto::update::Piece)>,
+    /// The image whose table it keeps pieces of, how many, and whether
+    /// they proved it.
+    pub seek: Option<(bark_proto::update::Image, usize, bool)>,
+    /// The tables checked: when, of which image, and whether they proved
+    /// it.
+    pub proofs: Vec<(Instant, bark_proto::update::Image, bool)>,
+    /// Answers to the tables checked are kept here, not delivered, while
+    /// set: for a test to deliver late.
+    pub hold_proofs: Option<Vec<UpdateStore>>,
+    /// The gathers the core asked for, and those the store began.
+    pub asked: Vec<(Instant, bark_proto::update::Image)>,
+    pub begun: Vec<(Instant, bark_proto::update::Image)>,
+    /// The store cannot take an image now, as while a swap is asked or an
+    /// image is on trial: a gather asked is not answered.
+    pub refuses: bool,
     pub gathering: Option<bark_proto::update::Image>,
     /// Pieces kept of each block, and the blocks decoded.
     pub kept: HashMap<u8, usize>,
     pub decoded: usize,
     pub holds_at: Option<Instant>,
-    /// A block whose first decoding fails its hash.
+    /// A block, 1 or later, whose first decoding fails its check.
     pub fail_once: Option<u8>,
+    /// A version whose table never proves.
+    pub forged: Option<u32>,
     /// When each block passed.
     pub passed: Vec<Option<Instant>>,
-    /// The images the core gave up unproven, and when.
-    pub unproven: Vec<(Instant, u32)>,
 }
 
 /// Decides whether a frame is lost: `(now, from, to, bytes)`.
@@ -526,6 +545,18 @@ impl<C: Core> Harness<C> {
             }
             self.apply(i, a);
         }
+        // The policy, asked of each image offered: one with an update's
+        // store takes every image, one without takes none.
+        while let Some(image) = self.nodes[i].core.offered() {
+            let takes = match self.nodes[i].updates.as_mut() {
+                Some(u) => {
+                    u.offered.push((now, image));
+                    true
+                }
+                None => false,
+            };
+            self.nodes[i].core.policy(image, takes, now);
+        }
         for cmd in answers {
             self.handle(i, Event::UpdateStore(cmd));
         }
@@ -572,7 +603,7 @@ impl<C: Core> Harness<C> {
             Action::Store(s) => self.nodes[i].stored = Some(s),
             Action::Locate(until) => self.nodes[i].located.push((now, until)),
             Action::Trace(t) => self.nodes[i].traces.push((now, t)),
-            Action::Offered(_) | Action::StorePiece(_) | Action::Unproven(_) => {}
+            Action::Seek(_) | Action::Gather(_) | Action::StorePiece(_) => {}
             Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_) | Action::Serve(_) => {
                 let n = &self.nodes[i];
                 assert!(
@@ -663,21 +694,57 @@ impl Updates {
     /// What the driver tells the core after `a`.
     fn answer(&mut self, now: Instant, a: &Action) -> Option<[Option<UpdateStore>; 2]> {
         match *a {
-            Action::Offered(image) => {
-                self.offered.push((now, image));
-                self.gathering = Some(image);
-                self.kept.clear();
-                self.decoded = 0;
-                Some([Some(UpdateStore::Gather { image, from: 0 }), None])
-            }
-            Action::Unproven(version) => {
-                self.unproven.push((now, version));
-                if self.gathering.is_some_and(|i| i.version == version) {
-                    self.gathering = None;
-                    self.kept.clear();
-                    self.decoded = 0;
+            Action::Seek(image) => {
+                self.sought.push((now, image));
+                if self.seek.is_none_or(|(i, _, _)| i != image) {
+                    self.seek = Some((image, 0, false));
                 }
                 None
+            }
+            Action::StorePiece(p) if p.block == 0 => {
+                self.pieces.push((now, p));
+                let (image, kept, proven) = self.seek.as_mut()?;
+                assert!(!*proven, "a piece of a table that proved");
+                *kept += 1;
+                assert!(*kept <= self.needs[0], "more pieces than the table has");
+                if *kept != self.needs[0] {
+                    return None;
+                }
+                let image = *image;
+                let ok = self.forged != Some(image.version);
+                match ok {
+                    true => *proven = true,
+                    false => *kept = 0,
+                }
+                self.proofs.push((now, image, ok));
+                let proof = UpdateStore::Proof { image, ok };
+                match self.hold_proofs.as_mut() {
+                    Some(held) => {
+                        held.push(proof);
+                        None
+                    }
+                    None => Some([Some(proof), None]),
+                }
+            }
+            Action::Gather(image) => {
+                self.asked.push((now, image));
+                if self.refuses {
+                    return None;
+                }
+                assert_eq!(
+                    self.seek,
+                    Some((image, self.needs[0], true)),
+                    "a gather asked of a table not proven"
+                );
+                // The store begins the image with the table.
+                self.seek = None;
+                self.begun.push((now, image));
+                self.gathering = Some(image);
+                self.kept.clear();
+                self.decoded = 1;
+                self.passed = vec![None; self.needs.len()];
+                self.passed[0] = Some(now);
+                Some([Some(UpdateStore::Gather { image, held: 1 }), None])
             }
             Action::StorePiece(p) => {
                 self.pieces.push((now, p));
@@ -692,6 +759,7 @@ impl Updates {
                     self.kept.remove(&p.block);
                     return Some([
                         Some(UpdateStore::Block {
+                            image,
                             index: p.block,
                             ok: false,
                         }),
@@ -704,6 +772,7 @@ impl Updates {
                 self.passed[usize::from(p.block)] = Some(now);
                 self.decoded += 1;
                 let block = UpdateStore::Block {
+                    image,
                     index: p.block,
                     ok: true,
                 };

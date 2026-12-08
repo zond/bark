@@ -560,7 +560,10 @@ async fn node_radio(n: NodeRadio) {
                 cell: n.cell,
                 deaf: boot.deaf,
             };
-            node::run(node, radio, n.battery, &mut kept, &n.config, &clock).await;
+            node::run(
+                node, radio, n.battery, &mut kept, &n.config, &clock, n.shared,
+            )
+            .await;
         }
         // Without a radio USB and the log keep running so the error can be
         // read, and the phone link still comes up, so the node can be found,

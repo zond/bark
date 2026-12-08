@@ -9,7 +9,7 @@ use bark_parts::update as base;
 use embassy_nrf::nvmc::Nvmc;
 use embassy_sync::blocking_mutex::Mutex;
 
-pub use base::{commit, decimal, reboot_allowed, stage, Flash, Power, Refused};
+pub use base::{admit, commit, decimal, reboot_allowed, stage, Flash, Power, Refused};
 
 /// The external flash, where an image is staged.
 pub type External = Shared<bark_parts::ext_flash::Kept>;

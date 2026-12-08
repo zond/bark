@@ -679,12 +679,14 @@ pub struct UpdateSpec {
     /// The relay given the image: the one placed as a relay nearest the
     /// centre of the nodes, or the named node.
     pub holder: Option<String>,
-    /// A relay whose heartbeats, until `forged_until_s`, carry in place of
-    /// its own section one that claims the first two blocks of an image of
-    /// a version far above the release, as a forged or mis-built frame
-    /// would; `None` for none (spec "Updates over the mesh").
+    /// A relay that holds, from the start until `forged_until_s`, an image
+    /// of a version far above the release whose table proves nothing, as a
+    /// forged or mis-built image would: it offers it and streams its block
+    /// 0 to those that seek it. `None` for none (spec "Updates over the
+    /// mesh").
     pub forger: Option<String>,
-    /// When the forger stops, seconds; `None` for never.
+    /// When the forger stops, restarting without its image, seconds;
+    /// `None` for never.
     pub forged_until_s: Option<f64>,
     /// When the relay is given a second release, one version up, seconds;
     /// `None` for none.

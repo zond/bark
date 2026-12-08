@@ -4904,7 +4904,10 @@ fn a_status_tells_the_image_gathered() {
         last: 20,
         key: 0,
     };
-    let gather = UpdateStore::Gather { image, from: 14 };
+    let gather = UpdateStore::Gather {
+        image,
+        held: (1 << 14) - 1,
+    };
     r.handle(Event::UpdateStore(gather), now, &mut |_| {});
     assert_eq!(
         r.status(now).gathering,

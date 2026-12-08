@@ -1,41 +1,48 @@
 //! The node's side of an update over the mesh (spec "Updates over the mesh";
 //! `bark-fw/README.md`, "Updates"): it tells the core the image it runs,
 //! answers each image a neighbour offers by its policy
-//! (`bark_image::policy`), keeps the pieces the core hands it in the store
-//! on the external flash (`bark_image::pieces`), checks the image's proof
-//! once blocks 0 and 1 are in (`pieces::check_proof`), fills the pieces the
-//! core serves, and stages a gathered image as the phone's update does, to
-//! reboot into it at a quiet moment.
+//! (`bark_image::policy`), in the radio's task as the core asks, keeps the
+//! pieces of the table the core seeks in
+//! RAM and checks the table once they are in (`pieces::check_proof`),
+//! begins the store on the external flash with a table that proved when
+//! the core asks to gather its image, keeps the pieces of the other blocks
+//! there (`bark_image::pieces`), fills the pieces the core serves, and
+//! stages a gathered image as the phone's update does, to reboot into it
+//! at a quiet moment.
 //!
 //! Its task steps the store one flash operation or one part of a piece
-//! at a time and lets the executor run between, waiting out the chip's
-//! erases and programs with a timer, so that no stretch of its work is
-//! longer than `radio::STRETCH` (`README.md`, "Work beside the radio").
-//! The radio's task hands pieces straight into the store's queue, and asks
-//! this task for the bytes of a piece to serve, which it reads from the
-//! running image, memory-mapped in the internal flash, or from the blocks
-//! of the gathered image on the external one.
+//! at a time, and decodes the table sought a part at a time, letting the
+//! executor run between, waiting out the chip's erases and programs with a
+//! timer, so that no stretch of its work is longer than `radio::STRETCH`
+//! (`README.md`, "Work beside the radio"). It takes the core's asks at
+//! every pass, so that none waits for the store's work. The radio's task
+//! hands pieces straight into the store's queue or the table sought, and
+//! asks this task for the bytes of a piece to serve, which it reads from
+//! the running image, memory-mapped in the internal flash, or from the
+//! blocks of the gathered image on the external one.
 
 use core::cell::{Cell, RefCell};
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use bark_fw_logic::ahead::{self, Ahead, Named};
 use bark_fw_logic::ask::Mark;
+use bark_fw_logic::mesh::{self as logic, Kept, Seek, Slot, Unstaged};
+use bark_image::boot::StageError;
 use bark_image::code::{Encoder, PIECE};
 use bark_image::ext_flash::POLL_US;
-use bark_image::layout::{ACTIVE, RECORD, STATE};
-use bark_image::pieces::{self, Begin, Poll, Store, Table, Tabling};
+use bark_image::layout::{ACTIVE, GIVEN_UP, RECORD, STATE};
+use bark_image::pieces::{self, Begin, Poll, ProofError, Store, Table, Tabling};
 use bark_image::policy;
-use bark_image::{sign, Header, HEADER_LEN};
-use bark_proto::update::{Image, Piece, PROOF_BLOCKS};
+use bark_image::{Header, HEADER_LEN};
+use bark_proto::update::{Image, Piece};
 use bark_proto::wire::{Packet, Update, PIECE_BYTES, PIECE_HEADER_LEN};
 use bark_proto::{Frame, UpdateStore};
-use embassy_futures::select::{select, select4, Either, Either4};
+use embassy_futures::select::{select, select3};
 use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, ThreadModeRawMutex};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
-use embassy_time::{with_timeout, Duration, Timer};
+use embassy_time::{with_timeout, Duration, Instant, Timer};
 use embedded_storage::nor_flash::ReadNorFlash;
 
 use super::{Power, BARK_IMAGE_VERSION};
@@ -55,6 +62,8 @@ static RUNNING: Mutex<ThreadModeRawMutex, RefCell<Option<Running>>> =
     Mutex::new(RefCell::new(None));
 
 struct Running {
+    /// The header as block 1 carries it: the one signature of the key the
+    /// image is named with (`Table::header`).
     header: [u8; HEADER_LEN],
     length: u32,
     table: Table,
@@ -62,27 +71,38 @@ struct Running {
     checked: bool,
 }
 
+/// The table of the image the core seeks (`Action::Seek`), in RAM: the
+/// radio's task puts block 0's pieces into it, this task decodes and
+/// checks it.
+static SOUGHT: Mutex<ThreadModeRawMutex, RefCell<Sought>> = Mutex::new(RefCell::new(Sought {
+    table: Table::seek(Image {
+        version: 0,
+        blocks: 0,
+        last: 0,
+        key: 0,
+    }),
+    seek: Seek::NONE,
+}));
+
+struct Sought {
+    /// The pieces of the table of the image sought last, decoded once
+    /// they are in.
+    table: Table,
+    /// What is sought, and whether its table proved (`bark_fw_logic::mesh`).
+    seek: Seek,
+}
+
 /// What the core is to be told: read by the driver's application
 /// (`node.rs`). A block decoded is never dropped, or the core would wait
 /// for it for ever, so the task waits for room.
 static REQUESTS: Channel<CriticalSectionRawMutex, UpdateStore, 4> = Channel::new();
 
-/// What the task waits on beside the store's steps.
-struct ToTask {
-    /// The newest image a neighbour's section offered.
-    offered: Signal<CriticalSectionRawMutex, Image>,
-    /// The version the core gave up unproven.
-    unproven: Signal<CriticalSectionRawMutex, u32>,
-    /// A piece went into the store's queue, or the store let go of its
-    /// image.
-    piece_in: Signal<CriticalSectionRawMutex, ()>,
-}
+/// The image the core asks the store to gather last (`Action::Gather`).
+static GATHER: Signal<CriticalSectionRawMutex, Image> = Signal::new();
 
-static TO_TASK: ToTask = ToTask {
-    offered: Signal::new(),
-    unproven: Signal::new(),
-    piece_in: Signal::new(),
-};
+/// The radio's task gave the task something: a seek, a piece, a gather to
+/// begin.
+static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// A piece the core serves, which the radio's task asks this one to fill:
 /// whether its bytes are in [`FILLED`].
@@ -96,8 +116,11 @@ static FILLED: Mutex<ThreadModeRawMutex, RefCell<[u8; PIECE]>> =
 /// The phone's update asks the task to forget the image it gathers, from
 /// the link whose turn the update is (`ble::Update`): whether it held
 /// one, once the store has let go of the slot, or none if the slot is the
-/// mesh's, an image being staged in it or staged. The bench's `forget`
-/// asks it too, in runs that begin no phone's update meanwhile.
+/// mesh's, an image being staged in it or staged. The store's decoded
+/// blocks lie in the slot the phone's image is staged into, so the gather
+/// cannot outlast it; the core is told (`UpdateStore::Dropped`). The
+/// bench's `forget` asks it too, in runs that begin no phone's update
+/// meanwhile.
 static FORGET: Ask<(), Option<bool>> = Ask::new();
 
 /// The piece the core most likely serves next, built while the one before
@@ -107,6 +130,18 @@ static AHEAD: Mutex<ThreadModeRawMutex, RefCell<Ahead>> = Mutex::new(RefCell::ne
 
 /// The pieces the core took, for the 10 s line.
 static TAKEN: AtomicU32 = AtomicU32::new(0);
+
+/// The store can work this boot: cleared when the node has no external
+/// flash, or the store's head could not be read, so that the policy takes
+/// no image no store can gather, and no seek waits for a proof nobody
+/// makes. Until the task has looked, as while a new image is on trial, it
+/// is taken to work: a proof then comes late, within the bound the
+/// interface states.
+static USABLE: AtomicBool = AtomicBool::new(true);
+
+fn unusable() {
+    USABLE.store(false, Ordering::Relaxed);
+}
 
 /// The store forgets the image it gathers (`Store::forget`).
 fn forget_gathered() {
@@ -164,18 +199,26 @@ pub fn phase() -> Phase {
 impl core::fmt::Display for Phase {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
-            Phase::Idle => f.write_str("idle"),
+            Phase::Idle => f.write_str("idle")?,
             Phase::Holds(v) => {
                 let (block, pieces) = STANDING.lock(Cell::get).serving;
-                write!(f, "holds:{} serving:{}:{}", v, block, pieces)
+                write!(f, "holds:{} serving:{}:{}", v, block, pieces)?
             }
             Phase::Gathering {
                 version,
                 blocks,
                 held,
-            } => write!(f, "gathering:{} blocks:{}/{}", version, held, blocks),
-            Phase::Installing(v) => write!(f, "installing:{}", v),
-            Phase::Staged(v) => write!(f, "staged:{}", v),
+            } => write!(f, "gathering:{} blocks:{}/{}", version, held, blocks)?,
+            Phase::Installing(v) => write!(f, "installing:{}", v)?,
+            Phase::Staged(v) => write!(f, "staged:{}", v)?,
+        }
+        // The image sought, from its seek until the store begins it or
+        // another is sought, unless it is the one gathered.
+        let gathering = STORE.lock(|s| s.borrow().image());
+        match SOUGHT.lock(|s| s.borrow().seek.shown(gathering)) {
+            Some((i, true)) => write!(f, " sought:{} proven", i.version),
+            Some((i, false)) => write!(f, " sought:{}", i.version),
+            None => Ok(()),
         }
     }
 }
@@ -192,22 +235,76 @@ pub fn request() -> Option<UpdateStore> {
     REQUESTS.try_receive().ok()
 }
 
-/// A neighbour's image newer than this node's (`Action::Offered`).
-pub fn offered(image: &Image) {
-    TO_TASK.offered.signal(*image);
+/// Whether the policy takes `image`, which a neighbour offers, newer than
+/// this node's (`Core::offered`): asked in the radio's task, once an
+/// image, of the version, the key and the page of versions given up,
+/// read whole in some 80 µs at most (`bark_image::given_up`).
+pub fn takes(flash: &super::Flash, image: &Image) -> bool {
+    if !USABLE.load(Ordering::Relaxed) {
+        log::info!(
+            "update: offered version={}: not taken, no store this boot",
+            image.version
+        );
+        return false;
+    }
+    let gave_up = given_up(flash, image.version);
+    let o = policy::Offer {
+        version: image.version,
+        key: image.key,
+        running: BARK_IMAGE_VERSION,
+        given_up: gave_up,
+    };
+    let takes = policy::takes(o, &BARK_SIGNING_KEYS);
+    log::info!(
+        "update: offered version={} blocks={} key={}: {}",
+        image.version,
+        image.blocks,
+        image.key,
+        match (takes, gave_up) {
+            (true, _) => "taken",
+            (false, true) => "not taken, given up",
+            (false, false) => "not taken",
+        }
+    );
+    takes
 }
 
-/// The core gave up the image gathered, unproven (`Action::Unproven`).
-pub fn unproven(version: u32) {
-    TO_TASK.unproven.signal(version);
+/// The core seeks `image`'s table (`Action::Seek`): the pieces kept are
+/// those of the table sought last if it is this one's, and a table that
+/// proved stays proven.
+pub fn seek(image: &Image) {
+    SOUGHT.lock(|s| {
+        let mut s = s.borrow_mut();
+        if s.seek.sought(*image) {
+            s.table.reset(*image);
+        }
+    });
+    WAKE.signal(());
 }
 
-/// Keep a piece (`Action::StorePiece`). One the store has no room for
-/// now is lost, as on the air: the holders send others.
+/// The core asks the store to gather `image`, whose table proved
+/// (`Action::Gather`).
+pub fn gather(image: &Image) {
+    GATHER.signal(*image);
+    WAKE.signal(());
+}
+
+/// Keep a piece (`Action::StorePiece`): block 0's in the table sought,
+/// any other's in the store. One the store has no room for now is lost,
+/// as on the air: the holders send others.
 pub fn store_piece(piece: &Piece) {
     TAKEN.fetch_add(1, Ordering::Relaxed);
-    STORE.lock(|s| s.borrow_mut().offer(piece.block, piece.index, &piece.bytes));
-    TO_TASK.piece_in.signal(());
+    if piece.block == 0 {
+        SOUGHT.lock(|s| {
+            let mut s = s.borrow_mut();
+            if s.seek.image().is_some() {
+                s.table.take(piece.index, &piece.bytes);
+            }
+        });
+    } else {
+        STORE.lock(|s| s.borrow_mut().offer(piece.block, piece.index, &piece.bytes));
+    }
+    WAKE.signal(());
 }
 
 /// How long a piece may take to fill: a check of the channel may be held that
@@ -241,8 +338,9 @@ pub async fn serve(frame: &mut Frame) -> bool {
     true
 }
 
-/// The pieces the core took since boot, each new for a block it lacks
-/// (`Action::StorePiece`), whether the store had room for them or not.
+/// The pieces the core took since boot, each new for a block it lacks of
+/// the table sought or of the image gathered (`Action::StorePiece`),
+/// whether there was room for them or not.
 pub fn taken() -> u32 {
     TAKEN.load(Ordering::Relaxed)
 }
@@ -300,9 +398,14 @@ pub async fn yield_to_phone() -> bool {
 /// in it or staged.
 pub async fn forget() -> Option<bool> {
     // Refused here while an image is staged: the task takes no ask until
-    // it is done, which waits for the power a swap needs.
+    // it is done.
     if matches!(phase(), Phase::Installing(_) | Phase::Staged(_)) {
         return None;
+    }
+    // With no store this boot nothing is gathered, and the task takes no
+    // ask.
+    if !USABLE.load(Ordering::Relaxed) {
+        return Some(false);
     }
     FORGET.ask(()).await
 }
@@ -314,6 +417,7 @@ pub async fn run(flash: &'static super::Flash, internal: &'static SharedFlash) -
     super::kept_for_mesh().await;
     if crate::ext_flash::with(|_| ()).is_none() {
         log::error!("update: no external flash; nothing gathered or served");
+        unusable();
         core::future::pending::<()>().await;
     }
     work(flash, internal).await
@@ -467,43 +571,61 @@ fn running_piece(flash: &super::Flash, block: u8, i: usize, out: &mut [u8; PIECE
     })
 }
 
-/// The running image, if the record holds its header and the active slot
-/// hashes to it: what the node holds whole and serves. The record keeps
-/// the header of the image swapped in; a UF2 leaves none, and a swap
-/// back leaves the newer one's, which the version tells.
-async fn running(flash: &super::Flash) -> Option<Image> {
+/// The running image, if the record holds its header, a signature in it
+/// verifies under a key this firmware holds, and the active slot hashes to
+/// it: what the node holds whole and serves, named with the first such key
+/// and carrying that signature alone (spec "Updates over the mesh"). The
+/// record keeps two headers, found by their version
+/// (`bark_image::record::own`): the image swapped in names itself first,
+/// and after a swap back the image swapped out again finds its own in the
+/// second place; a UF2 made without one leaves neither.
+async fn running(flash: &super::Flash) -> Option<(Image, [u8; 4])> {
     // In a scope of its own, so that the header is not kept in the task's
     // future across the hashing's waits: it is kept once, in `RUNNING`.
-    let (image, h) = {
+    let h = {
         let mut header = [0u8; HEADER_LEN];
-        let at = RECORD.start + bark_image::record::HEADER_AT;
-        flash.lock(|f| f.borrow_mut().read(at, &mut header)).ok()?;
-        let Ok(h) = Header::decode(&header) else {
-            log::info!("update: no header for the running image; it serves none");
-            return None;
-        };
-        if h.version != BARK_IMAGE_VERSION || h.length > ACTIVE.len {
-            log::info!(
-                "update: the record's header is version {}, not the running {}; it serves none",
-                h.version,
-                BARK_IMAGE_VERSION
-            );
-            return None;
+        let mut found = false;
+        for at in bark_image::record::PLACES {
+            let at = RECORD.start + at;
+            flash.lock(|f| f.borrow_mut().read(at, &mut header)).ok()?;
+            if bark_image::record::own(&header, BARK_IMAGE_VERSION) {
+                found = true;
+                break;
+            }
         }
-        // The key the section names: one this firmware checks it with,
-        // else the first slot's.
+        let h = match Header::decode(&header) {
+            Ok(h) if found && h.length <= ACTIVE.len => h,
+            _ => {
+                log::info!(
+                    "update: the record holds no header of the running version {}; it serves none",
+                    BARK_IMAGE_VERSION
+                );
+                return None;
+            }
+        };
         crate::at("verify");
-        let key = sign::verify(&header, &BARK_SIGNING_KEYS).unwrap_or(header[sign::SIGNED_LEN]);
-        let image = pieces::held(h.length, h.version, key)?;
+        let table = match Table::new(&header, &BARK_SIGNING_KEYS) {
+            Ok(t) => t,
+            Err(e) => match crate::build::forged_table(&header) {
+                Some(t) => t,
+                None => {
+                    log::warn!(
+                        "update: the running image's header proves nothing here ({:?}); it serves none",
+                        e
+                    );
+                    return None;
+                }
+            },
+        };
         RUNNING.lock(|r| {
             *r.borrow_mut() = Some(Running {
-                header,
+                header: table.header(),
                 length: h.length,
-                table: Table::new(image, &pieces::name(&header)),
+                table,
                 checked: false,
             })
         });
-        (image, h)
+        h
     };
     let mut tabling = Tabling::new();
     let mut done = 0;
@@ -543,26 +665,26 @@ async fn running(flash: &super::Flash) -> Option<Image> {
         done += n as u32;
         embassy_futures::yield_now().await;
     }
-    // The last block, the table's own entry and the firmware's hash: some
-    // ten blocks of SHA-256 in one poll, once a boot.
+    // The last block, the entries' hash and the firmware's: some ten
+    // blocks of SHA-256 in one poll, once a boot.
     crate::at("finish");
-    let ok = RUNNING.lock(|r| {
+    let image = RUNNING.lock(|r| {
         let mut r = r.borrow_mut();
         let r = r.as_mut()?;
         let hashes = tabling.finish(&mut r.table);
         // A table the header does not name would fail every gatherer's
         // proof.
         r.checked = hashes.firmware == h.hash && hashes.table == h.table;
-        Some(r.checked)
+        r.checked.then(|| r.table.image())
     });
-    if ok != Some(true) {
+    let Some(image) = image else {
         log::warn!(
             "update: the running image does not hash to its record's header; it serves none"
         );
         RUNNING.lock(|r| *r.borrow_mut() = None);
         return None;
-    }
-    Some(image)
+    };
+    Some((image, [h.hash[0], h.hash[1], h.hash[2], h.hash[3]]))
 }
 
 /// Bytes of the running image hashed by one of its two hashes between two
@@ -572,20 +694,38 @@ async fn running(flash: &super::Flash) -> Option<Image> {
 /// build's `hash`).
 const HASHED_AT_ONCE: usize = 64;
 
+/// Bytes of each of the table's pieces decoded between two awaits. A byte
+/// of each of three pieces is nine products of a factor and a byte, each
+/// two logarithms and a power, some 60 cycles by the 27 a logarithm took
+/// on the chip (`bark_image::code`): 8.4 µs at 64 MHz. 16 bytes are some
+/// 0.14 ms, with the factors worked out again for each part, within
+/// `radio::STRETCH`.
+const DECODED_AT_ONCE: usize = 16;
+
 /// One step of the store: `None` without the chip.
 fn step() -> Option<Result<Poll, bark_image::ext_flash::Error>> {
     crate::at(STORE.lock(|s| s.borrow().doing()));
     crate::ext_flash::with(|chip| STORE.lock(|s| s.borrow_mut().poll(chip)))
 }
 
-/// Whether the phone's update or a swap holds the staged slot.
-pub fn slot_taken(flash: &super::Flash) -> bool {
-    super::phone::holds_slot() || bark_image::boot::swap_requested(flash) == Ok(true)
+/// What holds the staged slot now, if anything.
+pub fn busy(flash: &super::Flash) -> Option<logic::Busy> {
+    logic::busy(slot(flash))
 }
 
-/// Whether this node swapped back the image of `version` once
-/// (`bark_image::given_up`): it never gathers it again. A flash that
-/// cannot be read gives up nothing.
+/// What holds the staged slot now. An image gathered and staged asks for
+/// the swap as its staging ends, so it is busy as a swap asked for.
+fn slot(flash: &super::Flash) -> Slot {
+    Slot {
+        staging: matches!(phase(), Phase::Installing(_)),
+        phone: super::phone::holds_slot(),
+        swap_asked: bark_image::boot::swap_requested(flash) == Ok(true),
+    }
+}
+
+/// Whether this node gave up the image of `version`
+/// (`bark_image::given_up`): swapped back, or failed as it was staged. A
+/// flash that cannot be read gives up nothing.
 fn given_up(flash: &super::Flash, version: u32) -> bool {
     bark_image::given_up::contains(flash, version) == Ok(true)
 }
@@ -599,25 +739,111 @@ fn given_up(flash: &super::Flash, version: u32) -> bool {
 /// (spec "Updates over the mesh").
 const KEEP_FAILING: u8 = 2;
 
+/// How long a whole image waits before the power is read again for its
+/// swap.
+const POWER_AGAIN: Duration = Duration::from_secs(60);
+
 /// Tell the core, waiting for room.
 async fn tell(r: UpdateStore) {
     REQUESTS.send(r).await;
 }
 
+/// What the task does with the table sought at one step.
+enum Seeking {
+    /// Nothing to do.
+    Idle,
+    /// A part was done; more follows.
+    Again,
+    /// The core sought it again.
+    Sought(Image),
+    /// It decoded and was checked.
+    Checked(Image, Result<(), ProofError>),
+}
+
+/// One step of the table sought: a log of a seek, a part of its decoding,
+/// or its check.
+fn seeking() -> Seeking {
+    SOUGHT.lock(|s| {
+        let mut s = s.borrow_mut();
+        let Some(image) = s.seek.image() else {
+            return Seeking::Idle;
+        };
+        if let Some(i) = s.seek.unlogged() {
+            return Seeking::Sought(i);
+        }
+        if s.table.complete() {
+            crate::at("table");
+            s.table.decode_part(DECODED_AT_ONCE);
+            return Seeking::Again;
+        }
+        if s.seek.proven().is_some() || s.table.bytes().is_none() {
+            return Seeking::Idle;
+        }
+        // The signature's check is one call into the library, some 45 ms
+        // (`README.md`, "Work beside the radio").
+        crate::at("verify");
+        let checked = pieces::check_proof(&s.table, BARK_IMAGE_VERSION, &BARK_SIGNING_KEYS);
+        s.seek.checked(checked.is_ok());
+        if checked.is_err() {
+            s.table.again();
+        }
+        Seeking::Checked(image, checked.map(drop))
+    })
+}
+
+/// Why a staging of `e` did not end: a verdict on the image, or one cut
+/// short.
+fn unstaged(e: StageError) -> Unstaged {
+    match e {
+        e if e.verdict() => Unstaged::Image,
+        StageError::Flash(_) => Unstaged::Flash,
+        _ => Unstaged::Node,
+    }
+}
+
+/// What the task gathers.
+struct Gathering {
+    /// The image the store gathers.
+    image: Image,
+    /// Blocks of it that failed their check.
+    failed: u8,
+    /// Its stagings the flash or the node's state cut short.
+    unstaged: u8,
+    /// Whole, when the power is next read for its swap.
+    power_at: Option<Instant>,
+}
+
+impl Gathering {
+    fn new(image: Image) -> Gathering {
+        Gathering {
+            image,
+            failed: 0,
+            unstaged: 0,
+            power_at: None,
+        }
+    }
+}
+
+/// The blocks the store holds of the image it gathers, as the core is
+/// told them: block 0 among them, held in RAM from the store's beginning
+/// and in its head once its regions are cleared.
+fn held() -> u64 {
+    STORE.lock(|s| s.borrow().held()) | 1
+}
+
 async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> ! {
-    let held = running(flash).await;
+    let held_image = running(flash).await;
     embassy_futures::yield_now().await;
-    match held {
-        Some(image) => {
-            // The name is the build's, known here alone: the mesh names an
-            // image by its version.
-            let name = RUNNING.lock(|r| r.borrow().as_ref().map(|r| pieces::name(&r.header)));
+    match held_image {
+        Some((image, hash)) => {
+            // The hash's first bytes tell builds apart, which the mesh
+            // names by version alone.
             log::info!(
-                "update: holds version={} blocks={} name={:02x?} key={}",
+                "update: holds version={} blocks={} key={} hash={:02x?}",
                 image.version,
                 image.blocks,
-                name.map(|n| [n[0], n[1], n[2], n[3]]),
-                image.key
+                image.key,
+                hash
             );
             set_phase(Phase::Holds(image.version));
             tell(UpdateStore::Holds(image)).await;
@@ -627,8 +853,8 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
     // The hash's end, the line above and the store's opening, each a
     // stretch of its own.
     embassy_futures::yield_now().await;
-    let idle = || match held {
-        Some(i) => Phase::Holds(i.version),
+    let idle = || match held_image {
+        Some((i, _)) => Phase::Holds(i.version),
         None => Phase::Idle,
     };
     STORE.lock(|s| s.borrow_mut().reopen());
@@ -637,77 +863,189 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
             Some(Ok(Poll::Busy)) => Timer::after_micros(POLL_US.into()).await,
             Some(Ok(_)) => embassy_futures::yield_now().await,
             _ => {
-                log::error!("update: the store's head could not be read");
+                log::error!(
+                    "update: the store's head could not be read; nothing gathered this boot"
+                );
+                unusable();
                 break;
             }
         }
     }
-    // What a reset left: gone on with if it is still wanted and proven,
-    // proven again since a reset may have come between the decoding of
-    // blocks 0 and 1 and the proof; else given up, as after the swap into
-    // it. One not yet proven is given up too: the core's bound on it does
-    // not outlast a reset, and at most two blocks are lost.
-    let mut gather = STORE.lock(|s| s.borrow().image());
-    if let Some(i) = gather {
-        let unproven = !holds_proof() || proof(&i).await.is_err();
-        if i.version <= BARK_IMAGE_VERSION
-            || slot_taken(flash)
-            || given_up(flash, i.version)
-            || unproven
-        {
-            log::info!(
-                "update: version {} gathered before is not wanted; forgotten",
-                i.version
-            );
-            forget_gathered();
-            gather = None;
-        } else {
-            log::info!(
-                "update: going on gathering version={} blocks={}",
-                i.version,
-                i.blocks
-            );
-        }
+    // A gather a reset left is told before any ask is taken, so that the
+    // core and the store name one image from the start. A store that
+    // could not open gathers none.
+    let mut gather = match USABLE.load(Ordering::Relaxed) {
+        true => kept_gather(flash).await,
+        false => None,
+    };
+    if let Some(g) = gather.as_ref() {
+        tell(UpdateStore::Gather {
+            image: g.image,
+            held: held(),
+        })
+        .await;
     }
     crate::build::update_opened(flash, internal);
-    // The image to tell the core of once the store takes pieces.
-    let mut told = false;
-    // An image whose header failed its checks: not taken again until a
-    // reboot.
-    let mut refused: Option<u32> = None;
-    // Blocks of the image gathered that failed their check.
-    let mut failed: u8 = 0;
+    // The gather the core asked for last, not yet begun.
+    let mut asked: Option<Image> = None;
     // An ask to forget the image gathered, taken and not yet answered,
     // and whether an image was held.
     let mut forgetting: Option<(Mark, bool)> = None;
     // Each part of a pass ends in an await, so that none runs on into the
     // next within one poll (`README.md`, "Work beside the radio").
     loop {
-        if let Some(i) = gather.filter(|_| !told) {
-            if STORE.lock(|s| s.borrow().ready()) {
-                let from = STORE.lock(|s| s.borrow().lacks()).unwrap_or(i.blocks);
-                tell(UpdateStore::Gather { image: i, from }).await;
-                told = true;
-                set_phase(gathering(&i));
+        // The core's asks first, at every pass.
+        let sought = seeking();
+        match sought {
+            Seeking::Idle => {}
+            Seeking::Again => embassy_futures::yield_now().await,
+            Seeking::Sought(image) => {
                 embassy_futures::yield_now().await;
+                log::info!(
+                    "update: seeking version={} blocks={} key={}",
+                    image.version,
+                    image.blocks,
+                    image.key
+                );
+            }
+            Seeking::Checked(image, checked) => {
+                embassy_futures::yield_now().await;
+                match checked {
+                    Ok(()) => log::info!("update: table of version {} proven", image.version),
+                    Err(e) => log::warn!(
+                        "update: table of version {} not proven ({:?}); its seek ends",
+                        image.version,
+                        e
+                    ),
+                }
+                tell(UpdateStore::Proof {
+                    image,
+                    ok: checked.is_ok(),
+                })
+                .await;
             }
         }
-        if let Some(i) = gather.filter(|_| told && STORE.lock(|s| s.borrow().whole())) {
-            match install(internal, &i).await {
-                Ok(()) => {
-                    set_phase(Phase::Staged(i.version));
-                    // The pieces are spent; the staged slot keeps the image.
-                    forget_gathered();
+        if let Some(i) = GATHER.try_take() {
+            asked = Some(i);
+        }
+        if let Some(i) = asked.take() {
+            let store = gather.as_ref().map(|g| g.image);
+            let proven = SOUGHT.lock(|s| s.borrow().seek.proven());
+            match logic::gather(i, busy(flash), store, proven) {
+                logic::Gather::NotNow(why) => log::info!(
+                    "update: table of version {} proven; not gathered now: {}",
+                    i.version,
+                    why.text()
+                ),
+                logic::Gather::NotProven => log::info!(
+                    "update: gather of version {} asked, its table not held proven; not answered",
+                    i.version
+                ),
+                logic::Gather::Older => log::warn!(
+                    "update: gather of version {} asked while the store gathers a newer one; not answered",
+                    i.version
+                ),
+                logic::Gather::Gathers => {
+                    tell(UpdateStore::Gather {
+                        image: i,
+                        held: held(),
+                    })
+                    .await;
                 }
-                Err(()) => {
-                    refused = Some(i.version);
-                    forget_gathered();
-                    set_phase(idle());
-                    tell(UpdateStore::Rejected(i.version)).await;
+                logic::Gather::Begin => {
+                    let begun = STORE.lock(|st| {
+                        SOUGHT.lock(|s| st.borrow_mut().begin(&s.borrow().table))
+                    });
+                    match begun {
+                        // Not reached: the store opens before the loop, and
+                        // one that could not is not used, nor offered to.
+                        Begin::Opening => {}
+                        Begin::Unfit => {
+                            log::warn!("update: version {} does not fit the slot", i.version);
+                            give_up(flash, internal, i.version, Unstaged::Image).await;
+                        }
+                        b => {
+                            // The store holds the table now.
+                            SOUGHT.lock(|s| s.borrow_mut().seek.begun());
+                            AHEAD.lock(|a| a.borrow_mut().forget());
+                            gather = Some(Gathering::new(i));
+                            set_phase(gathering(&i));
+                            // Told at once, so that the core gathers what
+                            // the store does; the pieces handed while the
+                            // store clears its regions are refused.
+                            tell(UpdateStore::Gather {
+                                image: i,
+                                held: held(),
+                            })
+                            .await;
+                            embassy_futures::yield_now().await;
+                            log::info!(
+                                "update: gathering version={} blocks={} ({:?})",
+                                i.version,
+                                i.blocks,
+                                b
+                            );
+                        }
+                    }
                 }
             }
-            gather = None;
-            told = false;
+            embassy_futures::yield_now().await;
+        }
+        let whole = gather
+            .as_ref()
+            .filter(|_| STORE.lock(|s| s.borrow().whole()))
+            .map(|g| (g.image, g.power_at));
+        if let Some((i, power_at)) = whole {
+            let now = Instant::now();
+            if power_at.is_none_or(|t| now >= t) {
+                let power = super::power();
+                if super::swap_allowed(power) {
+                    match install(internal, &i, power).await {
+                        Ok(()) => {
+                            // The store keeps the image until the reboot,
+                            // which forgets it as no longer above the
+                            // running one: the node holds it, and serves it.
+                            gather = None;
+                            set_phase(Phase::Staged(i.version));
+                            tell(UpdateStore::Holds(i)).await;
+                        }
+                        Err(why) if why.gives_up() => {
+                            gather = None;
+                            forget_gathered();
+                            set_phase(idle());
+                            give_up(flash, internal, i.version, why).await;
+                        }
+                        Err(why) => {
+                            // No verdict on the image: it stays whole in
+                            // the store, and is staged again.
+                            set_phase(gathering(&i));
+                            let wait = gather.as_mut().map_or(0, |g| {
+                                g.unstaged = g.unstaged.saturating_add(1);
+                                let s = logic::staging_again_s(g.unstaged);
+                                g.power_at = Some(Instant::now() + Duration::from_secs(s.into()));
+                                s
+                            });
+                            embassy_futures::yield_now().await;
+                            log::warn!(
+                                "update: version {} not staged ({:?}); staged again in {} s",
+                                i.version,
+                                why,
+                                wait
+                            );
+                        }
+                    }
+                } else {
+                    if power_at.is_none() {
+                        log::info!(
+                            "update: version {} whole; waiting for the power a swap needs",
+                            i.version
+                        );
+                    }
+                    if let Some(g) = gather.as_mut() {
+                        g.power_at = Some(now + POWER_AGAIN);
+                    }
+                }
+            }
             embassy_futures::yield_now().await;
         }
         if let Some(asked) = SERVE.take() {
@@ -722,8 +1060,16 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                 if held {
                     forget_gathered();
                     set_phase(idle());
-                    gather = None;
-                    told = false;
+                }
+                // The core was told of the gather as the store began it,
+                // and is told it ends: the version is not given up.
+                if let Some(g) = gather.take() {
+                    tell(UpdateStore::Dropped(g.image)).await;
+                    embassy_futures::yield_now().await;
+                    log::info!(
+                        "update: version {} gathered no more: the staged slot is taken",
+                        g.image.version
+                    );
                 }
                 forgetting = Some((mark, held));
             }
@@ -734,7 +1080,10 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                 FORGET.answer(mark, Some(held));
             }
         }
-        let polled = match step() {
+        // A store that could not open is not stepped: it would fail again
+        // each pass.
+        let stepped = USABLE.load(Ordering::Relaxed).then(step).flatten();
+        let polled = match stepped {
             Some(Ok(p)) => p,
             Some(Err(e)) => {
                 log::error!("update: the store's flash failed: {:?}", e);
@@ -752,67 +1101,51 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
             // time, which is all the datasheet gives.
             Poll::Busy => Timer::after_micros(POLL_US.into()).await,
             Poll::Decoded(b) => {
-                let p = gather.map(|i| gathering(&i));
-                if let Some(p) = p {
-                    set_phase(p);
-                }
+                let Some(g) = gather.as_ref() else {
+                    continue;
+                };
+                let image = g.image;
+                let p = gathering(&image);
+                set_phase(p);
                 let held = match p {
-                    Some(Phase::Gathering { held, .. }) => held,
+                    Phase::Gathering { held, .. } => held,
                     _ => 0,
                 };
                 // The line apart from the step.
                 embassy_futures::yield_now().await;
                 log::info!(
-                    "update: block {} decoded and written, {} of {}",
+                    "update: block {} of version {} decoded and written, {} of {}",
                     b,
+                    image.version,
                     held,
-                    gather.map_or(0, |i| i.blocks)
+                    image.blocks
                 );
-                // The block that completes the proof is told only once it
-                // holds: the core passes on only a proven image.
-                let proved = match gather {
-                    Some(i) if b < PROOF_BLOCKS && holds_proof() => Some((i, proof(&i).await)),
-                    _ => None,
-                };
-                match proved {
-                    Some((i, Err(e))) => {
-                        embassy_futures::yield_now().await;
-                        log::warn!(
-                            "update: version {} not proven by its blocks 0 and 1 ({:?}); forgotten",
-                            i.version,
-                            e
-                        );
-                        forget_gathered();
-                        set_phase(idle());
-                        tell(UpdateStore::Rejected(i.version)).await;
-                        gather = None;
-                        told = false;
-                    }
-                    _ => {
-                        if let Some((i, Ok(()))) = proved {
-                            embassy_futures::yield_now().await;
-                            log::info!(
-                                "update: version {} proven by its blocks 0 and 1",
-                                i.version
-                            );
-                        }
-                        tell(UpdateStore::Block { index: b, ok: true }).await;
-                    }
-                }
+                tell(UpdateStore::Block {
+                    image,
+                    index: b,
+                    ok: true,
+                })
+                .await;
                 embassy_futures::yield_now().await;
             }
             Poll::Failed(b) => {
+                let Some(g) = gather.as_mut() else {
+                    continue;
+                };
+                let image = g.image;
+                g.failed = g.failed.saturating_add(1);
+                let failing = g.failed == KEEP_FAILING;
                 embassy_futures::yield_now().await;
                 log::warn!("update: block {} failed its check; gathered again", b);
-                failed = failed.saturating_add(1);
-                if failed == KEEP_FAILING {
+                if failing {
                     embassy_futures::yield_now().await;
                     log::warn!(
                         "update: blocks of version {} keep failing their check: two builds under one number?",
-                        gather.map_or(0, |i| i.version)
+                        image.version
                     );
                 }
                 tell(UpdateStore::Block {
+                    image,
                     index: b,
                     ok: false,
                 })
@@ -820,86 +1153,71 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                 embassy_futures::yield_now().await;
             }
             Poll::Idle => {
-                // Staged, it only serves until the reboot.
-                while staged().is_some() {
-                    select(SERVE.asked(), FORGET.asked()).await;
-                    if let Some(asked) = SERVE.take() {
-                        answer(flash, asked).await;
-                    }
-                    if let Some((mark, ())) = FORGET.take() {
-                        FORGET.answer(mark, None);
-                    }
+                // More of the table sought, or an ask, waits.
+                let more = !matches!(sought, Seeking::Idle) || GATHER.signaled() || asked.is_some();
+                if more {
+                    embassy_futures::yield_now().await;
+                    continue;
                 }
-                let wait = select4(
-                    select(TO_TASK.offered.wait(), TO_TASK.unproven.wait()),
-                    TO_TASK.piece_in.wait(),
-                    until_ready(gather, told),
-                    select(SERVE.asked(), FORGET.asked()),
-                )
-                .await;
-                match wait {
-                    Either4::First(Either::First(image)) => {
-                        if let Some(i) = offer(flash, &image, refused).await {
-                            gather = Some(i);
-                            told = false;
-                            failed = 0;
-                        }
-                        embassy_futures::yield_now().await;
+                let power_at = gather.as_ref().and_then(|g| g.power_at);
+                let timer = async {
+                    match power_at {
+                        Some(t) => Timer::at(t).await,
+                        None => core::future::pending().await,
                     }
-                    Either4::First(Either::Second(version)) => {
-                        if gather.is_some_and(|i| i.version == version) {
-                            log::info!("update: version {} given up unproven; forgotten", version);
-                            forget_gathered();
-                            set_phase(idle());
-                            gather = None;
-                            told = false;
-                        }
-                        embassy_futures::yield_now().await;
-                    }
-                    // Taken at the loop's top.
-                    _ => {}
-                }
+                };
+                select3(WAKE.wait(), select(SERVE.asked(), FORGET.asked()), timer).await;
             }
         }
     }
 }
 
-/// Whether the store holds blocks 0 and 1 of the image it gathers.
-fn holds_proof() -> bool {
-    STORE.lock(|s| {
-        let s = s.borrow();
-        s.image().is_some() && s.lacks().is_none_or(|b| b >= PROOF_BLOCKS)
-    })
-}
-
-/// Whether blocks 0 and 1 the store holds prove `i`
-/// (`pieces::check_proof`): its header signed by a key this firmware
-/// holds, and naming the table gathered.
-async fn proof(i: &Image) -> Result<(), pieces::ProofError> {
-    let mut header = [0u8; HEADER_LEN];
-    let at = STORE.lock(|s| s.borrow().header_at());
-    let read = match at {
-        Some(at) => crate::ext_flash::read(at, &mut header).await.is_ok(),
-        None => false,
+/// What a reset left in the store: gone on with if it is still wanted and
+/// the table the store kept proves it again, the checks that cost nothing
+/// first; else forgotten, as after the swap into it.
+async fn kept_gather(flash: &super::Flash) -> Option<Gathering> {
+    let image = STORE.lock(|s| s.borrow().image())?;
+    let gave_up = given_up(flash, image.version);
+    let why = match logic::kept(image, BARK_IMAGE_VERSION, gave_up, busy(flash)) {
+        Kept::Prove => {
+            embassy_futures::yield_now().await;
+            crate::at("verify");
+            let proof = STORE.lock(|s| {
+                let s = s.borrow();
+                let table = s.table().ok_or(ProofError::Unread)?;
+                pieces::check_proof(table, BARK_IMAGE_VERSION, &BARK_SIGNING_KEYS).map(drop)
+            });
+            embassy_futures::yield_now().await;
+            match proof {
+                Ok(()) => {
+                    log::info!(
+                        "update: going on gathering version={} blocks={}, its table proven again",
+                        image.version,
+                        image.blocks
+                    );
+                    set_phase(gathering(&image));
+                    return Some(Gathering::new(image));
+                }
+                Err(e) => {
+                    log::info!(
+                        "update: version {} gathered before is not wanted (its table does not prove it: {:?}); forgotten",
+                        image.version,
+                        e
+                    );
+                    forget_gathered();
+                    return None;
+                }
+            }
+        }
+        why => why,
     };
-    if !read {
-        return Err(pieces::ProofError::Unread);
-    }
-    crate::at("verify");
-    STORE.lock(|s| {
-        let s = s.borrow();
-        let table = s.table().ok_or(pieces::ProofError::Unread)?;
-        pieces::check_proof(&header, table, i, BARK_IMAGE_VERSION, &BARK_SIGNING_KEYS).map(|_| ())
-    })
-}
-
-/// While a new image's regions are cleared the store is busy, never
-/// idle; this only covers the moment between.
-async fn until_ready(gather: Option<Image>, told: bool) {
-    match gather.is_some() && !told {
-        true => Timer::after_millis(10).await,
-        false => core::future::pending().await,
-    }
+    log::info!(
+        "update: version {} gathered before is not wanted ({}); forgotten",
+        image.version,
+        why.text()
+    );
+    forget_gathered();
+    None
 }
 
 /// The phase of gathering `i`: the blocks decoded so far.
@@ -912,56 +1230,31 @@ fn gathering(i: &Image) -> Phase {
     }
 }
 
-/// A neighbour offers `image`: the image to gather, if the policy takes
-/// it and the store can. Each line in a poll of its own.
-async fn offer(flash: &super::Flash, image: &Image, refused: Option<u32>) -> Option<Image> {
-    crate::at("offer");
-    let o = policy::Offer {
-        version: image.version,
-        key: image.key,
-        running: BARK_IMAGE_VERSION,
-        slot_taken: slot_taken(flash),
-    };
-    let gave_up = given_up(flash, image.version);
-    let takes = policy::takes(o, &BARK_SIGNING_KEYS) && refused != Some(image.version) && !gave_up;
-    log::info!(
-        "update: offered version={} blocks={} key={}: {}",
-        image.version,
-        image.blocks,
-        image.key,
-        match (takes, gave_up) {
-            (true, _) => "taken",
-            (false, true) => "not taken, given up",
-            (false, false) => "not taken",
-        }
-    );
-    if !takes {
-        return None;
+/// The image of `version` is wrong, `why`: kept in the page of versions
+/// given up, which the policy takes no more, and the core told
+/// (`UpdateStore::Rejected`).
+async fn give_up(
+    flash: &super::Flash,
+    internal: &'static SharedFlash,
+    version: u32,
+    why: Unstaged,
+) {
+    crate::at("give up");
+    match bark_image::given_up::add_after(flash, internal.part(GIVEN_UP), version).await {
+        Ok(()) => log::warn!(
+            "update: version {} given up: never gathered again ({:?})",
+            version,
+            why
+        ),
+        Err(e) => log::error!("update: version {} not kept as given up: {:?}", version, e),
     }
-    embassy_futures::yield_now().await;
-    crate::at("offer");
-    let begun = STORE.lock(|s| s.borrow_mut().begin(*image));
-    AHEAD.lock(|a| a.borrow_mut().forget());
-    match begun {
-        Begin::Unfit => {
-            log::warn!("update: version {} does not fit the slot", image.version);
-            None
-        }
-        b => {
-            log::info!(
-                "update: gathering version={} blocks={} ({:?})",
-                image.version,
-                image.blocks,
-                b
-            );
-            Some(*image)
-        }
-    }
+    tell(UpdateStore::Rejected(version)).await;
 }
 
 /// The gathered image is whole: check its header and its bytes, record
-/// it and ask for the swap, as the phone's update does (`super::commit`).
-async fn install(internal: &'static SharedFlash, i: &Image) -> Result<(), ()> {
+/// it and ask for the swap, as the phone's update does (`super::commit`),
+/// on the reading of the power that let it start.
+async fn install(internal: &'static SharedFlash, i: &Image, power: Power) -> Result<(), Unstaged> {
     set_phase(Phase::Installing(i.version));
     let mut header = [0u8; HEADER_LEN];
     let at = STORE.lock(|s| s.borrow().header_at());
@@ -971,25 +1264,10 @@ async fn install(internal: &'static SharedFlash, i: &Image) -> Result<(), ()> {
     };
     if !read {
         log::error!("update: version {} whole, its header unread", i.version);
-        return Err(());
+        return Err(Unstaged::Flash);
     }
-    // The record is erased as the staging begins, so the power is checked
-    // first, and the same reading goes to the commit: a second, lower one
-    // would refuse it with the record erased.
-    let mut told = false;
-    let power: Power = loop {
-        let p = super::power();
-        if super::swap_allowed(p) {
-            break p;
-        }
-        if !core::mem::replace(&mut told, true) {
-            log::info!(
-                "update: version {} whole; waiting for the power a swap needs",
-                i.version
-            );
-        }
-        Timer::after_secs(60).await;
-    };
+    // The commit is judged on the reading of the power that let the
+    // staging start.
     let part = |r| internal.part(r);
     crate::at("stage");
     let written = bark_image::boot::Stager::written(
@@ -1005,7 +1283,7 @@ async fn install(internal: &'static SharedFlash, i: &Image) -> Result<(), ()> {
         Ok(s) => Some(s),
         Err(e) => {
             log::error!("update: version {} refused={:?}", i.version, e);
-            return Err(());
+            return Err(unstaged(e));
         }
     };
     crate::at("commit");
@@ -1020,7 +1298,10 @@ async fn install(internal: &'static SharedFlash, i: &Image) -> Result<(), ()> {
         }
         Err(e) => {
             log::error!("update: version {} refused={:?}", i.version, e);
-            Err(())
+            Err(match e {
+                super::Refused::Stage(e) => unstaged(e),
+                super::Refused::Nothing | super::Refused::BatteryLow => Unstaged::Node,
+            })
         }
     }
 }

@@ -10,7 +10,7 @@
 
 use core::cell::RefCell;
 
-use bark_image::boot::{cut, start, swap_requested, Shared, StageError, Stager, Started};
+use bark_image::boot::{cut, start, swap_requested, Admitted, Shared, StageError, Stager, Started};
 use bark_image::layout::{LOADER, PAGE};
 use bark_image::sign::{Key, KEYS};
 use bark_image::{Header, HEADER_LEN};
@@ -393,31 +393,28 @@ pub async fn feed(dog: Watchdog) {
     }
 }
 
-/// Start staging the image `header` describes on `record`, `state` and
-/// `dfu`, if this image accepts it: above its own version and signed by
-/// one of its keys (`bark_image::sign`). The console's `stage` and the
-/// phone link's begin both come here. The hash is checked when the
-/// staging finishes ([`commit`]).
+/// Whether this image accepts the header `header`, before anything is
+/// written: above its own version and signed by one of its keys
+/// (`bark_image::sign`). The console's `stage` and the phone link's begin
+/// both come here.
+pub fn admit(header: &[u8; HEADER_LEN]) -> Result<Admitted, StageError> {
+    bark_image::boot::admit(header, BARK_IMAGE_VERSION, &BARK_SIGNING_KEYS)
+}
+
+/// Start staging the image of the header `admitted` on `record`, `state`
+/// and `dfu`. The hash is checked when the staging finishes ([`commit`]).
 pub async fn stage<R, S, D>(
     record: R,
     state: S,
     dfu: D,
-    header: &[u8; HEADER_LEN],
+    admitted: Admitted,
 ) -> Result<Stager<R, S, D>, StageError>
 where
     R: AsyncNorFlash,
     S: AsyncNorFlash,
     D: AsyncNorFlash,
 {
-    Stager::begin(
-        record,
-        state,
-        dfu,
-        header,
-        BARK_IMAGE_VERSION,
-        &BARK_SIGNING_KEYS,
-    )
-    .await
+    Stager::start(record, state, dfu, admitted).await
 }
 
 /// What the node runs on, for the rule on a swap.

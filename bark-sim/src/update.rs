@@ -8,9 +8,9 @@
 use crate::scenario::{resolve, PlacedNode, Scenario};
 use crate::sim::{key, secs, Ev, Sim};
 use bark_proto::radio::time_on_air;
-use bark_proto::update::{Image, Piece, BLOCK_PIECES};
+use bark_proto::update::{Image, Piece, BLOCK_PIECES, ENTRY, TABLE_HEAD};
 use bark_proto::wire::{Packet, Update, HEARTBEAT_LEN, PIECE_BYTES};
-use bark_proto::{Action, Duration, Frame, Instant, Trace, UpdateStore};
+use bark_proto::{Action, Duration, Event, Frame, Instant, Trace, UpdateStore};
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -21,10 +21,10 @@ pub const FORGED: u32 = 0x7fff_ffff;
 pub const SAMPLE_US: u64 = 600_000_000;
 
 /// The pieces each block of an image of `bytes` bytes is made of
-/// (spec "Updates over the mesh"): block 0 the block table, the image's
-/// name and 8 bytes of each block's hash, its own last, one piece up to 26
-/// blocks, two up to 48; then the image in blocks of [`BLOCK_PIECES`]
-/// pieces, the last shorter.
+/// (spec "Updates over the mesh"): block 0 the block table, the header's
+/// 80 signed bytes, one signature and 8 bytes of each other block's hash,
+/// one piece up to 13 blocks, two up to 44, three up to 48; then the image
+/// in blocks of [`BLOCK_PIECES`] pieces, the last shorter.
 pub fn blocks(bytes: u32) -> Vec<usize> {
     let pieces = (bytes as usize).div_ceil(PIECE_BYTES);
     let full = pieces / BLOCK_PIECES;
@@ -33,7 +33,7 @@ pub fn blocks(bytes: u32) -> Vec<usize> {
     if !pieces.is_multiple_of(BLOCK_PIECES) {
         b.push(pieces % BLOCK_PIECES);
     }
-    b[0] = (32 + 8 * b.len()).div_ceil(PIECE_BYTES);
+    b[0] = (TABLE_HEAD + ENTRY * (b.len() - 1)).div_ceil(PIECE_BYTES);
     b
 }
 
@@ -45,8 +45,12 @@ pub struct UpdateRun {
     pub holder: u32,
     /// When it was given it.
     pub at: Instant,
-    /// Per node and block: pieces handed to it.
+    /// Per node and block from 1: pieces handed to it of its gather.
     kept: std::collections::HashMap<(u32, u8), u16>,
+    /// Per node, the image whose table it seeks or sought last, the pieces
+    /// of it kept in memory until another image is sought, and whether
+    /// they proved it.
+    sought: Vec<Option<(Image, usize, bool)>>,
     /// Per node: blocks decoded.
     decoded: Vec<u8>,
     /// Per node: when it came to hold the image.
@@ -98,18 +102,32 @@ pub struct UpdateRun {
     heard_by: std::collections::HashSet<(u32, u8, u8)>,
     /// The forger and when it stops (`scenario::UpdateSpec::forger`).
     pub forger: Option<(u32, Instant)>,
-    /// The image its sections name.
+    /// The image it holds, whose table proves nothing.
     pub forged: Image,
+    /// Its table's pieces stored, the checks of it that failed, and the
+    /// gathers of it begun, which must be none: a forged table never
+    /// reaches the store.
+    pub forged_pieces: u64,
+    pub forged_failed: u64,
+    pub forged_gathers: u64,
+    /// Gathers asked while an image was staged, not answered.
+    pub gathers_refused: u64,
     /// The nodes that heard the forger's section, and those offered its
     /// image.
     pub forged_heard: std::collections::BTreeSet<u32>,
     pub forged_offered: std::collections::BTreeSet<u32>,
-    /// Per node, when it began to gather the forged image, while it does.
-    forged_since: std::collections::HashMap<u32, Instant>,
-    /// The longest any node gathered it at a stretch.
+    /// Seeks of the forged image begun.
+    pub forged_seeks: usize,
+    /// Per node, when it began to seek the forged image, while it does,
+    /// and whether it held a release whole then, which its sections named
+    /// meanwhile no more.
+    forged_since: std::collections::HashMap<u32, (Instant, bool)>,
+    /// The longest any node sought it at a stretch.
     pub forged_longest: bark_proto::Duration,
-    /// Its gathers given up unproven.
-    pub forged_given_up: usize,
+    /// The time nodes sought it in all, and of that, by nodes that held a
+    /// release whole.
+    pub forged_total: bark_proto::Duration,
+    pub hidden_total: bark_proto::Duration,
     /// A second release, one version up, and per node when it came to hold
     /// it (`scenario::UpdateSpec::next_at_s`).
     pub next: Image,
@@ -118,11 +136,11 @@ pub struct UpdateRun {
     gathers: Vec<Option<Image>>,
     /// Per node, the image its flash holds whole, which a reboot keeps.
     held: Vec<Option<Image>>,
-    /// The release's gathers given up unproven: the node and when.
-    pub dropped: Vec<(u32, Instant)>,
-    /// Per node gathering the release, when it began, until its proof.
+    /// Per node seeking a release, when it first sought it, until its
+    /// proof.
     began: std::collections::HashMap<u32, Instant>,
-    /// How long each gather of the release took to its proof.
+    /// How long each node took from its first seek of a release to its
+    /// proof.
     pub proved_after: Vec<bark_proto::Duration>,
     /// Each anchor's sleepy nodes, as of the last row of the series.
     sleepers: HashMap<u32, Vec<u32>>,
@@ -145,6 +163,7 @@ impl UpdateRun {
             holder,
             at,
             kept: std::collections::HashMap::new(),
+            sought: vec![None; nodes],
             decoded: vec![0; nodes],
             holds_at: vec![None; nodes],
             owed: Vec::new(),
@@ -174,11 +193,17 @@ impl UpdateRun {
                 version: FORGED,
                 ..image
             },
+            forged_pieces: 0,
+            forged_failed: 0,
+            forged_gathers: 0,
+            gathers_refused: 0,
             forged_heard: std::collections::BTreeSet::new(),
             forged_offered: std::collections::BTreeSet::new(),
+            forged_seeks: 0,
             forged_since: std::collections::HashMap::new(),
             forged_longest: bark_proto::Duration::ZERO,
-            forged_given_up: 0,
+            forged_total: bark_proto::Duration::ZERO,
+            hidden_total: bark_proto::Duration::ZERO,
             next: Image {
                 version: image.version + 1,
                 ..image
@@ -186,7 +211,6 @@ impl UpdateRun {
             next_holds_at: vec![None; nodes],
             gathers: vec![None; nodes],
             held: vec![None; nodes],
-            dropped: Vec::new(),
             began: std::collections::HashMap::new(),
             proved_after: Vec::new(),
             sleepers: HashMap::new(),
@@ -208,31 +232,27 @@ impl UpdateRun {
 
     /// `node` rebooted, its flash kept unless `wiped`: what its driver
     /// tells the new core (`docs/core-interface.md`, the update). The image
-    /// it holds whole, and a gather whose proof it holds from the first
-    /// block it lacks, the blocks after that taken again; one not proven
-    /// is forgotten, as the core's bound on it does not outlast a reboot.
-    pub fn rebooted(&mut self, node: u32, wiped: bool) -> Vec<UpdateStore> {
+    /// it holds whole, and a gather, proven again from the table its store
+    /// kept, with every block it holds. A seek is forgotten.
+    pub fn rebooted(&mut self, node: u32, wiped: bool, now: Instant) -> Vec<UpdateStore> {
         let i = node as usize;
         if wiped {
             self.held[i] = None;
         }
+        self.forged_ends(node, now);
+        self.sought[i] = None;
+        self.kept.retain(|k, _| k.0 != node);
         let mut told: Vec<UpdateStore> = self.held[i].map(UpdateStore::Holds).into_iter().collect();
-        let proven = (0..bark_proto::update::PROOF_BLOCKS).all(|b| self.has.contains(&(node, b)));
-        match self.gathers[i].filter(|_| proven && !wiped) {
+        match self.gathers[i].filter(|_| !wiped) {
             Some(image) => {
-                let from = (0..image.blocks)
-                    .find(|&b| !self.has.contains(&(node, b)))
-                    .unwrap_or(image.blocks);
-                self.has.retain(|k| k.0 != node || k.1 < from);
-                self.kept.retain(|k, _| k.0 != node);
-                self.decoded[i] = from;
-                told.push(UpdateStore::Gather { image, from });
+                let held = (0..image.blocks)
+                    .filter(|&b| self.has.contains(&(node, b)))
+                    .fold(0u64, |held, b| held | 1 << b);
+                self.decoded[i] = held.count_ones() as u8;
+                told.push(UpdateStore::Gather { image, held });
             }
             None => {
                 self.gathers[i] = None;
-                self.began.remove(&node);
-                self.forged_since.remove(&node);
-                self.kept.retain(|k, _| k.0 != node);
                 self.has.retain(|k| k.0 != node);
                 self.decoded[i] = 0;
             }
@@ -240,49 +260,61 @@ impl UpdateRun {
         told
     }
 
-    /// The policy takes every image offered.
-    pub fn offered(&mut self, node: u32, image: Image, now: Instant) {
-        self.forged_ends(node, now);
-        if image == self.forged {
-            self.forged_offered.insert(node);
-            self.forged_since.insert(node, now);
-            self.began.remove(&node);
-        } else {
-            self.began.insert(node, now);
-        }
-        self.gathers[node as usize] = Some(image);
-        self.kept.retain(|k, _| k.0 != node);
-        self.has.retain(|k| k.0 != node);
-        self.decoded[node as usize] = 0;
-        self.owed
-            .push((node, UpdateStore::Gather { image, from: 0 }));
+    /// The forger is given its image, which its flash keeps, or restarts
+    /// without it (`Sim::forge`).
+    pub fn forger_holds(&mut self, on: bool) -> Option<u32> {
+        let (forger, _) = self.forger?;
+        self.held[forger as usize] = on.then_some(self.forged);
+        Some(forger)
     }
 
-    /// The core gave up the image it gathered unproven: its pieces are
-    /// forgotten.
-    pub fn unproven(&mut self, node: u32, version: u32, now: Instant) {
-        if version == self.forged.version {
-            self.forged_ends(node, now);
-            self.forged_given_up += 1;
-        } else {
-            self.dropped.push((node, now));
-            self.began.remove(&node);
+    /// The policy takes every image offered.
+    pub fn offered(&mut self, node: u32, image: Image) -> bool {
+        if image == self.forged {
+            self.forged_offered.insert(node);
         }
-        self.kept.retain(|k, _| k.0 != node);
-        self.has.retain(|k| k.0 != node);
-        self.decoded[node as usize] = 0;
+        true
+    }
+
+    /// The core seeks `image`'s table: the pieces kept are those of the
+    /// image sought before if it is this one, else none.
+    pub fn seek(&mut self, node: u32, image: Image, now: Instant) {
+        let i = node as usize;
+        if self.sought[i].is_none_or(|(s, _, _)| s != image) {
+            self.sought[i] = Some((image, 0, false));
+        }
+        if image == self.forged {
+            self.forged_seeks += 1;
+            let release = self.held[i].is_some();
+            self.forged_since.entry(node).or_insert((now, release));
+        } else {
+            self.began.entry(node).or_insert(now);
+        }
+    }
+
+    /// After an event at `node`, which now seeks `seeking`: a seek of the
+    /// forged image that ended is counted.
+    pub fn sought_now(&mut self, node: u32, seeking: Option<Image>, now: Instant) {
+        if seeking != Some(self.forged) {
+            self.forged_ends(node, now);
+        }
     }
 
     fn forged_ends(&mut self, node: u32, now: Instant) {
-        if let Some(t) = self.forged_since.remove(&node) {
-            self.forged_longest = self.forged_longest.max(now.since(t));
+        if let Some((t, release)) = self.forged_since.remove(&node) {
+            let d = now.since(t);
+            self.forged_longest = self.forged_longest.max(d);
+            self.forged_total = self.forged_total + d;
+            if release {
+                self.hidden_total = self.hidden_total + d;
+            }
         }
     }
 
-    /// The longest any node has gathered the forged image at a stretch,
+    /// The longest any node has sought the forged image at a stretch,
     /// those that still do counted to `now`, and how many still do.
-    pub fn forged_gathers(&self, now: Instant) -> (bark_proto::Duration, usize) {
-        let open = self.forged_since.values().map(|&t| now.since(t)).max();
+    pub fn forged_seeking(&self, now: Instant) -> (bark_proto::Duration, usize) {
+        let open = self.forged_since.values().map(|&(t, _)| now.since(t)).max();
         (
             open.map_or(self.forged_longest, |o| o.max(self.forged_longest)),
             self.forged_since.len(),
@@ -294,33 +326,72 @@ impl UpdateRun {
         self.forged_heard.insert(node);
     }
 
-    /// A heartbeat of the forger, while it forges, carries the forged
-    /// section in place of its own.
-    pub fn forge(&self, node: u32, f: &mut bark_proto::Frame, now: Instant) {
-        use bark_proto::update::{Section, SECTION_LEN};
-        use bark_proto::wire::{encode_section, Packet, HEARTBEAT_LEN};
-        if self
-            .forger
-            .is_none_or(|(n, until)| n != node || now >= until)
-            || !matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_)))
-        {
+    /// The core asks the store to gather `image`, whose table proved: it
+    /// begins with the table, in place of any gather, unless `staged`, an
+    /// image staged for the swap holding the slot, when it does not
+    /// answer.
+    pub fn gather(&mut self, node: u32, image: Image, staged: bool) {
+        let i = node as usize;
+        if staged {
+            self.gathers_refused += 1;
             return;
         }
-        let section = Section {
-            runs: 1,
-            image: Some(self.forged),
-            complete: bark_proto::update::PROOF_BLOCKS,
-            have: 0,
-        };
-        let mut b = [0u8; SECTION_LEN];
-        encode_section(&section, &mut b);
-        f.bytes[HEARTBEAT_LEN..HEARTBEAT_LEN + SECTION_LEN].copy_from_slice(&b);
-        f.len = (HEARTBEAT_LEN + SECTION_LEN) as u8;
+        assert_eq!(
+            self.sought[i],
+            Some((image, self.needs[0], true)),
+            "node {node} asked to gather a table not proven"
+        );
+        if image == self.forged {
+            self.forged_gathers += 1;
+        }
+        self.sought[i] = None;
+        self.gathers[i] = Some(image);
+        self.kept.retain(|k, _| k.0 != node);
+        self.has.retain(|k| k.0 != node);
+        self.has.insert((node, 0));
+        self.decoded[i] = 1;
+        self.owed
+            .push((node, UpdateStore::Gather { image, held: 1 }));
     }
 
-    /// A piece kept; a block decodes at its pieces, and the last block
-    /// makes the node hold the image, its signature taken as checked.
+    /// A piece kept. Block 0's is of the table sought, which decodes at
+    /// its pieces and proves the image, but a forged one never does; any
+    /// other block's decodes at its pieces, and the last makes the node
+    /// hold the image, its signature taken as checked.
     pub fn piece(&mut self, node: u32, p: Piece, now: Instant) {
+        let i = node as usize;
+        if p.block == 0 {
+            let Some((image, k, proven)) = self.sought[i].as_mut() else {
+                return;
+            };
+            assert!(!*proven, "node {node} handed a piece of a table proven");
+            let image = *image;
+            if image == self.forged {
+                self.forged_pieces += 1;
+            }
+            *k += 1;
+            if *k != self.needs[0] {
+                return;
+            }
+            let ok = image != self.forged;
+            match ok {
+                true => *proven = true,
+                false => {
+                    *k = 0;
+                    self.forged_failed += 1;
+                }
+            }
+            if ok {
+                if let Some(t) = self.began.remove(&node) {
+                    self.proved_after.push(now.since(t));
+                }
+            }
+            self.owed.push((node, UpdateStore::Proof { image, ok }));
+            return;
+        }
+        let Some(image) = self.gathers[i] else {
+            return;
+        };
         let k = self.kept.entry((node, p.block)).or_default();
         *k += 1;
         if usize::from(*k) != self.needs[usize::from(p.block)] {
@@ -328,31 +399,26 @@ impl UpdateRun {
         }
         self.kept.remove(&(node, p.block));
         self.has.insert((node, p.block));
-        let proof = (0..bark_proto::update::PROOF_BLOCKS).all(|b| self.has.contains(&(node, b)));
-        if proof {
-            if let Some(t) = self.began.remove(&node) {
-                self.proved_after.push(now.since(t));
-            }
-        }
-        let d = &mut self.decoded[node as usize];
+        let d = &mut self.decoded[i];
         *d += 1;
         let all = usize::from(*d) == self.needs.len();
         self.owed.push((
             node,
             UpdateStore::Block {
+                image,
                 index: p.block,
                 ok: true,
             },
         ));
         if all {
-            let image = self.gathers[node as usize].take().unwrap_or(self.image);
-            self.held[node as usize] = Some(image);
+            self.gathers[i] = None;
+            self.held[i] = Some(image);
             self.owed.push((node, UpdateStore::Holds(image)));
             let at = match image == self.next {
                 true => &mut self.next_holds_at,
                 false => &mut self.holds_at,
             };
-            at[node as usize].get_or_insert(now);
+            at[i].get_or_insert(now);
         }
     }
 
@@ -538,16 +604,32 @@ impl UpdateRun {
             |q: usize| proved.get((proved.len() * q / 100).min(proved.len().saturating_sub(1)));
         let _ = writeln!(
             out,
-            "# gathers proven {}, after s: median {:?}, p90 {:?}, p99 {:?}, most {:?}; given up unproven {}; unproven at the end {}, begun at s {:?}",
+            "# proofs, s from the first seek: {}, median {:?}, p90 {:?}, p99 {:?}, most {:?}; sought unproven at the end {}, first sought at s {:?}; gathers asked while staged {}",
             proved.len(),
             at(50),
             at(90),
             at(99),
             proved.last(),
-            self.dropped.len(),
             self.began.len(),
             self.began.values().map(|t| t.as_micros() / 1_000_000).min(),
+            self.gathers_refused,
         );
+        if self.forger.is_some() {
+            let s = |d: bark_proto::Duration| d.as_micros() / 1_000_000;
+            let _ = writeln!(
+                out,
+                "# the forged image: heard by {}, offered to {}, seeks {}, its table's pieces stored {}, checks failed {}, gathers {}, longest s {}, in all s {}, by nodes that held a release s {}",
+                self.forged_heard.len(),
+                self.forged_offered.len(),
+                self.forged_seeks,
+                self.forged_pieces,
+                self.forged_failed,
+                self.forged_gathers,
+                s(self.forged_longest),
+                s(self.forged_total),
+                s(self.hidden_total),
+            );
+        }
         out.push_str("# node,index,holds_after_s\n");
         for (i, t) in self.holds_at.iter().enumerate() {
             if let Some(t) = t {
@@ -684,7 +766,15 @@ impl Sim {
             let until = u
                 .forged_until_s
                 .map_or(Instant::MAX, |s| Instant::ZERO + secs(s));
-            run.forger = Some((resolve(placed, name)?, until));
+            let forger = resolve(placed, name)?;
+            if forger == holder {
+                return Err("[update] forger is the relay given the release".into());
+            }
+            run.forger = Some((forger, until));
+            self.push(Instant::ZERO, Ev::Forge(true));
+            if until < Instant::MAX {
+                self.push(until, Ev::Forge(false));
+            }
         }
         self.update = Some(run);
         self.push(at, Ev::Update);
@@ -693,6 +783,24 @@ impl Sim {
             self.push(Instant::ZERO + secs(s), Ev::UpdateNext);
         }
         Ok(())
+    }
+
+    /// The forger is given its image, or restarts without it.
+    pub(crate) fn forge(&mut self, on: bool) {
+        let Some(u) = self.update.as_mut() else {
+            return;
+        };
+        let forged = u.forged;
+        let Some(forger) = u.forger_holds(on) else {
+            return;
+        };
+        match on {
+            true if self.nodes[forger as usize].alive => {
+                self.deliver(forger, Event::UpdateStore(UpdateStore::Holds(forged)))
+            }
+            true => {}
+            false => self.restart(forger),
+        }
     }
 
     /// The update's run, if the scenario has one.
@@ -757,8 +865,14 @@ impl Sim {
             return;
         };
         match a {
-            Action::Offered(image) => u.offered(node, image, self.now),
-            Action::Unproven(version) => u.unproven(node, version, self.now),
+            Action::Seek(image) => u.seek(node, image, self.now),
+            Action::Gather(image) => {
+                let staged = self.install.as_ref().is_some_and(|m| m.staged(node));
+                self.update
+                    .as_mut()
+                    .expect("an update")
+                    .gather(node, image, staged)
+            }
             Action::StorePiece(p) => {
                 if self.relays[node as usize].sleepy() {
                     u.stored_sleepy += 1;
@@ -877,7 +991,9 @@ impl Sim {
                         }
                         let fate = if !st.alive || !st.present {
                             Some("absent")
-                        } else if let Some((g, first)) = c.gathering() {
+                        } else if let Some((g, first)) =
+                            c.seeking().map(|i| (i, 0)).or(c.gathering())
+                        {
                             let local = self.clocks[s as usize].local(self.now);
                             let t = c.neighbour_table();
                             let anchor_says = t
@@ -927,7 +1043,7 @@ impl Sim {
             let c = &self.relays[s as usize];
             self.nodes[s as usize].alive
                 && c.anchor().is_some_and(|x| x.id == me)
-                && c.gathering().is_some()
+                && (c.seeking().is_some() || c.gathering().is_some())
                 && (0..image.blocks).any(|b| holds(b) && !u.has.contains(&(s, b)))
         });
         if !lacking {

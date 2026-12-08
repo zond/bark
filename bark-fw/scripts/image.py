@@ -182,8 +182,9 @@ def slots(head: bytes) -> list[tuple[int, bytes]]:
 def forge_signature(data: bytes) -> bytes:
     """An image file whose first signature has one bit flipped, its key
     still named: a header nobody signed, over a body that still hashes to
-    it, as a node without the key can offer. A gatherer takes the offer by
-    the key's byte and refuses the image at its proof (bench scenario A8)."""
+    it, which a bench build serves as a forger would. A node takes the
+    offer by the key's byte, seeks the image's table and refuses it at its
+    proof (bench scenario A8)."""
     (key_id, _), _ = slots(data[:HEADER_LEN])
     if key_id == 0:
         sys.exit("forge_signature: the image is not signed")

@@ -333,17 +333,29 @@ pub trait Updates {
     /// a request is ([`App::request`]).
     fn told(&mut self) -> Option<UpdateStore>;
 
-    /// A neighbour holds `image`'s proof, and it is newer than what the
-    /// node runs or has proven (`Action::Offered`): if the store's policy
-    /// takes it, it answers `UpdateStore::Gather`.
-    fn offered(&mut self, image: &Image);
+    /// Whether the store's policy takes `image`, which a neighbour that
+    /// holds its proof offers, newer than what the node runs, holds and
+    /// gathers (`Core::offered`): answered at once, as the driver hands
+    /// the answer to the core after the step that heard the offer.
+    fn takes(&mut self, image: &Image) -> bool;
 
-    /// The core gave up the image gathered, of `version`, unproven
-    /// (`Action::Unproven`): forget its pieces.
-    fn unproven(&mut self, version: u32);
+    /// The node seeks `image`'s table (`Action::Seek`): keep its pieces in
+    /// memory, those already kept if it is the image sought before, and
+    /// once they are in decode and check them, answering at once
+    /// `UpdateStore::Proof`, and keeping a table that proves until the
+    /// core asks to gather it or seeks another image.
+    fn seek(&mut self, image: &Image);
 
-    /// Keep this piece of the image gathered (`Action::StorePiece`); a
-    /// block it completes comes back as `UpdateStore::Block`.
+    /// Gather `image`, whose table proved (`Action::Gather`): the store
+    /// begins it with that table once it is opened, resuming a gather of
+    /// it that it kept, and answers `UpdateStore::Gather` with the blocks
+    /// it holds. A store that cannot take an image now, or that no longer
+    /// holds the table proven, does not answer.
+    fn gather(&mut self, image: &Image);
+
+    /// Keep this piece (`Action::StorePiece`): of the table sought if its
+    /// block is 0, else of the image gathered, whose block it completes
+    /// comes back as `UpdateStore::Block`.
     fn store_piece(&mut self, piece: &Piece);
 
     /// Fill in the bytes of the piece `frame`'s header names, from
@@ -1043,10 +1055,15 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 }
                 log::info!("{:?}", t)
             }
-            Action::Offered(image) => app.offered(&image),
+            Action::Seek(image) => app.seek(&image),
+            Action::Gather(image) => app.gather(&image),
             Action::StorePiece(piece) => app.store_piece(&piece),
-            Action::Unproven(version) => app.unproven(version),
         });
+        // The policy on each image the step left offered.
+        while let Some(image) = self.core.offered() {
+            let takes = self.app.takes(&image);
+            self.core.policy(image, takes, now);
+        }
         let took = self.clock.now().since(now);
         self.stats.events += 1;
         self.stats.longest_handle = self.stats.longest_handle.max(took);
@@ -1157,9 +1174,9 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             | Action::Store(_)
             | Action::Locate(_)
             | Action::Trace(_)
-            | Action::Offered(_)
-            | Action::StorePiece(_)
-            | Action::Unproven(_) => {
+            | Action::Seek(_)
+            | Action::Gather(_)
+            | Action::StorePiece(_) => {
                 unreachable!("only excursions are kept")
             }
         };

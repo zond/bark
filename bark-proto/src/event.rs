@@ -201,34 +201,55 @@ pub enum UpdateStore {
     /// or one staged after its signature passed: at boot and after each
     /// change (spec "Updates over the mesh").
     Holds(Image),
-    /// Gather `image` from block `from` on: the driver's policy takes it,
-    /// in answer to [`Action::Offered`], or at boot for one gathered in
-    /// part before.
+    /// Block 0 of `image`, the one sought ([`Action::Seek`]), decoded
+    /// from the pieces handed and was checked: `ok` if it proves the image,
+    /// which the driver then keeps until its store begins it or another
+    /// image is sought; else its pieces are dropped and the seek ends. Said
+    /// for every block 0 whose pieces are in, at once: the check waits on
+    /// nothing.
+    Proof {
+        /// The image sought.
+        image: Image,
+        /// It proves the image.
+        ok: bool,
+    },
+    /// The store gathers `image`, having begun with its table, block 0,
+    /// which proved it: in answer to [`Action::Gather`] once the store has
+    /// begun it, or resumed it if it kept it, and at boot, unasked, for a
+    /// gather the store kept and proved again, unless the core asked for
+    /// one first.
     Gather {
         /// The image.
         image: Image,
-        /// The first block missing.
-        from: u8,
+        /// The blocks the store holds, a bit each, block 0's among them.
+        held: u64,
     },
     /// Take no message from now, `true`, so that what the node holds
     /// drains before it reboots into a staged image; or take them again,
     /// `false` (spec "Updates over the mesh"). While draining,
     /// [`crate::Core::accepts_send`] is false.
     Drain(bool),
-    /// The block the node gathers decoded from its stored pieces
-    /// ([`Action::StorePiece`]); `ok` if it matched its hash, else the node
-    /// gathers it again.
+    /// A block, 1 or later, of the image the node gathers decoded from its
+    /// stored pieces ([`Action::StorePiece`]); `ok` if it matched its
+    /// entry, else the node gathers it again.
     Block {
+        /// The image gathered.
+        image: Image,
         /// The block.
         index: u8,
-        /// It matched its hash.
+        /// It matched its entry.
         ok: bool,
     },
-    /// The driver gave up the image it gathers, of this version: its
-    /// header, its table or its bytes failed their checks. The node
-    /// gathers it no more, and takes no offer of it for
-    /// [`crate::update::unproven_within`] (spec "Updates over the mesh").
+    /// The image the node gathers, of this version, failed its check as
+    /// it was staged: the gather ends, and no image of the version counts
+    /// any more. The driver keeps the version among those given up, which
+    /// its policy takes no more (spec "Updates over the mesh").
     Rejected(u32),
+    /// The store no longer gathers `image`: an image from a phone or over
+    /// USB took its place in the staged slot. The gather ends, and the
+    /// version is not given up: the image may count and be sought again
+    /// (spec "Updates over the mesh"). Of another image it is stale.
+    Dropped(Image),
 }
 
 /// Why a node ended a message it held (spec "Forwarding"), for logs and
@@ -447,21 +468,24 @@ pub enum Action {
     /// A protocol event for logs and the simulator's metrics; a driver may
     /// ignore it.
     Trace(Trace),
-    /// A neighbour that holds an image's proof named it, newer than the
-    /// image this node runs or has proven, once an image: if the driver's
-    /// policy takes it, the driver answers [`UpdateStore::Gather`]; else
-    /// nothing. Once the node holds blocks 0 and 1 the driver checks them
-    /// before it answers [`UpdateStore::Block`] for the second, and answers
-    /// [`UpdateStore::Rejected`] if they fail.
-    Offered(Image),
-    /// Keep this piece of the block the node gathers until the block
-    /// decodes; then answer [`UpdateStore::Block`]. Each piece comes once.
+    /// The node seeks this image's table, block 0: the driver keeps the
+    /// pieces that come for it in memory, those of the image it sought
+    /// last if it is the same, else none, and a table that proved stays
+    /// proven. Once they are in it decodes and checks them, and answers
+    /// [`UpdateStore::Proof`] (spec "Updates over the mesh").
+    Seek(Image),
+    /// Gather this image, whose block 0 the driver said proves it
+    /// ([`UpdateStore::Proof`]): the store begins it with that table, in
+    /// place of any gather, once it has read what a reset left, so that a
+    /// gather it kept of this image goes on, and answers
+    /// [`UpdateStore::Gather`]. A store that cannot take an image now, or a
+    /// driver that no longer holds that table proven, does not answer; the
+    /// core asks again at its next seek of the image.
+    Gather(Image),
+    /// Keep this piece until its block decodes: block 0's is of the table
+    /// sought ([`Action::Seek`]), any other of a block the node gathers,
+    /// answered with [`UpdateStore::Block`]. Each piece comes once.
     StorePiece(Piece),
-    /// The image the node gathers, of this version, is given up unproven:
-    /// it took no piece within [`crate::update::unproven_within`]. The node
-    /// gathers it no more, and the driver forgets its pieces
-    /// (spec "Updates over the mesh").
-    Unproven(u32),
     /// Transmit this piece frame as [`Action::Transmit`] does, after
     /// writing into it, from [`crate::wire::PIECE_HEADER_LEN`] on, the
     /// bytes of the piece its header names, of the image the node holds;

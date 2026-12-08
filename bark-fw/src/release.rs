@@ -106,3 +106,10 @@ pub fn update_opened(
 pub fn update_stepped(_decoding: impl FnOnce() -> Option<u8>) -> Option<Never> {
     None
 }
+
+/// No table is made for a running image whose header proves nothing:
+/// such an image is not served.
+#[inline(always)]
+pub fn forged_table(_header: &[u8; bark_image::HEADER_LEN]) -> Option<bark_image::pieces::Table> {
+    None
+}

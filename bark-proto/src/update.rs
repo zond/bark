@@ -10,7 +10,8 @@ use crate::tables::budget;
 use crate::time::Duration;
 
 /// An image as a heartbeat's section describes it. A version names one
-/// image; block 0 carries its whole name.
+/// image; block 0 carries its header's signed bytes and the signature of
+/// the key it is named with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Image {
     /// The signed version number.
@@ -21,22 +22,47 @@ pub struct Image {
     /// Pieces in the last block, 1 to [`BLOCK_PIECES`]: with `blocks`, the
     /// pieces of every block ([`Image::pieces`]).
     pub last: u8,
-    /// Which of the signers' keys signed it, for the policy test.
+    /// The key whose signature its block table carries: the policy takes
+    /// only a key the node holds, and the proof checks under it.
     pub key: u8,
 }
 
 impl Image {
     /// The distinct pieces that give back block `b`, 0 past the last. The
-    /// table holds the 32-byte name and 8 bytes of each block's hash.
+    /// table holds [`TABLE_HEAD`] bytes and 8 of each other block's hash.
     pub fn pieces(&self, b: u8) -> u8 {
         match b {
-            0 => (32 + 8 * usize::from(self.blocks)).div_ceil(crate::wire::PIECE_BYTES) as u8,
+            0 => table_pieces(self.blocks),
             _ if b >= self.blocks => 0,
             _ if b + 1 == self.blocks => self.last,
             _ => BLOCK_PIECES as u8,
         }
     }
 }
+
+/// Bytes that begin block 0: the header's 80 signed bytes and one
+/// signature of them, 64 bytes (`bark-image`, `pieces.rs`, which asserts
+/// the two agree).
+pub const TABLE_HEAD: usize = 144;
+
+/// Bytes of a block's entry in the table: the first of its SHA-256.
+pub const ENTRY: usize = 8;
+
+/// The pieces of the table of an image of `blocks`.
+const fn table_pieces(blocks: u8) -> u8 {
+    let entries = ENTRY * (blocks.saturating_sub(1) as usize);
+    (TABLE_HEAD + entries).div_ceil(crate::wire::PIECE_BYTES) as u8
+}
+
+/// The pieces of the largest image's table, 3: what a node that seeks an
+/// image keeps of it.
+pub const TABLE_PIECES: u8 = table_pieces(MAX_BLOCKS as u8);
+
+// One piece up to 13 blocks, two up to 44, three up to 48 (spec "Updates
+// over the mesh").
+const _: () = assert!(TABLE_PIECES == 3);
+const _: () = assert!(table_pieces(13) == 1 && table_pieces(14) == 2);
+const _: () = assert!(table_pieces(44) == 2 && table_pieces(45) == 3);
 
 /// Any this many distinct pieces of a block give it back.
 pub const BLOCK_PIECES: usize = 64;
@@ -50,10 +76,11 @@ pub const PIECES: usize = 255;
 pub struct Section {
     /// The version of the image it runs, 0 for none known.
     pub runs: u32,
-    /// The newest image it holds or gathers, if any.
+    /// The image it seeks, else the one it gathers, else the one it holds
+    /// whole, if any.
     pub image: Option<Image>,
     /// The blocks of that image it holds from the first: all of them when
-    /// it holds it whole, else the first block it lacks.
+    /// it holds it whole, else the first block it lacks; 0 while it seeks.
     pub complete: u8,
     /// The pieces it holds of block `complete`, the first it lacks.
     pub have: u8,
@@ -66,12 +93,11 @@ impl Section {
             .is_some_and(|i| i.version == version && self.complete < i.blocks)
     }
 
-    /// The image it offers: the one it names, if it holds its proof, the
-    /// first [`PROOF_BLOCKS`]. A node that gathers names what it lacks too,
-    /// for the holders that stream to it, and offers nothing until it holds
-    /// what proves the image.
+    /// The image it offers: the one it names, if it holds its proof, block
+    /// 0. A node that seeks names what it lacks too, for the holders that
+    /// stream to it, and offers nothing.
     pub fn offers(&self) -> Option<Image> {
-        self.image.filter(|_| self.complete >= PROOF_BLOCKS)
+        self.image.filter(|_| self.complete >= 1)
     }
 }
 
@@ -150,8 +176,8 @@ pub const fn heard_within(config: &crate::Config) -> Duration {
     )
 }
 
-/// Bytes of a heartbeat's section: the version it runs (4), the newest
-/// image's version (4), key (1), blocks (1), last block's pieces (1), the
+/// Bytes of a heartbeat's section: the version it runs (4), its image's
+/// version (4), key (1), blocks (1), last block's pieces (1), the
 /// blocks it holds from the first (1), and the pieces it holds of the
 /// block after them (1).
 pub const SECTION_LEN: usize = 13;
@@ -172,62 +198,13 @@ pub const fn sweep_pieces(lacks: u8) -> u8 {
     }
 }
 
-/// The blocks that prove an image: block 0, the table, and block 1, which
-/// begins with the signed header. Once a node holds both, its driver has
-/// checked the header's signature and that the header names the table, so
-/// every later block is the signer's by its entry
-/// (spec "Updates over the mesh").
-pub const PROOF_BLOCKS: u8 = 2;
-
-/// The pieces of the largest image a helper sends to a gatherer that
-/// lacks it all, with the loss margin: the table's 2 pieces and 47 whole
-/// blocks of 64, 3 + 47 × 80 = 3 763.
-pub const SWEEP_PIECES: u64 = {
-    let table = (32 + 8 * MAX_BLOCKS).div_ceil(crate::wire::PIECE_BYTES) as u8;
-    sweep_pieces(table) as u64 + (MAX_BLOCKS as u64 - 1) * sweep_pieces(BLOCK_PIECES as u8) as u64
-};
-
-const _: () = assert!(SWEEP_PIECES == 3763);
-
-/// How long a node gathers an image unproven without being fed, from
-/// the moment it began, before it gives it up: a section can
-/// name an image nobody holds, again and again. It is also how long it
-/// then takes no offer of that version, or of one whose proof failed, so
-/// that such sections keep a node at most half of its time; and the
-/// longest it takes none of one it left unfed for an older one, while the
-/// older is fed, so that a fed image has a whole bound to be proven. A
-/// holder sweeps the blocks in order, on two channels at most, and stays
-/// while a neighbour there lacks a block, so a gatherer that comes in
-/// behind its sweep, or elsewhere, waits for a whole sweep, and one more
-/// if it loses a piece of the proof's last. So a worst-case rotation for
-/// the gatherer's section to reach a holder, two sweeps of the largest
-/// image at the pace, 2 × [`SWEEP_PIECES`] × 13.86 s, and a lease for the
-/// restatements a holder may miss: 195 s + 104 280.3 s + 2 × 195 s +
-/// 872.8 ms = 104 866 s, 29.1 h, at the design's timing
-/// (spec "Updates over the mesh").
-pub const fn unproven_within(config: &crate::Config) -> Duration {
-    let rotation = config
-        .numbers
-        .heartbeat_max
-        .mul(crate::radio::CHANNELS as u64);
-    Duration::from_micros(
-        rotation.as_micros()
-            + PACE.mul(2 * SWEEP_PIECES).as_micros()
-            + rotation.mul(LEASE_ROTATIONS).as_micros()
-            + crate::node::heartbeat_lag(config).as_micros(),
-    )
-}
-
-/// How long a gather goes unfed, as spec "Updates over the mesh" says
-/// it is fed, before another offer may take
-/// its place: an unproven one an older image's, a proven one a newer
-/// image's; and before a newer image it was taken in place of is no
-/// longer held off. A holder that offered it tells its section again at least
-/// every [`SECTION_EVERY`], and streams to it on a lease once it hears
-/// that; a lease more rides out a telling lost, 3 600 s + 2 × 195 s +
-/// 872.8 ms = 3 990.9 s at the design's timing
+/// How long a gather goes unfed, from its proof or its last piece, before
+/// the node may seek a newer image. A holder that offered it tells its
+/// section again at least every [`SECTION_EVERY`], and streams to it on a
+/// lease once it hears that; a lease more rides out a telling lost, 3 600
+/// s + 2 × 195 s + 872.8 ms = 3 990.9 s at the design's timing
 /// (spec "Updates over the mesh"). A gather that is fed holds its place
-/// against any claim.
+/// against any offer.
 pub const fn fed_within(config: &crate::Config) -> Duration {
     let rotation = config
         .numbers
@@ -240,7 +217,7 @@ pub const fn fed_within(config: &crate::Config) -> Duration {
     )
 }
 
-/// How long a sleepy node that gathers listens after its anchor's slot
+/// How long a sleepy node that seeks or gathers listens after its anchor's slot
 /// heartbeat, and after each piece of the run that follows it, for the
 /// next: a full frame and the time the anchor takes from the end of one
 /// transmission to the start of the next, its check of the channel within
@@ -248,8 +225,8 @@ pub const fn fed_within(config: &crate::Config) -> Duration {
 /// run (`docs/sleepy-receive-2026-11-12.md`); 25 ms covers it.
 pub const SLOT_LISTEN: Duration = Duration::from_micros(FULL_FRAME.as_micros() + 25_000);
 
-/// A piece of a block the node gathers, for the driver to keep
-/// (`Action::StorePiece`).
+/// A piece of the table the node seeks, or of a block it gathers, for
+/// the driver to keep (`Action::StorePiece`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Piece {
     /// The block.

@@ -234,7 +234,7 @@ A reading is taken only when the modem reports no preamble detected and no
 packet in progress. A home reading is judged by when it is given, the
 radio receiving meanwhile (`core-interface.md`, Radio, rules 7 and 8): it
 is set aside if DATA addressed to the node, the ACK of one of its own
-hand-overs, a piece of the image it gathers
+hand-overs, a piece of the image it gathers or seeks
 ([updates over the mesh](#updates-over-the-mesh)), or its own
 transmission was on the air then. Every other counts as on any channel, a
 packet for the node that fails its CRC among them (roadmap D24, D55).
@@ -1670,12 +1670,11 @@ making them, storing them and checking signatures are the node's firmware
 (`core-interface.md`, Application). A node's firmware chooses whose images
 it takes.
 
-**The image.** An image is named by the SHA-256 of its signed header, the
-80 bytes its signatures cover: magic, format, version, length, the image's
-own SHA-256 and that of its block table (`bark-image`, `lib.rs`,
-`sign.rs`). A version names one image, and the mesh names an image by its
-version. What travels is the image as packed, its 256-byte header and then
-its bytes, in **blocks** (`bark-image`, `pieces.rs`). The header:
+**The image.** A version names one image, and the mesh names an image by
+its version. What travels is the image as packed, its 256-byte header and
+then its bytes, in **blocks** (`bark-image`, `pieces.rs`). The header's
+first 80 bytes are what its signatures cover (`bark-image`, `lib.rs`,
+`sign.rs`):
 
 | Bytes | Holds |
 |---|---|
@@ -1685,7 +1684,7 @@ its bytes, in **blocks** (`bark-image`, `pieces.rs`). The header:
 | 8–11 | version, little-endian, raised with every image |
 | 12–15 | the image's length in bytes, little-endian |
 | 16–47 | SHA-256 of the image (FIPS 180-4) |
-| 48–79 | SHA-256 of the entries of its block table over the mesh, those of blocks 1 on (below; `bark-image/src/pieces.rs`, `table_hash`) |
+| 48–79 | SHA-256 of the entries of its block table over the mesh (below; `bark-image/src/pieces.rs`, `table_hash`) |
 | 80–209 | two slots of 65 bytes: a byte naming the key, 1 to 255, then an Ed25519 signature (RFC 8032) of bytes 0–79; a slot whose first byte is 0 is empty |
 | 210–255 | zero |
 
@@ -1693,8 +1692,8 @@ The blocks:
 
 | block | content |
 |---|---|
-| 0, the block table | the whole name, the first 8 bytes of the SHA-256 of each other block, then 8 bytes of the SHA-256 of all of that; one piece up to 26 blocks, two up to 48 |
-| 1 and on | the packed image in blocks of 64 pieces of 247 bytes, the last block shorter and its last piece padded; block 1 begins with the signed header, and its entry in the table hashes it from the header's end |
+| 0, the block table | the header's bytes 0–79, then one signature of them, 64 bytes, that of the key the section names (below), then the **entry** of each other block, the first 8 bytes of its SHA-256: 144 + 8 × (blocks − 1) bytes, one piece up to 13 blocks, two up to 44, three up to 48; its last piece is padded with zeros |
+| 1 and on | the packed image in blocks of 64 pieces of 247 bytes, the last block shorter and its last piece padded; block 1 begins with the header, and its entry hashes it from the header's end |
 
 Each block is sent as up to 255 coded pieces; any 64 distinct ones of a
 block, or as many as it has, give it back (Reed-Solomon over GF(2⁸),
@@ -1702,35 +1701,58 @@ block, or as many as it has, give it back (Reed-Solomon over GF(2⁸),
 the table's among them: 47 blocks of packed image, 743 KB, which
 `bark-fw/scripts/image.py pack` enforces.
 
-Every block is checked against its entry in the table, and block 1's
-header against the name the table begins with. A block that fails is
-gathered again. A node whose blocks fail their check twice logs that two
-builds may carry one number.
+Over the mesh an image carries one signature, that of the key its
+holder's section names: of the keys the holder's firmware holds, the first
+under which a signature of the image verifies. The header in block 1 is
+the image's with that signature alone: bytes 0–79, the key's byte and the
+signature in the first slot, then zeros. Every byte of block 0 and of that
+header is then checked, and a node passes on the bytes it took. A hearer
+that holds only an image's other key takes that image from a phone or over
+USB.
 
-**The proof.** The header's signatures cover the SHA-256 of the table's
-entries of blocks 1 on: not the name, nor the table's own entry. Once a
-node holds blocks 0 and 1 its firmware checks (`bark-image`, `pieces.rs`,
-`check_proof`) that:
+**The proof.** Block 0 proves the image by itself: the signature covers
+the SHA-256 of the table's entries, which is why block 1's entry leaves
+the header out. When a block 0 has decoded, the node's firmware checks
+(`bark-image`, `pieces.rs`, `check_proof`) that:
 
-- the header is of the version offered and above its own;
-- its length gives the blocks offered;
-- a signature verifies under a key it holds;
-- its table hash is the table's.
+- the header's 80 bytes are of the version sought, or the one its store gathers, and above the one the node runs;
+- their length gives that image's blocks;
+- the signature verifies under the key the image is named with, which the node holds;
+- their table hash is that of the entries;
+- the padding is zero.
 
-Only then does the node count block 1 held: it holds the image's
-**proof**. A proof that fails forgets the image. The firmware checks the
-table hash of an image staged from a phone or over USB as it checks the
-image's hash, and that of the image it runs before it serves it.
+A block 0 that passes is the image's **proof**. Every other block is
+checked against its entry, and the header in block 1 against the proof's:
+its 80 bytes, its key and its signature, as above. A relay offers only
+an image it has proven (below), so a block fails by a piece that is not
+the image's. A block from 1 that fails is taken again from its first
+piece. A block 0 that fails ends its seek (rule 1), its pieces dropped:
+a table is one to three pieces, so taking it again at once would let
+pieces not of the image cost a signature's check each. A node
+whose blocks fail their check twice logs that two builds may carry one
+number. The firmware checks the table hash of an image staged from a
+phone or over USB as it checks the image's hash, and that of the image it
+runs before it serves it.
 
-A node **holds** an image's blocks once each has decoded and passed its
-hash, and block 1 the proof; it serves those, of an image whose proof it
-holds, whether or not it holds the whole image. A block that failed is
-never served.
+A node **holds** a block once it has decoded and passed its check. It
+serves the blocks it holds of an image whose proof it holds, whether or
+not it holds the whole image. A block that failed is never served.
+
+**Seeking and gathering.** A node **gathers** at most one image, always
+one whose proof it holds: its store keeps the image's blocks, block 0
+among them. Beside it a node **seeks** at most one image: it takes only
+that image's block 0, whose pieces its firmware keeps in memory, three of
+247 bytes at most, until it seeks another image or they fail the proof.
+A seek uses no store, so an image nobody can prove costs a node no store,
+and a signature's check a seek at most. When and what a node seeks is rule 1 below.
 
 **What a node tells.** A heartbeat may carry a **section** after its first
 13 bytes ([packet formats](#packet-formats)), 7.68 ms more: the version
-the node runs, an image it holds or gathers, the newest but as below, and
-how much of it the node holds, as it stands when sent. A node that knows
+the node runs, one image, and how much of that image the node holds, as
+it stands when sent. The image is the one it seeks, else the one it
+gathers, else the one it holds whole. A seek's section tells no block
+held, `complete` 0, which no gather's does, and the pieces of block 0 the
+node has. A node that knows
 neither the version it runs nor an image tells no section.
 
 A relay's heartbeats carry the section in a **rotation of sections**: once
@@ -1738,25 +1760,24 @@ on each channel, at its next regular heartbeat that goes there. A rotation of
 sections starts:
 
 - at boot;
-- when the version it runs, its newest image or its blocks held changes;
+- when the version it runs, the image its section names or its blocks held changes;
 - an hour after the last;
 - in answer to a neighbour that **lags**, one whose section names neither
   an image nor a version run as new as the image the relay streams: at the
   relay's next regular heartbeat, unless a rotation of sections began within its
   own last rotation of heartbeats.
 
-While a relay gathers, every regular heartbeat it sends on the home
-channel of its **helper** carries the section too (roadmap D158). The helper is the relay
-it last took a piece from; before its first piece, the best holder it
-hears. A piece does not name its sender: the node takes for it a relay it
-hears that holds that block, one at home on its own channel, else the one
-that holds the most blocks from the first, then the lowest ID. A sleepy
-node's beats, but a burst's, carry the section for one beat after a
-change, in every beat while it gathers, and in one an hour.
-
-While a relay gathers an image not yet proven and holds another whole,
-its sections name the one it holds, which it streams, but those on its
-helper's home channel name the one it gathers (roadmap D248).
+While a relay seeks, every regular heartbeat it sends carries the
+section, so that a heartbeat lost or held back costs the seek one
+holder's channel for a rotation and no more. While it gathers, every
+regular heartbeat it sends on the home channel of its **helper** carries
+it too (roadmap D158). The helper is the relay it last took a piece from; before
+its first piece, the best holder it hears. A piece does not name its
+sender: the node takes for it a relay it hears that holds that block, one
+at home on its own channel, else the one that holds the most blocks from
+the first, then the lowest ID. A sleepy node's beats, but a burst's,
+carry the section for one beat after a change, in every beat while it
+seeks or gathers, and in one an hour.
 
 A node keeps each neighbour's last section in its neighbour table
 ([neighbour table](#neighbour-table)), and the images the sections name,
@@ -1767,29 +1788,33 @@ naming none.
 **Who sends what.**
 
 1. A section **offers** the image it names only if its sender is a relay
-   and holds the image's proof, and to
-   a sleepy node only if it is its anchor. A node
-   that hears an offer of a version above the one it runs and the image it
-   holds asks its firmware, once, whether its policy takes the image, and
-   if it does gathers it.
+   that holds the image's proof, and to a sleepy node only if the sender
+   is its anchor. An offer **counts** for a node while its version is
+   above those of the image it runs, the one it holds whole and the one it
+   gathers, and its firmware, asked once for that image, takes it by its
+   policy.
 
    | | |
    |---|---|
-   | **fed** | a proven gather, by every piece it takes; one not yet proven only by a block of it that passes its check (roadmap D249) |
-   | a gather fed within **3 990.9 s** (3 600 s + 2 × 195 s + 872.8 ms; `bark-proto`, `update.rs`, `fed_within`) | no offer replaces it |
-   | a gather not fed for that long | an unproven one gives way to an older image, and is then held off (below); a proven one to a newer image |
-   | an unproven gather | gives way to a newer image at once |
-   | a newer image | taken once the gathered one is installed or rejected |
-   | an unproven gather not fed for **104 866 s** (195 s + 2 × 3 763 × 13.86 s + 2 × 195 s + 872.8 ms; `unproven_within`) | given up; the firmware forgets the pieces |
-   | held off | the node takes no offer of a version given up so, or whose proof failed, for 104 866 s; of one left unfed for an older one, for as long at most, and only while its gather of an older image has been fed within 3 990.9 s |
-   | at a reboot | a gather not yet proven is forgotten; one proven is proven again |
+   | a seek begins | while an offer counts and the node has no gather **fed**, one proven or that took a piece, within **3 990.9 s**: the hour between a holder's rotations of sections, and the longest lease, 390.9 s (rule 3; `bark-proto`, `update.rs`, `fed_within`) |
+   | for which image | the newest that counts; after a seek that ended without its store beginning the image, the next that counts below that one, images of one version in the order of their key, blocks and last block. After the oldest the node seeks none for one lease of its own, so that its neighbours hear what it gathers or holds, and then the newest again |
+   | a seek ends | when its block 0 passes and its store begins the image, or fails the proof, or once the node holds or gathers that version or a newer one, or its policy takes it no more; else one lease of the node's own (rule 3) after it began, once a block 0 being checked is checked |
+   | when block 0 passes | the node gathers the image from block 1 as soon as its store can take it, in place of any gather it had; until then the seek goes on to its lease |
+   | a gather ends | when its image is installed, or fails its check as it is staged, after which the node's policy takes that version no more, or when an image from a phone or over USB takes its place in the store, after which the version may be sought again |
+   | at a reboot | a seek is forgotten; a gather is proven again from the block 0 its store kept |
 
-2. A node that gathers hands its firmware every piece it has not handed
-   before of every block it lacks, and no other: at most 48 blocks of 64.
-   When the firmware says a block failed its hash, it takes that block's
-   pieces again and does not count it held.
+   A seek is a gather of block 0 alone to the rules below. A holder
+   whose stream outlasts the seek sends block 0's tail to a node that
+   takes none, until it hears the node's next section: a rotation, or
+   its lease if that one is lost, at most 28 pieces.
+
+2. A node hands its firmware every piece it has not handed before of the
+   block 0 it seeks and of every block it lacks of its gather, and no
+   other. When the firmware says a block of its gather failed its check,
+   it takes that block's pieces again and does not count it held; when
+   block 0 fails, the seek ends (rule 1).
 3. A relay **helps** a channel where a neighbour's section says it gathers
-   the image the relay holds or has proven and lacks a block the relay
+   the image the relay holds or gathers and lacks a block the relay
    holds: it **streams** there, at the gap or the pace (below), from the
    blocks it holds, to each gatherer from the first block it lacks.
    - To a gatherer only on a **lease**: while it heard the gatherer's
@@ -1805,7 +1830,9 @@ naming none.
      stand back for one at home there (roadmap D196, D200), nor for any
      while the gatherer's section has told the same image, blocks held and
      pieces for longer than the gatherer's lease, 391 s at the longest; it
-     stands back again once the section tells more (roadmap D247).
+     stands back again once the section tells more (roadmap D247). No
+     relay stands back for block 0, three pieces at most, since a seek
+     ends before its section has told the same for a lease.
    - On at most two channels: its home, then those with the most
      neighbours lacking. It stops on a channel when no neighbour there
      lacks a block it streams there.
@@ -1841,10 +1868,9 @@ carry its section, and it takes the pieces it hears in its windows
 
 While one of its sleepy nodes lacks a block the anchor holds, the anchor's
 regular heartbeat on its home channel ([relay choice](#relay-choice)) carries
-its section every rotation, naming the image it streams them, the one it
-holds whole in place of a gather not yet proven even when its helper is
-at home there, and a **run** of pieces
-follows it at once (roadmap D213):
+its section every rotation, naming the image it streams them and not one
+it seeks, which the relays at home there then do not hear of, and a
+**run** of pieces follows it at once (roadmap D213):
 
 - the run is the pieces of its stream on that channel that the pace gives
   it in one rotation (9 in 130 s, 14 in 195 s), less the pieces it heard
@@ -1857,7 +1883,7 @@ follows it at once (roadmap D213):
   slot;
 - a run goes before the send queue.
 
-The node listens after its anchor's regular heartbeat while it gathers and
+The node listens after its anchor's regular heartbeat while it seeks or gathers and
 the section in that heartbeat, or the last it heard, says the anchor holds
 a block it lacks: 163.6 ms, a full frame and 25 ms of turnaround, and
 again after each piece that ends within that time (roadmap D214).
@@ -1891,9 +1917,9 @@ before then swaps the previous image back (roadmap D79).
 | an image a person staged, from the phone or over USB | confirms itself once its core is set up and its radio is up |
 | an image gathered over the mesh | confirms itself once the node has heard a frame from any node that decodes: a heartbeat, a DATA, an ACK, a piece or a status |
 | none heard within 3 × 195 s + 872.8 ms = 585.9 s of its start | it resets itself, and the loader swaps the previous image back |
-| the image back | keeps the failed image's version in a page of flash that no copy over USB erases, and never gathers an image of that version again. The page holds 1 024 versions; when full it is erased and starts again with the newest |
+| the image back | keeps the failed image's version in a page of flash that no copy over USB erases, as it does that of an image that failed its check as it was staged, and its policy takes no image of a version kept there. The page holds 1 024 versions; when full it is erased and starts again with the newest |
 
-**What a node keeps** for an update: 1 960 bytes beside the tables, and
+**What a node keeps** for an update: 2 024 bytes beside the tables, and
 18 bytes in each neighbour's entry (`core-interface.md`, Memory).
 
 ## What the protocol omits
@@ -1914,16 +1940,25 @@ radio range can forge any frame, within its duty cycle:
 - send a heartbeat in an anchor's name and send its sleepy nodes elsewhere
   ([relay choice](#relay-choice));
 - claim the position of a destination and own it ([owner](#owner));
-- name in its section an image nobody holds, which its hearers gather
-  until a real offer may replace it or they give it up, and send junk
-  pieces of it, which feed that gather no more than a block that passes
-  ([updates over the mesh](#updates-over-the-mesh));
-- send junk pieces of an image a node gathers proven: pieces are not
-  checked one by one, so one among those a block decodes from spoils it,
-  and the node takes the block's pieces again; about a frame each time
-  the block is gathered keeps it from ever completing, and keeps the
-  gather fed, so that a newer image does not take its place. Nothing
-  bounds it ([updates over the mesh](#updates-over-the-mesh)).
+- name in its section an image nobody holds, which its hearers seek, a
+  lease in each round of their seeks, and their sections name it
+  meanwhile and not what they hold: with four such images, four leases
+  in five. Four such images from four forged nodes hide every release
+  below them for as long as they are told: it is none of the four images
+  a hearer keeps of its neighbours' sections, and the hearer never seeks
+  it. A gather that starves beside such an image is named for one lease
+  in each round, too short for a relay that stands back to stop ([updates over the mesh](#updates-over-the-mesh));
+- name in its section an image its hearers hold, as one it seeks: each
+  holder in range streams block 0 to it for its lease, up to 32 pieces
+  for one forged heartbeat;
+- send junk pieces of an image a node seeks or gathers: pieces are not
+  checked one by one, so one among those a block decodes from spoils it.
+  A block of a gather is taken again: about a frame each time it is
+  gathered keeps it from ever completing, and keeps the gather fed, so
+  that the node seeks no newer image. One among a table's pieces ends
+  that seek after at most one signature's check: a frame a seek keeps the table
+  from ever proving. Nothing bounds it
+  ([updates over the mesh](#updates-over-the-mesh)).
 
 The app's end-to-end encryption keeps payloads private and authentic
 ([the payload](phone-link.md#the-payload)); it does nothing for routing. A listener
@@ -2018,10 +2053,10 @@ HEARTBEAT first(1) format(1) flags(1) id(6) short_pos(4)                    = 13
           runs(4) version(4) key(1) blocks(1) last(1) complete(1)
           have(1)                                                           = 26
           runs = the version the node runs, 0 for none told;
-          version = the newest image it holds or gathers, 0 for none;
-          key = which signer's key signed it; blocks = its blocks, 2 to 48;
+          version = the image it seeks, gathers or holds, 0 for none;
+          key = the key whose signature its block table carries; blocks = its blocks, 2 to 48;
           last = the pieces of its last block, 1 to 64; complete = the
-          blocks the node holds from the first, 2 or more when it offers
+          blocks the node holds from the first, 1 or more when it offers
           the image; have = the pieces it holds of block `complete`
 ACK       first(1) format(1) id(4) from(6) to(6)                            = 18
           the answer to a DATA, taken, refused or seen; sent on the channel

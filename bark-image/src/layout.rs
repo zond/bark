@@ -121,6 +121,7 @@ pub const STORE: Region = Region::pages_from(STORE_START, STORE_PAGES);
 /// |---|---|
 /// | [`external::DFU`] | the staged image, one sector larger than [`ACTIVE`] |
 /// | [`external::PIECES`] | coded pieces of an update arriving over the mesh |
+/// | [`external::SPARE`] | nothing |
 /// | [`external::MAILBOX`] | the mailbox's ring |
 /// | [`external::CARRY`] | what a node carries across a reboot into a new image |
 /// | [`external::DISCHARGE`] | the battery's discharge log |
@@ -135,15 +136,20 @@ pub mod external {
     /// The chip's end, 16 Mbit (datasheet, "Features").
     pub const END: u32 = 2 * 1024 * 1024;
 
-    /// Blocks of an image the mesh carries, the table's among them, each a
-    /// lane of four sectors, 64 pieces of 256 bytes, since a node keeps the
-    /// pieces of every block it lacks (`crate::pieces`). As many as the chip
-    /// holds beside the other regions: 47 blocks of image, 743 KB packed.
-    pub const PIECE_LANES: u32 = 48;
+    /// Lanes of four sectors, 64 pieces of 256 bytes, for the blocks of an
+    /// image the mesh carries but its table, which waits in RAM, since a
+    /// node keeps the pieces of every block it lacks (`crate::pieces`): 47
+    /// blocks of image, 743 KB packed.
+    pub const PIECE_LANES: u32 = 47;
 
     /// Sectors for coded pieces: a head of what has been gathered, then a
     /// lane of four sectors for each block (`crate::pieces`).
     const PIECES_SECTORS: u32 = 1 + PIECE_LANES * 4;
+
+    /// Sectors no region uses: a lane's, between the pieces and the
+    /// mailbox, so that the regions after them stay where nodes have
+    /// written them.
+    const SPARE_SECTORS: u32 = 4;
 
     /// Sectors for the mailbox's ring: 64 of 16 items of 256 bytes, 1024
     /// items, 44 days at 23 a day (`docs/app-layer-2026-11-05.md`).
@@ -170,9 +176,11 @@ pub mod external {
     pub const DFU: Region = Region::pages_from(0, ACTIVE_PAGES + 1);
     /// Coded pieces of an update arriving over the mesh (`crate::pieces`).
     pub const PIECES: Region = Region::pages_from(DFU.end(), PIECES_SECTORS);
+    /// Unused ([`SPARE_SECTORS`]).
+    pub const SPARE: Region = Region::pages_from(PIECES.end(), SPARE_SECTORS);
     /// The mailbox's ring. Its items are sealed to the phone, so whoever
     /// reads the chip learns nothing from them.
-    pub const MAILBOX: Region = Region::pages_from(PIECES.end(), MAILBOX_SECTORS);
+    pub const MAILBOX: Region = Region::pages_from(SPARE.end(), MAILBOX_SECTORS);
     /// The messages a node still holds when it reboots into a new image
     /// (`bark_node::carry`): a 256-byte slot for each of the 167 it
     /// holds at most. Their payloads are sealed by their senders.
@@ -369,7 +377,14 @@ mod tests {
             external::PIECES,
             Region {
                 start: 0xE4000,
-                len: 193 * PAGE
+                len: 189 * PAGE
+            }
+        );
+        assert_eq!(
+            external::SPARE,
+            Region {
+                start: 0x1A1000,
+                len: 4 * PAGE
             }
         );
         assert_eq!(
@@ -408,6 +423,7 @@ mod tests {
         let outside = [
             external::DFU,
             external::PIECES,
+            external::SPARE,
             external::MAILBOX,
             external::CARRY,
             external::DISCHARGE,
@@ -425,7 +441,7 @@ mod tests {
         assert_eq!(inside[0].start, APPLICATION_START);
         assert_eq!(inside[inside.len() - 1].end(), BOOTLOADER_START);
         assert_eq!(outside[0].start, 0);
-        assert_eq!(outside[5].end(), external::END);
+        assert_eq!(outside[outside.len() - 1].end(), external::END);
     }
 
     #[test]

@@ -239,7 +239,9 @@ def key_name(key_id: int, public: bytes) -> str:
 # The record (bark-image/src/record.rs): the header at its start, then the
 # word the loader writes once it has checked the image, all bits cleared.
 # With the header and no such word, the firmware takes the record for one
-# the loader refused and erases it (bark-image/src/boot.rs, `confirm`).
+# the loader refused and strikes the header out (bark-image/src/boot.rs,
+# `start`). The second header's place, for the image that ran before a
+# staging, stays erased: none.
 HEADER_LEN = 256
 RECORD_CHECKED_AT = HEADER_LEN
 RECORD_CHECKED = b"\0\0\0\0"
@@ -263,8 +265,8 @@ ENTRY = 8
 def table_hash(firmware: bytes) -> bytes:
     """The header's table hash of an image of `firmware`: the SHA-256 of
     the table's entries of blocks 1 on, each the first 8 bytes of the
-    SHA-256 of its bytes. Block 1's leaves out the header, which its name
-    and signatures check, so the table does not depend on the header."""
+    SHA-256 of its bytes. Block 1's leaves out the header, whose signed
+    bytes the signature checks and which holds the table hash itself."""
     import hashlib
 
     packed = bytes(HEADER_LEN) + firmware

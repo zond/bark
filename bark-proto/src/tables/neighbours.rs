@@ -454,6 +454,11 @@ impl Neighbours {
         k as u8
     }
 
+    /// The images the entries' sections name, at most [`IMAGES`].
+    pub fn images(&self) -> impl Iterator<Item = crate::update::Image> + '_ {
+        self.images.iter().flatten().copied()
+    }
+
     /// The section `n`'s last heartbeat that carried one said.
     pub fn section(&self, n: &Neighbour) -> Option<crate::update::Section> {
         let t = n.update;
