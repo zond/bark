@@ -1,13 +1,13 @@
 # The strip: three collision domains of the city model side by side
 # (spec "Capacity and sizing"), each S4 (`s4-capacity.toml`), the unit, with
-# a centre in the middle one, and texts that cross the strip. Roadmap D52,
+# a centre in the middle one, and texts that cross it. Roadmap D52,
 # `docs/realism-2026-10-18.md`.
 #
 # Spec "Capacity and sizing" carries 23 texts per user per day over about
-# eight hops, the width of the city, so a text goes to anyone in the city.
-# Here it goes to anyone in the strip: two in three leave their domain and
-# two in nine cross from one end to the other, 16 km, where S4 keeps every
-# text inside its 5.3 km. Everything else is S4's: its links, relays,
+# eight hops, the width of the city. Here each person has three of their
+# ten contacts anywhere in the strip: of the texts to them, two in three
+# leave their domain and two in nine cross from one end to the other,
+# 16 km, where S4 keeps every text inside its 5.3 km. Everything else is S4's: its links, relays,
 # people, switch-on, clocks and walks.
 #
 # The run is three to four times an S4 run in memory and time.
@@ -156,14 +156,21 @@ height_m = 2600.0
 per_km2 = 714.2857
 indoor = true
 
-# 23 texts per user per day (spec "Capacity and sizing"), 100 bytes each,
-# to anyone in the strip alike.
+# 23 texts per person per day (spec "Capacity and sizing"), 100 bytes each
+# (spec "Capacity and sizing"'s text), half of them replies, to each
+# person's ten contacts: seven among the people within a kilometre, three
+# anywhere (docs/simulator-realism-2026-12-09.md). A text goes to the
+# address its sender learnt from the contact's card or latest text.
 [[traffic]]
-kind = "poisson"
-per_leaf_per_hour = 0.9583333
+kind = "contacts"
+per_person_per_hour = 0.9583333
+contacts = 10
+near = 7
+near_m = 1000.0
+reply_share = 0.5
+reply_after_s = [20.0, 120.0]
 payload_min = 100
 payload_max = 100
-destination = { kind = "uniform" }
 
 [availability]
 mean_available_s = 3300.0

@@ -187,9 +187,10 @@ fn capacity_scenario_runs_a_minute_quickly() {
     assert!((at_3km - p.site_loss_db(Site::Rooftop, Site::Rooftop) - sens).abs() < 0.1);
     assert!(at_3km - p.site_loss_db(Site::Outdoor, Site::Rooftop) < sens - 20.0);
     // In the first minute few leaves have attached, and texts to the
-    // others have no address yet (spec "Channel at boot").
+    // others have no address yet (spec "Channel at boot"). The texts
+    // people begin are half the rate, the rest being replies: some 160.
     let texts = s.app.originated + s.app.unaddressed;
-    assert!(texts > 200, "{texts} texts in a minute");
+    assert!(texts > 100, "{texts} texts in a minute");
     // "A few seconds" on an optimised build, and the minute is all boot
     // listen, in which each of the 20 000 sleepy nodes sweeps thirteen
     // channels a second; unoptimised test builds are several times
@@ -989,8 +990,10 @@ fn district_is_a_tenth_of_the_city() {
     city.duration_s = district.duration_s;
     city.boot = district.boot;
     // The district's people, unlike the city's, include some with no
-    // place (docs/simulator-realism-2026-12-09.md).
+    // place, and write to their contacts
+    // (docs/simulator-realism-2026-12-09.md).
     city.places = district.places;
+    city.traffic = district.traffic.clone();
     assert_eq!(district, city);
     assert_eq!(district.settled_s(), 900.0);
     let n = district.placed().expect("places");

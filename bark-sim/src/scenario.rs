@@ -215,6 +215,49 @@ pub enum TrafficSpec {
         payload_max: u8,
         destination: Destination,
     },
+    /// Every person writes to their contacts and answers some of what
+    /// they get (`contacts.rs`; `docs/simulator-realism-2026-12-09.md`):
+    /// a Poisson process of the texts they begin, at the rate less the
+    /// share of replies, so that with the replies the rate is
+    /// `per_person_per_hour`. A text goes to an address the sender has
+    /// learnt, never to one the simulator hands it.
+    Contacts {
+        /// Mean texts per person per hour, replies included.
+        per_person_per_hour: f64,
+        /// Contacts per person, at most; being a contact is mutual.
+        #[serde(default = "ten")]
+        contacts: u32,
+        /// Of them, those drawn among the people within `near_m`.
+        #[serde(default = "seven")]
+        near: u32,
+        #[serde(default = "a_kilometre")]
+        near_m: f64,
+        /// The chance a text delivered to a person is answered.
+        #[serde(default = "a_half")]
+        reply_share: f64,
+        /// The answer's delay after delivery, uniform between the two,
+        /// seconds.
+        #[serde(default = "reply_after")]
+        reply_after_s: [f64; 2],
+        payload_min: u8,
+        payload_max: u8,
+    },
+}
+
+fn ten() -> u32 {
+    10
+}
+fn seven() -> u32 {
+    7
+}
+fn a_kilometre() -> f64 {
+    1000.0
+}
+fn a_half() -> f64 {
+    0.5
+}
+fn reply_after() -> [f64; 2] {
+    [20.0, 120.0]
 }
 
 /// Leaf availability: alternating exponential available and dark periods.

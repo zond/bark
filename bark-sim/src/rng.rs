@@ -64,6 +64,12 @@ pub enum Purpose {
     Install = 23,
     /// Which sleepy nodes boot with no place (`scenario::Places`).
     Places = 24,
+    /// Each person's contacts (`contacts.rs`).
+    Contacts = 25,
+    /// Whether and when a person answers a text.
+    Replies = 26,
+    /// Each person's identity, for recipient tags.
+    Identity = 27,
 }
 
 /// SplitMix64 output function: a bijective 64-bit mixer.

@@ -29,6 +29,7 @@ use crate::trace::{Names, Tracer};
 use crate::walk::{MovingLink, Walks};
 use bark_app_layer::command;
 use bark_app_layer::mailbox::{Arrival as Kept, Mailbox, Person, RamRing};
+use bark_app_layer::Address;
 use bark_link::phones::{Name, Phones};
 use bark_node::app::{App, Outgoing, Placed};
 use bark_node::battery::{Battery, BatteryLevels};
@@ -61,6 +62,9 @@ pub(crate) enum Ev {
     Flow(u32),
     /// Poisson arrival at a leaf (global node index).
     Poisson(u32),
+    /// A person answers a text (their node, the node of the text's
+    /// sender; `contacts.rs`).
+    Reply(u32, u32),
     /// Fading step.
     FadeTick,
     /// Interferer toggles (interferer, generation).
@@ -440,6 +444,10 @@ pub(crate) struct OriginRecord {
     dst_carried: bool,
     /// Whether its origin was sleepy when it was sent.
     src_sleepy: bool,
+    /// For a text to a contact: how old the address it went to was when it
+    /// was sent, and whether it was no longer the destination's then.
+    pub(crate) address_age: Option<Duration>,
+    pub(crate) stale: bool,
 }
 
 /// One originated message, for the per-message table (`Sim::message_rows`).
@@ -772,6 +780,9 @@ pub struct Sim {
     flows: Vec<Flow>,
     poisson: Option<PoissonTraffic>,
     poisson_rng: Vec<Stream>,
+    /// The people's contacts, with `TrafficSpec::Contacts`: every text is
+    /// then laid out as a boxed payload (`contacts.rs`).
+    pub(crate) contacts: Option<Box<crate::contacts::Contacts>>,
     leaf_grid: Option<Grid>,
     leaf_xy: Vec<Xy>,
     /// The people's nodes, in node order: relays placed as leaves, then the
@@ -1331,6 +1342,7 @@ impl Sim {
             flows: Vec::new(),
             poisson: None,
             poisson_rng: Vec::new(),
+            contacts: None,
             leaf_grid: None,
             leaf_xy: Vec::new(),
             people,
@@ -1546,8 +1558,8 @@ impl Sim {
                     payload_max,
                     destination,
                 } => {
-                    if self.poisson.is_some() {
-                        return Err("at most one poisson traffic source".into());
+                    if self.poisson.is_some() || self.contacts.is_some() {
+                        return Err("at most one poisson or contacts traffic source".into());
                     }
                     if *payload_min < 4 || payload_max < payload_min {
                         return Err("poisson payload needs 4 <= payload_min <= payload_max".into());
@@ -1570,6 +1582,56 @@ impl Sim {
                         let i = self.people[k];
                         let mut r = Stream::new(sc.seed, Purpose::Traffic, (1u64 << 32) | i as u64);
                         let gap = secs(r.exponential(mean_gap_s));
+                        self.poisson_rng.push(r);
+                        self.push(Instant::ZERO + gap, Ev::Poisson(i));
+                    }
+                }
+                TrafficSpec::Contacts {
+                    per_person_per_hour,
+                    contacts,
+                    near,
+                    near_m,
+                    reply_share,
+                    reply_after_s,
+                    payload_min,
+                    payload_max,
+                } => {
+                    if self.poisson.is_some() || self.contacts.is_some() {
+                        return Err("at most one poisson or contacts traffic source".into());
+                    }
+                    if (*payload_min as usize) < crate::contacts::MIN_TEXT
+                        || payload_max < payload_min
+                    {
+                        return Err(format!(
+                            "contacts payload needs {} <= payload_min <= payload_max",
+                            crate::contacts::MIN_TEXT
+                        ));
+                    }
+                    if !(0.0..1.0).contains(reply_share) || reply_after_s[1] < reply_after_s[0] {
+                        return Err("contacts: reply_share in [0, 1), reply_after_s rising".into());
+                    }
+                    if *per_person_per_hour <= 0.0 {
+                        continue;
+                    }
+                    // With each text answered at the reply share, and each
+                    // answer in turn, the texts begun are that share less.
+                    let begin_gap_s = 3600.0 / (per_person_per_hour * (1.0 - reply_share));
+                    let xy: Vec<Xy> = self.people.iter().map(|&i| self.xy[i as usize]).collect();
+                    self.contacts = Some(Box::new(crate::contacts::Contacts::draw(
+                        &xy,
+                        *contacts,
+                        *near,
+                        *near_m,
+                        sc.seed,
+                        begin_gap_s,
+                        *reply_share,
+                        *reply_after_s,
+                        [*payload_min, *payload_max],
+                    )));
+                    for k in 0..self.people.len() {
+                        let i = self.people[k];
+                        let mut r = Stream::new(sc.seed, Purpose::Traffic, (1u64 << 32) | i as u64);
+                        let gap = secs(r.exponential(begin_gap_s));
                         self.poisson_rng.push(r);
                         self.push(Instant::ZERO + gap, Ev::Poisson(i));
                     }
@@ -1905,6 +1967,7 @@ impl Sim {
                 self.push(self.now + interval, Ev::Flow(k));
             }
             Ev::Poisson(n) => self.poisson_arrival(n),
+            Ev::Reply(src, dst) => self.reply(src, dst),
             Ev::FadeTick => {
                 self.links.fading_tick();
                 let step = self.links.fading_step().expect("fading on");
@@ -2183,6 +2246,7 @@ impl Sim {
         }
         self.actions = buf;
         self.sleepy_clock(node);
+        self.show_card(node);
         // What the update's driver side owes the cores, after the event.
         let owed = self
             .update
@@ -2974,17 +3038,30 @@ impl Sim {
         let len = payload.len();
         let m = &mut self.metrics;
         m.nodes[node as usize].messages_in += 1;
-        if len < 4 {
-            m.app.misdelivered += 1;
-            return;
-        }
-        let tag = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
+        let (tag, from) = match self.contacts.is_some() {
+            true => match crate::contacts::read(payload) {
+                Some(r) => (r.tag, r.from),
+                None => {
+                    m.app.misdelivered += 1;
+                    return;
+                }
+            },
+            false if len < 4 => {
+                m.app.misdelivered += 1;
+                return;
+            }
+            false => (
+                u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]),
+                None,
+            ),
+        };
         match self.origins.get_mut(tag as usize) {
             Some(o) if o.dst == node && o.fate != Fate::Delivered => {
                 o.fate = Fate::Delivered;
                 o.delivered_at = Some(self.now);
                 m.app.delivered += 1;
                 m.app.latencies_us.push(self.now.since(o.t).as_micros());
+                self.contact_text(tag, from);
             }
             Some(o) if o.dst == node => m.app.duplicates += 1,
             Some(o) if self.ids[o.dst as usize] == self.ids[node as usize] => {
@@ -3265,6 +3342,38 @@ impl Sim {
             delivery_ratio: share(delivered),
             within: within.map(share),
         }
+    }
+
+    /// The texts to contacts sent to an address that was no longer their
+    /// destination's, by how old the address was, and what became of
+    /// them; `None` without contacts.
+    pub(crate) fn stale(&self) -> Option<crate::summary::Stale> {
+        self.contacts.as_ref()?;
+        let mut st = crate::summary::Stale {
+            to_contacts: 0,
+            stale: [[0; 4]; 4],
+        };
+        for ((_, fate, _), o) in self.messages().zip(&self.origins) {
+            let Some(age) = o.address_age else { continue };
+            st.to_contacts += 1;
+            if !o.stale {
+                continue;
+            }
+            let s = age.as_micros() / 1_000_000;
+            let bin = crate::summary::STALE_AGES_S
+                .iter()
+                .take_while(|&&b| s > b)
+                .count();
+            let what = match fate {
+                Fate::Delivered => 1,
+                Fate::InFlight => 3,
+                Fate::Unaccounted => 3,
+                _ => 2,
+            };
+            st.stale[bin][0] += 1;
+            st.stale[bin][what] += 1;
+        }
+        Some(st)
     }
 
     /// Every originated message, in origination order.
@@ -3620,9 +3729,13 @@ impl Sim {
     /// the core takes one (docs/core-interface.md, "Application"); a
     /// message due while the last still waits is skipped. Latency counts
     /// from here, so a busy network shows as latency.
+    ///
+    /// The destination's address is the simulator's, as of now
+    /// ([`Sim::address_of`]): for the periodic flows between named nodes,
+    /// the texts of scripted boots and the strangers of Poisson traffic,
+    /// which have no contacts to learn it from. A person's text to a
+    /// contact goes by [`Sim::originate_to`].
     fn originate(&mut self, src: u32, dst: u32, len: u8) {
-        // A person out of reach writes as any other: the text waits for
-        // the node to take it, and its search for a way out.
         if !self.nodes[src as usize].alive {
             return;
         }
@@ -3635,6 +3748,34 @@ impl Sim {
             self.metrics.app.unaddressed += 1;
             return;
         };
+        let address = Address {
+            position: dst_pos,
+            node: self.node_id(dst),
+        };
+        self.originate_to(src, dst, len, address, None);
+    }
+
+    /// `src` writes a text of `len` bytes to `dst` at `address`, which it
+    /// knew as `known`, if it learnt it. A person out of reach writes as
+    /// any other: the text waits for the node to take it, and its search
+    /// for a way out.
+    fn originate_to(
+        &mut self,
+        src: u32,
+        dst: u32,
+        len: u8,
+        address: Address,
+        known: Option<crate::contacts::Known>,
+    ) {
+        if !self.nodes[src as usize].alive {
+            return;
+        }
+        if self.offers[src as usize].is_some() {
+            self.metrics.app.skipped += 1;
+            self.skipped_at.push(self.now);
+            return;
+        }
+        let dst_pos = address.position;
         let tag = self.origins.len() as u32;
         let reachable = self.reachable(src, dst_pos);
         let src_pos = if src < self.n_relays && !self.switches(src) {
@@ -3682,13 +3823,15 @@ impl Sim {
             dst_sleepy: self.relays[dst as usize].sleepy(),
             dst_carried: self.relays[dst as usize].carried(),
             src_sleepy: self.relays[src as usize].sleepy(),
+            address_age: known.map(|k| self.now.since(k.at)),
+            stale: known.is_some_and(|k| self.own_address(dst) != Some(k.address)),
         });
         self.metrics.app.originated += 1;
         self.metrics.nodes[src as usize].originated += 1;
         self.offers[src as usize] = Some(Offer {
             tag,
             dst_pos,
-            dst_id: self.node_id(dst),
+            dst_id: address.node,
             len,
         });
         self.offer(src);
@@ -3789,8 +3932,7 @@ impl Sim {
             app.longest_wait_us = app.longest_wait_us.max(wait.as_micros());
         }
         let len = o.len as usize;
-        payload[..len].fill(0);
-        payload[..4].copy_from_slice(&o.tag.to_le_bytes());
+        self.lay_out(src, o, &mut payload[..len]);
         // The ID the core gives it (docs/core-interface.md, "Wire-format
         // choices made here"), to follow its traces and drops.
         let id = MsgId::of(o.dst_pos, o.dst_id, &payload[..len]);
@@ -3801,6 +3943,26 @@ impl Sim {
             len,
             tag: TRAFFIC.tag(),
         })
+    }
+
+    /// The bytes of the text `o` from `src`: with contacts, a boxed
+    /// payload that carries its sender's address now (`contacts.rs`);
+    /// without, the text's tag and zeros.
+    fn lay_out(&self, src: u32, o: Offer, out: &mut [u8]) {
+        let Some(c) = self.contacts.as_ref() else {
+            out.fill(0);
+            out[..4].copy_from_slice(&o.tag.to_le_bytes());
+            return;
+        };
+        let dst = self.origins[o.tag as usize].dst;
+        let (p, q) = (self.person_of[src as usize], self.person_of[dst as usize]);
+        let (flags, recipient) = match p != u32::MAX && q != u32::MAX {
+            true => c.head(p, q, o.dst_id),
+            false => (0, 0),
+        };
+        let sent = (self.clocks[src as usize].local(self.now).as_micros() / 1_000_000) as u32;
+        let from = self.own_address(src);
+        crate::contacts::write(out, out.len(), o.tag, recipient, flags, sent, from);
     }
 
     /// The mailbox key of node `node`'s home in a run of `seed`: drawn
@@ -3873,6 +4035,9 @@ impl Sim {
     }
 
     fn poisson_arrival(&mut self, n: u32) {
+        if self.contacts.is_some() {
+            return self.contacts_arrival(n);
+        }
         let li = self.person_of[n as usize] as usize;
         let p = self.poisson.as_ref().expect("poisson configured");
         let (mean, min, max) = (p.mean_gap_s, p.min, p.max);
@@ -3905,6 +4070,112 @@ impl Sim {
             self.originate(n, self.people[d as usize], len);
         }
         self.push(self.now + gap, Ev::Poisson(n));
+    }
+
+    // ---- People and their contacts (`contacts.rs`) ----------------------
+
+    /// The address `node` gives its phone now (phone-link.md, "Status"):
+    /// its own position, or a sleepy node's anchor's, and its ID; none
+    /// while it has no place.
+    pub(crate) fn own_address(&self, node: u32) -> Option<Address> {
+        let core = &self.relays[node as usize];
+        core.placed().then(|| Address {
+            position: core.address(),
+            node: self.ids[node as usize],
+        })
+    }
+
+    /// Person `n` begins a text, to one of their contacts.
+    fn contacts_arrival(&mut self, n: u32) {
+        let p = self.person_of[n as usize];
+        let c = self.contacts.as_ref().expect("contacts");
+        let (gap, [min, max]) = (c.begin_gap_s, c.payload);
+        let r = &mut self.poisson_rng[p as usize];
+        let len = r.range(min as u64, max as u64) as u8;
+        let next = secs(r.exponential(gap));
+        let to = c.pick(p, &mut self.poisson_rng[p as usize]);
+        match to {
+            Some(q) => self.write_to(p, q, len),
+            None => self.metrics.app.unaddressed += 1,
+        }
+        self.push(self.now + next, Ev::Poisson(n));
+    }
+
+    /// Person `p` writes a text of `len` bytes to their contact `q`, at
+    /// the address they know for them.
+    fn write_to(&mut self, p: u32, q: u32, len: u8) {
+        let c = self.contacts.as_ref().expect("contacts");
+        let Some(known) = c.known(p, q) else {
+            self.metrics.app.unaddressed += 1;
+            return;
+        };
+        let (src, dst) = (self.people[p as usize], self.people[q as usize]);
+        self.originate_to(src, dst, len, known.address, Some(known));
+    }
+
+    /// The person at `src` answers the text of the person at `dst`.
+    fn reply(&mut self, src: u32, dst: u32) {
+        let (p, q) = (self.person_of[src as usize], self.person_of[dst as usize]);
+        let c = self.contacts.as_mut().expect("contacts");
+        let [min, max] = c.payload;
+        let len = c.reply_rng[p as usize].range(min as u64, max as u64) as u8;
+        self.write_to(p, q, len);
+    }
+
+    /// The text `tag`, which carried `from`, reached its destination's
+    /// person: they learn its sender's address, and may answer it.
+    fn contact_text(&mut self, tag: u32, from: Option<Address>) {
+        let o = &self.origins[tag as usize];
+        let (src, dst, at) = (o.src, o.dst, o.taken_at.unwrap_or(o.t));
+        let (p, q) = (self.person_of[dst as usize], self.person_of[src as usize]);
+        let now = self.now;
+        let Some(c) = self.contacts.as_mut() else {
+            return;
+        };
+        if p == u32::MAX || q == u32::MAX {
+            return;
+        }
+        let contact = match from {
+            Some(a) => c.learn(p, q, a, at),
+            None => c.of[p as usize].contains(&q),
+        };
+        let r = &mut c.reply_rng[p as usize];
+        if contact && r.chance(c.reply_share) {
+            let [lo, hi] = c.reply_after_s;
+            let after = lo + r.uniform() * (hi - lo);
+            self.push(now + secs(after), Ev::Reply(dst, src));
+        }
+    }
+
+    /// Person `node`, once first anchored or a relay, shows their card to
+    /// each contact who has shown theirs, and sees theirs: each holds the
+    /// other's address as it is now.
+    fn show_card(&mut self, node: u32) {
+        let p = self.person_of[node as usize];
+        let Some(c) = self.contacts.as_ref() else {
+            return;
+        };
+        let core = &self.relays[node as usize];
+        if p == u32::MAX || c.shown[p as usize] || (core.sleepy() && core.anchor().is_none()) {
+            return;
+        }
+        let mine = self.own_address(node);
+        let theirs: Vec<(u32, Option<Address>)> = c.of[p as usize]
+            .iter()
+            .filter(|&&q| c.shown[q as usize])
+            .map(|&q| (q, self.own_address(self.people[q as usize])))
+            .collect();
+        let now = self.now;
+        let c = self.contacts.as_mut().expect("contacts");
+        c.shown[p as usize] = true;
+        for (q, a) in theirs {
+            if let Some(a) = a {
+                c.learn(p, q, a, now);
+            }
+            if let Some(m) = mine {
+                c.learn(q, p, m, now);
+            }
+        }
     }
 
     // ---- Scripted events -------------------------------------------------
@@ -4923,6 +5194,8 @@ mod tests {
             dst_sleepy: true,
             dst_carried: false,
             src_sleepy: false,
+            address_age: None,
+            stale: false,
         }
     }
 
@@ -5009,6 +5282,57 @@ mod tests {
         assert!(unplaced.iter().any(|&i| walks(i) && placed(i)));
         assert!(unplaced.iter().all(|&i| walks(i) || !placed(i)));
         assert!(sim.summary().table().contains("with no place at boot"));
+    }
+
+    /// People write to the addresses they learnt: each text to a contact
+    /// goes to an address its sender held, from a card or a text; the
+    /// latest text of a contact delivered is what its receiver holds for
+    /// them; and some texts are answered, 20 to 120 s after delivery.
+    #[test]
+    fn people_write_to_what_they_learnt_and_answer() {
+        let mut sc = block(5, 1800.0);
+        sc.traffic.push(TrafficSpec::Contacts {
+            per_person_per_hour: 6.0,
+            contacts: 10,
+            near: 7,
+            near_m: 1000.0,
+            reply_share: 0.5,
+            reply_after_s: [20.0, 120.0],
+            payload_min: 100,
+            payload_max: 100,
+        });
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        assert!(sim.origins.len() > 500, "{} texts", sim.origins.len());
+        assert!(sim.origins.iter().all(|o| o.address_age.is_some()));
+        let c = sim.contacts.as_ref().unwrap();
+        let person = |n: u32| sim.person_of[n as usize];
+        // The latest delivered text of each sender is what the receiver
+        // holds for them, unless a card came later.
+        let mut latest: HashMap<(u32, u32), Instant> = HashMap::new();
+        for o in sim.origins.iter().filter(|o| o.fate == Fate::Delivered) {
+            let t = o.taken_at.unwrap();
+            let e = latest.entry((person(o.dst), person(o.src))).or_insert(t);
+            *e = (*e).max(t);
+        }
+        for (&(p, q), &t) in &latest {
+            assert!(c.known(p, q).unwrap().at >= t, "{p} of {q}");
+        }
+        let answers = sim
+            .origins
+            .iter()
+            .filter(|a| {
+                sim.origins.iter().any(|o| {
+                    (o.src, o.dst) == (a.dst, a.src)
+                        && o.delivered_at
+                            .is_some_and(|d| a.t >= d + secs(20.0) && a.t <= d + secs(120.0))
+                })
+            })
+            .count();
+        let share = answers as f64 / sim.origins.len() as f64;
+        assert!((0.2..0.6).contains(&share), "{share} answers");
+        let st = sim.stale().unwrap();
+        assert_eq!(st.to_contacts, sim.origins.len() as u64);
     }
 
     /// Drops are attributed to the node and reason the core reports, and a

@@ -79,6 +79,10 @@ pub struct AppSummary {
     pub latency: Option<Latency>,
     /// The texts originated at least a delivery TTL before the end.
     pub cohort: Cohort,
+    /// With contacts, the texts sent to an address no longer their
+    /// destination's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stale: Option<Stale>,
     /// The same messages split by origination time: before the
     /// scenario's settle time, from then until the first scripted
     /// removal, and after it. A message originated as the run ends has
@@ -99,6 +103,21 @@ pub struct Cohort {
     /// of being written.
     pub within: [f64; 3],
 }
+
+/// The texts to contacts sent to an address that was no longer their
+/// destination's when they were sent (`contacts.rs`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Stale {
+    /// Texts to contacts in all.
+    pub to_contacts: u64,
+    /// By the address's age, up to each of [`STALE_AGES_S`] and beyond:
+    /// those sent, and of them delivered, lost, and in flight or
+    /// unaccounted at the end.
+    pub stale: [[u64; 4]; 4],
+}
+
+/// The bounds of the ages of [`Stale::stale`], seconds.
+pub const STALE_AGES_S: [u64; 3] = [60, 600, 3600];
 
 /// The bounds of [`Cohort::within`], seconds.
 pub const WITHIN_S: [u64; 3] = [60, 300, 600];
@@ -534,6 +553,7 @@ impl Sim {
                 unreachable,
                 latency,
                 cohort: self.cohort(),
+                stale: self.stale(),
                 phases: self.phases(),
             },
             rx: m.rx_total(),
@@ -923,6 +943,27 @@ impl Summary {
                 "pushback: {} waited for their origin to take them ({} still at the end), \
                  longest {:.0} ms; {} skipped while one waited",
                 o.waited, o.still_waiting, o.longest_wait_ms, o.skipped
+            );
+        }
+        if let Some(st) = &a.stale {
+            let sent: u64 = st.stale.iter().map(|b| b[0]).sum();
+            let bins: Vec<String> = ["1 min", "10 min", "1 h", "more"]
+                .iter()
+                .zip(st.stale)
+                .map(|(w, b)| {
+                    format!(
+                        "{w} {} ({} delivered, {} lost, {} on the way)",
+                        b[0], b[1], b[2], b[3]
+                    )
+                })
+                .collect();
+            let _ = writeln!(
+                s,
+                "texts to contacts: {}, of which to an address no longer the destination's {} ({:.1}%); by the address's age, up to {}",
+                st.to_contacts,
+                sent,
+                100.0 * sent as f64 / st.to_contacts.max(1) as f64,
+                bins.join(", ")
             );
         }
         if a.unreachable > 0 {

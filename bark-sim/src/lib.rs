@@ -13,6 +13,7 @@ mod addressed;
 mod battery;
 pub mod boots;
 mod carried;
+mod contacts;
 mod counts;
 pub mod geo;
 mod gps;

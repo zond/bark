@@ -140,3 +140,28 @@ nodes with no place, 1 and 2 placed by a fix by the end); sleepy nodes
 listen 613 and 583 s an hour of being sleepy and on, radio 1.10 and 1.05
 mA: the people's nodes relaying on USB had doubled the old figure;
 airtime 4613 and 4274 s; 24.4 and 21.7 s, 240 MB.
+
+**Piece 2**, 2026-12-08. `kind = "contacts"` (`bark-sim/src/contacts.rs`):
+each person's contacts, drawn once and mutual, and per person and
+contact the address they hold and from when; a card at the first anchor
+(at the switch-on of a person's relay), and each delivered text's
+address, update it; nothing else does. Texts are boxed payloads in
+layout and length, with the sender's address at the moment its node
+takes the text, not encrypted; the four bytes of the simulator's tag sit
+in `siv`. The old oracle stays for periodic flows, scripted boots' texts
+and Poisson traffic. The five city scenarios use it at the same rate.
+Assumptions beyond the plan: the mutual draw fills a person up to ten
+(98% have ten); a person whose node has no place shows a card without an
+address, and so is never written to until placed; a text with no
+address for its sender teaches nothing, and is still answered only if
+the receiver already holds an address. `district` seeds 1 and 2:
+delivered 89.4 and 90.0%, cohort 91.2 and 92.5%, within 60 / 300 / 600
+s 83.9 / 88.1 / 90.4 and 86.1 / 89.1 / 91.9%; 848 and 831 texts (874 and
+886 before), 19 and 13 not sent for want of an address. To an address no
+longer the destination's: 310 (36.6%) and 258 (31.0%), by the address's
+age up to 1 min / 10 min / 1 h: 14 / 106 / 190 and 14 / 87 / 157, of
+which delivered 10 / 88 / 128 and 13 / 70 / 103, lost 2 / 0 / 3 and
+1 / 0 / 3, the rest still held at the end (79 and 68); where they wait is
+not yet looked into.
+Sleepy nodes listen 621 and 579 s an hour, radio 1.11 and 1.04 mA;
+airtime 4788 and 4900 s; 23.8 and 26.1 s, 241 MB.
