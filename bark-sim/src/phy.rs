@@ -322,9 +322,7 @@ pub struct RadioParams {
     /// `rx_to_fs_us`.
     pub fs_to_rx_us: u64,
     /// From the decision to transmit to the frame's first symbol, µs: the
-    /// preparation, measured 547 µs for 9 bytes and 794 for 255, so 602 for
-    /// 64, plus 163 µs over the airtime formula
-    /// (docs/lean-driver-2026-10-30.md, "Measured on the board").
+    /// driver's, `radio::TX_START`, measured on the board.
     pub rx_to_tx_us: u64,
     /// Back to listening after a transmission, µs, from the standby it ends
     /// in: measured 369 µs (docs/lean-driver-2026-10-30.md, "Measured on
@@ -366,7 +364,7 @@ impl Default for RadioParams {
             rssi_read_us: 51,
             rx_to_fs_us: 194,
             fs_to_rx_us: 194,
-            rx_to_tx_us: 602 + 163,
+            rx_to_tx_us: TX_START.as_micros(),
             stby_to_rx_us: 369,
             synth_hop_us: 0,
             lbt_prepare_us: 430,
@@ -497,8 +495,9 @@ mod tests {
             ..p.clone()
         };
         assert!(early.check().is_err());
+        // A hop that takes the turn 1 µs past the bound's 1 ms.
         let hop = RadioParams {
-            synth_hop_us: 1000,
+            synth_hop_us: TX_START.as_micros() + 1001 - p.rx_to_tx_us,
             ..p
         };
         assert!(hop.check().is_err());
@@ -586,6 +585,9 @@ mod tests {
         assert_eq!(total(p.rssi_phases(false)), 51);
         assert_eq!(total(p.rssi_phases(true)), 388 + 1024 + 51 + 388);
         let air = time_on_air(8, MIN_PREAMBLE_SYMBOLS);
-        assert_eq!(total(p.tx_phases(false, air)), 765 + 11_840 + 369);
+        assert_eq!(
+            total(p.tx_phases(false, air)),
+            TX_START.as_micros() + 11_840 + 369
+        );
     }
 }
