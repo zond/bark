@@ -718,3 +718,12 @@ nearest a point.
 No change to the firmware's own code or to stored layouts. The image is
 expected to stay within 40 blocks: about 2 to 4 KB added, up to 1 KB
 removed, 10 KB of room.
+
+### Settled with the user (2026-12-08)
+
+Of the fifteen: 2, an anchor that says it is carried or sleepy is kept by
+no node, with a place or without, as only a fixed relay holds mail; a
+node with no place is then without an anchor until it hears a relay.
+3, the specification says what the code does. 4, 5 and 11 as proposed.
+The rest are wording. All are in the specification.
+
