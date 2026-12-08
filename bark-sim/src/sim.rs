@@ -825,6 +825,8 @@ pub struct Sim {
     pub(crate) beat_losses: HashMap<u64, Vec<(u32, crate::metrics::Outcome)>>,
     /// Sleepy nodes whose anchor the scenario removed or restarted, and
     /// when; and, once an anchor hears them again, when that was.
+    /// The sleepy nodes' checks of their anchors (`checks.rs`).
+    pub(crate) checks: crate::checks::Checks,
     /// Per dark group, whether its members stay in reach of each other.
     groups_together: Vec<bool>,
     /// Per reboot group, its members and whether their reboots are their
@@ -1304,6 +1306,7 @@ impl Sim {
             sleepy_data: crate::sleepy_data::SleepyDataWatch::new(n - n_relays as usize),
             beat_losses: HashMap::new(),
             groups_together: Vec::new(),
+            checks: crate::checks::Checks::new(n),
             reboot_groups: Vec::new(),
             orphans: HashMap::new(),
             ids,
@@ -2197,6 +2200,7 @@ impl Sim {
                 _ => {}
             }
             self.attached(node, anchor);
+            self.checks_after(node);
             self.power_after(node);
         }
         for a in buf.drain(..) {
@@ -4331,6 +4335,7 @@ impl Sim {
             }
             self.nodes[n as usize].present = true;
             self.metrics.returns.returned += 1;
+            self.checks_presence(n, true);
         } else {
             // Going dark: out of reach of everything now on the air.
             if let Some(b) = back {
@@ -4339,6 +4344,7 @@ impl Sim {
             self.abort_lock(n, Deaf::Absent);
             self.clear_arrivals(n);
             self.nodes[n as usize].present = false;
+            self.checks_presence(n, false);
         }
     }
 

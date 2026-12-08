@@ -99,6 +99,7 @@ Logged per run as CSV/JSON, with the scenario and seed embedded:
 - Heartbeat: time for a new node to learn all neighbours in range; neighbour table size, evictions, false expiries.
 - Home-channel moves per relay per hour, and the distribution of relays per channel in a collision domain (does measurement spread load like the spec "Capacity and sizing" argument says?). Moves attributed to real interferers versus to fading alone, since the latter are a cost without a benefit.
 - DFS: invocations, returns to a parent, straight-back sends, hop counts; messages dropped at the hop cap, and given back at the origin.
+- A sleepy node's anchor (`bark-sim/src/checks.rs`): its checks by why they began and what they decided, of those that did not hear the anchor how many had it in reach on a fixed link, how long after its start a check's burst began, the sleepy nodes' bursts per node and hour; its listens by why and by how they ended; its turns to anchorless mode, and how long a node out of reach took to turn so and, back in reach, to anchor again.
 - Collision accounting: packets lost to capture, to a later packet past their preamble, to adjacent-channel leakage, to receiver deafness (retune, sweep, own transmission), each separately, so the spec "Busy estimate" and "Hand-over" cost arguments can be checked against numbers.
 
 ## 5. Architecture

@@ -311,6 +311,8 @@ pub struct Summary {
     /// Sleepy nodes, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sleep: Option<SleepSummary>,
+    /// The sleepy nodes' checks of their anchors and listens for them.
+    pub checks: Option<crate::checks::CheckSummary>,
     /// The relays' GPS, if any node was a relay after the settle time.
     pub relay_gps: Option<RelayGpsSummary>,
     /// Heartbeats at their receivers, after the settle time.
@@ -540,6 +542,7 @@ impl Sim {
                 }
             }),
             sleep: self.sleep_summary(),
+            checks: self.check_summary(),
             relay_gps: self.relay_gps_summary(),
             heartbeats: m.heartbeats,
             boot_heartbeats: m.boot_heartbeats,
@@ -1053,6 +1056,9 @@ impl Summary {
                     f(p50),
                     f(p90)
                 );
+            }
+            if let Some(c) = &self.checks {
+                c.write(&mut s);
             }
             let _ = writeln!(
                 s,

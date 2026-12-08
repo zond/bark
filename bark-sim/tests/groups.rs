@@ -2,7 +2,8 @@
 //! (`scenario::DarkGroup`).
 
 use bark_proto::{Duration, Instant};
-use bark_sim::scenario::{DarkGroup, RoleSpec};
+use bark_sim::scenario::{DarkGroup, RoleSpec, TrafficSpec};
+use bark_sim::sim::Fate;
 use bark_sim::{Scenario, Sim};
 
 /// A relay R and two sleepy nodes S1 and S2 that hear it and each other.
@@ -15,6 +16,14 @@ fn walk_out(together: bool) -> Scenario {
         .link("R", "S1", -90.0)
         .link("R", "S2", -90.0)
         .link("S1", "S2", -80.0);
+    // A text from S1 to S2 every two minutes from the walk out.
+    sc.traffic.push(TrafficSpec::Periodic {
+        from: "S1".into(),
+        to: "S2".into(),
+        interval_s: 120.0,
+        start_s: Some(600.0),
+        payload_bytes: 20,
+    });
     sc.dark_groups.push(DarkGroup {
         near: "S1".into(),
         count: 2,
@@ -37,9 +46,10 @@ fn decoded(sim: &mut Sim, from: f64, to: f64) -> [u64; 3] {
 
 /// Two sleepy nodes that walk out together still hear each other while
 /// out, and nothing of theirs reaches the relay; apart, they hear nobody.
-/// Back, all three hear each other again. With the check of the anchor by
-/// a burst built, each should also be in anchorless mode by the spell's
-/// end, its last 800 s, and a message between the two delivered then.
+/// Each gives its anchor up for none at the first check past 600 s and
+/// the listen after it, and together, in anchorless mode, the two pass a
+/// text before they come back. Back, all three hear each other again
+/// (spec "Relay choice", "Sleepy nodes alone").
 #[test]
 fn a_group_that_walks_out_together_still_hears_itself() {
     for together in [true, false] {
@@ -47,7 +57,17 @@ fn a_group_that_walks_out_together_still_hears_itself() {
         let [r, s1, s2] = decoded(&mut sim, 660.0, 2340.0);
         assert_eq!(r, 0, "together {together}");
         assert_eq!(s1 > 0 && s2 > 0, together, "{s1} {s2}");
+        for i in [1, 2] {
+            assert!(sim.relay(i).in_anchorless_mode(), "together {together}");
+        }
         let [r, s1, s2] = decoded(&mut sim, 2460.0, 3600.0);
         assert!(r > 0 && s1 > 0 && s2 > 0, "back: {r} {s1} {s2}");
+        // Sent and delivered while out, in its last 600 s.
+        let out = sim.message_rows().into_iter().any(|m| {
+            m.fate == Fate::Delivered
+                && m.t_s >= 1800.0
+                && m.t_s + m.latency_s.unwrap_or(f64::MAX) < 2400.0
+        });
+        assert_eq!(out, together, "together {together}");
     }
 }
