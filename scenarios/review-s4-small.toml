@@ -9,7 +9,12 @@
 # results and the source of every number.
 #
 # The texting rate is the variable of the run: the research note scales
-# per_leaf_per_hour by 0.5, 2 and 4 with everything else unchanged.
+# per_person_per_hour by 0.5, 2 and 4 with everything else unchanged.
+
+# Homes (2026-12-08, docs/simulator-realism-2026-12-09.md): 70 % of the
+# people have a home node, and 667 home nodes are placed among the people for them, a household's
+# fixed relay indoors on USB: 706 relays where there were 39. The radio picture changes
+# with them: more relays to hear, to anchor to and to carry the texts.
 
 name = "review-s4-small"
 seed = 1
@@ -121,13 +126,15 @@ height_m = 2000.0
 per_km2 = 714.2857
 indoor = true
 
-# 23 texts per person per day (spec "Capacity and sizing"), 100 bytes each
-# (spec "Capacity and sizing"'s text), half of them replies, to each
-# person's ten contacts: seven among the people within a kilometre, three
-# anywhere (docs/simulator-realism-2026-12-09.md). A person begins a text
-# only to a contact's stable address, their home or their node if it is a
-# fixed relay, as known from the card; a reply goes to the address the
-# text carried, while it is fresh.
+# 23 texts per person per day (spec "Capacity and sizing"), 100
+# bytes each (spec "Capacity and sizing"'s text), texts begun and replies,
+# to each person's ten contacts: seven among the people within a
+# kilometre, three anywhere (docs/simulator-realism-2026-12-09.md). A
+# person begins a text only to a contact's stable address, their home or
+# their node if it is a fixed relay, as known from the card, or to where
+# they were under a minute ago; a reply goes to the address the text
+# carried while the text is under ten minutes old. Each person who can
+# begin a text writes at the rate.
 [[traffic]]
 kind = "contacts"
 per_person_per_hour = 0.9583333
@@ -144,15 +151,21 @@ fresh_s = 600.0
 # one anchor, or relayed, for 400 s without a break, and the run has
 # settled; a node's first choice of anchor is provisional.
 card_after_s = 400.0
+hold_rate = "able"
 
-# Two thirds of the people want a home (spec "Mailbox"): the nearest
-# fixed relay within 300 m with a record free, one placed as a relay or a
-# person's node that relays all the time, as a second node left at home. A text to them goes to
-# the home, which keeps it, and they fetch ten times a day.
+# Most people who want to receive texts have a home node (spec
+# "Mailbox"), the user's assumption of 2026-12-08: 70 % of the people,
+# each the nearest fixed relay within 300 m with a record free. The
+# relays placed as such cannot hold so many, eight records each, so home
+# nodes are placed among the people, a household's fixed relay indoors on
+# USB, one for every three homed people, less the people's nodes that
+# relay and stay fixed. A text to a homed person goes to the home, which
+# keeps it, and they fetch ten times a day.
 [homes_of_people]
-share = 0.67
+share = 0.7
 within_m = 300.0
 fetch_every_s = 8640.0
+people_per_node = 3.0
 
 # As S2: dark five minutes in an hour on average (spec "Delivery queue").
 [availability]

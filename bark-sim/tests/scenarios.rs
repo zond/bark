@@ -142,10 +142,11 @@ fn same_seed_gives_bit_identical_output() {
 
 #[test]
 fn capacity_scenario_runs_a_minute_quickly() {
-    // S4 (`scenarios/s4-capacity.toml`): the collision domain of spec
-    // "Capacity and sizing", 28 km² with 269 relays, a fifth of them on
-    // roofs, and 20 000 leaves.
-    let mut sc = scenario("s4-capacity.toml");
+    // S4 with its sparse relays alone (`scenarios/s4-sparse.toml`): the
+    // collision domain of spec "Capacity and sizing", 28 km² with 269
+    // relays, a fifth of them on roofs, and 20 000 leaves. The bound is
+    // the sparse case's; `s4-capacity.toml` adds its people's home nodes.
+    let mut sc = scenario("s4-sparse.toml");
     sc.duration_s = 60.0;
     // Every node switched on at once, so that the minute holds all of them,
     // as by a reboot of its own, so that the minute is the boot listen this
@@ -960,8 +961,15 @@ fn walkers_check_and_change_their_anchor() {
 fn strip_places_three_domains_and_a_centre() {
     let sc = scenario("strip.toml");
     let n = sc.placed().expect("places");
-    let relays = n.iter().filter(|p| p.role == RoleSpec::Relay).count();
+    let relays = n
+        .iter()
+        .filter(|p| p.role == RoleSpec::Relay && !p.home_node)
+        .count();
     assert_eq!(relays, 3 * 269);
+    // One home node for every three of the 70 % homed people.
+    let people = n.iter().filter(|p| p.person).count() as f64;
+    let homes = n.iter().filter(|p| p.home_node).count() as f64;
+    assert_eq!(homes, (0.7 * people / 3.0).ceil());
     let centre = |p: &&&bark_sim::scenario::PlacedNode| {
         (6637.25..9237.25).contains(&p.xy.x) && (1345.75..3945.75).contains(&p.xy.y)
     };
@@ -994,17 +1002,14 @@ fn district_is_a_tenth_of_the_city() {
     city.name = district.name.clone();
     city.duration_s = district.duration_s;
     city.boot = district.boot;
-    // The district's people, unlike the city's, include some with no
-    // place, write to their contacts, and some have homes
-    // (docs/simulator-realism-2026-12-09.md).
-    city.places = district.places;
-    city.traffic = district.traffic.clone();
-    city.homes_of_people = district.homes_of_people;
     assert_eq!(district, city);
     assert_eq!(district.settled_s(), 900.0);
     let n = district.placed().expect("places");
     let people = n.iter().filter(|p| p.person).count();
-    assert_eq!((n.len() - people, people), (27, 2000));
+    // 27 relays placed as such, and 140 home nodes: one for every three of
+    // the 1 400 homed people, less the 327 people's relays expected to
+    // stay fixed.
+    assert_eq!((n.len() - people, people), (27 + 140, 2000));
 }
 
 /// S2 with a third of the sleepy nodes walking, on battery while they
@@ -1103,20 +1108,21 @@ fn the_install_run_is_its_baseline_with_installs() {
     district.name = base.name.clone();
     district.duration_s = base.duration_s;
     let rate = |sc: &Scenario| match sc.traffic[..] {
-        [TrafficSpec::Poisson {
-            per_leaf_per_hour, ..
-        }] => per_leaf_per_hour,
-        _ => panic!("one Poisson flow"),
+        [TrafficSpec::Contacts {
+            per_person_per_hour,
+            ..
+        }] => per_person_per_hour,
+        _ => panic!("one contacts flow"),
     };
-    // 64 times 23 texts a day, to the file's six decimals, to strangers:
-    // the install run keeps the traffic and places it was measured with,
-    // from before the district's people had contacts, homes and some no
-    // place
-    // (docs/simulator-realism-2026-12-09.md).
+    // 64 times 23 texts a day, to the file's six decimals.
     assert!((rate(&base) - 64.0 * 23.0 / 24.0).abs() < 1e-6);
-    district.traffic = base.traffic.clone();
-    district.places = base.places;
-    district.homes_of_people = base.homes_of_people;
+    if let TrafficSpec::Contacts {
+        per_person_per_hour,
+        ..
+    } = &mut district.traffic[0]
+    {
+        *per_person_per_hour = rate(&base);
+    }
     assert_eq!(base, district);
 }
 

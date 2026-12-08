@@ -68,3 +68,60 @@ fn a_person_homed_at_their_own_node_reads_its_texts() {
         kept.len()
     );
 }
+
+/// No scenario with movers or power switching gives people's texts the
+/// destination's address as of the instant of sending (`Sim::address_of`).
+#[test]
+fn no_scenario_with_movers_uses_the_address_oracle() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scenarios");
+    let mut oracle = Vec::new();
+    for e in std::fs::read_dir(&dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_none_or(|x| x != "toml") {
+            continue;
+        }
+        let sc = Scenario::load(&p).unwrap();
+        let moves = sc.movement.fraction > 0.0
+            || sc.movement.relay_fraction > 0.0
+            || sc.power.fraction > 0.0
+            || sc.power.walkers;
+        let poisson = sc
+            .traffic
+            .iter()
+            .any(|t| matches!(t, crate::scenario::TrafficSpec::Poisson { .. }));
+        if moves && poisson {
+            oracle.push(p.file_name().unwrap().to_string_lossy().into_owned());
+        }
+    }
+    oracle.sort();
+    assert!(
+        oracle.is_empty(),
+        "movers with oracle addresses: {oracle:?}"
+    );
+}
+
+/// With `hold_rate = "all"` the people write at the scenario's rate even
+/// where only some can begin a text: here S4's cut with its sparse homes
+/// only, a tenth of the people homed.
+#[test]
+fn stable_senders_keep_the_scenarios_load() {
+    let mut sc = scenario("review-s4-small.toml");
+    sc.homes_of_people.share = 0.107;
+    sc.homes_of_people.people_per_node = 0.0;
+    for t in sc.traffic.iter_mut() {
+        if let crate::scenario::TrafficSpec::Contacts { hold_rate, .. } = t {
+            *hold_rate = crate::scenario::HoldRate::All;
+        }
+    }
+    let mut sim = Sim::new(&sc).unwrap();
+    sim.run();
+    let c = sim.contacts_summary().unwrap();
+    assert!(
+        c.per_person_hour > 0.9 * c.rate,
+        "{:.3} texts a person an hour against the scenario's {:.3}; {} of {} people can begin",
+        c.per_person_hour,
+        c.rate,
+        c.able,
+        sim.people.len()
+    );
+}
