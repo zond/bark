@@ -479,16 +479,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Choose or keep a sleepy node's anchor, and follow its home channel
-    /// (spec "Relay choice"). Returns whether the anchor changed.
+    /// (spec "Relay choice"): the first choice, made at once and again at
+    /// its listen's end; leaving an anchor that holds mail no more; and
+    /// following one that does, or moving from it to a much stronger
+    /// relay. Returns whether the anchor changed.
     pub(super) fn reconsider_anchor(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
         if !self.sleepy() || self.stage != Stage::Running {
             return false;
         }
-        let current = self
-            .anchor()
-            .and_then(|a| self.neighbours.live(now).find(|(_, n)| n.id == a.id))
-            .map(|(_, n)| *n);
-        let first = self.anchor().is_none();
         // The choice after the first anchor is made when its time comes,
         // whether or not the anchor is still in the table: left for later,
         // its time would wake the node at once, again and again.
@@ -496,80 +494,143 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if chosen {
             self.choice_made(now);
         }
-        // Any node that is neither sleepy nor carried can hold a sleepy
-        // node's messages.
-        let strongest = |except: Option<NodeId>, beats: u8| {
-            self.neighbours
-                .live(now)
-                .map(|(_, n)| n)
-                .filter(|n| n.holds_mail() && Some(n.id) != except && n.beats >= beats)
-                .max_by(|a, b| a.rssi.total_cmp(&b.rssi))
-                .copied()
+        let Some(a) = self.anchor() else {
+            return self.first_anchor(now, emit);
         };
-        if current.is_some_and(|a| !a.holds_mail()) {
-            // It holds mail no more: another at once if one is live, else
-            // the one a rotation's listen finds.
-            let to = strongest(None, 0);
-            // One already in a check or a listen goes on, and its end
-            // decides.
-            let deciding = self.listens_for_anchor() || self.checking();
-            if to.is_none() && deciding {
-                return false;
-            }
-            if !deciding && current.is_some_and(|a| a.carried) {
-                emit(Action::Trace(Trace::AnchorCarried));
-            }
-            match to {
-                Some(to) => self.take_anchor(&to, now, emit),
-                None if self.config.switches.sleepy_listens => {
-                    self.leave_anchor(now);
-                    emit(Action::Trace(Trace::Anchorless {
-                        why: AnchorlessWhy::AnchorLeft,
-                    }));
-                }
-                None => self.begin_check(CheckWhy::AnchorLeft, now, emit),
-            }
-            return to.is_some();
-        }
-        let to = match current {
-            None => strongest(None, 0),
-            // The first choice: without the margin, as few can have its
-            // address yet.
-            Some(a) if chosen => strongest(Some(a.id), 0).filter(|b| b.rssi > a.rssi),
-            Some(a) => strongest(Some(a.id), BEATS).filter(|b| b.rssi >= a.rssi + SWITCH_MARGIN_DB),
-        };
-        if let (Some(a), None) = (current, to) {
-            // Kept: follow it to a new home, and to a new position.
-            self.set_anchor(
-                Some(Anchor {
-                    id: a.id,
-                    position: a.position,
-                }),
-                now,
-            );
-            if a.home != self.home && self.config.switches.home_override.is_none() {
-                self.retune(a.home, now, emit);
-                // Its slots come to this channel at another time, which
-                // the entry gives (spec "Relay choice", asleep).
-                if let Some(Expect::Watch { .. }) = self.expect() {
-                    self.set_expect(self.expect_from_entry(now));
-                }
-                // Its holder learns the new channel only from a beat there,
-                // and every node of the anchor follows on the same
-                // heartbeat: spread the beats (spec "Beats").
-                let soon = now
-                    + self
-                        .rng
-                        .duration(Duration::ZERO, self.config.numbers.heartbeat_max);
-                self.radio.beacon.beat_by(soon);
-            }
-        }
-        let Some(to) = to else {
+        // An anchor with no entry, as after a reboot, has no level to
+        // compare: only a check or a listen moves the node from it.
+        let Some(current) = self.neighbours.get(a.id).copied() else {
             return false;
         };
-        let chooses = first && !self.config.switches.sleepy_listens;
+        if !current.holds_mail() {
+            return self.anchor_left(&current, now, emit);
+        }
+        let to = match chosen {
+            // The first choice: without the margin, as few can have its
+            // address yet.
+            true => self
+                .strongest_relay(Some(current.id), 0, now)
+                .filter(|b| b.rssi > current.rssi),
+            false => self
+                .strongest_relay(Some(current.id), BEATS, now)
+                .filter(|b| b.rssi >= current.rssi + SWITCH_MARGIN_DB),
+        };
+        match to {
+            Some(to) => {
+                self.take_anchor(&to, now, emit);
+                true
+            }
+            None => {
+                self.follow_anchor(&current, now, emit);
+                false
+            }
+        }
+    }
+
+    /// The strongest relay live at `now` that holds mail, but `except`,
+    /// heard over at least `beats` heartbeats. Any node that is neither
+    /// sleepy nor carried can hold a sleepy node's messages.
+    fn strongest_relay(
+        &self,
+        except: Option<NodeId>,
+        beats: u8,
+        now: Instant,
+    ) -> Option<Neighbour> {
+        self.neighbours
+            .live(now)
+            .map(|(_, n)| n)
+            .filter(|n| n.holds_mail() && Some(n.id) != except && n.beats >= beats)
+            .max_by(|a, b| a.rssi.total_cmp(&b.rssi))
+            .copied()
+    }
+
+    /// A node without an anchor takes the strongest relay it knows that
+    /// holds mail, and listens a worst-case rotation before it chooses
+    /// again (spec "Relay choice", first choice).
+    fn first_anchor(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
+        let Some(to) = self.strongest_relay(None, 0, now) else {
+            return false;
+        };
+        let chooses = !self.config.switches.sleepy_listens;
         self.take(&to, chooses, now, emit);
         true
+    }
+
+    /// A node that turns sleepy takes the strongest relay it knows that
+    /// holds mail as its anchor and checks it at once; with none it is in
+    /// anchorless mode, which the caller sees as `false`
+    /// (spec "Sleepy nodes").
+    pub(super) fn anchor_turned_sleepy(
+        &mut self,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> bool {
+        let Some(to) = self.strongest_relay(None, 0, now) else {
+            return false;
+        };
+        self.take_anchor(&to, now, emit);
+        self.begin_check(CheckWhy::TurnedSleepy, now, emit);
+        true
+    }
+
+    /// The anchor `current` holds mail no more, carried or sleepy: another
+    /// at once if one is live, else a check, which keeps no such anchor. A
+    /// node already in a check or a listen goes on, and its end decides
+    /// (spec "Relay choice").
+    fn anchor_left(
+        &mut self,
+        current: &Neighbour,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> bool {
+        let to = self.strongest_relay(None, 0, now);
+        let deciding = self.listens_for_anchor() || self.checking();
+        if to.is_none() && deciding {
+            return false;
+        }
+        if !deciding && current.carried {
+            emit(Action::Trace(Trace::AnchorCarried));
+        }
+        match to {
+            Some(to) => self.take_anchor(&to, now, emit),
+            None if self.config.switches.sleepy_listens => {
+                self.leave_anchor(now);
+                emit(Action::Trace(Trace::Anchorless {
+                    why: AnchorlessWhy::AnchorLeft,
+                }));
+            }
+            None => self.begin_check(CheckWhy::AnchorLeft, now, emit),
+        }
+        to.is_some()
+    }
+
+    /// The anchor `current` is kept: follow it to a new home and to a new
+    /// position.
+    fn follow_anchor(&mut self, current: &Neighbour, now: Instant, emit: &mut dyn FnMut(Action)) {
+        self.set_anchor(
+            Some(Anchor {
+                id: current.id,
+                position: current.position,
+            }),
+            now,
+        );
+        if current.home == self.home || self.config.switches.home_override.is_some() {
+            return;
+        }
+        self.retune(current.home, now, emit);
+        // Its slots come to this channel at another time, which the entry
+        // gives (spec "Relay choice", asleep).
+        if let Some(Expect::Watch { .. }) = self.expect() {
+            self.set_expect(self.expect_from_entry(now));
+        }
+        // Its holder learns the new channel only from a beat there, and
+        // every node of the anchor follows on the same heartbeat: spread
+        // the beats (spec "Beats").
+        let soon = now
+            + self
+                .rng
+                .duration(Duration::ZERO, self.config.numbers.heartbeat_max);
+        self.radio.beacon.beat_by(soon);
     }
 
     /// The first choice is made at `now`: the node sleeps, and counts its
@@ -814,7 +875,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// keeps an anchor that holds mail of which it heard a frame; else it
     /// takes the strongest relay that holds mail it heard; with none, it
     /// is in anchorless mode, or, with no place, in which it could not be
-    /// found, keeps its anchor until it hears a frame.
+    /// found, keeps a silent anchor until it hears a frame, and is without
+    /// one that holds no mail.
     pub(super) fn listen_ended(
         &mut self,
         since: Instant,
@@ -831,17 +893,21 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .filter(|n| n.holds_mail() && n.last_heard >= since)
             .max_by(|a, b| a.rssi.total_cmp(&b.rssi))
             .copied();
+        let holds = self.anchor_holds_mail();
         let outcome = match best {
-            _ if heard && self.anchor_holds_mail() => Listened::Heard,
+            _ if heard && holds => Listened::Heard,
             Some(_) => Listened::Took,
             None if self.motion.placed() => Listened::Anchorless,
-            None => Listened::Unheard,
+            // A node with no place keeps an anchor that is silent, but not
+            // one that holds no mail.
+            None if holds => Listened::Unheard,
+            None => Listened::Left,
         };
         emit(Action::Trace(Trace::AnchorListened { outcome }));
         match (outcome, best) {
             (Listened::Heard, _) => self.anchored(now),
             (Listened::Took, Some(b)) => self.take_anchor(&b, now, emit),
-            (Listened::Anchorless, _) => {
+            (Listened::Anchorless | Listened::Left, _) => {
                 self.leave_anchor(now);
                 emit(Action::Trace(Trace::Anchorless {
                     why: AnchorlessWhy::Listen,

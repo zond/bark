@@ -377,7 +377,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let old = self.home;
         self.radio.beacon.no_change();
         self.changed();
-        if !self.reconsider_anchor(now, emit) {
+        if !self.anchor_turned_sleepy(now, emit) {
             self.leave_anchor(now);
         }
         if self.home == old && self.anchor().is_some() {

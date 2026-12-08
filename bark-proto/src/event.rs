@@ -572,10 +572,11 @@ pub enum Listened {
 /// Why a sleepy node gave up its anchor for none (spec "Relay choice").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnchorlessWhy {
-    /// A listen for the anchor heard no relay.
+    /// A listen for the anchor heard no relay: a placed node's, or one
+    /// with no place whose anchor holds no mail.
     Listen,
     /// The anchor turned carried or sleepy, and no other relay is live,
-    /// with the research switch `sleepy_listens`.
+    /// with the research switch `sleepy_listens`, which checks nothing.
     AnchorLeft,
 }
 

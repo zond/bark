@@ -643,3 +643,84 @@ fn a_stored_anchor_heard_untimed_after_a_reboot_is_missed_each_rotation() {
     );
     assert_eq!(checks(&seen), [(ended + rotation.mul(2), CheckWhy::Missed)]);
 }
+
+/// A relay that turns sleepy takes the strongest relay it knows as its
+/// anchor and checks it at once, with no first choice's listen
+/// (spec "Sleepy nodes").
+#[test]
+fn a_node_that_turns_sleepy_checks_its_anchor_at_once() {
+    let mut r = Relay::new(Config::default(), 87);
+    let mut now = Instant::ZERO;
+    let mut pending = Vec::new();
+    r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+    let power = Event::Platform(Platform::Power { external: true });
+    r.handle(power, now, &mut |a| pending.push(a));
+    run(&mut r, &mut now, Instant::ZERO + secs(300), pending);
+    hear_from(&mut r, &mut now, name(80), false, false, None);
+    let mut pending = Vec::new();
+    r.handle(Event::Platform(Platform::ForceRole), now, &mut |a| {
+        pending.push(a)
+    });
+    let turned: Vec<(Instant, Action)> = pending.iter().map(|&a| (now, a)).collect();
+    assert!(r.sleepy());
+    assert_eq!(checks(&turned), [(now, CheckWhy::TurnedSleepy)]);
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+    let until = now + secs(10);
+    let seen = run(&mut r, &mut now, until, pending);
+    assert_eq!(pings(&seen).len(), usize::from(crate::radio::CHANNELS));
+    assert!(r.choice_ends().is_none());
+}
+
+/// An anchor heard carried, with no other relay live, is checked at once;
+/// the check hears no relay and the node listens (spec "Relay choice").
+#[test]
+fn an_anchor_turned_carried_with_no_other_is_checked_at_once() {
+    let (mut r, taken) = anchored_by_a_ping(true, 89);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = taken;
+    let t = taken + rotation + secs(10);
+    run(&mut r, &mut now, t, Vec::new());
+    let mut seen = Vec::new();
+    hear_from(&mut r, &mut now, name(80), false, true, None);
+    let at = now;
+    assert!(r.checking());
+    seen.extend(run(&mut r, &mut now, burst_run(at), Vec::new()));
+    assert_eq!(decided(&seen), [Checked::Listens]);
+    assert_eq!(listens(&seen).0, [ListenWhy::AnchorLeft]);
+}
+
+/// A node with no place whose anchor turns carried, with no other relay
+/// live, listens for it, as it may not send; hearing no relay it is
+/// without an anchor, which it keeps only while it is merely silent
+/// (spec "Relay choice").
+#[test]
+fn a_node_with_no_place_leaves_an_anchor_turned_carried() {
+    let (mut r, taken) = anchored_by_a_ping(false, 91);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = taken;
+    let t = taken + rotation + secs(10);
+    run(&mut r, &mut now, t, Vec::new());
+    hear_from(&mut r, &mut now, name(80), false, true, None);
+    let since = r.listen_since().expect("listens");
+    let seen = run(&mut r, &mut now, since + rotation + secs(1), Vec::new());
+    assert_eq!(listens(&seen).1, [Listened::Left]);
+    assert!(r.anchor().is_none());
+}
+
+/// An anchor with no entry, as after a reboot, has no level to compare:
+/// a strong relay heard over two heartbeats does not take the node from
+/// it; its check does (spec "Relay choice", switching).
+#[test]
+fn an_anchor_with_no_entry_is_not_left_for_a_stronger_relay() {
+    let mut r = stored(true, 93);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    run(&mut r, &mut now, Instant::ZERO + secs(10), pending);
+    for t in [20, 30] {
+        let at = Instant::ZERO + secs(t);
+        run(&mut r, &mut now, at, Vec::new());
+        hear_from(&mut r, &mut now, name(81), false, false, None);
+    }
+    assert!(r.neighbours.get(name(80)).is_none());
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+}
