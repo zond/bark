@@ -682,3 +682,112 @@ fn cad_checks_share_their_luck_across_variants() {
     let seen = a.iter().filter(|&&x| x).count();
     assert!((8..=32).contains(&seen), "{seen} of {n} busy");
 }
+
+/// R's noise sits `rise_db` over the thermal floor on every channel.
+fn noisy(mut sc: Scenario, rise_db: f64) -> Scenario {
+    sc.noise.mean_db = rise_db;
+    sc
+}
+
+/// The results of R's scripted checks, in order.
+fn checks(sim: &Sim) -> Vec<String> {
+    sim.script_log
+        .iter()
+        .filter_map(|r| match *r {
+            ScriptResult::Lbt { busy, .. } => Some(format!("lbt {busy}")),
+            ScriptResult::Rssi { channel, dbm, .. } => Some(format!("rssi {channel} {dbm}")),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_nodes_noise_costs_its_sensitivity_its_cad_and_shows_in_its_rssi() {
+    let p = RadioParams::default();
+    let s = p.sensitivity_dbm();
+    // A frame 1 dB over sensitivity is received, and seen by the CAD,
+    // until R's noise rises 2 dB.
+    for (rise, heard) in [(0.0, true), (2.0, false)] {
+        let mut sc = noisy(trio(s + 1.0, -200.0), rise);
+        sc.duration_s = 4.0;
+        let sc = sc
+            .script_tx(1.0, "T1", 3, 40, 12)
+            .script_tx(2.0, "T1", 5, 100, 12)
+            .script(2.002, "R", ScriptAction::Lbt, Some(5))
+            .script(3.0, "R", ScriptAction::Rssi, Some(5));
+        let sim = run(&sc);
+        let r = rx(&sim, 2);
+        assert_eq!(
+            (r.delivered, r.below_sensitivity),
+            (u64::from(heard), u64::from(!heard)),
+            "rise {rise}"
+        );
+        let quiet = (p.noise_floor_dbm() + rise).round() as i16;
+        assert_eq!(
+            checks(&sim),
+            vec![format!("lbt {heard}"), format!("rssi 5 {quiet}")],
+            "rise {rise}"
+        );
+    }
+    // On the error curve too: at sensitivity one reference packet in a
+    // hundred is lost, and 4 dB of noise loses nearly all.
+    let mut sc = noisy(curve_trio(s, -200.0), 4.0);
+    sc.duration_s = 1.0 + 100.0 * 0.2;
+    for i in 0..100 {
+        sc = sc.script_tx(1.0 + i as f64 * 0.2, "T1", 3, 64, MIN_PREAMBLE_SYMBOLS);
+    }
+    assert!(rx(&run(&sc), 2).delivered < 3);
+}
+
+#[test]
+fn channels_hear_noise_of_their_own_and_none_below_the_floor() {
+    let read = |sigma: f64| {
+        let mut sc = trio(-100.0, -200.0);
+        sc.noise.channel_sigma_db = sigma;
+        // At seed 1 none of R's 13 draws is below 0, a chance of 1 in 8192.
+        sc.seed = 2;
+        sc.duration_s = 3.0;
+        for c in 0..13u8 {
+            sc = sc.script(1.0 + c as f64 * 0.1, "R", ScriptAction::Rssi, Some(c));
+        }
+        let sim = run(&sc);
+        let read: Vec<i16> = sim
+            .script_log
+            .iter()
+            .filter_map(|r| match *r {
+                ScriptResult::Rssi { dbm, .. } => Some(dbm),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(read.len(), 13);
+        read
+    };
+    let thermal = read(0.0);
+    let floor = thermal[0];
+    assert!(thermal.iter().all(|&d| d == floor), "{thermal:?}");
+    // Half the channels' offsets are cut at the floor.
+    let noisy = read(3.0);
+    assert!(noisy.iter().all(|&d| d >= floor), "{noisy:?}");
+    assert!(noisy.iter().any(|&d| d > floor + 1), "{noisy:?}");
+    assert!(noisy.contains(&floor), "{noisy:?}");
+}
+
+#[test]
+fn a_cad_sees_a_preamble_where_none_is_with_its_chance() {
+    let n = 40;
+    let busy = |p: f64| {
+        let mut sc = trio(-100.0, -200.0);
+        sc.radio.cad_false_busy_probability = p;
+        sc.duration_s = 1.0 + n as f64 * 0.2;
+        for i in 0..n {
+            sc = sc.script(1.0 + i as f64 * 0.2, "R", ScriptAction::Lbt, Some(5));
+        }
+        let sim = run(&sc);
+        let c = checks(&sim);
+        assert_eq!(c.len(), n);
+        c.iter().filter(|c| *c == "lbt true").count()
+    };
+    assert_eq!(busy(0.0), 0);
+    assert_eq!(busy(1.0), n);
+    assert!((8..=32).contains(&busy(0.5)));
+}

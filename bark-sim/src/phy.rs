@@ -96,6 +96,15 @@ pub enum Reception {
     Threshold,
 }
 
+/// The noise a receiver hears on a channel: how far it sits above the
+/// thermal floor, dB, which its sensitivity loses, and its power, mW
+/// (`noise.rs`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Floor {
+    pub rise_db: f64,
+    pub mw: f64,
+}
+
 /// The per-symbol error hazard of a packet, from its signal, noise and
 /// interference.
 #[derive(Clone, Copy, Debug)]
@@ -151,20 +160,30 @@ impl ErrorCurve {
         dbm(self.gain / (1u32 << SPREADING_FACTOR) as f64)
     }
 
+    /// The thermal floor, with no rise over it.
+    pub fn thermal(&self) -> Floor {
+        Floor {
+            rise_db: 0.0,
+            mw: self.noise_mw,
+        }
+    }
+
     /// Whether the threshold rule passes a packet at `s_dbm` against
-    /// interference `i_mw`.
-    pub fn passes_threshold(&self, s_dbm: f64, i_mw: f64) -> bool {
+    /// interference `i_mw` at a receiver whose noise is `floor`.
+    pub fn passes_threshold(&self, s_dbm: f64, i_mw: f64, floor: Floor) -> bool {
         // Tolerance so that an exact 5.0 dB margin computed through
         // milliwatts counts as 5.0 dB.
         const DB_EPS: f64 = 1e-9;
-        s_dbm >= self.sens_dbm && (i_mw <= 0.0 || s_dbm - dbm(i_mw) >= self.capture_db - DB_EPS)
+        s_dbm >= self.sens_dbm + floor.rise_db
+            && (i_mw <= 0.0 || s_dbm - dbm(i_mw) >= self.capture_db - DB_EPS)
     }
 
     /// Error hazard per symbol, −ln(1 − symbol error), of a signal at
     /// `s_dbm` against co-channel interference `co_mw` and adjacent
-    /// interference `adj_mw` after rejection, with what the loss of the
-    /// packet at this hazard is counted as.
-    pub fn hazard(&self, s_dbm: f64, co_mw: f64, adj_mw: f64) -> (f64, Loss) {
+    /// interference `adj_mw` after rejection, at a receiver whose noise is
+    /// `floor`, with what the loss of the packet at this hazard is counted
+    /// as.
+    pub fn hazard(&self, s_dbm: f64, co_mw: f64, adj_mw: f64, floor: Floor) -> (f64, Loss) {
         let i_mw = co_mw + adj_mw;
         let interference = if adj_mw > co_mw {
             Loss::Adjacent
@@ -173,12 +192,12 @@ impl ErrorCurve {
         };
         match self.reception {
             Reception::Threshold => {
-                let cause = if s_dbm < self.sens_dbm {
+                let cause = if s_dbm < self.sens_dbm + floor.rise_db {
                     Loss::Noise
                 } else {
                     interference
                 };
-                let rate = if self.passes_threshold(s_dbm, i_mw) {
+                let rate = if self.passes_threshold(s_dbm, i_mw, floor) {
                     0.0
                 } else {
                     f64::INFINITY
@@ -187,12 +206,12 @@ impl ErrorCurve {
             }
             Reception::Curve => {
                 let wi = self.interference_weight * i_mw;
-                let cause = if self.noise_mw >= wi {
+                let cause = if floor.mw >= wi {
                     Loss::Noise
                 } else {
                     interference
                 };
-                let es_n0 = self.gain * mw(s_dbm) / (self.noise_mw + wi);
+                let es_n0 = self.gain * mw(s_dbm) / (floor.mw + wi);
                 (-(-symbol_error(es_n0)).ln_1p(), cause)
             }
         }
@@ -306,6 +325,9 @@ pub struct RadioParams {
     /// Probability that CAD misses a LoRa signal above sensitivity.
     /// Assumption: 0 until measured.
     pub cad_miss_probability: f64,
+    /// Probability that CAD reports a preamble with none on the air above
+    /// sensitivity. Assumption: 0 until measured.
+    pub cad_false_busy_probability: f64,
     /// Dwell after the receiver starts on another channel before
     /// `GetRssiInst` is read, µs. Default `radio::RSSI_SETTLE`.
     pub rssi_dwell_us: u64,
@@ -360,6 +382,7 @@ impl Default for RadioParams {
             acr2_db: 60.0,
             cad_symbols: 8,
             cad_miss_probability: 0.0,
+            cad_false_busy_probability: 0.0,
             rssi_dwell_us: RSSI_SETTLE.as_micros(),
             rssi_read_us: 51,
             rx_to_fs_us: 194,
@@ -502,14 +525,15 @@ mod tests {
     fn curve_meets_the_datasheet_at_sensitivity() {
         let p = RadioParams::default();
         let c = ErrorCurve::new(&p);
+        let f = c.thermal();
         let n_ref = time_on_air(64, 8).as_micros() as f64 / 256.0;
         assert_eq!(n_ref, 157.25);
-        let per_at = |dbm: f64| 1.0 - (-c.hazard(dbm, 0.0, 0.0).0 * n_ref).exp();
+        let per_at = |dbm: f64| 1.0 - (-c.hazard(dbm, 0.0, 0.0, f).0 * n_ref).exp();
         let s = p.sensitivity_dbm();
         assert!((per_at(s) - SENSITIVITY_PER).abs() < 1e-9);
         // The capture threshold against interference alone gives the same.
-        let at_capture = c.hazard(-80.0, mw(-80.0 - p.capture_db), 0.0).0;
-        let noise_only = c.hazard(s, 0.0, 0.0).0;
+        let at_capture = c.hazard(-80.0, mw(-80.0 - p.capture_db), 0.0, f).0;
+        let noise_only = c.hazard(s, 0.0, 0.0, f).0;
         assert!((at_capture / noise_only - 1.0).abs() < 0.05);
         // Steep: half lost 2 dB below, nearly all 4 dB below, nearly none
         // 1 dB above.
@@ -527,12 +551,16 @@ mod tests {
             ..RadioParams::default()
         };
         let c = ErrorCurve::new(&p);
+        let f = c.thermal();
         let s = p.sensitivity_dbm();
-        assert_eq!(c.hazard(s, 0.0, 0.0), (0.0, Loss::CoChannel));
-        assert_eq!(c.hazard(s - 0.01, 0.0, 0.0), (f64::INFINITY, Loss::Noise));
-        assert_eq!(c.hazard(-100.0, mw(-105.0), 0.0).0, 0.0);
+        assert_eq!(c.hazard(s, 0.0, 0.0, f), (0.0, Loss::CoChannel));
         assert_eq!(
-            c.hazard(-100.0, mw(-110.0), mw(-104.9)),
+            c.hazard(s - 0.01, 0.0, 0.0, f),
+            (f64::INFINITY, Loss::Noise)
+        );
+        assert_eq!(c.hazard(-100.0, mw(-105.0), 0.0, f).0, 0.0);
+        assert_eq!(
+            c.hazard(-100.0, mw(-110.0), mw(-104.9), f),
             (f64::INFINITY, Loss::Adjacent)
         );
     }

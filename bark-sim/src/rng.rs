@@ -32,7 +32,8 @@ pub enum Purpose {
     Traffic = 5,
     /// Interferer on/off process.
     Interferer = 6,
-    /// CAD miss draws per node and check (counter-based).
+    /// CAD draws, a miss or a preamble seen where none is, per node and
+    /// check (counter-based).
     CadMiss = 7,
     /// Leaf availability (dark phone) process.
     Availability = 8,
@@ -68,6 +69,9 @@ pub enum Purpose {
     /// Which nodes install an image and when it becomes whole
     /// (`scenario::Installs`).
     Install = 23,
+    /// Each node's noise above the thermal floor, and its channels'
+    /// (`scenario::Noise`, counter-based).
+    Noise = 24,
 }
 
 /// SplitMix64 output function: a bijective 64-bit mixer.

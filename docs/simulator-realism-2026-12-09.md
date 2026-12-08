@@ -101,7 +101,13 @@ figures change with pieces 1 to 3, and are recorded before and after.
 **Piece 5: the radio's figures, on the boards.** Rejection of the next channel at
 125 kHz, how often a listen-before-talk misses a frame and sees one that is not
 there, the capture margin at SF5, and a week of the band's noise and foreign traffic
-from a node's sweep. Planned apart, with the bench.
+from a node's sweep. Planned apart, with the bench. The simulator takes them as they
+come: `cad_miss_probability` and `cad_false_busy_probability` in `[radio]`, and in
+`[noise]` each node's rise over the thermal floor, drawn once per node from a normal
+by its site (`mean_db`, `sigma_db`, `indoor_mean_db`, `outdoor_mean_db`,
+`rooftop_mean_db`) and per channel (`channel_sigma_db`), which its reception,
+sensitivity, readings and busy threshold use (`docs/simulator-design.md`, "Noise").
+All are 0 until measured.
 
 **Piece 6: the engine, by what the profile shows.** A change of the engine alone
 leaves every run's output the same byte for byte.

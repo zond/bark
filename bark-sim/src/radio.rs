@@ -338,7 +338,7 @@ impl Sim {
                 let (b, base_dbm) = self.receiver(tx.src, &tx.extra, i);
                 let st = &self.nodes[b as usize];
                 // Only where it arrives above sensitivity on average.
-                let audible = base_dbm as f64 >= self.sens_dbm;
+                let audible = base_dbm as f64 >= self.sens_at(b, c);
                 let anchored_here =
                     b >= self.relays() && self.relay(b).anchor().is_some_and(|a| a.id == src_id);
                 // Receiving duty-cycled, it catches the long preamble only.
@@ -385,8 +385,9 @@ impl Sim {
             // Packet RSSI is the in-band power over the packet, signal plus
             // noise, as the radio's RssiPkt reports it; SNR is against noise
             // plus the worst interference seen.
-            let rssi = phy::dbm(s_mw + self.noise_mw).round() as i16;
-            let snr = (phy::dbm(s_mw) - phy::dbm(self.noise_mw + i_mw))
+            let noise_mw = self.noise.at(b, ch.index()).mw;
+            let rssi = phy::dbm(s_mw + noise_mw).round() as i16;
+            let snr = (phy::dbm(s_mw) - phy::dbm(noise_mw + i_mw))
                 .round()
                 .clamp(-128.0, 127.0) as i8;
             let heartbeat = match WirePacket::decode(&bytes[..len]) {
@@ -425,7 +426,6 @@ impl Sim {
     /// A signal reaches node `b`. `packet` is set for transmissions.
     pub(crate) fn arrive(&mut self, b: u32, a: Arrival, packet: Option<Packet>) {
         let now = self.now;
-        let sens = self.sens_dbm;
         let cap = self.radio.capture_db;
         let harmless = self.radio.harmless_below_db;
         if !self.nodes[b as usize].alive || !self.nodes[b as usize].present {
@@ -443,7 +443,7 @@ impl Sim {
             if ex.kind == ExKind::Lbt
                 && a.lora
                 && a.channel == ex.channel.index()
-                && a.dbm >= sens
+                && a.dbm >= self.sens_dbm + self.noise.at(b, a.channel).rise_db
                 && now < ex.bounds[1]
                 && a.end > ex.bounds[0]
             {
@@ -658,12 +658,13 @@ impl Sim {
             .max_by(|x, y| x.mw.total_cmp(&y.mw))
             .map(|a| a.key);
         r.rated_for = Some((co, adj));
-        (r.rate, r.cause) = self.curve.hazard(r.dbm, co, adj);
+        let floor = self.noise.at(b, rest.index());
+        (r.rate, r.cause) = self.curve.hazard(r.dbm, co, adj, floor);
         if co + adj > r.max_hurt_mw {
             r.max_hurt_mw = co + adj;
             r.max_i_how = self.how_of(b, strongest, r.key, true);
         }
-        r.threshold_ok &= self.curve.passes_threshold(r.dbm, co + adj);
+        r.threshold_ok &= self.curve.passes_threshold(r.dbm, co + adj, floor);
         let st = &mut self.nodes[b as usize];
         st.lock = Lock::Rx(r);
         self.settle(b);
@@ -698,7 +699,8 @@ impl Sim {
         let o = self.nodes[b as usize].observer.expect("observer") as usize;
         let now = self.now.as_micros();
         for c in ch.saturating_sub(2)..=(ch + 2).min(CHANNELS - 1) {
-            let busy = self.in_channel_mw(b, c, None) > self.busy_signal_mw;
+            let busy_mw = self.noise.at(b, c).mw * self.busy_over_noise;
+            let busy = self.in_channel_mw(b, c, None) > busy_mw;
             self.metrics.observers[o].set(c as usize, busy, now);
         }
     }
