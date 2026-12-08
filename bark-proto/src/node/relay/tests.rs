@@ -126,6 +126,7 @@ fn a_sleepy_node_keeps_no_heard_table() {
         regular: false,
         id: other,
         short: config.node.position.short(),
+        section: None,
     };
     let mut buf = [0; crate::event::MAX_FRAME];
     let len = Packet::Heartbeat(beat).encode(&mut buf).unwrap();
@@ -190,6 +191,7 @@ fn the_first_frame_heard_is_told_once() {
         regular: true,
         id,
         short: config.node.position.short(),
+        section: None,
     };
     let mut buf = [0; crate::event::MAX_FRAME];
     // Its own ID, as no radio hears its own frame.
@@ -426,6 +428,7 @@ fn the_first_choice_ends_without_the_anchor() {
             regular: true,
             id: anchor,
             short: config.node.position.short(),
+            section: None,
         };
         let mut bytes = [0u8; crate::event::MAX_FRAME];
         let n = Packet::Heartbeat(hb).encode(&mut bytes).unwrap();
@@ -996,6 +999,7 @@ fn a_neighbour_s_burst_is_no_way_on() {
             ..me
         }
         .short(),
+        section: None,
     };
     now += Duration::from_secs(1);
     hear(&mut r, &mut now, &Packet::Heartbeat(ping));
@@ -1240,6 +1244,7 @@ fn waiting_entries_keep_arrival_order_through_bans() {
         regular: true,
         id: id_of(b),
         short: b.short(),
+        section: None,
     };
     hear(&mut r, now, &Packet::Heartbeat(hb));
     // Four forwards for B, queued in this order.
@@ -1378,6 +1383,7 @@ fn a_message_that_waited_keeps_its_turn() {
             regular: true,
             id: id_of(p),
             short: p.short(),
+            section: None,
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     }
@@ -1519,6 +1525,7 @@ fn the_offer_keeps_the_mark() {
         regular: true,
         id: id_of(d_pos),
         short: d_pos.short(),
+        section: None,
     };
     hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     let home = r.home;
@@ -1619,6 +1626,7 @@ fn an_answer_to_another_sender_is_not_ours() {
         regular: true,
         id: id_of(d_pos),
         short: d_pos.short(),
+        section: None,
     };
     hear(&mut r, now, &Packet::Heartbeat(hb));
     let data = Data {
@@ -1765,6 +1773,7 @@ fn a_neighbour_that_answers_stays_live() {
             regular: true,
             id: id_of(d_pos),
             short: d_pos.short(),
+            section: None,
         }),
     );
     let expiry = r.neighbours.params().expire_after;
@@ -1866,6 +1875,7 @@ fn with_every_neighbour_banned() -> (Relay, Instant, Position) {
             regular: true,
             id: id_of(at),
             short: at.short(),
+            section: None,
         };
         r.neighbours.heard(&hb, at, -80, &r.plane, now);
         r.neighbours.refused(hb.id, now + BAN);
@@ -2283,6 +2293,7 @@ fn handing_to_the_nearer(text: &[u8]) -> (Relay, Instant, MsgId, Position, Posit
             regular: true,
             id: id_of(p),
             short: p.short(),
+            section: None,
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     }
@@ -2334,6 +2345,7 @@ fn hear_neighbour(r: &mut Relay, now: &mut Instant, id: NodeId, alone: bool) {
         regular: false,
         id,
         short: p.short(),
+        section: None,
     };
     hear(r, now, &Packet::Heartbeat(hb));
 }
@@ -2710,6 +2722,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
         regular: true,
         id: f,
         short: f_pos.short(),
+        section: None,
     });
     hear(&mut r, &mut now, &heartbeat, -100);
     let entry = |r: &Relay| *r.neighbours.get(f).unwrap();
@@ -2795,7 +2808,7 @@ fn heartbeat_airtime_half() -> Duration {
 #[test]
 fn a_heartbeat_s_section_does_not_move_its_start() {
     use crate::radio::time_on_air;
-    use crate::update::{Section, SECTION_LEN};
+    use crate::update::Section;
     let config = Config {
         numbers: Numbers {
             boot_listen: Duration::from_secs(1),
@@ -2828,21 +2841,15 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
             regular: true,
             id: other,
             short: config.node.position.short(),
-        };
-        let mut buf = [0; crate::event::MAX_FRAME];
-        let mut len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
-        if section {
-            let s = Section {
+            section: section.then_some(Section {
                 runs: 1,
                 image: None,
                 complete: 0,
                 have: 0,
-            };
-            let mut b = [0u8; SECTION_LEN];
-            crate::wire::encode_section(&s, &mut b);
-            buf[len..len + SECTION_LEN].copy_from_slice(&b);
-            len += SECTION_LEN;
-        }
+            }),
+        };
+        let mut buf = [0; crate::event::MAX_FRAME];
+        let len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
         let heard = started + time_on_air(len as u8, MIN_PREAMBLE_SYMBOLS);
         drive(&mut r, &mut now, heard);
         let event = Event::Received {
@@ -2897,6 +2904,7 @@ fn a_burst_or_a_change_waits_for_the_watch() {
             regular: true,
             id: name(77),
             short: config.node.position.short(),
+            section: None,
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
         assert!(r.anchored_sleepy());
@@ -2997,6 +3005,7 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
         regular: true,
         id: d,
         short: d_pos.short(),
+        section: None,
     };
     hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     assert!(demoted(&r, now), "nor does a heartbeat");
@@ -3066,6 +3075,7 @@ fn a_message_waiting_for_a_ban_goes_to_a_better_newcomer_at_once() {
         regular: true,
         id: id_of(at),
         short: at.short(),
+        section: None,
     };
     let sent = hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     let sent = if data_to(&sent).is_empty() {
@@ -3364,6 +3374,7 @@ fn handing_between_with(
             regular: false,
             id: id_of(p),
             short: p.short(),
+            section: None,
         })
     };
     hear(&mut r, &mut now, &beat(e_pos, 7, peer));
@@ -3610,6 +3621,7 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
             regular: true,
             id: c,
             short: c_pos.short(),
+            section: None,
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     }
@@ -3713,6 +3725,7 @@ fn own_refused(lats: &[i32], bans: u8) -> (Relay, Instant, Vec<(Instant, Frame)>
             regular: true,
             id: id_of(at(k)),
             short: at(k).short(),
+            section: None,
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     }
@@ -3907,6 +3920,7 @@ fn neighbour_counts_tell_heard_strong_and_proven() {
             regular: true,
             id: id_of(at),
             short: at.short(),
+            section: None,
         };
         r.neighbours.heard(&hb, at, rssi, &r.plane, now);
         ids.push(hb.id);
@@ -4135,6 +4149,7 @@ fn a_held_message_without_its_record_is_delivered_from_its_highest_count() {
         regular: false,
         id: s,
         short: r.config.node.position.short(),
+        section: None,
     };
     let sent = hear(&mut r, &mut now, &Packet::Heartbeat(beat));
     let sent = match data_to(&sent).is_empty() {
@@ -4206,6 +4221,7 @@ fn returning_to(
             regular: false,
             id: s,
             short: me.short(),
+            section: None,
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(beat));
     }
@@ -4308,6 +4324,7 @@ fn a_held_return_answered_seen_leaves_the_delivery_queue() {
         regular: false,
         id: s,
         short: r.config.node.position.short(),
+        section: None,
     };
     let sent = hear(&mut r, &mut now, &Packet::Heartbeat(beat));
     let sent = match data_to(&sent).is_empty() {
@@ -4435,6 +4452,7 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
         regular: false,
         id: s,
         short: r.config.node.position.short(),
+        section: None,
     };
     hear(&mut r, &mut now, &Packet::Heartbeat(beat));
     now += Duration::from_secs(10);
@@ -4872,6 +4890,7 @@ fn with_two_neighbours() -> (Relay, Instant, NodeId, NodeId) {
             regular: false,
             id: id_of(at),
             short: at.short(),
+            section: None,
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
         ids[i] = hb.id;
@@ -5230,6 +5249,7 @@ fn first_hop_among(
             regular: true,
             id: id_of(at(k)),
             short: at(k).short(),
+            section: None,
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     }
@@ -5312,10 +5332,7 @@ fn a_leaving_neighbour_is_gone_round_while_another_is_left() {
 fn a_node_s_heartbeat_says_it_is_leaving() {
     let mut r = Relay::new(Config::default(), 1);
     let now = Instant::ZERO + Duration::from_secs(10);
-    let leaving = |r: &Relay| match Packet::decode(r.heartbeat_frame().payload()) {
-        Ok(Packet::Heartbeat(h)) => h.leaving,
-        other => panic!("{other:?}"),
-    };
+    let leaving = |r: &Relay| r.heartbeat().0.leaving;
     assert!(!leaving(&r));
     r.drain(true, now);
     assert!(leaving(&r), "draining");
@@ -5385,6 +5402,7 @@ fn first_hand_over_from(
             regular: true,
             id: id_of(at(k)),
             short: at(k).short(),
+            section: None,
         };
         r.neighbours.heard(&hb, at(k), -80, &r.plane, now);
     }
@@ -5685,6 +5703,7 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
         regular: false,
         id: node,
         short: me.short(),
+        section: None,
     };
     hear(&mut r, now, &Packet::Heartbeat(hb));
     let id = MsgId::of(me, node, b"held");
@@ -5835,6 +5854,7 @@ fn ping(r: &mut Relay, asker: NodeId, now: Instant) -> Vec<Action> {
         regular: false,
         id: asker,
         short: r.config.node.position.short(),
+        section: None,
     };
     let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
     let event = Event::Received {
@@ -6221,6 +6241,7 @@ fn handing_the_first(next: NodeId, next_pos: Position) -> (Relay, Instant, [[u8;
         regular: true,
         id: next,
         short: next_pos.short(),
+        section: None,
     };
     hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     let first = crate::wire::Data {
@@ -6755,6 +6776,7 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
                     ..me
                 }
                 .short(),
+                section: None,
             };
             hear(&mut r, &mut now, &Packet::Heartbeat(hb));
             before.push(hb.id);
@@ -6838,6 +6860,7 @@ fn a_node_turned_relay_counts_no_slot_it_slept_through() {
             ..me
         }
         .short(),
+        section: None,
     };
     hear(&mut r, &mut now, &Packet::Heartbeat(hb));
     let n = *r.neighbours.get(hb.id).expect("a neighbour");
@@ -6925,6 +6948,7 @@ fn queue_forward(r: &mut Relay, now: &mut Instant, home: Channel) -> NodeId {
         regular: false,
         id: id_of(p),
         short: p.short(),
+        section: None,
     };
     hear(r, now, &Packet::Heartbeat(hb));
     let data = Data {

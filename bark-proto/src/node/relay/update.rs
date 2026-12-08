@@ -1877,6 +1877,7 @@ mod tests {
             regular: true,
             id: NodeId::from_u64(n),
             short: at.short(),
+            section: None,
         };
         (hb, at)
     }
@@ -2500,6 +2501,7 @@ mod tests {
             regular: true,
             id: crate::ids::NodeId::from_u64(at.short().0 as u64),
             short: at.short(),
+            section: None,
         };
         let plane = r.plane;
         r.neighbours.heard(&hb, at, -80, &plane, now);
@@ -2572,6 +2574,7 @@ mod tests {
             regular: true,
             id: crate::ids::NodeId::from_u64(at.short().0 as u64),
             short: at.short(),
+            section: None,
         };
         let section = Section {
             runs: 1,
@@ -2653,6 +2656,7 @@ mod tests {
                 regular: true,
                 id: NodeId::from_u64(n),
                 short: at.short(),
+                section: None,
             };
             (hb, at)
         };
@@ -2790,6 +2794,7 @@ mod tests {
                     regular: false,
                     id: NodeId::from_u64(rng.range(1, 1 << 40) << 8 | i),
                     short: at.short(),
+                    section: None,
                 };
                 r.neighbours.heard(&hb, at, -80, &plane, now);
                 let version = match rng.range(0, 3) {

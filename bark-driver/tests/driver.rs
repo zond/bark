@@ -872,6 +872,7 @@ fn a_deaf_radio_drops_every_frame_of_its_node() {
             regular: true,
             id,
             short: Position::default().short(),
+            section: None,
         }))
     };
     let data = encode(Packet::Data(Data {
@@ -1267,6 +1268,7 @@ fn a_relay_runs_through_the_loop() {
         regular: true,
         id: bark_proto::NodeId([6; 6]),
         short: other.short(),
+        section: None,
     });
     let mut buf = [0u8; MAX_FRAME];
     let len = hb.encode(&mut buf).expect("encodes");

@@ -907,8 +907,7 @@ impl Sim {
             Ok(Packet::Heartbeat(hb)) => {
                 u.beat_from.insert(node, (key(hb.id), self.now));
                 let forger = u.forger.map(|(f, _)| self.relays[f as usize].id());
-                let section = bark_proto::wire::decode_section(bytes);
-                if forger == Some(hb.id) && section.and_then(|s| s.image) == Some(u.forged) {
+                if forger == Some(hb.id) && hb.section.and_then(|s| s.image) == Some(u.forged) {
                     u.heard_forged(node);
                 }
             }

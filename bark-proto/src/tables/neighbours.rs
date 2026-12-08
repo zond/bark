@@ -1212,6 +1212,7 @@ mod tests {
             regular: false,
             id: id(i),
             short: pos(i).short(),
+            section: None,
         };
         (hb, pos(i))
     }

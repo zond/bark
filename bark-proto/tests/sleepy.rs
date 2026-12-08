@@ -1102,6 +1102,7 @@ fn heartbeats_out_of_slot_do_not_move_the_watch() {
         regular: false,
         id: relay.id(),
         short: relay.config().node.position.short(),
+        section: None,
     };
     let mut answer = Frame {
         channel: home,

@@ -43,10 +43,11 @@ const WRONG_LEN: usize = 1;
 /// The hop count's shortest form, and its longest (spec "Hop count").
 const HOPS_SHORT: usize = 1;
 const HOPS_LONG: usize = 3;
-/// Bits of the count in each of its bytes; the top bit says another
-/// byte follows.
-const HOPS_BITS: u32 = 7;
-const HOPS_MORE: u8 = 0x80;
+/// A count written in 7-bit groups, as the hop count and the timing are
+/// (spec "Packet formats"): bits of the count in each byte, and the top
+/// bit, which says another byte follows.
+const GROUP_BITS: u32 = 7;
+const GROUP_MORE: u8 = 0x80;
 
 // First byte.
 const FIRST: usize = 0;
@@ -92,13 +93,16 @@ const REGULAR: u8 = 0x40;
 const HEARTBEAT_POS: usize = HEARTBEAT_ID + ID_LEN;
 /// HEARTBEAT length.
 pub const HEARTBEAT_LEN: usize = HEARTBEAT_POS + SHORT_LEN;
+// Where an update's section begins, after the first 13 bytes every format
+// keeps.
+const HEARTBEAT_SECTION: usize = HEARTBEAT_LEN;
 /// The timing's longest form, two 7-bit groups (spec "Packet formats").
 pub const TIMING_LONG: usize = 2;
 /// HEARTBEAT's longest: with the update's section and the timing's
 /// longest form, 28.
 pub const HEARTBEAT_MAX: usize = HEARTBEAT_LEN + SECTION_LEN + TIMING_LONG;
 /// The largest timing, the longest form's 14 bits: 16 383 units.
-pub const MAX_TIMING: u16 = (1 << (HOPS_BITS * TIMING_LONG as u32)) - 1;
+pub const MAX_TIMING: u16 = (1 << (GROUP_BITS * TIMING_LONG as u32)) - 1;
 /// The timing's unit (spec "Heartbeat"): the fewest whole milliseconds
 /// with which [`MAX_TIMING`] units reach the longest rotation, 13 × 15 s:
 /// 195 000 / 16 383 = 11.90, so 12 ms (`node.rs` asserts it against the
@@ -129,17 +133,18 @@ pub const DATA_HEADER_MAX: usize = DATA_HOPS + HOPS_LONG;
 pub type Hops = u32;
 /// The largest count, the longest form's 21 bits: 2 097 151
 /// (spec "Hop count").
-pub const MAX_HOPS: Hops = (1 << (HOPS_BITS * HOPS_LONG as u32)) - 1;
+pub const MAX_HOPS: Hops = (1 << (GROUP_BITS * HOPS_LONG as u32)) - 1;
 
 /// Largest application payload: [`MAX_FRAME`] less the longest DATA
 /// header, 255 − 31 = 224 bytes, since the count grows on the way and a
 /// full frame cannot.
 pub const MAX_PAYLOAD: usize = MAX_FRAME - DATA_HEADER_MAX;
 
-/// The bytes the count `hops` takes: as many 7-bit groups as it needs.
-const fn hops_len(hops: Hops) -> usize {
-    let mut n = HOPS_SHORT;
-    while n < HOPS_LONG && hops >> (HOPS_BITS * n as u32) != 0 {
+/// The bytes the count `v` takes: as many 7-bit groups as it needs, at
+/// most `longest`.
+const fn groups_len(v: u32, longest: usize) -> usize {
+    let mut n = 1;
+    while n < longest && v >> (GROUP_BITS * n as u32) != 0 {
         n += 1;
     }
     n
@@ -147,36 +152,43 @@ const fn hops_len(hops: Hops) -> usize {
 
 /// The DATA header's length for a count of `hops`.
 pub const fn data_header_len(hops: Hops) -> usize {
-    DATA_HOPS + hops_len(hops)
+    DATA_HOPS + groups_len(hops, HOPS_LONG)
 }
 
-/// Write `hops` at `b[0..]` in its form, the most significant group first;
-/// returns its length.
-fn put_hops(b: &mut [u8], hops: Hops) -> usize {
-    let n = hops_len(hops);
+/// Write `v` at `b[0..]` in its form of at most `longest` groups, the most
+/// significant first; returns its length.
+fn put_groups(b: &mut [u8], v: u32, longest: usize) -> usize {
+    let n = groups_len(v, longest);
     for (i, byte) in b[..n].iter_mut().enumerate() {
-        let group = (hops >> (HOPS_BITS * (n - 1 - i) as u32)) as u8 & !HOPS_MORE;
-        *byte = group | if i + 1 < n { HOPS_MORE } else { 0 };
+        let group = (v >> (GROUP_BITS * (n - 1 - i) as u32)) as u8 & !GROUP_MORE;
+        *byte = group | if i + 1 < n { GROUP_MORE } else { 0 };
     }
     n
 }
 
-/// The count at `b[0..]` and its length. A form longer than the count
-/// needs, or one that runs past the longest, is rejected: each count has
-/// one form.
-fn get_hops(b: &[u8]) -> Result<(Hops, usize), DecodeError> {
-    let mut hops: Hops = 0;
-    for i in 0..HOPS_LONG {
-        let byte = *b.get(i).ok_or(DecodeError::Short)?;
-        if i == 0 && byte == HOPS_MORE {
-            return Err(DecodeError::Hops);
+/// Why a count in 7-bit groups did not read.
+enum GroupsError {
+    /// The bytes ended where the form says another follows.
+    Short,
+    /// A form longer than the count needs, or one that runs past the
+    /// longest: each count has one form.
+    Form,
+}
+
+/// The count at `b[0..]` in at most `longest` groups, and its length.
+fn get_groups(b: &[u8], longest: usize) -> Result<(u32, usize), GroupsError> {
+    let mut v: u32 = 0;
+    for i in 0..longest {
+        let byte = *b.get(i).ok_or(GroupsError::Short)?;
+        if i == 0 && byte == GROUP_MORE {
+            return Err(GroupsError::Form);
         }
-        hops = hops << HOPS_BITS | Hops::from(byte & !HOPS_MORE);
-        if byte & HOPS_MORE == 0 {
-            return Ok((hops, i + 1));
+        v = v << GROUP_BITS | u32::from(byte & !GROUP_MORE);
+        if byte & GROUP_MORE == 0 {
+            return Ok((v, i + 1));
         }
     }
-    Err(DecodeError::Hops)
+    Err(GroupsError::Form)
 }
 
 // The frames from node to node (spec "Packet formats").
@@ -302,6 +314,9 @@ pub struct Heartbeat {
     /// The sender's position in short form; [`Heartbeat::position`]
     /// rebuilds it.
     pub short: ShortName,
+    /// What the sender says of its images, if it says it (spec "Updates
+    /// over the mesh").
+    pub section: Option<Section>,
 }
 
 impl Heartbeat {
@@ -473,7 +488,7 @@ pub fn decode_status(b: &[u8; STATUS_LEN]) -> Status {
 
 /// Encode `s` as a heartbeat's section, into the [`SECTION_LEN`] bytes
 /// after its first [`HEARTBEAT_LEN`]: multi-byte numbers big-endian.
-pub fn encode_section(s: &Section, b: &mut [u8; SECTION_LEN]) {
+fn encode_section(s: &Section, b: &mut [u8]) {
     b[0..4].copy_from_slice(&s.runs.to_be_bytes());
     match s.image {
         Some(i) => {
@@ -488,10 +503,9 @@ pub fn encode_section(s: &Section, b: &mut [u8; SECTION_LEN]) {
     b[12] = s.have;
 }
 
-/// A heartbeat's section, if `heartbeat` carries one after its first
-/// [`HEARTBEAT_LEN`] bytes; a version of 0 names no image.
-pub fn decode_section(heartbeat: &[u8]) -> Option<Section> {
-    let b = heartbeat.get(HEARTBEAT_LEN..HEARTBEAT_LEN + SECTION_LEN)?;
+/// The heartbeat's section in its [`SECTION_LEN`] bytes `b`; a version of
+/// 0 names no image.
+fn decode_section(b: &[u8]) -> Section {
     let word = |at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
     let version = word(4);
     let image = (version != 0).then(|| Image {
@@ -500,12 +514,12 @@ pub fn decode_section(heartbeat: &[u8]) -> Option<Section> {
         blocks: b[9],
         last: b[10],
     });
-    Some(Section {
+    Section {
         runs: word(0),
         image,
         complete: b[11],
         have: b[12],
-    })
+    }
 }
 
 /// Any packet. Payloads borrow from the received frame.
@@ -635,7 +649,11 @@ impl Packet<'_> {
                     | flag(h.regular, REGULAR);
                 put(buf, HEARTBEAT_ID, &h.id.0);
                 put(buf, HEARTBEAT_POS, &h.short.0.to_be_bytes());
-                Ok(HEARTBEAT_LEN)
+                let Some(section) = &h.section else {
+                    return Ok(HEARTBEAT_LEN);
+                };
+                encode_section(section, &mut buf[HEARTBEAT_SECTION..]);
+                Ok(HEARTBEAT_SECTION + SECTION_LEN)
             }
             Packet::Ack(a) => {
                 debug_assert!(
@@ -670,7 +688,7 @@ impl Packet<'_> {
                 put(buf, DATA_DST_POS, &d.dst_pos.encode());
                 put(buf, DATA_DST_ID, &d.dst_id.0);
                 buf[DATA_WRONG] = d.wrong;
-                let header = DATA_HOPS + put_hops(&mut buf[DATA_HOPS..], d.hops);
+                let header = DATA_HOPS + put_groups(&mut buf[DATA_HOPS..], d.hops, HOPS_LONG);
                 put(buf, header, d.payload);
                 Ok(header + d.payload.len())
             }
@@ -777,6 +795,10 @@ impl<'a> Packet<'a> {
                 regular: flags & REGULAR != 0,
                 id: get_id(b, HEARTBEAT_ID),
                 short: get_short(b, HEARTBEAT_POS),
+                // Read by the heartbeat's length (spec "Packet formats").
+                section: b
+                    .get(HEARTBEAT_SECTION..HEARTBEAT_SECTION + SECTION_LEN)
+                    .map(decode_section),
             }));
         }
         let aux = first & AUX_MASK;
@@ -791,7 +813,11 @@ impl<'a> Packet<'a> {
         }
         // Another format may lay out the rest otherwise.
         format(b)?;
-        let (hops, len) = get_hops(b.get(DATA_HOPS..).ok_or(DecodeError::Short)?)?;
+        let hops = b.get(DATA_HOPS..).ok_or(DecodeError::Short)?;
+        let (hops, len) = get_groups(hops, HOPS_LONG).map_err(|e| match e {
+            GroupsError::Short => DecodeError::Short,
+            GroupsError::Form => DecodeError::Hops,
+        })?;
         let payload = payload(b, DATA_HOPS + len)?;
         Ok(Packet::Data(Data {
             sender_home: channel(aux)?,
@@ -873,12 +899,30 @@ mod tests {
 
     extern crate std;
 
+    /// A relay's heartbeat with no flags and no section.
+    fn heartbeat() -> Heartbeat {
+        Heartbeat {
+            sleepy: false,
+            anchorless: false,
+            carried: false,
+            home: Channel::new(4).unwrap(),
+            format: FORMAT,
+            map_point: false,
+            leaving: false,
+            ping: false,
+            regular: false,
+            id: NodeId([1, 2, 3, 4, 5, 6]),
+            short: ShortName(0x0708_090a),
+            section: None,
+        }
+    }
+
     /// Encode, check the length, decode, compare.
     fn round_trip(p: &Packet<'_>) {
         let mut buf = [0; MAX_FRAME];
         let len = p.encode(&mut buf).unwrap();
         let expected = match p {
-            Packet::Heartbeat(_) => 13,
+            Packet::Heartbeat(h) => 13 + if h.section.is_some() { 13 } else { 0 },
             Packet::Ack(_) => 18,
             Packet::Data(d) => {
                 29 + usize::from(d.hops >= 128) + usize::from(d.hops >= 16_384) + d.payload.len()
@@ -923,10 +967,13 @@ mod tests {
             let image = Image { version, blocks, last, key };
             for image in [Some(image), None] {
                 let section = Section { runs, image, complete, have };
-                let mut hb = [0u8; HEARTBEAT_LEN + SECTION_LEN];
-                encode_section(&section, (&mut hb[HEARTBEAT_LEN..]).try_into().unwrap());
-                prop_assert_eq!(decode_section(&hb), Some(section));
-                prop_assert_eq!(decode_section(&hb[..HEARTBEAT_LEN + 3]), None);
+                let hb = Heartbeat { section: Some(section), ..heartbeat() };
+                round_trip(&Packet::Heartbeat(hb));
+                // A section is read by the heartbeat's length alone.
+                let mut buf = [0; MAX_FRAME];
+                let len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
+                let Ok(Packet::Heartbeat(cut)) = Packet::decode(&buf[..len - 1]) else { panic!() };
+                prop_assert_eq!(cut.section, None);
             }
         }
 
@@ -994,9 +1041,11 @@ mod tests {
             regular: bool,
             id in id(),
             position in position(),
+            runs: u32,
         ) {
             // Every heartbeat is read, whatever format its sender speaks.
-            let hb = Heartbeat { sleepy, anchorless, carried, home, format, map_point, leaving, ping, regular, id, short: position.short() };
+            let section = (runs % 2 == 0).then_some(Section { runs, image: None, complete: 0, have: 0 });
+            let hb = Heartbeat { sleepy, anchorless, carried, home, format, map_point, leaving, ping, regular, id, short: position.short(), section };
             round_trip(&Packet::Heartbeat(hb));
             prop_assert_eq!(Packet::Heartbeat(hb).sender(), Some(id));
             prop_assert_eq!(hb.position(position), position);
@@ -1341,6 +1390,7 @@ mod tests {
             regular: false,
             id: NodeId([1, 2, 3, 4, 5, 6]),
             short: ShortName(0x0708_090a),
+            section: None,
         };
         let len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
         assert_eq!(&buf[..len], &[0x8c, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);

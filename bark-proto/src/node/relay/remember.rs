@@ -133,6 +133,7 @@ mod tests {
             map_point: i.is_multiple_of(3),
             id: NodeId::from_u64(100 + i as u64),
             short: position.short(),
+            section: None,
         };
         let plane = r.plane;
         r.neighbours

@@ -109,6 +109,7 @@ fn know(r: &mut Relay, id: NodeId, now: Instant) {
         regular: false,
         id,
         short: at.short(),
+        section: None,
     };
     r.neighbours.heard(&hb, at, -80, &r.plane, now);
 }

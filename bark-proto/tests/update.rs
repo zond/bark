@@ -318,7 +318,7 @@ fn a_relay_serves_the_blocks_it_holds_before_the_whole_image() {
         .sent
         .iter()
         .filter(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_))))
-        .filter_map(|(_, f)| bark_proto::wire::decode_section(f.payload()))
+        .filter_map(|(_, f)| section(f))
         .map(|s| s.complete)
         .collect();
     assert!(complete.windows(2).all(|w| w[0] <= w[1]), "{complete:?}");
@@ -444,8 +444,7 @@ fn a_sleepy_node_gathers_after_its_anchor_s_slot_heartbeats() {
     // run after one of its anchor's heartbeats on its channel: 14 pieces
     // at most, of 138.6 ms and a check each.
     assert!(h.nodes[1].sent.iter().any(|(_, f)| {
-        matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_)))
-            && bark_proto::wire::decode_section(f.payload()).is_some()
+        matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_))) && section(f).is_some()
     }));
     let home = h.nodes[0].core.home();
     let beats: Vec<Instant> = h.nodes[0]
@@ -546,7 +545,7 @@ fn a_section_rides_one_rotation_an_hour_when_nothing_changes() {
             .iter()
             .filter(|(t, _)| *t >= start)
             .filter(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_))))
-            .filter(|(_, f)| bark_proto::wire::decode_section(f.payload()).is_some() == with)
+            .filter(|(_, f)| section(f).is_some() == with)
             .count()
     };
     // A rotation in each of the three hours begun, 13 heartbeats each.
@@ -618,7 +617,7 @@ fn sectioned(h: &Harness<Relay>, i: usize) -> Vec<(Instant, bark_proto::Channel)
         .sent
         .iter()
         .filter(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_))))
-        .filter(|(_, f)| bark_proto::wire::decode_section(f.payload()).is_some())
+        .filter(|(_, f)| section(f).is_some())
         .map(|(t, f)| (*t, f.channel))
         .collect()
 }
@@ -650,7 +649,7 @@ fn boot_carries_the_section_for_a_rotation() {
     let s = h.nodes[0]
         .sent
         .iter()
-        .find_map(|(_, f)| bark_proto::wire::decode_section(f.payload()))
+        .find_map(|(_, f)| section(f))
         .unwrap();
     assert_eq!((s.runs, s.image), (13, None));
     // A node that knows nothing to tell tells nothing.
@@ -859,6 +858,15 @@ fn forged(complete: u8) -> bark_proto::update::Section {
     }
 }
 
+/// The update's section of the heartbeat `f`, if it is one with a
+/// section.
+fn section(f: &bark_proto::event::Frame) -> Option<bark_proto::update::Section> {
+    match Packet::decode(f.payload()) {
+        Ok(Packet::Heartbeat(hb)) => hb.section,
+        _ => None,
+    }
+}
+
 /// Node `i`'s last heartbeat with `section` in place of its own, put on
 /// the air on node 1's home channel until node 1 has heard it once.
 fn forge(h: &mut Harness<Relay>, i: usize, section: bark_proto::update::Section) {
@@ -869,10 +877,14 @@ fn forge(h: &mut Harness<Relay>, i: usize, section: bark_proto::update::Section)
         .find(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_))))
         .expect("a heartbeat");
     let mut f = *sent;
-    let mut b = [0u8; bark_proto::update::SECTION_LEN];
-    bark_proto::wire::encode_section(&section, &mut b);
-    f.len = 13 + b.len() as u8;
-    f.bytes[13..usize::from(f.len)].copy_from_slice(&b);
+    let Ok(Packet::Heartbeat(hb)) = Packet::decode(sent.payload()) else {
+        unreachable!()
+    };
+    let forged = Packet::Heartbeat(bark_proto::wire::Heartbeat {
+        section: Some(section),
+        ..hb
+    });
+    f.len = forged.encode(&mut f.bytes).expect("a heartbeat encodes") as u8;
     f.channel = h.nodes[1].core.home();
     let before = h.nodes[1].received.len();
     let heard = |h: &Harness<Relay>| {
@@ -1278,7 +1290,7 @@ fn a_sleepy_node_that_seeks_listens_after_its_anchor_s_heartbeat() {
         if !seeking.iter().any(|s| *t > s.0 && *t < s.1) {
             continue;
         }
-        let section = bark_proto::wire::decode_section(f.payload());
+        let section = section(f);
         assert_eq!(
             section.map(|s| (s.image, s.complete)),
             Some((Some(IMAGE), 0)),

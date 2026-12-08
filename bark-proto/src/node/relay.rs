@@ -1012,7 +1012,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Ok(Packet::Heartbeat(hb)) => {
                 self.spread.beat_heard(now);
                 self.heard(hb, bytes.len(), rssi, now, emit);
-                if let Some(section) = crate::wire::decode_section(bytes) {
+                if let Some(section) = hb.section {
                     self.section_heard(hb.id, hb.sleepy, section, now);
                 }
                 // After the section, which says what the anchor holds.

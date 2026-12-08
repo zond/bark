@@ -130,6 +130,7 @@ impl Bench {
                 regular: true,
                 id,
                 short: pos.short(),
+                section: None,
             }),
             false => Packet::Data(Data {
                 wrong: 0,

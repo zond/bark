@@ -644,9 +644,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.heartbeats() && self.may_answer() && now >= self.radio.beacon.ping.answer_from
     }
 
-    /// The heartbeat in progress. Built when sent, so that one after a move
-    /// names the new home even if the move came during its backoff.
-    pub(super) fn heartbeat_frame(&self) -> Frame {
+    /// The heartbeat in progress, without an update's section: what it
+    /// says, its channel and its preamble. Built when sent, so that one
+    /// after a move names the new home even if the move came during its
+    /// backoff.
+    pub(super) fn heartbeat(&self) -> (Heartbeat, Channel, u16) {
         let (channel, beat) = self
             .radio
             .beacon
@@ -672,6 +674,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             regular: beat == Beat::Slot && !sleepy,
             id: self.id,
             short: self.address().short(),
+            section: None,
         };
         let reaches_home = self
             .radio
@@ -688,27 +691,27 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Beat::Sleepy if anchored && reaches_home => LONG_PREAMBLE_SYMBOLS,
             _ => MIN_PREAMBLE_SYMBOLS,
         };
-        mac::frame(&Packet::Heartbeat(hb), channel, preamble)
+        (hb, channel, preamble)
     }
 
     /// The heartbeat in progress, with the update's section when it carries
     /// one: a relay's regular heartbeats, and a sleepy node's beats but a
     /// burst's (spec "Updates over the mesh").
     pub(super) fn heartbeat_frame_at(&self, now: Instant) -> Frame {
-        let mut f = self.heartbeat_frame();
+        let (hb, channel, preamble) = self.heartbeat_at(now);
+        mac::frame(&Packet::Heartbeat(hb), channel, preamble)
+    }
+
+    /// [`Self::heartbeat`] with the update's section when it carries one.
+    fn heartbeat_at(&self, now: Instant) -> (Heartbeat, Channel, u16) {
+        let (mut hb, channel, preamble) = self.heartbeat();
         let carries = match self.radio.beacon.current {
             Some((_, Beat::Burst | Beat::PingAnswer(_) | Beat::Answer(_))) => false,
             Some((_, Beat::Slot)) | None => true,
             Some(_) => self.sleepy(),
         };
-        if let Some(section) = self.heartbeat_section(now, f.channel).filter(|_| carries) {
-            let at = usize::from(f.len);
-            let mut b = [0u8; crate::update::SECTION_LEN];
-            crate::wire::encode_section(&section, &mut b);
-            f.bytes[at..at + b.len()].copy_from_slice(&b);
-            f.len += b.len() as u8;
-        }
-        f
+        hb.section = self.heartbeat_section(now, channel).filter(|_| carries);
+        (hb, channel, preamble)
     }
 
     /// Take the heartbeat that is due, if any (`heartbeat_candidates`). A
@@ -873,7 +876,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) {
-        let f = self.heartbeat_frame_at(now);
+        let (hb, channel, preamble) = self.heartbeat_at(now);
         let beat = self.radio.beacon.current.map(|(_, b)| b);
         if busy {
             self.radio.beacon.busy_checks += 1;
@@ -882,7 +885,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 Some(at) => self.radio.beacon.ready_at = at,
                 None => {
                     emit(Action::Trace(Trace::HeartbeatSkipped {
-                        channel: f.channel,
+                        channel,
                         regular: beat == Some(Beat::Slot) && !self.sleepy(),
                     }));
                     self.heartbeat_done(now, false);
@@ -896,14 +899,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Some(Beat::Burst) => emit(Action::Trace(Trace::Burst)),
             _ => {}
         }
-        if usize::from(f.len) > HEARTBEAT_LEN {
-            self.section_sent(now, f.channel);
+        if hb.section.is_some() {
+            self.section_sent(now, channel);
         }
         if let (Some(Beat::Burst), Burst::Going { sent, .. }) =
             (beat, &mut self.radio.beacon.ping.burst)
         {
             *sent = now;
         }
+        let f = mac::frame(&Packet::Heartbeat(hb), channel, preamble);
         self.radio.send(Job::Heartbeat, f, now, emit);
     }
 

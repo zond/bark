@@ -1620,6 +1620,7 @@ fn a_carried_neighbour_is_a_next_hop_only_while_fresh() {
         regular: true,
         id: w_id,
         short: position(&h, w).short(),
+        section: None,
     };
     let mut frame = Frame {
         channel: h.resting(o).unwrap(),

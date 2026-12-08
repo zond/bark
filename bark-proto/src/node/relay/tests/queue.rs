@@ -46,6 +46,7 @@ fn heard_at(r: &mut Relay, id: NodeId, at: Position, now: Instant) {
         regular: true,
         id,
         short: at.short(),
+        section: None,
     };
     r.neighbours.heard(&hb, at, -80, &r.plane, now);
 }
