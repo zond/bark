@@ -8,11 +8,13 @@
 use crate::event::{Action, Event, MAX_FRAME};
 use crate::ids::{MsgId, NodeId};
 use crate::position::Position;
-use crate::radio::{time_on_air, Channel, CHANNELS};
+use crate::radio::{
+    time_on_air, Channel, CHANNELS, LBT_TIME, MIN_PREAMBLE_SYMBOLS, TX_RETURN, TX_START,
+};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::store::Stored;
 use crate::time::{Duration, Instant};
-use crate::wire::{HEARTBEAT_MAX as HEARTBEAT_MAX_LEN, MAX_TIMING, TIMING_UNIT};
+use crate::wire::{HEARTBEAT_LEN, HEARTBEAT_MAX as HEARTBEAT_MAX_LEN, MAX_TIMING, TIMING_UNIT};
 
 mod mac;
 mod relay;
@@ -187,12 +189,19 @@ pub const fn heartbeat_lag(config: &Config) -> Duration {
 }
 
 /// How long a node is deaf for one heartbeat, from listening to listening
-/// (spec "Heartbeat", deaf time): its listen-before-talk check, 3.1 ms,
-/// its airtime, 14.4 ms, and 1.8 ms back to listening, which the
-/// specification rounds to 19 ms.
-pub const HEARTBEAT_DEAF: Duration = Duration::from_millis(19);
+/// (spec "Heartbeat", deaf time): its listen-before-talk check, 3.12 ms,
+/// the turn to transmit, 1.59 ms, its airtime, 14.4 ms, and 0.37 ms back
+/// to listening, 19.48 ms, rounded up to the half millisecond: 19.5 ms.
+pub const HEARTBEAT_DEAF: Duration = {
+    let half = 500;
+    let deaf = LBT_TIME.as_micros()
+        + TX_START.as_micros()
+        + time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).as_micros()
+        + TX_RETURN.as_micros();
+    Duration::from_micros(deaf.div_ceil(half) * half)
+};
 
-/// A burst on a clear band, 13 heartbeats one after another: 247 ms
+/// A burst on a clear band, 13 heartbeats one after another: 253.5 ms
 /// (spec "Heartbeat", the burst).
 pub const BURST_CLEAR: Duration = HEARTBEAT_DEAF.mul(CHANNELS as u64);
 
@@ -200,7 +209,7 @@ pub const BURST_CLEAR: Duration = HEARTBEAT_DEAF.mul(CHANNELS as u64);
 /// answers): from the end of a burst on a clear band, so that the asker
 /// is back on its home channel, to 13 listen-before-talk backoffs later,
 /// the span the 13 heartbeats of a paced burst gave their answers:
-/// 247 ms to 2 847 ms.
+/// 253.5 ms to 2 853.5 ms.
 pub const ANSWER_WINDOW: (Duration, Duration) = (
     BURST_CLEAR,
     Duration::from_micros(
@@ -212,7 +221,7 @@ pub const ANSWER_WINDOW: (Duration, Duration) = (
 /// (spec "Heartbeat"): the window's end, an answer's lateness,
 /// [`heartbeat_lag`], and its airtime, the longest heartbeat's since an
 /// answer may be a slot heartbeat with an update's section:
-/// 2 847 + 872.8 + 22.08 ms = 3 741.88 ms.
+/// 2 853.5 + 872.8 + 22.08 ms = 3 748.38 ms.
 pub const fn burst_tail(config: &Config) -> Duration {
     let airtime = time_on_air(HEARTBEAT_MAX_LEN as u8, crate::radio::MIN_PREAMBLE_SYMBOLS);
     Duration::from_micros(
@@ -220,9 +229,10 @@ pub const fn burst_tail(config: &Config) -> Duration {
     )
 }
 
-const _: () = assert!(BURST_CLEAR.as_micros() == 247_000);
-const _: () = assert!(ANSWER_WINDOW.1.as_micros() == 2_847_000);
-const _: () = assert!(burst_tail(&Config::DEFAULT).as_micros() == 3_741_880);
+const _: () = assert!(HEARTBEAT_DEAF.as_micros() == 19_500);
+const _: () = assert!(BURST_CLEAR.as_micros() == 253_500);
+const _: () = assert!(ANSWER_WINDOW.1.as_micros() == 2_853_500);
+const _: () = assert!(burst_tail(&Config::DEFAULT).as_micros() == 3_748_380);
 
 /// Whether a heartbeat's timing reaches the longest rotation `config`
 /// gives, 13 of its longest intervals (spec "Heartbeat", slots). Past it a

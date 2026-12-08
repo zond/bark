@@ -54,7 +54,7 @@ within_s = 1060.0
 why = "A moved off the loud channel"
 
 # A move's 13 heartbeats, 15.68 ms each with their timing, go within
-# about 268 ms on a clear band, 5.5 s and 2.1 s more for the bucket on a
+# about 273 ms on a clear band, 5.5 s and 2.1 s more for the bucket on a
 # busy one (spec "Channel moves"). A slot heartbeat on time carries no
 # timing, 14.4 ms, and is not counted among them; one late, or an answer,
 # has the same time on air, but adds no channel. One of the move's that

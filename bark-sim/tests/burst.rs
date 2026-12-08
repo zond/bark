@@ -63,7 +63,7 @@ fn ring(seed: u64, action: ScriptAction) -> Scenario {
 /// the 2 600 ms window after the ping it heard, all on the node's home
 /// channel, and the two overlap when they start within an airtime,
 /// 14.4 ms, of each other: 2a/T - (a/T)², 0.011. The pings they heard
-/// went within 247 ms of each other, which moves their windows that much
+/// went within 253.5 ms of each other, which moves their windows that much
 /// at most.
 fn overlap() -> f64 {
     let a = time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).as_micros() as f64;
