@@ -3466,7 +3466,7 @@ impl Sim {
             s.push_str(",b_");
             s.push_str(n);
         }
-        s.push_str(",b_elsewhere,offers,next_hops,flaps,holder,holder_anchor_end,dst_sleepy_end,dst_switch_s,dst_switches,holder_links_anchor_end,src_sleepy,dst_hops,dst_wrong\n");
+        s.push_str(",b_elsewhere,offers,next_hops,flaps,holder,holder_anchor_end,dst_sleepy_end,dst_switch_s,dst_switches,holder_links_anchor_end,src_sleepy,dst_hops,dst_wrong,address_age_s,stale,to_home,fetched_s\n");
         for r in self.message_rows() {
             let (fate, node, reason) = match r.fate {
                 Fate::Delivered => ("delivered", String::new(), String::new()),
@@ -3529,7 +3529,7 @@ impl Sim {
                     (h.to_string(), w.to_string())
                 });
             s.push_str(&format!(
-                ",{},{offers},{hops},{flaps},{},{},{},{},{},{},{},{dst_hops},{dst_wrong}\n",
+                ",{},{offers},{hops},{flaps},{},{},{},{},{},{},{},{dst_hops},{dst_wrong}",
                 w.elsewhere,
                 relay(r.holder),
                 r.holder_anchor_end,
@@ -3540,6 +3540,15 @@ impl Sim {
                 r.dst_switches,
                 r.holder_links_anchor_end,
                 r.src_sleepy
+            ));
+            let o = &self.origins[r.tag as usize];
+            let s_of = |d: Duration| format!("{:.1}", d.as_micros() as f64 / 1e6);
+            s.push_str(&format!(
+                ",{},{},{},{}\n",
+                o.address_age.map(s_of).unwrap_or_default(),
+                o.stale,
+                o.to_home,
+                o.fetched_at.map(|f| s_of(f.since(o.t))).unwrap_or_default()
             ));
         }
         s
