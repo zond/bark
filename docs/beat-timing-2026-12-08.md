@@ -77,11 +77,14 @@ Tried and not taken:
 | a neighbour's slots | timed from the last regular heartbeat heard | timed from any heartbeat with neither the ping nor the sleepy flag |
 | a sleepy node's time expected | kept from the earliest regular heartbeat, moved later only by drift; another heartbeat of the anchor moves nothing | set by every heartbeat of the anchor that times its slots |
 | the watch's early side | three drifts | the unit and three drifts |
-| a sleepy node that has no timing for its anchor | times it while it chooses, else listens a rotation | listens a rotation when its first choice ends or whenever it takes such an anchor; rare, since an answer times its sender |
-| checking the anchor, after two watches without its heartbeat | listens a rotation | begins a burst, at a random time within 247 ms, and decides when it has run as at the end of the listen: a frame of the anchor heard, or no relay, the anchor stays; else the strongest relay heard |
-| checking the anchor, nothing heard at all | watches as before, checks again once it has heard a frame | the same |
-| checking the anchor, no burst possible (the bucket, no place) | – | listens a rotation, as it is |
-| the other listens of a rotation (first choice, after a reboot, an anchor turned carried or sleepy, an anchor with no timing) | – | as they are |
+| the first choice | a burst where the node has a place, then a rotation's listen | as it is: anchors taken from a burst's answers alone lost a fifth of the strip's deliveries |
+| two watches in a row without the anchor's heartbeat | listens a rotation | a check: a burst, begun at a random time within 247 ms, decided when it has run. A frame of the anchor heard, it stays; else the strongest relay heard that holds mail; with none the anchor stays, and the node checks again after two more |
+| a check or a listen that hears no relay | the anchor stays for good; after nothing heard at all the node listens again only once it has heard a frame | the anchor stays while it was heard within the delivery TTL, 600 s; after that the node listens a rotation, and with no relay heard is in anchorless mode |
+| a reboot with a stored anchor; a relay that turns sleepy | listens a rotation | a check |
+| an anchor the node has no timing for | times it while it chooses, else listens a rotation | a check, since an answer times its sender; a rotation's listen if the timing is still not known after it |
+| an anchor turned carried or sleepy, no other relay known | listens a rotation; none heard, anchorless mode | a check, then a rotation's listen; none heard, anchorless mode |
+| no airtime for a check's burst | – | the burst waits for it |
+| a node with no place, which sends nothing | listens a rotation | as it is |
 | a burst runs | 3 734.2 ms after its last heartbeat | 3 741.9 ms: an answer may be a slot heartbeat with a section |
 | an update's run of pieces to sleepy nodes | follows the anchor's regular heartbeat on its home channel | follows its slot heartbeat there only when that is on time |
 | a sleepy node's listen for a piece | after its anchor's regular heartbeat | after its anchor's slot heartbeat on time |
@@ -100,13 +103,18 @@ Tried and not taken:
   interface (`core-interface.md`) is to bound both ends: how soon after
   the core asks a transmission starts, and how exactly a reception's end
   is told.
-- **A node whose burst hears nothing.** It keeps its anchor and checks
-  again only once it has heard a frame, as after today's listen. A burst
-  hears 4 s where the listen heard a rotation, so "nothing heard" is
-  weaker evidence that the node is out of reach: its ping may have
-  collided at the anchor. If the anchor's slots have moved meanwhile, by
-  a reboot, and the channel is quiet, the node hears no frame in its
-  watches and never checks again. Put to the user 2026-12-08.
+- **A burst is not sure.** A relay answers one ping a heartbeat interval,
+  and pings collide, so a burst may hear nothing of an anchor in reach.
+  The rules rest no costly decision on a burst's silence: the node keeps
+  its anchor and asks again, and listens a rotation before it gives the
+  anchor up and where it still lacks the timing (the user, 2026-12-08).
+  How often an anchor in reach does not answer is to be counted for each
+  burst.
+- **To simulate before it lands**, beside the usual scenarios: an anchor
+  that reboots, so that its slots move, in a crowded and in a quiet
+  network; a group that walks out of coverage and back, which must reach
+  each other in anchorless mode and anchor again; many sleepy nodes that
+  reboot at once.
 - **When the check's burst begins.** The nodes of one anchor miss the
   same two watches and would begin their bursts within the clocks' drift
   of each other, about 40 ms, and collide on every channel. The
@@ -527,3 +535,12 @@ Merge order: A, then B, then C rebased.
   rule that makes an answer on the slot's channel the slot heartbeat
   (the user asked for it); skipping a slot heartbeat held past the
   lateness (left with the open item above, to be measured).
+- 2026-12-08: the anchor's rules settled with the user, who pointed out
+  that a node out of reach that keeps a silent anchor is of no use to
+  anyone, that frames without a relay are no reason to stay anchored, and
+  that a burst is not sure. The specification's "Relay choice" rewritten
+  to them: a check of the anchor, a listen for the anchor, an anchor
+  unheard; the state of a node that heard nothing is gone. The plan's
+  phase 6a (`docs/good-order-2026-11-29.md`). The code's plan below was
+  written before this: its piece C is to be planned again from the
+  specification as it now reads.
