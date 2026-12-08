@@ -102,6 +102,8 @@ Run before a release.
 | A7 | the phone | pairs, sends, receives, and updates the node it is paired with | 30 min |
 | A8 | forged update | two relays take the offer of a third whose image's header nobody signed, refuse it once blocks 0 and 1 are in, and never install it | 30 min |
 | A9 | many at once, and twice | four relays install a fifth's image at the same time; then a sixth is switched on with a newer one, and all five install it with no reset since their first. Six boards. Run 2026-11-25: every install done and confirmed, the first image in 3.6 to 7.7 h and the second in 4.1 to 10.6 h; a node that missed a block waited up to three hours for it | 22 h |
+| A10 | the swap back | a relay that holds and serves its own image gathers a newer one built deaf, installs it, hears no node, resets, and is swapped back; it then holds and serves its own image as before, and never takes the newer one again. Run 2026-12-08: passed, the swap back 4 h after the start | 8 h |
+| A11 | an upload left | a paired computer begins to give a relay an image and is stopped part way; with no paired phone linked for 600 s the relay drops what it holds, and then gathers the same image over the mesh. The scenario's file gives the computer's part. Run 2026-12-08: passed, dropped at 734 s, gathering 319 s later | 45 min |
 
 ## Stress tests
 

@@ -1,0 +1,78 @@
+# A10, the swap back (roadmap D272): a relay that holds and serves its own
+# image installs a newer one that hears no node, is swapped back, and
+# serves its own image again.
+#
+# A holds the run's newest image, built deaf (bark-fw/README.md,
+# "Updates": `BARK_UPDATE_BENCH=deaf` drops every frame on the boot that
+# swapped it in, and on no other). Flashed by UF2 it hears, and serves it.
+# B holds its own image as a node that took it from a phone does. B
+# gathers A's, reboots into it, hears no node, resets itself, and the
+# loader swaps B's image back. The record then names B's image at the
+# place kept for the running one, and B serves it as before.
+
+about = "a relay swapped back serves its own image again"
+# 40 blocks took a relay up to 6.7 h in A9 (2026-12-08), and the trial
+# is 585.9 s; an hour over that.
+duration_s = 28800.0
+
+[[boards]]
+name = "B"
+serves = true
+
+# Last, so its version is the run's highest.
+[[boards]]
+name = "A"
+serves = true
+env = { BARK_UPDATE_BENCH = "deaf" }
+
+[[boards]]
+name = "C"
+silent = true
+
+[[boards]]
+name = "D"
+silent = true
+
+[[pass]]
+board = "B"
+line = '^update: holds version=${B.version} '
+why = "B holds its own image at the start"
+
+[[pass]]
+board = "B"
+line = '^update: table of version ${A.version} proven$'
+why = "the newer image's table proven"
+
+[[pass]]
+board = "B"
+line = '^update: version ${A.version} heard no node within \d+ s; resetting'
+why = "installed, and it hears no node"
+
+[[pass]]
+board = "B"
+line = '^update: version ${A.version} given up'
+why = "swapped back, and the newer image given up"
+
+[[pass]]
+board = "B"
+line = '(image version |\bimage_version=)${B.version}\b'
+last_boot = true
+why = "running its own image at the end"
+
+[[pass]]
+board = "B"
+line = '^update: holds version=${B.version} '
+last_boot = true
+why = "and holding it to serve, as before"
+
+[[pass]]
+board = "B"
+line = '^update: the record holds no header of the running version'
+absent = true
+why = "the record never lost the running image's header"
+
+[[pass]]
+board = "B"
+line = '^update: version ${A.version} confirmed'
+absent = true
+why = "the deaf image never confirmed"
