@@ -115,6 +115,23 @@ pub struct ProtocolOverrides {
     /// Every node boots as by a reboot of its own, which begins no burst
     /// (spec "Heartbeat"); a scripted restart is a person's all the same.
     pub own_reboot: Option<bool>,
+    /// Research switch: when a check of the anchor begins its own burst.
+    pub check_start: Option<CheckStartSpec>,
+    /// Research switch: a check takes another relay it hears, and not the
+    /// anchor, though the check before heard none.
+    pub check_takes_other: Option<bool>,
+}
+
+/// When a check of the anchor begins its own burst (`Switches::check_start`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckStartSpec {
+    /// At once.
+    AtOnce,
+    /// Within a burst's time on a clear band, 247 ms: the design's.
+    Burst,
+    /// Within the anchor's heartbeat interval.
+    Interval,
 }
 
 impl ProtocolOverrides {
@@ -150,6 +167,14 @@ impl ProtocolOverrides {
         set!(numbers.gps_after_power, gps_after_power_ms, ms);
         set!(numbers.wrong_hop_cap);
         set!(node.own_reboot);
+        if let Some(start) = self.check_start {
+            c.switches.check_start = match start {
+                CheckStartSpec::AtOnce => bark_proto::node::CheckStart::AtOnce,
+                CheckStartSpec::Burst => bark_proto::node::CheckStart::Burst,
+                CheckStartSpec::Interval => bark_proto::node::CheckStart::Interval,
+            };
+        }
+        set!(switches.check_takes_other);
         c
     }
 }

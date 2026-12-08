@@ -724,3 +724,44 @@ fn an_anchor_with_no_entry_is_not_left_for_a_stronger_relay() {
     assert!(r.neighbours.get(name(80)).is_none());
     assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
 }
+
+/// With the research switches, a check's burst begins at once, or within
+/// the anchor's heartbeat interval; and a check that hears another relay,
+/// and not the anchor, takes it at the first (spec "Relay choice").
+#[test]
+fn the_research_switches_of_a_check() {
+    use crate::node::CheckStart;
+    for (start, most) in [
+        (CheckStart::AtOnce, Duration::from_millis(10)),
+        (
+            CheckStart::Interval,
+            crate::node::heartbeat_interval(name(80), &Config::default())
+                + Duration::from_millis(10),
+        ),
+    ] {
+        let (mut r, began) = checking(95);
+        // Set before the check's burst is owed: the check began it already.
+        r.config.switches.check_start = start;
+        let mut now = began;
+        let rotation = r.config.numbers.boot_listen;
+        // The next check, two misses after this one's end.
+        let seen = run(
+            &mut r,
+            &mut now,
+            burst_run(began) + rotation.mul(2) + secs(30),
+            Vec::new(),
+        );
+        let c = checks(&seen);
+        let p: Vec<Instant> = pings(&seen).into_iter().filter(|&t| t >= c[0].0).collect();
+        assert!(p[0] - c[0].0 < most, "{start:?}: {:?}", p[0] - c[0].0);
+    }
+    let (mut r, began) = checking(97);
+    r.config.switches.check_takes_other = true;
+    let mut now = began + secs(1);
+    let t = now;
+    run(&mut r, &mut now, t, Vec::new());
+    hear_ping(&mut r, &mut now, 81);
+    let seen = run(&mut r, &mut now, burst_run(began), Vec::new());
+    assert_eq!(decided(&seen), [Checked::Took]);
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(81)));
+}

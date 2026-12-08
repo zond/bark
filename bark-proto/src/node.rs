@@ -119,6 +119,25 @@ pub struct Switches {
     pub sleepy_listens: bool,
     /// Fixed home channel for bench work; the move rule is off while set.
     pub home_override: Option<Channel>,
+    /// Research switch: when a check of the anchor begins its own burst
+    /// (spec "Relay choice"); the design's is within a burst's time.
+    pub check_start: CheckStart,
+    /// Research switch, off in the design: a check that hears another
+    /// relay that holds mail, and not the anchor, takes it, though the
+    /// check before did not hear one.
+    pub check_takes_other: bool,
+}
+
+/// When a check of the anchor begins its own burst, at a random time
+/// from its start within (spec "Relay choice").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckStart {
+    /// None: at once.
+    AtOnce,
+    /// A burst on a clear band, 247 ms: the design's.
+    Burst,
+    /// The anchor's heartbeat interval.
+    Interval,
 }
 
 impl Default for Config {
@@ -343,6 +362,8 @@ impl Switches {
     pub const DEFAULT: Switches = Switches {
         sleepy_listens: false,
         home_override: None,
+        check_start: CheckStart::Burst,
+        check_takes_other: false,
     };
 }
 

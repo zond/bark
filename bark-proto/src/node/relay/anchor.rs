@@ -11,7 +11,7 @@
 use super::{Anchor, Node, Stage, Timer};
 use crate::event::{Action, AnchorlessWhy, CheckWhy, Checked, ListenWhy, Listened, Trace};
 use crate::ids::NodeId;
-use crate::node::{heartbeat_interval, heartbeat_lag, BURST_CLEAR};
+use crate::node::{heartbeat_interval, heartbeat_lag, CheckStart, BURST_CLEAR};
 use crate::radio::{time_on_air, CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::anchorless_beat_period;
 use crate::tables::neighbours::{Neighbour, Neighbours, BEATS};
@@ -797,7 +797,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             *f = Follow::Check { began: now, others };
         }
         emit(Action::Trace(Trace::AnchorCheck { why }));
-        let at = now + self.rng.duration(Duration::ZERO, BURST_CLEAR);
+        let within = match self.config.switches.check_start {
+            CheckStart::AtOnce => Duration::ZERO,
+            CheckStart::Burst => BURST_CLEAR,
+            CheckStart::Interval => self
+                .anchor()
+                .map_or(BURST_CLEAR, |a| heartbeat_interval(a.id, &self.config)),
+        };
+        let at = now + self.rng.duration(Duration::ZERO, within);
         self.burst_for_check(at);
     }
 
@@ -833,7 +840,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let outcome = match best {
             // Strictly after: after a reboot it was last heard at boot.
             _ if holds && heard_at > since => Checked::Heard,
-            Some(_) if !holds || others => Checked::Took,
+            Some(_) if !holds || others || self.config.switches.check_takes_other => Checked::Took,
             None if !holds => Checked::Listens,
             _ if silent => Checked::Listens,
             _ => Checked::Kept,
