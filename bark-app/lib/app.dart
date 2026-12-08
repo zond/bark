@@ -185,8 +185,10 @@ class AppModel {
   ]);
 
   Future<void> load() async {
+    // The identity first: the others tell their listeners as they load,
+    // and those read it.
+    await me.load();
     await Future.wait([
-      me.load(),
       session.load(),
       contacts.load(),
       releases.load(),
