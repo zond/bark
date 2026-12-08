@@ -598,3 +598,325 @@ fn a_sniffing_receiver_takes_long_preambles_and_misses_most_short_ones() {
     );
     assert_eq!(r.deaf.sniff, short - caught, "{r:?}");
 }
+
+/// Two variants of a run share each reception's draw wherever the same
+/// node sends its n-th frame to the same receiver: here R hears 200 of
+/// T1's frames 2 dB below sensitivity, where half are lost, and in the
+/// second variant also one frame of T2's half-way through. Frame by frame
+/// R's counts agree, apart from T2's frame, although R drew for it.
+#[test]
+fn receptions_share_their_luck_across_variants() {
+    let s = RadioParams::default().sensitivity_dbm();
+    let n = 200;
+    let variant = |extra: bool| {
+        let mut sc = curve_trio(s - 2.0, -90.0);
+        sc.duration_s = 1.0 + n as f64 * 0.2;
+        for i in 0..n {
+            sc = sc.script_tx(1.0 + i as f64 * 0.2, "T1", 3, 64, MIN_PREAMBLE_SYMBOLS);
+        }
+        if extra {
+            sc = sc.script_tx(
+                1.1 + (n / 2) as f64 * 0.2,
+                "T2",
+                3,
+                40,
+                MIN_PREAMBLE_SYMBOLS,
+            );
+        }
+        Sim::new(&sc).expect("scenario builds")
+    };
+    let (mut a, mut b) = (variant(false), variant(true));
+    for i in 0..n {
+        // Each of T1's frames has ended by the next one's start.
+        let t = Instant::from_micros(1_190_000 + i * 200_000);
+        a.run_until(t);
+        b.run_until(t);
+        let (ra, mut rb) = (rx(&a, 2), rx(&b, 2));
+        if i >= n / 2 {
+            assert_eq!(
+                (rb.candidates, rb.delivered),
+                (ra.candidates + 1, ra.delivered + 1)
+            );
+            rb.candidates -= 1;
+            rb.delivered -= 1;
+        }
+        assert_eq!(ra, rb, "after T1's frame {i}");
+    }
+    let r = rx(&a, 2);
+    assert!((60..=140).contains(&r.delivered), "{r:?}");
+}
+
+/// Two variants share each CAD's draw wherever the same node makes its
+/// n-th check: here R checks channel 5 forty times while T1 sends there,
+/// with a miss probability of one half, and in the second variant T1
+/// leaves out the tenth frame. Every other check reads the same.
+#[test]
+fn cad_checks_share_their_luck_across_variants() {
+    let n = 40;
+    let checks = |skip: Option<u64>| {
+        let mut sc = trio(-100.0, -200.0);
+        sc.radio.cad_miss_probability = 0.5;
+        sc.duration_s = 1.0 + n as f64 * 0.2;
+        for i in 0..n {
+            let t = 1.0 + i as f64 * 0.2;
+            if skip != Some(i) {
+                sc = sc.script_tx(t, "T1", 5, 100, 12);
+            }
+            sc = sc.script(t + 0.002, "R", ScriptAction::Lbt, Some(5));
+        }
+        let busy: Vec<bool> = run(&sc)
+            .script_log
+            .iter()
+            .filter_map(|r| match *r {
+                ScriptResult::Lbt { busy, .. } => Some(busy),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(busy.len(), n as usize);
+        busy
+    };
+    let (a, mut b) = (checks(None), checks(Some(9)));
+    assert!(!b[9]);
+    b[9] = a[9];
+    assert_eq!(a, b);
+    let seen = a.iter().filter(|&&x| x).count();
+    assert!((8..=32).contains(&seen), "{seen} of {n} busy");
+}
+
+/// R's noise sits `rise_db` over the thermal floor on every channel.
+fn noisy(mut sc: Scenario, rise_db: f64) -> Scenario {
+    sc.noise.mean_db = rise_db;
+    sc
+}
+
+/// The results of R's scripted checks, in order.
+fn checks(sim: &Sim) -> Vec<String> {
+    sim.script_log
+        .iter()
+        .filter_map(|r| match *r {
+            ScriptResult::Lbt { busy, .. } => Some(format!("lbt {busy}")),
+            ScriptResult::Rssi { channel, dbm, .. } => Some(format!("rssi {channel} {dbm}")),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_nodes_noise_costs_its_sensitivity_its_cad_and_shows_in_its_rssi() {
+    let p = RadioParams::default();
+    let s = p.sensitivity_dbm();
+    // A frame 1 dB over sensitivity is received, and seen by the CAD,
+    // until R's noise rises 2 dB.
+    for (rise, heard) in [(0.0, true), (2.0, false)] {
+        let mut sc = noisy(trio(s + 1.0, -200.0), rise);
+        sc.duration_s = 4.0;
+        let sc = sc
+            .script_tx(1.0, "T1", 3, 40, 12)
+            .script_tx(2.0, "T1", 5, 100, 12)
+            .script(2.002, "R", ScriptAction::Lbt, Some(5))
+            .script(3.0, "R", ScriptAction::Rssi, Some(5));
+        let sim = run(&sc);
+        let r = rx(&sim, 2);
+        assert_eq!(
+            (r.delivered, r.below_sensitivity),
+            (u64::from(heard), u64::from(!heard)),
+            "rise {rise}"
+        );
+        let quiet = (p.noise_floor_dbm() + rise).round() as i16;
+        assert_eq!(
+            checks(&sim),
+            vec![format!("lbt {heard}"), format!("rssi 5 {quiet}")],
+            "rise {rise}"
+        );
+    }
+    // On the error curve too: at sensitivity one reference packet in a
+    // hundred is lost, and 4 dB of noise loses nearly all.
+    let mut sc = noisy(curve_trio(s, -200.0), 4.0);
+    sc.duration_s = 1.0 + 100.0 * 0.2;
+    for i in 0..100 {
+        sc = sc.script_tx(1.0 + i as f64 * 0.2, "T1", 3, 64, MIN_PREAMBLE_SYMBOLS);
+    }
+    assert!(rx(&run(&sc), 2).delivered < 3);
+}
+
+#[test]
+fn channels_hear_noise_of_their_own_and_none_below_the_floor() {
+    let read = |sigma: f64| {
+        let mut sc = trio(-100.0, -200.0);
+        sc.noise.channel_sigma_db = sigma;
+        // At seed 1 none of R's 13 draws is below 0, a chance of 1 in 8192.
+        sc.seed = 2;
+        sc.duration_s = 3.0;
+        for c in 0..13u8 {
+            sc = sc.script(1.0 + c as f64 * 0.1, "R", ScriptAction::Rssi, Some(c));
+        }
+        let sim = run(&sc);
+        let read: Vec<i16> = sim
+            .script_log
+            .iter()
+            .filter_map(|r| match *r {
+                ScriptResult::Rssi { dbm, .. } => Some(dbm),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(read.len(), 13);
+        read
+    };
+    let thermal = read(0.0);
+    let floor = thermal[0];
+    assert!(thermal.iter().all(|&d| d == floor), "{thermal:?}");
+    // Half the channels' offsets are cut at the floor.
+    let noisy = read(3.0);
+    assert!(noisy.iter().all(|&d| d >= floor), "{noisy:?}");
+    assert!(noisy.iter().any(|&d| d > floor + 1), "{noisy:?}");
+    assert!(noisy.contains(&floor), "{noisy:?}");
+}
+
+#[test]
+fn a_cad_sees_a_preamble_where_none_is_with_its_chance() {
+    let n = 40;
+    let busy = |p: f64| {
+        let mut sc = trio(-100.0, -200.0);
+        sc.radio.cad_false_busy_probability = p;
+        sc.duration_s = 1.0 + n as f64 * 0.2;
+        for i in 0..n {
+            sc = sc.script(1.0 + i as f64 * 0.2, "R", ScriptAction::Lbt, Some(5));
+        }
+        let sim = run(&sc);
+        let c = checks(&sim);
+        assert_eq!(c.len(), n);
+        c.iter().filter(|c| *c == "lbt true").count()
+    };
+    assert_eq!(busy(0.0), 0);
+    assert_eq!(busy(1.0), n);
+    assert!((8..=32).contains(&busy(0.5)));
+}
+
+/// R rests on channel 3; T1 sends on channel `t1_channel` at `t1_dbm` at
+/// 1.0 s, a 100-byte frame, and T2 on channel 3 at `t2_dbm` at `t2_at`,
+/// 40 bytes: with locks to neighbouring channels on, the rejection the
+/// measurements give, and their fates as given.
+fn neighbour(
+    t1_channel: u8,
+    t1_dbm: f64,
+    t2: Option<(f64, f64)>,
+    header_fail: f64,
+    decode: f64,
+) -> Scenario {
+    let (t2_at, t2_dbm) = t2.unwrap_or((0.0, -200.0));
+    let mut sc = trio(t1_dbm, t2_dbm).script_tx(1.0, "T1", t1_channel, 100, 12);
+    if t2.is_some() {
+        sc = sc.script_tx(t2_at, "T2", 3, 40, 12);
+    }
+    sc.radio.neighbour_lock = true;
+    sc.radio.acr1_db = 18.0;
+    sc.radio.acr2_db = 30.0;
+    sc.radio.neighbour_header_fail = header_fail;
+    sc.radio.neighbour_decode = decode;
+    sc
+}
+
+fn locks(sim: &Sim) -> bark_sim::metrics::NeighbourLocks {
+    sim.metrics.neighbour
+}
+
+/// A shared buffer for a trace.
+#[derive(Clone, Default)]
+struct Shared(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+
+impl std::io::Write for Shared {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_frame_next_door_takes_an_idle_receiver_only_with_the_model_on_and_above_detection() {
+    // Off by default.
+    let mut sc = neighbour(4, -80.0, None, 1.0, 0.0);
+    sc.radio.neighbour_lock = false;
+    assert_eq!(locks(&run(&sc)), Default::default());
+    // 18 dB down is -98 dBm, detected; 30 dB down two channels away
+    // too; -105 dBm next door is -123 dBm, under sensitivity.
+    for (ch, dbm, taken) in [(4, -80.0, 1), (5, -80.0, 1), (4, -105.0, 0), (6, -60.0, 0)] {
+        let sim = run(&neighbour(ch, dbm, None, 1.0, 0.0));
+        let n = locks(&sim);
+        assert_eq!(
+            (n.locks, n.header_fails),
+            (taken, taken),
+            "ch {ch} at {dbm}"
+        );
+        // No candidate reception on R's channel.
+        assert_eq!(rx(&sim, 2).candidates, 0);
+    }
+}
+
+#[test]
+fn a_lock_next_door_that_fails_at_its_header_frees_the_receiver_then() {
+    // T2 starts 10 ms in, past T1's header (6.7 ms) and before its end.
+    let sim = run(&neighbour(4, -80.0, Some((1.010, -80.0)), 1.0, 0.0));
+    let n = locks(&sim);
+    assert_eq!((n.locks, n.header_fails, n.wanted_lost), (1, 1, 0));
+    assert_eq!(rx(&sim, 2).delivered, 1);
+}
+
+#[test]
+fn a_lock_next_door_that_runs_to_its_end_loses_the_wanted_frame() {
+    // Alone, it ends corrupted.
+    let n = locks(&run(&neighbour(4, -80.0, None, 0.0, 0.0)));
+    assert_eq!((n.locks, n.corrupted), (1, 1));
+    // A wanted frame past its preamble is lost, and, stronger than its
+    // level by more than the harmless margin, breaks it, as it would a
+    // frame held on the channel.
+    let sim = run(&neighbour(4, -80.0, Some((1.010, -80.0)), 0.0, 0.0));
+    let n = locks(&sim);
+    assert_eq!((n.locks, n.broken, n.wanted_lost), (1, 1, 1));
+    let r = rx(&sim, 2);
+    assert_eq!((r.delivered, r.lost_capture), (0, 1));
+    // One weaker than its level by the harmless margin only is lost.
+    let sim = run(&neighbour(4, -80.0, Some((1.010, -110.0)), 0.0, 0.0));
+    let n = locks(&sim);
+    assert_eq!((n.locks, n.corrupted, n.wanted_lost), (1, 1, 1));
+}
+
+#[test]
+fn a_lock_next_door_may_reach_the_core_as_on_the_receivers_channel() {
+    let mut sc = neighbour(4, -80.0, None, 0.0, 1.0);
+    sc.duration_s = 2.0;
+    let mut sim = Sim::new(&sc).expect("scenario builds");
+    let trace = Shared::default();
+    sim.trace_to(Box::new(trace.clone()));
+    sim.run();
+    assert_eq!(locks(&sim).decoded, 1);
+    let text = String::from_utf8(trace.0.borrow().clone()).unwrap();
+    let rx_lines: Vec<&str> = text.lines().filter(|l| l.contains(" rx ch ")).collect();
+    assert_eq!(rx_lines.len(), 1, "{text}");
+    // 18 dB down, as the radio reports it, on R's channel.
+    assert!(
+        rx_lines[0].contains("(R): rx ch 3 -98 dBm"),
+        "{}",
+        rx_lines[0]
+    );
+}
+
+#[test]
+fn locks_next_door_meet_the_capture_rule_both_ways() {
+    // A wanted frame 18 dB stronger than the lock's level, within its
+    // preamble, takes the receiver.
+    let sim = run(&neighbour(4, -80.0, Some((1.001, -80.0)), 0.0, 0.0));
+    let n = locks(&sim);
+    assert_eq!((n.locks, n.broken, n.wanted_lost), (1, 1, 0));
+    assert_eq!(rx(&sim, 2).delivered, 1);
+    // A frame next door 13 dB over a weak wanted one's level, within its
+    // preamble, takes it.
+    let mut sc = neighbour(4, -80.0, Some((0.999, -111.0)), 1.0, 0.0);
+    sc.radio.reception = bark_sim::phy::Reception::Threshold;
+    let sim = run(&sc);
+    let n = locks(&sim);
+    assert_eq!((n.locks, n.wanted_lost), (1, 1));
+    assert_eq!(rx(&sim, 2).lost_capture, 1);
+}

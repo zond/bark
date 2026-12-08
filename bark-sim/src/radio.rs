@@ -15,6 +15,7 @@
 
 use crate::metrics::{AddrFate, LostHow, Outcome, BOOT_MINUTE};
 use crate::phy::{self, Deaf, Loss};
+use crate::rng::{stream_seed, uniform_at, Purpose};
 use crate::sim::{key, Arrival, ExKind, FrameKind, Lock, Rx, Sim};
 use crate::walk::MovingLink;
 use bark_proto::radio::{header_end, CHANNELS, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
@@ -41,6 +42,7 @@ fn interference(
         if a.key == exclude {
             continue;
         }
+        debug_assert!(a.channel.abs_diff(rest) > 2 || !a.dbm.is_nan());
         match a.channel.abs_diff(rest) {
             0 if a.frame && a.dbm <= harmless_dbm => {}
             0 => co += a.mw,
@@ -49,6 +51,19 @@ fn interference(
         }
     }
     (co, adj)
+}
+
+/// How a lock to a frame on a neighbouring channel ends, drawn when it is
+/// taken (`RadioParams::neighbour_lock`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Neighbour {
+    /// At the header: the receiver is free again then.
+    HeaderFail,
+    /// At the frame's end, corrupted.
+    Corrupt,
+    /// At the frame's end, handed to the core as received on the
+    /// receiver's own channel.
+    Decode,
 }
 
 /// A packet's receiver-independent facts.
@@ -61,6 +76,11 @@ pub(crate) struct Packet {
     /// gives it more chances, not more ways to fail: its symbols together
     /// weigh as much as the minimum.
     pub preamble_weight: f64,
+    /// The frame, as its sender's seed of luck and its count of frames
+    /// sent before it: with the receiver, all a reception's draw depends
+    /// on (`NodeState::frames`).
+    pub luck: u64,
+    pub nth: u64,
 }
 
 impl Rx {
@@ -105,7 +125,10 @@ impl Sim {
             preamble_end: start + SYMBOL_TIME.mul(preamble as u64),
             header_end: start + header_end(preamble),
             preamble_weight: (MIN_PREAMBLE_SYMBOLS as f64 / preamble as f64).min(1.0),
+            luck: stream_seed(self.seed, Purpose::Reception, u64::from(src)),
+            nth: self.nodes[src as usize].frames,
         };
+        self.nodes[src as usize].frames += 1;
         let air = end.since(start).as_micros();
         let frame = tx.frame;
         let decoded = WirePacket::decode(frame.payload()).ok();
@@ -190,8 +213,21 @@ impl Sim {
         if !self.nodes[src as usize].present {
             return; // A dark leaf transmits into a tunnel.
         }
+        if let Some(tx) = self.txs[slot as usize].as_mut() {
+            tx.fade_tick = self.links.fading_now();
+        }
+        let margin = self.margin_on();
         for i in 0..self.links.row(src).len() {
             let l = self.links.row(src)[i];
+            if !margin && !self.hears(l.rx, ch.index()) {
+                if let Some(sleepy) = beat {
+                    self.nodes[l.rx as usize]
+                        .beats
+                        .push(start, end, ch.index(), sleepy);
+                }
+                self.arrive_unheard(l.rx, tx_key, ch.index(), end, i as u32);
+                continue;
+            }
             let dbm = self.links.rx_dbm(&l, ch);
             if self.margin_on() {
                 self.margin_rx(tx_key, l.rx, dbm);
@@ -204,6 +240,7 @@ impl Sim {
                 end,
                 lora: true,
                 frame: true,
+                link: u32::MAX,
             };
             if let Some(sleepy) = beat {
                 self.nodes[l.rx as usize]
@@ -230,6 +267,7 @@ impl Sim {
                 end,
                 lora: true,
                 frame: true,
+                link: u32::MAX,
             };
             if let Some(sleepy) = beat {
                 self.nodes[l.rx as usize]
@@ -286,13 +324,37 @@ impl Sim {
         }
         let ch = tx.frame.channel;
         let mut got: Vec<(u32, f64, f64)> = Vec::new();
+        // Frames from a neighbouring channel handed to the core.
+        let mut wrong: Vec<(u32, f64, f64)> = Vec::new();
         let receivers = self.links.row(tx.src).len() + tx.extra.len();
         for i in 0..receivers {
             let (b, _) = self.receiver(tx.src, &tx.extra, i);
             self.remove_arrival(b, tx.key);
             let st = &mut self.nodes[b as usize];
             if let Lock::Rx(r) = st.lock {
-                if r.key == tx.key {
+                if r.key == tx.key && r.neighbour.is_some() {
+                    st.lock = Lock::Idle;
+                    let n = &mut self.metrics.neighbour;
+                    match r.neighbour {
+                        _ if truncated => n.broken += 1,
+                        Some(Neighbour::HeaderFail) => n.header_fails += 1,
+                        Some(Neighbour::Corrupt) => n.corrupted += 1,
+                        _ => {
+                            n.decoded += 1;
+                            wrong.push((b, r.mw, r.max_i_mw));
+                        }
+                    }
+                    if let (false, Some(at), Some((_, until))) = (truncated, r.caught, st.sniff) {
+                        // As for a frame received: the radio was busy with
+                        // it from the detection.
+                        let from = at.max(self.settle);
+                        if self.now > from {
+                            let m = &mut self.metrics.nodes[b as usize];
+                            m.sniff_rx_us += self.now.since(from).as_micros();
+                        }
+                        st.sniff = Some((self.now, until));
+                    }
+                } else if r.key == tx.key {
                     st.lock = Lock::Idle;
                     if truncated {
                         self.metrics.outcome(b, r.channel, Outcome::Truncated);
@@ -334,7 +396,7 @@ impl Sim {
                 let (b, base_dbm) = self.receiver(tx.src, &tx.extra, i);
                 let st = &self.nodes[b as usize];
                 // Only where it arrives above sensitivity on average.
-                let audible = base_dbm as f64 >= self.sens_dbm;
+                let audible = base_dbm as f64 >= self.sens_at(b, c);
                 let anchored_here =
                     b >= self.relays() && self.relay(b).anchor().is_some_and(|a| a.id == src_id);
                 // Receiving duty-cycled, it catches the long preamble only.
@@ -377,12 +439,19 @@ impl Sim {
         let mut bytes = [0u8; MAX_FRAME];
         let len = tx.frame.len as usize;
         bytes[..len].copy_from_slice(tx.frame.payload());
-        for (b, s_mw, i_mw) in got {
+        let wrong = wrong.into_iter().filter_map(|(b, s, i)| {
+            // On the channel the receiver rests on.
+            Some((b, s, i, self.nodes[b as usize].resting?))
+        });
+        let wrong: Vec<_> = wrong.collect();
+        let got = got.into_iter().map(|(b, s, i)| (b, s, i, ch));
+        for (b, s_mw, i_mw, ch) in got.chain(wrong) {
             // Packet RSSI is the in-band power over the packet, signal plus
             // noise, as the radio's RssiPkt reports it; SNR is against noise
             // plus the worst interference seen.
-            let rssi = phy::dbm(s_mw + self.noise_mw).round() as i16;
-            let snr = (phy::dbm(s_mw) - phy::dbm(self.noise_mw + i_mw))
+            let noise_mw = self.noise.at(b, ch.index()).mw;
+            let rssi = phy::dbm(s_mw + noise_mw).round() as i16;
+            let snr = (phy::dbm(s_mw) - phy::dbm(noise_mw + i_mw))
                 .round()
                 .clamp(-128.0, 127.0) as i8;
             let heartbeat = match WirePacket::decode(&bytes[..len]) {
@@ -421,7 +490,6 @@ impl Sim {
     /// A signal reaches node `b`. `packet` is set for transmissions.
     pub(crate) fn arrive(&mut self, b: u32, a: Arrival, packet: Option<Packet>) {
         let now = self.now;
-        let sens = self.sens_dbm;
         let cap = self.radio.capture_db;
         let harmless = self.radio.harmless_below_db;
         if !self.nodes[b as usize].alive || !self.nodes[b as usize].present {
@@ -439,7 +507,7 @@ impl Sim {
             if ex.kind == ExKind::Lbt
                 && a.lora
                 && a.channel == ex.channel.index()
-                && a.dbm >= sens
+                && a.dbm >= self.sens_dbm + self.noise.at(b, a.channel).rise_db
                 && now < ex.bounds[1]
                 && a.end > ex.bounds[0]
             {
@@ -493,13 +561,18 @@ impl Sim {
                     }
                     Lock::Rx(r) if now < r.preamble_end && a.dbm >= r.dbm + cap - DB_EPS => {
                         // Stronger preamble during the locked one's: steal.
-                        self.metrics.outcome(b, r.channel, Outcome::LostCapture);
-                        self.note_lost(r.key, b, Outcome::LostCapture);
+                        if r.neighbour.is_some() {
+                            self.metrics.neighbour.broken += 1;
+                        } else {
+                            self.metrics.outcome(b, r.channel, Outcome::LostCapture);
+                            self.note_lost(r.key, b, Outcome::LostCapture);
+                        }
                         locked = true;
                         None
                     }
                     Lock::Rx(r) => {
                         lost_on = Some(r.key);
+                        self.metrics.neighbour.wanted_lost += u64::from(r.neighbour.is_some());
                         Some(Outcome::LostCapture)
                     }
                 }
@@ -518,15 +591,21 @@ impl Sim {
                 } else {
                     Lock::Corrupt(r.end)
                 };
-                let o = Outcome::LostToLater;
-                let how = self.how_of(b, Some(a.key), r.key, true);
-                self.metrics.outcome(b, r.channel, o);
-                self.note_lost(r.key, b, o);
-                self.note_addressed_loss(r.key, b, o, how);
+                if r.neighbour.is_some() {
+                    self.metrics.neighbour.broken += 1;
+                } else {
+                    let o = Outcome::LostToLater;
+                    let how = self.how_of(b, Some(a.key), r.key, true);
+                    self.metrics.outcome(b, r.channel, o);
+                    self.note_lost(r.key, b, o);
+                    self.note_addressed_loss(r.key, b, o, how);
+                }
             }
             if locked {
                 let st = &mut self.nodes[b as usize];
-                let budget = st.rx_rng.exponential(1.0);
+                // Exponential of mean 1; 1 - u is in (0, 1], so the log
+                // is finite.
+                let budget = -(1.0 - uniform_at(p.luck, p.nth, u64::from(b))).ln();
                 st.lock = Lock::Rx(Rx {
                     key: a.key,
                     channel: a.channel,
@@ -547,13 +626,160 @@ impl Sim {
                     cause: Loss::Noise,
                     threshold_ok: true,
                     rated_for: None,
+                    neighbour: None,
                 });
             }
+        }
+        if let (Some(p), 1 | 2, true) = (packet, offset, self.radio.neighbour_lock) {
+            self.neighbour_arrives(b, a, p, offset);
         }
         // A new lock, or a new signal raising interference on the one held.
         self.rate_changed(b);
         if observed {
             self.observe(b, a.channel);
+        }
+    }
+
+    /// A frame `a` on a channel `offset` away from the one `b` rests on
+    /// reaches it (`RadioParams::neighbour_lock`): it is a candidate for
+    /// the lock as a frame on `b`'s channel weaker by the rejection at that
+    /// offset. An idle receiver takes it if it would detect its preamble at
+    /// that level, at its sensitivity, and one locked takes it within the
+    /// held frame's preamble if stronger by the capture threshold, as for a
+    /// frame on its channel. What it does to a frame held past the
+    /// preamble is left to the adjacent interference, which already counts
+    /// it. Its end is drawn at lock: at the header, or at the frame's end
+    /// corrupted or whole.
+    fn neighbour_arrives(&mut self, b: u32, a: Arrival, p: Packet, offset: u8) {
+        let now = self.now;
+        let st = &self.nodes[b as usize];
+        let Some(rest) = st.resting else {
+            return;
+        };
+        let rejection = self.radio.rejection_db(offset).expect("offset 1 or 2");
+        let level = a.dbm - rejection;
+        if level < self.sens_at(b, rest.index()) {
+            return;
+        }
+        let caught = st
+            .sniffing_at(now)
+            .map(|t0| sniff::detects(t0.as_micros(), now.as_micros(), p.preamble_end.since(now)));
+        let deaf = st.ex.as_ref().is_some_and(|e| e.deaf) || now < st.listen_from;
+        if caught == Some(None) || deaf {
+            return;
+        }
+        match st.lock {
+            Lock::Idle => {}
+            Lock::Rx(r)
+                if now < r.preamble_end && level >= r.dbm + self.radio.capture_db - DB_EPS =>
+            {
+                if r.neighbour.is_some() {
+                    self.metrics.neighbour.broken += 1;
+                } else {
+                    self.metrics.outcome(b, r.channel, Outcome::LostCapture);
+                    self.note_lost(r.key, b, Outcome::LostCapture);
+                    self.metrics.neighbour.wanted_lost += 1;
+                }
+            }
+            _ => return,
+        }
+        let draw = |k: u64| uniform_at(p.luck, p.nth, (k << 32) | u64::from(b));
+        let fate = if draw(1) < self.radio.neighbour_header_fail {
+            Neighbour::HeaderFail
+        } else if draw(2) < self.radio.neighbour_decode {
+            Neighbour::Decode
+        } else {
+            Neighbour::Corrupt
+        };
+        self.metrics.neighbour.locks += 1;
+        self.nodes[b as usize].lock = Lock::Rx(Rx {
+            key: a.key,
+            channel: a.channel,
+            dbm: level,
+            mw: phy::mw(level),
+            preamble_end: p.preamble_end,
+            header_end: p.header_end,
+            end: a.end,
+            caught: caught.flatten().map(Instant::from_micros),
+            preamble_weight: p.preamble_weight,
+            max_i_mw: 0.0,
+            max_hurt_mw: 0.0,
+            max_i_how: LostHow::Other,
+            spent: 0.0,
+            budget: f64::INFINITY,
+            since: now,
+            rate: 0.0,
+            cause: Loss::Noise,
+            threshold_ok: true,
+            rated_for: None,
+            neighbour: Some(fate),
+        });
+    }
+
+    /// Whether `b` hears what is on channel `c`: it rests within two
+    /// channels of it, or reads one within two of it, or an observer
+    /// follows every channel there. A frame is worked out in full only at
+    /// the receivers that hear it; the others are only told it is there
+    /// ([`Sim::arrive_unheard`]), since nothing they do reads its power.
+    pub(crate) fn hears(&self, b: u32, c: u8) -> bool {
+        let st = &self.nodes[b as usize];
+        let near = |ch: Channel| ch.index().abs_diff(c) <= 2;
+        st.observer.is_some()
+            || st.resting.is_some_and(near)
+            || st.ex.as_ref().is_some_and(|e| near(e.channel))
+    }
+
+    /// A frame over the `link`-th link of its sender's row reaches `b`,
+    /// which does not hear its channel: placed as [`Sim::arrive`] places
+    /// it at a receiver on another channel, without its power, which is
+    /// worked out if `b` comes to hear the channel while the frame is on
+    /// the air ([`Sim::hear`]). It keeps its place among `b`'s signals,
+    /// since the order they are summed in is part of the result.
+    fn arrive_unheard(&mut self, b: u32, key: u64, channel: u8, end: Instant, link: u32) {
+        let st = &self.nodes[b as usize];
+        if !st.alive || !st.present {
+            return;
+        }
+        self.settle(b);
+        let now = self.now;
+        let st = &mut self.nodes[b as usize];
+        if let Lock::Corrupt(until) = st.lock {
+            if now >= until {
+                st.lock = Lock::Idle;
+            }
+        }
+        st.arrivals.push(Arrival {
+            key,
+            channel,
+            dbm: f64::NAN,
+            mw: f64::NAN,
+            end,
+            lora: true,
+            frame: true,
+            link,
+        });
+    }
+
+    /// `b` comes to hear channel `c`, resting on it or reading it: work out
+    /// the power of the frames on the air within two channels of it.
+    pub(crate) fn hear(&mut self, b: u32, c: u8) {
+        for k in 0..self.nodes[b as usize].arrivals.len() {
+            let a = self.nodes[b as usize].arrivals[k];
+            if !a.dbm.is_nan() || a.channel.abs_diff(c) > 2 {
+                continue;
+            }
+            let tx = self
+                .txs
+                .iter()
+                .flatten()
+                .find(|t| t.key == a.key)
+                .expect("a frame at a receiver is on the air");
+            let l = self.links.row(tx.src)[a.link as usize];
+            let ch = Channel::new(a.channel).expect("a channel");
+            let dbm = self.links.rx_dbm_at(&l, ch, tx.fade_tick);
+            let a = &mut self.nodes[b as usize].arrivals[k];
+            a.dbm = dbm;
+            a.mw = phy::mw(dbm);
         }
     }
 
@@ -579,6 +805,15 @@ impl Sim {
         let Lock::Rx(mut r) = st.lock else {
             return;
         };
+        if let Some(fate) = r.neighbour {
+            // Its fate was drawn at lock; only a failed header ends it
+            // before the frame's end.
+            if fate == Neighbour::HeaderFail && now >= r.header_end {
+                st.lock = Lock::Idle;
+                self.metrics.neighbour.header_fails += 1;
+            }
+            return;
+        }
         let Some(lost_at) = r.accrue(now) else {
             st.lock = Lock::Rx(r);
             return;
@@ -624,7 +859,7 @@ impl Sim {
         let (Lock::Rx(mut r), Some(rest)) = (st.lock, st.resting) else {
             return;
         };
-        if st.ex.as_ref().is_some_and(|e| e.deaf) {
+        if st.ex.as_ref().is_some_and(|e| e.deaf) || r.neighbour.is_some() {
             return;
         }
         let harmless_dbm = r.dbm - self.radio.harmless_below_db + DB_EPS;
@@ -652,12 +887,13 @@ impl Sim {
             .max_by(|x, y| x.mw.total_cmp(&y.mw))
             .map(|a| a.key);
         r.rated_for = Some((co, adj));
-        (r.rate, r.cause) = self.curve.hazard(r.dbm, co, adj);
+        let floor = self.noise.at(b, rest.index());
+        (r.rate, r.cause) = self.curve.hazard(r.dbm, co, adj, floor);
         if co + adj > r.max_hurt_mw {
             r.max_hurt_mw = co + adj;
             r.max_i_how = self.how_of(b, strongest, r.key, true);
         }
-        r.threshold_ok &= self.curve.passes_threshold(r.dbm, co + adj);
+        r.threshold_ok &= self.curve.passes_threshold(r.dbm, co + adj, floor);
         let st = &mut self.nodes[b as usize];
         st.lock = Lock::Rx(r);
         self.settle(b);
@@ -677,6 +913,7 @@ impl Sim {
     /// In-channel signal power at `b` on channel `c`, adjacent channels
     /// after rejection, mW, excluding `exclude`.
     pub(crate) fn in_channel_mw(&self, b: u32, c: u8, exclude: Option<u64>) -> f64 {
+        debug_assert!(self.hears(b, c));
         let (co, adj) = interference(
             &self.nodes[b as usize].arrivals,
             c,
@@ -692,7 +929,8 @@ impl Sim {
         let o = self.nodes[b as usize].observer.expect("observer") as usize;
         let now = self.now.as_micros();
         for c in ch.saturating_sub(2)..=(ch + 2).min(CHANNELS - 1) {
-            let busy = self.in_channel_mw(b, c, None) > self.busy_signal_mw;
+            let busy_mw = self.noise.at(b, c).mw * self.busy_over_noise;
+            let busy = self.in_channel_mw(b, c, None) > busy_mw;
             self.metrics.observers[o].set(c as usize, busy, now);
         }
     }

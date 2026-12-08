@@ -24,6 +24,7 @@ pub mod install;
 pub mod links;
 pub mod margin;
 pub mod metrics;
+mod noise;
 pub mod phy;
 mod power;
 mod queue;

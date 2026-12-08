@@ -150,7 +150,7 @@ impl Sim {
                 let Some(k) = (l.rx as usize).checked_sub(n) else {
                     continue;
                 };
-                if (l.base_dbm as f64) < self.sens_dbm {
+                if (l.base_dbm as f64) < self.sens_of(l.rx) {
                     continue;
                 }
                 if l.base_dbm > best[k].0 {

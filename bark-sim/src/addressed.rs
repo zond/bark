@@ -268,7 +268,7 @@ impl Sim {
                     let audible = self
                         .links
                         .get(from, to)
-                        .is_some_and(|l| l.base_dbm as f64 >= self.sens_dbm);
+                        .is_some_and(|l| l.base_dbm as f64 >= self.sens_of(to));
                     if audible {
                         LostHow::HeardData
                     } else {

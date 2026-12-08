@@ -521,6 +521,31 @@ impl Default for HomesOfPeople {
     }
 }
 
+/// Each node's radio environment: how far its noise sits above the
+/// thermal floor (`RadioParams::noise_floor_dbm`), in dB. A node's rise is
+/// drawn once from the run's seed, from a normal of `sigma_db` about the
+/// mean for the site it is placed at, kept between 0 and three standard
+/// deviations above that mean; each of its channels adds an offset drawn
+/// once from a normal of `channel_sigma_db`, and the sum is never below
+/// 0. Everything 0, the default, is the thermal floor everywhere
+/// (`noise.rs`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Noise {
+    /// The mean rise, dB.
+    pub mean_db: f64,
+    /// Its standard deviation over the nodes, dB.
+    pub sigma_db: f64,
+    /// The standard deviation of a channel's offset from its node's rise,
+    /// dB.
+    pub channel_sigma_db: f64,
+    /// The mean for nodes placed indoors, outdoors and on a roof; each
+    /// `mean_db` when not given.
+    pub indoor_mean_db: Option<f64>,
+    pub outdoor_mean_db: Option<f64>,
+    pub rooftop_mean_db: Option<f64>,
+}
+
 /// Walking sleepy nodes. A share of them walk: each stops indoors at a
 /// point, then walks outdoors in a straight line to another, and so on.
 /// Nodes that are not sleepy never move.
@@ -894,6 +919,8 @@ pub struct Scenario {
     pub settle_s: f64,
     pub origin: Origin,
     pub radio: RadioParams,
+    /// Each node's noise above the thermal floor.
+    pub noise: Noise,
     pub links: LinkParams,
     pub protocol: ProtocolOverrides,
     pub nodes: Vec<Placement>,
@@ -935,6 +962,7 @@ impl Default for Scenario {
             settle_s: 0.0,
             origin: Origin::default(),
             radio: RadioParams::default(),
+            noise: Noise::default(),
             links: LinkParams::default(),
             protocol: ProtocolOverrides::default(),
             nodes: Vec::new(),
@@ -1204,6 +1232,27 @@ pub fn resolve(nodes: &[PlacedNode], r: &str) -> Result<u32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn noise_reads_from_its_table() {
+        let s = Scenario::from_toml(
+            "[noise]\nmean_db = 3.0\nsigma_db = 2.0\nchannel_sigma_db = 1.0\nrooftop_mean_db = 6.0\n",
+        )
+        .unwrap();
+        assert_eq!(
+            s.noise,
+            Noise {
+                mean_db: 3.0,
+                sigma_db: 2.0,
+                channel_sigma_db: 1.0,
+                indoor_mean_db: None,
+                outdoor_mean_db: None,
+                rooftop_mean_db: Some(6.0),
+            }
+        );
+        assert_eq!(Scenario::default().noise, Noise::default());
+        assert!(Scenario::from_toml("[noise]\nmean = 3.0\n").is_err());
+    }
 
     #[test]
     fn placements_expand_relays_first() {

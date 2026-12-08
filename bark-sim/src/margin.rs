@@ -60,6 +60,8 @@ pub(crate) struct Row {
     dst: u32,
     state: AddrFate,
     rx_dbm: Option<f64>,
+    /// The receiver's noise on the frame's channel.
+    floor: crate::phy::Floor,
     symbols: u64,
     how: Option<LostHow>,
 }
@@ -236,6 +238,7 @@ impl Sim {
                 dst,
                 state,
                 rx_dbm: None,
+                floor: self.noise.at(dst, ch.index()),
                 symbols: air_us / SYMBOL_TIME.as_micros(),
                 how: None,
             },
@@ -311,7 +314,7 @@ impl Sim {
         };
         let (rx, p_loss) = match r.rx_dbm {
             Some(dbm) => {
-                let (rate, _) = self.curve.hazard(dbm, 0.0, 0.0);
+                let (rate, _) = self.curve.hazard(dbm, 0.0, 0.0, r.floor);
                 (dbm, 1.0 - (-rate * r.symbols as f64).exp())
             }
             None => (f64::NAN, 1.0),

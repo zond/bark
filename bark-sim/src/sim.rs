@@ -18,9 +18,10 @@ use crate::boots::{BootKind, Boots};
 use crate::geo::{Grid, Origin, Xy};
 use crate::links::{LinkTable, NodeRadio, Site};
 use crate::metrics::{DropReason, Metrics, Observer, Outcome};
+use crate::noise::Noise;
 use crate::phy::{self, Deaf, ErrorCurve, Loss, RadioParams};
 use crate::queue::{self, Events, Wakeups};
-use crate::rng::{stream_seed, Purpose, Stream};
+use crate::rng::{stream_seed, uniform_at, Purpose, Stream};
 use crate::scenario::{
     resolve, Destination, Ids, PairKind, PairReach, PlacedNode, RoleSpec, Scenario, ScriptAction,
     SharedIds, TrafficSpec,
@@ -174,6 +175,12 @@ pub(crate) struct Arrival {
     /// One of ours: a packet a receiver can lock to, at our spreading
     /// factor, as opposed to an interferer burst.
     pub frame: bool,
+    /// For a frame over a stored link to a receiver that does not hear its
+    /// channel, which reads none of its power: `dbm` and `mw` are NaN, and
+    /// this is the link's place in the sender's row, from which they are
+    /// worked out when the receiver comes to hear the channel
+    /// (`Sim::hear`). `u32::MAX` otherwise.
+    pub link: u32,
 }
 
 /// What a receiver's demodulator is doing.
@@ -222,6 +229,10 @@ pub(crate) struct Rx {
     /// The interference `rate` was computed for, co-channel and adjacent
     /// mW, so that a change elsewhere in the band costs no recomputation.
     pub rated_for: Option<(f64, f64)>,
+    /// A lock to a frame on a neighbouring channel, and how it ends
+    /// (`RadioParams::neighbour_lock`); its fate is drawn at lock, and it
+    /// is no candidate reception.
+    pub neighbour: Option<crate::radio::Neighbour>,
 }
 
 /// Driver state of one node.
@@ -242,8 +253,12 @@ pub(crate) struct NodeState {
     pub lock: Lock,
     pub arrivals: Vec<Arrival>,
     pub observer: Option<u32>,
-    pub cad_rng: Stream,
-    pub rx_rng: Stream,
+    /// Frames it has put on the air, and CAD checks it has finished: with
+    /// the node they name each reception's and each CAD's draw
+    /// (`rng::uniform_at`), which two variants of a run then share
+    /// wherever the node sends its n-th frame or makes its n-th check.
+    pub frames: u64,
+    pub checks: u64,
     /// A CAD or RSSI held while a packet is being received
     /// (docs/core-interface.md, "Radio", rule 8), and its generation.
     pub held: Option<(ExKind, Channel)>,
@@ -312,6 +327,8 @@ pub(crate) struct AirTx {
     /// Its receivers over links with a walker at either end, from when it
     /// reached the air.
     pub extra: Vec<MovingLink>,
+    /// The fading step when it reached the air.
+    pub fade_tick: u64,
 }
 
 pub(crate) struct Interferer {
@@ -726,13 +743,16 @@ pub(crate) struct Home {
 pub struct Sim {
     pub(crate) radio: RadioParams,
     pub(crate) curve: ErrorCurve,
+    /// Sensitivity over the thermal floor; a node's own is
+    /// [`Sim::sens_at`].
     pub(crate) sens_dbm: f64,
-    pub(crate) noise_mw: f64,
+    /// Each node's noise on each channel.
+    pub(crate) noise: Noise,
     /// Linear rejection factor by channel offset 0, 1, 2.
     pub(crate) rej: [f64; 3],
-    /// Busy threshold for observers: signal power above which RSSI exceeds
-    /// the noise floor by the protocol's busy threshold, mW.
-    pub(crate) busy_signal_mw: f64,
+    /// Busy threshold for observers, as a share of the noise: signal power
+    /// above which RSSI exceeds the noise by the protocol's busy threshold.
+    pub(crate) busy_over_noise: f64,
     pub(crate) links: LinkTable,
     names: Vec<Option<String>>,
     pub(crate) xy: Vec<Xy>,
@@ -1287,7 +1307,7 @@ impl Sim {
             .collect();
 
         let nodes: Vec<NodeState> = (0..n)
-            .map(|i| NodeState {
+            .map(|_| NodeState {
                 alive: true,
                 present: true,
                 avail_dark: false,
@@ -1300,8 +1320,8 @@ impl Sim {
                 lock: Lock::Idle,
                 arrivals: Vec::new(),
                 observer: None,
-                cad_rng: Stream::new(sc.seed, Purpose::CadMiss, i as u64),
-                rx_rng: Stream::new(sc.seed, Purpose::Reception, i as u64),
+                frames: 0,
+                checks: 0,
                 held: None,
                 held_gen: 0,
                 restarts: 0,
@@ -1320,16 +1340,16 @@ impl Sim {
                     .expect("offsets 0..=2 have a rejection"),
             )
         });
-        let busy_signal_mw = phy::mw(noise_dbm)
-            * (phy::mw(bark_proto::tables::busy::BUSY_THRESHOLD_DB as f64) - 1.0);
+        let busy_over_noise = phy::mw(bark_proto::tables::busy::BUSY_THRESHOLD_DB as f64) - 1.0;
+        let noise = Noise::new(&sc.noise, &site, sc.seed, noise_dbm)?;
 
         let mut sim = Sim {
             curve: ErrorCurve::new(&radio),
             radio,
             sens_dbm,
-            noise_mw: phy::mw(noise_dbm),
+            noise,
             rej,
-            busy_signal_mw,
+            busy_over_noise,
             links,
             names,
             xy,
@@ -2773,6 +2793,8 @@ impl Sim {
         }
         let first = st.resting.is_none();
         st.resting = Some(c);
+        self.hear(node, c.index());
+        let st = &mut self.nodes[node as usize];
         if !first {
             self.metrics.nodes[node as usize].home_moves += 1;
         }
@@ -2890,6 +2912,7 @@ impl Sim {
             let first_reason = ex.reason_at(now);
             self.abort_lock(node, first_reason);
         }
+        self.hear(node, c.index());
         let st = &mut self.nodes[node as usize];
         st.ex_gen = st.ex_gen.wrapping_add(1);
         let g = st.ex_gen;
@@ -2897,8 +2920,9 @@ impl Sim {
             ExKind::Lbt => {
                 self.metrics.nodes[node as usize].cad += 1;
                 // Signals already on the air that overlap the sampling window.
-                let sens = self.sens_dbm;
+                let sens = self.sens_dbm + self.noise.at(node, c.index()).rise_db;
                 ex.cad_seen = st.arrivals.iter().any(|a| {
+                    debug_assert!(a.channel != c.index() || !a.dbm.is_nan());
                     a.lora && a.channel == c.index() && a.dbm >= sens && a.end > bounds[0]
                 });
                 // The reading is taken inside the sampling, once the
@@ -2921,6 +2945,7 @@ impl Sim {
                     start: bounds[0],
                     end: bounds[1],
                     extra: Vec::new(),
+                    fade_tick: 0,
                 });
                 ex.slot = Some(slot);
                 let sg = self.slot_gen[slot as usize];
@@ -2965,7 +2990,7 @@ impl Sim {
         }
         let ex = st.ex.as_ref().expect("RSSI read during an excursion");
         let c = ex.channel.index();
-        let mw = self.noise_mw + self.in_channel_mw(node, c, None);
+        let mw = self.noise.at(node, c).mw + self.in_channel_mw(node, c, None);
         let dbm = phy::dbm(mw).round() as i16;
         self.nodes[node as usize]
             .ex
@@ -2987,10 +3012,19 @@ impl Sim {
         let c = ex.channel;
         let result = match ex.kind {
             ExKind::Lbt => {
-                let miss = ex.cad_seen && st.cad_rng.chance(self.radio.cad_miss_probability);
+                // A miss of what is there, or a preamble seen where none
+                // is, each with its own chance.
+                let luck = stream_seed(self.seed, Purpose::CadMiss, u64::from(node));
+                let (p, wrong) = if ex.cad_seen {
+                    (self.radio.cad_miss_probability, 0)
+                } else {
+                    (self.radio.cad_false_busy_probability, 1)
+                };
+                let flipped = p > 0.0 && uniform_at(luck, st.checks, wrong) < p;
+                st.checks += 1;
                 Event::LbtDone {
                     channel: c,
-                    busy: ex.cad_seen && !miss,
+                    busy: ex.cad_seen != flipped,
                     dbm: ex.rssi_dbm.expect("RSSI read before end"),
                 }
             }
@@ -3721,7 +3755,7 @@ impl Sim {
         let up = |x, y| {
             self.links
                 .get(x, y)
-                .is_some_and(|l| l.base_dbm as f64 >= self.sens_dbm)
+                .is_some_and(|l| l.base_dbm as f64 >= self.sens_of(y))
         };
         up(a, b) && up(b, a)
     }
@@ -4643,7 +4677,7 @@ impl Sim {
             self.links
                 .row(node)
                 .iter()
-                .filter(|l| l.base_dbm as f64 >= self.sens_dbm)
+                .filter(|l| l.base_dbm as f64 >= self.sens_of(l.rx))
                 .map(|l| l.rx)
                 .filter(|&b| {
                     b != node && self.nodes[b as usize].alive && !self.relays[b as usize].sleepy()
@@ -4882,6 +4916,7 @@ impl Sim {
                         end,
                         lora,
                         frame: false,
+                        link: u32::MAX,
                     },
                     None,
                 );
@@ -4928,6 +4963,7 @@ impl Sim {
                     end,
                     lora,
                     frame: false,
+                    link: u32::MAX,
                 },
                 None,
             );
@@ -4996,9 +5032,13 @@ impl Sim {
         self.settle(node);
         let st = &mut self.nodes[node as usize];
         if let Lock::Rx(r) = st.lock {
-            self.metrics.outcome(node, r.channel, Outcome::Deaf(why));
             st.lock = Lock::Idle;
-            self.note_beat_loss(r.key, node, Outcome::Deaf(why));
+            if r.neighbour.is_some() {
+                self.metrics.neighbour.broken += 1;
+            } else {
+                self.metrics.outcome(node, r.channel, Outcome::Deaf(why));
+                self.note_beat_loss(r.key, node, Outcome::Deaf(why));
+            }
         }
         self.nodes[node as usize].lock = Lock::Idle;
     }
