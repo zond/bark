@@ -900,6 +900,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
+    /// A check whose burst ended without having run, as when the bucket
+    /// could not pay for it, is kept, its misses counted from `now`: no
+    /// check outlives its burst.
+    pub(super) fn check_unserved(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        if self.checking() && !self.bursting() {
+            self.check_over(Checked::Kept, None, now, emit);
+        }
+    }
+
     /// Listen a worst-case rotation for the anchor (spec "Relay choice").
     fn listen_for_anchor(&mut self, why: ListenWhy, now: Instant, emit: &mut dyn FnMut(Action)) {
         if let Some(f) = self.follow_mut() {

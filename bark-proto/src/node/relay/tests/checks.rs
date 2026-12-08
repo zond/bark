@@ -1048,3 +1048,25 @@ fn a_switch_in_a_listen_is_traced_as_its_end() {
     assert!(r.listen_since().is_none());
     assert_eq!(listens(&seen).1, [Listened::Took], "{seen:?}");
 }
+
+/// A check whose burst ends without having run, as when the bucket could
+/// not pay for it, keeps the anchor and counts its misses from then: no
+/// node stays in a check.
+#[test]
+fn a_check_whose_burst_is_dropped_keeps_the_anchor() {
+    let (mut r, began) = checking(113);
+    let mut now = began + Duration::from_millis(1);
+    r.drop_burst(now);
+    let mut seen = Vec::new();
+    r.handle(Event::Wakeup, now, &mut |a| seen.push((now, a)));
+    assert_eq!(decided(&seen), [Checked::Kept]);
+    assert!(!r.checking());
+    let rotation = r.config.numbers.boot_listen;
+    let seen = run(
+        &mut r,
+        &mut now,
+        began + rotation.mul(2) + secs(1),
+        Vec::new(),
+    );
+    assert_eq!(checks(&seen).len(), 1, "checked again at the second miss");
+}

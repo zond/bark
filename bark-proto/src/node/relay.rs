@@ -1210,6 +1210,7 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
         self.fire(now, emit);
         self.count_still(now);
         self.schedule(now, emit);
+        self.check_unserved(now, emit);
         if away.get() {
             self.radio.went(now);
         }

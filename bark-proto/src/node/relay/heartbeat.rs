@@ -360,6 +360,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
+    /// The burst ends without having run.
+    #[cfg(test)]
+    pub(super) fn drop_burst(&mut self, now: Instant) {
+        self.end_burst(now);
+    }
+
     /// Whether a burst's heartbeats go (spec "Heartbeat").
     pub(super) fn burst_goes(&self) -> bool {
         matches!(self.radio.beacon.ping.burst, Burst::Going { .. })
