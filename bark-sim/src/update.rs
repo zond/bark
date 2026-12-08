@@ -77,7 +77,10 @@ pub struct UpdateRun {
     /// When each relay last sent a heartbeat on its home channel.
     home_beats: std::collections::HashMap<u32, Instant>,
     /// Sleepy nodes' listens for a piece after their anchor's slot
-    /// heartbeat on time: all, and those a piece came in.
+    /// heartbeat on time, as the simulator reckons the core's rule from
+    /// what it knows each holds: all, and those a piece came in. A node
+    /// the core did not have listen counts as one no piece came to, so
+    /// the difference is an upper bound.
     listens: [u64; 2],
     /// The sleepy nodes that listen now, since when.
     listening: HashMap<u32, Instant>,
@@ -718,7 +721,7 @@ impl UpdateRun {
         );
         let _ = writeln!(
             out,
-            "# sleepy nodes' listens for a piece after their anchor's slot heartbeat on time {}, no piece came {}",
+            "# sleepy nodes' listens for a piece after their anchor's slot heartbeat on time, as the simulator reckons them {}, no piece came {} (at most)",
             self.listens[0],
             self.listens[0] - self.listens[1]
         );
@@ -1087,8 +1090,13 @@ impl Sim {
     }
 
     /// Relay `node`'s slot heartbeat on its home channel went late: no run
-    /// of pieces follows it, where one would have followed on time.
+    /// of pieces follows it, where one would have followed on time and no
+    /// burst of its runs, which begins none either.
     pub(crate) fn late_home_beat(&mut self, node: u32) {
+        let local = self.clocks[node as usize].local(self.now);
+        if self.relays[node as usize].burst_runs(local) {
+            return;
+        }
         let why = match self.update.as_ref() {
             Some(u) => u
                 .sleepers

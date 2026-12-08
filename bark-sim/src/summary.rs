@@ -324,7 +324,7 @@ pub struct Summary {
     pub boot_airtime: crate::metrics::BootAirtime,
     /// What relays' heartbeats say of their slots, after the settle time.
     pub slot_timing: crate::metrics::SlotTiming,
-    /// Hours of the nodes placed as relays after the settle time.
+    /// Hours nodes were relays after the settle time.
     pub relay_hours: f64,
     /// How often nodes asked to keep their state across a reboot.
     pub store_writes: StoreWrites,
@@ -546,11 +546,11 @@ impl Sim {
             boots: self.boot_rows(),
             boot_airtime: m.boot_airtime,
             slot_timing: m.slot_timing.clone(),
-            relay_hours: self.relays() as f64
-                * self
-                    .end()
-                    .as_micros()
-                    .saturating_sub(self.settle.as_micros()) as f64
+            relay_hours: m
+                .nodes
+                .iter()
+                .map(|n| n.gps.relay_us.iter().sum::<u64>())
+                .sum::<u64>() as f64
                 / 3.6e9,
             store_writes: self.store_writes(),
             interval_pairs: self.interval_pairs(),

@@ -2047,9 +2047,10 @@ so that the bench can tell which board sent when another found a channel
 busy. After that line, once the radio listens again, comes `tx:
 asked_us=<n> settx_us=<n> done_us=<n> air_us=<n>`, on the core's clock:
 when the core asked for the frame, when the chip was told to send it,
-when the driver read it done, and its airtime. The frame began at `done_us` less `air_us`, about 0.16 ms after
-`settx_us`; against `asked_us` that measures how soon after the core asks
-a transmission starts (`docs/core-interface.md`, "Radio", rule 11).
+when the driver read it done, and its airtime. The frame began at
+`done_us` less `air_us`, about 0.16 ms after `settx_us`; against
+`asked_us` that measures how soon after the core asks a transmission
+starts (`docs/core-interface.md`, "Radio", rule 11).
 
 Each listen-before-talk is logged `lbt ch=<k> preamble=<bool> dbm=<n>`,
 after the frame it let through or at the next one, so that the line
