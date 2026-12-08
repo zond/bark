@@ -25,6 +25,21 @@ impl Sim {
                 sleepy: true,
                 ..
             } => self.return_ended(node, msg_id, None),
+            Trace::SlotHeartbeat {
+                channel,
+                slot,
+                start,
+                timing,
+                promoted,
+            } if self.now >= self.settle => {
+                let home = channel == self.relays[node as usize].home();
+                self.metrics
+                    .slot_timing
+                    .slot(start.since(slot), timing, promoted, home);
+                if home && timing.is_some() {
+                    self.late_home_beat(node);
+                }
+            }
             _ => {}
         }
         let c = &mut self.metrics.nodes[node as usize].core;

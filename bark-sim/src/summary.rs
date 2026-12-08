@@ -322,6 +322,10 @@ pub struct Summary {
     pub boots: Vec<crate::boots::BootRow>,
     /// Airtime of the bursts' heartbeats and of answers.
     pub boot_airtime: crate::metrics::BootAirtime,
+    /// What relays' heartbeats say of their slots, after the settle time.
+    pub slot_timing: crate::metrics::SlotTiming,
+    /// Hours of the nodes placed as relays after the settle time.
+    pub relay_hours: f64,
     /// How often nodes asked to keep their state across a reboot.
     pub store_writes: StoreWrites,
     /// Pairs of nodes that are not sleepy and are in reach of each other,
@@ -541,6 +545,13 @@ impl Sim {
             boot_heartbeats: m.boot_heartbeats,
             boots: self.boot_rows(),
             boot_airtime: m.boot_airtime,
+            slot_timing: m.slot_timing.clone(),
+            relay_hours: self.relays() as f64
+                * self
+                    .end()
+                    .as_micros()
+                    .saturating_sub(self.settle.as_micros()) as f64
+                / 3.6e9,
             store_writes: self.store_writes(),
             interval_pairs: self.interval_pairs(),
             hop_places: m.hop_places,
@@ -1091,6 +1102,23 @@ impl Summary {
         }
         for r in &self.boots {
             s.push_str(&r.lines());
+        }
+        let t = &self.slot_timing;
+        let sent: u64 = t.sent.iter().sum();
+        if sent > 0 {
+            let [on_time, late, promoted] = t.slots.map(|k| k.iter().sum::<u64>());
+            let others: [u64; 3] = core::array::from_fn(|b| {
+                t.sent[b].saturating_sub(t.slots.iter().map(|k| k[b]).sum::<u64>())
+            });
+            let at = |p: f64| t.lateness_at(p).map_or("-".into(), |ms| ms.to_string());
+            let _ = writeln!(
+                s,
+                "relays' heartbeats {sent}, timing none / 1 / 2 bytes {} / {} / {}: slot heartbeats on time {on_time}, late {late} ({} of 2 bytes), become the slot's {promoted} ({} without a timing); others {} ({} of 2 bytes); the timing {:.1} ms a relay an hour; lateness p50 / p90 / p99 / max {} / {} / {} / {} ms; on the home channel {}, late {}",
+                t.sent[0], t.sent[1], t.sent[2], t.slots[1][2], t.slots[2][0],
+                others.iter().sum::<u64>(), others[2],
+                t.added_us as f64 / 1e3 / self.relay_hours.max(1e-9),
+                at(0.5), at(0.9), at(0.99), at(1.0), t.home[0], t.home[1]
+            );
         }
         let a = &self.boot_airtime;
         if a.burst_us[0] + a.answer_us[0] > 0 {

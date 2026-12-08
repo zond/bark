@@ -2492,6 +2492,18 @@ impl Sim {
         self.metrics
             .boot_airtime
             .add(self.now, mark == TxMark::Burst, mark == TxMark::Answer, air);
+        if let (Ok(bark_proto::wire::Packet::Heartbeat(hb)), true) = (
+            bark_proto::wire::Packet::decode(f.payload()),
+            self.now >= self.settle,
+        ) {
+            if !hb.ping && !hb.sleepy {
+                let bytes = crate::metrics::SlotTiming::bytes(hb.timing);
+                let bare = time_on_air(f.len - bytes as u8, f.preamble_symbols).as_micros();
+                let t = &mut self.metrics.slot_timing;
+                t.sent[bytes] += 1;
+                t.added_us += air - bare;
+            }
+        }
         self.carried_transmit(node, &f);
         self.handover_transmit(node, &f);
         if self.changing.remove(&node) {
