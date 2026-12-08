@@ -328,7 +328,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let watch = self
             .watched()
             .and_then(|_| self.neighbours.by_id(a.id))
-            .filter(|(_, n)| n.slotted)
             .map(|(_, n)| Watch {
                 at: Neighbours::next_beat(n, interval, self.home),
                 base: n.beat_at,
