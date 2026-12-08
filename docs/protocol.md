@@ -418,7 +418,8 @@ carry none. A relay knows its slots once its first is set: by the last
 heartbeat of its boot's or its button's burst (the table above), gone,
 skipped or ended, else at its boot or its turn. Before then, of
 heartbeats, it sends only its burst's; an answer or a heartbeat at a
-change due before then waits.
+change due before then waits. A relay with no place, which sends no
+heartbeat, gives an answer up when it falls due.
 
 A neighbour times a relay's slots by the last of its heartbeats heard
 with neither the ping nor the sleepy flag: started at time t on channel c
@@ -684,7 +685,9 @@ Any interval L carries at most 6 s + 9.83% × L on air: any hour at most
 dropped. Two reserves stay in the bucket:
 
 - Replies that take on no work, refusals and seen answers among them,
-  leave one heartbeat's airtime with its timing, 15.68 ms.
+  leave the airtime of one heartbeat with its timing and without a
+  section, 15.68 ms; a slot heartbeat with a section is paid for as any
+  other frame.
 - Forwarding, and the ACK that takes on work, leave the **reply reserve**,
   864 ms: a heartbeat and 50 refusals. Derivation: over the longest ban,
   61.0 s, the bucket refills 6 s; 13 heartbeats with their timing take

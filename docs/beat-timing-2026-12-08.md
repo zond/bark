@@ -198,7 +198,7 @@ Paths are from the repository's root.
 #### Sender: the decision at the clear check
 
 - `start_heartbeat` keeps its budget check before the channel check, using the longest frame the current beat can become (`heartbeat_bound()`):
-  - 22.08 ms for a `Slot`, and for a `Tell`, `Change` or `PingAnswer` on the pending slot's channel (it may become the slot heartbeat);
+  - 13 bytes and the timing's longest form, 15.68 ms, for a `Slot`, and for a `Tell`, `Change` or `PingAnswer` on the pending slot's channel (it may become the slot heartbeat); 22.08 ms when the slot's section is due then. The reply reserve keeps 15.68 ms, so a bound of 22.08 ms always would defer slot heartbeats;
   - 15.68 ms otherwise;
   - a burst's 14.4 ms.
 - `tell_paid_at` uses 15.68 ms (13 bytes plus the timing).
@@ -247,7 +247,7 @@ Paths are from the repository's root.
 #### Runs of pieces: `relay/update.rs`
 
 - `Spread::slot_heartbeat(&mut self, v, now, on_time)` always sets `slot_at = now` (pieces heard since the last slot heartbeat).
-- `run_left` and `slot_open` are set only when `on_time`.
+- `slot_at` moves at every home slot heartbeat sent; `run_left` and `slot_open` are set only when it is on time.
 - `Node::slot_heartbeat(now, on_time)`.
 - The comments that say "regular" are renamed.
 
@@ -479,7 +479,7 @@ Merge order: A, then B, then C rebased.
    - Receiver: store the latest slot of any channel at or before the start, adding a rotation if that would fall below zero. That case only arises when the receiver's clock is under T; the firmware's `EPOCH` is 1 260 s, so only the simulator's first seconds.
 5. **"The drift since that heartbeat."** A slot up to a rotation before the heartbeat would overstate the drift by up to 39 ms. Storing the latest slot on any channel brings the base within T, an overstatement of at most 3 ms. Choice: that.
    - `slot_passed` still re-bases onto an unheard slot (unchanged behaviour); worth a sentence in the spec's "Neighbour table".
-6. **Configurations whose rotation exceeds what two bytes reach.** Several tests set `heartbeat_max` to an hour (`relay/tests.rs:542, 631, 722`). Choice: the core saturates at `MAX_TIMING`, and the simulator's scenario rejects `heartbeat_max_ms` above 15 120 ms.
+6. **Configurations whose rotation exceeds what two bytes reach.** Several tests set `heartbeat_max` to an hour (`relay/tests.rs:542, 631, 722`). Choice: the core saturates at `MAX_TIMING`, and the simulator's scenario rejects `heartbeat_max_ms` above 15 122 ms (13 × 15 122 ms fits in 16 383 units).
 7. **What a promoted heartbeat carries.** The spec says a move's heartbeats and answers go "without an update's section", and also that a promoted one "carries what the slot heartbeat would". Choice: the slot's content wins (as `burst_tail`'s 22.08 ms assumes), and the promoted heartbeat completes its own role too. The test for promotion is on the start, not on when it fell due, as the spec says.
 8. **The frame's length is not known until the clear check.** The budget check before the channel check uses an upper bound (22.08 or 15.68 ms). The bucket only fills meanwhile, so the bound is safe; it may defer a heartbeat by a few ms in rare cases.
 9. **A slot heartbeat held past the lateness** (open item). It still goes, with its real lateness, two bytes if over 1 524 ms. The spec's "one byte" holds within the lateness only.
@@ -563,3 +563,23 @@ Merge order: A, then B, then C rebased.
   at the edge of coverage that goes between anchored and anchorless, and
   the beats of many nodes that take one relay at once. The next reader
   of these rules is the agent that plans piece C from them.
+- 2026-12-08: piece B built (branch `bt-b`, three commits): the timing
+  itself, the corrections from piece A's review, and the simulator's
+  counters. As built, where the plan above differs: the driver begins
+  any transmission as soon as the core has handled the event that asked
+  for it, not only one after a clear check, and `TX_START` is an
+  estimate to be measured (`docs/core-interface.md`, rule 11, replaces
+  the two quotations in section 2 above); a receiver keeps a slot before
+  its clock's zero as the first after it; missed watches by cause are
+  not counted. Against piece A's stand-in on seeds 1 and 2: missed
+  watches 0.4 to 5 % fewer, checks of the anchor 4 to 6 % fewer, a
+  sleepy node's listening 1 to 2 % less in the strip and at capacity,
+  deliveries and the 90th percentile of latency within what seeds vary.
+  It costs a relay 9 to 88 ms of airtime an hour. Slot heartbeats late:
+  1.6 to 1.9 % in the dense network and the district, 5 to 6 % in the
+  dark groups, 11 % at capacity, 17 to 18 % in the strip; each carried
+  one byte. In a district with an update, 3.8 % of home slot heartbeats
+  were late and began no run, and sleepy nodes stored 2 % fewer pieces.
+  No other heartbeat became a slot's after the networks settled: that
+  rule is covered by unit tests only. The image is 606 168 bytes, 40 of
+  40 blocks. Under adversarial review.
