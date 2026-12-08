@@ -1807,6 +1807,30 @@ mod tests {
         );
     }
 
+    /// A slot heartbeat on its home channel that went late begins no run
+    /// of pieces, but the pieces others sent there before it count no
+    /// longer against the next run: the run's count is of those heard
+    /// since the last slot heartbeat, late or not (spec "Updates over the
+    /// mesh"). That a run follows one on time: `tests/update.rs`.
+    #[test]
+    fn a_late_slot_heartbeat_begins_no_run_but_counts_as_a_slot() {
+        let mut r = crate::Relay::new(Config::default(), 1);
+        let heard = Instant::ZERO + Duration::from_secs(100);
+        let late = heard + Duration::from_secs(1);
+        r.spread.others[0] = heard;
+        r.spread.slot_heartbeat(&view!(r), late, false);
+        assert_eq!(r.spread.slot_at, late);
+        assert_eq!((r.spread.run_left, r.spread.slot_open), (0, None));
+        assert_eq!(
+            r.spread
+                .others
+                .iter()
+                .filter(|&&o| o > r.spread.slot_at)
+                .count(),
+            0
+        );
+    }
+
     /// A sleepy node streams nothing, so its section offers nothing, though
     /// it holds the proof: a relay that took it would gather what no
     /// neighbour may stream to it (spec "Updates over the mesh").
