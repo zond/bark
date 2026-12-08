@@ -1003,6 +1003,19 @@ impl ToSleepyFate {
     pub const N: usize = 3;
 }
 
+/// The causes of a sleepy node's change of anchor, as the review of
+/// 2026-12-08 split them (`Sim::anchor_cause`), first to apply.
+pub const ANCHOR_CAUSES: [&str; 8] = [
+    "no place",
+    "walking",
+    "walker stopped",
+    "old anchor sleepy, carried or off",
+    "first choice",
+    "after dark",
+    "after missed heartbeats",
+    "margin switch",
+];
+
 /// What sleepy nodes do and what is sent to them, counted after the
 /// settle time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -1019,6 +1032,8 @@ pub struct SleepMetrics {
     pub long_to_node: [[u64; 2]; 2],
     /// Changes of a sleepy node's anchor.
     pub anchor_changes: u64,
+    /// The same by cause, [`ANCHOR_CAUSES`] in order.
+    pub anchor_changes_by: [u64; ANCHOR_CAUSES.len()],
     /// Messages a holder dropped at the end of the delivery TTL: held by
     /// the node's anchor while the node was in reach, by its anchor while
     /// it was dark, by a node that was no longer its anchor.

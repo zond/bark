@@ -291,6 +291,8 @@ pub struct SleepSummary {
     /// The GPS's mean current per sleepy node, mA, searching and in
     /// standby (`bark_proto::gps`); mean, median and 90th percentile.
     pub gps_ma: [f64; 3],
+    /// Node-hours on and sleepy after the settle time.
+    pub sleepy_hours: f64,
     /// GPS searches per sleepy node and hour.
     pub gps_searches_per_h: f64,
     /// The share of those searches that found a fix.
@@ -839,6 +841,7 @@ impl Sim {
                 )
             },
             gps_ma,
+            sleepy_hours: sleepy_us as f64 / 3.6e9,
             gps_searches_per_h: searches as f64 * 3.6e9 / window as f64 / nodes.len() as f64,
             gps_found: found as f64 / searches.max(1) as f64,
             gps_ended: ended,
@@ -1225,6 +1228,17 @@ impl Summary {
                 f(p90),
                 f(last),
                 m.anchor_changes
+            );
+            let causes: Vec<String> = crate::metrics::ANCHOR_CAUSES
+                .iter()
+                .zip(m.anchor_changes_by)
+                .map(|(c, n)| format!("{c} {:.0}", n as f64 / z.sleepy_hours.max(1e-9) * 1e3))
+                .collect();
+            let _ = writeln!(
+                s,
+                "anchor changes per 1000 sleepy node-hours after the settle time: {:.0}; by cause: {}",
+                m.anchor_changes as f64 / z.sleepy_hours.max(1e-9) * 1e3,
+                causes.join(", ")
             );
             for (what, (ended, open, p50, p90)) in ["", " begun after the removal"]
                 .iter()

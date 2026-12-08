@@ -835,6 +835,10 @@ pub struct Sim {
     pub(crate) unplaced: Vec<u32>,
     /// When each sleepy node first took an anchor.
     first_anchor: Vec<Option<Instant>>,
+    /// Per node, when its core last checked its anchor
+    /// (`Trace::AnchorCheck`), and when it last came back into reach.
+    pub(crate) anchor_check_at: Vec<Option<Instant>>,
+    back_since: Vec<Option<Instant>>,
     /// Per node, when it last changed anchor, and how often.
     anchor_switch: Vec<(Option<Instant>, u32)>,
     /// Since when each sleepy node has been without an anchor, past its
@@ -1396,6 +1400,8 @@ impl Sim {
             sleepy_since: vec![None; n],
             unplaced: (0..n as u32).filter(|&i| unplaced[i as usize]).collect(),
             first_anchor: vec![None; n],
+            anchor_check_at: vec![None; n],
+            back_since: vec![None; n],
             anchor_switch: vec![(None, 0); n],
             anchorless_since: vec![None; n],
             spells: Vec::new(),
@@ -3751,19 +3757,61 @@ impl Sim {
     /// and count a change of relay.
     fn attached(&mut self, node: u32, relay: Option<Position>) {
         let Some(p) = relay else { return };
-        let last = &mut self.address[node as usize];
-        if *last != Some(p) {
-            if last.is_some() {
+        let last = self.address[node as usize];
+        if last != Some(p) {
+            if let Some(old) = last {
                 self.metrics.nodes[node as usize].relay_changes += 1;
                 let w = &mut self.anchor_switch[node as usize];
                 *w = (Some(self.now), w.1 + 1);
                 if self.now >= self.settle {
-                    self.metrics.sleep.anchor_changes += 1;
+                    let cause = self.anchor_cause(node, old);
+                    let s = &mut self.metrics.sleep;
+                    s.anchor_changes += 1;
+                    s.anchor_changes_by[cause] += 1;
                 }
             } else {
                 self.first_anchor[node as usize] = Some(self.now);
             }
-            *last = Some(p);
+            self.address[node as usize] = Some(p);
+        }
+    }
+
+    /// Why sleepy node `node` leaves the anchor at `old` now, as an index
+    /// of [`crate::metrics::ANCHOR_CAUSES`]: the first that applies of no
+    /// place, walking, a walker at a stop, the old anchor no longer a
+    /// relay that is on and not carried, within a boot listen of the first
+    /// anchor, within two boot listens and a delivery TTL of coming back
+    /// into reach, within a boot listen of an anchor check, else a switch
+    /// to a better margin.
+    fn anchor_cause(&self, node: u32, old: Position) -> usize {
+        let i = node as usize;
+        let listen = self.relays[i].config().numbers.boot_listen;
+        let ttl = self.relays[i].config().numbers.delivery_ttl;
+        let within = |t: Option<Instant>, d: Duration| t.is_some_and(|t| self.now.since(t) <= d);
+        let walker = self.walks.as_ref().and_then(|w| w.walker(node));
+        let gone = (0..self.n_relays)
+            .find(|&r| self.relays[r as usize].config().node.position == old)
+            .is_some_and(|r| {
+                let c = &self.relays[r as usize];
+                !self.nodes[r as usize].alive || c.sleepy() || c.carried()
+            });
+        let second = Duration::from_secs(1);
+        if !self.relays[i].placed() {
+            0
+        } else if walker.is_some_and(|k| k.walking) {
+            1
+        } else if walker.is_some() {
+            2
+        } else if gone {
+            3
+        } else if within(self.first_anchor[i], listen + second) {
+            4
+        } else if within(self.back_since[i], listen.mul(2) + ttl) {
+            5
+        } else if within(self.anchor_check_at[i], listen + second) {
+            6
+        } else {
+            7
         }
     }
 
@@ -4927,6 +4975,7 @@ impl Sim {
             if let Some(b) = back {
                 *b = Some(self.now);
             }
+            self.back_since[n as usize] = Some(self.now);
             self.nodes[n as usize].present = true;
             self.metrics.returns.returned += 1;
         } else {
