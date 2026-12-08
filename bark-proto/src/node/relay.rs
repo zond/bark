@@ -1232,6 +1232,10 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
             "the anchor's follow has no due time: {:?}",
             self.follow()
         );
+        debug_assert!(
+            self.burst_due_at() != Some(Instant::MAX),
+            "an owed burst is never due"
+        );
         debug_assert!(self.power_followed(), "the power calls for a turn");
     }
 

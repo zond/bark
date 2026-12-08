@@ -11,7 +11,7 @@ use crate::node::{
 };
 use crate::radio::{time_on_air, Channel, CHANNELS, MIN_PREAMBLE_SYMBOLS, TX_START};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
-use crate::tables::budget::REPLY_RESERVE;
+use crate::tables::budget::{DEPTH, REPLY_RESERVE};
 use crate::tables::heard::beat_period;
 use crate::tables::neighbours::{Neighbour, Neighbours, NEIGHBOURS};
 use crate::time::{Duration, Instant};
@@ -189,6 +189,10 @@ struct Marks {
     /// Whether a relay with no slots begins them a heartbeat interval
     /// after its last heartbeat (spec "Heartbeat", first slot).
     slots_wait: bool,
+    /// Whether, owed when the bucket would not keep the reply reserve
+    /// after it, it waits until it would, rather than being dropped (spec
+    /// "Heartbeat").
+    waits: bool,
 }
 
 impl Marks {
@@ -196,6 +200,7 @@ impl Marks {
         boot: false,
         says_change: false,
         slots_wait: false,
+        waits: false,
     };
 }
 
@@ -268,16 +273,6 @@ impl Beacon {
         self.current.is_some()
     }
 
-    /// When a sleepy node next sends of its own accord: its beat, or a
-    /// burst owed.
-    pub(super) fn due_at(&self) -> Instant {
-        let owed = match self.ping.burst {
-            Burst::Owed { from, .. } => from,
-            _ => Instant::MAX,
-        };
-        self.next_at.min(owed).max(self.ready_at)
-    }
-
     /// The node turned sleepy: no more of a move's heartbeats, no slots, and
     /// its anchorless neighbours' channels are taken afresh. An answer
     /// owed is judged when due, as ever.
@@ -342,15 +337,26 @@ fn channel_bit(c: Channel) -> u16 {
 
 /// The airtime of a burst's 13 heartbeats, which the bucket must hold
 /// above the reply reserve for one to begin (spec "Heartbeat").
-fn burst_airtime() -> Duration {
-    time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).mul(CHANNELS as u64)
-}
+pub(super) const BURST_AIRTIME: Duration =
+    time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).mul(CHANNELS as u64);
+
+// A burst that waits for the bucket can begin once it has filled.
+const _: () = assert!(BURST_AIRTIME.as_micros() + REPLY_RESERVE.as_micros() <= DEPTH.as_micros());
 
 impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Whether a burst is owed, goes or runs (spec "Heartbeat").
     #[cfg(test)]
     pub(super) fn bursting(&self) -> bool {
         self.radio.beacon.ping.burst != Burst::Idle
+    }
+
+    /// A burst owed from `now`, which waits for the bucket if `waits`.
+    #[cfg(test)]
+    pub(super) fn owe_burst(&mut self, waits: bool, now: Instant) {
+        self.begin_burst(now);
+        if let Some(m) = self.radio.beacon.ping.burst.marks_mut() {
+            m.waits = waits;
+        }
     }
 
     /// Whether a burst's heartbeats go (spec "Heartbeat").
@@ -409,6 +415,31 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             true => None,
             false => self.after_burst(at),
         }
+    }
+
+    /// When the burst owed is due: when it was owed from, or, one that
+    /// waits, once the bucket would keep the reply reserve after its 13
+    /// heartbeats, if nothing else is sent meanwhile (spec "Heartbeat").
+    pub(super) fn burst_due_at(&self) -> Option<Instant> {
+        let Burst::Owed { from, marks } = self.radio.beacon.ping.burst else {
+            return None;
+        };
+        if !marks.waits {
+            return Some(from);
+        }
+        let paid = self
+            .radio
+            .budget()
+            .allowed_at(BURST_AIRTIME, REPLY_RESERVE, from);
+        Some(paid.unwrap_or(Instant::MAX))
+    }
+
+    /// When a sleepy node next sends of its own accord: its beat, or a
+    /// burst owed.
+    pub(super) fn beat_due_at(&self) -> Instant {
+        let b = &self.radio.beacon;
+        let owed = self.burst_due_at().unwrap_or(Instant::MAX);
+        b.next_at.min(owed).max(b.ready_at)
     }
 
     /// When the burst has run, while it runs after its last heartbeat.
@@ -594,7 +625,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .then_some((b.next_at, b.rotation, beat));
         let placed = self.motion.placed() && self.stage != Stage::Off;
         let burst = match b.ping.burst {
-            Burst::Owed { from, .. } => Some((from, self.burst_channel(CHANNELS))),
+            Burst::Owed { .. } => self
+                .burst_due_at()
+                .map(|at| (at, self.burst_channel(CHANNELS))),
             Burst::Going { left, .. } => Some((Instant::ZERO, self.burst_channel(left))),
             Burst::Idle | Burst::Running { .. } => None,
         }
@@ -853,7 +886,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Take the heartbeat that is due, if any (`heartbeat_candidates`). A
     /// burst begins only if the bucket keeps the reply reserve after its
-    /// heartbeats; an answer to a ping that may not go is given up.
+    /// heartbeats, else is dropped, but one that waits for the bucket is
+    /// due only once it does; an answer to a ping that may not go is given
+    /// up.
     fn take_heartbeat(&mut self, now: Instant) -> Option<(Channel, Beat)> {
         loop {
             let (_, channel, beat) = self
@@ -864,12 +899,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             match beat {
                 Beat::Burst => {
                     if let Burst::Owed { marks, .. } = self.radio.beacon.ping.burst {
-                        let reserve = REPLY_RESERVE + burst_airtime();
-                        if !self
-                            .radio
-                            .budget()
-                            .would_allow_keeping(Duration::ZERO, reserve, now)
-                        {
+                        let paid = self.radio.budget().would_allow_keeping(
+                            BURST_AIRTIME,
+                            REPLY_RESERVE,
+                            now,
+                        );
+                        debug_assert!(paid || !marks.waits, "a burst that waits is due unpaid");
+                        if !paid {
                             self.end_burst(now);
                             continue;
                         }

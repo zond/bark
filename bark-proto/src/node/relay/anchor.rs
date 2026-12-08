@@ -250,7 +250,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// When a sleepy node next needs its radio of its own accord: its
     /// next beat, or the next offer of a message it waits to send.
     pub(super) fn radio_due(&self) -> Instant {
-        let beat = self.radio.beacon.due_at();
+        let beat = self.beat_due_at();
         let due = self.forwarding.wake.map_or(beat, |t| t.min(beat));
         self.watch().map_or(due, |(from, _)| due.min(from))
     }

@@ -5617,6 +5617,50 @@ fn forced_alone(seed: u64, now: &mut Instant) -> (Relay, Vec<Action>) {
     (r, pending)
 }
 
+/// A burst that waits for the bucket is due once the bucket would keep
+/// the reply reserve after its 13 heartbeats, and begins then; one that
+/// does not wait is dropped at once (spec "Heartbeat").
+#[test]
+fn a_burst_that_waits_begins_once_the_bucket_allows() {
+    use super::heartbeat::BURST_AIRTIME;
+    use crate::tables::budget::REPLY_RESERVE;
+    for waits in [true, false] {
+        let mut r = Relay::new(Config::default(), 7);
+        let mut now = Instant::ZERO;
+        drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(300));
+        now = Instant::ZERO + Duration::from_secs(300);
+        assert!(!r.bursting());
+        let spend = r.radio.budget().available(now) - REPLY_RESERVE;
+        r.radio.budget_mut().record(spend, now);
+        r.owe_burst(waits, now);
+        let paid = r
+            .radio
+            .budget()
+            .allowed_at(BURST_AIRTIME, REPLY_RESERVE, now)
+            .unwrap();
+        assert!(paid > now, "{paid:?}");
+        let due = if waits { paid } else { now };
+        assert_eq!(r.burst_due_at(), Some(due), "waits {waits}");
+        let mut pending = Vec::new();
+        r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
+        let until = paid + Duration::from_secs(30);
+        let sent = drive_from(&mut r, &mut now, until, pending);
+        let pings: Vec<_> = heartbeats_in(&sent)
+            .into_iter()
+            .filter(|(_, _, hb)| hb.ping)
+            .map(|(t, _, _)| t)
+            .collect();
+        if !waits {
+            assert!(pings.is_empty(), "{pings:?}");
+            continue;
+        }
+        assert_eq!(pings.len(), usize::from(crate::radio::CHANNELS));
+        // At once then, after its channel's check.
+        assert!(pings[0] >= paid, "{:?} before {paid:?}", pings[0]);
+        assert!(pings[0] < paid + Duration::from_millis(10), "{pings:?}");
+    }
+}
+
 /// The button turns a sleepy node relay: its burst goes at once, one
 /// heartbeat a channel from the one after home round to home, and its
 /// last says the change, so no heartbeat at the change goes besides; its
@@ -5776,7 +5820,7 @@ fn a_hold_ends_a_leave() {
     let (mut r, id) = leaving_with_mail(13, &mut now);
     // Room for the burst.
     *r.radio.budget_mut() = crate::tables::budget::Budget::new();
-    let slot = r.radio.beacon.due_at();
+    let slot = r.beat_due_at();
     let mut pending = Vec::new();
     let mut traces = Vec::new();
     r.handle(
@@ -5792,7 +5836,7 @@ fn a_hold_ends_a_leave() {
     assert!(r.bursting());
     assert_eq!(traces, [Trace::Forced { sleepy: false }]);
     assert!(r.delivery.iter().any(|q| q.msg_id == id), "kept");
-    assert_eq!(r.radio.beacon.due_at(), slot, "its slots go on");
+    assert_eq!(r.beat_due_at(), slot, "its slots go on");
     let turned = now;
     let sent = drive_from(&mut r, &mut now, turned + Duration::from_secs(8), pending);
     let hbs = heartbeats_in(&sent);
