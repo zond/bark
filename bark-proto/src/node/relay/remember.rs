@@ -127,7 +127,7 @@ mod tests {
             carried: i % 7 == 2,
             leaving: i % 4 == 3,
             ping: false,
-            regular: false,
+            timing: (i % 5 != 1).then_some(0),
             home: Channel::new((i % 13) as u8).unwrap(),
             format: crate::wire::FORMAT,
             map_point: i.is_multiple_of(3),

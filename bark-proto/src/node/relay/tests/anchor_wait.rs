@@ -106,7 +106,7 @@ fn know(r: &mut Relay, id: NodeId, now: Instant) {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        timing: Some(0),
         id,
         short: at.short(),
         section: None,

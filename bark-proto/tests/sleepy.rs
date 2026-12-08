@@ -1074,7 +1074,7 @@ fn a_sleeping_node_hears_its_anchor_every_rotation() {
     assert_eq!(heard, to_s.len(), "heard every one");
 }
 
-/// A heartbeat of its anchor without the regular flag that a sleeping
+/// A heartbeat of its anchor out of its slots that a sleeping
 /// node hears, as it hears an answer to a node in anchorless mode on its
 /// channel, moves nothing: the time it expects the next stays where it
 /// was, the node checks its anchor no more for answers once a minute, and
@@ -1099,7 +1099,7 @@ fn heartbeats_out_of_slot_do_not_move_the_watch() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        timing: Some(0),
         id: relay.id(),
         short: relay.config().node.position.short(),
         section: None,
@@ -1941,7 +1941,7 @@ fn checks_of(h: &Harness<Relay>, i: usize, from: Instant) -> usize {
 }
 
 /// The answers to pings that `i` heard from `from` on: heartbeats of the
-/// node `of` with neither the ping nor the regular flag.
+/// node `of` that are neither a burst's nor a slot heartbeat.
 fn answers_heard(h: &Harness<Relay>, i: usize, of: NodeId, from: Instant) -> usize {
     h.nodes[i]
         .received
@@ -1949,14 +1949,14 @@ fn answers_heard(h: &Harness<Relay>, i: usize, of: NodeId, from: Instant) -> usi
         .filter(|(t, b)| {
             *t >= from
                 && matches!(Packet::decode(b),
-                    Ok(Packet::Heartbeat(hb)) if hb.id == of && !hb.regular && !hb.ping)
+                    Ok(Packet::Heartbeat(hb)) if hb.id == of && !hb.on_time_slot() && !hb.ping)
         })
         .count()
 }
 
 /// A sleeping node's watch while its anchor answers other nodes' bursts on
 /// the anchor's home, the node's channel too, inside the watch and between:
-/// the answers lack the regular flag and move nothing, so the node misses
+/// the answers are no slot heartbeats and move nothing, so the node misses
 /// no watch, checks its anchor never, and each heartbeat it hears in a
 /// watch comes within the lateness of the time expected
 /// (spec "Relay choice", "Heartbeat").
@@ -2010,7 +2010,7 @@ fn a_sleeping_node_s_watch_ignores_its_anchor_s_answers() {
 /// A sleeping node whose anchor bursts from the app misses no watch: the
 /// anchor's slots go on through its burst (spec "Heartbeat"). Its anchor
 /// switched on again bursts and begins new slots: the node misses the old
-/// ones, checks its anchor, hears its regular heartbeat and keeps it
+/// ones, checks its anchor, hears its slot heartbeat and keeps it
 /// (spec "Relay choice").
 #[test]
 fn a_sleeping_node_keeps_its_anchor_through_its_bursts() {
@@ -2097,7 +2097,7 @@ fn a_beat_waits_for_the_watch() {
 /// Checking its anchor, a node keeps it at the listen's end if it heard
 /// any heartbeat of it in the listen, a burst's too, though a stronger
 /// relay is heard, and listens on to the end; with none heard it takes the
-/// other relay. The anchor's regular heartbeat ends the listen at once
+/// other relay. The anchor's slot heartbeat ends the listen at once
 /// (spec "Relay choice").
 #[test]
 fn checking_the_anchor() {
@@ -2106,9 +2106,9 @@ fn checking_the_anchor() {
     enum Heard {
         Nothing,
         Burst,
-        Regular,
+        Slot,
     }
-    for heard in [Heard::Nothing, Heard::Burst, Heard::Regular] {
+    for heard in [Heard::Nothing, Heard::Burst, Heard::Slot] {
         let (r, q, s) = (0, 1, 2);
         let mut h = Harness::powered(vec![
             node(0.0, false, 161),
@@ -2122,13 +2122,14 @@ fn checking_the_anchor() {
         h.run_until(at(1000), |_| false);
         let rid = h.nodes[r].core.id();
         assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
-        // R's regular heartbeats stop reaching S, which checks it; Q grows
+        // R's slot heartbeats stop reaching S, which checks it; Q grows
         // stronger meanwhile, but less than the margin to switch.
         let block = Rc::new(Cell::new(true));
         let b = block.clone();
         h.lose = Some(Box::new(move |_, from, to, bytes| {
-            let regular = matches!(Packet::decode(bytes), Ok(Packet::Heartbeat(hb)) if hb.regular);
-            b.get() && from == r && to == s && regular
+            let slot =
+                matches!(Packet::decode(bytes), Ok(Packet::Heartbeat(hb)) if hb.on_time_slot());
+            b.get() && from == r && to == s && slot
         }));
         h.set_rssi(q, s, -75);
         let t0 = h.now;
@@ -2147,20 +2148,22 @@ fn checking_the_anchor() {
                 h.run_until(tc + secs(20), |_| false);
                 h.command(r, AppCommand::Scan);
             }
-            Heard::Regular => block.set(false),
+            Heard::Slot => block.set(false),
         }
-        let regular_at = |h: &Harness<Relay>| {
+        let slot_at = |h: &Harness<Relay>| {
             h.nodes[s]
                 .received
                 .iter()
                 .find_map(|(t, f)| match Packet::decode(f) {
-                    Ok(Packet::Heartbeat(hb)) if *t > tc && hb.id == rid && hb.regular => Some(*t),
+                    Ok(Packet::Heartbeat(hb)) if *t > tc && hb.id == rid && hb.on_time_slot() => {
+                        Some(*t)
+                    }
                     _ => None,
                 })
         };
-        h.run_until(tc + listen + secs(5), |h| regular_at(h).is_some());
-        if heard == Heard::Regular {
-            let t = regular_at(&h).expect("its heartbeat");
+        h.run_until(tc + listen + secs(5), |h| slot_at(h).is_some());
+        if heard == Heard::Slot {
+            let t = slot_at(&h).expect("its heartbeat");
             h.run_until(t + secs(10), |_| false);
             assert!(
                 sniffed(&h, s, t, t + secs(10)) > Duration::ZERO,
@@ -2169,7 +2172,7 @@ fn checking_the_anchor() {
             assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
             continue;
         }
-        assert!(regular_at(&h).is_none());
+        assert!(slot_at(&h).is_none());
         assert_eq!(
             sniffed(&h, s, tc, tc + listen - secs(1)),
             Duration::ZERO,

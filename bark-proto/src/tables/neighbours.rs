@@ -78,14 +78,14 @@ pub struct Neighbour {
     /// up to [`BEATS`] ([`Neighbour::stays_anchorless`]), 0 while none has
     /// been, as when its burst said it anchorless.
     pub beats: u8,
-    /// When its last regular heartbeat heard started, or a slot of its
+    /// When its last slot heartbeat heard started, or a slot of its
     /// that passed unheard, and on which channel
     /// ([`Neighbours::next_beat`]); of a sleepy one, which has no slots,
     /// when its last beat started.
     pub beat_at: Instant,
     /// See `beat_at`.
     pub beat_on: Channel,
-    /// Whether `beat_at` is from its regular heartbeat, so that its slots
+    /// Whether `beat_at` is from its slot heartbeat, so that its slots
     /// can be timed: not since it was heard sleepy or in a burst.
     pub slotted: bool,
     /// How long the radio had been away from listening, in all, when the
@@ -658,7 +658,7 @@ impl Neighbours {
         }
     }
 
-    /// A regular heartbeat of `id`, in one of its slots, was heard on
+    /// A slot heartbeat of `id`, in one of its slots, was heard on
     /// channel `on`, starting at `now`.
     pub fn slot_heard(&mut self, id: NodeId, on: Channel, now: Instant) {
         if let Some(n) = self.entry_mut(id) {
@@ -681,7 +681,7 @@ impl Neighbours {
     }
 
     /// A heartbeat of `id`'s burst was heard: its slots are not known until
-    /// its next regular heartbeat (spec "Heartbeat").
+    /// its next slot heartbeat (spec "Heartbeat").
     pub fn burst_heard(&mut self, id: NodeId) {
         if let Some(n) = self.entry_mut(id) {
             n.slotted = false;
@@ -1209,7 +1209,7 @@ mod tests {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: false,
+            timing: Some(0),
             id: id(i),
             short: pos(i).short(),
             section: None,

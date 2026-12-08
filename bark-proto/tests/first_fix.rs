@@ -88,7 +88,7 @@ fn a_relay_with_no_place_waits_for_its_first_fix() {
         .sent
         .iter()
         .filter_map(|(_, f)| match Packet::decode(f.payload()) {
-            Ok(Packet::Heartbeat(hb)) => Some((hb.ping, hb.regular)),
+            Ok(Packet::Heartbeat(hb)) => Some((hb.ping, hb.on_time_slot())),
             _ => None,
         })
         .collect();

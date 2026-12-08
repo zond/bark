@@ -173,7 +173,7 @@ fn heartbeat_rotates_through_every_channel_in_order() {
         let Ok(Packet::Heartbeat(hb)) = Packet::decode(f.payload()) else {
             panic!("not a heartbeat")
         };
-        assert!(hb.ping && !hb.regular && !hb.anchorless);
+        assert!(hb.ping && !hb.on_time_slot() && !hb.anchorless);
         assert!(t.since(burst[0].0) < bark_proto::node::BURST_CLEAR);
     }
     assert_eq!(on, home, "its home last");
@@ -209,7 +209,13 @@ fn heartbeat_rotates_through_every_channel_in_order() {
         };
         let me = h.nodes[0].core.config().node.position;
         assert_eq!(
-            (hb.home, hb.id, hb.position(me), hb.sleepy, hb.regular),
+            (
+                hb.home,
+                hb.id,
+                hb.position(me),
+                hb.sleepy,
+                hb.on_time_slot()
+            ),
             (
                 h.nodes[0].core.home(),
                 h.nodes[0].core.id(),
@@ -348,7 +354,7 @@ fn a_busy_home_moves_and_is_told_on_every_channel() {
         .iter()
         .filter(|(t, _)| *t >= moved_at)
         .filter_map(|(_, f)| match Packet::decode(f.payload()) {
-            Ok(Packet::Heartbeat(hb)) if !hb.regular && !hb.ping => Some((f.channel, hb)),
+            Ok(Packet::Heartbeat(hb)) if !hb.on_time_slot() && !hb.ping => Some((f.channel, hb)),
             _ => None,
         })
         .collect();

@@ -78,7 +78,10 @@ impl Tracer {
                 if h.map_point { ", map point" } else { "" },
                 if h.leaving { ", leaving" } else { "" },
                 if h.ping { ", ping" } else { "" },
-                if h.regular { ", regular" } else { "" }
+                match h.timing {
+                    Some(t) => format!(", timing {t}"),
+                    None => String::new(),
+                }
             ),
             Ok(Packet::Ack(a)) => {
                 format!(

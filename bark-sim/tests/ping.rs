@@ -43,8 +43,8 @@ fn count(lines: &[(f64, String)], label: &str, from: f64, to: f64, what: &str) -
         .count()
 }
 
-/// An answer received: a heartbeat with neither the ping nor the regular
-/// flag. A heartbeat at a change or a move's would count too: none of the
+/// An answer received: a heartbeat with a timing, a relay's but its slot
+/// heartbeat's on time. A heartbeat at a change or a move's would count too: none of the
 /// first comes here, and a window near a move is left out ([`near_a_move`]).
 fn answers_heard(lines: &[(f64, String)], label: &str, from: f64, to: f64) -> usize {
     let who = format!("{label}: rx ");
@@ -55,8 +55,7 @@ fn answers_heard(lines: &[(f64, String)], label: &str, from: f64, to: f64) -> us
                 && *t < to
                 && l.contains(&who)
                 && l.contains("HEARTBEAT")
-                && !l.contains(", ping")
-                && !l.contains(", regular")
+                && l.contains(", timing")
         })
         .count()
 }

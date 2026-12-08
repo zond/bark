@@ -123,7 +123,7 @@ fn a_sleepy_node_keeps_no_heard_table() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        timing: None,
         id: other,
         short: config.node.position.short(),
         section: None,
@@ -188,7 +188,7 @@ fn the_first_frame_heard_is_told_once() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: true,
+        timing: None,
         id,
         short: config.node.position.short(),
         section: None,
@@ -425,7 +425,7 @@ fn the_first_choice_ends_without_the_anchor() {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: anchor,
             short: config.node.position.short(),
             section: None,
@@ -992,7 +992,7 @@ fn a_neighbour_s_burst_is_no_way_on() {
         map_point: false,
         leaving: false,
         ping: true,
-        regular: false,
+        timing: None,
         id: name(77),
         short: Position {
             lat: me.lat + 10_000,
@@ -1241,7 +1241,7 @@ fn waiting_entries_keep_arrival_order_through_bans() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: true,
+        timing: None,
         id: id_of(b),
         short: b.short(),
         section: None,
@@ -1380,7 +1380,7 @@ fn a_message_that_waited_keeps_its_turn() {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: id_of(p),
             short: p.short(),
             section: None,
@@ -1522,7 +1522,7 @@ fn the_offer_keeps_the_mark() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: true,
+        timing: None,
         id: id_of(d_pos),
         short: d_pos.short(),
         section: None,
@@ -1623,7 +1623,7 @@ fn an_answer_to_another_sender_is_not_ours() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: true,
+        timing: None,
         id: id_of(d_pos),
         short: d_pos.short(),
         section: None,
@@ -1770,7 +1770,7 @@ fn a_neighbour_that_answers_stays_live() {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: id_of(d_pos),
             short: d_pos.short(),
             section: None,
@@ -1872,7 +1872,7 @@ fn with_every_neighbour_banned() -> (Relay, Instant, Position) {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: id_of(at),
             short: at.short(),
             section: None,
@@ -2290,7 +2290,7 @@ fn handing_to_the_nearer(text: &[u8]) -> (Relay, Instant, MsgId, Position, Posit
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: id_of(p),
             short: p.short(),
             section: None,
@@ -2342,7 +2342,7 @@ fn hear_neighbour(r: &mut Relay, now: &mut Instant, id: NodeId, alone: bool) {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        timing: (!alone).then_some(0),
         id,
         short: p.short(),
         section: None,
@@ -2719,7 +2719,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: true,
+        timing: None,
         id: f,
         short: f_pos.short(),
         section: None,
@@ -2838,7 +2838,7 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: other,
             short: config.node.position.short(),
             section: section.then_some(Section {
@@ -2901,7 +2901,7 @@ fn a_burst_or_a_change_waits_for_the_watch() {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: name(77),
             short: config.node.position.short(),
             section: None,
@@ -3002,7 +3002,7 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: true,
+        timing: None,
         id: d,
         short: d_pos.short(),
         section: None,
@@ -3072,7 +3072,7 @@ fn a_message_waiting_for_a_ban_goes_to_a_better_newcomer_at_once() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: true,
+        timing: None,
         id: id_of(at),
         short: at.short(),
         section: None,
@@ -3371,7 +3371,7 @@ fn handing_between_with(
             map_point: false,
             leaving: false,
             ping: false,
-            regular: false,
+            timing: (!matches!(peer, Peer::Sleepy)).then_some(0),
             id: id_of(p),
             short: p.short(),
             section: None,
@@ -3618,7 +3618,7 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: c,
             short: c_pos.short(),
             section: None,
@@ -3722,7 +3722,7 @@ fn own_refused(lats: &[i32], bans: u8) -> (Relay, Instant, Vec<(Instant, Frame)>
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: id_of(at(k)),
             short: at(k).short(),
             section: None,
@@ -3917,7 +3917,7 @@ fn neighbour_counts_tell_heard_strong_and_proven() {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: id_of(at),
             short: at.short(),
             section: None,
@@ -4146,7 +4146,7 @@ fn a_held_message_without_its_record_is_delivered_from_its_highest_count() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        timing: None,
         id: s,
         short: r.config.node.position.short(),
         section: None,
@@ -4218,7 +4218,7 @@ fn returning_to(
             map_point: false,
             leaving: false,
             ping: false,
-            regular: false,
+            timing: None,
             id: s,
             short: me.short(),
             section: None,
@@ -4321,7 +4321,7 @@ fn a_held_return_answered_seen_leaves_the_delivery_queue() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        timing: None,
         id: s,
         short: r.config.node.position.short(),
         section: None,
@@ -4449,7 +4449,7 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        timing: None,
         id: s,
         short: r.config.node.position.short(),
         section: None,
@@ -4887,7 +4887,7 @@ fn with_two_neighbours() -> (Relay, Instant, NodeId, NodeId) {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: false,
+            timing: (!sleepy).then_some(0),
             id: id_of(at),
             short: at.short(),
             section: None,
@@ -5246,7 +5246,7 @@ fn first_hop_among(
             map_point: false,
             leaving,
             ping: false,
-            regular: true,
+            timing: None,
             id: id_of(at(k)),
             short: at(k).short(),
             section: None,
@@ -5399,7 +5399,7 @@ fn first_hand_over_from(
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: id_of(at(k)),
             short: at(k).short(),
             section: None,
@@ -5633,14 +5633,14 @@ fn the_burst_says_the_turn_to_relay() {
         let pings: Vec<_> = hbs.iter().filter(|(_, _, hb)| hb.ping).collect();
         let changes = hbs
             .iter()
-            .filter(|(t, _, hb)| !hb.ping && !hb.regular && *t < turned + interval)
+            .filter(|(t, _, hb)| !hb.ping && !hb.on_time_slot() && *t < turned + interval)
             .count();
-        let first_slot = hbs.iter().find(|(_, _, hb)| hb.regular).unwrap();
+        let first_slot = hbs.iter().find(|(_, _, hb)| hb.on_time_slot()).unwrap();
         if short {
             assert!(pings.is_empty(), "short {short}: {hbs:?}");
             assert_eq!(changes, 1);
             assert!(
-                hbs[0].2.regular,
+                hbs[0].2.on_time_slot(),
                 "its first heartbeat is its first slot: {hbs:?}"
             );
             continue;
@@ -5700,7 +5700,7 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        timing: None,
         id: node,
         short: me.short(),
         section: None,
@@ -5782,7 +5782,7 @@ fn a_hold_ends_a_leave() {
         crate::radio::CHANNELS as usize
     );
     assert!(
-        hbs.iter().all(|(_, _, hb)| hb.ping || hb.regular),
+        hbs.iter().all(|(_, _, hb)| hb.ping || hb.on_time_slot()),
         "no heartbeat at the change: {hbs:?}"
     );
     // The relay it is now does not turn sleepy when the flush's end comes.
@@ -5851,7 +5851,7 @@ fn ping(r: &mut Relay, asker: NodeId, now: Instant) -> Vec<Action> {
         map_point: false,
         leaving: false,
         ping: true,
-        regular: false,
+        timing: None,
         id: asker,
         short: r.config.node.position.short(),
         section: None,
@@ -5899,7 +5899,7 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
         let sent = drive_from(&mut r, &mut now, heard + Duration::from_secs(4), pending);
         let answers: Vec<_> = heartbeats_in(&sent)
             .into_iter()
-            .filter(|(_, f, hb)| !hb.regular && f.channel.index() == 0)
+            .filter(|(_, f, hb)| !hb.on_time_slot() && f.channel.index() == 0)
             .collect();
         if low {
             assert!(answers.is_empty(), "seed {seed}");
@@ -5907,9 +5907,9 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
         }
         assert_eq!(answers.len(), 1, "seed {seed}");
         let (t, f, hb) = answers[0];
-        assert!(!hb.ping && !hb.anchorless);
+        assert!(!hb.ping && !hb.anchorless && hb.timing == Some(0));
         assert_eq!(f.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
-        assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN);
+        assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN + 1);
         let after = t.since(heard);
         assert!(after >= from && after < tail, "seed {seed}: {after:?}");
         seen.push(after);
@@ -6238,7 +6238,7 @@ fn handing_the_first(next: NodeId, next_pos: Position) -> (Relay, Instant, [[u8;
         map_point: false,
         leaving: false,
         ping: false,
-        regular: true,
+        timing: None,
         id: next,
         short: next_pos.short(),
         section: None,
@@ -6769,7 +6769,7 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
                 map_point: false,
                 leaving: false,
                 ping: false,
-                regular: true,
+                timing: None,
                 id: name(100 + before.len() as u32),
                 short: Position {
                     lat: me.lat + 10_000,
@@ -6853,7 +6853,7 @@ fn a_node_turned_relay_counts_no_slot_it_slept_through() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: true,
+        timing: None,
         id: name(100),
         short: Position {
             lat: me.lat + 10_000,
@@ -6945,7 +6945,7 @@ fn queue_forward(r: &mut Relay, now: &mut Instant, home: Channel) -> NodeId {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        timing: Some(0),
         id: id_of(p),
         short: p.short(),
         section: None,
@@ -6974,11 +6974,11 @@ fn queue_forward(r: &mut Relay, now: &mut Instant, home: Channel) -> NodeId {
 }
 
 /// The heartbeats a move from `old` sent in `sent`: those that name
-/// another home and carry neither the ping nor the regular flag.
+/// another home and are neither a burst's nor a slot heartbeat.
 fn told(sent: &[(Instant, Frame)], old: Channel) -> Vec<(Instant, Frame, Heartbeat)> {
     heartbeats_in(sent)
         .into_iter()
-        .filter(|(_, _, hb)| hb.home != old && !hb.ping && !hb.regular)
+        .filter(|(_, _, hb)| hb.home != old && !hb.ping && !hb.on_time_slot())
         .collect()
 }
 
@@ -6999,9 +6999,9 @@ fn assert_told(
     assert_eq!(got, channels);
     for (_, f, hb) in tells {
         assert_eq!(hb.home, new);
-        assert!(!hb.sleepy && !hb.ping && !hb.regular, "{hb:?}");
+        assert!(!hb.sleepy && !hb.ping && hb.timing == Some(0), "{hb:?}");
         assert_eq!(f.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
-        assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN);
+        assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN + 1);
     }
 }
 
@@ -7042,7 +7042,7 @@ fn a_move_is_told_on_every_channel_and_a_slot_goes_between() {
     let hbs = heartbeats_in(&sent);
     let at = hbs
         .iter()
-        .position(|(_, _, hb)| hb.regular)
+        .position(|(_, _, hb)| hb.on_time_slot())
         .expect("the slot");
     assert!(at > 0 && at < hbs.len() - 1, "between: {hbs:?}");
     let lag = hbs[at].0.since(slot);
@@ -7075,8 +7075,8 @@ fn a_move_s_heartbeat_on_a_busy_channel_is_skipped_once() {
         &|c| c == busy,
         &mut |t, a| match a {
             Action::Transmit(f) => sent.push((t, f)),
-            Action::Trace(Trace::HeartbeatSkipped { channel, regular }) => {
-                assert_eq!((channel, regular), (busy, false));
+            Action::Trace(Trace::HeartbeatSkipped { channel, slot }) => {
+                assert_eq!((channel, slot), (busy, false));
                 skips += 1;
             }
             _ => {}
@@ -7178,7 +7178,7 @@ fn a_slot_during_a_move_is_on_time_with_a_hand_over_queued() {
     let sent = sent_on_band(&mut r, &mut now, until, pending, &|c| c == busy);
     let (at, _, _) = heartbeats_in(&sent)
         .into_iter()
-        .find(|(_, _, hb)| hb.regular)
+        .find(|(_, _, hb)| hb.on_time_slot())
         .expect("the slot");
     let lag = at.since(slot);
     assert!(
@@ -7290,7 +7290,7 @@ fn a_relay_with_no_place_tells_no_move() {
     let home = r.home();
     let others = hbs
         .iter()
-        .filter(|(_, f, hb)| !hb.ping && !hb.regular && f.channel != home)
+        .filter(|(_, f, hb)| !hb.ping && !hb.on_time_slot() && f.channel != home)
         .count();
     assert_eq!(others, 0, "{hbs:?}");
 }

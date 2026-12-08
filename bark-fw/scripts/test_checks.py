@@ -232,10 +232,10 @@ class Polls(unittest.TestCase):
 
 
 class Heartbeats(unittest.TestCase):
-    def two(self, tx: str | None, offset: float, regular: bool = True) -> list[checks.Log]:
+    def two(self, tx: str | None, offset: float, slot: bool = True) -> list[checks.Log]:
         """A skips at 1025 s on the host's clock, its uptime 25 s; B, up
         for 500 s more, sends `offset` from then, the line read late."""
-        skip = (1025.1, 25.0, f"HeartbeatSkipped {{ channel: Channel(3), regular: {str(regular).lower()} }}")
+        skip = (1025.1, 25.0, f"HeartbeatSkipped {{ channel: Channel(3), slot: {str(slot).lower()} }}")
         a = board_log("a", sorted(uptimes(1010.0, 10.0, 3) + [skip], key=lambda x: x[1]))
         b_lines = uptimes(1010.0, 510.0, 3)
         if tx is not None:
@@ -261,7 +261,7 @@ class Heartbeats(unittest.TestCase):
         """As `two`, B sending elsewhere, with A's own lines 0.1 s before
         its skip."""
         a, b = self.two("tx ch=4 airtime_us=14400", -0.2)
-        skip = (1025.1, 25.0, "HeartbeatSkipped { channel: Channel(3), regular: true }")
+        skip = (1025.1, 25.0, "HeartbeatSkipped { channel: Channel(3), slot: true }")
         own = [(1025.0, 24.9, x) for x in lines]
         a = board_log("a", sorted(uptimes(1010.0, 10.0, 3) + own + [skip], key=lambda x: x[1]))
         return [a, b]

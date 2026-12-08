@@ -493,7 +493,7 @@ pub enum Action {
     Serve(Frame),
 }
 
-/// What became of the piece due after a regular heartbeat ([`Trace::SlotPiece`]).
+/// What became of the piece due after a slot heartbeat ([`Trace::SlotPiece`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotPiece {
     /// It went.
@@ -517,8 +517,8 @@ pub enum SlotPiece {
 /// A protocol event worth recording, emitted where it happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trace {
-    /// What became of the piece due after this relay's regular heartbeat
-    /// (spec "Updates over the mesh").
+    /// What became of the piece due after this relay's slot heartbeat on
+    /// its home channel (spec "Updates over the mesh").
     SlotPiece(SlotPiece),
     /// The home channel changed (spec "Channel at boot", "Channel moves").
     HomeChannelMoved {
@@ -531,9 +531,9 @@ pub enum Trace {
     HeartbeatSkipped {
         /// The channel it was for.
         channel: Channel,
-        /// It was in its slot: only such skips count toward the reset of
-        /// a radio that reads every channel busy (spec "Heartbeat").
-        regular: bool,
+        /// It was a relay's slot heartbeat: only such skips count toward the
+        /// reset of a radio that reads every channel busy (spec "Heartbeat").
+        slot: bool,
     },
     /// A status frame found its channel busy and was given up (spec
     /// "Neighbour status").

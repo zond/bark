@@ -24,7 +24,7 @@ use crate::update::{
 };
 use crate::wire::{Packet, Update, PIECE_BYTES};
 
-/// How long after its regular heartbeat, or a piece of its run, a relay may
+/// How long after its slot heartbeat, or a piece of its run, a relay may
 /// still start the check for the next frame for its sleepy nodes: at once.
 /// The bench's 8.0 to 19.4 ms from one piece's end to the next's start were
 /// of checks started in the event that ended the transmission; a later
@@ -256,18 +256,18 @@ pub(super) struct Spread {
     /// can tell: a piece does not name its sender. Its section goes on
     /// that one's home channel every rotation.
     helper: Option<NodeId>,
-    /// Until when the frame after its regular heartbeat on its home channel
+    /// Until when the frame after its slot heartbeat on its home channel
     /// may start, where its sleepy nodes listen.
     slot_open: Option<Instant>,
-    /// The pieces still to go in the run after its regular heartbeat, the one
+    /// The pieces still to go in the run after its slot heartbeat, the one
     /// under way among them.
     run_left: u8,
-    /// When its last regular heartbeat went on its home channel.
+    /// When its last slot heartbeat went on its home channel.
     slot_at: Instant,
     /// When it last heard a heartbeat, or a piece that followed one in a
     /// run: a piece that ends within [`SLOT_LISTEN`] of it goes on the run.
     beat_heard: Instant,
-    /// A sleepy node heard its anchor's regular heartbeat, and has yet to
+    /// A sleepy node heard its anchor's slot heartbeat, and has yet to
     /// decide whether it listens for the run.
     slot_heard: bool,
     /// When it last heard other nodes' pieces on its home channel, the
@@ -928,11 +928,11 @@ impl Spread {
         self.answers[k] = Some(Answer { image, takes: None });
     }
 
-    /// Its regular heartbeat went on its home channel: a relay whose sleepy
+    /// Its slot heartbeat went on its home channel: a relay whose sleepy
     /// nodes there gather what it holds sends them a run of its stream's
     /// pieces at once, while they listen: the pieces the pace gives its
     /// home channel in a rotation, less those it heard others send there
-    /// since its last regular heartbeat, and one at least.
+    /// since its last slot heartbeat, and one at least.
     pub(super) fn slot_heartbeat(&mut self, v: &View<'_>, now: Instant) {
         let home = self.needs(v, now)[usize::from(v.home.index())];
         if home.sleepy > 0 {
@@ -956,18 +956,18 @@ impl Spread {
         }
     }
 
-    /// A sleepy node heard its anchor's regular heartbeat: it decides whether
+    /// A sleepy node heard its anchor's slot heartbeat: it decides whether
     /// it listens once the heartbeat's section is taken.
     pub(super) fn slot_heard(&mut self) {
         self.slot_heard = true;
     }
 
-    /// Whether its anchor's regular heartbeat was just heard, once.
+    /// Whether its anchor's slot heartbeat was just heard, once.
     pub(super) fn take_slot_heard(&mut self) -> bool {
         core::mem::take(&mut self.slot_heard)
     }
 
-    /// A sleepy node heard its anchor's regular heartbeat, the anchor `n`:
+    /// A sleepy node heard its anchor's slot heartbeat, the anchor `n`:
     /// whether it listens for the piece after it, as it does while it
     /// seeks or gathers and its anchor holds a block it lacks.
     pub(super) fn helped_by(&self, neighbours: &Neighbours, anchor: Option<&Neighbour>) -> bool {
@@ -1330,7 +1330,7 @@ impl Spread {
     }
 
     /// The channel of the next piece and when the pace lets it go. The
-    /// run after the regular heartbeat is the home channel's pace for the
+    /// run after the slot heartbeat is the home channel's pace for the
     /// rotation, sent together: while a sleepy node needs the stream
     /// there, it goes only then.
     fn next_out(&self, v: &View<'_>, now: Instant) -> Option<(Channel, Instant)> {
@@ -1369,7 +1369,7 @@ impl Spread {
     }
 
     /// Whether a piece has waited behind [`PASS`] frames of the send
-    /// queue, or is the frame after a regular heartbeat, and goes before the
+    /// queue, or is the frame after a slot heartbeat, and goes before the
     /// next.
     pub(super) fn first(&self) -> bool {
         self.passed >= PASS || self.slot_open.is_some()
@@ -1413,7 +1413,7 @@ impl Spread {
         emit: &mut dyn FnMut(Action),
     ) -> bool {
         if self.slot_open.is_some_and(|t| now > t) {
-            // The frame after the regular heartbeat could not start at once.
+            // The frame after the slot heartbeat could not start at once.
             self.slot_end(SlotPiece::Late, emit);
         }
         if !v.spreads || now < self.ready_at {
@@ -1527,7 +1527,7 @@ impl Spread {
         };
         if busy {
             self.busy_checks += 1;
-            // After the regular heartbeat the sleepy nodes listen only now.
+            // After the slot heartbeat the sleepy nodes listen only now.
             let slot = self.slot_open.is_some();
             self.slot_end(SlotPiece::ChannelBusy, emit);
             if slot {
@@ -1559,7 +1559,7 @@ impl Spread {
     }
 
     /// The piece went, or gave the channel up: the pace starts again,
-    /// unless it was the piece after the regular heartbeat, which keeps none,
+    /// unless it was the piece after the slot heartbeat, which keeps none,
     /// and the stream moves on.
     fn sent_piece(
         &mut self,
@@ -1699,14 +1699,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.spread.section_heard(&v, section, offerer, now);
     }
 
-    /// Its regular heartbeat went on its home channel
+    /// Its slot heartbeat went on its home channel
     /// ([`Spread::slot_heartbeat`]).
     pub(super) fn slot_heartbeat(&mut self, now: Instant) {
         let v = view!(self);
         self.spread.slot_heartbeat(&v, now);
     }
 
-    /// A sleepy node heard its anchor's regular heartbeat
+    /// A sleepy node heard its anchor's slot heartbeat
     /// ([`Spread::helped_by`]).
     pub(super) fn anchor_slot_heard(&mut self, now: Instant) {
         let anchor = self.anchor().and_then(|a| self.neighbours.get(a.id));
@@ -1874,7 +1874,7 @@ mod tests {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: NodeId::from_u64(n),
             short: at.short(),
             section: None,
@@ -2498,7 +2498,7 @@ mod tests {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: crate::ids::NodeId::from_u64(at.short().0 as u64),
             short: at.short(),
             section: None,
@@ -2571,7 +2571,7 @@ mod tests {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id: crate::ids::NodeId::from_u64(at.short().0 as u64),
             short: at.short(),
             section: None,
@@ -2653,7 +2653,7 @@ mod tests {
                 map_point: false,
                 leaving: false,
                 ping: false,
-                regular: true,
+                timing: None,
                 id: NodeId::from_u64(n),
                 short: at.short(),
                 section: None,
@@ -2791,7 +2791,7 @@ mod tests {
                     map_point: false,
                     leaving: false,
                     ping: false,
-                    regular: false,
+                    timing: (!sleepy).then_some(0),
                     id: NodeId::from_u64(rng.range(1, 1 << 40) << 8 | i),
                     short: at.short(),
                     section: None,

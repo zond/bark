@@ -423,14 +423,14 @@ pub struct Stats {
 
 /// The listen-before-talk checks since the last one the core found clear.
 ///
-/// A regular heartbeat skipped on all 13 channels with no clear check
+/// A slot heartbeat skipped on all 13 channels with no clear check
 /// between is 39 busy checks in a row (three per channel, spec
 /// "Heartbeat"), over 13 slots. At the 35 % airtime a channel carries
 /// (spec "Capacity and sizing") that is 0.35^39, about 10^-18, by chance:
 /// the radio reads wrong, so it is reset
 /// (`docs/radio-recovery-2026-11-10.md`). A burst's heartbeats go on every
 /// channel within a second, where one passing signal could fill the mask,
-/// and a sleepy node's are never regular.
+/// and a sleepy node has no slots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BusyRun {
     /// The channels a heartbeat was skipped on, as a mask by index.
@@ -1084,7 +1084,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             Action::Trace(t) => {
                 if let Trace::HeartbeatSkipped {
                     channel,
-                    regular: true,
+                    slot: true,
                 } = t
                 {
                     skipped |= 1 << channel.index();

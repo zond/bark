@@ -1047,7 +1047,7 @@ fn a_gather_is_fed_within_an_hour_and_a_lease() {
     assert_eq!(s(bark_proto::update::fed_within(&c)), 3_990);
 }
 
-/// An anchor whose regular heartbeat on its home channel falls while its
+/// An anchor whose slot heartbeat on its home channel falls while its
 /// burst runs begins no run of pieces after it; a rotation later it does
 /// (spec "Heartbeat", "Updates over the mesh").
 #[test]
@@ -1098,12 +1098,12 @@ fn a_burst_begins_no_run_of_pieces() {
             .filter(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Update(_))))
             .count()
     };
-    let regular_on_home = |h: &Harness<Relay>, after: Instant| {
+    let slot_on_home = |h: &Harness<Relay>, after: Instant| {
         h.nodes[0]
             .sent
             .iter()
             .filter(|(t, f)| *t > after && f.channel == home)
-            .find(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.regular))
+            .find(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.on_time_slot()))
             .map(|(t, _)| *t)
     };
     // Its last slot on its home: the next comes a rotation of its slots
@@ -1113,7 +1113,7 @@ fn a_burst_begins_no_run_of_pieces() {
         .iter()
         .filter(|(_, f)| f.channel == home)
         .rfind(
-            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.regular),
+            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.on_time_slot()),
         )
         .map(|(t, _)| *t)
         .expect("a slot on its home");
@@ -1130,7 +1130,7 @@ fn a_burst_begins_no_run_of_pieces() {
     );
     h.command(0, AppCommand::Scan);
     h.run_until(next + secs(6), |_| false);
-    let slot = regular_on_home(&h, next - secs(1)).expect("its slot goes on");
+    let slot = slot_on_home(&h, next - secs(1)).expect("its slot goes on");
     assert!(slot < next + secs(1), "{slot:?} against {next:?}");
     assert_eq!(
         pieces_on_home(&h, slot, slot + secs(4)),
@@ -1139,7 +1139,7 @@ fn a_burst_begins_no_run_of_pieces() {
     );
     let after = next + interval.mul(bark_proto::CHANNELS as u64);
     h.run_until(after + secs(6), |_| false);
-    let slot = regular_on_home(&h, after - secs(1)).expect("the next rotation's slot");
+    let slot = slot_on_home(&h, after - secs(1)).expect("the next rotation's slot");
     assert!(
         pieces_on_home(&h, slot, slot + secs(4)) > 0,
         "a run after it"
@@ -1203,7 +1203,7 @@ fn a_table_that_fails_its_proof_ends_its_seek() {
     assert!(h.nodes[2].updates.as_ref().unwrap().offered.is_empty());
 }
 
-/// A sleepy node that seeks listens after its anchor's regular heartbeat,
+/// A sleepy node that seeks listens after its anchor's slot heartbeat,
 /// where the anchor's pieces come, and every beat it sends while it seeks
 /// carries its section: here a table that never proves, so that each seek
 /// lasts its lease (spec "Updates over the mesh").
@@ -1269,7 +1269,7 @@ fn a_sleepy_node_that_seeks_listens_after_its_anchor_s_heartbeat() {
         .iter()
         .filter(|(_, f)| f.channel == home)
         .filter(
-            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.regular),
+            |(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.on_time_slot()),
         )
         .map(|(t, _)| *t)
         .collect();

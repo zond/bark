@@ -233,8 +233,8 @@ impl Beacon {
 /// Which heartbeat the beacon sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Beat {
-    /// A relay's, in its slot, on the rotation's channel: the only one
-    /// with the regular flag (spec "Heartbeat").
+    /// A relay's slot heartbeat, on the rotation's channel (spec
+    /// "Heartbeat").
     Slot,
     /// A sleepy node's beat: on its home with an anchor, else on the
     /// rotation's channel (spec "Beats").
@@ -671,7 +671,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             map_point: self.motion.map_point(),
             leaving: self.leaving_air(),
             ping: beat == Beat::Burst,
-            regular: beat == Beat::Slot && !sleepy,
+            // Until the slots are reckoned, every slot heartbeat counts as
+            // on time and every other relay heartbeat as one 0 units after
+            // its slot, so that a hearer times slots as before.
+            timing: (!sleepy && !matches!(beat, Beat::Slot | Beat::Burst)).then_some(0),
             id: self.id,
             short: self.address().short(),
             section: None,
@@ -695,7 +698,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// The heartbeat in progress, with the update's section when it carries
-    /// one: a relay's regular heartbeats, and a sleepy node's beats but a
+    /// one: a relay's slot heartbeats, and a sleepy node's beats but a
     /// burst's (spec "Updates over the mesh").
     pub(super) fn heartbeat_frame_at(&self, now: Instant) -> Frame {
         let (hb, channel, preamble) = self.heartbeat_at(now);
@@ -886,7 +889,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 None => {
                     emit(Action::Trace(Trace::HeartbeatSkipped {
                         channel,
-                        regular: beat == Some(Beat::Slot) && !self.sleepy(),
+                        slot: beat == Some(Beat::Slot) && !self.sleepy(),
                     }));
                     self.heartbeat_done(now, false);
                 }
@@ -1071,11 +1074,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // When it started: a heartbeat's slot is its start, give or take
         // the listen-before-talk.
         let started = now - heartbeat_airtime(&hb, len);
-        if hb.regular {
+        if hb.on_time_slot() {
             self.neighbours.slot_heard(hb.id, self.home, started);
         } else if hb.ping {
             if self.listens() {
-                // Its next regular heartbeat times its slots again
+                // Its next slot heartbeat times its slots again
                 // (spec "Heartbeat").
                 self.neighbours.burst_heard(hb.id);
             }
@@ -1121,10 +1124,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // once the burst has run (spec "Channel at boot", "Relay choice").
             self.finish_boot(now, emit);
         }
-        // Its watch, its misses and its check go by the anchor's regular
+        // Its watch, its misses and its check go by the anchor's slot
         // heartbeats alone, timed on the channel heard before the node
         // follows a move (spec "Relay choice").
-        if hb.regular && self.anchor().is_some_and(|a| a.id == hb.id) {
+        if hb.on_time_slot() && self.anchor().is_some_and(|a| a.id == hb.id) {
             if let (Some(at), Some((from, to))) = (self.watch_at(), self.watch()) {
                 if started >= from && started < to {
                     let offset = started.as_micros() as i64 - at.as_micros() as i64;

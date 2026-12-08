@@ -616,5 +616,5 @@ implementation's own:
   neighbour's in `Neighbour::map_point`.
 - The firmware's bench frames put channel 15 in a heartbeat's first byte, which nodes
   reject (`wire::BENCH_FIRST`).
-- The update's section is decoded by `wire::decode_section`, a refusal's wait by
-  `budget::told`.
+- A heartbeat's update section and its timing are fields of `wire::Heartbeat`, written
+  and read with it; a refusal's wait is decoded by `budget::told`.

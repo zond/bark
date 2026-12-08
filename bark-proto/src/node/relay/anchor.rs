@@ -240,7 +240,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let rotation = interval.mul(CHANNELS as u64);
         if self.next_watch().is_none() {
             match self.neighbours.by_id(a.id) {
-                // No regular heartbeat of it heard (spec "Relay choice"):
+                // No slot heartbeat of it heard (spec "Relay choice"):
                 // it watches from the first it hears, awake while it
                 // chooses, and else listening a rotation.
                 Some((_, n)) if !n.slotted => {
@@ -336,7 +336,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .is_none_or(|n| n.holds_mail())
     }
 
-    /// The anchor's regular heartbeat that started at `now` was heard. A
+    /// The anchor's slot heartbeat that started at `now` was heard. A
     /// heartbeat may come late behind its slot, never early, so the time
     /// expected is kept from the earliest heard in the watch, moved later
     /// only by the clocks' drift; one heard outside it sets it afresh. A
