@@ -36,6 +36,9 @@ pub struct AppSummary {
     pub delivered: u64,
     /// `delivered / originated`, 0 if nothing was originated.
     pub delivery_ratio: f64,
+    /// Delivered, counting a text to a person's home only once its person
+    /// read it through a fetch (`homes.rs`); with no homes, `delivered`.
+    pub delivered_read: u64,
     pub duplicates: u64,
     /// Deliveries to the wrong node.
     pub misdelivered: u64,
@@ -561,6 +564,7 @@ impl Sim {
                 } else {
                     m.app.delivered as f64 / m.app.originated as f64
                 },
+                delivered_read: m.app.delivered - self.kept_unread(),
                 duplicates: m.app.duplicates,
                 misdelivered: m.app.misdelivered,
                 id_pairs: m.app.id_pairs,
@@ -954,13 +958,21 @@ impl Summary {
         let c = &a.cohort;
         let _ = writeln!(
             s,
-            "messages: {} originated, {} delivered ({:.1}%), {} dropped, {} given back, \
+            "messages: {} originated, {} delivered ({:.1}%{}), {} dropped, {} given back, \
              {} died with their node, {} in flight, {} unaccounted, {} skipped; {lat}; \
              of the {} a delivery TTL before the end, {:.1}% delivered, within 60 / 300 / \
              600 s {:.1} / {:.1} / {:.1}%",
             a.originated,
             a.delivered,
             100.0 * a.delivery_ratio,
+            if a.delivered_read == a.delivered {
+                String::new()
+            } else {
+                format!(
+                    "; {:.1}% counting a text to a home once its person read it",
+                    100.0 * a.delivered_read as f64 / a.originated.max(1) as f64
+                )
+            },
             a.lost_dropped.total(),
             a.lost_given_back.total(),
             a.lost_died,

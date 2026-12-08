@@ -416,6 +416,14 @@ impl Sim {
             .expect("homed")
     }
 
+    /// Texts kept at a home that their person had not read by the end.
+    pub(crate) fn kept_unread(&self) -> u64 {
+        let unread = |o: &&crate::sim::OriginRecord| {
+            o.to_home && o.fate == Fate::Delivered && o.fetched_at.is_none()
+        };
+        self.origins.iter().filter(unread).count() as u64
+    }
+
     /// What the summary gives of the homes, if there are any.
     pub(crate) fn homes_summary(&self) -> Option<HomesSummary> {
         let homes = self.homes.as_ref()?;
