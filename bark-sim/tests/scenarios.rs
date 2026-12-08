@@ -186,11 +186,12 @@ fn capacity_scenario_runs_a_minute_quickly() {
     let sens = sc.radio.sensitivity_dbm();
     assert!((at_3km - p.site_loss_db(Site::Rooftop, Site::Rooftop) - sens).abs() < 0.1);
     assert!(at_3km - p.site_loss_db(Site::Outdoor, Site::Rooftop) < sens - 20.0);
-    // In the first minute few leaves have attached, and texts to the
-    // others have no address yet (spec "Channel at boot"). The texts
-    // people begin are half the rate, the rest being replies: some 160.
-    let texts = s.app.originated + s.app.unaddressed;
-    assert!(texts > 100, "{texts} texts in a minute");
+    // In the first minute nobody has a card yet: people swap them once
+    // the run has settled (docs/simulator-realism-2026-12-09.md), so each
+    // person's turn to write, some 320 in all, begins nothing.
+    let c = s.app.contacts.as_ref().expect("contacts");
+    assert_eq!(s.app.originated, 0);
+    assert!(c.begun_nothing > 200, "{} turns in a minute", c.begun_nothing);
     // "A few seconds" on an optimised build, and the minute is all boot
     // listen, in which each of the 20 000 sleepy nodes sweeps thirteen
     // channels a second; unoptimised test builds are several times
