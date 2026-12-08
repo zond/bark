@@ -44,7 +44,7 @@ pub(crate) struct Known {
 
 /// The people's contacts and what they know of them, by person index.
 pub(crate) struct Contacts {
-    /// Mean gap between the texts a person begins, seconds.
+    /// Mean gap between a person's turns to begin a text, seconds.
     pub begin_gap_s: f64,
     /// The chance a delivered text is answered, and the delay's bounds,
     /// seconds.
@@ -63,6 +63,32 @@ pub(crate) struct Contacts {
     pub identity: Vec<Identity>,
     /// Each person's replies: whether and when.
     pub reply_rng: Vec<Stream>,
+    /// Per person and contact, as `of`: the contact's card, once seen,
+    /// with its node's address if the card says the node is a fixed
+    /// relay (a relay not carried when the card was made).
+    card: Vec<Vec<Option<Card>>>,
+    /// Whom a person may begin a text to (`Begin`), and how long a
+    /// text's address is used for a reply, seconds.
+    pub begin: crate::scenario::Begin,
+    pub fresh_s: f64,
+    /// Texts drawn to a contact with no stable address and drawn again
+    /// to another; texts a person did not begin, having no contact to
+    /// begin to; replies not sent for want of an address.
+    pub not_begun_unstable: u64,
+    pub begun_nothing: u64,
+    pub replies_unaddressed: u64,
+    /// Texts to contacts written so far, and of them replies: the share
+    /// of replies in the rate.
+    pub texts_so_far: u64,
+    pub replies_so_far: u64,
+}
+
+/// A contact's card as a person holds it: its node's address if the card
+/// says the node is a fixed relay, and when it was seen.
+#[derive(Clone, Copy, Debug)]
+struct Card {
+    fixed: Option<Address>,
+    at: Instant,
 }
 
 /// A text as its receiver reads it: the simulator's tag and the address
@@ -137,6 +163,7 @@ impl Contacts {
             }
         }
         let known = of.iter().map(|c| vec![None; c.len()]).collect();
+        let card = of.iter().map(|c| vec![None; c.len()]).collect();
         let identity = (0..n)
             .map(|i| {
                 let mut s = Stream::new(seed, Purpose::Identity, i as u64);
@@ -154,6 +181,14 @@ impl Contacts {
             payload,
             of,
             known,
+            card,
+            begin: crate::scenario::Begin::Stable,
+            fresh_s: 600.0,
+            not_begun_unstable: 0,
+            begun_nothing: 0,
+            replies_unaddressed: 0,
+            texts_so_far: 0,
+            replies_so_far: 0,
             shown: vec![false; n],
             identity,
             reply_rng: (0..n)
@@ -183,6 +218,29 @@ impl Contacts {
             *slot = Some(Known { address, at });
         }
         true
+    }
+
+    /// `p` sees, at `at`, `q`'s card, which gives `fixed`, the address of
+    /// `q`'s node if it is a fixed relay.
+    pub fn see_card(&mut self, p: u32, q: u32, fixed: Option<Address>, at: Instant) {
+        if let Some(k) = self.slot(p, q) {
+            self.card[p as usize][k] = Some(Card { fixed, at });
+        }
+    }
+
+    /// The stable address `p` knows for its `k`th contact, whose home is
+    /// `home` if they have one, and since when it knows it: on the card,
+    /// the home, else the node if it is a fixed relay. `Err` if `p` has
+    /// the card and it gives no stable address, `Ok(None)` if `p` has not
+    /// seen it.
+    pub fn stable(&self, p: u32, k: usize, home: Option<Address>) -> Result<Option<Known>, ()> {
+        match self.card[p as usize][k] {
+            None => Ok(None),
+            Some(Card { fixed, at }) => match home.or(fixed) {
+                Some(address) => Ok(Some(Known { address, at })),
+                None => Err(()),
+            },
+        }
     }
 
     /// A contact of `p` to write to, drawn from `r`: any, and if `p` knows

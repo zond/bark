@@ -217,9 +217,10 @@ pub enum TrafficSpec {
     },
     /// Every person writes to their contacts and answers some of what
     /// they get (`contacts.rs`; `docs/simulator-realism-2026-12-09.md`):
-    /// a Poisson process of the texts they begin, at the rate less the
-    /// share of replies, so that with the replies the rate is
-    /// `per_person_per_hour`. A text goes to an address the sender has
+    /// a Poisson process of turns at `per_person_per_hour`, each of which
+    /// begins a text unless, by the share of replies among the run's texts
+    /// so far, a reply takes it, so that texts begun and replies keep the
+    /// rate. A text goes to an address the sender has
     /// learnt, never to one the simulator hands it.
     Contacts {
         /// Mean texts per person per hour, replies included.
@@ -241,7 +242,31 @@ pub enum TrafficSpec {
         reply_after_s: [f64; 2],
         payload_min: u8,
         payload_max: u8,
+        /// Whom a person begins a text to.
+        #[serde(default)]
+        begin: Begin,
+        /// How long after a text reaches its person its address is used
+        /// for a reply, seconds.
+        #[serde(default = "ten_minutes")]
+        fresh_s: f64,
     },
+}
+
+/// Whom a person begins a text to (`TrafficSpec::Contacts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Begin {
+    /// Only a contact with a stable address the person knows: their home,
+    /// or their node if the card says it is a fixed relay. A reply goes
+    /// to the address its text carried while it is fresh.
+    #[default]
+    Stable,
+    /// Any contact, at the latest address the person learnt.
+    Any,
+}
+
+fn ten_minutes() -> f64 {
+    600.0
 }
 
 fn ten() -> u32 {

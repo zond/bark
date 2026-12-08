@@ -80,9 +80,12 @@ pub struct AppSummary {
     /// The texts originated at least a delivery TTL before the end.
     pub cohort: Cohort,
     /// With contacts, the texts sent to an address no longer their
-    /// destination's.
+    /// destination's: of the texts begun, and of the replies.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub stale: Option<Stale>,
+    pub stale: Option<[Stale; 2]>,
+    /// With contacts, whom people began to and answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contacts: Option<ContactsSummary>,
     /// The same messages split by origination time: before the
     /// scenario's settle time, from then until the first scripted
     /// removal, and after it. A message originated as the run ends has
@@ -114,6 +117,28 @@ pub struct Stale {
     /// those sent, and of them delivered, lost, and in flight or
     /// unaccounted at the end.
     pub stale: [[u64; 4]; 4],
+}
+
+/// Whom people began texts to, and answered (`contacts.rs`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ContactsSummary {
+    pub begin: crate::scenario::Begin,
+    /// Texts begun and replies, originated.
+    pub begun: u64,
+    pub replies: u64,
+    /// Texts drawn to a contact whose card gives no stable address, and
+    /// drawn again to another; texts not begun, the person having no
+    /// contact with one; replies not sent for want of an address.
+    pub not_begun_unstable: u64,
+    pub begun_nothing: u64,
+    pub replies_unaddressed: u64,
+    /// People with no home whose node is not a fixed relay at the end: no
+    /// contact can begin to them.
+    pub unstable_people: u64,
+    /// People who could begin a text at the end, and the texts begun and
+    /// replies per such person and hour of the run.
+    pub able: u64,
+    pub per_able_hour: f64,
 }
 
 /// The bounds of the ages of [`Stale::stale`], seconds.
@@ -556,7 +581,8 @@ impl Sim {
                 unreachable,
                 latency,
                 cohort: self.cohort(),
-                stale: self.stale(),
+                stale: self.stale(false).zip(self.stale(true)).map(|(a, b)| [a, b]),
+                contacts: self.contacts_summary(),
                 phases: self.phases(),
             },
             rx: m.rx_total(),
@@ -949,7 +975,22 @@ impl Summary {
                 o.waited, o.still_waiting, o.longest_wait_ms, o.skipped
             );
         }
-        if let Some(st) = &a.stale {
+        if let Some(c) = &a.contacts {
+            let _ = writeln!(
+                s,
+                "contacts ({:?}): {} texts begun, {} replies; drawn to a contact with no stable address and drawn again {}, not begun for want of one {}, replies with no address {}; {} people no one can begin to; {} people could begin, {:.3} texts each an hour",
+                c.begin,
+                c.begun,
+                c.replies,
+                c.not_begun_unstable,
+                c.begun_nothing,
+                c.replies_unaddressed,
+                c.unstable_people,
+                c.able,
+                c.per_able_hour
+            );
+        }
+        for (what, st) in ["begun", "replies"].iter().zip(a.stale.iter().flatten()) {
             let sent: u64 = st.stale.iter().map(|b| b[0]).sum();
             let bins: Vec<String> = ["1 min", "10 min", "1 h", "more"]
                 .iter()
@@ -963,7 +1004,7 @@ impl Summary {
                 .collect();
             let _ = writeln!(
                 s,
-                "texts to contacts: {}, of which to an address no longer the destination's {} ({:.1}%); by the address's age, up to {}",
+                "{what} to contacts: {}, of which to an address no longer the destination's {} ({:.1}%); by the address's age, up to {}",
                 st.to_contacts,
                 sent,
                 100.0 * sent as f64 / st.to_contacts.max(1) as f64,

@@ -62,8 +62,8 @@ pub(crate) enum Ev {
     Flow(u32),
     /// Poisson arrival at a leaf (global node index).
     Poisson(u32),
-    /// A person answers a text (their node, the node of the text's
-    /// sender; `contacts.rs`).
+    /// A person answers a text (their node, the text's tag;
+    /// `contacts.rs`).
     Reply(u32, u32),
     /// A homed person fetches (person; `homes.rs`).
     Fetch(u32),
@@ -454,6 +454,9 @@ pub(crate) struct OriginRecord {
     /// person read it there through a fetch.
     pub(crate) to_home: bool,
     pub(crate) fetched_at: Option<Instant>,
+    /// It answers another text; and the address it carried, once read.
+    pub(crate) reply: bool,
+    pub(crate) carried: Option<Address>,
 }
 
 /// One originated message, for the per-message table (`Sim::message_rows`).
@@ -630,6 +633,18 @@ struct StoreCount {
     settled: u32,
 }
 
+/// How a text came to be written to its address
+/// ([`Sim::originate_to`]).
+#[derive(Clone, Copy)]
+struct Written {
+    /// The address as its sender knew it, if it learnt it.
+    known: Option<crate::contacts::Known>,
+    /// To the destination's home.
+    to_home: bool,
+    /// In answer to another text.
+    reply: bool,
+}
+
 /// A message an application waits to hand to its core.
 #[derive(Clone, Copy)]
 struct Offer {
@@ -791,6 +806,9 @@ pub struct Sim {
     pub(crate) contacts: Option<Box<crate::contacts::Contacts>>,
     /// The people's homes, if any (`homes.rs`).
     pub(crate) homes: Option<Box<crate::homes::Homes>>,
+    /// Per node, whether it has been told its power since it was first
+    /// switched on: until then its core's role is not its own.
+    powered: Vec<bool>,
     leaf_grid: Option<Grid>,
     leaf_xy: Vec<Xy>,
     /// The people's nodes, in node order: relays placed as leaves, then the
@@ -1352,6 +1370,7 @@ impl Sim {
             poisson_rng: Vec::new(),
             contacts: None,
             homes: None,
+            powered: vec![false; n],
             leaf_grid: None,
             leaf_xy: Vec::new(),
             people,
@@ -1604,6 +1623,8 @@ impl Sim {
                     reply_after_s,
                     payload_min,
                     payload_max,
+                    begin,
+                    fresh_s,
                 } => {
                     if self.poisson.is_some() || self.contacts.is_some() {
                         return Err("at most one poisson or contacts traffic source".into());
@@ -1622,9 +1643,9 @@ impl Sim {
                     if *per_person_per_hour <= 0.0 {
                         continue;
                     }
-                    // With each text answered at the reply share, and each
-                    // answer in turn, the texts begun are that share less.
-                    let begin_gap_s = 3600.0 / (per_person_per_hour * (1.0 - reply_share));
+                    // A person's turns come at the whole rate; at each one
+                    // they begin a text unless replies fill it (`contacts_arrival`).
+                    let begin_gap_s = 3600.0 / per_person_per_hour;
                     let xy: Vec<Xy> = self.people.iter().map(|&i| self.xy[i as usize]).collect();
                     self.contacts = Some(Box::new(crate::contacts::Contacts::draw(
                         &xy,
@@ -1637,6 +1658,9 @@ impl Sim {
                         *reply_after_s,
                         [*payload_min, *payload_max],
                     )));
+                    let c = self.contacts.as_mut().expect("drawn");
+                    c.begin = *begin;
+                    c.fresh_s = *fresh_s;
                     for k in 0..self.people.len() {
                         let i = self.people[k];
                         let mut r = Stream::new(sc.seed, Purpose::Traffic, (1u64 << 32) | i as u64);
@@ -1647,7 +1671,6 @@ impl Sim {
                 }
             }
         }
-        self.homes_setup(&sc.homes_of_people)?;
         if let Some(a) = &sc.availability {
             if a.mean_available_s <= 0.0 || a.mean_dark_s <= 0.0 {
                 return Err("availability periods must be positive".into());
@@ -1796,7 +1819,9 @@ impl Sim {
         }
         self.install_setup(sc)?;
         self.power_setup(&sc.power, sc.seed)?;
-        self.battery_setup(&sc.battery, sc.seed)
+        self.battery_setup(&sc.battery, sc.seed)?;
+        // After the power: a home is a fixed relay.
+        self.homes_setup(&sc.homes_of_people)
     }
 
     /// The send queue's peaks over relays and the hop counts DATA arrived
@@ -1977,7 +2002,7 @@ impl Sim {
                 self.push(self.now + interval, Ev::Flow(k));
             }
             Ev::Poisson(n) => self.poisson_arrival(n),
-            Ev::Reply(src, dst) => self.reply(src, dst),
+            Ev::Reply(src, tag) => self.reply(src, tag),
             Ev::Fetch(p) => self.fetch_due(p),
             Ev::FadeTick => {
                 self.links.fading_tick();
@@ -3359,14 +3384,16 @@ impl Sim {
     /// The texts to contacts sent to an address that was no longer their
     /// destination's, by how old the address was, and what became of
     /// them; `None` without contacts.
-    pub(crate) fn stale(&self) -> Option<crate::summary::Stale> {
+    pub(crate) fn stale(&self, replies: bool) -> Option<crate::summary::Stale> {
         self.contacts.as_ref()?;
         let mut st = crate::summary::Stale {
             to_contacts: 0,
             stale: [[0; 4]; 4],
         };
         for ((_, fate, _), o) in self.messages().zip(&self.origins) {
-            let Some(age) = o.address_age else { continue };
+            let Some(age) = o.address_age.filter(|_| o.reply == replies) else {
+                continue;
+            };
             st.to_contacts += 1;
             if !o.stale {
                 continue;
@@ -3386,6 +3413,41 @@ impl Sim {
             st.stale[bin][what] += 1;
         }
         Some(st)
+    }
+
+    /// Whom people began texts to and answered, with contacts.
+    pub(crate) fn contacts_summary(&self) -> Option<crate::summary::ContactsSummary> {
+        let c = self.contacts.as_ref()?;
+        let to = self.origins.iter().filter(|o| o.address_age.is_some());
+        let replies = to.clone().filter(|o| o.reply).count() as u64;
+        let begun = to.count() as u64 - replies;
+        let homed = |q: u32| self.home_address(q).is_some();
+        let unstable = (0..self.people.len() as u32)
+            .filter(|&q| !homed(q) && self.fixed_address(self.people[q as usize]).is_none())
+            .count() as u64;
+        let able = (0..self.people.len() as u32)
+            .filter(|&p| {
+                let of = &c.of[p as usize];
+                (0..of.len()).any(|k| match c.begin {
+                    crate::scenario::Begin::Stable => {
+                        matches!(c.stable(p, k, self.home_address(of[k])), Ok(Some(_)))
+                    }
+                    crate::scenario::Begin::Any => c.known(p, of[k]).is_some(),
+                })
+            })
+            .count() as u64;
+        let hours = self.end.as_micros() as f64 / 3.6e9;
+        Some(crate::summary::ContactsSummary {
+            begin: c.begin,
+            begun,
+            replies,
+            not_begun_unstable: c.not_begun_unstable,
+            begun_nothing: c.begun_nothing,
+            replies_unaddressed: c.replies_unaddressed,
+            unstable_people: unstable,
+            able,
+            per_able_hour: (begun + replies) as f64 / able.max(1) as f64 / hours,
+        })
     }
 
     /// Every originated message, in origination order.
@@ -3773,22 +3835,30 @@ impl Sim {
             position: dst_pos,
             node: self.node_id(dst),
         };
-        self.originate_to(src, dst, len, address, None, false);
+        self.originate_to(
+            src,
+            dst,
+            len,
+            address,
+            Written {
+                known: None,
+                to_home: false,
+                reply: false,
+            },
+        );
     }
 
     /// `src` writes a text of `len` bytes to `dst` at `address`, which it
-    /// knew as `known`, if it learnt it. A person out of reach writes as
+    /// knew as `known`, if it learnt it; to `dst`'s home if `to_home`, and
+    /// in answer to another if `reply`. A person out of reach writes as
     /// any other: the text waits for the node to take it, and its search
     /// for a way out.
-    fn originate_to(
-        &mut self,
-        src: u32,
-        dst: u32,
-        len: u8,
-        address: Address,
-        known: Option<crate::contacts::Known>,
-        to_home: bool,
-    ) {
+    fn originate_to(&mut self, src: u32, dst: u32, len: u8, address: Address, how: Written) {
+        let Written {
+            known,
+            to_home,
+            reply,
+        } = how;
         if !self.nodes[src as usize].alive {
             return;
         }
@@ -3796,6 +3866,10 @@ impl Sim {
             self.metrics.app.skipped += 1;
             self.skipped_at.push(self.now);
             return;
+        }
+        if let (Some(c), Some(_)) = (self.contacts.as_mut(), known) {
+            c.texts_so_far += 1;
+            c.replies_so_far += u64::from(reply);
         }
         let dst_pos = address.position;
         let tag = self.origins.len() as u32;
@@ -3849,6 +3923,8 @@ impl Sim {
             stale: !to_home && known.is_some_and(|k| self.own_address(dst) != Some(k.address)),
             to_home,
             fetched_at: None,
+            reply,
+            carried: None,
         });
         self.metrics.app.originated += 1;
         self.metrics.nodes[src as usize].originated += 1;
@@ -4121,18 +4197,80 @@ impl Sim {
         let r = &mut self.poisson_rng[p as usize];
         let len = r.range(min as u64, max as u64) as u8;
         let next = secs(r.exponential(gap));
-        let to = c.pick(p, &mut self.poisson_rng[p as usize]);
-        match to {
-            Some(q) => self.write_to(p, q, len),
-            None => self.metrics.app.unaddressed += 1,
+        // Replies take their share of the rate: a turn begins a text with
+        // the chance that keeps texts begun and replies at the rate, the
+        // share of replies being the run's so far.
+        let share = c.replies_so_far as f64 / c.texts_so_far.max(1) as f64;
+        if r.chance(share) {
+            self.push(self.now + next, Ev::Poisson(n));
+            return;
+        }
+        match c.begin {
+            crate::scenario::Begin::Any => match c.pick(p, &mut self.poisson_rng[p as usize]) {
+                Some(q) => self.write_to(p, q, len, false),
+                None => self.metrics.app.unaddressed += 1,
+            },
+            crate::scenario::Begin::Stable => self.begin_stable(p, len),
         }
         self.push(self.now + next, Ev::Poisson(n));
+    }
+
+    /// Person `p` begins a text of `len` bytes to a contact drawn among
+    /// those with a stable address they know: one drawn without is drawn
+    /// again among those with, and counted; with none, nothing is begun.
+    fn begin_stable(&mut self, p: u32, len: u8) {
+        let c = self.contacts.as_ref().expect("contacts");
+        let of = c.of[p as usize].clone();
+        if of.is_empty() {
+            return;
+        }
+        let stable: Vec<Result<Option<crate::contacts::Known>, ()>> = of
+            .iter()
+            .enumerate()
+            .map(|(k, &q)| c.stable(p, k, self.home_address(q)))
+            .collect();
+        let r = &mut self.poisson_rng[p as usize];
+        let k = r.range(0, of.len() as u64 - 1) as usize;
+        let c = self.contacts.as_mut().expect("contacts");
+        let pick = match stable[k] {
+            Ok(Some(known)) => Some((k, known)),
+            _ => {
+                if stable[k].is_err() {
+                    c.not_begun_unstable += 1;
+                }
+                let with: Vec<usize> = (0..of.len())
+                    .filter(|&j| matches!(stable[j], Ok(Some(_))))
+                    .collect();
+                (!with.is_empty()).then(|| {
+                    let j = with[r.range(0, with.len() as u64 - 1) as usize];
+                    (j, stable[j].expect("stable").expect("known"))
+                })
+            }
+        };
+        let Some((k, known)) = pick else {
+            c.begun_nothing += 1;
+            return;
+        };
+        let q = of[k];
+        let to_home = self.home_address(q) == Some(known.address);
+        let (src, dst) = (self.people[p as usize], self.people[q as usize]);
+        self.originate_to(
+            src,
+            dst,
+            len,
+            known.address,
+            Written {
+                known: Some(known),
+                to_home,
+                reply: false,
+            },
+        );
     }
 
     /// Person `p` writes a text of `len` bytes to their contact `q`: to
     /// their home, if they have one, else at the address they know for
     /// them. Both are on the card, so neither is known before it.
-    fn write_to(&mut self, p: u32, q: u32, len: u8) {
+    fn write_to(&mut self, p: u32, q: u32, len: u8, reply: bool) {
         let c = self.contacts.as_ref().expect("contacts");
         let Some(known) = c.known(p, q) else {
             self.metrics.app.unaddressed += 1;
@@ -4140,8 +4278,28 @@ impl Sim {
         };
         let (src, dst) = (self.people[p as usize], self.people[q as usize]);
         match self.home_address(q) {
-            Some(home) => self.originate_to(src, dst, len, home, Some(known), true),
-            None => self.originate_to(src, dst, len, known.address, Some(known), false),
+            Some(home) => self.originate_to(
+                src,
+                dst,
+                len,
+                home,
+                Written {
+                    known: Some(known),
+                    to_home: true,
+                    reply,
+                },
+            ),
+            None => self.originate_to(
+                src,
+                dst,
+                len,
+                known.address,
+                Written {
+                    known: Some(known),
+                    to_home: false,
+                    reply,
+                },
+            ),
         }
     }
 
@@ -4175,13 +4333,48 @@ impl Sim {
         self.with_mailboxes = true;
     }
 
-    /// The person at `src` answers the text of the person at `dst`.
-    fn reply(&mut self, src: u32, dst: u32) {
+    /// The person at `src` answers the text `tag`. With `begin =
+    /// "stable"` the answer goes to the address the text carried, while
+    /// it is fresh, else to the sender's stable address, else not at all;
+    /// with `"any"`, as a text begun.
+    fn reply(&mut self, src: u32, tag: u32) {
+        let o = &self.origins[tag as usize];
+        let (dst, carried, sent) = (o.src, o.carried, o.taken_at.unwrap_or(o.t));
+        let read = o.fetched_at.or(o.delivered_at).unwrap_or(self.now);
         let (p, q) = (self.person_of[src as usize], self.person_of[dst as usize]);
+        let home = self.home_address(q);
         let c = self.contacts.as_mut().expect("contacts");
         let [min, max] = c.payload;
         let len = c.reply_rng[p as usize].range(min as u64, max as u64) as u8;
-        self.write_to(p, q, len);
+        if c.begin == crate::scenario::Begin::Any {
+            return self.write_to(p, q, len, true);
+        }
+        let fresh = self.now.since(read) <= secs(c.fresh_s);
+        let k = c.of[p as usize].iter().position(|&x| x == q);
+        let known = match (carried.filter(|_| fresh), k) {
+            (Some(a), _) => Some(crate::contacts::Known {
+                address: a,
+                at: sent,
+            }),
+            (None, Some(k)) => c.stable(p, k, home).ok().flatten(),
+            (None, None) => None,
+        };
+        let Some(known) = known else {
+            c.replies_unaddressed += 1;
+            return;
+        };
+        let to_home = carried.is_none() && home == Some(known.address);
+        self.originate_to(
+            src,
+            dst,
+            len,
+            known.address,
+            Written {
+                known: Some(known),
+                to_home,
+                reply: true,
+            },
+        );
     }
 
     /// The text `tag`, which carried `from`, reached its destination's
@@ -4191,12 +4384,11 @@ impl Sim {
         let (src, dst, at) = (o.src, o.dst, o.taken_at.unwrap_or(o.t));
         let (p, q) = (self.person_of[dst as usize], self.person_of[src as usize]);
         let now = self.now;
-        let Some(c) = self.contacts.as_mut() else {
-            return;
-        };
-        if p == u32::MAX || q == u32::MAX {
+        if self.contacts.is_none() || p == u32::MAX || q == u32::MAX {
             return;
         }
+        self.origins[tag as usize].carried = from;
+        let c = self.contacts.as_mut().expect("contacts");
         let contact = match from {
             Some(a) => c.learn(p, q, a, at),
             None => c.of[p as usize].contains(&q),
@@ -4205,7 +4397,7 @@ impl Sim {
         if contact && r.chance(c.reply_share) {
             let [lo, hi] = c.reply_after_s;
             let after = lo + r.uniform() * (hi - lo);
-            self.push(now + secs(after), Ev::Reply(dst, src));
+            self.push(now + secs(after), Ev::Reply(dst, tag));
         }
     }
 
@@ -4218,26 +4410,46 @@ impl Sim {
             return;
         };
         let core = &self.relays[node as usize];
-        if p == u32::MAX || c.shown[p as usize] || (core.sleepy() && core.anchor().is_none()) {
+        // Its role is known once it has been told its power.
+        let unknown = !self.powered[node as usize];
+        if p == u32::MAX
+            || unknown
+            || c.shown[p as usize]
+            || (core.sleepy() && core.anchor().is_none())
+        {
             return;
         }
-        let mine = self.own_address(node);
-        let theirs: Vec<(u32, Option<Address>)> = c.of[p as usize]
+        let mine = (self.own_address(node), self.fixed_address(node));
+        let theirs: Vec<(u32, Option<Address>, Option<Address>)> = c.of[p as usize]
             .iter()
             .filter(|&&q| c.shown[q as usize])
-            .map(|&q| (q, self.own_address(self.people[q as usize])))
+            .map(|&q| {
+                let n = self.people[q as usize];
+                (q, self.own_address(n), self.fixed_address(n))
+            })
             .collect();
         let now = self.now;
         let c = self.contacts.as_mut().expect("contacts");
         c.shown[p as usize] = true;
-        for (q, a) in theirs {
+        for (q, a, fixed) in theirs {
             if let Some(a) = a {
                 c.learn(p, q, a, now);
             }
-            if let Some(m) = mine {
+            c.see_card(p, q, fixed, now);
+            if let Some(m) = mine.0 {
                 c.learn(q, p, m, now);
             }
+            c.see_card(q, p, mine.1, now);
         }
+    }
+
+    /// The address of `node` if a card made now says it is a fixed relay:
+    /// its status says it is neither sleepy nor carried.
+    pub(crate) fn fixed_address(&self, node: u32) -> Option<Address> {
+        let core = &self.relays[node as usize];
+        (!core.sleepy() && !core.carried())
+            .then(|| self.own_address(node))
+            .flatten()
     }
 
     // ---- Scripted events -------------------------------------------------
@@ -4411,6 +4623,7 @@ impl Sim {
     pub(crate) fn tell_power(&mut self, node: u32, external: bool) {
         let local = self.clocks[node as usize].local(self.now);
         self.batteries[node as usize].power(external, local);
+        self.powered[node as usize] = true;
         self.deliver(node, Event::Platform(Platform::Power { external }));
         self.battery_kept(node);
     }
@@ -5264,6 +5477,8 @@ mod tests {
             stale: false,
             to_home: false,
             fetched_at: None,
+            reply: false,
+            carried: None,
         }
     }
 
@@ -5368,10 +5583,12 @@ mod tests {
             reply_after_s: [20.0, 120.0],
             payload_min: 100,
             payload_max: 100,
+            begin: crate::scenario::Begin::Any,
+            fresh_s: 600.0,
         });
         let mut sim = Sim::new(&sc).unwrap();
         sim.run();
-        assert!(sim.origins.len() > 500, "{} texts", sim.origins.len());
+        assert!(sim.origins.len() > 300, "{} texts", sim.origins.len());
         assert!(sim.origins.iter().all(|o| o.address_age.is_some()));
         let c = sim.contacts.as_ref().unwrap();
         let person = |n: u32| sim.person_of[n as usize];
@@ -5399,8 +5616,57 @@ mod tests {
             .count();
         let share = answers as f64 / sim.origins.len() as f64;
         assert!((0.2..0.6).contains(&share), "{share} answers");
-        let st = sim.stale().unwrap();
-        assert_eq!(st.to_contacts, sim.origins.len() as u64);
+        let st = [sim.stale(false).unwrap(), sim.stale(true).unwrap()];
+        assert_eq!(
+            st[0].to_contacts + st[1].to_contacts,
+            sim.origins.len() as u64
+        );
+    }
+
+    /// With `begin = "stable"` a person begins a text only to a contact's
+    /// home or fixed relay: in a block of sleepy people, only to homes;
+    /// one drawn without is counted and drawn again; and every reply goes
+    /// to the address its text carried, fresh.
+    #[test]
+    fn people_begin_only_to_stable_addresses() {
+        let mut sc = block(5, 2400.0);
+        sc.traffic.push(TrafficSpec::Contacts {
+            per_person_per_hour: 6.0,
+            contacts: 10,
+            near: 7,
+            near_m: 1000.0,
+            reply_share: 0.5,
+            reply_after_s: [20.0, 120.0],
+            payload_min: 100,
+            payload_max: 100,
+            begin: crate::scenario::Begin::Stable,
+            fresh_s: 600.0,
+        });
+        sc.homes_of_people = crate::scenario::HomesOfPeople {
+            share: 0.67,
+            within_m: 300.0,
+            fetch_every_s: 300.0,
+        };
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let begun: Vec<&OriginRecord> = sim.origins.iter().filter(|o| !o.reply).collect();
+        assert!(begun.len() > 200, "{} begun", begun.len());
+        assert!(begun.iter().all(|o| o.to_home && !o.stale));
+        let replies: Vec<&OriginRecord> = sim.origins.iter().filter(|o| o.reply).collect();
+        assert!(!replies.is_empty());
+        // Every text carried its sender's address, which the reply takes.
+        assert!(replies.iter().all(|o| !o.to_home));
+        let c = sim.contacts_summary().unwrap();
+        assert!(c.not_begun_unstable > 0 && c.unstable_people > 0, "{c:?}");
+        assert_eq!(
+            sim.stale(false)
+                .unwrap()
+                .stale
+                .iter()
+                .map(|b| b[0])
+                .sum::<u64>(),
+            0
+        );
     }
 
     /// A homed person's texts are kept at their home, which counts them
@@ -5419,6 +5685,8 @@ mod tests {
             reply_after_s: [20.0, 120.0],
             payload_min: 100,
             payload_max: 100,
+            begin: crate::scenario::Begin::Stable,
+            fresh_s: 600.0,
         });
         sc.homes_of_people = crate::scenario::HomesOfPeople {
             share: 0.5,

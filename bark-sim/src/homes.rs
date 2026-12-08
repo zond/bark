@@ -1,6 +1,7 @@
 //! People's homes (`[homes_of_people]`; spec "Mailbox";
 //! `docs/simulator-realism-2026-12-09.md`, piece 3): a share of the people
-//! have a fixed relay near them as their home, which keeps the texts to
+//! have a fixed relay near them as their home, a node placed as a relay or
+//! a person's node that relays all the time, which keeps the texts to
 //! them in its ring, and they fetch them now and then.
 //!
 //! The home is the node's real mailbox (`bark_app_layer::mailbox`, `Home`
@@ -119,8 +120,8 @@ pub struct HomesSummary {
 
 impl Sim {
     /// Draw the people's homes: of the share drawn, each takes the
-    /// nearest node placed as a relay within `within_m` that has a record
-    /// free, as its home, in the order of the people.
+    /// nearest fixed relay within `within_m` that has a record free, as
+    /// its home, in the order of the people.
     pub(crate) fn homes_setup(&mut self, h: &crate::scenario::HomesOfPeople) -> Result<(), String> {
         if h.share <= 0.0 {
             return Ok(());
@@ -131,7 +132,13 @@ impl Sim {
         if h.fetch_every_s <= 0.0 {
             return Err("homes_of_people: fetch_every_s must be positive".into());
         }
-        let relays: Vec<u32> = (0..self.relays()).filter(|&i| !self.is_person(i)).collect();
+        // A fixed relay: one placed as a relay, or a person's node that is
+        // a relay all the time, never walked, driven or unplugged, as a
+        // second node left at home on USB.
+        let walks = |i: u32| self.walks.as_ref().is_some_and(|w| w.walks(i));
+        let relays: Vec<u32> = (0..self.relays())
+            .filter(|&i| !self.is_person(i) || !(walks(i) || self.switches(i)))
+            .collect();
         let grid = crate::geo::Grid::new(
             &relays.iter().map(|&r| self.xy(r)).collect::<Vec<_>>(),
             h.within_m.max(1.0),

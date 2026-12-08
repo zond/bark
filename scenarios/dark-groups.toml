@@ -104,8 +104,10 @@ indoor = true
 # 23 texts per person per day (spec "Capacity and sizing"), 100 bytes each
 # (spec "Capacity and sizing"'s text), half of them replies, to each
 # person's ten contacts: seven among the people within a kilometre, three
-# anywhere (docs/simulator-realism-2026-12-09.md). A text goes to the
-# address its sender learnt from the contact's card or latest text.
+# anywhere (docs/simulator-realism-2026-12-09.md). A person begins a text
+# only to a contact's stable address, their home or their node if it is a
+# fixed relay, as known from the card; a reply goes to the address the
+# text carried, while it is fresh.
 [[traffic]]
 kind = "contacts"
 per_person_per_hour = 0.9583333
@@ -116,12 +118,15 @@ reply_share = 0.5
 reply_after_s = [20.0, 120.0]
 payload_min = 100
 payload_max = 100
+begin = "stable"
+fresh_s = 600.0
 
-# A third of the people have a home (spec "Mailbox"): the nearest relay
-# placed as one within 300 m with a record free. A text to them goes to
+# Two thirds of the people want a home (spec "Mailbox"): the nearest
+# fixed relay within 300 m with a record free, one placed as a relay or a
+# person's node that relays all the time, as a second node left at home. A text to them goes to
 # the home, which keeps it, and they fetch ten times a day.
 [homes_of_people]
-share = 0.33
+share = 0.67
 within_m = 300.0
 fetch_every_s = 8640.0
 
