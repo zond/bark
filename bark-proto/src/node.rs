@@ -136,7 +136,7 @@ pub struct Switches {
 pub enum CheckStart {
     /// None: at once.
     AtOnce,
-    /// A burst on a clear band, 247 ms: the design's.
+    /// A burst on a clear band, [`BURST_CLEAR`]: the design's.
     Burst,
     /// The anchor's heartbeat interval.
     Interval,

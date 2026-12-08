@@ -525,19 +525,19 @@ def anchor(log: Log) -> list[Finding]:
     """A sleepy node that misses its anchor's watched heartbeat more often
     than a listening receiver loses one: fewer caught than a node losing
     WATCH_LOSS would catch but once in 1/WATCH_TAIL runs. What a node
-    whose clock or window is wrong does, and why it is then mostly awake:
-    every two misses in a row start a check."""
+    whose clock or window is wrong does, and why it then bursts often:
+    every two misses in a row start a check, a burst."""
     watches = [(x, WATCH.match(x.text)) for x in log.lines]
     watches = [(x, m) for x, m in watches if m]
     if not watches:
         return []
     heard = sum(m.group(1) == "true" for _, m in watches)
-    rotations = sum(1 for x in log.lines if CHECK.match(x.text))
+    begun = sum(1 for x in log.lines if CHECK.match(x.text))
     n = len(watches)
     if below(heard, n, 1 - WATCH_LOSS) >= WATCH_TAIL:
         return []
     what = (f"caught {heard} of {n} of its anchor's heartbeats it woke for, where one lost in "
-            f"{round(1 / WATCH_LOSS)} is expected; {rotations} checks of the anchor")
+            f"{round(1 / WATCH_LOSS)} is expected; {begun} checks of the anchor")
     return [Finding("anchor", FAIL, log.name, what, watches[-1][0].n)]
 
 

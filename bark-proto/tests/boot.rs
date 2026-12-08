@@ -613,8 +613,8 @@ fn a_restarted_relay_comes_back_on_its_stored_home() {
 /// hears its heartbeat. Switched on by a person, its boot's burst serves
 /// the check, and that burst's last heartbeat, on its anchor's channel, is
 /// the beat at once; rebooted of its own, the beat goes first and the
-/// check's own burst, whose last is a beat too, within 247 ms
-/// (spec "Relay choice", "Beats").
+/// check's own burst, whose last is a beat too, within a burst's time on
+/// a clear band (spec "Relay choice", "Beats").
 #[test]
 fn a_sleepy_node_resumes_its_stored_anchor() {
     for restarted in [false, true] {

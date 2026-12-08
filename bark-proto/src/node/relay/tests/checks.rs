@@ -244,11 +244,11 @@ fn the_first_check_past_600_s_without_the_anchor_listens() {
 }
 
 /// A check begins at the second miss, and its burst within a burst's
-/// time on a clear band, 247 ms, and the check's listen-before-talk; its
-/// 13 heartbeats go, and it is decided when they have run
+/// time on a clear band and the check's listen-before-talk; its 13
+/// heartbeats go, and it is decided when they have run
 /// (spec "Relay choice", "Heartbeat").
 #[test]
-fn a_check_s_burst_begins_within_247_ms() {
+fn a_check_s_burst_begins_within_a_burst_s_time() {
     for seed in [57, 58, 59, 60] {
         let (mut r, began) = checking(seed);
         let mut now = began;
@@ -256,7 +256,7 @@ fn a_check_s_burst_begins_within_247_ms() {
         let p = pings(&seen);
         assert_eq!(p.len(), usize::from(crate::radio::CHANNELS), "seed {seed}");
         assert!(
-            p[0] - began < Duration::from_millis(247 + 10),
+            p[0] - began < crate::node::BURST_CLEAR + crate::radio::LBT_TIME,
             "{:?}",
             p[0] - began
         );

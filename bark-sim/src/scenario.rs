@@ -128,7 +128,8 @@ pub struct ProtocolOverrides {
 pub enum CheckStartSpec {
     /// At once.
     AtOnce,
-    /// Within a burst's time on a clear band, 247 ms: the design's.
+    /// Within a burst's time on a clear band,
+    /// [`bark_proto::node::BURST_CLEAR`]: the design's.
     Burst,
     /// Within the anchor's heartbeat interval.
     Interval,
