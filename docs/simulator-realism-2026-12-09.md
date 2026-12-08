@@ -119,3 +119,77 @@ simulator itself").
 ## Done
 
 (each step is written here as it is done)
+
+**Piece 4, 2026-12-08.**
+
+*Shared luck.* A reception's loss budget is a function of the run's seed, the sender,
+the sender's count of frames sent before it and the receiver; a CAD's draw of the
+seed, the node and its count of checks (`rng::uniform_at`). Two tests run a variant
+that changes one node's frames half-way and check, frame by frame, that every other
+reception and check draws as before; both fail on the per-receiver streams. No
+scenario test's exact figure changed. On `district`, seeds 1 to 6, with
+`hop_attempts` 4 against 3, the standard deviation of the difference paired by seed:
+
+| figure | per-receiver streams | shared luck |
+|---|---|---|
+| delivered % | 0.49 | 0.31 |
+| delivered %, settled | 0.77 | 0.72 |
+| latency p90, s | 3.1 | 1.7 |
+| airtime, s | 87 | 102 |
+
+The gain is real but small: each node's core draws from its own stream, and once
+the change moves a node's timers its frames are no longer the same n-th frames, so
+the runs part anyway; six seeds give a standard deviation to about ±40 %.
+
+*`scripts/simrun.py`* runs builds (binaries or revisions) over scenarios and seeds,
+with changes of scenario keys or environment per build, resumes, schedules by each
+scenario's measured peak memory, and prints each figure's mean and spread per build
+and each pair's difference by seed with its standard error. The table above is its
+output.
+
+*Noise per node* (`[noise]`) and `cad_false_busy_probability`: piece 5, above. With
+everything 0 every output file of `s2-block` and `district`, seed 1, is the same byte
+for byte.
+
+*Profile*, release build with symbols, `perf` by symbol (inlining hides callers,
+so the radio's helpers were marked not to inline in a measuring branch,
+`sim-luck-profile`, not to be merged), counters per event kind and per arrival:
+
+| | district, seed 1 | s4-capacity, seed 1 |
+|---|---|---|
+| nodes, links | 2027, 191 k | 20 269, 2.29 M |
+| simulated, wall | 1800 s, 25.6 s | 6300 s, 293 s |
+| peak memory | 240 MB | 2.28 GB |
+| events: heap, core wakeups, core calls | 4.7 M, 2.8 M, 6.1 M | 11.2 M, 5.2 M, 18.8 M |
+| largest kinds | excursion end 2.2 M, RSSI read 1.9 M, air start and end 0.25 M each | excursion end 4.7 M, RSSI read 3.3 M, air start and end 1.43 M each |
+| frame arrivals | 45.2 M | 762 M |
+| at a receiver on a channel 3 or more away | 63 % | 52 % |
+| on a channel 1 or 2 away | 26 % | 22 % |
+| dark | 3.5 % | 17 % |
+| receiving duty-cycled | 2.8 % | 8.2 % |
+| listening on the channel (locked) | 4.3 % (0.3 %) | 1.3 % (0.05 %) |
+| deaf | 0.2 % | 0.01 % |
+| time: the core | 48 % (missed heartbeats 16 %, timers 8.5 %) | 13 % |
+| time: a frame's power at each link, fading | 8 % | 15 % |
+| time: walkers' links | 7.5 % | 18 % |
+| time: `arrive` | 7.5 % | 17 % |
+| time: `remove_arrival`, `settle`, `rate_changed`, curve | 9 % | 14 % |
+| time: `air_start`, `air_end` | 4.6 % | 8 % |
+| time: queue, delivery, bookkeeping, libc | 12.5 % | 13 % |
+| memory: cores (100.7 kB each) | 204 MB | 2.04 GB |
+| memory: links (12 B a link, 156 B a pair) | 17 MB | 205 MB |
+
+In the city the time goes to handing every frame to every stored link: its faded
+power is worked out and an arrival placed and removed at each receiver, though only
+1 to 4 % of them listen on its channel; three quarters are on another channel or
+dark. Placing arrivals only at receivers on the channel or the two beside it, and
+finding the frames on the air on a channel when a node starts to read it (an RSSI
+reading, a listen-before-talk, a retune), would cut `arrive`, `remove_arrival` and
+most of the power and fading work for those receivers: about 40 % of s4's time and
+20 % of district's. The walkers' links, worked out afresh for each frame, are the
+next 18 % in s4; kept per walker between the 10 s rebuilds of their grids, perhaps
+10 %. In the district the core leads: every call scans its 256 neighbour places for
+heartbeats missed and works out every timer, 25 % of the time; an index of the next
+slot's edge would cut most of it, but that is a change of the core the firmware runs
+too. Memory is the cores' fixed tables, the same for a sleepy node as for a relay:
+90 % of s4's; only a core of smaller tables for sleepy nodes would change it.
