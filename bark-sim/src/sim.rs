@@ -227,6 +227,12 @@ pub(crate) struct NodeState {
     /// are dark (`scenario::DarkGroup`): present only when neither.
     pub avail_dark: bool,
     pub group_dark: u32,
+    /// The dark group it is in whose members stay in reach of each other,
+    /// if any (`DarkGroup::together`).
+    pub group_together: Option<u32>,
+    /// Out of reach, the group whose members it still reaches: when it is
+    /// dark by that group alone.
+    pub with: Option<u32>,
     pub resting: Option<Channel>,
     /// After a `Listen` retune, the radio listens from here.
     pub listen_from: Instant,
@@ -817,6 +823,8 @@ pub struct Sim {
     pub(crate) beat_losses: HashMap<u64, Vec<(u32, crate::metrics::Outcome)>>,
     /// Sleepy nodes whose anchor the scenario removed or restarted, and
     /// when; and, once an anchor hears them again, when that was.
+    /// Per dark group, whether its members stay in reach of each other.
+    groups_together: Vec<bool>,
     pub(crate) orphans: HashMap<u32, (Instant, Option<Instant>)>,
     pub(crate) origins: Vec<OriginRecord>,
     /// Per node, the message its application waits to send.
@@ -1239,6 +1247,8 @@ impl Sim {
                 present: true,
                 avail_dark: false,
                 group_dark: 0,
+                group_together: None,
+                with: None,
                 resting: None,
                 listen_from: Instant::ZERO,
                 ex: None,
@@ -1288,6 +1298,7 @@ impl Sim {
                 .collect(),
             sleepy_data: crate::sleepy_data::SleepyDataWatch::new(n - n_relays as usize),
             beat_losses: HashMap::new(),
+            groups_together: Vec::new(),
             orphans: HashMap::new(),
             ids,
             pairs,
@@ -1694,6 +1705,7 @@ impl Sim {
             if c.len() < g.count as usize {
                 return Err(format!("dark group {k}: only {} sleepy nodes", c.len()));
             }
+            self.groups_together.push(g.together);
             self.metrics.research.groups.push(crate::metrics::Group {
                 near,
                 from_s: g.at_s,
@@ -1960,12 +1972,19 @@ impl Sim {
             }
             Ev::Group(k, dark) => {
                 let members = self.metrics.research.groups[k as usize].members.clone();
+                let together = self.groups_together[k as usize];
                 for n in members {
                     let st = &mut self.nodes[n as usize];
                     if dark {
                         st.group_dark += 1;
+                        if together {
+                            st.group_together = Some(k);
+                        }
                     } else {
                         st.group_dark -= 1;
+                        if st.group_together == Some(k) {
+                            st.group_together = None;
+                        }
                     }
                     self.set_presence(n);
                 }
@@ -3560,7 +3579,7 @@ impl Sim {
     /// from here, so a busy network shows as latency.
     fn originate(&mut self, src: u32, dst: u32, len: u8) {
         let st = &self.nodes[src as usize];
-        if !st.alive || !st.present {
+        if !st.alive || !(st.present || st.with.is_some()) {
             return;
         }
         if self.offers[src as usize].is_some() {
@@ -4254,18 +4273,21 @@ impl Sim {
     }
 
     /// `n` is in reach unless its availability process or a group has it
-    /// dark: bring its radio in or out of reach to match.
+    /// dark: bring its radio in or out of reach to match. Dark by a group
+    /// alone that stays together, it reaches that group's members.
     pub(crate) fn set_presence(&mut self, n: u32) {
         let st = &self.nodes[n as usize];
         // A node on USB does not go dark (`power.rs`).
         let dark = st.avail_dark && !self.external[n as usize];
         let present = !dark && st.group_dark == 0;
-        if present == st.present || !st.alive {
+        let with = st.group_together.filter(|_| !dark && st.group_dark == 1);
+        if (present, with) == (st.present, st.with) || !st.alive {
             return;
         }
         if let Some(t) = &mut self.tracer {
             t.note(self.now, n, if present { "back" } else { "dark" });
         }
+        self.nodes[n as usize].with = with;
         let back = (n >= self.n_relays)
             .then(|| self.back_at.get_mut((n - self.n_relays) as usize))
             .flatten();
@@ -4661,6 +4683,7 @@ mod tests {
             count: 20,
             at_s: 100.0,
             for_s: 200.0,
+            together: false,
         });
         let mut sim = Sim::new(&sc).unwrap();
         let g = sim.metrics.research.groups[0].clone();

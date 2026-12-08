@@ -392,6 +392,12 @@ pub struct DarkGroup {
     pub at_s: f64,
     /// For how long, seconds.
     pub for_s: f64,
+    /// Whether they stay in reach of each other, as a group that walks
+    /// out of coverage together: out of reach of every other node, and
+    /// on their links among themselves, as they stood. Not while a
+    /// member's own availability has it dark too.
+    #[serde(default)]
+    pub together: bool,
 }
 
 /// Node clocks. Each node's clock runs at its own rate, drawn uniformly
