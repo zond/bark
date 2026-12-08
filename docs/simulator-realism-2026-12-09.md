@@ -54,30 +54,41 @@ figures change with pieces 1 to 3, and are recorded before and after.
   place and is counted.
 - `[places] none = 0.1`: that share of the sleepy nodes placed indoors boots with no
   place, as a board whose person set no point on the map. A walker among them gets
-  its place from its first fix under the sky.
+  its place from its first fix under the sky. Set to 0 in the city scenarios until
+  the core fault the review found is mended (below).
 
 **Piece 2: contacts, replies and the addresses they teach.**
 
 - Each person has 10 contacts, drawn once from the run's seed: 7 among the people
   placed within 1 km, 3 anywhere; being a contact is mutual.
-- Half of a person's texts are replies: a text delivered to a person is answered with
-  probability one half, 20 to 120 s later, to its sender. The Poisson rate of the
-  texts a person begins is halved, so that the load stays the scenario's.
+- A text a person has is answered with probability one half, 20 to 120 s later, to
+  its sender. A person's turns come at the scenario's rate, and each begins a text
+  unless a draw falls under the share of replies among the run's texts so far, so
+  that texts begun and replies keep the rate whatever share is answered (after the
+  review; it was halved before, as if every text were answered).
 - Every text carries its sender's address then, as the payload does
   (phone-link.md, "The payload"): the address of the node the sender writes from.
-- A sender uses for a contact, in this order: the contact's home address, if they
-  have a home (piece 3); else the address in the latest text of that contact
-  delivered to the sender; else the address on the contact's card, which both hold
-  from the moment the later of the two was first anchored. A sender with none of
-  these for a contact writes to another.
+- People behave rationally about addresses (the user, 2026-12-08; `begin =
+  "stable"`). A person begins a text only to a contact's stable address as their
+  card gives it: their home (piece 3), or their node if the card says it is a fixed
+  relay, a relay not carried when the card was made. A contact drawn without one is
+  counted and another drawn; a person with none begins nothing then. A reply goes to
+  the address its text carried, for `fresh_s` = 600 s after its person had it.
+  `begin = "any"` keeps the first rule for comparison: the home, else the latest
+  text's address, else the card's.
+- People swap cards at an ordinary time (after the review): a person's card carries
+  their address once their node has kept one anchor, or relayed, for `card_after_s`
+  = 400 s without a break, and no earlier than the settle time; until both of a pair
+  have made theirs, neither can begin to the other by it.
 - The summary counts the texts sent to an address that was no longer the
   destination's, by how old it was, and what became of them.
 
 **Piece 3: homes.**
 
-- A third of the people have a home (phone-link.md, "Mailbox"): the nearest node
-  placed as a relay within 300 m that still has a free record of its eight; a person
-  with none in reach has no home.
+- Two thirds of the people want a home (phone-link.md, "Mailbox"): the nearest fixed
+  relay within 300 m that still has a free record of its eight, a node placed as a
+  relay or a person's node that relays all the time, as a second node left at home;
+  a person with none in reach has no home.
 - A text to a person with a home goes to the home's address and is kept in its ring.
 - The person fetches, as on their act, at the times of a Poisson process of ten a
   day (mean 8 640 s; the user, 2026-12-08), and not on coming back into reach.
@@ -208,8 +219,10 @@ cohort 95.9%, within 60 / 300 / 600 s 77.3 / 87.6 / 92.4%; sleepy nodes
 listen 249 s an hour, radio 0.53 mA; airtime 46 643 s; 4 min 51 s,
 2.29 GB. After piece 1: 93.8%, cohort 95.4%, 71.6 / 83.7 / 90.1%; 4 223
 texts not sent for want of an address, 2 008 nodes with no place (49
-placed by a fix); listen 578 s an hour, radio 1.04 mA, as nodes with no
-place search and listen without an anchor; airtime 44 778 s; 3 min 53 s.
+placed by a fix); listen 578 s an hour, radio 1.04 mA; airtime 44 778 s;
+3 min 53 s. (Corrected after the review: nodes with no place do take
+anchors and do not search; the rise in listening is a fault of the core,
+under the review's findings below.)
 After piece 2: 57.9%, cohort 60.2%, 35.8 / 48.6 / 54.8%; 8 754 texts
 (46.0%) to an address no longer the destination's, of which 2 137
 delivered, 1 093 lost and 5 524 held at the end; 15 815 texts given back
@@ -221,10 +234,94 @@ cohort 61.7%, 37.6 / 50.9 / 56.4%; 7 867 stale (42.7%); 2 152 people at
 1 373 fetches, 1 116 answered, 170 not made for want of an address; 352
 items said, 341 came, 12 lost on the way back; fetch to last item p50
 2 s, p90 288 s; airtime of fetches 685 s, of replies 4 144 s; listen 575
-s an hour, radio 1.04 mA; airtime 122 476 s; 12 min 48 s, 2.32 GB. The
-stale addresses are real, not a rounding of positions: in S4 every
-anchor's address matches a placed relay's position exactly, and a stale
-text's address is another relay's. A stale text's search spends the
-network's airtime: what was lost to the oracle is a load the specification's
-addresses put on the city. Where those texts wait at the end, and what
-the searches for them cost, is the next thing to look into.
+s an hour, radio 1.04 mA; airtime 122 476 s; 12 min 48 s, 2.32 GB.
+
+Corrected after the review: the stale addresses were not other relays'
+positions, as written here before. A card was made at a node's first
+event, while its core was still a relay booting, and carried the node's
+own position, which no relay has: 97.5% of S4's stale texts went to such
+a card's address. Most of the fall to 57.9% was this fault of the model,
+not a cost of the specification's addresses.
+
+**The review of 2026-12-08**, an agent set to break pieces 1 to 3
+(branch `sim-realism-review`; its quick S4 on 4 km² is now
+`scenarios/review-s4-small.toml`). Its findings, and what became of
+them:
+
+1. The card was made at a node's first event, while its core was still
+   a relay booting, with the node's own position: 97.5% of S4's stale
+   texts used such a card. Mended: cards wait for the node's power, and
+   for the next point.
+2. Even at the first anchor the address is provisional (27.5% stale).
+   People now swap cards once a node has kept one anchor, or relayed,
+   for 400 s without a break, and no earlier than the settle time.
+3. Replies follow only texts a person has, a homed person's only those
+   read through a fetch, while the rate begun was halved as if every text
+   were answered: S4 ran at about 63% of its rate. Now a person's turns
+   come at the whole rate, each beginning a text unless a draw falls
+   under the run's share of replies so far, counted as texts are written
+   in event order, so the run stays a function of its seed.
+4. The address in a text is now the sender's as they wrote it.
+5. A fault of the core, not of the simulator: a sleepy node with no
+   place that has an anchor never receives duty-cycled. Its beat stays
+   due in the past, so the sniff is never asked. The reviewer measured
+   3 550 s an hour listening against 324 for the placed; the rise of
+   S4's mean sleepy listening from 249 to 578 s an hour after piece 1 is
+   this. Nodes with no place do take anchors and do not search, against
+   what was written above. The test `review_unplaced_sleepy_node_with_an_anchor_sleeps`
+   is kept, ignored, for the protocol work; until it is mended the city
+   scenarios set `[places] none = 0.0`, and the summary counts people
+   with no place apart.
+6. The headline gives the delivered share with a home's texts counted
+   at the home and only once read.
+7. The anchor changes split by cause, the figure the address question
+   turns on, are now in the summary.
+
+**Rational senders**, 2026-12-08, the user's rule as above: `begin =
+"stable"` the default, `"any"` beside it; homes may be a person's node
+that relays all the time, never walked, driven or unplugged, and two
+thirds of the people want one. "Fixed" is what a card could say: the
+node's status, at the card, was neither sleepy nor carried.
+
+Measured with every mending above, seeds 1 and 2, `"stable"` then
+`"any"`:
+
+- `district` (its texts begin only after the settle time, 900 s, as no
+  card exists before; the cohort a TTL before the end is 150 to 180
+  texts): delivered 96.9 / 95.4% and 95.5 / 95.5%; counting a home's text
+  only once read, 36.4 / 34.4% and 36.4 / 38.9%; cohort 96.6 / 96.1% and
+  96.6 / 98.1%, within 60 s 89.3 / 91.4% and 88.6 / 89.6%. Texts begun
+  to a stale address 0.2 / 0.7% and 1.2 / 1.4%, replies 1.2 / 2.3% and
+  0.0 / 1.2%. Homes: 1 330 / 1 314 people at 339 / 333 homes, none
+  without one in reach; 363 / 369 people no contact can begin to. Texts a
+  person an hour after the settle time 0.97 / 1.03 and 0.97 / 1.01,
+  against the scenario's 0.958. Anchor changes per 1 000 sleepy node-hours
+  715 to 859, about half walking, then after missed heartbeats (156 to
+  295) and after dark (127 to 156). Sleepy nodes listen 242 to 259 s an
+  hour, radio 0.51 to 0.54 mA; airtime 3 908 to 3 939 s; 22 s, 266 MB.
+- `s4-capacity`: delivered 97.5 / 97.4% and 90.9 / 90.8%; counting a
+  home's text only once read, 27.2 / 25.1% and 83.6 / 83.7%; cohort 98.8 /
+  99.0% and 92.8 / 92.7%, within 60 / 300 / 600 s 84.7 / 92.7 / 96.2 and
+  84.9 / 93.1 / 96.3% against 75.8 / 84.9 / 89.0 and 75.1 / 84.6 /
+  89.1%. Texts begun to a stale address 0 and 0 against 1 109 (9.3%) and
+  1 129 (9.2%), most still held at the end. S4 has no people's relays,
+  so its homes are its 269 relays' 2 152 records, all taken, and 17 848
+  of the 20 000 people have no stable address: with `"stable"` only some
+  13 100 can begin a text at all, and the people write 0.66 texts an hour
+  against the scenario's 0.958 (1.00 and 1.01 of those who can begin);
+  with `"any"` 0.99 and 1.03. Fetches 1 606 / 1 536, items lost on the
+  way back 20 / 91, airtime of replies 6 413 / 6 200 s against 33 237 /
+  33 424 s in all; with `"any"` 41 198 / 42 170 s in all. Anchor changes
+  per 1 000 sleepy node-hours 324 to 332: walker stopped 133 to 135,
+  after missed heartbeats 69 to 75, walking 60 to 69, after dark 56 to
+  57, margin switch 2 to 3. Sleepy nodes listen 229 / 231 and 250 / 253 s
+  an hour, radio 0.49 / 0.50 and 0.53 / 0.53 mA; 3 min 22 s to 3 min 50
+  s, 2.31 GB.
+
+So with the model's faults mended, stale addresses cost S4 about 7
+points of delivery and a quarter more airtime when people write to
+anyone at what they last learnt, and nothing when they begin only to
+homes and fixed relays; but then a city of sleepy nodes with homes only
+on its placed relays leaves most people unreachable except in a
+conversation they begin, and most texts to a home wait there unread for
+the next fetch, ten a day.

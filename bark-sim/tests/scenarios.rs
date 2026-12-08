@@ -191,7 +191,11 @@ fn capacity_scenario_runs_a_minute_quickly() {
     // person's turn to write, some 320 in all, begins nothing.
     let c = s.app.contacts.as_ref().expect("contacts");
     assert_eq!(s.app.originated, 0);
-    assert!(c.begun_nothing > 200, "{} turns in a minute", c.begun_nothing);
+    assert!(
+        c.begun_nothing > 200,
+        "{} turns in a minute",
+        c.begun_nothing
+    );
     // "A few seconds" on an optimised build, and the minute is all boot
     // listen, in which each of the 20 000 sleepy nodes sweeps thirteen
     // channels a second; unoptimised test builds are several times
