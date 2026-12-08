@@ -1376,8 +1376,8 @@ impl<C: Chip, K: Clock> crate::Radio for Sx1262<C, K> {
         Sx1262::rssi(self).await
     }
 
-    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<(), Self::Error> {
-        Sx1262::transmit(self, frame, dbm).await.map(|_| ())
+    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<TxTiming, Self::Error> {
+        Sx1262::transmit(self, frame, dbm).await
     }
 
     fn recover(&mut self) {

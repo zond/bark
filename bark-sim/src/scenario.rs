@@ -856,7 +856,9 @@ impl PlacedNode {
 
 impl Scenario {
     pub fn from_toml(s: &str) -> Result<Scenario, String> {
-        toml::from_str(s).map_err(|e| e.to_string())
+        let scenario: Scenario = toml::from_str(s).map_err(|e| e.to_string())?;
+        scenario.radio.check()?;
+        Ok(scenario)
     }
 
     pub fn load(path: &std::path::Path) -> Result<Scenario, String> {

@@ -126,6 +126,17 @@ Rules:
     neither in a window, nor in its burst, nor listening for its anchor's heartbeat
     (spec "Sleepy nodes", "Delivery", "Relay choice", "Heartbeat"); a node that is not
     sleepy never does.
+11. **When a transmission starts and a reception ended.** A `Transmit` emitted at `now`
+    begins on air, its first preamble symbol, no sooner than `radio::TX_START` (0.71 ms)
+    after `now`, and at most 1 ms later; a heartbeat's timing is reckoned from it (spec
+    "Heartbeat"). A transmission the core emits as it handles an `LbtDone` is begun in the
+    same step of the driver, before the driver turns to any other work. `now` at
+    `Event::Received` is the frame's end, its last symbol, never earlier and at most 1 ms
+    later, so that a hearer takes the frame's start as that end less its airtime with the
+    shortest preamble, and needs no preamble length. The two bounds together stay below the
+    3.9 ms an on-time slot heartbeat takes from its slot to its start, which the watch's
+    early side assumes (spec "Heartbeat", "Relay choice"). How each driver meets them is in
+    §5; the firmware's are still to be measured on the boards.
 
 The modulation is fixed (SF5, 125 kHz, CR 4/5, `bark-fw/parts/src/radio.rs`) and is not negotiated.
 
@@ -509,6 +520,8 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 | `Rssi` | on another channel deaf for retune, `RSSI_SETTLE`, read and retune back, dB-sum at the node | `GetRssiInst` `RSSI_SETTLE` after the receiver starts on the channel; on the resting channel the reading kept from its last start there (§3 rule 7) |
 | `Transmit` | deaf for airtime, deliveries to hearers via the reception model | standby, frequency and packet parameters if they differ, the payload, transmit; then packet parameters and receive |
 | `Received` | reception model | `rx` with CRC check |
+| Transmit start (§3 rule 11) | the first phase of a transmission, `rx_to_tx_us`, 765 µs, 57 µs past `TX_START`; a scenario whose turn to transmit lies outside the bound is refused (`RadioParams::check`) | performed in the step that told the core the check's result. Between the core's `now` and the first symbol run: the rest of the core's handling, with each of its trace lines formatted into the log, about 0.17 ms a line (`bark-fw/README.md`, "Work beside the radio"); the update's policy on an image the step offered, if any; the GPS told a change of what it is to do, if any; the radio's preparation of the frame, 551 to 566 µs for 13 to 28 bytes; the chip's turn to transmit. Other tasks may run at each await of the preparation, each for at most 250 µs, and interrupts at any time: neither is bounded here. A bench build logs `tx: asked_us=<n> settx_us=<n> done_us=<n> air_us=<n>` on the core's clock for each frame (`bark_driver`'s `bench` feature) |
+| Reception end (§3 rule 11) | `Received` at the frame's end on the node's own clock | `Received` at the instant the radio's interrupt woke the loop, read before the frame's bytes; later than the frame's end by the interrupt's latency, and by however long the loop was elsewhere when the frame ended, in another step's work or in the node's work between steps (`bark-fw/src/node.rs` `run`): not bounded here |
 | Seed | per-run seed → per-node stream | nRF RNG at boot |
 | Power (§4), after the boot wakeup and at each change | the power the placement gives a node, or `[power]`'s process (`bark-sim/src/power.rs`) | VBUS detection: `USBREGSTATUS.VBUSDETECT`, read again at each POWER interrupt (`bark-fw/src/power.rs`) |
 | Battery (§4), on battery | `[battery]`'s cells, read once a minute (`bark-sim/src/battery.rs`) | the SAADC on AIN2 behind the board's 2:1 divider, eight samples averaged, its offset calibrated before each reading (`bark-fw/src/battery.rs`) |

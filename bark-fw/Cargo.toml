@@ -20,7 +20,7 @@ members = ["console"]
 default = []
 # The node build with the bench's commands on the serial port (README,
 # Bench build); never a release.
-bench = []
+bench = ["bark-driver/bench"]
 
 [dependencies]
 bark-proto = { path = "../bark-proto" }

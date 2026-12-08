@@ -6,7 +6,9 @@
 //! bench measurements or assumptions. Every value is a default in
 //! [`RadioParams`]; scenarios override them.
 
-use bark_proto::radio::{time_on_air, BANDWIDTH_HZ, RSSI_SETTLE, SPREADING_FACTOR, SYMBOL_TIME};
+use bark_proto::radio::{
+    time_on_air, BANDWIDTH_HZ, RSSI_SETTLE, SPREADING_FACTOR, SYMBOL_TIME, TX_START,
+};
 use bark_proto::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -441,6 +443,22 @@ impl RadioParams {
         [(r, Deaf::Retune), (dwell, Deaf::Rssi), (r, Deaf::Retune)]
     }
 
+    /// Whether the turn to transmit, on the resting channel and off it, is
+    /// what the driver's contract allows: from `radio::TX_START` to 1 ms
+    /// later (`docs/core-interface.md`, "Radio").
+    pub fn check(&self) -> Result<(), String> {
+        let least = TX_START.as_micros();
+        for us in [self.rx_to_tx_us, self.rx_to_tx_us + self.synth_hop_us] {
+            if !(least..=least + 1000).contains(&us) {
+                return Err(format!(
+                    "radio: a transmission starts {us} us after it is asked, outside {least} to {} us",
+                    least + 1000
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Phases of a transmission with `airtime` on air: RX→TX (plus a hop if
     /// off the resting channel), airtime, STBY_RC→RX.
     pub fn tx_phases(&self, off_channel: bool, airtime: Duration) -> [Phase; 3] {
@@ -467,6 +485,24 @@ pub fn dbm(mw: f64) -> f64 {
 mod tests {
     use super::*;
     use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS};
+
+    /// The measured turn to transmit keeps the driver's contract, and one
+    /// that does not is refused.
+    #[test]
+    fn a_transmission_starts_as_the_contract_says() {
+        let p = RadioParams::default();
+        assert_eq!(p.check(), Ok(()));
+        let early = RadioParams {
+            rx_to_tx_us: TX_START.as_micros() - 1,
+            ..p.clone()
+        };
+        assert!(early.check().is_err());
+        let hop = RadioParams {
+            synth_hop_us: 1000,
+            ..p
+        };
+        assert!(hop.check().is_err());
+    }
 
     #[test]
     fn derived_noise_and_sensitivity() {

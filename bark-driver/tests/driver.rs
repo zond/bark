@@ -15,7 +15,7 @@ use std::task::Poll;
 
 use bark_driver::{
     App, Board, Clock, Driver, Gps, Heard, Host, Kept, Outgoing, Radio, Ready, Report, Request,
-    Updates, KEPT_FOR, MAX_AIRTIME, RSSI_DWELL, STUCK_WAKEUP_HOLD,
+    TxTiming, Updates, KEPT_FOR, MAX_AIRTIME, RSSI_DWELL, STUCK_WAKEUP_HOLD,
 };
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::update::{Image, Piece};
@@ -77,6 +77,8 @@ struct Inner {
     stuck_after: Option<Duration>,
     /// The readings the driver handed the core, as it told the radio.
     handed: Handed,
+    /// How long reading a received frame's bytes takes.
+    read_takes: Duration,
 }
 
 #[derive(Clone, Default)]
@@ -273,6 +275,8 @@ impl Radio for FakeRadio {
     async fn service(&mut self, buf: &mut [u8; MAX_FRAME]) -> Result<Heard, Infallible> {
         let mut w = self.world.0.borrow_mut();
         if let Some((_, bytes)) = w.ready.take() {
+            let takes = w.read_takes;
+            w.now += takes;
             buf[..bytes.len()].copy_from_slice(&bytes);
             return Ok(Heard::Frame {
                 len: bytes.len() as u8,
@@ -313,13 +317,16 @@ impl Radio for FakeRadio {
         w.handed.push((now, channel, dbm, kept));
     }
 
-    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<(), Infallible> {
+    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<TxTiming, Infallible> {
         self.world.op(Op::Transmit(*frame));
         self.world.0.borrow_mut().dbm = Some(dbm);
         self.deaf();
         let airtime = time_on_air(frame.len, frame.preamble_symbols);
         self.world.sleep(self.world.now() + airtime).await;
-        Ok(())
+        Ok(TxTiming {
+            prepare: Duration::ZERO,
+            tx: airtime,
+        })
     }
 
     fn recover(&mut self) {
@@ -598,6 +605,8 @@ struct Scripted {
     /// Images it offers from the instant given, and the policy's answers.
     offers: Vec<(Instant, Image)>,
     answers: Vec<(Image, bool)>,
+    /// What it sends after a clear check, as a heartbeat goes.
+    after_check: Option<Frame>,
 }
 
 impl Scripted {
@@ -616,6 +625,7 @@ impl Scripted {
             stays: false,
             offers: Vec::new(),
             answers: Vec::new(),
+            after_check: None,
         }
     }
 }
@@ -663,7 +673,12 @@ impl Core for Scripted {
                 "wakeup".into()
             }
             Event::TxDone => "tx done".into(),
-            Event::LbtDone { busy, dbm, .. } => format!("lbt busy={busy} dbm={dbm}"),
+            Event::LbtDone { busy, dbm, .. } => {
+                if let Some(f) = self.after_check.filter(|_| !busy) {
+                    emit(Action::Transmit(f));
+                }
+                format!("lbt busy={busy} dbm={dbm}")
+            }
             other => format!("{other:?}"),
         };
         self.seen.push((now, text));
@@ -831,7 +846,7 @@ impl Radio for DeafRadio {
         self.0.rssi().await
     }
 
-    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<(), Infallible> {
+    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<TxTiming, Infallible> {
         self.0.transmit(frame, dbm).await
     }
 }
@@ -957,6 +972,47 @@ fn a_transmit_goes_out_and_completes() {
             (dwell(done), Op::Rssi(ch(3))),
         ]
     );
+}
+
+/// A frame a clear check lets through goes in the step that told the core
+/// the check's result, before the step returns to the node's other work
+/// (`docs/core-interface.md`, "Radio", rule 11).
+#[test]
+fn a_transmission_after_a_clear_check_goes_in_the_same_step() {
+    let world = World::default();
+    let mut core = Scripted::new(ch(3), &[at_ms(10), at_ms(500)]);
+    core.check.push(at_ms(10));
+    core.after_check = Some(frame(ch(3), b"beat"));
+    let mut d = driver(core, &world, Duration::ZERO);
+    while !seen(&d).iter().any(|(_, s)| *s == "wakeup") {
+        step(&mut d, &world);
+    }
+    step(&mut d, &world);
+    let checked = at_ms(10) + CAD_TIME;
+    let done = checked + time_on_air(4, MIN_PREAMBLE_SYMBOLS);
+    assert_eq!(
+        seen(&d)[2..],
+        [
+            (checked.as_micros(), "lbt busy=false dbm=-80"),
+            (done.as_micros(), "tx done"),
+        ]
+    );
+    assert!(world
+        .ops()
+        .contains(&(checked, Op::Transmit(frame(ch(3), b"beat")))));
+}
+
+/// A frame received is the core's at the instant the radio woke the loop,
+/// its end, however long its bytes take to read.
+#[test]
+fn a_frame_received_is_told_at_the_wake() {
+    let world = World::default();
+    world.0.borrow_mut().read_takes = Duration::from_micros(300);
+    let core = Scripted::new(ch(3), &[at_ms(100)]);
+    let mut d = driver(core, &world, Duration::ZERO);
+    world.send(at_ms(40), ch(3), &[1, 2, 3]);
+    run_until(&mut d, &world, at_ms(100));
+    assert_eq!(seen(&d)[1], (40_000, "rx 3 [1, 2, 3]"));
 }
 
 /// A power set between steps is the next frame's.
