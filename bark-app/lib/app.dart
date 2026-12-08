@@ -188,11 +188,7 @@ class AppModel {
     // The identity first: the others tell their listeners as they load,
     // and those read it.
     await me.load();
-    await Future.wait([
-      session.load(),
-      contacts.load(),
-      releases.load(),
-    ]);
+    await Future.wait([session.load(), contacts.load(), releases.load()]);
     for (final s in [me.store, session.store, contacts.store, releases.store]) {
       if (s.fault != null) session.note(s.fault!);
     }
