@@ -79,13 +79,18 @@ figures change with pieces 1 to 3, and are recorded before and after.
   placed as a relay within 300 m that still has a free record of its eight; a person
   with none in reach has no home.
 - A text to a person with a home goes to the home's address and is kept in its ring.
-- The person fetches, as on their act: at times drawn from an exponential of mean
-  15 min, and 30 s after their node comes back into reach. The fetch carries the
-  address of their node then, and the home answers there, by the node's real code.
-- A text is delivered when the person's application has it: straight, or as a
-  reply's item. Latency counts from when the sender wrote it.
-- The summary gives the texts kept at homes, fetched, and still unfetched at the end,
-  and the fetches' and replies' airtime.
+- The person fetches, as on their act, at the times of a Poisson process of ten a
+  day (mean 8 640 s; the user, 2026-12-08), and not on coming back into reach.
+  The fetch carries the address of their node then, and the home answers there,
+  by the node's real code.
+- A text to a person with a home counts in two legs. The first, to the home: it
+  is delivered when the home's ring keeps it, and the headline's delivered share
+  and latency count it so, from when the sender wrote it. The second, the fetch,
+  has lines of its own: fetches sent and answered, items carried, the time from a
+  fetch to its last item, items lost on the way back, and the airtime of fetches
+  and replies. In an hour's steady state most homed people do not fetch at all.
+- The summary gives the texts kept at homes, read through a fetch, and not read
+  by the end.
 
 **Piece 4: more certainty a minute.**
 
@@ -165,3 +170,35 @@ which delivered 10 / 88 / 128 and 13 / 70 / 103, lost 2 / 0 / 3 and
 not yet looked into.
 Sleepy nodes listen 621 and 579 s an hour, radio 1.11 and 1.04 mA;
 airtime 4788 and 4900 s; 23.8 and 26.1 s, 241 MB.
+
+**Piece 3**, 2026-12-08, with the user's change above: fetches ten a day,
+none on coming back into reach, and a text to a homed person delivered
+when the home keeps it. `[homes_of_people] share = 0.33, within_m = 300,
+fetch_every_s = 8640` in the five city scenarios (`bark-sim/src/homes.rs`).
+Each homed person is a record of the home's real mailbox, with a key of
+their own and their recipient tag there, as the owner's add makes one;
+the fetch is the app's `Fetch::seal` with their node's address then,
+sent through the node's application slot behind a text, and answered by
+the home's own mailbox; their node opens the summary and items under its
+latest four rounds and reads the boxed text. Assumptions beyond the
+plan: a home is a node placed as a relay and not a person's, as a home
+must be fixed (spec "Mailbox"); a person's card carries the home, so a
+sender writes there from the card on; a fetch given back busy or for no
+neighbour waits again, as a text does; the text's box is laid out, not
+sealed. Measured, the real sealing is cheap: a person's keys, one X25519
+multiplication, 22 µs, and a box, a fetch or an item about 1 µs, so
+sealing the texts for real would add some 13 s of pairs' keys at 65 000
+people with ten contacts; it is not done, as no node opens a box.
+`district` seeds 1 and 2: delivered 89.6 and 90.4%, cohort 91.4 and
+93.6%, within 60 / 300 / 600 s 85.8 / 89.0 / 90.8 and 86.4 / 90.2 /
+93.2%; to an address no longer the destination's 286 (36.4%) and 243
+(31.7%), delivered 208 and 178, lost 4 and 4. Homes: 216 people at 27
+homes in both, every record taken, 412 and 422 wanting one with none
+free in reach: the district has 27 relays placed as relays, the rest
+being people's. Texts kept at a home 83 and 77, read through a fetch 7
+and 10, not read 76 and 67; fetches 27 and 42, all answered, 3 and 0 not
+made for want of an address; items 7 and 10, none lost on the way back;
+fetch to last item p50 0 and 1 s, p90 8 and 217 s; airtime of fetches
+6.1 and 5.1 s, of replies 4.6 and 10.5 s. Sleepy nodes listen 617 and
+582 s an hour, radio 1.10 and 1.05 mA; airtime 4642 and 4678 s; 22.8 and
+26.3 s, 243 MB.

@@ -70,6 +70,9 @@ pub enum Purpose {
     Replies = 26,
     /// Each person's identity, for recipient tags.
     Identity = 27,
+    /// Who has a home, their mailbox key and when they fetch
+    /// (`homes.rs`).
+    Homes = 28,
 }
 
 /// SplitMix64 output function: a bijective 64-bit mixer.

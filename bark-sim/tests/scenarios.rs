@@ -990,10 +990,11 @@ fn district_is_a_tenth_of_the_city() {
     city.duration_s = district.duration_s;
     city.boot = district.boot;
     // The district's people, unlike the city's, include some with no
-    // place, and write to their contacts
+    // place, write to their contacts, and some have homes
     // (docs/simulator-realism-2026-12-09.md).
     city.places = district.places;
     city.traffic = district.traffic.clone();
+    city.homes_of_people = district.homes_of_people;
     assert_eq!(district, city);
     assert_eq!(district.settled_s(), 900.0);
     let n = district.placed().expect("places");
@@ -1104,11 +1105,13 @@ fn the_install_run_is_its_baseline_with_installs() {
     };
     // 64 times 23 texts a day, to the file's six decimals, to strangers:
     // the install run keeps the traffic and places it was measured with,
-    // from before the district's people had contacts and some no place
+    // from before the district's people had contacts, homes and some no
+    // place
     // (docs/simulator-realism-2026-12-09.md).
     assert!((rate(&base) - 64.0 * 23.0 / 24.0).abs() < 1e-6);
     district.traffic = base.traffic.clone();
     district.places = base.places;
+    district.homes_of_people = base.homes_of_people;
     assert_eq!(base, district);
 }
 

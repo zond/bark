@@ -19,6 +19,7 @@ pub mod geo;
 mod gps;
 mod handovers;
 mod holders;
+pub mod homes;
 pub mod install;
 pub mod links;
 pub mod margin;

@@ -122,6 +122,11 @@ impl Sim {
             }
             _ => None,
         };
+        match decoded {
+            Some(WirePacket::Data(d)) => self.mail_frame(Some(d.msg_id()), d.msg_id().wire(), air),
+            Some(WirePacket::Ack(a)) => self.mail_frame(None, a.msg_id, air),
+            _ => {}
+        }
         let beat = match decoded {
             // A beat that opens a window: the sleepy bit alone.
             Some(WirePacket::Heartbeat(h)) => Some(h.sleepy && !h.anchorless),

@@ -459,6 +459,34 @@ pub struct Places {
     pub none: f64,
 }
 
+/// People's homes (spec "Mailbox"; `homes.rs`), with contacts traffic: a
+/// share of the people, drawn from the run's seed, each take as their home
+/// the nearest node placed as a relay within `within_m` that has a record
+/// free, and fetch from it at the times of a Poisson process. Not the
+/// fixed channels of [`HomeSpec`], nor the owners' homes of
+/// [`Scenario::mailboxes`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HomesOfPeople {
+    /// The share of the people who want a home; 0 for none.
+    pub share: f64,
+    /// How far from a person their home may be, metres.
+    pub within_m: f64,
+    /// Mean time between a homed person's fetches, seconds.
+    pub fetch_every_s: f64,
+}
+
+impl Default for HomesOfPeople {
+    fn default() -> Self {
+        HomesOfPeople {
+            share: 0.0,
+            within_m: 300.0,
+            // Ten a day.
+            fetch_every_s: 8640.0,
+        }
+    }
+}
+
 /// Walking sleepy nodes. A share of them walk: each stops indoors at a
 /// point, then walks outdoors in a straight line to another, and so on.
 /// Nodes that are not sleepy never move.
@@ -843,6 +871,8 @@ pub struct Scenario {
     pub metrics: MetricsParams,
     /// Nodes held on one home channel.
     pub homes: Vec<HomeSpec>,
+    /// People's homes, with contacts traffic.
+    pub homes_of_people: HomesOfPeople,
     /// Nodes that are a person's home and keep a mailbox
     /// (spec "Mailbox"), as node references; each person's key is
     /// `Sim::mailbox_key` and their tag at their home `Sim::mailbox_tag`.
@@ -879,6 +909,7 @@ impl Default for Scenario {
             availability: None,
             events: Vec::new(),
             homes: Vec::new(),
+            homes_of_people: HomesOfPeople::default(),
             mailboxes: Vec::new(),
             metrics: MetricsParams {
                 per_node: true,

@@ -356,6 +356,9 @@ pub struct Summary {
     /// Sleepy nodes, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sleep: Option<SleepSummary>,
+    /// The people's homes, if any (`homes.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub homes: Option<crate::homes::HomesSummary>,
     /// The relays' GPS, if any node was a relay after the settle time.
     pub relay_gps: Option<RelayGpsSummary>,
     /// Heartbeats at their receivers, after the settle time.
@@ -583,6 +586,7 @@ impl Sim {
                 }
             }),
             sleep: self.sleep_summary(),
+            homes: self.homes_summary(),
             relay_gps: self.relay_gps_summary(),
             heartbeats: m.heartbeats,
             boot_heartbeats: m.boot_heartbeats,
@@ -964,6 +968,29 @@ impl Summary {
                 sent,
                 100.0 * sent as f64 / st.to_contacts.max(1) as f64,
                 bins.join(", ")
+            );
+        }
+        if let Some(h) = &self.homes {
+            let f = |x: Option<f64>| x.map_or_else(|| "-".into(), |x| format!("{x:.0}"));
+            let _ = writeln!(
+                s,
+                "homes: {} people at {} homes, {} with none in reach; texts kept at a home {}, read through a fetch {}, not read by the end {}",
+                h.homed, h.homes, h.no_home, h.kept, h.fetched, h.unfetched
+            );
+            let _ = writeln!(
+                s,
+                "fetches: {} sent, {} answered, {} given back for no way, {} not made for want of an address; items said {}, came {}, lost on the way back {}; fetch to last item p50 {} s, p90 {} s; airtime of fetches {:.1} s, of replies {:.1} s",
+                h.fetches,
+                h.answered,
+                h.fetch_no_way,
+                h.fetch_no_address,
+                h.items_said,
+                h.items_came,
+                h.items_lost,
+                f(h.last_item_s.0),
+                f(h.last_item_s.1),
+                h.airtime_s[0],
+                h.airtime_s[1]
             );
         }
         if a.unreachable > 0 {

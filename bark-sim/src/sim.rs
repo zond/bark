@@ -65,6 +65,8 @@ pub(crate) enum Ev {
     /// A person answers a text (their node, the node of the text's
     /// sender; `contacts.rs`).
     Reply(u32, u32),
+    /// A homed person fetches (person; `homes.rs`).
+    Fetch(u32),
     /// Fading step.
     FadeTick,
     /// Interferer toggles (interferer, generation).
@@ -392,13 +394,13 @@ pub(crate) struct OriginRecord {
     src: u32,
     pub(crate) dst: u32,
     /// When the traffic model first had it for its origin.
-    t: Instant,
+    pub(crate) t: Instant,
     pub(crate) fate: Fate,
     /// Whether the destination could be reached from the origin at the
     /// start of the run; see [`Sim::reachable`].
     reachable: bool,
     /// When it first reached its destination's application.
-    delivered_at: Option<Instant>,
+    pub(crate) delivered_at: Option<Instant>,
     /// When its origin's core took it from the application.
     taken_at: Option<Instant>,
     /// When a node dropped it.
@@ -448,6 +450,10 @@ pub(crate) struct OriginRecord {
     /// was sent, and whether it was no longer the destination's then.
     pub(crate) address_age: Option<Duration>,
     pub(crate) stale: bool,
+    /// It went to its destination's home (`homes.rs`), and when its
+    /// person read it there through a fetch.
+    pub(crate) to_home: bool,
+    pub(crate) fetched_at: Option<Instant>,
 }
 
 /// One originated message, for the per-message table (`Sim::message_rows`).
@@ -783,6 +789,8 @@ pub struct Sim {
     /// The people's contacts, with `TrafficSpec::Contacts`: every text is
     /// then laid out as a boxed payload (`contacts.rs`).
     pub(crate) contacts: Option<Box<crate::contacts::Contacts>>,
+    /// The people's homes, if any (`homes.rs`).
+    pub(crate) homes: Option<Box<crate::homes::Homes>>,
     leaf_grid: Option<Grid>,
     leaf_xy: Vec<Xy>,
     /// The people's nodes, in node order: relays placed as leaves, then the
@@ -1343,6 +1351,7 @@ impl Sim {
             poisson: None,
             poisson_rng: Vec::new(),
             contacts: None,
+            homes: None,
             leaf_grid: None,
             leaf_xy: Vec::new(),
             people,
@@ -1638,6 +1647,7 @@ impl Sim {
                 }
             }
         }
+        self.homes_setup(&sc.homes_of_people)?;
         if let Some(a) = &sc.availability {
             if a.mean_available_s <= 0.0 || a.mean_dark_s <= 0.0 {
                 return Err("availability periods must be positive".into());
@@ -1968,6 +1978,7 @@ impl Sim {
             }
             Ev::Poisson(n) => self.poisson_arrival(n),
             Ev::Reply(src, dst) => self.reply(src, dst),
+            Ev::Fetch(p) => self.fetch_due(p),
             Ev::FadeTick => {
                 self.links.fading_tick();
                 let step = self.links.fading_step().expect("fading on");
@@ -2289,6 +2300,7 @@ impl Sim {
         if self.offers[node as usize].is_some()
             || reply_due
             || self.apps[node as usize].kept_waits()
+            || self.fetch_waits(node)
         {
             self.offer(node);
         }
@@ -3752,7 +3764,7 @@ impl Sim {
             position: dst_pos,
             node: self.node_id(dst),
         };
-        self.originate_to(src, dst, len, address, None);
+        self.originate_to(src, dst, len, address, None, false);
     }
 
     /// `src` writes a text of `len` bytes to `dst` at `address`, which it
@@ -3766,6 +3778,7 @@ impl Sim {
         len: u8,
         address: Address,
         known: Option<crate::contacts::Known>,
+        to_home: bool,
     ) {
         if !self.nodes[src as usize].alive {
             return;
@@ -3824,7 +3837,9 @@ impl Sim {
             dst_carried: self.relays[dst as usize].carried(),
             src_sleepy: self.relays[src as usize].sleepy(),
             address_age: known.map(|k| self.now.since(k.at)),
-            stale: known.is_some_and(|k| self.own_address(dst) != Some(k.address)),
+            stale: !to_home && known.is_some_and(|k| self.own_address(dst) != Some(k.address)),
+            to_home,
+            fetched_at: None,
         });
         self.metrics.app.originated += 1;
         self.metrics.nodes[src as usize].originated += 1;
@@ -3993,7 +4008,10 @@ impl Sim {
             return false;
         }
         if Form::of(payload).is_ok_and(Form::is_reply) {
-            self.replies.push((node, payload.to_vec()));
+            match self.homes.is_some() {
+                true => self.mail_reply(node, payload),
+                false => self.replies.push((node, payload.to_vec())),
+            }
             return true;
         }
         let Some(h) = self.mailboxes[node as usize].as_mut() else {
@@ -4003,7 +4021,8 @@ impl Sim {
         // delivered as at any node. A fetch's command runs on the records
         // as on a board; the simulator has no time of day, and no phones.
         match h.mailbox.arrive(msg_id.wire(), payload) {
-            Kept::Kept(_) => false,
+            // A text to a person whose home this is has its first leg.
+            Kept::Kept(_) => self.kept_at_home(node, payload),
             Kept::Fetch {
                 person, command, ..
             } => {
@@ -4101,8 +4120,9 @@ impl Sim {
         self.push(self.now + next, Ev::Poisson(n));
     }
 
-    /// Person `p` writes a text of `len` bytes to their contact `q`, at
-    /// the address they know for them.
+    /// Person `p` writes a text of `len` bytes to their contact `q`: to
+    /// their home, if they have one, else at the address they know for
+    /// them. Both are on the card, so neither is known before it.
     fn write_to(&mut self, p: u32, q: u32, len: u8) {
         let c = self.contacts.as_ref().expect("contacts");
         let Some(known) = c.known(p, q) else {
@@ -4110,7 +4130,40 @@ impl Sim {
             return;
         };
         let (src, dst) = (self.people[p as usize], self.people[q as usize]);
-        self.originate_to(src, dst, len, known.address, Some(known));
+        match self.home_address(q) {
+            Some(home) => self.originate_to(src, dst, len, home, Some(known), true),
+            None => self.originate_to(src, dst, len, known.address, Some(known), false),
+        }
+    }
+
+    /// Whether `node` is a person's.
+    pub(crate) fn is_person(&self, node: u32) -> bool {
+        self.person_of[node as usize] != u32::MAX
+    }
+
+    /// The person whose node `node` is, if any.
+    pub(crate) fn person(&self, node: u32) -> Option<u32> {
+        Some(self.person_of[node as usize]).filter(|&p| p != u32::MAX)
+    }
+
+    /// Node `home` keeps a record for a person with mailbox key `key` and
+    /// recipient tag `tag` there, as the owner's add makes one
+    /// (spec "Mailbox", The owner's commands): a home with no phone.
+    pub(crate) fn add_home_record(&mut self, home: u32, key: [u8; 32], tag: u8) {
+        let id = self.ids[home as usize];
+        let h = self.mailboxes[home as usize].get_or_insert_with(|| {
+            Box::new(Home {
+                mailbox: Mailbox::new(RamRing::new(), id),
+                records: Phones::EMPTY,
+            })
+        });
+        let newest = h.mailbox.newest();
+        let at = h
+            .records
+            .add(key, tag, Name::EMPTY, newest, 0, 0)
+            .expect("a free record");
+        h.mailbox.set_person(at, h.records.get(at).map(Person::of));
+        self.with_mailboxes = true;
     }
 
     /// The person at `src` answers the text of the person at `dst`.
@@ -4124,7 +4177,7 @@ impl Sim {
 
     /// The text `tag`, which carried `from`, reached its destination's
     /// person: they learn its sender's address, and may answer it.
-    fn contact_text(&mut self, tag: u32, from: Option<Address>) {
+    pub(crate) fn contact_text(&mut self, tag: u32, from: Option<Address>) {
         let o = &self.origins[tag as usize];
         let (src, dst, at) = (o.src, o.dst, o.taken_at.unwrap_or(o.t));
         let (p, q) = (self.person_of[dst as usize], self.person_of[src as usize]);
@@ -4690,12 +4743,14 @@ impl bark_node::app::Parts for Parts<'_> {
     }
 
     fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
-        self.sim.text_taken(self.node, payload)
+        let text = self.sim.text_taken(self.node, payload);
+        text.or_else(|| self.sim.fetch_taken(self.node, payload))
     }
 
     fn reply(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
         let h = self.sim.mailboxes[self.node as usize].as_mut()?;
         let o = h.mailbox.next(payload)?;
+        self.sim.reply_sent(o.msg_id);
         Some(Outgoing {
             dst_pos: o.address.position,
             dst_id: o.address.node,
@@ -4724,7 +4779,9 @@ impl bark_node::app::Parts for Parts<'_> {
     }
 
     fn person_given_back(&mut self, _: u8, msg_id: MsgId, retry_at: Instant, why: Why) {
-        self.sim.text_given_back(self.node, msg_id, retry_at, why);
+        if !self.sim.fetch_given_back(self.node, msg_id, why) {
+            self.sim.text_given_back(self.node, msg_id, retry_at, why);
+        }
     }
 
     fn arrive(&mut self, msg_id: MsgId, payload: &[u8]) -> Placed {
@@ -5196,6 +5253,8 @@ mod tests {
             src_sleepy: false,
             address_age: None,
             stale: false,
+            to_home: false,
+            fetched_at: None,
         }
     }
 
@@ -5333,6 +5392,53 @@ mod tests {
         assert!((0.2..0.6).contains(&share), "{share} answers");
         let st = sim.stale().unwrap();
         assert_eq!(st.to_contacts, sim.origins.len() as u64);
+    }
+
+    /// A homed person's texts are kept at their home, which counts them
+    /// delivered; their fetches, sealed by the app's code, are answered by
+    /// the home's own mailbox, and the items read open to the texts, whose
+    /// senders' addresses their person then learns.
+    #[test]
+    fn homes_keep_texts_and_answer_fetches() {
+        let mut sc = block(5, 2400.0);
+        sc.traffic.push(TrafficSpec::Contacts {
+            per_person_per_hour: 6.0,
+            contacts: 10,
+            near: 7,
+            near_m: 1000.0,
+            reply_share: 0.5,
+            reply_after_s: [20.0, 120.0],
+            payload_min: 100,
+            payload_max: 100,
+        });
+        sc.homes_of_people = crate::scenario::HomesOfPeople {
+            share: 0.5,
+            within_m: 300.0,
+            fetch_every_s: 300.0,
+        };
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let h = sim.homes_summary().unwrap();
+        assert!(h.homed > 20 && h.homes > 3, "{h:?}");
+        // No home has more than its eight records.
+        assert!(h.homed <= 8 * h.homes);
+        assert!(h.kept > 50 && h.fetched > 20, "{h:?}");
+        assert!(
+            h.fetches > 50 && h.answered > 20 && h.items_came > 20,
+            "{h:?}"
+        );
+        assert!(h.airtime_s[0] > 0.0 && h.airtime_s[1] > 0.0, "{h:?}");
+        let to_home: Vec<&OriginRecord> = sim.origins.iter().filter(|o| o.to_home).collect();
+        // A text read was kept first, and its person knows its sender's
+        // address no earlier than the text.
+        let c = sim.contacts.as_ref().unwrap();
+        for o in to_home.iter().filter(|o| o.fetched_at.is_some()) {
+            assert_eq!(o.fate, Fate::Delivered);
+            assert!(o.delivered_at.unwrap() <= o.fetched_at.unwrap());
+            let (p, q) = (sim.person_of[o.dst as usize], sim.person_of[o.src as usize]);
+            assert!(c.known(p, q).is_some());
+        }
+        assert!(sim.summary().table().contains("fetches:"));
     }
 
     /// Drops are attributed to the node and reason the core reports, and a
