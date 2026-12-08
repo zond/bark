@@ -12,17 +12,21 @@ into its own directory under DIR. `--set` changes a key of every scenario
 (`section.key=value`, or `key=value` at the top), for one build when
 prefixed by its name; `--env` sets a variable in one build's runs.
 
-Each run's summary text and JSON are kept under DIR, and a run whose
-output is there is not repeated, so an interrupted call resumes. The first
-run of each scenario runs alone and its peak memory is measured; later runs
-are started together while their measured peaks fit `--memory-gb` and their
+Each run's summary text and JSON are kept under DIR with a key of what
+made it: the scenario's text as run, the binary's content, the build's
+environment, the duration and the seed. A run whose outputs are there
+under the same key is not repeated, so an interrupted call resumes, and
+one whose key differs runs again. The first run of each scenario and
+duration runs alone and its peak memory is measured; later runs are
+started together while their measured peaks fit `--memory-gb` and their
 number `--jobs`.
 
 It prints, for each scenario, each figure's mean and spread over the seeds
 for each build, and for each pair of builds the difference seed by seed,
-its mean and standard error; a difference under two standard errors is
-marked `~`, as not told from noise. The figures are read from the JSON
-summary (`FIGURES`).
+its mean and standard error. A difference whose mean is within Student's
+t at 95 %, two-sided, for the number of seeds less one, of standard
+errors is marked `~`, as not told from noise; so is a difference of zero
+with no spread. The figures are read from the JSON summary (`FIGURES`).
 """
 
 import argparse
@@ -85,6 +89,27 @@ def _ratio(num, den):
     return get
 
 
+def _cohort_within(i):
+    return _scaled(_path("app", "cohort", "within", i), 100.0)
+
+
+def _reached_person(s):
+    n, d = _path("app", "delivered_read")(s), _path("app", "originated")(s)
+    return None if n is None or not d else 100.0 * n / d
+
+
+def _stale_begun(s):
+    st = _path("app", "stale", 0)(s)
+    if not st or not st.get("to_contacts"):
+        return None
+    return 100.0 * sum(b[0] for b in st["stale"]) / st["to_contacts"]
+
+
+def _anchor_changes(s):
+    n, h = _path("sleep", "anchor_changes")(s), _path("sleep", "sleepy_hours")(s)
+    return None if n is None or not h else 1000.0 * n / h
+
+
 def _spells(s):
     a = _path("sleep", "anchorless_spells", 0)(s)
     return None if a is None else a[0] + a[1]
@@ -95,6 +120,14 @@ def _spells(s):
 FIGURES = [
     ("delivered %", _scaled(_path("app", "delivery_ratio"), 100.0), 2),
     ("delivered settled %", _scaled(_phase("settled", "delivery_ratio"), 100.0), 2),
+    ("cohort delivered %", _scaled(_path("app", "cohort", "delivery_ratio"), 100.0), 2),
+    ("reached the person %", _reached_person, 2),
+    ("within 60 s %", _cohort_within(0), 2),
+    ("within 300 s %", _cohort_within(1), 2),
+    ("within 600 s %", _cohort_within(2), 2),
+    ("texts a person an hour", _path("app", "contacts", "per_person_hour"), 3),
+    ("stale begun %", _stale_begun, 2),
+    ("anchor changes /1000 h", _anchor_changes, 0),
     ("latency p50 s", _scaled(_path("app", "latency", "p50_ms"), 1e-3), 2),
     ("latency p90 s", _scaled(_path("app", "latency", "p90_ms"), 1e-3), 1),
     ("latency p99 s", _scaled(_path("app", "latency", "p99_ms"), 1e-3), 1),
@@ -117,6 +150,7 @@ class Build:
     binary: Path = None
     sets: list = field(default_factory=list)
     env: dict = field(default_factory=dict)
+    digest: str = None  # the binary's content, hashed
 
 
 @dataclass
@@ -126,9 +160,23 @@ class Run:
     stem: str  # the scenario's name, for the table
     seed: int
     out: Path  # without extension
+    duration_s: float = None
+
+    def key(self):
+        """What made the run: its scenario as run, its binary, its
+        environment, its duration and seed."""
+        return json.dumps({
+            "scenario": hashlib.sha256(self.scenario.read_bytes()).hexdigest(),
+            "binary": self.build.digest,
+            "env": sorted(self.build.env.items()),
+            "duration_s": self.duration_s,
+            "seed": self.seed,
+        }, sort_keys=True)
 
     def done(self):
-        return self.out.with_suffix(".json").exists() and self.out.with_suffix(".txt").exists()
+        k = self.out.with_suffix(".key")
+        return (self.out.with_suffix(".json").exists() and self.out.with_suffix(".txt").exists()
+                and k.exists() and k.read_text() == self.key())
 
 
 def parse_seeds(text):
@@ -220,8 +268,22 @@ def scenario_for(build, scenario, sets, outdir):
     return path
 
 
+def file_digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def resolve_build(build, outdir, cargo_jobs):
-    """Point `build.binary` at an existing binary, or build the revision."""
+    """Point `build.binary` at an existing binary, or build the revision,
+    and hash its content."""
+    _resolve(build, outdir, cargo_jobs)
+    build.digest = file_digest(build.binary)
+
+
+def _resolve(build, outdir, cargo_jobs):
     p = Path(build.spec)
     if p.is_file():
         build.binary = p.resolve()
@@ -264,6 +326,26 @@ def mean_sd(xs):
     return m, math.sqrt(sum((x - m) ** 2 for x in xs) / (n - 1))
 
 
+# Student's t, two-sided 95 %, by degrees of freedom; past 30, the normal.
+T95 = [None, 12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+       2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
+       2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042]
+
+
+def t95(df):
+    return T95[df] if 0 < df < len(T95) else 1.960
+
+
+def told_apart(m, se, n):
+    """Whether a mean difference `m` with standard error `se` over `n`
+    seeds is told from noise."""
+    if se is None or n < 2:
+        return False
+    if se == 0:
+        return m != 0
+    return abs(m) >= t95(n - 1) * se
+
+
 def paired(a, b):
     """Differences b - a over the seeds both have: (by seed, mean, standard
     error)."""
@@ -299,7 +381,7 @@ def table(stem, builds, pairs, results, by_seed=False):
                 row.append("-")
                 continue
             cell = f"{fmt(m, d, True)} ± {fmt(se, d)}"
-            if se is None or abs(m) < 2 * se:
+            if not told_apart(m, se, len(diffs)):
                 cell += " ~"
             if by_seed:
                 cell += " [" + " ".join(fmt(diffs[s], d, True) for s in diffs) + "]"
@@ -313,7 +395,8 @@ def table(stem, builds, pairs, results, by_seed=False):
 
 
 class Memory:
-    """Peak memory by scenario, kB, measured on its first run and kept."""
+    """Peak memory by scenario and duration, kB, measured on its first run
+    and kept."""
 
     def __init__(self, path):
         self.path = path
@@ -321,7 +404,8 @@ class Memory:
 
     @staticmethod
     def key(run):
-        return hashlib.sha256(run.scenario.read_bytes()).hexdigest()[:16] + ":" + run.stem
+        text = hashlib.sha256(run.scenario.read_bytes()).hexdigest()[:16]
+        return f"{text}:{run.stem}:{run.duration_s}"
 
     def get(self, run):
         return self.peak.get(self.key(run))
@@ -388,6 +472,7 @@ def run_all(runs, memory, jobs, limit_kb, duration_s):
         if code == 0:
             os.replace(str(r.out) + ".json.part", r.out.with_suffix(".json"))
             os.replace(str(r.out) + ".txt.part", r.out.with_suffix(".txt"))
+            r.out.with_suffix(".key").write_text(r.key())
             print(f"done  {r.stem} {r.build.name} seed {r.seed}: "
                   f"{usage.ru_maxrss / 1024:.0f} MB", file=sys.stderr)
         else:
@@ -461,7 +546,8 @@ def main(argv=None):
         for b in builds.values():
             path = scenario_for(b, sc, common + b.sets, a.out)
             for s in seeds:
-                runs.append(Run(b, path, sc.stem, s, a.out / "runs" / sc.stem / b.name / f"seed-{s}"))
+                runs.append(Run(b, path, sc.stem, s, a.out / "runs" / sc.stem / b.name / f"seed-{s}",
+                                a.duration_s))
     memory = Memory(a.out / "memory.json")
     failed = run_all(runs, memory, a.jobs, a.memory_gb * 1024 * 1024, a.duration_s)
 
