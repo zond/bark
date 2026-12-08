@@ -98,6 +98,8 @@ pub(crate) enum Ev {
     Fix(u32),
     /// A group of sleepy nodes goes dark, or comes back (group, dark).
     Group(u32, bool),
+    /// A group of sleepy nodes reboots (`scenario::RebootGroup`).
+    Reboots(u32),
     /// A relay with a GPS fault takes a fix (node).
     Gps(u32),
     /// A sleepy node's search finds its fix (node, search; `gps.rs`).
@@ -825,6 +827,9 @@ pub struct Sim {
     /// when; and, once an anchor hears them again, when that was.
     /// Per dark group, whether its members stay in reach of each other.
     groups_together: Vec<bool>,
+    /// Per reboot group, its members and whether their reboots are their
+    /// own.
+    reboot_groups: Vec<(Vec<u32>, bool)>,
     pub(crate) orphans: HashMap<u32, (Instant, Option<Instant>)>,
     pub(crate) origins: Vec<OriginRecord>,
     /// Per node, the message its application waits to send.
@@ -1299,6 +1304,7 @@ impl Sim {
             sleepy_data: crate::sleepy_data::SleepyDataWatch::new(n - n_relays as usize),
             beat_losses: HashMap::new(),
             groups_together: Vec::new(),
+            reboot_groups: Vec::new(),
             orphans: HashMap::new(),
             ids,
             pairs,
@@ -1693,18 +1699,9 @@ impl Sim {
         }
         for (k, g) in sc.dark_groups.iter().enumerate() {
             let near = resolve(placed, &g.near)?;
-            let at = self.xy[near as usize];
-            let mut c: Vec<u32> = (self.n_relays..n as u32)
-                .filter(|&i| !self.walks.as_ref().is_some_and(|w| w.walks(i)))
-                .collect();
-            c.sort_by(|&a, &b| {
-                let d = |i: u32| self.xy[i as usize].dist(at);
-                d(a).total_cmp(&d(b)).then(a.cmp(&b))
-            });
-            c.truncate(g.count as usize);
-            if c.len() < g.count as usize {
-                return Err(format!("dark group {k}: only {} sleepy nodes", c.len()));
-            }
+            let c = self
+                .nearest_still_sleepy(near, g.count, n as u32)
+                .ok_or(format!("dark group {k}: too few sleepy nodes"))?;
             self.groups_together.push(g.together);
             self.metrics.research.groups.push(crate::metrics::Group {
                 near,
@@ -1717,6 +1714,14 @@ impl Sim {
                 Instant::ZERO + secs(g.at_s + g.for_s),
                 Ev::Group(k as u32, false),
             );
+        }
+        for (k, g) in sc.reboot_groups.iter().enumerate() {
+            let near = resolve(placed, &g.near)?;
+            let c = self
+                .nearest_still_sleepy(near, g.count, n as u32)
+                .ok_or(format!("reboot group {k}: too few sleepy nodes"))?;
+            self.reboot_groups.push((c, g.own_reboot));
+            self.push(Instant::ZERO + secs(g.at_s), Ev::Reboots(k as u32));
         }
         if let Some(c) = self.cadence {
             self.push(Instant::ZERO + c, Ev::Sample);
@@ -1987,6 +1992,17 @@ impl Sim {
                         }
                     }
                     self.set_presence(n);
+                }
+            }
+            Ev::Reboots(k) => {
+                let (members, own) = self.reboot_groups[k as usize].clone();
+                let kind = if own {
+                    BootKind::Own
+                } else {
+                    BootKind::Restart
+                };
+                for n in members {
+                    self.reboot(n, kind);
                 }
             }
             Ev::Fix(n) => self.fix(n),
@@ -4067,6 +4083,21 @@ impl Sim {
         self.external[node as usize]
     }
 
+    /// The `count` sleepy nodes of the first `n` that do not walk nearest
+    /// to the node `near`, nearest first; `None` if there are fewer.
+    fn nearest_still_sleepy(&self, near: u32, count: u32, n: u32) -> Option<Vec<u32>> {
+        let at = self.xy[near as usize];
+        let mut c: Vec<u32> = (self.n_relays..n)
+            .filter(|&i| !self.walks.as_ref().is_some_and(|w| w.walks(i)))
+            .collect();
+        c.sort_by(|&a, &b| {
+            let d = |i: u32| self.xy[i as usize].dist(at);
+            d(a).total_cmp(&d(b)).then(a.cmp(&b))
+        });
+        c.truncate(count as usize);
+        (c.len() == count as usize).then_some(c)
+    }
+
     /// Power a node off and on again: it boots afresh with every table
     /// lost and its ID and position kept.
     pub fn restart(&mut self, node: u32) {
@@ -4096,11 +4127,12 @@ impl Sim {
         let seed = stream_seed(self.seed, Purpose::CoreSeed, index);
         let r = &mut self.relays[node as usize];
         // The flash survives: the core gets back what it kept. A scripted
-        // restart is a person's, by the power or the reset button.
+        // restart is a person's, by the power or the reset button; a
+        // reboot group's may be the node's own.
         let config = Config {
             node: NodeFacts {
                 stored: self.stored[node as usize].map(|s| s.core),
-                own_reboot: false,
+                own_reboot: kind == BootKind::Own,
                 ..r.config().node
             },
             ..*r.config()

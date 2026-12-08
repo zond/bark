@@ -23,6 +23,9 @@ pub enum BootKind {
     Restart,
     /// A scripted `wipe`: off and on again with its stored state erased.
     Wipe,
+    /// Off and on again by a reboot of its own, its stored state kept: one
+    /// of a reboot group's with `own_reboot` (`scenario::RebootGroup`).
+    Own,
 }
 
 /// One boot under watch.

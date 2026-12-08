@@ -400,6 +400,25 @@ pub struct DarkGroup {
     pub together: bool,
 }
 
+/// Sleepy nodes that reboot at once, as after a power cut to a building's
+/// chargers: the `count` that do not walk nearest to the node `near`, at
+/// `at_s`, with what they keep across a reboot. By their power or reset
+/// button, each boot begins a burst (spec "Heartbeat"); with
+/// `own_reboot`, as into a new image or after a fault, none does.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RebootGroup {
+    /// The node whose area it is, as a node reference.
+    pub near: String,
+    /// How many sleepy nodes.
+    pub count: u32,
+    /// When they reboot, seconds.
+    pub at_s: f64,
+    /// Whether each reboot is the node's own, which begins no burst.
+    #[serde(default)]
+    pub own_reboot: bool,
+}
+
 /// Node clocks. Each node's clock runs at its own rate, drawn uniformly
 /// within `drift_ppm` of true time from the run's seed; the simulator's
 /// time is true time. 0 keeps every clock true.
@@ -761,6 +780,8 @@ pub struct Scenario {
     pub shared_ids: Vec<SharedIds>,
     /// Groups of sleepy nodes that go dark together.
     pub dark_groups: Vec<DarkGroup>,
+    /// Groups of sleepy nodes that reboot at once.
+    pub reboot_groups: Vec<RebootGroup>,
     /// GPS fixes that go wrong.
     pub gps: Gps,
     /// Whose power switches between USB and battery.
@@ -811,6 +832,7 @@ impl Default for Scenario {
             vehicles: Vehicles::default(),
             shared_ids: Vec::new(),
             dark_groups: Vec::new(),
+            reboot_groups: Vec::new(),
             gps: Gps::default(),
             power: Power::default(),
             battery: Battery::default(),
