@@ -513,6 +513,160 @@ fn the_first_choice_ends_without_the_anchor() {
     assert!(now > at(60_000), "stuck at {now:?}");
 }
 
+/// When `r` checked its anchor, driven from `pending` until `until`, and
+/// when it missed a watch.
+fn checks_and_misses(
+    r: &mut Relay,
+    now: &mut Instant,
+    until: Instant,
+    pending: Vec<Action>,
+) -> (Vec<Instant>, Vec<Instant>) {
+    let (mut checks, mut misses) = (Vec::new(), Vec::new());
+    drive_all(r, now, until, pending, &mut |t, a| match a {
+        Action::Trace(Trace::AnchorCheck) => checks.push(t),
+        Action::Trace(Trace::AnchorWatch { heard: false, .. }) => misses.push(t),
+        _ => {}
+    });
+    (checks, misses)
+}
+
+/// A sleepy node that reboots with its anchor stored checks it at once,
+/// and its listen hears nothing at all. Once it hears a frame, the anchor,
+/// still unheard and with no entry, so no timing, is missed once a
+/// worst-case rotation counted from the listen's end, and checked at the
+/// second (spec "Relay choice", asleep).
+#[test]
+fn a_stored_anchor_never_heard_is_missed_each_rotation() {
+    use crate::store::{Role, Stored};
+    let place = Config::default().node.position;
+    let anchor = Anchor {
+        id: name(61),
+        position: place,
+    };
+    let stored = Stored {
+        home: Channel::new(3).unwrap(),
+        place,
+        carried: false,
+        map_point: false,
+        anchor: Some(anchor),
+        role: Role::Sleepy { by_battery: false },
+        still_hours: 0,
+    };
+    let config = Config {
+        node: NodeFacts {
+            stored: Some(stored),
+            own_reboot: true,
+            ..NodeFacts::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 3);
+    let pending = on_battery(&mut r);
+    let rotation = r.config.numbers.boot_listen;
+    assert_eq!(r.anchor(), Some(anchor));
+    assert_eq!(r.check_ends(), Some(Instant::ZERO + rotation), "at once");
+    let mut now = Instant::ZERO;
+    let ended = Instant::ZERO + rotation;
+    let (checks, _) = checks_and_misses(&mut r, &mut now, ended + secs(10), pending);
+    assert!(checks.is_empty() && r.check_ends().is_none());
+    // A sleepy neighbour's beat: a frame, not the anchor's.
+    now = ended + secs(10);
+    hear_neighbour(&mut r, &mut now, name(70), true);
+    let until = ended + rotation.mul(3);
+    let (checks, _) = checks_and_misses(&mut r, &mut now, until, Vec::new());
+    assert_eq!(checks, [ended + rotation.mul(2)]);
+    assert_eq!(r.anchor(), Some(anchor));
+}
+
+/// A sleepy node that took as its anchor a relay heard only by its burst,
+/// a frame that times nothing, keeps hearing only such frames: from its
+/// first choice it misses the anchor once a worst-case rotation and checks
+/// it at the second (spec "Relay choice", asleep).
+#[test]
+fn an_anchor_heard_only_by_frames_that_time_nothing_is_missed_each_rotation() {
+    let (mut r, mut now) = anchored_by_a_ping(23);
+    let rotation = r.config.numbers.boot_listen;
+    let taken = now;
+    assert_eq!(r.choice_ends(), Some(taken + rotation));
+    let mut checks = Vec::new();
+    let mut t = taken;
+    while t < taken + rotation.mul(3) + secs(30) {
+        t += secs(60);
+        let (c, _) = checks_and_misses(&mut r, &mut now, t, Vec::new());
+        checks.extend(c);
+        now = t;
+        hear_relay(&mut r, &mut now, name(80), true);
+    }
+    assert_eq!(checks, [taken + rotation.mul(3)]);
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+}
+
+/// A heartbeat of an anchor that times its slots turns the count of
+/// rotations into a watch: the node misses its next two heartbeats, and
+/// checks it at the second, before a rotation's count would have
+/// (spec "Relay choice", asleep).
+#[test]
+fn a_timing_heartbeat_turns_the_count_into_a_watch() {
+    let (mut r, mut now) = anchored_by_a_ping(29);
+    let rotation = r.config.numbers.boot_listen;
+    let chosen = now + rotation;
+    checks_and_misses(&mut r, &mut now, chosen + secs(10), Vec::new());
+    now = chosen + secs(10);
+    assert!(r.watch_at().is_none());
+    hear_relay(&mut r, &mut now, name(80), false);
+    let heard = now;
+    let at = r.watch_at().expect("a watch");
+    assert!(at > heard && r.anchor_watch_at() < Some(chosen + rotation));
+    // Counting rotations, it would check at the second, a rotation after
+    // the first.
+    let counted = chosen + rotation.mul(2);
+    let (checks, misses) = checks_and_misses(&mut r, &mut now, counted, Vec::new());
+    assert_eq!(misses.len(), 2, "{misses:?}");
+    assert_eq!(checks, [misses[1]]);
+    assert!(misses[1] < counted);
+}
+
+/// A sleepy node, alone past its boot, that has taken the relay 80 as its
+/// first anchor on hearing its burst's heartbeat, at the time returned.
+fn anchored_by_a_ping(seed: u64) -> (Relay, Instant) {
+    let mut r = Relay::new(Config::default(), seed);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    let t = Instant::ZERO + secs(1000);
+    drive_from(&mut r, &mut now, t, pending);
+    now = t;
+    assert!(r.in_anchorless_mode());
+    hear_relay(&mut r, &mut now, name(80), true);
+    now = t;
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+    assert!(r.neighbours.get(name(80)).is_some_and(|n| !n.slotted));
+    (r, now)
+}
+
+/// `r` hears a heartbeat of the fixed relay `id` on its home channel at
+/// `now`: its burst's if `ping`, else its slot heartbeat on time.
+fn hear_relay(r: &mut Relay, now: &mut Instant, id: NodeId, ping: bool) {
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping,
+        timing: None,
+        id,
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    hear(r, now, &Packet::Heartbeat(hb));
+}
+
+fn secs(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+
 /// A relay reset in place, after it has run and holds messages, does
 /// what a new one does.
 #[test]
@@ -4515,13 +4669,16 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
         hear_neighbour(&mut r, &mut now, name(k), false);
     }
     r.mode = Mode::Sleepy(Sleep {
-        anchor: Some(Anchored::new(Anchor {
-            id: name(61),
-            position: r.config.node.position,
-        })),
+        anchor: Some(Anchored::new(
+            Anchor {
+                id: name(61),
+                position: r.config.node.position,
+            },
+            now,
+            r.config.numbers.boot_listen,
+        )),
         ..Sleep::new(false)
     });
-    r.anchored(now, &mut |_| {});
     assert!(r.anchored_sleepy());
     let far = Position {
         lat: r.config.node.position.lat + 100_000,

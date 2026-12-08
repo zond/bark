@@ -128,7 +128,8 @@ enum Timer {
     /// "Position"; node.md "A relay's GPS").
     Gps,
     /// A sleepy node's watch for its anchor's heartbeat closes, a miss if
-    /// it did not hear it (spec "Relay choice").
+    /// it did not hear it, or a worst-case rotation passes without the
+    /// anchor's slots known, a miss (spec "Relay choice").
     AnchorWatch,
     /// The application's message held here has no live way on left (spec
     /// "Receiving DATA").
@@ -1023,7 +1024,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             _ => {}
         }
         if let Some(sender) = decoded.ok().and_then(|p| p.sender()) {
-            self.frame_heard(sender, now, emit);
+            self.frame_heard(sender, now);
         }
     }
 

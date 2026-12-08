@@ -48,12 +48,16 @@ pub(super) struct Anchored {
 }
 
 impl Anchored {
-    pub(super) const fn new(anchor: Anchor) -> Anchored {
+    /// `anchor`, heard at `now`, whose slots are not known: missed first
+    /// a worst-case `rotation` later.
+    pub(super) fn new(anchor: Anchor, now: Instant, rotation: Duration) -> Anchored {
         Anchored {
             anchor,
-            heard_at: Instant::ZERO,
+            heard_at: now,
             follow: Follow::Asleep {
-                expect: Expect::Unknown,
+                expect: Expect::Rotation {
+                    ends: now + rotation,
+                },
                 missed: false,
             },
         }
@@ -64,15 +68,16 @@ impl Anchored {
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Follow {
     /// The first choice's listen, begun at `since`. Meanwhile it watches
-    /// as when asleep, and may begin a listen for the anchor at `listen`.
+    /// as when asleep, but counts no rotation, and may begin a listen for
+    /// the anchor at `listen`.
     Choose {
         since: Instant,
         expect: Expect,
         missed: bool,
         listen: Option<Instant>,
     },
-    /// It watches for the anchor's heartbeat; `missed`, the last was
-    /// missed.
+    /// It watches for the anchor's heartbeat, or counts rotations;
+    /// `missed`, it missed the last.
     Asleep { expect: Expect, missed: bool },
     /// Its last listen heard nothing at all: in a pocket or a basement, it
     /// counts no miss until it hears a frame. A listen begun meanwhile, at
@@ -91,9 +96,9 @@ pub(super) enum Expect {
     /// At `at`, the clocks' drift reckoned from `base`, when the last was
     /// expected.
     Watch { at: Instant, base: Instant },
-    /// Not known: the anchor has no entry, or one without slots while the
-    /// node chooses, or the node keeps no watch.
-    Unknown,
+    /// Its slots are not known: it is missed once a worst-case rotation,
+    /// the next ending at `ends` (spec "Relay choice", asleep).
+    Rotation { ends: Instant },
 }
 
 impl<const H: usize, const Q: usize> Node<H, Q> {
@@ -158,8 +163,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Whether each part of the anchor's follow that ends of its own accord
     /// has its due time, but while a burst holds it back, whose own times
-    /// wake the core: the choice, the listen, the watch. An anchor with no
-    /// entry is expected to be heard first.
+    /// wake the core: the choice, the listen, and the next miss, which a
+    /// node asleep always has.
     pub(super) fn follow_timed(&self) -> bool {
         let Some(f) = self.follow() else {
             return true;
@@ -168,13 +173,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let timed = |t: Timer| held || self.at(t).is_some();
         let choice = !matches!(f, Follow::Choose { .. }) || timed(Timer::AnchorChoice);
         let listen = !self.checking() || timed(Timer::AnchorCheck);
-        let watch = match self.expect() {
-            Some(Expect::Watch { .. }) => self.at(Timer::AnchorWatch).is_some(),
-            // An entry without slots is listened for once the choice is made.
-            Some(Expect::Unknown) => self.choice_ends().is_some() || !self.expects_too_little(),
-            None => true,
-        };
-        choice && listen && watch
+        let asleep = matches!(
+            f,
+            Follow::Asleep { .. } | Follow::Unheard { listen: None, .. }
+        );
+        let watch = matches!(self.expect(), Some(Expect::Watch { .. }));
+        let missed = !(asleep || watch)
+            || self.config.switches.sleepy_listens
+            || self.at(Timer::AnchorWatch).is_some();
+        choice && listen && missed
     }
 
     /// When the window, or the watch for the anchor's heartbeat, opens or
@@ -227,7 +234,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub(super) fn watch_at(&self) -> Option<Instant> {
         match self.expect()? {
             Expect::Watch { at, .. } => Some(at),
-            Expect::Unknown => None,
+            Expect::Rotation { .. } => None,
         }
     }
 
@@ -261,14 +268,20 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let Expect::Watch { at, base } = self.expect()? else {
             return None;
         };
+        Some(self.watch_of(at, base))
+    }
+
+    /// The watch for the heartbeat expected at `at`, the clocks' drift
+    /// reckoned from `base`.
+    fn watch_of(&self, at: Instant, base: Instant) -> (Instant, Instant) {
         let drift = drift(at.since(base));
         // It may carry the update's section.
         let airtime = time_on_air(HEARTBEAT_MAX as u8, MIN_PREAMBLE_SYMBOLS);
         // The time expected is known to a unit.
-        Some((
+        (
             at - TIMING_UNIT - drift.mul(3),
             at + drift + heartbeat_lag(&self.config) + airtime,
-        ))
+        )
     }
 
     /// The watch for the anchor's heartbeat, if it is open at `now`.
@@ -283,26 +296,34 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.anchor().filter(|_| keeps)
     }
 
-    /// When the watch open now or next closes, where a miss is counted.
+    /// When the next miss is counted: where the watch open now or next
+    /// closes, or a rotation ends, but while it chooses, which ends first.
     pub(super) fn anchor_watch_at(&self) -> Option<Instant> {
         self.watched()?;
-        self.watch().map(|(_, to)| to)
+        match self.expect()? {
+            Expect::Watch { .. } => self.watch().map(|(_, to)| to),
+            Expect::Rotation { .. } if self.choice_ends().is_some() => None,
+            Expect::Rotation { ends } => Some(ends),
+        }
     }
 
     /// Count each watch closed without the anchor's heartbeat, which is
-    /// then expected a rotation later; the second missed in a row begins
+    /// then expected a rotation of its slots later, and each worst-case
+    /// rotation without its slots known; the second missed in a row begins
     /// a listen for the anchor (spec "Relay choice").
     pub(super) fn watch_anchor(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let Some(a) = self.watched() else {
             return;
         };
         let rotation = heartbeat_interval(a.id, &self.config).mul(CHANNELS as u64);
-        while let Some((from, to)) = self.watch().filter(|&(_, to)| now >= to) {
-            emit(Action::Trace(Trace::AnchorWatch {
-                heard: false,
-                offset_us: 0,
-                listened: to.since(from),
-            }));
+        while self.anchor_watch_at().is_some_and(|t| now >= t) {
+            if let Some((from, to)) = self.watch() {
+                emit(Action::Trace(Trace::AnchorWatch {
+                    heard: false,
+                    offset_us: 0,
+                    listened: to.since(from),
+                }));
+            }
             let again = match self.follow_mut() {
                 Some(Follow::Choose { missed, .. } | Follow::Asleep { missed, .. }) => {
                     core::mem::replace(missed, true)
@@ -314,90 +335,67 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.check_anchor(now, emit);
                 return;
             }
-            self.watch_on(rotation);
+            self.expect_later(rotation);
         }
     }
 
-    /// The anchor's heartbeat is expected a rotation later.
-    fn watch_on(&mut self, rotation: Duration) {
+    /// The anchor's next heartbeat is expected a `rotation` of its slots
+    /// later, or, its slots not known, the next miss is a worst-case
+    /// rotation later.
+    fn expect_later(&mut self, rotation: Duration) {
+        let worst = self.config.numbers.boot_listen;
         if let Some(
             Follow::Choose { expect, .. }
             | Follow::Asleep { expect, .. }
             | Follow::Unheard { expect, .. },
         ) = self.follow_mut()
         {
-            if let Expect::Watch { at, .. } = expect {
-                *at += rotation;
+            match expect {
+                Expect::Watch { at, .. } => *at += rotation,
+                Expect::Rotation { ends } => *ends += worst,
             }
         }
     }
 
-    /// What it expects of the anchor afresh from its entry, missing none:
-    /// a watch once it knows the anchor's slots, the first closing after
-    /// `now`; a listen at once if the entry gives no slots, but while it
-    /// chooses; nothing known without an entry.
-    fn expect_from_entry(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let Some(a) = self.watched() else {
-            return;
+    /// What it expects of the anchor afresh at `now`, from its entry: a
+    /// watch once it knows its slots, the first closing after `now`, else
+    /// a miss a worst-case rotation from `now`. A node that never sleeps
+    /// keeps no watch.
+    fn expect_from_entry(&self, now: Instant) -> Expect {
+        let rotation = Expect::Rotation {
+            ends: now + self.config.numbers.boot_listen,
         };
-        self.set_expect(Expect::Unknown);
+        let watches = !self.config.switches.sleepy_listens;
+        let Some(a) = self.anchor().filter(|_| watches) else {
+            return rotation;
+        };
         let interval = heartbeat_interval(a.id, &self.config);
-        match self.neighbours.by_id(a.id) {
-            Some((_, n)) if !n.slotted => {
-                if self.choice_ends().is_none() {
-                    self.check_anchor(now, emit);
-                }
-            }
-            Some((_, n)) => {
-                self.set_expect(Expect::Watch {
-                    at: Neighbours::next_beat(n, interval, self.home),
-                    base: n.beat_at,
-                });
+        match self.neighbours.get(a.id) {
+            Some(n) if n.slotted => {
+                let mut at = Neighbours::next_beat(n, interval, self.home);
                 // A slot that came to this channel before the node
                 // listened here, as after it followed its anchor to a new
                 // one, is no miss.
-                let rotation = interval.mul(CHANNELS as u64);
-                while self.watch().is_some_and(|(_, to)| now >= to) {
-                    self.watch_on(rotation);
+                while now >= self.watch_of(at, n.beat_at).1 {
+                    at += interval.mul(CHANNELS as u64);
+                }
+                Expect::Watch {
+                    at,
+                    base: n.beat_at,
                 }
             }
-            None => {}
-        }
-    }
-
-    /// Whether it expects nothing of an anchor whose entry it has, as when
-    /// the entry came after it was taken.
-    fn expects_too_little(&self) -> bool {
-        matches!(self.expect(), Some(Expect::Unknown))
-            && self
-                .watched()
-                .is_some_and(|a| self.neighbours.get(a.id).is_some())
-    }
-
-    /// What it expects of the anchor from its entry, if it expected
-    /// nothing of it.
-    fn expect_from_new_entry(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        if self.expects_too_little() {
-            self.expect_from_entry(now, emit);
+            _ => rotation,
         }
     }
 
     /// A frame decoded from `sender` at `now`: if it is the anchor's, it
     /// was heard then.
-    pub(super) fn frame_heard(
-        &mut self,
-        sender: NodeId,
-        now: Instant,
-        emit: &mut dyn FnMut(Action),
-    ) {
-        let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) else {
-            return;
-        };
-        if a.anchor.id != sender {
-            return;
+    pub(super) fn frame_heard(&mut self, sender: NodeId, now: Instant) {
+        if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
+            if a.anchor.id == sender {
+                a.heard_at = now;
+            }
         }
-        a.heard_at = now;
-        self.expect_from_new_entry(now, emit);
     }
 
     /// Back in reach after a listen that heard nothing: its anchor's
@@ -433,11 +431,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// channel by it, heard in the watch or out of it, and counts its
     /// misses afresh. A listen that goes on keeps no watch (spec "Relay
     /// choice").
-    pub(super) fn anchor_timed(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+    pub(super) fn anchor_timed(&mut self, now: Instant) {
         let Some(a) = self.anchor() else { return };
         if self.checking() && self.anchor_holds_mail() {
             // Heard while it listens: it is there (spec "Relay choice").
-            self.anchored(now, emit);
+            self.anchored(now);
         }
         let interval = heartbeat_interval(a.id, &self.config);
         let watch = self
@@ -494,14 +492,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Choose or keep a sleepy node's anchor, and follow its home channel
     /// (spec "Relay choice"). Returns whether the anchor changed.
     pub(super) fn reconsider_anchor(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
-        let changed = self.reconsider(now, emit);
-        // An anchor whose entry gives no slots, kept through the first
-        // choice, is listened for once the choice is made.
-        self.expect_from_new_entry(now, emit);
-        changed
-    }
-
-    fn reconsider(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
         if !self.sleepy() || self.stage != Stage::Running {
             return false;
         }
@@ -515,7 +505,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // its time would wake the node at once, again and again.
         let chosen = self.choice_ends().is_some_and(|t| now >= t);
         if chosen {
-            self.choice_made();
+            self.choice_made(now);
         }
         // Any node that is neither sleepy nor carried can hold a sleepy
         // node's messages.
@@ -564,7 +554,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.retune(a.home, now, emit);
                 // Its slots come to this channel at another time, which
                 // the entry gives (spec "Relay choice", asleep).
-                self.expect_from_entry(now, emit);
+                if let Some(Expect::Watch { .. }) = self.expect() {
+                    self.set_expect(self.expect_from_entry(now));
+                }
                 // Its holder learns the new channel only from a beat there,
                 // and every node of the anchor follows on the same
                 // heartbeat: spread the beats (spec "Beats").
@@ -583,9 +575,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         true
     }
 
-    /// The first choice is made: the node follows its anchor as it did
-    /// meanwhile.
-    fn choice_made(&mut self) {
+    /// The first choice is made at `now`: the node follows its anchor as
+    /// it did meanwhile, and counts rotations from here.
+    fn choice_made(&mut self, now: Instant) {
+        let rotation = Expect::Rotation {
+            ends: now + self.config.numbers.boot_listen,
+        };
         if let Some(f) = self.follow_mut() {
             if let Follow::Choose {
                 expect,
@@ -594,6 +589,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 ..
             } = *f
             {
+                let expect = match expect {
+                    Expect::Watch { .. } => expect,
+                    Expect::Rotation { .. } => rotation,
+                };
                 *f = match listen {
                     Some(since) => Follow::Listen { since },
                     None => Follow::Asleep { expect, missed },
@@ -622,10 +621,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }),
             now,
         );
+        let expect = self.expect_from_entry(now);
         if let Some(f) = self.follow_mut().filter(|_| first) {
             *f = Follow::Choose {
                 since: now,
-                expect: Expect::Unknown,
+                expect,
                 missed: false,
                 listen: None,
             };
@@ -640,21 +640,21 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // Heard at once and again soon by the new holder.
         self.radio.beacon.beat(now, 1);
         self.gps_anchored(now, emit);
-        self.anchored(now, emit);
+        self.anchored(now);
     }
 
     /// The anchor was chosen or confirmed: it follows it afresh.
-    pub(super) fn anchored(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        self.follow_afresh(false, now, emit);
+    pub(super) fn anchored(&mut self, now: Instant) {
+        self.follow_afresh(false, now);
     }
 
     /// Follow the anchor afresh from its entry, missing none; `unheard`,
     /// as a node that heard nothing in its listen, until it hears a frame.
     /// A first choice under way goes on. A sleepy node keeps its anchor's
     /// entry whatever its age (spec "Relay choice").
-    fn follow_afresh(&mut self, unheard: bool, now: Instant, emit: &mut dyn FnMut(Action)) {
+    fn follow_afresh(&mut self, unheard: bool, now: Instant) {
+        let expect = self.expect_from_entry(now);
         if let Some(f) = self.follow_mut() {
-            let expect = Expect::Unknown;
             *f = match *f {
                 Follow::Choose { since, .. } => Follow::Choose {
                     since,
@@ -677,7 +677,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             };
         }
         self.pin_anchor();
-        self.expect_from_entry(now, emit);
     }
 
     /// A sleepy node keeps its anchor's entry whatever its age (spec
@@ -702,6 +701,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let heard_at = id
             .and_then(|id| self.neighbours.get(id))
             .map_or(now, |n| n.last_heard);
+        let rotation = self.config.numbers.boot_listen;
         if let Some(s) = self.sleep_mut() {
             s.anchor = match (s.anchor, anchor) {
                 // The same follow, of an anchor that moved.
@@ -716,7 +716,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 }),
                 (None, Some(anchor)) => Some(Anchored {
                     heard_at,
-                    ..Anchored::new(anchor)
+                    ..Anchored::new(anchor, now, rotation)
                 }),
                 (_, None) => None,
             };
@@ -766,7 +766,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .filter(heard)
             .any(|n| Some(n.id) == anchor)
         {
-            self.anchored(now, emit);
+            self.anchored(now);
             return;
         }
         let best = self
@@ -782,7 +782,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             None if anchor.is_some_and(gone) => self.leave_anchor(now),
             // Nothing at all heard: the node is in a pocket or a basement,
             // not its anchor gone; it checks again once it hears anything.
-            None => self.follow_afresh(true, now, emit),
+            None => self.follow_afresh(true, now),
         }
     }
 }

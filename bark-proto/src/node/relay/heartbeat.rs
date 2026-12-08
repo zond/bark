@@ -1386,7 +1386,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     }));
                 }
             }
-            self.anchor_timed(now, emit);
+            self.anchor_timed(now);
             // A run of pieces follows only a slot heartbeat on time (spec
             // "Updates over the mesh").
             if self.sleepy() && hb.on_time_slot() {
