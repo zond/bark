@@ -1092,6 +1092,8 @@ pub(crate) fn secs(s: f64) -> Duration {
 impl Sim {
     /// Build a simulator from a scenario.
     pub fn new(sc: &Scenario) -> Result<Sim, String> {
+        // However the scenario was made, from a file or in code.
+        sc.radio.check()?;
         let placed = sc.placed()?;
         let n = placed.len();
         if n == 0 {

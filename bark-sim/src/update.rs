@@ -8,8 +8,8 @@
 use crate::scenario::{resolve, PlacedNode, Scenario};
 use crate::sim::{key, secs, Ev, Sim};
 use bark_proto::radio::time_on_air;
-use bark_proto::update::{Image, Piece, BLOCK_PIECES, ENTRY, TABLE_HEAD};
-use bark_proto::wire::{Packet, Update, HEARTBEAT_LEN, PIECE_BYTES};
+use bark_proto::update::{Image, Piece, BLOCK_PIECES, ENTRY, SECTION_LEN, TABLE_HEAD};
+use bark_proto::wire::{Packet, Update, PIECE_BYTES};
 use bark_proto::{Action, Duration, Event, Frame, Instant, Trace, UpdateStore};
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -943,9 +943,11 @@ impl Sim {
             }
         }
         match decoded {
-            // A heartbeat's section: what it adds to the frame.
-            Ok(Packet::Heartbeat(_)) if usize::from(f.len) > HEARTBEAT_LEN => {
-                let bare = time_on_air(HEARTBEAT_LEN as u8, f.preamble_symbols).as_micros();
+            // A heartbeat's section: what it adds to the frame, its timing
+            // apart.
+            Ok(Packet::Heartbeat(hb)) if hb.section.is_some() => {
+                let bare = (f.len as usize - SECTION_LEN) as u8;
+                let bare = time_on_air(bare, f.preamble_symbols).as_micros();
                 u.aired(Some(0), air - bare);
                 u.aired(None, bare);
             }

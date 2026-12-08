@@ -953,6 +953,9 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
             self.held.note(self.chip.wake().await)?;
         }
         let flags = self.held.note(self.chip.irq_status().await)?;
+        // A frame done by now ended before now: its end, as near as the
+        // driver can tell, before its bytes are read.
+        let seen = self.clock.now();
         self.held.note(self.chip.clear_irq().await)?;
         // The payload is checked only after the header passed, so a
         // payload error says the header was good.
@@ -968,6 +971,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
                 len,
                 rssi_dbm,
                 snr_db,
+                ended: seen,
             }
         } else if flags & (irq::PREAMBLE_DETECTED | irq::HEADER_VALID) != 0 {
             Heard::Started

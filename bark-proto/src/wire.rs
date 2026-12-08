@@ -582,7 +582,8 @@ pub enum EncodeError {
     PayloadTooLong,
     /// A DATA count above [`MAX_HOPS`].
     Hops,
-    /// A heartbeat's timing above [`MAX_TIMING`].
+    /// A heartbeat's timing above [`MAX_TIMING`], or with the ping or
+    /// the sleepy flag, which every hearer rejects (spec "Packet formats").
     Timing,
 }
 
@@ -670,7 +671,7 @@ impl Packet<'_> {
                     len += SECTION_LEN;
                 }
                 if let Some(timing) = h.timing {
-                    if timing > MAX_TIMING {
+                    if timing > MAX_TIMING || h.ping || h.sleepy {
                         return Err(EncodeError::Timing);
                     }
                     len += put_groups(&mut buf[len..], timing.into(), TIMING_LONG);
@@ -1418,6 +1419,19 @@ mod tests {
             Packet::Heartbeat(over).encode(&mut buf),
             Err(EncodeError::Timing)
         );
+        // A burst's and a sleepy node's heartbeat carry none.
+        for (ping, sleepy) in [(true, false), (false, true)] {
+            let hb = Heartbeat {
+                timing: Some(0),
+                ping,
+                sleepy,
+                ..heartbeat()
+            };
+            assert_eq!(
+                Packet::Heartbeat(hb).encode(&mut buf),
+                Err(EncodeError::Timing)
+            );
+        }
         // With the flag, 16 to 26 bytes hold no section: the timing is at
         // byte 13, and what follows it is ignored, as a later format's.
         let hb = Heartbeat {

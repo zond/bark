@@ -275,6 +275,7 @@ impl Radio for FakeRadio {
     async fn service(&mut self, buf: &mut [u8; MAX_FRAME]) -> Result<Heard, Infallible> {
         let mut w = self.world.0.borrow_mut();
         if let Some((_, bytes)) = w.ready.take() {
+            let ended = w.now;
             let takes = w.read_takes;
             w.now += takes;
             buf[..bytes.len()].copy_from_slice(&bytes);
@@ -282,6 +283,7 @@ impl Radio for FakeRadio {
                 len: bytes.len() as u8,
                 rssi_dbm: -90,
                 snr_db: 8,
+                ended,
             });
         }
         if std::mem::take(&mut w.started) {
@@ -607,6 +609,8 @@ struct Scripted {
     answers: Vec<(Image, bool)>,
     /// What it sends after a clear check, as a heartbeat goes.
     after_check: Option<Frame>,
+    /// What it sends at once after a frame received, as an ACK goes.
+    after_rx: Option<Frame>,
 }
 
 impl Scripted {
@@ -626,6 +630,7 @@ impl Scripted {
             offers: Vec::new(),
             answers: Vec::new(),
             after_check: None,
+            after_rx: None,
         }
     }
 }
@@ -650,7 +655,12 @@ impl bark_driver::WithBattery for Scripted {
 impl Core for Scripted {
     fn handle(&mut self, event: Event<'_>, now: Instant, emit: &mut dyn FnMut(Action)) {
         let text = match event {
-            Event::Received { channel, bytes, .. } => format!("rx {} {bytes:?}", channel.index()),
+            Event::Received { channel, bytes, .. } => {
+                if let Some(f) = self.after_rx {
+                    emit(Action::Transmit(f));
+                }
+                format!("rx {} {bytes:?}", channel.index())
+            }
             Event::Wakeup if self.seen.is_empty() => {
                 emit(Action::Listen(self.home));
                 "boot".into()
@@ -975,7 +985,7 @@ fn a_transmit_goes_out_and_completes() {
 }
 
 /// A frame a clear check lets through goes in the step that told the core
-/// the check's result, before the step returns to the node's other work
+/// the check's result, before the driver does anything else
 /// (`docs/core-interface.md`, "Radio", rule 11).
 #[test]
 fn a_transmission_after_a_clear_check_goes_in_the_same_step() {
@@ -1002,8 +1012,31 @@ fn a_transmission_after_a_clear_check_goes_in_the_same_step() {
         .contains(&(checked, Op::Transmit(frame(ch(3), b"beat")))));
 }
 
-/// A frame received is the core's at the instant the radio woke the loop,
-/// its end, however long its bytes take to read.
+/// A reply the core sends at once to a frame received goes in the step
+/// that told the core of the frame, as soon as the core has handled it
+/// (`docs/core-interface.md`, "Radio", rule 11).
+#[test]
+fn a_reply_goes_in_the_step_that_received_its_frame() {
+    let world = World::default();
+    let mut core = Scripted::new(ch(3), &[at_ms(100)]);
+    core.after_rx = Some(frame(ch(3), b"ack"));
+    let mut d = driver(core, &world, Duration::ZERO);
+    world.send(at_ms(40), ch(3), &[1, 2, 3]);
+    while !seen(&d).iter().any(|(_, s)| s.starts_with("rx")) {
+        step(&mut d, &world);
+    }
+    assert!(
+        seen(&d).iter().any(|(_, s)| *s == "tx done"),
+        "{:?}",
+        seen(&d)
+    );
+    assert!(world
+        .ops()
+        .contains(&(at_ms(40), Op::Transmit(frame(ch(3), b"ack")))));
+}
+
+/// A frame received is the core's at the instant the radio was seen to
+/// have it whole, its end, however long its bytes take to read.
 #[test]
 fn a_frame_received_is_told_at_the_wake() {
     let world = World::default();
@@ -2148,7 +2181,10 @@ fn a_piece_goes_filled_or_not_at_all() {
     core.then.push((at_ms(500), Action::Serve(out)));
     let mut d = driver(core, &world, Duration::ZERO);
     d.app_mut().fill = Some(0x5a);
-    run_until(&mut d, &world, at_ms(400));
+    // The piece goes in the step that asks for it: up to its completion.
+    while !seen(&d).iter().any(|(_, s)| *s == "tx done") {
+        step(&mut d, &world);
+    }
     let mut filled = out;
     filled.bytes[PIECE_HEADER_LEN..len].fill(0x5a);
     assert!(world
