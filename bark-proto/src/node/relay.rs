@@ -981,7 +981,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn received(&mut self, bytes: &[u8], rssi: i16, now: Instant, emit: &mut dyn FnMut(Action)) {
         let decoded = Packet::decode(bytes);
         self.set_aside_own(decoded.ok(), bytes.len(), now);
-        self.in_reach();
+        if decoded.is_ok() {
+            self.unheard_ends();
+        }
         // A decoded frame proves this image works with another node's
         // (spec "Updates over the mesh"); a piece names no sender, but no
         // node hears its own.

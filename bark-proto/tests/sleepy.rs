@@ -604,7 +604,8 @@ fn a_sleepy_node_whose_anchor_is_silent_tries_again() {
     h.kill(r);
     let id = send_nowhere(&mut h, s, b"anyone?", 3);
     let start = h.now;
-    h.run_until(start + secs(400), |_| false);
+    // Before the listen that the anchor's silence begins has ended.
+    h.run_until(start + secs(250), |_| false);
     assert!(given_back(&h, s, id).is_empty());
     assert!(h.nodes[s].core.holding().any(|m| m == id));
     let firsts: Vec<Instant> = h.nodes[s]
@@ -1401,11 +1402,12 @@ fn a_holder_that_moves_sends_on_its_new_channel_to_who_listens() {
 }
 
 /// A node out of reach of everything, in a basement, misses its anchor's
-/// heartbeat, checks, hears nothing at all, and keeps its anchor without
-/// checking again while it hears nothing; back in reach it hears it again
-/// and receives duty-cycled as before (spec "Relay choice").
+/// heartbeat twice, listens for it a worst-case rotation, hears no relay,
+/// and is in anchorless mode, checking nothing more; back in reach, the
+/// relay answers its beat and it anchors there again (spec "Relay
+/// choice", "Sleepy nodes alone").
 #[test]
-fn a_node_out_of_reach_keeps_its_anchor() {
+fn a_node_out_of_reach_turns_anchorless_and_anchors_again() {
     let (r, s) = (0, 1);
     let mut h = Harness::powered(vec![node(0.0, false, 131), node(50.0, true, 132)]);
     h.link(r, s);
@@ -1415,20 +1417,16 @@ fn a_node_out_of_reach_keeps_its_anchor() {
     assert!(anchor.is_some());
     h.unlink(r, s);
     h.run_for(secs(1800));
-    // One check, which hears nothing; none after it while it hears nothing.
     let checks = h.nodes[s]
         .traces
         .iter()
         .filter(|(_, t)| *t == Trace::AnchorCheck)
         .count();
     assert_eq!(checks, 1);
-    assert_eq!(h.nodes[s].core.anchor(), anchor);
+    assert!(h.nodes[s].core.in_anchorless_mode());
     h.link(r, s);
     let back = h.now;
-    h.run_for(secs(1200));
-    assert_eq!(h.nodes[s].core.anchor(), anchor);
-    let awake = secs(600) - sniffed(&h, s, back + secs(600), back + secs(1200));
-    assert!(awake < secs(30), "awake {awake:?} in ten minutes once back");
+    assert!(h.run_until(back + secs(600), |h| h.nodes[s].core.anchor() == anchor));
 }
 
 /// A delivery whose every attempt goes unanswered marks the node asleep:

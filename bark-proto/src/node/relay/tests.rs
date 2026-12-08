@@ -531,16 +531,16 @@ fn checks_and_misses(
 }
 
 /// A sleepy node that reboots with its anchor stored checks it at once,
-/// and its listen hears nothing at all. Once it hears a frame, the anchor,
-/// still unheard and with no entry, so no timing, is missed once a
-/// worst-case rotation counted from the listen's end, and checked at the
-/// second (spec "Relay choice", asleep).
+/// and in its listen hears only the anchor's burst, a frame that times
+/// nothing: it keeps the anchor, misses it once a worst-case rotation
+/// counted from the listen's end, and checks it at the second (spec
+/// "Relay choice", after a reboot, asleep).
 #[test]
-fn a_stored_anchor_never_heard_is_missed_each_rotation() {
+fn a_stored_anchor_heard_untimed_after_a_reboot_is_missed_each_rotation() {
     use crate::store::{Role, Stored};
     let place = Config::default().node.position;
     let anchor = Anchor {
-        id: name(61),
+        id: name(80),
         position: place,
     };
     let stored = Stored {
@@ -566,16 +566,123 @@ fn a_stored_anchor_never_heard_is_missed_each_rotation() {
     assert_eq!(r.anchor(), Some(anchor));
     assert_eq!(r.check_ends(), Some(Instant::ZERO + rotation), "at once");
     let mut now = Instant::ZERO;
+    drive_from(&mut r, &mut now, Instant::ZERO + secs(60), pending);
+    now = Instant::ZERO + secs(60);
+    hear_relay(&mut r, &mut now, name(80), true);
     let ended = Instant::ZERO + rotation;
-    let (checks, _) = checks_and_misses(&mut r, &mut now, ended + secs(10), pending);
-    assert!(checks.is_empty() && r.check_ends().is_none());
-    // A sleepy neighbour's beat: a frame, not the anchor's.
-    now = ended + secs(10);
-    hear_neighbour(&mut r, &mut now, name(70), true);
-    let until = ended + rotation.mul(3);
+    let until = ended + rotation.mul(2) + secs(10);
     let (checks, _) = checks_and_misses(&mut r, &mut now, until, Vec::new());
     assert_eq!(checks, [ended + rotation.mul(2)]);
     assert_eq!(r.anchor(), Some(anchor));
+}
+
+/// A sleepy node, `placed` or not, anchored by a ping to the relay 80
+/// that it never hears again, in the listen its second miss began; when
+/// that listen began.
+fn listening(placed: bool, seed: u64) -> (Relay, Instant) {
+    let config = Config {
+        node: NodeFacts {
+            placed,
+            ..NodeFacts::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, seed);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    let t = Instant::ZERO + secs(1000);
+    drive_from(&mut r, &mut now, t, pending);
+    now = t;
+    hear_relay(&mut r, &mut now, name(80), true);
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+    let rotation = r.config.numbers.boot_listen;
+    let (checks, _) = checks_and_misses(&mut r, &mut now, t + rotation.mul(3), Vec::new());
+    assert_eq!(checks, [t + rotation.mul(3)]);
+    (r, t + rotation.mul(3))
+}
+
+/// The ends of a listen for the anchor (spec "Relay choice"): a frame of
+/// the anchor heard in it keeps it; else the strongest relay that holds
+/// mail heard in it is taken; else a placed node is in anchorless mode.
+#[test]
+fn a_listen_keeps_the_anchor_takes_another_or_turns_anchorless() {
+    for (heard, then) in [(Some(80), Some(80)), (Some(81), Some(81)), (None, None)] {
+        let (mut r, since) = listening(true, 31);
+        let rotation = r.config.numbers.boot_listen;
+        let mut now = since;
+        checks_and_misses(&mut r, &mut now, since + secs(60), Vec::new());
+        now = since + secs(60);
+        if let Some(id) = heard {
+            hear_relay(&mut r, &mut now, name(id), true);
+        }
+        checks_and_misses(&mut r, &mut now, since + rotation + secs(1), Vec::new());
+        assert_eq!(r.anchor().map(|a| a.id), then.map(name), "{heard:?}");
+        assert_eq!(r.in_anchorless_mode(), then.is_none(), "{heard:?}");
+        assert!(r.check_ends().is_none());
+    }
+}
+
+/// The anchor heard in the listen only with the carried flag holds no
+/// mail, and does not keep it: with no other relay heard, a placed node is
+/// in anchorless mode (spec "Relay choice").
+#[test]
+fn a_listen_keeps_no_anchor_that_holds_no_mail() {
+    let (mut r, since) = listening(true, 37);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = since;
+    checks_and_misses(&mut r, &mut now, since + secs(60), Vec::new());
+    now = since + secs(60);
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: true,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        timing: None,
+        id: name(80),
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)), "listens on");
+    checks_and_misses(&mut r, &mut now, since + rotation + secs(1), Vec::new());
+    assert!(r.in_anchorless_mode());
+}
+
+/// A node with no place, whose listen hears no relay, keeps its anchor,
+/// as it could not be found in anchorless mode, and counts no miss while
+/// it hears nothing; a frame heard, or a place gained, and it misses the
+/// anchor twice more and listens again (spec "Relay choice").
+#[test]
+fn a_node_with_no_place_keeps_its_anchor_until_it_hears_a_frame() {
+    for by_place in [false, true] {
+        let (mut r, since) = listening(false, 41);
+        let rotation = r.config.numbers.boot_listen;
+        let ended = since + rotation;
+        let mut now = since;
+        let quiet = ended + rotation.mul(5);
+        let (checks, _) = checks_and_misses(&mut r, &mut now, quiet, Vec::new());
+        assert!(checks.is_empty(), "{checks:?}");
+        assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+        assert!(!r.in_anchorless_mode());
+        now = quiet;
+        if by_place {
+            let fix = Event::Platform(Platform::Fix {
+                position: r.config.node.position,
+            });
+            let mut pending = Vec::new();
+            r.handle(fix, now, &mut |a| pending.push(a));
+            drive_from(&mut r, &mut now, quiet, pending);
+        } else {
+            hear_neighbour(&mut r, &mut now, name(70), true);
+        }
+        let (checks, _) = checks_and_misses(&mut r, &mut now, quiet + rotation.mul(3), Vec::new());
+        assert_eq!(checks.len(), 1, "{checks:?}");
+        assert!(checks[0] > quiet + rotation && checks[0] <= quiet + rotation.mul(2));
+    }
 }
 
 /// A sleepy node that took as its anchor a relay heard only by its burst,
@@ -3032,6 +3139,8 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
             bytes: &buf[..len],
         };
         r.handle(event, heard, &mut |_| {});
+        // A sleepy node watches once its first choice is made.
+        drive(&mut r, &mut now, heard + Duration::from_secs(2));
         let n = *r.neighbours.get(other).unwrap();
         (n.beat_at, r.watch_at())
     };
@@ -3081,6 +3190,9 @@ fn a_burst_or_a_change_waits_for_the_watch() {
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
         assert!(r.anchored_sleepy());
+        // It watches once its first choice is made.
+        let chosen = now + Duration::from_secs(2);
+        drive(&mut r, &mut now, chosen);
         let (from, to) = r.watch().expect("it watches its anchor");
         drive(&mut r, &mut now, from);
         assert!(now <= from);

@@ -15,8 +15,9 @@ fn s(n: u64) -> Duration {
     Duration::from_secs(n)
 }
 
-/// A sleepy node anchored at A, past its choice. It hears no other
-/// relay, so that its checks of the silent A keep A.
+/// A sleepy node anchored at A, past its choice. Its worst-case rotation
+/// is then an hour, so that it does not listen for a silent anchor, and
+/// leave it, within a test.
 fn anchored(seed: u64) -> (Relay, Instant) {
     let config = Config {
         numbers: Numbers {
@@ -33,6 +34,7 @@ fn anchored(seed: u64) -> (Relay, Instant) {
     let until = now + s(5);
     drive(&mut r, &mut now, until);
     assert_eq!(r.anchor().map(|a| a.id), Some(name(A)));
+    r.config.numbers.boot_listen = s(3600);
     (r, now)
 }
 
