@@ -1,0 +1,102 @@
+# As `sleepy-mass-reboot.toml`, with each of the 400 reboots the node's
+# own, as into a new image or after a fault: no boot begins a burst (spec
+# "Heartbeat").
+name = "sleepy-mass-own-reboot"
+seed = 1
+duration_s = 3600.0
+# As S4: a relay's first channel move can come 795 s after it is switched
+# on (s4-capacity.toml).
+settle_s = 900.0
+ids = "random"
+
+[clocks]
+drift_ppm = 100.0
+
+[origin]
+lat = 50.45
+lon = 30.52
+
+# As S4 (s4-capacity.toml).
+[links]
+model = "log_distance"
+exponent = 3.6
+indoor_loss_db = 14.4
+rooftop_bonus_db = 21.4
+shadowing_sigma_db = 6.0
+
+[links.fading]
+sigma_db = 4.0
+correlation_time_s = 60.0
+step_s = 10.0
+
+# The relay at the centre, on a windowsill of the building.
+[[nodes]]
+place = "point"
+name = "C"
+role = "relay"
+x = 1000.0
+y = 1000.0
+
+# S4's relays: 1.9 per km² on roofs, 7.7 on windowsills.
+[[nodes]]
+place = "density"
+role = "relay"
+width_m = 2000.0
+height_m = 2000.0
+per_km2 = 1.9
+rooftop = true
+
+[[nodes]]
+place = "density"
+role = "relay"
+width_m = 2000.0
+height_m = 2000.0
+per_km2 = 7.7
+
+# The building: 400 people within 30 m of the centre relay, the most
+# sleepy nodes a relay is expected to hold for at 50 % adoption in Kyiv
+# (spec "Heard table").
+[[nodes]]
+place = "density"
+role = "leaf"
+x0 = 1000.0
+y0 = 1000.0
+width_m = 30.0
+height_m = 30.0
+per_km2 = 444444.4
+indoor = true
+
+# S4's people, indoors.
+[[nodes]]
+place = "density"
+role = "leaf"
+width_m = 2000.0
+height_m = 2000.0
+per_km2 = 714.2857
+indoor = true
+
+# 23 texts per person per day (spec "Capacity and sizing"), 100 bytes, to
+# anyone in the district alike.
+[[traffic]]
+kind = "poisson"
+per_leaf_per_hour = 0.9583333
+payload_min = 100
+payload_max = 100
+destination = { kind = "uniform" }
+
+# As S4: dark five minutes in an hour on average, each on its own.
+[availability]
+mean_available_s = 3300.0
+mean_dark_s = 300.0
+
+
+[[reboot_groups]]
+near = "C"
+count = 400
+at_s = 1800.0
+own_reboot = true
+
+[metrics]
+cadence_s = 60.0
+observers = []
+per_node = true

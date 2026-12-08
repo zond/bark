@@ -1,0 +1,155 @@
+# A group of 20 that walks out of coverage together and back: the people
+# around a relay C in a district of four square kilometres with S4's
+# relays, who leave at 1800 s for half an hour, still in reach of each
+# other but of nobody else, and come back. Texts go between members while
+# they are out and to one of them from outside, and the rest of the
+# district texts as in S4 (spec "Relay choice", "Sleepy nodes alone").
+name = "group-walks-out"
+seed = 1
+# Half an hour out from 1800 s, and 20 minutes after it.
+duration_s = 4800.0
+# As S4: a relay's first channel move can come 795 s after it is switched
+# on (s4-capacity.toml).
+settle_s = 900.0
+ids = "random"
+
+[clocks]
+drift_ppm = 100.0
+
+[origin]
+lat = 50.45
+lon = 30.52
+
+# As S4 (s4-capacity.toml).
+[links]
+model = "log_distance"
+exponent = 3.6
+indoor_loss_db = 14.4
+rooftop_bonus_db = 21.4
+shadowing_sigma_db = 6.0
+
+[links.fading]
+sigma_db = 4.0
+correlation_time_s = 60.0
+step_s = 10.0
+
+# The relay at the centre, on a windowsill.
+[[nodes]]
+place = "point"
+name = "C"
+role = "relay"
+x = 1000.0
+y = 1000.0
+
+# S4's relays: 1.9 per km² on roofs, 7.7 on windowsills.
+[[nodes]]
+place = "density"
+role = "relay"
+width_m = 2000.0
+height_m = 2000.0
+per_km2 = 1.9
+rooftop = true
+
+[[nodes]]
+place = "density"
+role = "relay"
+width_m = 2000.0
+height_m = 2000.0
+per_km2 = 7.7
+
+# The group: 20 people standing within 10 m of C, the first 20 sleepy
+# nodes in file order (leaf:0 to leaf:19). The other people stand at least
+# 100 m from C, so that the group is the 20 nearest it.
+[[nodes]]
+place = "lattice"
+role = "leaf"
+x0 = 990.0
+y0 = 992.5
+width_m = 20.0
+height_m = 15.0
+spacing_m = 5.0
+
+# Other people, indoors, a tenth of S4's density, around the centre:
+# west, east, south and north of it.
+[[nodes]]
+place = "density"
+role = "leaf"
+width_m = 900.0
+height_m = 2000.0
+per_km2 = 71.43
+indoor = true
+
+[[nodes]]
+place = "density"
+role = "leaf"
+x0 = 1100.0
+width_m = 900.0
+height_m = 2000.0
+per_km2 = 71.43
+indoor = true
+
+[[nodes]]
+place = "density"
+role = "leaf"
+x0 = 900.0
+width_m = 200.0
+height_m = 900.0
+per_km2 = 71.43
+indoor = true
+
+[[nodes]]
+place = "density"
+role = "leaf"
+x0 = 900.0
+y0 = 1100.0
+width_m = 200.0
+height_m = 900.0
+per_km2 = 71.43
+indoor = true
+
+# Texts of about 100 bytes: between members, out or in, and to a member
+# from someone 100 m or more away (leaf:20, the first of the others).
+[[traffic]]
+kind = "periodic"
+from = "leaf:0"
+to = "leaf:19"
+interval_s = 120.0
+start_s = 1000.0
+payload_bytes = 100
+
+[[traffic]]
+kind = "periodic"
+from = "leaf:12"
+to = "leaf:3"
+interval_s = 120.0
+start_s = 1060.0
+payload_bytes = 100
+
+[[traffic]]
+kind = "periodic"
+from = "leaf:20"
+to = "leaf:7"
+interval_s = 120.0
+start_s = 1030.0
+payload_bytes = 100
+
+# The rest of the district: 23 texts per person per day (spec "Capacity
+# and sizing"), to anyone alike.
+[[traffic]]
+kind = "poisson"
+per_leaf_per_hour = 0.9583333
+payload_min = 100
+payload_max = 100
+destination = { kind = "uniform" }
+
+[[dark_groups]]
+near = "C"
+count = 20
+at_s = 1800.0
+for_s = 1800.0
+together = true
+
+[metrics]
+cadence_s = 60.0
+observers = []
+per_node = true
