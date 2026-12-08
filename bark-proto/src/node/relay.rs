@@ -111,7 +111,7 @@ enum Timer {
     BurstEnd,
     /// The first rotation ends (spec "Channel at boot").
     BootEnd,
-    /// A check of the anchor ends (spec "Relay choice").
+    /// A listen for the anchor ends (spec "Relay choice").
     AnchorCheck,
     /// The listen after the first anchor ends, to choose again.
     AnchorChoice,
@@ -127,8 +127,8 @@ enum Timer {
     /// its limit, or a relay's GPS's hour on battery passes (spec
     /// "Position"; node.md "A relay's GPS").
     Gps,
-    /// A sleepy node's watch for its anchor's heartbeat begins, ends, or
-    /// is dropped (spec "Relay choice").
+    /// A sleepy node's watch for its anchor's heartbeat closes, a miss if
+    /// it did not hear it (spec "Relay choice").
     AnchorWatch,
     /// The application's message held here has no live way on left (spec
     /// "Receiving DATA").
@@ -217,15 +217,8 @@ struct Sleep {
     anchor: Option<Anchored>,
     /// It turned sleepy by its battery, so relays again when that is high.
     by_battery: bool,
-    /// Its last check heard nothing at all: out of reach, it checks again
-    /// only once it hears something. The node's, not its anchor's, so
-    /// kept when the anchor changes.
-    dark: bool,
     /// Its GPS's searches (`relay/gps.rs`).
     searches: gps::Searches,
-    /// When the first choice of anchor is made (spec "Relay choice"); it
-    /// is made whether or not the anchor is kept meanwhile.
-    choosing: Option<Instant>,
     /// Until when it listens after its beat or a message it took.
     awake_until: Instant,
     /// When the window, or the watch for the anchor's heartbeat, opens or
@@ -241,9 +234,7 @@ impl Sleep {
         Sleep {
             anchor: None,
             by_battery,
-            dark: false,
             searches: gps::Searches::NONE,
-            choosing: None,
             awake_until: Instant::ZERO,
             window_ends: None,
             sniff_until: None,
@@ -811,8 +802,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::BurstEnd => self.burst_over(now, emit),
             Timer::BootEnd => self.finish_boot(now, emit),
             Timer::AnchorCheck => {
-                if let Some(ends) = self.check_ends() {
-                    self.anchor_checked(ends - self.config.numbers.boot_listen, now, emit);
+                if let Some(since) = self.listen_since() {
+                    self.anchor_checked(since, now, emit);
                 }
             }
             Timer::AnchorChoice => {
@@ -1031,6 +1022,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             _ => {}
         }
+        if let Some(sender) = decoded.ok().and_then(|p| p.sender()) {
+            self.frame_heard(sender, now, emit);
+        }
     }
 
     fn set_position(&mut self, position: Position) {
@@ -1232,6 +1226,11 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
             TIMERS.iter().find(|&&t| self.due(t, now)),
             JOBS.iter()
                 .find(|&&j| self.ready_at(j).is_some_and(|t| t <= now)),
+        );
+        debug_assert!(
+            self.follow_timed(),
+            "the anchor's follow has no due time: {:?}",
+            self.follow()
         );
         debug_assert!(self.power_followed(), "the power calls for a turn");
     }

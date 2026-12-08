@@ -4521,6 +4521,7 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
         })),
         ..Sleep::new(false)
     });
+    r.anchored(now, &mut |_| {});
     assert!(r.anchored_sleepy());
     let far = Position {
         lat: r.config.node.position.lat + 100_000,

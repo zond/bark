@@ -131,7 +131,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             ends: None,
         }));
         self.set_anchor(Some(a), now);
-        self.anchored();
+        self.anchored(now, emit);
         // If its boot bursts, the burst goes first, and its heartbeat on
         // the home channel is this beat (`burst_sent`).
         self.radio.beacon.beat(now, 1);
