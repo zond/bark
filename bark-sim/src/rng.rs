@@ -83,6 +83,9 @@ pub enum Purpose {
     /// Each node's noise above the thermal floor, and its channels'
     /// (`scenario::Noise`, counter-based).
     Noise = 29,
+    /// Where the home nodes placed for people stand
+    /// (`scenario::HomesOfPeople::people_per_node`).
+    HomeNodes = 30,
 }
 
 /// SplitMix64 output function: a bijective 64-bit mixer.

@@ -254,7 +254,24 @@ pub enum TrafficSpec {
         /// settle time, seconds.
         #[serde(default = "card_after")]
         card_after_s: f64,
+        /// Whose rate is held: each person who can begin's, or the whole
+        /// scenario's, the others' turns passing to them.
+        #[serde(default)]
+        hold_rate: HoldRate,
     },
+}
+
+/// Whose rate of texts is held (`TrafficSpec::Contacts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldRate {
+    /// Each person who can begin a text writes at the rate; the others
+    /// write only replies, and the whole carries less.
+    #[default]
+    Able,
+    /// The whole scenario's rate: the turn of a person who can begin to
+    /// nobody passes to another, drawn at random, who can.
+    All,
 }
 
 /// Whom a person begins a text to (`TrafficSpec::Contacts`).
@@ -266,8 +283,13 @@ pub enum Begin {
     /// to the address its text carried while it is fresh.
     #[default]
     Stable,
-    /// Any contact, at the latest address the person learnt.
+    /// Any contact, at their home, else the latest address the person
+    /// learnt.
     Any,
+    /// As the app does (`bark-app` `contacts.dart` `towards`; roadmap
+    /// D162): the place a contact was last known at while it is under a
+    /// minute old, else their home, else that place whatever its age.
+    App,
 }
 
 fn card_after() -> f64 {
@@ -495,8 +517,7 @@ pub struct Places {
 
 /// People's homes (spec "Mailbox"; `homes.rs`), with contacts traffic: a
 /// share of the people, drawn from the run's seed, each take as their home
-/// the nearest node placed as a relay within `within_m` that has a record
-/// free, and fetch from it at the times of a Poisson process. Not the
+/// the nearest fixed relay within `within_m` that has a record free, and fetch from it at the times of a Poisson process. Not the
 /// fixed channels of [`HomeSpec`], nor the owners' homes of
 /// [`Scenario::mailboxes`].
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -508,6 +529,9 @@ pub struct HomesOfPeople {
     pub within_m: f64,
     /// Mean time between a homed person's fetches, seconds.
     pub fetch_every_s: f64,
+    /// Home nodes placed for them: one for this many homed people, less
+    /// the people's nodes that are fixed relays already; 0 for none.
+    pub people_per_node: f64,
 }
 
 impl Default for HomesOfPeople {
@@ -517,6 +541,7 @@ impl Default for HomesOfPeople {
             within_m: 300.0,
             // Ten a day.
             fetch_every_s: 8640.0,
+            people_per_node: 0.0,
         }
     }
 }
@@ -992,6 +1017,9 @@ pub struct PlacedNode {
     /// A person's node: a leaf, or a relay placed as a leaf
     /// (`relay_share`). People send and receive texts and may walk.
     pub person: bool,
+    /// A home node placed for people (`HomesOfPeople::people_per_node`):
+    /// a household's node, a fixed relay on USB indoors.
+    pub home_node: bool,
 }
 
 impl PlacedNode {
@@ -1124,6 +1152,7 @@ impl Scenario {
                     indoor: *indoor,
                     rooftop: *rooftop,
                     person: *role == RoleSpec::Leaf,
+                    home_node: false,
                 }),
                 Placement::Lattice {
                     role,
@@ -1155,6 +1184,7 @@ impl Scenario {
                                 indoor: *indoor,
                                 rooftop: *rooftop,
                                 person: *role == RoleSpec::Leaf,
+                                home_node: false,
                             });
                         }
                     }
@@ -1184,11 +1214,13 @@ impl Scenario {
                             indoor: *indoor,
                             rooftop: *rooftop,
                             person: *role == RoleSpec::Leaf,
+                            home_node: false,
                         });
                     }
                 }
             }
         }
+        out.extend(self.home_nodes(&out));
         if let Some(n) = out.iter().find(|n| n.indoor && n.rooftop) {
             return Err(format!("node at {:?} is both indoor and on a roof", n.xy));
         }
@@ -1202,6 +1234,41 @@ impl Scenario {
             return Err(format!("node name {:?} used twice", w[0]));
         }
         Ok(relays)
+    }
+}
+
+impl Scenario {
+    /// The home nodes to place among the people `out`
+    /// (`HomesOfPeople::people_per_node`): one for that many homed people,
+    /// less the people's nodes that are relays expected to stay fixed, not
+    /// walked, driven or switching power; each at a person's position
+    /// drawn from the run's seed, indoors, a household's node.
+    fn home_nodes(&self, out: &[PlacedNode]) -> Vec<PlacedNode> {
+        let h = &self.homes_of_people;
+        let people: Vec<Xy> = out.iter().filter(|n| n.person).map(|n| n.xy).collect();
+        if h.people_per_node <= 0.0 || h.share <= 0.0 || people.is_empty() {
+            return Vec::new();
+        }
+        let theirs = out
+            .iter()
+            .filter(|n| n.person && n.role == RoleSpec::Relay)
+            .count();
+        let still = 1.0 - self.movement.relay_fraction - self.vehicles.relay_fraction;
+        let fixed = theirs as f64 * still.max(0.0) * (1.0 - self.power.fraction.max(0.0));
+        let needed = (h.share * people.len() as f64 / h.people_per_node).ceil();
+        let add = (needed - fixed.round()).max(0.0) as usize;
+        let mut r = Stream::new(self.seed, Purpose::HomeNodes, 0);
+        (0..add)
+            .map(|_| PlacedNode {
+                name: None,
+                role: RoleSpec::Relay,
+                xy: people[r.range(0, people.len() as u64 - 1) as usize],
+                indoor: true,
+                rooftop: false,
+                person: false,
+                home_node: true,
+            })
+            .collect()
     }
 }
 

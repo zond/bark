@@ -85,6 +85,10 @@ pub(crate) struct Contacts {
     pub not_begun_unstable: u64,
     pub begun_nothing: u64,
     pub replies_unaddressed: u64,
+    /// Whose rate is held (`HoldRate`), and the turns passed to another
+    /// person under `"all"`.
+    pub hold_rate: crate::scenario::HoldRate,
+    pub turns_passed: u64,
     /// Texts to contacts written so far, and of them replies: the share
     /// of replies in the rate.
     pub texts_so_far: u64,
@@ -205,6 +209,8 @@ impl Contacts {
             not_begun_unstable: 0,
             begun_nothing: 0,
             replies_unaddressed: 0,
+            hold_rate: crate::scenario::HoldRate::Able,
+            turns_passed: 0,
             texts_so_far: 0,
             replies_so_far: 0,
             cards: vec![None; n],
@@ -248,6 +254,11 @@ impl Contacts {
         }
     }
 
+    /// Whether `p` has seen the card of its `k`th contact.
+    pub fn has_card(&self, p: u32, k: usize) -> bool {
+        self.card[p as usize][k].is_some()
+    }
+
     /// The stable address `p` knows for its `k`th contact, whose home is
     /// `home` if they have one, and since when it knows it: on the card,
     /// the home, else the node if it is a fixed relay. `Err` if `p` has
@@ -265,23 +276,6 @@ impl Contacts {
                 None => Err(()),
             },
         }
-    }
-
-    /// A contact of `p` to write to, drawn from `r`: any, and if `p` knows
-    /// no address for it another that it does; none if it knows none.
-    pub fn pick(&self, p: u32, r: &mut Stream) -> Option<u32> {
-        let of = &self.of[p as usize];
-        if of.is_empty() {
-            return None;
-        }
-        let k = r.range(0, of.len() as u64 - 1) as usize;
-        if self.known[p as usize][k].is_some() {
-            return Some(of[k]);
-        }
-        let with: Vec<usize> = (0..of.len())
-            .filter(|&k| self.known[p as usize][k].is_some())
-            .collect();
-        (!with.is_empty()).then(|| of[with[r.range(0, with.len() as u64 - 1) as usize]])
     }
 
     /// The flags of a text from `p` to `q`, and its recipient tag at the

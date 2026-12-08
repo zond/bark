@@ -70,6 +70,8 @@ pub(crate) struct Homes {
     wires: HashMap<WireId, bool>,
     /// People who wanted a home and had none in reach.
     pub no_home: u64,
+    /// How far each homed person is from their home, metres.
+    pub distances: Vec<f64>,
     /// Fetches given back for no way, and not made for want of an
     /// address.
     pub fetch_no_way: u64,
@@ -94,6 +96,11 @@ pub struct HomesSummary {
     pub homed: u64,
     pub no_home: u64,
     pub homes: u64,
+    /// The home nodes placed for people among them
+    /// (`scenario::HomesOfPeople::people_per_node`), and the distance from
+    /// a homed person to their home: median, 90th percentile, most, m.
+    pub home_nodes: u64,
+    pub distance_m: [f64; 3],
     /// Texts to homed people kept at their homes; of them, read by their
     /// person through a fetch, and not read by the end.
     pub kept: u64,
@@ -145,6 +152,7 @@ impl Sim {
         );
         let mut of: Vec<Option<Homed>> = (0..self.people.len()).map(|_| None).collect();
         let mut no_home = 0;
+        let mut distances = Vec::new();
         for p in 0..self.people.len() {
             let mut r = Stream::new(self.seed, Purpose::Homes, p as u64);
             if !r.chance(h.share) {
@@ -162,10 +170,11 @@ impl Sim {
                     best = Some((d, relay));
                 }
             });
-            let Some((_, home)) = best else {
+            let Some((distance, home)) = best else {
                 no_home += 1;
                 continue;
             };
+            distances.push(distance);
             let mut key = [0u8; 32];
             for c in key.chunks_mut(8) {
                 c.copy_from_slice(&r.next_u64().to_le_bytes());
@@ -173,8 +182,12 @@ impl Sim {
             let identity = self.contacts.as_ref().expect("contacts").identity[p];
             let tag = recipient(&identity, self.node_id(home));
             self.add_home_record(home, key, tag);
+            // A person whose home is their own node reads it as their
+            // phone reads its node's inbox, and fetches from it nothing.
             let first = crate::sim::secs(r.exponential(h.fetch_every_s));
-            self.push(Instant::ZERO + first, Ev::Fetch(p as u32));
+            if home != self.people[p] {
+                self.push(Instant::ZERO + first, Ev::Fetch(p as u32));
+            }
             of[p] = Some(Homed {
                 home,
                 key,
@@ -191,6 +204,7 @@ impl Sim {
             ids: HashMap::new(),
             wires: HashMap::new(),
             no_home,
+            distances,
             fetch_no_way: 0,
             fetch_no_address: 0,
             air_us: [0; 2],
@@ -346,11 +360,17 @@ impl Sim {
             return false;
         }
         let since = self.now.since(o.t).as_micros();
+        let own = o.dst == node;
         let o = &mut self.origins[t.tag as usize];
         o.fate = Fate::Delivered;
         o.delivered_at = Some(self.now);
         self.metrics.app.delivered += 1;
         self.metrics.app.latencies_us.push(since);
+        // At the person's own node: their phone reads it there at once.
+        if own {
+            o.fetched_at = Some(self.now);
+            self.contact_text(t.tag, t.from);
+        }
         true
     }
 
@@ -432,6 +452,13 @@ impl Sim {
             homed: homed.clone().count() as u64,
             no_home: homes.no_home,
             homes: self.mailboxes.iter().flatten().count() as u64,
+            home_nodes: self.home_nodes_placed,
+            distance_m: {
+                let mut d: Vec<u64> = homes.distances.iter().map(|&m| (m * 10.0) as u64).collect();
+                d.sort_unstable();
+                let at = |q| crate::metrics::percentile(&d, q).unwrap_or(0) as f64 / 10.0;
+                [at(50.0), at(90.0), at(100.0)]
+            },
             kept: 0,
             fetched: 0,
             unfetched: 0,

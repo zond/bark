@@ -82,6 +82,9 @@ pub struct AppSummary {
     pub latency: Option<Latency>,
     /// The texts originated at least a delivery TTL before the end.
     pub cohort: Cohort,
+    /// Of those, with contacts, by where they were sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_destination: Option<[Dest; 5]>,
     /// With contacts, the texts sent to an address no longer their
     /// destination's: of the texts begun, and of the replies.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -97,8 +100,7 @@ pub struct AppSummary {
 }
 
 /// The texts originated at least a delivery TTL before the end: each has
-/// had the time the network would keep it for, so one not delivered is
-/// lost rather than late.
+/// had the time the network would keep a text for.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Cohort {
     pub originated: u64,
@@ -108,6 +110,37 @@ pub struct Cohort {
     /// The share of `originated` delivered within 60 s, 300 s and 600 s
     /// of being written.
     pub within: [f64; 3],
+    /// Of those delivered, after more than the TTL.
+    pub late: u64,
+    /// Not delivered and still held at the end: at the origin, in the
+    /// delivery queue of the destination's anchor, in another's, in a
+    /// send queue elsewhere.
+    pub held: [u64; 4],
+    /// Not delivered and lost: dropped, given back or died with a node.
+    pub lost: u64,
+}
+
+/// Texts a delivery TTL before the end by where they were sent
+/// ([`Dest::NAMES`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Dest {
+    pub sent: u64,
+    pub delivered: u64,
+    /// The share of `sent` delivered within 60 s, 300 s and 600 s.
+    pub within: [f64; 3],
+}
+
+impl Dest {
+    /// What the split's entries are: a home, the share kept there and the
+    /// share read by the person; a fixed node at its address; a sleepy
+    /// node at its current address; any node at an out-of-date one.
+    pub const NAMES: [&str; 5] = [
+        "to a home, kept",
+        "to a home, read by the person",
+        "to a fixed node",
+        "to a sleepy node at its address",
+        "to an out-of-date address",
+    ];
 }
 
 /// The texts to contacts sent to an address that was no longer their
@@ -145,6 +178,8 @@ pub struct ContactsSummary {
     pub per_person_hour: f64,
     pub per_able_hour: f64,
     pub rate: f64,
+    /// Turns passed to another person (`hold_rate = "all"`).
+    pub turns_passed: u64,
 }
 
 /// The bounds of the ages of [`Stale::stale`], seconds.
@@ -596,6 +631,7 @@ impl Sim {
                 unreachable,
                 latency,
                 cohort: self.cohort(),
+                by_destination: self.by_destination(),
                 stale: self.stale(false).zip(self.stale(true)).map(|(a, b)| [a, b]),
                 contacts: self.contacts_summary(),
                 phases: self.phases(),
@@ -973,13 +1009,12 @@ impl Summary {
             a.originated,
             a.delivered,
             100.0 * a.delivery_ratio,
-            if a.delivered_read == a.delivered {
-                String::new()
-            } else {
-                format!(
-                    "; {:.1}% counting a text to a home once its person read it",
+            match a.by_destination.is_some_and(|d| d[0].sent > 0) {
+                false => String::new(),
+                true => format!(
+                    " reached the home or the person; {:.1}% reached the person",
                     100.0 * a.delivered_read as f64 / a.originated.max(1) as f64
-                )
+                ),
             },
             a.lost_dropped.total(),
             a.lost_given_back.total(),
@@ -993,6 +1028,32 @@ impl Summary {
             100.0 * c.within[1],
             100.0 * c.within[2]
         );
+        let _ = writeln!(
+            s,
+            "  of those, not delivered: {} lost; still held at the origin {}, in the destination's anchor's delivery queue {}, in another's {}, in a send queue {}; delivered after more than the TTL {}",
+            c.lost, c.held[0], c.held[1], c.held[2], c.held[3], c.late
+        );
+        if let Some(c) = &a.contacts {
+            let _ = writeln!(
+                s,
+                "  texts a person an hour after the settle time {:.3}, the scenario's {:.3}; {:.3} for each of the {} who could begin; {} turns passed to another",
+                c.per_person_hour, c.rate, c.per_able_hour, c.able, c.turns_passed
+            );
+        }
+        if let Some(d) = &a.by_destination {
+            for (name, d) in Dest::NAMES.iter().zip(d) {
+                let _ = writeln!(
+                    s,
+                    "  {name}: {} sent, {} delivered ({:.1}%), within 60 / 300 / 600 s {:.1} / {:.1} / {:.1}%",
+                    d.sent,
+                    d.delivered,
+                    100.0 * d.delivered as f64 / d.sent.max(1) as f64,
+                    100.0 * d.within[0],
+                    100.0 * d.within[1],
+                    100.0 * d.within[2]
+                );
+            }
+        }
         if a.id_pairs > 0 {
             let _ = writeln!(s, "pairs of messages with one ID: {}", a.id_pairs);
         }
@@ -1008,18 +1069,14 @@ impl Summary {
         if let Some(c) = &a.contacts {
             let _ = writeln!(
                 s,
-                "contacts ({:?}): {} texts begun, {} replies; drawn to a contact with no stable address and drawn again {}, not begun for want of one {}, replies with no address {}; {} people no one can begin to; texts a person an hour {:.3} (the scenario's {:.3}), {:.3} of the {} who could begin",
+                "contacts ({:?}): {} texts begun, {} replies; drawn to a contact with no stable address and drawn again {}, not begun for want of one {}, replies with no address {}; {} people no one can begin to",
                 c.begin,
                 c.begun,
                 c.replies,
                 c.not_begun_unstable,
                 c.begun_nothing,
                 c.replies_unaddressed,
-                c.unstable_people,
-                c.per_person_hour,
-                c.rate,
-                c.per_able_hour,
-                c.able
+                c.unstable_people
             );
         }
         for (what, st) in ["begun", "replies"].iter().zip(a.stale.iter().flatten()) {
@@ -1047,12 +1104,21 @@ impl Summary {
             let f = |x: Option<f64>| x.map_or_else(|| "-".into(), |x| format!("{x:.0}"));
             let _ = writeln!(
                 s,
-                "homes: {} people at {} homes, {} with none in reach; texts kept at a home {}, read through a fetch {}, not read by the end {}",
-                h.homed, h.homes, h.no_home, h.kept, h.fetched, h.unfetched
+                "homes: {} people at {} homes ({} home nodes placed for them), {} wanting one with none free in reach; at p50 {:.0} m, p90 {:.0} m, most {:.0} m; texts kept at a home {}, read through a fetch {}, not read by the end {}",
+                h.homed,
+                h.homes,
+                h.home_nodes,
+                h.no_home,
+                h.distance_m[0],
+                h.distance_m[1],
+                h.distance_m[2],
+                h.kept,
+                h.fetched,
+                h.unfetched
             );
             let _ = writeln!(
                 s,
-                "fetches: {} sent, {} answered, {} given back for no way, {} not made for want of an address; items said {}, came {}, lost on the way back {}; fetch to last item p50 {} s, p90 {} s; airtime of fetches {:.1} s, of replies {:.1} s",
+                "fetches: {} sent, {} answered, {} given back for no way, {} not made for want of an address; items said {}, came {}, lost on the way back {} (never sent again: the home clears an item's mark as it hands its reply to the core); fetch to last item p50 {} s, p90 {} s; airtime of fetches {:.1} s, of replies {:.1} s",
                 h.fetches,
                 h.answered,
                 h.fetch_no_way,
