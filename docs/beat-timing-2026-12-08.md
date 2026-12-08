@@ -745,3 +745,13 @@ core's `SlotHeartbeat` trace and the driver's `tx:` line:
   written to the log before the transmission. The driver is changed to
   write them after it (branch `bt-d`); then measured again, and the
   constant set from that.
+- Measured again with the driver writing a step's log lines after its
+  transmission (branch `bt-d`), 489 heartbeats: the first symbol is on
+  air 1.59 ms after the core asks (1.39 to 1.94), of which the core's
+  handling 0.46 ms, the frame's preparation 0.85 ms and the chip 0.28 ms;
+  a slot heartbeat on a clear channel is on air 5.6 to 7 ms after its
+  slot, the median 6.6 ms. `TX_START` becomes 1.59 ms. The heartbeat's
+  deaf time, 19 ms, assumed a lead of at most 1.1 ms: it and the figures
+  derived from it, the burst on a clear band among them, move by half a
+  millisecond a heartbeat, for the user to clear.
+
