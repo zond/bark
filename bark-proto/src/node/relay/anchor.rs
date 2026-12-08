@@ -575,20 +575,23 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// The anchor `current` holds mail no more, carried or sleepy: another
     /// at once if one is live, else a check, which keeps no such anchor. A
-    /// node already in a check or a listen goes on, and its end decides
-    /// (spec "Relay choice").
+    /// node in its first choice, a check or a listen goes on, and its end
+    /// decides (spec "Relay choice").
     fn anchor_left(
         &mut self,
         current: &Neighbour,
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> bool {
-        let to = self.strongest_relay(None, 0, now);
-        let deciding = self.listens_for_anchor() || self.checking();
-        if to.is_none() && deciding {
+        let deciding = matches!(
+            self.follow(),
+            Some(Follow::Choose { .. } | Follow::Check { .. } | Follow::Listen { .. })
+        );
+        if deciding {
             return false;
         }
-        if !deciding && current.carried {
+        let to = self.strongest_relay(None, 0, now);
+        if current.carried {
             emit(Action::Trace(Trace::AnchorCarried));
         }
         match to {

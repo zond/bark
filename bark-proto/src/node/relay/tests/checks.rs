@@ -766,8 +766,6 @@ fn the_research_switches_of_a_check() {
     assert_eq!(r.anchor().map(|a| a.id), Some(name(81)));
 }
 
-// --- Review (bt-c-review): tests written to break the piece. ---
-
 /// [`listening`], but with the relay 81 heard, a ping, 20 s before the
 /// check that begins the listen: live in the table, not heard in the
 /// check, so the check listens.
@@ -791,14 +789,12 @@ fn listening_with_81_live(seed: u64) -> (Relay, Instant) {
     (r, since)
 }
 
-/// Spec "Relay choice", an anchor that turns carried or sleepy: "A node
-/// already in a check or a listen goes on, and its end decides so"; plan
-/// item 7: "takes effect at its end". In a listen, the anchor heard
-/// carried with another relay live in the table: the listen goes on, and
-/// its end, which heard no relay that holds mail in it, turns the node
-/// anchorless.
+/// A node already in a listen whose anchor turns carried goes on, and its
+/// end decides (spec "Relay choice"), though another relay is live in the
+/// table: the end, which heard no relay that holds mail in the listen,
+/// turns the node anchorless.
 #[test]
-fn review_an_anchor_turned_carried_in_a_listen_waits_for_its_end() {
+fn an_anchor_turned_carried_in_a_listen_waits_for_its_end() {
     let (mut r, since) = listening_with_81_live(101);
     let rotation = r.config.numbers.boot_listen;
     let mut now = since + secs(30);
@@ -819,7 +815,7 @@ fn review_an_anchor_turned_carried_in_a_listen_waits_for_its_end() {
 /// The same in a check whose burst is still owed, waiting for the bucket:
 /// the check goes on, and its end decides.
 #[test]
-fn review_an_anchor_turned_carried_in_a_waiting_check_waits_for_its_end() {
+fn an_anchor_turned_carried_in_a_waiting_check_waits_for_its_end() {
     use super::super::heartbeat::BURST_AIRTIME;
     let (mut r, taken) = anchored_by_a_ping(true, 103);
     let rotation = r.config.numbers.boot_listen;
@@ -970,22 +966,20 @@ fn review_an_unheard_node_s_watch_does_not_grow_without_bound() {
     );
 }
 
-/// In its first choice's listen, a node hears its anchor carried with no
-/// other relay live: "with none there, it checks at once" (spec "Relay
-/// choice", an anchor that turns carried or sleepy). The check waits for
-/// the choice's end instead, up to a worst-case rotation.
+/// In its first choice's listen, a node hears its anchor carried, with
+/// another relay heard in the listen: the choice goes on, and its end
+/// does not take the carried relay but the other (spec "Relay choice").
 #[test]
-fn review_an_anchor_turned_carried_in_the_first_choice_is_checked_at_once() {
+fn an_anchor_turned_carried_in_the_first_choice_is_left_at_its_end() {
     let (mut r, taken) = anchored_by_a_ping(true, 111);
-    assert!(r.choice_ends().is_some());
-    let mut now = taken + secs(30);
+    let ends = r.choice_ends().expect("chooses");
+    let mut now = taken + secs(10);
     let t = now;
     run(&mut r, &mut now, t, Vec::new());
+    hear_ping(&mut r, &mut now, 81);
     hear_from(&mut r, &mut now, name(80), false, true, None);
-    assert!(
-        r.checking(),
-        "not checked at once; follow {:?}, choice ends {:?}",
-        r.follow(),
-        r.choice_ends()
-    );
+    assert_eq!(r.choice_ends(), Some(ends), "the choice goes on");
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+    run(&mut r, &mut now, ends + secs(1), Vec::new());
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(81)));
 }

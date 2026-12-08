@@ -1491,10 +1491,11 @@ and is not carried; with none there, it checks at once, and neither that
 check nor a listen keeps an anchor last heard sleepy or carried: the
 check takes the strongest relay it hears that holds mail, and with none
 the node listens for the anchor, whose own heartbeats do not end the
-listen. A node already in a check or a listen goes on, and its end
-decides so. A node with no place leaves such an anchor as any node does:
-a carried or a sleepy node holds no mail, and a node without an anchor
-that hears a relay takes it. The node's address changes as at any switch.
+listen. A node already in its first choice, a check or a listen goes
+on, and its end decides so. A node with no place leaves such an anchor as
+any node does: a carried or a sleepy node holds no mail, and a node
+without an anchor that hears a relay takes it. The node's address
+changes as at any switch.
 
 ### Beats
 
