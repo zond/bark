@@ -583,3 +583,138 @@ Merge order: A, then B, then C rebased.
   No other heartbeat became a slot's after the networks settled: that
   rule is covered by unit tests only. The image is 606 168 bytes, 40 of
   40 blocks. Under adversarial review.
+
+## Piece C, planned again (2026-12-08)
+
+Planned from the specification's "Relay choice" as it reads after the
+anchor's rules were made one path. It replaces piece C in "The code's plan"
+above. The code today still has the old rules: the check is a rotation's
+listen, a node that heard nothing is a flag, and a stored anchor with no
+entry in the table is never counted as missed.
+
+### What the reading found in the specification
+
+Each is closed by the smallest wording; those that change a rule wait for
+the user.
+
+1. "or since its boot if that is longer ago" reads the wrong way round.
+   Meant: 600 s from the anchor's last frame, counted from the boot if
+   none was heard since.
+2. A node with no place whose anchor turns carried or sleepy: one rule
+   keeps its anchor, the other never keeps such an anchor. Proposed: it
+   keeps it, as without a place it cannot be found in anchorless mode
+   either.
+3. "Switching" allows a move only while the node listens a rotation; the
+   code, on `main` too, moves with the margin on any heartbeat it hears
+   while it chooses, in a window or at a burst's end. Proposed: the
+   specification says what the code does; walkers depend on it.
+4. "and so too in its last check": any relay that holds mail, not the same
+   one; a frame of the anchor heard between the two checks, or a change of
+   anchor, clears it; a listen is not a check.
+5. What a check decides by, when its burst waits: what it heard since the
+   check began, or since the burst began if that is earlier (a burst that
+   already ran). It counts no miss while a check is owed or runs.
+6. "Heartbeat" says a burst begins only if the bucket keeps the reserve,
+   which the code reads as dropped; a check's waits. To be said there.
+7. The anchor turning carried or sleepy during a check or a listen takes
+   effect at its end.
+8. A check with a burst already owed, as the boot's after a power-on
+   reboot, joins it; the boot's burst keeps its start at boot.
+9. A node with no place "has heard a frame": any frame decoded; the place
+   held at the listen's end decides; a place gained ends the wait.
+10. "A frame of the anchor": any frame decoded whose sender is the anchor.
+11. "845 to 1 100 s" should be about 800 to 1 100 s: the listen begins at
+    the first check at or past 600 s. The first row of the check's table
+    that holds decides.
+12. A miss: a heartbeat of the anchor that does not time its slots does
+    not prevent one; an anchor with no timing counts rotations from when
+    it was taken, the boot, or the last decision.
+13. "First choice" and "Switching" disagree on the margin at the first
+    choice: the margin applies during the listen, none at its end, among
+    the relays heard in it.
+14. An anchor with no entry has no level to hold a margin against: no
+    switch during that listen; its end decides.
+15. "Checks it at once" means the check begins now and its burst within
+    247 ms.
+
+### The types
+
+```rust
+struct Anchored { anchor: Anchor, heard_at: Instant, follow: Follow }
+
+enum Follow {
+    Choose  { since: Instant },                              // the first choice's listen
+    Asleep  { expect: Expect, missed: bool, others: bool },  // others: the last check heard a relay that holds mail, not the anchor
+    Unheard { expect: Expect },                              // no place, and its listen found no relay
+    Check   { began: Instant, others: bool },                // its burst owed, going or running
+    Listen  { since: Instant },                              // the listen for the anchor
+}
+enum Expect { Watch { at: Instant, base: Instant }, Rotation { ends: Instant } }
+```
+
+`heard_at` is the anchor's last frame heard: the entry's when taken, the
+boot after a reboot. Gone: the flag of a node that heard nothing, the
+choosing mark, the count of misses, and the watch that fell due at once.
+The burst's states gain when it began, and its marks whether it waits for
+the bucket. `Follow::Check` holds only while a burst is owed, goes or
+runs, asserted beside the due times. The node's size outside its tables
+changes by 0 to 16 bytes; the `sizes` test and `docs/core-interface.md`,
+"Memory", get the real figures.
+
+### The functions
+
+- `expect_for(entry, now)`: a watch from a slotted entry, else a rotation.
+- `take_anchor`, `begin_check(why)` (a node with no place listens
+  instead), `check_delay()`, `check_decided(since)` (the table),
+  `listen_for_anchor(why)`, `listen_ended`, `count_miss`,
+  `anchor_timed`, `frame_heard(sender)` (from every frame received),
+  `anchor_left` (it turned carried or sleepy), `leave_anchor(why)`.
+- `reconsider_anchor` split by purpose: `first_anchor`, `choice_made`,
+  `switch_while_listening`, `follow_anchor`.
+- `burst_due_at()`: the one time a burst is due, later by the bucket when
+  it waits; used by the candidates, by `take_heartbeat` and by the radio's
+  due time, which today ignores such a wait.
+- A reboot with a stored anchor, turning sleepy, and the anchor gone with
+  no other relay: `begin_check` at once.
+
+### Due times
+
+| | enters at |
+|---|---|
+| a miss: a watch's close or a rotation's end | `Timer::AnchorWatch`, from `expect`; never none while asleep |
+| a listen's end | `Timer::AnchorListen` |
+| the first choice's end | `Timer::AnchorChoice` |
+| a check | none of its own: its burst by the heartbeat job, its decision at the burst's end |
+
+### Traces
+
+`AnchorCheck { why }`, `AnchorChecked { anchor, outcome }`,
+`AnchorListen { why }`, `AnchorListened { outcome }`, `Anchorless { why }`.
+`bark-fw/scripts/checks.py` matches the first by its start.
+
+### The simulator
+
+Switches: the check's start (at once, within 247 ms, within the anchor's
+heartbeat interval) and taking another relay at the first check. Counters:
+checks by cause and outcome, bursts that waited for the bucket and how
+long, listens by cause and outcome, anchorless by cause, and for each
+check's burst whether the anchor was heard, not heard though in reach, or
+out of reach; the time from losing every relay to anchorless mode and
+back. Scenarios: an anchor's restart needs only files; a group that walks
+out and back needs members that hear each other while out of reach of the
+rest; many sleepy nodes rebooting at once needs a restart of the nodes
+nearest a point.
+
+### Commits
+
+1. The types, with no change of behaviour.
+2. The burst: when it began, one due time, the wait for the bucket.
+3. Misses of an anchor with no timing, by rotations.
+4. A listen ends as specified; the out-of-reach test rewritten.
+5. The check as a burst: its table, the 600 s row, the traces.
+6. Checks at once: reboot, turning sleepy, the anchor gone; no place.
+7. The switches. 8. The counters. 9. The scenarios. 10. Documents.
+
+No change to the firmware's own code or to stored layouts. The image is
+expected to stay within 40 blocks: about 2 to 4 KB added, up to 1 KB
+removed, 10 KB of room.
