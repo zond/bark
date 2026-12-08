@@ -697,10 +697,12 @@ fn a_gatherer_s_section_rides_on_its_helper_s_channel_each_rotation() {
         gaps.max()
     );
     // Elsewhere, a rotation for each block completed and hourly.
+    let hours = held.since(first).as_micros().div_ceil(3_600_000_000) as usize;
+    let elsewhere = on(7).len();
     assert!(
-        on(7).len() * 2 < helper.len(),
-        "{} against {}",
-        on(7).len(),
+        elsewhere <= usize::from(image.blocks) + hours && elsewhere < helper.len(),
+        "{elsewhere} against {} blocks, {hours} h and {} on the helper's",
+        image.blocks,
         helper.len()
     );
 }
@@ -1404,4 +1406,161 @@ fn a_gather_not_answered_is_asked_again() {
     assert!(h.run_until(h.now + secs(3 * 3600), |h| {
         h.nodes[1].updates.as_ref().unwrap().holds_at.is_some()
     }));
+}
+
+/// An anchor whose slot heartbeat on its home channel goes late, behind a
+/// frame on the channel, carries its lateness and begins no run of
+/// pieces after it, and its sleepy node, which hears it, does not listen
+/// for one; on time, a rotation later, the run follows and the node
+/// listens (spec "Heartbeat", "Updates over the mesh").
+#[test]
+fn a_late_slot_heartbeat_begins_no_run_of_pieces() {
+    use bark_proto::{Duration, Frame, Trace, MAX_FRAME};
+    let mut lates = 0;
+    for seed in [21, 23, 25, 27] {
+        let anchor = Relay::new(
+            Config {
+                node: NodeFacts {
+                    position: pos(0.0),
+                    ..NodeFacts::DEFAULT
+                },
+                numbers: Numbers {
+                    boot_listen: secs(5),
+                    ..Numbers::DEFAULT
+                },
+                ..Config::default()
+            },
+            seed,
+        );
+        let sleepy = Relay::new(
+            Config {
+                node: NodeFacts {
+                    position: pos(50.0),
+                    ..NodeFacts::DEFAULT
+                },
+                ..Config::default()
+            },
+            seed + 1,
+        );
+        let other = Relay::new(
+            Config {
+                node: NodeFacts {
+                    position: pos(-300.0),
+                    ..NodeFacts::DEFAULT
+                },
+                ..Config::default()
+            },
+            seed + 2,
+        );
+        let mut h = Harness::powered(vec![(anchor, true), (sleepy, false), (other, true)]);
+        h.link(0, 1);
+        h.link(0, 2);
+        h.start_at(2, at(100_000));
+        for n in &mut h.nodes[..2] {
+            n.updates = Some(Updates {
+                needs: NEEDS.to_vec(),
+                ..Updates::default()
+            });
+        }
+        h.run_until(at(1200), |_| false);
+        assert!(h.nodes[1].core.anchor().is_some());
+        h.deliver_app(0, UpdateStore::Holds(IMAGE));
+        let some = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().pieces.is_empty();
+        assert!(h.run_until(h.now + secs(600), some));
+        let home = h.nodes[0].core.home();
+        // The anchor's slot heartbeats on its home: when handed to the
+        // radio, and their timing.
+        let slots_on_home = |h: &Harness<Relay>, after: Instant| {
+            h.nodes[0]
+                .traces
+                .iter()
+                .filter_map(|(t, x)| match x {
+                    Trace::SlotHeartbeat {
+                        channel,
+                        slot,
+                        timing,
+                        ..
+                    } if *channel == home && *t > after => Some((*t, *slot, *timing)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let pieces_on_home = |h: &Harness<Relay>, from: Instant, to: Instant| {
+            h.nodes[0]
+                .sent
+                .iter()
+                .filter(|(t, f)| *t >= from && *t < to && f.channel == home)
+                .filter(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Update(_))))
+                .count()
+        };
+        // How long the sleepy node listened after hearing the heartbeat
+        // handed to the radio at `t`: until it next received duty-cycled.
+        let listened = |h: &Harness<Relay>, t: Instant| {
+            let heard = h.nodes[1]
+                .received
+                .iter()
+                .find(|(at, _)| *at > t)
+                .map(|(at, _)| *at)
+                .expect("heard");
+            let sniff = h.nodes[1]
+                .sniffed
+                .iter()
+                .find(|(from, _)| *from >= heard)
+                .map(|(from, _)| *from)
+                .expect("sleeps again");
+            sniff.since(heard)
+        };
+        let last = *slots_on_home(&h, Instant::ZERO)
+            .last()
+            .expect("a slot on its home");
+        let interval =
+            bark_proto::node::heartbeat_interval(h.nodes[0].core.id(), &Config::default());
+        let rotation = interval.mul(bark_proto::CHANNELS as u64);
+        let mut next = last.1 + rotation;
+        while next < h.now + secs(2) {
+            next += rotation;
+        }
+        h.run_until(next - Duration::from_millis(2), |_| false);
+        assert!(
+            h.nodes[1].updates.as_ref().unwrap().holds_at.is_none(),
+            "still gathering"
+        );
+        let mut frame = Frame {
+            channel: home,
+            preamble_symbols: bark_proto::radio::MIN_PREAMBLE_SYMBOLS,
+            len: 30,
+            bytes: [0; MAX_FRAME],
+        };
+        frame.bytes[0] = 0xff;
+        h.inject(2, frame);
+        let t0 = h.now;
+        h.run_until(next + secs(6), |_| false);
+        let (t, slot, timing) = slots_on_home(&h, t0)[0];
+        assert_eq!(slot, next);
+        if timing.is_none() {
+            continue;
+        }
+        lates += 1;
+        assert_eq!(pieces_on_home(&h, t, t + secs(4)), 0, "seed {seed}: no run");
+        let slot_listen = Duration::from_micros(163_600);
+        assert!(
+            listened(&h, t) < slot_listen,
+            "seed {seed}: {:?}",
+            listened(&h, t)
+        );
+        let after = next + rotation;
+        h.run_until(after + secs(6), |_| false);
+        let (t, slot, timing) = slots_on_home(&h, after - secs(1))[0];
+        assert_eq!((slot, timing), (after, None));
+        assert!(
+            pieces_on_home(&h, t, t + secs(4)) > 0,
+            "seed {seed}: a run after it"
+        );
+        assert!(
+            listened(&h, t) >= slot_listen,
+            "seed {seed}: {:?}",
+            listened(&h, t)
+        );
+    }
+    assert!(lates >= 2, "{lates}");
 }

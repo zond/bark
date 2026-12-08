@@ -64,7 +64,11 @@ struct Sent {
     at: Instant,
     channel: Channel,
     ping: bool,
+    /// A slot heartbeat (`Trace::SlotHeartbeat`), and whether another
+    /// heartbeat, an answer or a move's, became it.
     slot: bool,
+    promoted: bool,
+    timing: Option<u16>,
     anchorless: bool,
     sleepy: bool,
     carried: bool,
@@ -73,6 +77,13 @@ struct Sent {
 }
 
 fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<Sent> {
+    // The trace comes with the transmission, at the same instant.
+    let slot = |at: Instant| {
+        h.nodes[i].traces.iter().find_map(|(t, x)| match x {
+            Trace::SlotHeartbeat { promoted, .. } if *t == at => Some(*promoted),
+            _ => None,
+        })
+    };
     h.nodes[i]
         .sent
         .iter()
@@ -83,7 +94,9 @@ fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<Sent> {
                     at: *t,
                     channel: f.channel,
                     ping: hb.ping,
-                    slot: hb.on_time_slot(),
+                    slot: slot(*t).is_some(),
+                    promoted: slot(*t) == Some(true),
+                    timing: hb.timing,
                     anchorless: hb.anchorless,
                     sleepy: hb.sleepy,
                     carried: hb.carried,
@@ -231,11 +244,16 @@ fn the_button_turns_a_sleepy_node_relay_with_a_burst() {
             assert_eq!(traced(&h, r, t0, Trace::Answer), 1, "relay {r}");
             let on_home: Vec<_> = heartbeats(&h, r, t0)
                 .into_iter()
-                .filter(|x| x.at < t0 + bound() && x.channel == home && !x.slot)
+                .filter(|x| x.at < t0 + bound() && x.channel == home && (!x.slot || x.promoted))
                 .collect();
             assert_eq!(on_home.len(), 1, "relay {r} answers on its home");
-            assert!(!on_home[0].ping && on_home[0].preamble == MIN_PREAMBLE_SYMBOLS);
-            assert_eq!(on_home[0].len, HEARTBEAT_LEN + 1, "no section, a timing");
+            let answer = on_home[0];
+            assert!(!answer.ping && answer.preamble == MIN_PREAMBLE_SYMBOLS);
+            if !answer.promoted {
+                let timed = HEARTBEAT_LEN + 1..=HEARTBEAT_LEN + 2;
+                assert!(timed.contains(&answer.len), "no section, a timing");
+                assert!(answer.timing.is_some());
+            }
         }
     }
 }

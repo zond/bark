@@ -1099,6 +1099,14 @@ impl Sim {
         }
         let n_relays = placed.iter().filter(|p| p.role == RoleSpec::Relay).count() as u32;
         let mut base = sc.protocol.config();
+        if !bark_proto::node::timing_reaches(&base) {
+            return Err(format!(
+                "heartbeat_max_ms {} is past what a heartbeat's timing reaches, {} ms",
+                base.numbers.heartbeat_max.as_millis(),
+                u64::from(bark_proto::wire::MAX_TIMING) * bark_proto::wire::TIMING_UNIT.as_millis()
+                    / u64::from(bark_proto::radio::CHANNELS),
+            ));
+        }
         // A node whose driver reads its battery has the design's levels
         // (`battery.rs`); without `[battery]` no driver reports one.
         base.node.reads_battery = sc.battery.on;

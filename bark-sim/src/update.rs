@@ -447,7 +447,7 @@ impl UpdateRun {
         *self.slots.entry(format!("{o:?}")).or_default() += 1;
     }
 
-    /// Relay `node` sent a heartbeat on its home channel.
+    /// Relay `node` sent its slot heartbeat on time on its home channel.
     pub fn home_beat(&mut self, node: u32, now: Instant) {
         self.home_beats.insert(node, now);
     }
@@ -922,7 +922,10 @@ impl Sim {
         let air = time_on_air(f.len, f.preamble_symbols).as_micros();
         let decoded = Packet::decode(f.payload());
         let home = self.relays[node as usize].home();
-        let home_beat = f.channel == home && matches!(decoded, Ok(Packet::Heartbeat(_)));
+        // Its sleepy nodes listen for a run only after its slot heartbeat
+        // on time (spec "Updates over the mesh").
+        let home_beat =
+            f.channel == home && matches!(decoded, Ok(Packet::Heartbeat(hb)) if hb.on_time_slot());
         let open = match (home_beat, self.update.as_ref()) {
             (true, Some(u)) => u
                 .sleepers
