@@ -791,3 +791,132 @@ fn a_cad_sees_a_preamble_where_none_is_with_its_chance() {
     assert_eq!(busy(1.0), n);
     assert!((8..=32).contains(&busy(0.5)));
 }
+
+/// R rests on channel 3; T1 sends on channel `t1_channel` at `t1_dbm` at
+/// 1.0 s, a 100-byte frame, and T2 on channel 3 at `t2_dbm` at `t2_at`,
+/// 40 bytes: with locks to neighbouring channels on, the rejection the
+/// measurements give, and their fates as given.
+fn neighbour(
+    t1_channel: u8,
+    t1_dbm: f64,
+    t2: Option<(f64, f64)>,
+    header_fail: f64,
+    decode: f64,
+) -> Scenario {
+    let (t2_at, t2_dbm) = t2.unwrap_or((0.0, -200.0));
+    let mut sc = trio(t1_dbm, t2_dbm).script_tx(1.0, "T1", t1_channel, 100, 12);
+    if t2.is_some() {
+        sc = sc.script_tx(t2_at, "T2", 3, 40, 12);
+    }
+    sc.radio.neighbour_lock = true;
+    sc.radio.acr1_db = 18.0;
+    sc.radio.acr2_db = 30.0;
+    sc.radio.neighbour_header_fail = header_fail;
+    sc.radio.neighbour_decode = decode;
+    sc
+}
+
+fn locks(sim: &Sim) -> bark_sim::metrics::NeighbourLocks {
+    sim.metrics.neighbour
+}
+
+/// A shared buffer for a trace.
+#[derive(Clone, Default)]
+struct Shared(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+
+impl std::io::Write for Shared {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_frame_next_door_takes_an_idle_receiver_only_with_the_model_on_and_above_detection() {
+    // Off by default.
+    let mut sc = neighbour(4, -80.0, None, 1.0, 0.0);
+    sc.radio.neighbour_lock = false;
+    assert_eq!(locks(&run(&sc)), Default::default());
+    // 18 dB down is -98 dBm, detected; 30 dB down two channels away
+    // too; -105 dBm next door is -123 dBm, under sensitivity.
+    for (ch, dbm, taken) in [(4, -80.0, 1), (5, -80.0, 1), (4, -105.0, 0), (6, -60.0, 0)] {
+        let sim = run(&neighbour(ch, dbm, None, 1.0, 0.0));
+        let n = locks(&sim);
+        assert_eq!(
+            (n.locks, n.header_fails),
+            (taken, taken),
+            "ch {ch} at {dbm}"
+        );
+        // No candidate reception on R's channel.
+        assert_eq!(rx(&sim, 2).candidates, 0);
+    }
+}
+
+#[test]
+fn a_lock_next_door_that_fails_at_its_header_frees_the_receiver_then() {
+    // T2 starts 10 ms in, past T1's header (6.7 ms) and before its end.
+    let sim = run(&neighbour(4, -80.0, Some((1.010, -80.0)), 1.0, 0.0));
+    let n = locks(&sim);
+    assert_eq!((n.locks, n.header_fails, n.wanted_lost), (1, 1, 0));
+    assert_eq!(rx(&sim, 2).delivered, 1);
+}
+
+#[test]
+fn a_lock_next_door_that_runs_to_its_end_loses_the_wanted_frame() {
+    // Alone, it ends corrupted.
+    let n = locks(&run(&neighbour(4, -80.0, None, 0.0, 0.0)));
+    assert_eq!((n.locks, n.corrupted), (1, 1));
+    // A wanted frame past its preamble is lost, and, stronger than its
+    // level by more than the harmless margin, breaks it, as it would a
+    // frame held on the channel.
+    let sim = run(&neighbour(4, -80.0, Some((1.010, -80.0)), 0.0, 0.0));
+    let n = locks(&sim);
+    assert_eq!((n.locks, n.broken, n.wanted_lost), (1, 1, 1));
+    let r = rx(&sim, 2);
+    assert_eq!((r.delivered, r.lost_capture), (0, 1));
+    // One weaker than its level by the harmless margin only is lost.
+    let sim = run(&neighbour(4, -80.0, Some((1.010, -110.0)), 0.0, 0.0));
+    let n = locks(&sim);
+    assert_eq!((n.locks, n.corrupted, n.wanted_lost), (1, 1, 1));
+}
+
+#[test]
+fn a_lock_next_door_may_reach_the_core_as_on_the_receivers_channel() {
+    let mut sc = neighbour(4, -80.0, None, 0.0, 1.0);
+    sc.duration_s = 2.0;
+    let mut sim = Sim::new(&sc).expect("scenario builds");
+    let trace = Shared::default();
+    sim.trace_to(Box::new(trace.clone()));
+    sim.run();
+    assert_eq!(locks(&sim).decoded, 1);
+    let text = String::from_utf8(trace.0.borrow().clone()).unwrap();
+    let rx_lines: Vec<&str> = text.lines().filter(|l| l.contains(" rx ch ")).collect();
+    assert_eq!(rx_lines.len(), 1, "{text}");
+    // 18 dB down, as the radio reports it, on R's channel.
+    assert!(
+        rx_lines[0].contains("(R): rx ch 3 -98 dBm"),
+        "{}",
+        rx_lines[0]
+    );
+}
+
+#[test]
+fn locks_next_door_meet_the_capture_rule_both_ways() {
+    // A wanted frame 18 dB stronger than the lock's level, within its
+    // preamble, takes the receiver.
+    let sim = run(&neighbour(4, -80.0, Some((1.001, -80.0)), 0.0, 0.0));
+    let n = locks(&sim);
+    assert_eq!((n.locks, n.broken, n.wanted_lost), (1, 1, 0));
+    assert_eq!(rx(&sim, 2).delivered, 1);
+    // A frame next door 13 dB over a weak wanted one's level, within its
+    // preamble, takes it.
+    let mut sc = neighbour(4, -80.0, Some((0.999, -111.0)), 1.0, 0.0);
+    sc.radio.reception = bark_sim::phy::Reception::Threshold;
+    let sim = run(&sc);
+    let n = locks(&sim);
+    assert_eq!((n.locks, n.wanted_lost), (1, 1));
+    assert_eq!(rx(&sim, 2).lost_capture, 1);
+}

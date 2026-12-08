@@ -109,6 +109,20 @@ by its site (`mean_db`, `sigma_db`, `indoor_mean_db`, `outdoor_mean_db`,
 sensitivity, readings and busy threshold use (`docs/simulator-design.md`, "Noise").
 All are 0 until measured.
 
+The boards' first measurements of the next channel, 2026-12-09, at strong levels
+on a desk: a 255-byte frame reads 17 to 18 dB down on the next channel, 30 dB two
+channels away, 45 dB three away; a receiver one channel off a sender at −27 dBm and
+10 % duty started 200 to 260 receptions in 45 s, with 24 to 36 header errors, 7 to 16
+CRC errors and one frame whole; frames of nodes on the next channel were received
+25 to 28 dB below their level on their own channel, SNR 0 to 1, a third with bit
+errors; a wanted 8-byte frame at −36 dBm lost a fifth to a third of the frames a
+255-byte one at −34 dBm on the next channel overlapped, by false locks, and almost
+none two channels away. The simulator's research model of it, `neighbour_lock`
+with `neighbour_header_fail` and `neighbour_decode`, is off by default
+(`docs/simulator-design.md`, "Locks to a neighbouring channel"). These are figures
+at strong levels; they are to be repeated at the levels of the field before any
+scenario takes them.
+
 **Piece 6: the engine, by what the profile shows.** A change of the engine alone
 leaves every run's output the same byte for byte.
 
@@ -193,3 +207,66 @@ heartbeats missed and works out every timer, 25 % of the time; an index of the n
 slot's edge would cut most of it, but that is a change of the core the firmware runs
 too. Memory is the cores' fixed tables, the same for a sleepy node as for a relay:
 90 % of s4's; only a core of smaller tables for sleepy nodes would change it.
+
+**Piece 6, the engine, 2026-12-09.** A frame's power is worked out only at the
+receivers that hear its channel: those resting or reading within two channels of
+it, and observers. The others are told it is there without its power, which is
+worked out from its link and the fading step it reached the air at if they come
+to hear the channel while it is on. They keep it among their signals, because the
+order the signals are summed in is part of the result: dropping it would reorder
+the others' sums by the last bit. Every output file of `s2-block`, `s3-interferer`,
+`district` seeds 1 and 2, `district-x64` (walkers, power switching, 64 times the
+traffic) and `s4-capacity` seed 1 is the same byte for byte; so is every counter.
+
+| | before | after |
+|---|---|---|
+| district, seed 1 | 24.0 s, 241 MB | 23.9 s, 241 MB |
+| s4-capacity, seed 1 | 270 s, 2.28 GB | 241 s, 2.28 GB |
+
+(Both binaries side by side under the same load.) The gain is a tenth in s4 and
+nothing in the district, far from the estimate above. A frame still visits every
+receiver of its stored links: the receivers one or two channels away read its
+power for their interference (a fifth of all arrivals), and each of the others is
+still settled and given its place, which costs a read of its state, scattered in
+memory. Skipping those receivers outright is what would give the estimated gain,
+and it changes the last bits of sums.
+
+A walker's links: while it walks, its place changes with every frame, so nothing
+of its links' power can be kept without changing a value; the grids that find them
+are already kept for 10 s. At a stop, the links to the nodes that stay and from the
+relays are kept already. The one more that could be kept exactly, from a sender at
+rest (a sleepy node, or a walker at a stop) to a walker at a stop, was built and
+measured: in a table by sender it made s4 12 s slower and 280 MB larger, so it
+was left out.
+
+The core, for a later step: `count_missed_heartbeats` reads all 256 neighbour places
+at every event, and the timers are all worked out again after every event. An index
+of the next slot's edge, skipping the scan before it, would save most of its 16 % of
+the district's time (2 % of s4's); working out again only the timers whose inputs
+an event changed, perhaps half of their 8.5 % (2 %).
+
+**Locks to a neighbouring channel, 2026-12-09** (piece 5's research model, desk
+figures at strong levels). `district` seeds 1 to 3 and `s4-capacity` seeds 1 to 3
+with `acr1_db = 18`, `acr2_db = 30`, `neighbour_lock = true`, against the default
+(difference paired by seed, mean ± standard error):
+
+| | district | s4-capacity |
+|---|---|---|
+| delivered % | 96.82 → −0.04 ± 0.29 | 94.85 → −0.21 ± 0.10 |
+| latency p50, s | 1.63 → +0.62 ± 0.31 | 1.40 → +0.10 ± 0.00 |
+| latency p90, s | 21.1 → +1.3 ± 1.1 | 217 → −0.7 ± 2.6 |
+| airtime, s | 4603 → +80 ± 25 | 49 092 → +1769 ± 302 |
+| heartbeats received % | 91.82 → −0.40 ± 0.02 | 94.29 → −0.46 ± 0.09 |
+| refusals | 1 → +0 | 161 → +32 ± 11 |
+| locks next door | 167 k | 747 k |
+| wanted frames lost to them | 13.0 k | 29.1 k |
+| wall time, s | 20.4 → −0.1 | 200 → −17 ± 2 |
+
+Of the district's locks (seed 1), 89 % failed at the header, 9 % ran to the end
+corrupted, 0.5 % reached a core, and 13 k frames on the channel were lost to them.
+The mesh absorbs it: delivered texts barely move and the cost shows as retries,
+3.6 % more airtime and a fifth more refusals in the city. Much does not rest on the
+13 channels being independent, at these figures; a field measurement that found
+more locks, or decodes that a core acts on, would change that. (The shorter wall
+time in s4 with the model on is the load of the machine, not the model.)
+

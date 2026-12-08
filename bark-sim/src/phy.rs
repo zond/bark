@@ -328,6 +328,17 @@ pub struct RadioParams {
     /// Probability that CAD reports a preamble with none on the air above
     /// sensitivity. Assumption: 0 until measured.
     pub cad_false_busy_probability: f64,
+    /// A research model, off by default: a frame one or two channels away
+    /// may take an idle receiver's lock, as a frame on its channel weaker
+    /// by `acr1_db` or `acr2_db` would (`radio.rs`, `Neighbour`).
+    pub neighbour_lock: bool,
+    /// Of those locks, the share that fail at the header, freeing the
+    /// receiver then. Assumption: 0.9, to be measured.
+    pub neighbour_header_fail: f64,
+    /// Of the rest, run to the frame's end, the share handed to the core
+    /// whole, as received on the receiver's own channel; the others end
+    /// corrupted. Assumption: 0.05, to be measured.
+    pub neighbour_decode: f64,
     /// Dwell after the receiver starts on another channel before
     /// `GetRssiInst` is read, µs. Default `radio::RSSI_SETTLE`.
     pub rssi_dwell_us: u64,
@@ -383,6 +394,9 @@ impl Default for RadioParams {
             cad_symbols: 8,
             cad_miss_probability: 0.0,
             cad_false_busy_probability: 0.0,
+            neighbour_lock: false,
+            neighbour_header_fail: 0.9,
+            neighbour_decode: 0.05,
             rssi_dwell_us: RSSI_SETTLE.as_micros(),
             rssi_read_us: 51,
             rx_to_fs_us: 194,

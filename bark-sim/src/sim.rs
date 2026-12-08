@@ -223,6 +223,10 @@ pub(crate) struct Rx {
     /// The interference `rate` was computed for, co-channel and adjacent
     /// mW, so that a change elsewhere in the band costs no recomputation.
     pub rated_for: Option<(f64, f64)>,
+    /// A lock to a frame on a neighbouring channel, and how it ends
+    /// (`RadioParams::neighbour_lock`); its fate is drawn at lock, and it
+    /// is no candidate reception.
+    pub neighbour: Option<crate::radio::Neighbour>,
 }
 
 /// Driver state of one node.
@@ -4305,9 +4309,13 @@ impl Sim {
         self.settle(node);
         let st = &mut self.nodes[node as usize];
         if let Lock::Rx(r) = st.lock {
-            self.metrics.outcome(node, r.channel, Outcome::Deaf(why));
             st.lock = Lock::Idle;
-            self.note_beat_loss(r.key, node, Outcome::Deaf(why));
+            if r.neighbour.is_some() {
+                self.metrics.neighbour.broken += 1;
+            } else {
+                self.metrics.outcome(node, r.channel, Outcome::Deaf(why));
+                self.note_beat_loss(r.key, node, Outcome::Deaf(why));
+            }
         }
         self.nodes[node as usize].lock = Lock::Idle;
     }

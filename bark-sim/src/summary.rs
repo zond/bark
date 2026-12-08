@@ -339,6 +339,10 @@ pub struct Summary {
     /// Seen ACKs (spec "The ACK"); left out of runs without one.
     #[serde(skip_serializing_if = "SeenAcks::none")]
     pub seen: SeenAcks,
+    /// Locks to frames on a neighbouring channel; left out of runs
+    /// without one.
+    #[serde(skip_serializing_if = "crate::metrics::NeighbourLocks::none")]
+    pub neighbour_locks: crate::metrics::NeighbourLocks,
     /// Hand-overs taken, by the transmission that was answered: index 1
     /// the first (spec "Hand-over").
     pub taken_at_attempt: Vec<u64>,
@@ -550,6 +554,7 @@ impl Sim {
                 sent: m.seen_acks_sent,
                 acted: m.nodes.iter().map(|n| n.core.seen_acted).sum(),
             },
+            neighbour_locks: m.neighbour,
             taken_at_attempt: m.taken_at_attempt.clone(),
             holds: HoldsSummary::of(&m.holds),
             pressure: m.pressure.clone(),
@@ -1113,6 +1118,16 @@ impl Summary {
                 s,
                 "stored state written {} times; per node and day after the settle time, relays {:.1} (most {:.1}), sleepy nodes {:.1} (most {:.1})",
                 w.total, w.relays_per_day.0, w.relays_per_day.1, w.sleepy_per_day.0, w.sleepy_per_day.1
+            );
+        }
+        if !self.neighbour_locks.none() {
+            let n = &self.neighbour_locks;
+            let _ = writeln!(
+                s,
+                "locks to frames on a neighbouring channel: {}, failed at the header {}, \
+                 corrupted {}, handed to the core {}, ended otherwise {}; frames on the \
+                 channel lost to them {}",
+                n.locks, n.header_fails, n.corrupted, n.decoded, n.broken, n.wanted_lost
             );
         }
         if !self.seen.none() {

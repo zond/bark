@@ -1471,6 +1471,9 @@ pub struct Metrics {
     pub told_waits: Vec<u64>,
     /// Seen ACKs transmitted (spec "The ACK").
     pub seen_acks_sent: u64,
+    /// Locks to frames on a neighbouring channel
+    /// (`RadioParams::neighbour_lock`).
+    pub neighbour: NeighbourLocks,
     /// Hand-overs taken, by the transmission that was answered: index 1
     /// the first (spec "Hand-over").
     pub taken_at_attempt: Vec<u64>,
@@ -1616,6 +1619,32 @@ struct SampleMark {
     t_us: u64,
     tx: [u64; NCH],
     delivered: [u64; NCH],
+}
+
+/// What the locks to frames on a neighbouring channel came to
+/// (`RadioParams::neighbour_lock`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct NeighbourLocks {
+    /// Locks taken.
+    pub locks: u64,
+    /// Of them, failed at the header.
+    pub header_fails: u64,
+    /// Ran to the frame's end corrupted.
+    pub corrupted: u64,
+    /// Handed to the core whole, as received on the receiver's channel.
+    pub decoded: u64,
+    /// Ended otherwise: taken over by a stronger frame, or cut short by
+    /// the receiver leaving its channel or the sender stopping.
+    pub broken: u64,
+    /// Frames on the receiver's channel lost because it was so locked.
+    pub wanted_lost: u64,
+}
+
+impl NeighbourLocks {
+    /// Whether none was taken.
+    pub fn none(&self) -> bool {
+        *self == NeighbourLocks::default()
+    }
 }
 
 impl Metrics {

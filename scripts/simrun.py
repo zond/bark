@@ -39,6 +39,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
+# The key under which a run's wall time, read from its text, joins its
+# summary.
+RUN_S = "_run_s"
+
 
 def _path(*keys):
     """A figure read at `keys` in the summary, or None where absent."""
@@ -73,6 +77,14 @@ def _refusals(s):
     return None if w is None else sum(w)
 
 
+def _ratio(num, den):
+    def get(s):
+        n, d = num(s), den(s)
+        return None if n is None or not d else 100.0 * n / d
+
+    return get
+
+
 def _spells(s):
     a = _path("sleep", "anchorless_spells", 0)(s)
     return None if a is None else a[0] + a[1]
@@ -91,6 +103,10 @@ FIGURES = [
     ("sleepy radio mA", _path("sleep", "current_ma", 0), 3),
     ("refusals", _refusals, 0),
     ("anchorless spells", _spells, 0),
+    ("heartbeats received %", _ratio(_path("heartbeats", "received"), _path("heartbeats", "candidates")), 2),
+    ("locks next door", _path("neighbour_locks", "locks"), 0),
+    ("wanted lost to them", _path("neighbour_locks", "wanted_lost"), 0),
+    ("run wall s", _path(RUN_S), 1),
 ]
 
 
@@ -381,6 +397,15 @@ def run_all(runs, memory, jobs, limit_kb, duration_s):
     return failed
 
 
+def load(run):
+    """A run's summary, with its wall time from its text if it says."""
+    s = json.loads(run.out.with_suffix(".json").read_text())
+    m = re.search(r"wall time: .*run ([\d.]+) s", run.out.with_suffix(".txt").read_text())
+    if m:
+        s[RUN_S] = float(m[1])
+    return s
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True, type=Path)
@@ -445,7 +470,7 @@ def main(argv=None):
         results = {}
         for r in runs:
             if r.stem == sc.stem and r.done():
-                results.setdefault(r.build.name, {})[r.seed] = json.loads(r.out.with_suffix(".json").read_text())
+                results.setdefault(r.build.name, {})[r.seed] = load(r)
         report.append(table(sc.stem, names, pairs, results, a.by_seed))
     text = "\n".join(report)
     print(text, end="")

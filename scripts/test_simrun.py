@@ -125,6 +125,7 @@ with open(os.path.join(os.path.dirname(a[1]), "calls"), "a") as f:
 r = 0.9 + 0.01 * seed + (0.02 if hop == 4 else 0)
 json.dump({"app": {"delivery_ratio": r}}, open(a[a.index("--json") + 1], "w"))
 print("summary", seed)
+print(f"wall time: build 0.01 s, run {seed}.5 s")
 """
 
 
@@ -147,6 +148,8 @@ class Whole(unittest.TestCase):
                 self.assertEqual(simrun.main(argv), 0)
             row = next(l for l in buf.getvalue().splitlines() if l.startswith("delivered %"))
             self.assertIn("+2.00 ± 0.00", row)
+            wall = next(l for l in buf.getvalue().splitlines() if l.startswith("run wall s"))
+            self.assertIn("2.5 ± 1.0", wall)
             calls = sorted((d / "calls").read_text().split("\n")[:-1])
             calls += sorted((out / "scenarios" / "b" / "calls").read_text().split("\n")[:-1])
             self.assertEqual(calls, ["1 3 ", "2 3 ", "3 3 ", "1 4 yes", "2 4 yes", "3 4 yes"])
