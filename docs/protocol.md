@@ -479,7 +479,7 @@ what is held for it after its next beat.
 | a node's boot by power-on or by its reset button, not a reboot of its own (into a new image, or after a fault or the watchdog) | a relay's at its first heartbeat; a sleepy node's at boot, if it has a place ([relay choice](#relay-choice)) |
 | the button turning a node relay ([nodes](#nodes)) | at once, ending one that runs; none if the node has no place |
 | the app ([the neighbour map](phone-link.md#the-neighbour-map)) | at once, unless one runs or the node has no place |
-| a sleepy node that checks its anchor ([relay choice](#relay-choice)) | when the check says; none if one runs, or the node has no place |
+| a sleepy node that checks its anchor ([relay choice](#relay-choice)) | at a random time within 247 ms; none if one runs, or the node has no place |
 
 A burst begins only if the bucket keeps the reply reserve after its 13
 heartbeats ([duty cycle cap](#duty-cycle-cap)). A node that begins its
@@ -1381,8 +1381,9 @@ its attempt, or for a delivery TTL at most; a carried relay has flushed
 already, at its first far fix. A hold of the button ends the flush
 ([nodes](#nodes)): the node relays again, and what it flushed stays
 queued. Then it is sleepy, carried or fixed as it
-was. It takes the strongest relay it knows as its anchor and checks it
-([relay choice](#relay-choice)), or is in anchorless mode with none.
+was. It takes the strongest relay it knows that holds mail as its anchor
+and checks it at once ([relay choice](#relay-choice)), or is in
+anchorless mode with none.
 
 What the flush did not deliver it **hands on**: each message goes into its
 send queue, oldest first, as a forward from here toward its address
@@ -1403,37 +1404,10 @@ the burst has run, and then the strongest fixed relay it has heard. It
 then stays awake a worst-case rotation and takes the strongest relay it
 heard, without the margin below (roadmap D49, D254).
 
-**A check of the anchor.** The node begins a burst
-([heartbeat](#heartbeat)); one whose bucket would not keep the reply
-reserve after it begins it once it would. When the burst has run, or, if
-one ran when the check came, when that one has run, the node decides by
-what it heard since the burst began:
-
-- a frame of the anchor: it keeps the anchor;
-- else a relay that holds mail: it takes the strongest;
-- no such relay: it keeps the anchor.
-
-A burst may hear nothing of a relay in reach, which answers one ping a
-heartbeat interval, so no rule gives an anchor up for a burst's silence
-alone. A node with no place, which sends no heartbeat, listens for the
-anchor instead.
-
-**A listen for the anchor.** The node listens a worst-case rotation, as at
-its first choice. A heartbeat of the anchor that times its slots
-([heartbeat](#heartbeat)) ends the listen at once. At its end the node
-keeps the anchor if it heard any frame of it; else it takes the strongest
-relay it heard that holds mail; with none, it is in anchorless mode
-([sleepy nodes alone](#sleepy-nodes-alone)).
-
 **After a reboot.** A sleepy node that boots with a stored anchor
 ([implementation notes](node.md#implementation-notes)) takes it at once, with no
 first rotation; it beats to it at once and once more within a heartbeat
-interval, and checks it.
-
-**Switching.** While it listens a worst-case rotation, at its first choice
-or for the anchor, a node moves to another relay only when that relay has been
-heard over at least two heartbeats and its averaged RSSI is at least 8 dB
-above the anchor's: 2σ of the difference at σ = 4 dB.
+interval, and checks it at once (below).
 
 **Asleep.** A sleepy node keeps its anchor's neighbour entry whatever its
 age, and wakes for the anchor's next heartbeat on its channel, at the time
@@ -1449,31 +1423,59 @@ hears it:
   (roadmap D52, D230). As late: the drift, the heartbeat's greatest
   lateness and the airtime of one with an update's section more.
 
-**An anchor unheard.** A node checks its anchor:
+A watch that ends without the anchor's heartbeat is a **miss**. A node
+with no timing for its anchor, one it took from a frame that gave none,
+has no watch, and counts a miss each worst-case rotation. A heartbeat of
+the anchor that times its slots ends the count.
 
-- after two watches in a row without the anchor's heartbeat, none that
-  times its slots heard between them, and after every two more; it begins
-  that check's burst at a random time within 247 ms, a burst on a clear
-  band, so that the nodes of one anchor, whose watches close together, do
-  not send as one;
-- when it has no timing for its anchor: when its first choice ends
-  without it, and whenever it takes an anchor that gave it none. If the
-  check leaves it an anchor it still has no timing for, it listens for
-  the anchor.
+**A check of the anchor.** At every second miss in a row the node checks
+its anchor: it begins a burst ([heartbeat](#heartbeat)) at a random time
+within 247 ms, a burst on a clear band, so that the nodes of one anchor,
+whose watches close together, do not send as one. A node whose bucket
+would not keep the reply reserve after the burst begins it once it would.
+When the burst has run, or, if one ran already, when that one has run,
+the node decides by what it heard since the burst began:
 
-A node whose check hears no relay that holds mail, its anchor unheard for
-the delivery TTL, 600 s, after which the anchor holds nothing for it
-([delivery](#delivery)), listens for the anchor, and with no relay heard
-is in anchorless mode.
+| heard | the node |
+|---|---|
+| a frame of the anchor | keeps it |
+| not the anchor, but a relay that holds mail, and so too in its last check | takes the strongest such relay of this check |
+| not the anchor, and it has heard no frame of it for the delivery TTL, 600 s, or since its boot if that is longer ago | listens for the anchor (below) |
+| else | keeps it, and checks again at its second miss from here |
+
+A burst may hear nothing of a relay in reach, which answers one ping a
+heartbeat interval and may lose the ping, so one check without the anchor
+moves nothing. A node gives its anchor up for another relay at its second
+check without it, four of the anchor's rotations after its last heartbeat
+heard, and for none 845 to 1 100 s after: the first check past 600 s and
+the listen.
+
+**A listen for the anchor.** The node listens a worst-case rotation, as at
+its first choice, and checks nothing meanwhile. A heartbeat of the anchor
+that times its slots ends the listen at once. At its end the node keeps
+the anchor if it heard any frame of it; else it takes the strongest relay
+it heard that holds mail; with none, it is in anchorless mode
+([sleepy nodes alone](#sleepy-nodes-alone)).
+
+A node with no place sends no heartbeat ([position](#position)), so
+cannot ask and, in anchorless mode, could not be found. Its check is a
+listen for the anchor at once; one that hears no relay that holds mail
+leaves it its anchor, and it listens again only once it has heard a
+frame and then missed twice more.
+
+**Switching.** While it listens a worst-case rotation, at its first choice
+or for the anchor, a node moves to another relay only when that relay has been
+heard over at least two heartbeats and its averaged RSSI is at least 8 dB
+above the anchor's: 2σ of the difference at σ = 4 dB.
 
 **An anchor that turns carried or sleepy.** A node that hears its anchor's
 heartbeat with the carried or the sleepy flag (roadmap D71) leaves it: at
-once for the strongest other relay that is live in its table and not
-carried, else for the strongest a check finds, and with none there, a
-listen for the anchor. Neither keeps an anchor last heard sleepy or
-carried, and its heartbeats do not end the listen: with no other relay
-heard, the node is in anchorless mode. The
-node's address changes as at any switch.
+once for the strongest other relay that is live in its table, holds mail
+and is not carried; with none there, it checks at once, and neither that
+check nor a listen keeps an anchor last heard sleepy or carried: the
+check takes the strongest relay it hears that holds mail, and with none
+the node listens for the anchor, whose own heartbeats do not end the
+listen. The node's address changes as at any switch.
 
 ### Beats
 
@@ -1670,7 +1672,8 @@ a message from its application only while the anchor is not banned.
 ### Sleepy nodes alone
 
 A sleepy node that hears no fixed relay in its first rotation
-([channel at boot](#channel-at-boot)) is in **anchorless mode**:
+([channel at boot](#channel-at-boot)), or that gives its anchor up for
+none ([relay choice](#relay-choice)), is in **anchorless mode**:
 
 - it forwards at once what it is given;
 - its address is its own position, and it owns it;

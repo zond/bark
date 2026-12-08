@@ -78,13 +78,14 @@ Tried and not taken:
 | a sleepy node's time expected | kept from the earliest regular heartbeat, moved later only by drift; another heartbeat of the anchor moves nothing | set by every heartbeat of the anchor that times its slots |
 | the watch's early side | three drifts | the unit and three drifts |
 | the first choice | a burst where the node has a place, then a rotation's listen | as it is: anchors taken from a burst's answers alone lost a fifth of the strip's deliveries |
-| two watches in a row without the anchor's heartbeat | listens a rotation | a check: a burst, begun at a random time within 247 ms, decided when it has run. A frame of the anchor heard, it stays; else the strongest relay heard that holds mail; with none the anchor stays, and the node checks again after two more |
-| a check or a listen that hears no relay | the anchor stays for good; after nothing heard at all the node listens again only once it has heard a frame | the anchor stays while it was heard within the delivery TTL, 600 s; after that the node listens a rotation, and with no relay heard is in anchorless mode |
-| a reboot with a stored anchor; a relay that turns sleepy | listens a rotation | a check |
-| an anchor the node has no timing for | times it while it chooses, else listens a rotation | a check, since an answer times its sender; a rotation's listen if the timing is still not known after it |
-| an anchor turned carried or sleepy, no other relay known | listens a rotation; none heard, anchorless mode | a check, then a rotation's listen; none heard, anchorless mode |
+| two misses in a row (a watch without the anchor's heartbeat; a rotation with no timing for the anchor) | listens a rotation | a check: a burst, begun at a random time within 247 ms, decided when it has run. A frame of the anchor heard, it stays; a relay that holds mail heard in this check and the last, and not the anchor, the node takes it; else the anchor stays and the node checks again at its second miss |
+| a check without the anchor, the anchor unheard for the delivery TTL, 600 s | – | a rotation's listen: the anchor heard, it stays; else the strongest relay heard; with none, anchorless mode. 845 to 1 100 s after the anchor was last heard |
+| a node out of reach of every relay | keeps its anchor for good; after a listen with nothing heard it listens again only once it has heard a frame | anchorless mode, as above |
+| a reboot with a stored anchor; a relay that turns sleepy | listens a rotation | a check at once |
+| an anchor the node has no timing for | times it while it chooses, else listens a rotation | counts a miss each worst-case rotation, and so checks as any node does; an answer times its sender |
+| an anchor turned carried or sleepy, no other relay known | listens a rotation; none heard, anchorless mode | a check at once, which takes the strongest relay heard; none, a rotation's listen; none, anchorless mode |
 | no airtime for a check's burst | – | the burst waits for it |
-| a node with no place, which sends nothing | listens a rotation | as it is |
+| a node with no place, which sends nothing | listens a rotation; keeps its anchor | as it is: its check is the listen, and it never enters anchorless mode for a lost anchor, where it could not be found |
 | a burst runs | 3 734.2 ms after its last heartbeat | 3 741.9 ms: an answer may be a slot heartbeat with a section |
 | an update's run of pieces to sleepy nodes | follows the anchor's regular heartbeat on its home channel | follows its slot heartbeat there only when that is on time |
 | a sleepy node's listen for a piece | after its anchor's regular heartbeat | after its anchor's slot heartbeat on time |
@@ -544,3 +545,21 @@ Merge order: A, then B, then C rebased.
   phase 6a (`docs/good-order-2026-11-29.md`). The code's plan below was
   written before this: its piece C is to be planned again from the
   specification as it now reads.
+- 2026-12-08: a review to break the anchor's rules. Taken, and the rules
+  made one path for every loss, as the review proposed: a miss is a watch
+  without the anchor or, with no timing, a rotation; every second miss
+  is a check; no route to anchorless mode but the one past 600 s; a node
+  with no place keeps its anchor; every check begins at a random time; no
+  check while a listen runs. A check takes another relay only when it
+  heard one, and not the anchor, in the check before as well: one burst
+  with the anchor's answer lost and another relay's heard would else move
+  every node of that anchor at once, and a node at an edge would change
+  back and forth; to be measured against taking it at the first.
+  Found false and removed: that after the delivery TTL the anchor holds
+  nothing for the node. To measure, not yet in any figure above: a node
+  out of reach in anchorless mode sends 26 s an hour where it sent 0.2 s,
+  and no longer widens its watch without bound; the figures of D274 were
+  taken with such nodes still anchored. Left for the measurement: a node
+  at the edge of coverage that goes between anchored and anchorless, and
+  the beats of many nodes that take one relay at once. The next reader
+  of these rules is the agent that plans piece C from them.
