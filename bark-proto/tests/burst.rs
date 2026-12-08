@@ -1,7 +1,7 @@
 //! The burst and its answers (roadmap D254; spec "Heartbeat"): 13
 //! heartbeats with the ping flag, one on each channel from the one after
 //! home round to home, one after another; the relays in reach answer each
-//! at a random time in 247 ms to 2 847 ms after it, one ping a heartbeat
+//! at a random time in 253.5 ms to 2 853.5 ms after it, one ping a heartbeat
 //! interval at most; while it runs its sender listens on its home channel.
 
 mod common;
@@ -537,7 +537,7 @@ fn a_slot_due_in_a_burst_goes_on_time() {
         .unwrap()
         .at;
     let slot = last + t;
-    // A tenth of the 247 ms the burst takes before the slot.
+    // A tenth of the 253.5 ms the burst takes before the slot.
     h.run_until(slot - Duration::from_millis(25), |_| false);
     let t0 = h.now;
     h.command(s, AppCommand::Scan);

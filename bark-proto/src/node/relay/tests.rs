@@ -5891,8 +5891,8 @@ fn ping(r: &mut Relay, asker: NodeId, now: Instant) -> Vec<Action> {
 }
 
 /// A relay answers a ping on the channel it names, with the ordinary
-/// preamble and no section, at a random time from 247 ms to 2 847 ms after
-/// it, and within 3 741.9 ms (spec "Heartbeat", answers); not when the
+/// preamble and no section, at a random time from 253.5 ms to 2 853.5 ms after
+/// it, and within 3 748.4 ms (spec "Heartbeat", answers); not when the
 /// bucket would not keep the reply reserve after it.
 #[test]
 fn an_answer_to_a_ping_keeps_the_reply_reserve() {
@@ -6044,7 +6044,7 @@ fn a_ping_answered_too_soon_keeps_no_later_one_from_its_answer() {
         drive_all(&mut r, &mut now, until, pending, &mut note);
         let ends = answered.borrow()[0] + interval;
         // Every answer to the first ping falls in the interval; every
-        // answer to the second, 247 ms after it at the earliest, after it.
+        // answer to the second, 253.5 ms after it at the earliest, after it.
         let early = ends - to - Duration::from_millis(1);
         let late = ends - Duration::from_millis(200);
         drive(&mut r, &mut now, early);

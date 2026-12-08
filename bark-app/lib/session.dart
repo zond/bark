@@ -1326,10 +1326,10 @@ class Session extends ChangeNotifier {
     if (again.isEmpty) _askLater();
   }
 
-  /// How long a burst runs on a clear band: its 13 heartbeats, 247 ms, and
-  /// the 3 741.9 ms after the last within which the relays in reach answer
+  /// How long a burst runs on a clear band: its 13 heartbeats, 253.5 ms, and
+  /// the 3 748.4 ms after the last within which the relays in reach answer
   /// (spec "Heartbeat", the burst). On a busy band it runs longer.
-  static const burstRuns = Duration(microseconds: 247000 + 3741880);
+  static const burstRuns = Duration(microseconds: 253500 + 3748380);
 
   /// A relay answers one burst a heartbeat interval at most, and the
   /// shortest interval is 5 s (spec "Heartbeat"): a burst sooner after

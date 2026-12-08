@@ -44,7 +44,7 @@ const ASK_ROUNDS: usize = 3;
 
 /// How long a ping waits after its write before it reads the neighbours:
 /// a burst on a clear band and the time after its last heartbeat until
-/// every answer is in, 247 + 3 741.9 ms (spec "Heartbeat").
+/// every answer is in, 253.5 + 3 748.4 ms (spec "Heartbeat").
 pub const PING_WAIT: Duration = Duration::from_micros(
     bark_proto::node::BURST_CLEAR.as_micros()
         + bark_proto::node::burst_tail(&bark_proto::Config::DEFAULT).as_micros(),
@@ -1200,7 +1200,7 @@ mod tests {
 
     #[test]
     fn a_ping_waits_for_the_answers_of_a_burst() {
-        assert_eq!(PING_WAIT, Duration::from_micros(3_988_880));
+        assert_eq!(PING_WAIT, Duration::from_micros(4_001_880));
     }
 
     /// A record changes only with the code the node shows: a home is
