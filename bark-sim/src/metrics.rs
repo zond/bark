@@ -957,6 +957,81 @@ impl BootAirtime {
     }
 }
 
+/// What relays' heartbeats say of their slots (spec "Heartbeat", slots),
+/// after the settle time.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct SlotTiming {
+    /// Relays' heartbeats but a burst's, by their timing's length: none,
+    /// one byte, two.
+    pub sent: [u64; 3],
+    /// Of them, slot heartbeats (`Trace::SlotHeartbeat`): on time, late,
+    /// and other heartbeats that became the slot's; each by the timing's
+    /// length.
+    pub slots: [[u64; 3]; 3],
+    /// The airtime the timing added to them, µs.
+    pub added_us: u64,
+    /// Slot heartbeats by how late they started after their slot, in
+    /// whole ms; the last counts every one later.
+    pub lateness_ms: Vec<u64>,
+    /// Slot heartbeats on their sender's home channel: all, and late, after
+    /// which no run of pieces follows (spec "Updates over the mesh").
+    pub home: [u64; 2],
+}
+
+/// `SlotTiming::lateness_ms`: past the lateness, 872.8 ms, and a
+/// heartbeat held behind another.
+pub const LATENESS_MS: usize = 2000;
+
+impl SlotTiming {
+    /// The timing's length in bytes: 0 for none.
+    pub fn bytes(timing: Option<u16>) -> usize {
+        match timing {
+            None => 0,
+            Some(t) if t < 128 => 1,
+            Some(_) => 2,
+        }
+    }
+
+    /// A slot heartbeat `late` after its slot, with `timing`, another
+    /// heartbeat become the slot's if `promoted`, on its sender's home if
+    /// `home`.
+    pub fn slot(
+        &mut self,
+        late: bark_proto::Duration,
+        timing: Option<u16>,
+        promoted: bool,
+        home: bool,
+    ) {
+        let kind = match (promoted, timing) {
+            (true, _) => 2,
+            (false, None) => 0,
+            (false, Some(_)) => 1,
+        };
+        self.slots[kind][Self::bytes(timing)] += 1;
+        if self.lateness_ms.is_empty() {
+            self.lateness_ms = vec![0; LATENESS_MS];
+        }
+        let ms = (late.as_micros() / 1000).min(LATENESS_MS as u64 - 1);
+        self.lateness_ms[ms as usize] += 1;
+        if home {
+            self.home[0] += 1;
+            self.home[1] += u64::from(timing.is_some());
+        }
+    }
+
+    /// The lateness in ms below which a share `p` of slot heartbeats
+    /// started.
+    pub fn lateness_at(&self, p: f64) -> Option<usize> {
+        let all: u64 = self.lateness_ms.iter().sum();
+        let want = (p * all as f64).ceil() as u64;
+        let mut seen = 0;
+        self.lateness_ms.iter().position(|&n| {
+            seen += n;
+            all > 0 && seen >= want.max(1)
+        })
+    }
+}
+
 /// The start of a run in which the heartbeats of nodes switched on
 /// together are followed (`Metrics::boot_heartbeats`): a minute covers the
 /// first rotation's quick heartbeats and their answers.
@@ -1460,6 +1535,8 @@ pub struct Metrics {
     /// Airtime of the bursts' heartbeats and of the answers to them and to
     /// nodes in anchorless mode.
     pub boot_airtime: BootAirtime,
+    /// What relays' heartbeats say of their slots.
+    pub slot_timing: SlotTiming,
     /// Frames addressed to a relay, by fate.
     pub addressed: Addressed,
     /// Refusals for room, and the hop places free at them.
@@ -1735,6 +1812,24 @@ pub fn percentile(sorted: &[u64], p: f64) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A slot heartbeat is counted by its kind and its timing's length,
+    /// its lateness to the ms, and on its home channel late or not.
+    #[test]
+    fn slot_heartbeats_are_counted_by_kind_and_lateness() {
+        let ms = bark_proto::Duration::from_millis;
+        let mut t = SlotTiming::default();
+        t.slot(ms(3), None, false, true);
+        t.slot(ms(30), Some(2), false, true);
+        t.slot(ms(400), Some(33), true, false);
+        t.slot(ms(5000), Some(416), false, false);
+        assert_eq!(t.slots, [[1, 0, 0], [0, 1, 1], [0, 1, 0]]);
+        assert_eq!(t.home, [2, 1]);
+        assert_eq!(t.lateness_at(0.5), Some(30));
+        assert_eq!(t.lateness_at(1.0), Some(LATENESS_MS - 1));
+        assert_eq!(SlotTiming::bytes(Some(127)), 1);
+        assert_eq!(SlotTiming::bytes(Some(128)), 2);
+    }
 
     #[test]
     fn a_place_in_line_falls_in_its_bins() {

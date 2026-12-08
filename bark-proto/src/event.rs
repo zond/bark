@@ -535,6 +535,26 @@ pub enum Trace {
         /// reset of a radio that reads every channel busy (spec "Heartbeat").
         slot: bool,
     },
+    /// A relay's slot heartbeat goes to the radio (spec "Heartbeat",
+    /// slots), its instants on this node's clock. A bench pairs `start`
+    /// with the driver's account of the transmission to measure
+    /// `radio::TX_START`, and `slot` with it to measure how late a slot
+    /// heartbeat on a clear channel starts.
+    SlotHeartbeat {
+        /// The slot's channel.
+        channel: Channel,
+        /// The slot.
+        slot: Instant,
+        /// When it starts, as the core reckons it: its timing is from
+        /// `slot` to here.
+        start: Instant,
+        /// The timing it carries: none if on time, else its lateness in
+        /// units of `wire::TIMING_UNIT`.
+        timing: Option<u16>,
+        /// It is another heartbeat, an answer or one of a change or a
+        /// move, that became the slot's.
+        promoted: bool,
+    },
     /// A status frame found its channel busy and was given up (spec
     /// "Neighbour status").
     StatusGivenUp {

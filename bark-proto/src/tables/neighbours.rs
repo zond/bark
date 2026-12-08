@@ -78,15 +78,16 @@ pub struct Neighbour {
     /// up to [`BEATS`] ([`Neighbour::stays_anchorless`]), 0 while none has
     /// been, as when its burst said it anchorless.
     pub beats: u8,
-    /// When its last slot heartbeat heard started, or a slot of its
-    /// that passed unheard, and on which channel
+    /// One of its slots, the latest at or before its last heartbeat heard
+    /// that times them, or a slot of its that passed unheard, and on which
+    /// channel
     /// ([`Neighbours::next_beat`]); of a sleepy one, which has no slots,
     /// when its last beat started.
     pub beat_at: Instant,
     /// See `beat_at`.
     pub beat_on: Channel,
-    /// Whether `beat_at` is from its slot heartbeat, so that its slots
-    /// can be timed: not since it was heard sleepy or in a burst.
+    /// Whether `beat_at` is one of its slots, so that they can be timed:
+    /// not since it was heard sleepy or in a burst.
     pub slotted: bool,
     /// How long the radio had been away from listening, in all, when the
     /// window of its next heartbeat on this channel opened: what it is
@@ -658,12 +659,38 @@ impl Neighbours {
         }
     }
 
-    /// A slot heartbeat of `id`, in one of its slots, was heard on
-    /// channel `on`, starting at `now`.
-    pub fn slot_heard(&mut self, id: NodeId, on: Channel, now: Instant) {
+    /// A heartbeat of `id` that times its slots, every `interval`, was
+    /// heard on channel `on`, starting at `started`, `since` after its
+    /// slot there (spec "Heartbeat", slots). Its latest slot on any channel
+    /// at or before then is kept, so that the clocks' drift is reckoned
+    /// from within an interval of the heartbeat. On a clock that has run
+    /// less than that interval, as when a node hears the answers to its
+    /// boot's burst, that slot may fall before the clock's zero: the first
+    /// slot after it is kept, on the next channel, an interval later. Every
+    /// next slot then follows from it exactly ([`Self::next_beat`]) but on
+    /// that slot's own channel, where the next is taken a rotation later.
+    /// A node reckons only its own channel's: this costs only when the kept
+    /// slot is on `on`, a timing of 12 intervals and some, and then one
+    /// window there is missed; the heartbeat in it, if heard, times the
+    /// slots again.
+    pub fn slot_heard(
+        &mut self,
+        id: NodeId,
+        on: Channel,
+        started: Instant,
+        since: Duration,
+        interval: Duration,
+    ) {
+        let every = interval.as_micros().max(1);
+        let (whole, part) = (since.as_micros() / every, since.as_micros() % every);
+        let (at, steps) = match started.as_micros().checked_sub(part) {
+            Some(at) => (at, whole),
+            None => (started.as_micros() + every - part, whole + 1),
+        };
+        let beat_on = (u64::from(on.index()) + steps) % u64::from(CHANNELS);
         if let Some(n) = self.entry_mut(id) {
-            n.beat_at = now;
-            n.beat_on = on;
+            n.beat_at = Instant::from_micros(at);
+            n.beat_on = Channel::new(beat_on as u8).unwrap_or(on);
             n.slotted = true;
             n.away_base = None;
         }
@@ -1254,13 +1281,93 @@ mod tests {
         let (hb, p) = hb(1, 0);
         t.heard(&hb, p, -90, &plane(), Instant::ZERO);
         let at = Instant::from_micros(7_000_000);
-        t.slot_heard(id(1), Channel::new(3).unwrap(), at);
-        let n = *t.get(id(1)).unwrap();
         let interval = Duration::from_secs(10);
+        t.slot_heard(
+            id(1),
+            Channel::new(3).unwrap(),
+            at,
+            Duration::ZERO,
+            interval,
+        );
+        let n = *t.get(id(1)).unwrap();
         let next = |c| Neighbours::next_beat(&n, interval, Channel::new(c).unwrap());
         assert_eq!(next(5), at + interval.mul(2));
         assert_eq!(next(3), at + interval.mul(CHANNELS as u64));
         assert_eq!(next(2), at + interval.mul(CHANNELS as u64 - 1));
+    }
+
+    /// A heartbeat that came `since` after its slot on its channel times
+    /// the same slots as one on time would have, for every count of
+    /// intervals it came after, and keeps the latest slot before it, on
+    /// whichever channel, as the base of the clocks' drift.
+    #[test]
+    fn a_timing_names_the_slots_of_any_heartbeat() {
+        let interval = Duration::from_secs(10);
+        let on = Channel::new(3).unwrap();
+        // Its slots: on channel 3 at 200 s, on 4 at 210 s, and so on.
+        let slot = at(200);
+        for steps in 0..CHANNELS as u64 {
+            for part_ms in [0, 4, 900, 9_999] {
+                let mut t = Neighbours::new(params());
+                let (hb, p) = hb(1, 0);
+                t.heard(&hb, p, -90, &plane(), Instant::ZERO);
+                let since = interval.mul(steps) + Duration::from_millis(part_ms);
+                t.slot_heard(id(1), on, slot + since, since, interval);
+                let n = *t.get(id(1)).unwrap();
+                assert_eq!(n.beat_at, slot + interval.mul(steps), "{steps} {part_ms}");
+                assert_eq!(n.beat_on.index() as u64, (3 + steps) % CHANNELS as u64);
+                assert!(n.slotted);
+                for c in 0..CHANNELS {
+                    // The first slot on `c` after the one kept.
+                    let ahead = (u64::from(c) + 2 * CHANNELS as u64 - 3 - steps) % CHANNELS as u64;
+                    let ahead = if ahead == 0 { CHANNELS as u64 } else { ahead };
+                    let want = slot + interval.mul(steps + ahead);
+                    let next = Neighbours::next_beat(&n, interval, Channel::new(c).unwrap());
+                    assert_eq!(next, want, "{steps} {part_ms} {c}");
+                }
+            }
+        }
+    }
+
+    /// A heartbeat whose latest slot falls before the clock's zero, on a
+    /// clock that has run less than an interval, keeps the first slot after
+    /// zero: for every count of intervals its timing names, the next slot
+    /// on each channel is exact, but on the kept slot's own, where it is a
+    /// rotation later; the hearing channel's is so only when the kept slot
+    /// is on it.
+    #[test]
+    fn a_slot_before_the_clock_s_zero_keeps_the_first_after_it() {
+        let interval = Duration::from_secs(10);
+        let rotation = interval.mul(CHANNELS as u64);
+        let on = Channel::new(3).unwrap();
+        // Heard at 3 s, 5 s and `steps` intervals after its slot on channel
+        // 3, which was at -2 s less `steps` intervals.
+        for steps in 0..CHANNELS as u64 {
+            let mut t = Neighbours::new(params());
+            let (hb, p) = hb(1, 0);
+            t.heard(&hb, p, -90, &plane(), Instant::ZERO);
+            let since = interval.mul(steps) + Duration::from_secs(5);
+            t.slot_heard(id(1), on, at(3), since, interval);
+            let n = *t.get(id(1)).unwrap();
+            assert!(n.slotted);
+            assert_eq!(n.beat_at, at(8), "{steps}");
+            let first_on = (3 + steps + 1) % CHANNELS as u64;
+            assert_eq!(u64::from(n.beat_on.index()), first_on, "{steps}");
+            for c in 0..CHANNELS {
+                // The true next slot on `c` after the heartbeat: the slots
+                // fall on channel 3 + steps + k at 8 s + (k - 1) intervals.
+                let k = (u64::from(c) + 2 * CHANNELS as u64 - 3 - steps - 1) % CHANNELS as u64;
+                let truth = at(8) + interval.mul(k);
+                let next = Neighbours::next_beat(&n, interval, Channel::new(c).unwrap());
+                match k {
+                    0 => assert_eq!(next, truth + rotation, "{steps} {c}"),
+                    _ => assert_eq!(next, truth, "{steps} {c}"),
+                }
+                if c == on.index() {
+                    assert_eq!(k == 0, steps == 12, "{steps}");
+                }
+            }
+        }
     }
 
     fn id(i: i32) -> NodeId {

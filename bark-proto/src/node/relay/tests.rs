@@ -388,11 +388,42 @@ fn drive_band<const H: usize, const Q: usize>(
             },
         };
         let t = *now;
+        let id = r.id();
         r.handle(event, *now, &mut |a| match a {
             Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_) => pending.push(a),
-            a => seen(t, a),
+            a => {
+                if let Action::Trace(Trace::SlotHeartbeat { promoted, .. }) = a {
+                    SLOT_HEARTBEATS.with(|s| s.borrow_mut().push((id, t, promoted)));
+                }
+                seen(t, a)
+            }
         });
     }
+}
+
+std::thread_local! {
+    /// Which node [`drive_band`] drove handed a slot heartbeat to the
+    /// radio when, and whether it was another heartbeat that became the
+    /// slot's (`Trace::SlotHeartbeat`): the transmission follows at once.
+    static SLOT_HEARTBEATS: core::cell::RefCell<Vec<(NodeId, Instant, bool)>> =
+        const { core::cell::RefCell::new(Vec::new()) };
+}
+
+/// Whether the heartbeat node `id` sent at `t` was a slot heartbeat, and
+/// if so whether another heartbeat became it.
+fn slot_heartbeat_at(id: NodeId, t: Instant) -> Option<bool> {
+    SLOT_HEARTBEATS.with(|s| {
+        s.borrow()
+            .iter()
+            .find(|&&(of, at, _)| of == id && at == t)
+            .map(|&(_, _, p)| p)
+    })
+}
+
+/// A new run of a test: the slot heartbeats of the runs before are
+/// forgotten, as a node of another run may have the same ID and clock.
+fn new_run() {
+    SLOT_HEARTBEATS.with(|s| s.borrow_mut().clear());
 }
 
 /// A sleepy node whose anchor is not in its table when the rotation of
@@ -2730,6 +2761,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
     assert!(n.slotted && n.rssi == -100.0);
     let interval = heartbeat_interval(f, &r.config);
     let rotation = interval.mul(CHANNELS as u64);
+    let first = n.beat_at;
     let (from, to) = r.slot_window(&n).unwrap();
     assert!(from < n.beat_at + rotation && n.beat_at + rotation < to);
     assert!(
@@ -2745,11 +2777,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
     let n = entry(&r);
     let w = weight(-100.0, n.rssi);
     assert!(w > 0.95 && w <= 1.0, "{w}: {} -> {}", -100.0, n.rssi);
-    assert_eq!(
-        n.beat_at,
-        from + to.since(from).div(2) - heartbeat_airtime_half(),
-        "the slot passed"
-    );
+    assert_eq!(n.beat_at, first + rotation, "the slot passed");
 
     // A full frame for someone else received in the window: the radio
     // could not have heard a heartbeat under it.
@@ -2782,8 +2810,8 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
 
     // Heard in its window: a reading of itself, and no miss.
     let before = n.rssi;
-    let (from, to) = r.slot_window(&n).unwrap();
-    let slot = from + to.since(from).div(2);
+    let (_, to) = r.slot_window(&n).unwrap();
+    let slot = n.beat_at + rotation;
     drive(&mut r, &mut now, slot);
     now = slot + Duration::from_millis(5);
     hear(&mut r, &mut now, &heartbeat, -100);
@@ -2791,15 +2819,6 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
     assert_eq!(heard, (before - 100.0) / 2.0);
     drive(&mut r, &mut now, to + Duration::from_secs(1));
     assert_eq!(entry(&r).rssi, heard, "no reading for a heartbeat heard");
-}
-
-/// Half the airtime of the longest heartbeat: the window is centred on the
-/// slot, so the slot that passed is the window's middle less the airtime's
-/// half.
-fn heartbeat_airtime_half() -> Duration {
-    use crate::radio::time_on_air;
-    use crate::wire::HEARTBEAT_MAX;
-    time_on_air(HEARTBEAT_MAX as u8, MIN_PREAMBLE_SYMBOLS).div(2)
 }
 
 /// A heartbeat that carries the update's section is longer on the air, and
@@ -5565,6 +5584,7 @@ fn the_default_wrong_hop_cap() {
 
 mod anchor_wait;
 mod queue;
+mod timing;
 
 /// The heartbeats in `sent`.
 fn heartbeats_in(sent: &[(Instant, Frame)]) -> Vec<(Instant, Frame, Heartbeat)> {
@@ -5782,7 +5802,8 @@ fn a_hold_ends_a_leave() {
         crate::radio::CHANNELS as usize
     );
     assert!(
-        hbs.iter().all(|(_, _, hb)| hb.ping || hb.on_time_slot()),
+        hbs.iter()
+            .all(|(t, _, hb)| hb.ping || slot_heartbeat_at(hb.id, *t) == Some(false)),
         "no heartbeat at the change: {hbs:?}"
     );
     // The relay it is now does not turn sleepy when the flush's end comes.
@@ -5830,6 +5851,7 @@ fn a_hold_ends_a_leave_but_a_low_battery_s() {
 /// A ping heard by a relay past its first rotation, from the end of its
 /// heartbeat.
 fn ping_heard(seed: u64, asker: NodeId, at_s: u64) -> (Relay, Instant, Vec<Action>) {
+    new_run();
     let mut r = Relay::new(Config::default(), seed);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(at_s));
@@ -5881,6 +5903,7 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
     for seed in 0..40 {
         let low = seed % 4 == 3;
         let (mut r, heard, pending) = if low {
+            new_run();
             let mut r = Relay::new(Config::default(), seed);
             let mut now = Instant::ZERO;
             drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(400));
@@ -5899,7 +5922,9 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
         let sent = drive_from(&mut r, &mut now, heard + Duration::from_secs(4), pending);
         let answers: Vec<_> = heartbeats_in(&sent)
             .into_iter()
-            .filter(|(_, f, hb)| !hb.on_time_slot() && f.channel.index() == 0)
+            .filter(|(t, f, hb)| {
+                slot_heartbeat_at(hb.id, *t) != Some(false) && f.channel.index() == 0
+            })
             .collect();
         if low {
             assert!(answers.is_empty(), "seed {seed}");
@@ -5907,9 +5932,11 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
         }
         assert_eq!(answers.len(), 1, "seed {seed}");
         let (t, f, hb) = answers[0];
-        assert!(!hb.ping && !hb.anchorless && hb.timing == Some(0));
+        // Its timing, unless it became the slot heartbeat.
+        let slot = slot_heartbeat_at(hb.id, t) == Some(true);
+        assert!(!hb.ping && !hb.anchorless && (slot || hb.timing.is_some()));
+        assert!(slot || hb.section.is_none());
         assert_eq!(f.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
-        assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN + 1);
         let after = t.since(heard);
         assert!(after >= from && after < tail, "seed {seed}: {after:?}");
         seen.push(after);
@@ -6879,6 +6906,7 @@ fn a_node_turned_relay_counts_no_slot_it_slept_through() {
 /// A relay past its first rotation and its boot's burst, `before_slot`
 /// ahead of its next slot at `now`.
 fn before_a_slot(seed: u64, before_slot: Duration) -> (Relay, Instant) {
+    new_run();
     let config = Config {
         numbers: Numbers {
             boot_listen: Duration::from_secs(30),
@@ -6974,17 +7002,39 @@ fn queue_forward(r: &mut Relay, now: &mut Instant, home: Channel) -> NodeId {
 }
 
 /// The heartbeats a move from `old` sent in `sent`: those that name
-/// another home and are neither a burst's nor a slot heartbeat.
+/// another home and are neither a burst's nor the slot heartbeat itself,
+/// one that became the slot's among them.
 fn told(sent: &[(Instant, Frame)], old: Channel) -> Vec<(Instant, Frame, Heartbeat)> {
     heartbeats_in(sent)
         .into_iter()
-        .filter(|(_, _, hb)| hb.home != old && !hb.ping && !hb.on_time_slot())
+        .filter(|(t, _, hb)| {
+            hb.home != old && !hb.ping && slot_heartbeat_at(hb.id, *t) != Some(false)
+        })
+        .collect()
+}
+
+/// The timing of a slot heartbeat handed to the radio `lag` after its
+/// slot: none if it starts less than a unit after it (spec "Heartbeat",
+/// slots).
+fn timing_of(lag: Duration) -> Option<u16> {
+    use crate::wire::TIMING_UNIT;
+    let late = lag + crate::radio::TX_START;
+    (late >= TIMING_UNIT).then(|| (late.as_micros() / TIMING_UNIT.as_micros()) as u16)
+}
+
+/// The slot heartbeats in `sent`, one that another heartbeat became among
+/// them.
+fn slot_heartbeats_in(sent: &[(Instant, Frame)]) -> Vec<(Instant, Frame, Heartbeat)> {
+    heartbeats_in(sent)
+        .into_iter()
+        .filter(|(t, _, hb)| slot_heartbeat_at(hb.id, *t).is_some())
         .collect()
 }
 
 /// A move's heartbeats are one on each channel in turn from the old one
 /// but `skipped`, the new home's too, each naming the new home, with the
-/// shortest preamble and no update's section (spec "Channel moves").
+/// shortest preamble and its timing, and no update's section unless it
+/// became the slot heartbeat (spec "Channel moves", "Heartbeat").
 fn assert_told(
     tells: &[(Instant, Frame, Heartbeat)],
     old: Channel,
@@ -6997,11 +7047,15 @@ fn assert_told(
         .collect();
     let got: Vec<u8> = tells.iter().map(|(_, f, _)| f.channel.index()).collect();
     assert_eq!(got, channels);
-    for (_, f, hb) in tells {
+    for (t, f, hb) in tells {
         assert_eq!(hb.home, new);
-        assert!(!hb.sleepy && !hb.ping && hb.timing == Some(0), "{hb:?}");
+        let slot = slot_heartbeat_at(hb.id, *t) == Some(true);
+        assert!(
+            !hb.sleepy && !hb.ping && (slot || hb.timing.is_some()),
+            "{hb:?}"
+        );
+        assert!(slot || hb.section.is_none(), "{hb:?}");
         assert_eq!(f.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
-        assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN + 1);
     }
 }
 
@@ -7024,8 +7078,8 @@ fn sent_on_band(
 
 /// Having moved, a relay sends a heartbeat on every channel, from the old
 /// one round to the new home, one as soon as the one before has gone; its
-/// slot, due meanwhile, goes before the rest, on time (spec "Channel
-/// moves").
+/// slot, due meanwhile, goes before the rest, behind the one on the air,
+/// and says how late it is (spec "Channel moves", "Heartbeat").
 #[test]
 fn a_move_is_told_on_every_channel_and_a_slot_goes_between() {
     let before_slot = Duration::from_millis(50);
@@ -7042,7 +7096,7 @@ fn a_move_is_told_on_every_channel_and_a_slot_goes_between() {
     let hbs = heartbeats_in(&sent);
     let at = hbs
         .iter()
-        .position(|(_, _, hb)| hb.on_time_slot())
+        .position(|(t, _, hb)| slot_heartbeat_at(hb.id, *t) == Some(false))
         .expect("the slot");
     assert!(at > 0 && at < hbs.len() - 1, "between: {hbs:?}");
     let lag = hbs[at].0.since(slot);
@@ -7050,6 +7104,7 @@ fn a_move_is_told_on_every_channel_and_a_slot_goes_between() {
         hbs[at].0 >= slot && lag < Duration::from_millis(20),
         "{lag:?}"
     );
+    assert_eq!(hbs[at].2.timing, timing_of(lag));
     let last = tells.last().unwrap().0;
     assert!(last.since(moved) < Duration::from_millis(300), "{hbs:?}");
 }
@@ -7176,15 +7231,16 @@ fn a_slot_during_a_move_is_on_time_with_a_hand_over_queued() {
     r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
     let until = now + Duration::from_secs(3);
     let sent = sent_on_band(&mut r, &mut now, until, pending, &|c| c == busy);
-    let (at, _, _) = heartbeats_in(&sent)
+    let (at, _, hb) = slot_heartbeats_in(&sent)
         .into_iter()
-        .find(|(_, _, hb)| hb.on_time_slot())
+        .next()
         .expect("the slot");
     let lag = at.since(slot);
     assert!(
         at >= slot && lag < crate::node::heartbeat_lag(&r.config),
         "{lag:?}"
     );
+    assert_eq!(hb.timing, timing_of(lag));
     let data = |f: &Frame| matches!(Packet::decode(f.payload()), Ok(Packet::Data(_)));
     assert!(sent.iter().all(|(t, f)| !data(f) || *t > at), "{sent:?}");
 }

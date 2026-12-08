@@ -1070,6 +1070,7 @@ impl<'a> Console<'a> {
                 len,
                 rssi_dbm,
                 snr_db,
+                ..
             } => {
                 let len = usize::from(len);
                 self.counters.rx_ok += 1;

@@ -35,14 +35,15 @@ pub const RSSI_SETTLE: Duration = SYMBOL_TIME.mul(4);
 pub const MIN_PREAMBLE_SYMBOLS: u16 = 12;
 
 /// From the `now` at which the core emits a transmission to its first
-/// preamble symbol on air, the least it can be (`docs/core-interface.md`,
-/// "Radio"): the driver's preparation of the shortest frame measured, 547 µs
-/// for 9 bytes, and the 161 µs the transmission took beyond its airtime,
-/// taken as all before the first symbol, as the chip's switch to transmit,
-/// 126 µs (datasheet Table 8-2), and its 40 µs ramp make it
-/// (`docs/lean-driver-2026-10-30.md`, "Measured on the board"). A heartbeat
-/// is longer and takes longer to prepare. A heartbeat's timing is reckoned
-/// from it (spec "Heartbeat").
+/// preamble symbol on air, as estimated (`docs/core-interface.md`,
+/// "Radio", rule 11): the driver's preparation of a 9-byte frame measured
+/// on the board, 547 µs, and the 161 µs by which the transmission took
+/// longer than its airtime (`docs/lean-driver-2026-10-30.md`, "Measured on
+/// the board"). The chip's switch to transmit, 126 µs (datasheet Table
+/// 8-2), and its ramp come before the first symbol; the rest of the 161 µs
+/// may come after the last. A heartbeat is longer and takes longer to
+/// prepare. An estimate, not a bound: the bench's `tx:` line measures it.
+/// A heartbeat's timing is reckoned from it (spec "Heartbeat").
 pub const TX_START: Duration = Duration::from_micros(547 + 161);
 
 /// Maximum ERP in dBm (ERC/REC 70-03 Annex 1 band g1, 10 mW; spec "Regulatory limits").

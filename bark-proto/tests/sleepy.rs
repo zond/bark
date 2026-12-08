@@ -1074,13 +1074,40 @@ fn a_sleeping_node_hears_its_anchor_every_rotation() {
     assert_eq!(heard, to_s.len(), "heard every one");
 }
 
-/// A heartbeat of its anchor out of its slots that a sleeping
-/// node hears, as it hears an answer to a node in anchorless mode on its
-/// channel, moves nothing: the time it expects the next stays where it
-/// was, the node checks its anchor no more for answers once a minute, and
-/// hears every heartbeat of a slot (spec "Relay choice").
+/// The latest slot of relay `r` on channel `c` at or before `t`, by the
+/// slot heartbeats it sent (spec "Heartbeat", slots).
+fn latest_slot(h: &Harness<Relay>, r: usize, c: bark_proto::Channel, t: Instant) -> Instant {
+    let (slot, on) = h.nodes[r]
+        .traces
+        .iter()
+        .rev()
+        .find_map(|(_, x)| match x {
+            Trace::SlotHeartbeat { slot, channel, .. } => Some((*slot, *channel)),
+            _ => None,
+        })
+        .expect("a slot heartbeat");
+    let core = &h.nodes[r].core;
+    let interval = bark_proto::node::heartbeat_interval(core.id(), core.config());
+    let rotation = interval.mul(bark_proto::CHANNELS as u64);
+    let steps = (c.index() + bark_proto::CHANNELS - on.index()) % bark_proto::CHANNELS;
+    let mut at = slot + interval.mul(steps as u64);
+    while at > t {
+        at = at - rotation;
+    }
+    while at + rotation <= t {
+        at += rotation;
+    }
+    at
+}
+
+/// A heartbeat of its anchor out of its slots that a sleeping node hears,
+/// as it hears an answer with the long preamble to a node in anchorless
+/// mode on its channel, says by its timing where the slots are: the time
+/// it expects the next stays on the slot, the node checks its anchor no
+/// more for answers once a minute, and hears every slot heartbeat
+/// (spec "Relay choice", "Heartbeat").
 #[test]
-fn heartbeats_out_of_slot_do_not_move_the_watch() {
+fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
     use bark_proto::wire::Heartbeat;
     use bark_proto::{Frame, MAX_FRAME};
     let (r, s) = (0, 1);
@@ -1099,24 +1126,32 @@ fn heartbeats_out_of_slot_do_not_move_the_watch() {
         map_point: false,
         leaving: false,
         ping: false,
-        timing: Some(0),
+        timing: None,
         id: relay.id(),
         short: relay.config().node.position.short(),
         section: None,
     };
-    let mut answer = Frame {
-        channel: home,
-        preamble_symbols: LONG_PREAMBLE_SYMBOLS,
-        len: 0,
-        bytes: [0; MAX_FRAME],
-    };
-    answer.len = Packet::Heartbeat(hb).encode(&mut answer.bytes).unwrap() as u8;
+    // Its start, as a hearer takes it: as with the ordinary preamble.
+    let long = bark_proto::radio::time_on_air(14, LONG_PREAMBLE_SYMBOLS)
+        - bark_proto::radio::time_on_air(14, bark_proto::radio::MIN_PREAMBLE_SYMBOLS);
     // Answers as a relay sends them to a node without an anchor that
     // does not hear them: at once and a fade later, each time the node's
     // beat comes to the relay's channel, about every 450 s, for an hour.
     for k in 0..8 {
         for fade in [0, 60] {
             h.run_until(at(1000 + 450 * k + fade), |_| false);
+            let start = h.now + long;
+            let since = start.since(latest_slot(&h, r, home, start));
+            let unit = bark_proto::wire::TIMING_UNIT.as_micros();
+            let timing = Some((since.as_micros() / unit) as u16);
+            let mut answer = Frame {
+                channel: home,
+                preamble_symbols: LONG_PREAMBLE_SYMBOLS,
+                len: 0,
+                bytes: [0; MAX_FRAME],
+            };
+            let hb = Heartbeat { timing, ..hb };
+            answer.len = Packet::Heartbeat(hb).encode(&mut answer.bytes).unwrap() as u8;
             h.inject(r, answer);
         }
     }
@@ -1133,6 +1168,76 @@ fn heartbeats_out_of_slot_do_not_move_the_watch() {
         .filter(|(t, x)| *t >= at(1000) && matches!(x, Trace::AnchorWatch { heard: false, .. }))
         .count();
     assert_eq!(missed, 0, "missed a watch");
+    // Each slot heartbeat comes where the last heartbeat heard, answer or
+    // not, said: within the unit the timing is known to.
+    let w = watches(&h, s, at(1000));
+    let unit = bark_proto::wire::TIMING_UNIT.as_micros() as i32;
+    assert!(
+        w.len() >= 20 && w.iter().all(|&(_, o)| o.abs() < unit),
+        "{w:?}"
+    );
+}
+
+/// A sleeping node that times its watch from its anchor's slot heartbeat
+/// sent late, behind a frame on the channel, expects the next where the
+/// slot is, not as late: the next, on time, falls in its watch, and it
+/// misses none (spec "Relay choice", "Heartbeat").
+#[test]
+fn a_late_slot_heartbeat_keeps_the_watch_on_the_slot() {
+    use bark_proto::{Frame, MAX_FRAME};
+    let mut lates = 0;
+    for seed in [161, 163, 165, 167] {
+        let (r, s, x) = (0, 1, 2);
+        let mut h = Harness::powered(vec![
+            node(0.0, false, seed),
+            node(50.0, true, seed + 1),
+            node(-300.0, false, seed + 2),
+        ]);
+        h.link(r, s);
+        h.link(r, x);
+        h.start_at(s, at(10));
+        h.start_at(x, at(3000));
+        h.run_until(at(1000), |_| false);
+        let home = h.resting(s).unwrap();
+        let interval = {
+            let core = &h.nodes[r].core;
+            bark_proto::node::heartbeat_interval(core.id(), core.config())
+        };
+        let rotation = interval.mul(bark_proto::CHANNELS as u64);
+        let next = latest_slot(&h, r, home, h.now) + rotation;
+        // A short frame on the channel as the slot comes: the anchor's
+        // check finds it busy and backs off.
+        h.run_until(next - Duration::from_millis(2), |_| false);
+        let mut other = Frame {
+            channel: home,
+            preamble_symbols: bark_proto::radio::MIN_PREAMBLE_SYMBOLS,
+            len: 30,
+            bytes: [0; MAX_FRAME],
+        };
+        other.bytes[0] = 0xff;
+        other.len = 30;
+        h.inject(x, other);
+        let t0 = h.now;
+        h.run_until(next + rotation.mul(4), |_| false);
+        let late = h.nodes[r].traces.iter().any(|(t, x)| {
+            *t >= t0
+                && *t < next + secs(1)
+                && matches!(x, Trace::SlotHeartbeat { channel, timing: Some(_), .. } if *channel == home)
+        });
+        lates += usize::from(late);
+        let w = watches(&h, s, t0);
+        let unit = bark_proto::wire::TIMING_UNIT.as_micros() as i32;
+        assert!(w.len() >= 4, "seed {seed}: {w:?}");
+        assert!(
+            w.iter().all(|&(heard, _)| heard),
+            "seed {seed}: missed a watch: {w:?}"
+        );
+        // Each heard where the last said its slot was, the late one apart.
+        let off = w.iter().filter(|&&(_, o)| o.abs() >= unit).count();
+        assert!(off <= 1, "seed {seed}: {w:?}");
+        assert_eq!(checks_of(&h, s, t0), 0, "seed {seed}");
+    }
+    assert!(lates >= 2, "{lates} late");
 }
 
 /// A node whose anchor is gone notices when two of the anchor's rotations
@@ -1223,11 +1328,11 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
     assert!(beats(&h, s)
         .iter()
         .any(|&(t, on, sleepy)| t >= followed && on == new && sleepy));
-    // The heartbeat that named the move times nothing: the node expects
-    // the next regular one on its new channel from the time it expected
-    // the last, and checks its anchor never. The first watch there comes a
-    // few slots on, the rest a rotation apart, and all are heard (spec
-    // "Relay choice", asleep).
+    // The heartbeat that named the move times the anchor's slots by its
+    // timing, and the node expects the next slot heartbeat on its new
+    // channel by them; it checks its anchor never. The first watch there
+    // comes a few slots on, the rest a rotation apart, and all are heard
+    // (spec "Relay choice", asleep).
     h.unjam(r, old);
     h.run_until(followed + c.numbers.boot_listen.mul(4), |_| false);
     let watches: Vec<bool> = h.nodes[s]
@@ -1956,12 +2061,12 @@ fn answers_heard(h: &Harness<Relay>, i: usize, of: NodeId, from: Instant) -> usi
 
 /// A sleeping node's watch while its anchor answers other nodes' bursts on
 /// the anchor's home, the node's channel too, inside the watch and between:
-/// the answers are no slot heartbeats and move nothing, so the node misses
-/// no watch, checks its anchor never, and each heartbeat it hears in a
-/// watch comes within the lateness of the time expected
+/// each answer it hears times the anchor's slots by its timing, so the
+/// node misses no watch, checks its anchor never, and each heartbeat it
+/// hears in a watch comes within the lateness of the time expected
 /// (spec "Relay choice", "Heartbeat").
 #[test]
-fn a_sleeping_node_s_watch_ignores_its_anchor_s_answers() {
+fn answers_time_the_watch() {
     let (r, s, x) = (0, 1, 2);
     let home = bark_proto::Channel::new(4).unwrap();
     let pinned = Config {

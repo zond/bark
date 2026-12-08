@@ -8,8 +8,8 @@
 use crate::scenario::{resolve, PlacedNode, Scenario};
 use crate::sim::{key, secs, Ev, Sim};
 use bark_proto::radio::time_on_air;
-use bark_proto::update::{Image, Piece, BLOCK_PIECES, ENTRY, TABLE_HEAD};
-use bark_proto::wire::{Packet, Update, HEARTBEAT_LEN, PIECE_BYTES};
+use bark_proto::update::{Image, Piece, BLOCK_PIECES, ENTRY, SECTION_LEN, TABLE_HEAD};
+use bark_proto::wire::{Packet, Update, PIECE_BYTES};
 use bark_proto::{Action, Duration, Event, Frame, Instant, Trace, UpdateStore};
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -76,6 +76,14 @@ pub struct UpdateRun {
     paced: [u64; 2],
     /// When each relay last sent a heartbeat on its home channel.
     home_beats: std::collections::HashMap<u32, Instant>,
+    /// Sleepy nodes' listens for a piece after their anchor's slot
+    /// heartbeat on time, as the simulator reckons the core's rule from
+    /// what it knows each holds: all, and those a piece came in. A node
+    /// the core did not have listen counts as one no piece came to, so
+    /// the difference is an upper bound.
+    listens: [u64; 2],
+    /// The sleepy nodes that listen now, since when.
+    listening: HashMap<u32, Instant>,
     /// Per relay that lacked a piece sent from another channel than the
     /// sender's home: the last such sender and when.
     last_foreign: std::collections::HashMap<u32, (u32, Instant)>,
@@ -176,6 +184,8 @@ impl UpdateRun {
             targeted: [0; 2],
             reached: [0; 2],
             home_beats: std::collections::HashMap::new(),
+            listens: [0; 2],
+            listening: HashMap::new(),
             last_piece: std::collections::HashMap::new(),
             paced: [0; 2],
             last_foreign: std::collections::HashMap::new(),
@@ -447,7 +457,7 @@ impl UpdateRun {
         *self.slots.entry(format!("{o:?}")).or_default() += 1;
     }
 
-    /// Relay `node` sent a heartbeat on its home channel.
+    /// Relay `node` sent its slot heartbeat on time on its home channel.
     pub fn home_beat(&mut self, node: u32, now: Instant) {
         self.home_beats.insert(node, now);
     }
@@ -459,6 +469,27 @@ impl UpdateRun {
         self.home_beats
             .get(&node)
             .is_some_and(|&t| now.since(t).as_micros() < 40_000)
+    }
+
+    /// A sleepy node `node` listens for a piece after its anchor's slot
+    /// heartbeat on time, heard at `now`; it ends with the piece, or
+    /// without one once the piece could no longer have come.
+    fn listen(&mut self, node: u32, now: Instant) {
+        self.listens[0] += 1;
+        self.listening.insert(node, now);
+    }
+
+    /// `node` heard a piece at `now`, within its listen if it was in one.
+    fn listened(&mut self, node: u32, now: Instant) {
+        // The piece starts within the listen and ends a frame later at most.
+        let within = bark_proto::update::SLOT_LISTEN + bark_proto::update::FULL_FRAME;
+        if self
+            .listening
+            .remove(&node)
+            .is_some_and(|t| now.since(t) <= within)
+        {
+            self.listens[1] += 1;
+        }
     }
 
     /// Relay `sender` sent a piece on `channel` at `now`: within a pace of
@@ -688,6 +719,12 @@ impl UpdateRun {
             "# pieces a pace or more after the sender's last on the channel {}, within a pace {}",
             self.paced[0], self.paced[1]
         );
+        let _ = writeln!(
+            out,
+            "# sleepy nodes' listens for a piece after their anchor's slot heartbeat on time, as the simulator reckons them {}, no piece came {} (at most)",
+            self.listens[0],
+            self.listens[0] - self.listens[1]
+        );
         let all: u64 = self.slots.values().sum();
         let _ = write!(out, "# pieces due after a slot heartbeat: {all}");
         for (k, n) in &self.slots {
@@ -902,10 +939,31 @@ impl Sim {
                 if gathers {
                     u.gatherer_heard(node, block, index);
                 }
+                u.listened(node, self.now);
                 u.piece_heard(node, block, index)
             }
             Ok(Packet::Heartbeat(hb)) => {
                 u.beat_from.insert(node, (key(hb.id), self.now));
+                // What the core does after its anchor's slot heartbeat on
+                // time: it listens while it seeks or gathers and the anchor
+                // holds a block it lacks (spec "Updates over the mesh").
+                let r = &self.relays[node as usize];
+                let anchor = self.relay_index.get(&key(hb.id)).copied();
+                let lacks = anchor.filter(|_| {
+                    r.sleepy()
+                        && hb.on_time_slot()
+                        && r.anchor().is_some_and(|a| a.id == hb.id)
+                        && (r.seeking().is_some() || r.gathering().is_some())
+                });
+                if let Some(a) = lacks {
+                    let whole = self.relays[a as usize].image().is_some();
+                    let image = u.image;
+                    let helps = (0..image.blocks)
+                        .any(|b| (whole || u.has.contains(&(a, b))) && !u.has.contains(&(node, b)));
+                    if helps {
+                        u.listen(node, self.now);
+                    }
+                }
                 let forger = u.forger.map(|(f, _)| self.relays[f as usize].id());
                 if forger == Some(hb.id) && hb.section.and_then(|s| s.image) == Some(u.forged) {
                     u.heard_forged(node);
@@ -922,7 +980,10 @@ impl Sim {
         let air = time_on_air(f.len, f.preamble_symbols).as_micros();
         let decoded = Packet::decode(f.payload());
         let home = self.relays[node as usize].home();
-        let home_beat = f.channel == home && matches!(decoded, Ok(Packet::Heartbeat(_)));
+        // Its sleepy nodes listen for a run only after its slot heartbeat
+        // on time (spec "Updates over the mesh").
+        let home_beat =
+            f.channel == home && matches!(decoded, Ok(Packet::Heartbeat(hb)) if hb.on_time_slot());
         let open = match (home_beat, self.update.as_ref()) {
             (true, Some(u)) => u
                 .sleepers
@@ -940,9 +1001,11 @@ impl Sim {
             }
         }
         match decoded {
-            // A heartbeat's section: what it adds to the frame.
-            Ok(Packet::Heartbeat(_)) if usize::from(f.len) > HEARTBEAT_LEN => {
-                let bare = time_on_air(HEARTBEAT_LEN as u8, f.preamble_symbols).as_micros();
+            // A heartbeat's section: what it adds to the frame, its timing
+            // apart.
+            Ok(Packet::Heartbeat(hb)) if hb.section.is_some() => {
+                let bare = (f.len as usize - SECTION_LEN) as u8;
+                let bare = time_on_air(bare, f.preamble_symbols).as_micros();
                 u.aired(Some(0), air - bare);
                 u.aired(None, bare);
             }
@@ -1023,6 +1086,26 @@ impl Sim {
                 }
             }
             _ => u.aired(None, air),
+        }
+    }
+
+    /// Relay `node`'s slot heartbeat on its home channel went late: no run
+    /// of pieces follows it, where one would have followed on time and no
+    /// burst of its runs, which begins none either.
+    pub(crate) fn late_home_beat(&mut self, node: u32) {
+        let local = self.clocks[node as usize].local(self.now);
+        if self.relays[node as usize].burst_runs(local) {
+            return;
+        }
+        let why = match self.update.as_ref() {
+            Some(u) => u
+                .sleepers
+                .get(&node)
+                .map(|own| self.slot_opens(node, own, u)),
+            None => None,
+        };
+        if let (Some("opens"), Some(u)) = (why, self.update.as_mut()) {
+            u.slot_open_fate("late, so no run", self.now);
         }
     }
 

@@ -205,6 +205,14 @@ const _: () = assert!(BURST_CLEAR.as_micros() == 247_000);
 const _: () = assert!(ANSWER_WINDOW.1.as_micros() == 2_847_000);
 const _: () = assert!(burst_tail(&Config::DEFAULT).as_micros() == 3_741_880);
 
+/// Whether a heartbeat's timing reaches the longest rotation `config`
+/// gives, 13 of its longest intervals (spec "Heartbeat", slots). Past it a
+/// timing is written as its largest, and hearers time the slots wrong.
+pub const fn timing_reaches(config: &Config) -> bool {
+    let rotation = config.numbers.heartbeat_max.as_micros() * CHANNELS as u64;
+    rotation <= MAX_TIMING as u64 * TIMING_UNIT.as_micros()
+}
+
 // spec "Heartbeat": the timing's unit is the fewest whole milliseconds with
 // which its two bytes reach the longest rotation, and one byte holds a late
 // slot heartbeat's lateness.
@@ -212,7 +220,7 @@ const _: () = {
     let rotation = Config::DEFAULT.numbers.heartbeat_max.as_micros() * CHANNELS as u64;
     let unit = TIMING_UNIT.as_micros();
     assert!(unit.is_multiple_of(1000));
-    assert!(rotation <= MAX_TIMING as u64 * unit && rotation > MAX_TIMING as u64 * (unit - 1000));
+    assert!(timing_reaches(&Config::DEFAULT) && rotation > MAX_TIMING as u64 * (unit - 1000));
     assert!(127 * unit > heartbeat_lag(&Config::DEFAULT).as_micros());
 };
 

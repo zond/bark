@@ -12,11 +12,11 @@ use super::{Anchor, Mode, Node, Stage};
 use crate::event::{Action, Trace};
 use crate::ids::NodeId;
 use crate::node::{heartbeat_interval, heartbeat_lag};
-use crate::radio::{time_on_air, Channel, CHANNELS, MIN_PREAMBLE_SYMBOLS};
+use crate::radio::{time_on_air, CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::anchorless_beat_period;
 use crate::tables::neighbours::{Neighbour, Neighbours, BEATS};
 use crate::time::{earlier, Duration, Instant};
-use crate::wire::HEARTBEAT_MAX;
+use crate::wire::{HEARTBEAT_MAX, TIMING_UNIT};
 
 /// How much stronger, in averaged RSSI, another node must be to take a
 /// sleepy node from its anchor: two standard deviations of the difference
@@ -195,8 +195,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let drift = drift(at.since(base));
         // It may carry the update's section.
         let airtime = time_on_air(HEARTBEAT_MAX as u8, MIN_PREAMBLE_SYMBOLS);
+        // The time expected is known to a unit.
         Some((
-            at - drift.mul(3),
+            at - TIMING_UNIT - drift.mul(3),
             at + drift + heartbeat_lag(&self.config) + airtime,
         ))
     }
@@ -292,30 +293,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// The node followed its anchor from channel `from` to its new home:
-    /// the anchor's slots come to this channel at another time, given by
-    /// the same time expected; a heartbeat that named the move times
-    /// nothing (spec "Relay choice", asleep).
-    fn rewatch(&mut self, from: Channel, now: Instant) {
-        let (Some(w), Some(a)) = (self.next_watch(), self.anchor()) else {
-            return;
-        };
-        let interval = heartbeat_interval(a.id, &self.config);
-        let rotation = interval.mul(CHANNELS as u64);
-        let steps = (self.home.index() + CHANNELS - from.index()) % CHANNELS;
-        // `at` is a whole number of rotations after the time expected. The
-        // watch comes earlier, but the time expected may be as far off as
-        // for the one it replaces: it keeps that one's margins, which a
-        // watch a full rotation on would exceed.
-        let back = rotation - interval.mul(steps as u64);
-        self.set_watch(Some(Watch {
-            at: w.at - back,
-            base: w.base - back,
-            ..w
-        }));
-        self.watch_on(rotation, now);
-    }
-
     /// Back in reach after a check that heard nothing: its anchor's
     /// rotations count from here.
     pub(super) fn in_reach(&mut self) {
@@ -336,42 +313,28 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .is_none_or(|n| n.holds_mail())
     }
 
-    /// The anchor's slot heartbeat that started at `now` was heard. A
-    /// heartbeat may come late behind its slot, never early, so the time
-    /// expected is kept from the earliest heard in the watch, moved later
-    /// only by the clocks' drift; one heard outside it sets it afresh. A
-    /// check that goes on keeps no watch.
-    pub(super) fn anchor_heard(&mut self, now: Instant) {
+    /// A heartbeat of the anchor that times its slots was heard, and its
+    /// neighbour entry holds them: the watch expects the next on this
+    /// channel by it, heard in the watch or out of it, and counts its
+    /// misses afresh. A check that goes on keeps no watch (spec "Relay
+    /// choice").
+    pub(super) fn anchor_timed(&mut self) {
         let Some(a) = self.anchor() else { return };
         if self.checking() && self.anchor_holds_mail() {
             // Heard while checking: it is there (spec "Relay choice").
             self.anchored();
         }
-        if let Some(w) = self.next_watch_mut() {
-            w.misses = 0;
-        }
-        let base = match (self.next_watch(), self.watch()) {
-            (Some(w), Some((from, to))) if now >= from && now < to => {
-                now.min(w.at + drift(w.at.since(w.base)))
-            }
-            _ => now,
-        };
         let interval = heartbeat_interval(a.id, &self.config);
-        if let Some((_, n)) = self
-            .neighbours
-            .by_id(a.id)
-            .filter(|_| self.watched().is_some())
-        {
-            let n = Neighbour {
-                beat_at: base,
-                ..*n
-            };
-            let at = Neighbours::next_beat(&n, interval, self.home);
-            self.set_watch(Some(Watch {
-                at,
-                base,
+        let watch = self
+            .watched()
+            .and_then(|_| self.neighbours.by_id(a.id))
+            .map(|(_, n)| Watch {
+                at: Neighbours::next_beat(n, interval, self.home),
+                base: n.beat_at,
                 misses: 0,
-            }));
+            });
+        if watch.is_some() {
+            self.set_watch(watch);
         }
     }
 
@@ -475,9 +438,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 now,
             );
             if a.home != self.home && self.config.switches.home_override.is_none() {
-                let from = self.home;
                 self.retune(a.home, now, emit);
-                self.rewatch(from, now);
+                // Its slots come to this channel at another time, which
+                // the entry gives (spec "Relay choice", asleep).
+                self.set_watch(None);
                 // Its holder learns the new channel only from a beat there,
                 // and every node of the anchor follows on the same
                 // heartbeat: spread the beats (spec "Beats").

@@ -1092,6 +1092,8 @@ pub(crate) fn secs(s: f64) -> Duration {
 impl Sim {
     /// Build a simulator from a scenario.
     pub fn new(sc: &Scenario) -> Result<Sim, String> {
+        // However the scenario was made, from a file or in code.
+        sc.radio.check()?;
         let placed = sc.placed()?;
         let n = placed.len();
         if n == 0 {
@@ -1099,6 +1101,14 @@ impl Sim {
         }
         let n_relays = placed.iter().filter(|p| p.role == RoleSpec::Relay).count() as u32;
         let mut base = sc.protocol.config();
+        if !bark_proto::node::timing_reaches(&base) {
+            return Err(format!(
+                "heartbeat_max_ms {} is past what a heartbeat's timing reaches, {} ms",
+                base.numbers.heartbeat_max.as_millis(),
+                u64::from(bark_proto::wire::MAX_TIMING) * bark_proto::wire::TIMING_UNIT.as_millis()
+                    / u64::from(bark_proto::radio::CHANNELS),
+            ));
+        }
         // A node whose driver reads its battery has the design's levels
         // (`battery.rs`); without `[battery]` no driver reports one.
         base.node.reads_battery = sc.battery.on;
@@ -2482,6 +2492,18 @@ impl Sim {
         self.metrics
             .boot_airtime
             .add(self.now, mark == TxMark::Burst, mark == TxMark::Answer, air);
+        if let (Ok(bark_proto::wire::Packet::Heartbeat(hb)), true) = (
+            bark_proto::wire::Packet::decode(f.payload()),
+            self.now >= self.settle,
+        ) {
+            if !hb.ping && !hb.sleepy {
+                let bytes = crate::metrics::SlotTiming::bytes(hb.timing);
+                let bare = time_on_air(f.len - bytes as u8, f.preamble_symbols).as_micros();
+                let t = &mut self.metrics.slot_timing;
+                t.sent[bytes] += 1;
+                t.added_us += air - bare;
+            }
+        }
         self.carried_transmit(node, &f);
         self.handover_transmit(node, &f);
         if self.changing.remove(&node) {

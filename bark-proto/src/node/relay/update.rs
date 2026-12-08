@@ -928,14 +928,16 @@ impl Spread {
         self.answers[k] = Some(Answer { image, takes: None });
     }
 
-    /// Its slot heartbeat went on its home channel: a relay whose sleepy
-    /// nodes there gather what it holds sends them a run of its stream's
-    /// pieces at once, while they listen: the pieces the pace gives its
-    /// home channel in a rotation, less those it heard others send there
-    /// since its last slot heartbeat, and one at least.
-    pub(super) fn slot_heartbeat(&mut self, v: &View<'_>, now: Instant) {
+    /// Its slot heartbeat went on its home channel: if it was on time, a
+    /// relay whose sleepy nodes there gather what it holds sends them a
+    /// run of its stream's pieces at once, while they listen: the pieces
+    /// the pace gives its home channel in a rotation, less those it heard
+    /// others send there since its last slot heartbeat, and one at least.
+    /// A late one carries its timing, after which they do not listen
+    /// (spec "Updates over the mesh").
+    pub(super) fn slot_heartbeat(&mut self, v: &View<'_>, now: Instant, on_time: bool) {
         let home = self.needs(v, now)[usize::from(v.home.index())];
-        if home.sleepy > 0 {
+        if on_time && home.sleepy > 0 {
             let paced = Self::rotation(v).as_micros() / PACE.as_micros();
             let others = self.others.iter().filter(|&&o| o > self.slot_at).count() as u64;
             self.run_left = paced.saturating_sub(others).clamp(1, u64::from(u8::MAX)) as u8;
@@ -956,18 +958,18 @@ impl Spread {
         }
     }
 
-    /// A sleepy node heard its anchor's slot heartbeat: it decides whether
-    /// it listens once the heartbeat's section is taken.
+    /// A sleepy node heard its anchor's slot heartbeat on time: it decides
+    /// whether it listens once the heartbeat's section is taken.
     pub(super) fn slot_heard(&mut self) {
         self.slot_heard = true;
     }
 
-    /// Whether its anchor's slot heartbeat was just heard, once.
+    /// Whether its anchor's slot heartbeat on time was just heard, once.
     pub(super) fn take_slot_heard(&mut self) -> bool {
         core::mem::take(&mut self.slot_heard)
     }
 
-    /// A sleepy node heard its anchor's slot heartbeat, the anchor `n`:
+    /// A sleepy node heard its anchor's slot heartbeat on time, the anchor `n`:
     /// whether it listens for the piece after it, as it does while it
     /// seeks or gathers and its anchor holds a block it lacks.
     pub(super) fn helped_by(&self, neighbours: &Neighbours, anchor: Option<&Neighbour>) -> bool {
@@ -1699,14 +1701,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.spread.section_heard(&v, section, offerer, now);
     }
 
-    /// Its slot heartbeat went on its home channel
+    /// Its slot heartbeat went on its home channel, on time or not
     /// ([`Spread::slot_heartbeat`]).
-    pub(super) fn slot_heartbeat(&mut self, now: Instant) {
+    pub(super) fn slot_heartbeat(&mut self, now: Instant, on_time: bool) {
         let v = view!(self);
-        self.spread.slot_heartbeat(&v, now);
+        self.spread.slot_heartbeat(&v, now, on_time);
     }
 
-    /// A sleepy node heard its anchor's slot heartbeat
+    /// A sleepy node heard its anchor's slot heartbeat on time
     /// ([`Spread::helped_by`]).
     pub(super) fn anchor_slot_heard(&mut self, now: Instant) {
         let anchor = self.anchor().and_then(|a| self.neighbours.get(a.id));
@@ -1802,6 +1804,30 @@ mod tests {
             r.spread.pace_allows(&view!(r), c, x),
             x + PACE.mul(2),
             "another heard: shared"
+        );
+    }
+
+    /// A slot heartbeat on its home channel that went late begins no run
+    /// of pieces, but the pieces others sent there before it count no
+    /// longer against the next run: the run's count is of those heard
+    /// since the last slot heartbeat, late or not (spec "Updates over the
+    /// mesh"). That a run follows one on time: `tests/update.rs`.
+    #[test]
+    fn a_late_slot_heartbeat_begins_no_run_but_counts_as_a_slot() {
+        let mut r = crate::Relay::new(Config::default(), 1);
+        let heard = Instant::ZERO + Duration::from_secs(100);
+        let late = heard + Duration::from_secs(1);
+        r.spread.others[0] = heard;
+        r.spread.slot_heartbeat(&view!(r), late, false);
+        assert_eq!(r.spread.slot_at, late);
+        assert_eq!((r.spread.run_left, r.spread.slot_open), (0, None));
+        assert_eq!(
+            r.spread
+                .others
+                .iter()
+                .filter(|&&o| o > r.spread.slot_at)
+                .count(),
+            0
         );
     }
 
