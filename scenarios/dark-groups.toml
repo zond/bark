@@ -4,7 +4,7 @@
 # S4's densities, with a relay at its centre and, beside it, one building
 # whose 400 people all take it as their anchor: the case the delivery
 # queue is sized for. Texts at the spec "Capacity and sizing" rate to
-# anyone in the district keep coming while a group is dark.
+# each person's contacts keep coming while a group is dark.
 #
 # The file has no group of its own; a run adds one, for example
 #
@@ -16,6 +16,11 @@
 #
 # which darkens the 400 sleepy nodes nearest the centre relay, the
 # building's, from 1800 s for 20 minutes.
+
+# Homes (2026-12-08, docs/simulator-realism-2026-12-09.md): 70 % of the
+# people have a home node, and 760 home nodes are placed among the people for them, a household's
+# fixed relay indoors on USB: 800 relays where there were 40. The radio picture changes
+# with them: more relays to hear, to anchor to and to carry the texts.
 
 name = "dark-groups"
 seed = 1
@@ -29,6 +34,16 @@ ids = "random"
 
 [clocks]
 drift_ppm = 100.0
+
+# A tenth of the sleepy nodes indoors have no place: their person set no
+# point on the map, and indoors the GPS hears no sky (`[gps] no_sky`). A
+# walker among them takes its place from its first fix outdoors. Nothing
+# measures the share; the realism note guesses a tenth
+# (docs/simulator-realism-2026-12-09.md). None for now: the core never
+# lets a sleepy node with no place sleep once it has an anchor, a fault
+# found in the note's review, and its listening would rule the figures.
+[places]
+none = 0.0
 
 [origin]
 lat = 50.45
@@ -93,14 +108,46 @@ height_m = 2000.0
 per_km2 = 714.2857
 indoor = true
 
-# 23 texts per person per day (spec "Capacity and sizing"), 100 bytes, to
-# anyone in the district alike.
+# 23 texts per person per day (spec "Capacity and sizing"), 100
+# bytes each (spec "Capacity and sizing"'s text), texts begun and replies,
+# to each person's ten contacts: seven among the people within a
+# kilometre, three anywhere (docs/simulator-realism-2026-12-09.md). A
+# person begins a text only to a contact's stable address, their home or
+# their node if it is a fixed relay, as known from the card, or to where
+# they were under a minute ago; a reply goes to the address the text
+# carried while the text is under ten minutes old. Each person who can
+# begin a text writes at the rate.
 [[traffic]]
-kind = "poisson"
-per_leaf_per_hour = 0.9583333
+kind = "contacts"
+per_person_per_hour = 0.9583333
+contacts = 10
+near = 7
+near_m = 1000.0
+reply_share = 0.5
+reply_after_s = [20.0, 120.0]
 payload_min = 100
 payload_max = 100
-destination = { kind = "uniform" }
+begin = "stable"
+fresh_s = 600.0
+# People swap cards at an ordinary time: once a person's node has kept
+# one anchor, or relayed, for 400 s without a break, and the run has
+# settled; a node's first choice of anchor is provisional.
+card_after_s = 400.0
+hold_rate = "able"
+
+# Most people who want to receive texts have a home node (spec
+# "Mailbox"), the user's assumption of 2026-12-08: 70 % of the people,
+# each the nearest fixed relay within 300 m with a record free. The
+# relays placed as such cannot hold so many, eight records each, so home
+# nodes are placed among the people, a household's fixed relay indoors on
+# USB, one for every three homed people, less the people's nodes that
+# relay and stay fixed. A text to a homed person goes to the home, which
+# keeps it, and they fetch ten times a day.
+[homes_of_people]
+share = 0.7
+within_m = 300.0
+fetch_every_s = 8640.0
+people_per_node = 3.0
 
 # As S4: dark five minutes in an hour on average, each on its own.
 [availability]

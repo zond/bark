@@ -215,11 +215,111 @@ pub enum TrafficSpec {
         payload_max: u8,
         destination: Destination,
     },
+    /// Every person writes to their contacts and answers some of what
+    /// they get (`contacts.rs`; `docs/simulator-realism-2026-12-09.md`):
+    /// a Poisson process of turns at `per_person_per_hour`, each of which
+    /// begins a text unless, by the share of replies among the run's texts
+    /// so far, a reply takes it, so that texts begun and replies keep the
+    /// rate. A text goes to an address the sender has
+    /// learnt, never to one the simulator hands it.
+    Contacts {
+        /// Mean texts per person per hour, replies included.
+        per_person_per_hour: f64,
+        /// Contacts per person, at most; being a contact is mutual.
+        #[serde(default = "ten")]
+        contacts: u32,
+        /// Of them, those drawn among the people within `near_m`.
+        #[serde(default = "seven")]
+        near: u32,
+        #[serde(default = "a_kilometre")]
+        near_m: f64,
+        /// The chance a text delivered to a person is answered.
+        #[serde(default = "a_half")]
+        reply_share: f64,
+        /// The answer's delay after delivery, uniform between the two,
+        /// seconds.
+        #[serde(default = "reply_after")]
+        reply_after_s: [f64; 2],
+        payload_min: u8,
+        payload_max: u8,
+        /// Whom a person begins a text to.
+        #[serde(default)]
+        begin: Begin,
+        /// How long after a text reaches its person its address is used
+        /// for a reply, seconds.
+        #[serde(default = "ten_minutes")]
+        fresh_s: f64,
+        /// How long a person's node keeps one anchor, or relays, without a
+        /// break before their card is made, and no earlier than the
+        /// settle time, seconds.
+        #[serde(default = "card_after")]
+        card_after_s: f64,
+        /// Whose rate is held: each person who can begin's, or the whole
+        /// scenario's, the others' turns passing to them.
+        #[serde(default)]
+        hold_rate: HoldRate,
+    },
+}
+
+/// Whose rate of texts is held (`TrafficSpec::Contacts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldRate {
+    /// Each person who can begin a text writes at the rate; the others
+    /// write only replies, and the whole carries less.
+    #[default]
+    Able,
+    /// The whole scenario's rate: the turn of a person who can begin to
+    /// nobody passes to another, drawn at random, who can.
+    All,
+}
+
+/// Whom a person begins a text to (`TrafficSpec::Contacts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Begin {
+    /// Only a contact with a stable address the person knows: their home,
+    /// or their node if the card says it is a fixed relay. A reply goes
+    /// to the address its text carried while it is fresh.
+    #[default]
+    Stable,
+    /// Any contact, at their home, else the latest address the person
+    /// learnt.
+    Any,
+    /// As the app does (`bark-app` `contacts.dart` `towards`; roadmap
+    /// D162): the place a contact was last known at while it is under a
+    /// minute old, else their home, else that place whatever its age.
+    App,
+}
+
+fn card_after() -> f64 {
+    400.0
+}
+
+fn ten_minutes() -> f64 {
+    600.0
+}
+
+fn ten() -> u32 {
+    10
+}
+fn seven() -> u32 {
+    7
+}
+fn a_kilometre() -> f64 {
+    1000.0
+}
+fn a_half() -> f64 {
+    0.5
+}
+fn reply_after() -> [f64; 2] {
+    [20.0, 120.0]
 }
 
 /// Leaf availability: alternating exponential available and dark periods.
 /// A dark leaf is out of radio reach (pocket, basement, metro): nothing
-/// reaches it, its transmissions reach nobody, and it originates nothing.
+/// reaches it and its transmissions reach nobody, while its person writes
+/// as before.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Availability {
@@ -402,6 +502,73 @@ pub struct DarkGroup {
 pub struct Clocks {
     /// The most a clock runs fast or slow, parts per million.
     pub drift_ppm: f64,
+}
+
+/// Nodes with no place (spec "Position"): a share of the sleepy nodes
+/// placed indoors boot as a board whose person set no point on the map,
+/// with no position of their own until a fix gives them one. Drawn once
+/// per node from the run's seed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Places {
+    /// The share with no place; 0 for none.
+    pub none: f64,
+}
+
+/// People's homes (spec "Mailbox"; `homes.rs`), with contacts traffic: a
+/// share of the people, drawn from the run's seed, each take as their home
+/// the nearest fixed relay within `within_m` that has a record free, and fetch from it at the times of a Poisson process. Not the
+/// fixed channels of [`HomeSpec`], nor the owners' homes of
+/// [`Scenario::mailboxes`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HomesOfPeople {
+    /// The share of the people who want a home; 0 for none.
+    pub share: f64,
+    /// How far from a person their home may be, metres.
+    pub within_m: f64,
+    /// Mean time between a homed person's fetches, seconds.
+    pub fetch_every_s: f64,
+    /// Home nodes placed for them: one for this many homed people, less
+    /// the people's nodes that are fixed relays already; 0 for none.
+    pub people_per_node: f64,
+}
+
+impl Default for HomesOfPeople {
+    fn default() -> Self {
+        HomesOfPeople {
+            share: 0.0,
+            within_m: 300.0,
+            // Ten a day.
+            fetch_every_s: 8640.0,
+            people_per_node: 0.0,
+        }
+    }
+}
+
+/// Each node's radio environment: how far its noise sits above the
+/// thermal floor (`RadioParams::noise_floor_dbm`), in dB. A node's rise is
+/// drawn once from the run's seed, from a normal of `sigma_db` about the
+/// mean for the site it is placed at, kept between 0 and three standard
+/// deviations above that mean; each of its channels adds an offset drawn
+/// once from a normal of `channel_sigma_db`, and the sum is never below
+/// 0. Everything 0, the default, is the thermal floor everywhere
+/// (`noise.rs`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Noise {
+    /// The mean rise, dB.
+    pub mean_db: f64,
+    /// Its standard deviation over the nodes, dB.
+    pub sigma_db: f64,
+    /// The standard deviation of a channel's offset from its node's rise,
+    /// dB.
+    pub channel_sigma_db: f64,
+    /// The mean for nodes placed indoors, outdoors and on a roof; each
+    /// `mean_db` when not given.
+    pub indoor_mean_db: Option<f64>,
+    pub outdoor_mean_db: Option<f64>,
+    pub rooftop_mean_db: Option<f64>,
 }
 
 /// Walking sleepy nodes. A share of them walk: each stops indoors at a
@@ -747,6 +914,8 @@ pub struct Scenario {
     pub boot: Boot,
     /// How their clocks run.
     pub clocks: Clocks,
+    /// Which of them have no place at boot.
+    pub places: Places,
     /// Which of them walk, and how.
     pub movement: Movement,
     /// Which of them ride in vehicles, and how.
@@ -775,6 +944,8 @@ pub struct Scenario {
     pub settle_s: f64,
     pub origin: Origin,
     pub radio: RadioParams,
+    /// Each node's noise above the thermal floor.
+    pub noise: Noise,
     pub links: LinkParams,
     pub protocol: ProtocolOverrides,
     pub nodes: Vec<Placement>,
@@ -786,6 +957,8 @@ pub struct Scenario {
     pub metrics: MetricsParams,
     /// Nodes held on one home channel.
     pub homes: Vec<HomeSpec>,
+    /// People's homes, with contacts traffic.
+    pub homes_of_people: HomesOfPeople,
     /// Nodes that are a person's home and keep a mailbox
     /// (spec "Mailbox"), as node references; each person's key is
     /// `Sim::mailbox_key` and their tag at their home `Sim::mailbox_tag`.
@@ -801,6 +974,7 @@ impl Default for Scenario {
             ids: Ids::default(),
             boot: Boot::default(),
             clocks: Clocks::default(),
+            places: Places::default(),
             movement: Movement::default(),
             vehicles: Vehicles::default(),
             shared_ids: Vec::new(),
@@ -813,6 +987,7 @@ impl Default for Scenario {
             settle_s: 0.0,
             origin: Origin::default(),
             radio: RadioParams::default(),
+            noise: Noise::default(),
             links: LinkParams::default(),
             protocol: ProtocolOverrides::default(),
             nodes: Vec::new(),
@@ -821,6 +996,7 @@ impl Default for Scenario {
             availability: None,
             events: Vec::new(),
             homes: Vec::new(),
+            homes_of_people: HomesOfPeople::default(),
             mailboxes: Vec::new(),
             metrics: MetricsParams {
                 per_node: true,
@@ -841,6 +1017,9 @@ pub struct PlacedNode {
     /// A person's node: a leaf, or a relay placed as a leaf
     /// (`relay_share`). People send and receive texts and may walk.
     pub person: bool,
+    /// A home node placed for people (`HomesOfPeople::people_per_node`):
+    /// a household's node, a fixed relay on USB indoors.
+    pub home_node: bool,
 }
 
 impl PlacedNode {
@@ -973,6 +1152,7 @@ impl Scenario {
                     indoor: *indoor,
                     rooftop: *rooftop,
                     person: *role == RoleSpec::Leaf,
+                    home_node: false,
                 }),
                 Placement::Lattice {
                     role,
@@ -1004,6 +1184,7 @@ impl Scenario {
                                 indoor: *indoor,
                                 rooftop: *rooftop,
                                 person: *role == RoleSpec::Leaf,
+                                home_node: false,
                             });
                         }
                     }
@@ -1033,11 +1214,13 @@ impl Scenario {
                             indoor: *indoor,
                             rooftop: *rooftop,
                             person: *role == RoleSpec::Leaf,
+                            home_node: false,
                         });
                     }
                 }
             }
         }
+        out.extend(self.home_nodes(&out));
         if let Some(n) = out.iter().find(|n| n.indoor && n.rooftop) {
             return Err(format!("node at {:?} is both indoor and on a roof", n.xy));
         }
@@ -1051,6 +1234,41 @@ impl Scenario {
             return Err(format!("node name {:?} used twice", w[0]));
         }
         Ok(relays)
+    }
+}
+
+impl Scenario {
+    /// The home nodes to place among the people `out`
+    /// (`HomesOfPeople::people_per_node`): one for that many homed people,
+    /// less the people's nodes that are relays expected to stay fixed, not
+    /// walked, driven or switching power; each at a person's position
+    /// drawn from the run's seed, indoors, a household's node.
+    fn home_nodes(&self, out: &[PlacedNode]) -> Vec<PlacedNode> {
+        let h = &self.homes_of_people;
+        let people: Vec<Xy> = out.iter().filter(|n| n.person).map(|n| n.xy).collect();
+        if h.people_per_node <= 0.0 || h.share <= 0.0 || people.is_empty() {
+            return Vec::new();
+        }
+        let theirs = out
+            .iter()
+            .filter(|n| n.person && n.role == RoleSpec::Relay)
+            .count();
+        let still = 1.0 - self.movement.relay_fraction - self.vehicles.relay_fraction;
+        let fixed = theirs as f64 * still.max(0.0) * (1.0 - self.power.fraction.max(0.0));
+        let needed = (h.share * people.len() as f64 / h.people_per_node).ceil();
+        let add = (needed - fixed.round()).max(0.0) as usize;
+        let mut r = Stream::new(self.seed, Purpose::HomeNodes, 0);
+        (0..add)
+            .map(|_| PlacedNode {
+                name: None,
+                role: RoleSpec::Relay,
+                xy: people[r.range(0, people.len() as u64 - 1) as usize],
+                indoor: true,
+                rooftop: false,
+                person: false,
+                home_node: true,
+            })
+            .collect()
     }
 }
 
@@ -1081,6 +1299,27 @@ pub fn resolve(nodes: &[PlacedNode], r: &str) -> Result<u32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn noise_reads_from_its_table() {
+        let s = Scenario::from_toml(
+            "[noise]\nmean_db = 3.0\nsigma_db = 2.0\nchannel_sigma_db = 1.0\nrooftop_mean_db = 6.0\n",
+        )
+        .unwrap();
+        assert_eq!(
+            s.noise,
+            Noise {
+                mean_db: 3.0,
+                sigma_db: 2.0,
+                channel_sigma_db: 1.0,
+                indoor_mean_db: None,
+                outdoor_mean_db: None,
+                rooftop_mean_db: Some(6.0),
+            }
+        );
+        assert_eq!(Scenario::default().noise, Noise::default());
+        assert!(Scenario::from_toml("[noise]\nmean = 3.0\n").is_err());
+    }
 
     #[test]
     fn placements_expand_relays_first() {
