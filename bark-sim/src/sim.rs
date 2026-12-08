@@ -3464,6 +3464,15 @@ impl Sim {
         })
     }
 
+    /// The texts written by the people whose nodes booted with no place,
+    /// and of them delivered.
+    pub(crate) fn unplaced_texts(&self) -> (u64, u64) {
+        let unplaced: std::collections::HashSet<u32> = self.unplaced.iter().copied().collect();
+        let theirs = self.origins.iter().filter(|o| unplaced.contains(&o.src));
+        let got = theirs.clone().filter(|o| o.fate == Fate::Delivered).count();
+        (theirs.count() as u64, got as u64)
+    }
+
     /// Every originated message, in origination order.
     pub fn message_rows(&self) -> Vec<MessageRow> {
         self.messages()

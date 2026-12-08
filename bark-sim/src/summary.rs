@@ -280,9 +280,11 @@ pub struct SleepSummary {
     /// The mean of each part of `current_ma`: listening, receiving
     /// duty-cycled, transmitting.
     pub current_parts_ma: [f64; 3],
-    /// Sleepy nodes that booted with no place (`scenario::Places`), and
-    /// of those, ones that had a place at the end.
-    pub unplaced: (u64, u64),
+    /// Sleepy nodes that booted with no place (`scenario::Places`), of
+    /// those, ones that had a place at the end, and the texts their
+    /// people wrote and of them delivered. Nobody can write to them while
+    /// they have none: they give no address.
+    pub unplaced: (u64, u64, u64, u64),
     /// The GPS's mean current per sleepy node, mA, searching and in
     /// standby (`bark_proto::gps`); mean, median and 90th percentile.
     pub gps_ma: [f64; 3],
@@ -820,13 +822,18 @@ impl Sim {
             sniff_s_per_h: stats(&|m| hour(m, sniff_us(m))),
             current_ma: stats(&|m| parts(m).iter().sum()),
             current_parts_ma: [part(0), part(1), part(2)],
-            unplaced: (
-                self.unplaced.len() as u64,
-                self.unplaced
-                    .iter()
-                    .filter(|&&i| self.relay(i).placed())
-                    .count() as u64,
-            ),
+            unplaced: {
+                let (wrote, got) = self.unplaced_texts();
+                (
+                    self.unplaced.len() as u64,
+                    self.unplaced
+                        .iter()
+                        .filter(|&&i| self.relay(i).placed())
+                        .count() as u64,
+                    wrote,
+                    got,
+                )
+            },
             gps_ma,
             gps_searches_per_h: searches as f64 * 3.6e9 / window as f64 / nodes.len() as f64,
             gps_found: found as f64 / searches.max(1) as f64,
@@ -1193,8 +1200,8 @@ impl Summary {
             if z.unplaced.0 > 0 {
                 let _ = writeln!(
                     s,
-                    "sleepy nodes with no place at boot: {}, of which placed by the end {}",
-                    z.unplaced.0, z.unplaced.1
+                    "sleepy nodes with no place at boot: {}, of which placed by the end {}; their people wrote {} texts, {} delivered, counted in the delivered share above; nobody could write to them while they had no place, as they give no address, and no such text is counted",
+                    z.unplaced.0, z.unplaced.1, z.unplaced.2, z.unplaced.3
                 );
             }
             let f = |x: Option<f64>| x.map_or_else(|| "-".into(), |x| format!("{x:.0}"));
