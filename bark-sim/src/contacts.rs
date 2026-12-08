@@ -40,6 +40,8 @@ pub(crate) const MIN_TEXT: usize = BOX_OVERHEAD + HEADER_LEN + 1;
 pub(crate) struct Known {
     pub address: Address,
     pub at: Instant,
+    /// Learnt from the card, not a text.
+    pub card: bool,
 }
 
 /// The people's contacts and what they know of them, by person index.
@@ -55,9 +57,13 @@ pub(crate) struct Contacts {
     pub of: Vec<Vec<u32>>,
     /// What each person knows of each contact's address, as `of`.
     known: Vec<Vec<Option<Known>>>,
-    /// Whether each person has shown their card: once first anchored, or
-    /// at once for a person whose node is a relay.
-    pub shown: Vec<bool>,
+    /// Each person's card, once made (`Sim::card_due`).
+    pub cards: Vec<Option<OwnCard>>,
+    /// Per person, what their node's address hangs on, the anchor or
+    /// being a relay, and since when it has without a break.
+    pub steady: Vec<(Option<u64>, Instant)>,
+    /// How long that must hold before a card is made, seconds.
+    pub card_after_s: f64,
     /// Each person's identity, for recipient tags (phone-link.md, "The
     /// payload"): drawn, as no box is opened.
     pub identity: Vec<Identity>,
@@ -81,6 +87,15 @@ pub(crate) struct Contacts {
     /// of replies in the rate.
     pub texts_so_far: u64,
     pub replies_so_far: u64,
+}
+
+/// A person's own card as made: their node's address, and that address
+/// again if the node is a fixed relay, and when.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OwnCard {
+    pub address: Option<Address>,
+    pub fixed: Option<Address>,
+    pub at: Instant,
 }
 
 /// A contact's card as a person holds it: its node's address if the card
@@ -189,7 +204,9 @@ impl Contacts {
             replies_unaddressed: 0,
             texts_so_far: 0,
             replies_so_far: 0,
-            shown: vec![false; n],
+            cards: vec![None; n],
+            steady: vec![(None, Instant::ZERO); n],
+            card_after_s: 400.0,
             identity,
             reply_rng: (0..n)
                 .map(|i| Stream::new(seed, Purpose::Replies, i as u64))
@@ -209,13 +226,13 @@ impl Contacts {
 
     /// `p` learns `address`, `q`'s from `at`, unless it knows a later one.
     /// Returns whether `q` is `p`'s contact.
-    pub fn learn(&mut self, p: u32, q: u32, address: Address, at: Instant) -> bool {
+    pub fn learn(&mut self, p: u32, q: u32, address: Address, at: Instant, card: bool) -> bool {
         let Some(k) = self.slot(p, q) else {
             return false;
         };
         let slot = &mut self.known[p as usize][k];
         if slot.is_none_or(|s| s.at <= at) {
-            *slot = Some(Known { address, at });
+            *slot = Some(Known { address, at, card });
         }
         true
     }
@@ -237,7 +254,11 @@ impl Contacts {
         match self.card[p as usize][k] {
             None => Ok(None),
             Some(Card { fixed, at }) => match home.or(fixed) {
-                Some(address) => Ok(Some(Known { address, at })),
+                Some(address) => Ok(Some(Known {
+                    address,
+                    at,
+                    card: true,
+                })),
                 None => Err(()),
             },
         }
@@ -372,10 +393,10 @@ mod tests {
             node: NodeId([9; 6]),
             ..a
         };
-        assert!(c.learn(0, 1, a, t(10)));
-        assert!(c.learn(0, 1, b, t(5)));
+        assert!(c.learn(0, 1, a, t(10), false));
+        assert!(c.learn(0, 1, b, t(5), false));
         assert_eq!(c.known(0, 1).map(|k| k.address), Some(a));
-        assert!(c.learn(0, 1, b, t(20)));
+        assert!(c.learn(0, 1, b, t(20), false));
         assert_eq!(c.known(0, 1).map(|k| k.address), Some(b));
     }
 }

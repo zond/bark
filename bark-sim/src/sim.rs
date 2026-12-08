@@ -1625,6 +1625,7 @@ impl Sim {
                     payload_max,
                     begin,
                     fresh_s,
+                    card_after_s,
                 } => {
                     if self.poisson.is_some() || self.contacts.is_some() {
                         return Err("at most one poisson or contacts traffic source".into());
@@ -1661,6 +1662,7 @@ impl Sim {
                     let c = self.contacts.as_mut().expect("drawn");
                     c.begin = *begin;
                     c.fresh_s = *fresh_s;
+                    c.card_after_s = *card_after_s;
                     for k in 0..self.people.len() {
                         let i = self.people[k];
                         let mut r = Stream::new(sc.seed, Purpose::Traffic, (1u64 << 32) | i as u64);
@@ -2282,7 +2284,7 @@ impl Sim {
         }
         self.actions = buf;
         self.sleepy_clock(node);
-        self.show_card(node);
+        self.card_due(node);
         // What the update's driver side owes the cores, after the event.
         let owed = self
             .update
@@ -4355,6 +4357,7 @@ impl Sim {
             (Some(a), _) => Some(crate::contacts::Known {
                 address: a,
                 at: sent,
+                card: false,
             }),
             (None, Some(k)) => c.stable(p, k, home).ok().flatten(),
             (None, None) => None,
@@ -4390,7 +4393,7 @@ impl Sim {
         self.origins[tag as usize].carried = from;
         let c = self.contacts.as_mut().expect("contacts");
         let contact = match from {
-            Some(a) => c.learn(p, q, a, at),
+            Some(a) => c.learn(p, q, a, at, false),
             None => c.of[p as usize].contains(&q),
         };
         let r = &mut c.reply_rng[p as usize];
@@ -4401,45 +4404,58 @@ impl Sim {
         }
     }
 
-    /// Person `node`, once first anchored or a relay, shows their card to
-    /// each contact who has shown theirs, and sees theirs: each holds the
-    /// other's address as it is now.
-    fn show_card(&mut self, node: u32) {
-        let p = self.person_of[node as usize];
+    /// Person `node` makes their card once their node's address has held
+    /// for `card_after_s` without a break, anchored to one anchor or a
+    /// relay, and the run has settled: people swap cards at some ordinary
+    /// time, not at a node's first, provisional choice. It carries the
+    /// address then, and that address as fixed if the node is a fixed
+    /// relay. Each contact who has made theirs and the person then hold
+    /// each other's cards.
+    fn card_due(&mut self, node: u32) {
+        let Some(p) = self.person(node) else { return };
         let Some(c) = self.contacts.as_ref() else {
             return;
         };
-        let core = &self.relays[node as usize];
         // Its role is known once it has been told its power.
-        let unknown = !self.powered[node as usize];
-        if p == u32::MAX
-            || unknown
-            || c.shown[p as usize]
-            || (core.sleepy() && core.anchor().is_none())
-        {
+        if c.cards[p as usize].is_some() || !self.powered[node as usize] {
             return;
         }
-        let mine = (self.own_address(node), self.fixed_address(node));
-        let theirs: Vec<(u32, Option<Address>, Option<Address>)> = c.of[p as usize]
-            .iter()
-            .filter(|&&q| c.shown[q as usize])
-            .map(|&q| {
-                let n = self.people[q as usize];
-                (q, self.own_address(n), self.fixed_address(n))
-            })
-            .collect();
+        let core = &self.relays[node as usize];
+        let on = match core.sleepy() {
+            true => core.anchor().map(|a| key(a.id)),
+            false => Some(u64::MAX),
+        };
         let now = self.now;
+        let after = secs(c.card_after_s);
+        let settle = self.settle;
         let c = self.contacts.as_mut().expect("contacts");
-        c.shown[p as usize] = true;
-        for (q, a, fixed) in theirs {
-            if let Some(a) = a {
-                c.learn(p, q, a, now);
+        let steady = &mut c.steady[p as usize];
+        if steady.0 != on {
+            *steady = (on, now);
+        }
+        if on.is_none() || now < steady.1 + after || now < settle {
+            return;
+        }
+        let mine = crate::contacts::OwnCard {
+            address: self.own_address(node),
+            fixed: self.fixed_address(node),
+            at: now,
+        };
+        let c = self.contacts.as_mut().expect("contacts");
+        c.cards[p as usize] = Some(mine);
+        let theirs: Vec<(u32, crate::contacts::OwnCard)> = c.of[p as usize]
+            .iter()
+            .filter_map(|&q| Some((q, c.cards[q as usize]?)))
+            .collect();
+        for (q, card) in theirs {
+            if let Some(a) = card.address {
+                c.learn(p, q, a, card.at, true);
             }
-            c.see_card(p, q, fixed, now);
-            if let Some(m) = mine.0 {
-                c.learn(q, p, m, now);
+            c.see_card(p, q, card.fixed, card.at);
+            if let Some(m) = mine.address {
+                c.learn(q, p, m, now, true);
             }
-            c.see_card(q, p, mine.1, now);
+            c.see_card(q, p, mine.fixed, now);
         }
     }
 
@@ -5585,6 +5601,7 @@ mod tests {
             payload_max: 100,
             begin: crate::scenario::Begin::Any,
             fresh_s: 600.0,
+            card_after_s: 400.0,
         });
         let mut sim = Sim::new(&sc).unwrap();
         sim.run();
@@ -5641,6 +5658,7 @@ mod tests {
             payload_max: 100,
             begin: crate::scenario::Begin::Stable,
             fresh_s: 600.0,
+            card_after_s: 400.0,
         });
         sc.homes_of_people = crate::scenario::HomesOfPeople {
             share: 0.67,
@@ -5687,6 +5705,7 @@ mod tests {
             payload_max: 100,
             begin: crate::scenario::Begin::Stable,
             fresh_s: 600.0,
+            card_after_s: 400.0,
         });
         sc.homes_of_people = crate::scenario::HomesOfPeople {
             share: 0.5,
@@ -5952,5 +5971,79 @@ mod tests {
         assert_eq!(t.insert(b, 2), 1);
         assert_eq!((t.get(&a), t.get(&b)), (Some(&1), Some(&2)));
         assert_eq!(t.of_wire(a.wire()), Some(2));
+    }
+
+    /// A sleepy node with an anchor receives duty-cycled between its
+    /// windows (spec "Sleepy nodes", "Delivery"); one with no place takes
+    /// an anchor, as it cannot beat, and should sleep too. From the review
+    /// of 2026-12-08.
+    #[test]
+    #[ignore = "a fault of the core: docs/simulator-realism-2026-12-09.md, the review's findings"]
+    fn review_unplaced_sleepy_node_with_an_anchor_sleeps() {
+        let mut sc = block(4, 1800.0);
+        sc.settle_s = 600.0;
+        sc.places.none = 1.0;
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let unplaced = sim.unplaced.clone();
+        assert!(!unplaced.is_empty());
+        let anchored: Vec<u32> = unplaced
+            .iter()
+            .copied()
+            .filter(|&i| sim.relay(i).anchor().is_some())
+            .collect();
+        assert!(!anchored.is_empty(), "no unplaced node took an anchor");
+        let asleep = anchored
+            .iter()
+            .filter(|&&i| sim.metrics.nodes[i as usize].sniff_us > 0)
+            .count();
+        assert!(
+            asleep * 2 > anchored.len(),
+            "{asleep} of {} unplaced anchored nodes ever received duty-cycled",
+            anchored.len()
+        );
+    }
+
+    /// A sleepy person's address on their card is their anchor's position
+    /// (spec "Addresses"), never the node's own, which no relay has. From
+    /// the review of 2026-12-08: cards were made at a node's first event,
+    /// while its core was still a relay booting.
+    #[test]
+    fn review_a_card_carries_an_anchor_not_the_nodes_own_position() {
+        let mut sc = block(5, 1200.0);
+        sc.traffic.push(TrafficSpec::Contacts {
+            per_person_per_hour: 6.0,
+            contacts: 10,
+            near: 7,
+            near_m: 1000.0,
+            reply_share: 0.5,
+            reply_after_s: [20.0, 120.0],
+            payload_min: 100,
+            payload_max: 100,
+            begin: crate::scenario::Begin::Any,
+            fresh_s: 600.0,
+            card_after_s: 400.0,
+        });
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let relays: Vec<Position> = (0..sim.n_relays)
+            .map(|r| sim.relay(r).config().node.position)
+            .collect();
+        let c = sim.contacts.as_ref().unwrap();
+        let (mut cards, mut own) = (0, 0);
+        for p in 0..c.of.len() as u32 {
+            for &q in &c.of[p as usize] {
+                let Some(k) = c.known(p, q).filter(|k| k.card) else {
+                    continue;
+                };
+                cards += 1;
+                own += usize::from(!relays.contains(&k.address.position));
+            }
+        }
+        assert!(cards > 100, "{cards} card addresses");
+        assert_eq!(
+            own, 0,
+            "{own} of {cards} card addresses are no relay's position"
+        );
     }
 }

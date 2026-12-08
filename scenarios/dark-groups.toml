@@ -120,6 +120,10 @@ payload_min = 100
 payload_max = 100
 begin = "stable"
 fresh_s = 600.0
+# People swap cards at an ordinary time: once a person's node has kept
+# one anchor, or relayed, for 400 s without a break, and the run has
+# settled; a node's first choice of anchor is provisional.
+card_after_s = 400.0
 
 # Two thirds of the people want a home (spec "Mailbox"): the nearest
 # fixed relay within 300 m with a record free, one placed as a relay or a

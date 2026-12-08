@@ -249,6 +249,11 @@ pub enum TrafficSpec {
         /// for a reply, seconds.
         #[serde(default = "ten_minutes")]
         fresh_s: f64,
+        /// How long a person's node keeps one anchor, or relays, without a
+        /// break before their card is made, and no earlier than the
+        /// settle time, seconds.
+        #[serde(default = "card_after")]
+        card_after_s: f64,
     },
 }
 
@@ -263,6 +268,10 @@ pub enum Begin {
     Stable,
     /// Any contact, at the latest address the person learnt.
     Any,
+}
+
+fn card_after() -> f64 {
+    400.0
 }
 
 fn ten_minutes() -> f64 {
