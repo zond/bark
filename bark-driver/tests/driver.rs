@@ -24,7 +24,7 @@ use bark_proto::wire::{
 };
 use bark_proto::{
     Action, AppEvent, Config, Core, Duration, Event, Frame, Instant, MsgId, NodeId, Position,
-    Relay, Stored, UpdateStore, MAX_FRAME,
+    Relay, Stored, Trace, UpdateStore, MAX_FRAME,
 };
 use embassy_futures::poll_once;
 
@@ -43,6 +43,43 @@ enum Op {
     Rssi(Channel),
     Transmit(Frame),
     Recover,
+}
+
+thread_local! {
+    /// This test's log lines, the application's messages and the radio's
+    /// transmissions, in the order they came: each test runs in a thread
+    /// of its own.
+    static JOURNAL: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+fn note(entry: String) {
+    JOURNAL.with(|j| j.borrow_mut().push(entry));
+}
+
+struct Journal;
+
+impl log::Log for Journal {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record) {
+        note(format!("log {}", record.args()));
+    }
+
+    fn flush(&self) {}
+}
+
+/// Begin this test's journal, the log written into it.
+fn journal_begins() {
+    static LOGGER: Journal = Journal;
+    let _ = log::set_logger(&LOGGER);
+    log::set_max_level(log::LevelFilter::Info);
+    JOURNAL.with(|j| j.borrow_mut().clear());
+}
+
+fn journal() -> Vec<String> {
+    JOURNAL.with(|j| j.borrow().clone())
 }
 
 /// A frame on the air, heard if the radio listens on its channel from its
@@ -320,6 +357,7 @@ impl Radio for FakeRadio {
     }
 
     async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<TxTiming, Infallible> {
+        note("transmit".into());
         self.world.op(Op::Transmit(*frame));
         self.world.0.borrow_mut().dbm = Some(dbm);
         self.deaf();
@@ -478,6 +516,7 @@ impl App for TestApp {
     }
 
     fn message(&mut self, event: &AppEvent) {
+        note(format!("message {event:?}"));
         self.messages.push(*event);
         if let AppEvent::Message { .. } = event {
             self.outgoing = self.outgoing.take().or(self.reply.take());
@@ -1033,6 +1072,83 @@ fn a_reply_goes_in_the_step_that_received_its_frame() {
     assert!(world
         .ops()
         .contains(&(at_ms(40), Op::Transmit(frame(ch(3), b"ack")))));
+}
+
+fn deferred(us: u64) -> Action {
+    Action::Trace(Trace::HeartbeatDeferred {
+        until: Instant::from_micros(us),
+    })
+}
+
+/// The journal's entries `then` made, the radio's transmissions and the
+/// application's messages, as text.
+fn told(then: &[Action]) -> Vec<String> {
+    journal_begins();
+    let world = World::default();
+    let mut core = Scripted::new(ch(3), &[at_ms(10), at_ms(20), at_ms(500)]);
+    core.then = then.iter().map(|&a| (at_ms(10), a)).collect();
+    core.send.push(at_ms(20));
+    let mut d = driver(core, &world, Duration::ZERO);
+    run_until(&mut d, &world, at_ms(500));
+    journal()
+        .into_iter()
+        .filter(|e| {
+            e == "transmit" || e.starts_with("message") || e.starts_with("log HeartbeatDeferred")
+        })
+        .collect()
+}
+
+fn line(a: Action) -> String {
+    match a {
+        Action::Trace(t) => format!("log {t:?}"),
+        Action::App(e) => format!("message {e:?}"),
+        Action::Transmit(_) => "transmit".into(),
+        _ => unreachable!(),
+    }
+}
+
+/// A step that asks for a transmission writes its lines and tells the
+/// application only once the transmission is done, in the order the core
+/// emitted them, those emitted before it too (`docs/core-interface.md`,
+/// "Radio", rule 11).
+#[test]
+fn a_transmission_goes_before_its_steps_lines() {
+    let tx = Action::Transmit(frame(ch(5), b"out"));
+    let heard = Action::App(AppEvent::Heard);
+    let then = [deferred(1), tx, deferred(2), heard, deferred(3)];
+    let expect = [tx, deferred(1), deferred(2), heard, deferred(3), tx];
+    assert_eq!(told(&then), expect.map(line));
+}
+
+/// A step without a transmission writes its lines and tells the
+/// application before the next step's transmission.
+#[test]
+fn a_step_without_a_transmission_is_told_at_once() {
+    let heard = Action::App(AppEvent::Heard);
+    let then = [deferred(1), heard, deferred(2)];
+    let tx = Action::Transmit(frame(ch(5), b"out"));
+    let expect = [deferred(1), heard, deferred(2), tx];
+    assert_eq!(told(&then), expect.map(line));
+}
+
+/// More lines than the driver holds for a transmission are all written,
+/// in order.
+#[test]
+fn lines_beyond_what_is_held_are_not_lost() {
+    let tx = Action::Transmit(frame(ch(5), b"out"));
+    let lines: Vec<Action> = (1..=40).map(deferred).collect();
+    let then: Vec<Action> = [tx].into_iter().chain(lines.iter().copied()).collect();
+    let journal = told(&then);
+    let written: Vec<String> = journal
+        .iter()
+        .filter(|e| *e != "transmit")
+        .cloned()
+        .collect();
+    assert_eq!(written, lines.iter().map(|&a| line(a)).collect::<Vec<_>>());
+    // The first transmission goes before the last lines, if not the first.
+    let first = journal.iter().position(|e| e == "transmit");
+    assert!(first.is_some_and(|i| i < 40), "{journal:?}");
+    assert_eq!(journal.iter().filter(|e| *e == "transmit").count(), 2);
 }
 
 /// A frame received is the core's at the instant the radio was seen to
