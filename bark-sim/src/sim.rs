@@ -457,6 +457,10 @@ pub(crate) struct OriginRecord {
     /// It answers another text; and the address it carried, once read.
     pub(crate) reply: bool,
     pub(crate) carried: Option<Address>,
+    /// Its sender's address and clock when they wrote it, which the app
+    /// seals into it then.
+    written_from: Option<Address>,
+    written_s: u32,
 }
 
 /// One originated message, for the per-message table (`Sim::message_rows`).
@@ -3927,6 +3931,8 @@ impl Sim {
             fetched_at: None,
             reply,
             carried: None,
+            written_from: self.own_address(src),
+            written_s: (self.clocks[src as usize].local(self.now).as_micros() / 1_000_000) as u32,
         });
         self.metrics.app.originated += 1;
         self.metrics.nodes[src as usize].originated += 1;
@@ -4048,7 +4054,8 @@ impl Sim {
     }
 
     /// The bytes of the text `o` from `src`: with contacts, a boxed
-    /// payload that carries its sender's address now (`contacts.rs`);
+    /// payload that carries its sender's address as they wrote it
+    /// (`contacts.rs`);
     /// without, the text's tag and zeros.
     fn lay_out(&self, src: u32, o: Offer, out: &mut [u8]) {
         let Some(c) = self.contacts.as_ref() else {
@@ -4056,14 +4063,13 @@ impl Sim {
             out[..4].copy_from_slice(&o.tag.to_le_bytes());
             return;
         };
-        let dst = self.origins[o.tag as usize].dst;
+        let w = &self.origins[o.tag as usize];
+        let (dst, sent, from) = (w.dst, w.written_s, w.written_from);
         let (p, q) = (self.person_of[src as usize], self.person_of[dst as usize]);
         let (flags, recipient) = match p != u32::MAX && q != u32::MAX {
             true => c.head(p, q, o.dst_id),
             false => (0, 0),
         };
-        let sent = (self.clocks[src as usize].local(self.now).as_micros() / 1_000_000) as u32;
-        let from = self.own_address(src);
         crate::contacts::write(out, out.len(), o.tag, recipient, flags, sent, from);
     }
 
@@ -4341,7 +4347,7 @@ impl Sim {
     /// with `"any"`, as a text begun.
     fn reply(&mut self, src: u32, tag: u32) {
         let o = &self.origins[tag as usize];
-        let (dst, carried, sent) = (o.src, o.carried, o.taken_at.unwrap_or(o.t));
+        let (dst, carried, sent) = (o.src, o.carried, o.t);
         let read = o.fetched_at.or(o.delivered_at).unwrap_or(self.now);
         let (p, q) = (self.person_of[src as usize], self.person_of[dst as usize]);
         let home = self.home_address(q);
@@ -4384,7 +4390,7 @@ impl Sim {
     /// person: they learn its sender's address, and may answer it.
     pub(crate) fn contact_text(&mut self, tag: u32, from: Option<Address>) {
         let o = &self.origins[tag as usize];
-        let (src, dst, at) = (o.src, o.dst, o.taken_at.unwrap_or(o.t));
+        let (src, dst, at) = (o.src, o.dst, o.t);
         let (p, q) = (self.person_of[dst as usize], self.person_of[src as usize]);
         let now = self.now;
         if self.contacts.is_none() || p == u32::MAX || q == u32::MAX {
@@ -5495,6 +5501,8 @@ mod tests {
             fetched_at: None,
             reply: false,
             carried: None,
+            written_from: None,
+            written_s: 0,
         }
     }
 
@@ -5613,7 +5621,7 @@ mod tests {
         // holds for them, unless a card came later.
         let mut latest: HashMap<(u32, u32), Instant> = HashMap::new();
         for o in sim.origins.iter().filter(|o| o.fate == Fate::Delivered) {
-            let t = o.taken_at.unwrap();
+            let t = o.t;
             let e = latest.entry((person(o.dst), person(o.src))).or_insert(t);
             *e = (*e).max(t);
         }
