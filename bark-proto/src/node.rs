@@ -12,7 +12,7 @@ use crate::radio::{time_on_air, Channel, CHANNELS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::store::Stored;
 use crate::time::{Duration, Instant};
-use crate::wire::HEARTBEAT_LEN;
+use crate::wire::{HEARTBEAT_MAX as HEARTBEAT_MAX_LEN, MAX_TIMING, TIMING_UNIT};
 
 mod mac;
 mod relay;
@@ -191,9 +191,11 @@ pub const ANSWER_WINDOW: (Duration, Duration) = (
 
 /// How long a burst runs after its last heartbeat, until every answer is in
 /// (spec "Heartbeat"): the window's end, an answer's lateness,
-/// [`heartbeat_lag`], and its airtime: 2 847 + 872.8 + 14.4 ms = 3 734.2 ms.
+/// [`heartbeat_lag`], and its airtime, the longest heartbeat's since an
+/// answer may be a slot heartbeat with an update's section:
+/// 2 847 + 872.8 + 22.08 ms = 3 741.88 ms.
 pub const fn burst_tail(config: &Config) -> Duration {
-    let airtime = time_on_air(HEARTBEAT_LEN as u8, crate::radio::MIN_PREAMBLE_SYMBOLS);
+    let airtime = time_on_air(HEARTBEAT_MAX_LEN as u8, crate::radio::MIN_PREAMBLE_SYMBOLS);
     Duration::from_micros(
         ANSWER_WINDOW.1.as_micros() + heartbeat_lag(config).as_micros() + airtime.as_micros(),
     )
@@ -201,7 +203,18 @@ pub const fn burst_tail(config: &Config) -> Duration {
 
 const _: () = assert!(BURST_CLEAR.as_micros() == 247_000);
 const _: () = assert!(ANSWER_WINDOW.1.as_micros() == 2_847_000);
-const _: () = assert!(burst_tail(&Config::DEFAULT).as_micros() == 3_734_200);
+const _: () = assert!(burst_tail(&Config::DEFAULT).as_micros() == 3_741_880);
+
+// spec "Heartbeat": the timing's unit is the fewest whole milliseconds with
+// which its two bytes reach the longest rotation, and one byte holds a late
+// slot heartbeat's lateness.
+const _: () = {
+    let rotation = Config::DEFAULT.numbers.heartbeat_max.as_micros() * CHANNELS as u64;
+    let unit = TIMING_UNIT.as_micros();
+    assert!(unit.is_multiple_of(1000));
+    assert!(rotation <= MAX_TIMING as u64 * unit && rotation > MAX_TIMING as u64 * (unit - 1000));
+    assert!(127 * unit > heartbeat_lag(&Config::DEFAULT).as_micros());
+};
 
 /// The most wrong hops a search may take by default (spec "Hop count",
 /// roadmap D220). The lowest cap measured that delivers every text today's

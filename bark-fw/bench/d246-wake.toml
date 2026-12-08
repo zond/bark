@@ -67,7 +67,7 @@ count = 13
 why = "the node sent its burst"
 
 # A relay answers at a random time within 2 847 ms of the ping it heard,
-# all in 3 734.2 ms after the burst's last heartbeat (spec "Heartbeat");
+# all in 3 741.9 ms after the burst's last heartbeat (spec "Heartbeat");
 # A hears the burst on its home channel.
 [[pass]]
 board = "A"

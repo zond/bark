@@ -25,6 +25,7 @@ use crate::node::NeighbourCounts;
 use crate::position::{Position, ShortName};
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::status::{Battery, Status};
+use crate::time::Duration;
 use crate::update::{Image, Section, SECTION_LEN};
 
 /// The wire format this code speaks, and so sends and reads.
@@ -91,8 +92,18 @@ const REGULAR: u8 = 0x40;
 const HEARTBEAT_POS: usize = HEARTBEAT_ID + ID_LEN;
 /// HEARTBEAT length.
 pub const HEARTBEAT_LEN: usize = HEARTBEAT_POS + SHORT_LEN;
-/// HEARTBEAT length with the update's section: 26.
-pub const HEARTBEAT_MAX: usize = HEARTBEAT_LEN + SECTION_LEN;
+/// The timing's longest form, two 7-bit groups (spec "Packet formats").
+pub const TIMING_LONG: usize = 2;
+/// HEARTBEAT's longest: with the update's section and the timing's
+/// longest form, 28.
+pub const HEARTBEAT_MAX: usize = HEARTBEAT_LEN + SECTION_LEN + TIMING_LONG;
+/// The largest timing, the longest form's 14 bits: 16 383 units.
+pub const MAX_TIMING: u16 = (1 << (HOPS_BITS * TIMING_LONG as u32)) - 1;
+/// The timing's unit (spec "Heartbeat"): the fewest whole milliseconds
+/// with which [`MAX_TIMING`] units reach the longest rotation, 13 × 15 s:
+/// 195 000 / 16 383 = 11.90, so 12 ms (`node.rs` asserts it against the
+/// configuration).
+pub const TIMING_UNIT: Duration = Duration::from_millis(12);
 
 // ACK.
 const ACK_ID: usize = VERSION + FORMAT_LEN;
@@ -255,6 +266,11 @@ const _: () = assert!(
     !free(HEARTBEAT_LEN + 1, 1),
     "spec \"Packet formats\": a byte appended to the heartbeat costs a block"
 );
+const _: () = assert!(
+    free(HEARTBEAT_LEN + TIMING_LONG, 1) && free(HEARTBEAT_MAX, TIMING_LONG),
+    "spec \"Heartbeat\": the timing's second byte costs nothing, and the timing nothing after the section"
+);
+const _: () = assert!(HEARTBEAT_MAX == 28 && MAX_TIMING == 16_383);
 
 /// HEARTBEAT (spec "Heartbeat").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -832,7 +848,6 @@ impl<'a> Packet<'a> {
 mod tests {
     use super::*;
     use crate::radio::CHANNELS;
-    use crate::time::Duration;
     use proptest::prelude::*;
 
     fn position() -> impl Strategy<Value = Position> {

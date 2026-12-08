@@ -72,7 +72,7 @@ after = "boot"
 within_s = 25.0
 why = "the relay answered the burst"
 
-# Its first rotation ends as it takes an anchor, 3 734.2 ms after the
+# Its first rotation ends as it takes an anchor, 3 741.9 ms after the
 # burst's last heartbeat, and it keeps the anchor (spec "Relay choice").
 [[pass]]
 board = "S"

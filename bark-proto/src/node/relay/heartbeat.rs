@@ -15,7 +15,7 @@ use crate::tables::budget::REPLY_RESERVE;
 use crate::tables::heard::beat_period;
 use crate::tables::neighbours::{Neighbour, Neighbours, NEIGHBOURS};
 use crate::time::{Duration, Instant};
-use crate::wire::{Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX};
+use crate::wire::{Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX, TIMING_LONG};
 
 /// The heartbeat job's state.
 pub(super) struct Beacon {
@@ -561,10 +561,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// When the bucket keeps the reply reserve after a move's heartbeat,
-    /// if nothing else is sent meanwhile (spec "Channel moves"): at once if
-    /// it does now, else when it will have filled.
+    /// which carries its timing, if nothing else is sent meanwhile (spec
+    /// "Channel moves"): at once if it does now, else when it will have
+    /// filled.
     fn tell_paid_at(&self) -> Instant {
-        let airtime = time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
+        let airtime = time_on_air((HEARTBEAT_LEN + TIMING_LONG) as u8, MIN_PREAMBLE_SYMBOLS);
         self.radio
             .budget()
             .allowed_at(airtime, REPLY_RESERVE, Instant::ZERO)

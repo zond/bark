@@ -24,7 +24,7 @@ use crate::event::MAX_FRAME;
 use crate::radio::{time_on_air, DUTY_CYCLE_PERCENT, DUTY_CYCLE_WINDOW, MIN_PREAMBLE_SYMBOLS};
 use crate::tables::{retrying_span, ACK_TIMEOUT, HOP_ATTEMPTS, RETRY_BACKOFF};
 use crate::time::{Duration, Instant};
-use crate::wire::{ACK_LEN, AUX_MASK, HEARTBEAT_LEN};
+use crate::wire::{ACK_LEN, AUX_MASK, HEARTBEAT_LEN, TIMING_LONG};
 
 /// Airtime allowed in any window: 10 % of an hour, 360 s.
 pub const BUDGET: Duration =
@@ -61,8 +61,9 @@ const _: () = assert!(RATE_NUM == 59 && RATE_DEN == 600);
 const _: () = assert!(MAX_TRANSMISSION.as_micros() <= DEPTH.as_micros());
 
 /// Airtime everything but a heartbeat leaves in the bucket: one
-/// heartbeat's, 14.40 ms (spec "Duty cycle cap").
-pub const HEARTBEAT_RESERVE: Duration = time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
+/// heartbeat's with its timing, 15.68 ms (spec "Duty cycle cap").
+pub const HEARTBEAT_RESERVE: Duration =
+    time_on_air((HEARTBEAT_LEN + TIMING_LONG) as u8, MIN_PREAMBLE_SYMBOLS);
 
 /// Airtime of an ACK, taken or refused, 16.96 ms.
 pub const ACK_AIRTIME: Duration = time_on_air(ACK_LEN as u8, MIN_PREAMBLE_SYMBOLS);
@@ -92,7 +93,7 @@ pub const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 
 /// Refusals the reply reserve holds: what a relay at its cap spends on
 /// answering a DATA every frame-and-ACK time, and on its heartbeats,
-/// beyond its refill, over [`LONGEST_BAN`]: 49 (spec "Duty cycle cap").
+/// beyond its refill, over [`LONGEST_BAN`]: 50 (spec "Duty cycle cap").
 pub const REPLIES: u64 = {
     let span = LONGEST_BAN.as_micros();
     let beats = span.div_ceil(HEARTBEAT_EVERY.as_micros());
@@ -112,7 +113,7 @@ pub const RETRY_REPLIES: u64 = refilled(retrying_span(ACK_TIMEOUT, HOP_ATTEMPTS,
     / ACK_AIRTIME.as_micros();
 
 /// Airtime below which a relay takes no new work, [`REPLIES`] and a
-/// heartbeat: 845.4 ms (spec "Duty cycle cap", "Receiving DATA").
+/// heartbeat: 863.68 ms (spec "Duty cycle cap", "Receiving DATA").
 pub const REPLY_RESERVE: Duration =
     Duration::from_micros(REPLIES * ACK_AIRTIME.as_micros() + HEARTBEAT_RESERVE.as_micros());
 
@@ -122,7 +123,7 @@ pub const BAN: Duration = refill_time(Duration::from_micros(
     time_on_air(MAX_FRAME as u8, MIN_PREAMBLE_SYMBOLS).as_micros() + ACK_AIRTIME.as_micros(),
 ));
 
-const _: () = assert!(REPLIES == 49 && RETRY_REPLIES == 13);
+const _: () = assert!(REPLIES == 50 && RETRY_REPLIES == 13);
 
 /// How long a sender holds a message after the `refusals`-th refusal in a
 /// row before offering it again: one [`BAN`], doubling up to
@@ -340,7 +341,7 @@ mod tests {
 
     #[test]
     fn heartbeat_reserve_is_one_heartbeat() {
-        assert_eq!(HEARTBEAT_RESERVE, Duration::from_micros(14_400));
+        assert_eq!(HEARTBEAT_RESERVE, Duration::from_micros(15_680));
     }
 
     /// Past the bucket's depth, what a node needs is refilled at the
@@ -388,7 +389,7 @@ mod tests {
     #[test]
     fn reply_reserve_and_ban() {
         assert_eq!(ACK_AIRTIME, Duration::from_micros(16_960));
-        assert_eq!(REPLY_RESERVE, Duration::from_micros(845_440));
+        assert_eq!(REPLY_RESERVE, Duration::from_micros(863_680));
         let ban = BAN.as_micros();
         assert!((1_581_000..1_582_000).contains(&ban), "{ban} µs");
         // The ban refills exactly a full frame and its ACK.

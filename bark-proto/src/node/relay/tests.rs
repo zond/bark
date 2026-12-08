@@ -1967,7 +1967,7 @@ fn a_message_waits_whatever_its_age() {
     // The neighbours do not answer: the messages wait for their bans
     // until three silences in a row make each neighbour tried for them
     // (spec "Next hop").
-    let until = start + Duration::from_secs(10);
+    let until = start + Duration::from_secs(11);
     let sent = drive(&mut r, &mut now, until);
     let offers = sent
         .iter()
@@ -5850,7 +5850,7 @@ fn ping(r: &mut Relay, asker: NodeId, now: Instant) -> Vec<Action> {
 
 /// A relay answers a ping on the channel it names, with the ordinary
 /// preamble and no section, at a random time from 247 ms to 2 847 ms after
-/// it, and within 3 734.2 ms (spec "Heartbeat", answers); not when the
+/// it, and within 3 741.9 ms (spec "Heartbeat", answers); not when the
 /// bucket would not keep the reply reserve after it.
 #[test]
 fn an_answer_to_a_ping_keeps_the_reply_reserve() {
@@ -7069,7 +7069,8 @@ fn a_move_s_heartbeat_on_a_busy_channel_is_skipped_once() {
 fn a_move_s_heartbeat_waits_for_the_bucket() {
     use crate::tables::budget::REPLY_RESERVE;
     let (mut r, mut now, old) = due_to_move(5, Duration::from_secs(4));
-    let airtime = time_on_air(crate::wire::HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
+    // A move's heartbeat carries its timing.
+    let airtime = crate::tables::budget::HEARTBEAT_RESERVE;
     let need = REPLY_RESERVE + airtime;
     let spend = r.radio.budget().available(now) - need + Duration::from_millis(50);
     r.radio.budget_mut().record(spend, now);
@@ -7093,7 +7094,8 @@ fn a_move_s_heartbeat_waits_for_the_bucket() {
     assert_told(&tells, old, new, None);
     assert_eq!(tells[0].0, allowed);
     // Each of the others waits for the refill of the one before.
-    let refill = Duration::from_micros(airtime.as_micros() * 1000 / 99);
+    let spent = mac::airtime(&tells[0].1);
+    let refill = Duration::from_micros(spent.as_micros() * 1000 / 99);
     assert!(tells[1].0.since(tells[0].0) >= refill, "{tells:?}");
 }
 
@@ -7304,7 +7306,8 @@ fn a_move_s_heartbeat_waits_again_after_a_reply_spends_the_bucket() {
     use crate::wire::Data;
     use core::cell::Cell;
     let (mut r, mut now, old) = due_to_move(12, Duration::from_secs(4));
-    let airtime = time_on_air(crate::wire::HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
+    // A move's heartbeat carries its timing.
+    let airtime = crate::tables::budget::HEARTBEAT_RESERVE;
     let need = REPLY_RESERVE + airtime;
     let spend = r.radio.budget().available(now) - need - Duration::from_millis(5);
     r.radio.budget_mut().record(spend, now);
