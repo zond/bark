@@ -536,6 +536,19 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
+    /// A sleepy node turns relay: a check of its anchor ends with the mode,
+    /// and so does the burst owed only for it, which waits; a burst its
+    /// boot began goes on, waiting no more (spec "Heartbeat").
+    pub(super) fn check_burst_ends(&mut self, now: Instant) {
+        if let Burst::Owed { marks, .. } = &mut self.radio.beacon.ping.burst {
+            match (marks.waits, marks.boot) {
+                (true, false) => self.end_burst(now),
+                (true, true) => marks.waits = false,
+                (false, _) => {}
+            }
+        }
+    }
+
     /// The button turned a sleepy node relay: its burst's last heartbeat is
     /// the one at the change, if the burst goes (spec "Heartbeat").
     pub(super) fn burst_says_change(&mut self) {

@@ -894,7 +894,7 @@ fn review_a_listen_ended_by_the_anchor_s_heartbeat_is_traced() {
 /// what begins a burst; "Sleepy nodes", plugged in: "it heartbeats as a
 /// relay, the first at once"). The check's burst goes with the check.
 #[test]
-fn review_a_check_s_burst_does_not_outlive_the_turn_to_relay() {
+fn a_check_s_burst_does_not_outlive_the_turn_to_relay() {
     use super::super::heartbeat::BURST_AIRTIME;
     let (mut r, taken) = anchored_by_a_ping(true, 107);
     let rotation = r.config.numbers.boot_listen;
