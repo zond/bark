@@ -46,6 +46,8 @@ pub(crate) struct Known {
 
 /// The people's contacts and what they know of them, by person index.
 pub(crate) struct Contacts {
+    /// The scenario's texts per person and hour, replies included.
+    pub rate: f64,
     /// Mean gap between a person's turns to begin a text, seconds.
     pub begin_gap_s: f64,
     /// The chance a delivered text is answered, and the delay's bounds,
@@ -190,6 +192,7 @@ impl Contacts {
             })
             .collect();
         Contacts {
+            rate: 3600.0 / begin_gap_s,
             begin_gap_s,
             reply_share,
             reply_after_s,

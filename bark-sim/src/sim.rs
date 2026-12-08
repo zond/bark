@@ -3442,7 +3442,13 @@ impl Sim {
                 })
             })
             .count() as u64;
-        let hours = self.end.as_micros() as f64 / 3.6e9;
+        // Over the settled time: before it nobody has a card yet.
+        let hours = self.end.since(self.settle).as_micros() as f64 / 3.6e9;
+        let settled = self
+            .origins
+            .iter()
+            .filter(|o| o.address_age.is_some() && o.t >= self.settle)
+            .count() as f64;
         Some(crate::summary::ContactsSummary {
             begin: c.begin,
             begun,
@@ -3452,7 +3458,9 @@ impl Sim {
             replies_unaddressed: c.replies_unaddressed,
             unstable_people: unstable,
             able,
-            per_able_hour: (begun + replies) as f64 / able.max(1) as f64 / hours,
+            per_person_hour: settled / self.people.len().max(1) as f64 / hours.max(1e-9),
+            per_able_hour: settled / able.max(1) as f64 / hours.max(1e-9),
+            rate: c.rate,
         })
     }
 
@@ -4205,9 +4213,12 @@ impl Sim {
         let r = &mut self.poisson_rng[p as usize];
         let len = r.range(min as u64, max as u64) as u8;
         let next = secs(r.exponential(gap));
-        // Replies take their share of the rate: a turn begins a text with
-        // the chance that keeps texts begun and replies at the rate, the
-        // share of replies being the run's so far.
+        // Replies take their share of the rate: a turn, at the whole rate,
+        // begins a text unless a draw from the person's stream falls under
+        // the share of replies among the texts written in the run so far,
+        // counted as they are written, in the order of the events: so the
+        // texts begun are the rate times one less that share, and a run is
+        // still a function of its seed.
         let share = c.replies_so_far as f64 / c.texts_so_far.max(1) as f64;
         if r.chance(share) {
             self.push(self.now + next, Ev::Poisson(n));

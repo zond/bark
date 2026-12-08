@@ -135,10 +135,13 @@ pub struct ContactsSummary {
     /// People with no home whose node is not a fixed relay at the end: no
     /// contact can begin to them.
     pub unstable_people: u64,
-    /// People who could begin a text at the end, and the texts begun and
-    /// replies per such person and hour of the run.
+    /// People who could begin a text at the end; the texts begun and
+    /// replies per person and hour after the settle time, of all people and of those
+    /// who could begin; and the scenario's rate.
     pub able: u64,
+    pub per_person_hour: f64,
     pub per_able_hour: f64,
+    pub rate: f64,
 }
 
 /// The bounds of the ages of [`Stale::stale`], seconds.
@@ -978,7 +981,7 @@ impl Summary {
         if let Some(c) = &a.contacts {
             let _ = writeln!(
                 s,
-                "contacts ({:?}): {} texts begun, {} replies; drawn to a contact with no stable address and drawn again {}, not begun for want of one {}, replies with no address {}; {} people no one can begin to; {} people could begin, {:.3} texts each an hour",
+                "contacts ({:?}): {} texts begun, {} replies; drawn to a contact with no stable address and drawn again {}, not begun for want of one {}, replies with no address {}; {} people no one can begin to; texts a person an hour {:.3} (the scenario's {:.3}), {:.3} of the {} who could begin",
                 c.begin,
                 c.begun,
                 c.replies,
@@ -986,8 +989,10 @@ impl Summary {
                 c.begun_nothing,
                 c.replies_unaddressed,
                 c.unstable_people,
-                c.able,
-                c.per_able_hour
+                c.per_person_hour,
+                c.rate,
+                c.per_able_hour,
+                c.able
             );
         }
         for (what, st) in ["begun", "replies"].iter().zip(a.stale.iter().flatten()) {
