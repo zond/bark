@@ -132,6 +132,11 @@ Tried and not taken:
 - **Figures to measure again as built:** the sleepy node's mean current
   and days (spec "Delivery", power; "Beats"; `node.md`), with the unit
   of 12 ms and the reserve of 864 ms.
+- **The watch of a node with no place whose listen heard no relay** widens
+  by three times the drift with no bound: 24 h out of reach it is awake
+  36 % of each rotation, the whole rotation after about 2.7 days (test
+  `an_unheard_node_s_watch_does_not_grow_without_bound`, ignored). For
+  the user.
 
 ## Plan
 
@@ -755,3 +760,33 @@ core's `SlotHeartbeat` trace and the driver's `tx:` line:
   derived from it, the burst on a clear band among them, move by half a
   millisecond a heartbeat, for the user to clear.
 
+
+### Review of piece C (2026-12-08)
+
+An adversarial review left failing tests; each finding and its fix:
+
+- An anchor turned carried or sleepy during a listen, or a check whose
+  burst was owed, was left at once for a relay live in the table: the
+  check or listen now goes on and its end decides.
+- The same in the first choice took the live relay at once, or, with
+  none, waited without saying so: the choice goes on and its end leaves
+  the anchor as any node does; the specification says so in four words.
+- A check's burst that waited for the bucket outlived a turn to relay
+  and went as a relay's: the burst owed only for the check ends with
+  the sleepy mode.
+- A listen ended at once by the anchor's heartbeat, and a move to a much
+  stronger relay in a check or a listen, were not traced: a check ends
+  only through `check_over` and a listen through `listen_over`, which
+  trace it.
+- A turn to sleepy with no relay was not traced as anchorless: giving
+  the anchor up traces why, `TurnedSleepy` among the causes.
+- A check whose burst ended without running would have stayed a check
+  for ever, held only by a debug assertion: each step ends such a check
+  as kept.
+- The simulator timed a check served by a burst under way as if it began
+  its own, and counted an anchor heard carried or sleepy as missed in
+  reach: `AnchorCheck` says whether a burst serves it, and both are
+  counted apart.
+- Texts still gave the burst on a clear band as 247 ms, and D274 845 s:
+  corrected, the code naming `BURST_CLEAR`.
+- Not fixed: the widening watch of a node with no place (open, above).

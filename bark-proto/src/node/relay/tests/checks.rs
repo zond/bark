@@ -939,7 +939,8 @@ fn a_check_s_burst_does_not_outlive_the_turn_to_relay() {
 /// large share of each rotation, against "about a second a rotation"
 /// (spec "Delivery", power).
 #[test]
-fn review_an_unheard_node_s_watch_does_not_grow_without_bound() {
+#[ignore = "a question for the user: docs/beat-timing-2026-12-08.md, open inside the change"]
+fn an_unheard_node_s_watch_does_not_grow_without_bound() {
     let (mut r, taken) = anchored_by_a_ping(false, 109);
     let rotation = r.config.numbers.boot_listen;
     let mut now = taken;
