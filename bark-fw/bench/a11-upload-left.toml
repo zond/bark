@@ -1,0 +1,54 @@
+# A11, an upload left (roadmap D272): an image a paired phone began to
+# give and left is dropped, and the mesh then gathers it.
+#
+# B holds and serves the run's newest image. The scenario does nothing
+# itself: once A and B hold each other, a paired computer begins to give
+# A the same image and is stopped part way,
+#
+#     timeout 25 bark update <A> <run>/builds/B.img
+#     bluetoothctl disconnect <A's address>
+#
+# after `bark pair <A>` with the code A's log shows; the computer's
+# Bluetooth keeps the link when the tool is stopped, and A keeps the
+# upload for as long as a paired phone is linked. While the upload
+# holds the staged slot A gathers nothing over the mesh. With no paired
+# phone linked for the delivery TTL, 600 s, A drops what it holds, and
+# then gathers B's image as any relay does.
+
+about = "an upload begun and left is dropped, and the mesh gathers"
+# The rotation, the upload, 600 s to the drop, then the seek and the
+# table, 250 s on A4's relays; with room.
+duration_s = 2700.0
+
+[[boards]]
+name = "A"
+
+# Last, so its version is the run's highest.
+[[boards]]
+name = "B"
+serves = true
+
+[[boards]]
+name = "C"
+silent = true
+
+[[boards]]
+name = "D"
+silent = true
+
+[[pass]]
+board = "A"
+line = '^update: version ${B.version} dropped with \d+ of \d+ bytes held: no paired phone linked for 600 s$'
+why = "what the upload left is dropped"
+
+[[pass]]
+board = "A"
+line = '^update: gathering version=${B.version} blocks=\d+ \(Started\)$'
+from = '^update: version ${B.version} dropped with '
+why = "and the mesh gathers the image after it"
+
+[[pass]]
+board = "A"
+line = '^update: version ${B.version} confirmed'
+absent = true
+why = "nothing installed within the run"

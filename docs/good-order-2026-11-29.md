@@ -182,6 +182,33 @@ bench build (19): release nodes no longer write it (the user, 2026-11-29).
 figures, then the simplest rules that mend it (20). Only with that agreed, the
 store of pieces is rewritten as straight code over the same flash steps.
 
+**6a. A heartbeat tells its timing, and a sleepy node asks before it listens**
+(the user, 2026-12-08; `docs/beat-timing-2026-12-08.md`, roadmap D274). Added
+here so that it is done, measured and on the boards before the last read. In two
+parts, each a protocol change by the steps of `AGENTS.md`:
+
+- *The timing.* A relay's heartbeat carries the time since its slot; the regular
+  flag goes; an update's pieces follow only a slot heartbeat on time.
+- *How a sleepy node takes and keeps its anchor.* The first choice stays, a burst
+  and then a rotation's listen. After that a burst is the first try wherever the
+  node listened a rotation: after two missed watches, after a reboot with a
+  stored anchor, when it turns sleepy, when its anchor turns carried or sleepy,
+  and for an anchor whose timing it does not know. A burst may come back empty
+  with the anchor in reach, so a rotation's listen stays as the sure fallback in
+  two places: where the burst did not give the timing, and before the node gives
+  its anchor up. A node that hears no relay keeps its anchor and bursts again
+  after two more missed watches; with the anchor silent for the delivery TTL and
+  a rotation's listen that hears no relay, it is in anchorless mode. A node
+  without airtime for a burst waits; one with no place listens, as it may not
+  send.
+
+Simulated against `main` on the same seeds before it lands: the usual scenarios,
+and four new ones: an anchor that reboots, so that its slots move, in a crowded
+and in a quiet network; a group that walks out of coverage and back; many sleepy
+nodes that reboot at once; and, counted for each burst, how often an anchor in
+reach does not answer. The check's burst is tried with no delay, a quarter second
+and a heartbeat interval.
+
 **7. The simulator.** With the node in its own crate, the engine keeps the radio
 model, the links and the heap; traffic, scripts, metrics and reports become parts
 with their own state (21).
