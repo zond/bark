@@ -163,15 +163,17 @@ enum Burst {
         marks: Marks,
     },
     /// Its heartbeats go one after another, `left` of them still to go;
-    /// the last handed to the radio began at `sent`.
+    /// the first began at `began`, the last handed to the radio at `sent`.
     Going {
         left: u8,
+        began: Instant,
         sent: Instant,
         marks: Marks,
     },
-    /// Its last heartbeat began at `last`; it runs until its answers are
-    /// in, at `ends`.
+    /// Its first heartbeat began at `began`, its last at `last`; it runs
+    /// until its answers are in, at `ends`.
     Running {
+        began: Instant,
         last: Instant,
         ends: Instant,
     },
@@ -345,7 +347,6 @@ const _: () = assert!(BURST_AIRTIME.as_micros() + REPLY_RESERVE.as_micros() <= D
 
 impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Whether a burst is owed, goes or runs (spec "Heartbeat").
-    #[cfg(test)]
     pub(super) fn bursting(&self) -> bool {
         self.radio.beacon.ping.burst != Burst::Idle
     }
@@ -516,6 +517,25 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
+    /// A check of the anchor is served by a burst: one owed or running
+    /// already, which waits for the bucket if it must, else its own at
+    /// `at` (spec "Heartbeat", "Relay choice").
+    pub(super) fn burst_for_check(&mut self, at: Instant) {
+        match &mut self.radio.beacon.ping.burst {
+            Burst::Idle => {
+                self.radio.beacon.ping.burst = Burst::Owed {
+                    from: at,
+                    marks: Marks {
+                        waits: true,
+                        ..Marks::NONE
+                    },
+                }
+            }
+            Burst::Owed { marks, .. } => marks.waits = true,
+            Burst::Going { .. } | Burst::Running { .. } => {}
+        }
+    }
+
     /// The button turned a sleepy node relay: its burst's last heartbeat is
     /// the one at the change, if the burst goes (spec "Heartbeat").
     pub(super) fn burst_says_change(&mut self) {
@@ -561,10 +581,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// listening for the first; one past it keeps or changes its anchor,
     /// and follows it to its home (spec "Relay choice").
     pub(super) fn burst_over(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        let began = match self.radio.beacon.ping.burst {
+            Burst::Running { began, .. } => Some(began),
+            _ => None,
+        };
         self.radio.beacon.ping.burst = Burst::Idle;
         if !self.sleepy() {
             return;
         }
+        self.check_decided(began, now, emit);
         let heard = self.neighbours.live(now).any(|(_, n)| n.holds_mail());
         match self.stage {
             Stage::Booting { .. } if heard => self.finish_boot(now, emit),
@@ -911,6 +936,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                         }
                         self.radio.beacon.ping.burst = Burst::Going {
                             left: CHANNELS,
+                            began: now,
                             sent: now,
                             marks,
                         };
@@ -1235,22 +1261,25 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // Of a burst that ended while it went.
         let Burst::Going {
             left,
-            sent: began,
+            began,
+            sent: last,
             marks,
         } = self.radio.beacon.ping.burst
         else {
             return;
         };
         let left = left - 1;
-        let at = if sent { began } else { now };
+        let at = if sent { last } else { now };
         self.radio.beacon.ping.burst = match left {
             0 => Burst::Running {
+                began,
                 last: at,
                 ends: now + burst_tail(&self.config),
             },
             _ => Burst::Going {
                 left,
-                sent: began,
+                began,
+                sent: last,
                 marks,
             },
         };

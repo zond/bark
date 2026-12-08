@@ -62,7 +62,7 @@ impl Sim {
                 c.busy_wait_us += busy_wait;
             }
             Trace::Demoted { .. } => c.demoted += 1,
-            Trace::AnchorCheck => {
+            Trace::AnchorCheck { .. } => {
                 c.anchor_checks += 1;
                 if self.fixing && self.now >= self.settle {
                     self.metrics.sleep.fix_checks += 1;

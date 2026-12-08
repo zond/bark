@@ -496,10 +496,10 @@ def heartbeats(logs: list[Log]) -> list[Finding]:
 # ---- a sleepy node's watch of its anchor -------------------------------------------
 
 # The core's trace of each window in which a sleepy node woke for its
-# anchor's heartbeat, and of each rotation it listens to check the anchor
+# anchor's heartbeat, and of each check of the anchor
 # (bark-proto event.rs, `Trace::AnchorWatch`, `Trace::AnchorCheck`).
 WATCH = re.compile(r"^AnchorWatch \{ heard: (true|false), offset_us: (-?\d+),")
-CHECK = re.compile(r"^AnchorCheck$")
+CHECK = re.compile(r"^AnchorCheck \{")
 # A listening receiver loses about one heartbeat in ten
 # (spec "Channel at boot", roadmap D47); a node whose clock keeps within
 # the core's bound loses no more, since its window covers the heartbeat's
@@ -526,7 +526,7 @@ def anchor(log: Log) -> list[Finding]:
     than a listening receiver loses one: fewer caught than a node losing
     WATCH_LOSS would catch but once in 1/WATCH_TAIL runs. What a node
     whose clock or window is wrong does, and why it is then mostly awake:
-    every two misses in a row start a rotation's check."""
+    every two misses in a row start a check."""
     watches = [(x, WATCH.match(x.text)) for x in log.lines]
     watches = [(x, m) for x, m in watches if m]
     if not watches:

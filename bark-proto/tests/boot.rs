@@ -609,10 +609,12 @@ fn a_restarted_relay_comes_back_on_its_stored_home() {
 
 /// A sleepy node restarted with its stored anchor takes it at once, with
 /// no first rotation's listen, beats to it at once and once more within a
-/// heartbeat interval, and keeps it once it hears its heartbeat. Switched
-/// on by a person it bursts too, and the burst's last heartbeat, on its
-/// anchor's channel, is the beat at once; rebooted of its own it bursts
-/// not (spec "Relay choice", "Beats").
+/// heartbeat interval, checks it at once by a burst, and keeps it once it
+/// hears its heartbeat. Switched on by a person, its boot's burst serves
+/// the check, and that burst's last heartbeat, on its anchor's channel, is
+/// the beat at once; rebooted of its own, the beat goes first and the
+/// check's own burst, whose last is a beat too, within 247 ms
+/// (spec "Relay choice", "Beats").
 #[test]
 fn a_sleepy_node_resumes_its_stored_anchor() {
     for restarted in [false, true] {
@@ -647,7 +649,8 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
         h.run_until(back + interval + secs(1), |_| false);
         let beats: Vec<_> = heartbeats_of(&h, s, back);
         let on_home: Vec<_> = beats.iter().filter(|b| b.2 == home).collect();
-        assert_eq!(on_home.len(), 2, "restarted {restarted}: {beats:?}");
+        let want = if restarted { 3 } else { 2 };
+        assert_eq!(on_home.len(), want, "restarted {restarted}: {beats:?}");
         assert!(on_home.iter().all(|b| b.1 == SLEEPY));
         assert_eq!(
             on_home[0].4, !restarted,
@@ -655,7 +658,7 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
         );
         assert!(on_home[0].0 < back + Duration::from_millis(300));
         let pings = beats.iter().filter(|b| b.4).count();
-        assert_eq!(pings, if restarted { 0 } else { CHANNELS as usize });
+        assert_eq!(pings, CHANNELS as usize);
         h.run_until(
             back + Config::default().numbers.boot_listen + secs(10),
             |_| false,

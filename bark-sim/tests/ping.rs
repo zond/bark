@@ -275,9 +275,10 @@ fn a_crowd_reloads_its_maps() {
 
 /// A relay and the twenty sleepy nodes anchored to it take an image over
 /// the mesh and reboot into it within the same second, as the nodes of an
-/// area do: a reboot of a node's own begins no burst, so none bursts
-/// after, and the sleepy nodes come back to their stored anchor
-/// (spec "Heartbeat", "Updates over the mesh").
+/// area do: a reboot of a node's own begins no burst, so the relay bursts
+/// not; each sleepy node checks its stored anchor at once by a burst of
+/// its own, and comes back to it (spec "Heartbeat", "Relay choice",
+/// "Updates over the mesh").
 #[test]
 fn nodes_that_reboot_into_an_update_together_burst_not() {
     let mut sc = Scenario::new("update-together", 4, 2400.0).point("R", RoleSpec::Relay, 0.0, 0.0);
@@ -308,17 +309,28 @@ fn nodes_that_reboot_into_an_update_together_burst_not() {
         .expect("rebooted");
     let from = first.as_micros() as f64 / 1e6;
     let l = lines(&file);
-    let bursts: usize = (0..sim.node_count() as u32)
-        .map(|i| count(&l, &sim.label(i), from, sc.duration_s, ": Burst"))
+    let bursts = count(&l, &sim.label(0), from, sc.duration_s, ": Burst");
+    let checks: usize = (1..sim.node_count() as u32)
+        .map(|i| {
+            count(
+                &l,
+                &sim.label(i),
+                from,
+                from + 60.0,
+                ": AnchorCheck { why: Reboot }",
+            )
+        })
         .sum();
     let before: usize = (0..sim.node_count() as u32)
         .map(|i| count(&l, &sim.label(i), 0.0, from, ": Burst"))
         .sum();
     println!(
-        "21 nodes rebooted into an update from {from:.1} s: {bursts} burst heartbeats after, \
-         {before} before (their switch-on)"
+        "21 nodes rebooted into an update from {from:.1} s: the relay's burst heartbeats \
+         after {bursts}, checks of the anchor at once {checks}, {before} before \
+         (their switch-on)"
     );
     assert_eq!(bursts, 0);
+    assert_eq!(checks, 20);
     assert_eq!(before, 21 * 13);
     let rid = sim.node_id(0);
     for i in 1..sim.node_count() as u32 {

@@ -314,7 +314,8 @@ class Anchor(unittest.TestCase):
         src = (HERE.parent.parent / "bark-proto/src/event.rs").read_text()
         body = re.search(r"\n    AnchorWatch \{(.*?)\n    \},", src, re.S).group(1)
         self.assertEqual(re.findall(r"(\w+):", body), ["heard", "offset_us", "listened"])
-        self.assertIn("\n    AnchorCheck,", src)
+        self.assertIn("\n    AnchorCheck {", src)
+        self.assertTrue(checks.CHECK.match("AnchorCheck { why: Missed }"))
 
 
 class Clock(unittest.TestCase):

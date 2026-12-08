@@ -4,6 +4,7 @@
 
 mod common;
 
+use bark_proto::event::Checked;
 use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::radio::MIN_PREAMBLE_SYMBOLS;
 use bark_proto::sniff::{anchorless_beat_period, LONG_PREAMBLE_SYMBOLS};
@@ -1160,7 +1161,7 @@ fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
     let checks = h.nodes[s]
         .traces
         .iter()
-        .filter(|(t, x)| *t >= at(1000) && *x == Trace::AnchorCheck)
+        .filter(|(t, x)| *t >= at(1000) && matches!(x, Trace::AnchorCheck { .. }))
         .count();
     assert_eq!(checks, 0, "checked its anchor");
     let missed = h.nodes[s]
@@ -1268,14 +1269,15 @@ fn a_node_whose_anchor_is_gone_chooses_again() {
     let moved =
         |h: &Harness<Relay>| h.nodes[s].core.anchor().map(|a| a.id) == Some(id_of(h, second));
     assert!(h.run_until(gone + secs(1000), moved));
-    // Two rotations at the longest interval, and the rotation it listens.
+    // Two checks, each at a second miss: four rotations at the longest
+    // interval, and the bursts.
     let c = Config::default();
-    let most = c.numbers.heartbeat_max.mul(13 * 3) + secs(1);
+    let most = c.numbers.heartbeat_max.mul(13 * 4) + secs(10);
     assert!(h.now.since(gone) <= most, "{:?}", h.now.since(gone));
     assert!(h.nodes[s]
         .traces
         .iter()
-        .any(|(_, t)| *t == Trace::AnchorCheck));
+        .any(|(_, t)| matches!(t, Trace::AnchorCheck { .. })));
 }
 
 /// A node that sleeps follows its anchor to a new home channel: it hears
@@ -1352,7 +1354,7 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
     assert!(!h.nodes[s]
         .traces
         .iter()
-        .any(|(t, x)| *t >= followed && *x == Trace::AnchorCheck));
+        .any(|(t, x)| *t >= followed && matches!(x, Trace::AnchorCheck { .. })));
 }
 
 /// A holder that moves its home takes along the sleepy nodes that listen
@@ -1401,11 +1403,11 @@ fn a_holder_that_moves_sends_on_its_new_channel_to_who_listens() {
     assert!(h.run_until(sent_at + secs(1), |h| delivered_at(h, s, msg).is_some()));
 }
 
-/// A node out of reach of everything, in a basement, misses its anchor's
-/// heartbeat twice, listens for it a worst-case rotation, hears no relay,
-/// and is in anchorless mode, checking nothing more; back in reach, the
-/// relay answers its beat and it anchors there again (spec "Relay
-/// choice", "Sleepy nodes alone").
+/// A node out of reach of everything, in a basement, checks its anchor at
+/// every second miss, and at the first check past 600 s without a frame
+/// of it listens for it a worst-case rotation, hears no relay, and is in
+/// anchorless mode; back in reach, the relay answers its beat and it
+/// anchors there again (spec "Relay choice", "Sleepy nodes alone").
 #[test]
 fn a_node_out_of_reach_turns_anchorless_and_anchors_again() {
     let (r, s) = (0, 1);
@@ -1420,9 +1422,9 @@ fn a_node_out_of_reach_turns_anchorless_and_anchors_again() {
     let checks = h.nodes[s]
         .traces
         .iter()
-        .filter(|(_, t)| *t == Trace::AnchorCheck)
+        .filter(|(_, t)| matches!(t, Trace::AnchorCheck { .. }))
         .count();
-    assert_eq!(checks, 1);
+    assert!(checks >= 2, "{checks}");
     assert!(h.nodes[s].core.in_anchorless_mode());
     h.link(r, s);
     let back = h.now;
@@ -2039,7 +2041,7 @@ fn checks_of(h: &Harness<Relay>, i: usize, from: Instant) -> usize {
     h.nodes[i]
         .traces
         .iter()
-        .filter(|(t, x)| *t >= from && *x == Trace::AnchorCheck)
+        .filter(|(t, x)| *t >= from && matches!(x, Trace::AnchorCheck { .. }))
         .count()
 }
 
@@ -2197,21 +2199,14 @@ fn a_beat_waits_for_the_watch() {
     }
 }
 
-/// Checking its anchor, a node keeps it at the listen's end if it heard
-/// any heartbeat of it in the listen, a burst's too, though a stronger
-/// relay is heard, and listens on to the end; with none heard it takes the
-/// other relay. The anchor's slot heartbeat ends the listen at once
-/// (spec "Relay choice").
+/// Its anchor's slot heartbeats lost to it, a node misses it twice and
+/// checks it by a burst. The anchor answers the ping, a frame of it, and
+/// the node keeps it, though a stronger relay answers too. With every
+/// frame of the anchor lost, the stronger relay heard in two checks in a
+/// row is taken at the second (spec "Relay choice").
 #[test]
 fn checking_the_anchor() {
-    use std::{cell::Cell, rc::Rc};
-    #[derive(Clone, Copy, PartialEq, Debug)]
-    enum Heard {
-        Nothing,
-        Burst,
-        Slot,
-    }
-    for heard in [Heard::Nothing, Heard::Burst, Heard::Slot] {
+    for silent in [false, true] {
         let (r, q, s) = (0, 1, 2);
         let mut h = Harness::powered(vec![
             node(0.0, false, 161),
@@ -2223,65 +2218,32 @@ fn checking_the_anchor() {
         h.set_rssi(r, s, -80);
         h.set_rssi(q, s, -100);
         h.run_until(at(1000), |_| false);
-        let rid = h.nodes[r].core.id();
+        let (rid, qid) = (h.nodes[r].core.id(), h.nodes[q].core.id());
         assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
-        // R's slot heartbeats stop reaching S, which checks it; Q grows
-        // stronger meanwhile, but less than the margin to switch.
-        let block = Rc::new(Cell::new(true));
-        let b = block.clone();
         h.lose = Some(Box::new(move |_, from, to, bytes| {
             let slot =
                 matches!(Packet::decode(bytes), Ok(Packet::Heartbeat(hb)) if hb.on_time_slot());
-            b.get() && from == r && to == s && slot
+            from == r && to == s && (silent || slot)
         }));
         h.set_rssi(q, s, -75);
         let t0 = h.now;
-        let checking = |h: &Harness<Relay>| {
-            h.nodes[s]
-                .traces
-                .iter()
-                .any(|(t, x)| *t >= t0 && *x == Trace::AnchorCheck)
-        };
-        assert!(h.run_until(t0 + secs(1000), checking), "{heard:?}");
-        let tc = h.now;
-        let listen = Config::default().numbers.boot_listen;
-        match heard {
-            Heard::Nothing => {}
-            Heard::Burst => {
-                h.run_until(tc + secs(20), |_| false);
-                h.command(r, AppCommand::Scan);
-            }
-            Heard::Slot => block.set(false),
-        }
-        let slot_at = |h: &Harness<Relay>| {
-            h.nodes[s]
-                .received
-                .iter()
-                .find_map(|(t, f)| match Packet::decode(f) {
-                    Ok(Packet::Heartbeat(hb)) if *t > tc && hb.id == rid && hb.on_time_slot() => {
-                        Some(*t)
-                    }
-                    _ => None,
-                })
-        };
-        h.run_until(tc + listen + secs(5), |h| slot_at(h).is_some());
-        if heard == Heard::Slot {
-            let t = slot_at(&h).expect("its heartbeat");
-            h.run_until(t + secs(10), |_| false);
-            assert!(
-                sniffed(&h, s, t, t + secs(10)) > Duration::ZERO,
-                "ended at once"
-            );
+        h.run_until(t0 + secs(1500), |_| false);
+        let decided: Vec<Checked> = h.nodes[s]
+            .traces
+            .iter()
+            .filter(|(t, _)| *t >= t0)
+            .filter_map(|(_, x)| match x {
+                Trace::AnchorChecked { outcome, .. } => Some(*outcome),
+                _ => None,
+            })
+            .collect();
+        if silent {
+            assert_eq!(decided[..2], [Checked::Kept, Checked::Took], "{decided:?}");
+            assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(qid));
+        } else {
+            assert!(!decided.is_empty());
+            assert!(decided.iter().all(|&d| d == Checked::Heard), "{decided:?}");
             assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
-            continue;
         }
-        assert!(slot_at(&h).is_none());
-        assert_eq!(
-            sniffed(&h, s, tc, tc + listen - secs(1)),
-            Duration::ZERO,
-            "{heard:?}"
-        );
-        let kept = h.nodes[s].core.anchor().map(|a| a.id) == Some(rid);
-        assert_eq!(kept, heard == Heard::Burst, "{heard:?}");
     }
 }

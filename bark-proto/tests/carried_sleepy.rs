@@ -235,7 +235,12 @@ fn a_sleepy_node_with_an_anchor_takes_no_fix() {
     assert!(!h.nodes[s].core.carried());
     assert_eq!(traced(&h, s, Trace::FarFix), 0);
     assert_eq!(traced(&h, s, Trace::Changed), 0);
-    assert_eq!(traced(&h, s, Trace::AnchorCheck), 0);
+    let checks = h.nodes[s]
+        .traces
+        .iter()
+        .filter(|(_, t)| matches!(t, Trace::AnchorCheck { .. }))
+        .count();
+    assert_eq!(checks, 0);
     assert_eq!(h.nodes[s].core.config().node.position, pos(20.0));
     assert_eq!(h.nodes[s].core.address(), pos(0.0));
     let beats = heartbeats(&h, s, before);

@@ -112,7 +112,7 @@ enum Timer {
     /// The first rotation ends (spec "Channel at boot").
     BootEnd,
     /// A listen for the anchor ends (spec "Relay choice").
-    AnchorCheck,
+    AnchorListen,
     /// The listen after the first anchor ends, to choose again.
     AnchorChoice,
     /// The random wait before a move of the home channel ends (spec
@@ -163,7 +163,7 @@ const TIMERS: [Timer; 16] = [
     Timer::SlotEdge,
     Timer::BurstEnd,
     Timer::BootEnd,
-    Timer::AnchorCheck,
+    Timer::AnchorListen,
     Timer::AnchorChoice,
     Timer::Move,
     Timer::AckWait,
@@ -775,7 +775,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::SlotEdge => self.next_slot_edge(),
             Timer::BurstEnd => self.burst_ends(),
             Timer::BootEnd => choice(self.stage.boot_ends()),
-            Timer::AnchorCheck => choice(self.check_ends()),
+            Timer::AnchorListen => choice(self.listen_ends()),
             Timer::AnchorChoice => choice(self.choice_ends()),
             Timer::AnchorWatch => self.anchor_watch_at(),
             Timer::Move => choice(self.radio.sweep.move_at()),
@@ -802,9 +802,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::SlotEdge => self.count_missed_heartbeats(now),
             Timer::BurstEnd => self.burst_over(now, emit),
             Timer::BootEnd => self.finish_boot(now, emit),
-            Timer::AnchorCheck => {
+            Timer::AnchorListen => {
                 if let Some(since) = self.listen_since() {
-                    self.anchor_checked(since, now, emit);
+                    self.listen_ended(since, now, emit);
                 }
             }
             Timer::AnchorChoice => {

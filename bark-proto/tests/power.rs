@@ -254,7 +254,9 @@ fn a_relay_whose_battery_is_low_flushes_and_turns_sleepy() {
             }));
         }
         power(&mut h, r, false);
-        h.run_for(secs(600));
+        // Long enough for S, out of R's reach, to give R up for O at its
+        // second check, four of R's rotations after it last heard it.
+        h.run_for(secs(900));
         assert!(!h.nodes[r].core.leaving());
         low(&mut h, r);
         assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));

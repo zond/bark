@@ -3,7 +3,7 @@
 
 use super::motion::Motion;
 use super::{Anchor, NeighbourCounts, Node, Stage};
-use crate::event::{Action, AppEvent, Trace};
+use crate::event::{Action, AppEvent, CheckWhy, Trace};
 use crate::node::{heartbeat_interval, Rng};
 use crate::radio::{Channel, CHANNELS};
 use crate::tables::busy::{percent, ONE};
@@ -135,7 +135,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // If its boot bursts, the burst goes first, and its heartbeat on
         // the home channel is this beat (`burst_sent`).
         self.radio.beacon.beat(now, 1);
-        self.check_anchor(now, emit);
+        self.begin_check(CheckWhy::Reboot, now, emit);
     }
 
     pub(super) fn retune(&mut self, to: Channel, now: Instant, emit: &mut dyn FnMut(Action)) {
