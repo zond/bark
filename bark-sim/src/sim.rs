@@ -1253,6 +1253,7 @@ impl Sim {
         let walking: Vec<bool> = (0..n as u32)
             .map(|i| walks.as_ref().is_some_and(|w| w.walks(i)))
             .collect();
+        let keys: Vec<u32> = placed.iter().map(|p| p.key).collect();
         let links = LinkTable::build(
             &sc.links,
             &NodeRadio {
@@ -1261,6 +1262,7 @@ impl Sim {
                 site: &site,
                 names: &names,
                 walks: &walking,
+                keys: Some(&keys),
             },
             radio.cutoff_dbm(),
             sc.seed,
@@ -1385,7 +1387,7 @@ impl Sim {
             )
         });
         let busy_over_noise = phy::mw(bark_proto::tables::busy::BUSY_THRESHOLD_DB as f64) - 1.0;
-        let tries: Vec<u32> = placed.iter().map(|p| p.tries).collect();
+        let tries: Vec<u64> = placed.iter().map(PlacedNode::place_key).collect();
         let noise = Noise::new(&sc.noise, &site, &tries, sc.seed, noise_dbm)?;
 
         let mut sim = Sim {

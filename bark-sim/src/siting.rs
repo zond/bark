@@ -37,7 +37,8 @@ fn apart(
     let site: Vec<Site> = relays.iter().map(PlacedNode::site).collect();
     let names: Vec<_> = relays.iter().map(|p| p.name.clone()).collect();
     let person: Vec<bool> = relays.iter().map(|p| p.person).collect();
-    let tries: Vec<u32> = relays.iter().map(|p| p.tries).collect();
+    let places: Vec<u64> = relays.iter().map(PlacedNode::place_key).collect();
+    let keys: Vec<u32> = relays.iter().map(|p| p.key).collect();
     let links = LinkTable::build(
         &sc.links,
         &NodeRadio {
@@ -46,6 +47,7 @@ fn apart(
             site: &site,
             names: &names,
             walks: &person,
+            keys: Some(&keys),
         },
         sc.radio.cutoff_dbm(),
         sc.seed,
@@ -53,7 +55,7 @@ fn apart(
     let noise = Noise::new(
         &sc.noise,
         &site,
-        &tries,
+        &places,
         sc.seed,
         sc.radio.noise_floor_dbm(),
     )?;
@@ -116,8 +118,7 @@ pub(crate) fn sited(
         ..Sited::default()
     };
     // Relays come first in `placed`. A round draws every relay apart again;
-    // one out of tries leaves, which renumbers the rest and so draws their
-    // shadowing again, and the rounds go on until none is apart.
+    // one out of tries leaves, and the rounds go on until none is apart.
     for round in 0u64.. {
         let n_relays = placed.iter().filter(|p| p.role == RoleSpec::Relay).count();
         let bad = apart(sc, &placed[..n_relays], tx_dbm, rule.margin_db)?;

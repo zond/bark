@@ -24,12 +24,12 @@ pub(crate) struct Noise {
 
 impl Noise {
     /// The noise of the nodes placed at `sites`, over a thermal floor of
-    /// `floor_dbm`. A node at its `tries`-th place after the first has
-    /// that place's noise.
+    /// `floor_dbm`, each drawn by its key in `places`
+    /// (`PlacedNode::place_key`).
     pub(crate) fn new(
         spec: &scenario::Noise,
         sites: &[Site],
-        tries: &[u32],
+        places: &[u64],
         seed: u64,
         floor_dbm: f64,
     ) -> Result<Noise, String> {
@@ -56,8 +56,7 @@ impl Noise {
             node_db: Vec::with_capacity(sites.len()),
         };
         for (i, site) in sites.iter().enumerate() {
-            // A place's draws: the node's, apart for each place it tried.
-            let i = i as u64 | u64::from(tries[i]) << 40;
+            let i = places[i];
             let mean = match site {
                 Site::Indoor => means[1],
                 Site::Outdoor => means[2],
@@ -125,6 +124,10 @@ fn truncated(seed: u64, i: u64, mean: f64, sigma: f64) -> f64 {
 mod tests {
     use super::*;
 
+    fn keys(n: usize, tries: u64) -> Vec<u64> {
+        (0..n as u64).map(|i| i | tries << 40).collect()
+    }
+
     fn spec(mean: f64, sigma: f64, channel: f64) -> scenario::Noise {
         scenario::Noise {
             mean_db: mean,
@@ -137,7 +140,14 @@ mod tests {
     #[test]
     fn zero_is_the_thermal_floor_exactly() {
         let floor = -116.5;
-        let n = Noise::new(&spec(0.0, 0.0, 0.0), &[Site::Indoor; 4], &[0; 4], 3, floor).unwrap();
+        let n = Noise::new(
+            &spec(0.0, 0.0, 0.0),
+            &[Site::Indoor; 4],
+            &[0, 1, 2, 3],
+            3,
+            floor,
+        )
+        .unwrap();
         for b in 0..4 {
             for c in 0..CHANNELS {
                 assert_eq!(n.at(b, c).rise_db, 0.0);
@@ -149,8 +159,8 @@ mod tests {
     #[test]
     fn another_place_has_its_own_noise() {
         let sites = [Site::Indoor; 50];
-        let at = |tries: u32| {
-            Noise::new(&spec(10.0, 6.0, 2.0), &sites, &[tries; 50], 1, -116.5).unwrap()
+        let at = |tries: u64| {
+            Noise::new(&spec(10.0, 6.0, 2.0), &sites, &keys(50, tries), 1, -116.5).unwrap()
         };
         let (first, again, next) = (at(0), at(0), at(1));
         assert!((0..50).all(|b| first.node_db(b) == again.node_db(b)));
@@ -163,7 +173,7 @@ mod tests {
         let sites: Vec<Site> = (0..30_000).map(|i| Site::ALL[i % 3]).collect();
         let mut s = spec(4.0, 3.0, 0.0);
         s.rooftop_mean_db = Some(10.0);
-        let n = Noise::new(&s, &sites, &vec![0; sites.len()], 1, -116.5).unwrap();
+        let n = Noise::new(&s, &sites, &keys(sites.len(), 0), 1, -116.5).unwrap();
         for (site, mean) in [(Site::Outdoor, 4.0), (Site::Rooftop, 10.0)] {
             let xs: Vec<f64> = (0..sites.len())
                 .filter(|&i| sites[i] == site)
@@ -178,8 +188,22 @@ mod tests {
             assert!((m - want).abs() < 0.1, "{site:?}: mean {m}");
         }
         // Channels apart from their node, never below 0, the same each time.
-        let n2 = Noise::new(&spec(2.0, 0.0, 2.0), &sites[..100], &[0; 100], 1, -116.5).unwrap();
-        let again = Noise::new(&spec(2.0, 0.0, 2.0), &sites[..100], &[0; 100], 1, -116.5).unwrap();
+        let n2 = Noise::new(
+            &spec(2.0, 0.0, 2.0),
+            &sites[..100],
+            &keys(100, 0),
+            1,
+            -116.5,
+        )
+        .unwrap();
+        let again = Noise::new(
+            &spec(2.0, 0.0, 2.0),
+            &sites[..100],
+            &keys(100, 0),
+            1,
+            -116.5,
+        )
+        .unwrap();
         let mut differ = 0;
         for b in 0..100 {
             assert_eq!(n2.node_db(b), 2.0);
@@ -190,6 +214,6 @@ mod tests {
             }
         }
         assert!(differ > 1000);
-        assert!(Noise::new(&spec(-1.0, 0.0, 0.0), &sites[..1], &[0; 1], 1, -116.5).is_err());
+        assert!(Noise::new(&spec(-1.0, 0.0, 0.0), &sites[..1], &[0], 1, -116.5).is_err());
     }
 }

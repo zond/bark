@@ -1029,6 +1029,10 @@ pub struct PlacedNode {
     pub spot: Spot,
     /// The places drawn for it before this one.
     pub tries: u32,
+    /// Its number among the nodes as first placed, by which its noise and
+    /// its links' shadowing are drawn: its own when another node is left
+    /// out (`siting.rs`).
+    pub key: u32,
 }
 
 /// How a node's place was chosen.
@@ -1064,6 +1068,11 @@ fn siting_tries() -> u32 {
 }
 
 impl PlacedNode {
+    /// What its place's noise is drawn by: the node and the place.
+    pub fn place_key(&self) -> u64 {
+        u64::from(self.key) | u64::from(self.tries) << 40
+    }
+
     /// Where its antenna is, for the link generator.
     pub fn site(&self) -> Site {
         match (self.indoor, self.rooftop) {
@@ -1196,6 +1205,7 @@ impl Scenario {
                     home_node: false,
                     spot: Spot::Fixed,
                     tries: 0,
+                    key: 0,
                 }),
                 Placement::Lattice {
                     role,
@@ -1230,6 +1240,7 @@ impl Scenario {
                                 home_node: false,
                                 spot: Spot::Fixed,
                                 tries: 0,
+                                key: 0,
                             });
                         }
                     }
@@ -1267,6 +1278,7 @@ impl Scenario {
                                 height_m: *height_m,
                             },
                             tries: 0,
+                            key: 0,
                         });
                     }
                 }
@@ -1280,6 +1292,9 @@ impl Scenario {
         let (mut relays, leaves): (Vec<_>, Vec<_>) =
             out.into_iter().partition(|n| n.role == RoleSpec::Relay);
         relays.extend(leaves);
+        for (i, n) in relays.iter_mut().enumerate() {
+            n.key = i as u32;
+        }
         let mut names: Vec<&str> = relays.iter().filter_map(|n| n.name.as_deref()).collect();
         names.sort_unstable();
         if let Some(w) = names.windows(2).find(|w| w[0] == w[1]) {
@@ -1321,6 +1336,7 @@ impl Scenario {
                 home_node: true,
                 spot: Spot::Home,
                 tries: 0,
+                key: 0,
             })
             .collect()
     }
