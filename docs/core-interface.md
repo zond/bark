@@ -126,6 +126,12 @@ Rules:
     neither in a window, nor in its burst, nor listening for its anchor's heartbeat
     (spec "Sleepy nodes", "Delivery", "Relay choice", "Heartbeat"); a node that is not
     sleepy never does.
+11. **A reception that fails starts the receiver again.** After a packet whose header or
+    payload fails its check, and after one that began and has not ended within the airtime of
+    rule 8, the driver starts the receiver again on the resting channel. A strong frame one
+    to three channels away gives such failures and leaves the SX1262 receiving about 16 dB
+    worse than before until its receiver is started again
+    (`docs/receiver-restart-2026-12-09.md`). The core is told nothing.
 
 The modulation is fixed (SF5, 125 kHz, CR 4/5, `bark-fw/parts/src/radio.rs`) and is not negotiated.
 
