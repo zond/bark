@@ -61,7 +61,8 @@ pub enum Site {
     /// Behind a wall: [`LinkParams::indoor_loss_db`] at this end.
     Indoor,
     /// On a roof: [`LinkParams::rooftop_bonus_db`] on links to another
-    /// rooftop.
+    /// rooftop, [`LinkParams::rooftop_outdoor_bonus_db`] on links to a node
+    /// outdoors.
     Rooftop,
 }
 
@@ -142,6 +143,9 @@ pub struct LinkParams {
     /// Less loss in dB on a link between two rooftop nodes, both above
     /// the clutter that the exponent describes.
     pub rooftop_bonus_db: f64,
+    /// Less loss in dB on a link between a rooftop node and one outdoors,
+    /// which has the clutter at one end only.
+    pub rooftop_outdoor_bonus_db: f64,
     /// Log-normal shadowing standard deviation in dB; 0 disables it.
     pub shadowing_sigma_db: f64,
     /// Per-channel time-varying fading.
@@ -158,6 +162,7 @@ impl Default for LinkParams {
             reference_loss_db: None,
             indoor_loss_db: 0.0,
             rooftop_bonus_db: 0.0,
+            rooftop_outdoor_bonus_db: 0.0,
             shadowing_sigma_db: 0.0,
             fading: FadingParams::default(),
             table: Vec::new(),
@@ -181,8 +186,14 @@ impl LinkParams {
     /// loss: the walls, less the rooftop bonus.
     pub fn site_loss_db(&self, a: Site, b: Site) -> f64 {
         let walls = [a, b].iter().filter(|&&s| s == Site::Indoor).count();
-        let roofs = a == Site::Rooftop && b == Site::Rooftop;
-        self.indoor_loss_db * walls as f64 - if roofs { self.rooftop_bonus_db } else { 0.0 }
+        let bonus = match (a, b) {
+            (Site::Rooftop, Site::Rooftop) => self.rooftop_bonus_db,
+            (Site::Rooftop, Site::Outdoor) | (Site::Outdoor, Site::Rooftop) => {
+                self.rooftop_outdoor_bonus_db
+            }
+            _ => 0.0,
+        };
+        self.indoor_loss_db * walls as f64 - bonus
     }
 
     /// Largest distance at which a transmitter of `tx_dbm` can deliver
@@ -585,6 +596,22 @@ fn push_pair(
 mod tests {
     use super::*;
     use crate::rng::Stream;
+
+    #[test]
+    fn a_roof_reaches_further_to_a_roof_and_to_a_node_outdoors() {
+        let p = LinkParams {
+            indoor_loss_db: 14.0,
+            rooftop_bonus_db: 20.0,
+            rooftop_outdoor_bonus_db: 10.0,
+            ..LinkParams::default()
+        };
+        use Site::{Indoor, Outdoor, Rooftop};
+        assert_eq!(p.site_loss_db(Rooftop, Rooftop), -20.0);
+        assert_eq!(p.site_loss_db(Rooftop, Outdoor), -10.0);
+        assert_eq!(p.site_loss_db(Outdoor, Rooftop), -10.0);
+        assert_eq!(p.site_loss_db(Rooftop, Indoor), 14.0);
+        assert_eq!(p.site_loss_db(Outdoor, Outdoor), 0.0);
+    }
 
     fn scatter(n: usize, side: f64, seed: u64) -> Vec<Xy> {
         let mut s = Stream::new(seed, Purpose::Placement, 0);
