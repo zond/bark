@@ -33,8 +33,6 @@ Last updated 2026-12-10.
 - None blocking. The anchor rules come back for a decision once step 1 is done.
 - Mail to a home waits for its owner's next fetch, ten a day. The user is hesitant
   about anything sent automatically; no change is proposed.
-- Where the roof unit stands: it arrives at the desk at −25 dBm, so it is not a far
-  sender for measurements.
 
 ## Found on the way, to fix in step 2
 
