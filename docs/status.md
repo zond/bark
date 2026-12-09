@@ -44,7 +44,7 @@ Last updated 2026-12-10.
 | A text to an out-of-date address almost never arrives, and one to a position nobody owns wanders about 200 hops. | protocol question |
 | A node with no place widens its watch without bound. | core |
 | The listen for a silent anchor received duty-cycled, so it heard no heartbeat. | fixed on the anchor branch |
-| A strong frame one to three channels away left the receiver about 16 dB deaf until it was started again. | mended in the driver, `docs/receiver-restart-2026-12-09.md`; a node build has yet to run with it on a board |
+| A strong frame one to three channels away left the receiver about 16 dB deaf until it was started again. | mended in the driver, `docs/receiver-restart-2026-12-09.md` and passed on the boards |
 | While a frame 40 dB stronger is on the air one or two channels away, a weak frame is lost. | to measure at field levels; may touch the channel plan |
 | The radio hears about 30 dB less in a noisy room than the simulator assumed. | to measure; goes into the simulator |
 

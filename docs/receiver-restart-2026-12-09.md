@@ -52,5 +52,9 @@ not change.
 - How strong the frame on the other channel must be. Here it was 40 dB or more above
   the wanted one.
 - Whether the receiver's other gain setting behaves the same.
-- The change has run in the driver's tests and, as the same radio calls, in the
-  console. A node build with it has not yet run on a board.
+
+## On node builds
+
+The bench's smoke scenarios, `a1-boot`, `a2-line` and `a3-sleepy-mail`, pass on four
+boards with the change. One relay of `a2-line` started its receiver again 40 times in
+seven minutes, with no radio error.
