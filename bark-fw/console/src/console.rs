@@ -279,6 +279,10 @@ enum Command<'l> {
     Ch(Channel),
     Tx(Channel, Payload<'l>),
     Rx(Channel, u32),
+    /// Listen, restarting the receiver: after a failed header (bit 1), a
+    /// failed payload (2), a frame begun and not ended (4); and every so
+    /// many milliseconds, if not zero.
+    Rxr(Channel, u32, u8, u32),
     Cad(Channel),
     Lbt(Channel),
     Tcxo,
@@ -318,7 +322,7 @@ const PING_WAIT: Duration = Duration::from_micros(10 * ACK_TIMEOUT_US as u64);
 /// The per-hop ACK timeout the pong is measured against (spec "Hand-over").
 const ACK_TIMEOUT_US: u32 = bark_proto::Config::DEFAULT.numbers.ack_timeout.as_micros() as u32;
 
-const HELP: &str = "ch <k> | tx <k> <hex|len> | rx <k> [ms] | cad <k> | lbt <k> | tcxo | probe | rssi <k> [dwell_us] | sweep | \
+const HELP: &str = "ch <k> | tx <k> <hex|len> | rx <k> [ms] | rxr <k> [ms] [on] [every_ms] | cad <k> | lbt <k> | tcxo | probe | rssi <k> [dwell_us] | sweep | \
 noise <k> <n> [gap_us] | power <dbm> | preamble <short|long|n> | beacon <k> <ms> [len] | stop | ping <k> | status [reset] | \
 survey [n] | discharge [erase] | stage <header hex> | chunk <offset> <hex> | commit | reboot";
 const HELP_BENCH_ONLY: &str = "cut <swap|back> <op|none>";
@@ -338,6 +342,12 @@ fn parse(line: &str) -> Result<Command<'_>, &'static str> {
             )
         }
         "rx" => Command::Rx(channel(arg())?, optional(arg(), RX_DEFAULT_MS)?),
+        "rxr" => Command::Rxr(
+            channel(arg())?,
+            optional(arg(), RX_DEFAULT_MS)?,
+            optional(arg(), 0)?,
+            optional(arg(), 0)?,
+        ),
         "cad" => Command::Cad(channel(arg())?),
         "lbt" => Command::Lbt(channel(arg())?),
         "tcxo" => Command::Tcxo,
@@ -772,6 +782,92 @@ impl<'a> Console<'a> {
                     ms,
                     self.counters.rx_ok - ok,
                     self.counters.rx_crc_error - errors
+                );
+                self.rest().await?;
+            }
+            Command::Rxr(ch, ms, on, every_ms) => {
+                self.listen(ch).await?;
+                let until = Instant::now() + Duration::from_millis(ms.into());
+                let every = Duration::from_millis(every_ms.into());
+                // The longest frame: one begun and not ended by then never will.
+                let longest = Duration::from_micros(airtime_us(MAX_LEN, self.preamble) + 5_000);
+                let was = (
+                    self.counters.rx_ok,
+                    self.counters.rx_crc_error,
+                    self.counters.rx_header_error,
+                    self.counters.rx_started,
+                );
+                let mut restarts = [0u32; 4];
+                let mut begun: Option<Instant> = None;
+                let mut next = Instant::now() + every;
+                loop {
+                    let mut at = until;
+                    if every_ms != 0 {
+                        // Not inside a frame that arrives.
+                        at = at.min(begun.map_or(next, |t| next.max(t + longest)));
+                    }
+                    if let (Some(t), true) = (begun, on & 4 != 0) {
+                        at = at.min(t + longest);
+                    }
+                    let c = (
+                        self.counters.rx_ok,
+                        self.counters.rx_crc_error,
+                        self.counters.rx_header_error,
+                        self.counters.rx_started,
+                    );
+                    let why = match select(Timer::at(at), self.radio.wait()).await {
+                        Either::First(()) => {
+                            let now = Instant::now();
+                            if now >= until {
+                                break;
+                            }
+                            match begun {
+                                Some(t) if on & 4 != 0 && now >= t + longest => Some(2),
+                                _ => Some(3),
+                            }
+                        }
+                        Either::Second(result) => {
+                            result?;
+                            self.receive(ch).await?;
+                            let n = &self.counters;
+                            if n.rx_started != c.3 {
+                                begun.get_or_insert(Instant::now());
+                            }
+                            if n.rx_ok != c.0 || n.rx_crc_error != c.1 || n.rx_header_error != c.2 {
+                                begun = None;
+                            }
+                            if n.rx_header_error != c.2 && on & 1 != 0 {
+                                Some(0)
+                            } else if n.rx_crc_error != c.1 && on & 2 != 0 {
+                                Some(1)
+                            } else {
+                                None
+                            }
+                        }
+                    };
+                    if let Some(why) = why {
+                        self.radio.listen_afresh(ch).await?;
+                        restarts[why] += 1;
+                        begun = None;
+                        next = Instant::now() + every;
+                    }
+                }
+                let n = &self.counters;
+                log::info!(
+                    "rxr ch={} wait_ms={} on={} every_ms={} frames={} crc_errors={} header_errors={} started={} \
+restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
+                    ch.index(),
+                    ms,
+                    on,
+                    every_ms,
+                    n.rx_ok - was.0,
+                    n.rx_crc_error - was.1,
+                    n.rx_header_error - was.2,
+                    n.rx_started - was.3,
+                    restarts[0],
+                    restarts[1],
+                    restarts[2],
+                    restarts[3]
                 );
                 self.rest().await?;
             }

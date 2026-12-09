@@ -7,7 +7,10 @@ Last updated 2026-12-10.
 ## The order of work
 
 1. **Make the simulator trustworthy** (now). Plan and findings:
-   `docs/simulator-realism-2026-12-09.md`.
+   `docs/simulator-realism-2026-12-09.md`. The new model is on `main`. Left: the
+   measured radio figures into the scenarios, each bench scenario run in the simulator
+   and compared with the boards, then `main` measured again against the two parked
+   branches on many seeds.
 2. **Finish the heartbeat's timing and the sleepy node's anchor rules** (roadmap D274,
    `docs/beat-timing-2026-12-08.md`), decided on the mended simulator, then boards
    and a phone.
@@ -28,6 +31,10 @@ Last updated 2026-12-10.
 ## Open questions for the user
 
 - None blocking. The anchor rules come back for a decision once step 1 is done.
+- Mail to a home waits for its owner's next fetch, ten a day. The user is hesitant
+  about anything sent automatically; no change is proposed.
+- Where the roof unit stands: it arrives at the desk at −25 dBm, so it is not a far
+  sender for measurements.
 
 ## Found on the way, to fix in step 2
 
@@ -37,7 +44,8 @@ Last updated 2026-12-10.
 | A text to an out-of-date address almost never arrives, and one to a position nobody owns wanders about 200 hops. | protocol question |
 | A node with no place widens its watch without bound. | core |
 | The listen for a silent anchor received duty-cycled, so it heard no heartbeat. | fixed on the anchor branch |
-| Neighbouring channels disturb each other far more than assumed (desk figures). | to measure at field levels; may touch the channel plan |
+| A strong frame one to three channels away left the receiver about 16 dB deaf until it was started again. | mended in the driver, `docs/receiver-restart-2026-12-09.md`; a node build has yet to run with it on a board |
+| While a frame 40 dB stronger is on the air one or two channels away, a weak frame is lost. | to measure at field levels; may touch the channel plan |
 | The radio hears about 30 dB less in a noisy room than the simulator assumed. | to measure; goes into the simulator |
 
 ## Branches
@@ -45,7 +53,6 @@ Last updated 2026-12-10.
 | branch | holds | state |
 |---|---|---|
 | `main` | the released line | green |
-| `sim-realism` | the simulator's mending | being built and reviewed; lands on `main` next |
 | `beat-timing` | D274 part one, the driver's log order, the measured figures | waits for step 2 |
 | `bt-c` | D274 part two, the anchor rules as built and reviewed | parked until step 1 is done |
 
