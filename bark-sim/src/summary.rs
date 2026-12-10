@@ -463,6 +463,14 @@ pub struct Summary {
     /// Refusals sent, by the wait each told, by its code on the wire
     /// (spec "Bans", `budget::told`).
     pub told_waits: Vec<u64>,
+    /// Airtime of senders out of reach of every node when they sent, s.
+    pub unheard_airtime_s: f64,
+    /// The time the nodes waited for a clear channel before a
+    /// transmission, summed, s.
+    pub clear_wait_s: f64,
+    /// The share of the time a channel was heard busy, mean over the
+    /// channels and their observers; none without observers.
+    pub busy_fraction: Option<f64>,
     /// Seen ACKs (spec "The ACK"); left out of runs without one.
     #[serde(skip_serializing_if = "SeenAcks::none")]
     pub seen: SeenAcks,
@@ -545,7 +553,7 @@ impl Sim {
         }
         let busy_run =
             |o: &crate::metrics::Observer, c: usize| o.busy_until(c, dur_us) as f64 / dur_us as f64;
-        let channels = (0..CHANNELS as usize)
+        let channels: Vec<ChannelSummary> = (0..CHANNELS as usize)
             .map(|c| {
                 let ch = &m.channels[c];
                 let busy = (!m.observers.is_empty()).then(|| {
@@ -692,6 +700,12 @@ impl Sim {
             hop_places: m.hop_places,
             records_lost: m.records_lost.clone(),
             told_waits: m.told_waits.clone(),
+            unheard_airtime_s: m.unheard_airtime_us as f64 / 1e6,
+            clear_wait_s: m.nodes.iter().map(|n| n.core.busy_wait_us).sum::<u64>() as f64 / 1e6,
+            busy_fraction: {
+                let heard: Vec<f64> = channels.iter().filter_map(|c| c.busy_fraction).collect();
+                (!heard.is_empty()).then(|| heard.iter().sum::<f64>() / heard.len() as f64)
+            },
             seen: SeenAcks {
                 sent: m.seen_acks_sent,
                 acted: m.nodes.iter().map(|n| n.core.seen_acted).sum(),

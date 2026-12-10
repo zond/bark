@@ -175,6 +175,10 @@ impl Sim {
         if beat == Some(true) && src >= self.relays() {
             self.sleepy_data_beat(src);
         }
+        let unheard = {
+            let st = &self.nodes[src as usize];
+            !st.present && st.with.is_none()
+        };
         let m = &mut self.metrics;
         if let Some(WirePacket::Ack(a)) = decoded {
             if a.refused {
@@ -188,6 +192,9 @@ impl Sim {
         }
         m.nodes[src as usize].tx_frames += 1;
         m.nodes[src as usize].airtime_us += air;
+        if unheard {
+            m.unheard_airtime_us += air;
+        }
         if self.now >= self.settle {
             m.nodes[src as usize].settled_airtime_us += air;
         }

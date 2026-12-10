@@ -1565,6 +1565,9 @@ pub struct Metrics {
     /// Refusals sent, by the wait each told, by its code on the wire
     /// (spec "Bans", `budget::told`).
     pub told_waits: Vec<u64>,
+    /// Airtime of senders out of reach of every node when they sent, µs:
+    /// it uses a battery and no channel.
+    pub unheard_airtime_us: u64,
     /// Seen ACKs transmitted (spec "The ACK").
     pub seen_acks_sent: u64,
     /// Locks to frames on a neighbouring channel
