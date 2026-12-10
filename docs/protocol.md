@@ -1442,16 +1442,17 @@ below, is any frame the node decodes whose sender is the anchor.
 
 **A watch that widens.** After a miss the node's next watch is 1 s wider
 than the watch above, half before it and half after, and after each
-further miss twice as much wider again: 1, 2, 4 s and so on, counted by
-the anchor's rotations since the node last heard a frame of it. A frame
-of the anchor makes the next watch the ordinary one. A watch is never
-wider by a rotation of the anchor's or more: at the miss where the next
-would be, the node listens for the anchor instead (below). With the
-longest rotation, 195 s, the widest watch is 128 s wider and the listen
-begins at the ninth miss.
+further miss in a row twice as much wider again: 1, 2, 4 s and so on. A
+watch is never wider by a rotation of the anchor's or more: at the miss
+where the next would be, the node listens for the anchor instead
+(below). With the longest rotation, 195 s, the widest watch is 128 s
+wider and the listen begins at the ninth miss.
 
 When a widened watch closes as a miss, the node takes the strongest
-relay that holds mail of those it heard in that watch, with no margin.
+relay that holds mail of those it heard in that watch, with no margin,
+unless it has heard a frame of its anchor since these misses began: an
+anchor whose slots moved, as at its restart, is there, and the watch
+widens until it hears where they are.
 
 A missed heartbeat most often says that it was lost, and the next comes.
 One wider watch then costs a second. Where the anchor is gone, each

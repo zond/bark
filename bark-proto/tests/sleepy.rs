@@ -2163,10 +2163,14 @@ fn a_sleeping_node_keeps_its_anchor_through_its_bursts() {
     let t1 = h.now;
     h.reboot(r, Relay::new(config, 151));
     assert_eq!(h.nodes[r].core.id(), rid);
-    h.run_until(t1 + Config::default().numbers.boot_listen.mul(4), |_| false);
+    // Its slots moved: the watch widens until it hears where they are, or
+    // the listen after the widest does.
+    h.run_until(t1 + Config::default().numbers.boot_listen.mul(13), |_| {
+        false
+    });
     assert!(listens_of(&h, s, t1) <= 1);
     assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid), "kept");
-    let late = watches(&h, s, t1 + Config::default().numbers.boot_listen.mul(3));
+    let late = watches(&h, s, t1 + Config::default().numbers.boot_listen.mul(12));
     assert!(
         !late.is_empty() && late.iter().all(|&(heard, _)| heard),
         "{late:?}"
@@ -2208,10 +2212,10 @@ fn a_beat_waits_for_the_watch() {
     }
 }
 
-/// Its anchor's slot heartbeats lost to it, a node widens its watch and
-/// keeps the anchor while it hears other frames of it. With every frame
-/// of the anchor lost, a stronger relay heard in a widened watch is taken
-/// (spec "Relay choice").
+/// Its anchor's frames lost to it for three rotations, a node widens its
+/// watch and keeps the anchor, which it hears again. With every frame of
+/// the anchor lost for good, another relay heard in a widened watch, or
+/// in the listen after the widest, is taken (spec "Relay choice").
 #[test]
 fn an_anchor_s_heartbeats_lost() {
     for silent in [false, true] {
@@ -2228,12 +2232,15 @@ fn an_anchor_s_heartbeats_lost() {
         h.run_until(at(1000), |_| false);
         let (rid, qid) = (h.nodes[r].core.id(), h.nodes[q].core.id());
         assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
-        h.lose = Some(Box::new(move |_, from, to, bytes| {
-            let slot =
-                matches!(Packet::decode(bytes), Ok(Packet::Heartbeat(hb)) if hb.on_time_slot());
-            from == r && to == s && (silent || slot)
-        }));
+        h.lose = Some(Box::new(move |_, from, to, _| from == r && to == s));
         let t0 = h.now;
+        if !silent {
+            // Three rotations with no other relay to hear, and the anchor
+            // is heard again.
+            h.unlink(q, s);
+            h.run_until(t0 + secs(3 * 195), |_| false);
+            h.lose = None;
+        }
         h.run_until(t0 + secs(2300), |_| false);
         assert_eq!(pings_of(&h, s, t0), 0);
         let then = if silent { qid } else { rid };

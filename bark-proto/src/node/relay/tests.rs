@@ -5626,50 +5626,6 @@ fn forced_alone(seed: u64, now: &mut Instant) -> (Relay, Vec<Action>) {
     (r, pending)
 }
 
-/// A burst that waits for the bucket is due once the bucket would keep
-/// the reply reserve after its 13 heartbeats, and begins then; one that
-/// does not wait is dropped at once (spec "Heartbeat").
-#[test]
-fn a_burst_that_waits_begins_once_the_bucket_allows() {
-    use super::heartbeat::BURST_AIRTIME;
-    use crate::tables::budget::REPLY_RESERVE;
-    for waits in [true, false] {
-        let mut r = Relay::new(Config::default(), 7);
-        let mut now = Instant::ZERO;
-        drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(300));
-        now = Instant::ZERO + Duration::from_secs(300);
-        assert!(!r.bursting());
-        let spend = r.radio.budget().available(now) - REPLY_RESERVE;
-        r.radio.budget_mut().record(spend, now);
-        r.owe_burst(waits, now);
-        let paid = r
-            .radio
-            .budget()
-            .allowed_at(BURST_AIRTIME, REPLY_RESERVE, now)
-            .unwrap();
-        assert!(paid > now, "{paid:?}");
-        let due = if waits { paid } else { now };
-        assert_eq!(r.burst_due_at(), Some(due), "waits {waits}");
-        let mut pending = Vec::new();
-        r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
-        let until = paid + Duration::from_secs(30);
-        let sent = drive_from(&mut r, &mut now, until, pending);
-        let pings: Vec<_> = heartbeats_in(&sent)
-            .into_iter()
-            .filter(|(_, _, hb)| hb.ping)
-            .map(|(t, _, _)| t)
-            .collect();
-        if !waits {
-            assert!(pings.is_empty(), "{pings:?}");
-            continue;
-        }
-        assert_eq!(pings.len(), usize::from(crate::radio::CHANNELS));
-        // At once then, after its channel's check.
-        assert!(pings[0] >= paid, "{:?} before {paid:?}", pings[0]);
-        assert!(pings[0] < paid + Duration::from_millis(10), "{pings:?}");
-    }
-}
-
 /// The button turns a sleepy node relay: its burst goes at once, one
 /// heartbeat a channel from the one after home round to home, and its
 /// last says the change, so no heartbeat at the change goes besides; its
@@ -6000,31 +5956,27 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
     assert!(seen.iter().any(|&a| a < to.div(2)), "{seen:?}");
 }
 
-/// A relay answers one ping a heartbeat interval at most, whoever asks
-/// (spec "Heartbeat", answers), one in its first rotation too; a sleepy
-/// node, a carried relay and one that leaves answer none.
+/// A relay answers a ping, and the next heard once that answer has gone,
+/// though a heartbeat interval has not passed; of pings heard while an
+/// answer is owed, the one whose answer is due first is answered (spec
+/// "Heartbeat", answers). One in its first rotation answers too.
 #[test]
-fn a_relay_answers_one_ping_an_interval() {
-    let (mut r, mut now, mut pending) = ping_heard(21, name(5), 400);
+fn a_relay_answers_each_ping_heard_after_its_last_answer() {
+    let (mut r, mut now, pending) = ping_heard(21, name(5), 400);
     let interval = crate::node::heartbeat_interval(r.id, &r.config);
-    let mut answers = 0;
-    for k in 1..5u64 {
-        let at = now + Duration::from_millis(500);
-        let traces = drive_traces(&mut r, &mut now, at, core::mem::take(&mut pending));
-        answers += traces.iter().filter(|t| **t == Trace::Answer).count();
-        if k < 4 {
-            pending = ping(&mut r, name(5 + k as u32), now);
-        }
-    }
     let until = now + Duration::from_secs(4);
     let traces = drive_traces(&mut r, &mut now, until, pending);
-    answers += traces.iter().filter(|t| **t == Trace::Answer).count();
-    assert_eq!(answers, 1);
-    // An interval on, it answers again.
-    let at = Instant::ZERO + Duration::from_secs(400) + interval + Duration::from_secs(1);
-    drive(&mut r, &mut now, at);
-    let pending = ping(&mut r, name(9), now);
-    let traces = drive_traces(&mut r, &mut now, at + Duration::from_secs(4), pending);
+    assert_eq!(traces.iter().filter(|t| **t == Trace::Answer).count(), 1);
+    assert!(Duration::from_secs(4) < interval);
+    let pending = ping(&mut r, name(6), now);
+    let until = now + Duration::from_secs(4);
+    let traces = drive_traces(&mut r, &mut now, until, pending);
+    assert_eq!(traces.iter().filter(|t| **t == Trace::Answer).count(), 1);
+    // Two heard together: one answer.
+    let mut pending = ping(&mut r, name(7), now);
+    pending.extend(ping(&mut r, name(8), now));
+    let until = now + Duration::from_secs(4);
+    let traces = drive_traces(&mut r, &mut now, until, pending);
     assert_eq!(traces.iter().filter(|t| **t == Trace::Answer).count(), 1);
 
     let mut booting = Relay::new(Config::default(), 22);
@@ -6074,45 +6026,6 @@ fn a_leaving_relay_answers_no_ping() {
     let traces = drive_traces(&mut r, &mut now, until, pending);
     assert!(r.leaving(), "still flushing");
     assert!(!traces.contains(&Trace::Answer), "flushing");
-}
-
-/// Of the pings a relay hears after an answer, one whose answer would come
-/// within a heartbeat interval of it is owed none, and does not keep a
-/// ping heard while it waits, whose answer comes after the interval, from
-/// its answer (spec "Heartbeat", answers: one a heartbeat interval at
-/// most, the conditions judged when the answer is sent). Over seeds, as
-/// the first waits past the second's arrival only a share of the time.
-#[test]
-fn a_ping_answered_too_soon_keeps_no_later_one_from_its_answer() {
-    let (_, to) = crate::node::ANSWER_WINDOW;
-    for seed in 0..40 {
-        let (mut r, mut now, pending) = ping_heard(25 + seed, name(5), 400);
-        let interval = crate::node::heartbeat_interval(r.id, &r.config);
-        let answered = std::cell::RefCell::new(Vec::new());
-        let mut note = |t: Instant, a: Action| {
-            if a == Action::Trace(Trace::Answer) {
-                answered.borrow_mut().push(t);
-            }
-        };
-        let until = now + Duration::from_secs(4);
-        drive_all(&mut r, &mut now, until, pending, &mut note);
-        let ends = answered.borrow()[0] + interval;
-        // Every answer to the first ping falls in the interval; every
-        // answer to the second, 253.5 ms after it at the earliest, after it.
-        let early = ends - to - Duration::from_millis(1);
-        let late = ends - Duration::from_millis(200);
-        drive(&mut r, &mut now, early);
-        now = early;
-        let pending = ping(&mut r, name(6), now);
-        drive_all(&mut r, &mut now, late, pending, &mut note);
-        now = late;
-        let pending = ping(&mut r, name(7), now);
-        let until = late + Duration::from_secs(4);
-        drive_all(&mut r, &mut now, until, pending, &mut note);
-        let answered = answered.borrow();
-        assert_eq!(answered.len(), 2, "seed {seed}: {answered:?}");
-        assert!(answered[1] >= ends, "seed {seed}: {answered:?}");
-    }
 }
 
 /// No role is kept before the first power report decides it: a node

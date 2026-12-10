@@ -343,8 +343,8 @@ fn a_beat_under_way_goes_out_of_the_slots() {
 }
 
 /// A node that turns sleepy again in its burst ends it: no ping of it
-/// after the heartbeat under way when it begins to leave. Sleepy, it then
-/// checks its new anchor by a burst of its own (spec "Sleepy nodes").
+/// after the heartbeat under way when it begins to leave. Sleepy, it begins
+/// none of its own (spec "Sleepy nodes").
 #[test]
 fn turning_sleepy_ends_the_burst() {
     let s = 3;
@@ -364,8 +364,8 @@ fn turning_sleepy_ends_the_burst() {
         .filter(|x| x.at > left && x.ping && !x.sleepy)
         .count();
     assert!(after <= 1, "the one under way: {hbs:?}");
-    let check = hbs.iter().filter(|x| x.ping && x.sleepy).count();
-    assert_eq!(check, CHANNELS as usize, "{hbs:?}");
+    let asked = hbs.iter().filter(|x| x.ping && x.sleepy).count();
+    assert_eq!(asked, 0, "{hbs:?}");
 }
 
 /// A carried relay answers no burst; a carried sleepy node the button

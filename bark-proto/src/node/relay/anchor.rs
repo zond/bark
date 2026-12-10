@@ -58,7 +58,7 @@ impl Anchored {
                 expect: Expect::Rotation {
                     ends: now + rotation,
                 },
-                missed: false,
+                missed: 0,
             },
         }
     }
@@ -73,9 +73,9 @@ pub(super) enum Follow {
     /// The first choice's listen, begun at `since`: awake, it counts no
     /// miss.
     Choose { since: Instant },
-    /// It watches for the anchor's heartbeat, or counts rotations;
-    /// `missed`, it missed the last.
-    Asleep { expect: Expect, missed: bool },
+    /// It watches for the anchor's heartbeat, or counts rotations; it has
+    /// missed the last `missed` in a row.
+    Asleep { expect: Expect, missed: u8 },
     /// With no place, its listen heard no relay that holds mail: it keeps
     /// its anchor and counts no miss until it hears a frame or gains a
     /// place.
@@ -115,6 +115,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             && !window
             && !self.burst_runs(now)
             && self.choice_ends().is_none()
+            && !self.listens_for_anchor()
             && self.radio_free()
             && self.watching(now).is_none()
     }
@@ -224,7 +225,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         match self.follow_mut() {
             Some(Follow::Asleep { expect, missed, .. }) => {
                 *expect = e;
-                *missed = false;
+                *missed = 0;
             }
             Some(Follow::Unheard { expect }) => *expect = e,
             Some(Follow::Choose { .. } | Follow::Listen { .. }) | None => {}
@@ -246,32 +247,28 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return None;
         };
         let (from, to) = self.watch_of(at, base);
-        let half = self.widened(at).map_or(Duration::ZERO, |w| w.div(2));
+        let half = self.widened().map_or(Duration::ZERO, |w| w.div(2));
         Some((from - half, to + half))
     }
 
-    /// How much wider the watch for the heartbeat expected at `at` is for
-    /// the anchor's rotations since a frame of it was heard: [`WIDER`]
-    /// after the first miss and twice as much after each further one,
-    /// none while it is heard (spec "Relay choice"). `None` too once it
-    /// would be a rotation, which is the listen's.
-    fn widened(&self, at: Instant) -> Option<Duration> {
+    /// How much wider the watch is for the misses in a row before it:
+    /// [`WIDER`] after the first and twice as much after each further one
+    /// (spec "Relay choice"). `None` with no miss, and once it would be a
+    /// rotation of the anchor's, which is the listen's.
+    fn widened(&self) -> Option<Duration> {
         let a = self.sleep()?.anchor?;
-        let rotation = heartbeat_interval(a.anchor.id, &self.config).mul(CHANNELS as u64);
-        // A heartbeat heard in its watch is one rotation before the next.
-        let silent = (at.since(a.heard_at) + rotation.div(2)).as_micros() / rotation.as_micros();
-        let missed = silent.checked_sub(2)?;
-        let wide = WIDER.as_micros().checked_shl(missed.min(63) as u32)?;
-        (wide < rotation.as_micros()).then(|| Duration::from_micros(wide))
+        let Follow::Asleep { missed, .. } = a.follow else {
+            return None;
+        };
+        self.wider_after(missed, a.anchor.id)
     }
 
-    /// Whether the watch for the heartbeat expected at `at`, after misses,
-    /// would be a rotation wide or more.
-    fn widened_out(&self, at: Instant) -> bool {
-        self.sleep().and_then(|s| s.anchor).is_some_and(|a| {
-            let rotation = heartbeat_interval(a.anchor.id, &self.config).mul(CHANNELS as u64);
-            at.since(a.heard_at) > rotation.mul(2) && self.widened(at).is_none()
-        })
+    /// The same after `missed` misses in a row of the anchor `id`.
+    fn wider_after(&self, missed: u8, id: NodeId) -> Option<Duration> {
+        let rotation = heartbeat_interval(id, &self.config).mul(CHANNELS as u64);
+        let doubled = u32::from(missed.checked_sub(1)?);
+        let wide = WIDER.as_micros().checked_shl(doubled.min(63))?;
+        (wide < rotation.as_micros()).then(|| Duration::from_micros(wide))
     }
 
     /// The watch for the heartbeat expected at `at`, the clocks' drift
@@ -330,7 +327,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 }));
             }
             let again = match self.follow_mut() {
-                Some(Follow::Asleep { missed, .. }) => core::mem::replace(missed, true),
+                Some(Follow::Asleep { missed, .. }) => {
+                    *missed = missed.saturating_add(1);
+                    *missed > 1
+                }
                 Some(Follow::Unheard { .. }) => false,
                 Some(Follow::Choose { .. } | Follow::Listen { .. }) | None => return,
             };
@@ -344,26 +344,37 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// A second miss in a row or a later one, of the watch that opened at
     /// `opened`, or of a rotation with no slots known (spec "Relay
     /// choice"): the strongest relay that holds mail heard in the watch is
-    /// taken; with none, the node listens for the anchor if it has no
-    /// watch to widen or the next would be a rotation wide. Returns
-    /// whether the watch is over.
+    /// taken, unless a frame of the anchor was heard since these misses
+    /// began; else the node listens for the anchor if it has no watch to
+    /// widen or the next would be a rotation wide. Returns whether the
+    /// watch is over.
     fn missed_again(
         &mut self,
         opened: Option<Instant>,
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> bool {
-        let Some(anchor) = self.anchor() else {
+        let Some(Anchored {
+            anchor,
+            heard_at,
+            follow: Follow::Asleep { missed, .. },
+        }) = self.sleep().and_then(|s| s.anchor)
+        else {
             return false;
         };
-        if let Some(b) = opened.and_then(|from| self.heard_since(from, anchor.id)) {
+        let rotation = heartbeat_interval(anchor.id, &self.config).mul(CHANNELS as u64);
+        // The first of these misses was a rotation before this one for
+        // each since, at a watch narrower than half of one.
+        let began = now - rotation.mul(u64::from(missed) - 1) - rotation.div(2);
+        let silent = heard_at < began;
+        let other = opened
+            .filter(|_| silent)
+            .and_then(|from| self.heard_since(from, anchor.id));
+        if let Some(b) = other {
             self.take_anchor(&b, now, emit);
             return true;
         }
-        let rotation = heartbeat_interval(anchor.id, &self.config).mul(CHANNELS as u64);
-        let listens = self
-            .watch_at()
-            .is_none_or(|at| self.widened_out(at + rotation));
+        let listens = opened.is_none() || self.wider_after(missed, anchor.id).is_none();
         if listens {
             self.listen_for_anchor(ListenWhy::Silent, now, emit);
         }
@@ -441,10 +452,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub(super) fn unheard_ends(&mut self) {
         if let Some(f) = self.follow_mut() {
             if let Follow::Unheard { expect } = *f {
-                *f = Follow::Asleep {
-                    expect,
-                    missed: false,
-                };
+                *f = Follow::Asleep { expect, missed: 0 };
             }
         }
     }
@@ -686,10 +694,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let expect = self.expect_from_entry(now);
         if let Some(f) = self.follow_mut() {
             if let Follow::Choose { .. } = f {
-                *f = Follow::Asleep {
-                    expect,
-                    missed: false,
-                };
+                *f = Follow::Asleep { expect, missed: 0 };
             }
         }
     }
@@ -746,10 +751,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 Follow::Choose { since } => Follow::Choose { since },
                 _ if unheard => Follow::Unheard { expect },
                 Follow::Asleep { .. } | Follow::Unheard { .. } | Follow::Listen { .. } => {
-                    Follow::Asleep {
-                        expect,
-                        missed: false,
-                    }
+                    Follow::Asleep { expect, missed: 0 }
                 }
             };
         }
@@ -825,7 +827,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.stage == Stage::Running
             && self.sleep().is_some_and(|s| match s.anchor {
                 None => true,
-                Some(a) => matches!(a.follow, Follow::Asleep { missed: true, .. }),
+                Some(a) => matches!(a.follow, Follow::Asleep { missed: 1.., .. }),
             })
     }
 
@@ -871,6 +873,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if let Some(f) = self.follow_mut() {
             *f = Follow::Listen { since: now };
             emit(Action::Trace(Trace::AnchorListen { why }));
+            if self.sleep().is_some_and(|s| s.sniff_until.is_some()) {
+                // It receives duty-cycled no longer, and listens now.
+                self.radio_used();
+                emit(Action::Listen(self.home));
+            }
         }
     }
 

@@ -649,7 +649,7 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
         h.run_until(back + interval + secs(1), |_| false);
         let beats: Vec<_> = heartbeats_of(&h, s, back);
         let on_home: Vec<_> = beats.iter().filter(|b| b.2 == home).collect();
-        let want = if restarted { 3 } else { 2 };
+        let want = 2;
         assert_eq!(on_home.len(), want, "restarted {restarted}: {beats:?}");
         assert!(on_home.iter().all(|b| b.1 == SLEEPY));
         assert_eq!(
@@ -658,7 +658,8 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
         );
         assert!(on_home[0].0 < back + Duration::from_millis(300));
         let pings = beats.iter().filter(|b| b.4).count();
-        assert_eq!(pings, CHANNELS as usize);
+        // A reboot of its own begins no burst.
+        assert_eq!(pings, if restarted { 0 } else { CHANNELS as usize });
         h.run_until(
             back + Config::default().numbers.boot_listen + secs(10),
             |_| false,

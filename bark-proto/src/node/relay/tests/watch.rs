@@ -200,7 +200,7 @@ fn the_watch_widens_with_each_miss_until_the_node_listens() {
         // The drift's share of the watch grows a little with each rotation.
         let expected = secs(1 << (k - 1));
         assert!(
-            wider >= expected && wider < expected + Duration::from_millis(500),
+            wider >= expected && wider < expected + secs(1),
             "miss {k}: {wider:?}"
         );
     }
@@ -209,27 +209,28 @@ fn the_watch_widens_with_each_miss_until_the_node_listens() {
     assert_eq!(pings(&seen), [], "it sends no burst");
 }
 
-/// A frame of the anchor, which times nothing, makes the next watch the
-/// ordinary one (spec "Relay choice").
+/// A frame of the anchor that times nothing, as an anchor's whose slots
+/// moved at its restart, does not narrow the watch, which widens until it
+/// hears the slot heartbeat; and while such frames are heard another
+/// relay heard in a widened watch is not taken (spec "Relay choice").
 #[test]
-fn a_frame_of_the_anchor_makes_the_next_watch_the_ordinary_one() {
+fn the_watch_widens_on_while_only_untimed_frames_of_the_anchor_are_heard() {
     let (mut r, heard) = watching(103);
     let rotation = rotation_of(&r);
     let mut now = heard;
-    let t = heard + rotation.mul(4) + secs(60);
-    let seen = run(&mut r, &mut now, t, Vec::new());
-    let before = missed(&seen);
-    assert_eq!(before.len(), 4);
-    hear_ping(&mut r, &mut now, 80);
-    let seen = run(
-        &mut r,
-        &mut now,
-        heard + rotation.mul(5) + secs(60),
-        Vec::new(),
-    );
-    let after = missed(&seen);
-    assert_eq!(after.len(), 1);
-    assert!(after[0] < before[1], "{after:?} {before:?}");
+    let mut open = Vec::new();
+    for k in 1..=4u64 {
+        let t = heard + rotation.mul(k) + rotation.div(4);
+        open.extend(missed(&run(&mut r, &mut now, t, Vec::new())));
+        hear_ping(&mut r, &mut now, 80);
+        let (from, to) = r.watch().expect("a watch");
+        let mid = from + Duration::from_micros(to.since(from).as_micros() / 2);
+        open.extend(missed(&run(&mut r, &mut now, mid, Vec::new())));
+        hear_ping(&mut r, &mut now, 81);
+    }
+    assert_eq!(open.len(), 4);
+    assert!(open.windows(2).all(|w| w[1] > w[0]), "{open:?}");
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
 }
 
 /// A relay that holds mail heard in a widened watch that misses is taken;

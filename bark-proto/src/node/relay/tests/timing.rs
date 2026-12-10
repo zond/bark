@@ -271,11 +271,6 @@ fn an_answer_on_the_slot_s_channel_after_it_is_the_slot_heartbeat() {
             s.channel.next(),
             "the slot passed"
         );
-        // The answer counts: no other within an interval.
-        let pending = ping_on(&mut r, name(6), s.channel, now);
-        let until = now + Duration::from_secs(4);
-        let traces = drive_traces(&mut r, &mut now, until, pending);
-        assert!(!traces.contains(&Trace::Answer), "seed {seed}");
     }
     assert!(found >= 2, "{found}");
 }
