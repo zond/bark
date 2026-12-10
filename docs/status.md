@@ -28,8 +28,10 @@ indented under it, so the way back is plain.
           (`docs/anchor-watch-2026-12-10.md`)
   - [x] the change written as a list (`docs/anchor-watch-2026-12-10.md`); the user's
         yes, 2026-12-10
-  - [>] the specification, reviewed
-  - [ ] the code, reviewed; the simulations
+  - [x] the specification and the code written, on the branch `anchor-watch`; every
+        test passes; measured again as built, and on the scenarios of an anchor's
+        restart, a group out of coverage and a mass reboot
+  - [>] the specification and the code reviewed
   - [ ] the faults found on the way, below
   - [ ] a board on the roof unit's version takes the new version over the air, on
         the desk, before the gateway is touched
