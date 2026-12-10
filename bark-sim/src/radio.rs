@@ -175,6 +175,10 @@ impl Sim {
         if beat == Some(true) && src >= self.relays() {
             self.sleepy_data_beat(src);
         }
+        let unheard = {
+            let st = &self.nodes[src as usize];
+            !st.present && st.with.is_none()
+        };
         let m = &mut self.metrics;
         if let Some(WirePacket::Ack(a)) = decoded {
             if a.refused {
@@ -188,6 +192,9 @@ impl Sim {
         }
         m.nodes[src as usize].tx_frames += 1;
         m.nodes[src as usize].airtime_us += air;
+        if unheard {
+            m.unheard_airtime_us += air;
+        }
         if self.now >= self.settle {
             m.nodes[src as usize].settled_airtime_us += air;
         }
@@ -210,7 +217,8 @@ impl Sim {
             self.margin_start(tx_key, src, d, ch, air);
         }
         self.push(end, crate::sim::Ev::AirEnd(slot, g));
-        if !self.nodes[src as usize].present {
+        let st = &self.nodes[src as usize];
+        if !st.present && st.with.is_none() {
             return; // A dark leaf transmits into a tunnel.
         }
         if let Some(tx) = self.txs[slot as usize].as_mut() {
@@ -247,7 +255,9 @@ impl Sim {
                     .beats
                     .push(start, end, ch.index(), sleepy);
             }
-            self.arrive(l.rx, a, Some(packet));
+            if self.reach(src, l.rx) {
+                self.arrive(l.rx, a, Some(packet));
+            }
         }
         // Links with a walker at either end, worked out now and kept for
         // the frame's end.
@@ -274,7 +284,9 @@ impl Sim {
                     .beats
                     .push(start, end, ch.index(), sleepy);
             }
-            self.arrive(l.rx, a, Some(packet));
+            if self.reach(src, l.rx) {
+                self.arrive(l.rx, a, Some(packet));
+            }
         }
         if let Some(tx) = self.txs[slot as usize].as_mut() {
             tx.extra = extra;
@@ -487,12 +499,23 @@ impl Sim {
         }
     }
 
-    /// A signal reaches node `b`. `packet` is set for transmissions.
+    /// Whether a node's signal passes from `a` to `b` as far as where they
+    /// are goes: both in reach of the network, or both out of it in one
+    /// group that stays together (`DarkGroup::together`).
+    pub(crate) fn reach(&self, a: u32, b: u32) -> bool {
+        let (x, y) = (&self.nodes[a as usize], &self.nodes[b as usize]);
+        (x.present && y.present) || (x.with.is_some() && x.with == y.with)
+    }
+
+    /// A signal reaches node `b`: a node's transmission where it reaches
+    /// ([`Self::reach`]), an interferer's where `b` is in reach of the
+    /// network. `packet` is set for transmissions.
     pub(crate) fn arrive(&mut self, b: u32, a: Arrival, packet: Option<Packet>) {
         let now = self.now;
         let cap = self.radio.capture_db;
         let harmless = self.radio.harmless_below_db;
-        if !self.nodes[b as usize].alive || !self.nodes[b as usize].present {
+        let st = &self.nodes[b as usize];
+        if !st.alive || (packet.is_none() && !st.present) {
             return;
         }
         self.settle(b);

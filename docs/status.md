@@ -28,12 +28,20 @@ indented under it, so the way back is plain.
           (`docs/anchor-watch-2026-12-10.md`)
   - [x] the change written as a list (`docs/anchor-watch-2026-12-10.md`); the user's
         yes, 2026-12-10
-  - [>] the specification, reviewed
-  - [ ] the code, reviewed; the simulations
+  - [x] the specification and the code written, on the branch `anchor-watch`; every
+        test passes; measured again as built, and on the scenarios of an anchor's
+        restart, a group out of coverage and a mass reboot
+  - [x] the specification and the code reviewed by three agents; their faults
+        mended, and with the user's yes a burst changes no anchor: a silent anchor's
+        text goes to a relay that answered, taken when the next watch misses
+    - [x] measured again after the review's changes: deliveries a little up, the
+          rest unchanged
   - [ ] the faults found on the way, below
-  - [ ] a board on the roof unit's version takes the new version over the air, on
-        the desk, before the gateway is touched
-  - [ ] boards and a phone; merge
+  - [x] boards and a phone: six bench scenarios (boot, line, sleepy mail, sleepy
+        boot, wake, give-back) and the phone test pass; merged
+  - [>] a board on the roof unit's version takes the new version over the air, on
+        the desk, before the gateway is touched: it gathers; left to run to the
+        install
   - [ ] a text to a node with no anchor sent after its beat, not with the long
         preamble: built as a switch, measured, for the user's yes
   - [ ] what a person sees whose node is on an island: how soon a text comes back,
@@ -51,7 +59,7 @@ indented under it, so the way back is plain.
 | 2026-12-09 | No protocol or implementation work rests on the simulator until it is realistic where it counts. |
 | 2026-12-09 | Simulated people write rationally: they begin a chat only towards a home or a fixed node. |
 | 2026-12-10 | Assume 70 % of people have a home node; the rest start chats or use bark for emergencies. |
-| 2026-12-10 | A sleepy node sends a burst only at power-on, at its person's scan, and when its person sends with no anchor; a missed anchor is met by a watch that widens; a relay answers every ping. |
+| 2026-12-10 | A sleepy node sends a burst only at power-on, at its person's scan, and when its person sends with no anchor or in doubt of it, and a burst changes no anchor; a missed anchor is met by a watch that widens; a relay answers every ping. |
 | 2026-12-10 | A fixed relay is assumed to stand where it reaches the mesh; the city scenarios have 16 roof relays per km² (`docs/roof-relays-2026-12-10.md`). |
 
 ## Open questions for the user

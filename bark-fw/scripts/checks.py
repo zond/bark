@@ -415,7 +415,7 @@ class HostClock:
 # The core's trace of a heartbeat skipped as busy, in its slot or not
 # (bark-proto event.rs, `Trace::HeartbeatSkipped`): a burst's waits on a
 # busy channel as a slot's does.
-SKIPPED = re.compile(r"^HeartbeatSkipped \{ channel: Channel\((\d+)\), regular: (?:true|false) \}")
+SKIPPED = re.compile(r"^HeartbeatSkipped \{ channel: Channel\((\d+)\), slot: (?:true|false) \}")
 # A bench build's line as each transmission ends, its channel and its
 # airtime (bark-fw/src/bench.rs, `Logged`).
 TX = re.compile(r"^tx ch=(\d+) airtime_us=(\d+)$")
@@ -496,10 +496,10 @@ def heartbeats(logs: list[Log]) -> list[Finding]:
 # ---- a sleepy node's watch of its anchor -------------------------------------------
 
 # The core's trace of each window in which a sleepy node woke for its
-# anchor's heartbeat, and of each rotation it listens to check the anchor
-# (bark-proto event.rs, `Trace::AnchorWatch`, `Trace::AnchorCheck`).
+# anchor's heartbeat, and of each listen for the anchor
+# (bark-proto event.rs, `Trace::AnchorWatch`, `Trace::AnchorListen`).
 WATCH = re.compile(r"^AnchorWatch \{ heard: (true|false), offset_us: (-?\d+),")
-CHECK = re.compile(r"^AnchorCheck$")
+LISTEN = re.compile(r"^AnchorListen \{")
 # A listening receiver loses about one heartbeat in ten
 # (spec "Channel at boot", roadmap D47); a node whose clock keeps within
 # the core's bound loses no more, since its window covers the heartbeat's
@@ -525,19 +525,19 @@ def anchor(log: Log) -> list[Finding]:
     """A sleepy node that misses its anchor's watched heartbeat more often
     than a listening receiver loses one: fewer caught than a node losing
     WATCH_LOSS would catch but once in 1/WATCH_TAIL runs. What a node
-    whose clock or window is wrong does, and why it is then mostly awake:
-    every two misses in a row start a rotation's check."""
+    whose clock or window is wrong does, and why it then listens long:
+    each miss in a row widens its watch, to a rotation's listen."""
     watches = [(x, WATCH.match(x.text)) for x in log.lines]
     watches = [(x, m) for x, m in watches if m]
     if not watches:
         return []
     heard = sum(m.group(1) == "true" for _, m in watches)
-    rotations = sum(1 for x in log.lines if CHECK.match(x.text))
+    begun = sum(1 for x in log.lines if LISTEN.match(x.text))
     n = len(watches)
     if below(heard, n, 1 - WATCH_LOSS) >= WATCH_TAIL:
         return []
     what = (f"caught {heard} of {n} of its anchor's heartbeats it woke for, where one lost in "
-            f"{round(1 / WATCH_LOSS)} is expected; {rotations} checks of the anchor")
+            f"{round(1 / WATCH_LOSS)} is expected; {begun} listens for the anchor")
     return [Finding("anchor", FAIL, log.name, what, watches[-1][0].n)]
 
 

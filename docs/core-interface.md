@@ -123,10 +123,24 @@ Rules:
     airtime of rule 8, since either receive hears it; a packet that outlasts that
     starts the cycle again. A driver that keeps listening breaks nothing: the core handles whatever it
     receives. Every sleepy node asks for it whenever it has nothing under way and is
-    neither in a window, nor in its burst, nor listening for its anchor's heartbeat
+    neither in a window, nor in its burst, nor in a watch or a listen for its anchor
     (spec "Sleepy nodes", "Delivery", "Relay choice", "Heartbeat"); a node that is not
     sleepy never does.
-11. **A reception that fails starts the receiver again.** After a packet whose header or
+11. **When a transmission starts and a reception ended.** A `Transmit` emitted at `now`
+    begins on air, its first preamble symbol, `radio::TX_START` (1.59 ms) after `now`: the
+    median the boards measured, which ranged from 0.2 ms sooner to 0.35 ms later, not yet a
+    bound. The bound sought is at most 1 ms later; the bench's `tx:` line measures it (§5). A heartbeat's
+    timing is reckoned from it (spec "Heartbeat"). A transmission the core emits, whatever
+    event it handles, is begun as soon as the core has handled that event, before the driver
+    turns to any other work; what else that step asked and the transmission does not need,
+    its trace lines, its messages to the application and what it keeps, comes after. `now` at
+    `Event::Received` is the frame's end, its last symbol, never earlier and at most 1 ms
+    later, so that a hearer takes the frame's start as that end less its airtime with the
+    shortest preamble, and needs no preamble length. The two bounds together stay below the
+    4.7 ms an on-time slot heartbeat takes from its slot to its start, which the
+    watch's early side assumes (spec "Heartbeat", "Relay choice"). How each driver meets them
+    is in §5; the firmware's reception is still to be measured on the boards.
+12. **A reception that fails starts the receiver again.** After a packet whose header or
     payload fails its check, and after one that began and has not ended within the airtime of
     rule 8, the driver starts the receiver again on the resting channel. A strong frame one
     to three channels away gives such failures and leaves the SX1262 receiving about 16 dB
@@ -515,6 +529,8 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 | `Rssi` | on another channel deaf for retune, `RSSI_SETTLE`, read and retune back, dB-sum at the node | `GetRssiInst` `RSSI_SETTLE` after the receiver starts on the channel; on the resting channel the reading kept from its last start there (§3 rule 7) |
 | `Transmit` | deaf for airtime, deliveries to hearers via the reception model | standby, frequency and packet parameters if they differ, the payload, transmit; then packet parameters and receive |
 | `Received` | reception model | `rx` with CRC check |
+| Transmit start (§3 rule 11) | the first phase of a transmission, `rx_to_tx_us`, `TX_START` itself; a simulator whose radio's turn to transmit lies outside the bound is not built (`Sim::new`, `RadioParams::check`) | performed as soon as the core has handled the event that asked for it, in the same step, whatever the event; the update's policy on an image the core offered, the GPS told a change of what it is to do, and the return to the resting channel, a retune of about 0.39 ms where that changed, come after the core has heard the transmission done (`bark-driver/src/lib.rs` `tell`). Between the core's `now` and the first symbol run: the rest of the core's handling, with the update store's seeks, gathers and pieces kept, which the piece served may need, 0.46 ms (0.37 to 0.55); the radio's preparation of the frame, 0.85 ms (0.64 to 1.34); the chip's turn to transmit and its ramp, 0.28 ms: 1.59 ms at the median, 1.39 to 1.94 ms, for 489 heartbeats of 13 to 28 bytes on four boards (2026-12-08). The step's trace lines, each about 0.17 ms to format into the log (`bark-fw/README.md`, "Work beside the radio"), its messages to the application and what it keeps are held, in order, and done once the transmission has ended, before the core hears it done; a step with more than the 8 held does them all at once, as it comes to the ninth, so that none is lost. Other tasks may run at each await of the preparation, each for at most 250 µs, and interrupts at any time: neither is bounded here. A bench build logs `tx: asked_us=<n> began_us=<n> settx_us=<n> done_us=<n> air_us=<n>` on the core's clock for each frame (`bark_driver`'s `bench` feature) |
+| Reception end (§3 rule 11) | `Received` at the frame's end on the node's own clock | `Received` at the clock read right after the radio's interrupt status showed the frame done, before its bytes are read (`bark-driver/src/sx1262.rs` `service`); later than the frame's end by the interrupt's latency and the status's read, and by however long the loop was elsewhere when the frame ended, in another step's work or in the node's work between steps (`bark-fw/src/node.rs` `run`): not bounded here |
 | Seed | per-run seed → per-node stream | nRF RNG at boot |
 | Power (§4), after the boot wakeup and at each change | the power the placement gives a node, or `[power]`'s process (`bark-sim/src/power.rs`) | VBUS detection: `USBREGSTATUS.VBUSDETECT`, read again at each POWER interrupt (`bark-fw/src/power.rs`) |
 | Battery (§4), on battery | `[battery]`'s cells, read once a minute (`bark-sim/src/battery.rs`) | the SAADC on AIN2 behind the board's 2:1 divider, eight samples averaged, its offset calibrated before each reading (`bark-fw/src/battery.rs`) |
@@ -548,12 +564,12 @@ hold the 546 messages a relay can handle in the 162.9 s a full send queue takes 
 ban per place, plus the 103 the send queue
 holds, whose records are never given up (spec "Message records"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Relay` is
-100 680 B (98.3 KiB) on a 64-bit host: the tables and, in under 1 KiB around them, the
+100 688 B (98.3 KiB) on a 64-bit host: the tables and, in under 1 KiB around them, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
 its padding (roadmap D157),
 and its stored state as handed back and as last kept, 80 B, its burst and the answer it
-owes another's, 56 B (spec "Heartbeat"), what it learns of its
+owes another's, 64 B (spec "Heartbeat"), what it learns of its
 battery's drain, 16 B (spec "Sleepy nodes"), its GPS's latest reading and when it came,
 8 B (spec "Neighbour status"), and beside them what it keeps
 of the update, 2 024 B, most of it a bit for each piece of each block of a gather but its
@@ -561,7 +577,7 @@ table and of the table sought, with 18 B of each neighbour's entry for its heart
 when it was heard and how long it had told the same, 2 B that fit the entry's padding
 (roadmap D247), and the four images the sections name kept once in the table, 48 B (spec
 "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"). A
-`SleepyNode` is 83 056 B (81.1 KiB), without the heard table and the delivery
+`SleepyNode` is 83 064 B (81.1 KiB), without the heard table and the delivery
 queue, 17.2 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
 tests can have. There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
@@ -609,5 +625,5 @@ implementation's own:
   neighbour's in `Neighbour::map_point`.
 - The firmware's bench frames put channel 15 in a heartbeat's first byte, which nodes
   reject (`wire::BENCH_FIRST`).
-- The update's section is decoded by `wire::decode_section`, a refusal's wait by
-  `budget::told`.
+- A heartbeat's update section and its timing are fields of `wire::Heartbeat`, written
+  and read with it; a refusal's wait is decoded by `budget::told`.

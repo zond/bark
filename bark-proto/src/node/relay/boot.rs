@@ -122,7 +122,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.radio.busy().fraction(self.home) <= min.saturating_add(percent(1))
     }
 
-    /// A sleepy node takes back its stored anchor at boot and checks it as
+    /// A sleepy node takes back its stored anchor at boot and listens for it
     /// usual (spec "Relay choice").
     pub(super) fn resume_anchor(&mut self, a: Anchor, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.stage = Stage::Running;
@@ -131,11 +131,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             ends: None,
         }));
         self.set_anchor(Some(a), now);
-        self.anchored();
+        self.anchored(now);
         // If its boot bursts, the burst goes first, and its heartbeat on
         // the home channel is this beat (`burst_sent`).
         self.radio.beacon.beat(now, 1);
-        self.check_anchor(now, emit);
+        self.listen_after_reboot(now, emit);
     }
 
     pub(super) fn retune(&mut self, to: Channel, now: Instant, emit: &mut dyn FnMut(Action)) {

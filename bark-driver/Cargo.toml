@@ -12,3 +12,7 @@ bark-proto = { path = "../bark-proto" }
 bark-node = { path = "../bark-node" }
 embassy-futures = "=0.1.2"
 log = "=0.4.34"
+
+[features]
+# The bench build's lines in the log (`bark-fw/README.md`, "Bench build").
+bench = []

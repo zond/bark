@@ -6,7 +6,9 @@
 //! bench measurements or assumptions. Every value is a default in
 //! [`RadioParams`]; scenarios override them.
 
-use bark_proto::radio::{time_on_air, BANDWIDTH_HZ, RSSI_SETTLE, SPREADING_FACTOR, SYMBOL_TIME};
+use bark_proto::radio::{
+    time_on_air, BANDWIDTH_HZ, RSSI_SETTLE, SPREADING_FACTOR, SYMBOL_TIME, TX_RETURN, TX_START,
+};
 use bark_proto::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -353,13 +355,10 @@ pub struct RadioParams {
     /// `rx_to_fs_us`.
     pub fs_to_rx_us: u64,
     /// From the decision to transmit to the frame's first symbol, µs: the
-    /// preparation, measured 547 µs for 9 bytes and 794 for 255, so 602 for
-    /// 64, plus 163 µs over the airtime formula
-    /// (docs/lean-driver-2026-10-30.md, "Measured on the board").
+    /// driver's, `radio::TX_START`, measured on the board.
     pub rx_to_tx_us: u64,
     /// Back to listening after a transmission, µs, from the standby it ends
-    /// in: measured 369 µs (docs/lean-driver-2026-10-30.md, "Measured on
-    /// the board").
+    /// in: `radio::TX_RETURN`.
     pub stby_to_rx_us: u64,
     /// Synthesiser hop on top of the retune, µs: 0, since the measured
     /// retune does not grow with the hop (see `rx_to_fs_us`).
@@ -401,8 +400,8 @@ impl Default for RadioParams {
             rssi_read_us: 51,
             rx_to_fs_us: 194,
             fs_to_rx_us: 194,
-            rx_to_tx_us: 602 + 163,
-            stby_to_rx_us: 369,
+            rx_to_tx_us: TX_START.as_micros(),
+            stby_to_rx_us: TX_RETURN.as_micros(),
             synth_hop_us: 0,
             lbt_prepare_us: 430,
             lbt_return_us: 510,
@@ -478,6 +477,22 @@ impl RadioParams {
         [(r, Deaf::Retune), (dwell, Deaf::Rssi), (r, Deaf::Retune)]
     }
 
+    /// Whether the turn to transmit, on the resting channel and off it, is
+    /// what the driver's contract allows: from `radio::TX_START` to 1 ms
+    /// later (`docs/core-interface.md`, "Radio").
+    pub fn check(&self) -> Result<(), String> {
+        let least = TX_START.as_micros();
+        for us in [self.rx_to_tx_us, self.rx_to_tx_us + self.synth_hop_us] {
+            if !(least..=least + 1000).contains(&us) {
+                return Err(format!(
+                    "radio: a transmission starts {us} us after it is asked, outside {least} to {} us",
+                    least + 1000
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Phases of a transmission with `airtime` on air: RX→TX (plus a hop if
     /// off the resting channel), airtime, STBY_RC→RX.
     pub fn tx_phases(&self, off_channel: bool, airtime: Duration) -> [Phase; 3] {
@@ -503,7 +518,26 @@ pub fn dbm(mw: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS};
+    use bark_proto::radio::{time_on_air, LBT_TIME, MIN_PREAMBLE_SYMBOLS};
+
+    /// The measured turn to transmit keeps the driver's contract, and one
+    /// that does not is refused.
+    #[test]
+    fn a_transmission_starts_as_the_contract_says() {
+        let p = RadioParams::default();
+        assert_eq!(p.check(), Ok(()));
+        let early = RadioParams {
+            rx_to_tx_us: TX_START.as_micros() - 1,
+            ..p.clone()
+        };
+        assert!(early.check().is_err());
+        // A hop that takes the turn 1 µs past the bound's 1 ms.
+        let hop = RadioParams {
+            synth_hop_us: TX_START.as_micros() + 1001 - p.rx_to_tx_us,
+            ..p
+        };
+        assert!(hop.check().is_err());
+    }
 
     #[test]
     fn derived_noise_and_sensitivity() {
@@ -588,10 +622,13 @@ mod tests {
         assert_eq!(p.retune().as_micros(), 388);
         assert_eq!(p.cad_time().as_micros(), 8 * 256 + 128);
         let total = |ph: [Phase; 3]| ph.iter().map(|x| x.0.as_micros()).sum::<u64>();
-        assert_eq!(total(p.lbt_phases()), 430 + 2176 + 510);
+        assert_eq!(total(p.lbt_phases()), LBT_TIME.as_micros());
         assert_eq!(total(p.rssi_phases(false)), 51);
         assert_eq!(total(p.rssi_phases(true)), 388 + 1024 + 51 + 388);
         let air = time_on_air(8, MIN_PREAMBLE_SYMBOLS);
-        assert_eq!(total(p.tx_phases(false, air)), 765 + 11_840 + 369);
+        assert_eq!(
+            total(p.tx_phases(false, air)),
+            TX_START.as_micros() + 11_840 + TX_RETURN.as_micros()
+        );
     }
 }

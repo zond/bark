@@ -832,7 +832,11 @@ impl<'a> bark_driver::Radio for Logged<crate::radio::Radio<'a>> {
         })
     }
 
-    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<(), Self::Error> {
+    async fn transmit(
+        &mut self,
+        frame: &Frame,
+        dbm: i8,
+    ) -> Result<bark_driver::TxTiming, Self::Error> {
         let sent = bark_driver::Radio::transmit(&mut self.radio, frame, dbm).await;
         // After it, so that the log takes no time between the
         // listen-before-talk and the frame.

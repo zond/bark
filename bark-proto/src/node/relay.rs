@@ -111,8 +111,8 @@ enum Timer {
     BurstEnd,
     /// The first rotation ends (spec "Channel at boot").
     BootEnd,
-    /// A check of the anchor ends (spec "Relay choice").
-    AnchorCheck,
+    /// A listen for the anchor ends (spec "Relay choice").
+    AnchorListen,
     /// The listen after the first anchor ends, to choose again.
     AnchorChoice,
     /// The random wait before a move of the home channel ends (spec
@@ -127,8 +127,9 @@ enum Timer {
     /// its limit, or a relay's GPS's hour on battery passes (spec
     /// "Position"; node.md "A relay's GPS").
     Gps,
-    /// A sleepy node's watch for its anchor's heartbeat begins, ends, or
-    /// is dropped (spec "Relay choice").
+    /// A sleepy node's watch for its anchor's heartbeat closes, a miss if
+    /// it did not hear it, or a worst-case rotation passes without the
+    /// anchor's slots known, a miss (spec "Relay choice").
     AnchorWatch,
     /// The application's message held here has no live way on left (spec
     /// "Receiving DATA").
@@ -162,7 +163,7 @@ const TIMERS: [Timer; 16] = [
     Timer::SlotEdge,
     Timer::BurstEnd,
     Timer::BootEnd,
-    Timer::AnchorCheck,
+    Timer::AnchorListen,
     Timer::AnchorChoice,
     Timer::Move,
     Timer::AckWait,
@@ -217,15 +218,8 @@ struct Sleep {
     anchor: Option<Anchored>,
     /// It turned sleepy by its battery, so relays again when that is high.
     by_battery: bool,
-    /// Its last check heard nothing at all: out of reach, it checks again
-    /// only once it hears something. The node's, not its anchor's, so
-    /// kept when the anchor changes.
-    dark: bool,
     /// Its GPS's searches (`relay/gps.rs`).
     searches: gps::Searches,
-    /// When the first choice of anchor is made (spec "Relay choice"); it
-    /// is made whether or not the anchor is kept meanwhile.
-    choosing: Option<Instant>,
     /// Until when it listens after its beat or a message it took.
     awake_until: Instant,
     /// When the window, or the watch for the anchor's heartbeat, opens or
@@ -241,9 +235,7 @@ impl Sleep {
         Sleep {
             anchor: None,
             by_battery,
-            dark: false,
             searches: gps::Searches::NONE,
-            choosing: None,
             awake_until: Instant::ZERO,
             window_ends: None,
             sniff_until: None,
@@ -783,7 +775,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::SlotEdge => self.next_slot_edge(),
             Timer::BurstEnd => self.burst_ends(),
             Timer::BootEnd => choice(self.stage.boot_ends()),
-            Timer::AnchorCheck => choice(self.check_ends()),
+            Timer::AnchorListen => choice(self.listen_ends()),
             Timer::AnchorChoice => choice(self.choice_ends()),
             Timer::AnchorWatch => self.anchor_watch_at(),
             Timer::Move => choice(self.radio.sweep.move_at()),
@@ -810,9 +802,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Timer::SlotEdge => self.count_missed_heartbeats(now),
             Timer::BurstEnd => self.burst_over(now, emit),
             Timer::BootEnd => self.finish_boot(now, emit),
-            Timer::AnchorCheck => {
-                if let Some(ends) = self.check_ends() {
-                    self.anchor_checked(ends - self.config.numbers.boot_listen, now, emit);
+            Timer::AnchorListen => {
+                if let Some(since) = self.listen_since() {
+                    self.listen_ended(since, now, emit);
                 }
             }
             Timer::AnchorChoice => {
@@ -989,7 +981,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn received(&mut self, bytes: &[u8], rssi: i16, now: Instant, emit: &mut dyn FnMut(Action)) {
         let decoded = Packet::decode(bytes);
         self.set_aside_own(decoded.ok(), bytes.len(), now);
-        self.in_reach();
+        if decoded.is_ok() {
+            self.unheard_ends();
+        }
         // A decoded frame proves this image works with another node's
         // (spec "Updates over the mesh"); a piece names no sender, but no
         // node hears its own.
@@ -1012,7 +1006,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Ok(Packet::Heartbeat(hb)) => {
                 self.spread.beat_heard(now);
                 self.heard(hb, bytes.len(), rssi, now, emit);
-                if let Some(section) = crate::wire::decode_section(bytes) {
+                if let Some(section) = hb.section {
                     self.section_heard(hb.id, hb.sleepy, section, now);
                 }
                 // After the section, which says what the anchor holds.
@@ -1030,6 +1024,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 self.data(d, now, emit)
             }
             _ => {}
+        }
+        if let Some(sender) = decoded.ok().and_then(|p| p.sender()) {
+            self.frame_heard(sender, now);
         }
     }
 
@@ -1052,7 +1049,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 dst_id,
                 payload,
                 tag,
-            } => self.originate((dst_pos, dst_id), payload, tag, now, emit),
+            } => {
+                // A person waits: a node in doubt of its anchor asks who
+                // is in reach (spec "Heartbeat").
+                if self.anchor_in_doubt() {
+                    self.scan(now, emit);
+                }
+                self.originate((dst_pos, dst_id), payload, tag, now, emit)
+            }
             AppCommand::ClearMapPoint => self.clear_map_point(),
             AppCommand::Ask { neighbour } => self.ask(neighbour, now),
             AppCommand::Scan => self.scan(now, emit),
@@ -1232,6 +1236,15 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
             TIMERS.iter().find(|&&t| self.due(t, now)),
             JOBS.iter()
                 .find(|&&j| self.ready_at(j).is_some_and(|t| t <= now)),
+        );
+        debug_assert!(
+            self.follow_timed(),
+            "the anchor's follow has no due time: {:?}",
+            self.follow()
+        );
+        debug_assert!(
+            self.burst_due_at() != Some(Instant::MAX),
+            "an owed burst is never due"
         );
         debug_assert!(self.power_followed(), "the power calls for a turn");
     }

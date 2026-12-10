@@ -7,6 +7,7 @@ use bark_proto::Trace;
 impl Sim {
     /// Count a trace of `node`'s core.
     pub(crate) fn count_trace(&mut self, node: u32, t: &Trace) {
+        self.checks_trace(node, t);
         // The core's instant is on its own clock.
         let busy_wait = match *t {
             Trace::ChannelBusy { until, .. } => self.clocks[node as usize]
@@ -25,6 +26,21 @@ impl Sim {
                 sleepy: true,
                 ..
             } => self.return_ended(node, msg_id, None),
+            Trace::SlotHeartbeat {
+                channel,
+                slot,
+                start,
+                timing,
+                promoted,
+            } if self.now >= self.settle => {
+                let home = channel == self.relays[node as usize].home();
+                self.metrics
+                    .slot_timing
+                    .slot(start.since(slot), timing, promoted, home);
+                if home && timing.is_some() {
+                    self.late_home_beat(node);
+                }
+            }
             _ => {}
         }
         let c = &mut self.metrics.nodes[node as usize].core;
@@ -47,12 +63,12 @@ impl Sim {
                 c.busy_wait_us += busy_wait;
             }
             Trace::Demoted { .. } => c.demoted += 1,
-            Trace::AnchorCheck => {
-                self.anchor_check_at[node as usize] = Some(self.now);
+            Trace::AnchorListen { .. } => {
+                self.anchor_listen_at[node as usize] = Some(self.now);
                 let c = &mut self.metrics.nodes[node as usize].core;
-                c.anchor_checks += 1;
+                c.anchor_listens += 1;
                 if self.fixing && self.now >= self.settle {
-                    self.metrics.sleep.fix_checks += 1;
+                    self.metrics.sleep.fix_listens += 1;
                 }
             }
             Trace::AnchorWatch {

@@ -7,7 +7,7 @@
 //! for the mail a relay holds, and stays sleepy whatever its power.
 
 use super::{gps, Config, Mode, Node, Power, Sleep, Stage};
-use crate::event::{Action, AppEvent, Trace};
+use crate::event::{Action, AnchorlessWhy, AppEvent, Trace};
 use crate::store::Role;
 use crate::tables::delivery::{Holds, Queued};
 use crate::tables::send_queue::{Outgoing, State};
@@ -377,8 +377,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let old = self.home;
         self.radio.beacon.no_change();
         self.changed();
-        if !self.reconsider_anchor(now, emit) {
-            self.leave_anchor(now);
+        if !self.anchor_turned_sleepy(now, emit) {
+            self.leave_anchor(AnchorlessWhy::TurnedSleepy, now, emit);
         }
         if self.home == old && self.anchor().is_some() {
             // Its first beat, at once on the same channel, says it.

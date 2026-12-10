@@ -493,7 +493,7 @@ pub enum Action {
     Serve(Frame),
 }
 
-/// What became of the piece due after a regular heartbeat ([`Trace::SlotPiece`]).
+/// What became of the piece due after a slot heartbeat ([`Trace::SlotPiece`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotPiece {
     /// It went.
@@ -514,11 +514,52 @@ pub enum SlotPiece {
     Late,
 }
 
+/// Why a sleepy node listens for its anchor (spec "Relay choice").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListenWhy {
+    /// The watch after its misses would be a rotation wide, or it has no
+    /// timing for the anchor and missed twice.
+    Silent,
+    /// The anchor turned carried or sleepy, and no other relay is live.
+    AnchorLeft,
+    /// It booted with the anchor stored.
+    Reboot,
+}
+
+/// How a listen for the anchor ended (spec "Relay choice").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listened {
+    /// A frame of the anchor was heard: kept.
+    Heard,
+    /// The strongest relay that holds mail heard taken.
+    Took,
+    /// No relay heard: in anchorless mode.
+    Anchorless,
+    /// With no place, no relay heard: kept until it hears a frame.
+    Unheard,
+    /// With no place and its anchor carried or sleepy, no relay heard:
+    /// without an anchor.
+    Left,
+}
+
+/// Why a sleepy node gave up its anchor for none (spec "Relay choice").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnchorlessWhy {
+    /// A listen for the anchor heard no relay: a placed node's, or one
+    /// with no place whose anchor holds no mail.
+    Listen,
+    /// The anchor turned carried or sleepy, and no other relay is live,
+    /// with the research switch `sleepy_listens`, which checks nothing.
+    AnchorLeft,
+    /// It turned sleepy, and no relay that holds mail is live.
+    TurnedSleepy,
+}
+
 /// A protocol event worth recording, emitted where it happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trace {
-    /// What became of the piece due after this relay's regular heartbeat
-    /// (spec "Updates over the mesh").
+    /// What became of the piece due after this relay's slot heartbeat on
+    /// its home channel (spec "Updates over the mesh").
     SlotPiece(SlotPiece),
     /// The home channel changed (spec "Channel at boot", "Channel moves").
     HomeChannelMoved {
@@ -531,9 +572,29 @@ pub enum Trace {
     HeartbeatSkipped {
         /// The channel it was for.
         channel: Channel,
-        /// It was in its slot: only such skips count toward the reset of
-        /// a radio that reads every channel busy (spec "Heartbeat").
-        regular: bool,
+        /// It was a relay's slot heartbeat: only such skips count toward the
+        /// reset of a radio that reads every channel busy (spec "Heartbeat").
+        slot: bool,
+    },
+    /// A relay's slot heartbeat goes to the radio (spec "Heartbeat",
+    /// slots), its instants on this node's clock. A bench pairs `start`
+    /// with the driver's account of the transmission to measure
+    /// `radio::TX_START`, and `slot` with it to measure how late a slot
+    /// heartbeat on a clear channel starts.
+    SlotHeartbeat {
+        /// The slot's channel.
+        channel: Channel,
+        /// The slot.
+        slot: Instant,
+        /// When it starts, as the core reckons it: its timing is from
+        /// `slot` to here.
+        start: Instant,
+        /// The timing it carries: none if on time, else its lateness in
+        /// units of `wire::TIMING_UNIT`.
+        timing: Option<u16>,
+        /// It is another heartbeat, an answer or one of a change or a
+        /// move, that became the slot's.
+        promoted: bool,
     },
     /// A status frame found its channel busy and was given up (spec
     /// "Neighbour status").
@@ -722,9 +783,23 @@ pub enum Trace {
         /// Sleepy; else a relay.
         sleepy: bool,
     },
-    /// A sleepy node that sleeps listens a rotation to check its anchor
-    /// (spec "Relay choice").
-    AnchorCheck,
+    /// A sleepy node listens a worst-case rotation for its anchor (spec
+    /// "Relay choice").
+    AnchorListen {
+        /// Why.
+        why: ListenWhy,
+    },
+    /// The listen for the anchor ended (spec "Relay choice").
+    AnchorListened {
+        /// What the node does.
+        outcome: Listened,
+    },
+    /// A sleepy node gave up its anchor for none: it is in anchorless mode
+    /// (spec "Sleepy nodes alone").
+    Anchorless {
+        /// Why.
+        why: AnchorlessWhy,
+    },
     /// A relay that rests its GPS and watches its radio closed a rotation
     /// of surprises (`node/relay/gps.rs`, spec "Beats").
     MoveSign {

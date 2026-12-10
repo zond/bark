@@ -1166,6 +1166,7 @@ restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
                 len,
                 rssi_dbm,
                 snr_db,
+                ..
             } => {
                 let len = usize::from(len);
                 self.counters.rx_ok += 1;

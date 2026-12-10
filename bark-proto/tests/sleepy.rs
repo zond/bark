@@ -604,7 +604,8 @@ fn a_sleepy_node_whose_anchor_is_silent_tries_again() {
     h.kill(r);
     let id = send_nowhere(&mut h, s, b"anyone?", 3);
     let start = h.now;
-    h.run_until(start + secs(400), |_| false);
+    // Before the listen that the anchor's silence begins has ended.
+    h.run_until(start + secs(250), |_| false);
     assert!(given_back(&h, s, id).is_empty());
     assert!(h.nodes[s].core.holding().any(|m| m == id));
     let firsts: Vec<Instant> = h.nodes[s]
@@ -1074,13 +1075,40 @@ fn a_sleeping_node_hears_its_anchor_every_rotation() {
     assert_eq!(heard, to_s.len(), "heard every one");
 }
 
-/// A heartbeat of its anchor without the regular flag that a sleeping
-/// node hears, as it hears an answer to a node in anchorless mode on its
-/// channel, moves nothing: the time it expects the next stays where it
-/// was, the node checks its anchor no more for answers once a minute, and
-/// hears every heartbeat of a slot (spec "Relay choice").
+/// The latest slot of relay `r` on channel `c` at or before `t`, by the
+/// slot heartbeats it sent (spec "Heartbeat", slots).
+fn latest_slot(h: &Harness<Relay>, r: usize, c: bark_proto::Channel, t: Instant) -> Instant {
+    let (slot, on) = h.nodes[r]
+        .traces
+        .iter()
+        .rev()
+        .find_map(|(_, x)| match x {
+            Trace::SlotHeartbeat { slot, channel, .. } => Some((*slot, *channel)),
+            _ => None,
+        })
+        .expect("a slot heartbeat");
+    let core = &h.nodes[r].core;
+    let interval = bark_proto::node::heartbeat_interval(core.id(), core.config());
+    let rotation = interval.mul(bark_proto::CHANNELS as u64);
+    let steps = (c.index() + bark_proto::CHANNELS - on.index()) % bark_proto::CHANNELS;
+    let mut at = slot + interval.mul(steps as u64);
+    while at > t {
+        at = at - rotation;
+    }
+    while at + rotation <= t {
+        at += rotation;
+    }
+    at
+}
+
+/// A heartbeat of its anchor out of its slots that a sleeping node hears,
+/// as it hears an answer with the long preamble to a node in anchorless
+/// mode on its channel, says by its timing where the slots are: the time
+/// it expects the next stays on the slot, the node checks its anchor no
+/// more for answers once a minute, and hears every slot heartbeat
+/// (spec "Relay choice", "Heartbeat").
 #[test]
-fn heartbeats_out_of_slot_do_not_move_the_watch() {
+fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
     use bark_proto::wire::Heartbeat;
     use bark_proto::{Frame, MAX_FRAME};
     let (r, s) = (0, 1);
@@ -1099,39 +1127,118 @@ fn heartbeats_out_of_slot_do_not_move_the_watch() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: false,
+        timing: None,
         id: relay.id(),
         short: relay.config().node.position.short(),
+        section: None,
     };
-    let mut answer = Frame {
-        channel: home,
-        preamble_symbols: LONG_PREAMBLE_SYMBOLS,
-        len: 0,
-        bytes: [0; MAX_FRAME],
-    };
-    answer.len = Packet::Heartbeat(hb).encode(&mut answer.bytes).unwrap() as u8;
+    // Its start, as a hearer takes it: as with the ordinary preamble.
+    let long = bark_proto::radio::time_on_air(14, LONG_PREAMBLE_SYMBOLS)
+        - bark_proto::radio::time_on_air(14, bark_proto::radio::MIN_PREAMBLE_SYMBOLS);
     // Answers as a relay sends them to a node without an anchor that
     // does not hear them: at once and a fade later, each time the node's
     // beat comes to the relay's channel, about every 450 s, for an hour.
     for k in 0..8 {
         for fade in [0, 60] {
             h.run_until(at(1000 + 450 * k + fade), |_| false);
+            let start = h.now + long;
+            let since = start.since(latest_slot(&h, r, home, start));
+            let unit = bark_proto::wire::TIMING_UNIT.as_micros();
+            let timing = Some((since.as_micros() / unit) as u16);
+            let mut answer = Frame {
+                channel: home,
+                preamble_symbols: LONG_PREAMBLE_SYMBOLS,
+                len: 0,
+                bytes: [0; MAX_FRAME],
+            };
+            let hb = Heartbeat { timing, ..hb };
+            answer.len = Packet::Heartbeat(hb).encode(&mut answer.bytes).unwrap() as u8;
             h.inject(r, answer);
         }
     }
     h.run_until(at(4800), |_| false);
-    let checks = h.nodes[s]
+    let listens = h.nodes[s]
         .traces
         .iter()
-        .filter(|(t, x)| *t >= at(1000) && *x == Trace::AnchorCheck)
+        .filter(|(t, x)| *t >= at(1000) && matches!(x, Trace::AnchorListen { .. }))
         .count();
-    assert_eq!(checks, 0, "checked its anchor");
+    assert_eq!(listens, 0, "listened for its anchor");
     let missed = h.nodes[s]
         .traces
         .iter()
         .filter(|(t, x)| *t >= at(1000) && matches!(x, Trace::AnchorWatch { heard: false, .. }))
         .count();
     assert_eq!(missed, 0, "missed a watch");
+    // Each slot heartbeat comes where the last heartbeat heard, answer or
+    // not, said: within the unit the timing is known to.
+    let w = watches(&h, s, at(1000));
+    let unit = bark_proto::wire::TIMING_UNIT.as_micros() as i32;
+    assert!(
+        w.len() >= 20 && w.iter().all(|&(_, o)| o.abs() < unit),
+        "{w:?}"
+    );
+}
+
+/// A sleeping node that times its watch from its anchor's slot heartbeat
+/// sent late, behind a frame on the channel, expects the next where the
+/// slot is, not as late: the next, on time, falls in its watch, and it
+/// misses none (spec "Relay choice", "Heartbeat").
+#[test]
+fn a_late_slot_heartbeat_keeps_the_watch_on_the_slot() {
+    use bark_proto::{Frame, MAX_FRAME};
+    let mut lates = 0;
+    for seed in [161, 163, 165, 167] {
+        let (r, s, x) = (0, 1, 2);
+        let mut h = Harness::powered(vec![
+            node(0.0, false, seed),
+            node(50.0, true, seed + 1),
+            node(-300.0, false, seed + 2),
+        ]);
+        h.link(r, s);
+        h.link(r, x);
+        h.start_at(s, at(10));
+        h.start_at(x, at(3000));
+        h.run_until(at(1000), |_| false);
+        let home = h.resting(s).unwrap();
+        let interval = {
+            let core = &h.nodes[r].core;
+            bark_proto::node::heartbeat_interval(core.id(), core.config())
+        };
+        let rotation = interval.mul(bark_proto::CHANNELS as u64);
+        let next = latest_slot(&h, r, home, h.now) + rotation;
+        // A short frame on the channel as the slot comes: the anchor's
+        // check finds it busy and backs off.
+        h.run_until(next - Duration::from_millis(2), |_| false);
+        let mut other = Frame {
+            channel: home,
+            preamble_symbols: bark_proto::radio::MIN_PREAMBLE_SYMBOLS,
+            len: 30,
+            bytes: [0; MAX_FRAME],
+        };
+        other.bytes[0] = 0xff;
+        other.len = 30;
+        h.inject(x, other);
+        let t0 = h.now;
+        h.run_until(next + rotation.mul(4), |_| false);
+        let late = h.nodes[r].traces.iter().any(|(t, x)| {
+            *t >= t0
+                && *t < next + secs(1)
+                && matches!(x, Trace::SlotHeartbeat { channel, timing: Some(_), .. } if *channel == home)
+        });
+        lates += usize::from(late);
+        let w = watches(&h, s, t0);
+        let unit = bark_proto::wire::TIMING_UNIT.as_micros() as i32;
+        assert!(w.len() >= 4, "seed {seed}: {w:?}");
+        assert!(
+            w.iter().all(|&(heard, _)| heard),
+            "seed {seed}: missed a watch: {w:?}"
+        );
+        // Each heard where the last said its slot was, the late one apart.
+        let off = w.iter().filter(|&&(_, o)| o.abs() >= unit).count();
+        assert!(off <= 1, "seed {seed}: {w:?}");
+        assert_eq!(listens_of(&h, s, t0), 0, "seed {seed}");
+    }
+    assert!(lates >= 2, "{lates} late");
 }
 
 /// A node whose anchor is gone notices when two of the anchor's rotations
@@ -1160,15 +1267,26 @@ fn a_node_whose_anchor_is_gone_chooses_again() {
     let gone = h.now;
     let moved =
         |h: &Harness<Relay>| h.nodes[s].core.anchor().map(|a| a.id) == Some(id_of(h, second));
-    assert!(h.run_until(gone + secs(1000), moved));
-    // Two rotations at the longest interval, and the rotation it listens.
+    // In a widened watch that hears the other relay, or at the latest in
+    // the listen after the widest: nine rotations at the longest interval,
+    // half the widest watch and the listen.
     let c = Config::default();
-    let most = c.numbers.heartbeat_max.mul(13 * 3) + secs(1);
-    assert!(h.now.since(gone) <= most, "{:?}", h.now.since(gone));
-    assert!(h.nodes[s]
-        .traces
+    let rotation = c.numbers.heartbeat_max.mul(13);
+    let most = rotation.mul(10) + secs(64 + 10);
+    assert!(h.run_until(gone + most, moved), "{:?}", h.now.since(gone));
+    assert_eq!(pings_of(&h, s, gone), 0, "it asks nothing");
+}
+
+/// The heartbeats with the ping flag node `i` sent from `from` on.
+fn pings_of(h: &Harness<Relay>, i: usize, from: Instant) -> usize {
+    h.nodes[i]
+        .sent
         .iter()
-        .any(|(_, t)| *t == Trace::AnchorCheck));
+        .filter(|(t, f)| {
+            *t >= from
+                && matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.ping)
+        })
+        .count()
 }
 
 /// A node that sleeps follows its anchor to a new home channel: it hears
@@ -1222,11 +1340,11 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
     assert!(beats(&h, s)
         .iter()
         .any(|&(t, on, sleepy)| t >= followed && on == new && sleepy));
-    // The heartbeat that named the move times nothing: the node expects
-    // the next regular one on its new channel from the time it expected
-    // the last, and checks its anchor never. The first watch there comes a
-    // few slots on, the rest a rotation apart, and all are heard (spec
-    // "Relay choice", asleep).
+    // The heartbeat that named the move times the anchor's slots by its
+    // timing, and the node expects the next slot heartbeat on its new
+    // channel by them; it listens for its anchor never. The first watch there
+    // comes a few slots on, the rest a rotation apart, and all are heard
+    // (spec "Relay choice", asleep).
     h.unjam(r, old);
     h.run_until(followed + c.numbers.boot_listen.mul(4), |_| false);
     let watches: Vec<bool> = h.nodes[s]
@@ -1245,7 +1363,7 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
     assert!(!h.nodes[s]
         .traces
         .iter()
-        .any(|(t, x)| *t >= followed && *x == Trace::AnchorCheck));
+        .any(|(t, x)| *t >= followed && matches!(x, Trace::AnchorListen { .. })));
 }
 
 /// A holder that moves its home takes along the sleepy nodes that listen
@@ -1294,12 +1412,12 @@ fn a_holder_that_moves_sends_on_its_new_channel_to_who_listens() {
     assert!(h.run_until(sent_at + secs(1), |h| delivered_at(h, s, msg).is_some()));
 }
 
-/// A node out of reach of everything, in a basement, misses its anchor's
-/// heartbeat, checks, hears nothing at all, and keeps its anchor without
-/// checking again while it hears nothing; back in reach it hears it again
-/// and receives duty-cycled as before (spec "Relay choice").
+/// A node out of reach of everything, in a basement, widens its watch
+/// with each miss, then listens for its anchor a worst-case rotation,
+/// hears no relay, and is in anchorless mode; back in reach, the relay answers its beat and it
+/// anchors there again (spec "Relay choice", "Sleepy nodes alone").
 #[test]
-fn a_node_out_of_reach_keeps_its_anchor() {
+fn a_node_out_of_reach_turns_anchorless_and_anchors_again() {
     let (r, s) = (0, 1);
     let mut h = Harness::powered(vec![node(0.0, false, 131), node(50.0, true, 132)]);
     h.link(r, s);
@@ -1308,21 +1426,17 @@ fn a_node_out_of_reach_keeps_its_anchor() {
     let anchor = h.nodes[s].core.anchor();
     assert!(anchor.is_some());
     h.unlink(r, s);
-    h.run_for(secs(1800));
-    // One check, which hears nothing; none after it while it hears nothing.
-    let checks = h.nodes[s]
+    h.run_for(secs(2100));
+    let listens = h.nodes[s]
         .traces
         .iter()
-        .filter(|(_, t)| *t == Trace::AnchorCheck)
+        .filter(|(_, t)| matches!(t, Trace::AnchorListen { .. }))
         .count();
-    assert_eq!(checks, 1);
-    assert_eq!(h.nodes[s].core.anchor(), anchor);
+    assert_eq!(listens, 1);
+    assert!(h.nodes[s].core.in_anchorless_mode());
     h.link(r, s);
     let back = h.now;
-    h.run_for(secs(1200));
-    assert_eq!(h.nodes[s].core.anchor(), anchor);
-    let awake = secs(600) - sniffed(&h, s, back + secs(600), back + secs(1200));
-    assert!(awake < secs(30), "awake {awake:?} in ten minutes once back");
+    assert!(h.run_until(back + secs(600), |h| h.nodes[s].core.anchor() == anchor));
 }
 
 /// A delivery whose every attempt goes unanswered marks the node asleep:
@@ -1931,16 +2045,17 @@ fn watches(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(bool, i32)> {
         .collect()
 }
 
-fn checks_of(h: &Harness<Relay>, i: usize, from: Instant) -> usize {
+/// The listens for its anchor node `i` began from `from` on.
+fn listens_of(h: &Harness<Relay>, i: usize, from: Instant) -> usize {
     h.nodes[i]
         .traces
         .iter()
-        .filter(|(t, x)| *t >= from && *x == Trace::AnchorCheck)
+        .filter(|(t, x)| *t >= from && matches!(x, Trace::AnchorListen { .. }))
         .count()
 }
 
 /// The answers to pings that `i` heard from `from` on: heartbeats of the
-/// node `of` with neither the ping nor the regular flag.
+/// node `of` that are neither a burst's nor a slot heartbeat.
 fn answers_heard(h: &Harness<Relay>, i: usize, of: NodeId, from: Instant) -> usize {
     h.nodes[i]
         .received
@@ -1948,19 +2063,19 @@ fn answers_heard(h: &Harness<Relay>, i: usize, of: NodeId, from: Instant) -> usi
         .filter(|(t, b)| {
             *t >= from
                 && matches!(Packet::decode(b),
-                    Ok(Packet::Heartbeat(hb)) if hb.id == of && !hb.regular && !hb.ping)
+                    Ok(Packet::Heartbeat(hb)) if hb.id == of && !hb.on_time_slot() && !hb.ping)
         })
         .count()
 }
 
 /// A sleeping node's watch while its anchor answers other nodes' bursts on
 /// the anchor's home, the node's channel too, inside the watch and between:
-/// the answers lack the regular flag and move nothing, so the node misses
-/// no watch, checks its anchor never, and each heartbeat it hears in a
-/// watch comes within the lateness of the time expected
+/// each answer it hears times the anchor's slots by its timing, so the
+/// node misses no watch, checks its anchor never, and each heartbeat it
+/// hears in a watch comes within the lateness of the time expected
 /// (spec "Relay choice", "Heartbeat").
 #[test]
-fn a_sleeping_node_s_watch_ignores_its_anchor_s_answers() {
+fn answers_time_the_watch() {
     let (r, s, x) = (0, 1, 2);
     let home = bark_proto::Channel::new(4).unwrap();
     let pinned = Config {
@@ -2003,13 +2118,13 @@ fn a_sleeping_node_s_watch_ignores_its_anchor_s_answers() {
     assert!(w.iter().all(|&(heard, _)| heard), "missed a watch: {w:?}");
     let lag = bark_proto::node::heartbeat_lag(&Config::default()).as_micros() as i32;
     assert!(w.iter().all(|&(_, o)| o.abs() <= lag), "{w:?}");
-    assert_eq!(checks_of(&h, s, t0), 0);
+    assert_eq!(listens_of(&h, s, t0), 0);
 }
 
 /// A sleeping node whose anchor bursts from the app misses no watch: the
 /// anchor's slots go on through its burst (spec "Heartbeat"). Its anchor
 /// switched on again bursts and begins new slots: the node misses the old
-/// ones, checks its anchor, hears its regular heartbeat and keeps it
+/// ones, checks its anchor, hears its slot heartbeat and keeps it
 /// (spec "Relay choice").
 #[test]
 fn a_sleeping_node_keeps_its_anchor_through_its_bursts() {
@@ -2030,7 +2145,7 @@ fn a_sleeping_node_keeps_its_anchor_through_its_bursts() {
     h.run_until(t0 + secs(1200), |_| false);
     let w = watches(&h, s, t0);
     assert!(w.len() >= 5 && w.iter().all(|&(heard, _)| heard), "{w:?}");
-    assert_eq!(checks_of(&h, s, t0), 0);
+    assert_eq!(listens_of(&h, s, t0), 0);
     // Switched on again, with what it kept.
     let stored = h.nodes[r].stored;
     let config = Config {
@@ -2048,10 +2163,14 @@ fn a_sleeping_node_keeps_its_anchor_through_its_bursts() {
     let t1 = h.now;
     h.reboot(r, Relay::new(config, 151));
     assert_eq!(h.nodes[r].core.id(), rid);
-    h.run_until(t1 + Config::default().numbers.boot_listen.mul(4), |_| false);
-    assert!(checks_of(&h, s, t1) <= 1);
+    // Its slots moved: the watch widens until it hears where they are, or
+    // the listen after the widest does.
+    h.run_until(t1 + Config::default().numbers.boot_listen.mul(13), |_| {
+        false
+    });
+    assert!(listens_of(&h, s, t1) <= 1);
     assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid), "kept");
-    let late = watches(&h, s, t1 + Config::default().numbers.boot_listen.mul(3));
+    let late = watches(&h, s, t1 + Config::default().numbers.boot_listen.mul(12));
     assert!(
         !late.is_empty() && late.iter().all(|&(heard, _)| heard),
         "{late:?}"
@@ -2093,21 +2212,13 @@ fn a_beat_waits_for_the_watch() {
     }
 }
 
-/// Checking its anchor, a node keeps it at the listen's end if it heard
-/// any heartbeat of it in the listen, a burst's too, though a stronger
-/// relay is heard, and listens on to the end; with none heard it takes the
-/// other relay. The anchor's regular heartbeat ends the listen at once
-/// (spec "Relay choice").
+/// Its anchor's frames lost to it for three rotations, a node widens its
+/// watch and keeps the anchor, which it hears again. With every frame of
+/// the anchor lost for good, another relay heard in a widened watch, or
+/// in the listen after the widest, is taken (spec "Relay choice").
 #[test]
-fn checking_the_anchor() {
-    use std::{cell::Cell, rc::Rc};
-    #[derive(Clone, Copy, PartialEq, Debug)]
-    enum Heard {
-        Nothing,
-        Burst,
-        Regular,
-    }
-    for heard in [Heard::Nothing, Heard::Burst, Heard::Regular] {
+fn an_anchor_s_heartbeats_lost() {
+    for silent in [false, true] {
         let (r, q, s) = (0, 1, 2);
         let mut h = Harness::powered(vec![
             node(0.0, false, 161),
@@ -2119,62 +2230,24 @@ fn checking_the_anchor() {
         h.set_rssi(r, s, -80);
         h.set_rssi(q, s, -100);
         h.run_until(at(1000), |_| false);
-        let rid = h.nodes[r].core.id();
+        let (rid, qid) = (h.nodes[r].core.id(), h.nodes[q].core.id());
         assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
-        // R's regular heartbeats stop reaching S, which checks it; Q grows
-        // stronger meanwhile, but less than the margin to switch.
-        let block = Rc::new(Cell::new(true));
-        let b = block.clone();
-        h.lose = Some(Box::new(move |_, from, to, bytes| {
-            let regular = matches!(Packet::decode(bytes), Ok(Packet::Heartbeat(hb)) if hb.regular);
-            b.get() && from == r && to == s && regular
-        }));
-        h.set_rssi(q, s, -75);
+        h.lose = Some(Box::new(move |_, from, to, _| from == r && to == s));
         let t0 = h.now;
-        let checking = |h: &Harness<Relay>| {
-            h.nodes[s]
-                .traces
-                .iter()
-                .any(|(t, x)| *t >= t0 && *x == Trace::AnchorCheck)
-        };
-        assert!(h.run_until(t0 + secs(1000), checking), "{heard:?}");
-        let tc = h.now;
-        let listen = Config::default().numbers.boot_listen;
-        match heard {
-            Heard::Nothing => {}
-            Heard::Burst => {
-                h.run_until(tc + secs(20), |_| false);
-                h.command(r, AppCommand::Scan);
-            }
-            Heard::Regular => block.set(false),
+        if !silent {
+            // Three rotations with no other relay to hear, and the anchor
+            // is heard again.
+            h.unlink(q, s);
+            h.run_until(t0 + secs(3 * 195), |_| false);
+            h.lose = None;
         }
-        let regular_at = |h: &Harness<Relay>| {
-            h.nodes[s]
-                .received
-                .iter()
-                .find_map(|(t, f)| match Packet::decode(f) {
-                    Ok(Packet::Heartbeat(hb)) if *t > tc && hb.id == rid && hb.regular => Some(*t),
-                    _ => None,
-                })
-        };
-        h.run_until(tc + listen + secs(5), |h| regular_at(h).is_some());
-        if heard == Heard::Regular {
-            let t = regular_at(&h).expect("its heartbeat");
-            h.run_until(t + secs(10), |_| false);
-            assert!(
-                sniffed(&h, s, t, t + secs(10)) > Duration::ZERO,
-                "ended at once"
-            );
-            assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
-            continue;
-        }
-        assert!(regular_at(&h).is_none());
+        h.run_until(t0 + secs(2300), |_| false);
+        assert_eq!(pings_of(&h, s, t0), 0);
+        let then = if silent { qid } else { rid };
         assert_eq!(
-            sniffed(&h, s, tc, tc + listen - secs(1)),
-            Duration::ZERO,
-            "{heard:?}"
+            h.nodes[s].core.anchor().map(|a| a.id),
+            Some(then),
+            "silent {silent}"
         );
-        let kept = h.nodes[s].core.anchor().map(|a| a.id) == Some(rid);
-        assert_eq!(kept, heard == Heard::Burst, "{heard:?}");
     }
 }

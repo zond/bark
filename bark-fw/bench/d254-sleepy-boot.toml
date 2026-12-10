@@ -52,7 +52,7 @@ after = "boot"
 within_s = 20.0
 why = "S took its boot for a person's"
 
-# The burst at boot: 13 heartbeats back to back, 247 ms on a clear band;
+# The burst at boot: 13 heartbeats back to back, 253.5 ms on a clear band;
 # the boot itself takes a few seconds.
 [[pass]]
 board = "S"
@@ -72,7 +72,7 @@ after = "boot"
 within_s = 25.0
 why = "the relay answered the burst"
 
-# Its first rotation ends as it takes an anchor, 3 734.2 ms after the
+# Its first rotation ends as it takes an anchor, 3 748.4 ms after the
 # burst's last heartbeat, and it keeps the anchor (spec "Relay choice").
 [[pass]]
 board = "S"

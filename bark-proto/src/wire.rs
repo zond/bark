@@ -13,6 +13,7 @@
 //!            hops payload                                         = 29 + payload,
 //!                                                    30 from 128 hops, 31 from 16 384
 //! HEARTBEAT  + section: runs version key blocks last complete have = 26
+//! HEARTBEAT  + timing, after the section if any               = 14 to 15, 27 to 28
 //! PIECE      first format version block index bytes               = 255
 //! ASK        first format to from                                 = 14
 //! STATUS     first format to from flags battery heard strong
@@ -25,6 +26,7 @@ use crate::node::NeighbourCounts;
 use crate::position::{Position, ShortName};
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::status::{Battery, Status};
+use crate::time::Duration;
 use crate::update::{Image, Section, SECTION_LEN};
 
 /// The wire format this code speaks, and so sends and reads.
@@ -42,10 +44,11 @@ const WRONG_LEN: usize = 1;
 /// The hop count's shortest form, and its longest (spec "Hop count").
 const HOPS_SHORT: usize = 1;
 const HOPS_LONG: usize = 3;
-/// Bits of the count in each of its bytes; the top bit says another
-/// byte follows.
-const HOPS_BITS: u32 = 7;
-const HOPS_MORE: u8 = 0x80;
+/// A count written in 7-bit groups, as the hop count and the timing are
+/// (spec "Packet formats"): bits of the count in each byte, and the top
+/// bit, which says another byte follows.
+const GROUP_BITS: u32 = 7;
+const GROUP_MORE: u8 = 0x80;
 
 // First byte.
 const FIRST: usize = 0;
@@ -87,12 +90,25 @@ const CARRIED: u8 = 0x04;
 const MAP_POINT: u8 = 0x08;
 const LEAVING: u8 = 0x10;
 const PING: u8 = 0x20;
-const REGULAR: u8 = 0x40;
+const TIMING: u8 = 0x40;
 const HEARTBEAT_POS: usize = HEARTBEAT_ID + ID_LEN;
 /// HEARTBEAT length.
 pub const HEARTBEAT_LEN: usize = HEARTBEAT_POS + SHORT_LEN;
-/// HEARTBEAT length with the update's section: 26.
-pub const HEARTBEAT_MAX: usize = HEARTBEAT_LEN + SECTION_LEN;
+// Where an update's section begins, after the first 13 bytes every format
+// keeps.
+const HEARTBEAT_SECTION: usize = HEARTBEAT_LEN;
+/// The timing's longest form, two 7-bit groups (spec "Packet formats").
+pub const TIMING_LONG: usize = 2;
+/// HEARTBEAT's longest: with the update's section and the timing's
+/// longest form, 28.
+pub const HEARTBEAT_MAX: usize = HEARTBEAT_LEN + SECTION_LEN + TIMING_LONG;
+/// The largest timing, the longest form's 14 bits: 16 383 units.
+pub const MAX_TIMING: u16 = (1 << (GROUP_BITS * TIMING_LONG as u32)) - 1;
+/// The timing's unit (spec "Heartbeat"): the fewest whole milliseconds
+/// with which [`MAX_TIMING`] units reach the longest rotation, 13 × 15 s:
+/// 195 000 / 16 383 = 11.90, so 12 ms (`node.rs` asserts it against the
+/// configuration).
+pub const TIMING_UNIT: Duration = Duration::from_millis(12);
 
 // ACK.
 const ACK_ID: usize = VERSION + FORMAT_LEN;
@@ -118,17 +134,18 @@ pub const DATA_HEADER_MAX: usize = DATA_HOPS + HOPS_LONG;
 pub type Hops = u32;
 /// The largest count, the longest form's 21 bits: 2 097 151
 /// (spec "Hop count").
-pub const MAX_HOPS: Hops = (1 << (HOPS_BITS * HOPS_LONG as u32)) - 1;
+pub const MAX_HOPS: Hops = (1 << (GROUP_BITS * HOPS_LONG as u32)) - 1;
 
 /// Largest application payload: [`MAX_FRAME`] less the longest DATA
 /// header, 255 − 31 = 224 bytes, since the count grows on the way and a
 /// full frame cannot.
 pub const MAX_PAYLOAD: usize = MAX_FRAME - DATA_HEADER_MAX;
 
-/// The bytes the count `hops` takes: as many 7-bit groups as it needs.
-const fn hops_len(hops: Hops) -> usize {
-    let mut n = HOPS_SHORT;
-    while n < HOPS_LONG && hops >> (HOPS_BITS * n as u32) != 0 {
+/// The bytes the count `v` takes: as many 7-bit groups as it needs, at
+/// most `longest`.
+const fn groups_len(v: u32, longest: usize) -> usize {
+    let mut n = 1;
+    while n < longest && v >> (GROUP_BITS * n as u32) != 0 {
         n += 1;
     }
     n
@@ -136,36 +153,43 @@ const fn hops_len(hops: Hops) -> usize {
 
 /// The DATA header's length for a count of `hops`.
 pub const fn data_header_len(hops: Hops) -> usize {
-    DATA_HOPS + hops_len(hops)
+    DATA_HOPS + groups_len(hops, HOPS_LONG)
 }
 
-/// Write `hops` at `b[0..]` in its form, the most significant group first;
-/// returns its length.
-fn put_hops(b: &mut [u8], hops: Hops) -> usize {
-    let n = hops_len(hops);
+/// Write `v` at `b[0..]` in its form of at most `longest` groups, the most
+/// significant first; returns its length.
+fn put_groups(b: &mut [u8], v: u32, longest: usize) -> usize {
+    let n = groups_len(v, longest);
     for (i, byte) in b[..n].iter_mut().enumerate() {
-        let group = (hops >> (HOPS_BITS * (n - 1 - i) as u32)) as u8 & !HOPS_MORE;
-        *byte = group | if i + 1 < n { HOPS_MORE } else { 0 };
+        let group = (v >> (GROUP_BITS * (n - 1 - i) as u32)) as u8 & !GROUP_MORE;
+        *byte = group | if i + 1 < n { GROUP_MORE } else { 0 };
     }
     n
 }
 
-/// The count at `b[0..]` and its length. A form longer than the count
-/// needs, or one that runs past the longest, is rejected: each count has
-/// one form.
-fn get_hops(b: &[u8]) -> Result<(Hops, usize), DecodeError> {
-    let mut hops: Hops = 0;
-    for i in 0..HOPS_LONG {
-        let byte = *b.get(i).ok_or(DecodeError::Short)?;
-        if i == 0 && byte == HOPS_MORE {
-            return Err(DecodeError::Hops);
+/// Why a count in 7-bit groups did not read.
+enum GroupsError {
+    /// The bytes ended where the form says another follows.
+    Short,
+    /// A form longer than the count needs, or one that runs past the
+    /// longest: each count has one form.
+    Form,
+}
+
+/// The count at `b[0..]` in at most `longest` groups, and its length.
+fn get_groups(b: &[u8], longest: usize) -> Result<(u32, usize), GroupsError> {
+    let mut v: u32 = 0;
+    for i in 0..longest {
+        let byte = *b.get(i).ok_or(GroupsError::Short)?;
+        if i == 0 && byte == GROUP_MORE {
+            return Err(GroupsError::Form);
         }
-        hops = hops << HOPS_BITS | Hops::from(byte & !HOPS_MORE);
-        if byte & HOPS_MORE == 0 {
-            return Ok((hops, i + 1));
+        v = v << GROUP_BITS | u32::from(byte & !GROUP_MORE);
+        if byte & GROUP_MORE == 0 {
+            return Ok((v, i + 1));
         }
     }
-    Err(DecodeError::Hops)
+    Err(GroupsError::Form)
 }
 
 // The frames from node to node (spec "Packet formats").
@@ -255,6 +279,11 @@ const _: () = assert!(
     !free(HEARTBEAT_LEN + 1, 1),
     "spec \"Packet formats\": a byte appended to the heartbeat costs a block"
 );
+const _: () = assert!(
+    free(HEARTBEAT_LEN + TIMING_LONG, 1) && free(HEARTBEAT_MAX, TIMING_LONG),
+    "spec \"Heartbeat\": the timing's second byte costs nothing, and the timing nothing after the section"
+);
+const _: () = assert!(HEARTBEAT_MAX == 28 && MAX_TIMING == 16_383);
 
 /// HEARTBEAT (spec "Heartbeat").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,17 +307,29 @@ pub struct Heartbeat {
     /// Ping: a burst's heartbeat, which asks the relays in reach to answer
     /// on the channel it names (spec "Heartbeat").
     pub ping: bool,
-    /// Regular: the heartbeat is in its sender's slot, and times them
-    /// (spec "Heartbeat").
-    pub regular: bool,
+    /// The timing, in [`TIMING_UNIT`]s from the sender's latest slot on
+    /// this heartbeat's channel to its start, at most [`MAX_TIMING`]; the
+    /// timing flag says whether it follows (spec "Heartbeat"). A relay's
+    /// heartbeat has one but a burst's and a slot heartbeat on time.
+    pub timing: Option<u16>,
     /// The sender.
     pub id: NodeId,
     /// The sender's position in short form; [`Heartbeat::position`]
     /// rebuilds it.
     pub short: ShortName,
+    /// What the sender says of its images, if it says it (spec "Updates
+    /// over the mesh").
+    pub section: Option<Section>,
 }
 
 impl Heartbeat {
+    /// Whether it is a relay's slot heartbeat on time: a heartbeat with
+    /// neither the ping nor the sleepy flag and no timing (spec
+    /// "Heartbeat").
+    pub fn on_time_slot(&self) -> bool {
+        !self.ping && !self.sleepy && self.timing.is_none()
+    }
+
     /// The sender's position, rebuilt by a receiver at `near`
     /// ([`Position::from_short`]).
     pub fn position(&self, near: Position) -> Position {
@@ -457,7 +498,7 @@ pub fn decode_status(b: &[u8; STATUS_LEN]) -> Status {
 
 /// Encode `s` as a heartbeat's section, into the [`SECTION_LEN`] bytes
 /// after its first [`HEARTBEAT_LEN`]: multi-byte numbers big-endian.
-pub fn encode_section(s: &Section, b: &mut [u8; SECTION_LEN]) {
+fn encode_section(s: &Section, b: &mut [u8]) {
     b[0..4].copy_from_slice(&s.runs.to_be_bytes());
     match s.image {
         Some(i) => {
@@ -472,10 +513,9 @@ pub fn encode_section(s: &Section, b: &mut [u8; SECTION_LEN]) {
     b[12] = s.have;
 }
 
-/// A heartbeat's section, if `heartbeat` carries one after its first
-/// [`HEARTBEAT_LEN`] bytes; a version of 0 names no image.
-pub fn decode_section(heartbeat: &[u8]) -> Option<Section> {
-    let b = heartbeat.get(HEARTBEAT_LEN..HEARTBEAT_LEN + SECTION_LEN)?;
+/// The heartbeat's section in its [`SECTION_LEN`] bytes `b`; a version of
+/// 0 names no image.
+fn decode_section(b: &[u8]) -> Section {
     let word = |at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
     let version = word(4);
     let image = (version != 0).then(|| Image {
@@ -484,12 +524,12 @@ pub fn decode_section(heartbeat: &[u8]) -> Option<Section> {
         blocks: b[9],
         last: b[10],
     });
-    Some(Section {
+    Section {
         runs: word(0),
         image,
         complete: b[11],
         have: b[12],
-    })
+    }
 }
 
 /// Any packet. Payloads borrow from the received frame.
@@ -526,6 +566,9 @@ pub enum DecodeError {
     /// A DATA hop count in a longer form than it needs, or longer than the
     /// longest: each count has one form.
     Hops,
+    /// A heartbeat with the timing flag and the ping or the sleepy flag, or
+    /// whose timing is missing or in a longer form than it needs.
+    Timing,
     /// A frame from node to node of a kind reserved for later, DATA `aux`
     /// 13, 14 or 18 to 63.
     Reserved(u8),
@@ -539,6 +582,9 @@ pub enum EncodeError {
     PayloadTooLong,
     /// A DATA count above [`MAX_HOPS`].
     Hops,
+    /// A heartbeat's timing above [`MAX_TIMING`], or with the ping or
+    /// the sleepy flag, which every hearer rejects (spec "Packet formats").
+    Timing,
 }
 
 fn put(buf: &mut [u8], at: usize, bytes: &[u8]) {
@@ -616,10 +662,21 @@ impl Packet<'_> {
                     | flag(h.map_point, MAP_POINT)
                     | flag(h.leaving, LEAVING)
                     | flag(h.ping, PING)
-                    | flag(h.regular, REGULAR);
+                    | flag(h.timing.is_some(), TIMING);
                 put(buf, HEARTBEAT_ID, &h.id.0);
                 put(buf, HEARTBEAT_POS, &h.short.0.to_be_bytes());
-                Ok(HEARTBEAT_LEN)
+                let mut len = HEARTBEAT_LEN;
+                if let Some(section) = &h.section {
+                    encode_section(section, &mut buf[HEARTBEAT_SECTION..]);
+                    len += SECTION_LEN;
+                }
+                if let Some(timing) = h.timing {
+                    if timing > MAX_TIMING || h.ping || h.sleepy {
+                        return Err(EncodeError::Timing);
+                    }
+                    len += put_groups(&mut buf[len..], timing.into(), TIMING_LONG);
+                }
+                Ok(len)
             }
             Packet::Ack(a) => {
                 debug_assert!(
@@ -654,7 +711,7 @@ impl Packet<'_> {
                 put(buf, DATA_DST_POS, &d.dst_pos.encode());
                 put(buf, DATA_DST_ID, &d.dst_id.0);
                 buf[DATA_WRONG] = d.wrong;
-                let header = DATA_HOPS + put_hops(&mut buf[DATA_HOPS..], d.hops);
+                let header = DATA_HOPS + put_groups(&mut buf[DATA_HOPS..], d.hops, HOPS_LONG);
                 put(buf, header, d.payload);
                 Ok(header + d.payload.len())
             }
@@ -748,19 +805,40 @@ impl<'a> Packet<'a> {
             if b.len() < HEARTBEAT_LEN {
                 return Err(DecodeError::Short);
             }
+            let home = channel(first & CHANNEL_MASK)?;
             let flags = b[HEARTBEAT_FLAGS];
+            let timed = flags & TIMING != 0;
+            if timed && flags & (PING | SLEEPY) != 0 {
+                return Err(DecodeError::Timing);
+            }
+            // Read by the heartbeat's length: with the timing flag, the
+            // section needs a byte of timing after it (spec "Packet formats").
+            let section = b
+                .get(HEARTBEAT_SECTION..HEARTBEAT_SECTION + SECTION_LEN)
+                .filter(|_| b.len() > HEARTBEAT_SECTION + SECTION_LEN || !timed)
+                .map(decode_section);
+            let timing = match timed {
+                false => None,
+                true => {
+                    let at = HEARTBEAT_LEN + section.map_or(0, |_| SECTION_LEN);
+                    let (units, _) =
+                        get_groups(&b[at..], TIMING_LONG).map_err(|_| DecodeError::Timing)?;
+                    Some(units as u16)
+                }
+            };
             return Ok(Packet::Heartbeat(Heartbeat {
                 sleepy: flags & SLEEPY != 0,
                 anchorless: flags & ANCHORLESS != 0,
                 carried: flags & CARRIED != 0,
-                home: channel(first & CHANNEL_MASK)?,
+                home,
                 format: b[VERSION],
                 map_point: flags & MAP_POINT != 0,
                 leaving: flags & LEAVING != 0,
                 ping: flags & PING != 0,
-                regular: flags & REGULAR != 0,
+                timing,
                 id: get_id(b, HEARTBEAT_ID),
                 short: get_short(b, HEARTBEAT_POS),
+                section,
             }));
         }
         let aux = first & AUX_MASK;
@@ -775,7 +853,11 @@ impl<'a> Packet<'a> {
         }
         // Another format may lay out the rest otherwise.
         format(b)?;
-        let (hops, len) = get_hops(b.get(DATA_HOPS..).ok_or(DecodeError::Short)?)?;
+        let hops = b.get(DATA_HOPS..).ok_or(DecodeError::Short)?;
+        let (hops, len) = get_groups(hops, HOPS_LONG).map_err(|e| match e {
+            GroupsError::Short => DecodeError::Short,
+            GroupsError::Form => DecodeError::Hops,
+        })?;
         let payload = payload(b, DATA_HOPS + len)?;
         Ok(Packet::Data(Data {
             sender_home: channel(aux)?,
@@ -832,7 +914,6 @@ impl<'a> Packet<'a> {
 mod tests {
     use super::*;
     use crate::radio::CHANNELS;
-    use crate::time::Duration;
     use proptest::prelude::*;
 
     fn position() -> impl Strategy<Value = Position> {
@@ -858,12 +939,33 @@ mod tests {
 
     extern crate std;
 
+    /// A relay's heartbeat with no flags and no section.
+    fn heartbeat() -> Heartbeat {
+        Heartbeat {
+            sleepy: false,
+            anchorless: false,
+            carried: false,
+            home: Channel::new(4).unwrap(),
+            format: FORMAT,
+            map_point: false,
+            leaving: false,
+            ping: false,
+            timing: None,
+            id: NodeId([1, 2, 3, 4, 5, 6]),
+            short: ShortName(0x0708_090a),
+            section: None,
+        }
+    }
+
     /// Encode, check the length, decode, compare.
     fn round_trip(p: &Packet<'_>) {
         let mut buf = [0; MAX_FRAME];
         let len = p.encode(&mut buf).unwrap();
         let expected = match p {
-            Packet::Heartbeat(_) => 13,
+            Packet::Heartbeat(h) => {
+                13 + if h.section.is_some() { 13 } else { 0 }
+                    + h.timing.map_or(0, |t| if t < 128 { 1 } else { 2 })
+            }
             Packet::Ack(_) => 18,
             Packet::Data(d) => {
                 29 + usize::from(d.hops >= 128) + usize::from(d.hops >= 16_384) + d.payload.len()
@@ -908,10 +1010,13 @@ mod tests {
             let image = Image { version, blocks, last, key };
             for image in [Some(image), None] {
                 let section = Section { runs, image, complete, have };
-                let mut hb = [0u8; HEARTBEAT_LEN + SECTION_LEN];
-                encode_section(&section, (&mut hb[HEARTBEAT_LEN..]).try_into().unwrap());
-                prop_assert_eq!(decode_section(&hb), Some(section));
-                prop_assert_eq!(decode_section(&hb[..HEARTBEAT_LEN + 3]), None);
+                let hb = Heartbeat { section: Some(section), ..heartbeat() };
+                round_trip(&Packet::Heartbeat(hb));
+                // A section is read by the heartbeat's length alone.
+                let mut buf = [0; MAX_FRAME];
+                let len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
+                let Ok(Packet::Heartbeat(cut)) = Packet::decode(&buf[..len - 1]) else { panic!() };
+                prop_assert_eq!(cut.section, None);
             }
         }
 
@@ -976,12 +1081,16 @@ mod tests {
             map_point: bool,
             leaving: bool,
             ping: bool,
-            regular: bool,
+            timing in proptest::option::of(0..=MAX_TIMING),
             id in id(),
             position in position(),
+            runs: u32,
         ) {
             // Every heartbeat is read, whatever format its sender speaks.
-            let hb = Heartbeat { sleepy, anchorless, carried, home, format, map_point, leaving, ping, regular, id, short: position.short() };
+            let section = (runs % 2 == 0).then_some(Section { runs, image: None, complete: 0, have: 0 });
+            // A timing is a relay's, never a burst's.
+            let timing = timing.filter(|_| !ping && !sleepy);
+            let hb = Heartbeat { sleepy, anchorless, carried, home, format, map_point, leaving, ping, timing, id, short: position.short(), section };
             round_trip(&Packet::Heartbeat(hb));
             prop_assert_eq!(Packet::Heartbeat(hb).sender(), Some(id));
             prop_assert_eq!(hb.position(position), position);
@@ -1259,7 +1368,7 @@ mod tests {
         let mut hb = [0u8; HEARTBEAT_LEN];
         hb[FIRST] = HEARTBEAT_BIT;
         hb[VERSION] = FORMAT;
-        for flags in [0x00, 0x08, 0x10, 0x20, 0x40, 0x80, 0xe0, 0xf8] {
+        for flags in [0x00, 0x08, 0x10, 0x20, 0x80, 0xa0, 0xb8] {
             hb[HEARTBEAT_FLAGS] = flags;
             let Ok(Packet::Heartbeat(h)) = Packet::decode(&hb) else {
                 panic!("{flags:#x}")
@@ -1267,9 +1376,140 @@ mod tests {
             assert_eq!(h.map_point, flags & MAP_POINT != 0, "{flags:#x}");
             assert_eq!(h.leaving, flags & LEAVING != 0, "{flags:#x}");
             assert_eq!(h.ping, flags & PING != 0, "{flags:#x}");
-            assert_eq!(h.regular, flags & REGULAR != 0, "{flags:#x}");
+            assert_eq!(h.timing, None, "{flags:#x}");
             assert!(!h.sleepy && !h.anchorless && !h.carried, "{flags:#x}");
         }
+    }
+
+    /// The timing after the 13 bytes and the section, in 7-bit groups,
+    /// read by the heartbeat's length (spec "Packet formats").
+    #[test]
+    fn a_heartbeat_s_timing() {
+        let mut buf = [0; MAX_FRAME];
+        let section = Section {
+            runs: 0x0102_0304,
+            image: None,
+            complete: 0,
+            have: 0,
+        };
+        for (timing, form) in [
+            (0, &[0x00][..]),
+            (127, &[0x7f]),
+            (128, &[0x81, 0x00]),
+            (MAX_TIMING, &[0xff, 0x7f]),
+        ] {
+            for section in [None, Some(section)] {
+                let hb = Heartbeat {
+                    timing: Some(timing),
+                    section,
+                    ..heartbeat()
+                };
+                let len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
+                let at = if section.is_some() { 26 } else { 13 };
+                assert_eq!(&buf[at..len], form, "{timing}");
+                assert_eq!(buf[HEARTBEAT_FLAGS], TIMING);
+                assert_eq!(Packet::decode(&buf[..len]), Ok(Packet::Heartbeat(hb)));
+            }
+        }
+        let over = Heartbeat {
+            timing: Some(MAX_TIMING + 1),
+            ..heartbeat()
+        };
+        assert_eq!(
+            Packet::Heartbeat(over).encode(&mut buf),
+            Err(EncodeError::Timing)
+        );
+        // A burst's and a sleepy node's heartbeat carry none.
+        for (ping, sleepy) in [(true, false), (false, true)] {
+            let hb = Heartbeat {
+                timing: Some(0),
+                ping,
+                sleepy,
+                ..heartbeat()
+            };
+            assert_eq!(
+                Packet::Heartbeat(hb).encode(&mut buf),
+                Err(EncodeError::Timing)
+            );
+        }
+        // With the flag, 16 to 26 bytes hold no section: the timing is at
+        // byte 13, and what follows it is ignored, as a later format's.
+        let hb = Heartbeat {
+            timing: Some(5),
+            ..heartbeat()
+        };
+        Packet::Heartbeat(hb).encode(&mut buf).unwrap();
+        for len in [15, 16, 26] {
+            assert_eq!(
+                Packet::decode(&buf[..len]),
+                Ok(Packet::Heartbeat(hb)),
+                "{len}"
+            );
+        }
+        let with = Heartbeat {
+            section: Some(section),
+            ..hb
+        };
+        let len = Packet::Heartbeat(with).encode(&mut buf).unwrap();
+        assert_eq!(len, 27);
+        buf[len] = 0x55;
+        assert_eq!(Packet::decode(&buf[..len + 1]), Ok(Packet::Heartbeat(with)));
+    }
+
+    /// The heartbeats whose timing is rejected (spec "Packet formats").
+    #[test]
+    fn a_heartbeat_s_timing_rejected() {
+        let mut buf = [0; MAX_FRAME];
+        let hb = Heartbeat {
+            timing: Some(200),
+            ..heartbeat()
+        };
+        let len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
+        for flag in [PING, SLEEPY] {
+            let mut b = buf;
+            b[HEARTBEAT_FLAGS] |= flag;
+            assert_eq!(
+                Packet::decode(&b[..len]),
+                Err(DecodeError::Timing),
+                "{flag:#x}"
+            );
+        }
+        assert_eq!(
+            Packet::decode(&buf[..13]),
+            Err(DecodeError::Timing),
+            "missing"
+        );
+        assert_eq!(
+            Packet::decode(&buf[..14]),
+            Err(DecodeError::Timing),
+            "a group missing"
+        );
+        for form in [[0x80, 0x05], [0x81, 0x80]] {
+            buf[13..15].copy_from_slice(&form);
+            assert_eq!(
+                Packet::decode(&buf[..15]),
+                Err(DecodeError::Timing),
+                "{form:?}"
+            );
+        }
+        let with = Heartbeat {
+            section: Some(Section {
+                runs: 1,
+                image: None,
+                complete: 0,
+                have: 0,
+            }),
+            ..hb
+        };
+        let len = Packet::Heartbeat(with).encode(&mut buf).unwrap();
+        assert_eq!(
+            Packet::decode(&buf[..len - 1]),
+            Err(DecodeError::Timing),
+            "after the section"
+        );
+        // Bit 7 is ignored.
+        buf[HEARTBEAT_FLAGS] |= 0x80;
+        assert_eq!(Packet::decode(&buf[..len]), Ok(Packet::Heartbeat(with)));
     }
 
     /// The version byte's cost in DATA (spec "Hand-over"): a block of
@@ -1323,9 +1563,10 @@ mod tests {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: false,
+            timing: None,
             id: NodeId([1, 2, 3, 4, 5, 6]),
             short: ShortName(0x0708_090a),
+            section: None,
         };
         let len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
         assert_eq!(&buf[..len], &[0x8c, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
@@ -1363,7 +1604,7 @@ mod tests {
             (
                 0x40,
                 Heartbeat {
-                    regular: true,
+                    timing: Some(0),
                     ..hb
                 },
             ),

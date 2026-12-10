@@ -429,6 +429,8 @@ pub struct Summary {
     /// Sleepy nodes, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sleep: Option<SleepSummary>,
+    /// The sleepy nodes' checks of their anchors and listens for them.
+    pub checks: Option<crate::checks::CheckSummary>,
     /// The people's homes, if any (`homes.rs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub homes: Option<crate::homes::HomesSummary>,
@@ -443,6 +445,10 @@ pub struct Summary {
     pub boots: Vec<crate::boots::BootRow>,
     /// Airtime of the bursts' heartbeats and of answers.
     pub boot_airtime: crate::metrics::BootAirtime,
+    /// What relays' heartbeats say of their slots, after the settle time.
+    pub slot_timing: crate::metrics::SlotTiming,
+    /// Hours nodes were relays after the settle time.
+    pub relay_hours: f64,
     /// How often nodes asked to keep their state across a reboot.
     pub store_writes: StoreWrites,
     /// Pairs of nodes that are not sleepy and are in reach of each other,
@@ -457,6 +463,14 @@ pub struct Summary {
     /// Refusals sent, by the wait each told, by its code on the wire
     /// (spec "Bans", `budget::told`).
     pub told_waits: Vec<u64>,
+    /// Airtime of senders out of reach of every node when they sent, s.
+    pub unheard_airtime_s: f64,
+    /// The time the nodes waited for a clear channel before a
+    /// transmission, summed, s.
+    pub clear_wait_s: f64,
+    /// The share of the time a channel was heard busy, mean over the
+    /// channels and their observers; none without observers.
+    pub busy_fraction: Option<f64>,
     /// Seen ACKs (spec "The ACK"); left out of runs without one.
     #[serde(skip_serializing_if = "SeenAcks::none")]
     pub seen: SeenAcks,
@@ -539,7 +553,7 @@ impl Sim {
         }
         let busy_run =
             |o: &crate::metrics::Observer, c: usize| o.busy_until(c, dur_us) as f64 / dur_us as f64;
-        let channels = (0..CHANNELS as usize)
+        let channels: Vec<ChannelSummary> = (0..CHANNELS as usize)
             .map(|c| {
                 let ch = &m.channels[c];
                 let busy = (!m.observers.is_empty()).then(|| {
@@ -667,17 +681,31 @@ impl Sim {
                 }
             }),
             sleep: self.sleep_summary(),
+            checks: self.check_summary(),
             homes: self.homes_summary(),
             relay_gps: self.relay_gps_summary(),
             heartbeats: m.heartbeats,
             boot_heartbeats: m.boot_heartbeats,
             boots: self.boot_rows(),
             boot_airtime: m.boot_airtime,
+            slot_timing: m.slot_timing.clone(),
+            relay_hours: m
+                .nodes
+                .iter()
+                .map(|n| n.gps.relay_us.iter().sum::<u64>())
+                .sum::<u64>() as f64
+                / 3.6e9,
             store_writes: self.store_writes(),
             interval_pairs: self.interval_pairs(),
             hop_places: m.hop_places,
             records_lost: m.records_lost.clone(),
             told_waits: m.told_waits.clone(),
+            unheard_airtime_s: m.unheard_airtime_us as f64 / 1e6,
+            clear_wait_s: m.nodes.iter().map(|n| n.core.busy_wait_us).sum::<u64>() as f64 / 1e6,
+            busy_fraction: {
+                let heard: Vec<f64> = channels.iter().filter_map(|c| c.busy_fraction).collect();
+                (!heard.is_empty()).then(|| heard.iter().sum::<f64>() / heard.len() as f64)
+            },
             seen: SeenAcks {
                 sent: m.seen_acks_sent,
                 acted: m.nodes.iter().map(|n| n.core.seen_acted).sum(),
@@ -1326,6 +1354,9 @@ impl Summary {
                     f(p90)
                 );
             }
+            if let Some(c) = &self.checks {
+                c.write(&mut s);
+            }
             let _ = writeln!(
                 s,
                 "DATA to sleepy nodes that could not hear it: from the anchor {} within 5 s of the node stopping listening, {} later; from others {}, {}",
@@ -1374,6 +1405,23 @@ impl Summary {
         }
         for r in &self.boots {
             s.push_str(&r.lines());
+        }
+        let t = &self.slot_timing;
+        let sent: u64 = t.sent.iter().sum();
+        if sent > 0 {
+            let [on_time, late, promoted] = t.slots.map(|k| k.iter().sum::<u64>());
+            let others: [u64; 3] = core::array::from_fn(|b| {
+                t.sent[b].saturating_sub(t.slots.iter().map(|k| k[b]).sum::<u64>())
+            });
+            let at = |p: f64| t.lateness_at(p).map_or("-".into(), |ms| ms.to_string());
+            let _ = writeln!(
+                s,
+                "relays' heartbeats {sent}, timing none / 1 / 2 bytes {} / {} / {}: slot heartbeats on time {on_time}, late {late} ({} of 2 bytes), become the slot's {promoted} ({} without a timing); others {} ({} of 2 bytes); the timing {:.1} ms a relay an hour; lateness p50 / p90 / p99 / max {} / {} / {} / {} ms; on the home channel {}, late {}",
+                t.sent[0], t.sent[1], t.sent[2], t.slots[1][2], t.slots[2][0],
+                others.iter().sum::<u64>(), others[2],
+                t.added_us as f64 / 1e3 / self.relay_hours.max(1e-9),
+                at(0.5), at(0.9), at(0.99), at(1.0), t.home[0], t.home[1]
+            );
         }
         let a = &self.boot_airtime;
         if a.burst_us[0] + a.answer_us[0] > 0 {

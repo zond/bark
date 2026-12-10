@@ -428,6 +428,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         {
             a.position = Position::from_short(a.position.short(), at);
         }
+        self.unheard_ends();
         self.heartbeats_from(now);
     }
 

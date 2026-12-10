@@ -28,11 +28,11 @@ use std::collections::{HashMap, HashSet};
 /// Synthesiser retune and settle, of the order the SX1262 datasheet gives
 /// for a frequency change plus PLL lock.
 pub const RETUNE: Duration = Duration::from_micros(200);
-/// From the decision to transmit to the frame's first symbol, as measured
-/// for a 64-byte frame on the lean driver (spec "Heartbeat"). A receiver
-/// that answers the moment a frame ends is on the air this long after it,
-/// when the sender is listening again.
-pub const TX_START: Duration = Duration::from_micros(765);
+/// From the decision to transmit to the frame's first symbol, the driver's
+/// contract (`docs/core-interface.md`, "Radio"). A receiver that answers
+/// the moment a frame ends is on the air this long after it, when the
+/// sender is listening again.
+pub const TX_START: Duration = bark_proto::radio::TX_START;
 /// A listen-before-talk's channel activity detection over four symbols,
 /// the RSSI read inside it.
 pub const CAD: Duration = Duration::from_micros(4 * SYMBOL_TIME.as_micros());

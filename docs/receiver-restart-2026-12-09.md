@@ -43,7 +43,7 @@ The logs are the bench's `f1` to `f4`; the console command is `rxr`
 
 The driver starts the receiver again on the resting channel after a packet whose
 header or payload fails its check, and after one that began and has not ended within
-the airtime of the longest frame (`docs/core-interface.md`, "Radio", rule 11). A
+the airtime of the longest frame (`docs/core-interface.md`, "Radio", rule 12). A
 duty-cycled receive did so already. The core is told nothing and the protocol does
 not change.
 

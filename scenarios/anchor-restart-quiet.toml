@@ -1,0 +1,113 @@
+# An anchor that restarts in a quiet network, so that its slots move: one
+# relay, C, on a windowsill, and six sleepy nodes indoors around it that
+# have no other. C is switched off and on again at 1800 s and keeps what
+# it stored; its new slots fall elsewhere, and its sleepy nodes miss its
+# heartbeats where they expected them (spec "Relay choice", "Heartbeat").
+# `anchor-restart-crowded.toml` is the same in a district.
+name = "anchor-restart-quiet"
+seed = 1
+duration_s = 3600.0
+settle_s = 900.0
+ids = "random"
+
+[clocks]
+drift_ppm = 100.0
+
+[origin]
+lat = 50.45
+lon = 30.52
+
+# As S4 (s4-capacity.toml).
+[links]
+model = "log_distance"
+exponent = 3.6
+indoor_loss_db = 14.4
+rooftop_bonus_db = 21.4
+shadowing_sigma_db = 6.0
+
+[links.fading]
+sigma_db = 4.0
+correlation_time_s = 60.0
+step_s = 10.0
+
+[[nodes]]
+place = "point"
+name = "C"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "S1"
+role = "leaf"
+x = 20.0
+y = 0.0
+indoor = true
+
+[[nodes]]
+place = "point"
+name = "S2"
+role = "leaf"
+x = -25.0
+y = 10.0
+indoor = true
+
+[[nodes]]
+place = "point"
+name = "S3"
+role = "leaf"
+x = 5.0
+y = 30.0
+indoor = true
+
+[[nodes]]
+place = "point"
+name = "S4"
+role = "leaf"
+x = -10.0
+y = -35.0
+indoor = true
+
+[[nodes]]
+place = "point"
+name = "S5"
+role = "leaf"
+x = 40.0
+y = -15.0
+indoor = true
+
+[[nodes]]
+place = "point"
+name = "S6"
+role = "leaf"
+x = -45.0
+y = -5.0
+indoor = true
+
+# A text of the app's, sealed: about 100 bytes, each way between two of
+# them every five minutes.
+[[traffic]]
+kind = "periodic"
+from = "S1"
+to = "S4"
+interval_s = 300.0
+payload_bytes = 100
+
+[[traffic]]
+kind = "periodic"
+from = "S4"
+to = "S1"
+interval_s = 300.0
+start_s = 450.0
+payload_bytes = 100
+
+[[events]]
+at_s = 1800.0
+node = "C"
+action = "restart"
+
+[metrics]
+cadence_s = 60.0
+observers = []
+per_node = true

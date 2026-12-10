@@ -25,6 +25,8 @@ pub mod sx1262;
 pub mod tcxo;
 pub mod utc;
 
+pub use sx1262::TxTiming;
+
 use bark_proto::{
     Action, AppCommand, AppEvent, Core, Duration, Event, Frame, Instant, MsgId, NodeId, Platform,
     Position, Stored, Trace, UpdateStore, MAX_FRAME,
@@ -93,6 +95,10 @@ pub enum Heard {
         rssi_dbm: i16,
         /// Packet SNR, dB.
         snr_db: i8,
+        /// When the radio was seen to have it whole: the clock read right
+        /// after its interrupt status showed it done, after its end and
+        /// before its bytes are read.
+        ended: Instant,
     },
     /// A packet has begun (preamble or header seen) and is still arriving.
     Started,
@@ -185,8 +191,9 @@ pub trait Radio {
     async fn rssi(&mut self) -> Result<i16, Self::Error>;
 
     /// Send `frame` on its channel at `dbm` conducted. Returns once it has
-    /// left the antenna. Leaves the radio not listening.
-    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<(), Self::Error>;
+    /// left the antenna, with how long it took to start and to end. Leaves
+    /// the radio not listening.
+    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<TxTiming, Self::Error>;
 
     /// Bring the radio back as at boot before its next operation, as what
     /// it reads is no longer trusted ([`BusyRun`]). Leaves it not listening.
@@ -420,14 +427,14 @@ pub struct Stats {
 
 /// The listen-before-talk checks since the last one the core found clear.
 ///
-/// A regular heartbeat skipped on all 13 channels with no clear check
+/// A slot heartbeat skipped on all 13 channels with no clear check
 /// between is 39 busy checks in a row (three per channel, spec
 /// "Heartbeat"), over 13 slots. At the 35 % airtime a channel carries
 /// (spec "Capacity and sizing") that is 0.35^39, about 10^-18, by chance:
 /// the radio reads wrong, so it is reset
 /// (`docs/radio-recovery-2026-11-10.md`). A burst's heartbeats go on every
 /// channel within a second, where one passing signal could fill the mask,
-/// and a sleepy node's are never regular.
+/// and a sleepy node has no slots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BusyRun {
     /// The channels a heartbeat was skipped on, as a mask by index.
@@ -457,6 +464,56 @@ struct Reading {
     channel: Channel,
     dbm: i16,
     at: Instant,
+}
+
+/// What a step does that its transmission does not wait for: a trace
+/// line, a word to the application or what it keeps, none of which the
+/// transmission reads (`docs/core-interface.md`, "Radio", rule 11).
+#[derive(Clone, Copy)]
+enum Later {
+    Trace(Trace),
+    App(AppEvent),
+    Store(Stored),
+}
+
+impl Later {
+    fn now<A: Host>(self, app: &mut A) {
+        match self {
+            Later::Trace(t) => log::info!("{:?}", t),
+            Later::App(e) => app.message(&e),
+            Later::Store(s) => app.store(&s),
+        }
+    }
+}
+
+/// How many [`Later`] a step holds for its transmission. The simulator's
+/// scenarios emit at most three in a step that transmits (2026-12-08);
+/// the core bounds no number, as timers that fall due together each add
+/// theirs.
+const LATER: usize = 8;
+
+/// A step's [`Later`], in the order the core emitted them.
+struct Deferred([Option<Later>; LATER]);
+
+impl Deferred {
+    /// Hold `later`. Full, it does what it holds and `later` at once, so
+    /// that nothing is lost and the order stays.
+    fn hold<A: Host>(&mut self, later: Later, app: &mut A) {
+        match self.0.iter_mut().find(|l| l.is_none()) {
+            Some(free) => *free = Some(later),
+            None => {
+                self.done(app);
+                later.now(app);
+            }
+        }
+    }
+
+    /// Do what is held, in order.
+    fn done<A: Host>(&mut self, app: &mut A) {
+        for later in self.0.iter_mut().filter_map(Option::take) {
+            later.now(app);
+        }
+    }
 }
 
 /// The core as the driver drives it, with the node's battery beside it:
@@ -514,7 +571,7 @@ pub struct Driver<C, R, K, A> {
     /// When a packet began on `listening` that has not yet ended.
     receiving: Option<Instant>,
     /// A reception failed where the radio listens, so its receiver is
-    /// started again (`docs/core-interface.md`, "Radio", rule 11).
+    /// started again (`docs/core-interface.md`, "Radio", rule 12).
     restart: bool,
     /// Where and when the receiver last started, as far as the driver
     /// knows.
@@ -527,10 +584,14 @@ pub struct Driver<C, R, K, A> {
     kept: Option<Reading>,
     /// The excursion the core asked for and is waiting on.
     excursion: Option<Action>,
+    /// The `now` at which the core asked for it.
+    asked: Instant,
     /// When the outstanding check began waiting for a reception to end.
     held_since: Option<Instant>,
     /// The busy checks since the last clear one.
     busy: BusyRun,
+    /// What the step that asked for a transmission does after it.
+    later: Deferred,
     rx: [u8; MAX_FRAME],
     payload: [u8; MAX_PAYLOAD],
     stats: Stats,
@@ -566,8 +627,10 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             keep_at: None,
             kept: None,
             excursion: None,
+            asked: Instant::ZERO,
             held_since: None,
             busy: BusyRun::default(),
+            later: Deferred([None; LATER]),
             rx: [0; MAX_FRAME],
             payload: [0; MAX_PAYLOAD],
             stats: Stats::default(),
@@ -798,6 +861,10 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         }
     }
 
+    /// What the radio has to report: a frame received is the core's at
+    /// the instant the radio was seen to have it whole, its end
+    /// (`docs/core-interface.md`, "Radio", rule 11), not after its bytes
+    /// are read.
     async fn service(&mut self) -> Result<(), R::Error> {
         let heard = match self.radio.service(&mut self.rx).await {
             Ok(h) => h,
@@ -833,6 +900,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 len,
                 rssi_dbm,
                 snr_db,
+                ended,
             } => {
                 if let Some(id) = R::DEAF_TO {
                     let bytes = &self.rx[..len as usize];
@@ -851,7 +919,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                         snr_db,
                         bytes: &bytes[..len as usize],
                     };
-                    return self.deliver(event).await;
+                    return self.deliver_at(event, ended).await;
                 }
             }
         }
@@ -895,7 +963,8 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         self.battery_at = Some(now + BATTERY_EVERY);
         match self.app.battery().await {
             Some(millivolts) => {
-                self.tell(false, &mut |core, now, emit| {
+                let now = self.clock.now();
+                self.tell(false, now, &mut |core, now, emit| {
                     core.battery(millivolts, now, emit)
                 })
                 .await
@@ -1012,9 +1081,16 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     /// Hand `event` to the core, keep what it asks for, and follow a change
     /// of resting channel at once.
     async fn deliver(&mut self, event: Event<'_>) -> Result<(), R::Error> {
+        let now = self.clock.now();
+        self.deliver_at(event, now).await
+    }
+
+    /// [`Self::deliver`] at `now`, an instant no earlier than the last the
+    /// core was told.
+    async fn deliver_at(&mut self, event: Event<'_>, now: Instant) -> Result<(), R::Error> {
         let lbt = matches!(event, Event::LbtDone { .. });
         let mut event = Some(event);
-        self.tell(lbt, &mut |core, now, emit| {
+        self.tell(lbt, now, &mut |core, now, emit| {
             if let Some(event) = event.take() {
                 core.handle(event, now, emit)
             }
@@ -1022,18 +1098,57 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         .await
     }
 
-    /// Have the core told something by `told`, once, keep what it asks
-    /// for, and follow a change of resting channel at once. `lbt`: it is
-    /// told the end of a listen before talk. Not generic over `told`, so
-    /// that the image holds what follows once.
-    async fn tell(&mut self, lbt: bool, told: &mut Told<'_, C>) -> Result<(), R::Error> {
-        let now = self.clock.now();
+    /// Have the core told something by `told` at `now`, once, keep what it
+    /// asks for, and follow a change of resting channel at once. `lbt`: it
+    /// is told the end of a listen before talk. A transmission it asks for
+    /// starts at once, before anything else the driver does, the step's
+    /// [`Later`] after it, and the core is told it is done, again until
+    /// it asks for none (`docs/core-interface.md`, "Radio", rule 11). Not
+    /// generic over `told`, so that the image holds what follows once.
+    async fn tell(
+        &mut self,
+        lbt: bool,
+        now: Instant,
+        told: &mut Told<'_, C>,
+    ) -> Result<(), R::Error> {
+        self.told(lbt, now, told);
+        let mut now = now;
+        while let Some(sends @ (Action::Transmit(_) | Action::Serve(_))) = self.excursion {
+            self.excursion = None;
+            let done = self.perform(sends).await;
+            self.later.done(&mut self.app);
+            now = self.clock.now();
+            let mut done = Some(done);
+            self.told(false, now, &mut |core, now, emit| {
+                if let Some(done) = done.take() {
+                    core.handle(done, now, emit)
+                }
+            });
+        }
+        // The policy on each image the steps left offered.
+        while let Some(image) = self.core.offered() {
+            let takes = self.app.takes(&image);
+            self.core.policy(image, takes, now);
+        }
+        self.follow_gps(now);
+        self.listen_resting().await
+    }
+
+    /// [`Self::tell`]'s part with the core: tell it, and keep what it asks
+    /// for. The step's [`Later`] are done at its end, unless it asked for
+    /// a transmission: then after that.
+    fn told(&mut self, lbt: bool, now: Instant, told: &mut Told<'_, C>) {
+        // From here, so that the time the radio took to read a frame
+        // before is not counted as the core's.
+        let began = self.clock.now();
         let mut resting = self.resting;
         let mut excursion = self.excursion;
+        let mut asked = self.asked;
         let mut sniff = self.sniff_until;
         let mut search = self.search_until;
         let mut skipped = 0u16;
         let app = &mut self.app;
+        let later = &mut self.later;
         told(&mut self.core, now, &mut |action| match action {
             Action::Listen(c) => {
                 resting = Some(c);
@@ -1045,38 +1160,40 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                     "second excursion outstanding (docs/core-interface.md, \"Radio\", rule 1)"
                 );
                 excursion = Some(action);
+                asked = now;
                 sniff = None;
             }
             Action::Sniff(until) => sniff = Some(until).filter(|&t| t > now),
-            Action::App(e) => app.message(&e),
-            Action::Store(s) => app.store(&s),
+            Action::App(e) => later.hold(Later::App(e), app),
+            Action::Store(s) => later.hold(Later::Store(s), app),
             Action::Locate(until) => search = Some(until).filter(|&t| t > now),
             Action::Trace(t) => {
                 if let Trace::HeartbeatSkipped {
                     channel,
-                    regular: true,
+                    slot: true,
                 } = t
                 {
                     skipped |= 1 << channel.index();
                 }
-                log::info!("{:?}", t)
+                later.hold(Later::Trace(t), app)
             }
+            // At once, as the store's answer to a piece served in the
+            // same step may hang on them; they are quick and log nothing.
             Action::Seek(image) => app.seek(&image),
             Action::Gather(image) => app.gather(&image),
             Action::StorePiece(piece) => app.store_piece(&piece),
         });
-        // The policy on each image the step left offered.
-        while let Some(image) = self.core.offered() {
-            let takes = self.app.takes(&image);
-            self.core.policy(image, takes, now);
-        }
-        let took = self.clock.now().since(now);
+        let took = self.clock.now().since(began);
         self.stats.events += 1;
         self.stats.longest_handle = self.stats.longest_handle.max(took);
         self.resting = resting;
         self.excursion = excursion;
+        self.asked = asked;
         self.sniff_until = sniff;
         self.search_until = search;
+        if !matches!(excursion, Some(Action::Transmit(_) | Action::Serve(_))) {
+            self.later.done(&mut self.app);
+        }
         // A check the core found clear is followed by what it checked for.
         if lbt && matches!(excursion, Some(Action::Transmit(_) | Action::Serve(_))) {
             self.busy = BusyRun::default();
@@ -1085,8 +1202,6 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         if self.busy.skipped == ALL_CHANNELS {
             self.recover();
         }
-        self.follow_gps(now);
-        self.listen_resting().await
     }
 
     /// Every channel read busy ([`BusyRun`]): bring the radio back as at
@@ -1111,6 +1226,8 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     /// rule 2), with an answer that keeps the core from transmitting into an
     /// unchecked channel.
     async fn perform(&mut self, action: Action) -> Event<'static> {
+        let began = self.clock.now();
+        let mut sent = None;
         let done = match action {
             Action::Lbt(channel) => {
                 self.deaf();
@@ -1155,20 +1272,14 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                     "{}-symbol preamble (docs/core-interface.md, \"Radio\", rule 4)",
                     frame.preamble_symbols
                 );
-                self.deaf();
-                if let Err(e) = self.radio.transmit(&frame, self.tx_dbm).await {
-                    self.failed(e);
-                }
+                sent = self.transmit(&frame).await.map(|t| (t, frame));
                 Event::TxDone
             }
             // A piece the application could not fill is not sent: the
             // core counts it gone, as a piece lost on the air.
             Action::Serve(mut frame) => {
                 if self.app.serve(&mut frame).await {
-                    self.deaf();
-                    if let Err(e) = self.radio.transmit(&frame, self.tx_dbm).await {
-                        self.failed(e);
-                    }
+                    sent = self.transmit(&frame).await.map(|t| (t, frame));
                 } else {
                     self.stats.unserved += 1;
                 }
@@ -1189,7 +1300,38 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         // Back to the resting channel before the core hears of it; a
         // failure here is retried by the next step.
         let _ = self.listen_resting().await;
+        // A bench build logs when the core asked, when the driver began
+        // the transmission, when the chip was told to send, when it was
+        // done and the airtime, all on the core's clock: the frame's
+        // start is the end less the airtime, which against when it was
+        // asked measures `radio::TX_START`. Once the radio listens again,
+        // so that the line does not keep it deaf.
+        if let (Some(((called, t), frame)), true) = (sent, cfg!(feature = "bench")) {
+            let settx = called + t.prepare;
+            log::info!(
+                "tx: asked_us={} began_us={} settx_us={} done_us={} air_us={}",
+                self.asked.as_micros(),
+                began.as_micros(),
+                settx.as_micros(),
+                (settx + t.tx).as_micros(),
+                time_on_air(frame.len, frame.preamble_symbols).as_micros()
+            );
+        }
         done
+    }
+
+    /// Send `frame`: when the radio was asked to, and how long it took to
+    /// start and to end, if it went.
+    async fn transmit(&mut self, frame: &Frame) -> Option<(Instant, TxTiming)> {
+        self.deaf();
+        let called = self.clock.now();
+        match self.radio.transmit(frame, self.tx_dbm).await {
+            Ok(t) => Some((called, t)),
+            Err(e) => {
+                self.failed(e);
+                None
+            }
+        }
     }
 
     /// Start the receiver on `channel` and read it a dwell later.

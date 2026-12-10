@@ -1,6 +1,6 @@
 # The sleepy node's anchor: a watch that widens, and bursts only for a person
 
-2026-12-10. This replaces the anchor's check by a burst, planned and built on the
+2026-12-10. This replaces the burst that checked the anchor, planned and built on the
 branch `bt-c` (`docs/beat-timing-2026-12-08.md`, roadmap D274) and never merged. The
 heartbeat's timing of that note stays as it is there. Cleared by the user on
 2026-12-10 as a direction; this list is what is built once it has the user's yes.
@@ -39,24 +39,87 @@ The city's 4 km² and the district on the baseline of
   were 1 300 and 18 % less listening, with as many texts delivered: the limit of
   one answer a heartbeat interval made the nodes ask again.
 
+## Measured again as built
+
+The variants above ran on the branch `bt-c`, where a node in a rotation's listen for
+its anchor received duty-cycled, as asleep, and so heard next to nothing in it: every
+variant gave anchors up that it need not have. With the listen mended, on the same
+scenarios and seeds:
+
+| | delivered of the texts with an hour | sleepy node's radio, mA | band heard busy | spells without an anchor |
+|---|---|---|---|---|
+| `main` | 97.1 % (94.5) | 0.62 (0.59) | 0.93 % | 105 (4) |
+| the watch that doubles, as built | 97.1 % (94.0) | 0.42 (0.32) | 1.10 % (1.46) | 306 (18) |
+| the burst, every ping answered | 97.2 % (94.2) | 0.44 (0.34) | 1.27 % (1.59) | 480 (31) |
+
+The median delivery in the city is 1.4 s where it was 1.1 s, with the watch and with
+the burst.
+
+Four scenarios of rare events, six seeds each, the watch as built against the burst:
+
+| | delivered | airtime, s | spells without an anchor |
+|---|---|---|---|
+| an anchor restarts among many nodes | 95.0 % both | 7 800 against 9 500 | 108 against 177 |
+| an anchor restarts with six nodes | 100 % both | equal | none |
+| a group walks out of coverage and back | 95.9 % against 96.8, within the seeds' spread | 1 500 against 1 800 | 22 against 24 |
+| 400 nodes switched on at once | 90.4 % against 90.2 | 10 500 against 14 300 | 126 against 173 |
+
+After an anchor's restart its nodes listen more until they hear its new slots: with
+six nodes 165 s in the hour against the burst's 81, once for each restart.
+
+## Reviewed
+
+Three agents, apart: one to break the specification, one to edit it, one on the
+code. Mended after them:
+
+- A relay heard in a widened watch was not taken when a frame of the anchor had been
+  heard in the half rotation before the misses began.
+- A node with no place that keeps a silent anchor reckoned its clock's drift for
+  good, and after three days its radio never slept.
+- A burst waited for a watch to close, minutes when widened.
+- A burst's end moved a node to another relay whenever the anchor was not heard in
+  it, a scan with a sound anchor too: a burst now changes no anchor, as the table
+  says.
+- A widened watch that misses takes a relay heard since the misses began, not only
+  one heard in that watch.
+- The specification's order, terms and figures, and what the documents still said of
+  the check.
+
+Measured after these changes, against the build before them, the same scenarios and
+seeds:
+
+| | before | after |
+|---|---|---|
+| city, delivered of the texts with an hour | 97.1 % | 97.7 %, +0.64 ± 0.13 |
+| district, the same | 94.0 % | 94.4 %, within the seeds' spread |
+| a sleepy node's radio, band heard busy, spells without an anchor | | unchanged within the spread, city and district |
+| 400 nodes switched on at once, delivered | 90.4 % | 92.7 %, +2.3 ± 0.7 |
+| an anchor restarts among many nodes, delivered | 95.0 % | 95.1 %; the slowest tenth of texts 42 s sooner |
+| the same, airtime | 7 800 s | 9 400 s, the 1 000 s more heard by no node |
+| an anchor restarts with six nodes, the slowest tenth of texts | 0.6 s | 4.4 s: a text given in doubt waits out its burst |
+
+The airtime that grew is airtime no node hears, bursts and texts of nodes whose
+anchor is away, and the band heard busy did not grow with it.
+
 ## The change
 
 | | on `main` | as it will be |
 |---|---|---|
 | a heartbeat's timing | none; a regular flag | as in `docs/beat-timing-2026-12-08.md`: the timing, one or two bytes, and no regular flag |
-| the watch for the anchor's heartbeat | from three drifts before it is expected to the lateness after | the same while the anchor is heard. After a watch missed it is 1 s wider, half before and half after, and twice as wide again after each further miss |
+| the watch for the anchor's heartbeat | from three drifts before it is expected to the lateness after | the same until one is missed. After a miss it is 1 s wider, half before and half after, and twice as much wider after each further miss in a row; a heartbeat of the anchor that times its slots ends the count |
 | two misses in a row | a rotation's listen | nothing of its own: the watch widens |
-| a relay that holds mail heard in a widened watch, the anchor not | – | taken as the anchor when the watch closes, the strongest if several |
+| a relay that holds mail heard in a widened watch, the anchor not | – | taken as the anchor when the watch closes, the strongest if several, unless a frame of the anchor was heard since the misses began: an anchor that restarted is there, and the watch widens until it hears its heartbeat |
 | the widened watch would be a rotation or more | – | a rotation's listen, which ends as below |
 | a rotation's listen ends | the anchor is kept whatever was heard | the anchor heard, it stays; else the strongest relay that holds mail heard is taken; with none, anchorless mode. A node with no place, which could not be found there, keeps a silent anchor |
 | an anchor that says it is carried or sleepy | may be kept | kept by no node: another relay known is taken at once, else a rotation's listen |
-| a reboot with a stored anchor; a relay that turns sleepy | a rotation's listen | as it is |
-| a burst | at a boot by a person, and at the person's scan | those, and when a person sends a text and the node has no anchor or missed its anchor's last heartbeat. At no other time |
-| a ping's answers | one a heartbeat interval | every ping, from the relay's airtime as any heartbeat |
+| a reboot with a stored anchor | a rotation's listen | as it is |
+| a relay that turns sleepy | a rotation's listen | takes the strongest relay it knows that holds mail |
+| a burst | at a boot by a person, and at the person's scan | those, and when a person sends a text and the node has no anchor, missed its anchor's last heartbeat or listens for it. At no other time. A burst changes no anchor: while nothing of the anchor is heard the text goes to a relay that answered, and that relay is taken when the next watch misses (the user, 2026-12-10, after the reviews: a switch sends back the mail at the old address, so a burst alone decides none) |
+| a ping's answers | one a heartbeat interval | no limit by the interval; a relay still owes one answer at a time, that of the ping whose answer is due first |
 | the check of the anchor of `docs/beat-timing-2026-12-08.md` | – | not built: no check state, no burst for it, none of its switches |
 
 What follows from the table and is to be derived in the specification: the longest a
-node whose anchor is gone goes without one, eight misses and a listen, about half an
+node whose anchor is gone goes without one, nine misses and a listen, about half an
 hour; and the widened watches' share of a sleepy node's current.
 
 ## Looked at and left
@@ -90,3 +153,15 @@ hour; and the widened watches' share of a sleepy node's current.
    desk, before the gateway is touched.
 6. The boards and a phone. Merge.
 7. After it: what a person on an island sees, and the text sent after a beat.
+
+## On the boards
+
+2026-12-10, four boards and a phone, the branch's build: the bench scenarios of a
+boot, a line, a sleepy node's mail, a sleepy node's boot, its wake by the button and
+a text given back pass, and the phone test passes: found, paired, a text sent and
+one received, the node updated from the phone.
+
+A board with the code of version 52, the roof unit's, beside one with this build at
+a later version began to gather its image within a minute. On the desk three frames
+in four fail to decode, between boards a hand apart, so the gathering is slow; it is
+left to run to the install before the gateway is given the build.

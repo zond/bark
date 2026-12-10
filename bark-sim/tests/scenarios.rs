@@ -917,7 +917,7 @@ fn drifting_clocks_keep_the_anchor_watch() {
         );
         assert_eq!(s.watches[1], 0, "seed {seed}: heartbeats missed");
         for (n, node) in sim.metrics.nodes.iter().enumerate().take(4).skip(1) {
-            let checks = node.core.anchor_checks;
+            let checks = node.core.anchor_listens;
             assert_eq!(checks, 0, "seed {seed}: node {n} checked its anchor");
         }
     }
@@ -940,10 +940,10 @@ fn walkers_check_and_change_their_anchor() {
     let z = s.sleep.as_ref().expect("sleepy nodes");
     assert!(z.m.walks[1] > 80, "{} walks", z.m.walks[1]);
     let checks: u64 = (sim.relays()..sim.node_count() as u32)
-        .map(|n| sim.metrics.nodes[n as usize].core.anchor_checks)
+        .map(|n| sim.metrics.nodes[n as usize].core.anchor_listens)
         .sum();
     assert!(checks > 10, "{checks} anchor checks");
-    assert_eq!(z.m.fix_checks, 0, "checks after a fix");
+    assert_eq!(z.m.fix_listens, 0, "checks after a fix");
     assert!(
         z.m.anchor_changes > 20,
         "{} anchor changes",

@@ -2045,7 +2045,16 @@ its table at the proof.
 
 It also logs each transmission as it ends, `tx ch=<k> airtime_us=<n>`,
 so that the bench can tell which board sent when another found a channel
-busy.
+busy. After that line, once the radio listens again, comes `tx:
+asked_us=<n> began_us=<n> settx_us=<n> done_us=<n> air_us=<n>`, on the
+core's clock: when the core asked for the frame, when the driver, done
+with the core's step, began to send it, when the chip was told to send
+it, when the driver read it done, and its airtime. The frame began at
+`done_us` less `air_us`, about 0.16 ms after `settx_us`; against
+`asked_us` that measures how soon after the core asks a transmission
+starts (`docs/core-interface.md`, "Radio", rule 11), `began_us` parting
+the core's step from the radio's preparation. The trace lines of the
+step that asked for the frame come after these two lines.
 
 Each listen-before-talk is logged `lbt ch=<k> preamble=<bool> dbm=<n>`,
 after the frame it let through or at the next one, so that the line

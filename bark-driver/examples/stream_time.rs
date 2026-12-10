@@ -18,8 +18,8 @@ use bark_proto::{
 use std::time::Instant as Wall;
 
 use bark_proto::radio::{time_on_air, Channel};
-use bark_proto::update::{Image, Section, SECTION_LEN};
-use bark_proto::wire::{encode_section, Heartbeat, Packet};
+use bark_proto::update::{Image, Section};
+use bark_proto::wire::{Heartbeat, Packet};
 
 /// Simulated time.
 const RUN: Duration = Duration::from_secs(900);
@@ -118,6 +118,12 @@ fn run(neighbours: usize) -> (Vec<Call>, u64) {
         } else if next_rx < wake {
             let (pos, nhome, gathers) = nb[seq % neighbours];
             seq += 1;
+            let section = Section {
+                runs: 6,
+                image: gathers.map(|_| image),
+                complete: gathers.unwrap_or(0),
+                have: 0,
+            };
             let hb = Packet::Heartbeat(Heartbeat {
                 sleepy: false,
                 anchorless: false,
@@ -127,21 +133,12 @@ fn run(neighbours: usize) -> (Vec<Call>, u64) {
                 map_point: false,
                 leaving: false,
                 ping: false,
-                regular: true,
+                timing: None,
                 id: NodeId::from_u64(pos.short().0 as u64),
                 short: pos.short(),
+                section: Some(section),
             });
             len = hb.encode(&mut frame).expect("encodes");
-            let section = Section {
-                runs: 6,
-                image: gathers.map(|_| image),
-                complete: gathers.unwrap_or(0),
-                have: 0,
-            };
-            let mut b = [0u8; SECTION_LEN];
-            encode_section(&section, &mut b);
-            frame[len..len + SECTION_LEN].copy_from_slice(&b);
-            len += SECTION_LEN;
             let t = next_rx;
             next_rx = t + Duration::from_micros(ROTATION_US / neighbours as u64);
             (Kind::Received, None, t)

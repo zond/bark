@@ -43,8 +43,8 @@ fn count(lines: &[(f64, String)], label: &str, from: f64, to: f64, what: &str) -
         .count()
 }
 
-/// An answer received: a heartbeat with neither the ping nor the regular
-/// flag. A heartbeat at a change or a move's would count too: none of the
+/// An answer received: a heartbeat with a timing, a relay's but its slot
+/// heartbeat's on time. A heartbeat at a change or a move's would count too: none of the
 /// first comes here, and a window near a move is left out ([`near_a_move`]).
 fn answers_heard(lines: &[(f64, String)], label: &str, from: f64, to: f64) -> usize {
     let who = format!("{label}: rx ");
@@ -55,8 +55,7 @@ fn answers_heard(lines: &[(f64, String)], label: &str, from: f64, to: f64) -> us
                 && *t < to
                 && l.contains(&who)
                 && l.contains("HEARTBEAT")
-                && !l.contains(", ping")
-                && !l.contains(", regular")
+                && l.contains(", timing")
         })
         .count()
 }
@@ -206,8 +205,8 @@ fn crowd(scans: bool, seed: u64) -> (Scenario, Vec<String>) {
 /// A crowd of 120 sleepy nodes and 8 relays, all in reach of each other,
 /// reloads its maps, every node once a minute, two bursts a second in
 /// every relay's reach, while the sleepy nodes text at six times the rate
-/// of spec "Capacity and sizing". A relay answers one ping a heartbeat
-/// interval: its airtime stays bounded, its texts are delivered as without
+/// of spec "Capacity and sizing". A relay answers the pings from its
+/// bucket, with the reply reserve kept: its texts are delivered as without
 /// the reloads, an asker learns relays from what answers come, and no
 /// sleepy node loses its anchor to the answers (spec "Heartbeat",
 /// "Relay choice").
@@ -228,12 +227,11 @@ fn a_crowd_reloads_its_maps() {
             let label = sim.label(i);
             let n = count(&l, &label, 600.0, 2100.0, ": Answer");
             let t = heartbeat_interval(sim.node_id(i), &Config::default()).as_micros() as f64 / 1e6;
-            assert!(n as f64 <= 1500.0 / t + 1.0, "{label}: {n} answers");
             answers += n;
             most = most.max(n as f64 * t / 1500.0);
         }
         let checks: usize = (8..sim.node_count() as u32)
-            .map(|i| count(&l, &sim.label(i), 600.0, 2100.0, "AnchorCheck"))
+            .map(|i| count(&l, &sim.label(i), 600.0, 2100.0, "AnchorListen {"))
             .sum();
         // What an asker heard in its bursts' answers.
         let mut learned = 0;
@@ -254,8 +252,8 @@ fn a_crowd_reloads_its_maps() {
         }
         println!(
             "crowd, reloads {scans}: delivered {}/{} ({:.3}), latency p90 {} ms, airtime {:.1} s, \
-             relays' answers {answers} (the busiest at {:.0} % of one an interval), anchor \
-             checks {checks}, answers heard per burst {:.2}",
+             relays' answers {answers} (the busiest at {:.0} % of one an interval), listens \
+             for the anchor {checks}, answers heard per burst {:.2}",
             s.app.delivered,
             s.app.originated,
             s.app.delivered as f64 / s.app.originated.max(1) as f64,
@@ -276,9 +274,10 @@ fn a_crowd_reloads_its_maps() {
 
 /// A relay and the twenty sleepy nodes anchored to it take an image over
 /// the mesh and reboot into it within the same second, as the nodes of an
-/// area do: a reboot of a node's own begins no burst, so none bursts
-/// after, and the sleepy nodes come back to their stored anchor
-/// (spec "Heartbeat", "Updates over the mesh").
+/// area do: a reboot of a node's own begins no burst, so the relay bursts
+/// not; each sleepy node listens for its stored anchor at once, and comes
+/// back to it (spec "Heartbeat", "Relay choice",
+/// "Updates over the mesh").
 #[test]
 fn nodes_that_reboot_into_an_update_together_burst_not() {
     let mut sc = Scenario::new("update-together", 4, 2400.0).point("R", RoleSpec::Relay, 0.0, 0.0);
@@ -309,17 +308,28 @@ fn nodes_that_reboot_into_an_update_together_burst_not() {
         .expect("rebooted");
     let from = first.as_micros() as f64 / 1e6;
     let l = lines(&file);
-    let bursts: usize = (0..sim.node_count() as u32)
-        .map(|i| count(&l, &sim.label(i), from, sc.duration_s, ": Burst"))
+    let bursts = count(&l, &sim.label(0), from, sc.duration_s, ": Burst");
+    let checks: usize = (1..sim.node_count() as u32)
+        .map(|i| {
+            count(
+                &l,
+                &sim.label(i),
+                from,
+                from + 60.0,
+                ": AnchorListen { why: Reboot",
+            )
+        })
         .sum();
     let before: usize = (0..sim.node_count() as u32)
         .map(|i| count(&l, &sim.label(i), 0.0, from, ": Burst"))
         .sum();
     println!(
-        "21 nodes rebooted into an update from {from:.1} s: {bursts} burst heartbeats after, \
-         {before} before (their switch-on)"
+        "21 nodes rebooted into an update from {from:.1} s: the relay's burst heartbeats \
+         after {bursts}, listens for the anchor at once {checks}, {before} before \
+         (their switch-on)"
     );
     assert_eq!(bursts, 0);
+    assert_eq!(checks, 20);
     assert_eq!(before, 21 * 13);
     let rid = sim.node_id(0);
     for i in 1..sim.node_count() as u32 {

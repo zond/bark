@@ -15,7 +15,7 @@ use std::task::Poll;
 
 use bark_driver::{
     App, Board, Clock, Driver, Failure, Gps, Heard, Host, Kept, Outgoing, Radio, Ready, Report,
-    Request, Updates, KEPT_FOR, MAX_AIRTIME, RSSI_DWELL, STUCK_WAKEUP_HOLD,
+    Request, TxTiming, Updates, KEPT_FOR, MAX_AIRTIME, RSSI_DWELL, STUCK_WAKEUP_HOLD,
 };
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::update::{Image, Piece};
@@ -24,7 +24,7 @@ use bark_proto::wire::{
 };
 use bark_proto::{
     Action, AppEvent, Config, Core, Duration, Event, Frame, Instant, MsgId, NodeId, Position,
-    Relay, Stored, UpdateStore, MAX_FRAME,
+    Relay, Stored, Trace, UpdateStore, MAX_FRAME,
 };
 use embassy_futures::poll_once;
 
@@ -43,6 +43,43 @@ enum Op {
     Rssi(Channel),
     Transmit(Frame),
     Recover,
+}
+
+thread_local! {
+    /// This test's log lines, the application's messages and the radio's
+    /// transmissions, in the order they came: each test runs in a thread
+    /// of its own.
+    static JOURNAL: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+fn note(entry: String) {
+    JOURNAL.with(|j| j.borrow_mut().push(entry));
+}
+
+struct Journal;
+
+impl log::Log for Journal {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record) {
+        note(format!("log {}", record.args()));
+    }
+
+    fn flush(&self) {}
+}
+
+/// Begin this test's journal, the log written into it.
+fn journal_begins() {
+    static LOGGER: Journal = Journal;
+    let _ = log::set_logger(&LOGGER);
+    log::set_max_level(log::LevelFilter::Info);
+    JOURNAL.with(|j| j.borrow_mut().clear());
+}
+
+fn journal() -> Vec<String> {
+    JOURNAL.with(|j| j.borrow().clone())
 }
 
 /// A frame on the air, heard if the radio listens on its channel from its
@@ -79,6 +116,8 @@ struct Inner {
     stuck_after: Option<Duration>,
     /// The readings the driver handed the core, as it told the radio.
     handed: Handed,
+    /// How long reading a received frame's bytes takes.
+    read_takes: Duration,
 }
 
 #[derive(Clone, Default)]
@@ -279,11 +318,15 @@ impl Radio for FakeRadio {
     async fn service(&mut self, buf: &mut [u8; MAX_FRAME]) -> Result<Heard, Infallible> {
         let mut w = self.world.0.borrow_mut();
         if let Some((_, bytes)) = w.ready.take() {
+            let ended = w.now;
+            let takes = w.read_takes;
+            w.now += takes;
             buf[..bytes.len()].copy_from_slice(&bytes);
             return Ok(Heard::Frame {
                 len: bytes.len() as u8,
                 rssi_dbm: -90,
                 snr_db: 8,
+                ended,
             });
         }
         if std::mem::take(&mut w.failed) {
@@ -322,13 +365,17 @@ impl Radio for FakeRadio {
         w.handed.push((now, channel, dbm, kept));
     }
 
-    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<(), Infallible> {
+    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<TxTiming, Infallible> {
+        note("transmit".into());
         self.world.op(Op::Transmit(*frame));
         self.world.0.borrow_mut().dbm = Some(dbm);
         self.deaf();
         let airtime = time_on_air(frame.len, frame.preamble_symbols);
         self.world.sleep(self.world.now() + airtime).await;
-        Ok(())
+        Ok(TxTiming {
+            prepare: Duration::ZERO,
+            tx: airtime,
+        })
     }
 
     fn recover(&mut self) {
@@ -478,6 +525,7 @@ impl App for TestApp {
     }
 
     fn message(&mut self, event: &AppEvent) {
+        note(format!("message {event:?}"));
         self.messages.push(*event);
         if let AppEvent::Message { .. } = event {
             self.outgoing = self.outgoing.take().or(self.reply.take());
@@ -607,6 +655,10 @@ struct Scripted {
     /// Images it offers from the instant given, and the policy's answers.
     offers: Vec<(Instant, Image)>,
     answers: Vec<(Image, bool)>,
+    /// What it sends after a clear check, as a heartbeat goes.
+    after_check: Option<Frame>,
+    /// What it sends at once after a frame received, as an ACK goes.
+    after_rx: Option<Frame>,
 }
 
 impl Scripted {
@@ -625,6 +677,8 @@ impl Scripted {
             stays: false,
             offers: Vec::new(),
             answers: Vec::new(),
+            after_check: None,
+            after_rx: None,
         }
     }
 }
@@ -649,7 +703,12 @@ impl bark_driver::WithBattery for Scripted {
 impl Core for Scripted {
     fn handle(&mut self, event: Event<'_>, now: Instant, emit: &mut dyn FnMut(Action)) {
         let text = match event {
-            Event::Received { channel, bytes, .. } => format!("rx {} {bytes:?}", channel.index()),
+            Event::Received { channel, bytes, .. } => {
+                if let Some(f) = self.after_rx {
+                    emit(Action::Transmit(f));
+                }
+                format!("rx {} {bytes:?}", channel.index())
+            }
             Event::Wakeup if self.seen.is_empty() => {
                 emit(Action::Listen(self.home));
                 "boot".into()
@@ -672,7 +731,12 @@ impl Core for Scripted {
                 "wakeup".into()
             }
             Event::TxDone => "tx done".into(),
-            Event::LbtDone { busy, dbm, .. } => format!("lbt busy={busy} dbm={dbm}"),
+            Event::LbtDone { busy, dbm, .. } => {
+                if let Some(f) = self.after_check.filter(|_| !busy) {
+                    emit(Action::Transmit(f));
+                }
+                format!("lbt busy={busy} dbm={dbm}")
+            }
             other => format!("{other:?}"),
         };
         self.seen.push((now, text));
@@ -840,7 +904,7 @@ impl Radio for DeafRadio {
         self.0.rssi().await
     }
 
-    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<(), Infallible> {
+    async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<TxTiming, Infallible> {
         self.0.transmit(frame, dbm).await
     }
 }
@@ -878,9 +942,10 @@ fn a_deaf_radio_drops_every_frame_of_its_node() {
             map_point: false,
             leaving: false,
             ping: false,
-            regular: true,
+            timing: None,
             id,
             short: Position::default().short(),
+            section: None,
         }))
     };
     let data = encode(Packet::Data(Data {
@@ -965,6 +1030,147 @@ fn a_transmit_goes_out_and_completes() {
             (dwell(done), Op::Rssi(ch(3))),
         ]
     );
+}
+
+/// A frame a clear check lets through goes in the step that told the core
+/// the check's result, before the driver does anything else
+/// (`docs/core-interface.md`, "Radio", rule 11).
+#[test]
+fn a_transmission_after_a_clear_check_goes_in_the_same_step() {
+    let world = World::default();
+    let mut core = Scripted::new(ch(3), &[at_ms(10), at_ms(500)]);
+    core.check.push(at_ms(10));
+    core.after_check = Some(frame(ch(3), b"beat"));
+    let mut d = driver(core, &world, Duration::ZERO);
+    while !seen(&d).iter().any(|(_, s)| *s == "wakeup") {
+        step(&mut d, &world);
+    }
+    step(&mut d, &world);
+    let checked = at_ms(10) + CAD_TIME;
+    let done = checked + time_on_air(4, MIN_PREAMBLE_SYMBOLS);
+    assert_eq!(
+        seen(&d)[2..],
+        [
+            (checked.as_micros(), "lbt busy=false dbm=-80"),
+            (done.as_micros(), "tx done"),
+        ]
+    );
+    assert!(world
+        .ops()
+        .contains(&(checked, Op::Transmit(frame(ch(3), b"beat")))));
+}
+
+/// A reply the core sends at once to a frame received goes in the step
+/// that told the core of the frame, as soon as the core has handled it
+/// (`docs/core-interface.md`, "Radio", rule 11).
+#[test]
+fn a_reply_goes_in_the_step_that_received_its_frame() {
+    let world = World::default();
+    let mut core = Scripted::new(ch(3), &[at_ms(100)]);
+    core.after_rx = Some(frame(ch(3), b"ack"));
+    let mut d = driver(core, &world, Duration::ZERO);
+    world.send(at_ms(40), ch(3), &[1, 2, 3]);
+    while !seen(&d).iter().any(|(_, s)| s.starts_with("rx")) {
+        step(&mut d, &world);
+    }
+    assert!(
+        seen(&d).iter().any(|(_, s)| *s == "tx done"),
+        "{:?}",
+        seen(&d)
+    );
+    assert!(world
+        .ops()
+        .contains(&(at_ms(40), Op::Transmit(frame(ch(3), b"ack")))));
+}
+
+fn deferred(us: u64) -> Action {
+    Action::Trace(Trace::HeartbeatDeferred {
+        until: Instant::from_micros(us),
+    })
+}
+
+/// The journal's entries `then` made, the radio's transmissions and the
+/// application's messages, as text.
+fn told(then: &[Action]) -> Vec<String> {
+    journal_begins();
+    let world = World::default();
+    let mut core = Scripted::new(ch(3), &[at_ms(10), at_ms(20), at_ms(500)]);
+    core.then = then.iter().map(|&a| (at_ms(10), a)).collect();
+    core.send.push(at_ms(20));
+    let mut d = driver(core, &world, Duration::ZERO);
+    run_until(&mut d, &world, at_ms(500));
+    journal()
+        .into_iter()
+        .filter(|e| {
+            e == "transmit" || e.starts_with("message") || e.starts_with("log HeartbeatDeferred")
+        })
+        .collect()
+}
+
+fn line(a: Action) -> String {
+    match a {
+        Action::Trace(t) => format!("log {t:?}"),
+        Action::App(e) => format!("message {e:?}"),
+        Action::Transmit(_) => "transmit".into(),
+        _ => unreachable!(),
+    }
+}
+
+/// A step that asks for a transmission writes its lines and tells the
+/// application only once the transmission is done, in the order the core
+/// emitted them, those emitted before it too (`docs/core-interface.md`,
+/// "Radio", rule 11).
+#[test]
+fn a_transmission_goes_before_its_steps_lines() {
+    let tx = Action::Transmit(frame(ch(5), b"out"));
+    let heard = Action::App(AppEvent::Heard);
+    let then = [deferred(1), tx, deferred(2), heard, deferred(3)];
+    let expect = [tx, deferred(1), deferred(2), heard, deferred(3), tx];
+    assert_eq!(told(&then), expect.map(line));
+}
+
+/// A step without a transmission writes its lines and tells the
+/// application before the next step's transmission.
+#[test]
+fn a_step_without_a_transmission_is_told_at_once() {
+    let heard = Action::App(AppEvent::Heard);
+    let then = [deferred(1), heard, deferred(2)];
+    let tx = Action::Transmit(frame(ch(5), b"out"));
+    let expect = [deferred(1), heard, deferred(2), tx];
+    assert_eq!(told(&then), expect.map(line));
+}
+
+/// More lines than the driver holds for a transmission are all written,
+/// in order.
+#[test]
+fn lines_beyond_what_is_held_are_not_lost() {
+    let tx = Action::Transmit(frame(ch(5), b"out"));
+    let lines: Vec<Action> = (1..=40).map(deferred).collect();
+    let then: Vec<Action> = [tx].into_iter().chain(lines.iter().copied()).collect();
+    let journal = told(&then);
+    let written: Vec<String> = journal
+        .iter()
+        .filter(|e| *e != "transmit")
+        .cloned()
+        .collect();
+    assert_eq!(written, lines.iter().map(|&a| line(a)).collect::<Vec<_>>());
+    // The first transmission goes before the last lines, if not the first.
+    let first = journal.iter().position(|e| e == "transmit");
+    assert!(first.is_some_and(|i| i < 40), "{journal:?}");
+    assert_eq!(journal.iter().filter(|e| *e == "transmit").count(), 2);
+}
+
+/// A frame received is the core's at the instant the radio was seen to
+/// have it whole, its end, however long its bytes take to read.
+#[test]
+fn a_frame_received_is_told_at_the_wake() {
+    let world = World::default();
+    world.0.borrow_mut().read_takes = Duration::from_micros(300);
+    let core = Scripted::new(ch(3), &[at_ms(100)]);
+    let mut d = driver(core, &world, Duration::ZERO);
+    world.send(at_ms(40), ch(3), &[1, 2, 3]);
+    run_until(&mut d, &world, at_ms(100));
+    assert_eq!(seen(&d)[1], (40_000, "rx 3 [1, 2, 3]"));
 }
 
 /// A power set between steps is the next frame's.
@@ -1273,9 +1479,10 @@ fn a_relay_runs_through_the_loop() {
         map_point: false,
         leaving: false,
         ping: false,
-        regular: true,
+        timing: None,
         id: bark_proto::NodeId([6; 6]),
         short: other.short(),
+        section: None,
     });
     let mut buf = [0u8; MAX_FRAME];
     let len = hb.encode(&mut buf).expect("encodes");
@@ -2146,7 +2353,10 @@ fn a_piece_goes_filled_or_not_at_all() {
     core.then.push((at_ms(500), Action::Serve(out)));
     let mut d = driver(core, &world, Duration::ZERO);
     d.app_mut().fill = Some(0x5a);
-    run_until(&mut d, &world, at_ms(400));
+    // The piece goes in the step that asks for it: up to its completion.
+    while !seen(&d).iter().any(|(_, s)| *s == "tx done") {
+        step(&mut d, &world);
+    }
     let mut filled = out;
     filled.bytes[PIECE_HEADER_LEN..len].fill(0x5a);
     assert!(world

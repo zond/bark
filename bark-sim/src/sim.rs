@@ -106,6 +106,8 @@ pub(crate) enum Ev {
     Fix(u32),
     /// A group of sleepy nodes goes dark, or comes back (group, dark).
     Group(u32, bool),
+    /// A group of sleepy nodes reboots (`scenario::RebootGroup`).
+    Reboots(u32),
     /// A relay with a GPS fault takes a fix (node).
     Gps(u32),
     /// A sleepy node's search finds its fix (node, search; `gps.rs`).
@@ -245,6 +247,12 @@ pub(crate) struct NodeState {
     /// are dark (`scenario::DarkGroup`): present only when neither.
     pub avail_dark: bool,
     pub group_dark: u32,
+    /// The dark group it is in whose members stay in reach of each other,
+    /// if any (`DarkGroup::together`).
+    pub group_together: Option<u32>,
+    /// Out of reach, the group whose members it still reaches: when it is
+    /// dark by that group alone.
+    pub with: Option<u32>,
     pub resting: Option<Channel>,
     /// After a `Listen` retune, the radio listens from here.
     pub listen_from: Instant,
@@ -897,8 +905,8 @@ pub struct Sim {
     /// When each sleepy node first took an anchor.
     first_anchor: Vec<Option<Instant>>,
     /// Per node, when its core last checked its anchor
-    /// (`Trace::AnchorCheck`), and when it last came back into reach.
-    pub(crate) anchor_check_at: Vec<Option<Instant>>,
+    /// (`Trace::AnchorListen`), and when it last came back into reach.
+    pub(crate) anchor_listen_at: Vec<Option<Instant>>,
     back_since: Vec<Option<Instant>>,
     /// Per node, when it last changed anchor, and how often.
     anchor_switch: Vec<(Option<Instant>, u32)>,
@@ -926,6 +934,13 @@ pub struct Sim {
     /// Heartbeats on air of nodes that are not sleepy, after the settle
     /// time: key to the receivers that lost them, and why.
     pub(crate) beat_losses: HashMap<u64, Vec<(u32, crate::metrics::Outcome)>>,
+    /// The sleepy nodes' checks of their anchors (`checks.rs`).
+    pub(crate) checks: crate::checks::Checks,
+    /// Per dark group, whether its members stay in reach of each other.
+    groups_together: Vec<bool>,
+    /// Per reboot group, its members and whether their reboots are their
+    /// own.
+    reboot_groups: Vec<(Vec<u32>, bool)>,
     /// Sleepy nodes whose anchor the scenario removed or restarted, and
     /// when; and, once an anchor hears them again, when that was.
     pub(crate) orphans: HashMap<u32, (Instant, Option<Instant>)>,
@@ -1205,11 +1220,21 @@ pub(crate) fn secs(s: f64) -> Duration {
 impl Sim {
     /// Build a simulator from a scenario.
     pub fn new(sc: &Scenario) -> Result<Sim, String> {
+        // However the scenario was made, from a file or in code.
+        sc.radio.check()?;
         let placed = sc.placed()?;
         if placed.is_empty() {
             return Err("scenario has no nodes".into());
         }
         let mut base = sc.protocol.config();
+        if !bark_proto::node::timing_reaches(&base) {
+            return Err(format!(
+                "heartbeat_max_ms {} is past what a heartbeat's timing reaches, {} ms",
+                base.numbers.heartbeat_max.as_millis(),
+                u64::from(bark_proto::wire::MAX_TIMING) * bark_proto::wire::TIMING_UNIT.as_millis()
+                    / u64::from(bark_proto::radio::CHANNELS),
+            ));
+        }
         let (placed, sited) = siting::sited(sc, placed, base.node.tx_power_dbm as f64)?;
         let n = placed.len();
         let n_relays = placed.iter().filter(|p| p.role == RoleSpec::Relay).count() as u32;
@@ -1358,6 +1383,8 @@ impl Sim {
                 present: true,
                 avail_dark: false,
                 group_dark: 0,
+                group_together: None,
+                with: None,
                 resting: None,
                 listen_from: Instant::ZERO,
                 ex: None,
@@ -1408,6 +1435,9 @@ impl Sim {
                 .collect(),
             sleepy_data: crate::sleepy_data::SleepyDataWatch::new(n - n_relays as usize),
             beat_losses: HashMap::new(),
+            groups_together: Vec::new(),
+            checks: crate::checks::Checks::new(n),
+            reboot_groups: Vec::new(),
             orphans: HashMap::new(),
             ids,
             pairs,
@@ -1468,7 +1498,7 @@ impl Sim {
             sleepy_since: vec![None; n],
             unplaced: (0..n as u32).filter(|&i| unplaced[i as usize]).collect(),
             first_anchor: vec![None; n],
-            anchor_check_at: vec![None; n],
+            anchor_listen_at: vec![None; n],
             back_since: vec![None; n],
             anchor_switch: vec![(None, 0); n],
             anchorless_since: vec![None; n],
@@ -1870,18 +1900,10 @@ impl Sim {
         }
         for (k, g) in sc.dark_groups.iter().enumerate() {
             let near = resolve(placed, &g.near)?;
-            let at = self.xy[near as usize];
-            let mut c: Vec<u32> = (self.n_relays..n as u32)
-                .filter(|&i| !self.walks.as_ref().is_some_and(|w| w.walks(i)))
-                .collect();
-            c.sort_by(|&a, &b| {
-                let d = |i: u32| self.xy[i as usize].dist(at);
-                d(a).total_cmp(&d(b)).then(a.cmp(&b))
-            });
-            c.truncate(g.count as usize);
-            if c.len() < g.count as usize {
-                return Err(format!("dark group {k}: only {} sleepy nodes", c.len()));
-            }
+            let c = self
+                .nearest_still_sleepy(near, g.count, n as u32)
+                .ok_or(format!("dark group {k}: too few sleepy nodes"))?;
+            self.groups_together.push(g.together);
             self.metrics.research.groups.push(crate::metrics::Group {
                 near,
                 from_s: g.at_s,
@@ -1893,6 +1915,14 @@ impl Sim {
                 Instant::ZERO + secs(g.at_s + g.for_s),
                 Ev::Group(k as u32, false),
             );
+        }
+        for (k, g) in sc.reboot_groups.iter().enumerate() {
+            let near = resolve(placed, &g.near)?;
+            let c = self
+                .nearest_still_sleepy(near, g.count, n as u32)
+                .ok_or(format!("reboot group {k}: too few sleepy nodes"))?;
+            self.reboot_groups.push((c, g.own_reboot));
+            self.push(Instant::ZERO + secs(g.at_s), Ev::Reboots(k as u32));
         }
         if let Some(c) = self.cadence {
             self.push(Instant::ZERO + c, Ev::Sample);
@@ -2156,14 +2186,32 @@ impl Sim {
             }
             Ev::Group(k, dark) => {
                 let members = self.metrics.research.groups[k as usize].members.clone();
+                let together = self.groups_together[k as usize];
                 for n in members {
                     let st = &mut self.nodes[n as usize];
                     if dark {
                         st.group_dark += 1;
+                        if together {
+                            st.group_together = Some(k);
+                        }
                     } else {
                         st.group_dark -= 1;
+                        if st.group_together == Some(k) {
+                            st.group_together = None;
+                        }
                     }
                     self.set_presence(n);
+                }
+            }
+            Ev::Reboots(k) => {
+                let (members, own) = self.reboot_groups[k as usize].clone();
+                let kind = if own {
+                    BootKind::Own
+                } else {
+                    BootKind::Restart
+                };
+                for n in members {
+                    self.reboot(n, kind);
                 }
             }
             Ev::Fix(n) => self.fix(n),
@@ -2358,6 +2406,7 @@ impl Sim {
                 _ => {}
             }
             self.attached(node, anchor);
+            self.checks_after(node);
             self.power_after(node);
         }
         for a in buf.drain(..) {
@@ -2718,6 +2767,18 @@ impl Sim {
         self.metrics
             .boot_airtime
             .add(self.now, mark == TxMark::Burst, mark == TxMark::Answer, air);
+        if let (Ok(bark_proto::wire::Packet::Heartbeat(hb)), true) = (
+            bark_proto::wire::Packet::decode(f.payload()),
+            self.now >= self.settle,
+        ) {
+            if !hb.ping && !hb.sleepy {
+                let bytes = crate::metrics::SlotTiming::bytes(hb.timing);
+                let bare = time_on_air(f.len - bytes as u8, f.preamble_symbols).as_micros();
+                let t = &mut self.metrics.slot_timing;
+                t.sent[bytes] += 1;
+                t.added_us += air - bare;
+            }
+        }
         self.carried_transmit(node, &f);
         self.handover_transmit(node, &f);
         if self.changing.remove(&node) {
@@ -3959,7 +4020,7 @@ impl Sim {
     /// place, walking, a walker at a stop, the old anchor no longer a
     /// relay that is on and not carried, within a boot listen of the first
     /// anchor, within two boot listens and a delivery TTL of coming back
-    /// into reach, within a boot listen of an anchor check, else a switch
+    /// into reach, within a boot listen of a listen for the anchor, else a switch
     /// to a better margin.
     fn anchor_cause(&self, node: u32, old: Position) -> usize {
         let i = node as usize;
@@ -3986,7 +4047,7 @@ impl Sim {
             4
         } else if within(self.back_since[i], listen.mul(2) + ttl) {
             5
-        } else if within(self.anchor_check_at[i], listen + second) {
+        } else if within(self.anchor_listen_at[i], listen + second) {
             6
         } else {
             7
@@ -4933,6 +4994,21 @@ impl Sim {
         self.external[node as usize]
     }
 
+    /// The `count` sleepy nodes of the first `n` that do not walk nearest
+    /// to the node `near`, nearest first; `None` if there are fewer.
+    fn nearest_still_sleepy(&self, near: u32, count: u32, n: u32) -> Option<Vec<u32>> {
+        let at = self.xy[near as usize];
+        let mut c: Vec<u32> = (self.n_relays..n)
+            .filter(|&i| !self.walks.as_ref().is_some_and(|w| w.walks(i)))
+            .collect();
+        c.sort_by(|&a, &b| {
+            let d = |i: u32| self.xy[i as usize].dist(at);
+            d(a).total_cmp(&d(b)).then(a.cmp(&b))
+        });
+        c.truncate(count as usize);
+        (c.len() == count as usize).then_some(c)
+    }
+
     /// Power a node off and on again: it boots afresh with every table
     /// lost and its ID and position kept.
     pub fn restart(&mut self, node: u32) {
@@ -4962,11 +5038,12 @@ impl Sim {
         let seed = stream_seed(self.seed, Purpose::CoreSeed, index);
         let r = &mut self.relays[node as usize];
         // The flash survives: the core gets back what it kept. A scripted
-        // restart is a person's, by the power or the reset button.
+        // restart is a person's, by the power or the reset button; a
+        // reboot group's may be the node's own.
         let config = Config {
             node: NodeFacts {
                 stored: self.stored[node as usize].map(|s| s.core),
-                own_reboot: false,
+                own_reboot: kind == BootKind::Own,
                 ..r.config().node
             },
             ..*r.config()
@@ -5142,18 +5219,21 @@ impl Sim {
     }
 
     /// `n` is in reach unless its availability process or a group has it
-    /// dark: bring its radio in or out of reach to match.
+    /// dark: bring its radio in or out of reach to match. Dark by a group
+    /// alone that stays together, it reaches that group's members.
     pub(crate) fn set_presence(&mut self, n: u32) {
         let st = &self.nodes[n as usize];
         // A node on USB does not go dark (`power.rs`).
         let dark = st.avail_dark && !self.external[n as usize];
         let present = !dark && st.group_dark == 0;
-        if present == st.present || !st.alive {
+        let with = st.group_together.filter(|_| !dark && st.group_dark == 1);
+        if (present, with) == (st.present, st.with) || !st.alive {
             return;
         }
         if let Some(t) = &mut self.tracer {
             t.note(self.now, n, if present { "back" } else { "dark" });
         }
+        self.nodes[n as usize].with = with;
         let back = (n >= self.n_relays)
             .then(|| self.back_at.get_mut((n - self.n_relays) as usize))
             .flatten();
@@ -5166,6 +5246,7 @@ impl Sim {
             self.back_since[n as usize] = Some(self.now);
             self.nodes[n as usize].present = true;
             self.metrics.returns.returned += 1;
+            self.checks_presence(n, true);
         } else {
             // Going dark: out of reach of everything now on the air.
             if let Some(b) = back {
@@ -5174,6 +5255,7 @@ impl Sim {
             self.abort_lock(n, Deaf::Absent);
             self.clear_arrivals(n);
             self.nodes[n as usize].present = false;
+            self.checks_presence(n, false);
         }
     }
 
@@ -5558,6 +5640,7 @@ mod tests {
             count: 20,
             at_s: 100.0,
             for_s: 200.0,
+            together: false,
         });
         let mut sim = Sim::new(&sc).unwrap();
         let g = sim.metrics.research.groups[0].clone();
@@ -5799,6 +5882,7 @@ mod tests {
             count: 1,
             at_s: 100.0,
             for_s: 200.0,
+            together: false,
         });
         let mut sim = Sim::new(&sc).unwrap();
         let me = sim.metrics.research.groups[0].members[0];
