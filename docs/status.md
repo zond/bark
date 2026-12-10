@@ -42,8 +42,15 @@ indented under it, so the way back is plain.
   - [>] a board on the roof unit's version takes the new version over the air, on
         the desk, before the gateway is touched: it gathers; left to run to the
         install
-  - [ ] a text to a node with no anchor sent after its beat, not with the long
-        preamble: built as a switch, measured, for the user's yes
+  - [x] a text to a node with no anchor sent after its beat, not with the long
+        preamble: not built. Every DATA with the long preamble to a sleepy node is
+        0.7 to 1.1 % of the airtime in the city and the district, eight seeds, so
+        the most it could save is that, for a wait of up to the delivery TTL
+  - [ ] DATA to sleepy nodes that is not received: in the city five frames are
+        lost for each one received (28 800 against 5 500 in an hour and a half,
+        about 4 % of the airtime; on the earlier `main` too), most first tries
+        lost as too weak at the node. To be split by cause: the node dark or off,
+        the link weaker towards the node, a retry rule that tries too often
   - [ ] what a person sees whose node is on an island: how soon a text comes back,
         and that the app says why
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
