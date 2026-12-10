@@ -26,14 +26,18 @@ indented under it, so the way back is plain.
     - [x] looked at and left: a text sent after a beat in place of the long
           preamble; a burst for a node that moved; a person's node off the mesh
           (`docs/anchor-watch-2026-12-10.md`)
-  - [>] the change written as a list (`docs/anchor-watch-2026-12-10.md`), for the
-        user's yes
-  - [ ] the simulator sites people's relays that stay at home
-  - [ ] the specification, reviewed; the code, reviewed; the simulations
+  - [x] the change written as a list (`docs/anchor-watch-2026-12-10.md`); the user's
+        yes, 2026-12-10
+  - [>] the specification, reviewed
+  - [ ] the code, reviewed; the simulations
   - [ ] the faults found on the way, below
   - [ ] a board on the roof unit's version takes the new version over the air, on
         the desk, before the gateway is touched
   - [ ] boards and a phone; merge
+  - [ ] a text to a node with no anchor sent after its beat, not with the long
+        preamble: built as a switch, measured, for the user's yes
+  - [ ] what a person sees whose node is on an island: how soon a text comes back,
+        and that the app says why
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
       simulator's code, the app, the image's size, the last read
 - [ ] 4. First deployment: the checklist, the solar unit, a release on the user's word

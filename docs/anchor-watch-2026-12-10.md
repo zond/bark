@@ -62,18 +62,19 @@ hour; and the widened watches' share of a sleepy node's current.
 ## Looked at and left
 
 - **A text to a node with no anchor sent after its beat, with the ordinary
-  preamble.** The long preamble is 237 ms a frame; taking it from every such frame
-  would save about a quarter of the airtime, on a band 1.1 % busy, for up to 46 s
-  more a hop between such nodes and a window after each of their beats. Not needed
-  at this load; to be measured again if the band fills.
+  preamble,** as one to a node with an anchor is. The long preamble is 237 ms a
+  frame; taking it from every such frame would save about a quarter of the airtime,
+  for up to 46 s more a hop between such nodes and a window after each of their
+  beats. A change of its own, after this one: built as a switch and measured, then
+  the user's yes.
 - **A burst when a node has moved from its anchor.** A node on the move misses its
   anchor's heartbeat, and then bursts when its person sends: the row above. Nothing
   more is needed.
 - **A person's node on USB that does not reach the mesh.** In the district 7 to 18 %
-  of the texts involve one. Those the texts are written to are the nodes that stay
-  at home, which their owners place as they place a home node; the simulator is to
-  site them as it sites the fixed relays. A carried node on a charger is no address
-  a person writes to.
+  of the texts involve one. A node left at home is placed with care by some and put
+  on a charger by the bed by others, so the simulator keeps them where they fall.
+  What a person on such an island sees is to be checked: how soon a text is given
+  back, and that the app says why.
 
 ## Plan
 
@@ -82,9 +83,10 @@ hour; and the widened watches' share of a sleepy node's current.
    cites them, read and changed; reviewed by two agents apart.
 3. The code, from `main` with the timing's commits of `beat-timing`: the anchor's
    follow with the widening watch in place of the check. Reviewed.
-4. The simulator sites people's relays that stay at home. The scenarios of an
+4. The scenarios of an
    anchor's restart, a group out of coverage and a mass reboot, and the baseline, on
    many seeds.
 5. A board on the roof unit's version takes the new version over the air, on the
    desk, before the gateway is touched.
 6. The boards and a phone. Merge.
+7. After it: what a person on an island sees, and the text sent after a beat.
