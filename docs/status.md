@@ -34,7 +34,8 @@ indented under it, so the way back is plain.
   - [x] the specification and the code reviewed by three agents; their faults
         mended, and with the user's yes a burst changes no anchor: a silent anchor's
         text goes to a relay that answered, taken when the next watch misses
-    - [>] measured again after the review's changes
+    - [x] measured again after the review's changes: deliveries a little up, the
+          rest unchanged
   - [ ] the faults found on the way, below
   - [ ] a board on the roof unit's version takes the new version over the air, on
         the desk, before the gateway is touched

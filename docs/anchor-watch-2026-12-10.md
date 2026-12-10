@@ -85,6 +85,22 @@ code. Mended after them:
 - The specification's order, terms and figures, and what the documents still said of
   the check.
 
+Measured after these changes, against the build before them, the same scenarios and
+seeds:
+
+| | before | after |
+|---|---|---|
+| city, delivered of the texts with an hour | 97.1 % | 97.7 %, +0.64 ± 0.13 |
+| district, the same | 94.0 % | 94.4 %, within the seeds' spread |
+| a sleepy node's radio, band heard busy, spells without an anchor | | unchanged within the spread, city and district |
+| 400 nodes switched on at once, delivered | 90.4 % | 92.7 %, +2.3 ± 0.7 |
+| an anchor restarts among many nodes, delivered | 95.0 % | 95.1 %; the slowest tenth of texts 42 s sooner |
+| the same, airtime | 7 800 s | 9 400 s, the 1 000 s more heard by no node |
+| an anchor restarts with six nodes, the slowest tenth of texts | 0.6 s | 4.4 s: a text given in doubt waits out its burst |
+
+The airtime that grew is airtime no node hears, bursts and texts of nodes whose
+anchor is away, and the band heard busy did not grow with it.
+
 ## The change
 
 | | on `main` | as it will be |
