@@ -6,7 +6,7 @@
 
 # Homes (2026-12-08, docs/simulator-realism-2026-12-09.md): 70 % of the
 # people have a home node, and 629 home nodes are placed among the people for them, a household's
-# fixed relay indoors on USB: 5946 relays where there were 5317. The radio picture changes
+# fixed relay indoors on USB: 6341 relays where there were 5712. The radio picture changes
 # with them: more relays to hear, to anchor to and to carry the texts.
 
 name = "dense-movers"
@@ -77,9 +77,13 @@ exponent = 3.6
 indoor_loss_db = 14.4
 # Rooftop relays hear about 3 km (spec "Physical layer", "Capacity and sizing"): 129 - 25.2 - 36 log10(3000)
 # = -21.4 dB, so a link between two rooftops has 21.4 dB less loss than
-# the same link in the clutter. A rooftop relay's link to anything
-# below the roofs gets no bonus.
+# the same link in the clutter. A rooftop relay's link to a node
+# indoors gets no bonus.
 rooftop_bonus_db = 21.4
+# A rooftop relay's link to a node outdoors has the clutter at one end
+# only. A roof node was heard on an open shore 1.5 km away, where the
+# figures above give 750 m: 36 log10(2) = 10.8 dB at the least.
+rooftop_outdoor_bonus_db = 10.0
 shadowing_sigma_db = 6.0
 
 [links.fading]
@@ -90,14 +94,14 @@ step_s = 10.0
 # A square of 28 km² (spec "Capacity and sizing"): side 5291.5 m.
 #
 # Relays at spec "Capacity and sizing"'s 9.6 per km² for indoor coverage. Spec "Capacity and sizing" gives no rooftop
-# share; the rooftop ones here are its outdoor-only density, 1.9 per km²,
-# the relays a city would put up first, 53 of the 269.
+# share; the rooftop ones here are 16 per km², one in a square of 250 m,
+# beyond which more deliver no more (docs/roof-relays-2026-12-10.md).
 [[nodes]]
 place = "density"
 role = "relay"
 width_m = 5291.5
 height_m = 5291.5
-per_km2 = 1.9
+per_km2 = 16.0
 rooftop = true
 
 [[nodes]]
@@ -172,3 +176,27 @@ per_node = true
 
 [gps]
 checks = true
+
+# The radio as measured on the boards (docs/receiver-restart-2026-12-09.md
+# and the bench notes): sensitivity 2 dB short of the datasheet's, and a
+# frame on the next channel only 18 dB down, on the one after 30 dB.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+
+# Noise above the thermal floor, assumed until it is measured in homes:
+# 10 dB indoors, between the 16 dB measured half a metre from a desk of
+# electronics and a quiet room; 3 dB in the street and 2 dB on a roof, as
+# man-made noise in a town is given for this band.
+[noise]
+rooftop_mean_db = 2.0
+outdoor_mean_db = 3.0
+indoor_mean_db = 10.0
+sigma_db = 6.0
+channel_sigma_db = 2.0
+
+# A fixed relay stands where it reaches the mesh with 6 dB to spare: its
+# owner would not leave it where it reaches nothing.
+[siting]
+margin_db = 6.0

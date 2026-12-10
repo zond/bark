@@ -965,7 +965,7 @@ fn strip_places_three_domains_and_a_centre() {
         .iter()
         .filter(|p| p.role == RoleSpec::Relay && !p.home_node)
         .count();
-    assert_eq!(relays, 3 * 269);
+    assert_eq!(relays, 3 * 664);
     // One home node for every three of the 70 % homed people.
     let people = n.iter().filter(|p| p.person).count() as f64;
     let homes = n.iter().filter(|p| p.home_node).count() as f64;
@@ -1006,10 +1006,10 @@ fn district_is_a_tenth_of_the_city() {
     assert_eq!(district.settled_s(), 900.0);
     let n = district.placed().expect("places");
     let people = n.iter().filter(|p| p.person).count();
-    // 27 relays placed as such, and 140 home nodes: one for every three of
+    // 67 relays placed as such, and 140 home nodes: one for every three of
     // the 1 400 homed people, less the 327 people's relays expected to
     // stay fixed.
-    assert_eq!((n.len() - people, people), (27 + 140, 2000));
+    assert_eq!((n.len() - people, people), (67 + 140, 2000));
 }
 
 /// S2 with a third of the sleepy nodes walking, on battery while they
