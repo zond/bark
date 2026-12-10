@@ -37,9 +37,11 @@ indented under it, so the way back is plain.
     - [x] measured again after the review's changes: deliveries a little up, the
           rest unchanged
   - [ ] the faults found on the way, below
-  - [ ] a board on the roof unit's version takes the new version over the air, on
-        the desk, before the gateway is touched
-  - [ ] boards and a phone; merge
+  - [x] boards and a phone: six bench scenarios (boot, line, sleepy mail, sleepy
+        boot, wake, give-back) and the phone test pass; merged
+  - [>] a board on the roof unit's version takes the new version over the air, on
+        the desk, before the gateway is touched: it gathers; left to run to the
+        install
   - [ ] a text to a node with no anchor sent after its beat, not with the long
         preamble: built as a switch, measured, for the user's yes
   - [ ] what a person sees whose node is on an island: how soon a text comes back,

@@ -153,3 +153,15 @@ hour; and the widened watches' share of a sleepy node's current.
    desk, before the gateway is touched.
 6. The boards and a phone. Merge.
 7. After it: what a person on an island sees, and the text sent after a beat.
+
+## On the boards
+
+2026-12-10, four boards and a phone, the branch's build: the bench scenarios of a
+boot, a line, a sleepy node's mail, a sleepy node's boot, its wake by the button and
+a text given back pass, and the phone test passes: found, paired, a text sent and
+one received, the node updated from the phone.
+
+A board with the code of version 52, the roof unit's, beside one with this build at
+a later version began to gather its image within a minute. On the desk three frames
+in four fail to decode, between boards a hand apart, so the gathering is slow; it is
+left to run to the install before the gateway is given the build.
