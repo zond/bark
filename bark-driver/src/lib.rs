@@ -570,6 +570,9 @@ pub struct Driver<C, R, K, A> {
     sniffing: bool,
     /// When a packet began on `listening` that has not yet ended.
     receiving: Option<Instant>,
+    /// A reception failed where the radio listens, so its receiver is
+    /// started again (`docs/core-interface.md`, "Radio", rule 12).
+    restart: bool,
     /// Where and when the receiver last started, as far as the driver
     /// knows.
     started: Option<(Channel, Instant)>,
@@ -618,6 +621,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             sniff_until: None,
             listening: None,
             sniffing: false,
+            restart: false,
             receiving: None,
             started: None,
             keep_at: None,
@@ -879,6 +883,8 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             // it; the next `listen_resting` starts it again.
             self.listening = None;
             self.sniffing = false;
+        } else if matches!(heard, Heard::Failed(_)) {
+            self.restart = true;
         }
         match heard {
             Heard::Started | Heard::Nothing => {}
@@ -1363,18 +1369,19 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         if self.listening == Some(c) {
             // A switch waits for a packet under way, as a check does
             // (`docs/core-interface.md`, "Radio", rule 8), for at most one
-            // longest frame. One that outlasts that while sniffing may have
-            // stuck the radio, so the cycle is started again.
+            // longest frame. One that outlasts that has failed unreported.
             let arriving = self.receiving.is_some_and(|t| now < t + MAX_AIRTIME);
-            let stuck = self.sniffing && self.receiving.is_some() && !arriving;
-            if (self.sniffing == sniff || arriving) && !stuck {
+            self.restart |= self.receiving.is_some() && !arriving;
+            if (self.sniffing == sniff || arriving) && !self.restart {
                 return Ok(());
             }
         }
-        let result = match sniff {
-            true => self.radio.sniff(c).await.map(|()| true),
-            false => self.radio.listen(c).await,
+        let result = match (sniff, self.restart) {
+            (true, _) => self.radio.sniff(c).await.map(|()| true),
+            (false, true) => self.radio.listen_afresh(c).await.map(|()| true),
+            (false, false) => self.radio.listen(c).await,
         };
+        self.restart = false;
         match result {
             Ok(started) => {
                 self.listening = Some(c);
@@ -1394,10 +1401,10 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     }
 
     /// When the radio's setting next changes without the core: the end of
-    /// the sniff, or of the longest packet that holds it back.
+    /// the sniff, or of the longest packet, which holds the sniff's end back
+    /// and after which the receiver starts again.
     fn radio_due(&self) -> Option<Instant> {
-        let settles = self.resting.is_some() && self.excursion.is_none();
-        if !settles || (!self.sniffing && self.sniff_until.is_none()) {
+        if self.resting.is_none() || self.excursion.is_some() {
             return None;
         }
         match self.receiving {
@@ -1411,6 +1418,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         self.listening = None;
         self.sniffing = false;
         self.receiving = None;
+        self.restart = false;
         self.keep_at = None;
     }
 

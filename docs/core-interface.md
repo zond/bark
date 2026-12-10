@@ -140,6 +140,12 @@ Rules:
     4.7 ms an on-time slot heartbeat takes from its slot to its start, which the
     watch's early side assumes (spec "Heartbeat", "Relay choice"). How each driver meets them
     is in §5; the firmware's reception is still to be measured on the boards.
+12. **A reception that fails starts the receiver again.** After a packet whose header or
+    payload fails its check, and after one that began and has not ended within the airtime of
+    rule 8, the driver starts the receiver again on the resting channel. A strong frame one
+    to three channels away gives such failures and leaves the SX1262 receiving about 16 dB
+    worse than before until its receiver is started again
+    (`docs/receiver-restart-2026-12-09.md`). The core is told nothing.
 
 The modulation is fixed (SF5, 125 kHz, CR 4/5, `bark-fw/parts/src/radio.rs`) and is not negotiated.
 

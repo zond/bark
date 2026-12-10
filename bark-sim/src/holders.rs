@@ -96,7 +96,7 @@ impl Sim {
         for h in holders {
             let linked = (0..receivers).any(|i| {
                 let (b, dbm) = self.receiver(src, &tx.extra, i);
-                b == h && dbm as f64 >= self.sens_dbm
+                b == h && dbm as f64 >= self.sens_at(b, ch.index())
             });
             let fate = if anchorless {
                 Some(BeatFate::Anchorless)
