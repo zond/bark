@@ -47,7 +47,7 @@ indented under it, so the way back is plain.
         0.7 to 1.1 % of the airtime in the city and the district, eight seeds, so
         the most it could save is that, for a wait of up to the delivery TTL
   - [ ] DATA to sleepy nodes that is not received: in the city five frames are
-        lost for each one received (28 800 against 5 500 in an hour and a half,
+        lost for each one received (28 800 against 5 500 in the settled hour,
         about 4 % of the airtime; on the earlier `main` too), most first tries
         lost as too weak at the node. To be split by cause: the node dark or off,
         the link weaker towards the node, a retry rule that tries too often
