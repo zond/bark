@@ -6,17 +6,41 @@ Last updated 2026-12-10.
 
 ## The order of work
 
-1. **Make the simulator trustworthy** (now). Plan and findings:
-   `docs/simulator-realism-2026-12-09.md`. The new model is on `main`. Left: the
-   measured radio figures into the scenarios, each bench scenario run in the simulator
-   and compared with the boards, then `main` measured again against the two parked
-   branches on many seeds.
-2. **Finish the heartbeat's timing and the sleepy node's anchor rules** (roadmap D274,
-   `docs/beat-timing-2026-12-08.md`), decided on the mended simulator, then boards
-   and a phone.
-3. **The rest of the good-order plan** (`docs/good-order-2026-11-29.md`): the
-   simulator's code, the app, the last read, the image's size.
-4. **First deployment**: the checklist, the solar unit, a release on the user's word.
+Each line is done (x), in work (>) or waiting ( ). A task that opens another gets it
+indented under it, so the way back is plain.
+
+- [x] 1. Make the simulator trustworthy (`docs/simulator-realism-2026-12-09.md`)
+  - [x] the new model on `main`
+  - [x] the measured radio figures, noise, roof relays and sited relays in the city
+        scenarios (`docs/roof-relays-2026-12-10.md`)
+  - [x] the indoor noise from a house measured on 2026-10-31, in a suburb
+  - [ ] each bench scenario run in the simulator and compared with the boards
+        (approved 2026-12-10)
+  - [ ] noise measured in a flat in a city
+- [>] 2. The heartbeat's timing and the sleepy node's anchor rules (roadmap D274,
+      `docs/beat-timing-2026-12-08.md`)
+  - [x] today's rules, the timing and the rules as built compared on the baseline
+  - [>] the rules made lean: no automatic burst, a watch that widens
+    - [x] measured: the watch that doubles does as well as the burst with every
+          ping answered and loads the band less; threefold is worse
+    - [x] looked at and left: a text sent after a beat in place of the long
+          preamble; a burst for a node that moved; a person's node off the mesh
+          (`docs/anchor-watch-2026-12-10.md`)
+  - [x] the change written as a list (`docs/anchor-watch-2026-12-10.md`); the user's
+        yes, 2026-12-10
+  - [>] the specification, reviewed
+  - [ ] the code, reviewed; the simulations
+  - [ ] the faults found on the way, below
+  - [ ] a board on the roof unit's version takes the new version over the air, on
+        the desk, before the gateway is touched
+  - [ ] boards and a phone; merge
+  - [ ] a text to a node with no anchor sent after its beat, not with the long
+        preamble: built as a switch, measured, for the user's yes
+  - [ ] what a person sees whose node is on an island: how soon a text comes back,
+        and that the app says why
+- [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
+      simulator's code, the app, the image's size, the last read
+- [ ] 4. First deployment: the checklist, the solar unit, a release on the user's word
 
 ## Decided by the user, not yet in the specification
 
@@ -27,6 +51,7 @@ Last updated 2026-12-10.
 | 2026-12-09 | No protocol or implementation work rests on the simulator until it is realistic where it counts. |
 | 2026-12-09 | Simulated people write rationally: they begin a chat only towards a home or a fixed node. |
 | 2026-12-10 | Assume 70 % of people have a home node; the rest start chats or use bark for emergencies. |
+| 2026-12-10 | A sleepy node sends a burst only at power-on, at its person's scan, and when its person sends with no anchor; a missed anchor is met by a watch that widens; a relay answers every ping. |
 | 2026-12-10 | A fixed relay is assumed to stand where it reaches the mesh; the city scenarios have 16 roof relays per km² (`docs/roof-relays-2026-12-10.md`). |
 
 ## Open questions for the user
