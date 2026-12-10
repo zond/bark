@@ -13,8 +13,27 @@ the scenarios' baseline from it.
 | a frame on the next channel, and the one after | 18 dB and 30 dB down | measured on the boards |
 | a roof's link to a node outdoors | 10 dB less loss | a roof node was heard 1.5 km away on an open shore; the model without it gives 750 m |
 | noise on a roof and in the street | 2 dB and 3 dB over thermal | man-made noise as given for a town in this band |
-| noise indoors | none, 4, 10 or 16 dB over thermal | not measured in homes: 16 dB was measured half a metre from a desk of electronics |
+| noise indoors | none, 4, 10 or 16 dB over a board's own floor | measured in one house on 2026-10-31, below |
 | spread of the noise over nodes, and over a node's channels | 6 dB and 2 dB | assumed |
+
+The noise a board reads, as the median of its readings on a channel, in one house on
+2026-10-31:
+
+| place | reading |
+|---|---|
+| shut in a metal jar, on its cell: the board's own floor | −100 dBm |
+| the far end of the house from the desk | −95 to −96 dBm |
+| 1.5 m from a laptop | −95 dBm |
+| half a metre from the desk, on its cell | −100 dBm |
+| on a desk of electronics | −77 to −90 dBm |
+
+So a node put away from electronics hears 4 to 5 dB of noise, and one on a desk
+beside a computer 10 to 23 dB.
+
+The house stands in a suburb. Man-made noise in a city centre is given as about 4 dB
+above a residential area's, so a flat in a city is taken to hear 10 dB: the 5 dB
+measured, the 4 dB, and something for the neighbours' electronics, which is not
+measured.
 
 A fixed relay, on a roof or a household's node indoors, stands where it reaches the
 mesh with 6 dB to spare (`docs/simulator-design.md`, "Siting"): its owner tries
@@ -74,7 +93,7 @@ The full-size scenarios at 16 per km², one seed:
 
 ## The baseline
 
-The city scenarios have 16 roof relays per km², 10 dB of indoor noise, the measured
-radio figures and fixed relays sited with 6 dB to spare. `s4-sparse.toml` keeps
-1.9 per km² and no noise, as the sparse case. The indoor noise is to be replaced
-by figures measured in homes.
+The city scenarios have 16 roof relays per km², 10 dB of indoor noise with a spread
+of 6 dB over the nodes, the measured radio figures and fixed relays sited with 6 dB
+to spare. `s4-sparse.toml` keeps 1.9 per km² and no noise, as the sparse case. The
+noise indoors rests on one house in a suburb; a flat in a city is to be measured.
