@@ -79,10 +79,32 @@ impl Sim {
         self.gps_account(node);
     }
 
-    /// The fix of search `run` comes, if it still runs and has not ended.
+    /// A walker went outdoors or in: a search under way that has heard no
+    /// sky starts on its fix once under the sky, and one whose fix was on
+    /// the way loses the sky indoors.
+    pub(crate) fn gps_moved(&mut self, node: u32) {
+        let r = self.receivers[node as usize];
+        let Some(_) = r.on else { return };
+        let sky = self.hears_sky(node);
+        let r = &mut self.receivers[node as usize];
+        match (sky, r.pending) {
+            (true, false) => {
+                r.pending = true;
+                let hot = r.fixed_at.is_some_and(|t| self.now.since(t) < ORBIT_VALID);
+                let first = if hot { HOT_START } else { COLD_START };
+                let run = r.run;
+                self.push(self.now + first, Ev::GpsFix(node, run));
+            }
+            (false, true) => r.pending = false,
+            _ => {}
+        }
+    }
+
+    /// The fix of search `run` comes, if it still runs, has not ended and
+    /// still hears the sky.
     pub(crate) fn gps_fix(&mut self, node: u32, run: u32) {
         let r = self.receivers[node as usize];
-        let Some((_, until)) = r.on.filter(|_| r.run == run) else {
+        let Some((_, until)) = r.on.filter(|_| r.run == run && r.pending) else {
             return;
         };
         if self.now >= until {

@@ -7,6 +7,11 @@
 //! sees, and two runs that differ only in a protocol parameter see the same
 //! channel and the same traffic.
 //!
+//! A draw that two variants of a run should share wherever they do the
+//! same thing is instead a pure function of what it is for ([`uniform_at`]):
+//! a reception's luck of its frame and receiver, a CAD's miss of its node
+//! and check, so that one more draw elsewhere shifts none of them.
+//!
 //! The generator is SplitMix64, the same as the core's: 64 bits of state,
 //! full period, every output bit usable.
 
@@ -27,13 +32,15 @@ pub enum Purpose {
     Traffic = 5,
     /// Interferer on/off process.
     Interferer = 6,
-    /// CAD miss draws per node.
+    /// CAD draws, a miss or a preamble seen where none is, per node and
+    /// check (counter-based).
     CadMiss = 7,
     /// Leaf availability (dark phone) process.
     Availability = 8,
     /// Boot time spread per node.
     Boot = 9,
-    /// Symbol error draws per receiving node.
+    /// Symbol error draws per sending node, frame and receiver
+    /// (counter-based).
     Reception = 10,
     /// Node IDs, when drawn at random.
     NodeId = 11,
@@ -62,6 +69,26 @@ pub enum Purpose {
     /// Which nodes install an image and when it becomes whole
     /// (`scenario::Installs`).
     Install = 23,
+    /// Which sleepy nodes boot with no place (`scenario::Places`).
+    Places = 24,
+    /// Each person's contacts (`contacts.rs`).
+    Contacts = 25,
+    /// Whether and when a person answers a text.
+    Replies = 26,
+    /// Each person's identity, for recipient tags.
+    Identity = 27,
+    /// Who has a home, their mailbox key and when they fetch
+    /// (`homes.rs`).
+    Homes = 28,
+    /// Each node's noise above the thermal floor, and its channels'
+    /// (`scenario::Noise`, counter-based).
+    Noise = 29,
+    /// Where the home nodes placed for people stand
+    /// (`scenario::HomesOfPeople::people_per_node`).
+    HomeNodes = 30,
+    /// A fixed relay's next place when it does not reach the mesh
+    /// (`scenario::Siting`), per round.
+    Siting = 31,
 }
 
 /// SplitMix64 output function: a bijective 64-bit mixer.
@@ -132,6 +159,11 @@ fn box_muller(a: u64, b: u64) -> f64 {
     let u1 = 1.0 - unit(a); // (0, 1]
     let u2 = unit(b);
     (-2.0 * u1.ln()).sqrt() * (core::f64::consts::TAU * u2).cos()
+}
+
+/// Counter-based uniform in `[0, 1)`: a pure function of `(seed, a, b)`.
+pub fn uniform_at(seed: u64, a: u64, b: u64) -> f64 {
+    unit(mix(seed ^ mix(a ^ mix(b))))
 }
 
 /// Counter-based standard normal: a pure function of `(seed, a, b)`. Used

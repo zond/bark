@@ -61,7 +61,8 @@ pub enum Site {
     /// Behind a wall: [`LinkParams::indoor_loss_db`] at this end.
     Indoor,
     /// On a roof: [`LinkParams::rooftop_bonus_db`] on links to another
-    /// rooftop.
+    /// rooftop, [`LinkParams::rooftop_outdoor_bonus_db`] on links to a node
+    /// outdoors.
     Rooftop,
 }
 
@@ -142,6 +143,9 @@ pub struct LinkParams {
     /// Less loss in dB on a link between two rooftop nodes, both above
     /// the clutter that the exponent describes.
     pub rooftop_bonus_db: f64,
+    /// Less loss in dB on a link between a rooftop node and one outdoors,
+    /// which has the clutter at one end only.
+    pub rooftop_outdoor_bonus_db: f64,
     /// Log-normal shadowing standard deviation in dB; 0 disables it.
     pub shadowing_sigma_db: f64,
     /// Per-channel time-varying fading.
@@ -158,6 +162,7 @@ impl Default for LinkParams {
             reference_loss_db: None,
             indoor_loss_db: 0.0,
             rooftop_bonus_db: 0.0,
+            rooftop_outdoor_bonus_db: 0.0,
             shadowing_sigma_db: 0.0,
             fading: FadingParams::default(),
             table: Vec::new(),
@@ -181,8 +186,14 @@ impl LinkParams {
     /// loss: the walls, less the rooftop bonus.
     pub fn site_loss_db(&self, a: Site, b: Site) -> f64 {
         let walls = [a, b].iter().filter(|&&s| s == Site::Indoor).count();
-        let roofs = a == Site::Rooftop && b == Site::Rooftop;
-        self.indoor_loss_db * walls as f64 - if roofs { self.rooftop_bonus_db } else { 0.0 }
+        let bonus = match (a, b) {
+            (Site::Rooftop, Site::Rooftop) => self.rooftop_bonus_db,
+            (Site::Rooftop, Site::Outdoor) | (Site::Outdoor, Site::Rooftop) => {
+                self.rooftop_outdoor_bonus_db
+            }
+            _ => 0.0,
+        };
+        self.indoor_loss_db * walls as f64 - bonus
     }
 
     /// Largest distance at which a transmitter of `tx_dbm` can deliver
@@ -269,6 +280,8 @@ pub struct NodeRadio<'a> {
     pub names: &'a [Option<String>],
     /// Nodes that walk: no link of theirs is stored (`walk.rs`).
     pub walks: &'a [bool],
+    /// What each node's shadowing is drawn by; its index when none.
+    pub keys: Option<&'a [u32]>,
 }
 
 impl LinkTable {
@@ -313,6 +326,7 @@ impl LinkTable {
                     .map(Grid::side)
                     .fold(0.0, f64::max);
                 let shadow_seed = stream_seed(run_seed, Purpose::Shadowing, 0);
+                let key = |i: usize| nodes.keys.map_or(i as u64, |k| u64::from(k[i]));
                 for a in 0..n {
                     if nodes.walks[a] {
                         continue;
@@ -336,7 +350,7 @@ impl LinkTable {
                             let mut loss = p.path_loss_db(d) + p.site_loss_db(from, site_to);
                             if p.shadowing_sigma_db > 0.0 {
                                 loss -= p.shadowing_sigma_db
-                                    * truncated_normal(shadow_seed, a as u64, b as u64);
+                                    * truncated_normal(shadow_seed, key(a), key(b));
                             }
                             let ab = nodes.tx_dbm[a] - loss;
                             let ba = nodes.tx_dbm[b] - loss;
@@ -462,6 +476,38 @@ impl LinkTable {
         p
     }
 
+    /// The power of `link` on `channel` as [`LinkTable::rx_dbm`] reads it
+    /// at fading step `tick`, the present one or an earlier one, without
+    /// moving any process: for a frame whose power at a receiver is first
+    /// needed after it reached the air. A process read since then is worked
+    /// out again from its start, step by step as it was.
+    pub fn rx_dbm_at(&self, link: &Link, channel: Channel, tick: u64) -> f64 {
+        let c = channel.index() as usize;
+        let mut p = link.base_dbm as f64;
+        if let Some(o) = self.static_offsets.get(link.pair as usize) {
+            p += o[c] as f64;
+        }
+        if let Some(f) = &self.fading {
+            let (a, b) = self.pair_nodes[link.pair as usize];
+            let mut e = f.offsets[link.pair as usize][c];
+            if e.tick == UNREAD || e.tick as u64 > tick {
+                e.db = (f.sigma * normal_at(f.seed, pair_key(a, b), c as u64)) as f32;
+                e.tick = 0;
+            }
+            for t in e.tick as u64 + 1..=tick {
+                let n = normal_fast_at(f.seed, pair_key(a, b), (t << 4) | c as u64);
+                e.db = (f.rho * e.db as f64 + f.innovation * n) as f32;
+            }
+            p += e.db as f64;
+        }
+        p
+    }
+
+    /// The present fading step, 0 without fading.
+    pub fn fading_now(&self) -> u64 {
+        self.fading.as_ref().map_or(0, |f| f.tick)
+    }
+
     /// Fading step, if fading is on.
     pub fn fading_step(&self) -> Option<Duration> {
         self.fading.as_ref().map(|f| f.step)
@@ -554,6 +600,22 @@ mod tests {
     use super::*;
     use crate::rng::Stream;
 
+    #[test]
+    fn a_roof_reaches_further_to_a_roof_and_to_a_node_outdoors() {
+        let p = LinkParams {
+            indoor_loss_db: 14.0,
+            rooftop_bonus_db: 20.0,
+            rooftop_outdoor_bonus_db: 10.0,
+            ..LinkParams::default()
+        };
+        use Site::{Indoor, Outdoor, Rooftop};
+        assert_eq!(p.site_loss_db(Rooftop, Rooftop), -20.0);
+        assert_eq!(p.site_loss_db(Rooftop, Outdoor), -10.0);
+        assert_eq!(p.site_loss_db(Outdoor, Rooftop), -10.0);
+        assert_eq!(p.site_loss_db(Rooftop, Indoor), 14.0);
+        assert_eq!(p.site_loss_db(Outdoor, Outdoor), 0.0);
+    }
+
     fn scatter(n: usize, side: f64, seed: u64) -> Vec<Xy> {
         let mut s = Stream::new(seed, Purpose::Placement, 0);
         (0..n)
@@ -596,6 +658,7 @@ mod tests {
             site: &site,
             names: &names,
             walks: &vec![false; n],
+            keys: None,
         };
         let t = LinkTable::build(&p, &nodes, cutoff, 9).unwrap();
         let cut = t.stats.cutoff_m;
@@ -691,6 +754,7 @@ mod tests {
             site: &[Site::Outdoor, Site::Outdoor],
             names: &[None, None],
             walks: &[false, false],
+            keys: None,
         };
         let mut t = LinkTable::build(&p, &nodes, -129.0, 3).unwrap();
         let (ab, ba) = (*t.get(0, 1).unwrap(), *t.get(1, 0).unwrap());

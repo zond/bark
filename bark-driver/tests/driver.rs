@@ -14,8 +14,8 @@ use std::rc::Rc;
 use std::task::Poll;
 
 use bark_driver::{
-    App, Board, Clock, Driver, Gps, Heard, Host, Kept, Outgoing, Radio, Ready, Report, Request,
-    TxTiming, Updates, KEPT_FOR, MAX_AIRTIME, RSSI_DWELL, STUCK_WAKEUP_HOLD,
+    App, Board, Clock, Driver, Failure, Gps, Heard, Host, Kept, Outgoing, Radio, Ready, Report,
+    Request, TxTiming, Updates, KEPT_FOR, MAX_AIRTIME, RSSI_DWELL, STUCK_WAKEUP_HOLD,
 };
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::update::{Image, Piece};
@@ -83,7 +83,7 @@ fn journal() -> Vec<String> {
 }
 
 /// A frame on the air, heard if the radio listens on its channel from its
-/// start to its end.
+/// start to its end. One with no bytes fails its check.
 struct OnAir {
     start: Instant,
     end: Instant,
@@ -105,6 +105,8 @@ struct Inner {
     /// The last frame completed and not yet read.
     ready: Option<(Channel, Vec<u8>)>,
     started: bool,
+    /// A frame failed its check, not yet reported.
+    failed: bool,
     lost: u32,
     ops: Vec<(Instant, Op)>,
     /// The power of the last transmit.
@@ -230,7 +232,11 @@ impl FakeRadio {
             let heard = w.listening == Some(channel) && w.listening_since <= start;
             if end <= now {
                 let a = w.air.remove(i).expect("in range");
-                if heard {
+                if heard && a.bytes.is_empty() {
+                    w.failed = true;
+                    w.started = false;
+                    report = true;
+                } else if heard {
                     // The radio keeps only the last frame (SX1261/2 DS
                     // §13.5.2, GetRxBufferStatus).
                     w.ready = Some((a.channel, a.bytes));
@@ -322,6 +328,9 @@ impl Radio for FakeRadio {
                 snr_db: 8,
                 ended,
             });
+        }
+        if std::mem::take(&mut w.failed) {
+            return Ok(Heard::Failed(Failure::Crc));
         }
         if std::mem::take(&mut w.started) {
             return Ok(Heard::Started);
@@ -1743,6 +1752,53 @@ fn a_packet_that_never_ends_starts_the_cycle_again() {
             (at_ms(10), Op::Sniff(ch(3))),
             (at_ms(20) + MAX_AIRTIME, Op::Sniff(ch(3))),
             (at_ms(5000), Op::Listen(ch(3))),
+        ]
+    );
+    assert_eq!(world.0.borrow().lost, 1);
+}
+
+/// A reception that fails starts the receiver again where it listens.
+#[test]
+fn a_failed_packet_starts_the_receiver_again() {
+    let world = World::default();
+    let mut d = driver(Scripted::new(ch(3), &[at_ms(1000)]), &world, Duration::ZERO);
+    world.0.borrow_mut().air.push_back(OnAir {
+        start: at_ms(20),
+        end: at_ms(60),
+        channel: ch(3),
+        bytes: vec![],
+        started: false,
+    });
+    run_until(&mut d, &world, at_ms(1000));
+    assert_eq!(
+        asked_ops(&world, ch(3)),
+        [
+            (Instant::ZERO, Op::Listen(ch(3))),
+            (at_ms(60), Op::Listen(ch(3))),
+        ]
+    );
+    assert_eq!(d.stats().failed, 1);
+}
+
+/// So does a packet that begins while the radio listens and has not ended
+/// after the longest frame.
+#[test]
+fn a_packet_that_never_ends_starts_the_receiver_again() {
+    let world = World::default();
+    let mut d = driver(Scripted::new(ch(3), &[at_ms(5000)]), &world, Duration::ZERO);
+    world.0.borrow_mut().air.push_back(OnAir {
+        start: at_ms(20),
+        end: at_ms(3000),
+        channel: ch(3),
+        bytes: vec![7],
+        started: false,
+    });
+    run_until(&mut d, &world, at_ms(5000));
+    assert_eq!(
+        asked_ops(&world, ch(3)),
+        [
+            (Instant::ZERO, Op::Listen(ch(3))),
+            (at_ms(20) + MAX_AIRTIME, Op::Listen(ch(3))),
         ]
     );
     assert_eq!(world.0.borrow().lost, 1);

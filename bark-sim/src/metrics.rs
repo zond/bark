@@ -198,6 +198,10 @@ pub struct NodeMetrics {
     pub sniff_rx_us: u64,
     /// Time on air after the settle time, µs.
     pub settled_airtime_us: u64,
+    /// Time after the settle time the node was on and sleepy, µs, and its
+    /// time on air then: what a sleepy node's radio current is over.
+    pub sleepy_us: u64,
+    pub sleepy_airtime_us: u64,
     /// For a sleepy node: when it took an anchor after a spell without
     /// one past its first rotation, and when the spell began, s.
     pub anchored_s: Vec<(f64, f64)>,
@@ -1074,6 +1078,19 @@ impl ToSleepyFate {
     pub const N: usize = 3;
 }
 
+/// The causes of a sleepy node's change of anchor, as the review of
+/// 2026-12-08 split them (`Sim::anchor_cause`), first to apply.
+pub const ANCHOR_CAUSES: [&str; 8] = [
+    "no place",
+    "walking",
+    "walker stopped",
+    "old anchor sleepy, carried or off",
+    "first choice",
+    "after dark",
+    "after missed heartbeats",
+    "margin switch",
+];
+
 /// What sleepy nodes do and what is sent to them, counted after the
 /// settle time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -1090,6 +1107,8 @@ pub struct SleepMetrics {
     pub long_to_node: [[u64; 2]; 2],
     /// Changes of a sleepy node's anchor.
     pub anchor_changes: u64,
+    /// The same by cause, [`ANCHOR_CAUSES`] in order.
+    pub anchor_changes_by: [u64; ANCHOR_CAUSES.len()],
     /// Messages a holder dropped at the end of the delivery TTL: held by
     /// the node's anchor while the node was in reach, by its anchor while
     /// it was dark, by a node that was no longer its anchor.
@@ -1548,6 +1567,9 @@ pub struct Metrics {
     pub told_waits: Vec<u64>,
     /// Seen ACKs transmitted (spec "The ACK").
     pub seen_acks_sent: u64,
+    /// Locks to frames on a neighbouring channel
+    /// (`RadioParams::neighbour_lock`).
+    pub neighbour: NeighbourLocks,
     /// Hand-overs taken, by the transmission that was answered: index 1
     /// the first (spec "Hand-over").
     pub taken_at_attempt: Vec<u64>,
@@ -1693,6 +1715,32 @@ struct SampleMark {
     t_us: u64,
     tx: [u64; NCH],
     delivered: [u64; NCH],
+}
+
+/// What the locks to frames on a neighbouring channel came to
+/// (`RadioParams::neighbour_lock`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct NeighbourLocks {
+    /// Locks taken.
+    pub locks: u64,
+    /// Of them, failed at the header.
+    pub header_fails: u64,
+    /// Ran to the frame's end corrupted.
+    pub corrupted: u64,
+    /// Handed to the core whole, as received on the receiver's channel.
+    pub decoded: u64,
+    /// Ended otherwise: taken over by a stronger frame, or cut short by
+    /// the receiver leaving its channel or the sender stopping.
+    pub broken: u64,
+    /// Frames on the receiver's channel lost because it was so locked.
+    pub wanted_lost: u64,
+}
+
+impl NeighbourLocks {
+    /// Whether none was taken.
+    pub fn none(&self) -> bool {
+        *self == NeighbourLocks::default()
+    }
 }
 
 impl Metrics {

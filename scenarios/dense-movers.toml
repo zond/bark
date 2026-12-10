@@ -4,6 +4,11 @@
 # hands a node each fix within the hearing radius of a relay it knows, and
 # the core decides whether a relay keeps its first fix (roadmap D63, D70).
 
+# Homes (2026-12-08, docs/simulator-realism-2026-12-09.md): 70 % of the
+# people have a home node, and 629 home nodes are placed among the people for them, a household's
+# fixed relay indoors on USB: 6341 relays where there were 5712. The radio picture changes
+# with them: more relays to hear, to anchor to and to carry the texts.
+
 name = "dense-movers"
 seed = 1
 # One settled hour after the settle time: 2700 + 3600 s.
@@ -72,9 +77,13 @@ exponent = 3.6
 indoor_loss_db = 14.4
 # Rooftop relays hear about 3 km (spec "Physical layer", "Capacity and sizing"): 129 - 25.2 - 36 log10(3000)
 # = -21.4 dB, so a link between two rooftops has 21.4 dB less loss than
-# the same link in the clutter. A rooftop relay's link to anything
-# below the roofs gets no bonus.
+# the same link in the clutter. A rooftop relay's link to a node
+# indoors gets no bonus.
 rooftop_bonus_db = 21.4
+# A rooftop relay's link to a node outdoors has the clutter at one end
+# only. A roof node was heard on an open shore 1.5 km away, where the
+# figures above give 750 m: 36 log10(2) = 10.8 dB at the least.
+rooftop_outdoor_bonus_db = 10.0
 shadowing_sigma_db = 6.0
 
 [links.fading]
@@ -85,14 +94,14 @@ step_s = 10.0
 # A square of 28 km² (spec "Capacity and sizing"): side 5291.5 m.
 #
 # Relays at spec "Capacity and sizing"'s 9.6 per km² for indoor coverage. Spec "Capacity and sizing" gives no rooftop
-# share; the rooftop ones here are its outdoor-only density, 1.9 per km²,
-# the relays a city would put up first, 53 of the 269.
+# share; the rooftop ones here are 16 per km², one in a square of 250 m,
+# beyond which more deliver no more (docs/roof-relays-2026-12-10.md).
 [[nodes]]
 place = "density"
 role = "relay"
 width_m = 5291.5
 height_m = 5291.5
-per_km2 = 1.9
+per_km2 = 16.0
 rooftop = true
 
 [[nodes]]
@@ -114,14 +123,46 @@ indoor = true
 # The share of the people's nodes that are relays (roadmap D68).
 relay_share = 0.25
 
-# 23 texts per user per day (spec "Capacity and sizing"), 100 bytes each (spec "Capacity and sizing"'s text), to any
-# other leaf in the domain alike.
+# 23 texts per person per day (spec "Capacity and sizing"), 100
+# bytes each (spec "Capacity and sizing"'s text), texts begun and replies,
+# to each person's ten contacts: seven among the people within a
+# kilometre, three anywhere (docs/simulator-realism-2026-12-09.md). A
+# person begins a text only to a contact's stable address, their home or
+# their node if it is a fixed relay, as known from the card, or to where
+# they were under a minute ago; a reply goes to the address the text
+# carried while the text is under ten minutes old. Each person who can
+# begin a text writes at the rate.
 [[traffic]]
-kind = "poisson"
-per_leaf_per_hour = 0.9583333
+kind = "contacts"
+per_person_per_hour = 0.9583333
+contacts = 10
+near = 7
+near_m = 1000.0
+reply_share = 0.5
+reply_after_s = [20.0, 120.0]
 payload_min = 100
 payload_max = 100
-destination = { kind = "uniform" }
+begin = "stable"
+fresh_s = 600.0
+# People swap cards at an ordinary time: once a person's node has kept
+# one anchor, or relayed, for 400 s without a break, and the run has
+# settled; a node's first choice of anchor is provisional.
+card_after_s = 400.0
+hold_rate = "able"
+
+# Most people who want to receive texts have a home node (spec
+# "Mailbox"), the user's assumption of 2026-12-08: 70 % of the people,
+# each the nearest fixed relay within 300 m with a record free. The
+# relays placed as such cannot hold so many, eight records each, so home
+# nodes are placed among the people, a household's fixed relay indoors on
+# USB, one for every three homed people, less the people's nodes that
+# relay and stay fixed. A text to a homed person goes to the home, which
+# keeps it, and they fetch ten times a day.
+[homes_of_people]
+share = 0.7
+within_m = 300.0
+fetch_every_s = 8640.0
+people_per_node = 3.0
 
 # As S2: dark five minutes in an hour on average (spec "Delivery queue").
 [availability]
@@ -135,3 +176,27 @@ per_node = true
 
 [gps]
 checks = true
+
+# The radio as measured on the boards (docs/receiver-restart-2026-12-09.md
+# and the bench notes): sensitivity 2 dB short of the datasheet's, and a
+# frame on the next channel only 18 dB down, on the one after 30 dB.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+
+# Noise above the thermal floor, assumed until it is measured in homes:
+# 10 dB indoors, between the 16 dB measured half a metre from a desk of
+# electronics and a quiet room; 3 dB in the street and 2 dB on a roof, as
+# man-made noise in a town is given for this band.
+[noise]
+rooftop_mean_db = 2.0
+outdoor_mean_db = 3.0
+indoor_mean_db = 10.0
+sigma_db = 6.0
+channel_sigma_db = 2.0
+
+# A fixed relay stands where it reaches the mesh with 6 dB to spare: its
+# owner would not leave it where it reaches nothing.
+[siting]
+margin_db = 6.0
