@@ -171,9 +171,12 @@ sensitivity_dbm = -117.0
 acr1_db = 18.0
 acr2_db = 30.0
 
-# Noise above the thermal floor, assumed until it is measured in homes:
-# 10 dB indoors, between the 16 dB measured half a metre from a desk of
-# electronics and a quiet room; 3 dB in the street and 2 dB on a roof, as
+# Noise above a board's own floor. Indoors 10 dB: 5 dB was measured in a
+# house in a suburb, away from electronics
+# (docs/roof-relays-2026-12-10.md), and man-made noise in a city centre
+# is given as 4 dB above a residential area's, with more to expect from
+# the neighbours' electronics; the spread covers a desk of electronics,
+# measured at 10 to 23 dB. 3 dB in the street and 2 dB on a roof, as
 # man-made noise in a town is given for this band.
 [noise]
 rooftop_mean_db = 2.0
