@@ -86,6 +86,9 @@ pub enum Purpose {
     /// Where the home nodes placed for people stand
     /// (`scenario::HomesOfPeople::people_per_node`).
     HomeNodes = 30,
+    /// A fixed relay's next place when it does not reach the mesh
+    /// (`scenario::Siting`), per round.
+    Siting = 31,
 }
 
 /// SplitMix64 output function: a bijective 64-bit mixer.

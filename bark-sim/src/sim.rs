@@ -26,6 +26,7 @@ use crate::scenario::{
     resolve, Destination, Ids, PairKind, PairReach, PlacedNode, RoleSpec, Scenario, ScriptAction,
     SharedIds, TrafficSpec,
 };
+use crate::siting::{self, Sited};
 use crate::trace::{Names, Tracer};
 use crate::walk::{MovingLink, Walks};
 use bark_app_layer::command;
@@ -974,6 +975,8 @@ pub struct Sim {
     /// Per relay, its connected component among the relays at the start
     /// of the run; see [`Sim::reachable`].
     component: Vec<u32>,
+    /// What putting the fixed relays where they reach the mesh took.
+    pub(crate) sited: Sited,
     /// The per-minute series, when asked for (`Sim::series_on`).
     series: Option<String>,
     /// What becomes of frames addressed to relays (`addressed.rs`).
@@ -1203,12 +1206,13 @@ impl Sim {
     /// Build a simulator from a scenario.
     pub fn new(sc: &Scenario) -> Result<Sim, String> {
         let placed = sc.placed()?;
-        let n = placed.len();
-        if n == 0 {
+        if placed.is_empty() {
             return Err("scenario has no nodes".into());
         }
-        let n_relays = placed.iter().filter(|p| p.role == RoleSpec::Relay).count() as u32;
         let mut base = sc.protocol.config();
+        let (placed, sited) = siting::sited(sc, placed, base.node.tx_power_dbm as f64)?;
+        let n = placed.len();
+        let n_relays = placed.iter().filter(|p| p.role == RoleSpec::Relay).count() as u32;
         // A node whose driver reads its battery has the design's levels
         // (`battery.rs`); without `[battery]` no driver reports one.
         base.node.reads_battery = sc.battery.on;
@@ -1249,6 +1253,7 @@ impl Sim {
         let walking: Vec<bool> = (0..n as u32)
             .map(|i| walks.as_ref().is_some_and(|w| w.walks(i)))
             .collect();
+        let keys: Vec<u32> = placed.iter().map(|p| p.key).collect();
         let links = LinkTable::build(
             &sc.links,
             &NodeRadio {
@@ -1257,6 +1262,7 @@ impl Sim {
                 site: &site,
                 names: &names,
                 walks: &walking,
+                keys: Some(&keys),
             },
             radio.cutoff_dbm(),
             sc.seed,
@@ -1381,7 +1387,8 @@ impl Sim {
             )
         });
         let busy_over_noise = phy::mw(bark_proto::tables::busy::BUSY_THRESHOLD_DB as f64) - 1.0;
-        let noise = Noise::new(&sc.noise, &site, sc.seed, noise_dbm)?;
+        let tries: Vec<u64> = placed.iter().map(PlacedNode::place_key).collect();
+        let noise = Noise::new(&sc.noise, &site, &tries, sc.seed, noise_dbm)?;
 
         let mut sim = Sim {
             curve: ErrorCurve::new(&radio),
@@ -1501,6 +1508,7 @@ impl Sim {
                 .min(),
             tracer: None,
             component: Vec::new(),
+            sited,
             series: None,
             addressed: Default::default(),
             tables: Default::default(),

@@ -946,6 +946,10 @@ pub struct Scenario {
     pub radio: RadioParams,
     /// Each node's noise above the thermal floor.
     pub noise: Noise,
+    /// Fixed relays are put where they reach the mesh; none for where
+    /// they were drawn.
+    #[serde(default)]
+    pub siting: Option<Siting>,
     pub links: LinkParams,
     pub protocol: ProtocolOverrides,
     pub nodes: Vec<Placement>,
@@ -988,6 +992,7 @@ impl Default for Scenario {
             origin: Origin::default(),
             radio: RadioParams::default(),
             noise: Noise::default(),
+            siting: None,
             links: LinkParams::default(),
             protocol: ProtocolOverrides::default(),
             nodes: Vec::new(),
@@ -1020,9 +1025,54 @@ pub struct PlacedNode {
     /// A home node placed for people (`HomesOfPeople::people_per_node`):
     /// a household's node, a fixed relay on USB indoors.
     pub home_node: bool,
+    /// How its place was drawn, for drawing it again (`siting.rs`).
+    pub spot: Spot,
+    /// The places drawn for it before this one.
+    pub tries: u32,
+    /// Its number among the nodes as first placed, by which its noise and
+    /// its links' shadowing are drawn: its own when another node is left
+    /// out (`siting.rs`).
+    pub key: u32,
+}
+
+/// How a node's place was chosen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Spot {
+    /// Given by the scenario: a point or a lattice.
+    Fixed,
+    /// Uniform in a rectangle.
+    Area {
+        x0: f64,
+        y0: f64,
+        width_m: f64,
+        height_m: f64,
+    },
+    /// At a person's position.
+    Home,
+}
+
+/// A fixed relay's owner puts it where it reaches the mesh (`siting.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Siting {
+    /// What a link to the mesh has to spare over sensitivity, dB, in both
+    /// directions before fading.
+    pub margin_db: f64,
+    /// The places an owner tries before giving up.
+    #[serde(default = "siting_tries")]
+    pub tries: u32,
+}
+
+fn siting_tries() -> u32 {
+    10
 }
 
 impl PlacedNode {
+    /// What its place's noise is drawn by: the node and the place.
+    pub fn place_key(&self) -> u64 {
+        u64::from(self.key) | u64::from(self.tries) << 40
+    }
+
     /// Where its antenna is, for the link generator.
     pub fn site(&self) -> Site {
         match (self.indoor, self.rooftop) {
@@ -1153,6 +1203,9 @@ impl Scenario {
                     rooftop: *rooftop,
                     person: *role == RoleSpec::Leaf,
                     home_node: false,
+                    spot: Spot::Fixed,
+                    tries: 0,
+                    key: 0,
                 }),
                 Placement::Lattice {
                     role,
@@ -1185,6 +1238,9 @@ impl Scenario {
                                 rooftop: *rooftop,
                                 person: *role == RoleSpec::Leaf,
                                 home_node: false,
+                                spot: Spot::Fixed,
+                                tries: 0,
+                                key: 0,
                             });
                         }
                     }
@@ -1215,6 +1271,14 @@ impl Scenario {
                             rooftop: *rooftop,
                             person: *role == RoleSpec::Leaf,
                             home_node: false,
+                            spot: Spot::Area {
+                                x0: *x0,
+                                y0: *y0,
+                                width_m: *width_m,
+                                height_m: *height_m,
+                            },
+                            tries: 0,
+                            key: 0,
                         });
                     }
                 }
@@ -1228,6 +1292,9 @@ impl Scenario {
         let (mut relays, leaves): (Vec<_>, Vec<_>) =
             out.into_iter().partition(|n| n.role == RoleSpec::Relay);
         relays.extend(leaves);
+        for (i, n) in relays.iter_mut().enumerate() {
+            n.key = i as u32;
+        }
         let mut names: Vec<&str> = relays.iter().filter_map(|n| n.name.as_deref()).collect();
         names.sort_unstable();
         if let Some(w) = names.windows(2).find(|w| w[0] == w[1]) {
@@ -1267,6 +1334,9 @@ impl Scenario {
                 rooftop: false,
                 person: false,
                 home_node: true,
+                spot: Spot::Home,
+                tries: 0,
+                key: 0,
             })
             .collect()
     }

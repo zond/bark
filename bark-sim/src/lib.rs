@@ -34,6 +34,7 @@ mod review2;
 pub mod rng;
 pub mod scenario;
 pub mod sim;
+pub mod siting;
 mod sleepy_data;
 pub mod summary;
 mod tables;

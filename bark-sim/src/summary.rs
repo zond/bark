@@ -9,6 +9,7 @@ use crate::metrics::{
     TypeAirtime, WhyCounts, AFTER_BEAT, AFTER_TAKE, FIRST_TRIES,
 };
 use crate::sim::{Fate, Sim};
+use crate::siting::Sited;
 use bark_proto::gps::{GPS_CURRENT_UA, GPS_STANDBY_UA};
 use bark_proto::radio::CHANNELS;
 use bark_proto::sniff::{RX_CURRENT_UA, SNIFF_CURRENT_NA, TX_CURRENT_UA};
@@ -403,6 +404,8 @@ pub struct Summary {
     pub leaves: u32,
     /// Link table.
     pub links: BuildStats,
+    /// The fixed relays put where they reach the mesh (`siting.rs`).
+    pub sited: Sited,
     /// Events processed; a core timer counts when it fires, not when
     /// replaced.
     pub events: u64,
@@ -595,6 +598,7 @@ impl Sim {
             relays: self.relays(),
             leaves: self.node_count() as u32 - self.relays(),
             links: self.links().stats,
+            sited: self.sited,
             events: m.events,
             app: AppSummary {
                 originated: m.app.originated,
