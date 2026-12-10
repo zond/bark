@@ -5592,9 +5592,9 @@ fn the_default_wrong_hop_cap() {
 }
 
 mod anchor_wait;
-mod checks;
 mod queue;
 mod timing;
+mod watch;
 
 /// The heartbeats in `sent`.
 fn heartbeats_in(sent: &[(Instant, Frame)]) -> Vec<(Instant, Frame, Heartbeat)> {

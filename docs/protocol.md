@@ -1442,11 +1442,13 @@ below, is any frame the node decodes whose sender is the anchor.
 
 **A watch that widens.** After a miss the node's next watch is 1 s wider
 than the watch above, half before it and half after, and after each
-further miss twice as much wider again: 1, 2, 4 s and so on to 128 s,
-counted by the anchor's rotations since the node last heard a frame of
-it. A frame of the anchor makes the next watch the ordinary one. The
-watch after that of 128 s would be wider than a rotation, so at the
-ninth miss the node listens for the anchor instead (below).
+further miss twice as much wider again: 1, 2, 4 s and so on, counted by
+the anchor's rotations since the node last heard a frame of it. A frame
+of the anchor makes the next watch the ordinary one. A watch is never
+wider by a rotation of the anchor's or more: at the miss where the next
+would be, the node listens for the anchor instead (below). With the
+longest rotation, 195 s, the widest watch is 128 s wider and the listen
+begins at the ninth miss.
 
 When a widened watch closes as a miss, the node takes the strongest
 relay that holds mail of those it heard in that watch, with no margin.
@@ -1457,8 +1459,8 @@ relay in reach sends a heartbeat on the node's channel once a rotation,
 so a watch of w seconds hears one of k relays with a chance of about
 k × w / 195, and the node has another anchor the sooner the more relays
 there are. With none, it listens for the anchor nine of the anchor's
-rotations after it last heard it, and is in anchorless mode 9 × 195 +
-64 + 195 = 2 014 s, 34 minutes, after it at most. A node whose person
+rotations after it last heard it at most, and is in anchorless mode
+9 × 195 + 64 + 195 = 2 014 s, 34 minutes, after it at most. A node whose person
 sends meanwhile asks by a burst ([heartbeat](#heartbeat)), and has a
 relay in reach within 4 s.
 

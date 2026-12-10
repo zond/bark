@@ -332,8 +332,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             let again = match self.follow_mut() {
                 Some(Follow::Asleep { missed, .. }) => core::mem::replace(missed, true),
                 Some(Follow::Unheard { .. }) => false,
-                Some(Follow::Choose { .. } | Follow::Listen { .. })
-                | None => return,
+                Some(Follow::Choose { .. } | Follow::Listen { .. }) | None => return,
             };
             if again && self.missed_again(opened, now, emit) {
                 return;
@@ -746,10 +745,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             *f = match *f {
                 Follow::Choose { since } => Follow::Choose { since },
                 _ if unheard => Follow::Unheard { expect },
-                Follow::Asleep { .. } | Follow::Unheard { .. } | Follow::Listen { .. } => Follow::Asleep {
-                    expect,
-                    missed: false,
-                },
+                Follow::Asleep { .. } | Follow::Unheard { .. } | Follow::Listen { .. } => {
+                    Follow::Asleep {
+                        expect,
+                        missed: false,
+                    }
+                }
             };
         }
         self.pin_anchor();
