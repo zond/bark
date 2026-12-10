@@ -63,8 +63,16 @@ indented under it, so the way back is plain.
     - [x] tried: a sender ranks a neighbour by the neighbour's noise floor, as
           if its heartbeat said it. No gain over four seeds: the search still
           tries every neighbour
-    - [ ] to decide: what ends the second copy, and whether a link heard one
-          way only is used at all
+    - [x] tried: a heartbeat makes a neighbour only if its strength clears
+          the margin over the higher of the two nodes' noise floors, the floor
+          known as if the heartbeat said it; an entry goes when its averaged
+          strength is 6 dB under that. Four seeds: airtime 59 500 s to
+          36 000 s, delivered 96.5 % to 95.9 %, sleepy nodes that never get an
+          anchor about 50 to about 200 of 2 857, texts begun 5 % fewer.
+          Testing each heartbeat alone trebles the listens for the anchor;
+          removing an entry at the limit loses returns to the relay before
+    - [ ] to decide: the rule as a protocol change, and what a sleepy node
+          does whose only relays are under the limit
   - [ ] what a person sees whose node is on an island: how soon a text comes back,
         and that the app says why
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
