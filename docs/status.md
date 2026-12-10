@@ -13,14 +13,16 @@ indented under it, so the way back is plain.
   - [x] the new model on `main`
   - [x] the measured radio figures, noise, roof relays and sited relays in the city
         scenarios (`docs/roof-relays-2026-12-10.md`)
+  - [x] the indoor noise from a house measured on 2026-10-31, in a suburb
   - [ ] each bench scenario run in the simulator and compared with the boards
-  - [ ] noise measured in homes, to replace the assumed 10 dB
+        (approved 2026-12-10)
+  - [ ] noise measured in a flat in a city
 - [>] 2. The heartbeat's timing and the sleepy node's anchor rules (roadmap D274,
       `docs/beat-timing-2026-12-08.md`)
   - [x] today's rules, the timing and the rules as built compared on the baseline
   - [>] the rules made lean: no automatic burst, a watch that widens
-    - [>] measure: the burst with every ping answered against the widening watch;
-          how fast the watch widens
+    - [x] measured: the watch that doubles does as well as the burst with every
+          ping answered and loads the band less; threefold is worse
     - [ ] estimate: a text to a node with no anchor sent after its beat, not with
           the long preamble
     - [ ] look: a burst when a person sends and the node has moved from its anchor
