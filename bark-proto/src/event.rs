@@ -514,43 +514,16 @@ pub enum SlotPiece {
     Late,
 }
 
-/// Why a sleepy node checks its anchor (spec "Relay choice").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckWhy {
-    /// It missed the anchor twice in a row.
-    Missed,
-    /// It booted with the anchor stored.
-    Reboot,
-    /// It turned sleepy and took the anchor.
-    TurnedSleepy,
-    /// The anchor turned carried or sleepy, and no other relay is live.
-    AnchorLeft,
-}
-
-/// What a check of the anchor decided (spec "Relay choice").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Checked {
-    /// A frame of the anchor was heard: kept.
-    Heard,
-    /// Another relay that holds mail was heard, in the last check too, or
-    /// the anchor holds no mail: the strongest taken.
-    Took,
-    /// Nothing of the anchor for the delivery TTL, or the anchor holds no
-    /// mail and no other was heard: it listens for it.
-    Listens,
-    /// Nothing decided: kept, checked again at the second miss from here.
-    Kept,
-}
-
 /// Why a sleepy node listens for its anchor (spec "Relay choice").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListenWhy {
-    /// A check heard nothing of the anchor for the delivery TTL.
+    /// The watch after its misses would be a rotation wide, or it has no
+    /// timing for the anchor and missed twice.
     Silent,
-    /// A check heard the anchor carried or sleepy, and no other relay.
+    /// The anchor turned carried or sleepy, and no other relay is live.
     AnchorLeft,
-    /// It has no place, so may not burst: its check is a listen.
-    NoPlace,
+    /// It booted with the anchor stored.
+    Reboot,
 }
 
 /// How a listen for the anchor ended (spec "Relay choice").
@@ -809,21 +782,6 @@ pub enum Trace {
     Forced {
         /// Sleepy; else a relay.
         sleepy: bool,
-    },
-    /// A sleepy node checks its anchor by a burst (spec "Relay choice").
-    AnchorCheck {
-        /// Why.
-        why: CheckWhy,
-        /// A burst owed, going or running already serves it; else it
-        /// begins its own.
-        served: bool,
-    },
-    /// The check of the anchor `anchor` is decided (spec "Relay choice").
-    AnchorChecked {
-        /// The anchor checked.
-        anchor: NodeId,
-        /// What the node does.
-        outcome: Checked,
     },
     /// A sleepy node listens a worst-case rotation for its anchor (spec
     /// "Relay choice").

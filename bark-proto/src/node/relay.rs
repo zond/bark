@@ -1049,7 +1049,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 dst_id,
                 payload,
                 tag,
-            } => self.originate((dst_pos, dst_id), payload, tag, now, emit),
+            } => {
+                // A person waits: a node in doubt of its anchor asks who
+                // is in reach (spec "Heartbeat").
+                if self.anchor_in_doubt() {
+                    self.scan(now, emit);
+                }
+                self.originate((dst_pos, dst_id), payload, tag, now, emit)
+            }
             AppCommand::ClearMapPoint => self.clear_map_point(),
             AppCommand::Ask { neighbour } => self.ask(neighbour, now),
             AppCommand::Scan => self.scan(now, emit),
@@ -1210,7 +1217,6 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
         self.fire(now, emit);
         self.count_still(now);
         self.schedule(now, emit);
-        self.check_unserved(now, emit);
         if away.get() {
             self.radio.went(now);
         }

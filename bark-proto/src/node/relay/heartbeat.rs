@@ -141,15 +141,9 @@ impl Tell {
 pub(super) struct Ping {
     burst: Burst,
     /// The answer owed to a ping: the asker, the channel it named, and
-    /// when. A relay answers one ping a heartbeat interval at most, and an
-    /// interval is longer than the window the answers are drawn in, so of
-    /// the pings it hears together the first answer due is the one that
-    /// goes; a ping whose answer would come within an interval of the last
-    /// is owed none.
+    /// when. A relay owes one such answer at a time: of the pings it has
+    /// heard, the one whose answer is due first.
     answer: Option<(NodeId, Channel, Instant)>,
-    /// Before when it answers no ping: a heartbeat interval after its last
-    /// answer.
-    answer_from: Instant,
 }
 
 /// A burst's course (spec "Heartbeat").
@@ -241,7 +235,6 @@ impl Beacon {
             ping: Ping {
                 burst: Burst::Idle,
                 answer: None,
-                answer_from: Instant::ZERO,
             },
             sending: None,
         }
@@ -523,25 +516,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// A check of the anchor is served by a burst: one owed or running
-    /// already, which waits for the bucket if it must, else its own at
-    /// `at` (spec "Heartbeat", "Relay choice").
-    pub(super) fn burst_for_check(&mut self, at: Instant) {
-        match &mut self.radio.beacon.ping.burst {
-            Burst::Idle => {
-                self.radio.beacon.ping.burst = Burst::Owed {
-                    from: at,
-                    marks: Marks {
-                        waits: true,
-                        ..Marks::NONE
-                    },
-                }
-            }
-            Burst::Owed { marks, .. } => marks.waits = true,
-            Burst::Going { .. } | Burst::Running { .. } => {}
-        }
-    }
-
     /// A sleepy node turns relay: a check of its anchor ends with the mode,
     /// and so does the burst owed only for it, which waits; a burst its
     /// boot began goes on, waiting no more (spec "Heartbeat").
@@ -608,7 +582,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if !self.sleepy() {
             return;
         }
-        self.check_decided(began, now, emit);
+        if let Some(began) = began {
+            self.burst_decided(began, now, emit);
+        }
         let heard = self.neighbours.live(now).any(|(_, n)| n.holds_mail());
         match self.stage {
             Stage::Booting { .. } if heard => self.finish_boot(now, emit),
@@ -795,10 +771,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.neighbours.answer_due(FADE_RETRY, self.answers())
     }
 
-    /// Whether the answer to a ping due now goes: one a heartbeat interval
-    /// at most (spec "Heartbeat", answers).
-    fn answers_ping(&self, now: Instant) -> bool {
-        self.heartbeats() && self.may_answer() && now >= self.radio.beacon.ping.answer_from
+    /// Whether the answer to a ping due now goes (spec "Heartbeat",
+    /// answers).
+    fn answers_ping(&self) -> bool {
+        self.heartbeats() && self.may_answer()
     }
 
     /// The heartbeat in progress, without an update's section or its
@@ -963,7 +939,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     }
                 }
                 Beat::Change => self.radio.beacon.change = None,
-                Beat::PingAnswer(_) if !self.answers_ping(now) => {
+                Beat::PingAnswer(_) if !self.answers_ping() => {
                     self.radio.beacon.ping.answer = None;
                     continue;
                 }
@@ -1202,10 +1178,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Beat::Tell => self.radio.beacon.tell.done(channel),
             Beat::PingAnswer(_) => {
                 self.radio.beacon.ping.answer = None;
-                if sent {
-                    let interval = heartbeat_interval(self.id, &self.config);
-                    self.radio.beacon.ping.answer_from = now + interval;
-                }
             }
             Beat::Answer(id) => self.neighbours.answer_sent(id, now, FADE_RETRY),
             Beat::Reach => {
@@ -1317,16 +1289,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// A ping was heard from `id`, which listens on `home`: the answer is
-    /// owed at a random time in the window after it, unless it would come
-    /// within a heartbeat interval of the last answer (spec "Heartbeat",
+    /// owed at a random time in the window after it (spec "Heartbeat",
     /// answers).
     fn pinged(&mut self, id: NodeId, home: Channel, now: Instant) {
         let (from, to) = ANSWER_WINDOW;
         let at = now + self.rng.duration(from, to);
         let p = &mut self.radio.beacon.ping;
-        if at < p.answer_from {
-            return;
-        }
         if p.answer.is_none_or(|(_, _, t)| at < t) {
             p.answer = Some((id, home, at));
         }
