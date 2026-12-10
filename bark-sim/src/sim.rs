@@ -905,7 +905,7 @@ pub struct Sim {
     /// When each sleepy node first took an anchor.
     first_anchor: Vec<Option<Instant>>,
     /// Per node, when its core last checked its anchor
-    /// (`Trace::AnchorCheck`), and when it last came back into reach.
+    /// (`Trace::AnchorListen`), and when it last came back into reach.
     pub(crate) anchor_listen_at: Vec<Option<Instant>>,
     back_since: Vec<Option<Instant>>,
     /// Per node, when it last changed anchor, and how often.

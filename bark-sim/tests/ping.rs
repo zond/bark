@@ -232,7 +232,7 @@ fn a_crowd_reloads_its_maps() {
             most = most.max(n as f64 * t / 1500.0);
         }
         let checks: usize = (8..sim.node_count() as u32)
-            .map(|i| count(&l, &sim.label(i), 600.0, 2100.0, "AnchorCheck"))
+            .map(|i| count(&l, &sim.label(i), 600.0, 2100.0, "AnchorListen {"))
             .sum();
         // What an asker heard in its bursts' answers.
         let mut learned = 0;
@@ -253,8 +253,8 @@ fn a_crowd_reloads_its_maps() {
         }
         println!(
             "crowd, reloads {scans}: delivered {}/{} ({:.3}), latency p90 {} ms, airtime {:.1} s, \
-             relays' answers {answers} (the busiest at {:.0} % of one an interval), anchor \
-             checks {checks}, answers heard per burst {:.2}",
+             relays' answers {answers} (the busiest at {:.0} % of one an interval), listens \
+             for the anchor {checks}, answers heard per burst {:.2}",
             s.app.delivered,
             s.app.originated,
             s.app.delivered as f64 / s.app.originated.max(1) as f64,
@@ -317,7 +317,7 @@ fn nodes_that_reboot_into_an_update_together_burst_not() {
                 &sim.label(i),
                 from,
                 from + 60.0,
-                ": AnchorCheck { why: Reboot,",
+                ": AnchorListen { why: Reboot",
             )
         })
         .sum();
@@ -326,7 +326,7 @@ fn nodes_that_reboot_into_an_update_together_burst_not() {
         .sum();
     println!(
         "21 nodes rebooted into an update from {from:.1} s: the relay's burst heartbeats \
-         after {bursts}, checks of the anchor at once {checks}, {before} before \
+         after {bursts}, listens for the anchor at once {checks}, {before} before \
          (their switch-on)"
     );
     assert_eq!(bursts, 0);
