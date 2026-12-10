@@ -906,7 +906,7 @@ pub struct Sim {
     first_anchor: Vec<Option<Instant>>,
     /// Per node, when its core last checked its anchor
     /// (`Trace::AnchorCheck`), and when it last came back into reach.
-    pub(crate) anchor_check_at: Vec<Option<Instant>>,
+    pub(crate) anchor_listen_at: Vec<Option<Instant>>,
     back_since: Vec<Option<Instant>>,
     /// Per node, when it last changed anchor, and how often.
     anchor_switch: Vec<(Option<Instant>, u32)>,
@@ -1498,7 +1498,7 @@ impl Sim {
             sleepy_since: vec![None; n],
             unplaced: (0..n as u32).filter(|&i| unplaced[i as usize]).collect(),
             first_anchor: vec![None; n],
-            anchor_check_at: vec![None; n],
+            anchor_listen_at: vec![None; n],
             back_since: vec![None; n],
             anchor_switch: vec![(None, 0); n],
             anchorless_since: vec![None; n],
@@ -4047,7 +4047,7 @@ impl Sim {
             4
         } else if within(self.back_since[i], listen.mul(2) + ttl) {
             5
-        } else if within(self.anchor_check_at[i], listen + second) {
+        } else if within(self.anchor_listen_at[i], listen + second) {
             6
         } else {
             7
@@ -5882,6 +5882,7 @@ mod tests {
             count: 1,
             at_s: 100.0,
             for_s: 200.0,
+            together: false,
         });
         let mut sim = Sim::new(&sc).unwrap();
         let me = sim.metrics.research.groups[0].members[0];

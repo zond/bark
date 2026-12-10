@@ -252,7 +252,7 @@ pub struct CoreCounts {
     pub demoted: u64,
     /// Rotations a sleepy node listened to check its anchor
     /// (spec "Relay choice").
-    pub anchor_checks: u64,
+    pub anchor_listens: u64,
     /// Messages a sleepy node took from this node as their holder.
     pub delivered: u64,
     /// Messages a neighbour took: sent on or returned to the parent
@@ -1145,7 +1145,7 @@ pub struct SleepMetrics {
     pub walks: [u64; 2],
     /// Checks of the anchor a GPS fix started: the node had moved too far
     /// from where it chose (spec "Relay choice").
-    pub fix_checks: u64,
+    pub fix_listens: u64,
 }
 
 /// `SleepMetrics::waited`: the window after the node's beat.

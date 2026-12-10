@@ -63,12 +63,12 @@ impl Sim {
                 c.busy_wait_us += busy_wait;
             }
             Trace::Demoted { .. } => c.demoted += 1,
-            Trace::AnchorCheck { .. } => {
-                self.anchor_check_at[node as usize] = Some(self.now);
+            Trace::AnchorListen { .. } => {
+                self.anchor_listen_at[node as usize] = Some(self.now);
                 let c = &mut self.metrics.nodes[node as usize].core;
-                c.anchor_checks += 1;
+                c.anchor_listens += 1;
                 if self.fixing && self.now >= self.settle {
-                    self.metrics.sleep.fix_checks += 1;
+                    self.metrics.sleep.fix_listens += 1;
                 }
             }
             Trace::AnchorWatch {
