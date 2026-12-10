@@ -71,8 +71,10 @@ indented under it, so the way back is plain.
           anchor about 50 to about 200 of 2 857, texts begun 5 % fewer.
           Testing each heartbeat alone trebles the listens for the anchor;
           removing an entry at the limit loses returns to the relay before
-    - [ ] to decide: the rule as a protocol change, and what a sleepy node
-          does whose only relays are under the limit
+    - [>] the rule as a protocol change, approved in outline 2026-12-10:
+          `docs/two-way-neighbours-2026-12-10.md` holds the list of changes
+          and what is still to decide; next the user's word on the list, then
+          the specification's text
   - [ ] what a person sees whose node is on an island: how soon a text comes back,
         and that the app says why
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
