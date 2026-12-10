@@ -353,7 +353,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Whether the node may make a choice or a move at `now`: end its
-    /// first rotation, choose or check its anchor, or move its home. Not
+    /// first rotation, choose its anchor, or move its home. Not
     /// while its burst runs, whose answers come to its home channel, which
     /// it keeps meanwhile, nor, a sleepy node, while the burst its boot
     /// began is owed, which comes before its first choice (spec
@@ -941,7 +941,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Check the budget before the channel: nothing else transmits between
     /// this check and the transmission, and the bucket only fills meanwhile.
     pub(super) fn start_heartbeat(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
-        if let Some((_, to)) = self.watching(now) {
+        // A person waits for a burst: it does not wait out a widened watch,
+        // which may be minutes long.
+        let burst = matches!(
+            self.radio.beacon.ping.burst,
+            Burst::Owed { .. } | Burst::Going { .. }
+        );
+        let waits = !(burst && self.watch_widened());
+        if let Some((_, to)) = self.watching(now).filter(|_| waits) {
             // A sleeping node sends nothing of its own accord while it
             // watches for its anchor's heartbeat: what is due, a burst or a
             // change among them, or waits for its channel goes when the
@@ -1342,7 +1349,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             // once the burst has run (spec "Channel at boot", "Relay choice").
             self.finish_boot(now, emit);
         }
-        // Its watch, its misses and its check go by the anchor's
+        // Its watch and its misses go by the anchor's
         // heartbeats that time its slots, timed on the channel heard before
         // the node follows a move (spec "Relay choice").
         if !hb.ping && self.anchor().is_some_and(|a| a.id == hb.id) {

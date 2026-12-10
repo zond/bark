@@ -122,7 +122,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.radio.busy().fraction(self.home) <= min.saturating_add(percent(1))
     }
 
-    /// A sleepy node takes back its stored anchor at boot and checks it as
+    /// A sleepy node takes back its stored anchor at boot and listens for it
     /// usual (spec "Relay choice").
     pub(super) fn resume_anchor(&mut self, a: Anchor, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.stage = Stage::Running;

@@ -259,6 +259,47 @@ fn a_relay_heard_in_a_widened_watch_is_taken() {
     }
 }
 
+/// A frame of the anchor heard before the first watch missed opened does
+/// not keep it: the relay heard in the widened watch is taken (spec "Relay
+/// choice").
+#[test]
+fn a_frame_of_the_anchor_before_the_misses_does_not_keep_it() {
+    let (mut r, heard) = watching(105);
+    let rotation = rotation_of(&r);
+    let mut now = heard;
+    run(&mut r, &mut now, heard + rotation - secs(50), Vec::new());
+    hear_ping(&mut r, &mut now, 80);
+    run(&mut r, &mut now, heard + rotation + secs(60), Vec::new());
+    let (from, to) = r.watch().expect("a watch");
+    let mid = from + Duration::from_micros(to.since(from).as_micros() / 2);
+    run(&mut r, &mut now, mid, Vec::new());
+    hear_ping(&mut r, &mut now, 81);
+    run(&mut r, &mut now, to + secs(1), Vec::new());
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(81)));
+}
+
+/// A person's burst does not wait out a widened watch (spec "Beats").
+#[test]
+fn a_burst_goes_at_once_in_a_widened_watch() {
+    let (mut r, heard) = watching(117);
+    let rotation = rotation_of(&r);
+    let mut now = heard;
+    // Past the sixth miss, the watch is 32 s wider.
+    run(
+        &mut r,
+        &mut now,
+        heard + rotation.mul(6) + secs(60),
+        Vec::new(),
+    );
+    let (from, to) = r.watch().expect("a watch");
+    assert!(to.since(from) > secs(32));
+    run(&mut r, &mut now, from + secs(2), Vec::new());
+    let pending = send(&mut r, now);
+    let until = now + secs(5);
+    let all = usize::from(crate::radio::CHANNELS);
+    assert_eq!(pings(&run(&mut r, &mut now, until, pending)).len(), all);
+}
+
 /// A sleepy node that took as its anchor a relay heard only by frames that
 /// time nothing has no watch to widen: from its first choice it misses the
 /// anchor once a worst-case rotation, and listens for it at the second
@@ -374,6 +415,24 @@ fn a_node_with_no_place_keeps_its_anchor_until_it_hears_a_frame() {
         let seen = run(&mut r, &mut now, quiet + rotation.mul(3), Vec::new());
         assert_eq!(listens(&seen).0, [ListenWhy::Silent], "by place {by_place}");
     }
+}
+
+/// A node with no place that keeps a silent anchor whose slots it knows
+/// watches for it no wider as the days go (spec "Relay choice").
+#[test]
+fn a_silent_anchor_s_watch_does_not_grow() {
+    let (mut r, taken) = anchored_by_a_ping(false, 79);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = taken;
+    run(&mut r, &mut now, taken + rotation + secs(1), Vec::new());
+    hear_from(&mut r, &mut now, name(80), false, false, None);
+    let width = |r: &Relay| r.watch().map(|(from, to)| to.since(from));
+    run(&mut r, &mut now, taken + secs(4000), Vec::new());
+    assert!(matches!(r.follow(), Some(Follow::Unheard { .. })));
+    let first = width(&r).expect("a watch");
+    run(&mut r, &mut now, taken + secs(3 * 86_400), Vec::new());
+    assert_eq!(width(&r), Some(first));
+    assert!(first < secs(5), "{first:?}");
 }
 
 /// A sleepy node that boots with a stored anchor listens for it at once,
