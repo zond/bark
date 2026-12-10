@@ -23,11 +23,12 @@ indented under it, so the way back is plain.
   - [>] the rules made lean: no automatic burst, a watch that widens
     - [x] measured: the watch that doubles does as well as the burst with every
           ping answered and loads the band less; threefold is worse
-    - [ ] estimate: a text to a node with no anchor sent after its beat, not with
-          the long preamble
-    - [ ] look: a burst when a person sends and the node has moved from its anchor
-    - [ ] look: a carried node on USB that does not reach the mesh, which relays
-  - [ ] the change written as a list, for the user's yes
+    - [x] looked at and left: a text sent after a beat in place of the long
+          preamble; a burst for a node that moved; a person's node off the mesh
+          (`docs/anchor-watch-2026-12-10.md`)
+  - [>] the change written as a list (`docs/anchor-watch-2026-12-10.md`), for the
+        user's yes
+  - [ ] the simulator sites people's relays that stay at home
   - [ ] the specification, reviewed; the code, reviewed; the simulations
   - [ ] the faults found on the way, below
   - [ ] a board on the roof unit's version takes the new version over the air, on
