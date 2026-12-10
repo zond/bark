@@ -53,7 +53,7 @@ indented under it, so the way back is plain.
 | 2026-12-09 | No protocol or implementation work rests on the simulator until it is realistic where it counts. |
 | 2026-12-09 | Simulated people write rationally: they begin a chat only towards a home or a fixed node. |
 | 2026-12-10 | Assume 70 % of people have a home node; the rest start chats or use bark for emergencies. |
-| 2026-12-10 | A sleepy node sends a burst only at power-on, at its person's scan, and when its person sends with no anchor; a missed anchor is met by a watch that widens; a relay answers every ping. |
+| 2026-12-10 | A sleepy node sends a burst only at power-on, at its person's scan, and when its person sends with no anchor or after a missed heartbeat of it; a missed anchor is met by a watch that widens; a relay answers every ping. |
 | 2026-12-10 | A fixed relay is assumed to stand where it reaches the mesh; the city scenarios have 16 roof relays per km² (`docs/roof-relays-2026-12-10.md`). |
 
 ## Open questions for the user

@@ -123,7 +123,7 @@ Rules:
     airtime of rule 8, since either receive hears it; a packet that outlasts that
     starts the cycle again. A driver that keeps listening breaks nothing: the core handles whatever it
     receives. Every sleepy node asks for it whenever it has nothing under way and is
-    neither in a window, nor in its burst, nor listening for its anchor's heartbeat
+    neither in a window, nor in its burst, nor in a watch or a listen for its anchor
     (spec "Sleepy nodes", "Delivery", "Relay choice", "Heartbeat"); a node that is not
     sleepy never does.
 11. **When a transmission starts and a reception ended.** A `Transmit` emitted at `now`

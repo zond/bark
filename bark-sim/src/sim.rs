@@ -4020,7 +4020,7 @@ impl Sim {
     /// place, walking, a walker at a stop, the old anchor no longer a
     /// relay that is on and not carried, within a boot listen of the first
     /// anchor, within two boot listens and a delivery TTL of coming back
-    /// into reach, within a boot listen of an anchor check, else a switch
+    /// into reach, within a boot listen of a listen for the anchor, else a switch
     /// to a better margin.
     fn anchor_cause(&self, node: u32, old: Position) -> usize {
         let i = node as usize;

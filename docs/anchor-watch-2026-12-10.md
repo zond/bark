@@ -1,6 +1,6 @@
 # The sleepy node's anchor: a watch that widens, and bursts only for a person
 
-2026-12-10. This replaces the anchor's check by a burst, planned and built on the
+2026-12-10. This replaces the burst that checked the anchor, planned and built on the
 branch `bt-c` (`docs/beat-timing-2026-12-08.md`, roadmap D274) and never merged. The
 heartbeat's timing of that note stays as it is there. Cleared by the user on
 2026-12-10 as a direction; this list is what is built once it has the user's yes.
@@ -55,6 +55,31 @@ scenarios and seeds:
 The median delivery in the city is 1.4 s where it was 1.1 s, with the watch and with
 the burst.
 
+Four scenarios of rare events, six seeds each, the watch as built against the burst:
+
+| | delivered | airtime, s | spells without an anchor |
+|---|---|---|---|
+| an anchor restarts among many nodes | 95.0 % both | 7 800 against 9 500 | 108 against 177 |
+| an anchor restarts with six nodes | 100 % both | equal | none |
+| a group walks out of coverage and back | 95.9 % against 96.8, within the seeds' spread | 1 500 against 1 800 | 22 against 24 |
+| 400 nodes switched on at once | 90.4 % against 90.2 | 10 500 against 14 300 | 126 against 173 |
+
+After an anchor's restart its nodes listen more until they hear its new slots: with
+six nodes 165 s in the hour against the burst's 81, once for each restart.
+
+## Reviewed
+
+Three agents, apart: one to break the specification, one to edit it, one on the
+code. Mended after them:
+
+- A relay heard in a widened watch was not taken when a frame of the anchor had been
+  heard in the half rotation before the misses began.
+- A node with no place that keeps a silent anchor reckoned its clock's drift for
+  good, and after three days its radio never slept.
+- A burst waited for a watch to close, minutes when widened.
+- The specification's order, terms and figures, and what the documents still said of
+  the check.
+
 ## The change
 
 | | on `main` | as it will be |
@@ -67,13 +92,13 @@ the burst.
 | a rotation's listen ends | the anchor is kept whatever was heard | the anchor heard, it stays; else the strongest relay that holds mail heard is taken; with none, anchorless mode. A node with no place, which could not be found there, keeps a silent anchor |
 | an anchor that says it is carried or sleepy | may be kept | kept by no node: another relay known is taken at once, else a rotation's listen |
 | a reboot with a stored anchor | a rotation's listen | as it is |
-| a relay that turns sleepy | a rotation's listen | takes the strongest relay it knows, whose slots it knows, and watches it |
+| a relay that turns sleepy | a rotation's listen | takes the strongest relay it knows that holds mail |
 | a burst | at a boot by a person, and at the person's scan | those, and when a person sends a text and the node has no anchor or missed its anchor's last heartbeat. At no other time. When a burst has run, a node that heard no frame of its anchor in it takes the strongest relay that holds mail it heard in it |
 | a ping's answers | one a heartbeat interval | no limit by the interval; a relay still owes one answer at a time, that of the ping whose answer is due first |
 | the check of the anchor of `docs/beat-timing-2026-12-08.md` | – | not built: no check state, no burst for it, none of its switches |
 
 What follows from the table and is to be derived in the specification: the longest a
-node whose anchor is gone goes without one, eight misses and a listen, about half an
+node whose anchor is gone goes without one, nine misses and a listen, about half an
 hour; and the widened watches' share of a sleepy node's current.
 
 ## Looked at and left
