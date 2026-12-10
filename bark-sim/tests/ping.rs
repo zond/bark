@@ -205,8 +205,8 @@ fn crowd(scans: bool, seed: u64) -> (Scenario, Vec<String>) {
 /// A crowd of 120 sleepy nodes and 8 relays, all in reach of each other,
 /// reloads its maps, every node once a minute, two bursts a second in
 /// every relay's reach, while the sleepy nodes text at six times the rate
-/// of spec "Capacity and sizing". A relay answers one ping a heartbeat
-/// interval: its airtime stays bounded, its texts are delivered as without
+/// of spec "Capacity and sizing". A relay answers the pings from its
+/// bucket, with the reply reserve kept: its texts are delivered as without
 /// the reloads, an asker learns relays from what answers come, and no
 /// sleepy node loses its anchor to the answers (spec "Heartbeat",
 /// "Relay choice").
@@ -227,7 +227,6 @@ fn a_crowd_reloads_its_maps() {
             let label = sim.label(i);
             let n = count(&l, &label, 600.0, 2100.0, ": Answer");
             let t = heartbeat_interval(sim.node_id(i), &Config::default()).as_micros() as f64 / 1e6;
-            assert!(n as f64 <= 1500.0 / t + 1.0, "{label}: {n} answers");
             answers += n;
             most = most.max(n as f64 * t / 1500.0);
         }
@@ -276,8 +275,8 @@ fn a_crowd_reloads_its_maps() {
 /// A relay and the twenty sleepy nodes anchored to it take an image over
 /// the mesh and reboot into it within the same second, as the nodes of an
 /// area do: a reboot of a node's own begins no burst, so the relay bursts
-/// not; each sleepy node checks its stored anchor at once by a burst of
-/// its own, and comes back to it (spec "Heartbeat", "Relay choice",
+/// not; each sleepy node listens for its stored anchor at once, and comes
+/// back to it (spec "Heartbeat", "Relay choice",
 /// "Updates over the mesh").
 #[test]
 fn nodes_that_reboot_into_an_update_together_burst_not() {
