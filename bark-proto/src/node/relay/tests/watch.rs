@@ -552,12 +552,26 @@ fn a_person_s_message_begins_a_burst_only_where_the_anchor_is_in_doubt() {
     assert_eq!(pings(&run(&mut r, &mut now, until, pending)).len(), all);
 }
 
-/// When a burst has run, a node that heard no frame of its anchor in it
-/// takes the strongest relay that holds mail it heard in it; one that
-/// heard its anchor keeps it (spec "Heartbeat").
+/// Whom the DATA frames in `seen` were handed to.
+fn handed(seen: &[(Instant, Action)]) -> Vec<NodeId> {
+    seen.iter()
+        .filter_map(|&(_, a)| match a {
+            Action::Transmit(f) => match Packet::decode(f.payload()) {
+                Ok(Packet::Data(d)) => Some(d.dst_hop),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// A burst changes no anchor: a node in doubt of its anchor that hears
+/// another relay in its burst and no frame of the anchor hands its
+/// message to that relay and keeps its anchor; one that hears its anchor
+/// hands it there (spec "A sleepy node's own message").
 #[test]
-fn a_burst_that_hears_another_relay_and_not_the_anchor_takes_it() {
-    for (anchor_answers, then) in [(false, 81), (true, 80)] {
+fn a_burst_moves_the_message_and_not_the_anchor() {
+    for (anchor_answers, to) in [(false, 81), (true, 80)] {
         let (mut r, heard) = watching(115);
         let rotation = rotation_of(&r);
         let mut now = heard;
@@ -565,13 +579,32 @@ fn a_burst_that_hears_another_relay_and_not_the_anchor_takes_it() {
         run(&mut r, &mut now, t, Vec::new());
         let pending = send(&mut r, now);
         let t = now + secs(2);
-        run(&mut r, &mut now, t, pending);
+        let mut seen = run(&mut r, &mut now, t, pending);
         hear_ping(&mut r, &mut now, 81);
         if anchor_answers {
             hear_ping(&mut r, &mut now, 80);
         }
         let t = now + secs(8);
-        run(&mut r, &mut now, t, Vec::new());
-        assert_eq!(r.anchor().map(|a| a.id), Some(name(then)));
+        seen.extend(run(&mut r, &mut now, t, Vec::new()));
+        assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+        assert_eq!(handed(&seen).first(), Some(&name(to)), "{anchor_answers}");
+        // The relay that answered is taken when the next watch misses.
+        let (_, closes) = r.watch().expect("a watch");
+        run(&mut r, &mut now, closes + secs(1), Vec::new());
+        assert_eq!(r.anchor().map(|a| a.id), Some(name(to)));
     }
+}
+
+/// A person's message begins a burst in a listen for the anchor too, and
+/// the listen goes on (spec "Heartbeat").
+#[test]
+fn a_message_in_a_listen_begins_a_burst() {
+    let (mut r, since) = listening(107);
+    let mut now = since;
+    run(&mut r, &mut now, since + secs(10), Vec::new());
+    let pending = send(&mut r, now);
+    let until = now + secs(10);
+    let all = usize::from(crate::radio::CHANNELS);
+    assert_eq!(pings(&run(&mut r, &mut now, until, pending)).len(), all);
+    assert!(r.listen_since().is_some());
 }

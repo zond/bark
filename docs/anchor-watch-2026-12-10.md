@@ -77,6 +77,11 @@ code. Mended after them:
 - A node with no place that keeps a silent anchor reckoned its clock's drift for
   good, and after three days its radio never slept.
 - A burst waited for a watch to close, minutes when widened.
+- A burst's end moved a node to another relay whenever the anchor was not heard in
+  it, a scan with a sound anchor too: a burst now changes no anchor, as the table
+  says.
+- A widened watch that misses takes a relay heard since the misses began, not only
+  one heard in that watch.
 - The specification's order, terms and figures, and what the documents still said of
   the check.
 
@@ -93,7 +98,7 @@ code. Mended after them:
 | an anchor that says it is carried or sleepy | may be kept | kept by no node: another relay known is taken at once, else a rotation's listen |
 | a reboot with a stored anchor | a rotation's listen | as it is |
 | a relay that turns sleepy | a rotation's listen | takes the strongest relay it knows that holds mail |
-| a burst | at a boot by a person, and at the person's scan | those, and when a person sends a text and the node has no anchor or missed its anchor's last heartbeat. At no other time. When a burst has run, a node that heard no frame of its anchor in it takes the strongest relay that holds mail it heard in it |
+| a burst | at a boot by a person, and at the person's scan | those, and when a person sends a text and the node has no anchor, missed its anchor's last heartbeat or listens for it. At no other time. A burst changes no anchor: while nothing of the anchor is heard the text goes to a relay that answered, and that relay is taken when the next watch misses (the user, 2026-12-10, after the reviews: a switch sends back the mail at the old address, so a burst alone decides none) |
 | a ping's answers | one a heartbeat interval | no limit by the interval; a relay still owes one answer at a time, that of the ping whose answer is due first |
 | the check of the anchor of `docs/beat-timing-2026-12-08.md` | – | not built: no check state, no burst for it, none of its switches |
 

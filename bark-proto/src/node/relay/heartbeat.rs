@@ -530,16 +530,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// listening for the first; one past it keeps or changes its anchor,
     /// and follows it to its home (spec "Relay choice").
     pub(super) fn burst_over(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let began = match self.radio.beacon.ping.burst {
-            Burst::Running { began, .. } => Some(began),
-            _ => None,
-        };
         self.radio.beacon.ping.burst = Burst::Idle;
         if !self.sleepy() {
             return;
-        }
-        if let Some(began) = began {
-            self.burst_decided(began, now, emit);
         }
         let heard = self.neighbours.live(now).any(|(_, n)| n.holds_mail());
         match self.stage {

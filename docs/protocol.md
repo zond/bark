@@ -481,13 +481,11 @@ what is held for it after its next beat.
 | a node's boot by power-on or by its reset button, not a reboot of its own (into a new image, or after a fault or the watchdog) | a relay's at its first heartbeat; a sleepy node's at boot, if it has a place ([relay choice](#relay-choice)) |
 | the button turning a node relay ([nodes](#nodes)) | at once, ending one that runs; none if the node has no place |
 | the app ([the neighbour map](phone-link.md#the-neighbour-map)) | at once, unless one runs or the node has no place |
-| a sleepy node whose application gives it a message ([receiving DATA](#receiving-data)) while it has no anchor, or has missed its anchor's last heartbeat ([relay choice](#relay-choice)) | at once, unless one runs or the node has no place |
+| a sleepy node whose application gives it a message ([receiving DATA](#receiving-data)) while it has no anchor, has missed its anchor's last heartbeat or listens for the anchor ([relay choice](#relay-choice)) | at once, unless one runs or the node has no place |
 
 Each burst is begun by a person. A burst costs 13 heartbeats and their
 answers, most where many nodes ask together, so a node's own doubt of its
-anchor is met by listening ([relay choice](#relay-choice)). When the burst of the last row has run,
-a node that heard no frame of its anchor in it takes the strongest relay
-that holds mail it heard in it.
+anchor is met by listening ([relay choice](#relay-choice)).
 
 A burst begins only if the bucket keeps the reply reserve after its 13
 heartbeats ([duty cycle cap](#duty-cycle-cap)). A node that begins its
@@ -1444,9 +1442,9 @@ where the next would be, the node listens for the anchor instead
 wider and the listen begins at the ninth miss.
 
 When a widened watch closes as a miss, the node takes the strongest
-relay that holds mail of those it heard in that watch, without the margin
-below, unless it has heard a frame of its anchor since the first of these
-missed watches opened: an anchor whose slots moved, as at its restart, is
+relay that holds mail of those it has heard since the first of these
+missed watches opened, without the margin below, unless it has heard a
+frame of its anchor since then: an anchor whose slots moved, as at its restart, is
 there, and the watch widens until it hears where they are.
 
 A heartbeat missed is most often one lost, with the anchor still there
@@ -1459,8 +1457,12 @@ it begins to listen for the anchor 9 × 195 + 64 = 1 819 s after the last
 heartbeat that timed the anchor's slots, and is in anchorless mode a
 worst-case rotation later, 2 014 s, 34 minutes, each at most but for the
 watches' late sides, a second or two. A node whose person
-sends meanwhile asks by a burst ([heartbeat](#heartbeat)), and has a
-relay in reach within 4 s.
+sends meanwhile asks by a burst ([heartbeat](#heartbeat)), and within 4 s
+hands the message to a relay that answers
+([a sleepy node's own message](#a-sleepy-nodes-own-message)). A burst
+changes the anchor of no node that has one: with no frame of the anchor
+heard, the relay that answered is taken when the next watch misses, and
+a listen for the anchor goes on through a burst.
 
 **A listen for the anchor.** The node listens a worst-case rotation, as at
 its first choice, and keeps no watch meanwhile. A heartbeat of the anchor
@@ -1686,8 +1688,12 @@ not counted (roadmap D47, D48, D50, D58, D92). How long a cell lasts:
 
 A sleepy node with an anchor hands its own message to the anchor while the
 anchor is live, with count 0 ([hop count](#hop-count)), and otherwise to
-its next hop as any node does ([next hop](#next-hop)); one without an
-anchor sends as a relay does ([sleepy nodes alone](#sleepy-nodes-alone);
+its next hop as any node does ([next hop](#next-hop)). To a node that
+has missed its anchor's last heartbeat, or listens for it
+([relay choice](#relay-choice)), and has heard no frame of it since the
+first missed watch opened or the listen began, the anchor is a last
+resort: a relay that answered its burst takes the message. A node without
+an anchor sends as a relay does ([sleepy nodes alone](#sleepy-nodes-alone);
 roadmap D46). The anchor takes it only as fresh work
 ([receiving DATA](#receiving-data); roadmap D31, D34), and the node takes
 a message from its application only while the anchor is not banned.

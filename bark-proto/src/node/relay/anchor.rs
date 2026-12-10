@@ -321,7 +321,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Count each watch closed without the anchor's heartbeat, which is
     /// then expected a rotation of its slots later, and each worst-case
     /// rotation without its slots known; from the second missed in a row
-    /// a relay heard in the watch is taken, and the node listens for the
+    /// a relay heard since the first is taken, and the node listens for the
     /// anchor once the watch would be a rotation wide (spec "Relay
     /// choice").
     pub(super) fn watch_anchor(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
@@ -358,9 +358,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// A second miss in a row or a later one, of the watch that opened at
     /// `opened`, or of a rotation with no slots known (spec "Relay
-    /// choice"): the strongest relay that holds mail heard in the watch is
-    /// taken, unless a frame of the anchor was heard since the first of
-    /// these misses' watches opened; else the node listens for the anchor if it has no watch to
+    /// choice"): the strongest relay that holds mail heard since the first
+    /// of these misses' watches opened is taken, unless a frame of the
+    /// anchor was heard since then; else the node listens for the anchor if it has no watch to
     /// widen or the next would be a rotation wide. Returns whether the
     /// watch is over.
     fn missed_again(
@@ -380,7 +380,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let silent = heard_at < since;
         let other = opened
             .filter(|_| silent)
-            .and_then(|from| self.heard_since(from, anchor.id));
+            .and_then(|_| self.heard_since(since, anchor.id));
         if let Some(b) = other {
             self.take_anchor(&b, now, emit);
             return true;
@@ -853,41 +853,37 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         emit(Action::Trace(Trace::Anchorless { why }));
     }
 
-    /// Whether a sleepy node has no anchor or missed its anchor's last
-    /// heartbeat: its application's message then begins a burst (spec
-    /// "Heartbeat").
+    /// Whether a sleepy node has no anchor, missed its anchor's last
+    /// heartbeat or listens for it: its application's message then begins
+    /// a burst (spec "Heartbeat").
     pub(super) fn anchor_in_doubt(&self) -> bool {
         self.stage == Stage::Running
             && self.sleep().is_some_and(|s| match s.anchor {
                 None => true,
-                Some(a) => matches!(a.follow, Follow::Asleep { missed: 1.., .. }),
+                Some(a) => matches!(
+                    a.follow,
+                    Follow::Asleep { missed: 1.., .. } | Follow::Listen { .. }
+                ),
             })
     }
 
-    /// A burst that began at `began` has run: a node that heard no frame
-    /// of its anchor in it takes the strongest relay that holds mail it
-    /// heard in it (spec "Heartbeat"). Not in its first choice or a
-    /// listen, whose ends decide.
-    pub(super) fn burst_decided(
-        &mut self,
-        began: Instant,
-        now: Instant,
-        emit: &mut dyn FnMut(Action),
-    ) {
-        let Some(Anchored {
-            anchor,
-            heard_at,
-            follow: Follow::Asleep { .. } | Follow::Unheard { .. },
-        }) = self.sleep().and_then(|s| s.anchor)
-        else {
-            return;
-        };
-        if heard_at >= began {
-            return;
-        }
-        if let Some(b) = self.heard_since(began, anchor.id) {
-            self.take_anchor(&b, now, emit);
-        }
+    /// Whether the node has missed its anchor's last heartbeat, or listens
+    /// for it, and has heard no frame of it since the first missed watch
+    /// opened or the listen began: its own message then goes to its next
+    /// hop as any node's (spec "A sleepy node's own message").
+    pub(super) fn anchor_silent(&self) -> bool {
+        self.sleep().and_then(|s| s.anchor).is_some_and(|a| {
+            let since = match a.follow {
+                Follow::Asleep {
+                    missed: 1.., since, ..
+                }
+                | Follow::Listen { since } => since,
+                Follow::Asleep { .. } | Follow::Unheard { .. } | Follow::Choose { .. } => {
+                    return false
+                }
+            };
+            a.heard_at < since
+        })
     }
 
     /// A node that boots with a stored anchor listens for it (spec "Relay

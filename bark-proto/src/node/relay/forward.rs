@@ -876,6 +876,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             || (n.carried
                 && n.relay()
                 && now.since(n.last_heard) >= heartbeat_interval(n.id, &self.config))
+            // A sleepy node's anchor of which it hears nothing (spec "A
+            // sleepy node's own message").
+            || (self.anchor_silent() && self.anchor().is_some_and(|a| a.id == n.id))
     }
 
     /// Whether the anchored sleepy neighbour `n`, a message's destination,
@@ -980,9 +983,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Where a sleepy node hands its own message: its anchor while that is
-    /// live (spec "A sleepy node's own message").
+    /// live and not silent (spec "A sleepy node's own message").
     pub(super) fn first_hop(&self, now: Instant) -> Option<NodeId> {
-        let a = self.anchor()?;
+        let a = self.anchor().filter(|_| !self.anchor_silent())?;
         self.neighbours
             .live(now)
             .any(|(_, n)| n.id == a.id)
@@ -1904,9 +1907,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// a forward, or drop what cannot be sent. The entry stays where it is
     /// in the queue.
     pub(super) fn prepare(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        // A burst that runs begins no hand-over (spec "Heartbeat"); one
-        // under way goes on.
-        if self.burst_runs(now) {
+        // A burst that runs, or is due, begins no hand-over (spec
+        // "Heartbeat"); one under way goes on.
+        if self.burst_runs(now) || self.burst_due_at().is_some_and(|t| now >= t) {
             return;
         }
         self.make_way(now);
