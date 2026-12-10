@@ -46,11 +46,25 @@ indented under it, so the way back is plain.
         preamble: not built. Every DATA with the long preamble to a sleepy node is
         0.7 to 1.1 % of the airtime in the city and the district, eight seeds, so
         the most it could save is that, for a wait of up to the delivery TTL
-  - [ ] DATA to sleepy nodes that is not received: in the city five frames are
-        lost for each one received (28 800 against 5 500 in the settled hour,
-        about 4 % of the airtime; on the earlier `main` too), most first tries
-        lost as too weak at the node. To be split by cause: the node dark or off,
-        the link weaker towards the node, a retry rule that tries too often
+  - [>] DATA that is not received (found as DATA lost on the way to sleepy
+        nodes; it is every kind of node). In the city one DATA frame in three
+        is received. Measured 2026-12-10, one seed unless said:
+    - [x] the cause is noise that differs between nodes. With the scenario's
+          noise 47 400 s of airtime and 220 000 DATA frames; with the same
+          noise at every node 17 300 s and 45 500; with none 14 100 s and
+          30 600
+    - [x] a fifth of the hand-overs get no frame through and take two thirds
+          of the DATA airtime; in 85 % of them the receiver is too noisy to
+          hear the sender, which heard the receiver well
+    - [x] 1 % of the messages take two thirds of the messages' airtime: a
+          sender that does not hear the ACK of a DATA that was taken hands the
+          message to another relay as well, and the second copy searches for
+          a destination that has the message and that few relays reach
+    - [x] tried: a sender ranks a neighbour by the neighbour's noise floor, as
+          if its heartbeat said it. No gain over four seeds: the search still
+          tries every neighbour
+    - [ ] to decide: what ends the second copy, and whether a link heard one
+          way only is used at all
   - [ ] what a person sees whose node is on an island: how soon a text comes back,
         and that the app says why
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
