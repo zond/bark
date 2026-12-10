@@ -154,6 +154,11 @@ The files in `scenarios/` are the ones the tests and the roadmap's
 measurements use. Each file says in its header what it is for, and S1 to
 S3 are the twins of bring-up steps 4, 5 and 3 (roadmap, Phase 2).
 
+The city scenarios, S4 and those made from it, share a baseline
+(`roof-relays-2026-12-10.md`): 16 relays per km² on roofs, 10 dB of noise
+indoors, the radio figures measured on the boards, and fixed relays put
+where they reach the mesh. `s4-sparse.toml` has none of it.
+
 | File | What it is | What it checks |
 |---|---|---|
 | `s1-line.toml` | S1: three relays in a line, a sleepy node at each end, one sending to the other every 30 s; the middle relay is removed at 20 minutes | forwarding, ACK, delivery; every message dropped at the first relay after the removal |
@@ -164,10 +169,10 @@ S3 are the twins of bring-up steps 4, 5 and 3 (roadmap, Phase 2).
 | `ring.toml` | eight relays on an octagon, a sleepy node at each, each sending to the one three relays on every 2 s | relays at their duty cap whose waiting messages could close a circle |
 | `mesh-burst.toml` | 25 relays at random in a 2.5 km square, a sleepy node at each; every one sends across the mesh at the same instant every 10 minutes | routing around holes; every relay meeting crossing traffic at once |
 | `mesh-spread.toml` | the same mesh and flows, each sender starting at its own time; the middle relay restarts halfway | the same without the burst; routing around a relay that has lost its tables |
-| `s4-capacity.toml` | S4: 28 km², 269 relays of which 53 on roofs and 4 667 home nodes placed among the people, 20 000 indoor sleepy nodes, 70 % of them homed, 23 texts per node per day, one settled hour; switched on over 10 and 30 minutes, random IDs, drifting clocks, a fifth of the people walking | capacity and where it binds; `capacity-research-2026-10-15.md`, `realism-2026-10-18.md` |
-| `s4-sparse.toml` | S4 with its 269 relays alone and a tenth of the people homed, as the relays' records allow | the sparse case, to compare with `s4-capacity.toml` |
+| `s4-capacity.toml` | S4: 28 km², 664 relays of which 448 on roofs and 4 667 home nodes placed among the people, 20 000 indoor sleepy nodes, 70 % of them homed, 23 texts per node per day, one settled hour; switched on over 10 and 30 minutes, random IDs, drifting clocks, a fifth of the people walking | capacity and where it binds; `capacity-research-2026-10-15.md`, `realism-2026-10-18.md` |
+| `s4-sparse.toml` | S4 with 269 relays alone, 53 of them on roofs, no noise and a tenth of the people homed, as the relays' records allow | the sparse case, to compare with `s4-capacity.toml` |
 | `strip.toml` | three S4 domains side by side, 16 km by 5.3 km, a centre of 2.6 km by 2.6 km with twice the people in the middle one, three of each person's ten contacts anywhere in the strip | texts across the city, about eight hops; where the centre binds; `realism-2026-10-18.md` |
-| `dense.toml` | S4 with a quarter of the people's nodes as relays, 5317 in all | relays among the people, as on USB power; `dense-relays-2026-10-20.md` |
+| `dense.toml` | S4 with a quarter of the people's nodes as relays, 5712 in all | relays among the people, as on USB power; `dense-relays-2026-10-20.md` |
 | `dense-movers.toml` | `dense.toml` with a fifth of the people's relays walking and the GPS checks on | relays that move; `dense-relays-2026-10-20.md`, `carried-2026-10-21.md` |
 | `dense-power.toml` | `dense-movers.toml` with every walker on battery while it walks and on USB at its stops, and a fifth of the other people's nodes switching at random | a role that follows the power; `power-role-2026-10-21.md` |
 | `district.toml` | a tenth of `dense-power.toml`'s city, 2.8 km² at the same densities, every node switched on at once, half an hour | the city's behaviour near and above its capacity in minutes; `district-2026-11-04.md` |
