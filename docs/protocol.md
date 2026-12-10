@@ -1435,9 +1435,10 @@ hears it:
 A watch that ends without a heartbeat of the anchor that times its slots
 is a **miss**. A heartbeat of the anchor that times its slots ends the
 count. A node with no timing for its anchor, one it took from a frame
-that gave none, has no watch, and listens for the anchor (below). A
-**frame of the anchor**, below, is any frame the node decodes whose
-sender is the anchor.
+that gave none, has no watch to widen: it counts a miss each worst-case
+rotation from when it took the anchor or from its last listen, and at
+the second listens for the anchor (below). A **frame of the anchor**,
+below, is any frame the node decodes whose sender is the anchor.
 
 **A watch that widens.** After a miss the node's next watch is 1 s wider
 than the watch above, half before it and half after, and after each
