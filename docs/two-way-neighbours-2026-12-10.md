@@ -1,8 +1,9 @@
 # A neighbour is a node that hears us too
 
 *2026-12-10. A protocol change in the making (contributor guide, "Changing
-the protocol"). Step 1, the list of changes, is below and waits for the
-user's word; nothing is built outside a scratch checkout.*
+the protocol"). Step 1, the list of changes, is below, cleared by the user;
+step 2, the specification's text, is next. Nothing is built outside a
+scratch checkout.*
 
 ## What goes wrong
 
@@ -47,7 +48,7 @@ For each thing, how it is and how it will be.
 | a neighbour whose averaged strength falls | stays, without margin, a next hop when no other is left | is removed 6 dB under the limit; between the two it stays and is a neighbour as any other |
 | "without margin" | a rank in the next hop's order and a count in the heartbeat's status | gone |
 | a sleeping node's anchor | its entry is never removed | the same |
-| a sleepy node and the relays it hears | first anchor chosen without the margin | to be decided, below |
+| a sleepy node and the relays it hears; a relay and the sleepy nodes that beat to it | judged by the hearer's noise floor; first anchor chosen without the margin | the same |
 | what only listens: an update's pieces, the position check, the busy estimate | read any heartbeat or frame heard | the same |
 
 The second copies get no rule of their own: they fall with the one-way
@@ -77,17 +78,54 @@ as their heartbeats would. Four seeds of the city, means:
 - "Between relays only" leaves a sleepy node and the relays it hears, and a
   relay and the sleepy nodes it hears, as today.
 
+## Decided
+
+*The user, 2026-12-10.* The rule holds between relays, and between a relay
+and a node in anchorless mode. A sleepy node and the relays it hears, and a
+relay and the sleepy nodes that beat to it, stay as they are: deliveries
+come before airtime. The thresholds are checked on boards where that can be
+done.
+
+Eight seeds of that form, a lone sleepy node hearing relays as today,
+against today's, the difference with its standard error:
+
+| | today | with the rule | difference |
+|---|---|---|---|
+| airtime | 56 700 s | 43 400 s | −13 300 ± 1 600 s |
+| texts begun | 2 626 | 2 597 | −29 ± 10 |
+| texts delivered | 2 525 | 2 488 | −37 ± 9 |
+| dropped | 15.8 | 21.6 | +5.9 ± 2.9 |
+| latency, 90th percentile | 106 s | 85 s | −21 ± 7 s |
+| sleepy nodes never anchored | 50 | 77 | +26 ± 3 |
+| a sleepy node's radio | 0.432 mA | 0.423 mA | −0.010 ± 0.006 |
+
+The texts not delivered are mostly texts not begun, by people whose node
+got no anchor. In the experiment a relay ignores the burst of a sleepy node
+without an anchor when it is under the limit, and so does not answer it;
+the specification's text will have a relay answer every ping as now, and
+this is measured again as built.
+
+## On the boards
+
+What the simulator cannot settle, to be measured before the change lands:
+
+1. **The same strength both ways.** Two boards at the same power, the link
+   weakened in steps: the strength each reads of the other's frames, which
+   the rule takes as equal.
+2. **The limit.** One board in more noise than the other, as beside a power
+   supply on the desk: at each step, each board's noise floor as it would
+   send it, and the share of full-length DATA received each way. The limit
+   is right if frames get through where the strength clears 4.1 dB over the
+   noisier board's floor and fail under it.
+3. **The floor a node tells.** The floor a board measures against the noise
+   put on it, and how fast it follows a change.
+4. **The 6 dB.** The averaged strength of a steady link over hours, as of
+   the roof's relay at the desk: how far it wanders says how far under the
+   limit a neighbour may fall before it is no neighbour.
+
 ## To decide
 
-1. **A sleepy node whose relays are all under the limit.** With the rule
-   for every node it has no anchor and is alone, as the specification
-   already describes for a node that hears no relay; about 150 more nodes
-   of 2 857, and 6 % fewer texts delivered, most of them never begun.
-   Between relays only, it anchors as today: 1.7 % fewer texts delivered,
-   and 10 600 s of the airtime given back.
-2. **Where the last deliveries go.** Even between relays only, 42 ± 17
-   texts fewer are delivered than today. Not yet traced.
-3. **The byte's place in the heartbeat** and its unit, settled with the
+1. **The byte's place in the heartbeat** and its unit, settled with the
    specification's text.
-4. **The 6 dB** between taking a neighbour and removing it: measured at 0,
-   3 and 6; to be derived or measured further.
+2. **The 6 dB** between taking a neighbour and removing it: measured at 0,
+   3 and 6 in the simulator; the boards' fourth measurement decides.

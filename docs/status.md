@@ -73,8 +73,8 @@ indented under it, so the way back is plain.
           removing an entry at the limit loses returns to the relay before
     - [>] the rule as a protocol change, approved in outline 2026-12-10:
           `docs/two-way-neighbours-2026-12-10.md` holds the list of changes
-          and what is still to decide; next the user's word on the list, then
-          the specification's text
+          and what is still to decide; cleared by the user for relays, sleepy nodes as they are; next
+          the specification's text, then the boards' check of the thresholds
   - [ ] what a person sees whose node is on an island: how soon a text comes back,
         and that the app says why
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
