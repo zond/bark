@@ -27,13 +27,10 @@ Last updated 2026-12-10.
 | 2026-12-09 | No protocol or implementation work rests on the simulator until it is realistic where it counts. |
 | 2026-12-09 | Simulated people write rationally: they begin a chat only towards a home or a fixed node. |
 | 2026-12-10 | Assume 70 % of people have a home node; the rest start chats or use bark for emergencies. |
+| 2026-12-10 | A fixed relay is assumed to stand where it reaches the mesh; the city scenarios have 16 roof relays per km² (`docs/roof-relays-2026-12-10.md`). |
 
 ## Open questions for the user
 
-- The scenarios' baseline: 16 roof relays per km², 10 dB of indoor noise, the
-  measured radio figures and fixed relays put where they reach the mesh. With it the
-  city scenarios deliver 94 to 97 % of the texts that had an hour; with 16 dB of
-  indoor noise 92 to 94 %. The noise is assumed until it is measured in homes.
 - The anchor rules come back for a decision once step 1 is done.
 - Mail to a home waits for its owner's next fetch, ten a day. The user is hesitant
   about anything sent automatically; no change is proposed.
