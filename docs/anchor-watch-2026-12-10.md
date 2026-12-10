@@ -39,20 +39,37 @@ The city's 4 km² and the district on the baseline of
   were 1 300 and 18 % less listening, with as many texts delivered: the limit of
   one answer a heartbeat interval made the nodes ask again.
 
+## Measured again as built
+
+The variants above ran on the branch `bt-c`, where a node in a rotation's listen for
+its anchor received duty-cycled, as asleep, and so heard next to nothing in it: every
+variant gave anchors up that it need not have. With the listen mended, on the same
+scenarios and seeds:
+
+| | delivered of the texts with an hour | sleepy node's radio, mA | band heard busy | spells without an anchor |
+|---|---|---|---|---|
+| `main` | 97.1 % (94.5) | 0.62 (0.59) | 0.93 % | 105 (4) |
+| the watch that doubles, as built | 97.1 % (94.0) | 0.42 (0.32) | 1.10 % (1.46) | 306 (18) |
+| the burst, every ping answered | 97.2 % (94.2) | 0.44 (0.34) | 1.27 % (1.59) | 480 (31) |
+
+The median delivery in the city is 1.4 s where it was 1.1 s, with the watch and with
+the burst.
+
 ## The change
 
 | | on `main` | as it will be |
 |---|---|---|
 | a heartbeat's timing | none; a regular flag | as in `docs/beat-timing-2026-12-08.md`: the timing, one or two bytes, and no regular flag |
-| the watch for the anchor's heartbeat | from three drifts before it is expected to the lateness after | the same while the anchor is heard. After a watch missed it is 1 s wider, half before and half after, and twice as wide again after each further miss |
+| the watch for the anchor's heartbeat | from three drifts before it is expected to the lateness after | the same until one is missed. After a miss it is 1 s wider, half before and half after, and twice as much wider after each further miss in a row; a heartbeat of the anchor that times its slots ends the count |
 | two misses in a row | a rotation's listen | nothing of its own: the watch widens |
-| a relay that holds mail heard in a widened watch, the anchor not | – | taken as the anchor when the watch closes, the strongest if several |
+| a relay that holds mail heard in a widened watch, the anchor not | – | taken as the anchor when the watch closes, the strongest if several, unless a frame of the anchor was heard since the misses began: an anchor that restarted is there, and the watch widens until it hears its heartbeat |
 | the widened watch would be a rotation or more | – | a rotation's listen, which ends as below |
 | a rotation's listen ends | the anchor is kept whatever was heard | the anchor heard, it stays; else the strongest relay that holds mail heard is taken; with none, anchorless mode. A node with no place, which could not be found there, keeps a silent anchor |
 | an anchor that says it is carried or sleepy | may be kept | kept by no node: another relay known is taken at once, else a rotation's listen |
-| a reboot with a stored anchor; a relay that turns sleepy | a rotation's listen | as it is |
-| a burst | at a boot by a person, and at the person's scan | those, and when a person sends a text and the node has no anchor or missed its anchor's last heartbeat. At no other time |
-| a ping's answers | one a heartbeat interval | every ping, from the relay's airtime as any heartbeat |
+| a reboot with a stored anchor | a rotation's listen | as it is |
+| a relay that turns sleepy | a rotation's listen | takes the strongest relay it knows, whose slots it knows, and watches it |
+| a burst | at a boot by a person, and at the person's scan | those, and when a person sends a text and the node has no anchor or missed its anchor's last heartbeat. At no other time. When a burst has run, a node that heard no frame of its anchor in it takes the strongest relay that holds mail it heard in it |
+| a ping's answers | one a heartbeat interval | no limit by the interval; a relay still owes one answer at a time, that of the ping whose answer is due first |
 | the check of the anchor of `docs/beat-timing-2026-12-08.md` | – | not built: no check state, no burst for it, none of its switches |
 
 What follows from the table and is to be derived in the specification: the longest a
