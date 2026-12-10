@@ -30,7 +30,11 @@ Last updated 2026-12-10.
 
 ## Open questions for the user
 
-- None blocking. The anchor rules come back for a decision once step 1 is done.
+- The scenarios' baseline: 16 roof relays per km², 10 dB of indoor noise, the
+  measured radio figures and fixed relays put where they reach the mesh. With it the
+  city scenarios deliver 94 to 97 % of the texts that had an hour; with 16 dB of
+  indoor noise 92 to 94 %. The noise is assumed until it is measured in homes.
+- The anchor rules come back for a decision once step 1 is done.
 - Mail to a home waits for its owner's next fetch, ten a day. The user is hesitant
   about anything sent automatically; no change is proposed.
 
@@ -45,6 +49,8 @@ Last updated 2026-12-10.
 | A strong frame one to three channels away left the receiver about 16 dB deaf until it was started again. | mended in the driver, `docs/receiver-restart-2026-12-09.md` and passed on the boards |
 | While a frame 40 dB stronger is on the air one or two channels away, a weak frame is lost. | to measure at field levels; may touch the channel plan |
 | The radio hears about 30 dB less in a noisy room than the simulator assumed. | to measure; goes into the simulator |
+| A person's node on USB in a noisy room relays and takes an address though it does not reach the mesh: 7 to 18 % of the district's texts with 10 to 16 dB of indoor noise. | protocol question, with the anchor rules |
+| An owner cannot see whether a node reaches the greater mesh or only a neighbour that reaches nothing. | the app and the screen, later |
 
 ## Branches
 
