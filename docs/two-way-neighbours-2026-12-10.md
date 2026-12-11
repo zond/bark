@@ -71,8 +71,10 @@ error:
 | ×8 | 128 500 → 101 900 s | 18 420, +438 ± 142 | −12 ± 10 | 55, −2 ± 2 | 221 → 182 s |
 
 - At the scenario's own traffic 22 ± 7 fewer texts are begun, and of those
-  begun the same share is delivered. Why four more sleepy nodes get no
-  anchor is not yet known.
+  begun the same share is delivered.
+- The sleepy nodes without an anchor do not differ: over the twelve pairs
+  of runs +1.8 ± 1.3, where the count moves by as much between two
+  traffics of one seed.
 - At eight times the traffic fewer texts are refused at their origin, and
   2.4 % more are delivered.
 - A sleepy node's radio draws 0.03 to 0.07 mA less.
@@ -104,7 +106,5 @@ neighbour its three hand-overs.
 
 ## To decide
 
-1. **Whether "has answered" is kept over a restart** with the stored
-   neighbour table, or begins unset. Settled with the specification's text.
-2. **The four sleepy nodes** that get no anchor at the scenario's traffic:
-   looked into before the code is planned.
+**Whether "has answered" is kept over a restart** with the stored
+neighbour table, or begins unset. Settled with the specification's text.
