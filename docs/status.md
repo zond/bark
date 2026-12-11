@@ -71,10 +71,16 @@ indented under it, so the way back is plain.
           anchor about 50 to about 200 of 2 857, texts begun 5 % fewer.
           Testing each heartbeat alone trebles the listens for the anchor;
           removing an entry at the limit loses returns to the relay before
-    - [>] the rule as a protocol change, approved in outline 2026-12-10:
-          `docs/two-way-neighbours-2026-12-10.md` holds the list of changes
-          and what is still to decide; cleared by the user for relays, sleepy nodes as they are; next
-          the specification's text, then the boards' check of the thresholds
+    - [x] that rule at four and eight times the traffic (2026-12-11): it
+          delivers no more, drops more, and leaves 20 more sleepy nodes
+          without an anchor. Not taken
+    - [>] instead, no change on the air: a neighbour that has not answered
+          gets one hand-over before it is demoted, one that has gets three.
+          Four seeds: airtime 9 to 21 % less, deliveries level at the
+          scenario's traffic and 2.4 % more at eight times it, the slowest
+          tenth of texts faster. Cleared by the user in outline 2026-12-11;
+          `docs/two-way-neighbours-2026-12-10.md` holds the list of changes;
+          next the specification's text
   - [ ] what a person sees whose node is on an island: how soon a text comes back,
         and that the app says why
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
