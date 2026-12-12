@@ -1409,6 +1409,11 @@ void main() {
     for (final n in fake) {
       expect(icon(nodeLabel(n.id)), findsOneWidget);
     }
+    // A sleepy node is the moon its facts show, on its marker and in the
+    // legend; a battery means power.
+    final sleepy = fake.firstWhere((n) => n.sleepy && !n.carried);
+    expect(t.widget<Icon>(icon(nodeLabel(sleepy.id))).icon, Icons.bedtime);
+    expect(find.byIcon(Icons.battery_std), findsNothing);
     expect(find.textContaining('No street map here'), findsOneWidget);
 
     // The demoted one, fragile: its details.

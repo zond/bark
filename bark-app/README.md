@@ -411,7 +411,7 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   by the margin of the link's averaged RSSI over the node's noise floor
   (spec "Phone link", Neighbours), dashed while the node avoids it,
   demoted or banned. A legend says the bands in dB and the icons: a
-  relay is a tower; a sleepy node a battery; a carried one a walker; each in its link's colour;
+  relay is a tower; a sleepy node a moon; a carried one a walker; each in its link's colour;
   the node itself is a target. Nodes too close on the screen to tap
   apart, their 48 dp tap targets (Material's least) overlapping, share
   one marker with their count, which the legend explains. It is drawn

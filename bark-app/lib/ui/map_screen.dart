@@ -863,7 +863,7 @@ class _MapScreenState extends State<MapScreen> {
             ),
             band(Quality.fragile, tr.mapBandFragile(_tenths(fairAboveFloorDb))),
             kind(Icons.cell_tower, tr.mapLegendRelay),
-            kind(Icons.battery_std, tr.mapLegendSleepy),
+            kind(Icons.bedtime, tr.mapLegendSleepy),
             kind(Icons.directions_walk, tr.mapLegendCarried),
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -1115,7 +1115,7 @@ class _NeighbourMarker {
   IconData get icon => n.carried
       ? Icons.directions_walk
       : n.sleepy
-      ? Icons.battery_std
+      ? Icons.bedtime
       : Icons.cell_tower;
 
   /// Its marker, with `count` when it stands for that many at its place.
