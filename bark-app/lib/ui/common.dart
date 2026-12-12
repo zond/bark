@@ -893,10 +893,12 @@ Future<bool> confirm(
     false;
 
 /// How the connected node fares, in words: still in its first rotation,
-/// or how many other nodes it hears (spec "Phone link", Status).
+/// with no relay to hold its texts, or how many other nodes it hears
+/// (spec "Phone link", Status).
 String health(Session s) {
   final left = s.bootLeftS;
   if (left > 0) return tr.statusStarting(clock(left));
+  if (s.status?.anchorless ?? false) return tr.statusNoRelay;
   final n = s.status?.heard ?? 0;
   if (n == 0) return tr.statusHearsNone;
   return tr.statusHears(n);

@@ -239,6 +239,10 @@ class FakeNode implements NodeLink {
   bool sleepy = false;
   bool externalPower = true;
 
+  /// Whether it is sleepy with no relay in reach to anchor to; a test
+  /// may set it.
+  bool anchorless = false;
+
   /// Whether its GPS has a fix; without one and no map point it has no
   /// place. A test may change it.
   bool fixed = true;
@@ -623,6 +627,7 @@ class FakeNode implements NodeLink {
       mapPoint: _mapPoint != null,
       placed: fixed || _mapPoint != null,
       booting: left > Duration.zero,
+      anchorless: anchorless,
       relays: _relays,
       heard: _heard,
       bootLeftS: _ceilS(left),

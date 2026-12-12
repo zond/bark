@@ -131,6 +131,23 @@ void main() {
     });
   });
 
+  test('a node in anchorless mode says no relay is in reach', () {
+    run((async, p, node) {
+      async.elapse(FakeNode.firstRotation);
+      node
+        ..sleepy = true
+        ..anchorless = true
+        ..changed();
+      async.flushMicrotasks();
+      expect(health(p.session), 'No relay in reach: texts wait here');
+      node
+        ..anchorless = false
+        ..changed();
+      async.flushMicrotasks();
+      expect(health(p.session), 'Hears ${FakeNode.relaysHeard} nodes');
+    });
+  });
+
   test('attach drains the inbox: two first messages from the fake friend', () {
     run((async, p, node) {
       final s = p.session;

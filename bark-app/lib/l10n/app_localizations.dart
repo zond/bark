@@ -493,7 +493,7 @@ abstract class AppLocalizations {
   /// Send again and Cancel are the buttons under the text.
   ///
   /// In en, this message translates to:
-  /// **'The network found no way to their address: their node may be off or gone, or their address old. Send again tries once more, as a new message; Cancel removes it.'**
+  /// **'The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more, as a new message; Cancel removes it.'**
   String get sentNoWayHelp;
 
   /// Cancel is the button under the text; Debug is the screen of the app's log.
@@ -849,6 +849,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hears no other node yet: texts wait here'**
   String get statusHearsNone;
+
+  /// A sleepy node in anchorless mode: it hears no relay to hold its texts, and keeps them until it does.
+  ///
+  /// In en, this message translates to:
+  /// **'No relay in reach: texts wait here'**
+  String get statusNoRelay;
 
   /// How many other nodes the connected node hears.
   ///

@@ -126,7 +126,7 @@
   "sentBusy": "The network is busy",
   "sentBusyHelp": "The network gave it back for now. The app sends it again by itself once the wait is over.",
   "sentNoNeighbourHelp": "The node hears no other node now. The app sends it again by itself once it does.",
-  "sentNoWayHelp": "The network found no way to their address: their node may be off or gone, or their address old. Send again tries once more, as a new message; Cancel removes it.",
+  "sentNoWayHelp": "The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more, as a new message; Cancel removes it.",
   "@sentNoWayHelp": {
     "description": "Send again and Cancel are the buttons under the text."
   },
@@ -296,6 +296,10 @@
     "placeholders": {"wait": {"type": "String", "example": "0:42"}}
   },
   "statusHearsNone": "Hears no other node yet: texts wait here",
+  "statusNoRelay": "No relay in reach: texts wait here",
+  "@statusNoRelay": {
+    "description": "A sleepy node in anchorless mode: it hears no relay to hold its texts, and keeps them until it does."
+  },
   "statusHears": "{count, plural, =1{Hears 1 node} other{Hears {count} nodes}}",
   "@statusHears": {
     "description": "How many other nodes the connected node hears.",
