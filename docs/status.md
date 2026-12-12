@@ -2,7 +2,7 @@
 
 One page, kept current: what is decided, what is running, what waits, and where each
 thing is written down. Updated whenever something lands or a decision is taken.
-Last updated 2026-12-10.
+Last updated 2026-12-12.
 
 ## The order of work
 
@@ -79,8 +79,18 @@ indented under it, so the way back is plain.
           Four seeds: airtime 9 to 21 % less, deliveries level at the
           scenario's traffic and 2.4 % more at eight times it, the slowest
           tenth of texts faster. Cleared by the user in outline 2026-12-11;
-          `docs/two-way-neighbours-2026-12-10.md` holds the list of changes;
-          next the specification's text
+          `docs/two-way-neighbours-2026-12-10.md` holds the list of changes
+      - [x] the specification's text, on the branch `trusted-neighbours`, and
+            two agents' review of it
+      - [x] measured as the text states it, eight seeds at one, four and eight
+            times the traffic (2026-12-12): airtime 13, 6 and 13 % less;
+            delivered 0 ± 6, −30 ± 23 and +269 ± 54; dropped +2, +21 ± 5 and
+            +4. The larger gain above came of an experiment that also
+            lengthened the first ban. Ranking such a neighbour last without
+            giving it up saves nothing; three hand-overs for a return do not
+            mend the drops
+      - [ ] the user to decide: build it, or leave it and first measure where
+            today's airtime goes
   - [ ] what a person sees whose node is on an island: how soon a text comes back,
         and that the app says why
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
@@ -117,6 +127,11 @@ indented under it, so the way back is plain.
 | While a frame 40 dB stronger is on the air one or two channels away, a weak frame is lost. | to measure at field levels; may touch the channel plan |
 | The radio hears about 30 dB less in a noisy room than the simulator assumed. | to measure; goes into the simulator |
 | A person's node on USB in a noisy room relays and takes an address though it does not reach the mesh: 7 to 18 % of the district's texts with 10 to 16 dB of indoor noise. | protocol question, with the anchor rules |
+| A queue held by a burst that was due and could not start asked for a wakeup already past, without end; a burst given up could leave a queued message with no wakeup. | fixed in the core, 2026-12-12; found by a simulation that never ended |
+| A relay with no place takes its application's message and holds it until it has a place. | core |
+| A burst a person asks for can wait about 12 s for the duty-cycle bucket and then not be sent. | core and the app: what the person sees |
+| The specification says a burst that runs begins no hand-over; the code also holds hand-overs while a burst is due. | the specification, "Heartbeat" |
+| The simulator built for speed does not notice a wakeup that changes nothing: it runs for ever. | simulator: a guard |
 | An owner cannot see whether a node reaches the greater mesh or only a neighbour that reaches nothing. | the app and the screen, later |
 
 ## Branches
@@ -125,6 +140,7 @@ indented under it, so the way back is plain.
 |---|---|---|
 | `main` | the released line | green |
 | `beat-timing` | D274 part one, the driver's log order, the measured figures | waits for step 2 |
+| `trusted-neighbours` | D275 in the specification: a neighbour that has not answered is demoted after one failed hand-over | waits for the user's decision |
 | `bt-c` | D274 part two, the anchor rules as built and reviewed | parked until step 1 is done |
 
 ## Boards
