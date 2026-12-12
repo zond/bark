@@ -21,6 +21,7 @@ import '../app.dart';
 import '../asks.dart';
 import '../l10n.dart';
 import '../link.dart';
+import '../node_link.dart' show AttException;
 import '../session.dart';
 import '../phone_place.dart';
 import 'common.dart';
@@ -410,7 +411,9 @@ class _MapScreenState extends State<MapScreen> {
   /// ask while its burst runs, and the app would count one sent then
   /// unanswered and send it again. The answers in between move the node's
   /// status, which reads the table. A node with no place sends no burst,
-  /// so it is read and asked at once, as when the write fails.
+  /// so it is read and asked at once, as when the write fails; when the
+  /// node begins no burst or did not take the write in time, the person
+  /// is told so, as the node says it (spec "Phone link", Ask).
   Future<void> _refresh() async {
     if (_s.pinging) return;
     _readGps();
@@ -420,6 +423,13 @@ class _MapScreenState extends State<MapScreen> {
       if (!await _s.ping()) return;
     } catch (e) {
       _s.note('Ask: $e');
+      final line = switch (e) {
+        AttException(code: AttError.noAirtime) => tr.mapNoAirtime,
+        AttException(code: AttError.notReady || AttError.unlikelyError) =>
+          tr.mapCannotLook,
+        _ => null,
+      };
+      if (line != null && mounted) say(context, line);
       return _again();
     }
     _burst?.cancel();

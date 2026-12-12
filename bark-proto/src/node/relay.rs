@@ -47,7 +47,7 @@ use battery::Battery;
 use forward::{Forwarding, OwnMessage};
 pub use power::Forced;
 
-use crate::event::{Action, AppCommand, Event, Platform, UpdateStore};
+use crate::event::{Action, AppCommand, AppEvent, Event, Platform, UpdateStore};
 use crate::geo::LocalPlane;
 use crate::ids::{MsgId, NodeId};
 use crate::node::{Config, Core, Rng};
@@ -989,7 +989,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // (spec "Updates over the mesh"); a piece names no sender, but no
         // node hears its own.
         if decoded.as_ref().is_ok_and(|p| p.sender() != Some(self.id)) && self.radio.first_heard() {
-            emit(Action::App(crate::AppEvent::Heard));
+            emit(Action::App(AppEvent::Heard));
         }
         // A node's DATA says where it listens now (spec "Packet sender"),
         // a sleepy node's that it is still in reach (spec "Heard table"). Its
@@ -1054,13 +1054,17 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 // A person waits: a node in doubt of its anchor asks who
                 // is in reach (spec "Heartbeat").
                 if self.anchor_in_doubt() {
-                    self.scan(now, emit);
+                    self.burst_at_once(now, emit);
                 }
                 self.originate((dst_pos, dst_id), payload, tag, now, emit)
             }
             AppCommand::ClearMapPoint => self.clear_map_point(),
             AppCommand::Ask { neighbour } => self.ask(neighbour, now),
-            AppCommand::Scan => self.scan(now, emit),
+            AppCommand::Scan => {
+                if let Err(why) = self.scan(now, emit) {
+                    emit(Action::App(AppEvent::ScanRefused(why)));
+                }
+            }
             AppCommand::SetPosition { position } => {
                 // A sleepy node's position is no news, but a change of
                 // its carried flag is.

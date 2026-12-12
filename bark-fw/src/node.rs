@@ -109,6 +109,8 @@ pub struct LinkApp<'a> {
     battery_mv: u16,
     /// The step was woken for the link's request.
     serving: bool,
+    /// The step took a link's scan, which the core may refuse.
+    scanning: bool,
     /// The power last told the driver.
     power: Option<bool>,
     kept: &'a mut Kept,
@@ -351,13 +353,17 @@ impl App for LinkApp<'_> {
             return Some(Request::Confirm(id));
         }
         // The rest is the application's own (`serve_own`).
+        let scanning = &mut self.scanning;
         crate::ble::take_request(|_, r| match *r {
             Link::Core(request) => {
                 match request {
                     Request::SetPosition(position) => log::info!("ble: map point {}", position),
                     Request::ClearMapPoint => log::info!("ble: map point cleared"),
                     Request::Ask(id) => log::info!("ble: ask {:02x?}", id.0),
-                    Request::Scan => log::info!("ble: scan"),
+                    Request::Scan => {
+                        log::info!("ble: scan");
+                        *scanning = true;
+                    }
                     // The node's own, above: no link asks it.
                     Request::Confirm(_) => {}
                 }
@@ -393,6 +399,17 @@ impl App for LinkApp<'_> {
             AppEvent::Heard => {
                 log::info!("heard a node");
                 crate::update::heard();
+            }
+            AppEvent::ScanRefused(why) => {
+                log::info!("scan refused: {:?}", why);
+                // The bench's scan is no link's request.
+                if self.scanning {
+                    use bark_fw_logic::link::Answer;
+                    crate::ble::refuse_taken(match why {
+                        bark_proto::NoScan::Airtime => Answer::NoAirtime,
+                        bark_proto::NoScan::NoPlace | bark_proto::NoScan::Leaving => Answer::Not,
+                    });
+                }
             }
             AppEvent::Status { from, status } => {
                 log::info!("status of {:02x?}: {:?}", from.0, status);
@@ -771,6 +788,7 @@ pub async fn run<'a>(
         clock,
         battery_mv: 0,
         serving: false,
+        scanning: false,
         power: None,
         kept,
         flash,
@@ -860,6 +878,7 @@ fn publish(
     crate::display::publish(screen(core, cell, now));
     // A request the step was woken for and did not take is answered no: a
     // message the core does not take now.
+    driver.app_mut().scanning = false;
     crate::ble::answer(core::mem::take(&mut driver.app_mut().serving));
     let core = &driver.core().core;
     let (version, want) = staged.zip(plan.drain)?;

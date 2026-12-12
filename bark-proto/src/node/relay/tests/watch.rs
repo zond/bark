@@ -692,3 +692,34 @@ fn a_message_in_a_listen_begins_a_burst() {
     assert_eq!(pings(&run(&mut r, &mut now, until, pending)).len(), all);
     assert!(r.listen_since().is_some());
 }
+
+/// A person's message in doubt of the anchor, with the bucket short of a
+/// burst: the burst is asked of the bucket only as its first heartbeat
+/// would go, in the same step here, and given up, with no word; the
+/// listen goes on. The app's scan in the same
+/// state is refused at once, and says so (spec "Heartbeat").
+#[test]
+fn a_message_with_the_bucket_short_sends_no_burst_and_is_not_refused() {
+    use crate::tables::budget::REPLY_RESERVE;
+    for scan in [false, true] {
+        let (mut r, since) = listening(107);
+        let mut now = since;
+        run(&mut r, &mut now, since + secs(10), Vec::new());
+        let spend = r.radio.budget().available(now) - REPLY_RESERVE;
+        r.radio.budget_mut().record(spend, now);
+        let pending = match scan {
+            true => {
+                let mut pending = Vec::new();
+                r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
+                pending
+            }
+            false => send(&mut r, now),
+        };
+        let refused = pending.contains(&Action::App(AppEvent::ScanRefused(crate::NoScan::Airtime)));
+        assert_eq!(refused, scan);
+        assert!(!r.bursting(), "none owed: {scan}");
+        let until = now + secs(10);
+        assert!(pings(&run(&mut r, &mut now, until, pending)).is_empty());
+        assert!(r.listen_since().is_some());
+    }
+}

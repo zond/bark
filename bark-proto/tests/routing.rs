@@ -2788,7 +2788,8 @@ fn duty_budget_defers_forwarding_and_never_drops() {
             AppEvent::GivenBack { .. }
             | AppEvent::Boot { .. }
             | AppEvent::Heard
-            | AppEvent::Status { .. } => None,
+            | AppEvent::Status { .. }
+            | AppEvent::ScanRefused(_) => None,
         })
         .collect();
     latency.sort();
@@ -2800,7 +2801,8 @@ fn duty_budget_defers_forwarding_and_never_drops() {
             AppEvent::GivenBack { .. }
             | AppEvent::Boot { .. }
             | AppEvent::Heard
-            | AppEvent::Status { .. } => None,
+            | AppEvent::Status { .. }
+            | AppEvent::ScanRefused(_) => None,
         })
         .collect();
     since_taken.sort();

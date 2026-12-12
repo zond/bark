@@ -156,7 +156,8 @@ The application: the readiness query `accepts_send`, the inbox's `inbox`,
 `inbox_len` and `confirm`, the commands `AppCommand::Send`,
 `AppCommand::SetPosition`, `AppCommand::ClearMapPoint`, `AppCommand::Ask` and
 `AppCommand::Scan`, and the events `AppEvent::Message`, `AppEvent::GivenBack`,
-`AppEvent::Boot`, `AppEvent::Heard` and `AppEvent::Status`. The board:
+`AppEvent::Boot`, `AppEvent::Heard`, `AppEvent::Status` and
+`AppEvent::ScanRefused`. The board:
 `Platform::Fix`, `Platform::NoFix`, `Platform::Signal`, `Platform::Power`,
 `Platform::ForceRole` and `Platform::Battery`, the queries `forced` and `hold`,
 the store, `Action::Store` and
@@ -484,9 +485,13 @@ comes back as `AppEvent::Status { from, status }`, at most once an ask and never
 was lost. An ask or answer given up after its listen-before-talk checks is
 `Trace::StatusGivenUp { to, answer }`, so a log tells a give-up from a frame lost on the
 air. `AppCommand::Scan` asks who is in reach: the node begins a burst at once, unless
-one runs, it has no place or it flushes to turn sleepy, and the relays in reach answer it within 4 s (spec
-"Heartbeat", "The neighbour map"); a burst its boot owes, as a relay's before its first
-heartbeat, goes then. The app sends it, for an empty write to Ask, when the person
+one runs, and the relays in reach answer it within 4 s (spec "Heartbeat", "The neighbour
+map"); a burst its boot owes, as a relay's before its first heartbeat, goes then. When
+no burst would begin, as the node has no place, its bucket cannot pay for a burst and
+keep the reply reserve, or it flushes to turn sleepy, it changes nothing and emits
+`AppEvent::ScanRefused(why)` in the same step, so that the driver can answer the
+application's ask. A scan taken may still be given up as its first heartbeat would go,
+if the bucket has paid for something meanwhile. The app sends it, for an empty write to Ask, when the person
 refreshes the map, before its asks, which the core holds until the burst has run.
 `Node::status(now)` is what the node itself tells when asked: what its screen shows, so a
 driver draws its screen from it too. Two parts of it only the driver knows: the image

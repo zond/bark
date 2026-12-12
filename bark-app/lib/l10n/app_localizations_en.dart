@@ -1466,6 +1466,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mapLooking => 'Looking for nearby nodes…';
 
   @override
+  String get mapNoAirtime => 'Airtime used up. Try again soon.';
+
+  @override
+  String get mapCannotLook => 'The node can\'t look now. Try again later.';
+
+  @override
   String get mapNotConnected =>
       'Not connected to a node: connect to see its neighbours.';
 

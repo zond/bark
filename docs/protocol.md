@@ -480,8 +480,8 @@ what is held for it after its next beat.
 |---|---|
 | a node's boot by power-on or by its reset button, not a reboot of its own (into a new image, or after a fault or the watchdog) | a relay's at its first heartbeat; a sleepy node's at boot, if it has a place ([relay choice](#relay-choice)) |
 | the button turning a node relay ([nodes](#nodes)) | at once, ending one that runs; none if the node has no place |
-| the app ([the neighbour map](phone-link.md#the-neighbour-map)) | at once, unless one runs or the node has no place |
-| a sleepy node whose application gives it a message ([receiving DATA](#receiving-data)) while it has no anchor, has missed its anchor's last heartbeat or listens for the anchor ([relay choice](#relay-choice)) | at once, unless one runs or the node has no place |
+| the app ([the neighbour map](phone-link.md#the-neighbour-map)) | at once, unless one runs; the node refuses the app when it has no place, its bucket cannot pay for a burst (below) or it flushes to turn sleepy |
+| a sleepy node whose application gives it a message ([receiving DATA](#receiving-data)) while it has no anchor, has missed its anchor's last heartbeat or listens for the anchor ([relay choice](#relay-choice)) | at once, unless one runs or the node has no place; the bucket is asked only as its first heartbeat would go (below) |
 
 Each burst is begun by a person. A burst costs 13 heartbeats and their
 answers, most where many nodes ask together, so a node's own doubt of its
@@ -490,10 +490,14 @@ anchor is met by listening ([relay choice](#relay-choice)).
 A burst begins only if the bucket keeps the reply reserve after its 13
 heartbeats ([duty cycle cap](#duty-cycle-cap)): this is asked when its
 first heartbeat would go, and a burst the bucket cannot pay for then is
-given up. From the time a burst is due until it begins or is given up,
-the node begins no hand-over either. A node that begins its
-flush to turn sleepy ([sleepy nodes](#sleepy-nodes)) ends its burst, and
-the app begins none while it flushes.
+given up, with no word to anyone. The app's ask alone is also asked it
+at once: the node refuses the app if the bucket cannot pay then, so
+that the app can say so, and a burst it took is still given up if the
+bucket has paid for other sends by its first heartbeat, a moment later.
+From the time a burst is due
+until it begins or is given up, the node begins no hand-over either. A
+node that begins its flush to turn sleepy ([sleepy nodes](#sleepy-nodes))
+ends its burst, and refuses the app's while it flushes.
 
 **A heartbeat at a change.** A node, sleepy or not, heartbeats once when
 its sleepy or carried flag changes or its map point is cleared; a relay

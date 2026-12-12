@@ -1491,6 +1491,12 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mapLooking => 'Шукаємо вузли поблизу…';
 
   @override
+  String get mapNoAirtime => 'Ефірний час вичерпано. Спробуйте трохи згодом.';
+
+  @override
+  String get mapCannotLook => 'Вузол зараз не може шукати. Спробуйте пізніше.';
+
+  @override
   String get mapNotConnected =>
       'Немає підключення до вузла: підключіться, щоб побачити його сусідів.';
 

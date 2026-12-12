@@ -1486,6 +1486,13 @@ class AppLocalizationsSv extends AppLocalizations {
   String get mapLooking => 'Letar efter noder i närheten…';
 
   @override
+  String get mapNoAirtime => 'Sändtiden är slut. Försök igen snart.';
+
+  @override
+  String get mapCannotLook =>
+      'Noden kan inte leta just nu. Försök igen senare.';
+
+  @override
   String get mapNotConnected =>
       'Inte ansluten till en nod: anslut för att se dess grannar.';
 

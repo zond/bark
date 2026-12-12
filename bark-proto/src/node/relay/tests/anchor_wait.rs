@@ -310,7 +310,12 @@ fn a_wait_ended_while_a_burst_is_due_waits_for_it() {
         deferred |= matches!(a, Action::Trace(Trace::HeartbeatDeferred { .. }))
     });
     assert!(deferred, "the beat waits for the bucket");
-    r.handle(Event::App(AppCommand::Scan), now, &mut |_| {});
+    // A burst due that the bucket cannot pay for. A send begins one only
+    // in doubt of the anchor, which this node is not, and the app's scan
+    // is refused on an empty bucket; in the field the state comes from a
+    // scan taken just before something else spent the bucket, or from a
+    // send in doubt. Here it is set directly.
+    r.begin_burst(now);
     assert!(r.burst_due_at().is_some_and(|t| t <= now));
     know(&mut r, name(B), now);
     let pending = take(&mut r, name(B), now);

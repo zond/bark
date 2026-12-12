@@ -44,7 +44,7 @@ use bark_app_layer::mailbox::{Confirming, Search};
 use bark_fw_logic::abandoned::{Abandoned, Look};
 use bark_fw_logic::ask::Mark;
 use bark_fw_logic::given_back::{Given, GivenBacks, To};
-use bark_fw_logic::link::{self, Access};
+use bark_fw_logic::link::{self, Access, Answer};
 use bark_link::neighbours;
 use bark_link::phones::{Keys, RECORDS};
 use bark_link::turn::Turn;
@@ -631,10 +631,10 @@ static LINK: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCell
 
 /// The phone's request of the node, and the node's answer: taken, or
 /// not.
-static REQUEST: crate::turn::Ask<(From, Request), bool> = crate::turn::Ask::new();
+static REQUEST: crate::turn::Ask<(From, Request), Answer> = crate::turn::Ask::new();
 /// The node's answer to the request it took, until the step that gave it
 /// has published what it changed ([`answer`]).
-static ANSWERING: Mutex<CriticalSectionRawMutex, Cell<Option<(Mark, bool)>>> =
+static ANSWERING: Mutex<CriticalSectionRawMutex, Cell<Option<(Mark, Answer)>>> =
     Mutex::new(Cell::new(None));
 /// A turn that every link's slot may wait for at once.
 type Queue = crate::turn::Queue<LINKS>;
@@ -859,8 +859,15 @@ pub fn take_request<R>(f: impl FnOnce(From, &Request) -> Option<(R, bool)>) -> O
             l.turn.taken(from.slot);
         });
     }
+    let answer = if answer { Answer::Taken } else { Answer::Not };
     ANSWERING.lock(|a| a.set(Some((mark, answer))));
     Some(r)
+}
+
+/// The node's side: the request the step took is refused after all, as
+/// the core told in that step, with `why` ([`answer`]).
+pub fn refuse_taken(why: Answer) {
+    ANSWERING.lock(|a| a.set(a.get().map(|(mark, _)| (mark, why))));
 }
 
 /// The node's side: what `f` makes of the request that waits, which
@@ -899,7 +906,7 @@ pub fn take_send<R>(f: impl FnOnce(Position, NodeId, &[u8], u8) -> R) -> Option<
 pub fn answer(woken: bool) {
     if woken {
         if let Some((mark, ())) = REQUEST.take_if(|_| Some(())) {
-            ANSWERING.lock(|a| a.set(Some((mark, false))));
+            ANSWERING.lock(|a| a.set(Some((mark, Answer::Not))));
         }
     }
     if let Some((mark, a)) = ANSWERING.lock(|a| a.take()) {
@@ -922,13 +929,13 @@ const ANSWER_WAIT: embassy_time::Duration = embassy_time::Duration::from_secs(15
 /// Hand `request` from `from` to the node and wait for its answer, after
 /// any other link's.
 async fn ask(from: From, request: Request) -> bool {
-    ask_in_time(from, request).await.unwrap_or(false)
+    ask_in_time(from, request).await == Some(Answer::Taken)
 }
 
 /// As [`ask`], none when the node did not take the request within
 /// [`ANSWER_WAIT`]: the request is given up then, and the node does not
 /// take it later.
-async fn ask_in_time(from: From, request: Request) -> Option<bool> {
+async fn ask_in_time(from: From, request: Request) -> Option<Answer> {
     let _one = ASKING.turn().await;
     let mut asking = core::pin::pin!(REQUEST.ask((from, request)));
     // The request is made as `asking` is first polled, before the node is
@@ -2599,7 +2606,9 @@ async fn write_confirm(
     };
     let moved = match (reader, search, found) {
         (Some(Reader::Record(_)), Some(s), Some(n)) => match crate::mailbox::clear(&s, n).await {
-            Some(c) => ask_in_time(from, Request::Confirm(c)).await,
+            Some(c) => ask_in_time(from, Request::Confirm(c))
+                .await
+                .map(|a| a == Answer::Taken),
             None => Some(false),
         },
         (Some(Reader::Guest { .. }), _, Some(n)) => {
@@ -2920,12 +2929,16 @@ async fn write_ask(
     from: From,
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
 ) -> Result<(), AttErrorCode> {
-    let request = match value(w, bark_link::Ask::decode)? {
-        bark_link::Ask::Neighbour(id) => bark_driver::Request::Ask(id),
-        bark_link::Ask::Scan => bark_driver::Request::Scan,
-    };
-    ask(from, Request::Core(request)).await;
-    Ok(())
+    match value(w, bark_link::Ask::decode)? {
+        bark_link::Ask::Neighbour(id) => {
+            ask(from, Request::Core(bark_driver::Request::Ask(id))).await;
+            Ok(())
+        }
+        bark_link::Ask::Scan => {
+            let taken = ask_in_time(from, Request::Core(bark_driver::Request::Scan)).await;
+            link::scanned(taken).map_err(AttErrorCode::new)
+        }
+    }
 }
 
 async fn write_clock(

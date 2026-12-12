@@ -4,7 +4,7 @@
 
 use super::anchor::drift;
 use super::{Job, Node, Stage, Timer};
-use crate::event::{Action, AppEvent, Frame, Trace};
+use crate::event::{Action, AppEvent, Frame, NoScan, Trace};
 use crate::ids::NodeId;
 use crate::node::{
     burst_tail, heartbeat_interval, heartbeat_lag, mac, ANSWER_WINDOW, FADE_RETRY, LBT_BACKOFF_MAX,
@@ -525,10 +525,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// The app asks who is in reach: a burst at once, unless one runs, the
-    /// node has no place or it flushes to turn sleepy; one owed goes now
-    /// (spec "Heartbeat", "The neighbour map").
-    pub(super) fn scan(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+    /// A person waits on who is in reach: a burst at once, unless one
+    /// runs, the node has no place or it flushes to turn sleepy; one owed
+    /// goes now. Whether the bucket pays for it is asked as its first
+    /// heartbeat goes (spec "Heartbeat").
+    pub(super) fn burst_at_once(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         if self.due(Timer::BurstEnd, now) {
             self.run(Timer::BurstEnd, now, emit);
         }
@@ -543,6 +544,45 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Burst::Owed { .. } => {}
             Burst::Idle => self.begin_burst(now),
         }
+    }
+
+    /// The app asks who is in reach: [`Self::burst_at_once`], but refused,
+    /// changing nothing, when no burst would begin as far as is known now,
+    /// so that the app can say so; the bucket is asked here too (spec
+    /// "Heartbeat", "The neighbour map"). One that passes may still be
+    /// given up when its first heartbeat goes, a moment later, if the
+    /// bucket has paid for something meanwhile.
+    pub(super) fn scan(
+        &mut self,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> Result<(), NoScan> {
+        if self.due(Timer::BurstEnd, now) {
+            self.run(Timer::BurstEnd, now, emit);
+        }
+        if self.leaving() {
+            return Err(NoScan::Leaving);
+        }
+        let runs = matches!(
+            self.radio.beacon.ping.burst,
+            Burst::Going { .. } | Burst::Running { .. }
+        );
+        if !runs && !self.motion.placed() {
+            return Err(NoScan::NoPlace);
+        }
+        if !runs && !self.burst_paid(now) {
+            return Err(NoScan::Airtime);
+        }
+        self.burst_at_once(now, emit);
+        Ok(())
+    }
+
+    /// Whether the bucket pays for a burst at `now` and keeps the reply
+    /// reserve after its heartbeats (spec "Heartbeat").
+    fn burst_paid(&self, now: Instant) -> bool {
+        self.radio
+            .budget()
+            .would_allow_keeping(BURST_AIRTIME, REPLY_RESERVE, now)
     }
 
     /// The burst has run (spec "Heartbeat"), and a sleepy node chooses
@@ -888,12 +928,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             match beat {
                 Beat::Burst => {
                     if let Burst::Owed { marks, .. } = self.radio.beacon.ping.burst {
-                        let paid = self.radio.budget().would_allow_keeping(
-                            BURST_AIRTIME,
-                            REPLY_RESERVE,
-                            now,
-                        );
-                        if !paid {
+                        if !self.burst_paid(now) {
                             self.end_burst(now);
                             continue;
                         }
