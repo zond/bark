@@ -240,11 +240,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// When a sleepy node next needs its radio of its own accord: its
-    /// next beat, or the next offer of a message it waits to send.
+    /// next beat, the next offer of a message it waits to send, or its
+    /// next watch; with none of them, not before it is told something.
     pub(super) fn radio_due(&self) -> Instant {
-        let beat = self.beat_due_at();
-        let due = self.forwarding.wake.map_or(beat, |t| t.min(beat));
-        self.watch().map_or(due, |(from, _)| due.min(from))
+        // A node with no place sends no beat (spec "Position"): the one
+        // left due waits for a place, and must not keep the radio on.
+        let beat = self.heartbeats().then(|| self.beat_due_at());
+        let watch = self.watch().map(|(from, _)| from);
+        earlier(earlier(beat, self.forwarding.wake), watch).unwrap_or(Instant::MAX)
     }
 
     /// When a sleepy node listens for its anchor's next heartbeat: from as
