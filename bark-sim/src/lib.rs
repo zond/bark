@@ -10,10 +10,13 @@
 #![forbid(unsafe_code)]
 
 mod addressed;
+mod anchors;
+mod app;
 mod battery;
 pub mod boots;
 mod carried;
 pub mod checks;
+mod clock;
 mod contacts;
 mod counts;
 pub mod geo;
@@ -21,6 +24,7 @@ mod gps;
 mod handovers;
 mod holders;
 pub mod homes;
+mod ids;
 pub mod install;
 pub mod links;
 pub mod margin;
@@ -30,16 +34,22 @@ pub mod phy;
 mod power;
 mod queue;
 mod radio;
+mod report;
 #[cfg(test)]
 mod review2;
 pub mod rng;
 pub mod scenario;
+pub mod script;
 pub mod sim;
 pub mod siting;
 mod sleepy_data;
 pub mod summary;
 mod tables;
+#[cfg(test)]
+mod testing;
+pub mod texts;
 mod trace;
+mod traffic;
 mod update;
 mod walk;
 

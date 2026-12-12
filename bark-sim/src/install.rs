@@ -309,7 +309,7 @@ impl Sim {
         let i = node as usize;
         let local = self.clocks[i].local(self.now);
         // Its own message kept before and not yet taken is kept again.
-        let own = self.apps[i].reboot();
+        let own = self.app.nodes[i].reboot();
         let slots: Vec<[u8; SLOT_LEN]> = slots(own, self.relays[i].held(local)).collect();
         // The returns it holds for sleepy parents the reboot drops
         // (spec "Return to parent").
@@ -383,7 +383,7 @@ impl Sim {
         let mut lost = Vec::new();
         for s in core::mem::take(&mut m.carry[i]) {
             match put_back(r, &s, ago, local) {
-                Back::Own => self.apps[i].keep(s),
+                Back::Own => self.app.nodes[i].keep(s),
                 Back::Core => {}
                 Back::NoRoom(id) => lost.push(id),
                 Back::Torn => unreachable!("a slot kept is whole"),
@@ -435,7 +435,7 @@ impl Sim {
             return;
         }
         match self.msg_tag(msg_id) {
-            Some(_) => self.mark_ended(msg_id, crate::sim::Fate::GivenBack { node, why }),
+            Some(_) => self.mark_ended(msg_id, crate::texts::Fate::GivenBack { node, why }),
             None if why == bark_proto::Why::NoWay => self.metrics.app.replies_no_way += 1,
             None => {}
         }
@@ -521,7 +521,7 @@ impl Sim {
             if d + x + f + u > 0 {
                 let mut why = std::collections::BTreeMap::new();
                 for f in self.kept_messages(|k| k == at) {
-                    if let crate::sim::Fate::Dropped { reason, .. } = f {
+                    if let crate::texts::Fate::Dropped { reason, .. } = f {
                         *why.entry(format!("{reason:?}")).or_insert(0u64) += 1;
                     }
                 }
@@ -533,7 +533,7 @@ impl Sim {
         }
         let mut why = std::collections::BTreeMap::new();
         for f in self.kept_messages(|_| true) {
-            if let crate::sim::Fate::Dropped { reason, .. } = f {
+            if let crate::texts::Fate::Dropped { reason, .. } = f {
                 *why.entry(format!("{reason:?}")).or_insert(0u64) += 1;
             }
         }

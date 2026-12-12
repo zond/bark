@@ -4,8 +4,9 @@
 //! for, and how late relays' heartbeats fell against their slot grid.
 //! Counting only: nothing here changes a draw or a decision.
 
+use crate::ids::key;
 use crate::metrics::{AddrFate, AddrKind, LostHow, Outcome, Reply};
-use crate::sim::{key, AirTx, Sim};
+use crate::sim::{AirTx, Sim};
 use bark_proto::radio::Channel;
 use bark_proto::sniff;
 use bark_proto::wire::Packet;

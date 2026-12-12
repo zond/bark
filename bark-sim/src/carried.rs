@@ -4,7 +4,8 @@
 //! nothing here changes a draw or a decision.
 
 use crate::metrics::{Carried, FarFate};
-use crate::sim::{Fate, Sim};
+use crate::sim::Sim;
+use crate::texts::Fate;
 use bark_proto::radio::time_on_air;
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::wire::Packet;

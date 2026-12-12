@@ -16,7 +16,8 @@
 //! answer.
 
 use crate::rng::{Purpose, Stream};
-use crate::sim::{Ev, Fate, Sim};
+use crate::sim::{Ev, Sim};
+use crate::texts::Fate;
 use bark_app_layer::seal::{self, recipient, Fetch, Form};
 use bark_app_layer::Address;
 use bark_link::phones::RECORDS;
@@ -133,7 +134,7 @@ impl Sim {
         if h.share <= 0.0 {
             return Ok(());
         }
-        if self.contacts.is_none() {
+        if self.traffic.contacts.is_none() {
             return Err("homes_of_people needs contacts traffic".into());
         }
         if h.fetch_every_s <= 0.0 {
@@ -163,7 +164,7 @@ impl Sim {
             grid.within(at, h.within_m, |k| {
                 let relay = relays[k as usize];
                 let d = self.xy(relay).dist(at);
-                let full = self.mailboxes[relay as usize]
+                let full = self.app.mailboxes[relay as usize]
                     .as_ref()
                     .is_some_and(|m| (0..RECORDS).all(|i| m.records.get(i).is_some()));
                 if d <= h.within_m && !full && best.is_none_or(|(bd, br)| (d, relay) < (bd, br)) {
@@ -179,7 +180,7 @@ impl Sim {
             for c in key.chunks_mut(8) {
                 c.copy_from_slice(&r.next_u64().to_le_bytes());
             }
-            let identity = self.contacts.as_ref().expect("contacts").identity[p];
+            let identity = self.traffic.contacts.as_ref().expect("contacts").identity[p];
             let tag = recipient(&identity, self.node_id(home));
             self.add_home_record(home, key, tag);
             // A person whose home is their own node reads it as their
@@ -253,7 +254,7 @@ impl Sim {
     ) -> Option<Outgoing> {
         let p = self.person(node)?;
         let address = self.own_address(node);
-        let identity = self.contacts.as_ref()?.identity[p as usize];
+        let identity = self.traffic.contacts.as_ref()?.identity[p as usize];
         let me = self.node_id(node);
         let now = self.now;
         let home = self.homes.as_ref()?.home(p).filter(|h| h.waiting)?.home;
@@ -294,7 +295,7 @@ impl Sim {
             dst_pos: to.position,
             dst_id: to.node,
             len: f.len(),
-            tag: crate::sim::TRAFFIC.tag(),
+            tag: crate::traffic::TRAFFIC.tag(),
         })
     }
 
@@ -352,7 +353,7 @@ impl Sim {
         let Some(t) = crate::contacts::read(payload) else {
             return false;
         };
-        let Some(o) = self.origins.get(t.tag as usize) else {
+        let Some(o) = self.texts.records.get(t.tag as usize) else {
             return false;
         };
         let home = self.person(o.dst).and_then(|p| homes.home(p));
@@ -361,7 +362,7 @@ impl Sim {
         }
         let since = self.now.since(o.t).as_micros();
         let own = o.dst == node;
-        let o = &mut self.origins[t.tag as usize];
+        let o = &mut self.texts.records[t.tag as usize];
         o.fate = Fate::Delivered;
         o.delivered_at = Some(self.now);
         self.metrics.app.delivered += 1;
@@ -412,7 +413,8 @@ impl Sim {
                 continue;
             };
             let ours = self
-                .origins
+                .texts
+                .records
                 .get(t.tag as usize)
                 .is_some_and(|o| o.to_home && o.dst == node);
             if !ours {
@@ -421,7 +423,7 @@ impl Sim {
             let h = self.homed_mut(p);
             h.rounds[i].got += 1;
             h.rounds[i].last = Some(now);
-            let o = &mut self.origins[t.tag as usize];
+            let o = &mut self.texts.records[t.tag as usize];
             if o.fetched_at.is_none() {
                 o.fetched_at = Some(now);
                 self.contact_text(t.tag, t.from);
@@ -438,10 +440,10 @@ impl Sim {
 
     /// Texts kept at a home that their person had not read by the end.
     pub(crate) fn kept_unread(&self) -> u64 {
-        let unread = |o: &&crate::sim::OriginRecord| {
+        let unread = |o: &&crate::texts::OriginRecord| {
             o.to_home && o.fate == Fate::Delivered && o.fetched_at.is_none()
         };
-        self.origins.iter().filter(unread).count() as u64
+        self.texts.records.iter().filter(unread).count() as u64
     }
 
     /// What the summary gives of the homes, if there are any.
@@ -451,7 +453,7 @@ impl Sim {
         let mut s = HomesSummary {
             homed: homed.clone().count() as u64,
             no_home: homes.no_home,
-            homes: self.mailboxes.iter().flatten().count() as u64,
+            homes: self.app.mailboxes.iter().flatten().count() as u64,
             home_nodes: self.home_nodes_placed,
             distance_m: {
                 let mut d: Vec<u64> = homes.distances.iter().map(|&m| (m * 10.0) as u64).collect();
@@ -472,7 +474,7 @@ impl Sim {
             last_item_s: (None, None),
             airtime_s: homes.air_us.map(|us| us as f64 / 1e6),
         };
-        for o in self.origins.iter().filter(|o| o.to_home) {
+        for o in self.texts.records.iter().filter(|o| o.to_home) {
             if o.fate == Fate::Delivered {
                 s.kept += 1;
                 match o.fetched_at {
@@ -498,5 +500,64 @@ impl Sim {
         let at = |q| crate::metrics::percentile(&last, q).map(|us| us as f64 / 1e6);
         s.last_item_s = (at(50.0), at(90.0));
         Some(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scenario::TrafficSpec;
+    use crate::testing::block;
+    use crate::texts::{Fate, OriginRecord};
+    /// A homed person's texts are kept at their home, which counts them
+    /// delivered; their fetches, sealed by the app's code, are answered by
+    /// the home's own mailbox, and the items read open to the texts, whose
+    /// senders' addresses their person then learns.
+    #[test]
+    fn homes_keep_texts_and_answer_fetches() {
+        let mut sc = block(5, 2400.0);
+        sc.traffic.push(TrafficSpec::Contacts {
+            per_person_per_hour: 6.0,
+            contacts: 10,
+            near: 7,
+            near_m: 1000.0,
+            reply_share: 0.5,
+            reply_after_s: [20.0, 120.0],
+            payload_min: 100,
+            payload_max: 100,
+            begin: crate::scenario::Begin::Stable,
+            fresh_s: 600.0,
+            card_after_s: 400.0,
+            hold_rate: crate::scenario::HoldRate::Able,
+        });
+        sc.homes_of_people = crate::scenario::HomesOfPeople {
+            share: 0.5,
+            within_m: 300.0,
+            fetch_every_s: 300.0,
+            people_per_node: 0.0,
+        };
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let h = sim.homes_summary().unwrap();
+        assert!(h.homed > 20 && h.homes > 3, "{h:?}");
+        // No home has more than its eight records.
+        assert!(h.homed <= 8 * h.homes);
+        assert!(h.kept > 50 && h.fetched > 20, "{h:?}");
+        assert!(
+            h.fetches > 50 && h.answered > 20 && h.items_came > 20,
+            "{h:?}"
+        );
+        assert!(h.airtime_s[0] > 0.0 && h.airtime_s[1] > 0.0, "{h:?}");
+        let to_home: Vec<&OriginRecord> = sim.texts.records.iter().filter(|o| o.to_home).collect();
+        // A text read was kept first, and its person knows its sender's
+        // address no earlier than the text.
+        let c = sim.traffic.contacts.as_ref().unwrap();
+        for o in to_home.iter().filter(|o| o.fetched_at.is_some()) {
+            assert_eq!(o.fate, Fate::Delivered);
+            assert!(o.delivered_at.unwrap() <= o.fetched_at.unwrap());
+            let (p, q) = (sim.person_of[o.dst as usize], sim.person_of[o.src as usize]);
+            assert!(c.known(p, q).is_some());
+        }
+        assert!(sim.summary().table().contains("fetches:"));
     }
 }

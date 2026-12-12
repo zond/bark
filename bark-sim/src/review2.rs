@@ -1,7 +1,8 @@
 //! Tests from the second review of the realism work (2026-12-08), each
 //! taken over once the simulator was mended.
 
-use crate::sim::{Fate, Sim};
+use crate::sim::Sim;
+use crate::texts::Fate;
 use crate::Scenario;
 use std::path::Path;
 
@@ -25,7 +26,8 @@ fn replies_use_a_carried_address_only_while_it_is_fresh() {
     let mut sim = Sim::new(&sc).unwrap();
     sim.run();
     let old: Vec<_> = sim
-        .origins
+        .texts
+        .records
         .iter()
         .filter(|o| o.reply && !o.to_home && o.dst_sleepy)
         .filter(|o| o.address_age.is_some_and(|a| a > fresh))
@@ -53,7 +55,8 @@ fn a_person_homed_at_their_own_node_reads_its_texts() {
         })
         .collect();
     let kept: Vec<_> = sim
-        .origins
+        .texts
+        .records
         .iter()
         .filter(|o| o.to_home && o.fate == Fate::Delivered)
         .filter(|o| sim.person(o.dst).is_some_and(|p| own.contains(&p)))

@@ -122,20 +122,33 @@ bark-proto (no_std, no allocation: D8)
   sniff                 duty-cycled receive and the long preamble
 
 bark-sim (std)
-  sim                   event heap, the cores, the driver side of the contract
-  radio, phy            reception model (§3.3), the radio's numbers
-  links, walk           sparse rx_dbm table and its generator, walkers' links
-  scenario              builder API + TOML file
-  metrics, summary      counters, JSON and CSV
+  sim                   the engine: time, the event heap, stepping the cores,
+                        the driver side of the contract, switching nodes
+                        off and on
+  queue, clock, ids     the heap and the wakeups, node clocks, node IDs
+  radio, phy, noise     reception model (§3.3), the radio's numbers, noise
+  links, walk, geo,     sparse rx_dbm table and its generator, walkers'
+  siting                links, local coordinates, where fixed relays go
+  scenario, rng         builder API + TOML file, the random streams
+  script                the scenario's scripted events and their log
+  traffic, contacts     who writes to whom and when
+  app, homes            each node's application, the homes' mailboxes
+  texts                 what became of each text
+  anchors, checks       the sleepy nodes' anchors and their checks of them
+  metrics, summary,     counters; the summary as JSON and CSV; the other
+  report                files a run writes
   trace                 per-node event trace
   power, battery, gps,  what the driver gives a node besides the radio
   update, install
-  carried, handovers,   what a run counts for a question, each called by
-  holders, tables,      sim at named points and removable with its module
-  addressed, margin,
-  sleepy_data, counts
+  boots, carried,       what a run counts for a question, each called by
+  handovers, holders,   sim at named points and removable with its module
+  tables, addressed,
+  margin, sleepy_data,
+  counts
   main                  bark-sim: run a scenario file, print a summary
 ```
+
+Each part below `sim` keeps its state in one field of the simulator and its code in its own module; the engine calls it at named points, and no other part writes its state.
 
 The core's interface is `core-interface.md`. Firmware maps its actions onto `lora-phy` calls and one embassy timer; the simulator maps them onto heap events.
 

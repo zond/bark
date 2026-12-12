@@ -8,8 +8,9 @@ use crate::metrics::{
     percentile, DropCounts, HopPlaceRefusals, NodeMetrics, RxCounts, SleepMetrics, SleepyReturns,
     TypeAirtime, WhyCounts, AFTER_BEAT, AFTER_TAKE, FIRST_TRIES,
 };
-use crate::sim::{Fate, Sim};
+use crate::sim::Sim;
 use crate::siting::Sited;
+use crate::texts::Fate;
 use bark_proto::gps::{GPS_CURRENT_UA, GPS_STANDBY_UA};
 use bark_proto::radio::CHANNELS;
 use bark_proto::sniff::{RX_CURRENT_UA, SNIFF_CURRENT_NA, TX_CURRENT_UA};
@@ -920,7 +921,7 @@ impl Sim {
             gps_ended: ended,
             anchorless_spells: [
                 self.anchorless_spells(Instant::ZERO),
-                self.anchorless_spells(self.removal.unwrap_or(Instant::MAX)),
+                self.anchorless_spells(self.script.first_removal().unwrap_or(Instant::MAX)),
             ],
             m: self.metrics.sleep,
             orphans: self.orphans(),
@@ -945,7 +946,7 @@ impl Sim {
 
     fn phases(&self) -> Vec<PhaseSummary> {
         let end = self.end().min(self.now());
-        let removal = self.removal.unwrap_or(end).min(end);
+        let removal = self.script.first_removal().unwrap_or(end).min(end);
         let settle = self.settle.min(removal);
         let bounds = [
             ("before settle", Instant::ZERO, settle),

@@ -16,10 +16,13 @@
 //! each contact's keys, knows it.
 
 use crate::geo::{Grid, Xy};
+use crate::ids::key;
 use crate::rng::{Purpose, Stream};
+use crate::sim::{secs, Ev, Sim};
+use crate::traffic::Written;
 use bark_app_layer::seal::{recipient, Form, BOX_OVERHEAD, HEAD_LEN};
 use bark_app_layer::{Address, Identity};
-use bark_proto::Instant;
+use bark_proto::{Duration, Instant};
 
 /// Bytes of the plaintext's header with an address: flags, `sent`, the
 /// address (phone-link.md, "The payload").
@@ -330,10 +333,363 @@ pub(crate) fn read(payload: &[u8]) -> Option<Read> {
     Some(Read { tag, from })
 }
 
+/// Whether the turns of people who can begin to nobody pass to others.
+fn c_hold_all(sim: &Sim) -> bool {
+    sim.traffic
+        .contacts
+        .as_ref()
+        .is_some_and(|c| c.hold_rate == crate::scenario::HoldRate::All)
+}
+
+/// How long a place a contact was last known at is taken as where they
+/// are: `bark-app` `contacts.dart` `Contact.fresh`, a minute, in which a
+/// person on foot moves about 90 m (roadmap D162).
+const FRESH_PLACE: Duration = Duration::from_secs(60);
+
+/// Where a person writes to a contact ([`Sim::way_to`]).
+#[derive(Clone, Copy)]
+struct To {
+    known: crate::contacts::Known,
+    to_home: bool,
+}
+
+impl To {
+    fn written(self, reply: bool) -> Written {
+        Written {
+            known: Some(self.known),
+            to_home: self.to_home,
+            reply,
+        }
+    }
+}
+
+/// Why a person cannot write to a contact now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NotTo {
+    /// They know no address for them yet.
+    Unknown,
+    /// Under `begin = "stable"`, the card gives no stable address.
+    Unstable,
+}
+impl Sim {
+    /// Person `n` begins a text, to one of their contacts.
+    pub(crate) fn contacts_arrival(&mut self, n: u32) {
+        let p = self.person_of[n as usize];
+        let c = self.traffic.contacts.as_ref().expect("contacts");
+        let (gap, [min, max]) = (c.begin_gap_s, c.payload);
+        let r = &mut self.traffic.streams[p as usize];
+        let len = r.range(min as u64, max as u64) as u8;
+        let next = secs(r.exponential(gap));
+        // Replies take their share of the rate: a turn, at the whole rate,
+        // begins a text unless a draw from the person's stream falls under
+        // the share of replies among the texts written in the run so far,
+        // counted as they are written, in the order of the events: so the
+        // texts begun are the rate times one less that share, and a run is
+        // still a function of its seed.
+        let share = c.replies_so_far as f64 / c.texts_so_far.max(1) as f64;
+        if r.chance(share) {
+            self.push(self.now + next, Ev::Poisson(n));
+            return;
+        }
+        if !self.begin(p, len, true) && c_hold_all(self) {
+            // The turn passes to another person who can begin, drawn at
+            // random: with a share `a` of the people able, eight draws all
+            // fail with the chance (1 - a)^8, under 0.1% for a third or
+            // more.
+            for _ in 0..8 {
+                let r = &mut self.traffic.streams[p as usize];
+                let other = r.range(0, self.people.len() as u64 - 1) as u32;
+                if self.begin(other, len, false) {
+                    self.traffic
+                        .contacts
+                        .as_mut()
+                        .expect("contacts")
+                        .turns_passed += 1;
+                    break;
+                }
+            }
+        }
+        self.push(self.now + next, Ev::Poisson(n));
+    }
+
+    /// Person `p` begins a text of `len` bytes to a contact drawn
+    /// uniformly; one they may not write to by their `begin` is drawn
+    /// again among those they may, and counted; with none, nothing is
+    /// begun.
+    /// Whether a text was begun; `count` counts the draws that fail, for
+    /// the person's own turn.
+    fn begin(&mut self, p: u32, len: u8, count: bool) -> bool {
+        let c = self.traffic.contacts.as_ref().expect("contacts");
+        let of = c.of[p as usize].clone();
+        if of.is_empty() {
+            return false;
+        }
+        let ways: Vec<Result<To, NotTo>> = of.iter().map(|&q| self.way_to(p, q, None)).collect();
+        let r = &mut self.traffic.streams[p as usize];
+        let k = r.range(0, of.len() as u64 - 1) as usize;
+        let c = self.traffic.contacts.as_mut().expect("contacts");
+        let pick = match ways[k] {
+            Ok(to) => Some((k, to)),
+            Err(why) => {
+                if count && why == NotTo::Unstable {
+                    c.not_begun_unstable += 1;
+                }
+                let with: Vec<usize> = (0..of.len()).filter(|&j| ways[j].is_ok()).collect();
+                (!with.is_empty()).then(|| {
+                    let j = with[r.range(0, with.len() as u64 - 1) as usize];
+                    (j, ways[j].expect("a way"))
+                })
+            }
+        };
+        let Some((k, to)) = pick else {
+            c.begun_nothing += u64::from(count);
+            return false;
+        };
+        let (src, dst) = (self.people[p as usize], self.people[of[k] as usize]);
+        self.originate_to(src, dst, len, to.known.address, to.written(false));
+        true
+    }
+
+    /// Where person `p` writes to contact `q` now, by the run's `begin`,
+    /// and for a reply the address the text answered carried and when it
+    /// was written. Under every rule a place under a minute old is used
+    /// (`FRESH_PLACE`).
+    ///
+    /// - `"stable"`: a reply to the address its text carried while that
+    ///   text is under `fresh_s` old; else the home, or the node the card
+    ///   says is a fixed relay.
+    /// - `"app"`, as `bark-app` `contacts.dart` `towards` and `unasked`
+    ///   (roadmap D162): with no place known, the home; with no home, the
+    ///   place whatever its age; the place if it is the home or fresh;
+    ///   else the home, which the app offers beside the place and takes
+    ///   for anything not asked.
+    /// - `"any"`: the home, else the place.
+    ///
+    /// The home is known from the card, the place from the card or the
+    /// latest text, timed from when it was written.
+    fn way_to(
+        &self,
+        p: u32,
+        q: u32,
+        reply: Option<(Option<Address>, Instant)>,
+    ) -> Result<To, NotTo> {
+        let c = self.traffic.contacts.as_ref().expect("contacts");
+        let k = c.of[p as usize]
+            .iter()
+            .position(|&x| x == q)
+            .ok_or(NotTo::Unknown)?;
+        let home = self.home_address(q).filter(|_| c.has_card(p, k));
+        let place = c.known(p, q);
+        let fresh = place.filter(|k| self.now.since(k.at) < FRESH_PLACE);
+        let at_home = |known: crate::contacts::Known| To {
+            known: crate::contacts::Known {
+                address: home.expect("a home"),
+                ..known
+            },
+            to_home: true,
+        };
+        let there = |known: crate::contacts::Known| To {
+            to_home: home == Some(known.address),
+            known,
+        };
+        if let Some(f) = fresh {
+            return Ok(there(f));
+        }
+        match c.begin {
+            crate::scenario::Begin::Any => match (home, place) {
+                (Some(_), Some(k)) => Ok(at_home(k)),
+                (_, Some(k)) => Ok(there(k)),
+                _ => Err(NotTo::Unknown),
+            },
+            crate::scenario::Begin::App => match (home, place) {
+                (_, None) => Err(NotTo::Unknown),
+                (None, Some(k)) => Ok(there(k)),
+                (Some(_), Some(k)) => Ok(at_home(k)),
+            },
+            crate::scenario::Begin::Stable => {
+                if let Some((Some(a), sent)) = reply {
+                    if self.now.since(sent) <= secs(c.fresh_s) {
+                        let known = crate::contacts::Known {
+                            address: a,
+                            at: sent,
+                            card: false,
+                        };
+                        return Ok(there(known));
+                    }
+                }
+                match c.stable(p, k, self.home_address(q)) {
+                    Ok(Some(known)) => Ok(there(known)),
+                    Ok(None) => Err(NotTo::Unknown),
+                    Err(()) => Err(NotTo::Unstable),
+                }
+            }
+        }
+    }
+
+    /// The person at `src` answers the text `tag`, where their `begin`
+    /// says ([`Sim::way_to`]); with nowhere, not at all, counted.
+    pub(crate) fn reply(&mut self, src: u32, tag: u32) {
+        let o = &self.texts.records[tag as usize];
+        let (dst, carried, sent) = (o.src, o.carried, o.t);
+        let (p, q) = (self.person_of[src as usize], self.person_of[dst as usize]);
+        let c = self.traffic.contacts.as_mut().expect("contacts");
+        let [min, max] = c.payload;
+        let len = c.reply_rng[p as usize].range(min as u64, max as u64) as u8;
+        match self.way_to(p, q, Some((carried, sent))) {
+            Ok(to) => self.originate_to(src, dst, len, to.known.address, to.written(true)),
+            Err(_) => {
+                self.traffic
+                    .contacts
+                    .as_mut()
+                    .expect("contacts")
+                    .replies_unaddressed += 1
+            }
+        }
+    }
+
+    /// The text `tag`, which carried `from`, reached its destination's
+    /// person: they learn its sender's address, and may answer it.
+    pub(crate) fn contact_text(&mut self, tag: u32, from: Option<Address>) {
+        let o = &self.texts.records[tag as usize];
+        let (src, dst, at) = (o.src, o.dst, o.t);
+        let (p, q) = (self.person_of[dst as usize], self.person_of[src as usize]);
+        let now = self.now;
+        if self.traffic.contacts.is_none() || p == u32::MAX || q == u32::MAX {
+            return;
+        }
+        self.texts.records[tag as usize].carried = from;
+        let c = self.traffic.contacts.as_mut().expect("contacts");
+        let contact = match from {
+            Some(a) => c.learn(p, q, a, at, false),
+            None => c.of[p as usize].contains(&q),
+        };
+        let r = &mut c.reply_rng[p as usize];
+        if contact && r.chance(c.reply_share) {
+            let [lo, hi] = c.reply_after_s;
+            let after = lo + r.uniform() * (hi - lo);
+            self.push(now + secs(after), Ev::Reply(dst, tag));
+        }
+    }
+
+    /// Person `node` makes their card once their node's address has held
+    /// for `card_after_s` without a break, anchored to one anchor or a
+    /// relay, and the run has settled: people swap cards at some ordinary
+    /// time, not at a node's first, provisional choice. It carries the
+    /// address then, and that address as fixed if the node is a fixed
+    /// relay. Each contact who has made theirs and the person then hold
+    /// each other's cards.
+    pub(crate) fn card_due(&mut self, node: u32) {
+        let Some(p) = self.person(node) else { return };
+        let Some(c) = self.traffic.contacts.as_ref() else {
+            return;
+        };
+        // Its role is known once it has been told its power.
+        if c.cards[p as usize].is_some() || !self.powered[node as usize] {
+            return;
+        }
+        let core = &self.relays[node as usize];
+        let on = match core.sleepy() {
+            true => core.anchor().map(|a| key(a.id)),
+            false => Some(u64::MAX),
+        };
+        let now = self.now;
+        let after = secs(c.card_after_s);
+        let settle = self.settle;
+        let c = self.traffic.contacts.as_mut().expect("contacts");
+        let steady = &mut c.steady[p as usize];
+        if steady.0 != on {
+            *steady = (on, now);
+        }
+        if on.is_none() || now < steady.1 + after || now < settle {
+            return;
+        }
+        let mine = crate::contacts::OwnCard {
+            address: self.own_address(node),
+            fixed: self.fixed_address(node),
+            at: now,
+        };
+        let c = self.traffic.contacts.as_mut().expect("contacts");
+        c.cards[p as usize] = Some(mine);
+        let theirs: Vec<(u32, crate::contacts::OwnCard)> = c.of[p as usize]
+            .iter()
+            .filter_map(|&q| Some((q, c.cards[q as usize]?)))
+            .collect();
+        for (q, card) in theirs {
+            if let Some(a) = card.address {
+                c.learn(p, q, a, card.at, true);
+            }
+            c.see_card(p, q, card.fixed, card.at);
+            if let Some(m) = mine.address {
+                c.learn(q, p, m, now, true);
+            }
+            c.see_card(q, p, mine.fixed, now);
+        }
+    }
+
+    /// The address of `node` if a card made now says it is a fixed relay:
+    /// its status says it is neither sleepy nor carried.
+    pub(crate) fn fixed_address(&self, node: u32) -> Option<Address> {
+        let core = &self.relays[node as usize];
+        (!core.sleepy() && !core.carried())
+            .then(|| self.own_address(node))
+            .flatten()
+    }
+
+    /// Whom people began texts to and answered, with contacts.
+    pub(crate) fn contacts_summary(&self) -> Option<crate::summary::ContactsSummary> {
+        let c = self.traffic.contacts.as_ref()?;
+        let to = self
+            .texts
+            .records
+            .iter()
+            .filter(|o| o.address_age.is_some());
+        let replies = to.clone().filter(|o| o.reply).count() as u64;
+        let begun = to.count() as u64 - replies;
+        let homed = |q: u32| self.home_address(q).is_some();
+        let unstable = (0..self.people.len() as u32)
+            .filter(|&q| !homed(q) && self.fixed_address(self.people[q as usize]).is_none())
+            .count() as u64;
+        let able = (0..self.people.len() as u32)
+            .filter(|&p| {
+                c.of[p as usize]
+                    .iter()
+                    .any(|&q| self.way_to(p, q, None).is_ok())
+            })
+            .count() as u64;
+        // Over the settled time: before it nobody has a card yet.
+        let hours = self.end().since(self.settle).as_micros() as f64 / 3.6e9;
+        let settled = self
+            .texts
+            .records
+            .iter()
+            .filter(|o| o.address_age.is_some() && o.t >= self.settle)
+            .count() as f64;
+        Some(crate::summary::ContactsSummary {
+            begin: c.begin,
+            begun,
+            replies,
+            not_begun_unstable: c.not_begun_unstable,
+            begun_nothing: c.begun_nothing,
+            replies_unaddressed: c.replies_unaddressed,
+            unstable_people: unstable,
+            able,
+            per_person_hour: settled / self.people.len().max(1) as f64 / hours.max(1e-9),
+            per_able_hour: settled / able.max(1) as f64 / hours.max(1e-9),
+            rate: c.rate,
+            turns_passed: c.turns_passed,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::TrafficSpec;
+    use crate::testing::block;
+    use crate::texts::{Fate, OriginRecord};
+    use crate::Sim;
     use bark_proto::{NodeId, Position};
+    use std::collections::HashMap;
 
     /// Contacts are mutual, at most the count, mostly near, and a person
     /// with room left has nobody with room near it to take.
@@ -395,5 +751,174 @@ mod tests {
         assert_eq!(c.known(0, 1).map(|k| k.address), Some(a));
         assert!(c.learn(0, 1, b, t(20), false));
         assert_eq!(c.known(0, 1).map(|k| k.address), Some(b));
+    }
+
+    /// People write to the addresses they learnt: each text to a contact
+    /// goes to an address its sender held, from a card or a text; the
+    /// latest text of a contact delivered is what its receiver holds for
+    /// them; and some texts are answered, 20 to 120 s after delivery.
+    #[test]
+    fn people_write_to_what_they_learnt_and_answer() {
+        let mut sc = block(5, 1800.0);
+        sc.traffic.push(TrafficSpec::Contacts {
+            per_person_per_hour: 6.0,
+            contacts: 10,
+            near: 7,
+            near_m: 1000.0,
+            reply_share: 0.5,
+            reply_after_s: [20.0, 120.0],
+            payload_min: 100,
+            payload_max: 100,
+            begin: crate::scenario::Begin::Any,
+            fresh_s: 600.0,
+            card_after_s: 400.0,
+            hold_rate: crate::scenario::HoldRate::Able,
+        });
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        assert!(
+            sim.texts.records.len() > 300,
+            "{} texts",
+            sim.texts.records.len()
+        );
+        assert!(sim.texts.records.iter().all(|o| o.address_age.is_some()));
+        let c = sim.traffic.contacts.as_ref().unwrap();
+        let person = |n: u32| sim.person_of[n as usize];
+        // The latest delivered text of each sender is what the receiver
+        // holds for them, unless a card came later.
+        let mut latest: HashMap<(u32, u32), Instant> = HashMap::new();
+        for o in sim
+            .texts
+            .records
+            .iter()
+            .filter(|o| o.fate == Fate::Delivered)
+        {
+            let t = o.t;
+            let e = latest.entry((person(o.dst), person(o.src))).or_insert(t);
+            *e = (*e).max(t);
+        }
+        for (&(p, q), &t) in &latest {
+            assert!(c.known(p, q).unwrap().at >= t, "{p} of {q}");
+        }
+        let answers = sim
+            .texts
+            .records
+            .iter()
+            .filter(|a| {
+                sim.texts.records.iter().any(|o| {
+                    (o.src, o.dst) == (a.dst, a.src)
+                        && o.delivered_at
+                            .is_some_and(|d| a.t >= d + secs(20.0) && a.t <= d + secs(120.0))
+                })
+            })
+            .count();
+        let share = answers as f64 / sim.texts.records.len() as f64;
+        assert!((0.2..0.6).contains(&share), "{share} answers");
+        let st = [sim.stale(false).unwrap(), sim.stale(true).unwrap()];
+        assert_eq!(
+            st[0].to_contacts + st[1].to_contacts,
+            sim.texts.records.len() as u64
+        );
+    }
+
+    /// With `begin = "stable"` a person begins a text only to a contact's
+    /// home or fixed relay, or a place under a minute old: in a block of
+    /// sleepy people, only to homes or such places;
+    /// one drawn without is counted and drawn again; and every reply goes
+    /// to the address its text carried, fresh.
+    #[test]
+    fn people_begin_only_to_stable_addresses() {
+        let mut sc = block(5, 2400.0);
+        sc.traffic.push(TrafficSpec::Contacts {
+            per_person_per_hour: 6.0,
+            contacts: 10,
+            near: 7,
+            near_m: 1000.0,
+            reply_share: 0.5,
+            reply_after_s: [20.0, 120.0],
+            payload_min: 100,
+            payload_max: 100,
+            begin: crate::scenario::Begin::Stable,
+            fresh_s: 600.0,
+            card_after_s: 400.0,
+            hold_rate: crate::scenario::HoldRate::Able,
+        });
+        sc.homes_of_people = crate::scenario::HomesOfPeople {
+            share: 0.67,
+            within_m: 300.0,
+            fetch_every_s: 300.0,
+            people_per_node: 0.0,
+        };
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let begun: Vec<&OriginRecord> = sim.texts.records.iter().filter(|o| !o.reply).collect();
+        assert!(begun.len() > 200, "{} begun", begun.len());
+        // To a home, or to a place learnt under a minute before.
+        let fresh = |o: &&&OriginRecord| o.address_age.is_some_and(|a| a < FRESH_PLACE);
+        assert!(begun.iter().all(|o| (o.to_home && !o.stale) || fresh(&o)));
+        let replies: Vec<&OriginRecord> = sim.texts.records.iter().filter(|o| o.reply).collect();
+        assert!(!replies.is_empty());
+        // A reply goes to the address its text carried while that text is
+        // under `fresh_s` old, else to the home.
+        let carried = replies.iter().filter(|o| !o.to_home);
+        assert!(carried.clone().count() > 0);
+        assert!(carried
+            .into_iter()
+            .all(|o| o.address_age.unwrap() <= secs(600.0)));
+        let c = sim.contacts_summary().unwrap();
+        assert!(c.not_begun_unstable > 0 && c.unstable_people > 0, "{c:?}");
+        assert_eq!(
+            sim.stale(false)
+                .unwrap()
+                .stale
+                .iter()
+                .map(|b| b[0])
+                .sum::<u64>(),
+            0
+        );
+    }
+
+    /// A sleepy person's address on their card is their anchor's position
+    /// (spec "Addresses"), never the node's own, which no relay has. From
+    /// the review of 2026-12-08: cards were made at a node's first event,
+    /// while its core was still a relay booting.
+    #[test]
+    fn review_a_card_carries_an_anchor_not_the_nodes_own_position() {
+        let mut sc = block(5, 1200.0);
+        sc.traffic.push(TrafficSpec::Contacts {
+            per_person_per_hour: 6.0,
+            contacts: 10,
+            near: 7,
+            near_m: 1000.0,
+            reply_share: 0.5,
+            reply_after_s: [20.0, 120.0],
+            payload_min: 100,
+            payload_max: 100,
+            begin: crate::scenario::Begin::Any,
+            fresh_s: 600.0,
+            card_after_s: 400.0,
+            hold_rate: crate::scenario::HoldRate::Able,
+        });
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let relays: Vec<Position> = (0..sim.n_relays)
+            .map(|r| sim.relay(r).config().node.position)
+            .collect();
+        let c = sim.traffic.contacts.as_ref().unwrap();
+        let (mut cards, mut own) = (0, 0);
+        for p in 0..c.of.len() as u32 {
+            for &q in &c.of[p as usize] {
+                let Some(k) = c.known(p, q).filter(|k| k.card) else {
+                    continue;
+                };
+                cards += 1;
+                own += usize::from(!relays.contains(&k.address.position));
+            }
+        }
+        assert!(cards > 100, "{cards} card addresses");
+        assert_eq!(
+            own, 0,
+            "{own} of {cards} card addresses are no relay's position"
+        );
     }
 }

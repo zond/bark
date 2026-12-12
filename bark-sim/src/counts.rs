@@ -1,7 +1,8 @@
 //! What each core reports in its traces, counted per node
 //! (`metrics::CoreCounts`) and for the sleepy nodes (`metrics::SleepMetrics`).
 
-use crate::sim::{key, Sim};
+use crate::ids::key;
+use crate::sim::Sim;
 use bark_proto::Trace;
 
 impl Sim {
@@ -18,7 +19,7 @@ impl Sim {
         };
         match *t {
             Trace::ReturnHeld { msg_id, .. } => {
-                self.returns_held.insert((node, msg_id));
+                self.texts.returns_held.insert((node, msg_id));
                 self.metrics.app.returns.held += 1;
             }
             Trace::ReturnedToParent {
@@ -64,7 +65,7 @@ impl Sim {
             }
             Trace::Demoted { .. } => c.demoted += 1,
             Trace::AnchorListen { .. } => {
-                self.anchor_listen_at[node as usize] = Some(self.now);
+                self.anchors.listen_at[node as usize] = Some(self.now);
                 let c = &mut self.metrics.nodes[node as usize].core;
                 c.anchor_listens += 1;
                 if self.fixing && self.now >= self.settle {

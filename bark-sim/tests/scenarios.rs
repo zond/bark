@@ -6,7 +6,7 @@ use bark_sim::links::{FadingParams, Model, Site};
 use bark_sim::scenario::{
     Availability, Destination, InterfererSpec, Placement, RoleSpec, ScriptAction, TrafficSpec,
 };
-use bark_sim::sim::Fate;
+use bark_sim::texts::Fate;
 use bark_sim::{Scenario, Sim};
 use std::time::Instant as Wall;
 

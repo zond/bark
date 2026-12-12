@@ -20,8 +20,10 @@ use bark_proto::tables::neighbours::Neighbours;
 use bark_proto::tables::neighbours::{Neighbour, NeighbourParams};
 use bark_proto::wire::Data;
 
+use crate::ids::key;
 use crate::metrics::{AddrFate, AddrKind, LostHow};
-use crate::sim::{key, Lock, Sim};
+use crate::radio::Lock;
+use crate::sim::Sim;
 
 /// Thresholds above the noise floor, dB of averaged packet RSSI, for the
 /// nearest alternative that clears each.
