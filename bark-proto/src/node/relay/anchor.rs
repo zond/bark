@@ -958,17 +958,20 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .sleep()
             .and_then(|s| s.anchor)
             .is_some_and(|a| a.heard_at > since);
-        let best = self
-            .neighbours
-            .iter()
-            .filter(|n| n.holds_mail() && n.last_heard >= since)
-            .max_by(|a, b| a.rssi.total_cmp(&b.rssi))
-            .copied();
-        let holds = self.anchor_holds_mail();
         let unheard = self
             .sleep()
             .and_then(|s| s.anchor)
             .is_some_and(|a| a.unheard);
+        // The anchor kept unheard is not another relay: its frames that
+        // time nothing do not end the wait.
+        let kept = self.anchor().map(|a| a.id).filter(|_| unheard);
+        let best = self
+            .neighbours
+            .iter()
+            .filter(|n| n.holds_mail() && n.last_heard >= since && Some(n.id) != kept)
+            .max_by(|a, b| a.rssi.total_cmp(&b.rssi))
+            .copied();
+        let holds = self.anchor_holds_mail();
         let outcome = match best {
             _ if heard && holds && !unheard => Listened::Heard,
             Some(_) => Listened::Took,

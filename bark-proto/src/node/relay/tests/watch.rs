@@ -1020,3 +1020,53 @@ fn a_node_with_no_place_searches_while_its_anchor_is_not_heard() {
     );
     assert!(searches >= 1, "{searches} searches");
 }
+
+/// The anchor kept unheard heard in a listen only by its burst's
+/// heartbeat, which times nothing, is not taken again as another relay:
+/// the wait goes on (spec "Relay choice", A node with no place).
+#[test]
+fn a_kept_anchor_s_burst_heartbeat_does_not_end_its_wait() {
+    let (mut r, taken) = anchored_by_a_ping(false, 79);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = taken;
+    run(
+        &mut r,
+        &mut now,
+        taken + rotation.mul(4) + secs(1),
+        Vec::new(),
+    );
+    assert_eq!(r.anchor_unheard(), Some(name(80)));
+    let t = now + rotation.mul(2) + secs(10);
+    run(&mut r, &mut now, t, Vec::new());
+    assert!(r.listen_since().is_some(), "listens");
+    hear_ping(&mut r, &mut now, 80);
+    let t = now + rotation + secs(1);
+    let seen = run(&mut r, &mut now, t, Vec::new());
+    assert_eq!(listens(&seen).1, [Listened::Unheard]);
+    assert_eq!(r.anchor_unheard(), Some(name(80)));
+}
+
+/// A node that asked and then has a place, its anchor not heard, knows
+/// its anchor's position: an answer that comes after is not asked for,
+/// and counts as neither taken nor refused (spec "Beats").
+#[test]
+fn a_place_ends_the_ask_and_its_answer_counts_for_nothing() {
+    let (mut r, taken) = anchored_by_a_ping(false, 79);
+    let mut now = taken;
+    let rotation = r.config.numbers.boot_listen;
+    assert!(until_asked(&mut r, &mut now, rotation.mul(2)).1);
+    let t = taken + rotation.mul(4) + secs(1);
+    run(&mut r, &mut now, t, Vec::new());
+    assert_eq!(r.anchor_unheard(), Some(name(80)));
+    let fix = Event::Platform(Platform::Fix {
+        position: r.config.node.position,
+    });
+    let mut pending = Vec::new();
+    r.handle(fix, now, &mut |a| pending.push(a));
+    let t = now;
+    run(&mut r, &mut now, t, pending);
+    assert!(r.placed() && r.knows_position());
+    let seen = told(&mut r, &mut now, 80, Some(Position::default()));
+    assert_eq!(traced(&seen, Trace::AnchorTold { taken: true }), 0);
+    assert_eq!(traced(&seen, Trace::AnchorTold { taken: false }), 0);
+}
