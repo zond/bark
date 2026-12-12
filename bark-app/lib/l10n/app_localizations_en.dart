@@ -1097,6 +1097,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cardNodeNow => 'The node I use now';
 
   @override
+  String get cardNodeLast => 'The node I used last';
+
+  @override
   String get cardCopyNode => 'Copy the node';
 
   @override
@@ -1118,6 +1121,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get cardTemporaryHow =>
       'Temporary card: with no home node, it names the node you use now. Set a home in Settings.';
+
+  @override
+  String get cardTemporaryLast =>
+      'Temporary card: with no home node, it names the node you used last. Set a home in Settings.';
+
+  @override
+  String get cardTemporaryNone =>
+      'Temporary card: with no home node and no node used yet, it names none. Set a home in Settings.';
 
   @override
   String get cardHomeHow => 'It carries your home node\'s address.';

@@ -489,6 +489,35 @@ void main() {
     app.disposeWithNode();
   });
 
+  testWidgets('a temporary card says which node it names: none yet, the one '
+      'used now, or the one used last', (t) async {
+    // Tall enough for the whole card screen.
+    t.view.physicalSize = const Size(800, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final app = await model(t);
+    await t.runAsync(() => app.me.setName('Ana'));
+    await t.pumpWidget(BarkApp(app));
+    await t.tap(find.byTooltip('My card'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('no node used yet, it names none'), findsOne);
+    await app.connectFake();
+    await t.pump();
+    await t.pump();
+    expect(app.me.linked, isTrue);
+    expect(find.textContaining('it names the node you use now'), findsOne);
+    await app.session.disconnect();
+    await t.pump();
+    await t.pump();
+    expect(app.me.linked, isFalse);
+    expect(find.textContaining('it names the node you used last'), findsOne);
+    await t.tap(find.text('Details'));
+    await t.pumpAndSettle();
+    expect(find.text('The node I used last'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    app.disposeWithNode();
+  });
+
   testWidgets('a scanned card without a name opens its thread, Unnamed', (
     t,
   ) async {

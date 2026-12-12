@@ -1117,6 +1117,9 @@ class AppLocalizationsSv extends AppLocalizations {
   String get cardNodeNow => 'Noden jag använder nu';
 
   @override
+  String get cardNodeLast => 'Noden jag använde senast';
+
+  @override
   String get cardCopyNode => 'Kopiera noden';
 
   @override
@@ -1138,6 +1141,14 @@ class AppLocalizationsSv extends AppLocalizations {
   @override
   String get cardTemporaryHow =>
       'Tillfälligt kort: utan hemnod pekar det på noden du använder nu. Välj ett hem i Inställningar.';
+
+  @override
+  String get cardTemporaryLast =>
+      'Tillfälligt kort: utan hemnod pekar det på noden du använde senast. Välj ett hem i Inställningar.';
+
+  @override
+  String get cardTemporaryNone =>
+      'Tillfälligt kort: utan hemnod och utan någon nod använd än pekar det inte på någon. Välj ett hem i Inställningar.';
 
   @override
   String get cardHomeHow => 'Det innehåller adressen till din hemnod.';

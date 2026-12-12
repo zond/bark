@@ -1123,6 +1123,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get cardNodeNow => 'Вузол, яким я користуюся зараз';
 
   @override
+  String get cardNodeLast => 'Мій останній вузол';
+
+  @override
   String get cardCopyNode => 'Копіювати вузол';
 
   @override
@@ -1144,6 +1147,14 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get cardTemporaryHow =>
       'Тимчасова картка: без домашнього вузла вона вказує на вузол, яким ви користуєтеся зараз. Задайте дім у Налаштуваннях.';
+
+  @override
+  String get cardTemporaryLast =>
+      'Тимчасова картка: без домашнього вузла вона вказує на вузол, яким ви користувалися востаннє. Задайте дім у Налаштуваннях.';
+
+  @override
+  String get cardTemporaryNone =>
+      'Тимчасова картка: без домашнього вузла, поки ви не користувалися жодним вузлом, вона ні на що не вказує. Задайте дім у Налаштуваннях.';
 
   @override
   String get cardHomeHow => 'Вона містить адресу вашого домашнього вузла.';

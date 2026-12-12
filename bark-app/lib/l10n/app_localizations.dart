@@ -1756,6 +1756,12 @@ abstract class AppLocalizations {
   /// **'The node I use now'**
   String get cardNodeNow;
 
+  /// As cardNodeNow, while the phone is linked to no node: the node it was linked to last.
+  ///
+  /// In en, this message translates to:
+  /// **'The node I used last'**
+  String get cardNodeLast;
+
   /// No description provided for @cardCopyNode.
   ///
   /// In en, this message translates to:
@@ -1797,6 +1803,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Temporary card: with no home node, it names the node you use now. Set a home in Settings.'**
   String get cardTemporaryHow;
+
+  /// No description provided for @cardTemporaryLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Temporary card: with no home node, it names the node you used last. Set a home in Settings.'**
+  String get cardTemporaryLast;
+
+  /// No description provided for @cardTemporaryNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Temporary card: with no home node and no node used yet, it names none. Set a home in Settings.'**
+  String get cardTemporaryNone;
 
   /// Under the QR code of a card with a home node: the card holds that node's address.
   ///
