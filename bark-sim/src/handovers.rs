@@ -5,7 +5,8 @@
 //! records that made way for another. Counting only: nothing here changes
 //! a draw or a decision.
 
-use crate::sim::{key, Sim};
+use crate::ids::key;
+use crate::sim::Sim;
 use bark_proto::wire::Packet;
 use bark_proto::{Event, Frame, Instant, MsgId, NodeId, Refused, Trace};
 use std::collections::{HashMap, HashSet};

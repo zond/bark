@@ -5,8 +5,9 @@
 //! (`metrics::Dense`). Counting only: nothing here changes a draw or a
 //! decision.
 
+use crate::ids::key;
 use crate::metrics::{Tables, REACH_BINS, REACH_BIN_M, SECTORS};
-use crate::sim::{key, Sim, SERIES_EVERY_US};
+use crate::sim::{Sim, SERIES_EVERY_US};
 use bark_proto::tables::neighbours::Neighbours;
 use bark_proto::NodeId;
 use std::collections::HashMap;

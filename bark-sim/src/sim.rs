@@ -15,7 +15,9 @@
 //! The reception model is in `radio.rs`.
 
 use crate::boots::{BootKind, Boots};
+use crate::clock::Clock;
 use crate::geo::{Grid, Origin, Xy};
+use crate::ids::{draw_pairs, key, node_id, random_ids};
 use crate::links::{LinkTable, NodeRadio, Site};
 use crate::metrics::{DropReason, Metrics, Observer, Outcome};
 use crate::noise::Noise;
@@ -23,8 +25,7 @@ use crate::phy::{self, Deaf, ErrorCurve, Loss, RadioParams};
 use crate::queue::{self, Events, Wakeups};
 use crate::rng::{stream_seed, uniform_at, Purpose, Stream};
 use crate::scenario::{
-    resolve, Destination, Ids, PairKind, PairReach, PlacedNode, RoleSpec, Scenario, ScriptAction,
-    SharedIds, TrafficSpec,
+    resolve, Destination, Ids, PlacedNode, RoleSpec, Scenario, ScriptAction, TrafficSpec,
 };
 use crate::siting::{self, Sited};
 use crate::trace::{Names, Tracer};
@@ -1045,183 +1046,6 @@ pub struct Sim {
     store_writes: Vec<StoreCount>,
     /// The destinations of the texts offered at scripted boots.
     boot_rng: Stream,
-}
-
-/// The ID the simulator gives node `i`: `i + 1` times an odd constant,
-/// a bijection on the 48 bits of an ID, so every node has its own and
-/// none is zero, and the IDs spread over the range as random ones would.
-/// The constant is 2⁴⁸ over the golden ratio, made odd; being odd, it
-/// also gives 256 nodes in a row 256 different last bytes, which set
-/// their heartbeat intervals (spec "Heartbeat").
-fn node_id(i: u32) -> NodeId {
-    NodeId::from_u64((i as u64 + 1).wrapping_mul(0x9e37_79b9_7f4b))
-}
-
-/// A node ID as a map key.
-pub(crate) fn key(id: NodeId) -> u64 {
-    id.to_u64()
-}
-
-/// `n` node IDs drawn from the run's seed, each node from its own stream.
-/// A draw that is zero, which names no node, or another node's ID is drawn
-/// again: the simulator keys its own tables by ID. Among the 20 000 nodes
-/// of a domain two share an ID about one run in a million and a half.
-fn random_ids(seed: u64, n: usize) -> Vec<NodeId> {
-    let mut seen = std::collections::HashSet::with_capacity(n);
-    (0..n as u64)
-        .map(|i| {
-            let mut r = Stream::new(seed, Purpose::NodeId, i);
-            loop {
-                let id = NodeId::from_u64(r.next_u64());
-                if id != NodeId::NONE && seen.insert(id) {
-                    return id;
-                }
-            }
-        })
-        .collect()
-}
-
-/// The pairs of nodes `specs` force to share an ID, drawn from the run's
-/// seed among the nodes that do not walk, whose links are stored; no node
-/// is in two. Nodes `0..n_relays` are not sleepy. A pair in reach hears
-/// each other both ways above `sens_dbm` before fading; one out of reach
-/// has no link stored either way. Each pair also counts the relays that
-/// hear both of its nodes above `sens_dbm`, which keep one entry for two.
-fn draw_pairs(
-    specs: &[SharedIds],
-    seed: u64,
-    n_relays: u32,
-    walking: &[bool],
-    links: &LinkTable,
-    sens_dbm: f64,
-) -> Result<Vec<crate::metrics::Pair>, String> {
-    let n = walking.len() as u32;
-    let mut used = vec![false; n as usize];
-    let up = |a: u32, b: u32| {
-        links
-            .get(a, b)
-            .is_some_and(|l| l.base_dbm as f64 >= sens_dbm)
-    };
-    let mut out = Vec::new();
-    for (k, spec) in specs.iter().enumerate() {
-        let mut r = Stream::new(seed, Purpose::SharedIds, k as u64);
-        let (ga, gb) = match spec.kind {
-            PairKind::RelayRelay => (0..n_relays, 0..n_relays),
-            PairKind::RelaySleepy => (0..n_relays, n_relays..n),
-            PairKind::SleepySleepy => (n_relays..n, n_relays..n),
-        };
-        let free = |i: u32, used: &[bool]| !used[i as usize] && !walking[i as usize];
-        for _ in 0..spec.count {
-            let mut found = None;
-            for _ in 0..100_000 {
-                if ga.is_empty() || gb.is_empty() {
-                    break;
-                }
-                let a = r.range(ga.start as u64, ga.end as u64 - 1) as u32;
-                if !free(a, &used) {
-                    continue;
-                }
-                let b = match spec.reach {
-                    PairReach::In => {
-                        let c: Vec<u32> = links
-                            .row(a)
-                            .iter()
-                            .map(|l| l.rx)
-                            .filter(|&b| gb.contains(&b) && b != a && free(b, &used))
-                            .filter(|&b| up(a, b) && up(b, a))
-                            .collect();
-                        if c.is_empty() {
-                            continue;
-                        }
-                        c[r.range(0, c.len() as u64 - 1) as usize]
-                    }
-                    PairReach::Out => {
-                        let b = r.range(gb.start as u64, gb.end as u64 - 1) as u32;
-                        if b == a || !free(b, &used) || links.get(a, b).is_some() {
-                            continue;
-                        }
-                        if links.get(b, a).is_some() {
-                            continue;
-                        }
-                        b
-                    }
-                };
-                found = Some((a, b));
-                break;
-            }
-            let Some((a, b)) = found else {
-                return Err(format!("shared_ids {k}: no pair found"));
-            };
-            used[a as usize] = true;
-            used[b as usize] = true;
-            let both = (0..n_relays)
-                .filter(|&x| x != a && x != b && up(a, x) && up(b, x))
-                .count() as u32;
-            out.push(crate::metrics::Pair {
-                kind: spec.kind,
-                reach: spec.reach,
-                a,
-                b,
-                shared: spec.share,
-                relays_hearing_both: both,
-            });
-        }
-    }
-    Ok(out)
-}
-
-/// A node's clock: at true time `t` it reads `t + t × ppb / 10⁹`. The
-/// simulator keeps true time and hands each core its own.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Clock {
-    /// How fast it runs, parts per billion; negative if slow.
-    ppb: i64,
-}
-
-impl Clock {
-    const BILLION: i128 = 1_000_000_000;
-
-    /// A clock off by `ppm` parts per million.
-    fn off_by(ppm: f64) -> Clock {
-        Clock {
-            ppb: (ppm * 1e3).round() as i64,
-        }
-    }
-
-    /// What the clock reads at true time `t`.
-    pub(crate) fn local(self, t: Instant) -> Instant {
-        if self.ppb == 0 {
-            return t;
-        }
-        let us = t.as_micros() as i128;
-        let l = us + floor_ratio(us, self.ppb, Self::BILLION as i64);
-        Instant::from_micros(l.clamp(0, u64::MAX as i128) as u64)
-    }
-
-    /// The earliest true time at which the clock reads `l` or later: a
-    /// timer the core sets for `l` fires then, never before. At `t` the
-    /// clock reads `⌊t (10⁹ + ppb) / 10⁹⌋`, `l` or more from
-    /// `t = l × 10⁹ / (10⁹ + ppb)` on, and the first whole microsecond of
-    /// that is `l − ⌊l × ppb / (10⁹ + ppb)⌋`.
-    pub(crate) fn true_time(self, l: Instant) -> Instant {
-        if self.ppb == 0 || l == Instant::MAX {
-            return l;
-        }
-        let target = l.as_micros() as i128;
-        let t = target - floor_ratio(target, self.ppb, Self::BILLION as i64 + self.ppb);
-        Instant::from_micros(t.clamp(0, u64::MAX as i128) as u64)
-    }
-}
-
-/// `⌊a × b / d⌋` for `d > 0`. In 64 bits when they hold the product, as
-/// they do for a clock's gain over any run of a month or less: a 128-bit
-/// division costs several times more, and a clock is read on every event.
-fn floor_ratio(a: i128, b: i64, d: i64) -> i128 {
-    let narrow = a >= i64::MIN as i128 && a <= i64::MAX as i128;
-    match (a as i64).checked_mul(b).filter(|_| narrow) {
-        Some(p) => p.div_euclid(d) as i128,
-        None => (a * b as i128).div_euclid(d as i128),
-    }
 }
 
 /// The interval of the series, µs.
@@ -5525,6 +5349,7 @@ impl bark_node::app::Parts for Parts<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::block;
 
     /// A node whose core asks to be woken at the instant it was just
     /// woken at stops the run, named, rather than holding time still for
@@ -5539,143 +5364,6 @@ mod tests {
         sim.stuck_at_now = Some(0);
         sim.deliver(0, Event::Wakeup);
         sim.run_until(Instant::from_micros(2_000_000));
-    }
-
-    /// A clock off by 50 ppm reads 50 µs more or less a second, and a
-    /// timer set on it fires at the first true microsecond it reads the
-    /// time set, never before.
-    #[test]
-    fn clocks_run_at_their_rate_and_timers_never_fire_early() {
-        for ppm in [50.0, -50.0, 12.345, -0.001] {
-            let c = Clock::off_by(ppm);
-            let second = Instant::from_micros(1_000_000);
-            let off = c.local(second).as_micros() as i64 - 1_000_000;
-            assert_eq!(off, ppm.floor() as i64, "{ppm} ppm");
-            for l in [0u64, 1, 999, 1_000_000, 3_600_000_000, 123_456_789_012] {
-                let l = Instant::from_micros(l);
-                let t = c.true_time(l);
-                assert!(c.local(t) >= l, "{ppm} ppm: fires early for {l:?}");
-                if t > Instant::ZERO {
-                    let before = Instant::from_micros(t.as_micros() - 1);
-                    assert!(c.local(before) < l, "{ppm} ppm: fires late for {l:?}");
-                }
-            }
-        }
-        let c = Clock::default();
-        assert_eq!(c.local(Instant::from_micros(7)), Instant::from_micros(7));
-        assert_eq!(c.true_time(Instant::MAX), Instant::MAX);
-    }
-
-    /// The closed forms meet their definitions: what the clock reads, and
-    /// a timer that fires at the first microsecond the clock reads its
-    /// time; and the 64-bit ratio is the 128-bit one, up to where the
-    /// product no longer fits.
-    #[test]
-    fn clock_closed_forms_are_the_definitions() {
-        let reads =
-            |c: Clock, t: i128| (t * (1_000_000_000 + c.ppb as i128)).div_euclid(1_000_000_000);
-        for ppm in [50.0, -50.0, 12.345, -0.001, 999.0, -999.0] {
-            let c = Clock::off_by(ppm);
-            let far = [
-                999_999,
-                1_000_000_001,
-                3_600_000_000,
-                123_456_789_012,
-                (1 << 62) + 12_345,
-            ];
-            for l in (0..3000).chain(far) {
-                let local = c.local(Instant::from_micros(l)).as_micros() as i128;
-                assert_eq!(local, reads(c, l as i128), "{ppm} ppm at {l}");
-                let t = c.true_time(Instant::from_micros(l)).as_micros() as i128;
-                assert!(reads(c, t) >= l as i128, "{ppm} ppm: early for {l}");
-                assert!(
-                    t == 0 || reads(c, t - 1) < l as i128,
-                    "{ppm} ppm: late for {l}"
-                );
-            }
-        }
-        for b in [1, -1, 50_000, -50_000, 12_345, i64::MAX, i64::MIN] {
-            for a in [
-                0,
-                1,
-                999_999_999,
-                1_000_000_001,
-                3_600_000_000,
-                u64::MAX as i128,
-            ] {
-                for a in [a, -a] {
-                    let d = 1_000_000_007;
-                    let wide = (a * b as i128).div_euclid(d as i128);
-                    assert_eq!(floor_ratio(a, b, d), wide, "{a} × {b}");
-                }
-            }
-        }
-    }
-
-    /// Random IDs are distinct, never zero, the same for a seed, and share
-    /// last bytes at the chance rate: n nodes have n² / 512 pairs on one
-    /// byte, where the sequence spreads them evenly.
-    #[test]
-    fn random_ids_share_last_bytes_by_chance() {
-        let n = 2048;
-        let ids = random_ids(7, n);
-        assert_eq!(ids, random_ids(7, n));
-        assert_ne!(ids, random_ids(8, n));
-        let set: std::collections::HashSet<_> = ids.iter().collect();
-        assert_eq!(set.len(), n);
-        assert!(!set.contains(&NodeId::NONE));
-        let pairs = |ids: &[NodeId]| {
-            let mut count = [0u64; 256];
-            for id in ids {
-                count[id.last() as usize] += 1;
-            }
-            count
-                .iter()
-                .map(|c| c * c.saturating_sub(1) / 2)
-                .sum::<u64>()
-        };
-        // Expected 2048 × 2047 / 512 = 8188, standard deviation about 370.
-        let chance = pairs(&ids);
-        assert!((7100..9300).contains(&chance), "{chance} pairs");
-        let sequence: Vec<NodeId> = (0..n as u32).map(node_id).collect();
-        assert_eq!(pairs(&sequence), 256 * 8 * 7 / 2);
-    }
-
-    /// A block of relays and sleepy nodes on the log-distance links of the
-    /// scenarios (`scenarios/s2-block.toml`), for the research models.
-    fn block(seed: u64, duration_s: f64) -> Scenario {
-        block_of(1000.0, seed, duration_s)
-    }
-
-    /// [`block`], `side` metres square.
-    fn block_of(side: f64, seed: u64, duration_s: f64) -> Scenario {
-        let mut sc = Scenario::new("block", seed, duration_s)
-            .place(crate::scenario::Placement::Density {
-                role: RoleSpec::Relay,
-                x0: 0.0,
-                y0: 0.0,
-                width_m: side,
-                height_m: side,
-                per_km2: 10.0,
-                indoor: false,
-                rooftop: false,
-                relay_share: 0.0,
-            })
-            .place(crate::scenario::Placement::Density {
-                role: RoleSpec::Leaf,
-                x0: 0.0,
-                y0: 0.0,
-                width_m: side,
-                height_m: side,
-                per_km2: 200.0,
-                indoor: true,
-                rooftop: false,
-                relay_share: 0.0,
-            });
-        sc.links.exponent = 3.6;
-        sc.links.indoor_loss_db = 14.4;
-        sc.links.shadowing_sigma_db = 6.0;
-        sc
     }
 
     /// Relays placed as people send and receive texts like the sleepy
@@ -5725,53 +5413,6 @@ mod tests {
             .filter(|&&i| sim.relay_position(i) != sim.positions[i as usize])
             .count();
         assert!(moved > 0, "no walking relay took a fix");
-    }
-
-    /// Forced pairs are of the kind and reach asked for, no node is in
-    /// two, and they share an ID only when told to.
-    #[test]
-    fn forced_pairs_share_an_id() {
-        use crate::scenario::{PairKind, PairReach};
-        let mut sc = block_of(4000.0, 3, 1.0);
-        for kind in [
-            PairKind::RelayRelay,
-            PairKind::RelaySleepy,
-            PairKind::SleepySleepy,
-        ] {
-            for reach in [PairReach::In, PairReach::Out] {
-                sc.shared_ids.push(SharedIds {
-                    kind,
-                    reach,
-                    count: 2,
-                    share: kind != PairKind::RelaySleepy,
-                });
-            }
-        }
-        let sim = Sim::new(&sc).unwrap();
-        assert_eq!(sim.pairs.len(), 12);
-        let mut seen = std::collections::HashSet::new();
-        for p in &sim.pairs {
-            assert!(seen.insert(p.a) && seen.insert(p.b), "{p:?} in two pairs");
-            let relay = |i: u32| i < sim.n_relays;
-            let kinds = match p.kind {
-                PairKind::RelayRelay => (true, true),
-                PairKind::RelaySleepy => (true, false),
-                PairKind::SleepySleepy => (false, false),
-            };
-            assert_eq!((relay(p.a), relay(p.b)), kinds, "{p:?}");
-            let up = |a, b| {
-                sim.links
-                    .get(a, b)
-                    .is_some_and(|l| l.base_dbm as f64 >= sim.sens_dbm)
-            };
-            match p.reach {
-                PairReach::In => assert!(up(p.a, p.b) && up(p.b, p.a), "{p:?}"),
-                PairReach::Out => {
-                    assert!(sim.links.get(p.a, p.b).is_none() && sim.links.get(p.b, p.a).is_none())
-                }
-            }
-            assert_eq!(sim.node_id(p.a) == sim.node_id(p.b), p.shared, "{p:?}");
-        }
     }
 
     /// A dark group is the sleepy nodes nearest its node; they go out of

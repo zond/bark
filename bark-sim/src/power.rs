@@ -7,9 +7,10 @@
 //! A node on USB does not go dark: a pocket or a basement is where a node
 //! on battery goes.
 
+use crate::ids::key;
 use crate::metrics::{LeftFate, PowerMetrics};
 use crate::rng::{Purpose, Stream};
-use crate::sim::{key, Ev, Sim};
+use crate::sim::{Ev, Sim};
 use bark_proto::wire::Packet;
 use bark_proto::{Delivery, Frame, MsgId, NodeId};
 use std::collections::HashMap;

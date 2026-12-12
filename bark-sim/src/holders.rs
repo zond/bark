@@ -4,9 +4,10 @@
 //! sent with the long preamble. Counting only: nothing here changes a
 //! draw or a decision.
 
+use crate::ids::key;
 use crate::metrics::Outcome;
 use crate::phy::Deaf;
-use crate::sim::{key, BeatFate, Fate, Sim};
+use crate::sim::{BeatFate, Fate, Sim};
 use bark_proto::{MsgId, NodeId, Trace};
 use std::collections::HashMap;
 

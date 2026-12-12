@@ -4,9 +4,10 @@
 //! node's next beat. Counting only: nothing here changes a draw or a
 //! decision.
 
+use crate::ids::key;
 use crate::metrics::{FirstTry, Outcome, ToSleepyFate, AFTER_BEAT, AFTER_TAKE};
 use crate::phy::Deaf;
-use crate::sim::{key, Sim};
+use crate::sim::Sim;
 use bark_proto::sniff;
 use bark_proto::wire::Data;
 use bark_proto::{Duration, Instant, MsgId, Trace};

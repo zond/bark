@@ -13,10 +13,11 @@
 //! at, it is first brought up to the present (`settle`), and a loss found
 //! then is dated to when the budget ran out.
 
+use crate::ids::key;
 use crate::metrics::{AddrFate, LostHow, Outcome, BOOT_MINUTE};
 use crate::phy::{self, Deaf, Loss};
 use crate::rng::{stream_seed, uniform_at, Purpose};
-use crate::sim::{key, Arrival, ExKind, FrameKind, Lock, Rx, Sim};
+use crate::sim::{Arrival, ExKind, FrameKind, Lock, Rx, Sim};
 use crate::walk::MovingLink;
 use bark_proto::radio::{header_end, CHANNELS, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::sniff;

@@ -1,7 +1,8 @@
 //! What each core reports in its traces, counted per node
 //! (`metrics::CoreCounts`) and for the sleepy nodes (`metrics::SleepMetrics`).
 
-use crate::sim::{key, Sim};
+use crate::ids::key;
+use crate::sim::Sim;
 use bark_proto::Trace;
 
 impl Sim {

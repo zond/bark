@@ -5,8 +5,9 @@
 //! the image, and per sample how many hold it, the relays' busy estimates
 //! and the update's airtime.
 
+use crate::ids::key;
 use crate::scenario::{resolve, PlacedNode, Scenario};
-use crate::sim::{key, secs, Ev, Sim};
+use crate::sim::{secs, Ev, Sim};
 use bark_proto::radio::time_on_air;
 use bark_proto::update::{Image, Piece, BLOCK_PIECES, ENTRY, SECTION_LEN, TABLE_HEAD};
 use bark_proto::wire::{Packet, Update, PIECE_BYTES};
