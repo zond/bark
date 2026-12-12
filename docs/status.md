@@ -102,8 +102,17 @@ indented under it, so the way back is plain.
             keeps trying. To look at again with figures from a deployment
   - [x] what a person sees whose node is on an island: the text is given back to
         the app when no way out is found; fine for now (the user, 2026-12-12)
-- [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
-      simulator's code, the app, the image's size, the last read
+- [>] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`)
+  - [>] the simulator's code in parts (phase 7)
+  - [>] the app's session in parts (phase 8)
+  - [>] the app's interface against the rules: read, 28 findings
+        (`docs/app-interface-2026-12-12.md`); the plain ones to build once the
+        session is split, three for the owner
+  - [>] the specification read for special cases that the general rule would
+        serve
+  - [ ] the last read
+  - [>] the image's size: 39 blocks of 40 (2026-12-12); the owner's reviewer
+        goes through it once more before the release
 - [ ] 4. First deployment: the checklist, the solar unit, a release on the user's word
 
 ## Decided by the user since 2026-12-08
