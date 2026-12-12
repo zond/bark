@@ -235,8 +235,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       value: () async {
                         try {
                           await app.messenger.sendCard(contact);
-                          if (context.mounted)
+                          if (context.mounted) {
                             say(context, tr.commonCardQueued);
+                          }
                         } catch (e) {
                           if (context.mounted) {
                             say(context, tr.commonCardFailed(said(e)));

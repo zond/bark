@@ -784,10 +784,7 @@ void main() {
         expect(app.session.connected, isFalse);
         expect(connectionHelp(app), contains('too weakly'));
         final name = nodeName(FakeNode.id);
-        expect(
-          pairedState(app, name, home: false, on: false),
-          'Too weak here',
-        );
+        expect(pairedState(app, name, home: false, on: false), 'Too weak here');
         ble.rssi[paired] = weakDbm;
         async.elapse(lookRound);
         expect(ble.connects, [strong, paired]);
