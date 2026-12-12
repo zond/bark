@@ -1,0 +1,310 @@
+# A sleepy node that knows no position asks its anchor where it is
+# (roadmap D276; spec "Beats", "Addresses", "Relay choice";
+# docs/anchor-position-2026-12-12.md), on two boards: A, a relay built
+# with a place, and S, a sleepy node built with none.
+#
+# 1. S boots with no place and nothing stored (`stored None`), and
+#    searches with its GPS, as it has no anchor. Its address is none: its
+#    status shows address 0, 0 with bit 5 of the flags clear.
+# 2. It takes A, the first fixed relay it hears, as its anchor: its first
+#    rotation ends with one relay heard. It beats to A at once, its beat
+#    copying A's short position, and asks A for its status after the beat
+#    (`AnchorAsked`). A answers only a node it hears, so its answer, 39
+#    bytes behind the long preamble, 262 720 us (spec "Neighbour
+#    status"), shows that it heard S's beat. S takes the answer
+#    (`AnchorTold { taken: true }`), and its status then has bit 5 set and
+#    A's place as its address.
+# 3. A text from A to S at A's place, which is S's address, reaches S.
+# 4. S rebooted by the bench, a reboot of its own: it stored nothing, as a
+#    node with no place keeps nothing, so it boots as at 1 and does 2
+#    again; a second text reaches it.
+# 5. Once S has an anchor it hears, its GPS starts no search; one missed
+#    watch for A's heartbeat makes the anchor not heard, and a search then
+#    is the rule's, so the condition allows a search only beside a missed
+#    watch. The boot's search ends within its limit of 60 s, or at the
+#    anchor.
+#
+# What the bench cannot show: a node stored as carried and rebooted, the
+# case D276 is for, as only a walk outdoors makes a node carried (a first
+# fix, then fixes that move). S has no record at all, which boots with no
+# place as a node stored as carried does (`Motion::at_boot` gives both
+# `Unplaced`), but without the stored home and role, and without the
+# path through `to_keep` that stores the carried flag; the reboot at 4
+# shows that a node with no place stores nothing, not that a carried one
+# stores no place. Nor a herd: one sleepy node and one relay, so no
+# competing answer, no forger, no lost answer asked again, and no anchor
+# whose place moved.
+#
+# S is built to report battery whatever USB says, so it is sleepy from its
+# boot and still logs (docs/bringup-2026-11-06.md, "A sleepy node"), and
+# with no place built in (no `place_m`, so no BARK_LAT/BARK_LON). It is
+# fresh: the setup erases its store (`forget store`), as a board that ran
+# earlier scenarios keeps a stored place and would boot fixed there
+# (`Relay::reset`). Keep S away from a
+# window: a fix before it takes A gives it a place, and the run is void.
+# Other boards are silenced before the run: S must hear one relay.
+#
+# Times. A sleepy node with no place sends no burst at boot, so S takes A
+# at the first of A's heartbeats on its home channel, one a rotation,
+# 195 s at most; a listening receiver misses about one heartbeat in ten,
+# so its first rotation is two, 390 s (spec "Channel at boot"): the
+# anchor within 420 s of its boot. The first boot's windows count from
+# the setup's first flash, a minute or so before S boots: 480 s. Then it
+# beats at once, again 5 to 15 s later, then every 150 to 300 s, and asks
+# after each beat until it takes an answer (spec "Beats"): told within
+# 330 s of the anchor, three asks, counted from the line that ends its
+# first rotation. The first text at 780 s from the run's start, after
+# both; a text to a sleepy node is delivered in the window after its next
+# beat, 300 s at most, or behind the long preamble at once (spec
+# "Delivery"): 330 s. The reboot at 1 200 s, and the same again from it:
+# the second text at 1 980 s, the end at 2 400 s, 40 minutes. The twin
+# (scenarios/bench/d276-no-place.toml) takes A 1 to 108 s after each boot
+# and is told 0.3 s after, seeds 1 to 8; in seed 5 one watch missed A and
+# S searched, as the rule has it.
+
+about = "a sleepy node with no place takes a relay as anchor, asks it where it is, has its address, and gets texts; again after a reboot"
+duration_s = 2400.0
+
+[[boards]]
+name = "A"
+place_m = 0.0
+
+[[boards]]
+name = "S"
+env = { BARK_ON_BATTERY = "1" }
+fresh = true
+
+# A's place as its status prints it, which S's address must equal: the
+# place built from degrees rounds to the position's counts.
+[[actions]]
+at_s = 1.0
+board = "A"
+do = "watch"
+name = "aplace"
+expect = '^ble: status flags=0x[0-9a-f]{2} relays=\d+ heard=\d+ address=(?P<lat>-?\d+\.\d+) (?P<lon>-?\d+\.\d+)$'
+expect_s = 60.0
+
+[[actions]]
+at_s = 780.0
+board = "A"
+do = "say"
+command = "text ${S.id} ${A.lat} ${A.lon} to the node with no place"
+name = "t1"
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) .*taken'
+
+[[actions]]
+at_s = 1200.0
+board = "S"
+do = "say"
+command = "reboot"
+name = "boot2"
+
+[[actions]]
+at_s = 1980.0
+board = "A"
+do = "say"
+command = "text ${S.id} ${A.lat} ${A.lon} to the node rebooted"
+name = "t2"
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) .*taken'
+
+# ---- the whole run ---------------------------------------------------------
+
+[[pass]]
+board = "S"
+line = '^stored Some'
+absent = true
+why = "S boots with nothing stored, at both boots"
+
+[[pass]]
+board = "S"
+line = '^stored None$'
+count = 2
+why = "S logged its two boots with nothing stored"
+
+[[pass]]
+board = "S"
+line = '^store Stored'
+absent = true
+why = "S, with no place, keeps nothing"
+
+[[pass]]
+board = "S"
+line = '^gps: fix at'
+absent = true
+why = "S had no fix, which would give it a place and void the run"
+
+[[pass]]
+board = "S"
+line = '^boot relays=([2-9]|[1-9]\d)'
+absent = true
+why = "S heard one relay: silence the other boards"
+
+[[pass]]
+board = "S"
+line = '^Role \{ sleepy: false'
+absent = true
+why = "S stays sleepy"
+
+# ---- the first boot --------------------------------------------------------
+
+[[pass]]
+board = "S"
+line = '^ble: status flags=0x[0-9a-f]{2} relays=\d+ heard=\d+ address=0\.000000 0\.000000$'
+within_s = 480.0
+why = "S had no address before its anchor answered"
+
+[[pass]]
+board = "S"
+line = '^gps: searching$'
+within_s = 180.0
+why = "S searched at its boot, with no anchor and no place"
+
+[[pass]]
+board = "S"
+line = '^gps: rest'
+from = '^gps: searching$'
+within_s = 70.0
+why = "the boot's search ended within its limit or at the anchor"
+
+[[pass]]
+board = "S"
+line = '^boot relays=1 first_rotation_left_s=None$'
+within_s = 480.0
+why = "S took A as its anchor within two rotations"
+
+[[pass]]
+board = "S"
+line = '^AnchorAsked$'
+from = '^boot relays=[1-9]\d* first_rotation_left_s=None$'
+within_s = 330.0
+why = "S asked its anchor for its status after a beat"
+
+[[pass]]
+board = "A"
+line = '^tx ch=\d+ airtime_us=262720$'
+within_s = 780.0
+why = "A heard S and answered its ask: 39 bytes, long preamble"
+
+[[pass]]
+board = "S"
+line = '^status of \[[0-9a-f, ]+\]: Status \{ address: Some\('
+from = '^boot relays=[1-9]\d* first_rotation_left_s=None$'
+within_s = 330.0
+why = "A's answer, with its address, reached S"
+
+[[pass]]
+board = "S"
+line = '^AnchorTold \{ taken: true \}$'
+from = '^boot relays=[1-9]\d* first_rotation_left_s=None$'
+within_s = 330.0
+why = "S took the answer: A's position is its address"
+
+[[pass]]
+board = "S"
+line = '^ble: status flags=0x[2367abef][0-9a-f] relays=\d+ heard=\d+ address=${aplace.lat} ${aplace.lon}$'
+from = '^boot relays=[1-9]\d* first_rotation_left_s=None$'
+within_s = 330.0
+why = "S's status: an address (bit 5), A's place"
+
+[[pass]]
+any = [
+  { board = "S", line = '^gps: searching$', from = '^boot relays=[1-9]\d* first_rotation_left_s=None$', within_s = 750.0, absent = true },
+  { board = "S", line = '^AnchorWatch \{ heard: false', from = '^boot relays=[1-9]\d* first_rotation_left_s=None$', within_s = 750.0 },
+]
+why = "with an anchor it hears S starts no search, unless a watch missed it"
+
+[[pass]]
+board = "S"
+line = '^message id=${t1.id}$'
+after = "t1"
+within_s = 330.0
+why = "the text to S's address reached it"
+
+[[pass]]
+board = "A"
+line = '^Delivered \{ msg_id: MsgId\(${t1.id}:[0-9a-f]{4}\), node: NodeId\(\[${S.id_dec}\]\), by: (Window|Long)'
+after = "t1"
+within_s = 330.0
+why = "A handed the text to S"
+
+# ---- after the reboot ------------------------------------------------------
+
+[[pass]]
+board = "S"
+line = '^booted by a reboot of its own$'
+after = "boot2"
+within_s = 30.0
+why = "S rebooted, a reboot of its own"
+
+[[pass]]
+board = "S"
+line = '^stored None$'
+after = "boot2"
+within_s = 30.0
+why = "S stored nothing before its reboot"
+
+[[pass]]
+board = "S"
+line = '^ble: status flags=0x[0-9a-f]{2} relays=\d+ heard=\d+ address=0\.000000 0\.000000$'
+after = "boot2"
+within_s = 420.0
+why = "S had no address again after its reboot"
+
+[[pass]]
+board = "S"
+line = '^gps: searching$'
+after = "boot2"
+within_s = 60.0
+why = "S searched at its boot again"
+
+[[pass]]
+board = "S"
+line = '^boot relays=1 first_rotation_left_s=None$'
+after = "boot2"
+within_s = 420.0
+why = "S took A again within two rotations"
+
+[[pass]]
+board = "S"
+line = '^AnchorAsked$'
+after = "boot2"
+from = '^boot relays=[1-9]\d* first_rotation_left_s=None$'
+within_s = 330.0
+why = "S asked its anchor again"
+
+[[pass]]
+board = "A"
+line = '^tx ch=\d+ airtime_us=262720$'
+after = "boot2"
+within_s = 750.0
+why = "A answered S's ask again"
+
+[[pass]]
+board = "S"
+line = '^AnchorTold \{ taken: true \}$'
+after = "boot2"
+from = '^boot relays=[1-9]\d* first_rotation_left_s=None$'
+within_s = 330.0
+why = "S took the answer again"
+
+[[pass]]
+board = "S"
+line = '^ble: status flags=0x[2367abef][0-9a-f] relays=\d+ heard=\d+ address=${aplace.lat} ${aplace.lon}$'
+after = "boot2"
+from = '^boot relays=[1-9]\d* first_rotation_left_s=None$'
+within_s = 330.0
+why = "S's address is A's place again"
+
+[[pass]]
+any = [
+  { board = "S", line = '^gps: searching$', after = "boot2", from = '^boot relays=[1-9]\d* first_rotation_left_s=None$', within_s = 750.0, absent = true },
+  { board = "S", line = '^AnchorWatch \{ heard: false', after = "boot2", from = '^boot relays=[1-9]\d* first_rotation_left_s=None$', within_s = 750.0 },
+]
+why = "with an anchor it hears S starts no search, unless a watch missed it"
+
+[[pass]]
+board = "S"
+line = '^message id=${t2.id}$'
+after = "t2"
+within_s = 330.0
+why = "a second text reached S after its reboot"

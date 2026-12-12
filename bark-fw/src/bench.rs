@@ -13,7 +13,8 @@
 //! radio, wrapped in [`Logged`], which reads a channel at the level
 //! `loud` asks for. `forget` asks the update over the mesh
 //! ([`forget_gathered`]), as the phone's update asks it to give up the
-//! image gathered.
+//! image gathered; `forget store` erases what the node stored
+//! ([`forget_store`]).
 //!
 //! The node's sources reach all of it as `crate::build`, which in a build
 //! that is no bench build is `release.rs`: the same names, with nothing
@@ -135,6 +136,7 @@ enum Then {
     Nothing,
     Reboot,
     Forget,
+    ForgetStore,
     Spin,
     Fault,
 }
@@ -160,6 +162,7 @@ pub async fn host_input(data: &[u8]) {
             Then::Nothing => {}
             Then::Reboot => crate::update::reboot().await,
             Then::Forget => forget().await,
+            Then::ForgetStore => forget_store().await,
             Then::Spin => spin().await,
             Then::Fault => fault().await,
         }
@@ -177,6 +180,26 @@ async fn forget() {
             crate::update::reboot().await
         }
         Err(why) => log::warn!("bench: forget refused: {}", why),
+    }
+}
+
+/// Erases the store's pages, then reboots, so that the node boots with
+/// nothing stored, as a board never run: a scenario's board built with no
+/// place would otherwise boot fixed at the place an earlier run stored
+/// (`bark_proto::Relay::reset`). The store's task may write between the
+/// erase and the reboot: a slot so written lands on a page whose head is
+/// erased, which the next boot reads as nothing (`bark_fw_logic::store`);
+/// only a turn, at a full page, would write a head.
+async fn forget_store() {
+    use embedded_storage_async::nor_flash::NorFlash;
+    let (_, internal) = flashes().await;
+    let store = bark_image::layout::STORE;
+    match internal.part(store).erase(0, store.len).await {
+        Ok(()) => {
+            log::info!("bench: forgot the store: the record, the offset and the phones");
+            crate::update::reboot().await
+        }
+        Err(_) => log::warn!("bench: forget store refused: the store was not erased"),
     }
 }
 
@@ -203,16 +226,21 @@ pub fn update_opened(
     OPENED_NOW.signal(());
 }
 
-/// The image gathered and the versions given up are dropped, unless the
-/// staged slot is taken.
-async fn forget_gathered() -> Result<(), &'static str> {
-    use crate::update::mesh;
-    let (flash, internal) = loop {
+/// The flashes, once the update over the mesh has opened its store.
+async fn flashes() -> Flashes {
+    loop {
         if let Some(f) = OPENED.lock(Cell::get) {
             break f;
         }
         OPENED_NOW.wait().await;
-    };
+    }
+}
+
+/// The image gathered and the versions given up are dropped, unless the
+/// staged slot is taken.
+async fn forget_gathered() -> Result<(), &'static str> {
+    use crate::update::mesh;
+    let (flash, internal) = flashes().await;
     if let Some(busy) = mesh::busy(flash) {
         return Err(busy.text());
     }
@@ -353,6 +381,7 @@ fn execute(line: &str) -> Then {
             Command::Reboot
             | Command::Status
             | Command::Forget
+            | Command::ForgetStore
             | Command::Spin
             | Command::Fault => {}
         }
@@ -360,6 +389,7 @@ fn execute(line: &str) -> Then {
     match command {
         Command::Reboot => return Then::Reboot,
         Command::Forget => return Then::Forget,
+        Command::ForgetStore => return Then::ForgetStore,
         Command::Spin => return Then::Spin,
         Command::Fault => return Then::Fault,
         Command::Status => status(),
