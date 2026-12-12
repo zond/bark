@@ -445,6 +445,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
             a.anchor.position = Position::from_short(a.anchor.position.short(), at);
             a.known = true;
+            // An answer still to come is no longer asked for (spec "Beats").
+            a.asked = false;
             self.last_anchor = Some(a.anchor.position);
         }
         self.unheard_ends(now);
