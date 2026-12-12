@@ -384,6 +384,24 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
+    /// When a hand-over from the send queue, due at `at`, may begin: as
+    /// [`Self::after_burst`], and not once a burst owed is due, whose
+    /// heartbeats wake the core and which begins no hand-over either
+    /// (spec "Heartbeat").
+    ///
+    /// The one rule for the queue. The hand-over job is ready when this,
+    /// asked of the queue's wake, gives a time; `prepare` looks at the
+    /// queue at `now` when this, asked of `now`, gives `now` or earlier.
+    /// While an owed burst holds the queue, `prepare` keeps the wake at or
+    /// after the burst's start: the two then agree, and the burst's end,
+    /// or its being given up, finds the queue due.
+    pub(super) fn handover_after_burst(&self, at: Instant) -> Option<Instant> {
+        match self.radio.beacon.ping.burst {
+            Burst::Owed { from, .. } if from <= at => None,
+            _ => self.after_burst(at),
+        }
+    }
+
     /// When a choice or a move due at `at` may be made ([`Self::chooses`]):
     /// `None` while a sleepy node owes its boot's burst, which is due
     /// already and whose heartbeats wake the core, else as

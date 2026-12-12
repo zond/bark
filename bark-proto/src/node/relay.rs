@@ -951,12 +951,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Job::HandOver => {
                 let flight = self.flight_wake().filter(|_| free);
                 // A waiting entry, once nothing else is under way and no
-                // burst runs, which begins no hand-over (spec "Heartbeat").
+                // burst runs or is due, which begins no hand-over (spec
+                // "Heartbeat"): `prepare` looks at the queue then.
                 let queued = self
                     .forwarding
                     .wake
                     .filter(|_| self.handover_idle() && free)
-                    .and_then(|at| self.after_burst(at));
+                    .and_then(|at| self.handover_after_burst(at));
                 earlier(flight, queued)
             }
             Job::Sweep => (free && !self.awaiting_ack() && self.sweeping())
