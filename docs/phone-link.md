@@ -117,8 +117,9 @@ for 247 by an MTU exchange (Vol 3 Part F §3.4.2) as soon as it connects.
 The node also takes long writes and serves long reads (Vol 3 Part F
 §3.4.6, §3.4.4.5). A notified value fits the 20 bytes a notification
 carries at the default MTU of 23 (Vol 3 Part F §3.4.7.1; roadmap D119),
-except Ask's, 24: at that MTU its notification lacks what the neighbour
-gathers, which the app shows as nothing gathered (roadmap D158).
+except Ask's, 31: at that MTU its notification lacks what the neighbour
+gathers and its address, which the app shows as nothing gathered and no
+address (roadmap D158, D276).
 
 The service has one random UUID, its second 16 bits counting the service
 and its characteristics in the order of this table, `000f` unused:
@@ -146,7 +147,7 @@ and its characteristics in the order of this table, `000f` unused:
 | Public | `28bc000e-…` | read | public(1) | 1 |
 | | | write | 0 private, 1 public, 2 unpair | 1 |
 | Ask | `28bc0010-…` | write | id(6) to ask that neighbour; empty to begin a burst | 0, 6 |
-| | | read, notify | id(6) status(18), empty when none | 0, 24 |
+| | | read, notify | id(6) status(25), empty when none | 0, 31 |
 | Phones | `28bc0011-…` | write | 0 then slot(1) to read from; 1 for a code; 2 then number(2) what(1) code(3) to remove | 2, 1, 7 |
 | | | read | next(1), then per record number(2) flags(1) day(2) tag(1) name_len(1) name(0–32) | 1–244 |
 
@@ -182,7 +183,7 @@ connection:
 | flags bit 0 | ready: the node takes a message from this phone now ([sending](#sending)) |
 | bit 1 | on external power, USB |
 | bits 2, 3, 4 | sleepy, carried, map point, as its heartbeat says them ([packet formats](protocol.md#packet-formats)) |
-| bit 5 | placed: it has a place, and `address` holds a position; else `address` is zero ([position](protocol.md#position)) |
+| bit 5 | it has an address, whose position `address` holds; else `address` is zero ([addresses](protocol.md#addresses), [beats](protocol.md#beats)) |
 | bit 6 | its first rotation runs ([channel at boot](protocol.md#channel-at-boot)) |
 | bit 7 | in anchorless mode ([sleepy nodes alone](protocol.md#sleepy-nodes-alone)) |
 | address | the position of its address: its own, or a sleepy node's anchor's ([addresses](protocol.md#addresses)) |
@@ -356,8 +357,8 @@ write begins a burst ([heartbeat](protocol.md#heartbeat)); the node
 responds once it has taken it. When it begins none it answers with an
 ATT error: 0x83, no airtime, when its bucket cannot pay for a burst now
 ([duty cycle cap](protocol.md#duty-cycle-cap)), which refills within a
-minute; 0x80, not ready, for any other reason, such as having no place
-or flushing to turn sleepy; and 0x0E when its loop did not take the
+minute; 0x80, not ready, for any other reason, such as sending no
+heartbeat, with no place and no anchor, or flushing to turn sleepy; and 0x0E when its loop did not take the
 write in time. A burst taken is still given up if the bucket cannot pay
 by its first heartbeat, a moment later. The app writes an empty one
 when the person refreshes the map, and at each of these errors says
@@ -365,8 +366,9 @@ the node cannot look now, on 0x83 that its airtime is used up; it asks the
 neighbours it shows when the person opens or refreshes the map, and one
 neighbour when the person opens its details; never at other times
 (retries: `bark-app/README.md`). Each answer the node
-is given, the neighbour's ID and its status as the radio carries it, is
-Ask's value from then on, notified to the paired phones; empty before the
+is given, the answers to its own asks of its anchor among them
+([neighbour status](protocol.md#neighbour-status)), the neighbour's ID and
+its status as the radio carries it, is Ask's value from then on, notified to the paired phones; empty before the
 first since boot.
 
 ### Updates from the phone
