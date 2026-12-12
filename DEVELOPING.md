@@ -70,7 +70,9 @@ bark-app-layer/
               records and card, and the home node's mailbox; its
               vectors.json is what the app's tests check (protocol.md,
               "Phone link", "Mailbox").
-bark-sim/     discrete-event simulator and scenario runner (std, host).
+bark-sim/     discrete-event simulator and scenario runner (std, host): an
+              engine and the parts around it (simulator-design.md,
+              "Architecture").
 bark-fw/      T-Echo firmware: embassy-nrf and a vendored lora-phy around
               bark-driver and bark-proto, and the phone link's BLE stack
               (TrouBLE over Nordic's controller).

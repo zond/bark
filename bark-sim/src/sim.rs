@@ -1,6 +1,14 @@
 //! The engine: one event heap, the cores, and the driver side of
 //! `docs/core-interface.md`.
 //!
+//! The engine owns time, the heap, the nodes' radios and links and the
+//! stepping of each core. What a run adds around that is a part with its
+//! own state and module, which the engine calls at named points: the
+//! scripted events (`script.rs`), the traffic (`traffic.rs`), each node's
+//! application (`app.rs`), what became of each text (`texts.rs`), the
+//! sleepy nodes' anchors (`anchors.rs`), the metrics (`metrics.rs`) and
+//! the files a run writes (`report.rs`, `summary.rs`).
+//!
 //! Everything that happens is a heap entry `(Instant, sequence, event)`:
 //! boots, core wakeups, transmissions reaching the air and leaving it, RSSI
 //! sample instants, excursion completions, traffic, fading steps,
