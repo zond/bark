@@ -7,7 +7,8 @@
 
 use crate::ids::key;
 use crate::metrics::{Tables, REACH_BINS, REACH_BIN_M, SECTORS};
-use crate::sim::{Sim, SERIES_EVERY_US};
+use crate::report::SERIES_EVERY_US;
+use crate::sim::Sim;
 use bark_proto::tables::neighbours::Neighbours;
 use bark_proto::NodeId;
 use std::collections::HashMap;

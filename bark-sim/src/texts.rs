@@ -491,10 +491,8 @@ impl Sim {
             FrameKind::Refused => 3,
             FrameKind::Seen => 4,
         };
-        if let Some(mm) = &mut self.msg_minutes {
-            let minute = (self.now.as_micros() / 60_000_000) as u32;
-            mm.entry((minute, tag)).or_default()[kind] += air_us;
-        }
+        self.reports
+            .airtime(self.now.as_micros(), tag, kind, air_us);
     }
 
     /// What `node`'s core holds dies with it, if it is alive.

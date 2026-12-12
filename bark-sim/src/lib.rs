@@ -34,6 +34,7 @@ pub mod phy;
 mod power;
 mod queue;
 mod radio;
+mod report;
 #[cfg(test)]
 mod review2;
 pub mod rng;
