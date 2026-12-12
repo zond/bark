@@ -5757,21 +5757,89 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
     (r, id)
 }
 
+/// The app's scan, handed at `now`: what the core emitted, and why it
+/// refused the scan, if it did.
+fn scan_at<const H: usize, const Q: usize>(
+    r: &mut Node<H, Q>,
+    now: Instant,
+) -> (Vec<Action>, Option<crate::NoScan>) {
+    let mut pending = Vec::new();
+    r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
+    let refused = pending.iter().find_map(|a| match a {
+        Action::App(crate::AppEvent::ScanRefused(why)) => Some(*why),
+        _ => None,
+    });
+    (pending, refused)
+}
+
 /// The app begins no burst while a relay flushes to turn sleepy, though
 /// the bucket would pay for one: the turn's choice of anchor could retune
-/// while its answers came (spec "Heartbeat").
+/// while its answers came. The scan is refused, so the app is told (spec
+/// "Heartbeat").
 #[test]
 fn the_app_begins_no_burst_during_a_flush() {
     let mut now = Instant::ZERO;
     let (mut r, _) = leaving_with_mail(23, &mut now);
     *r.radio.budget_mut() = crate::tables::budget::Budget::new();
-    let mut pending = Vec::new();
-    r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
+    let (pending, refused) = scan_at(&mut r, now);
+    assert_eq!(refused, Some(crate::NoScan::Leaving));
     assert!(r.leaving() && !r.bursting());
     let until = now + Duration::from_secs(5);
     let sent = drive_from(&mut r, &mut now, until, pending);
     let hbs = heartbeats_in(&sent);
     assert!(hbs.iter().all(|(_, _, hb)| !hb.ping), "{hbs:?}");
+}
+
+/// The app's scan when the bucket holds a burst and the reply reserve
+/// after it is taken, and its burst goes; short of that by a millisecond
+/// it is refused and changes nothing, and no ping goes (spec "Heartbeat").
+#[test]
+fn the_app_s_scan_is_refused_when_the_bucket_cannot_pay() {
+    use crate::tables::budget::REPLY_RESERVE;
+    for short in [false, true] {
+        let mut now = Instant::ZERO;
+        let mut r = Relay::new(Config::default(), 5);
+        let start = Instant::ZERO + Duration::from_secs(400);
+        drive(&mut r, &mut now, start);
+        now = now.max(start);
+        let need = super::heartbeat::BURST_AIRTIME + REPLY_RESERVE;
+        let less = Duration::from_millis(u64::from(short));
+        let spend = r.radio.budget().available(now) - need + less;
+        r.radio.budget_mut().record(spend, now);
+        let (pending, refused) = scan_at(&mut r, now);
+        assert_eq!(refused, short.then_some(crate::NoScan::Airtime));
+        assert_eq!(r.bursting(), !short);
+        let until = now + Duration::from_secs(1);
+        let sent = drive_from(&mut r, &mut now, until, pending);
+        let pings = heartbeats_in(&sent)
+            .iter()
+            .filter(|(_, _, hb)| hb.ping)
+            .count();
+        assert_eq!(pings > 0, !short, "short {short}: {pings}");
+    }
+}
+
+/// A node with no place, which a heartbeat carries, refuses the app's
+/// scan (spec "Heartbeat", "Position").
+#[test]
+fn the_app_s_scan_is_refused_with_no_place() {
+    let config = Config {
+        node: NodeFacts {
+            placed: false,
+            ..NodeFacts::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 3);
+    let mut now = Instant::ZERO;
+    let start = Instant::ZERO + Duration::from_secs(60);
+    drive(&mut r, &mut now, start);
+    now = now.max(start);
+    let (pending, refused) = scan_at(&mut r, now);
+    assert_eq!(refused, Some(crate::NoScan::NoPlace));
+    let until = now + Duration::from_secs(5);
+    let sent = drive_from(&mut r, &mut now, until, pending);
+    assert!(heartbeats_in(&sent).is_empty(), "{sent:?}");
 }
 
 /// A hold on a relay that leaves to turn sleepy ends the leave at once

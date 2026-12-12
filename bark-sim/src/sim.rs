@@ -3222,7 +3222,10 @@ impl Sim {
                 self.apps[node as usize] = app;
                 return;
             }
-            AppEvent::Boot { .. } | AppEvent::Heard | AppEvent::Status { .. } => return,
+            AppEvent::Boot { .. }
+            | AppEvent::Heard
+            | AppEvent::Status { .. }
+            | AppEvent::ScanRefused(_) => return,
         };
         self.app_message(node, &payload[..len as usize]);
     }

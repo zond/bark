@@ -29,8 +29,8 @@ pub mod update;
 pub mod wire;
 
 pub use event::{
-    Action, AppCommand, AppEvent, Delivery, DropReason, Event, Frame, Platform, Refused, SlotPiece,
-    Trace, UpdateStore, Why, MAX_FRAME,
+    Action, AppCommand, AppEvent, Delivery, DropReason, Event, Frame, NoScan, Platform, Refused,
+    SlotPiece, Trace, UpdateStore, Why, MAX_FRAME,
 };
 pub use ids::{MsgId, NodeId, WireId};
 pub use node::{

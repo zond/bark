@@ -142,8 +142,9 @@ pub enum AppCommand<'a> {
         neighbour: NodeId,
     },
     /// Ask who is in reach: begin a burst, which the relays in reach
-    /// answer, unless one runs, the node has no place or it flushes to
-    /// turn sleepy (spec "Heartbeat", "The neighbour map").
+    /// answer, unless one runs; refused, [`AppEvent::ScanRefused`], when
+    /// the node has no place, its bucket cannot pay for a burst now, or it
+    /// flushes to turn sleepy (spec "Heartbeat", "The neighbour map").
     Scan,
 }
 
@@ -382,6 +383,22 @@ pub enum AppEvent {
         /// What it says of itself.
         status: Status,
     },
+    /// The node begins no burst for [`AppCommand::Scan`], and why: told
+    /// in the step that handled it, so the application can answer its
+    /// ask (spec "Heartbeat", "The neighbour map").
+    ScanRefused(NoScan),
+}
+
+/// Why the node begins no burst for the application's scan (spec
+/// "Heartbeat").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NoScan {
+    /// It has no place, which a heartbeat carries.
+    NoPlace,
+    /// Its bucket cannot pay for a burst and keep the reply reserve.
+    Airtime,
+    /// It flushes to turn sleepy.
+    Leaving,
 }
 
 /// Why the node gave its application's message back (spec "Addresses";

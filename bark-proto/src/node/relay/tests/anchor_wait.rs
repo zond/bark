@@ -310,7 +310,9 @@ fn a_wait_ended_while_a_burst_is_due_waits_for_it() {
         deferred |= matches!(a, Action::Trace(Trace::HeartbeatDeferred { .. }))
     });
     assert!(deferred, "the beat waits for the bucket");
-    r.handle(Event::App(AppCommand::Scan), now, &mut |_| {});
+    // A burst begun regardless of the bucket, as the button's is; the
+    // app's scan would be refused now.
+    r.begin_burst(now);
     assert!(r.burst_due_at().is_some_and(|t| t <= now));
     know(&mut r, name(B), now);
     let pending = take(&mut r, name(B), now);

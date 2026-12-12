@@ -279,6 +279,9 @@ impl Tracer {
             Action::App(AppEvent::Status { from, status }) => {
                 let _ = write!(what, "app status of {}: {status:?}", self.names.node(*from));
             }
+            Action::App(AppEvent::ScanRefused(why)) => {
+                let _ = write!(what, "app scan refused: {why:?}");
+            }
             Action::Store(s) => {
                 let _ = write!(what, "store {s:?}");
             }

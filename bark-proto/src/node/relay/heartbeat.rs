@@ -4,7 +4,7 @@
 
 use super::anchor::drift;
 use super::{Job, Node, Stage, Timer};
-use crate::event::{Action, AppEvent, Frame, Trace};
+use crate::event::{Action, AppEvent, Frame, NoScan, Trace};
 use crate::ids::NodeId;
 use crate::node::{
     burst_tail, heartbeat_interval, heartbeat_lag, mac, ANSWER_WINDOW, FADE_RETRY, LBT_BACKOFF_MAX,
@@ -522,24 +522,49 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// The app asks who is in reach: a burst at once, unless one runs, the
-    /// node has no place or it flushes to turn sleepy; one owed goes now
-    /// (spec "Heartbeat", "The neighbour map").
-    pub(super) fn scan(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+    /// The app asks who is in reach: a burst at once, unless one runs; one
+    /// owed goes now. Refused, changing nothing, when no burst would begin
+    /// as far as is known now (spec "Heartbeat", "The neighbour map"). One
+    /// that passes may still be given up when its first heartbeat goes, a
+    /// moment later, if the bucket has paid for something meanwhile.
+    pub(super) fn scan(
+        &mut self,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> Result<(), NoScan> {
         if self.due(Timer::BurstEnd, now) {
             self.run(Timer::BurstEnd, now, emit);
         }
         // The turn would choose an anchor and may retune while the
         // burst's answers come to the home channel.
         if self.leaving() {
-            return;
+            return Err(NoScan::Leaving);
+        }
+        if matches!(
+            self.radio.beacon.ping.burst,
+            Burst::Going { .. } | Burst::Running { .. }
+        ) {
+            return Ok(());
+        }
+        if !self.motion.placed() {
+            return Err(NoScan::NoPlace);
+        }
+        if !self.burst_paid(now) {
+            return Err(NoScan::Airtime);
         }
         match self.radio.beacon.ping.burst {
-            Burst::Going { .. } | Burst::Running { .. } => {}
-            Burst::Owed { ref mut from, .. } if self.motion.placed() => *from = now,
-            Burst::Owed { .. } => {}
-            Burst::Idle => self.begin_burst(now),
+            Burst::Owed { ref mut from, .. } => *from = now,
+            _ => self.begin_burst(now),
         }
+        Ok(())
+    }
+
+    /// Whether the bucket pays for a burst at `now` and keeps the reply
+    /// reserve after its heartbeats (spec "Heartbeat").
+    fn burst_paid(&self, now: Instant) -> bool {
+        self.radio
+            .budget()
+            .would_allow_keeping(BURST_AIRTIME, REPLY_RESERVE, now)
     }
 
     /// The burst has run (spec "Heartbeat"), and a sleepy node chooses
@@ -885,12 +910,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             match beat {
                 Beat::Burst => {
                     if let Burst::Owed { marks, .. } = self.radio.beacon.ping.burst {
-                        let paid = self.radio.budget().would_allow_keeping(
-                            BURST_AIRTIME,
-                            REPLY_RESERVE,
-                            now,
-                        );
-                        if !paid {
+                        if !self.burst_paid(now) {
                             self.end_burst(now);
                             continue;
                         }
