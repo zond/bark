@@ -389,6 +389,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// heartbeats wake the core and which begins no hand-over either
     /// (spec "Heartbeat"). The queue is looked at again once the burst
     /// has run, or has been given up.
+    ///
+    /// `prepare` at `now` looks at the queue exactly when this gives a
+    /// time by `now` for `now`, and the hand-over job is ready when it
+    /// does for the queue's wake. The two agree but for a wake before an
+    /// owed burst's start that was not served before the start passed (a
+    /// busy radio, a late wakeup): `prepare`, held, moves such a wake to
+    /// the start, which this then holds too.
     pub(super) fn handover_after_burst(&self, at: Instant) -> Option<Instant> {
         match self.radio.beacon.ping.burst {
             Burst::Owed { from, .. } if from <= at => None,

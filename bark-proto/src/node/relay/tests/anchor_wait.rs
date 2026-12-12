@@ -324,15 +324,28 @@ fn a_wait_ended_while_a_burst_is_due_waits_for_it() {
     assert!(!datas(&sent, name(B)).is_empty(), "handed to B");
 }
 
-/// The wait ends while a burst is due and waits out the watch for the
-/// anchor's heartbeat: the message goes once the burst has run, at once.
+/// A burst asked for in the watch for the anchor's heartbeat waits it
+/// out, and the message's wait ends in the watch: the message goes once
+/// the burst has run, at once. So too when the wait ended before the
+/// burst was asked for, but the wakeup for it came late, after the ask:
+/// a wakeup is the earliest the driver calls, not the time it does.
 #[test]
 fn a_wait_ended_while_a_burst_is_due_goes_after_it() {
+    for late in [false, true] {
+        wait_ended_in_a_watch(late);
+    }
+}
+
+fn wait_ended_in_a_watch(late: bool) {
     let (mut r, mut now) = anchored(29);
     let id = silenced(&mut r, &mut now);
     let (from, to) = r.watch().expect("it watches its anchor");
-    // The wait, set by hand, ends in the watch, after the burst is due.
-    let ends = from + (to - from).div(2);
+    let ms = Duration::from_millis;
+    // The wait, set by hand, ends in the watch.
+    let (ends, asked) = match late {
+        false => (from + (to - from).div(2), from + ms(1)),
+        true => (from + ms(1), from + ms(2)),
+    };
     for i in 0..r.queue.len() {
         if let Some(o) = r.queue.get_mut(i).filter(|o| o.msg_id() == id) {
             o.wait(ends);
@@ -340,8 +353,8 @@ fn a_wait_ended_while_a_burst_is_due_goes_after_it() {
     }
     r.handle(Event::Wakeup, now, &mut |_| {});
     drive(&mut r, &mut now, from);
-    now = from + Duration::from_millis(1);
-    assert!(now < ends);
+    assert!(now <= from);
+    now = asked;
     let mut pending = Vec::new();
     r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
     assert!(pending.is_empty(), "the burst waits for the watch");

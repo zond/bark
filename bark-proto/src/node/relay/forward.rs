@@ -1911,6 +1911,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // "Heartbeat"); one under way goes on. The rule is the hand-over
         // job's readiness, so that a wakeup it asks for is acted on.
         if !self.handover_after_burst(now).is_some_and(|t| t <= now) {
+            // A wake before an owed burst's start, passed unserved, is
+            // held with the burst ([`Self::handover_after_burst`]).
+            if let Some(from) = self.burst_due_at() {
+                self.forwarding.wake = self.forwarding.wake.map(|t| t.max(from));
+            }
             return;
         }
         self.make_way(now);
