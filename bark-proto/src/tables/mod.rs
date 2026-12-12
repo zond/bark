@@ -96,6 +96,10 @@ pub const fn retrying_span(
     )
 }
 
+// A heard sleepy node's entry, as the heard table's size in node.md
+// "Implementation notes" counts it.
+const _: () = assert!(core::mem::size_of::<heard::HeardNode>() == 24);
+
 /// Table sizes against the RAM budget of node.md "Implementation notes".
 #[cfg(test)]
 pub(crate) mod sizes {
@@ -106,7 +110,7 @@ pub(crate) mod sizes {
     #[test]
     fn table_sizes() {
         assert_eq!(size_of::<Option<neighbours::Neighbour>>(), 128);
-        assert_eq!(size_of::<heard::HeardNode>(), 24);
+
         assert_eq!(size_of::<delivery::Queued>(), 280);
         assert_eq!(size_of::<records::Record>(), 48);
         assert_eq!(size_of::<crate::event::Frame>(), 260);

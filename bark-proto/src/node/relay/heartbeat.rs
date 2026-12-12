@@ -1334,7 +1334,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if hb.id == self.id {
             return;
         }
-        // Rebuilt near the position the node works by, which with an
+        // Rebuilt near the position the node reads near, which with an
         // anchor is within reach of every node it hears (spec "Beats");
         // kept unread, its short position whole, while it knows none.
         let position = hb.position(self.reads_near().unwrap_or_default());

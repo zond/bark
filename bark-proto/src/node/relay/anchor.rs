@@ -814,8 +814,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .pin(self.anchor().filter(|_| keep).map(|a| a.id));
     }
 
-    /// A sleepy node's anchor is `anchor`; a relay has none. The node
-    /// works by its address, so the plane follows it. The same anchor
+    /// A sleepy node's anchor is `anchor`; a relay has none. The plane
+    /// follows the position the node reads near. The same anchor
     /// moved keeps the wait its silence began and what the node knows of
     /// its position; another's position it knows if it knows a position,
     /// as the anchor's was read near it (spec "Positions on the wire").
