@@ -429,3 +429,81 @@ Each step is written down in this note as it is done.
    on the Pixel: the card and the settings' place line for that node, the map's
    neighbours, the relay's details with its address, the debug screen's Address row,
    and the line that tells why a node takes no message.
+
+### Code plan
+
+Step 4, read from the code on this branch. The shape, by module:
+
+- **What a node knows of positions**, one home, `node/relay.rs`: `reads_near()`
+  gives the position it rebuilds short positions near, or none: its anchor's
+  while it has one and knows it, else its place, else the last anchor's
+  position it knew (a field of the node, `last_anchor`, set whenever it knows
+  its anchor's); `knows_position()` is `reads_near().is_some()`;
+  `address()` becomes `Option<Position>` ("Addresses"); `short_to_send()`
+  gives the short position its heartbeats carry, or none: a sleepy node's
+  anchor's, known or not, else its place's. Every `placed()` check that
+  stands for one of these goes through them: the heartbeat's short
+  position, `heartbeats()`, the burst's gates (`begin_burst`,
+  `burst_due_at`, `boot_burst_sleepy`, `burst_at_once`, `scan`, whose
+  refusal is renamed `NoScan::NoPosition`), a move's heartbeats
+  (`moved_from`), the plane's centre (`replane`: `reads_near`, origin while
+  none), the owner rule (`owns`: only with an address).
+- **The anchor**, `relay/anchor.rs`: `Anchored` keeps `known`, whether the
+  node knows the anchor's position (set at a take when the node knows a
+  position, the entry having been read near it; at a stored anchor; at a
+  first place; at the answer), and `asked`, an ask to it gone and not yet
+  answered. `set_anchor` sets `last_anchor` when known. The silent anchor
+  of a node with no place: `Follow::Unheard` and its watch go; `Anchored`
+  keeps `unheard`, and the follow is `Asleep` with a worst-case rotation
+  (no watch), so the misses, the listen at the second, `anchor_silent`
+  and `anchor_unheard` follow the rules already there; a heartbeat that
+  times the anchor's slots outside a listen sets no watch while unheard;
+  `Listen::drifted` and `Expect::drifted_at_most` go; a decoded frame no
+  longer ends it (`received`); a place does (`first_place`).
+- **The ask and the answer**, `relay/status.rs`: one function, called where a
+  beat on the anchor's channel has gone (a beat, a change, a burst's last),
+  marks the anchor to be asked while `known` is false; `status_check` sets
+  `asked` when an ask to the anchor goes; `status_heard` gives every answer
+  to the app and takes the first from the anchor after an ask when bit 0 is
+  set and its address's short position is the anchor's, then rebuilds every
+  neighbour near it and replanes. An ask from a sleepy node in the heard
+  table is answered: the heard table marks it (`HeardNode` packs `missed`
+  and the new mark in one byte, staying 24 bytes), `next_status` serves a
+  neighbour's answer, then a heard node's, then an ask; the frame goes on
+  the heard table's home channel with the long preamble.
+- **The wire and the status**, `wire.rs`, `status.rs`: `Status::placed`
+  becomes `address: Option<Position>`; STATUS appends `address(7)`, zero
+  when bit 0 is clear; `STATUS_LEN` 25, the frame 39. `bark-link`'s Status
+  takes `address: Option<Position>` for bit 5 and its field; Ask's value is
+  31 bytes; a neighbour's position is zero while the node knows none.
+- **Heartbeats heard**, `relay/heartbeat.rs`: read near `reads_near()`, near
+  the origin while it knows none: the short position is kept, as
+  `Position::from_short` keeps the low bits, and rebuilt by
+  `Neighbours::rebuild` when it comes to know one.
+- **The place**, `relay/motion.rs`, `relay/boot.rs`: `Motion::at_boot` gives a
+  node stored as carried no place whatever it was built with (the driver's
+  `as_built` clears the flag on a build with a place), so the branch in
+  `start` that made it carried at its position goes; `place_at` makes a
+  node stored as carried (`self.stored`) `Motion::carried_at` its first fix;
+  `to_keep` then keeps the old record's place with the carried flag, as for
+  any carried node; `first_place` rebuilds near the place, knows the
+  anchor's position, ends the unheard follow.
+- **GPS**, `relay/gps.rs`: `searches_anchored` gives way to whether a node
+  with no place has no anchor or one not heard (`anchor_unheard`); a search
+  ends when it has an anchor it hears (`gps_anchored` always, and
+  `gps_fire` ends one under way when the anchor is heard again).
+- **Power**, `relay/power.rs`: `power_calls` turns a relay on battery with no
+  place sleepy at once, as a carried one.
+- **Forwarding**, `relay/forward.rs`: `accepts_send` asks `knows_position()
+  || anchor().is_some()`; for a node that knows no position `choose` counts
+  every distance equal, `ends_at` ends only at the addressed node,
+  `wrong_hop` counts the hop wrong (it does not know the receiver's
+  position, spec "Hop count"); `owns` needs an address. `relay/update.rs`:
+  the view carries the address and whether the node knows a position, and
+  counts every distance equal without one.
+- **Drivers**: `bark-fw` (Status from `status.address`, the neighbours'
+  positions zero while the node knows none, Ask's length), `bark-screen`
+  (`placed` stays the place, for `RELAY NO PLACE`), `bark-cli` (the answer
+  and Status), `bark-sim` (address an `Option`; a restart boots from the
+  record as a board does, by `Motion::at_boot`; a scenario for the herd);
+  `docs/core-interface.md`.
