@@ -702,12 +702,13 @@ class _MapScreenState extends State<MapScreen> {
     final table = _s.around.neighbours ?? then;
     final n =
         table.list.where((n) => hex(n.id) == hex(was.id)).firstOrNull ?? was;
-    final placed = _s.status?.placed ?? false;
     final said = _s.around.answers[hex(n.id)];
+    // Distances run from the node's own position: a sleepy node's address
+    // is its anchor's, and one with no fix has none.
     final look = _NeighbourMarker(
       n,
       table,
-      placed ? _at(table.own) : null,
+      _placed(table.own) ? _at(table.own) : null,
       said,
       _s.now(),
     );

@@ -1003,6 +1003,45 @@ void main() {
     debugPrint = print;
   });
 
+  testWidgets('a neighbour\'s distance runs from this node\'s own place: none '
+      'from a sleepy node with no fix of its own', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    t.view.physicalSize = const Size(1200, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final app = await openMap(t);
+    final fake = app.fakeNode!;
+    final other = fake.neighbours[3]!;
+    final distance = find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.text('Distance'),
+    );
+    Future<void> open() async {
+      await t.tap(
+        find.byWidgetPredicate(
+          (w) => w is Icon && w.semanticLabel == nodeLabel(other.id),
+        ),
+      );
+      await t.pumpAndSettle();
+    }
+
+    await t.pump(FakeNode.answerAfter);
+    await open();
+    expect(distance, findsOneWidget);
+    await closeSheet(t);
+    fake.sleepy = true;
+    fake.changed();
+    await t.pump(FakeNode.answerAfter);
+    await t.pumpAndSettle();
+    expect(app.session.status!.placed, isTrue);
+    await open();
+    expect(distance, findsNothing);
+    await closeSheet(t);
+    await shut(t, app);
+    debugPrint = print;
+  });
+
   testWidgets('a neighbour with no place is drawn with this node, without a '
       'line, and the map stays where the placed nodes are', (t) async {
     final print = debugPrint;
