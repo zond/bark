@@ -1,0 +1,76 @@
+# A herd of sleepy nodes that know no position, rebooting together: 100
+# people's nodes indoors within 30 m of one relay, C, each built with no
+# place and given no fix indoors, so each has its address only from C's
+# answer (spec "Position", "Beats"). At 1800 s all reboot at once into a
+# new image, as after an update, each its own reboot, which begins no
+# burst (spec "Heartbeat"); each asks C again after its beat. The summary
+# tells the asks, the answers and how long each node was without an
+# address.
+name = "herd-after-update"
+seed = 1
+duration_s = 3600.0
+settle_s = 900.0
+ids = "random"
+
+[clocks]
+drift_ppm = 100.0
+
+[origin]
+lat = 50.45
+lon = 30.52
+
+# As S4 (s4-capacity.toml).
+[links]
+model = "log_distance"
+exponent = 3.6
+indoor_loss_db = 14.4
+rooftop_bonus_db = 21.4
+shadowing_sigma_db = 6.0
+
+[links.fading]
+sigma_db = 4.0
+correlation_time_s = 60.0
+step_s = 10.0
+
+# The relay, on a windowsill of the building.
+[[nodes]]
+place = "point"
+name = "C"
+role = "relay"
+x = 0.0
+y = 0.0
+
+# 100 people within 30 m of it, indoors.
+[[nodes]]
+place = "density"
+role = "leaf"
+x0 = -15.0
+y0 = -15.0
+width_m = 30.0
+height_m = 30.0
+per_km2 = 111111.1
+indoor = true
+
+# Every node indoors has no place.
+[places]
+none = 1.0
+
+# 23 texts per person per day (spec "Capacity and sizing"), 100 bytes, to
+# anyone alike.
+[[traffic]]
+kind = "poisson"
+per_leaf_per_hour = 0.9583333
+payload_min = 100
+payload_max = 100
+destination = { kind = "uniform" }
+
+[[reboot_groups]]
+near = "C"
+count = 100
+at_s = 1800.0
+own_reboot = true
+
+[metrics]
+cadence_s = 60.0
+observers = []
+per_node = true

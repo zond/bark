@@ -418,6 +418,8 @@ pub struct Sim {
     pub(crate) person_of: Vec<u32>,
     /// When each node is switched on, and whether it is still to be.
     pub(crate) boot_at: Vec<Instant>,
+    /// When each node's core last booted: its first boot, or a restart.
+    pub(crate) booted_at: Vec<Instant>,
     pending_boot: Vec<bool>,
     /// Each node's clock.
     pub(crate) clocks: Vec<Clock>,
@@ -755,6 +757,7 @@ impl Sim {
             people,
             person_of,
             boot_at: vec![Instant::ZERO; n],
+            booted_at: vec![Instant::ZERO; n],
             clocks: (0..n as u64)
                 .map(|i| {
                     let drift = sc.clocks.drift_ppm;
@@ -2008,6 +2011,7 @@ impl Sim {
     /// Watch the boot of `node` (`boots.rs`). A scripted boot's application
     /// offers a text at once if `text` ([`Sim::boot_text`]).
     fn watch_boot(&mut self, node: u32, kind: BootKind, text: bool) {
+        self.booted_at[node as usize] = self.now;
         let sleepy = self.relays[node as usize].sleepy();
         let in_range: Vec<u32> = if sleepy {
             Vec::new()
