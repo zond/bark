@@ -233,7 +233,7 @@ class DebugScreen extends StatelessWidget {
       ListTile(
         contentPadding: EdgeInsets.zero,
         title: Text(tr.debugAddress),
-        subtitle: SelectableText(a?.toString() ?? tr.debugNoPlace),
+        subtitle: SelectableText(a?.toString() ?? tr.debugNoAddress),
         trailing: a == null
             ? null
             : IconButton(
@@ -256,7 +256,6 @@ class DebugScreen extends StatelessWidget {
       _row(tr.debugSleepy, _yes(st.sleepy)),
       _row(tr.debugCarried, _yes(st.carried)),
       _row(tr.debugMapPoint, _yes(st.mapPoint)),
-      _row(tr.debugPlaced, _yes(st.placed)),
       _row(
         tr.debugFirstRotation,
         st.booting
@@ -266,10 +265,7 @@ class DebugScreen extends StatelessWidget {
       _row(tr.debugAnchorless, _yes(st.anchorless)),
       _row(tr.debugRelaysKnown, '${st.relays}'),
       _row(tr.debugNeighboursHeard, '${st.heard}'),
-      _row(
-        tr.debugAddressPosition,
-        st.placed ? '${st.address}' : tr.debugNoValue,
-      ),
+      _row(tr.debugAddressPosition, '${st.address ?? tr.debugNoValue}'),
       _row(
         tr.debugBattery,
         st.batteryMv == 0 ? tr.debugBatteryNone : tr.millivolts(st.batteryMv),

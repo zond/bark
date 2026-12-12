@@ -145,10 +145,12 @@ class FakeNode implements NodeLink {
   /// What each neighbour answers an ask with, by its ID in hex: one of
   /// each kind its screen names apart. The one left out never answers,
   /// as a neighbour whose question or answer is lost; a test may change
-  /// them.
-  final Map<String, NeighbourStatus> statuses = {
-    _neighbourHex(1): const NeighbourStatus(
-      placed: true,
+  /// them. Each has the address its heartbeats carry, a sleepy node's
+  /// its anchor's (spec "Addresses").
+  late final Map<String, NeighbourStatus> statuses = {
+    _neighbourHex(1): NeighbourStatus(
+      addressed: true,
+      address: neighbours[0]!.position,
       usb: true,
       heard: 6,
       gpsCn0: 38,
@@ -161,9 +163,15 @@ class FakeNode implements NodeLink {
       complete: 14,
       have: 40,
     ),
-    _neighbourHex(2): const NeighbourStatus(placed: true, heard: 3, strong: 1),
-    _neighbourHex(3): const NeighbourStatus(
-      placed: true,
+    _neighbourHex(2): NeighbourStatus(
+      addressed: true,
+      address: neighbours[3]!.position,
+      heard: 3,
+      strong: 1,
+    ),
+    _neighbourHex(3): NeighbourStatus(
+      addressed: true,
+      address: neighbours[7]!.position,
       carried: true,
       battery: 82,
       heard: 2,
@@ -171,8 +179,9 @@ class FakeNode implements NodeLink {
       gpsAge: 20,
       version: 8,
     ),
-    _neighbourHex(4): const NeighbourStatus(
-      placed: true,
+    _neighbourHex(4): NeighbourStatus(
+      addressed: true,
+      address: neighbours[12]!.position,
       sleepy: true,
       anchored: true,
       battery: 57,
@@ -246,6 +255,28 @@ class FakeNode implements NodeLink {
   /// Whether its GPS has a fix; without one and no map point it has no
   /// place. A test may change it.
   bool fixed = true;
+
+  /// Whether, sleepy with an anchor, it knows the anchor's position, as
+  /// once the anchor answered its ask (spec "Beats"); a test may clear
+  /// it. Its address is then where its GPS puts it, as near the anchor.
+  bool anchorKnown = true;
+
+  /// It has a place: a fix or a map point.
+  bool get _placed => fixed || _mapPoint != null;
+
+  /// Sleepy, with an anchor: not in anchorless mode.
+  bool get _anchored => sleepy && !anchorless;
+
+  /// It takes a message from its app only with a place or an anchor
+  /// (spec "Receiving DATA").
+  bool get _takes => _placed || _anchored;
+
+  /// The position of its address, if it has one (spec "Addresses").
+  Position? get _address => _anchored
+      ? (anchorKnown ? _mapPoint ?? _fix : null)
+      : _placed
+      ? _mapPoint ?? _fix
+      : null;
 
   /// Its GPS's signal while it has a fix and is awake, in dB-Hz: an
   /// open sky's, about 40 (spec "Position").
@@ -620,18 +651,17 @@ class FakeNode implements NodeLink {
     final left = firstRotation - now().difference(_boot);
     final g = p is FakeGuest ? p : null;
     return Status(
-      ready: _ready && !_alone && (!public || _turn == p),
+      ready: _ready && !_alone && _takes && (!public || _turn == p),
       externalPower: externalPower,
       sleepy: sleepy,
       carried: carried,
       mapPoint: _mapPoint != null,
-      placed: fixed || _mapPoint != null,
       booting: left > Duration.zero,
       anchorless: anchorless,
       relays: _relays,
       heard: _heard,
       bootLeftS: _ceilS(left),
-      address: _mapPoint ?? _fix,
+      address: _address,
       inbox: g == null ? min(_pairedItems.length, 255) : 0,
       installing: (installing ?? 0) & 0xffff,
       phones: g == null ? _phonesNow : 0,
@@ -786,10 +816,10 @@ class FakeNode implements NodeLink {
     final id = msgId(dst, payload);
     writesOf[id] = (writesOf[id] ?? 0) + 1;
     _writes++;
-    if (_alone || !_ready || _writes % notReadyEvery == 0) {
+    if (_alone || !_ready || !_takes || _writes % notReadyEvery == 0) {
       // As when the bucket empties between the status the app read and
       // its write: not ready for one ban.
-      if (_ready && !_alone) {
+      if (_ready && !_alone && _takes) {
         _ready = false;
         _since = null;
         _notify();
@@ -1097,13 +1127,19 @@ class FakeNode implements NodeLink {
         ? slots[NeighbourPage.perPage]
         : 0;
     final up = now().difference(_boot).inSeconds % 10;
+    // Zero while it knows no position to read them near (spec "Positions
+    // on the wire").
+    final knows = _placed || _address != null;
     return NeighbourPage(
       floorDbm,
       next,
       _mapPoint ?? (fixed && !sleepy ? _fix : const Position(0, 0)),
       [
         for (final s in slots.take(NeighbourPage.perPage))
-          neighbours[s]!.withAge(neighbours[s]!.ageS + up),
+          neighbours[s]!.withAge(
+            neighbours[s]!.ageS + up,
+            at: knows ? null : const Position(0, 0),
+          ),
       ],
     );
   });
@@ -1517,6 +1553,13 @@ class FakeNode implements NodeLink {
     );
   });
 
+  /// Notifies `s` as neighbour `id`'s answer to an ask the node made
+  /// itself, as a sleepy node that knows no position asks its anchor
+  /// (spec "Beats"): Ask's value too (spec "Phone link", Ask).
+  void answerOwnAsk(List<int> id, NeighbourStatus s) {
+    if (_pairedPhone.connected) _pairedPhone.answer.add(Answer(id, s));
+  }
+
   /// How many bursts the app asked for.
   int pings = 0;
 
@@ -1528,13 +1571,16 @@ class FakeNode implements NodeLink {
   /// The error the empty Ask's write fails with, if a test sets one.
   Object? pingFails;
 
-  /// Begins a burst only with a place, as the node does; the write is
-  /// answered either way.
+  /// Begins a burst only with a position to send, a place or an anchor,
+  /// and refuses the write without one, as the node does (spec "Phone
+  /// link", Ask).
   @override
   Future<void> ping() => _answer(() {
     if (pingFails case final e?) throw e;
+    if (!_placed && !_anchored) {
+      throw const AttException(AttError.notReady);
+    }
     pings++;
-    if (!fixed && _mapPoint == null) return;
     for (final (after, n) in answersToPing) {
       _after(after, () => _hear(n));
     }

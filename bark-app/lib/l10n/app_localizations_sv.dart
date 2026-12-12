@@ -518,6 +518,10 @@ class AppLocalizationsSv extends AppLocalizations {
   String get statusNoRelayNow => 'Inget relä inom räckhåll';
 
   @override
+  String get statusNoPlace =>
+      'Ingen plats än: noden behöver en GPS-position eller en punkt på kartan innan den kan skicka.';
+
+  @override
   String statusHears(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1195,7 +1199,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get factPlace =>
-      'Meddelanden hittar en nod via dess plats: en adress är en position och nodens ID. Platsen kommer från nodens GPS, om ingen har angett den i appens Inställningar, som i så fall gäller. Inget meddelande når en nod som ännu saknar plats.';
+      'Meddelanden hittar en nod via dess adress: en position och nodens ID. Ett reläs position är dess plats, från dess GPS om ingen har angett en i appens Inställningar, som i så fall gäller; inget meddelande når ett relä som ännu saknar plats. En sömnig nod med ankare nås på ankarets plats och behöver ingen egen GPS-position.';
 
   @override
   String get factPower =>
@@ -1372,6 +1376,9 @@ class AppLocalizationsSv extends AppLocalizations {
   String get factNoPlace => 'ingen plats än';
 
   @override
+  String get factPlaceUnknown => 'inte känd än';
+
+  @override
   String factPlaceByPerson(String place) {
     return 'angiven för hand\n$place';
   }
@@ -1520,6 +1527,10 @@ class AppLocalizationsSv extends AppLocalizations {
       'Noden har ingen plats än och har inte hört någon granne: det finns inget att visa.';
 
   @override
+  String get mapNeighboursListed =>
+      'Noden vet inte var den är än, så dess grannar listas här i stället för att ritas ut.';
+
+  @override
   String get mapAttribution => '© OpenStreetMap-bidragsgivare';
 
   @override
@@ -1531,12 +1542,14 @@ class AppLocalizationsSv extends AppLocalizations {
       'Noden har ingen egen plats: den visas där du är.';
 
   @override
-  String mapNeighboursNoPlace(int count) {
+  String mapNeighboursUnknown(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count grannar har ingen plats: de ritas vid den här noden',
-      one: '$count granne har ingen plats: den ritas vid den här noden',
+      other:
+          '$count grannar ritas vid den här noden tills noden själv vet var den är',
+      one:
+          '$count granne ritas vid den här noden tills noden själv vet var den är',
     );
     return '$_temp0';
   }
@@ -1777,7 +1790,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get debugAddress => 'Adress';
 
   @override
-  String get debugNoPlace => 'ingen än: ingen plats';
+  String get debugNoAddress => 'ingen än';
 
   @override
   String get debugAddressCopied => 'Adressen kopierad';
@@ -1799,9 +1812,6 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get debugMapPoint => 'Position angiven för hand';
-
-  @override
-  String get debugPlaced => 'Har en plats';
 
   @override
   String get debugAnchorless => 'Utan ankare';

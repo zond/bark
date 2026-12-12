@@ -128,12 +128,12 @@ class Session extends ChangeNotifier implements OnLink {
   NodeLink? get link => _link;
 
   /// The node's address as a person gives it to others: the position of
-  /// its address and its ID, once it has a place.
+  /// its address and its ID, once it has one (spec "Addresses").
   Address? get address {
-    final s = status;
+    final p = status?.address;
     final n = node;
-    if (s == null || n == null || !s.placed) return null;
-    return Address(s.address, n.id);
+    if (p == null || n == null) return null;
+    return Address(p, n.id);
   }
 
   /// Seconds left of the first rotation, counted down here: the node

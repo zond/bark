@@ -334,8 +334,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 padding: const EdgeInsets.all(16),
                 child: Text(tr.threadNoNode(contact.name)),
               )
-            else
+            else ...[
+              // Why what is sent here waits, where it is sent.
+              if (s.connected && (s.status?.noPlaceNoAnchor ?? false))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text(tr.statusNoPlace),
+                ),
               _compose(contact),
+            ],
           ],
         ),
       ),

@@ -443,24 +443,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) say(context, tr.restoredIdentity);
   }
 
-  /// The node's place, from its GPS or set here; a sleepy node's with an
-  /// anchor is its anchor's, map point or not (spec "Beats", GPS). Past
-  /// its first rotation a sleepy node has an anchor unless it is in
-  /// anchorless mode (spec "Relay choice").
+  /// The node's place as its address says it, from its GPS or set here;
+  /// a sleepy node's with an anchor is its anchor's, map point or not
+  /// (spec "Addresses"). Past its first rotation a sleepy node has an
+  /// anchor unless it is in anchorless mode (spec "Relay choice").
   List<Widget> _place() {
     final s = app.session;
     final st = s.status;
+    final a = st?.address;
     final anchors = st != null && st.sleepy && !st.anchorless && !st.booting;
     return [
       _subheading(tr.settingsPlace),
       Text(
-        st == null || !st.placed
+        a == null
             ? tr.settingsNoPlace
             : anchors
-            ? tr.settingsPlaceAnchors('${st.address}')
-            : st.mapPoint
-            ? tr.settingsPlaceByPerson('${st.address}')
-            : tr.settingsPlaceByGps('${st.address}'),
+            ? tr.settingsPlaceAnchors('$a')
+            : st!.mapPoint
+            ? tr.settingsPlaceByPerson('$a')
+            : tr.settingsPlaceByGps('$a'),
       ),
       const SizedBox(height: 4),
       Text(tr.settingsPlaceHow, style: Theme.of(context).textTheme.bodySmall),

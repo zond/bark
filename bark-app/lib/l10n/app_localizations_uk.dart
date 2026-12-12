@@ -517,6 +517,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get statusNoRelayNow => 'Немає ретранслятора поблизу';
 
   @override
+  String get statusNoPlace =>
+      'Ще немає місця: вузлу потрібна позиція з GPS або точка на мапі, перш ніж він зможе надсилати.';
+
+  @override
   String statusHears(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1198,7 +1202,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get factPlace =>
-      'Повідомлення знаходять вузол за його місцем: адреса — це позиція та ID вузла. Місце береться з GPS вузла, якщо тільки хтось не задав його в Налаштуваннях застосунку; тоді діє задане. Жодне повідомлення не дійде до вузла, що ще не має місця.';
+      'Повідомлення знаходять вузол за його адресою: позицією та ID вузла. Позиція ретранслятора — це його місце, з GPS, якщо тільки хтось не задав його в Налаштуваннях застосунку, тоді діє задане; жодне повідомлення не дійде до ретранслятора, що ще не має місця. Сонний вузол з якорем знаходять за місцем його якоря, і власна позиція з GPS йому не потрібна.';
 
   @override
   String get factPower =>
@@ -1375,6 +1379,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get factNoPlace => 'ще немає';
 
   @override
+  String get factPlaceUnknown => 'ще невідоме';
+
+  @override
   String factPlaceByPerson(String place) {
     return 'задано вручну\n$place';
   }
@@ -1521,6 +1528,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Вузол ще не має місця й не чув жодного сусіда: нема чого показувати.';
 
   @override
+  String get mapNeighboursListed =>
+      'Вузол ще не знає, де він, тож його сусідів подано списком, а не на мапі.';
+
+  @override
   String get mapAttribution => '© учасники OpenStreetMap';
 
   @override
@@ -1532,14 +1543,18 @@ class AppLocalizationsUk extends AppLocalizations {
       'Вузол не має власного місця: його показано там, де ви.';
 
   @override
-  String mapNeighboursNoPlace(int count) {
+  String mapNeighboursUnknown(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count сусіда не мають місця: їх показано біля цього вузла',
-      many: '$count сусідів не мають місця: їх показано біля цього вузла',
-      few: '$count сусіди не мають місця: їх показано біля цього вузла',
-      one: '$count сусід не має місця: його показано біля цього вузла',
+      other:
+          '$count сусіда: їх показано біля цього вузла, доки вузол сам не знатиме, де він',
+      many:
+          '$count сусідів: їх показано біля цього вузла, доки вузол сам не знатиме, де він',
+      few:
+          '$count сусіди: їх показано біля цього вузла, доки вузол сам не знатиме, де він',
+      one:
+          '$count сусід: його показано біля цього вузла, доки вузол сам не знатиме, де він',
     );
     return '$_temp0';
   }
@@ -1786,7 +1801,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get debugAddress => 'Адреса';
 
   @override
-  String get debugNoPlace => 'ще немає: немає місця';
+  String get debugNoAddress => 'ще немає';
 
   @override
   String get debugAddressCopied => 'Адресу скопійовано';
@@ -1808,9 +1823,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get debugMapPoint => 'Позицію задано вручну';
-
-  @override
-  String get debugPlaced => 'Має місце';
 
   @override
   String get debugAnchorless => 'Без якоря';

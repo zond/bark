@@ -397,8 +397,9 @@ class Me extends ChangeNotifier {
     await _changed();
   }
 
-  /// The connected node's address: where the person writes from.
-  Future<void> setNodeAddress(Address a) async {
+  /// The connected node's address: where the person writes from; null
+  /// while it has none.
+  Future<void> setNodeAddress(Address? a) async {
     _s
       ..nodeAddress = a
       ..nodeAt = sentOf(now());

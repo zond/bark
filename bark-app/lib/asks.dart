@@ -43,8 +43,8 @@ class Asks {
   /// bench, 2026-11-09); under load each of the two frames may wait two
   /// backoffs of up to 200 ms and three checks of 3.1 ms (spec
   /// "Heartbeat"), and to a sleepy node they carry the long preamble,
-  /// 249.92 and 257.60 ms on air (spec "Neighbour status"): 2 × 409.3 ms +
-  /// 507.52 ms = 1.33 s at most more. 2 s leaves the phone link and the
+  /// 249.92 and 262.72 ms on air (spec "Neighbour status"): 2 × 409.3 ms +
+  /// 512.64 ms = 1.33 s at most more. 2 s leaves the phone link and the
   /// node's other frames room.
   static const wait = Duration(seconds: 2);
 

@@ -506,6 +506,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusNoRelayNow => 'No relay in reach';
 
   @override
+  String get statusNoPlace =>
+      'No place yet: this node needs a GPS fix or a map point before it can send.';
+
+  @override
   String statusHears(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1174,7 +1178,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get factPlace =>
-      'Texts find a node by its place: an address is a position and the node\'s ID. The place comes from the node\'s GPS, unless a person set it in the app\'s Settings, which wins. No text can reach a node with no place yet.';
+      'Texts find a node by its address: a position and the node\'s ID. A relay\'s position is its place, from its GPS unless a person set one in the app\'s Settings, which wins; no text reaches a relay with no place yet. A sleepy node with an anchor is found at its anchor\'s place and needs no fix of its own.';
 
   @override
   String get factPower =>
@@ -1351,6 +1355,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get factNoPlace => 'no place yet';
 
   @override
+  String get factPlaceUnknown => 'not known yet';
+
+  @override
   String factPlaceByPerson(String place) {
     return 'set by a person\n$place';
   }
@@ -1497,6 +1504,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The node has no place yet and has heard no neighbour: nothing to draw.';
 
   @override
+  String get mapNeighboursListed =>
+      'This node doesn\'t know where it is yet, so its neighbours are listed here, not drawn.';
+
+  @override
   String get mapAttribution => '© OpenStreetMap contributors';
 
   @override
@@ -1508,12 +1519,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'The node has no place of its own: it is drawn where you are.';
 
   @override
-  String mapNeighboursNoPlace(int count) {
+  String mapNeighboursUnknown(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count neighbours have no place: they are drawn at this node',
-      one: '$count neighbour has no place: it is drawn at this node',
+      other:
+          '$count neighbours are drawn at this node until it knows where it is itself',
+      one:
+          '$count neighbour is drawn at this node until it knows where it is itself',
     );
     return '$_temp0';
   }
@@ -1754,7 +1767,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get debugAddress => 'Address';
 
   @override
-  String get debugNoPlace => 'none yet: no place';
+  String get debugNoAddress => 'none yet';
 
   @override
   String get debugAddressCopied => 'Address copied';
@@ -1776,9 +1789,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get debugMapPoint => 'Position from a map point';
-
-  @override
-  String get debugPlaced => 'Placed';
 
   @override
   String get debugAnchorless => 'Anchorless';

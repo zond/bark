@@ -63,7 +63,6 @@ void main() {
     final s = Status(
       ready: true,
       externalPower: true,
-      placed: true,
       booting: true,
       relays: 3,
       bootLeftS: 100,
@@ -81,7 +80,7 @@ void main() {
     ];
     expect(s.encode(), bytes);
     final d = Status.decode(bytes);
-    expect(d.ready && d.externalPower && d.placed && d.booting, isTrue);
+    expect(d.ready && d.externalPower && d.booting, isTrue);
     expect(d.sleepy || d.carried || d.mapPoint || d.anchorless, isFalse);
     expect(
       [
@@ -103,6 +102,50 @@ void main() {
       final one = Status.decode([1 << bit, ...List.filled(Status.len - 1, 0)]);
       expect(one.encode()[0], 1 << bit);
     }
+  });
+
+  test('Status bit 5 says the node has an address, and the address field '
+      'is read only with it (spec "Phone link", Status)', () {
+    final with5 = Status.decode(Status(sleepy: true, address: kyiv).encode());
+    expect(with5.encode()[0], 1 << 5 | 1 << 2);
+    expect(with5.address, kyiv);
+    // Bit 5 clear: no address, whatever the field holds.
+    final bytes = Status(address: kyiv).encode()..[0] = 0;
+    expect(Status.decode(bytes).address, isNull);
+    expect(const Status().encode().sublist(1, 1 + Position.wireLen), [
+      for (var i = 0; i < Position.wireLen; i++) 0,
+    ]);
+  });
+
+  test('a sleepy node with an anchor sends a position with no address; '
+      'a relay or a node in anchorless mode only with one', () {
+    // Sleepy, past its first rotation, not in anchorless mode: an anchor.
+    expect(const Status(sleepy: true).sendsPosition, isTrue);
+    expect(const Status(sleepy: true, booting: true).sendsPosition, isFalse);
+    expect(const Status(sleepy: true, anchorless: true).sendsPosition, isFalse);
+    expect(const Status().sendsPosition, isFalse);
+    expect(Status(address: kyiv).sendsPosition, isTrue);
+    expect(
+      Status(sleepy: true, anchorless: true, address: kyiv).sendsPosition,
+      isTrue,
+    );
+  });
+
+  test('a node takes no message for want of a place and an anchor only '
+      'while not ready, with no address, a relay or in anchorless mode', () {
+    expect(const Status().noPlaceNoAnchor, isTrue);
+    expect(
+      const Status(sleepy: true, anchorless: true).noPlaceNoAnchor,
+      isTrue,
+    );
+    // Ready: it takes messages, knowing its last anchor's position.
+    expect(const Status(ready: true).noPlaceNoAnchor, isFalse);
+    // An address.
+    expect(Status(address: kyiv).noPlaceNoAnchor, isFalse);
+    // Sleepy with an anchor not yet answered, or in its first rotation:
+    // not ready for another reason.
+    expect(const Status(sleepy: true).noPlaceNoAnchor, isFalse);
+    expect(const Status(sleepy: true, booting: true).noPlaceNoAnchor, isFalse);
   });
 
   test('a GPS reading age code', () {
@@ -378,7 +421,8 @@ void main() {
     expect(encodeAsk(to), to);
     expect(() => encodeAsk([1, 2, 3]), throwsA(isA<Malformed>()));
     final s = NeighbourStatus(
-      placed: true,
+      addressed: true,
+      address: kyiv,
       sleepy: true,
       battery: 57,
       heard: 5,
@@ -395,13 +439,15 @@ void main() {
     final b = Answer(to, s).encode();
     expect(b, [
       1, 2, 3, 4, 5, 6, 0x03, 57, 5, 3, 2, 23, 20, 1, 2, 3, 4, //
-      0, 0, 0, 14, 31, 14, 40,
+      0, 0, 0, 14, 31, 14, 40, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80,
     ]);
-    expect(Answer.len, 24);
+    // The link crate's vector (`bark-link` `vectors`).
+    expect(Answer.len, 31);
     final d = Answer.decode(b)!;
     expect(d.id, to);
     expect(d.status.encode(), s.encode());
     expect(d.status.gpsCn0, 23);
+    expect(d.status.address, kyiv);
     expect(d.status.lines, [
       'SLEEPY NO ANCHOR',
       'BATTERY 57%',
@@ -410,8 +456,13 @@ void main() {
       'GET V14 14/31',
     ]);
     // A notification's 20 bytes at the default MTU, and the least it may
-    // carry: gathering none, the GPS's signal and its age still there.
-    for (final cut in [17, 20]) {
+    // carry: gathering none and no address, the GPS's signal and its age
+    // still there, and the flag that it has an address.
+    for (final cut in [17, 20, 30]) {
+      final c = Answer.decode(b.sublist(0, cut))!.status;
+      expect([c.gathers, c.blocks, c.complete, c.have], [0, 0, 0, 0]);
+      expect(c.address, isNull);
+      expect(c.addressed, isTrue);
       expect(Answer.decode(b.sublist(0, cut))!.status.gpsCn0, 23);
       expect(Answer.decode(b.sublist(0, cut))!.status.gpsAge, 20);
       expect(Answer.decode(b.sublist(0, cut))!.status.lines, [
@@ -427,6 +478,10 @@ void main() {
     expect(() => Answer.decode(b.sublist(0, 16)), throwsA(isA<Malformed>()));
     final later = [...b.sublist(0, 6), 0xe3, ...b.sublist(7), 0xaa];
     expect(Answer.decode(later)!.status.encode(), s.encode());
+    // Bit 0 clear: no address, whatever the field holds.
+    final none = [...b]..[6] &= ~1;
+    expect(Answer.decode(none)!.status.address, isNull);
+    expect(Answer.decode(none)!.status.addressed, isFalse);
     // Each flag is its own bit.
     for (var bit = 0; bit < 5; bit++) {
       final one = NeighbourStatus.decode([
@@ -438,9 +493,9 @@ void main() {
   });
 
   test('a neighbour\'s status in its screen\'s words', () {
-    String role(bool placed, bool sleepy, bool anchored, bool carried) =>
+    String role(bool addressed, bool sleepy, bool anchored, bool carried) =>
         NeighbourStatus(
-          placed: placed,
+          addressed: addressed,
           sleepy: sleepy,
           anchored: anchored,
           carried: carried,

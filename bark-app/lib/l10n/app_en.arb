@@ -315,6 +315,10 @@
   "@statusNoRelayNow": {
     "description": "A sleepy node in anchorless mode that still takes texts, passing them through other sleepy nodes."
   },
+  "statusNoPlace": "No place yet: this node needs a GPS fix or a map point before it can send.",
+  "@statusNoPlace": {
+    "description": "The connected node, a relay or a sleepy node with no relay in reach, has no place and takes no text until it has one; a map point is a place set by hand in Settings. Shown under This node and above the box where a text is written."
+  },
   "statusHears": "{count, plural, =1{Hears 1 node} other{Hears {count} nodes}}",
   "@statusHears": {
     "description": "How many other nodes the connected node hears.",
@@ -855,7 +859,7 @@
   },
   "factMoving": "The node tells this itself from its GPS: after a little over a minute of positions away from where it stood, it counts as carried, and after four hours in one place it stays put again. A carried node's place follows its GPS, and it keeps no new mail for others, as it may soon be gone. Setting its place in the app's Settings makes it stay put at once.",
   "factAnchor": "A sleepy node sends and receives through one relay near it, its anchor: the anchor keeps its mail and hands it over each time it wakes, and the sleepy node's address is the anchor's place. With no anchor, it holds and passes on texts itself.",
-  "factPlace": "Texts find a node by its place: an address is a position and the node's ID. The place comes from the node's GPS, unless a person set it in the app's Settings, which wins. No text can reach a node with no place yet.",
+  "factPlace": "Texts find a node by its address: a position and the node's ID. A relay's position is its place, from its GPS unless a person set one in the app's Settings, which wins; no text reaches a relay with no place yet. A sleepy node with an anchor is found at its anchor's place and needs no fix of its own.",
   "factPower": "USB means outside power, on which a node can relay all the time. On battery the figure is read from the cell's voltage, so it is rough; on this node's own sheet it is the raw reading in millivolts. At about a fifth left the battery counts as low, and a relay on it turns sleepy to save the rest.",
   "factLink": "How well this node hears the other one: how far its signal stands above the radio noise here. Below {fair} dB a full text is often lost when the signal fades, so the link is weak and used only when no other is left; from {good} dB it is good; between, fair. It is measured one way: the other node may hear this one better or worse.",
   "@factLink": {
@@ -981,6 +985,10 @@
   "factNoPlace": "no place yet",
   "@factNoPlace": {
     "description": "The value of the row factPlaceLabel, which stands before it."
+  },
+  "factPlaceUnknown": "not known yet",
+  "@factPlaceUnknown": {
+    "description": "The value of the row factPlaceLabel on a neighbour's sheet: the node the phone is on does not know yet where it is itself, so it cannot tell where the neighbour is."
   },
   "factPlaceByPerson": "set by a person\n{place}",
   "@factPlaceByPerson": {
@@ -1117,14 +1125,19 @@
     "placeholders": {"error": {"type": "String"}}
   },
   "mapNothing": "The node has no place yet and has heard no neighbour: nothing to draw.",
+  "mapNeighboursListed": "This node doesn't know where it is yet, so its neighbours are listed here, not drawn.",
+  "@mapNeighboursListed": {
+    "description": "Above a list of the node's neighbours, shown in place of the map while there is no position to draw them at."
+  },
   "mapAttribution": "© OpenStreetMap contributors",
   "@mapAttribution": {
     "description": "The credit the street map's makers require, in the map's corner."
   },
   "mapNoPlaceNoLines": "The node has no place of its own: its neighbours are drawn without lines to it.",
   "mapNoPlaceAtYou": "The node has no place of its own: it is drawn where you are.",
-  "mapNeighboursNoPlace": "{count, plural, one{{count} neighbour has no place: it is drawn at this node} other{{count} neighbours have no place: they are drawn at this node}}",
-  "@mapNeighboursNoPlace": {
+  "mapNeighboursUnknown": "{count, plural, one{{count} neighbour is drawn at this node until it knows where it is itself} other{{count} neighbours are drawn at this node until it knows where it is itself}}",
+  "@mapNeighboursUnknown": {
+    "description": "The node the phone is on does not know yet where it is, so it cannot tell where its neighbours are; 'it' is this node.",
     "placeholders": {"count": {"type": "int"}}
   },
   "mapNoTiles": "No street map here: the phone has no internet and has not kept this area from before. The nodes and links are drawn on a blank background.",
@@ -1366,9 +1379,9 @@
   "@debugAddress": {
     "description": "A row's label: the node's address, in hex."
   },
-  "debugNoPlace": "none yet: no place",
-  "@debugNoPlace": {
-    "description": "The value of debugAddress; lower case."
+  "debugNoAddress": "none yet",
+  "@debugNoAddress": {
+    "description": "The value of debugAddress while the node has no address; lower case."
   },
   "debugAddressCopied": "Address copied",
   "debugStatusNotRead": "Not read",
@@ -1377,7 +1390,7 @@
   },
   "debugReady": "Ready to take a message",
   "@debugReady": {
-    "description": "A row's label under debugStatus; its value is debugYes or debugNo, as are those of the rows after it up to debugPlaced."
+    "description": "A row's label under debugStatus; its value is debugYes or debugNo, as are those of the rows after it up to debugMapPoint."
   },
   "debugExternalPower": "External power",
   "debugSleepy": "Sleepy",
@@ -1386,10 +1399,7 @@
   "@debugMapPoint": {
     "description": "The node's place was set by hand in the app."
   },
-  "debugPlaced": "Placed",
-  "@debugPlaced": {
-    "description": "The node has a place."
-  },  "debugAnchorless": "Anchorless",
+  "debugAnchorless": "Anchorless",
   "@debugAnchorless": {
     "description": "A row's label under debugStatus: a sleepy node that hears no relay to take as its anchor; the spec calls it anchorless."
   },  "debugFirstRotation": "First rotation",
