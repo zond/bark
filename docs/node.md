@@ -128,7 +128,7 @@ comes back with ([channel at boot](protocol.md#channel-at-boot)):
 |---|---|
 | home channel | a relay keeps it and makes no choice at the end of its first rotation; a carried sleepy node keeps the one it had when last fixed |
 | the place a fixed node stands | its position after the reboot, and whether it is a map point ([position](protocol.md#position)) |
-| carried flag | stored, not in force: a node stored as carried boots with no place, and one built with a place boots fixed there ([position](protocol.md#position)) |
+| carried flag | decides whether the stored place is taken at boot: a node stored as carried boots with no place, and one built with a place boots fixed there; the flag itself is not in force after a boot ([position](protocol.md#position)) |
 | how long a relay has stood still | in whole hours, up to 48, past which its GPS changes no more; it counts on from there ([a relay's GPS](#a-relays-gps)) |
 | a fixed sleepy node's anchor, ID and position | taken at once ([relay choice](protocol.md#relay-choice)) |
 | whether it is a relay | a fixed relay that boots on battery relays on ([sleepy nodes](protocol.md#sleepy-nodes)) |

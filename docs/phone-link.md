@@ -202,7 +202,10 @@ connection:
 The app writes Send while ready is set. The node answers once it has taken
 the message, or with the ATT error 0x80, not ready, when it takes none
 now; the app then waits for ready ([addresses](protocol.md#addresses),
-[receiving DATA](protocol.md#receiving-data)).
+[receiving DATA](protocol.md#receiving-data)). While ready is clear the
+app tells the person why from Status: among the reasons, a sleepy node
+without an anchor and with no place, Status bits 2 and 6 or 7 set and
+bit 5 clear, takes no message until it has one.
 
 **Turns.** The node's phones, paired and guests, take turns, and the turn
 is ready: the node sets it, while it takes a message, for one phone at a
