@@ -41,13 +41,13 @@ All plain.
 | | what | mend | |
 |---|---|---|---|
 | 19 | the home node and a scanned card shown as hexadecimal | the node's name; "Has a home node" | built 2026-12-12, the node's name in both |
-| 20 | the sheet of a sent text lists all eight states and the message IDs | the current state first, the rest behind a line; IDs to Debug | design |
-| 21 | the map's sheets and legend use "anchor", "demoted", "avoided", "exchanged", decibels over the noise floor | good, fair, weak; one "skipped for now" | design |
+| 20 | the sheet of a sent text lists all eight states and the message IDs | the current state first, the rest behind a line; IDs to Debug | built 2026-12-12: the state now with its help and what may be done, the others under "What the marks mean"; the node's name, parts and sealing kept, its position and the IDs on Debug, a received text's IDs too; the help of a taken text no longer promises that one never delivered comes back |
+| 21 | the map's sheets and legend use "anchor", "demoted", "avoided", "exchanged", decibels over the noise floor | good, fair, weak; one "skipped for now" | built 2026-12-12: a legend closed by default with good, fair and weak link; demoted and banned one "Skipped for now"; "Both ways" and "Neighbours: hears N", the counts and thresholds behind the help; "anchor" kept, the word of the node's screen, the manual and the glossary |
 | 22 | long help texts: role, last heard, place, anchor, phones, home, identity, a lost node | two or three sentences each | built 2026-12-12 |
 | 23 | the home offer on the first screen is four sentences | one, with help | built 2026-12-12 |
 | 24 | "Hears no other node yet: texts wait here" | "Hears no other node: texts wait on the phone" | already so, 2026-12-12 |
 | 25 | a reaction's sheet promises the other sees it | "once it arrives" | built 2026-12-12 |
-| 26 | Disconnect beside Stop looking do much the same | one of them | design |
+| 26 | Disconnect beside Stop looking do much the same | one of them | built 2026-12-12: one button, Disconnect while a link is up, Stop looking while the phone only looks |
 | 27 | Debug shows the home node twice | once | built 2026-12-12 |
 | 28 | a sleepy node is a battery on the map and a moon in its facts | one icon | built 2026-12-12 |
 
