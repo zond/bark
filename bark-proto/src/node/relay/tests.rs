@@ -7492,61 +7492,105 @@ fn a_move_s_heartbeat_waits_again_after_a_reply_spends_the_bucket() {
     assert_eq!(tells[0].0, paid);
 }
 
-/// A relay with no place owes its boot's burst until it has one, as it
-/// sends no heartbeat before. One that knows no position takes no message
-/// of its application's; one that knows the position of the anchor it had
-/// takes it, and a burst owed and not begun holds no hand-over: it hands
-/// the message on to the relay it hears (spec "Heartbeat", "Position",
-/// "Receiving DATA").
+/// A relay with no place that knows no position takes no message of its
+/// application's (spec "Position", "Receiving DATA"); one that does is
+/// in `watch.rs`, as it comes to know one only as a sleepy node.
 #[test]
-fn a_relay_with_no_place_takes_its_application_s_message_only_knowing_a_position() {
-    for knows in [false, true] {
-        let config = Config {
-            node: NodeFacts {
-                placed: false,
-                ..NodeFacts::DEFAULT
-            },
-            ..Config::default()
-        };
-        let mut r = Relay::new(config, 7);
-        let mut now = Instant::ZERO;
-        let booted = Instant::ZERO + Duration::from_secs(300);
-        drive(&mut r, &mut now, booted);
-        now = now.max(booted);
-        assert!(!r.sleepy() && !r.placed() && !r.booting());
-        if knows {
-            // As a sleepy node that had an anchor and was plugged in.
-            r.last_anchor = Some(Position::from_degrees(50.4, 30.5));
-        }
-        hear_neighbour(&mut r, &mut now, name(70), false);
-        assert_eq!(r.knows_position(), knows);
-        assert_eq!(r.accepts_send(now), knows, "knows {knows}");
-        if !knows {
-            continue;
-        }
-        let send = AppCommand::Send {
-            dst_pos: Position::from_degrees(50.5, 30.6),
-            dst_id: name(78),
-            payload: b"from a node with no place",
-            tag: 3,
-        };
-        let mut pending = Vec::new();
-        r.handle(Event::App(send), now, &mut |a| pending.push(a));
-        let mut handed = Vec::new();
-        let until = now + Duration::from_secs(5);
-        drive_all(&mut r, &mut now, until, pending, &mut |_, a| {
-            if let Action::Transmit(f) = a {
-                if let Ok(Packet::Data(d)) = Packet::decode(f.payload()) {
-                    handed.push(d.dst_hop);
-                }
-            }
-        });
-        assert_eq!(handed.first(), Some(&name(70)));
-        assert!(
-            r.burst_due_at().is_none(),
-            "no burst is due without a place"
-        );
-    }
+fn a_relay_that_knows_no_position_takes_no_message_of_its_application_s() {
+    let config = Config {
+        node: NodeFacts {
+            placed: false,
+            ..NodeFacts::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 7);
+    let mut now = Instant::ZERO;
+    let booted = Instant::ZERO + Duration::from_secs(300);
+    drive(&mut r, &mut now, booted);
+    now = now.max(booted);
+    assert!(!r.sleepy() && !r.placed() && !r.booting());
+    hear_neighbour(&mut r, &mut now, name(70), false);
+    assert!(!r.knows_position());
+    assert!(!r.accepts_send(now));
+}
+
+/// A relay with no place asked by a neighbour answers with no address:
+/// bit 0 of its flags clear and the address's bytes zero (spec "Neighbour
+/// status").
+#[test]
+fn a_relay_with_no_place_answers_with_no_address() {
+    use crate::wire::StatusFrame::{Ask, Tell};
+    let config = Config {
+        node: NodeFacts {
+            placed: false,
+            ..NodeFacts::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 8);
+    let mut now = Instant::ZERO;
+    let booted = Instant::ZERO + Duration::from_secs(300);
+    drive(&mut r, &mut now, booted);
+    now = now.max(booted);
+    hear_neighbour(&mut r, &mut now, name(70), false);
+    let me = r.id();
+    let mut sent = hear(
+        &mut r,
+        &mut now,
+        &Packet::Status(Ask {
+            to: me,
+            from: name(70),
+        }),
+    );
+    let later = now + Duration::from_secs(10);
+    sent.extend(drive(&mut r, &mut now, later));
+    let tells: Vec<_> = status_frames(&sent)
+        .into_iter()
+        .filter_map(|(_, _, f)| match f {
+            Tell { to, status, .. } if to == name(70) => Some(status),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tells.len(), 1, "told once");
+    assert_eq!(tells[0].address, None);
+    let mut b = [0xAA; crate::wire::STATUS_LEN];
+    crate::wire::encode_status(&tells[0], &mut b);
+    assert_eq!(b[0] & 1, 0, "bit 0 of the flags");
+    assert!(b[b.len() - 7..].iter().all(|&x| x == 0), "{b:?}");
+}
+
+/// An anchor whose bucket is empty when its sleepy node asks answers
+/// once the bucket holds the answer, once (spec "Neighbour status",
+/// "Beats").
+#[test]
+fn an_anchor_with_an_empty_bucket_answers_when_it_refills() {
+    use crate::wire::StatusFrame::{Ask, Tell};
+    let (mut r, mut now, _, s) = with_two_neighbours();
+    let me = r.id();
+    let spend = r.radio.budget().available(now);
+    r.radio.budget_mut().record(spend, now);
+    let asked = now;
+    let mut sent = hear(&mut r, &mut now, &Packet::Status(Ask { to: me, from: s }));
+    let soon = now + Duration::from_secs(1);
+    sent.extend(drive(&mut r, &mut now, soon));
+    let tells = |sent: &[(Instant, Frame)]| {
+        sent.iter()
+            .filter(|(_, f)| {
+                matches!(
+                    Packet::decode(f.payload()),
+                    Ok(Packet::Status(Tell { to, .. })) if to == s
+                )
+            })
+            .map(|&(t, _)| t)
+            .collect::<Vec<_>>()
+    };
+    assert!(tells(&sent).is_empty(), "the bucket is empty");
+    let later = now + Duration::from_secs(3600);
+    sent.extend(drive(&mut r, &mut now, later));
+    let told = tells(&sent);
+    assert_eq!(told.len(), 1, "told once");
+    assert!(told[0] > asked + Duration::from_secs(1));
 }
 
 /// A sleepy node with no place in anchorless mode knows no position and

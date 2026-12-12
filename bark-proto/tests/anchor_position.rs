@@ -138,3 +138,45 @@ fn an_answer_lost_is_asked_for_again() {
     assert_eq!(traced(&h, s, Trace::AnchorTold { taken: true }), 1);
     assert_eq!(h.nodes[s].core.address(), Some(pos(0.0)));
 }
+
+/// A node stored as carried, plugged in, is carried at its first fix; four
+/// hours of fixes at one place make it fixed there, and it stores that
+/// place: rebooted, it is fixed there at once (spec "Position", "Fixed
+/// and carried").
+#[test]
+fn a_node_stored_as_carried_made_fixed_reboots_fixed() {
+    let s = 0;
+    let (core, _) = carried_rebooted(21);
+    let mut h = Harness::powered(vec![(core, true)]);
+    h.start_at(s, at(10));
+    h.run_until(at(20), |_| false);
+    assert!(!h.nodes[s].core.sleepy() && !h.nodes[s].core.placed());
+    let here = pos(30.0);
+    let fix = |h: &mut Harness<Relay>| {
+        h.command(s, bark_proto::Platform::Fix { position: here });
+        h.run_for(secs(60));
+    };
+    fix(&mut h);
+    assert!(h.nodes[s].core.placed() && h.nodes[s].core.carried());
+    let four_hours = 4 * 60 + 1;
+    for _ in 0..four_hours {
+        fix(&mut h);
+    }
+    assert!(!h.nodes[s].core.carried(), "fixed after four hours");
+    let stored = h.nodes[s].stored.expect("stored");
+    assert!(!stored.carried);
+    assert_eq!(stored.place, here);
+    let config = Config {
+        node: NodeFacts {
+            position: stored.place,
+            stored: Some(stored),
+            ..NodeFacts::DEFAULT
+        },
+        ..Config::default()
+    };
+    h.reboot(s, Relay::new(config, 22));
+    h.run_for(secs(5));
+    let node = &h.nodes[s].core;
+    assert!(node.placed() && !node.carried());
+    assert_eq!(node.config().node.position, here);
+}
