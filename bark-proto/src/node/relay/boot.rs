@@ -56,11 +56,16 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Its live neighbours counted for the screen: heard, heard with
     /// margin (likely, not proven, to hear this node: a heartbeat is one
-    /// way), and proven both ways by a message taken (spec "Neighbour table").
+    /// way), and proven both ways by a message taken (spec "Neighbour
+    /// status"). An anchor missed at its last heartbeat is kept, not heard.
     pub fn neighbour_counts(&self, now: Instant) -> NeighbourCounts {
         let floor = self.radio.busy().noise_floor_dbm(self.home);
+        let unheard = self.anchor_unheard();
         let mut c = NeighbourCounts::default();
         for (_, n) in self.neighbours.live(now) {
+            if Some(n.id) == unheard {
+                continue;
+            }
             c.heard = c.heard.saturating_add(1);
             if Neighbours::has_margin(n, floor) {
                 c.strong = c.strong.saturating_add(1);

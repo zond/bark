@@ -621,7 +621,7 @@ asked and the node asking. The **answer** ([packet formats](#packet-formats)):
 |---|---|---|
 | flags | 1 | bit 0 placed ([position](#position)); bit 1 sleepy, bit 3 carried ([nodes](#nodes)); bit 2 anchored: sleepy with an anchor ([relay choice](#relay-choice)); bit 4 on external power; bits 5–7 zero, ignored |
 | battery | 1 | 0 at or below the low level, about 20 % ([sleepy nodes](#sleepy-nodes)); 1–100 about that share of charge left, from its last reading by the cell's curve ([the battery](node.md#the-battery)); 255 not read, and on USB; 101 to 254 are read as not read |
-| heard | 1 | its live neighbours, at most 64 ([neighbour table](#neighbour-table)) |
+| heard | 1 | its live neighbours, at most 64 ([neighbour table](#neighbour-table)), less a sleepy node's anchor that it missed at its last heartbeat, or listened for in vain, and has not heard since: kept, not heard ([relay choice](#relay-choice); roadmap D275) |
 | strong | 1 | of them, those with margin |
 | proven | 1 | of them, those that have taken a message from it |
 | gps | 1 | the mean C/N0, dB-Hz, of the satellites its GPS used in its latest reading, the fix kept or not ([position](#position)), its GPS running or at rest since; 0 when that reading used none, or there was none (roadmap D237, D251) |

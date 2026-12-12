@@ -188,7 +188,7 @@ connection:
 | address | the position of its address: its own, or a sleepy node's anchor's ([addresses](protocol.md#addresses)) |
 | battery | millivolts as last read, uncalibrated; 0 on external power and before the first reading |
 | relays | the relays it knows |
-| heard | its live neighbours, sleepy or not ([neighbour status](protocol.md#neighbour-status); roadmap D159) |
+| heard | its live neighbours, sleepy or not, as a status asked counts them: an anchor it missed is not heard ([neighbour status](protocol.md#neighbour-status); roadmap D159, D275) |
 | boot_left | seconds left of its first rotation, rounded up; 0 once it is over |
 | installing | the low 16 bits of the image version it drains to install ([updates over the mesh](protocol.md#updates-over-the-mesh), the install); 0 when none. The node ends its phones' links for a swap, and the app waits for it (roadmap D182) |
 | inbox | the phone's messages not yet confirmed ([receiving](#receiving)), at most 255; 0 on a guest's link |

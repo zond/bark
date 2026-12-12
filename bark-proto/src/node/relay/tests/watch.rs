@@ -209,6 +209,31 @@ fn the_watch_widens_with_each_miss_until_the_node_listens() {
     assert_eq!(pings(&seen), [], "it sends no burst");
 }
 
+/// An anchor missed at its last heartbeat is kept but not counted as
+/// heard, until a frame of it is heard again (spec "Neighbour status").
+#[test]
+fn an_anchor_missed_at_its_last_heartbeat_is_not_counted_as_heard() {
+    let (mut r, heard) = watching(107);
+    assert_eq!(r.neighbour_counts(heard).heard, 1);
+    let rotation = rotation_of(&r);
+    let mut now = heard;
+    let seen = run(
+        &mut r,
+        &mut now,
+        heard + rotation + rotation.div(2),
+        Vec::new(),
+    );
+    assert_eq!(missed(&seen).len(), 1);
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+    assert!(
+        r.neighbours.live(now).any(|(_, n)| n.id == name(80)),
+        "kept"
+    );
+    assert_eq!(r.neighbour_counts(now).heard, 0);
+    hear_ping(&mut r, &mut now, 80);
+    assert_eq!(r.neighbour_counts(now).heard, 1);
+}
+
 /// A frame of the anchor that times nothing, as an anchor's whose slots
 /// moved at its restart, does not narrow the watch, which widens until it
 /// hears the slot heartbeat; and while such frames are heard another
