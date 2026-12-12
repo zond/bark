@@ -4,8 +4,8 @@
 // session's other parts change it through here and save what they
 // changed.
 
-import 'outgoing.dart';
 import 'nodes.dart';
+import 'outgoing.dart';
 import 'received.dart';
 import 'store.dart';
 

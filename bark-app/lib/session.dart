@@ -145,6 +145,7 @@ class Session extends ChangeNotifier implements OnLink {
     return left < 0 ? 0 : left;
   }
 
+  /// Reads the message file, and sets the queue's waits going.
   Future<void> load() async {
     if (!await file.load()) return;
     sending.queueRead();

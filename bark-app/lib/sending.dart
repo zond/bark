@@ -9,6 +9,7 @@ import 'l10n.dart';
 import 'link.dart';
 import 'message_file.dart';
 import 'node_link.dart';
+import 'nodes.dart';
 import 'on_link.dart';
 import 'outgoing.dart';
 import 'received.dart';
