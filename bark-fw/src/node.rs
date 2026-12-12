@@ -404,7 +404,11 @@ impl App for LinkApp<'_> {
                 log::info!("scan refused: {:?}", why);
                 // The bench's scan is no link's request.
                 if self.scanning {
-                    crate::ble::refuse_taken();
+                    use bark_fw_logic::link::Answer;
+                    crate::ble::refuse_taken(match why {
+                        bark_proto::NoScan::Airtime => Answer::NoAirtime,
+                        bark_proto::NoScan::NoPlace | bark_proto::NoScan::Leaving => Answer::Not,
+                    });
                 }
             }
             AppEvent::Status { from, status } => {

@@ -135,8 +135,9 @@ pub mod att {
     pub const UNLIKELY: u8 = 0x0E;
     /// Not now: the node takes no message, or the turn is another phone's
     /// ([`crate::turn`]), and the app waits for [`crate::Status::ready`];
-    /// or, to the empty [`crate::Ask`], it begins no burst (spec "The neighbour
-    /// map"). The first application error code, 0x80 to 0x9F.
+    /// or, to the empty [`crate::Ask`], it begins no burst, for a reason
+    /// other than [`NO_AIRTIME`] (spec "The neighbour map"). The first
+    /// application error code, 0x80 to 0x9F.
     pub const NOT_READY: u8 = 0x80;
     /// The node refused a begin, a commit or a reboot of an update; Update
     /// says why ([`crate::update::Refusal`]).
@@ -144,6 +145,10 @@ pub mod att {
     /// The app's link version and the node's do not serve each other; the
     /// node answers Recipient's write so, then ends the link (spec "Versions").
     pub const INCOMPATIBLE: u8 = 0x82;
+    /// No airtime for it now: the node's duty-cycle bucket cannot pay for
+    /// what the write asks, and refills within a minute. Answered only to
+    /// the empty [`crate::Ask`] (spec "The neighbour map").
+    pub const NO_AIRTIME: u8 = 0x83;
 }
 
 /// Why a value was not taken.

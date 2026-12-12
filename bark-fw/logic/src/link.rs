@@ -103,14 +103,27 @@ pub fn confirmed(moved: Option<bool>) -> Result<(), u8> {
     }
 }
 
-/// What the empty Ask is answered, by whether the core took the scan
-/// (spec "The neighbour map", Ask): 0x80 when it begins no burst, so that
-/// the app shows no search that is not on the air; none when the node's
-/// loop did not answer in time, which is no refusal, so 0x0E.
-pub fn scanned(taken: Option<bool>) -> Result<(), u8> {
-    match taken {
-        Some(true) => Ok(()),
-        Some(false) => Err(bark_link::att::NOT_READY),
+/// The node's answer to a link's request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Taken,
+    /// Not taken, or refused.
+    Not,
+    /// Refused for want of airtime now: the bucket cannot pay for it.
+    NoAirtime,
+}
+
+/// What the empty Ask is answered, by the node's answer to the scan
+/// (spec "The neighbour map", Ask): 0x83 when the bucket cannot pay for
+/// the burst, 0x80 when it begins none for another reason or the step did
+/// not take it, so that the app shows no search that is not on the air;
+/// none when the node's loop did not answer in time, which is no
+/// refusal, so 0x0E.
+pub fn scanned(answer: Option<Answer>) -> Result<(), u8> {
+    match answer {
+        Some(Answer::Taken) => Ok(()),
+        Some(Answer::NoAirtime) => Err(bark_link::att::NO_AIRTIME),
+        Some(Answer::Not) => Err(bark_link::att::NOT_READY),
         None => Err(bark_link::att::UNLIKELY),
     }
 }
@@ -186,14 +199,30 @@ mod tests {
         assert_eq!(confirmed(None), Err(0x0E));
     }
 
-    /// A scan the core refused is answered not ready, which the app tells
-    /// the person; one the loop did not answer is not answered so.
+    /// A scan taken is answered Ok.
     #[test]
-    fn a_refused_scan_is_not_ready() {
-        use super::scanned;
-        assert_eq!(scanned(Some(true)), Ok(()));
-        assert_eq!(scanned(Some(false)), Err(0x80));
-        assert_eq!(scanned(None), Err(0x0E));
+    fn a_scan_taken_is_answered_ok() {
+        assert_eq!(super::scanned(Some(Answer::Taken)), Ok(()));
+    }
+
+    /// A scan the bucket cannot pay for is answered no airtime, which the
+    /// app tells the person as such.
+    #[test]
+    fn a_scan_refused_for_airtime_is_0x83() {
+        assert_eq!(super::scanned(Some(Answer::NoAirtime)), Err(0x83));
+    }
+
+    /// A scan refused for another reason, or not taken by the step, is
+    /// answered not ready.
+    #[test]
+    fn a_scan_refused_otherwise_is_not_ready() {
+        assert_eq!(super::scanned(Some(Answer::Not)), Err(0x80));
+    }
+
+    /// A scan the loop did not answer in time is not answered as refused.
+    #[test]
+    fn a_scan_not_answered_in_time_is_0x0e() {
+        assert_eq!(super::scanned(None), Err(0x0E));
     }
 
     use super::*;
