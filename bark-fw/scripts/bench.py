@@ -214,7 +214,9 @@ def holders(port: str) -> list[str]:
     """The other processes that hold `port` open, as "PID (name)": a second
     reader takes part of every line, and both logs come out cut
     (docs/bench-suite-2026-11-13.md). Processes of other users cannot be
-    seen, so the bench's readers run as its user."""
+    seen, so the bench's readers run as its user. This process and its
+    children are not others: its own `stty` (`off`) holds the port for a
+    moment, and a reader opened then would find no board."""
     dev = os.path.realpath(port)
     me = os.getpid()
     out = []
@@ -222,6 +224,8 @@ def holders(port: str) -> list[str]:
         if not pid.isdigit() or int(pid) == me:
             continue
         try:
+            if parent(pid) == me:
+                continue
             fds = os.listdir(f"/proc/{pid}/fd")
             held = any(os.path.realpath(f"/proc/{pid}/fd/{fd}") == dev for fd in fds)
             if held:
@@ -230,6 +234,13 @@ def holders(port: str) -> list[str]:
         except OSError:
             continue
     return out
+
+
+def parent(pid: str) -> int:
+    """The parent of process `pid`: the field after the name, which is in
+    parentheses and may hold spaces (proc(5), /proc/pid/stat)."""
+    with open(f"/proc/{pid}/stat") as f:
+        return int(f.read().rsplit(")", 1)[1].split()[1])
 
 
 class Capture:

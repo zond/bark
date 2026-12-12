@@ -261,7 +261,7 @@ async fn work(mut p: Parts) {
 /// A fix is lost: the core counts no time without one towards a run of
 /// far fixes (spec "Position").
 fn lose(state: State) {
-    if state == State::Fixed && !LOAD_ONLY {
+    if state == State::Fixed && HANDS_FIXES {
         news(|n| n.lost = true);
         crate::node::WAKE.gps_has_news();
     }
@@ -333,9 +333,32 @@ async fn fixed(f: Fix, state: State) -> State {
     if state != State::Fixed {
         note("fix");
     }
-    if !LOAD_ONLY {
+    if HANDS_FIXES {
         news(|n| n.fix = Some(position));
         crate::node::WAKE.gps_has_news();
     }
     State::Fixed
 }
+
+// At the file's end, so that no line above moves: a release image is the
+// same byte for byte with or without it (panics name their lines).
+
+/// Built with `BARK_NO_FIX=1`, a bench build: the receiver searches as
+/// the node asks and logs its fixes, but hands the node none, so that a
+/// board on a desk the sky reaches stays with no place (bench scenario
+/// `d276-no-place`). Any other value fails the build.
+pub const NO_FIX: bool = match option_env!("BARK_NO_FIX") {
+    None => false,
+    Some(v) => {
+        assert!(matches!(v.as_bytes(), b"1"), "BARK_NO_FIX is 1 or unset");
+        assert!(
+            bark_parts::update::BENCH_ONLY && cfg!(feature = "bench"),
+            "BARK_NO_FIX needs BARK_BENCH_ONLY=1 and --features bench"
+        );
+        true
+    }
+};
+
+/// Whether the node is handed the receiver's fixes, and told when they
+/// are lost.
+const HANDS_FIXES: bool = !LOAD_ONLY && !NO_FIX;

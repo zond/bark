@@ -40,8 +40,10 @@
 # with no place built in (no `place_m`, so no BARK_LAT/BARK_LON). It is
 # fresh: the setup erases its store (`forget store`), as a board that ran
 # earlier scenarios keeps a stored place and would boot fixed there
-# (`Relay::reset`). Keep S away from a
-# window: a fix before it takes A gives it a place, and the run is void.
+# (`Relay::reset`). Its GPS hands it no fix (BARK_NO_FIX): the receiver
+# on a desk can find the sky, and on 2026-12-12 a fix 29 s after S's boot,
+# before it took A, gave it a place and voided the run. Its searches still
+# run, and end at their limit; a fix the receiver finds is still logged.
 # Other boards are silenced before the run: S must hear one relay.
 #
 # Times. A sleepy node with no place sends no burst at boot, so S takes A
@@ -71,7 +73,7 @@ place_m = 0.0
 
 [[boards]]
 name = "S"
-env = { BARK_ON_BATTERY = "1" }
+env = { BARK_ON_BATTERY = "1", BARK_NO_FIX = "1" }
 fresh = true
 
 # A's place as its status prints it, which S's address must equal: the
@@ -129,9 +131,9 @@ why = "S, with no place, keeps nothing"
 
 [[pass]]
 board = "S"
-line = '^gps: fix at'
-absent = true
-why = "S had no fix, which would give it a place and void the run"
+line = '^bench build: no fix handed to the node \(BARK_NO_FIX\)$'
+count = 2
+why = "S's GPS hands it no fix, at both boots"
 
 [[pass]]
 board = "S"
