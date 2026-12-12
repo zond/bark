@@ -104,7 +104,7 @@ indented under it, so the way back is plain.
         the app when no way out is found; fine for now (the user, 2026-12-12)
 - [>] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`)
   - [>] the simulator's code in parts (phase 7)
-  - [>] the app's session in parts (phase 8)
+  - [x] the app's session in parts (phase 8)
   - [>] the app's interface against the rules: read, 28 findings
         (`docs/app-interface-2026-12-12.md`); the plain ones to build once the
         session is split, three for the owner
