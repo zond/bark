@@ -7,24 +7,16 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
-import 'asks.dart';
 import 'l10n.dart';
 import 'link.dart';
+import 'looking_around.dart';
 import 'message_file.dart';
 import 'node_link.dart';
 import 'nodes.dart';
+import 'on_link.dart';
 import 'outgoing.dart';
 import 'received.dart';
 import 'store.dart';
-
-/// The node's neighbour table: its noise floor, its own position, zero
-/// while it has none, its neighbours, and when it was read.
-typedef NeighbourTable = ({
-  int floorDbm,
-  Position own,
-  List<Neighbour> list,
-  DateTime at,
-});
 
 /// Something worth telling the person; `about` names the node it is
 /// about, when it says that node cannot be used, as the phone may then
@@ -65,15 +57,22 @@ const int confirmTries = 3;
 /// ended is over for the phone too.
 const Duration unpairEnd = Duration(seconds: 32);
 
-class Session extends ChangeNotifier {
+class Session extends ChangeNotifier implements OnLink {
+  @override
   final DateTime Function() now;
 
   /// What the phone keeps, in `store`.
   late final MessageFile file;
 
+  /// What the node knows of the nodes around it.
+  late final LookingAround around = LookingAround(this);
+
   Session({required Store store, required this.now}) {
     file = MessageFile(store, changed: notifyListeners);
   }
+
+  @override
+  void changed() => notifyListeners();
 
   /// Reads a message from the inbox and keeps what it says; without one
   /// the payload is kept as it came.
@@ -104,7 +103,9 @@ class Session extends ChangeNotifier {
   void Function(LogLine)? noted;
 
   NodeLink? _link;
+  @override
   NodeInfo? node;
+  @override
   Status? status;
 
   /// The node's time as last read, after the app wrote its own.
@@ -135,23 +136,9 @@ class Session extends ChangeNotifier {
   /// only Node, Status, Send, Inbox, Given back and Recipient may be
   /// touched, as Android may start a pairing by itself on a read or write
   /// the node refuses for want of the bond (spec "Phone link", Public).
+  @override
   bool guest = false;
 
-  /// The node's neighbour table as last read.
-  NeighbourTable? neighbours;
-  Future<NeighbourTable>? _readingNeighbours;
-
-  /// What each neighbour answered when last asked, by its ID in hex.
-  final Map<String, NeighbourStatus> answers = {};
-
-  /// Whom to ask, and when.
-  final Asks _asks = Asks();
-
-  /// Wakes [_askDue] when a node's wait for its answer is over.
-  Timer? _askTimer;
-
-  /// The asks being written, one after another.
-  Future<void> _asking = Future.value();
   final _statusSeen = StreamController<Status>.broadcast();
 
   /// Each status the node gives, read or notified: when what it knows
@@ -175,6 +162,7 @@ class Session extends ChangeNotifier {
   bool get connected => _link != null;
 
   /// The link while connected, for the firmware update (`updater.dart`).
+  @override
   NodeLink? get link => _link;
 
   /// The node's address as a person gives it to others: the position of
@@ -253,6 +241,7 @@ class Session extends ChangeNotifier {
 
   /// Tells the person `words` in the language spoken, and logs them in
   /// English.
+  @override
   void tellIn(String Function(AppLocalizations) words) =>
       tell(words(tr), log: words(english));
 
@@ -263,6 +252,7 @@ class Session extends ChangeNotifier {
 
   /// Adds a line to the log, which tells its own listeners alone: a line
   /// changes nothing the others show.
+  @override
   void note(String s) {
     final l = (at: now(), text: s);
     log.add(l);
@@ -305,9 +295,9 @@ class Session extends ChangeNotifier {
     );
     notifyListeners();
     _subs
-      ..add(link.statusNotified.listen(_onStatus, onError: _badValue))
+      ..add(link.statusNotified.listen(statusRead, onError: _badValue))
       ..add(link.givenBackNotified.listen(_onGivenBack, onError: _badValue))
-      ..add(link.answerNotified.listen(_onAnswer, onError: _badValue));
+      ..add(link.answerNotified.listen(around.answered, onError: _badValue));
     unawaited(link.closed.then((_) => _detach(link)));
     final tagged = await _setRecipient(link, n);
     if (tagged == null) return false;
@@ -320,7 +310,7 @@ class Session extends ChangeNotifier {
         if (_link == link) _givenBackRead = true;
       }
       await link.subscribe();
-      _onStatus(await link.readStatus());
+      statusRead(await link.readStatus());
       // Changed before the subscription, it was not notified.
       _onGivenBack(await link.readGivenBack());
     } catch (e) {
@@ -336,7 +326,7 @@ class Session extends ChangeNotifier {
     await _readPhones(link);
     await _keepHome(link, n);
     await _readPublic(link);
-    await _subscribeAsk(link);
+    await around.subscribe(link);
     return true;
   }
 
@@ -448,19 +438,9 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The link, if the paired phone's.
-  NodeLink _owned(String what) {
-    final link = _link;
-    if (link == null || node == null) {
-      throw NotOwned((w) => w.notConnected);
-    }
-    if (guest) throw NotOwned((w) => w.sessionPairedOnly(what));
-    return link;
-  }
-
   /// Makes the node public, or the person's alone, and reads it back.
   Future<bool> writePublic(bool public) async {
-    final link = _owned('Public');
+    final link = owned('Public');
     await link.setPublic(public);
     nodePublic = await link.readPublic();
     note('Public: wrote ${public ? 'yes' : 'no'}, reads ${nodePublic!}');
@@ -473,7 +453,7 @@ class Session extends ChangeNotifier {
   /// for it (spec "Phone link", Public). Throws only when the write failed
   /// and the link stayed up: the node then keeps the phone.
   Future<void> unpair() async {
-    final link = _owned('Unpairing');
+    final link = owned('Unpairing');
     final name = nodeName(node!.id);
     try {
       await link.unpair();
@@ -580,9 +560,9 @@ class Session extends ChangeNotifier {
           // A next place at or before the last guards against a loop.
           from = page.next > from ? page.next : 0;
         } while (from != 0);
-        // A change since the read began moves `phones`, and [_onStatus]
+        // A change since the read began moves `phones`, and [statusRead]
         // asks for another read.
-        _onStatus(await link.readStatus());
+        statusRead(await link.readStatus());
         if (_phonesAgain || _link != link) continue;
         phones = all;
         note(
@@ -613,11 +593,11 @@ class Session extends ChangeNotifier {
   }
 
   /// Reads the node's records again.
-  Future<void> readPhones() => _readPhones(_owned('Phones'));
+  Future<void> readPhones() => _readPhones(owned('Phones'));
 
   /// Has the node draw a fresh code on its screen.
   Future<void> askCode() async {
-    await _owned('Phones').askCode();
+    await owned('Phones').askCode();
     note('Phones: a code asked for');
   }
 
@@ -626,7 +606,7 @@ class Session extends ChangeNotifier {
   /// 0x81 for a code not taken, wrong or late, and 0x13 for a record or
   /// part the node no longer holds.
   Future<void> byCode(PhoneRecord r, RecordChange change, int code) async {
-    final link = _owned('Phones');
+    final link = owned('Phones');
     try {
       await link.byCode(r.number, change, code);
       note('Phones: record ${r.number}: ${change.name} by code');
@@ -668,7 +648,7 @@ class Session extends ChangeNotifier {
   /// Writes Home, the mailbox key or none, with a fresh `sent`, and reads
   /// it back.
   Future<NodeHome> writeHome(List<int>? key) async {
-    final link = _owned('Home');
+    final link = owned('Home');
     await link.setHome(key == null ? null : await _homeSet(key));
     nodeHome = await link.readHome();
     if (nodeHome!.mine) homeRemoved = false;
@@ -676,196 +656,6 @@ class Session extends ChangeNotifier {
     note('Home: wrote ${key == null ? 'no key' : 'the key'}, reads $nodeHome');
     notifyListeners();
     return nodeHome!;
-  }
-
-  /// Reads the node's neighbour table, page by page (spec "Phone link",
-  /// Neighbours). A read asked for while one runs gets one more read after
-  /// it, which every ask meanwhile shares: the pages already fetched may
-  /// predate the change that prompted the ask.
-  Future<NeighbourTable> readNeighbours() {
-    final running = _readingNeighbours;
-    if (running == null) {
-      return _readingNeighbours = _readNeighbours().whenComplete(
-        () => _readingNeighbours = null,
-      );
-    }
-    return _neighboursAgain ??= running
-        .then<void>((_) {}, onError: (Object _) {})
-        .then((_) {
-          _neighboursAgain = null;
-          return readNeighbours();
-        });
-  }
-
-  /// The read that follows the one running, if one was asked for.
-  Future<NeighbourTable>? _neighboursAgain;
-
-  /// Reads Status again for its GPS's signal and its age, whose moves the
-  /// node does not notify (spec "Phone link", Status); the rest is as notified.
-  Future<void> readGps() async {
-    final link = _owned('Status');
-    final s = await link.readStatus();
-    if (_link != link) return;
-    status = status?.copyWith(gpsCn0: s.gpsCn0, gpsAge: s.gpsAge) ?? s;
-    notifyListeners();
-  }
-
-  Future<NeighbourTable> _readNeighbours() async {
-    final link = _owned('Neighbours');
-    final list = <Neighbour>[];
-    var slot = 0;
-    NeighbourPage page;
-    do {
-      await link.setNeighboursFrom(slot);
-      page = await link.readNeighbours();
-      list.addAll(page.neighbours);
-      // 0 ends the table. Slots only grow, so a node that named one
-      // already read would otherwise loop.
-      if (page.next <= slot) break;
-      slot = page.next;
-    } while (true);
-    final t = (floorDbm: page.floorDbm, own: page.own, list: list, at: now());
-    if (_link == link) neighbours = t;
-    note('Neighbours: ${list.length}, noise floor ${t.floorDbm} dBm');
-    notifyListeners();
-    return t;
-  }
-
-  /// Subscribes to Ask with the others, at every connection: an answer
-  /// comes within a second of its ask, and a subscription first made by
-  /// the map would be one more write before the first ask. The node
-  /// notifies only answers to asks, so it costs nothing while the map is
-  /// shut.
-  Future<void> _subscribeAsk(NodeLink link) async {
-    try {
-      await link.subscribeAsk();
-    } catch (e) {
-      note('Ask: $e');
-    }
-  }
-
-  /// Where `id`'s asks stand (spec "Neighbour status").
-  AskState askState(List<int> id) => _asks.state(hex(id));
-
-  /// Asks for its status each of `list` whose asks are not under way and
-  /// which has not answered within [Asks.fresh], and asks again each that
-  /// has not answered within [Asks.wait] of its ask, up to [Asks.rounds]
-  /// asks ([Asks]). An ask and its answer are single frames on a shared
-  /// channel and are lost under load, so the one who looks asks again,
-  /// not the node. An older answer stays until a new one replaces it.
-  Future<void> askNeighbours(Iterable<Neighbour> list) {
-    final link = _owned('Ask');
-    final ids = _asks.look(list.map((n) => hex(n.id)), now());
-    notifyListeners();
-    return _send(link, ids);
-  }
-
-  /// Writes the asks of `ids` in turn, after those being written, each
-  /// one's wait starting as it is written.
-  Future<void> _send(NodeLink link, List<String> ids) {
-    if (ids.isEmpty) return _asking;
-    note('Ask: ${ids.length} neighbours');
-    return _asking = _asking.then((_) async {
-      for (final id in ids) {
-        if (_link != link) return;
-        // Its series ended while earlier asks were written: the map shut.
-        if (_asks.state(id) != AskState.asking) continue;
-        try {
-          await link.ask(parseHex(id)!);
-        } catch (e) {
-          note('Ask: ${nodeName(parseHex(id)!)}: $e');
-        }
-        if (_link != link) return;
-        _asks.sent(id, now());
-      }
-      notifyListeners();
-      _askLater();
-    });
-  }
-
-  void _askLater() {
-    _askTimer?.cancel();
-    final at = _asks.next;
-    if (at == null) return;
-    final wait = at.difference(now());
-    _askTimer = Timer(wait.isNegative ? Duration.zero : wait, _askDue);
-  }
-
-  void _askDue() {
-    final link = _link;
-    if (link == null) return;
-    final (:again, :gaveUp) = _asks.due(now());
-    for (final id in gaveUp) {
-      note('Ask: ${nodeName(parseHex(id)!)} did not answer');
-    }
-    notifyListeners();
-    unawaited(_send(link, again));
-    if (again.isEmpty) _askLater();
-  }
-
-  /// How long a burst runs on a clear band: its 13 heartbeats, 253.5 ms, and
-  /// the 3 748.4 ms after the last within which the relays in reach answer
-  /// (spec "Heartbeat", the burst). On a busy band it runs longer.
-  static const burstRuns = Duration(microseconds: 253500 + 3748380);
-
-  /// A relay answers one burst a heartbeat interval at most, and the
-  /// shortest interval is 5 s (spec "Heartbeat"): a burst sooner after
-  /// the last would bring no answer from the relays that gave one.
-  static const pingEvery = Duration(seconds: 5);
-
-  /// The node took a burst's ask within [pingEvery].
-  bool get pinging => _pingOver != null;
-  Timer? _pingOver;
-
-  /// The empty Ask is being written.
-  bool _pingWriting = false;
-
-  /// Has the node begin a burst (spec "Phone link", Ask), which it begins
-  /// only if it has a place; none while one is written or within
-  /// [pingEvery] of the last the node took. Whether the node took it; a
-  /// failed write throws and leaves no burst counted, as does the node's
-  /// refusal when it begins none ([AttError.noAirtime],
-  /// [AttError.notReady]).
-  Future<bool> ping() async {
-    final link = _owned('Ask');
-    if (pinging || _pingWriting) return false;
-    _pingWriting = true;
-    try {
-      // Writes queue behind any pending, so the time counts from the
-      // node's answer.
-      await link.ping();
-    } finally {
-      _pingWriting = false;
-    }
-    if (_link != link) return false;
-    note('Ask: a burst');
-    _pingOver = Timer(pingEvery, () {
-      _pingOver = null;
-      notifyListeners();
-    });
-    notifyListeners();
-    return true;
-  }
-
-  void _stopPing() {
-    _pingOver?.cancel();
-    _pingOver = null;
-  }
-
-  /// Ends every series of asks: the person stopped looking.
-  void stopAsking() {
-    _asks.stop();
-    _askTimer?.cancel();
-    _askTimer = null;
-  }
-
-  void _onAnswer(Answer? a) {
-    if (a == null) return;
-    final key = hex(a.id);
-    answers[key] = a.status;
-    _asks.answered(key, now());
-    note('Ask: ${nodeName(a.id)} answers ${a.status.lines.join(', ')}');
-    notifyListeners();
   }
 
   /// Gives the node the phone's time and UTC offset, silently: a node
@@ -913,18 +703,15 @@ class Session extends ChangeNotifier {
     _phonesAgain = false;
     nodePublic = null;
     guest = false;
-    neighbours = null;
-    answers.clear();
-    stopAsking();
-    _asks.clear();
+    around.detached();
     _askedAt = null;
     _askAgain?.cancel();
-    _stopPing();
     note('Disconnected');
     notifyListeners();
   }
 
-  void _onStatus(Status s) {
+  @override
+  void statusRead(Status s) {
     note(
       'Status: ready ${s.ready}, inbox ${s.inbox}, relays ${s.relays}, '
       'heard ${s.heard}, boot left ${s.bootLeftS} s',
@@ -1282,7 +1069,7 @@ class Session extends ChangeNotifier {
         _askAgain = Timer(turnWait, _pump);
         unawaited(
           link.readStatus().then((s) {
-            if (_link == link) _onStatus(s);
+            if (_link == link) statusRead(s);
           }, onError: (_) {}),
         );
       } else {
@@ -1404,7 +1191,7 @@ class Session extends ChangeNotifier {
     _retry?.cancel();
     _fetchOver?.cancel();
     _askAgain?.cancel();
-    _stopPing();
+    around.dispose();
     for (final s in _subs) {
       s.cancel();
     }
@@ -1431,18 +1218,4 @@ String describeTime(NodeTime t, [AppLocalizations? words]) {
     TimeSource.gps => w.sessionClockGps(utc, offset),
     TimeSource.phone => w.sessionClockPhone(utc, offset),
   };
-}
-
-/// Why the node was not asked for something only its paired phone may
-/// ask: said to the person as it is, after what failed.
-class NotOwned extends StateError implements Spoken {
-  final String Function(AppLocalizations) _why;
-  NotOwned(String Function(AppLocalizations) why)
-    : _why = why,
-      super(why(english));
-
-  @override
-  String words(AppLocalizations w) => _why(w);
-  @override
-  String toString() => message;
 }

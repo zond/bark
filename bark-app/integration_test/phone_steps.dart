@@ -413,7 +413,7 @@ class _Steps {
     const every = Duration(seconds: 5), within = Duration(minutes: 1);
     var heard = 0;
     while (them == null) {
-      final table = await app.session.readNeighbours();
+      final table = await app.session.around.readNeighbours();
       heard = table.list.length;
       them = table.list.where((n) => hex(n.id) == bench.to).firstOrNull;
       if (them != null) break;
