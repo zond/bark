@@ -10,8 +10,8 @@ yet unless marked.*
 
 | | where | what | mend | |
 |---|---|---|---|---|
-| 1 | the node's status line | "Hears 1 node" while a sleepy node's anchor is silent, for up to 34 minutes | the count leaves a silent anchor out | link, being built |
-| 2 | the status line and a waiting text | a node with no relay in reach shows a count and "Waiting for a node" with no reason | say that no relay is in reach and that texts wait | plain, being built |
+| 1 | the node's status line | "Hears 1 node" while a sleepy node's anchor is silent, for up to 34 minutes | the count leaves a silent anchor out | built 2026-12-12 |
+| 2 | the status line and a waiting text | a node with no relay in reach shows a count and "Waiting for a node" with no reason | say that no relay is in reach and that texts wait | built 2026-12-12 |
 | 3 | the first screen | "Connected to … as a guest" stays while Bluetooth is off | no guest node without Bluetooth | plain |
 | 4 | the first screen | "Connected … as a guest" between visits, with no link up | "Using … as a guest" | plain |
 | 5 | paired nodes | "Not in reach" with Bluetooth off, and when the node is heard too weakly | no state without Bluetooth; "Too weak here" | plain |
@@ -19,7 +19,7 @@ yet unless marked.*
 | 7 | the map, a neighbour | the distance measured from latitude 0, longitude 0 for a sleepy node with no fix | no distance without the node's own place | plain |
 | 8 | my card | "names the node you use now" when it names none, or the last | say which | plain |
 | 9 | the map | "Looking for nearby nodes…" for a burst taken and then given up | the node tells the app | link |
-| 10 | "found no way there" | the help blames only the recipient's node or address | name the nodes between as well | plain, being built |
+| 10 | "found no way there" | the help blames only the recipient's node or address | name the nodes between as well | built 2026-12-12 |
 | 11 | backup | the 12 words count as written down when the dialog is dismissed | only on "I wrote them down" | plain |
 
 ## A tap with no answer
