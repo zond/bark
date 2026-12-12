@@ -333,8 +333,11 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get commonHomeOffer =>
-      'У вас ще немає домашнього вузла. Зробити цей вузол вашим домом? Він зберігатиме повідомлення для вас, поки вас немає. Спершу створіть пару за кодом на екрані вузла.';
+  String get commonHomeOffer => 'Дому ще немає: зробити цей вузол вашим домом?';
+
+  @override
+  String get commonHomeOfferHelp =>
+      'Дім зберігає повідомлення для вас, поки вас немає. «Зробити домом» спершу створює пару телефону з вузлом за кодом на його екрані.';
 
   @override
   String get setHome => 'Зробити домом';

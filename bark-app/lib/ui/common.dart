@@ -383,9 +383,6 @@ String notPairedLine(Object e) => e is NotPaired
     ? tr.commonNotPaired(said(e))
     : tr.commonPairingFailed(said(e));
 
-/// While no home is set and the phone uses a public node as a guest that
-/// can be one ([AppModel.offerHome]): makes it the home in one tap,
-/// pairing first.
 /// The homes contacts gave the person, or only `of`'s, each with **Use
 /// it** and **Not now** (`README.md`, "A home given").
 class GiftLines extends StatelessWidget {
@@ -436,6 +433,9 @@ class GiftLines extends StatelessWidget {
   );
 }
 
+/// While no home is set and the phone uses a public node as a guest that
+/// can be one (`Mailbox.offerHome`): makes it the home in one tap,
+/// pairing first; why is behind its help.
 class HomeOfferLine extends StatelessWidget {
   final AppModel app;
   const HomeOfferLine(this.app, {super.key});
@@ -453,6 +453,7 @@ class HomeOfferLine extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
+                HelpButton(tr.homeNode, tr.commonHomeOfferHelp),
                 TextButton(
                   onPressed: app.mailbox.notHome,
                   child: Text(tr.notNow),

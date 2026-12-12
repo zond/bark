@@ -625,8 +625,14 @@ abstract class AppLocalizations {
   /// No description provided for @commonHomeOffer.
   ///
   /// In en, this message translates to:
-  /// **'No home node yet. Make this one your home? It keeps texts to you while you are away. You pair first, with the code on its screen.'**
+  /// **'No home yet: make this node your home?'**
   String get commonHomeOffer;
+
+  /// The help on commonHomeOffer, under the title homeNode. Set home is the button setHome.
+  ///
+  /// In en, this message translates to:
+  /// **'A home keeps texts to you while you are away. Set home pairs the phone with the node first, by the code on its screen.'**
+  String get commonHomeOfferHelp;
 
   /// A button: make the node the person's home.
   ///

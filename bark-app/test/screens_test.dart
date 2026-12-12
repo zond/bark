@@ -2210,12 +2210,15 @@ void main() {
     await t.pumpWidget(BarkApp(app));
     await t.pump();
     expect(
-      find.textContaining(
-        'No home node yet. Make this one your home? It keeps texts to you '
-        'while you are away. You pair first, with the code on its screen.',
-      ),
+      find.text('No home yet: make this node your home?'),
       findsOneWidget,
     );
+    // Why, behind its help.
+    await t.tap(find.byTooltip('About Home node'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('A home keeps texts to you'), findsOneWidget);
+    Navigator.pop(t.element(find.byType(BottomSheet)));
+    await t.pumpAndSettle();
     await t.tap(find.text('Set home'));
     for (var i = 0; i < 10; i++) {
       await t.pump(const Duration(milliseconds: 100));

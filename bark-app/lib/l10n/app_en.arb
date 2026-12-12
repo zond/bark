@@ -176,7 +176,11 @@
   "@failed": {
     "placeholders": {"error": {"type": "String"}}
   },
-  "commonHomeOffer": "No home node yet. Make this one your home? It keeps texts to you while you are away. You pair first, with the code on its screen.",
+  "commonHomeOffer": "No home yet: make this node your home?",
+  "commonHomeOfferHelp": "A home keeps texts to you while you are away. Set home pairs the phone with the node first, by the code on its screen.",
+  "@commonHomeOfferHelp": {
+    "description": "The help on commonHomeOffer, under the title homeNode. Set home is the button setHome."
+  },
   "setHome": "Set home",
   "@setHome": {
     "description": "A button: make the node the person's home."

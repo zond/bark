@@ -328,8 +328,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get commonHomeOffer =>
-      'No home node yet. Make this one your home? It keeps texts to you while you are away. You pair first, with the code on its screen.';
+  String get commonHomeOffer => 'No home yet: make this node your home?';
+
+  @override
+  String get commonHomeOfferHelp =>
+      'A home keeps texts to you while you are away. Set home pairs the phone with the node first, by the code on its screen.';
 
   @override
   String get setHome => 'Set home';

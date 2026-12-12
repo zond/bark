@@ -337,7 +337,11 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get commonHomeOffer =>
-      'Du har ingen hemnod än. Vill du göra den här till ditt hem? Den sparar meddelanden till dig medan du är borta. Först parkopplar du med koden på nodens skärm.';
+      'Inget hem än: vill du göra den här noden till ditt hem?';
+
+  @override
+  String get commonHomeOfferHelp =>
+      'Ett hem sparar meddelanden till dig medan du är borta. Gör till hem parkopplar först telefonen med noden, med koden på nodens skärm.';
 
   @override
   String get setHome => 'Gör till hem';
