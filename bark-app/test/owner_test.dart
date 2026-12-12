@@ -15,6 +15,7 @@ import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:fake_async/fake_async.dart';
@@ -64,8 +65,8 @@ void main() {
 
   /// The news the home's answer brought, taken.
   String? news(AppModel app) {
-    final n = app.session.fetchNews;
-    app.session.fetchNews = null;
+    final n = app.session.sending.fetchNews;
+    app.session.sending.fetchNews = null;
     return n;
   }
 
@@ -239,7 +240,7 @@ void main() {
         'Asking ${nodeLabel(away.id)} for your mail',
       );
       expect(app.mailbox.tried!.over, isFalse);
-      async.elapse(Session.fetchAnswerWait);
+      async.elapse(Sending.fetchAnswerWait);
       async.elapse(const Duration(seconds: 1));
       expect(app.mailbox.tried!.over, isTrue);
       expect(app.me.home, isNull);
@@ -272,7 +273,7 @@ void main() {
       expect(f.commands.single, (null, Outcome.removed));
       expect(app.me.home, isNull);
       expect(app.session.notice?.text, contains('no longer keeps your mail'));
-      expect(app.session.fetchWaiting, isNull);
+      expect(app.session.sending.fetchWaiting, isNull);
       expect(cards.length, sent + 1);
     });
   });
@@ -300,7 +301,7 @@ void main() {
       async.flushMicrotasks();
       f.homeAnswers = false;
       said(async, app.mailbox.fetchNow());
-      async.elapse(Session.fetchAnswerWait - const Duration(seconds: 1));
+      async.elapse(Sending.fetchAnswerWait - const Duration(seconds: 1));
       expect(app.mailbox.homeSilent, isFalse);
       async.elapse(const Duration(seconds: 2));
       expect(app.mailbox.homeSilent, isTrue);

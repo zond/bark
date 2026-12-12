@@ -1,6 +1,12 @@
-// The app's side of the phone link (spec "Phone link"): the phone is the
-// queue, it drains the node's inbox, and it matches what the node gives
-// back to the messages it sent.
+// The app's side of the phone link (spec "Phone link"): the link to one
+// node at a time, taken through its checklist as it comes up and let go
+// when it ends, and the parts that work over it, each with its own state:
+// the message file (`message_file.dart`), sending (`sending.dart`),
+// receiving (`receiving.dart`), the node's administration
+// (`node_admin.dart`) and looking around (`looking_around.dart`). The
+// session holds what they share of the link (`on_link.dart`), the log and
+// the notice, and hands each Status the node gives to the parts that act
+// on it.
 
 import 'dart:async';
 import 'dart:collection';
@@ -18,6 +24,7 @@ import 'on_link.dart';
 import 'outgoing.dart';
 import 'receiving.dart';
 import 'received.dart';
+import 'sending.dart';
 import 'store.dart';
 
 /// Something worth telling the person; `about` names the node it is
@@ -55,6 +62,9 @@ class Session extends ChangeNotifier implements OnLink {
   /// What the phone keeps, in `store`.
   late final MessageFile file;
 
+  /// The queue, offered to the node.
+  late final Sending sending = Sending(this, file);
+
   /// The node's inbox, read.
   late final Receiving receiving = Receiving(this, file);
 
@@ -79,9 +89,6 @@ class Session extends ChangeNotifier implements OnLink {
   /// Recipient beside the tag, so that the node's other phones see who is
   /// paired (spec "Phone link", Pairing).
   String Function()? name;
-
-  /// The last value of Given back read or notified.
-  GivenBack? givenBack;
 
   /// The link's events since the app started ([EventLog]).
   final EventLog log = EventLog();
@@ -112,10 +119,6 @@ class Session extends ChangeNotifier implements OnLink {
   /// The last thing worth telling the person.
   Notice? notice;
 
-  bool _writing = false;
-
-  /// Given back was read on this link; nothing is written before.
-  bool _givenBackRead = false;
   final List<StreamSubscription<dynamic>> _subs = [];
 
   bool get connected => _link != null;
@@ -142,17 +145,9 @@ class Session extends ChangeNotifier implements OnLink {
     return left < 0 ? 0 : left;
   }
 
-  int waitLeftS(Outgoing o) {
-    final at = o.retryAt;
-    if (at == null) return 0;
-    final left = at.difference(now());
-    return left.isNegative ? 0 : (left.inMilliseconds + 999) ~/ 1000;
-  }
-
   Future<void> load() async {
     if (!await file.load()) return;
-    _retryWhenDue();
-    _fetchOverWhenDue();
+    sending.queueRead();
     notifyListeners();
     await file.compact();
   }
@@ -172,9 +167,8 @@ class Session extends ChangeNotifier implements OnLink {
       received: received,
       reactionsUsed: reactionsUsed,
     );
-    fetchNews = null;
-    _retryWhenDue();
-    _fetchOverWhenDue();
+    sending.fetchNews = null;
+    sending.queueRead();
     notifyListeners();
     return file.rewrite();
   }
@@ -246,23 +240,22 @@ class Session extends ChangeNotifier implements OnLink {
     notifyListeners();
     _subs
       ..add(link.statusNotified.listen(statusRead, onError: _badValue))
-      ..add(link.givenBackNotified.listen(_onGivenBack, onError: _badValue))
+      ..add(
+        link.givenBackNotified.listen(
+          sending.givenBackCame,
+          onError: _badValue,
+        ),
+      )
       ..add(link.answerNotified.listen(around.answered, onError: _badValue));
     unawaited(link.closed.then((_) => _detach(link)));
     final tagged = await _setRecipient(link, n);
     if (tagged == null) return false;
     try {
-      // Before anything is written: the node empties Given back when it
-      // takes the next message, and a queued one may be the one it names.
-      try {
-        _onGivenBack(await link.readGivenBack());
-      } finally {
-        if (_link == link) _givenBackRead = true;
-      }
+      await sending.attached(link);
       await link.subscribe();
       statusRead(await link.readStatus());
       // Changed before the subscription, it was not notified.
-      _onGivenBack(await link.readGivenBack());
+      sending.givenBackCame(await link.readGivenBack());
     } catch (e) {
       tellIn((w) => w.sessionReadFailed(said(e, w)));
     }
@@ -281,16 +274,12 @@ class Session extends ChangeNotifier implements OnLink {
   /// link", Versions).
   bool get nodeNewer => (node?.version ?? 0) > linkVersion;
 
-  /// Messages wait to be offered to the node, or one is being written.
-  bool get toSend => file.outbox.any(
-    (o) => o.state == OutState.queued || o.state == OutState.writing,
-  );
-
   /// Something on the link would be cut were it closed now: a Send
   /// written and not yet answered, an inbox message read and not yet
   /// confirmed, or a fetch whose answer is awaited, which comes to the
   /// node it was sent from.
-  bool get inFlight => _writing || receiving.reading || fetchWaiting != null;
+  bool get inFlight =>
+      sending.writing || receiving.reading || sending.fetchWaiting != null;
 
   /// Writes the person's recipient tag at the node: a public node hands a
   /// phone only the messages that carry its tag, and keeps the paired
@@ -357,13 +346,10 @@ class Session extends ChangeNotifier implements OnLink {
     _link = null;
     status = null;
     node = null;
-    givenBack = null;
-    _givenBackRead = false;
+    sending.detached();
     admin.detached();
     guest = false;
     around.detached();
-    _askedAt = null;
-    _askAgain?.cancel();
     note('Disconnected');
     notifyListeners();
   }
@@ -382,351 +368,12 @@ class Session extends ChangeNotifier implements OnLink {
     // answered ([attach]).
     if (s.inbox > 0 && !guest) receiving.drain();
     admin.statusChanged(s);
-    _neighbourBack(s);
-    _pump();
-  }
-
-  /// Told of each message given back for no way, once, before the
-  /// listeners: a text waits in its thread for the person, and what else
-  /// comes back so is said where the person looks for it.
-  void Function(Outgoing)? foundNoWay;
-
-  /// Takes the node's Given back. The value stays until the node takes
-  /// another message from this phone and is read again at every connect,
-  /// so the last one handled from each node is kept ([NodeRecord]) and a
-  /// value is new only when it differs.
-  void _onGivenBack(GivenBack? g) {
-    givenBack = g;
-    note(
-      g == null
-          ? 'Given back: empty'
-          : 'Given back: ${msgIdHex(g.msgId)}, ${g.why.name}, '
-                'wait ${g.waitS} s',
-    );
-    final n = node;
-    final r = n == null ? null : file.nodes.of(nodeName(n.id));
-    final seen = r?.givenBackSeen;
-    r?.givenBackSeen = g?.msgId;
-    if (g != null && seen == g.msgId) {
-      note('Given back: ${msgIdHex(g.msgId)} read before');
-    }
-    final o = g == null || seen == g.msgId ? null : _givenBack(g);
-    notifyListeners();
-    if (seen != g?.msgId || o != null) {
-      unawaited(file.save(out: [?o], state: seen != g?.msgId));
-    }
-  }
-
-  /// Acts on `g`, read for the first time: the message it names, if the
-  /// node had it, given back. Queued counts as had: a write whose answer
-  /// was lost was put back in the queue, and the give-back proves the
-  /// node took it.
-  Outgoing? _givenBack(GivenBack g) {
-    final id = msgIdHex(g.msgId);
-    final o = file.outbox.where((o) => o.id == g.msgId).firstOrNull;
-    if (o == null) {
-      if (file.outbox.any(
-        (o) => o is OutText && o.replaced.contains(g.msgId),
-      )) {
-        note('Given back: $id was sent again already');
-      } else {
-        tellIn((w) => w.sessionGivenBackUnknown(id));
-      }
-      return null;
-    }
-    if (o.state != OutState.taken && o.state != OutState.queued) {
-      note('Given back: $id is ${o.state.name} here');
-      return null;
-    }
-    o.state = OutState.givenBack;
-    o.why = g.why;
-    switch (g.why) {
-      case Why.busy:
-        o.retryAt = now().add(Duration(seconds: g.waitS));
-        _retryWhenDue();
-      case Why.noNeighbour:
-        // Status may have said so before this came.
-        if (status case final s?) _neighbourBack(s);
-      case Why.noWay:
-        foundNoWay?.call(o);
-    }
-    return o;
-  }
-
-  /// Offers again each message given back for no neighbour once the node
-  /// is ready, or hears a neighbour: ready is the turn, which may be
-  /// another phone's until this one asks for it by a write (spec "Phone
-  /// link", Sending). A write answered not ready then waits for ready as
-  /// any message does.
-  void _neighbourBack(Status s) {
-    if (!s.ready && s.heard == 0) return;
-    final again = [
-      for (final o in file.outbox)
-        if (o.state == OutState.givenBack && o.why == Why.noNeighbour) o,
-    ];
-    if (again.isEmpty) return;
-    for (final o in again) {
-      o.requeue();
-      note('Send ${msgIdHex(o.id)}: the node hears a neighbour, sent again');
-    }
-    notifyListeners();
-    unawaited(file.save(out: again));
-    _pump();
-  }
-
-  /// Sends again, by itself, each message given back once the wait the
-  /// node asked for is over: the node takes no other before then, and
-  /// the wait is the network's word on when it can (spec "Phone link",
-  /// Given back).
-  Timer? _retry;
-
-  void _retryWhenDue() {
-    _retry?.cancel();
-    final due = [
-      for (final o in file.outbox)
-        if (o.state == OutState.givenBack && o.why == Why.busy) ?o.retryAt,
-    ];
-    if (due.isEmpty) return;
-    final first = due.reduce((a, b) => a.isBefore(b) ? a : b);
-    final wait = first.difference(now());
-    _retry = Timer(wait.isNegative ? Duration.zero : wait, () {
-      final t = now();
-      final again = <Outgoing>[];
-      for (final o in file.outbox) {
-        final at = o.retryAt;
-        if (o.state == OutState.givenBack &&
-            o.why == Why.busy &&
-            at != null &&
-            !at.isAfter(t)) {
-          o.requeue();
-          again.add(o);
-          note('Send ${msgIdHex(o.id)}: its wait is over, sent again');
-        }
-      }
-      notifyListeners();
-      unawaited(file.save(out: again));
-      _pump();
-      _retryWhenDue();
-    });
-  }
-
-  /// Queues a message, saved with the `received` it changed and, with
-  /// `state`, the state; the node takes it when ready.
-  Future<void> queue(
-    Outgoing o, {
-    Iterable<Received> received = const [],
-    bool state = false,
-  }) async {
-    file.outbox.add(o);
-    if (o is OutFetch) _fetchOverWhenDue();
-    notifyListeners();
-    await file.save(out: [o], received: received, state: state);
-    _pump();
-  }
-
-  /// The longest a fetch waits for its home node's first reply, by the
-  /// spec's bounds on a free channel: each way at most 256 hand-overs
-  /// that succeed ("Hop count", "Bounds"), each at most 3.15 s with its
-  /// attempts and retry waits ("Retry wait", "Delivery"), and at a sleepy
-  /// requester's end its holder waits for its beat, at most the beat
-  /// period of 300 s ("Beats", "Delivery"): 2 × 256 × 3.15 s + 300 s =
-  /// 1912.8 s. Past it the fetch or its answer is taken as lost.
-  static const fetchAnswerWait = Duration(
-    milliseconds: 2 * 256 * 3150 + 300000,
-  );
-
-  /// The newest fetch while it waits for its answer: the node has not
-  /// refused it or given it back for no way, no reply of its round has
-  /// come, and [fetchAnswerWait] has not passed since it was queued; one
-  /// given back busy or with no neighbour goes again by itself. Stored
-  /// with the queue, so it is still waited for after a restart.
-  OutFetch? get fetchWaiting {
-    final o = file.outbox.whereType<OutFetch>().lastOrNull;
-    if (o == null || o.answered) return null;
-    if (o.noWay || o.state == OutState.refused) return null;
-    return now().difference(o.at) < fetchAnswerWait ? o : null;
-  }
-
-  /// Wakes the listeners as a fetch's wait for its answer ends, when it is
-  /// no longer [fetchWaiting].
-  Timer? _fetchOver;
-
-  void _fetchOverWhenDue() {
-    _fetchOver?.cancel();
-    final t = now();
-    DateTime? first;
-    for (final o in file.outbox.whereType<OutFetch>()) {
-      if (o.answered) continue;
-      final end = o.at.add(fetchAnswerWait);
-      if (end.isAfter(t) && (first == null || end.isBefore(first))) {
-        first = end;
-      }
-    }
-    if (first == null) return;
-    _fetchOver = Timer(first.difference(t), () {
-      notifyListeners();
-      _fetchOverWhenDue();
-    });
-  }
-
-  /// Seconds left of the wait for [fetchWaiting]'s answer.
-  int fetchWaitLeftS(Outgoing o) {
-    final left = fetchAnswerWait - now().difference(o.at);
-    return left.isNegative ? 0 : (left.inMilliseconds + 999) ~/ 1000;
-  }
-
-  /// What the home node's answer said, to tell the person once.
-  String? fetchNews;
-
-  /// A reply of the fetch of `round` came: the fetch is answered. Its
-  /// summary, which may come after an item, tells the person what
-  /// `remaining` the home holds beyond its batch, so that they can fetch
-  /// again.
-  Future<void> fetchAnswered(
-    int round, {
-    required bool nothingNew,
-    int remaining = 0,
-  }) async {
-    final o = file.outbox
-        .whereType<OutFetch>()
-        .where((o) => o.sent == round)
-        .firstOrNull;
-    if (nothingNew) {
-      note('Fetch $round: no new mail');
-      fetchNews = tr.sessionNoNewMail;
-    } else if (remaining > 0 && o != null) {
-      note('Fetch $round: $remaining more at home');
-      fetchNews = tr.sessionMoreAtHome(remaining);
-    }
-    if (o == null || o.answered) {
-      notifyListeners();
-      return;
-    }
-    o.answered = true;
-    notifyListeners();
-    await file.save(out: [o]);
-  }
-
-  Future<void> drop(Outgoing o) async {
-    if (o.state == OutState.writing) return;
-    file.outbox.remove(o);
-    notifyListeners();
-    await file.save(dropped: [o]);
-  }
-
-  /// Sends the text whose parts are `old`, one given back for no way, again
-  /// as a new text, the parts `make` seals given the IDs it replaces: the
-  /// old parts leave the queue at once, before anything waits, so none of
-  /// them is offered to the node again and a second ask finds nothing;
-  /// they come back if `make` fails. Whether it was sent again.
-  Future<bool> sendAgain(
-    List<OutText> old,
-    Future<List<OutText>> Function(List<int> replaced) make,
-  ) async {
-    if (!old.any((o) => o.noWay) ||
-        old.any((o) => o.state == OutState.writing) ||
-        !old.every(file.outbox.contains)) {
-      return false;
-    }
-    final places = [for (final o in old) file.outbox.indexOf(o)]..sort();
-    final kept = [for (final i in places) file.outbox[i]];
-    file.outbox.removeWhere(old.contains);
-    notifyListeners();
-    final List<OutText> parts;
-    try {
-      parts = await make([
-        for (final o in old) ...[o.id, ...o.replaced],
-      ]);
-    } catch (_) {
-      for (final (i, at) in places.indexed) {
-        file.outbox.insert(at, kept[i]);
-      }
-      notifyListeners();
-      rethrow;
-    }
-    file.outbox.addAll(parts);
-    notifyListeners();
-    await file.save(dropped: old, out: parts);
-    _pump();
-    return true;
-  }
-
-  /// How long the app waits for Ready after asking for the turn before it
-  /// asks again (spec "Phone link", Sending): a ban, 1.58 s, for each
-  /// other of the node's [maxPhones] + 1 links, the longest the turn takes
-  /// to reach it while the node takes messages.
-  static const turnWait = Duration(milliseconds: maxPhones * 1580);
-
-  /// When the app last asked for the turn on this link, by a write
-  /// answered not ready.
-  DateTime? _askedAt;
-  Timer? _askAgain;
-
-  Future<void> _pump() async {
-    final link = _link;
-    final n = node;
-    if (_writing || link == null || n == null || !_givenBackRead) return;
-    final o = file.outbox.where((o) => o.state == OutState.queued).firstOrNull;
-    if (o == null) return;
-    // Out of turn, the write asks for it, unless it asked lately.
-    final ready = status?.ready ?? false;
-    if (!ready) {
-      final asked = _askedAt;
-      if (asked != null && now().difference(asked) < turnWait) return;
-    }
-    _writing = true;
-    o.state = OutState.writing;
-    notifyListeners();
-    var again = true;
-    var seenCleared = false;
-    try {
-      await link.send(encodeSend(o.dst, o.payload));
-      _askedAt = null;
-      o.state = OutState.taken;
-      note('Send ${msgIdHex(o.id)}: taken');
-      // The node's Given back for this phone is empty from this take on.
-      final r = file.nodes.of(nodeName(n.id));
-      seenCleared = r.givenBackSeen != null;
-      r.givenBackSeen = null;
-    } on AttException catch (e) {
-      note('Send ${msgIdHex(o.id)}: $e');
-      if (e.code == AttError.notReady) {
-        // Not this phone's turn, which the write asked for, or Ready
-        // turned false between the status read and the write; wait for
-        // the node to say ready again, and read it in case that
-        // notification came before this answer.
-        o.state = OutState.queued;
-        status = status?.copyWith(ready: false);
-        again = false;
-        _askedAt = now();
-        _askAgain?.cancel();
-        _askAgain = Timer(turnWait, _pump);
-        unawaited(
-          link.readStatus().then((s) {
-            if (_link == link) statusRead(s);
-          }, onError: (_) {}),
-        );
-      } else {
-        o.state = OutState.refused;
-        o.error = '$e';
-      }
-    } catch (e) {
-      o.state = OutState.queued;
-      again = false;
-      tellIn((w) => w.sendFailed(said(e, w)));
-    } finally {
-      _writing = false;
-    }
-    notifyListeners();
-    await file.save(out: [o], state: seenCleared);
-    if (again) _pump();
+    sending.statusChanged(s);
   }
 
   @override
   void dispose() {
-    _retry?.cancel();
-    _fetchOver?.cancel();
-    _askAgain?.cancel();
+    sending.dispose();
     around.dispose();
     for (final s in _subs) {
       s.cancel();

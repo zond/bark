@@ -738,7 +738,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// when the person was offered it.
   Future<void> _drop(List<OutText> outs) async {
     for (final o in _droppable(outs)) {
-      await app.session.drop(o);
+      await app.session.sending.drop(o);
     }
   }
 

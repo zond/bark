@@ -331,7 +331,8 @@ class Links extends ChangeNotifier {
   Future<void> _sent() async {
     final done = Completer<void>();
     void check() {
-      if (!done.isCompleted && (!session.connected || !session.toSend)) {
+      if (!done.isCompleted &&
+          (!session.connected || !session.sending.toSend)) {
         done.complete();
       }
     }
@@ -451,7 +452,7 @@ class Links extends ChangeNotifier {
     if (connecting) return;
     session.note(
       'Found public ${n.name}, ${n.rssi ?? '?'} dBm, connecting '
-      '${session.toSend ? 'to send' : 'for mail'}',
+      '${session.sending.toSend ? 'to send' : 'for mail'}',
     );
     try {
       await _connectGuest(n);
@@ -688,7 +689,7 @@ class Links extends ChangeNotifier {
     awaited: installs.awaited,
     missed: _missed,
     busy: !settled,
-    toSend: session.toSend,
+    toSend: session.sending.toSend,
     scannedAt: _scanned,
     droppedAt: _dropped,
     heard: heard,

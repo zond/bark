@@ -35,6 +35,7 @@ import 'package:bark_app/main.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/received.dart';
+import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/app_layer.dart';
@@ -1212,13 +1213,13 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Settings'));
     await t.pumpAndSettle();
-    await app.session.fetchAnswered(f.last.sent, nothingNew: true);
+    await app.session.sending.fetchAnswered(f.last.sent, nothingNew: true);
     await t.pumpAndSettle();
     expect(find.text('No new mail'), findsNothing);
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('No new mail'), findsOneWidget);
-    expect(app.session.fetchNews, isNull);
+    expect(app.session.sending.fetchNews, isNull);
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
 
@@ -2218,7 +2219,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(waiting, findsOneWidget);
     expect(find.byTooltip(RegExp(r'31:5\d at most$')), findsOneWidget);
-    clock = clock.add(Session.fetchAnswerWait);
+    clock = clock.add(Sending.fetchAnswerWait);
     await t.pump(const Duration(seconds: 1));
     expect(idle, findsOneWidget);
 
@@ -2226,7 +2227,7 @@ void main() {
     // again by itself, so the fetch still waits.
     await t.tap(idle);
     await t.pump();
-    clock = clock.add(Session.fetchAnswerWait);
+    clock = clock.add(Sending.fetchAnswerWait);
     await t.pump(const Duration(seconds: 1));
     await t.tap(idle);
     await t.pump();
@@ -2240,7 +2241,7 @@ void main() {
 
     // Given back for no way, it waits no more, and the news says why.
     app.fakeNode!.noWayFor = (dst, _) => hex(dst.id) == hex(app.me.home!.id);
-    clock = clock.add(Session.fetchAnswerWait);
+    clock = clock.add(Sending.fetchAnswerWait);
     await t.pump(FakeNode.givenBackWait);
     await t.tap(idle);
     final news = find.text('No way found to your home');

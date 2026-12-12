@@ -9,6 +9,7 @@ import 'package:bark_app/card.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/ui/common.dart';
 import 'package:fake_async/fake_async.dart';
@@ -154,7 +155,7 @@ void main() {
       final asked = node.writesOf[a.id]! - 1;
       expect(asked, lessThanOrEqualTo(wait.inMilliseconds ~/ 12640 + 1));
       expect(takes(s, a.id), 1);
-      async.elapse(Session.turnWait);
+      async.elapse(Sending.turnWait);
       expect(takes(s, a.id), 2);
       expect(node.writesOf[a.id], asked + 2);
     });
@@ -295,7 +296,7 @@ void main() {
       node.noWayFor = (_, t) => t != null && t.part == 2;
       p.messenger.sendText(friendOf(p, node), long);
       async.elapse(settle);
-      s.drop(texts(s)[1]);
+      s.sending.drop(texts(s)[1]);
       async.flushMicrotasks();
       expect(partsAgree(texts(s)), isFalse);
       expect(textLabel(s, texts(s)), '2 of 3 sent');
@@ -331,12 +332,12 @@ void main() {
       final o = texts(s).single;
       expect(o.noWay, isTrue);
       s.dismissNotice();
-      s.drop(o);
+      s.sending.drop(o);
       async.flushMicrotasks();
       expect(s.file.outbox, isEmpty);
 
       reconnect(async, s, node);
-      expect(s.givenBack!.msgId, o.id);
+      expect(s.sending.givenBack!.msgId, o.id);
       expect(s.notice, isNull);
       expect(s.file.outbox, isEmpty);
 
@@ -345,7 +346,7 @@ void main() {
       async.flushMicrotasks();
       again.session.attach(node.connect());
       async.flushMicrotasks();
-      expect(again.session.givenBack!.msgId, o.id);
+      expect(again.session.sending.givenBack!.msgId, o.id);
       expect(again.session.notice, isNull);
       again.session.dispose();
     });
@@ -446,7 +447,7 @@ void main() {
         toward: Toward.there,
         body: 'hi',
       );
-      guest.session.queue(o);
+      guest.session.sending.queue(o);
       // Within the 30 s a guest's link lasts.
       async.elapse(const Duration(seconds: 5));
       expect(o.state, OutState.taken);

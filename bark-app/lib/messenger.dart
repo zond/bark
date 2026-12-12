@@ -30,7 +30,7 @@ class Messenger {
     session.recipient = (n) => recipientTag(sodium, me.identity, n.id);
     session.name = () => me.name;
     session.admin.nextSent = me.nextSent;
-    session.foundNoWay = _noWay;
+    session.sending.foundNoWay = _noWay;
   }
 
   /// Whether the thread with the contact of this identity, in hex, is on
@@ -54,7 +54,7 @@ class Messenger {
       case OutText():
         return;
       case OutFetch():
-        if (isHome(o.dst.id)) session.fetchNews = tr.mailboxFetchNoWay;
+        if (isHome(o.dst.id)) session.sending.fetchNews = tr.mailboxFetchNoWay;
       case OutReaction(:final emoji) when name != null:
         session.tellIn((w) => w.sendReactionNoWay(emoji, name));
       case OutCard() when name != null:
@@ -147,7 +147,7 @@ class Messenger {
     final t = toward ?? c.unasked(now());
     if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     for (final o in await _text(c, text, t, _checked(c, text))) {
-      await session.queue(o);
+      await session.sending.queue(o);
     }
   }
 
@@ -208,7 +208,7 @@ class Messenger {
   Future<void> sendAgain(Contact c, List<OutText> outs, Toward toward) async {
     final text = outs.map((o) => o.body).join();
     final parts = _checked(c, text);
-    final again = await session.sendAgain(
+    final again = await session.sending.sendAgain(
       outs,
       (replaced) =>
           _text(c, text, toward, parts, replaced: replaced, was: outs.first),
@@ -237,7 +237,7 @@ class Messenger {
       x.reaction = emoji;
     }
     session.file.usedReaction(emoji);
-    await session.queue(
+    await session.sending.queue(
       OutReaction(
         dst,
         p,
@@ -258,7 +258,7 @@ class Messenger {
     if (t == null) return;
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [CardRecord(me.card.encode())]);
-    await session.queue(
+    await session.sending.queue(
       OutCard(dst, p, at: now(), to: c.key, sent: sent, toward: t),
     );
   }
@@ -269,7 +269,7 @@ class Messenger {
     if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [HomeRecord(h.home, h.key)]);
-    await session.queue(
+    await session.sending.queue(
       OutHome(dst, p, at: now(), to: c.key, sent: sent, toward: t),
     );
   }
@@ -330,7 +330,7 @@ class Messenger {
       home.id,
       recipientTag(sodium, me.identity, home.id),
     );
-    await session.queue(
+    await session.sending.queue(
       OutFetch(
         home,
         p,
@@ -425,7 +425,7 @@ class Messenger {
       final o = openSummary(sodium, key, round, p);
       if (o == null) continue;
       final latest = me.rounds.isNotEmpty && round == me.rounds.first;
-      await session.fetchAnswered(
+      await session.sending.fetchAnswered(
         round,
         nothingNew: o.nothingNew && o.outcome == null,
         remaining: latest ? o.remaining : 0,
@@ -446,7 +446,7 @@ class Messenger {
       final item = openItem(sodium, key, round, p);
       if (item == null) return false;
       if (!await _open(m, item, mailbox: true)) continue;
-      await session.fetchAnswered(round, nothingNew: false);
+      await session.sending.fetchAnswered(round, nothingNew: false);
       itemCame?.call(round);
       return true;
     }

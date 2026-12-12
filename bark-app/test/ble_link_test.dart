@@ -701,7 +701,7 @@ void main() {
           toward: Toward.there,
           body: 'hi',
         );
-        s.queue(o);
+        s.sending.queue(o);
         async.elapse(lookRound);
         expect(ble.connects, [strong, strong]);
         expect(o.state, OutState.taken);
@@ -986,7 +986,7 @@ void main() {
           toward: Toward.there,
           body: 'hi',
         );
-        app.session.queue(o);
+        app.session.sending.queue(o);
         async.elapse(swapAway);
         expect(ble.connects, [paired]);
         // The bond goes as the node is heard, with no link made.
@@ -1180,7 +1180,7 @@ void main() {
           toward: Toward.there,
           body: 'hi',
         );
-        app.session.queue(o);
+        app.session.sending.queue(o);
         async.elapse(lookRound);
         expect(ble.connects, [strong, strong]);
         expect(o.state, OutState.taken);
@@ -2127,16 +2127,16 @@ void main() {
           at: s.now(),
           sent: 1,
         );
-        s.queue(fetch);
+        s.sending.queue(fetch);
         async.elapse(const Duration(seconds: 1));
         expect(fetch.state, OutState.taken);
-        expect(s.fetchWaiting, fetch);
+        expect(s.sending.fetchWaiting, fetch);
         expect(app.links.settled, isFalse);
         ble.inReach.add(home);
         async.elapse(lookAround);
         expect(ble.connects, [near]);
         expect(app.links.linkDevice, near);
-        s.fetchAnswered(1, nothingNew: true);
+        s.sending.fetchAnswered(1, nothingNew: true);
         expect(app.links.settled, isTrue);
         async.elapse(lookAround);
         expect(ble.connects, [near, home]);

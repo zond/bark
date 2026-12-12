@@ -18,6 +18,7 @@ import 'messenger.dart';
 import 'node_admin.dart';
 import 'nodes.dart';
 import 'outgoing.dart';
+import 'sending.dart';
 import 'session.dart';
 
 class Mailbox extends ChangeNotifier {
@@ -132,10 +133,10 @@ class Mailbox extends ChangeNotifier {
       return tr.mailboxFetchQueued;
     }
     if (atHome) return tr.mailboxAtHome;
-    if (session.fetchWaiting != null) return tr.mailboxStillWaiting;
+    if (session.sending.fetchWaiting != null) return tr.mailboxStillWaiting;
     final here = session.address;
     if (here == null) return tr.mailboxNoPlace;
-    session.fetchNews = null;
+    session.sending.fetchNews = null;
     await messenger.fetch(here);
     return tr.mailboxFetching;
   }
@@ -153,11 +154,13 @@ class Mailbox extends ChangeNotifier {
       return;
     }
     final here = session.address;
-    if (here == null || session.fetchWaiting != null || me.home == null) {
+    if (here == null ||
+        session.sending.fetchWaiting != null ||
+        me.home == null) {
       return;
     }
     await me.setFetchQueued(false);
-    session.fetchNews = null;
+    session.sending.fetchNews = null;
     await messenger.fetch(here);
     session.note('Fetch: sent, queued while no node was linked');
   }
@@ -208,7 +211,7 @@ class Mailbox extends ChangeNotifier {
     if (here == null) {
       await me.setFetchQueued(true);
     } else {
-      session.fetchNews = null;
+      session.sending.fetchNews = null;
       await messenger.fetch(here);
     }
     final home = nodeLabel(g.home.id);
@@ -226,7 +229,7 @@ class Mailbox extends ChangeNotifier {
     if (me.home != null) return tr.mailboxHasHome;
     final here = session.connected ? session.address : null;
     if (here == null) return tr.mailboxConnectFirst;
-    session.fetchNews = null;
+    session.sending.fetchNews = null;
     await messenger.fetch(here, to: a);
     return tr.mailboxAsking(nodeLabel(a.id));
   }
@@ -240,7 +243,11 @@ class Mailbox extends ChangeNotifier {
     final l = me.leaving?.home;
     if (o == null || o.answered || o.command != null) return null;
     if (l != null && hex(l.id) == hex(o.dst.id)) return null;
-    return (home: o.dst, over: session.fetchWaiting != o, noWay: o.noWay);
+    return (
+      home: o.dst,
+      over: session.sending.fetchWaiting != o,
+      noWay: o.noWay,
+    );
   }
 
   /// A summary of the fetch of `round` came: from the home being left, of
@@ -262,7 +269,7 @@ class Mailbox extends ChangeNotifier {
       // reads.
       await me.gotSummary(round, s);
       session.note('Home: ${nodeName(o.dst.id)} answered, now the home');
-      session.fetchNews = tr.mailboxNodeIsHome(nodeLabel(o.dst.id));
+      session.sending.fetchNews = tr.mailboxNodeIsHome(nodeLabel(o.dst.id));
       notifyListeners();
       return;
     }
@@ -298,7 +305,7 @@ class Mailbox extends ChangeNotifier {
         !o.answered &&
         (o.noWay ||
             o.state == OutState.taken &&
-                now().difference(o.at) >= Session.fetchAnswerWait);
+                now().difference(o.at) >= Sending.fetchAnswerWait);
   }
 
   /// Leaves the person's home, which is about to change: the app fetches
@@ -389,7 +396,7 @@ class Mailbox extends ChangeNotifier {
     final l = me.leaving;
     final at = l?.leaveAt ?? l?.at;
     if (at == null) return;
-    final wait = at.add(Session.fetchAnswerWait).difference(now());
+    final wait = at.add(Sending.fetchAnswerWait).difference(now());
     if (wait > Duration.zero) _leaveTimer = Timer(wait, _leaveNow);
   }
 
@@ -398,7 +405,7 @@ class Mailbox extends ChangeNotifier {
     if (l == null) return;
     final t = now();
     bool over(DateTime? at) =>
-        at != null && t.difference(at) >= Session.fetchAnswerWait;
+        at != null && t.difference(at) >= Sending.fetchAnswerWait;
     if (l.leaveRound != null) {
       if (!over(l.leaveAt)) return;
       session.note('Leaving: ${nodeName(l.home.id)} did not answer the leave');
@@ -548,7 +555,7 @@ class Mailbox extends ChangeNotifier {
     if (me.home == null) return tr.mailboxNoHomeNode;
     final here = session.address;
     if (!session.connected || here == null) return tr.mailboxConnectFirst;
-    session.fetchNews = null;
+    session.sending.fetchNews = null;
     await messenger.fetch(here, command: c, about: about);
     return tr.mailboxSentHome;
   }
@@ -646,7 +653,7 @@ class Mailbox extends ChangeNotifier {
         news = null;
     }
     session.note('Command ${c.runtimeType}: ${outcome.name}');
-    if (news != null) session.fetchNews = news;
+    if (news != null) session.sending.fetchNews = news;
     notifyListeners();
   }
 }

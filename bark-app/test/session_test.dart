@@ -22,6 +22,7 @@ import 'package:bark_app/node_admin.dart';
 import 'package:bark_app/node_link.dart';
 import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/received.dart';
+import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/ui/common.dart';
 import 'package:bark_app/store.dart';
@@ -229,7 +230,7 @@ void main() {
       expect(a.state, OutState.taken);
       expect(b.state, OutState.taken);
       expect(c.state, OutState.givenBack);
-      expect(s.waitLeftS(c), 26);
+      expect(s.sending.waitLeftS(c), 26);
       expect(d.state, OutState.queued);
       expect(s.status!.ready, isFalse);
 
@@ -448,16 +449,16 @@ void main() {
       DateTime now() => start.add(async.elapsed);
       final s = Session(store: MemoryStore(), now: now);
       final f = OutFetch(elsewhere, Uint8List(8), at: now(), sent: 1);
-      s.queue(f);
+      s.sending.queue(f);
       async.flushMicrotasks();
-      expect(s.fetchWaiting, f);
+      expect(s.sending.fetchWaiting, f);
       var told = 0;
       s.addListener(() => told++);
-      async.elapse(Session.fetchAnswerWait - const Duration(seconds: 1));
+      async.elapse(Sending.fetchAnswerWait - const Duration(seconds: 1));
       expect(told, 0);
       async.elapse(const Duration(seconds: 1));
       expect(told, 1);
-      expect(s.fetchWaiting, isNull);
+      expect(s.sending.fetchWaiting, isNull);
       s.dispose();
     });
   });
@@ -760,8 +761,8 @@ void main() {
         async.flushMicrotasks();
         expect(o.answered, isTrue);
         expect(p.me.remaining, bottom - 1);
-        news.add(p.session.fetchNews);
-        p.session.fetchNews = null;
+        news.add(p.session.sending.fetchNews);
+        p.session.sending.fetchNews = null;
       }
       expect(news, [
         '38 more at home: fetch again for them',
@@ -809,7 +810,7 @@ void main() {
       s.attach(node.connect());
       async.flushMicrotasks();
       expect(s.file.outbox[2].state, OutState.givenBack);
-      expect(s.waitLeftS(s.file.outbox[2]), 16);
+      expect(s.sending.waitLeftS(s.file.outbox[2]), 16);
     });
   });
 
@@ -823,7 +824,7 @@ void main() {
       }
       async.elapse(const Duration(seconds: 1));
       final c = s.file.outbox[2];
-      expect(s.givenBack!.msgId, c.id);
+      expect(s.sending.givenBack!.msgId, c.id);
       final lines = s.log.map((l) => l.text).toList();
       expect(lines.first, startsWith('Node: bark-fa4e00000001'));
       expect(lines, contains('Send ${msgIdHex(c.id)}: taken'));
@@ -1136,10 +1137,10 @@ void main() {
       );
       p.messenger.fetch(elsewhere);
       async.flushMicrotasks();
-      final o = p.session.fetchWaiting!;
+      final o = p.session.sending.fetchWaiting!;
       final again = p.again(sodium, () => start.add(async.elapsed));
       async.flushMicrotasks();
-      expect(again.session.fetchWaiting?.id, o.id);
+      expect(again.session.sending.fetchWaiting?.id, o.id);
       // Its answer, nothing new, ends the wait there too.
       again.messenger.receive(
         InboxMessage(
@@ -1154,8 +1155,8 @@ void main() {
         ),
       );
       async.flushMicrotasks();
-      expect(again.session.fetchWaiting, isNull);
-      expect(again.session.fetchNews, 'No new mail');
+      expect(again.session.sending.fetchWaiting, isNull);
+      expect(again.session.sending.fetchNews, 'No new mail');
     });
   });
 
@@ -1180,8 +1181,8 @@ void main() {
       for (final first in [true, false]) {
         p.messenger.fetch(here);
         async.elapse(FakeNode.fetchAnswerAfter + FakeNode.handOver);
-        expect(p.session.fetchWaiting, isNull);
-        expect(p.session.fetchNews, first ? isNull : 'No new mail');
+        expect(p.session.sending.fetchWaiting, isNull);
+        expect(p.session.sending.fetchNews, first ? isNull : 'No new mail');
         expect(p.me.remaining, 0);
       }
       expect(

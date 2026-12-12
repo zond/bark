@@ -88,7 +88,7 @@ void main() {
   test('a current bark.json round-trips', () async {
     final store = MemoryStore('bark.json');
     final s = Session(store: store, now: () => at);
-    await s.queue(text(7, 'hello'));
+    await s.sending.queue(text(7, 'hello'));
     await s.receiving.addReceived(
       Received(1, [1, 2, 3], at, from: 'cd', sent: 5),
     );
@@ -109,7 +109,7 @@ void main() {
     final store = MemoryStore('bark.json');
     final s = Session(store: store, now: () => at);
     final o = text(7, 'hello');
-    await s.queue(o);
+    await s.sending.queue(o);
     // The header, the message, the state, and the end of the last line.
     expect(lines(store), hasLength(4));
     final before = store.text!;
@@ -132,13 +132,13 @@ void main() {
     final store = MemoryStore('bark.json');
     final s = Session(store: store, now: () => at);
     final a = text(7, 'a'), b = text(8, 'b');
-    await s.queue(a);
-    await s.queue(b);
-    await s.drop(a);
+    await s.sending.queue(a);
+    await s.sending.queue(b);
+    await s.sending.drop(a);
     final again = Session(store: store, now: () => at);
     await again.load();
     expect(again.file.outbox.map((o) => o.text), ['b']);
-    await again.queue(text(9, 'c'));
+    await again.sending.queue(text(9, 'c'));
     final third = Session(store: store, now: () => at);
     await third.load();
     expect(third.file.outbox.map((o) => o.text), ['b', 'c']);
@@ -148,8 +148,8 @@ void main() {
       'whole again', () async {
     final store = MemoryStore('bark.json');
     final s = Session(store: store, now: () => at);
-    await s.queue(text(7, 'kept'));
-    await s.queue(text(8, 'cut'));
+    await s.sending.queue(text(7, 'kept'));
+    await s.sending.queue(text(8, 'cut'));
     final t = store.text!;
     // A kill halfway through the last line.
     store.text = t.substring(0, t.length - 20);
@@ -160,7 +160,7 @@ void main() {
     expect(store.text, endsWith('\n'));
     expect(store.text, isNot(contains('cut')));
     // What follows lands after whole lines.
-    await again.queue(text(9, 'after'));
+    await again.sending.queue(text(9, 'after'));
     final third = Session(store: store, now: () => at);
     await third.load();
     expect(third.file.outbox.map((o) => o.text), ['kept', 'after']);
@@ -278,7 +278,7 @@ void main() {
   test('a line that does not read in the middle sets the file aside', () async {
     final store = MemoryStore('bark.json');
     final s = Session(store: store, now: () => at);
-    await s.queue(text(7, 'a'));
+    await s.sending.queue(text(7, 'a'));
     final bad = store.text!.replaceFirst('\n', '\n[{"out":"x"}]\n');
     store.text = bad;
     await Session(store: store, now: () => at).load();

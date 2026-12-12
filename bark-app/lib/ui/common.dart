@@ -159,7 +159,7 @@ String stateLabel(Session s, Outgoing o) => switch (o.state) {
   OutState.givenBack => switch (o.why!) {
     Why.noNeighbour => tr.sentNoNeighbour,
     Why.noWay => tr.sentNoWay,
-    Why.busy => switch (s.waitLeftS(o)) {
+    Why.busy => switch (s.sending.waitLeftS(o)) {
       0 => tr.sentBusyNow,
       final w => tr.sentBusyIn(clock(w)),
     },
@@ -573,15 +573,17 @@ class _FetchButtonState extends State<FetchButton> {
   /// Says the home's news once, on the screen in front, after the frame:
   /// another screen's button would take it unseen.
   void _tell() {
-    if (!_current || app.me.home == null || app.session.fetchNews == null) {
+    if (!_current ||
+        app.me.home == null ||
+        app.session.sending.fetchNews == null) {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final news = app.session.fetchNews;
+      final news = app.session.sending.fetchNews;
       if (!mounted || !_current || app.me.home == null || news == null) {
         return;
       }
-      app.session.fetchNews = null;
+      app.session.sending.fetchNews = null;
       say(context, news);
     });
   }
@@ -589,7 +591,7 @@ class _FetchButtonState extends State<FetchButton> {
   // The wait counts down, and ends by the clock.
   @override
   Widget build(BuildContext context) =>
-      Ticking(when: app.session.fetchWaiting != null, _button);
+      Ticking(when: app.session.sending.fetchWaiting != null, _button);
 
   Widget _button(BuildContext context) {
     if (app.me.home == null) return const SizedBox.shrink();
@@ -601,10 +603,12 @@ class _FetchButtonState extends State<FetchButton> {
         onPressed: null,
       );
     }
-    final waiting = s.fetchWaiting;
+    final waiting = s.sending.fetchWaiting;
     if (waiting != null) {
       return IconButton(
-        tooltip: tr.commonFetchWaiting(clock(s.fetchWaitLeftS(waiting))),
+        tooltip: tr.commonFetchWaiting(
+          clock(s.sending.fetchWaitLeftS(waiting)),
+        ),
         icon: const Icon(Icons.hourglass_top),
         onPressed: null,
       );

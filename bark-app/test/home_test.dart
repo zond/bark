@@ -20,6 +20,7 @@ import 'fake_node.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:fake_async/fake_async.dart';
@@ -105,7 +106,9 @@ void main() {
             home.id,
             recipientTag(sodium, app.me.identity, home.id),
           );
-      app.session.queue(OutFetch(home, stale, at: app.now(), sent: before));
+      app.session.sending.queue(
+        OutFetch(home, stale, at: app.now(), sent: before),
+      );
       async.elapse(const Duration(minutes: 1));
       expect(f.commands, isEmpty);
       // The next one is later, and taken.
@@ -201,7 +204,7 @@ void main() {
         async.elapse(const Duration(seconds: 1));
       }
       expect(f.homeRecords, isEmpty);
-      async.elapse(Session.fetchAnswerWait - const Duration(seconds: 5));
+      async.elapse(Sending.fetchAnswerWait - const Duration(seconds: 5));
       expect(app.me.leaving, isNotNull);
       final fetches = app.session.file.outbox.whereType<OutFetch>();
       expect(fetches.length, 2);
@@ -227,7 +230,7 @@ void main() {
       async.flushMicrotasks();
       // While the leave is under way nothing is asked of the person.
       expect(app.mailbox.holdsOtherKey, isFalse);
-      async.elapse(Session.fetchAnswerWait * 2 + const Duration(minutes: 1));
+      async.elapse(Sending.fetchAnswerWait * 2 + const Duration(minutes: 1));
       expect(app.me.leaving, isNull);
       expect(app.me.left.single.home.toString(), home.toString());
       expect(f.homeRecords, isNotEmpty);
@@ -260,7 +263,7 @@ void main() {
       f.losesAnswer = (c) => c is LeaveCommand;
       app.connectFake();
       async.flushMicrotasks();
-      async.elapse(Session.fetchAnswerWait * 2 + const Duration(minutes: 1));
+      async.elapse(Sending.fetchAnswerWait * 2 + const Duration(minutes: 1));
       expect(f.homeRecords, isEmpty);
       expect(app.me.leaving, isNull);
       app.session.disconnect();
