@@ -462,6 +462,7 @@ class _Steps {
     await _show(ThreadScreen(app, c.key));
     final text = 'Bench text ${app.now().toUtc().toIso8601String()}';
     await t.enterText(find.byType(TextField), text);
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pump(_dialogOpens);
     // The phone keeps the friend's contact across runs: a place a text of
