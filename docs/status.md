@@ -95,13 +95,15 @@ indented under it, so the way back is plain.
             (2026-12-12): airtime 30 to 34 % less, dropped +9, +48 and +59
       - [x] decided by the user 2026-12-12: neither is taken, today's rule
             keeps trying. To look at again with figures from a deployment
-  - [ ] what a person sees whose node is on an island: how soon a text comes back,
-        and that the app says why
+  - [x] what a person sees whose node is on an island: the text is given back to
+        the app when no way out is found; fine for now (the user, 2026-12-12)
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
       simulator's code, the app, the image's size, the last read
 - [ ] 4. First deployment: the checklist, the solar unit, a release on the user's word
 
-## Decided by the user, not yet in the specification
+## Decided by the user since 2026-12-08
+
+Each is now in the specification, the code or the scenarios.
 
 | | |
 |---|---|
