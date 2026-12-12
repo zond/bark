@@ -1,0 +1,52 @@
+# Twin of the bench's A7 (bark-fw/bench/a7-phone.toml): two relays held
+# up for the phone test. The simulator has no phone; only the
+# scenario's own condition, that each relay holds the other, is twinned.
+
+name = "bench-a7-phone"
+seed = 1
+duration_s = 2400.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+# The desk, as a1-boot.toml gives it.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "A", b = "B", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "A"
+role = "relay"
+x = -50.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "B"
+role = "relay"
+x = 50.0
+y = 0.0

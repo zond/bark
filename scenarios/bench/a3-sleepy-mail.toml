@@ -1,0 +1,78 @@
+# Twin of the bench's A3 (bark-fw/bench/a3-sleepy-mail.toml): a text to a
+# sleepy node, delivered in its window, and one from it. S is deaf to A,
+# so R is its anchor. The bench addresses S's text at R's place; the
+# simulator hands a periodic flow the sleepy node's anchor's place.
+
+name = "bench-a3-sleepy-mail"
+seed = 1
+duration_s = 900.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+# The desk, as a1-boot.toml gives it.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "A", b = "R", dbm = -27.0 },
+  { a = "A", b = "S", dbm = -27.0, deaf = true },
+  { a = "R", b = "S", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "A"
+role = "relay"
+x = -50.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "R"
+role = "relay"
+x = 50.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "S"
+role = "leaf"
+x = 0.0
+y = 0.0
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "S"
+interval_s = 1e9
+start_s = 300.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "S"
+to = "A"
+interval_s = 1e9
+start_s = 360.0
+payload_bytes = 30

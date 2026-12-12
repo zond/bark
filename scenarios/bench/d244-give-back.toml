@@ -1,0 +1,106 @@
+# Twin of the bench's d244-give-back (bark-fw/bench/d244-give-back.toml):
+# a text to a place where nobody stands comes back from B and is given
+# back for no way; with B silent a text to it is given back for no
+# neighbour; with B back a text to it arrives. B silenced is a board in its
+# bootloader, back by a copy of its UF2: a reboot of its own, with what
+# it stored.
+
+name = "bench-d244-give-back"
+seed = 1
+duration_s = 720.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+# The desk, as a1-boot.toml gives it.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "A", b = "B", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "A"
+role = "relay"
+x = -50.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "B"
+role = "relay"
+x = 50.0
+y = 0.0
+
+# Nowhere: a relay 2 km east of the desk that is never switched on, as
+# the bench's place where no board stands; a text to it is a text to a
+# place nobody owns.
+[[nodes]]
+place = "point"
+name = "N"
+role = "relay"
+x = 2000.0
+y = 0.0
+
+[[events]]
+at_s = 1e9
+node = "N"
+action = "start"
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "N"
+interval_s = 1e9
+start_s = 240.0
+payload_bytes = 30
+
+[[events]]
+at_s = 300.0
+node = "B"
+action = "remove"
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 310.0
+payload_bytes = 30
+
+[[events]]
+at_s = 420.0
+node = "B"
+action = "start"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 520.0
+payload_bytes = 30
