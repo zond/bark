@@ -216,15 +216,19 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   refuses says "Refused by the node", and Debug gives the node's
   answer. A tap
   anywhere on a sent text's bubble, its words too, opens a sheet that
-  explains the states and their reaction, and a tap anywhere on a
-  received one a sheet that explains the marks a received text can
-  show: your reaction, a first message, from your mailbox, parts not
-  yet here, the time. Above the marks, under This
-  message, each sheet gives what the app keeps that the bubble does not
-  say: for a sent text the node it went to and that node's place, its
-  parts, how it was sealed and its message IDs; for a received one when
-  the sender wrote it, by their phone's clock, its parts here, how it
-  was sealed and its message IDs. The top line says
+  shows the state it is in now, with what that means, and its reaction
+  if it has one, then what may be done with it in that state (Send
+  again, Cancel sending), and keeps up as the state changes; what the
+  other marks mean is behind one line, "What the marks mean". A tap
+  anywhere on a received one opens a sheet that explains the marks a
+  received text can show: your reaction, a first message, from your
+  mailbox, parts not yet here, the time. Under This message, each sheet
+  gives what a person asks of the text that the bubble does not say:
+  for a sent text the node it went to, its parts and how it was sealed;
+  for a received one when the sender wrote it, by their phone's clock,
+  its parts here and how it was sealed. The message IDs, and the
+  position a sent text went to, are on the Debug screen, under Sent and
+  Received. The top line says
   when the contact last wrote, and, when their card names a home,
   whether from it. A long press on a received text opens the emoji
   picker, under a line that says the sender sees the reaction on their
@@ -310,9 +314,12 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   phones.
   - **Node**: the connection line and its help (as on the first
     screen), how the connected node fares, the nodes the phone is
-    paired with, then **Disconnect** while connected or **Stop looking**
-    while the search runs, apart from the rows so that Disconnect,
-    which only ends the link, is not taken for Unpair; then **Scan** and
+    paired with, then one button that stops the phone using a node until
+    the person taps a node's row again: **Disconnect** while a link is
+    up, which stops the search too, or **Stop looking** while the search
+    only looks, and none when it does neither; apart from the rows so
+    that Disconnect, which only ends the link, is not taken for Unpair;
+    then **Scan** and
     the nodes found. Each found node says its signal as strong, at
     −70 dBm or above, fair, or weak, below −85 dBm, a choice, with the
     number in small print, "public" for a public node, and "needs an
@@ -407,10 +414,13 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   internet.
 - **Nearby nodes**, from the menu: a map. The connected node and every neighbour it
   knows on an OpenStreetMap street map, a line from the node to each
-  coloured by the link's quality: green good, amber fair, red fragile,
+  coloured by the link's quality: green good, amber fair, red weak,
   by the margin of the link's averaged RSSI over the node's noise floor
-  (spec "Phone link", Neighbours), dashed while the node avoids it,
-  demoted or banned. A legend says the bands in dB and the icons: a
+  (spec "Phone link", Neighbours), dashed while the node skips it for
+  now, demoted or banned. A legend, closed as the map opens, says on
+  its line how many neighbours were read and when, and a tap opens it:
+  good, fair and weak link in their colours, the dashes as "skipped for
+  now", and the icons: a
   relay is a tower; a sleepy node a moon; a carried one a walker; each in its link's colour;
   the node itself is a target. Nodes too close on the screen to tap
   apart, their 48 dp tap targets (Material's least) overlapping, share
@@ -437,11 +447,13 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   satellite, `from GPS`, a pin, `set by a person`, with the
   coordinates under it, or a crossed-out pin, `no place yet`), Power (a
   plug on USB, a battery with its percent), Link (an antenna, `good`,
-  `fair` or `fragile` by the margin of the link's RSSI over the noise
-  floor, in the link's colour, and in its help the numbers, such as
-  "This link: −71 dBm, +19 dB over the noise floor."), Last heard (a clock), Distance (a ruler), Known
-  (a hub, the neighbours it knows, such as `3 heard · 3 strong · 0
-  exchanged`), GPS signal (signal bars, its GPS's mean C/N0 as its last
+  `fair` or `weak` by the margin of the link's RSSI over the noise
+  floor, in the link's colour, and in its help the thresholds and the
+  link's numbers, such as
+  "This link: −71 dBm, +19 dB over the noise floor."), Last heard (a clock), Distance (a ruler), Neighbours
+  (a hub, how many it hears, `hears 3`, and in its help the node's
+  three counts, "Of the 3 it hears, 3 are heard well and 0 have taken a
+  text from it."), GPS signal (signal bars, its GPS's mean C/N0 as its last
   reading had it, `31 dB-Hz · enough for a fix`, or `· too weak for a fix` under the
   22 dB-Hz below which a node drops a fix (`gpsFixFloorDbHz`, which a test holds to the firmware's `CN0_FLOOR`), spec "Position", roadmap
   D234, `no satellites` for 0, and after it how long ago that reading
@@ -450,9 +462,11 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   again as the map opens and is refreshed, as the node does not notify
   it, and from a neighbour's answer), Version (a price tag, the Material set having no version
   icon, such as `V18 · getting V19 14/32` while it gathers an image)
-  and Exchanged (a ticked box) if it has taken a message from this
+  and Both ways (a ticked box) if it has taken a message from this
   node; then this node's own view of it: Anchor, `this node's anchor`,
-  for the relay this sleepy node sends through, Demoted or Avoided. Each
+  for the relay this sleepy node sends through, and Skipped for now,
+  `tried again later`, while it is demoted or banned, one state to a
+  person, whose help says it did not answer lately or asked to wait. Each
   icon is named for a screen reader. A tap anywhere on a row opens a
   few plain sentences on what that fact is, how the node knows it and
   what it means for the person, all in `lib/ui/fact_help.dart`. Its power, neighbours and version
@@ -532,7 +546,8 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
 - **Debug**, at the bottom of Settings. Your identity, home node and
   mailbox state; Node, what Home reads, every Status field, its GPS signal among them, the last
   Given back value with why, each sent and received message's kind, `sent`, ID
-  and payload in hex, and a log of the link's events since the app
+  and payload in hex, a sent one's with the node and position it went
+  to, and a log of the link's events since the app
   started, which **Copy the log** copies, oldest line first. Each log line also goes to the Android log, so on the bench
   `adb logcat -s flutter` shows them as, for example,
   `11-06 14:03:27.513  8812  8840 I flutter : bark 14:03:27.512 Disconnected`.
