@@ -348,6 +348,10 @@ impl FullTables {
 
     /// The column of a newcomer turned away.
     pub const TURNED_AWAY: usize = 4;
+
+    /// The kind of a sleepy node with an anchor, which takes only a free
+    /// place: its places by step stay 0.
+    pub const ANCHORED: usize = 3;
 }
 
 /// The kind of a frame [`Addressed`] follows, its first index. The

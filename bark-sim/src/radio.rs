@@ -550,7 +550,6 @@ impl Sim {
             let entries = heartbeat
                 .filter(|_| b < self.relays() && before.is_some_and(|(held, _)| !held))
                 .and_then(|_| self.tables_entries(b));
-            let sleepy = self.relays[b as usize].sleepy();
             self.deliver(
                 b,
                 Event::Received {
@@ -562,9 +561,11 @@ impl Sim {
             );
             // A newcomer to a full table not added was turned away; a
             // burst's heartbeat adds no entry whatever the room. A place
-            // given is counted by its trace (`counts.rs`).
+            // given is counted by its trace (`counts.rs`); both read whether the
+            // node is sleepy after it handled the heartbeat.
             if let (Some(h), Some((false, NEIGHBOURS))) = (heartbeat, before) {
                 if !(h.sleepy && h.ping) && !self.table_holds(b, h.id).0 {
+                    let sleepy = self.relays[b as usize].sleepy();
                     let kind = FullTables::kind(h.sleepy, h.anchorless, h.carried);
                     let at = &mut self.metrics.full_tables.heard[usize::from(sleepy)];
                     at[kind][FullTables::TURNED_AWAY] += 1;
