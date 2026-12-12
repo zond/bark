@@ -289,3 +289,74 @@ fn turned_relay_the_wait_ends() {
     let o = entry(&r, id);
     assert!(!o.for_anchor && o.not_before <= now, "{o:?}");
 }
+
+/// The wait ends while a burst is due and its first heartbeat cannot go
+/// yet, here behind a beat that waits for the bucket: the queue waits for
+/// the burst, which begins no hand-over, and the core asks for no wakeup
+/// it would not act on. The burst is then given up for the bucket, and
+/// the message goes to B as the bucket allows.
+#[test]
+fn a_wait_ended_while_a_burst_is_due_waits_for_it() {
+    let (mut r, mut now) = anchored(28);
+    let id = silenced(&mut r, &mut now);
+    let beat = r.heartbeat_ready_at().expect("its next beat");
+    let until = beat - Duration::from_millis(1);
+    drive(&mut r, &mut now, until);
+    now = now.max(until);
+    let spend = r.radio.budget().available(now);
+    r.radio.budget_mut().record(spend, now);
+    let mut deferred = false;
+    drive_all(&mut r, &mut now, beat, Vec::new(), &mut |_, a| {
+        deferred |= matches!(a, Action::Trace(Trace::HeartbeatDeferred { .. }))
+    });
+    assert!(deferred, "the beat waits for the bucket");
+    r.handle(Event::App(AppCommand::Scan), now, &mut |_| {});
+    assert!(r.burst_due_at().is_some_and(|t| t <= now));
+    know(&mut r, name(B), now);
+    let pending = take(&mut r, name(B), now);
+    assert!(!entry(&r, id).for_anchor);
+    let wake = r.next_wakeup();
+    assert!(wake.is_some_and(|t| t > now), "{wake:?} at {now:?}");
+    let taken = now;
+    let sent = drive_from(&mut r, &mut now, taken + s(30), pending);
+    assert!(heartbeats_in(&sent).iter().all(|(_, _, hb)| !hb.ping));
+    assert!(!r.bursting(), "given up for the bucket");
+    assert!(!datas(&sent, name(B)).is_empty(), "handed to B");
+}
+
+/// The wait ends while a burst is due and waits out the watch for the
+/// anchor's heartbeat: the message goes once the burst has run, at once.
+#[test]
+fn a_wait_ended_while_a_burst_is_due_goes_after_it() {
+    let (mut r, mut now) = anchored(29);
+    let id = silenced(&mut r, &mut now);
+    let (from, to) = r.watch().expect("it watches its anchor");
+    // The wait, set by hand, ends in the watch, after the burst is due.
+    let ends = from + (to - from).div(2);
+    for i in 0..r.queue.len() {
+        if let Some(o) = r.queue.get_mut(i).filter(|o| o.msg_id() == id) {
+            o.wait(ends);
+        }
+    }
+    r.handle(Event::Wakeup, now, &mut |_| {});
+    drive(&mut r, &mut now, from);
+    now = from + Duration::from_millis(1);
+    assert!(now < ends);
+    let mut pending = Vec::new();
+    r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
+    assert!(pending.is_empty(), "the burst waits for the watch");
+    let sent = drive_from(&mut r, &mut now, to + s(10), pending);
+    let pings: Vec<_> = heartbeats_in(&sent)
+        .into_iter()
+        .filter(|(_, _, hb)| hb.ping)
+        .collect();
+    assert_eq!(pings.len(), usize::from(crate::radio::CHANNELS));
+    assert!(pings[0].0 >= to, "the burst after the watch");
+    let last = pings.last().map(|p| p.0).unwrap();
+    let ran = last + crate::node::burst_tail(&r.config);
+    let to_a = datas(&sent, name(A));
+    assert!(
+        to_a.first().is_some_and(|&t| t >= ran && t < ran + s(1)),
+        "{to_a:?}, the burst run at {ran:?}"
+    );
+}

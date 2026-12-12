@@ -1908,8 +1908,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// in the queue.
     pub(super) fn prepare(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         // A burst that runs, or is due, begins no hand-over (spec
-        // "Heartbeat"); one under way goes on.
-        if self.burst_runs(now) || self.burst_due_at().is_some_and(|t| now >= t) {
+        // "Heartbeat"); one under way goes on. The rule is the hand-over
+        // job's readiness, so that a wakeup it asks for is acted on.
+        if !self.handover_after_burst(now).is_some_and(|t| t <= now) {
             return;
         }
         self.make_way(now);
@@ -2287,8 +2288,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Start listen-before-talk for the current hand-over if it is due and
     /// the budget lets it; else it is deferred (spec "Duty cycle cap"). The
     /// job is also ready for the send queue's next look, which `schedule`
-    /// takes before the jobs: then no hand-over is due.
+    /// takes before the jobs, and which is taken here when a job before
+    /// this one made it due: a burst given up for the bucket.
     pub(super) fn start_handover(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
+        if self.handover_idle() {
+            self.prepare(now, emit);
+        }
         if !self.flight_wake().is_some_and(|t| t <= now) {
             return false;
         }
