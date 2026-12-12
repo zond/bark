@@ -577,7 +577,7 @@ fn a_node_with_no_place_and_an_anchor_receives_duty_cycled() {
         assert!(!beats.is_empty(), "placed {placed}: no beat");
         assert!(beats
             .iter()
-            .all(|&s| s == r.anchor().unwrap().position.short()));
+            .all(|&s| s == r.anchor_held().unwrap().position.short()));
         hear_from(&mut r, &mut now, name(80), false, false, None);
         assert!(r.watch_at().is_some(), "placed {placed}: it watches");
         let to = now + rotation_of(&r).mul(2);

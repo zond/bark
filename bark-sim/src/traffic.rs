@@ -434,6 +434,7 @@ impl Sim {
             src_sleepy: self.relays[src as usize].sleepy(),
             address_age: known.map(|k| self.now.since(k.at)),
             stale: !to_home && known.is_some_and(|k| self.own_address(dst) != Some(k.address)),
+            to_old_address: !to_home && self.own_address(dst).map(|a| a.position) != Some(dst_pos),
             to_home,
             fetched_at: None,
             reply,
@@ -585,31 +586,28 @@ impl Sim {
     }
 
     /// The address of `node` as a sender knows it (spec "Addresses"): a
-    /// relay's own position; for a leaf, the relay it is attached to, or
-    /// the one it was last attached to, as the sender would have learnt
-    /// it from an earlier message; for a leaf without an anchor past its
-    /// first rotation, its own position. `None` for a leaf that has had
-    /// neither: nobody can have its address.
+    /// relay's own position; for a leaf, its anchor's once it knows it, or
+    /// the one it last knew, as the sender would have learnt it from an
+    /// earlier message or card; for a leaf without an anchor past its
+    /// first rotation, its own position. While a node has no address its
+    /// phone tells none (phone-link.md, "Status"), and the sender writes to
+    /// the last it learnt. `None` for a leaf that has had none: nobody can
+    /// have its address.
     fn address_of(&mut self, node: u32) -> Option<Position> {
         let switches = self.switches(node);
         if node < self.n_relays && !switches {
             return Some(self.relay_position(node));
         }
         let leaf = &self.relays[node as usize];
-        // A node with no address tells its phone none (phone-link.md,
-        // "Status"), so no card or text carries one.
-        let own = leaf.address()?;
-        if switches && !leaf.sleepy() {
-            // On USB: its own position, which its core holds.
-            return Some(own);
+        let own = leaf.address();
+        let alone = self.n_relays == 0 || leaf.in_anchorless_mode();
+        if own.is_some() && ((switches && !leaf.sleepy()) || alone) {
+            // Its own position: on USB, which its core holds; or with no
+            // node that is not sleepy, or none heard.
+            return own;
         }
-        if self.n_relays == 0 || leaf.in_anchorless_mode() {
-            // No node that is not sleepy, or none heard: its own position.
-            return Some(own);
-        }
-        if leaf.anchor().is_some() {
-            // Its anchor's position, which it knows.
-            self.traffic.address[node as usize] = Some(own);
+        if own.is_some() && leaf.anchor().is_some() {
+            self.traffic.address[node as usize] = own;
         }
         self.traffic.address[node as usize]
     }

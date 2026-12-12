@@ -150,7 +150,7 @@ fn a_sleepy_node_with_no_place_beats_to_its_anchor_and_asks_it() {
     );
     assert!(h.nodes[1].core.placed() && !h.nodes[1].core.carried());
     let anchor = h.nodes[1].core.anchor().expect("an anchor");
-    assert_eq!(anchor.position, pos(0.0));
+    assert_eq!(anchor.position, Some(pos(0.0)));
     assert_eq!(h.nodes[1].core.address(), Some(pos(0.0)));
     assert_eq!(h.nodes[1].core.config().node.position, pos(30.0));
 }

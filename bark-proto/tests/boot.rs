@@ -624,7 +624,11 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
         h.run_until(at(1000), |_| false);
         let anchor = h.nodes[s].core.anchor().expect("anchored");
         let stored = h.nodes[s].stored.expect("kept");
-        assert_eq!(stored.anchor, Some(anchor));
+        let held = stored.anchor.map(|a| bark_proto::node::AnchorView {
+            id: a.id,
+            position: Some(a.position),
+        });
+        assert_eq!(held, Some(anchor));
         let back = h.now;
         h.reboot(
             s,

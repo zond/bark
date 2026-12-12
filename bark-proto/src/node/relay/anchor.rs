@@ -319,7 +319,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// listens for its anchor.
     fn watched(&self) -> Option<Anchor> {
         let keeps = !self.config.switches.sleepy_listens && !self.listens_for_anchor();
-        self.anchor().filter(|_| keeps)
+        self.anchor_held().filter(|_| keeps)
     }
 
     /// When the next miss is counted, asleep: where the watch open now or

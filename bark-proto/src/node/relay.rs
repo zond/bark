@@ -37,6 +37,16 @@ mod update;
 
 use anchor::Anchored;
 pub use anchor::CLOCK_DRIFT_PPM;
+
+/// A sleepy node's anchor as it may be read outside the core: its ID, and
+/// its position only where the node knows it (spec "Beats").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnchorView {
+    /// The anchor's ID.
+    pub id: NodeId,
+    /// Its position, if the node knows it.
+    pub position: Option<Position>,
+}
 use boot::random_channel;
 pub use drain::{Held, HeldAt};
 use radio::Radio;
@@ -589,7 +599,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// position to send (spec "Position"): a sleepy node's anchor's, as its
     /// heartbeats carry it, known or not; else its own place's.
     pub(super) fn short_to_send(&self) -> Option<ShortName> {
-        match self.anchor() {
+        match self.anchor_held() {
             Some(a) => Some(a.position.short()),
             None => self
                 .motion
@@ -604,10 +614,19 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.short_to_send().is_some()
     }
 
-    /// A sleepy node's anchor, if it has chosen one. Its position is read
-    /// as the node reads every short position: it keeps the anchor's short
-    /// position, and is its full one only where [`Self::address`] says so.
-    pub fn anchor(&self) -> Option<Anchor> {
+    /// A sleepy node's anchor, if it has chosen one, with its position
+    /// where the node knows it (spec "Beats").
+    pub fn anchor(&self) -> Option<AnchorView> {
+        let a = self.sleep()?.anchor?;
+        Some(AnchorView {
+            id: a.anchor.id,
+            position: a.known.then_some(a.anchor.position),
+        })
+    }
+
+    /// The anchor as the node holds it: a position it does not know is the
+    /// short position heard, kept unread (spec "Positions on the wire").
+    pub(super) fn anchor_held(&self) -> Option<Anchor> {
         Some(self.sleep()?.anchor?.anchor)
     }
 
@@ -807,7 +826,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             place: kept.map_or(place, |s| s.place),
             carried,
             map_point: kept.map_or(self.motion.map_point(), |s| s.map_point),
-            anchor: self.anchor().filter(|_| !carried),
+            anchor: self.anchor_held().filter(|_| !carried),
             role: match self.mode {
                 Mode::Relay(..) => Role::Relay,
                 Mode::Sleepy(s) => Role::Sleepy {
