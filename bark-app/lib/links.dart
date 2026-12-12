@@ -68,7 +68,7 @@ class Links extends ChangeNotifier {
   }
 
   /// What the phone knows of each node.
-  NodeStore get nodes => session.nodes;
+  NodeStore get nodes => session.file.nodes;
 
   @override
   void dispose() {
@@ -316,7 +316,7 @@ class Links extends ChangeNotifier {
       homeable: canBeHome(session.status),
       room: session.node?.room,
     );
-    if (session.guestRead) r.ringReadAt = now();
+    if (session.receiving.guestRead) r.ringReadAt = now();
     if (!errand) return;
     final link = session.link;
     await sendQueuedFetch();
@@ -331,7 +331,8 @@ class Links extends ChangeNotifier {
   Future<void> _sent() async {
     final done = Completer<void>();
     void check() {
-      if (!done.isCompleted && (!session.connected || !session.toSend)) {
+      if (!done.isCompleted &&
+          (!session.connected || !session.sending.toSend)) {
         done.complete();
       }
     }
@@ -408,7 +409,7 @@ class Links extends ChangeNotifier {
     // marks it again.
     if (_tapHeld) nodes.of(name).unserved = false;
     try {
-      await session.setStopped(false);
+      await session.file.setStopped(false);
       installs.leaving();
       if (session.connected) await session.disconnect();
       linkDevice = device;
@@ -420,10 +421,10 @@ class Links extends ChangeNotifier {
       if (await session.attach(link, guest: guest) && !guest) {
         if (!session.connected) throw LinkEnded(name);
         _roundsAfresh();
-        await session.setPaired(nodeName(session.node!.id));
+        await session.admin.setPaired(nodeName(session.node!.id));
       }
     } on NotOurs catch (e) {
-      await session.setPaired(e.node, lost: true);
+      await session.admin.setPaired(e.node, lost: true);
       pairAgain = again;
       rethrow;
     } finally {
@@ -451,7 +452,7 @@ class Links extends ChangeNotifier {
     if (connecting) return;
     session.note(
       'Found public ${n.name}, ${n.rssi ?? '?'} dBm, connecting '
-      '${session.toSend ? 'to send' : 'for mail'}',
+      '${session.sending.toSend ? 'to send' : 'for mail'}',
     );
     try {
       await _connectGuest(n);
@@ -535,10 +536,10 @@ class Links extends ChangeNotifier {
       if (r.moved) {
         r.moved = false;
         if (await BleLink.bonded(n.deviceId)) {
-          await session.setPaired(n.name);
+          await session.admin.setPaired(n.name);
           continue;
         }
-        await session.save(state: true);
+        await session.file.save(state: true);
       }
       if (r.own || r.bondKept) continue;
       await _forgetBond(n.name, n.deviceId);
@@ -570,7 +571,7 @@ class Links extends ChangeNotifier {
   Future<bool> _unpair() async {
     final device = linkDevice;
     final n = session.node;
-    await session.unpair();
+    await session.admin.unpair();
     if (device == null || n == null) return true;
     final name = nodeName(n.id);
     _roundsAfresh();
@@ -609,7 +610,7 @@ class Links extends ChangeNotifier {
   /// person forgets the node in the phone's Bluetooth settings. The home
   /// stays, as the node keeps the mailbox key.
   Future<bool?> forget(String name) async {
-    await session.forget(name);
+    await session.admin.forget(name);
     final device = nodes[name]?.heard?.deviceId;
     if (device == null) return null;
     return _forgetBond(name, device);
@@ -684,11 +685,11 @@ class Links extends ChangeNotifier {
     link: _linkNow,
     linking: connecting || _unpairing,
     radio: bluetoothAllowed && bluetoothOn && !scanning,
-    stopped: session.stopped,
+    stopped: session.file.stopped,
     awaited: installs.awaited,
     missed: _missed,
     busy: !settled,
-    toSend: session.toSend,
+    toSend: session.sending.toSend,
     scannedAt: _scanned,
     droppedAt: _dropped,
     heard: heard,
@@ -865,7 +866,7 @@ class Links extends ChangeNotifier {
   /// stopped it, nor on a node of theirs, nor on a guest's link they made
   /// by a tap ([tappedGuest]), nor while unpairing.
   bool get searchOn {
-    if (!_searchStarted || session.stopped || _unpairing) return false;
+    if (!_searchStarted || session.file.stopped || _unpairing) return false;
     final l = _linkNow;
     return l == null || (l.guest && !l.byTap);
   }
@@ -928,5 +929,5 @@ class Links extends ChangeNotifier {
   }
 
   /// The person stops the search for the paired node, until they connect.
-  Future<void> stopLooking() => session.setStopped(true);
+  Future<void> stopLooking() => session.file.setStopped(true);
 }

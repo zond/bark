@@ -35,7 +35,9 @@ import 'fake_node.dart';
 
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/node_admin.dart';
 import 'package:bark_app/node_link.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/common.dart';
@@ -356,7 +358,7 @@ void main() {
         );
         if (!pairedInReach) ble.inReach.remove(paired);
         UniversalBle.setInstance(ble);
-        app.session.setPaired(nodeName(FakeNode.id));
+        app.session.admin.setPaired(nodeName(FakeNode.id));
         async.flushMicrotasks();
         app.links.startSearch();
         body(async, app, ble);
@@ -465,8 +467,8 @@ void main() {
           ble.drop(paired);
           async.elapse(lookRound * 3);
           expect(app.session.connected, isFalse);
-          expect(app.session.nodes.lost, isEmpty);
-          expect(app.session.nodes[name]!.own, isTrue);
+          expect(app.session.file.nodes.lost, isEmpty);
+          expect(app.session.file.nodes[name]!.own, isTrue);
           expect(app.links.pairAgain, isNull);
           expect(ble.bonds, {paired});
           final tries = ble.connects.length;
@@ -487,7 +489,7 @@ void main() {
           ..bonds.clear()
           ..drop(paired);
         async.elapse(lookRound);
-        expect(app.session.nodes.lost, contains(nodeName(FakeNode.id)));
+        expect(app.session.file.nodes.lost, contains(nodeName(FakeNode.id)));
         expect(app.links.pairAgain, isNotNull);
       });
     });
@@ -500,13 +502,13 @@ void main() {
         ble.nodes[paired]!.pairElsewhere();
         ble.drop(paired);
         async.elapse(const Duration(seconds: 1));
-        expect(app.session.nodes.lost, contains(nodeName(FakeNode.id)));
+        expect(app.session.file.nodes.lost, contains(nodeName(FakeNode.id)));
         expect(app.links.pairAgain, isNotNull);
         expect(app.links.lookingFor, isNull);
         async.elapse(const Duration(minutes: 5));
         expect(ble.bonds, isEmpty);
         expect(ble.pairings, 0);
-        expect(app.session.nodes.lost, contains(nodeName(FakeNode.id)));
+        expect(app.session.file.nodes.lost, contains(nodeName(FakeNode.id)));
         expect(connectionLine(app), 'Connected to ID FA4E00000001 as a guest');
       });
     });
@@ -519,13 +521,13 @@ void main() {
         ble.drop(paired);
         async.elapse(const Duration(seconds: 1));
         final name = nodeName(FakeNode.id);
-        expect(app.session.nodes.lost, contains(name));
+        expect(app.session.file.nodes.lost, contains(name));
         bool? gone;
         app.links.forget(name).then((v) => gone = v);
         async.elapse(const Duration(seconds: 1));
         expect(gone, isTrue);
-        expect(app.session.nodes.paired, isEmpty);
-        expect(app.session.nodes.lost, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.lost, isEmpty);
         expect(ble.bonds, isEmpty);
       });
     });
@@ -536,13 +538,13 @@ void main() {
         final name = nodeName(FakeNode.id);
         final home = Address(Position.fromDegrees(50, 30), FakeNode.id);
         app.me.setHome(home);
-        app.session.setPaired(name, lost: true);
+        app.session.admin.setPaired(name, lost: true);
         async.elapse(const Duration(seconds: 1));
         bool? gone = false;
         app.links.forget(name).then((v) => gone = v);
         async.elapse(const Duration(seconds: 1));
         expect(gone, isNull);
-        expect(app.session.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
         expect(ble.bonds, {paired});
         expect(app.me.home.toString(), home.toString());
         // Heard later, the app removes the bond then.
@@ -550,7 +552,7 @@ void main() {
         ble.inReach.add(paired);
         async.elapse(lookRound + seenWait);
         expect(ble.bonds, isEmpty);
-        expect(app.session.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
       });
     });
 
@@ -563,7 +565,7 @@ void main() {
         async.elapse(const Duration(seconds: 1));
         expect(app.session.connected, isTrue);
         expect(app.links.linkDevice, other);
-        expect(app.session.nodes.paired, contains('bark-0ce400000002'));
+        expect(app.session.file.nodes.paired, contains('bark-0ce400000002'));
         ble.inReach.add(paired);
         async.elapse(const Duration(minutes: 1));
         expect(app.links.linkDevice, other);
@@ -621,7 +623,9 @@ void main() {
         ble.allowed = allowed;
         if (withPaired && !pairedInReach) ble.inReach.remove(paired);
         UniversalBle.setInstance(ble);
-        if (withPaired && stored) app.session.setPaired(nodeName(FakeNode.id));
+        if (withPaired && stored) {
+          app.session.admin.setPaired(nodeName(FakeNode.id));
+        }
         async.flushMicrotasks();
         app.links.startSearch();
         body(async, app, ble);
@@ -657,9 +661,9 @@ void main() {
         final s = app.session;
         expect(ble.connects, [strong]);
         expect(s.connected, isFalse);
-        expect([for (final r in s.received) r.payload[2]], [1, 2]);
+        expect([for (final r in s.file.received) r.payload[2]], [1, 2]);
         expect(
-          s.nodes[nodeName(strongId)]!.lastKept,
+          s.file.nodes[nodeName(strongId)]!.lastKept,
           node.ring.last.message.msgId,
         );
         // Connect, tag, read, leave; no pairing, and nothing the guest may
@@ -669,7 +673,7 @@ void main() {
         expect(at('Recipient: tag') < at('Inbox: confirmed'), isTrue);
         expect(at('Inbox: confirmed') < at('Disconnected'), isTrue);
         expect(ble.bonds, isEmpty);
-        expect(s.nodes.paired, isEmpty);
+        expect(s.file.nodes.paired, isEmpty);
         expect(log.where((l) => l.contains('0x5')), isEmpty);
         // Nothing to send: not before a minute is up, four rounds.
         async.elapse(const Duration(seconds: 45));
@@ -677,7 +681,7 @@ void main() {
         node.deliver(mail(app, strongId, 3));
         async.elapse(const Duration(seconds: 15));
         expect(ble.connects, [strong, strong]);
-        expect([for (final r in s.received) r.payload[2]], [1, 2, 3]);
+        expect([for (final r in s.file.received) r.payload[2]], [1, 2, 3]);
       });
     });
 
@@ -688,14 +692,16 @@ void main() {
         expect(ble.connects, [strong]);
         final s = app.session;
         final dst = Address(Position.fromDegrees(50, 30), [9, 9, 9, 9, 9, 9]);
-        final o = Outgoing(
+        final o = OutText(
           dst,
           mail(app, [9, 9, 9, 9, 9, 9], 7),
           at: start,
-          kind: OutKind.text,
           sent: 1,
+          to: 'ab',
+          toward: Toward.there,
+          body: 'hi',
         );
-        s.queue(o);
+        s.sending.queue(o);
         async.elapse(lookRound);
         expect(ble.connects, [strong, strong]);
         expect(o.state, OutState.taken);
@@ -712,11 +718,11 @@ void main() {
         async.elapse(round);
         expect(ble.connects, [strong]);
         expect(app.session.connected, isFalse);
-        expect(app.session.received, isEmpty);
+        expect(app.session.file.received, isEmpty);
         other.close();
         async.elapse(lookRound);
         expect(ble.connects, [strong, strong]);
-        expect([for (final r in app.session.received) r.payload[2]], [1]);
+        expect([for (final r in app.session.file.received) r.payload[2]], [1]);
       });
     });
 
@@ -741,7 +747,7 @@ void main() {
         expect(app.held?.title, using);
         // The card's node is the one in use.
         expect(app.me.nodeAddress!.id, strongId);
-        expect(app.session.nodes.paired, contains(nodeName(FakeNode.id)));
+        expect(app.session.file.nodes.paired, contains(nodeName(FakeNode.id)));
         // Still a round every 15 s, for the paired node: two scans in
         // 30 s, within Android's five.
         final scans = ble.scans;
@@ -847,7 +853,7 @@ void main() {
         app.links.connectGuest(FoundNode(strong, nodeName(strongId), -50));
         async.elapse(const Duration(seconds: 1));
         expect(ble.connects.where((d) => d == strong), hasLength(2));
-        expect(app.session.nodes[nodeName(strongId)]!.unserved, isTrue);
+        expect(app.session.file.nodes[nodeName(strongId)]!.unserved, isTrue);
       });
     });
 
@@ -971,14 +977,16 @@ void main() {
         final node = installs(async, app, ble);
         // A text written meanwhile waits on the phone.
         final dst = Address(Position.fromDegrees(50, 30), [9, 9, 9, 9, 9, 9]);
-        final o = Outgoing(
+        final o = OutText(
           dst,
           mail(app, [9, 9, 9, 9, 9, 9], 7),
           at: start,
-          kind: OutKind.text,
           sent: 1,
+          to: 'ab',
+          toward: Toward.there,
+          body: 'hi',
         );
-        app.session.queue(o);
+        app.session.sending.queue(o);
         async.elapse(swapAway);
         expect(ble.connects, [paired]);
         // The bond goes as the node is heard, with no link made.
@@ -1163,14 +1171,16 @@ void main() {
         async.elapse(round + lookRound);
         expect(ble.connects, [strong]);
         final dst = Address(Position.fromDegrees(50, 30), [9, 9, 9, 9, 9, 9]);
-        final o = Outgoing(
+        final o = OutText(
           dst,
           mail(app, [9, 9, 9, 9, 9, 9], 7),
           at: start,
-          kind: OutKind.text,
           sent: 1,
+          to: 'ab',
+          toward: Toward.there,
+          body: 'hi',
         );
-        app.session.queue(o);
+        app.session.sending.queue(o);
         async.elapse(lookRound);
         expect(ble.connects, [strong, strong]);
         expect(o.state, OutState.taken);
@@ -1189,7 +1199,7 @@ void main() {
         expect(ble.pairings, 0);
         expect(app.links.bondKept, isNull);
         expect(app.links.guestNode, nodeName(strongId));
-        expect(app.session.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
       });
     });
 
@@ -1234,7 +1244,7 @@ void main() {
         expect(ble.bonds, isEmpty);
         expect(ble.pairings, 0);
         expect((app.session.connected, app.session.guest), (false, false));
-        expect(app.session.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
         expect(app.links.guestNode, nodeName(FakeNode.id));
         // Made the home, it is paired by the code on its screen.
         expect(app.mailbox.offerHome, isTrue);
@@ -1253,7 +1263,7 @@ void main() {
         expect(forgotten, isTrue);
         expect(ble.nodes[paired]!.paired, isFalse);
         expect(ble.bonds, isEmpty);
-        expect(app.session.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
         expect(app.links.bondKept, isNull);
         async.elapse(lookRound * 5);
         expect(ble.connects.last, paired);
@@ -1283,7 +1293,7 @@ void main() {
         expect(forgotten, isTrue);
         expect(ble.nodes[paired]!.paired, isFalse);
         expect(ble.bonds, isEmpty);
-        expect(app.session.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
         async.elapse(lookRound * 3);
         expect(ble.connects.last, paired);
         expect(app.links.guestNode, nodeName(FakeNode.id));
@@ -1306,7 +1316,7 @@ void main() {
         expect(failed, isA<AttException>());
         expect(ble.nodes[paired]!.paired, isTrue);
         expect(ble.bonds, {paired});
-        expect(app.session.nodes.paired, contains(nodeName(FakeNode.id)));
+        expect(app.session.file.nodes.paired, contains(nodeName(FakeNode.id)));
         expect(app.session.connected, isTrue);
       });
     });
@@ -1343,13 +1353,13 @@ void main() {
       run(withPaired: true, pairedInReach: true, (async, app, ble) {
         ble.inReach.removeAll({weak, strong});
         ble.nodes[paired]!.paired = false;
-        app.session.setPaired(nodeName(FakeNode.id), lost: true);
+        app.session.admin.setPaired(nodeName(FakeNode.id), lost: true);
         async.elapse(lookRound * 2);
         expect(ble.connects, [paired]);
         expect(app.links.guestNode, nodeName(FakeNode.id));
         expect(ble.bonds, isEmpty);
         // Still listed as no longer the phone's, for the person to decide.
-        expect(app.session.nodes.lost, {nodeName(FakeNode.id)});
+        expect(app.session.file.nodes.lost, {nodeName(FakeNode.id)});
       });
     });
 
@@ -1432,7 +1442,7 @@ void main() {
         async.elapse(round);
         expect(ble.connects, [strong]);
         expect(ble.pairings, 0);
-        expect(app.session.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
         async.elapse(const Duration(minutes: 1));
         expect(ble.connects, [strong, strong]);
         expect(ble.pairings, 0);
@@ -1504,12 +1514,15 @@ void main() {
           expect(app.session.connected && !app.session.guest, isTrue);
           app.links.disconnect();
           async.elapse(lookRound * 3);
-          expect((app.session.connected, app.session.stopped), (false, true));
+          expect(
+            (app.session.connected, app.session.file.stopped),
+            (false, true),
+          );
           app.links.connectPaired(nodeName(FakeNode.id));
           async.elapse(round);
           expect(app.session.connected && !app.session.guest, isTrue);
           expect(nodeName(app.session.node!.id), nodeName(FakeNode.id));
-          expect(app.session.stopped, isFalse);
+          expect(app.session.file.stopped, isFalse);
           // Out of reach and not heard for the span the search takes to
           // call it so, it says it was not seen.
           app.links.disconnect();
@@ -1573,7 +1586,7 @@ void main() {
           'screen says PHONES FULL). Still a guest here.',
         );
         expect(ble.bonds, isEmpty);
-        expect(app.session.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
         expect(app.me.home, isNull);
         expect(ble.nodes[strong]!.homeKey, isNull);
         final connects = ble.connects.length;
@@ -1650,7 +1663,7 @@ void main() {
         'by the code', () {
       run(bonds: {strong}, (async, app, ble) {
         ble.nodes[strong]!.paired = false;
-        app.session.setPaired(nodeName(strongId), lost: true);
+        app.session.admin.setPaired(nodeName(strongId), lost: true);
         app.links.stopLooking();
         async.flushMicrotasks();
         app.links.connect(
@@ -1662,7 +1675,7 @@ void main() {
         expect(ble.pairings, 1);
         expect((app.session.connected, app.session.guest), (true, false));
         expect(app.links.pairedNodes, contains(nodeName(strongId)));
-        expect(app.session.nodes.lost, isEmpty);
+        expect(app.session.file.nodes.lost, isEmpty);
         expect(app.links.bondKept, isNull);
       });
     });
@@ -1673,7 +1686,7 @@ void main() {
         ble
           ..keepsBonds = true
           ..nodes[strong]!.paired = false;
-        app.session.setPaired(nodeName(strongId), lost: true);
+        app.session.admin.setPaired(nodeName(strongId), lost: true);
         app.links.stopLooking();
         async.flushMicrotasks();
         Object? failed;
@@ -1698,7 +1711,7 @@ void main() {
       run(bonds: {strong}, (async, app, ble) {
         final name = nodeName(strongId);
         ble.nodes[strong]!.paired = false;
-        app.session.setPaired(name, lost: true);
+        app.session.admin.setPaired(name, lost: true);
         expect(app.links.lostInReach(name), isFalse);
         async.elapse(round);
         expect(app.links.lostInReach(name), isTrue);
@@ -1708,10 +1721,10 @@ void main() {
         expect(ble.bonds, {strong});
         expect(app.links.linkDevice, strong);
         expect((app.session.connected, app.session.guest), (true, false));
-        expect(app.session.nodes.lost, isEmpty);
+        expect(app.session.file.nodes.lost, isEmpty);
         // Out of reach for the span the search takes to call it so, the
         // row offers it no more.
-        app.session.setPaired(name, lost: true);
+        app.session.admin.setPaired(name, lost: true);
         app.links.disconnect();
         ble.inReach.remove(strong);
         async.elapse(lookRound * (ownGone + 1));
@@ -1732,7 +1745,7 @@ void main() {
         async.elapse(round);
         expect(failed, isA<LinkEnded>());
         expect(ble.pairings, 0);
-        expect(app.session.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
         // Ended right after the first read, once paired: said too, and not
         // taken as the node holding the bond.
         ble
@@ -1745,7 +1758,7 @@ void main() {
         async.elapse(round);
         expect(failed, isA<LinkEnded>());
         expect(app.session.connected, isFalse);
-        expect(app.session.nodes.paired, isEmpty);
+        expect(app.session.file.nodes.paired, isEmpty);
         expect(app.links.connecting, isFalse);
       });
     });
@@ -1778,12 +1791,12 @@ void main() {
         async.flushMicrotasks();
         expect(told, startsWith('The fetch waits for a node'));
         expect(app.me.fetchQueued, isTrue);
-        expect(app.session.outbox, isEmpty);
-        app.session.setStopped(false);
+        expect(app.session.file.outbox, isEmpty);
+        app.session.file.setStopped(false);
         async.elapse(round);
         expect(ble.connects, [strong]);
-        final f = app.session.outbox.single;
-        expect(f.kind, OutKind.fetch);
+        final f = app.session.file.outbox.single;
+        expect(f, isA<OutFetch>());
         expect(f.dst.toString(), home.toString());
         expect(f.state, OutState.taken);
         expect(app.me.fetchQueued, isFalse);
@@ -1837,8 +1850,8 @@ void main() {
         if (withHome) {
           app.me.setHome(Address(Position.fromDegrees(50, 30), FakeNode.id));
         }
-        app.session.setPaired(nodeName(FakeNode.id));
-        app.session.setPaired(nodeName(nearId));
+        app.session.admin.setPaired(nodeName(FakeNode.id));
+        app.session.admin.setPaired(nodeName(nearId));
         async.flushMicrotasks();
         app.links.startSearch();
         body(async, app, ble);
@@ -1953,7 +1966,7 @@ void main() {
         async.elapse(round);
         expect(ble.connects, [home]);
         expect(app.session.notice?.text, said);
-        expect(app.session.nodes[name]!.unserved, isTrue);
+        expect(app.session.file.nodes[name]!.unserved, isTrue);
         // The next round takes the other paired node, as a paired phone.
         async.elapse(lookRound);
         expect(ble.connects, [home, near]);
@@ -1971,7 +1984,7 @@ void main() {
         app.links.connectPaired(name);
         async.elapse(const Duration(seconds: 1));
         expect(app.session.notice?.text, said);
-        expect(app.session.nodes[name]!.unserved, isTrue);
+        expect(app.session.file.nodes[name]!.unserved, isTrue);
         // The tap closed the link to the other node; the search goes back
         // to it at once, not to the home.
         expect(ble.connects, [home, near, home, near]);
@@ -1983,7 +1996,7 @@ void main() {
         app.links.connectPaired(name);
         async.elapse(const Duration(seconds: 1));
         expect((app.links.linkDevice, app.session.guest), (home, false));
-        expect(app.session.nodes[name]!.unserved, isFalse);
+        expect(app.session.file.nodes[name]!.unserved, isFalse);
         expect(app.session.notice?.text, isNot(said));
         ble.drop(home);
         async.elapse(round);
@@ -2108,23 +2121,22 @@ void main() {
         async.elapse(round);
         expect(app.links.linkDevice, near);
         final s = app.session;
-        final fetch = Outgoing(
+        final fetch = OutFetch(
           Address(Position.fromDegrees(50, 30), FakeNode.id),
           Uint8List(40),
           at: s.now(),
-          kind: OutKind.fetch,
           sent: 1,
         );
-        s.queue(fetch);
+        s.sending.queue(fetch);
         async.elapse(const Duration(seconds: 1));
         expect(fetch.state, OutState.taken);
-        expect(s.fetchWaiting, fetch);
+        expect(s.sending.fetchWaiting, fetch);
         expect(app.links.settled, isFalse);
         ble.inReach.add(home);
         async.elapse(lookAround);
         expect(ble.connects, [near]);
         expect(app.links.linkDevice, near);
-        s.fetchAnswered(1, nothingNew: true);
+        s.sending.fetchAnswered(1, nothingNew: true);
         expect(app.links.settled, isTrue);
         async.elapse(lookAround);
         expect(ble.connects, [near, home]);
@@ -2236,7 +2248,7 @@ void main() {
         ble.inReach.remove(mine);
         ble.rssi.addAll({bonded: -50});
         UniversalBle.setInstance(ble);
-        app.session.setPaired(nodeName(FakeNode.id));
+        app.session.admin.setPaired(nodeName(FakeNode.id));
         async.flushMicrotasks();
         app.links.startSearch();
         body(async, app, ble);

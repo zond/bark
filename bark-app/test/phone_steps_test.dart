@@ -67,7 +67,7 @@ void main() {
     )..paired = paired;
     final ble = FakeNodes({fakeDevice: node}, bonds: {if (paired) fakeDevice});
     UniversalBle.setInstance(ble);
-    if (paired) await app.session.setPaired(nodeName(FakeNode.id));
+    if (paired) await app.session.admin.setPaired(nodeName(FakeNode.id));
     final lines = <String>[];
     final them = node.neighbours.values.first;
     final to = hex(them.id);

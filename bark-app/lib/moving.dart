@@ -47,15 +47,15 @@ class Moving {
       contacts: [...contacts.list],
       archived: {...contacts.archived},
       nodes: [
-        for (final r in session.nodes.records)
+        for (final r in session.file.nodes.records)
           if (r.paired || r.lastKept != null)
             (name: r.name, paired: r.paired, lastKept: r.lastKept),
       ],
       messages: messages
           ? (
-              outbox: [...session.outbox],
-              received: [...session.received],
-              reactionsUsed: {...session.reactionsUsed},
+              outbox: [...session.file.outbox],
+              received: [...session.file.received],
+              reactionsUsed: {...session.file.reactionsUsed},
             )
           : null,
     );
@@ -96,7 +96,7 @@ class Moving {
   Future<void> restoreWords(Uint8List seed) async {
     await session.disconnect();
     await me.restore(seed);
-    await session.identityReplaced();
+    await session.file.identityReplaced();
     session.note('Identity restored from words');
   }
 }

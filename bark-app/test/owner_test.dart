@@ -14,6 +14,8 @@ import 'package:bark_app/app_layer.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:fake_async/fake_async.dart';
@@ -63,8 +65,8 @@ void main() {
 
   /// The news the home's answer brought, taken.
   String? news(AppModel app) {
-    final n = app.session.fetchNews;
-    app.session.fetchNews = null;
+    final n = app.session.sending.fetchNews;
+    app.session.sending.fetchNews = null;
     return n;
   }
 
@@ -94,7 +96,7 @@ void main() {
       expect(added.tag, recipientTag(sodium, friend.card.identity, home.id));
       expect(added.name, 'Fake friend');
       expect(news(app), 'Fake friend has a home at yours now. They are told');
-      final gifts = app.session.outbox.where((o) => o.kind == OutKind.home);
+      final gifts = app.session.file.outbox.whereType<OutHome>();
       final pair = SivKeys.pair(
         sodium,
         app.me.identity,
@@ -197,7 +199,7 @@ void main() {
       expect((g.home.toString(), hex(g.key)), (given.toString(), hex(key)));
 
       f.homeRecords.add(FakeHomeRecord(5, key, name: 'Me too'));
-      final cards = app.session.outbox.where((o) => o.kind == OutKind.card);
+      final cards = app.session.file.outbox.whereType<OutCard>();
       final sent = cards.length;
       expect(
         said(async, app.mailbox.useGift(app.contacts.byKey(friend.key)!)),
@@ -210,8 +212,8 @@ void main() {
       expect(app.contacts.byKey(friend.key)!.gift, isNull);
       expect(cards.length, sent + 1);
       expect(app.me.leaving!.home.toString(), before.toString());
-      final toGiven = app.session.outbox.where(
-        (o) => o.kind == OutKind.fetch && o.dst.toString() == given.toString(),
+      final toGiven = app.session.file.outbox.whereType<OutFetch>().where(
+        (o) => o.dst.toString() == given.toString(),
       );
       final k = SecureKey.fromList(sodium, key);
       expect(
@@ -238,7 +240,7 @@ void main() {
         'Asking ${nodeLabel(away.id)} for your mail',
       );
       expect(app.mailbox.tried!.over, isFalse);
-      async.elapse(Session.fetchAnswerWait);
+      async.elapse(Sending.fetchAnswerWait);
       async.elapse(const Duration(seconds: 1));
       expect(app.mailbox.tried!.over, isTrue);
       expect(app.me.home, isNull);
@@ -264,14 +266,14 @@ void main() {
       app.me.setHome(away);
       async.flushMicrotasks();
       f.removedRecords.add(f.homeRecords.removeAt(0));
-      final cards = app.session.outbox.where((o) => o.kind == OutKind.card);
+      final cards = app.session.file.outbox.whereType<OutCard>();
       final sent = cards.length;
       said(async, app.mailbox.fetchNow());
       async.elapse(answered);
       expect(f.commands.single, (null, Outcome.removed));
       expect(app.me.home, isNull);
       expect(app.session.notice?.text, contains('no longer keeps your mail'));
-      expect(app.session.fetchWaiting, isNull);
+      expect(app.session.sending.fetchWaiting, isNull);
       expect(cards.length, sent + 1);
     });
   });
@@ -299,7 +301,7 @@ void main() {
       async.flushMicrotasks();
       f.homeAnswers = false;
       said(async, app.mailbox.fetchNow());
-      async.elapse(Session.fetchAnswerWait - const Duration(seconds: 1));
+      async.elapse(Sending.fetchAnswerWait - const Duration(seconds: 1));
       expect(app.mailbox.homeSilent, isFalse);
       async.elapse(const Duration(seconds: 2));
       expect(app.mailbox.homeSilent, isTrue);

@@ -472,7 +472,9 @@ extension FakeNodeOf on AppModel {
       mailbox: me.keys.mailbox,
     );
     final name = nodeName(n.nodeId);
-    if (!session.nodes.paired.contains(name)) await session.setPaired(name);
+    if (!session.file.nodes.paired.contains(name)) {
+      await session.admin.setPaired(name);
+    }
     await links.connect(FoundNode(fakeDevice, name, -60, public: n.public));
   }
 }

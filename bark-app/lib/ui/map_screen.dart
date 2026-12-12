@@ -21,6 +21,7 @@ import '../app.dart';
 import '../asks.dart';
 import '../l10n.dart';
 import '../link.dart';
+import '../looking_around.dart';
 import '../node_link.dart' show AttException;
 import '../session.dart';
 import '../phone_place.dart';
@@ -384,7 +385,7 @@ class _MapScreenState extends State<MapScreen> {
     _burst?.cancel();
     _seen?.cancel();
     // Asked only while a person looks.
-    _s.stopAsking();
+    _s.around.stopAsking();
     super.dispose();
   }
 
@@ -393,13 +394,13 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _read() async {
     if (!_readable) return;
     try {
-      final t = await _s.readNeighbours();
+      final t = await _s.around.readNeighbours();
       if (mounted) setState(() => _error = null);
       final link = _s.link;
       if ((_ask || link != _askedOn) && mounted) {
         _ask = false;
         _askedOn = link;
-        await _s.askNeighbours(t.list);
+        await _s.around.askNeighbours(t.list);
       }
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -415,12 +416,12 @@ class _MapScreenState extends State<MapScreen> {
   /// node begins no burst or did not take the write in time, the person
   /// is told so, as the node says it (spec "Phone link", Ask).
   Future<void> _refresh() async {
-    if (_s.pinging) return;
+    if (_s.around.pinging) return;
     _readGps();
     if (_you != null) _showMe();
     if (!(_s.status?.placed ?? false)) return _again();
     try {
-      if (!await _s.ping()) return;
+      if (!await _s.around.ping()) return;
     } catch (e) {
       _s.note('Ask: $e');
       final line = switch (e) {
@@ -433,7 +434,7 @@ class _MapScreenState extends State<MapScreen> {
       return _again();
     }
     _burst?.cancel();
-    _burst = Timer(Session.burstRuns, _again);
+    _burst = Timer(LookingAround.burstRuns, _again);
   }
 
   Future<void> _again() {
@@ -445,7 +446,7 @@ class _MapScreenState extends State<MapScreen> {
   /// the node does not notify it.
   void _readGps() {
     if (!_readable) return;
-    _s.readGps().catchError((Object e) => _s.note('Status: $e'));
+    _s.around.readGps().catchError((Object e) => _s.note('Status: $e'));
   }
 
   @override
@@ -459,7 +460,7 @@ class _MapScreenState extends State<MapScreen> {
             icon: const Icon(Icons.person_pin_circle),
             onPressed: _showMe,
           ),
-          _s.pinging
+          _s.around.pinging
               ? IconButton(
                   tooltip: tr.mapLooking,
                   icon: const SizedBox.square(
@@ -489,7 +490,7 @@ class _MapScreenState extends State<MapScreen> {
       return _say(tr.mapNotConnected);
     }
     if (_s.guest) return _say(tr.mapGuest);
-    final t = _s.neighbours;
+    final t = _s.around.neighbours;
     if (t == null) {
       return _error != null
           ? _say(tr.mapReadFailed(said(_error!)))
@@ -635,7 +636,7 @@ class _MapScreenState extends State<MapScreen> {
   List<_Spot> _spots(BuildContext context, NeighbourTable t, LatLng? own) {
     final app = widget.app;
     _Spot neighbour(Neighbour m) {
-      final said = _s.answers[hex(m.id)];
+      final said = _s.around.answers[hex(m.id)];
       final look = _NeighbourMarker(m, t, own, said, _s.now());
       return _Spot(
         _placed(m.position) ? _at(m.position) : own!,
@@ -691,18 +692,18 @@ class _MapScreenState extends State<MapScreen> {
   /// rule of [Asks], not when its asks are under way or it answered lately.
   void _askOne(Neighbour m) {
     if (!_readable) return;
-    _s.askNeighbours([m]).catchError((Object e) => _s.note('Ask: $e'));
+    _s.around.askNeighbours([m]).catchError((Object e) => _s.note('Ask: $e'));
   }
 
   /// A neighbour's sheet as it stands now, from the table read last, or
   /// `then`'s if the link is gone: it changes as the answer comes or the
   /// asks run out.
   Widget _neighbourSheet(Neighbour was, NeighbourTable then) {
-    final table = _s.neighbours ?? then;
+    final table = _s.around.neighbours ?? then;
     final n =
         table.list.where((n) => hex(n.id) == hex(was.id)).firstOrNull ?? was;
     final placed = _s.status?.placed ?? false;
-    final said = _s.answers[hex(n.id)];
+    final said = _s.around.answers[hex(n.id)];
     final look = _NeighbourMarker(
       n,
       table,
@@ -714,7 +715,7 @@ class _MapScreenState extends State<MapScreen> {
     final sleepy = said?.sleepy ?? n.sleepy;
     final line = said != null
         ? null
-        : switch (_s.askState(n.id)) {
+        : switch (_s.around.askState(n.id)) {
             AskState.asking => _Line(tr.mapAsking),
             AskState.gaveUp => _Line(
               sleepy ? tr.mapNoAnswerSleepy : tr.mapNoAnswer,

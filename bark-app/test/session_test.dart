@@ -18,7 +18,11 @@ import 'fake_node.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/messenger.dart';
+import 'package:bark_app/node_admin.dart';
 import 'package:bark_app/node_link.dart';
+import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/received.dart';
+import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/ui/common.dart';
 import 'package:bark_app/store.dart';
@@ -174,7 +178,7 @@ void main() {
       expect(s.status!.ready, isTrue);
       expect(s.status!.booting, isTrue);
       expect(s.status!.inbox, 0);
-      expect(s.received.map((r) => r.text), [
+      expect(s.file.received.map((r) => r.text), [
         'Hello from the fake node.',
         'A second message, waiting in the inbox.',
       ]);
@@ -183,17 +187,17 @@ void main() {
       expect(f.verified, isFalse);
       expect(f.cameByMessage, isTrue);
       expect(f.unverified, isTrue);
-      expect(s.received.map((r) => r.from), [f.key, f.key]);
+      expect(s.file.received.map((r) => r.from), [f.key, f.key]);
       final kept = Session(store: p.sessionStore, now: () => start)..load();
       async.flushMicrotasks();
-      expect(kept.received.map((r) => r.from), [f.key, f.key]);
+      expect(kept.file.received.map((r) => r.from), [f.key, f.key]);
       expect(s.address.toString(), '${Address(FakeNode.gps, FakeNode.id)}');
     });
   });
 
   test('attach gives the node the phone\'s clock', () {
     run((async, p, node) {
-      final t = p.session.nodeTime!;
+      final t = p.session.admin.nodeTime!;
       expect(t.source, TimeSource.phone);
       expect(t.utcS, start.millisecondsSinceEpoch ~/ 1000);
       expect(t.offsetMin, start.timeZoneOffset.inMinutes);
@@ -222,11 +226,11 @@ void main() {
         async.flushMicrotasks();
       }
       async.elapse(const Duration(seconds: 1));
-      final [a, b, c, d] = s.outbox;
+      final [a, b, c, d] = s.file.outbox;
       expect(a.state, OutState.taken);
       expect(b.state, OutState.taken);
       expect(c.state, OutState.givenBack);
-      expect(s.waitLeftS(c), 26);
+      expect(s.sending.waitLeftS(c), 26);
       expect(d.state, OutState.queued);
       expect(s.status!.ready, isFalse);
 
@@ -241,7 +245,7 @@ void main() {
       // Given back again or not, every text arrives in the end.
       async.elapse(const Duration(minutes: 3));
       expect(
-        s.received
+        s.file.received
             .map((r) => r.text)
             .where((t) => t.startsWith('Echo'))
             .toSet(),
@@ -262,7 +266,7 @@ void main() {
       async.elapse(FakeNode.echoAfter + const Duration(seconds: 1));
       p.messenger.sendText(friendOf(p, node), 'second');
       async.flushMicrotasks();
-      final [first, second] = p.session.outbox;
+      final [first, second] = p.session.file.outbox;
       expect(formOf(first.payload), Form.boxed);
       expect(formOf(second.payload), Form.boxed);
       expect(second.sent, greaterThan(first.sent));
@@ -288,14 +292,14 @@ void main() {
       p.messenger.sendText(friendOf(p, node), 'moved');
       async.flushMicrotasks();
       final (h, _) = readPlain(
-        openBox(friendPair(p, node), p.session.outbox.last.payload),
+        openBox(friendPair(p, node), p.session.file.outbox.last.payload),
       );
       expect(h.address.toString(), elsewhere.toString());
       // Until it is answered, it is named again.
       p.messenger.sendText(friendOf(p, node), 'again');
       async.flushMicrotasks();
       final (h2, _) = readPlain(
-        openBox(friendPair(p, node), p.session.outbox.last.payload),
+        openBox(friendPair(p, node), p.session.file.outbox.last.payload),
       );
       expect(h2.address.toString(), elsewhere.toString());
     });
@@ -355,7 +359,7 @@ void main() {
 
       p.messenger.sendText(f, 'hi');
       async.flushMicrotasks();
-      final o = p.session.outbox.last;
+      final o = p.session.file.outbox.last as OutText;
       expect(o.toward, Toward.there);
       expect(o.dst.toString(), first);
       // The echo comes from a node that has moved on.
@@ -370,7 +374,7 @@ void main() {
       p.messenger.sendText(f, 'home', toward: Toward.home);
       async.flushMicrotasks();
       expect(
-        p.session.outbox.last.dst.toString(),
+        p.session.file.outbox.last.dst.toString(),
         FakeNode.friendHome.toString(),
       );
     });
@@ -404,7 +408,7 @@ void main() {
       final f = friendOf(p, node);
       p.messenger.sendText(f, 'a');
       async.elapse(const Duration(seconds: 6));
-      final a = p.session.outbox.single;
+      final a = p.session.file.outbox.single as OutText;
       expect(a.reaction, isNull);
       final heart = fromFriend(node, p, 99, [ReactionRecord(a.sent, '❤️')]);
       p.messenger.receive(InboxMessage(1, heart));
@@ -420,26 +424,23 @@ void main() {
       async.flushMicrotasks();
       expect(a.reaction, '🦔');
 
-      final echo = p.session.received.last;
+      final echo = p.session.file.received.last;
       p.messenger.react(echo, '😮');
       async.elapse(const Duration(seconds: 1));
       expect(echo.reaction, '😮');
-      final sent = p.session.outbox.last;
-      expect(sent.kind, OutKind.reaction);
+      final sent = p.session.file.outbox.last;
+      expect(sent, isA<OutReaction>());
       expect(formOf(sent.payload), Form.boxed);
       // A second press replaces it, and goes again.
       p.messenger.react(echo, '🇺🇦');
       async.elapse(const Duration(seconds: 1));
       expect(echo.reaction, '🇺🇦');
-      expect(
-        p.session.outbox.where((o) => o.kind == OutKind.reaction).length,
-        2,
-      );
+      expect(p.session.file.outbox.whereType<OutReaction>().length, 2);
       // More than one character is refused, and nothing changes.
       expect(p.messenger.react(echo, '👍👍'), throwsA(isA<BadPayload>()));
       async.elapse(const Duration(seconds: 1));
       expect(echo.reaction, '🇺🇦');
-      expect(p.session.reactionsUsed, {'😮': 1, '🇺🇦': 1});
+      expect(p.session.file.reactionsUsed, {'😮': 1, '🇺🇦': 1});
     });
   });
 
@@ -447,23 +448,17 @@ void main() {
     fakeAsync((async) {
       DateTime now() => start.add(async.elapsed);
       final s = Session(store: MemoryStore(), now: now);
-      final f = Outgoing(
-        elsewhere,
-        Uint8List(8),
-        at: now(),
-        kind: OutKind.fetch,
-        sent: 1,
-      );
-      s.queue(f);
+      final f = OutFetch(elsewhere, Uint8List(8), at: now(), sent: 1);
+      s.sending.queue(f);
       async.flushMicrotasks();
-      expect(s.fetchWaiting, f);
+      expect(s.sending.fetchWaiting, f);
       var told = 0;
       s.addListener(() => told++);
-      async.elapse(Session.fetchAnswerWait - const Duration(seconds: 1));
+      async.elapse(Sending.fetchAnswerWait - const Duration(seconds: 1));
       expect(told, 0);
       async.elapse(const Duration(seconds: 1));
       expect(told, 1);
-      expect(s.fetchWaiting, isNull);
+      expect(s.sending.fetchWaiting, isNull);
       s.dispose();
     });
   });
@@ -505,16 +500,17 @@ void main() {
   });
 
   test('a stored reaction is its emoji', () {
-    final out = Outgoing(
+    final out = OutText(
       Address(const Position(0, 0), Uint8List(6)),
       Uint8List(1),
       at: DateTime.utc(2026),
-      kind: OutKind.text,
       sent: 1,
+      to: 'ab',
+      toward: Toward.there,
       body: 'a',
       reaction: '🦔',
     ).toJson();
-    expect(Outgoing.fromJson(out).reaction, '🦔');
+    expect((Outgoing.fromJson(out) as OutText).reaction, '🦔');
     final r = Received(
       1,
       [],
@@ -530,11 +526,11 @@ void main() {
       'first, the quick six after; it survives a restart', () async {
     final store = MemoryStore();
     final s = Session(store: store, now: () => DateTime.utc(2026));
-    expect(frequentReactions(s.reactionsUsed), quickReactions);
+    expect(frequentReactions(s.file.reactionsUsed), quickReactions);
     for (final e in ['🦔', '🙏', '🦔', '🇺🇦']) {
-      s.usedReaction(e);
+      s.file.usedReaction(e);
     }
-    expect(frequentReactions(s.reactionsUsed), [
+    expect(frequentReactions(s.file.reactionsUsed), [
       '🦔',
       '🇺🇦',
       '🙏',
@@ -542,15 +538,15 @@ void main() {
       '❤️',
       '😂',
     ]);
-    await s.save(state: true);
+    await s.file.save(state: true);
     final again = Session(store: store, now: () => DateTime.utc(2026));
     await again.load();
     expect(
-      frequentReactions(again.reactionsUsed),
-      frequentReactions(s.reactionsUsed),
+      frequentReactions(again.file.reactionsUsed),
+      frequentReactions(s.file.reactionsUsed),
     );
-    again.usedReaction('🙏');
-    expect(frequentReactions(again.reactionsUsed).take(3), [
+    again.file.usedReaction('🙏');
+    expect(frequentReactions(again.file.reactionsUsed).take(3), [
       '🙏',
       '🦔',
       '🇺🇦',
@@ -573,7 +569,7 @@ void main() {
         expect(parts.length, greaterThan(1));
         p.messenger.sendText(f, text);
         async.flushMicrotasks();
-        final out = p.session.outbox;
+        final out = p.session.file.outbox.cast<OutText>();
         expect(out.length, parts.length);
         final n = parts.length;
         for (final (i, o) in out.indexed) {
@@ -588,7 +584,7 @@ void main() {
         // The next message's sent is past the last part's.
         p.messenger.sendText(f, 'after');
         async.flushMicrotasks();
-        expect(p.session.outbox.last.sent, out[n - 1].sent + 1);
+        expect(p.session.file.outbox.last.sent, out[n - 1].sent + 1);
       });
     });
 
@@ -600,7 +596,7 @@ void main() {
         async.flushMicrotasks();
         expect(error, isA<BadPayload>());
         expect('$error', contains('16 at most'));
-        expect(p.session.outbox, isEmpty);
+        expect(p.session.file.outbox, isEmpty);
       });
     });
 
@@ -613,13 +609,17 @@ void main() {
         part(12, 5000, 'one ', 1);
         async.flushMicrotasks();
         final s = p.session;
-        final last = s.received.last;
-        expect(s.partsOf(last).map((r) => r?.body), ['one ', null, 'three']);
+        final last = s.file.received.last;
+        expect(s.receiving.partsOf(last).map((r) => r?.body), [
+          'one ',
+          null,
+          'three',
+        ]);
         Entry entry() => thread(
           hex(node.friend.identity),
           p.contacts.list,
-          s.outbox,
-          s.received,
+          s.file.outbox,
+          s.file.received,
         ).entries.last;
         expect(entry().text, 'one \npart 2 of 3 not yet here\nthree');
         expect(entry().pieces.map((x) => x.missing), [false, true, false]);
@@ -628,8 +628,8 @@ void main() {
         // has not come.
         p.messenger.react(last, '😂');
         async.flushMicrotasks();
-        final sent = s.outbox.last;
-        expect(sent.kind, OutKind.reaction);
+        final sent = s.file.outbox.last;
+        expect(sent, isA<OutReaction>());
         final r = opened(p, node, sent.payload).$2.single as ReactionRecord;
         expect((r.sent, r.emoji), (5000, '😂'));
         expect(entry().arrived.map((r) => r.reaction), ['😂', '😂']);
@@ -641,7 +641,7 @@ void main() {
         // Its copy, read again, is not kept twice.
         part(14, 5001, 'two ', 2);
         async.flushMicrotasks();
-        expect(s.received.where((r) => r.sent == 5001).length, 1);
+        expect(s.file.received.where((r) => r.sent == 5001).length, 1);
       });
     });
 
@@ -650,7 +650,7 @@ void main() {
         final f = friendOf(p, node);
         p.messenger.sendText(f, List.filled(60, 'word').join(' '));
         async.flushMicrotasks();
-        final out = [...p.session.outbox];
+        final out = [...p.session.file.outbox.cast<OutText>()];
         expect(out.length, greaterThan(1));
         void react(int id, int sent, int names, String e) =>
             p.messenger.receive(
@@ -677,12 +677,12 @@ void main() {
       async.elapse(const Duration(seconds: 6));
       p.messenger.sendText(friendOf(p, node), 'mine');
       async.flushMicrotasks();
-      final mine = p.session.outbox.last.payload;
-      final before = p.session.received.length;
+      final mine = p.session.file.outbox.last.payload;
+      final before = p.session.file.received.length;
       p.messenger.receive(InboxMessage(2, mine));
       async.flushMicrotasks();
-      expect(p.session.received.length, before + 1);
-      expect(p.session.received.last.from, isNull);
+      expect(p.session.file.received.length, before + 1);
+      expect(p.session.file.received.last.from, isNull);
     });
   });
 
@@ -703,7 +703,7 @@ void main() {
       );
       p.messenger.receive(InboxMessage(3, forged));
       async.flushMicrotasks();
-      final r = p.session.received.last;
+      final r = p.session.file.received.last;
       expect(r.body, 'I am your friend, honest');
       expect(r.intro, isTrue);
       expect(friendOf(p, node).verified, isTrue);
@@ -729,8 +729,7 @@ void main() {
       for (final (top, bottom) in [(70, 39), (38, 7), (6, 1)]) {
         p.messenger.fetch(elsewhere);
         async.flushMicrotasks();
-        final o = p.session.outbox.last;
-        expect(o.kind, OutKind.fetch);
+        final o = p.session.file.outbox.last as OutFetch;
         expect(o.dst.toString(), home.toString());
         final f = Fetch.open(sodium, p.me.keys.mailbox, home.id, o.payload);
         expect(f.address.toString(), elsewhere.toString());
@@ -762,15 +761,15 @@ void main() {
         async.flushMicrotasks();
         expect(o.answered, isTrue);
         expect(p.me.remaining, bottom - 1);
-        news.add(p.session.fetchNews);
-        p.session.fetchNews = null;
+        news.add(p.session.sending.fetchNews);
+        p.session.sending.fetchNews = null;
       }
       expect(news, [
         '38 more at home: fetch again for them',
         '6 more at home: fetch again for them',
         null,
       ]);
-      final got = p.session.received.where((r) => r.mailbox).toList();
+      final got = p.session.file.received.where((r) => r.mailbox).toList();
       expect(got.length, 70);
       // The same item again, read at home after its reply, is not kept
       // twice.
@@ -778,7 +777,7 @@ void main() {
         InboxMessage(300, fromFriend(node, p, 1006, [TextRecord('t6')])),
       );
       async.flushMicrotasks();
-      expect(p.session.received.where((r) => r.body == 't6').length, 1);
+      expect(p.session.file.received.where((r) => r.body == 't6').length, 1);
       // A reply under another key opens for nobody.
       final other = Keys.fromSeed(sodium, List.filled(16, 7));
       final stray = sealItem(
@@ -791,7 +790,7 @@ void main() {
       );
       p.messenger.receive(InboxMessage(200, stray));
       async.flushMicrotasks();
-      expect(p.session.received.last.from, isNull);
+      expect(p.session.file.received.last.from, isNull);
     });
   });
 
@@ -804,14 +803,14 @@ void main() {
         async.flushMicrotasks();
       }
       async.elapse(const Duration(milliseconds: 400));
-      expect(s.outbox[2].state, OutState.taken);
+      expect(s.file.outbox[2].state, OutState.taken);
       s.disconnect();
       async.elapse(const Duration(seconds: 10));
       expect(s.connected, isFalse);
       s.attach(node.connect());
       async.flushMicrotasks();
-      expect(s.outbox[2].state, OutState.givenBack);
-      expect(s.waitLeftS(s.outbox[2]), 16);
+      expect(s.file.outbox[2].state, OutState.givenBack);
+      expect(s.sending.waitLeftS(s.file.outbox[2]), 16);
     });
   });
 
@@ -824,8 +823,8 @@ void main() {
         async.flushMicrotasks();
       }
       async.elapse(const Duration(seconds: 1));
-      final c = s.outbox[2];
-      expect(s.givenBack!.msgId, c.id);
+      final c = s.file.outbox[2];
+      expect(s.sending.givenBack!.msgId, c.id);
       final lines = s.log.map((l) => l.text).toList();
       expect(lines.first, startsWith('Node: bark-fa4e00000001'));
       expect(lines, contains('Send ${msgIdHex(c.id)}: taken'));
@@ -840,7 +839,7 @@ void main() {
       final s = p.session;
       var reads = 0;
       node.onPhonesRead = () => reads++;
-      List<int> numbers() => [for (final r in s.phones!) r.number];
+      List<int> numbers() => [for (final r in s.admin.phones!) r.number];
       expect(numbers(), [1]);
       expect(s.node!.room, maxPhones - 1);
 
@@ -848,9 +847,9 @@ void main() {
       node.changed();
       async.flushMicrotasks();
       expect(numbers(), [1, 2]);
-      expect(s.phones![1].name, 'Bo');
+      expect(s.admin.phones![1].name, 'Bo');
       expect(s.node!.room, maxPhones - 2);
-      expect(s.nodeHome!.set, isFalse);
+      expect(s.admin.nodeHome!.set, isFalse);
 
       node.others[0] = const PhoneRecord(
         number: 2,
@@ -860,8 +859,8 @@ void main() {
       );
       node.changed();
       async.flushMicrotasks();
-      expect(s.phones![1].home, isTrue);
-      expect(s.nodeHome!.set, isTrue);
+      expect(s.admin.phones![1].home, isTrue);
+      expect(s.admin.nodeHome!.set, isTrue);
 
       node.others.clear();
       node.changed();
@@ -887,13 +886,13 @@ void main() {
       node.changed();
       async.flushMicrotasks();
       List<int> numbers(List<PhoneRecord> rs) => [for (final r in rs) r.number];
-      expect(numbers(s.phones!), [1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(numbers(s.admin.phones!), [1, 2, 3, 4, 5, 6, 7, 8]);
 
       // Seen by the app: every list it shows.
       final shown = <List<int>>[];
-      List<PhoneRecord>? last = s.phones;
+      List<PhoneRecord>? last = s.admin.phones;
       s.addListener(() {
-        final rs = s.phones;
+        final rs = s.admin.phones;
         if (rs != null && !identical(rs, last)) shown.add(numbers(rs));
         last = rs;
       });
@@ -911,7 +910,7 @@ void main() {
       expect(shown, [
         [1, 3, 4, 5, 6, 7, 8],
       ]);
-      expect(s.phones!.last.name, name(9));
+      expect(s.admin.phones!.last.name, name(9));
       expect(pages, greaterThan(2));
     });
   });
@@ -952,14 +951,14 @@ void main() {
       expect(s.notice, isNull);
       expect(node.pairedName, 'Ann');
       // The owner's values of this app's version are read as on any node.
-      expect(s.nodePublic, isTrue);
-      expect(s.nodeHome, isNotNull);
+      expect(s.admin.nodePublic, isTrue);
+      expect(s.admin.nodeHome, isNotNull);
       s.disconnect();
       async.flushMicrotasks();
       expect(attached(async, s, node, guest: true), isTrue);
       expect(s.connected && s.guest, isTrue);
       expect(s.notice, isNull);
-      expect(s.guestRead, isTrue);
+      expect(s.receiving.guestRead, isTrue);
       node.dispose();
       s.dispose();
     });
@@ -990,7 +989,7 @@ void main() {
         s.notice?.text,
         'ID FA4E00000001 needs newer firmware. Update the node.',
       );
-      expect(s.nodes[nodeName(node.nodeId)]!.unserved, isTrue);
+      expect(s.file.nodes[nodeName(node.nodeId)]!.unserved, isTrue);
       node.dispose();
       s.dispose();
     });
@@ -1011,7 +1010,7 @@ void main() {
       expect(s.connected, isFalse);
       expect(s.notice?.text, contains('Update'));
       // Passed over by the search, as for a refusal by Node.
-      expect(s.nodes[nodeName(node.nodeId)]!.unserved, isTrue);
+      expect(s.file.nodes[nodeName(node.nodeId)]!.unserved, isTrue);
       node.dispose();
       s.dispose();
     });
@@ -1031,15 +1030,15 @@ void main() {
       final name = nodeName(OtherNode.otherId);
       expect(attached(async, s, other), isFalse);
       expect(s.notice?.text, said);
-      expect(s.nodes[name]!.unserved, isTrue);
+      expect(s.file.nodes[name]!.unserved, isTrue);
       // Held for this run alone: an updated app tries afresh.
-      s.nodes[name]!.paired = true;
-      expect(s.nodes.toJson().singleWhere((j) => j['name'] == name), {
+      s.file.nodes[name]!.paired = true;
+      expect(s.file.nodes.toJson().singleWhere((j) => j['name'] == name), {
         'name': name,
         'paired': true,
         'lost': false,
       });
-      s.nodes[name]!.paired = false;
+      s.file.nodes[name]!.paired = false;
       // The search takes the phone back to its home.
       expect(attached(async, s, home), isTrue);
       expect(s.notice?.text, said);
@@ -1055,7 +1054,7 @@ void main() {
         ..oldest = linkVersion;
       expect(attached(async, s, other), isTrue);
       expect(s.notice, isNull);
-      expect(s.nodes[name]!.unserved, isFalse);
+      expect(s.file.nodes[name]!.unserved, isFalse);
       home.dispose();
       other.dispose();
       s.dispose();
@@ -1083,10 +1082,13 @@ void main() {
       expect(again.me.key, p.me.key);
       expect(again.me.lastSent, p.me.lastSent);
       expect(again.contacts.list.single.key, hex(node.friend.identity));
-      expect(again.session.received.length, 2);
-      expect(again.session.received.first.from, hex(node.friend.identity));
-      expect(again.session.outbox.single.text, 'kept');
-      expect(again.session.outbox.single.id, p.session.outbox.single.id);
+      expect(again.session.file.received.length, 2);
+      expect(again.session.file.received.first.from, hex(node.friend.identity));
+      expect(again.session.file.outbox.single.text, 'kept');
+      expect(
+        again.session.file.outbox.single.id,
+        p.session.file.outbox.single.id,
+      );
     });
   });
 
@@ -1094,37 +1096,37 @@ void main() {
       'survive a restart', () {
     run((async, p, node) {
       const a = 'bark-fa4e00000001', b = 'bark-0ce400000002';
-      p.session.setPaired(a);
-      p.session.setPaired(b);
-      p.session.setPaired(a, lost: true);
+      p.session.admin.setPaired(a);
+      p.session.admin.setPaired(b);
+      p.session.admin.setPaired(a, lost: true);
       async.flushMicrotasks();
       final again = p.again(sodium, () => start);
       async.flushMicrotasks();
       // The one connected last, last.
-      expect(again.session.nodes.paired.toList(), [b, a]);
-      expect(again.session.nodes.lost, {a});
+      expect(again.session.file.nodes.paired.toList(), [b, a]);
+      expect(again.session.file.nodes.lost, {a});
     });
   });
 
   test('the node paired with, its loss and a stop survive a restart', () {
     run((async, p, node) {
-      p.session.setPaired('bark-fa4e00000001');
+      p.session.admin.setPaired('bark-fa4e00000001');
       async.flushMicrotasks();
       var again = p.again(sodium, () => start);
       async.flushMicrotasks();
-      expect(again.session.nodes.paired, {'bark-fa4e00000001'});
-      expect(again.session.nodes.lost, isEmpty);
-      again.session.setPaired('bark-fa4e00000001', lost: true);
+      expect(again.session.file.nodes.paired, {'bark-fa4e00000001'});
+      expect(again.session.file.nodes.lost, isEmpty);
+      again.session.admin.setPaired('bark-fa4e00000001', lost: true);
       async.flushMicrotasks();
       again = again.again(sodium, () => start);
       async.flushMicrotasks();
-      expect(again.session.nodes.lost, contains(nodeName(FakeNode.id)));
-      expect(again.session.stopped, isFalse);
-      again.session.setStopped(true);
+      expect(again.session.file.nodes.lost, contains(nodeName(FakeNode.id)));
+      expect(again.session.file.stopped, isFalse);
+      again.session.file.setStopped(true);
       async.flushMicrotasks();
       again = again.again(sodium, () => start);
       async.flushMicrotasks();
-      expect(again.session.stopped, isTrue);
+      expect(again.session.file.stopped, isTrue);
     });
   });
 
@@ -1135,10 +1137,10 @@ void main() {
       );
       p.messenger.fetch(elsewhere);
       async.flushMicrotasks();
-      final o = p.session.fetchWaiting!;
+      final o = p.session.sending.fetchWaiting!;
       final again = p.again(sodium, () => start.add(async.elapsed));
       async.flushMicrotasks();
-      expect(again.session.fetchWaiting?.id, o.id);
+      expect(again.session.sending.fetchWaiting?.id, o.id);
       // Its answer, nothing new, ends the wait there too.
       again.messenger.receive(
         InboxMessage(
@@ -1153,8 +1155,8 @@ void main() {
         ),
       );
       async.flushMicrotasks();
-      expect(again.session.fetchWaiting, isNull);
-      expect(again.session.fetchNews, 'No new mail');
+      expect(again.session.sending.fetchWaiting, isNull);
+      expect(again.session.sending.fetchNews, 'No new mail');
     });
   });
 
@@ -1179,12 +1181,12 @@ void main() {
       for (final first in [true, false]) {
         p.messenger.fetch(here);
         async.elapse(FakeNode.fetchAnswerAfter + FakeNode.handOver);
-        expect(p.session.fetchWaiting, isNull);
-        expect(p.session.fetchNews, first ? isNull : 'No new mail');
+        expect(p.session.sending.fetchWaiting, isNull);
+        expect(p.session.sending.fetchNews, first ? isNull : 'No new mail');
         expect(p.me.remaining, 0);
       }
       expect(
-        p.session.received
+        p.session.file.received
             .where((r) => r.mailbox || r.body != null)
             .map((r) => r.body),
         contains('Left at your home node while you were away.'),

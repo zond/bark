@@ -1,0 +1,423 @@
+// The phone's queue, offered to the node one message at a time while it
+// is ready or the write asks for the turn (spec "Phone link", Sending),
+// and what the node gives back matched to the message it names (spec
+// "Phone link", Given back); and a fetch's wait for its home's answer.
+
+import 'dart:async';
+
+import 'l10n.dart';
+import 'link.dart';
+import 'message_file.dart';
+import 'node_link.dart';
+import 'nodes.dart';
+import 'on_link.dart';
+import 'outgoing.dart';
+import 'received.dart';
+
+class Sending {
+  final OnLink session;
+
+  /// Where the queue is kept, and the Given back last read from each node.
+  final MessageFile file;
+
+  Sending(this.session, this.file);
+
+  /// Told of each message given back for no way, once, before the
+  /// listeners: a text waits in its thread for the person, and what else
+  /// comes back so is said where the person looks for it.
+  void Function(Outgoing)? foundNoWay;
+
+  /// The last value of Given back read or notified.
+  GivenBack? givenBack;
+
+  /// Given back was read on this link; nothing is written before.
+  bool _givenBackRead = false;
+
+  /// A Send is written and not yet answered.
+  bool get writing => _writing;
+  bool _writing = false;
+
+  /// Messages wait to be offered to the node, or one is being written.
+  bool get toSend => file.outbox.any(
+    (o) => o.state == OutState.queued || o.state == OutState.writing,
+  );
+
+  /// Seconds left of the wait the node asked for before `o` goes again.
+  int waitLeftS(Outgoing o) {
+    final at = o.retryAt;
+    if (at == null) return 0;
+    final left = at.difference(session.now());
+    return left.isNegative ? 0 : (left.inMilliseconds + 999) ~/ 1000;
+  }
+
+  /// The queue was read from the file or moved in: its waits run again.
+  void queueRead() {
+    _retryWhenDue();
+    _fetchOverWhenDue();
+  }
+
+  /// Reads Given back as `link` comes up, before anything is written: the
+  /// node empties it when it takes the next message, and a queued one may
+  /// be the one it names.
+  Future<void> attached(NodeLink link) async {
+    try {
+      givenBackCame(await link.readGivenBack());
+    } finally {
+      if (session.link == link) _givenBackRead = true;
+    }
+  }
+
+  /// Takes the node's Given back. The value stays until the node takes
+  /// another message from this phone and is read again at every connect,
+  /// so the last one handled from each node is kept ([NodeRecord]) and a
+  /// value is new only when it differs.
+  void givenBackCame(GivenBack? g) {
+    givenBack = g;
+    session.note(
+      g == null
+          ? 'Given back: empty'
+          : 'Given back: ${msgIdHex(g.msgId)}, ${g.why.name}, '
+                'wait ${g.waitS} s',
+    );
+    final n = session.node;
+    final r = n == null ? null : file.nodes.of(nodeName(n.id));
+    final seen = r?.givenBackSeen;
+    r?.givenBackSeen = g?.msgId;
+    if (g != null && seen == g.msgId) {
+      session.note('Given back: ${msgIdHex(g.msgId)} read before');
+    }
+    final o = g == null || seen == g.msgId ? null : _givenBack(g);
+    session.changed();
+    if (seen != g?.msgId || o != null) {
+      unawaited(file.save(out: [?o], state: seen != g?.msgId));
+    }
+  }
+
+  /// Acts on `g`, read for the first time: the message it names, if the
+  /// node had it, given back. Queued counts as had: a write whose answer
+  /// was lost was put back in the queue, and the give-back proves the
+  /// node took it.
+  Outgoing? _givenBack(GivenBack g) {
+    final id = msgIdHex(g.msgId);
+    final o = file.outbox.where((o) => o.id == g.msgId).firstOrNull;
+    if (o == null) {
+      if (file.outbox.any(
+        (o) => o is OutText && o.replaced.contains(g.msgId),
+      )) {
+        session.note('Given back: $id was sent again already');
+      } else {
+        session.tellIn((w) => w.sessionGivenBackUnknown(id));
+      }
+      return null;
+    }
+    if (o.state != OutState.taken && o.state != OutState.queued) {
+      session.note('Given back: $id is ${o.state.name} here');
+      return null;
+    }
+    o.state = OutState.givenBack;
+    o.why = g.why;
+    switch (g.why) {
+      case Why.busy:
+        o.retryAt = session.now().add(Duration(seconds: g.waitS));
+        _retryWhenDue();
+      case Why.noNeighbour:
+        // Status may have said so before this came.
+        if (session.status case final s?) _neighbourBack(s);
+      case Why.noWay:
+        foundNoWay?.call(o);
+    }
+    return o;
+  }
+
+  /// Status `s` came: a message given back for no neighbour may go again,
+  /// and Ready may be this phone's turn.
+  void statusChanged(Status s) {
+    _neighbourBack(s);
+    _pump();
+  }
+
+  /// Offers again each message given back for no neighbour once the node
+  /// is ready, or hears a neighbour: ready is the turn, which may be
+  /// another phone's until this one asks for it by a write (spec "Phone
+  /// link", Sending). A write answered not ready then waits for ready as
+  /// any message does.
+  void _neighbourBack(Status s) {
+    if (!s.ready && s.heard == 0) return;
+    final again = [
+      for (final o in file.outbox)
+        if (o.state == OutState.givenBack && o.why == Why.noNeighbour) o,
+    ];
+    if (again.isEmpty) return;
+    for (final o in again) {
+      o.requeue();
+      session.note(
+        'Send ${msgIdHex(o.id)}: the node hears a neighbour, sent again',
+      );
+    }
+    session.changed();
+    unawaited(file.save(out: again));
+    _pump();
+  }
+
+  /// Sends again, by itself, each message given back once the wait the
+  /// node asked for is over: the node takes no other before then, and
+  /// the wait is the network's word on when it can (spec "Phone link",
+  /// Given back).
+  Timer? _retry;
+
+  void _retryWhenDue() {
+    _retry?.cancel();
+    final due = [
+      for (final o in file.outbox)
+        if (o.state == OutState.givenBack && o.why == Why.busy) ?o.retryAt,
+    ];
+    if (due.isEmpty) return;
+    final first = due.reduce((a, b) => a.isBefore(b) ? a : b);
+    final wait = first.difference(session.now());
+    _retry = Timer(wait.isNegative ? Duration.zero : wait, () {
+      final t = session.now();
+      final again = <Outgoing>[];
+      for (final o in file.outbox) {
+        final at = o.retryAt;
+        if (o.state == OutState.givenBack &&
+            o.why == Why.busy &&
+            at != null &&
+            !at.isAfter(t)) {
+          o.requeue();
+          again.add(o);
+          session.note('Send ${msgIdHex(o.id)}: its wait is over, sent again');
+        }
+      }
+      session.changed();
+      unawaited(file.save(out: again));
+      _pump();
+      _retryWhenDue();
+    });
+  }
+
+  /// Queues a message, saved with the `received` it changed and, with
+  /// `state`, the state; the node takes it when ready.
+  Future<void> queue(
+    Outgoing o, {
+    Iterable<Received> received = const [],
+    bool state = false,
+  }) async {
+    file.outbox.add(o);
+    if (o is OutFetch) _fetchOverWhenDue();
+    session.changed();
+    await file.save(out: [o], received: received, state: state);
+    _pump();
+  }
+
+  /// The longest a fetch waits for its home node's first reply, by the
+  /// spec's bounds on a free channel: each way at most 256 hand-overs
+  /// that succeed ("Hop count", "Bounds"), each at most 3.15 s with its
+  /// attempts and retry waits ("Retry wait", "Delivery"), and at a sleepy
+  /// requester's end its holder waits for its beat, at most the beat
+  /// period of 300 s ("Beats", "Delivery"): 2 × 256 × 3.15 s + 300 s =
+  /// 1912.8 s. Past it the fetch or its answer is taken as lost.
+  static const fetchAnswerWait = Duration(
+    milliseconds: 2 * 256 * 3150 + 300000,
+  );
+
+  /// The newest fetch while it waits for its answer: the node has not
+  /// refused it or given it back for no way, no reply of its round has
+  /// come, and [fetchAnswerWait] has not passed since it was queued; one
+  /// given back busy or with no neighbour goes again by itself. Stored
+  /// with the queue, so it is still waited for after a restart.
+  OutFetch? get fetchWaiting {
+    final o = file.outbox.whereType<OutFetch>().lastOrNull;
+    if (o == null || o.answered) return null;
+    if (o.noWay || o.state == OutState.refused) return null;
+    return session.now().difference(o.at) < fetchAnswerWait ? o : null;
+  }
+
+  /// Wakes the listeners as a fetch's wait for its answer ends, when it is
+  /// no longer [fetchWaiting].
+  Timer? _fetchOver;
+
+  void _fetchOverWhenDue() {
+    _fetchOver?.cancel();
+    final t = session.now();
+    DateTime? first;
+    for (final o in file.outbox.whereType<OutFetch>()) {
+      if (o.answered) continue;
+      final end = o.at.add(fetchAnswerWait);
+      if (end.isAfter(t) && (first == null || end.isBefore(first))) {
+        first = end;
+      }
+    }
+    if (first == null) return;
+    _fetchOver = Timer(first.difference(t), () {
+      session.changed();
+      _fetchOverWhenDue();
+    });
+  }
+
+  /// Seconds left of the wait for [fetchWaiting]'s answer.
+  int fetchWaitLeftS(Outgoing o) {
+    final left = fetchAnswerWait - session.now().difference(o.at);
+    return left.isNegative ? 0 : (left.inMilliseconds + 999) ~/ 1000;
+  }
+
+  /// What the home node's answer said, to tell the person once.
+  String? fetchNews;
+
+  /// A reply of the fetch of `round` came: the fetch is answered. Its
+  /// summary, which may come after an item, tells the person what
+  /// `remaining` the home holds beyond its batch, so that they can fetch
+  /// again.
+  Future<void> fetchAnswered(
+    int round, {
+    required bool nothingNew,
+    int remaining = 0,
+  }) async {
+    final o = file.outbox
+        .whereType<OutFetch>()
+        .where((o) => o.sent == round)
+        .firstOrNull;
+    if (nothingNew) {
+      session.note('Fetch $round: no new mail');
+      fetchNews = tr.sessionNoNewMail;
+    } else if (remaining > 0 && o != null) {
+      session.note('Fetch $round: $remaining more at home');
+      fetchNews = tr.sessionMoreAtHome(remaining);
+    }
+    if (o == null || o.answered) {
+      session.changed();
+      return;
+    }
+    o.answered = true;
+    session.changed();
+    await file.save(out: [o]);
+  }
+
+  Future<void> drop(Outgoing o) async {
+    if (o.state == OutState.writing) return;
+    file.outbox.remove(o);
+    session.changed();
+    await file.save(dropped: [o]);
+  }
+
+  /// Sends the text whose parts are `old`, one given back for no way, again
+  /// as a new text, the parts `make` seals given the IDs it replaces: the
+  /// old parts leave the queue at once, before anything waits, so none of
+  /// them is offered to the node again and a second ask finds nothing;
+  /// they come back if `make` fails. Whether it was sent again.
+  Future<bool> sendAgain(
+    List<OutText> old,
+    Future<List<OutText>> Function(List<int> replaced) make,
+  ) async {
+    if (!old.any((o) => o.noWay) ||
+        old.any((o) => o.state == OutState.writing) ||
+        !old.every(file.outbox.contains)) {
+      return false;
+    }
+    final places = [for (final o in old) file.outbox.indexOf(o)]..sort();
+    final kept = [for (final i in places) file.outbox[i]];
+    file.outbox.removeWhere(old.contains);
+    session.changed();
+    final List<OutText> parts;
+    try {
+      parts = await make([
+        for (final o in old) ...[o.id, ...o.replaced],
+      ]);
+    } catch (_) {
+      for (final (i, at) in places.indexed) {
+        file.outbox.insert(at, kept[i]);
+      }
+      session.changed();
+      rethrow;
+    }
+    file.outbox.addAll(parts);
+    session.changed();
+    await file.save(dropped: old, out: parts);
+    _pump();
+    return true;
+  }
+
+  /// How long the app waits for Ready after asking for the turn before it
+  /// asks again (spec "Phone link", Sending): a ban, 1.58 s, for each
+  /// other of the node's [maxPhones] + 1 links, the longest the turn takes
+  /// to reach it while the node takes messages.
+  static const turnWait = Duration(milliseconds: maxPhones * 1580);
+
+  /// When the app last asked for the turn on this link, by a write
+  /// answered not ready.
+  DateTime? _askedAt;
+  Timer? _askAgain;
+
+  Future<void> _pump() async {
+    final link = session.link;
+    final n = session.node;
+    if (_writing || link == null || n == null || !_givenBackRead) return;
+    final o = file.outbox.where((o) => o.state == OutState.queued).firstOrNull;
+    if (o == null) return;
+    // Out of turn, the write asks for it, unless it asked lately.
+    final ready = session.status?.ready ?? false;
+    if (!ready) {
+      final asked = _askedAt;
+      if (asked != null && session.now().difference(asked) < turnWait) return;
+    }
+    _writing = true;
+    o.state = OutState.writing;
+    session.changed();
+    var again = true;
+    var seenCleared = false;
+    try {
+      await link.send(encodeSend(o.dst, o.payload));
+      _askedAt = null;
+      o.state = OutState.taken;
+      session.note('Send ${msgIdHex(o.id)}: taken');
+      // The node's Given back for this phone is empty from this take on.
+      final r = file.nodes.of(nodeName(n.id));
+      seenCleared = r.givenBackSeen != null;
+      r.givenBackSeen = null;
+    } on AttException catch (e) {
+      session.note('Send ${msgIdHex(o.id)}: $e');
+      if (e.code == AttError.notReady) {
+        // Not this phone's turn, which the write asked for, or Ready
+        // turned false between the status read and the write; wait for
+        // the node to say ready again, and read it in case that
+        // notification came before this answer.
+        o.state = OutState.queued;
+        session.status = session.status?.copyWith(ready: false);
+        again = false;
+        _askedAt = session.now();
+        _askAgain?.cancel();
+        _askAgain = Timer(turnWait, _pump);
+        unawaited(
+          link.readStatus().then((s) {
+            if (session.link == link) session.statusRead(s);
+          }, onError: (_) {}),
+        );
+      } else {
+        o.state = OutState.refused;
+        o.error = '$e';
+      }
+    } catch (e) {
+      o.state = OutState.queued;
+      again = false;
+      session.tellIn((w) => w.sendFailed(said(e, w)));
+    } finally {
+      _writing = false;
+    }
+    session.changed();
+    await file.save(out: [o], state: seenCleared);
+    if (again) _pump();
+  }
+
+  /// The link ended: what was read of its Given back and its turn was its.
+  void detached() {
+    givenBack = null;
+    _givenBackRead = false;
+    _askedAt = null;
+    _askAgain?.cancel();
+  }
+
+  void dispose() {
+    _retry?.cancel();
+    _fetchOver?.cancel();
+    _askAgain?.cancel();
+  }
+}

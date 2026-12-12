@@ -66,7 +66,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   @override
   Widget build(BuildContext context) => Watch(app, (context) {
     final s = app.session;
-    final all = conversations(app.contacts.list, s.outbox, s.received);
+    final all = conversations(
+      app.contacts.list,
+      s.file.outbox,
+      s.file.received,
+    );
     final list = [
       for (final c in all)
         if (!app.contacts.isArchived(c.key)) c,

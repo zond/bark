@@ -6,7 +6,7 @@ import 'app_layer.dart';
 import 'card.dart';
 import 'l10n.dart';
 import 'link.dart';
-import 'session.dart';
+import 'outgoing.dart';
 import 'store.dart';
 
 /// A home node shared between two people, with the mailbox key made there

@@ -7,7 +7,7 @@ import 'package:bark_app/app_layer.dart';
 import 'package:bark_app/card.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
-import 'package:bark_app/session.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

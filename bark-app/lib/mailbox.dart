@@ -15,7 +15,10 @@ import 'l10n.dart';
 import 'link.dart';
 import 'me.dart';
 import 'messenger.dart';
+import 'node_admin.dart';
 import 'nodes.dart';
+import 'outgoing.dart';
+import 'sending.dart';
 import 'session.dart';
 
 class Mailbox extends ChangeNotifier {
@@ -100,7 +103,7 @@ class Mailbox extends ChangeNotifier {
   /// ([_leftHere]): the app does not know why it holds it, so the person
   /// says whether it forgets them.
   bool get holdsOtherKey {
-    final h = session.nodeHome, n = session.node;
+    final h = session.admin.nodeHome, n = session.node;
     final leaving =
         n != null && hex(me.leaving?.home.id ?? const []) == hex(n.id);
     return !atHome && h != null && h.mine && !leaving;
@@ -109,14 +112,16 @@ class Mailbox extends ChangeNotifier {
   /// The connected node, not the person's home, is someone else's. Only
   /// its keeper, or a removal by the code on its screen, takes that key.
   bool get othersHome {
-    final h = session.nodeHome;
+    final h = session.admin.nodeHome;
     return !atHome && h != null && !h.mine && h.set;
   }
 
   /// The person's home does not hold their mailbox key now: a phone
-  /// paired with it may have removed it ([Session.homeRemoved]).
+  /// paired with it may have removed it ([NodeAdmin.homeRemoved]).
   bool get homeKeyGone =>
-      atHome && session.nodeHome?.mine == false && session.homeRemoved;
+      atHome &&
+      session.admin.nodeHome?.mine == false &&
+      session.admin.homeRemoved;
 
   /// Fetches to the node's address; returns what to tell the person. Only
   /// the person's word fetches, as fetched mail crosses the city twice
@@ -128,10 +133,10 @@ class Mailbox extends ChangeNotifier {
       return tr.mailboxFetchQueued;
     }
     if (atHome) return tr.mailboxAtHome;
-    if (session.fetchWaiting != null) return tr.mailboxStillWaiting;
+    if (session.sending.fetchWaiting != null) return tr.mailboxStillWaiting;
     final here = session.address;
     if (here == null) return tr.mailboxNoPlace;
-    session.fetchNews = null;
+    session.sending.fetchNews = null;
     await messenger.fetch(here);
     return tr.mailboxFetching;
   }
@@ -149,11 +154,13 @@ class Mailbox extends ChangeNotifier {
       return;
     }
     final here = session.address;
-    if (here == null || session.fetchWaiting != null || me.home == null) {
+    if (here == null ||
+        session.sending.fetchWaiting != null ||
+        me.home == null) {
       return;
     }
     await me.setFetchQueued(false);
-    session.fetchNews = null;
+    session.sending.fetchNews = null;
     await messenger.fetch(here);
     session.note('Fetch: sent, queued while no node was linked');
   }
@@ -168,7 +175,7 @@ class Mailbox extends ChangeNotifier {
   Future<String> makeHome(Address a) async {
     final n = session.node;
     if (n == null) return tr.mailboxNotConnected;
-    final h = await session.writeHome(me.keys.mailbox.extractBytes());
+    final h = await session.admin.writeHome(me.keys.mailbox.extractBytes());
     if (!h.mine) return tr.mailboxRefused;
     final left = !atHome && await _leave();
     if (await me.setHome(a)) await messenger.sendCardToAll();
@@ -181,7 +188,7 @@ class Mailbox extends ChangeNotifier {
   Future<String> noHome() async {
     if (me.home == null) return tr.mailboxNoHome;
     final at = atHome;
-    final h = at ? await session.writeHome(null) : null;
+    final h = at ? await session.admin.writeHome(null) : null;
     if (h != null && h.mine) return tr.mailboxRefusedStillHome;
     final left = !at && await _leave();
     if (await me.setHome(null)) await messenger.sendCardToAll();
@@ -204,7 +211,7 @@ class Mailbox extends ChangeNotifier {
     if (here == null) {
       await me.setFetchQueued(true);
     } else {
-      session.fetchNews = null;
+      session.sending.fetchNews = null;
       await messenger.fetch(here);
     }
     final home = nodeLabel(g.home.id);
@@ -222,7 +229,7 @@ class Mailbox extends ChangeNotifier {
     if (me.home != null) return tr.mailboxHasHome;
     final here = session.connected ? session.address : null;
     if (here == null) return tr.mailboxConnectFirst;
-    session.fetchNews = null;
+    session.sending.fetchNews = null;
     await messenger.fetch(here, to: a);
     return tr.mailboxAsking(nodeLabel(a.id));
   }
@@ -232,11 +239,15 @@ class Mailbox extends ChangeNotifier {
   /// that is for the network finding no way there.
   ({Address home, bool over, bool noWay})? get tried {
     if (me.home != null) return null;
-    final o = session.outbox.where((o) => o.kind == OutKind.fetch).lastOrNull;
+    final o = session.file.outbox.whereType<OutFetch>().lastOrNull;
     final l = me.leaving?.home;
     if (o == null || o.answered || o.command != null) return null;
     if (l != null && hex(l.id) == hex(o.dst.id)) return null;
-    return (home: o.dst, over: session.fetchWaiting != o, noWay: o.noWay);
+    return (
+      home: o.dst,
+      over: session.sending.fetchWaiting != o,
+      noWay: o.noWay,
+    );
   }
 
   /// A summary of the fetch of `round` came: from the home being left, of
@@ -246,8 +257,9 @@ class Mailbox extends ChangeNotifier {
     if (l != null && (round == l.round || round == l.leaveRound)) {
       return _leavingAnswered(l, round, s);
     }
-    final o = session.outbox
-        .where((o) => o.kind == OutKind.fetch && o.sent == round)
+    final o = session.file.outbox
+        .whereType<OutFetch>()
+        .where((o) => o.sent == round)
         .firstOrNull;
     if (o == null) return;
     if (s.outcome == Outcome.removed) return _homeRemoved(o);
@@ -257,7 +269,7 @@ class Mailbox extends ChangeNotifier {
       // reads.
       await me.gotSummary(round, s);
       session.note('Home: ${nodeName(o.dst.id)} answered, now the home');
-      session.fetchNews = tr.mailboxNodeIsHome(nodeLabel(o.dst.id));
+      session.sending.fetchNews = tr.mailboxNodeIsHome(nodeLabel(o.dst.id));
       notifyListeners();
       return;
     }
@@ -268,7 +280,7 @@ class Mailbox extends ChangeNotifier {
   /// mail (spec "Mailbox", The answer). If it is the home, the person has
   /// none now, and the card without it goes to the contacts, as for No
   /// home node; a home they named ([tryHome]) changes nothing.
-  Future<void> _homeRemoved(Outgoing o) async {
+  Future<void> _homeRemoved(OutFetch o) async {
     final h = me.home;
     session.note('Home: ${nodeName(o.dst.id)} says the home was removed');
     if (h == null || hex(h.id) != hex(o.dst.id)) {
@@ -285,14 +297,15 @@ class Mailbox extends ChangeNotifier {
   bool get homeSilent {
     final h = me.home;
     if (h == null) return false;
-    final o = session.outbox
-        .where((o) => o.kind == OutKind.fetch && hex(o.dst.id) == hex(h.id))
+    final o = session.file.outbox
+        .whereType<OutFetch>()
+        .where((o) => hex(o.dst.id) == hex(h.id))
         .lastOrNull;
     return o != null &&
         !o.answered &&
         (o.noWay ||
             o.state == OutState.taken &&
-                now().difference(o.at) >= Session.fetchAnswerWait);
+                now().difference(o.at) >= Sending.fetchAnswerWait);
   }
 
   /// Leaves the person's home, which is about to change: the app fetches
@@ -357,7 +370,7 @@ class Mailbox extends ChangeNotifier {
   bool _takenUp = false;
 
   Future<void> _takeUp(LeftHome l) async {
-    final h = await session.readHomeAgain();
+    final h = await session.admin.readHomeAgain();
     if (h == null || me.leaving != null) return;
     final holds = h.mine && !messenger.isHome(l.home.id);
     await me.dropLeft(l.home.id);
@@ -383,7 +396,7 @@ class Mailbox extends ChangeNotifier {
     final l = me.leaving;
     final at = l?.leaveAt ?? l?.at;
     if (at == null) return;
-    final wait = at.add(Session.fetchAnswerWait).difference(now());
+    final wait = at.add(Sending.fetchAnswerWait).difference(now());
     if (wait > Duration.zero) _leaveTimer = Timer(wait, _leaveNow);
   }
 
@@ -392,7 +405,7 @@ class Mailbox extends ChangeNotifier {
     if (l == null) return;
     final t = now();
     bool over(DateTime? at) =>
-        at != null && t.difference(at) >= Session.fetchAnswerWait;
+        at != null && t.difference(at) >= Sending.fetchAnswerWait;
     if (l.leaveRound != null) {
       if (!over(l.leaveAt)) return;
       session.note('Leaving: ${nodeName(l.home.id)} did not answer the leave');
@@ -457,7 +470,7 @@ class Mailbox extends ChangeNotifier {
   /// Takes the mailbox key from a connected node that is not the home,
   /// on the person's word ([holdsOtherKey]).
   Future<String> clearKey() async {
-    final h = await session.writeHome(null);
+    final h = await session.admin.writeHome(null);
     return h.mine ? tr.mailboxRefusedStillKeeps : tr.mailboxForgotYou;
   }
 
@@ -510,7 +523,7 @@ class Mailbox extends ChangeNotifier {
   /// phone is paired there; null elsewhere.
   PhoneRecord? get _ownRecord {
     if (!atHome || session.guest) return null;
-    return session.phones?.where((r) => r.mine).firstOrNull;
+    return session.admin.phones?.where((r) => r.mine).firstOrNull;
   }
 
   /// The home holds the person's key as its owner's: as Phones says it at
@@ -542,7 +555,7 @@ class Mailbox extends ChangeNotifier {
     if (me.home == null) return tr.mailboxNoHomeNode;
     final here = session.address;
     if (!session.connected || here == null) return tr.mailboxConnectFirst;
-    session.fetchNews = null;
+    session.sending.fetchNews = null;
     await messenger.fetch(here, command: c, about: about);
     return tr.mailboxSentHome;
   }
@@ -551,7 +564,7 @@ class Mailbox extends ChangeNotifier {
   /// again takes an empty one (spec "Phone link", Settings).
   Future<String> becomeOwner() async {
     if (!atHome) return tr.mailboxNotAtHome;
-    await session.writeHome(me.mailboxKey.extractBytes());
+    await session.admin.writeHome(me.mailboxKey.extractBytes());
     return isOwner ? tr.mailboxYouOwner : tr.mailboxNotTaken;
   }
 
@@ -588,7 +601,7 @@ class Mailbox extends ChangeNotifier {
 
   /// What the home did with the command of the fetch `o`, which `s`
   /// answers; told to the person once.
-  Future<void> _obeyed(Outgoing o, RoundSummary s) async {
+  Future<void> _obeyed(OutFetch o, RoundSummary s) async {
     final bytes = o.command;
     final outcome = s.outcome;
     if (bytes == null || outcome == null) return;
@@ -608,7 +621,7 @@ class Mailbox extends ChangeNotifier {
       case (_, Outcome.notAllowed):
         news = tr.mailboxNotOwner;
       case (AddCommand(), Outcome.ok || Outcome.already):
-        final to = contacts.byKey(o.to);
+        final to = contacts.byKey(o.about);
         final share = to?.share;
         if (to == null || share == null) {
           news = null;
@@ -640,7 +653,7 @@ class Mailbox extends ChangeNotifier {
         news = null;
     }
     session.note('Command ${c.runtimeType}: ${outcome.name}');
-    if (news != null) session.fetchNews = news;
+    if (news != null) session.sending.fetchNews = news;
     notifyListeners();
   }
 }

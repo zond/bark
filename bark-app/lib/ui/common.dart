@@ -12,6 +12,7 @@ import '../card.dart';
 import '../l10n.dart';
 import '../link.dart';
 import '../node_link.dart';
+import '../outgoing.dart';
 import '../session.dart';
 
 /// Keeps the app's window out of screenshots, screen recordings and the
@@ -158,7 +159,7 @@ String stateLabel(Session s, Outgoing o) => switch (o.state) {
   OutState.givenBack => switch (o.why!) {
     Why.noNeighbour => tr.sentNoNeighbour,
     Why.noWay => tr.sentNoWay,
-    Why.busy => switch (s.waitLeftS(o)) {
+    Why.busy => switch (s.sending.waitLeftS(o)) {
       0 => tr.sentBusyNow,
       final w => tr.sentBusyIn(clock(w)),
     },
@@ -289,13 +290,13 @@ Future<void> explainMessage(
 /// Whether a sent text's parts are all here and all in one state, for one
 /// reason, so that one part's marks stand for them all: a text whose
 /// other parts were cancelled is not sent whole.
-bool partsAgree(List<Outgoing> outs) =>
+bool partsAgree(List<OutText> outs) =>
     outs.length == outs.first.of &&
     outs.every((o) => o.state == outs.first.state && o.why == outs.first.why);
 
 /// A sent text's parts' states in words when they differ: how many of its
 /// parts the node has taken and the first problem.
-String partsLabel(Session s, List<Outgoing> outs) {
+String partsLabel(Session s, List<OutText> outs) {
   final taken = outs.where((o) => o.state == OutState.taken);
   final problem = outs
       .where(
@@ -310,7 +311,7 @@ String partsLabel(Session s, List<Outgoing> outs) {
 }
 
 /// A sent text's state in words, one part's or the parts'.
-String textLabel(Session s, List<Outgoing> outs) =>
+String textLabel(Session s, List<OutText> outs) =>
     partsAgree(outs) ? stateLabel(s, outs.first) : partsLabel(s, outs);
 
 /// Rebuilds on every change of the model, the session and the contacts.
@@ -572,15 +573,17 @@ class _FetchButtonState extends State<FetchButton> {
   /// Says the home's news once, on the screen in front, after the frame:
   /// another screen's button would take it unseen.
   void _tell() {
-    if (!_current || app.me.home == null || app.session.fetchNews == null) {
+    if (!_current ||
+        app.me.home == null ||
+        app.session.sending.fetchNews == null) {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final news = app.session.fetchNews;
+      final news = app.session.sending.fetchNews;
       if (!mounted || !_current || app.me.home == null || news == null) {
         return;
       }
-      app.session.fetchNews = null;
+      app.session.sending.fetchNews = null;
       say(context, news);
     });
   }
@@ -588,7 +591,7 @@ class _FetchButtonState extends State<FetchButton> {
   // The wait counts down, and ends by the clock.
   @override
   Widget build(BuildContext context) =>
-      Ticking(when: app.session.fetchWaiting != null, _button);
+      Ticking(when: app.session.sending.fetchWaiting != null, _button);
 
   Widget _button(BuildContext context) {
     if (app.me.home == null) return const SizedBox.shrink();
@@ -600,10 +603,12 @@ class _FetchButtonState extends State<FetchButton> {
         onPressed: null,
       );
     }
-    final waiting = s.fetchWaiting;
+    final waiting = s.sending.fetchWaiting;
     if (waiting != null) {
       return IconButton(
-        tooltip: tr.commonFetchWaiting(clock(s.fetchWaitLeftS(waiting))),
+        tooltip: tr.commonFetchWaiting(
+          clock(s.sending.fetchWaitLeftS(waiting)),
+        ),
         icon: const Icon(Icons.hourglass_top),
         onPressed: null,
       );
@@ -751,14 +756,14 @@ String connectionLine(AppModel app) =>
 /// "Screens"; roadmap D163, D171).
 String connectionHelp(AppModel app) {
   final s = app.session;
-  final lost = [for (final n in app.session.nodes.lost) shownName(n)];
+  final lost = [for (final n in app.session.file.nodes.lost) shownName(n)];
   final lostLine = switch (lost) {
     [] => '',
     [final n] => '\n\n${tr.connectionLostOne(n)}',
     _ => '\n\n${tr.connectionLostMany(lost.join(', '))}',
   };
   final unserved = [
-    for (final r in app.session.nodes.records)
+    for (final r in app.session.file.nodes.records)
       if (r.unserved) shownName(r.name),
   ];
   final unservedLine = switch (unserved) {

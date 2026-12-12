@@ -107,7 +107,7 @@ class IdentitySection extends StatelessWidget {
     if (done != true || !context.mounted) return;
     say(
       context,
-      app.session.nodes.lost.isEmpty
+      app.session.file.nodes.lost.isEmpty
           ? tr.restoredIdentity
           : tr.identityRestoredPairAgain,
     );

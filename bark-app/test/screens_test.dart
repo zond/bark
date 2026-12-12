@@ -33,6 +33,9 @@ import 'fake_node.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/main.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/received.dart';
+import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/app_layer.dart';
@@ -85,7 +88,7 @@ void main() {
   testWidgets('conversations, a thread, settings, card and debug', (t) async {
     final app = await model(t);
     app.fakeNode = FakeNode(now: app.now, sodium: sodium, app: app.me.identity);
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(BarkApp(app));
     expect(find.textContaining('No conversations yet'), findsOneWidget);
     // No contact yet, so nobody to lose: no backup banner.
@@ -189,9 +192,9 @@ void main() {
     await t.tap(find.byTooltip('red heart').first);
     await t.pumpAndSettle();
     expect(find.byTooltip('You reacted: red heart'), findsOneWidget);
-    final reacted = app.session.outbox.last;
-    expect(reacted.kind, OutKind.reaction);
-    expect(reacted.body, '❤️');
+    final reacted = app.session.file.outbox.last;
+    expect(reacted, isA<OutReaction>());
+    expect((reacted as OutReaction).emoji, '❤️');
     // The chip sits half over the bubble's lower edge, on the corner
     // toward the middle: the right of a received text, with room below.
     Rect chipOf(String text) => t.getRect(
@@ -231,7 +234,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byTooltip('You reacted: red heart'), findsNothing);
     expect(find.byTooltip('You reacted: grinning face'), findsOneWidget);
-    expect(app.session.outbox.last.body, '😀');
+    expect((app.session.file.outbox.last as OutReaction).emoji, '😀');
     await hold();
     final search = find.byKey(const ValueKey('emoji search'));
     await t.enterText(search, 'hedge');
@@ -247,17 +250,16 @@ void main() {
     await t.tap(find.byTooltip('hedgehog'));
     await t.pumpAndSettle();
     expect(find.byTooltip('You reacted: hedgehog'), findsOneWidget);
-    expect(app.session.outbox.last.body, '🦔');
-    expect(
-      app.session.outbox.where((o) => o.kind == OutKind.reaction).length,
-      3,
-    );
+    expect((app.session.file.outbox.last as OutReaction).emoji, '🦔');
+    expect(app.session.file.outbox.whereType<OutReaction>().length, 3);
     await hold();
     expect(firstRow().take(3), ['🦔', '😀', '❤️']);
     Navigator.pop(t.element(find.byType(BottomSheet)));
     await t.pumpAndSettle();
 
-    final hello = app.session.outbox.firstWhere((o) => o.body == 'hello');
+    final hello = app.session.file.outbox.whereType<OutText>().firstWhere(
+      (o) => o.body == 'hello',
+    );
     final f = app.fakeNode!.friend;
     final heart = writePlain(
       Header(greater(f.identity, app.me.identity), hello.sent + 60),
@@ -782,7 +784,7 @@ void main() {
     expect(find.text('Their home node'), findsNothing);
     await t.tap(find.text('Where Olena was 20 min ago'));
     await t.pumpAndSettle();
-    final out = app.session.outbox.single;
+    final out = app.session.file.outbox.single as OutText;
     expect(out.dst.toString(), node.toString());
     expect(out.toward, Toward.there);
 
@@ -795,8 +797,8 @@ void main() {
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     expect(find.text('Send to'), findsNothing);
-    expect(app.session.outbox.last.body, 'again');
-    expect(app.session.outbox.last.dst.toString(), node.toString());
+    expect(app.session.file.outbox.last.text, 'again');
+    expect(app.session.file.outbox.last.dst.toString(), node.toString());
 
     await t.runAsync(
       () => app.contacts.add(card(home, 2, const Duration(seconds: 10))),
@@ -842,7 +844,7 @@ void main() {
     }
 
     await send('to the mailbox', 'Their home node');
-    var o = app.session.outbox.last;
+    var o = app.session.file.outbox.last as OutText;
     expect(o.body, 'to the mailbox');
     expect(o.dst.toString(), home.toString());
     expect(o.toward, Toward.home);
@@ -850,7 +852,7 @@ void main() {
 
     // Per text: the next asks again.
     await send('to where she was', 'Where Olena was 1 h ago');
-    o = app.session.outbox.last;
+    o = app.session.file.outbox.last as OutText;
     expect(o.body, 'to where she was');
     expect(o.dst.toString(), there.toString());
     expect(o.toward, Toward.there);
@@ -870,7 +872,7 @@ void main() {
     await t.runAsync(() async {
       await app.contacts.put(olena);
       for (final (sent, intro) in [(1, true), (2, false)]) {
-        await app.session.addReceived(
+        await app.session.receiving.addReceived(
           Received(
             sent,
             [sent],
@@ -957,7 +959,7 @@ void main() {
     await t.enterText(find.byType(TextField), long);
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
-    final out = app.session.outbox;
+    final out = app.session.file.outbox.cast<OutText>();
     expect(out.map((o) => o.part), [1, 2]);
     expect(find.text(long), findsOneWidget);
     expect(find.byTooltip('Waiting for a node'), findsOneWidget);
@@ -980,7 +982,7 @@ void main() {
     // Received: the parts that came, a line where one has not, and the
     // person's reaction under them, which a part that comes later keeps.
     Future<void> receive(int sent, int part, String body) =>
-        app.session.addReceived(
+        app.session.receiving.addReceived(
           Received(
             sent,
             [sent],
@@ -996,7 +998,7 @@ void main() {
     await t.runAsync(() => receive(7000, 1, 'one '));
     await t.pump();
     expect(find.textContaining('part 2 of 3 not yet here'), findsOneWidget);
-    for (final r in app.session.received) {
+    for (final r in app.session.file.received) {
       r.reaction = '🙏';
     }
     await redraw();
@@ -1026,7 +1028,7 @@ void main() {
     await t.enterText(find.byType(TextField), 'hello');
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
-    final o = app.session.outbox.single;
+    final o = app.session.file.outbox.single;
 
     Future<void> givenBack(Why why) async {
       o
@@ -1065,8 +1067,8 @@ void main() {
             thread(
               olena.key,
               app.contacts.list,
-              app.session.outbox,
-              app.session.received,
+              app.session.file.outbox,
+              app.session.file.received,
             ),
           ),
         ),
@@ -1100,9 +1102,9 @@ void main() {
     // Send again: a new message in its place, to where a text goes now.
     await t.tap(find.text('Send again'));
     await t.pumpAndSettle();
-    final again = app.session.outbox.single;
+    final again = app.session.file.outbox.single;
     expect(again.id, isNot(o.id));
-    expect(again.body, 'hello');
+    expect(again.text, 'hello');
     expect(find.text('Send again'), findsNothing);
     expect(find.byTooltip('Waiting for a node'), findsOneWidget);
 
@@ -1114,14 +1116,14 @@ void main() {
     await t.pump();
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
-    expect(app.session.outbox, isEmpty);
+    expect(app.session.file.outbox, isEmpty);
 
     // The sheet's Cancel removes one that waits for a node; one the
     // network has taken has none.
     await t.enterText(find.byType(TextField), 'later');
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
-    final later = app.session.outbox.single..state = OutState.taken;
+    final later = app.session.file.outbox.single..state = OutState.taken;
     await t.tap(find.text('later'));
     await t.pumpAndSettle();
     expect(find.text('Cancel sending'), findsNothing);
@@ -1133,7 +1135,7 @@ void main() {
     await t.tap(find.text('Cancel sending'));
     await t.runAsync(() => Future<void>.delayed(Duration.zero));
     await t.pumpAndSettle();
-    expect(app.session.outbox, isEmpty);
+    expect(app.session.file.outbox, isEmpty);
     expect(find.byType(BottomSheet), findsNothing);
 
     await t.pumpWidget(const SizedBox());
@@ -1164,13 +1166,13 @@ void main() {
     await t.pump();
     // Queued until a node links, then sent from it to the home.
     await fetch('The fetch waits for a node');
-    expect(app.session.outbox, isEmpty);
+    expect(app.session.file.outbox, isEmpty);
     expect(find.byTooltip('Fetch waits for a node'), findsOneWidget);
     await app.connectFake();
     await t.pump();
     await t.pump();
     expect(app.me.fetchQueued, isFalse);
-    final f = app.session.outbox.where((o) => o.kind == OutKind.fetch);
+    final f = app.session.file.outbox.whereType<OutFetch>();
     expect(f.single.dst.toString(), away.toString());
 
     // It waits for the home's answer, which brings the one item there.
@@ -1211,13 +1213,13 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Settings'));
     await t.pumpAndSettle();
-    await app.session.fetchAnswered(f.last.sent, nothingNew: true);
+    await app.session.sending.fetchAnswered(f.last.sent, nothingNew: true);
     await t.pumpAndSettle();
     expect(find.text('No new mail'), findsNothing);
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('No new mail'), findsOneWidget);
-    expect(app.session.fetchNews, isNull);
+    expect(app.session.sending.fetchNews, isNull);
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
 
@@ -1226,9 +1228,9 @@ void main() {
     await app.me.setHome(null);
     await app.mailbox.makeHome(app.session.address!);
     await t.pump();
-    final before = app.session.outbox.length;
+    final before = app.session.file.outbox.length;
     await fetch('At your home, your mail comes by itself');
-    expect(app.session.outbox.length, before);
+    expect(app.session.file.outbox.length, before);
 
     await t.pumpWidget(const SizedBox());
     await app.session.disconnect();
@@ -1271,21 +1273,21 @@ void main() {
     await press('Set home', 'goes to your contact.');
     expect(app.mailbox.atHome, isTrue);
     // The home at a new place is still the home: no button to make it one.
-    await app.session.setMapPoint(Position.fromDegrees(50.46, 30.53));
+    await app.session.admin.setMapPoint(Position.fromDegrees(50.46, 30.53));
     await t.pumpAndSettle();
     expect(app.me.home.toString(), app.session.address.toString());
     expect(find.text('Remove home'), findsOneWidget);
     expect(find.text('Set home'), findsNothing);
     // The changed card waits for the person.
-    final sent = app.session.outbox.length;
+    final sent = app.session.file.outbox.length;
     expect(find.textContaining('new home address'), findsOneWidget);
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.textContaining('new home address'), findsOneWidget);
-    expect(app.session.outbox.length, sent);
+    expect(app.session.file.outbox.length, sent);
     await t.tap(find.text('Send my card'));
     await t.pumpAndSettle();
-    expect(app.session.outbox.length, sent + app.contacts.list.length);
+    expect(app.session.file.outbox.length, sent + app.contacts.list.length);
     expect(find.text('Send my card'), findsNothing);
     await t.tap(find.textContaining('Connected to'));
     await t.pumpAndSettle();
@@ -1304,17 +1306,17 @@ void main() {
     await app.me.setHome(home);
     await t.pumpAndSettle();
     // A move, then the dialog: the dialog sends the card, and the line goes.
-    await app.session.setMapPoint(Position.fromDegrees(50.47, 30.54));
+    await app.session.admin.setMapPoint(Position.fromDegrees(50.47, 30.54));
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
       find.text('Send my card'),
       100,
       scrollable: find.byType(Scrollable).first,
     );
-    final before = app.session.outbox.length;
+    final before = app.session.file.outbox.length;
     await press('Remove home', 'goes to your contact.');
     expect(app.me.home, isNull);
-    expect(app.session.outbox.length, before + app.contacts.list.length);
+    expect(app.session.file.outbox.length, before + app.contacts.list.length);
     expect(find.text('Send my card'), findsNothing);
 
     await t.pumpWidget(const SizedBox());
@@ -1335,7 +1337,7 @@ void main() {
     await t.runAsync(() => app.mailbox.makeHome(app.session.address!));
     expect(app.cardUnsent, isFalse);
     // The node takes a new place, and forgets what it stored.
-    await app.session.setMapPoint(Position.fromDegrees(50.46, 30.53));
+    await app.session.admin.setMapPoint(Position.fromDegrees(50.46, 30.53));
     await t.pump();
     expect(app.cardUnsent, isTrue);
     await app.session.disconnect();
@@ -1362,14 +1364,14 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Your card stays the same.'), findsNothing);
-    final sent = app.session.outbox.length;
+    final sent = app.session.file.outbox.length;
     await t.tap(
       find.descendant(of: find.byType(AlertDialog), matching: find.text('Set')),
     );
     await t.runAsync(() => Future<void>.delayed(Duration.zero));
     await t.pumpAndSettle();
     expect(app.mailbox.homeKeyGone, isFalse);
-    expect(app.session.outbox.length, sent);
+    expect(app.session.file.outbox.length, sent);
     expect(find.textContaining('new home address'), findsOneWidget);
 
     await t.pumpWidget(const SizedBox());
@@ -1400,7 +1402,7 @@ void main() {
   ) async {
     final app = await model(t);
     app.fakeNode = FakeNode(now: app.now, sodium: sodium, app: app.me.identity);
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(BarkApp(app));
     expect(find.text('Not connected. Texts wait on the phone'), findsOneWidget);
     await t.tap(find.textContaining('Not connected'));
@@ -1446,7 +1448,7 @@ void main() {
     await t.tap(again);
     await t.pumpAndSettle();
     expect(app.session.connected, isTrue);
-    expect(app.session.nodes.lost, isEmpty);
+    expect(app.session.file.nodes.lost, isEmpty);
     expect(again, findsNothing);
 
     // Lost once more, and paired again from the dialog, at the node.
@@ -1458,7 +1460,7 @@ void main() {
     await t.tap(find.widgetWithText(FilledButton, 'Pair again'));
     await t.pumpAndSettle();
     expect(app.session.connected, isTrue);
-    expect(app.session.nodes.lost, isEmpty);
+    expect(app.session.file.nodes.lost, isEmpty);
     expect(find.text('Connected to ID FA4E00000001, paired'), findsOneWidget);
     // The node's health in words, not the link's MTU: the fake is in its
     // first rotation.
@@ -1475,7 +1477,7 @@ void main() {
       'still yours; the next tap connects without pairing', (t) async {
     final app = await model(t);
     app.fakeNode = FakeNode(now: app.now, sodium: sodium, app: app.me.identity);
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await app.links.stopLooking();
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
@@ -1489,7 +1491,7 @@ void main() {
     );
     expect(find.text('This node is no longer yours'), findsNothing);
     expect(find.text('Does not know this phone'), findsNothing);
-    expect(app.session.nodes.lost, isEmpty);
+    expect(app.session.file.nodes.lost, isEmpty);
     expect(ble.bonds, {fakeDevice});
 
     ble.losesLinks.clear();
@@ -1511,7 +1513,7 @@ void main() {
     await app.connectFake();
     await app.me.setHome(Address(Position.fromDegrees(50, 30), FakeNode.id));
     // Paired with another since, which another phone has paired with.
-    await app.session.setPaired('bark-0ce400000002', lost: true);
+    await app.session.admin.setPaired('bark-0ce400000002', lost: true);
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     expect(
@@ -1552,7 +1554,7 @@ void main() {
       2,
     ]);
     await app.me.setHome(home);
-    await app.session.setPaired(lost, lost: true);
+    await app.session.admin.setPaired(lost, lost: true);
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     final forget = find.widgetWithText(TextButton, 'Forget');
@@ -1563,7 +1565,7 @@ void main() {
     expect(find.textContaining('It stays your home.'), findsOneWidget);
     await t.tap(find.widgetWithText(FilledButton, 'Forget'));
     await t.pumpAndSettle();
-    expect(app.session.nodes.paired, isEmpty);
+    expect(app.session.file.nodes.paired, isEmpty);
     expect(app.me.home.toString(), home.toString());
     expect(
       find.textContaining('or forget it in Bluetooth settings now'),
@@ -1597,7 +1599,7 @@ void main() {
       const PhoneRecord(number: 4, home: true, name: 'Cy'),
     ]);
     await app.connectFake();
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     // The name from the card went to the node.
@@ -1698,7 +1700,7 @@ void main() {
       app: app.me.identity,
     );
     await app.connectFake();
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     expect(find.widgetWithText(TextButton, 'Remove'), findsNothing);
@@ -1778,7 +1780,7 @@ void main() {
       app: app.me.identity,
     )..version = linkVersion + 1;
     await app.connectFake();
-    await app.session.setPaired('bark-0ce400000002');
+    await app.session.admin.setPaired('bark-0ce400000002');
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     expect(app.session.notice, isNull);
@@ -1799,7 +1801,7 @@ void main() {
     );
     await t.tap(disconnect);
     await t.pumpAndSettle();
-    expect(app.session.stopped, isTrue);
+    expect(app.session.file.stopped, isTrue);
     expect(find.text('Not looking. Tap to connect'), findsNWidgets(2));
     await t.pumpWidget(const SizedBox());
     app.disposeWithNode();
@@ -1815,9 +1817,9 @@ void main() {
     )..oldest = linkVersion + 1;
     await app.connectFake();
     expect(app.session.connected, isFalse);
-    expect(app.session.nodes[nodeName(FakeNode.id)]!.unserved, isTrue);
+    expect(app.session.file.nodes[nodeName(FakeNode.id)]!.unserved, isTrue);
     const other = 'bark-0ce400000002';
-    app.session.nodes.of(other).unserved = true;
+    app.session.file.nodes.of(other).unserved = true;
     app.links.found['0c:e4'] = FoundNode('0c:e4', other, -60);
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
@@ -1849,7 +1851,7 @@ void main() {
   ) async {
     final app = await model(t);
     await app.connectFake();
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     final unpair = find.widgetWithText(TextButton, 'Unpair');
@@ -1874,7 +1876,7 @@ void main() {
     expect(app.fakeNode!.paired, isFalse);
     expect(app.fakeNode!.public, isTrue);
     expect(app.session.connected, isFalse);
-    expect(app.session.nodes.paired, isEmpty);
+    expect(app.session.file.nodes.paired, isEmpty);
     expect(app.links.pairedNodes, isEmpty);
     expect(unpair, findsNothing);
     await t.pumpWidget(const SizedBox());
@@ -1930,7 +1932,7 @@ void main() {
         'use the node. Forget it in Bluetooth settings.';
     await t.pumpWidget(BarkApp(app));
     expect(find.text(line), findsNothing);
-    app.session.nodes.of('bark-0ce400000004').bondKept = true;
+    app.session.file.nodes.of('bark-0ce400000004').bondKept = true;
     app.links.notifyListeners();
     await t.pump();
     expect(find.text(line), findsOneWidget);
@@ -1967,7 +1969,7 @@ void main() {
     await t.runAsync(() => Future<void>.delayed(Duration.zero));
     await t.pump();
     expect(app.fakeNode!.public, isFalse);
-    expect(app.session.nodePublic, isFalse);
+    expect(app.session.admin.nodePublic, isFalse);
 
     // A phone not paired with it, on the node public again: connected as
     // a guest, by a tap.
@@ -2217,7 +2219,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(waiting, findsOneWidget);
     expect(find.byTooltip(RegExp(r'31:5\d at most$')), findsOneWidget);
-    clock = clock.add(Session.fetchAnswerWait);
+    clock = clock.add(Sending.fetchAnswerWait);
     await t.pump(const Duration(seconds: 1));
     expect(idle, findsOneWidget);
 
@@ -2225,21 +2227,21 @@ void main() {
     // again by itself, so the fetch still waits.
     await t.tap(idle);
     await t.pump();
-    clock = clock.add(Session.fetchAnswerWait);
+    clock = clock.add(Sending.fetchAnswerWait);
     await t.pump(const Duration(seconds: 1));
     await t.tap(idle);
     await t.pump();
     expect(waiting, findsOneWidget);
     await t.pump(FakeNode.handOver);
     await t.pump();
-    final fetches = app.session.outbox.where((o) => o.kind == OutKind.fetch);
+    final fetches = app.session.file.outbox.whereType<OutFetch>();
     expect(fetches.last.state, OutState.givenBack);
     expect(fetches.last.why, Why.busy);
     expect(waiting, findsOneWidget);
 
     // Given back for no way, it waits no more, and the news says why.
     app.fakeNode!.noWayFor = (dst, _) => hex(dst.id) == hex(app.me.home!.id);
-    clock = clock.add(Session.fetchAnswerWait);
+    clock = clock.add(Sending.fetchAnswerWait);
     await t.pump(FakeNode.givenBackWait);
     await t.tap(idle);
     final news = find.text('No way found to your home');

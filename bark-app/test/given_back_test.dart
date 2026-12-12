@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'package:bark_app/card.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
+import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/ui/common.dart';
 import 'package:fake_async/fake_async.dart';
@@ -55,10 +57,13 @@ void main() {
 
   /// The texts the fake friend echoed, each whole.
   List<String> echoes(Session s) => [
-    for (final r in s.received)
+    for (final r in s.file.received)
       if (r.part == 1 && r.text.startsWith('Echo'))
-        s.partsOf(r).map((x) => x?.text ?? '').join(),
+        s.receiving.partsOf(r).map((x) => x?.text ?? '').join(),
   ];
+
+  /// The queue, every message in it a text.
+  List<OutText> texts(Session s) => s.file.outbox.cast<OutText>();
 
   int takes(Session s, int id) =>
       s.log.where((l) => l.text == 'Send ${msgIdHex(id)}: taken').length;
@@ -93,7 +98,7 @@ void main() {
       final s = p.session;
       p.messenger.sendText(friendOf(p, node), 'a');
       async.elapse(const Duration(seconds: 1));
-      final a = s.outbox.single;
+      final a = texts(s).single;
       node.giveBack(a.id, Why.busy);
       async.flushMicrotasks();
       expect((a.state, a.why), (OutState.givenBack, Why.busy));
@@ -112,7 +117,7 @@ void main() {
       // Held by the node, which loses its last neighbour before its first
       // hop takes it.
       async.elapse(const Duration(milliseconds: 50));
-      final a = s.outbox.single;
+      final a = texts(s).single;
       expect(a.state, OutState.taken);
       node.loseNeighbours(held: a.id);
       async.flushMicrotasks();
@@ -139,7 +144,7 @@ void main() {
       final s = p.session;
       p.messenger.sendText(friendOf(p, node), 'a');
       async.elapse(const Duration(milliseconds: 50));
-      final a = s.outbox.single;
+      final a = texts(s).single;
       // Past its hand-over, after which the fake would take messages.
       async.elapse(const Duration(seconds: 1));
       const wait = Duration(seconds: 30);
@@ -150,7 +155,7 @@ void main() {
       final asked = node.writesOf[a.id]! - 1;
       expect(asked, lessThanOrEqualTo(wait.inMilliseconds ~/ 12640 + 1));
       expect(takes(s, a.id), 1);
-      async.elapse(Session.turnWait);
+      async.elapse(Sending.turnWait);
       expect(takes(s, a.id), 2);
       expect(node.writesOf[a.id], asked + 2);
     });
@@ -164,7 +169,7 @@ void main() {
       node.noWayFor = (_, t) => t?.text == 'lost';
       p.messenger.sendText(f, 'lost');
       async.elapse(const Duration(seconds: 1));
-      final o = s.outbox.single;
+      final o = texts(s).single;
       expect(o.noWay, isTrue);
       expect(textLabel(s, [o]), 'found no way there');
       expect(s.notice!.text, 'Your text to Fake friend found no way there.');
@@ -176,7 +181,7 @@ void main() {
       node.noWayFor = (_, _) => false;
       p.messenger.sendAgain(f, [o], f.unasked(now())!);
       async.elapse(settle);
-      final again = s.outbox.single;
+      final again = texts(s).single;
       expect(again.id, isNot(o.id));
       expect(again.sent, greaterThan(o.sent));
       expect(again.body, 'lost');
@@ -193,7 +198,7 @@ void main() {
       node.noWayFor = (_, _) => true;
       p.messenger.sendText(friendOf(p, node), 'lost');
       async.elapse(const Duration(seconds: 1));
-      final o = s.outbox.single;
+      final o = texts(s).single;
       expect(o.noWay, isTrue);
       node.noWayFor = (_, _) => false;
       o.requeue();
@@ -217,16 +222,16 @@ void main() {
       node.noWayFor = (_, _) => true;
       p.messenger.sendText(f, 'lost', toward: Toward.there);
       async.elapse(settle);
-      final ids = <int>[s.outbox.single.id];
+      final ids = <int>[texts(s).single.id];
       for (final t in [Toward.home, Toward.there]) {
-        p.messenger.sendAgain(f, [...s.outbox], t);
+        p.messenger.sendAgain(f, [...texts(s)], t);
         async.elapse(settle);
-        expect(s.outbox.single.noWay, isTrue);
-        ids.add(s.outbox.single.id);
+        expect(texts(s).single.noWay, isTrue);
+        ids.add(texts(s).single.id);
       }
       expect(ids.toSet(), hasLength(3));
-      expect(s.outbox.single.replaced, [ids[1], ids[0]]);
-      expect(s.outbox.single.dst.toString(), f.place.toString());
+      expect(texts(s).single.replaced, [ids[1], ids[0]]);
+      expect(texts(s).single.dst.toString(), f.place.toString());
     });
   });
 
@@ -238,7 +243,7 @@ void main() {
       node.noWayFor = (_, t) => t != null && t.part == 2;
       p.messenger.sendText(f, long);
       async.elapse(settle);
-      final old = [...s.outbox];
+      final old = [...texts(s)];
       expect(old.map((o) => o.part), [1, 2, 3]);
       expect(old[1].noWay, isTrue);
       expect(textLabel(s, old), '2 of 3 sent, part 2: found no way there');
@@ -247,22 +252,22 @@ void main() {
       final writes = {for (final o in old) o.id: node.writesOf[o.id]};
       node.noWayFor = (_, _) => false;
       p.messenger.sendAgain(f, old, f.unasked(now())!);
-      expect(s.outbox.where(old.contains), isEmpty);
+      expect(texts(s).where(old.contains), isEmpty);
       async.elapse(settle);
       for (final o in old) {
         expect(node.writesOf[o.id], writes[o.id], reason: 'part ${o.part}');
       }
-      expect(s.outbox.map((o) => o.part), [1, 2, 3]);
-      expect(s.outbox.every((o) => o.sent > old.last.sent), isTrue);
-      expect(s.outbox.first.replaced, [for (final o in old) o.id]);
-      expect(s.outbox.every((o) => o.state == OutState.taken), isTrue);
+      expect(texts(s).map((o) => o.part), [1, 2, 3]);
+      expect(texts(s).every((o) => o.sent > old.last.sent), isTrue);
+      expect(texts(s).first.replaced, [for (final o in old) o.id]);
+      expect(texts(s).every((o) => o.state == OutState.taken), isTrue);
       async.elapse(FakeNode.echoAfter * 3);
       expect(echoes(s), ['Echo: $long']);
       // A late no way for a part that had gone is no stranger's.
       node.giveBack(old.first.id, Why.noWay);
       async.flushMicrotasks();
       expect(s.notice?.text, isNot(contains('did not send')));
-      expect(s.outbox.every((o) => o.state == OutState.taken), isTrue);
+      expect(texts(s).every((o) => o.state == OutState.taken), isTrue);
     });
   });
 
@@ -273,12 +278,12 @@ void main() {
       node.noWayFor = (_, _) => true;
       p.messenger.sendText(f, 'lost');
       async.elapse(const Duration(seconds: 1));
-      final o = s.outbox.single;
+      final o = texts(s).single;
       node.noWayFor = (_, _) => false;
       p.messenger.sendAgain(f, [o], Toward.there);
       p.messenger.sendAgain(f, [o], Toward.there);
       async.elapse(settle);
-      expect(s.outbox, hasLength(1));
+      expect(s.file.outbox, hasLength(1));
       async.elapse(FakeNode.echoAfter * 2);
       expect(echoes(s), ['Echo: lost']);
     });
@@ -291,20 +296,22 @@ void main() {
       node.noWayFor = (_, t) => t != null && t.part == 2;
       p.messenger.sendText(friendOf(p, node), long);
       async.elapse(settle);
-      s.drop(s.outbox[1]);
+      s.sending.drop(texts(s)[1]);
       async.flushMicrotasks();
-      expect(partsAgree(s.outbox), isFalse);
-      expect(textLabel(s, s.outbox), '2 of 3 sent');
+      expect(partsAgree(texts(s)), isFalse);
+      expect(textLabel(s, texts(s)), '2 of 3 sent');
     });
   });
 
   test('the parts agree only for one reason', () {
-    Outgoing part(int n, Why why) => Outgoing(
+    OutText part(int n, Why why) => OutText(
       theirHome,
       Uint8List.fromList([0x20, n]),
       at: start,
-      kind: OutKind.text,
       sent: n,
+      to: 'ab',
+      toward: Toward.there,
+      body: 'x',
       part: n,
       of: 2,
       state: OutState.givenBack,
@@ -318,28 +325,28 @@ void main() {
       'at a reconnect and after a restart changes nothing', () {
     run((async, p, node, now) {
       final s = p.session;
-      s.setPaired(nodeName(FakeNode.id));
+      s.admin.setPaired(nodeName(FakeNode.id));
       node.noWayFor = (_, _) => true;
       p.messenger.sendText(friendOf(p, node), 'lost');
       async.elapse(const Duration(seconds: 1));
-      final o = s.outbox.single;
+      final o = texts(s).single;
       expect(o.noWay, isTrue);
       s.dismissNotice();
-      s.drop(o);
+      s.sending.drop(o);
       async.flushMicrotasks();
-      expect(s.outbox, isEmpty);
+      expect(s.file.outbox, isEmpty);
 
       reconnect(async, s, node);
-      expect(s.givenBack!.msgId, o.id);
+      expect(s.sending.givenBack!.msgId, o.id);
       expect(s.notice, isNull);
-      expect(s.outbox, isEmpty);
+      expect(s.file.outbox, isEmpty);
 
       s.disconnect();
       final again = p.again(sodium, now);
       async.flushMicrotasks();
       again.session.attach(node.connect());
       async.flushMicrotasks();
-      expect(again.session.givenBack!.msgId, o.id);
+      expect(again.session.sending.givenBack!.msgId, o.id);
       expect(again.session.notice, isNull);
       again.session.dispose();
     });
@@ -354,7 +361,7 @@ void main() {
       async.elapse(const Duration(seconds: 1));
       p.messenger.sendText(f, 'b');
       async.elapse(const Duration(minutes: 5));
-      final [a, b] = s.outbox;
+      final [a, b] = s.file.outbox;
       expect(echoes(s), ['Echo: a', 'Echo: b']);
       node.giveBack(a.id, Why.noWay);
       async.flushMicrotasks();
@@ -375,7 +382,7 @@ void main() {
       final s = p.session;
       p.messenger.sendText(friendOf(p, node), 'a');
       async.elapse(const Duration(seconds: 1));
-      final a = s.outbox.single;
+      final a = texts(s).single;
       node.giveBack(a.id, Why.busy);
       async.elapse(FakeNode.givenBackWait + const Duration(seconds: 2));
       expect(takes(s, a.id), 2);
@@ -392,7 +399,7 @@ void main() {
       final f = friendOf(p, node);
       p.messenger.sendText(f, 'x');
       async.elapse(const Duration(seconds: 1));
-      final x = s.outbox.single;
+      final x = texts(s).single;
       s.disconnect();
       async.flushMicrotasks();
       node.giveBack(x.id, Why.noWay);
@@ -400,7 +407,7 @@ void main() {
       async.flushMicrotasks();
       s.attach(node.connect());
       async.elapse(settle);
-      final z = s.outbox.last;
+      final z = texts(s).last;
       expect(x.noWay, isTrue);
       expect(z.state, OutState.taken);
     });
@@ -413,7 +420,7 @@ void main() {
       node.loseNextAnswer = true;
       p.messenger.sendText(friendOf(p, node), 'y');
       async.elapse(const Duration(seconds: 1));
-      final y = s.outbox.single;
+      final y = texts(s).single;
       expect(s.connected, isFalse);
       expect(y.state, OutState.queued);
       node.giveBack(y.id, Why.noWay);
@@ -431,14 +438,16 @@ void main() {
       final g = node.connectGuest();
       guest.session.attach(g, guest: true);
       async.flushMicrotasks();
-      final o = Outgoing(
+      final o = OutText(
         theirHome,
         Uint8List.fromList([0x20, 1, 2, 3]),
         at: now(),
-        kind: OutKind.text,
         sent: 1,
+        to: 'ab',
+        toward: Toward.there,
+        body: 'hi',
       );
-      guest.session.queue(o);
+      guest.session.sending.queue(o);
       // Within the 30 s a guest's link lasts.
       async.elapse(const Duration(seconds: 5));
       expect(o.state, OutState.taken);
@@ -470,9 +479,9 @@ void main() {
       node.noWayFor = (_, _) => true;
       p.messenger.sendCard(f);
       async.elapse(const Duration(seconds: 1));
-      expect(s.outbox.last.noWay, isTrue);
+      expect(s.file.outbox.last.noWay, isTrue);
       expect(s.notice!.text, 'Your card found no way to Fake friend.');
-      p.messenger.react(s.received.first, '👍');
+      p.messenger.react(s.file.received.first, '👍');
       async.elapse(settle);
       expect(s.notice!.text, 'Your reaction 👍 found no way to Fake friend.');
       p.messenger.sendHome(f, (
@@ -485,19 +494,20 @@ void main() {
         'The home you gave Fake friend found no way to them.',
       );
       async.elapse(const Duration(hours: 1));
-      expect(s.outbox.every((o) => o.noWay), isTrue);
-      expect(s.outbox.every((o) => node.writesOf[o.id] == 1), isTrue);
+      expect(s.file.outbox.every((o) => o.noWay), isTrue);
+      expect(s.file.outbox.every((o) => node.writesOf[o.id] == 1), isTrue);
     });
   });
 
   test('the stored outbox keeps why; one given back before the node said '
       'why is read as busy', () {
-    final o = Outgoing(
+    final o = OutText(
       theirHome,
       Uint8List.fromList([0x20, 1, 2, 3]),
       at: start,
-      kind: OutKind.text,
       sent: 7,
+      to: 'ab',
+      toward: Toward.there,
       body: 'x',
       state: OutState.givenBack,
       why: Why.noWay,
@@ -505,7 +515,7 @@ void main() {
     );
     final j = o.toJson();
     expect(j['why'], 'noWay');
-    final back = Outgoing.fromJson(j);
+    final back = Outgoing.fromJson(j) as OutText;
     expect(
       [back.state, back.why, back.replaced],
       [
@@ -517,7 +527,7 @@ void main() {
     final old = Map<String, dynamic>.of(j)
       ..remove('why')
       ..remove('replaced');
-    final read = Outgoing.fromJson(old);
+    final read = Outgoing.fromJson(old) as OutText;
     expect([read.why, read.replaced], [Why.busy, isEmpty]);
     expect(Outgoing.fromJson({...old, 'state': 'taken'}).why, isNull);
   });
@@ -525,16 +535,16 @@ void main() {
   test('why, and what the node gave back, are kept across a restart', () {
     run((async, p, node, now) {
       final s = p.session;
-      s.setPaired(nodeName(FakeNode.id));
+      s.admin.setPaired(nodeName(FakeNode.id));
       node.noWayFor = (_, _) => true;
       p.messenger.sendText(friendOf(p, node), 'lost');
       async.elapse(const Duration(seconds: 1));
       final again = p.again(sodium, now);
       async.flushMicrotasks();
-      expect(again.session.outbox.single.why, Why.noWay);
+      expect(again.session.file.outbox.single.why, Why.noWay);
       expect(
-        again.session.nodes[nodeName(FakeNode.id)]!.givenBackSeen,
-        s.outbox.single.id,
+        again.session.file.nodes[nodeName(FakeNode.id)]!.givenBackSeen,
+        s.file.outbox.single.id,
       );
       again.session.dispose();
     });

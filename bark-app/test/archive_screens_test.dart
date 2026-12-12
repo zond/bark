@@ -9,6 +9,7 @@ import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/main.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/received.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/archived_screen.dart';
@@ -39,7 +40,7 @@ void main() {
       await app.load();
       for (final (i, c) in [olena, petro].indexed) {
         await app.contacts.put(c);
-        await app.session.addReceived(
+        await app.session.receiving.addReceived(
           Received(
             i,
             [i],

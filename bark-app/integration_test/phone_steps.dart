@@ -17,6 +17,7 @@ import 'package:bark_app/decision.dart' show ownGone;
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/messenger.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/settings_screen.dart';
@@ -208,7 +209,7 @@ class BenchFriend {
   Future<Outgoing> write(PersonCard card, String text) async {
     final c = await contacts.add(card);
     await messenger.sendText(c, text);
-    return session.outbox.last;
+    return session.file.outbox.last;
   }
 }
 
@@ -336,10 +337,10 @@ class _Steps {
   Future<String> pairNode() async {
     final name = bench.nodeName;
     if (bench.pairing == Pairing.fresh &&
-        app.session.nodes.own.contains(name)) {
+        app.session.file.nodes.own.contains(name)) {
       await _letGo(name);
     }
-    final ours = app.session.nodes.own.contains(name);
+    final ours = app.session.file.nodes.own.contains(name);
     if (bench.pairing == Pairing.bond && !ours) {
       throw const Failed('the phone is not paired with the node');
     }
@@ -382,7 +383,7 @@ class _Steps {
         if (s.connected &&
             !s.guest &&
             nodeName(s.node!.id) == name &&
-            app.session.nodes.own.contains(name) &&
+            app.session.file.nodes.own.contains(name) &&
             !app.links.connecting) {
           return true;
         }
@@ -412,7 +413,7 @@ class _Steps {
     const every = Duration(seconds: 5), within = Duration(minutes: 1);
     var heard = 0;
     while (them == null) {
-      final table = await app.session.readNeighbours();
+      final table = await app.session.around.readNeighbours();
       heard = table.list.length;
       them = table.list.where((n) => hex(n.id) == bench.to).firstOrNull;
       if (them != null) break;
@@ -470,7 +471,8 @@ class _Steps {
       await t.tap(find.text('Their home node'));
     }
     final o = await _until(
-      () => app.session.outbox
+      () => app.session.file.outbox
+          .whereType<OutText>()
           .where((o) => o.to == c.key && o.body == text)
           .firstOrNull,
       const Duration(seconds: 5),
@@ -531,7 +533,7 @@ class _Steps {
     }
     host.sendToPhone(o.dst, o.payload, o.id);
     final r = await _until(
-      () => app.session.received
+      () => app.session.file.received
           .where((r) => r.from == friend.me.key && r.body == text)
           .firstOrNull,
       bench.receiveWait,

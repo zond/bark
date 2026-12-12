@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'l10n.dart';
 import 'link.dart';
 import 'node_link.dart';
+import 'on_link.dart';
 import 'releases.dart';
 import 'session.dart';
 

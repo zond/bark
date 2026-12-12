@@ -200,7 +200,7 @@ class Installs extends ChangeNotifier {
     final i = install;
     final gone = i?.gone;
     if (i == null || gone == null || i.givenUp || i.back != null) return null;
-    if (!session.nodes.own.contains(i.node)) return null;
+    if (!session.file.nodes.own.contains(i.node)) return null;
     return (node: i.node, gone: gone, away: i.sent ? backWithin : swapAway);
   }
 
@@ -217,7 +217,7 @@ class Installs extends ChangeNotifier {
       back: null,
     );
     session.note(
-      session.nodes[node]?.unserved ?? false
+      session.file.nodes[node]?.unserved ?? false
           ? '$node back from its install, but it and this app do not serve '
                 'each other: passed over'
           : '$node not back from its install: out of reach',

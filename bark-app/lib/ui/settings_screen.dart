@@ -124,7 +124,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final lo = p.lonDeg.toStringAsFixed(6);
     lat.text = la;
     lon.text = lo;
-    await app.session.setMapPoint(p);
+    await app.session.admin.setMapPoint(p);
     if (mounted) setState(() => _placeSet = '$la, $lo');
   }
 
@@ -153,7 +153,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       say(context, tr.settingsDegreesPlease);
       return;
     }
-    await app.session.setMapPoint(Position.fromDegrees(la, lo));
+    await app.session.admin.setMapPoint(Position.fromDegrees(la, lo));
   }
 
   @override
@@ -235,7 +235,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// The switch of whether the node serves phones that have not paired
   /// with it.
   List<Widget> _public() {
-    final p = app.session.nodePublic;
+    final p = app.session.admin.nodePublic;
     if (p == null) return [];
     return [
       SwitchListTile(
@@ -245,7 +245,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         value: p,
         onChanged: (v) => trySay(
           context,
-          () => app.session.writePublic(v),
+          () => app.session.admin.writePublic(v),
           tr.settingsPublicFailed,
         ),
       ),
@@ -259,7 +259,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// With no owner, a paired phone may take the seat at its home.
   List<Widget> _phones() {
     final s = app.session;
-    final rs = s.phones;
+    final rs = s.admin.phones;
     if (rs == null) return [];
     final paired = rs.where((r) => r.paired).toList();
     final homes = rs.where((r) => r.home).toList();
@@ -318,9 +318,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _askUnpair() async {
     final s = app.session;
     final name = nodeName(s.node!.id);
-    final others = app.session.nodes.paired.length > 1;
+    final others = app.session.file.nodes.paired.length > 1;
     // With the last phone gone a node is public, whatever its phones set.
-    final last = !(s.phones ?? const []).any((r) => r.paired && !r.mine);
+    final last = !(s.admin.phones ?? const []).any((r) => r.paired && !r.mine);
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -474,7 +474,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Text(tr.settingsPlaceSetButton),
           ),
           OutlinedButton(
-            onPressed: () => s.setMapPoint(null),
+            onPressed: () => s.admin.setMapPoint(null),
             child: Text(tr.settingsPlaceClear),
           ),
         ],

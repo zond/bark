@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import '../app.dart';
 import '../l10n.dart';
 import '../link.dart';
+import '../node_admin.dart';
+import '../outgoing.dart';
 import '../session.dart';
 import 'common.dart';
 import 'update_screen.dart';
@@ -55,7 +57,7 @@ class DebugScreen extends StatelessWidget {
               tr.debugValue,
               !s.connected
                   ? tr.notConnected
-                  : switch (s.givenBack) {
+                  : switch (s.sending.givenBack) {
                       null => tr.debugEmpty,
                       final g => tr.debugGivenBack(
                         msgIdHex(g.msgId),
@@ -65,19 +67,22 @@ class DebugScreen extends StatelessWidget {
                     },
             ),
             heading(tr.debugSent),
-            if (s.outbox.isEmpty) Text(tr.debugNone),
-            for (final o in s.outbox.reversed)
+            if (s.file.outbox.isEmpty) Text(tr.debugNone),
+            for (final o in s.file.outbox.reversed)
               _raw(
                 '${msgIdHex(o.id)} to ${o.dst}',
-                '${o.kind.name} ${o.sent} to ${_who(o.to)}, '
+                '${o.kind} ${o.sent} to ${_who(switch (o) {
+                      ToContact(:final to) => to,
+                      OutFetch(:final about) => about,
+                    })}, '
                     '${o.state.name}${_wait(s, o)}'
                     '${o.error == null ? '' : ', ${o.error}'}, '
                     'queued ${o.at.toLocal()}\n'
                     '${hex(o.payload)}',
               ),
             heading(tr.debugReceived),
-            if (s.received.isEmpty) Text(tr.debugNone),
-            for (final r in s.received.reversed)
+            if (s.file.received.isEmpty) Text(tr.debugNone),
+            for (final r in s.file.received.reversed)
               _raw(
                 '${msgIdHex(r.id)} from ${r.from == null ? 'nobody: did not open' : _who(r.from)}',
                 'sent ${r.sent}${r.intro ? ', a first message' : ''}'
@@ -168,7 +173,7 @@ class DebugScreen extends StatelessWidget {
   }
 
   String _wait(Session s, Outgoing o) => switch ((o.state, o.why)) {
-    (OutState.givenBack, Why.busy) => ' busy, ${s.waitLeftS(o)} s left',
+    (OutState.givenBack, Why.busy) => ' busy, ${s.sending.waitLeftS(o)} s left',
     (OutState.givenBack, final Why w) => ' ${w.name}',
     _ => '',
   };
@@ -213,17 +218,17 @@ class DebugScreen extends StatelessWidget {
       _row(tr.debugLink, s.guest ? tr.debugLinkGuest : tr.debugLinkPaired),
       _row(tr.debugLinkVersion, '${n.version}'),
       _row(tr.debugFirmwareImage, '${n.image}'),
-      _row(tr.debugClock, switch (s.nodeTime) {
+      _row(tr.debugClock, switch (s.admin.nodeTime) {
         null => tr.notRead,
         final t => describeTime(t),
       }),
-      _row(tr.debugPublic, switch (s.nodePublic) {
+      _row(tr.debugPublic, switch (s.admin.nodePublic) {
         null when s.guest => tr.debugPublicGuest,
         null => tr.notRead,
         final p => _yes(p),
       }),
       // What the node holds, in the log's words.
-      _row(tr.debugHome, '${s.nodeHome ?? tr.notRead}'),
+      _row(tr.debugHome, '${s.admin.nodeHome ?? tr.notRead}'),
       ListTile(
         contentPadding: EdgeInsets.zero,
         title: Text(tr.debugAddress),

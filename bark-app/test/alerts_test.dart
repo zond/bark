@@ -21,6 +21,7 @@ import 'fake_node.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/main.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/settings_screen.dart';
@@ -149,7 +150,7 @@ void main() {
       n.log.clear();
       app.messenger.sendText(app.contacts.byKey(f)!, 'one');
       async.elapse(const Duration(seconds: 6));
-      expect(app.session.received.last.body, 'Echo: one');
+      expect(app.session.file.received.last.body, 'Echo: one');
       expect(n.log, isEmpty);
 
       // The app behind another, the thread still open: it notifies, from
@@ -208,7 +209,7 @@ void main() {
       app.messenger.sendText(app.contacts.byKey(friend(app))!, 'a');
       async.elapse(const Duration(seconds: 6));
       n.log.clear();
-      final a = app.session.outbox.first;
+      final a = app.session.file.outbox.first as OutText;
       app.messenger.receive(fromFriend(app, 1, [ReactionRecord(a.sent, '❤️')]));
       async.flushMicrotasks();
       expect(a.reaction, '❤️');
@@ -216,7 +217,7 @@ void main() {
       app.messenger.receive(fromFriend(app, 2, [CardRecord(card.encode())]));
       app.messenger.receive(InboxMessage(3, [9, 9, 9]));
       async.flushMicrotasks();
-      expect(app.session.received.last.from, isNull);
+      expect(app.session.file.received.last.from, isNull);
       expect(n.log, isEmpty);
     });
   });
@@ -240,7 +241,7 @@ void main() {
 
       app.contacts.archiveConversation(f);
       async.flushMicrotasks();
-      final a = app.session.outbox.first;
+      final a = app.session.file.outbox.first as OutText;
       app.messenger.receive(fromFriend(app, 1, [ReactionRecord(a.sent, '👍')]));
       async.flushMicrotasks();
       expect(app.contacts.isArchived(f), isTrue);
@@ -303,14 +304,14 @@ void main() {
       final again = AppModel(
         sodium: sodium,
         me: Me(MemoryStore(), sodium, app.now),
-        session: Session(store: app.session.store, now: app.now),
+        session: Session(store: app.session.file.store, now: app.now),
         contacts: Contacts(MemoryStore()),
         now: app.now,
         notifier: n2,
       );
       again.load();
       async.flushMicrotasks();
-      expect(again.session.stopped, isTrue);
+      expect(again.session.file.stopped, isTrue);
       expect(n2.boot, [null]);
       expect(n2.log, ['let go']);
       again.dispose();
@@ -324,7 +325,7 @@ void main() {
       async.flushMicrotasks();
       app.connectFake().catchError((_) {});
       async.flushMicrotasks();
-      expect(app.session.nodes.lost, contains(nodeName(FakeNode.id)));
+      expect(app.session.file.nodes.lost, contains(nodeName(FakeNode.id)));
       expect(n.boot.last, isNull);
     });
   });
@@ -342,7 +343,7 @@ void main() {
     final app = model(n, DateTime.now);
     await t.runAsync(app.load);
     app.fakeNode = FakeNode(now: app.now, sodium: sodium, app: app.me.identity);
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
 

@@ -19,6 +19,8 @@ import 'fake_node.dart';
 
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:fake_async/fake_async.dart';
@@ -72,11 +74,11 @@ void main() {
 
   test('made the home: the key written and read back', () {
     run((async, app) {
-      expect(app.session.nodeHome!.set, isFalse);
+      expect(app.session.admin.nodeHome!.set, isFalse);
       final here = app.session.address!;
       expect(said(async, app.mailbox.makeHome(here)), 'This node is your home');
       expect(app.fakeNode!.homeKey, app.me.keys.mailbox.extractBytes());
-      expect(app.session.nodeHome!.set, isTrue);
+      expect(app.session.admin.nodeHome!.set, isTrue);
       expect(app.me.home.toString(), here.toString());
       expect(app.mailbox.atHome, isTrue);
     });
@@ -104,8 +106,8 @@ void main() {
             home.id,
             recipientTag(sodium, app.me.identity, home.id),
           );
-      app.session.queue(
-        Outgoing(home, stale, at: app.now(), kind: OutKind.fetch, sent: before),
+      app.session.sending.queue(
+        OutFetch(home, stale, at: app.now(), sent: before),
       );
       async.elapse(const Duration(minutes: 1));
       expect(f.commands, isEmpty);
@@ -121,7 +123,7 @@ void main() {
       said(async, app.mailbox.makeHome(app.session.address!));
       expect(said(async, app.mailbox.noHome()), 'Home removed');
       expect(app.fakeNode!.homeKey, isNull);
-      expect(app.session.nodeHome!.set, isFalse);
+      expect(app.session.admin.nodeHome!.set, isFalse);
       expect(app.me.home, isNull);
     });
   });
@@ -142,14 +144,14 @@ void main() {
       expect(app.me.leaving!.home.toString(), home.toString());
       // Nothing goes while no node is linked to answer to.
       async.elapse(const Duration(seconds: 5));
-      expect(app.session.outbox.where((o) => o.kind == OutKind.fetch), isEmpty);
+      expect(app.session.file.outbox.whereType<OutFetch>(), isEmpty);
 
       app.connectFake();
       async.flushMicrotasks();
       // The fake is the home away too: it answers each fetch, the first
       // with the item it kept, then the leave with its summary alone.
       async.elapse(const Duration(minutes: 2));
-      final fetches = app.session.outbox.where((o) => o.kind == OutKind.fetch);
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
       expect(fetches.map((o) => o.dst.toString()), [
         home.toString(),
         home.toString(),
@@ -157,7 +159,7 @@ void main() {
       expect(fetches.first.command, isNull);
       expect(fetches.last.command, const LeaveCommand().encode());
       expect(
-        app.session.received.map((r) => r.body),
+        app.session.file.received.map((r) => r.body),
         contains('Left at your home node while you were away.'),
       );
       expect(f.homeRecords, isEmpty);
@@ -178,7 +180,7 @@ void main() {
       app.connectFake();
       async.flushMicrotasks();
       async.elapse(const Duration(minutes: 2));
-      final fetches = app.session.outbox.where((o) => o.kind == OutKind.fetch);
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
       expect(fetches.single.command, isNull);
       expect(f.commands.single, (null, Outcome.removed));
       expect(app.me.leaving, isNull);
@@ -202,16 +204,13 @@ void main() {
         async.elapse(const Duration(seconds: 1));
       }
       expect(f.homeRecords, isEmpty);
-      async.elapse(Session.fetchAnswerWait - const Duration(seconds: 5));
+      async.elapse(Sending.fetchAnswerWait - const Duration(seconds: 5));
       expect(app.me.leaving, isNotNull);
-      final fetches = app.session.outbox.where((o) => o.kind == OutKind.fetch);
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
       expect(fetches.length, 2);
       async.elapse(const Duration(seconds: 7));
       expect(app.me.leaving, isNull);
-      expect(
-        app.session.outbox.where((o) => o.kind == OutKind.fetch).length,
-        2,
-      );
+      expect(app.session.file.outbox.whereType<OutFetch>().length, 2);
       expect(log(app), contains(contains('did not answer the leave')));
     });
   });
@@ -231,7 +230,7 @@ void main() {
       async.flushMicrotasks();
       // While the leave is under way nothing is asked of the person.
       expect(app.mailbox.holdsOtherKey, isFalse);
-      async.elapse(Session.fetchAnswerWait * 2 + const Duration(minutes: 1));
+      async.elapse(Sending.fetchAnswerWait * 2 + const Duration(minutes: 1));
       expect(app.me.leaving, isNull);
       expect(app.me.left.single.home.toString(), home.toString());
       expect(f.homeRecords, isNotEmpty);
@@ -264,7 +263,7 @@ void main() {
       f.losesAnswer = (c) => c is LeaveCommand;
       app.connectFake();
       async.flushMicrotasks();
-      async.elapse(Session.fetchAnswerWait * 2 + const Duration(minutes: 1));
+      async.elapse(Sending.fetchAnswerWait * 2 + const Duration(minutes: 1));
       expect(f.homeRecords, isEmpty);
       expect(app.me.leaving, isNull);
       app.session.disconnect();
@@ -308,7 +307,7 @@ void main() {
       async.flushMicrotasks();
       expect(log(app), isNot(contains(contains('the key written'))));
       expect(app.fakeNode!.homeKeyChanges, 1);
-      expect(app.session.nodeHome!.mine, isTrue);
+      expect(app.session.admin.nodeHome!.mine, isTrue);
       expect(app.mailbox.homeKeyGone, isFalse);
     });
   });
@@ -390,7 +389,7 @@ void main() {
       async.flushMicrotasks();
       app.connectFake();
       async.flushMicrotasks();
-      expect(app.session.nodeHome!.set, isTrue);
+      expect(app.session.admin.nodeHome!.set, isTrue);
       expect(app.mailbox.othersHome, isTrue);
       expect(app.mailbox.holdsOtherKey, isFalse);
     });
@@ -403,7 +402,7 @@ void main() {
       final card = app.me.cardTime;
       async.elapse(const Duration(seconds: 5));
       // As a fixed node that took a fresh place at boot.
-      app.session.setMapPoint(Position.fromDegrees(50.46, 30.53));
+      app.session.admin.setMapPoint(Position.fromDegrees(50.46, 30.53));
       async.flushMicrotasks();
       final here = app.session.address!;
       expect(here.toString(), isNot(old.toString()));
@@ -425,7 +424,7 @@ void main() {
   }
 
   int cards(AppModel app) =>
-      app.session.outbox.where((o) => o.kind == OutKind.card).length;
+      app.session.file.outbox.whereType<OutCard>().length;
 
   test('a carried home that wanders sends no card', () {
     run((async, app) {
@@ -455,7 +454,7 @@ void main() {
       final sent = cards(app);
       final each = app.contacts.list.length;
       expect(app.cardUnsent, isFalse);
-      app.session.setMapPoint(Position.fromDegrees(50.46, 30.53));
+      app.session.admin.setMapPoint(Position.fromDegrees(50.46, 30.53));
       async.flushMicrotasks();
       expect(app.me.home.toString(), app.session.address.toString());
       expect(cards(app), sent);

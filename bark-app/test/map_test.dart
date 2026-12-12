@@ -29,6 +29,7 @@ import 'fake_node.dart';
 import 'fake_place.dart';
 
 import 'package:bark_app/link.dart';
+import 'package:bark_app/looking_around.dart';
 import 'package:bark_app/main.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/node_link.dart';
@@ -78,7 +79,7 @@ void main() {
 
   NeighbourTable? read(FakeAsync async, AppModel app) {
     NeighbourTable? r;
-    app.session.readNeighbours().then((v) => r = v);
+    app.session.around.readNeighbours().then((v) => r = v);
     async.flushMicrotasks();
     return r;
   }
@@ -97,7 +98,7 @@ void main() {
         t.list.map((n) => n.quality(t.floorDbm)).toSet(),
         Quality.values.toSet(),
       );
-      expect(app.session.neighbours, same(t));
+      expect(app.session.around.neighbours, same(t));
     });
   });
 
@@ -130,15 +131,15 @@ void main() {
       final silent = t.list.singleWhere(
         (n) => !fake.statuses.containsKey(hex(n.id)),
       );
-      s.askNeighbours(t.list);
+      s.around.askNeighbours(t.list);
       async.flushMicrotasks();
       expect(fake.asked, [for (final n in t.list) hex(n.id)]);
-      expect(s.answers, isEmpty);
+      expect(s.around.answers, isEmpty);
       async.elapse(FakeNode.answerAfter);
       // Every neighbour but the one whose answer never comes.
-      expect(s.answers.keys.toSet(), fake.statuses.keys.toSet());
-      expect(s.answers.length, t.list.length - 1);
-      final usb = s.answers[hex(t.list.first.id)]!;
+      expect(s.around.answers.keys.toSet(), fake.statuses.keys.toSet());
+      expect(s.around.answers.length, t.list.length - 1);
+      final usb = s.around.answers[hex(t.list.first.id)]!;
       expect(usb.lines, [
         'FIXED RELAY',
         'POWER USB',
@@ -167,14 +168,14 @@ void main() {
       final s = app.session;
       final t = read(async, app)!;
       // Shut before an ask was written: none is.
-      s.askNeighbours(t.list);
-      s.stopAsking();
+      s.around.askNeighbours(t.list);
+      s.around.stopAsking();
       async.elapse(Asks.wait * 5);
       expect(fake.asked, isEmpty);
       // Shut after the first round: the silent one not asked again.
-      s.askNeighbours(t.list);
+      s.around.askNeighbours(t.list);
       async.elapse(FakeNode.answerAfter);
-      s.stopAsking();
+      s.around.stopAsking();
       async.elapse(Asks.wait * 5);
       expect(fake.asked, [for (final n in t.list) hex(n.id)]);
     });
@@ -185,13 +186,13 @@ void main() {
       final fake = app.fakeNode!..loseEvery = 2;
       final s = app.session;
       final t = read(async, app)!;
-      s.askNeighbours(t.list);
+      s.around.askNeighbours(t.list);
       async.flushMicrotasks();
       async.elapse(FakeNode.answerAfter);
       // Of the four that answer, the second and fourth asks are lost.
-      expect(s.answers.length, 2);
+      expect(s.around.answers.length, 2);
       async.elapse(Asks.wait * 3);
-      expect(s.answers.keys.toSet(), fake.statuses.keys.toSet());
+      expect(s.around.answers.keys.toSet(), fake.statuses.keys.toSet());
       // Five, then the two lost and the silent one, then the one lost
       // again and the silent one.
       expect(fake.asked.length, 5 + 3 + 2);
@@ -206,30 +207,30 @@ void main() {
       final silent = hex(
         t.list.singleWhere((n) => !fake.statuses.containsKey(hex(n.id))).id,
       );
-      s.askNeighbours(t.list);
+      s.around.askNeighbours(t.list);
       async.elapse(Asks.wait * 3);
       final first = fake.asked.length;
       fake.asked.clear();
       fake.statuses.remove(hex(t.list.first.id));
-      s.askNeighbours(t.list);
+      s.around.askNeighbours(t.list);
       async.flushMicrotasks();
       // The answers kept, the silent one asked anew.
       expect(fake.asked, [silent]);
-      expect(s.answers.length, t.list.length - 1);
+      expect(s.around.answers.length, t.list.length - 1);
       async.elapse(Asks.wait * 3);
       fake.asked.clear();
       // Past 10 s since they answered, every one is asked, and the old
       // answers stay until new ones come; the first's, which no longer
       // comes, stays.
       async.elapse(Asks.fresh);
-      final old = s.answers[hex(t.list.first.id)];
-      s.askNeighbours(t.list);
+      final old = s.around.answers[hex(t.list.first.id)];
+      s.around.askNeighbours(t.list);
       async.flushMicrotasks();
       expect(fake.asked, [for (final n in t.list) hex(n.id)]);
-      expect(s.answers.length, t.list.length - 1);
+      expect(s.around.answers.length, t.list.length - 1);
       async.elapse(Asks.wait * 3);
-      expect(s.answers.length, t.list.length - 1);
-      expect(s.answers[hex(t.list.first.id)], same(old));
+      expect(s.around.answers.length, t.list.length - 1);
+      expect(s.around.answers[hex(t.list.first.id)], same(old));
       expect(first, t.list.length + 2);
     });
   });
@@ -241,7 +242,7 @@ void main() {
       final s = app.session;
       final reads = fake.tableReads;
       NeighbourTable? first, second, third;
-      s.readNeighbours().then((t) => first = t);
+      s.around.readNeighbours().then((t) => first = t);
       async.flushMicrotasks();
       // Heard as the first read's page is on its way.
       fake.neighbours[40] = Neighbour(
@@ -250,15 +251,15 @@ void main() {
         rssiDdbm: -900,
         ageS: 0,
       );
-      s.readNeighbours().then((t) => second = t);
-      s.readNeighbours().then((t) => third = t);
+      s.around.readNeighbours().then((t) => second = t);
+      s.around.readNeighbours().then((t) => third = t);
       async.elapse(const Duration(seconds: 1));
       bool has(NeighbourTable t) =>
           t.list.any((n) => hex(n.id) == hex(fake.neighbours[40]!.id));
       expect(has(first!), isFalse);
       expect(has(second!), isTrue);
       expect(third, same(second));
-      expect(has(s.neighbours!), isTrue);
+      expect(has(s.around.neighbours!), isTrue);
       // The two asked for during the first share one read.
       expect(fake.tableReads, reads + 2);
     });
@@ -477,7 +478,7 @@ void main() {
     await t.pump();
     expect(find.text('FIXED RELAY'), findsNWidgets(2));
     // Asked once the refresh's burst has run.
-    await t.pump(Session.burstRuns);
+    await t.pump(LookingAround.burstRuns);
     await t.pump(FakeNode.answerAfter);
     expect(fake.asked.length, 2 * list.length + 2);
     expect(find.text('RELAY NO PLACE'), findsNWidgets(4));
@@ -552,18 +553,20 @@ void main() {
 
       // Once it has run, the new ones are asked; those that answered
       // within 10 s are not.
-      await t.pump(Session.burstRuns - const Duration(milliseconds: 2500));
+      await t.pump(
+        LookingAround.burstRuns - const Duration(milliseconds: 2500),
+      );
       await t.pump();
       expect(askedSince(), [hex(near.id), hex(far.id)]);
 
       // A refresh again once 5 s have passed is a second burst.
-      await t.pump(Session.pingEvery - Session.burstRuns);
+      await t.pump(LookingAround.pingEvery - LookingAround.burstRuns);
       await t.pump();
       expect(find.byTooltip('Looking for nearby nodes\u2026'), findsNothing);
       await t.tap(find.byTooltip('Look for nearby nodes'));
       await t.pump();
       expect(fake.pings, 2);
-      await t.pump(Session.pingEvery);
+      await t.pump(LookingAround.pingEvery);
       await shut(t, app);
       debugPrint = print;
     });
@@ -609,7 +612,7 @@ void main() {
     final reads = fake.tableReads;
     await t.tap(find.byTooltip('Look for nearby nodes'));
     await t.pump();
-    expect(app.session.pinging, isFalse);
+    expect(app.session.around.pinging, isFalse);
     expect(find.byTooltip('Looking for nearby nodes\u2026'), findsNothing);
     expect(fake.tableReads, reads + 1);
     expect(fake.asked.length, greaterThan(before));
@@ -618,7 +621,7 @@ void main() {
     await t.tap(find.byTooltip('Look for nearby nodes'));
     await t.pump();
     expect(fake.pings, 1);
-    await t.pump(Session.pingEvery);
+    await t.pump(LookingAround.pingEvery);
     await shut(t, app);
     debugPrint = print;
   });
@@ -650,7 +653,7 @@ void main() {
       final reads = fake.tableReads;
       await t.tap(find.byTooltip('Look for nearby nodes'));
       await t.pump();
-      expect(app.session.pinging, isFalse);
+      expect(app.session.around.pinging, isFalse);
       expect(find.byTooltip('Looking for nearby nodes\u2026'), findsNothing);
       expect(find.text(line), findsOneWidget);
       expect(fake.tableReads, reads + 1);
@@ -669,13 +672,13 @@ void main() {
     await t.pump(FakeNode.answerAfter);
     await t.tap(find.byTooltip('Look for nearby nodes'));
     await t.pump();
-    expect(app.session.pinging, isTrue);
+    expect(app.session.around.pinging, isTrue);
     await app.session.disconnect();
     await t.pump();
-    expect(app.session.pinging, isFalse);
+    expect(app.session.around.pinging, isFalse);
     expect(find.byTooltip('Looking for nearby nodes\u2026'), findsNothing);
     // The burst's end finds no link, and reads nothing.
-    await t.pump(Session.burstRuns);
+    await t.pump(LookingAround.burstRuns);
     expect(find.textContaining('failed'), findsNothing);
 
     app.connectFake();
@@ -683,10 +686,10 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Look for nearby nodes'));
     await t.pump();
-    expect(app.session.pinging, isTrue);
+    expect(app.session.around.pinging, isTrue);
     await t.pumpWidget(const SizedBox());
-    await t.pump(Session.pingEvery);
-    expect(app.session.pinging, isFalse);
+    await t.pump(LookingAround.pingEvery);
+    expect(app.session.around.pinging, isFalse);
     await shut(t, app);
     debugPrint = print;
   });
@@ -718,7 +721,7 @@ void main() {
     // node notifies nothing more and the table is not read again.
     await t.pump(FakeNode.firstRotation);
     await t.pump(Asks.wait * Asks.rounds);
-    final table = app.session.neighbours!;
+    final table = app.session.around.neighbours!;
     final n = table.list.first;
     final reads = app.fakeNode!.tableReads;
     await t.pump(const Duration(seconds: 30));

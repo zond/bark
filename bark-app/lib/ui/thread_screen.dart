@@ -11,7 +11,7 @@ import '../conversations.dart';
 import '../emojis.dart';
 import '../l10n.dart';
 import '../link.dart';
-import '../session.dart';
+import '../outgoing.dart';
 import 'archived_screen.dart';
 import 'common.dart';
 
@@ -34,7 +34,7 @@ String _at(Position p) =>
 /// What the app keeps of a sent text that its bubble does not say: the
 /// node it went to and where that is, its parts, how it was sealed (spec
 /// "Payload", Forms), and each part's message ID.
-List<(String, String)> sentDetails(List<Outgoing> outs) {
+List<(String, String)> sentDetails(List<OutText> outs) {
   final o = outs.first;
   final sealed = switch (formOf(o.payload)) {
     Form.boxed => tr.threadSealedForThem,
@@ -120,7 +120,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   /// Sends a text whose search found no way again, as a new message, to
   /// where a new text would go now: the contact may have a newer address.
-  Future<void> _sendAgain(Contact to, List<Outgoing> outs) async {
+  Future<void> _sendAgain(Contact to, List<OutText> outs) async {
     final toward = await _toward(to);
     if (toward == null) return;
     try {
@@ -194,7 +194,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
   @override
   Widget build(BuildContext context) => Watch(app, (context) {
     final s = app.session;
-    final c = thread(widget.keyHex, app.contacts.list, s.outbox, s.received);
+    final c = thread(
+      widget.keyHex,
+      app.contacts.list,
+      s.file.outbox,
+      s.file.received,
+    );
     final contact = c.contact;
     final archived = app.contacts.isArchived(widget.keyHex);
     return Scaffold(
@@ -580,7 +585,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
             : _ReactionSheet(
                 to: to,
                 now: now,
-                frequent: frequentReactions(app.session.reactionsUsed),
+                frequent: frequentReactions(app.session.file.reactionsUsed),
                 copy: copy,
               ),
       ),
@@ -596,7 +601,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// Where a sent text went and how far it got: one part's marks when the
   /// parts agree, else their states in words.
   List<Widget> _sentMarks(
-    List<Outgoing> outs,
+    List<OutText> outs,
     TextStyle small,
     ColorScheme scheme,
   ) {
@@ -658,7 +663,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// [sentStates]). Not yet with the node shows a clock rather than
   /// nothing, so a missing mark never means two things. A state that is a
   /// problem keeps its words, which say why.
-  List<Widget> _state(Outgoing o, TextStyle small, Color color) =>
+  List<Widget> _state(OutText o, TextStyle small, Color color) =>
       switch (o.state) {
         OutState.queued => [
           _stateMark([o], Icons.schedule, capital(tr.sentQueued), small, color),
@@ -712,7 +717,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// A sent text's state mark, which a tap explains with the others,
   /// under the details of `outs`, the text's parts.
   Widget _stateMark(
-    List<Outgoing> outs,
+    List<OutText> outs,
     IconData icon,
     String words,
     TextStyle small,
@@ -724,16 +729,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
   );
 
   /// The parts not yet with the node, which the person may cancel.
-  List<Outgoing> _droppable(List<Outgoing> outs) => [
+  List<OutText> _droppable(List<OutText> outs) => [
     for (final o in outs)
       if (o.state != OutState.writing && o.state != OutState.taken) o,
   ];
 
   /// Cancels the parts that are droppable now, which may be fewer than
   /// when the person was offered it.
-  Future<void> _drop(List<Outgoing> outs) async {
+  Future<void> _drop(List<OutText> outs) async {
     for (final o in _droppable(outs)) {
-      await app.session.drop(o);
+      await app.session.sending.drop(o);
     }
   }
 
@@ -742,7 +747,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// back busy or with no neighbour goes again by itself, when the node
   /// can take it, which no button makes sooner: its Cancel is in the
   /// sheet a tap opens, as every waiting text's is.
-  Widget _actions(List<Outgoing> outs, Contact? to) {
+  Widget _actions(List<OutText> outs, Contact? to) {
     final waits =
         outs.any((o) => o.noWay) &&
         !outs.any((o) => o.state == OutState.writing);
