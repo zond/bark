@@ -40,7 +40,7 @@ void main() {
       await app.load();
       for (final (i, c) in [olena, petro].indexed) {
         await app.contacts.put(c);
-        await app.session.addReceived(
+        await app.session.receiving.addReceived(
           Received(
             i,
             [i],

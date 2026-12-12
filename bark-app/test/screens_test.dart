@@ -871,7 +871,7 @@ void main() {
     await t.runAsync(() async {
       await app.contacts.put(olena);
       for (final (sent, intro) in [(1, true), (2, false)]) {
-        await app.session.addReceived(
+        await app.session.receiving.addReceived(
           Received(
             sent,
             [sent],
@@ -981,7 +981,7 @@ void main() {
     // Received: the parts that came, a line where one has not, and the
     // person's reaction under them, which a part that comes later keeps.
     Future<void> receive(int sent, int part, String body) =>
-        app.session.addReceived(
+        app.session.receiving.addReceived(
           Received(
             sent,
             [sent],

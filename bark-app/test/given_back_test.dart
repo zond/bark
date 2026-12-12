@@ -58,7 +58,7 @@ void main() {
   List<String> echoes(Session s) => [
     for (final r in s.file.received)
       if (r.part == 1 && r.text.startsWith('Echo'))
-        s.partsOf(r).map((x) => x?.text ?? '').join(),
+        s.receiving.partsOf(r).map((x) => x?.text ?? '').join(),
   ];
 
   /// The queue, every message in it a text.

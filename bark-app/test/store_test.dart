@@ -89,7 +89,9 @@ void main() {
     final store = MemoryStore('bark.json');
     final s = Session(store: store, now: () => at);
     await s.queue(text(7, 'hello'));
-    await s.addReceived(Received(1, [1, 2, 3], at, from: 'cd', sent: 5));
+    await s.receiving.addReceived(
+      Received(1, [1, 2, 3], at, from: 'cd', sent: 5),
+    );
     await s.file.setStopped(true);
     final saved = store.text!;
     expect(lines(store).first, '{"version":${MessageFile.version}}');

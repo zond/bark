@@ -316,7 +316,7 @@ class Links extends ChangeNotifier {
       homeable: canBeHome(session.status),
       room: session.node?.room,
     );
-    if (session.guestRead) r.ringReadAt = now();
+    if (session.receiving.guestRead) r.ringReadAt = now();
     if (!errand) return;
     final link = session.link;
     await sendQueuedFetch();

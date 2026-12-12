@@ -18,7 +18,7 @@ import 'fake_node.dart';
 
 import 'package:bark_app/link.dart';
 import 'package:bark_app/node_link.dart';
-import 'package:bark_app/session.dart' show confirmTries;
+import 'package:bark_app/receiving.dart' show confirmTries;
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium.dart';
@@ -203,7 +203,7 @@ void main() {
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(got(guest), [1, 4]);
-      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.receiving.guestRead, isTrue);
       final kept = idOf(node, tagOf(guest), 4);
       expect(guest.session.file.nodes.of(key).lastKept, kept);
       expect(node.ring, hasLength(7));
@@ -222,7 +222,7 @@ void main() {
       expect(logOf(again), contains('Inbox: on from ${msgIdHex(kept)}'));
       expect(readOf(again, node), [5]);
       expect(got(again), [1, 4, 5]);
-      expect(again.session.guestRead, isTrue);
+      expect(again.session.receiving.guestRead, isTrue);
       expect(
         again.session.file.nodes.of(key).lastKept,
         idOf(node, tagOf(guest), 5),
@@ -244,7 +244,7 @@ void main() {
       async.flushMicrotasks();
       expect(readOf(guest, node), [3, 4]);
       expect(got(guest), [3, 4]);
-      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.receiving.guestRead, isTrue);
     });
   });
 
@@ -265,7 +265,7 @@ void main() {
         [for (final r in second.session.file.received) r.id],
         [for (final r in paired.session.file.received) r.id],
       );
-      expect(second.session.guestRead, isTrue);
+      expect(second.session.receiving.guestRead, isTrue);
       second.session.dispose();
     });
   });
@@ -288,7 +288,7 @@ void main() {
       ];
       expect(read, ids);
       expect([for (final r in paired.session.file.received) r.id], ids);
-      expect(paired.session.guestRead, isTrue);
+      expect(paired.session.receiving.guestRead, isTrue);
     });
   });
 
@@ -319,7 +319,7 @@ void main() {
       expect(got(guest), [1, 2, 3]);
       expect(guest.session.file.received.first.id, first);
       expect(guest.session.notice, isNull);
-      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.receiving.guestRead, isTrue);
       expect(
         guest.session.file.nodes.of(key).lastKept,
         idOf(node, tagOf(guest), 3),
@@ -345,7 +345,7 @@ void main() {
       expect(logOf(guest).where((l) => l.contains('not found')), isEmpty);
       expect(readOf(guest, node), isEmpty);
       expect(guest.session.file.received, isEmpty);
-      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.receiving.guestRead, isFalse);
       expect(guest.session.notice, isNull);
     });
   });
@@ -367,7 +367,7 @@ void main() {
         isEmpty,
       );
       expect(guest.session.file.received, isEmpty);
-      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.receiving.guestRead, isFalse);
     });
   });
 
@@ -383,7 +383,7 @@ void main() {
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(got(guest), [1]);
-      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.receiving.guestRead, isFalse);
       expect(guest.session.connected, isFalse);
       expect(guest.session.notice, isNull);
       expect(
@@ -395,7 +395,7 @@ void main() {
       async.flushMicrotasks();
       expect(readOf(guest, node), [1, 2, 3]);
       expect(got(guest), [1, 2, 3]);
-      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.receiving.guestRead, isTrue);
     });
   });
 
@@ -425,7 +425,7 @@ void main() {
       async.flushMicrotasks();
       expect(readOf(again, node), [2]);
       expect(got(again), [1, 2]);
-      expect(again.session.guestRead, isTrue);
+      expect(again.session.receiving.guestRead, isTrue);
       again.session.dispose();
     });
   });
@@ -442,7 +442,7 @@ void main() {
       async.flushMicrotasks();
       expect(got(guest), [1, 2]);
       expect(guest.session.connected, isFalse);
-      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.receiving.guestRead, isFalse);
       expect(guest.session.notice, isNull);
       final kept = idOf(node, tagOf(guest), 2);
       expect(guest.session.file.nodes.of(key).lastKept, kept);
@@ -452,7 +452,7 @@ void main() {
       expect(logOf(guest), contains('Inbox: on from ${msgIdHex(kept)}'));
       expect(readOf(guest, node), [1, 2, 3, 4]);
       expect(got(guest), [1, 2, 3, 4]);
-      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.receiving.guestRead, isTrue);
       expect(guest.session.notice, isNull);
     });
   });
@@ -469,20 +469,20 @@ void main() {
       async.flushMicrotasks();
       expect(guest.session.connected, isTrue);
       expect(guest.session.file.received, isEmpty);
-      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.receiving.guestRead, isFalse);
       expect(guest.session.notice, isNull);
       expect(logOf(guest), contains(startsWith('Reading the inbox failed')));
       guest.session.disconnect();
       async.flushMicrotasks();
 
-      final read = guest.session.reader!;
-      guest.session.reader = (m) async => throw StateError('no room');
+      final read = guest.session.receiving.reader!;
+      guest.session.receiving.reader = (m) async => throw StateError('no room');
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(guest.session.file.received, isEmpty);
-      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.receiving.guestRead, isFalse);
       expect(guest.session.notice, isNull);
-      guest.session.reader = read;
+      guest.session.receiving.reader = read;
       guest.session.disconnect();
       async.flushMicrotasks();
 
@@ -490,7 +490,7 @@ void main() {
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(got(guest), [1]);
-      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.receiving.guestRead, isFalse);
       expect(guest.session.notice, isNull);
       expect(
         logOf(guest),
@@ -516,7 +516,7 @@ void main() {
       async.flushMicrotasks();
       expect(readOf(guest, node), [1, 2, 3]);
       expect(got(guest), [1, 2, 3]);
-      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.receiving.guestRead, isTrue);
       expect(guest.session.notice, isNull);
 
       final before = paired.session.file.received.length;
@@ -559,7 +559,7 @@ void main() {
       async.flushMicrotasks();
       expect(readOf(guest, node), [1, 1, 1, 2]);
       expect(got(guest), [1, 2]);
-      expect(guest.session.guestRead, isTrue);
+      expect(guest.session.receiving.guestRead, isTrue);
       expect(guest.session.notice, isNull);
     });
   });
@@ -574,7 +574,7 @@ void main() {
       async.flushMicrotasks();
       expect(readOf(guest, node), List.filled(confirmTries, 1));
       expect(got(guest), [1]);
-      expect(guest.session.guestRead, isFalse);
+      expect(guest.session.receiving.guestRead, isFalse);
       expect(guest.session.notice, isNull);
       expect(
         logOf(guest),
@@ -595,8 +595,8 @@ void main() {
       'earlier link', () {
     run((async, paired, guest, node) {
       final gate = Completer<void>();
-      final read = paired.session.reader!;
-      paired.session.reader = (m) async {
+      final read = paired.session.receiving.reader!;
+      paired.session.receiving.reader = (m) async {
         await gate.future;
         await read(m);
       };
@@ -614,14 +614,14 @@ void main() {
       )..ring.clear();
       final tag = recipientTag(sodium, paired.me.identity, OtherNode.otherId);
       other.deliver(payloadFor(tag, 9));
-      paired.session.reader = read;
+      paired.session.receiving.reader = read;
       paired.session.attach(other.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(
         paired.session.file.received.map((r) => r.payload[2]),
         contains(9),
       );
-      expect(paired.session.guestRead, isTrue);
+      expect(paired.session.receiving.guestRead, isTrue);
       gate.complete();
       async.flushMicrotasks();
       other.dispose();

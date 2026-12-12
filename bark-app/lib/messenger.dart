@@ -24,7 +24,7 @@ class Messenger {
   final DateTime Function() now;
 
   Messenger(this.sodium, this.me, this.contacts, this.session, this.now) {
-    session.reader = receive;
+    session.receiving.reader = receive;
     session.admin.homeKey = (n) =>
         isHome(n.id) ? me.mailboxKey.extractBytes() : null;
     session.recipient = (n) => recipientTag(sodium, me.identity, n.id);
@@ -232,7 +232,7 @@ class Messenger {
     if (c == null || t == null || first == null) return;
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [ReactionRecord(first, emoji)]);
-    final parts = session.partsOf(r).nonNulls.toList();
+    final parts = session.receiving.partsOf(r).nonNulls.toList();
     for (final x in parts) {
       x.reaction = emoji;
     }
@@ -380,7 +380,7 @@ class Messenger {
       if (session.file.received.any((r) => r.id == m.msgId && r.from == null)) {
         return;
       }
-      await session.addReceived(Received(m.msgId, m.payload, now()));
+      await session.receiving.addReceived(Received(m.msgId, m.payload, now()));
     }
   }
 
@@ -535,7 +535,7 @@ class Messenger {
             // is told, so the person finds it where the notification
             // leads.
             await contacts.unarchive(from);
-            await session.addReceived(
+            await session.receiving.addReceived(
               Received(
                 m.msgId,
                 m.payload,

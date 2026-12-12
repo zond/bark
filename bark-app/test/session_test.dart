@@ -609,7 +609,11 @@ void main() {
         async.flushMicrotasks();
         final s = p.session;
         final last = s.file.received.last;
-        expect(s.partsOf(last).map((r) => r?.body), ['one ', null, 'three']);
+        expect(s.receiving.partsOf(last).map((r) => r?.body), [
+          'one ',
+          null,
+          'three',
+        ]);
         Entry entry() => thread(
           hex(node.friend.identity),
           p.contacts.list,
@@ -953,7 +957,7 @@ void main() {
       expect(attached(async, s, node, guest: true), isTrue);
       expect(s.connected && s.guest, isTrue);
       expect(s.notice, isNull);
-      expect(s.guestRead, isTrue);
+      expect(s.receiving.guestRead, isTrue);
       node.dispose();
       s.dispose();
     });
