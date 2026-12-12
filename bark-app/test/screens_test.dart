@@ -1607,8 +1607,8 @@ void main() {
       find.text('ID FA4E00000001 does not know this phone'),
       findsOneWidget,
     );
-    expect(find.textContaining('Pair again: pair anew'), findsOne);
-    expect(find.textContaining('Forget: stop listing'), findsOne);
+    expect(find.textContaining('Pair again pairs anew'), findsOne);
+    expect(find.textContaining('Forget stops listing'), findsOne);
     await t.tapAt(const Offset(10, 10));
     await t.pumpAndSettle();
 

@@ -1190,7 +1190,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get factRole =>
-      'Ett relä har extern ström, till exempel USB, och lyssnar hela tiden och skickar vidare meddelanden åt noderna runt omkring: ju fler reläer, desto längre når meddelandena. En sömnig nod går på batteri: för att batteriet ska räcka sover den och vaknar bara korta stunder, och den skickar och tar emot via ett relä i närheten, sitt ankare. Ett relä som står still och förlorar strömmen fortsätter som relä på batteri tills batteriet börjar ta slut, och blir då sömnigt. Om du håller in nodens knapp byter den roll tills strömförsörjningen ändras nästa gång.';
+      'Ett relä har oftast extern ström, till exempel USB, och lyssnar hela tiden och skickar vidare meddelanden åt noderna runt omkring. En sömnig nod går på batteri: den vaknar bara korta stunder och skickar och tar emot via ett relä i närheten, sitt ankare. Om du håller in nodens knapp byter den roll tills strömförsörjningen ändras nästa gång.';
 
   @override
   String get factMoving =>
@@ -1198,11 +1198,11 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get factAnchor =>
-      'En sömnig nod skickar och tar emot via ett relä i närheten, sitt ankare. Ankaret sparar den sömniga nodens post och lämnar över den under den korta stund efter att noden har vaknat, och den sömniga nodens adress är ankarets plats. En sömnig nod tar det första relä den hör som sitt ankare; innan den har något sparar den och skickar vidare meddelanden själv, vilket belastar kanalen mer.';
+      'En sömnig nod skickar och tar emot via ett relä i närheten, sitt ankare: ankaret sparar dess post och lämnar över den varje gång noden vaknar, och den sömniga nodens adress är ankarets plats. Utan ankare sparar och skickar den vidare meddelanden själv.';
 
   @override
   String get factPlace =>
-      'Meddelanden hittar en nod via dess plats: en adress är en position och nodens ID, och varje relä skickar ett meddelande vidare mot den positionen. Platsen kommer från nodens GPS, om ingen har angett den i appens Inställningar. En angiven plats gäller i stället för GPS, till exempel för ett relä inomhus utan fri sikt mot himlen. En nod utan plats skickar inga hjärtslag, så inget meddelande kan hitta den förrän den har en.';
+      'Meddelanden hittar en nod via dess plats: en adress är en position och nodens ID. Platsen kommer från nodens GPS, om ingen har angett den i appens Inställningar, som i så fall gäller. Inget meddelande når en nod som ännu saknar plats.';
 
   @override
   String get factPower =>
@@ -1214,7 +1214,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get factLastHeard =>
-      'Varje nod skickar då och då ett kort hjärtslag som säger vem och var den är. Ett relä skickar ett med 5 till 15 sekunders mellanrum, vart och ett på nästa av 13 kanaler, så den här noden hör det ungefär en gång på en till tre minuter; en sömnig nod vaknar och skickar ett med två och en halv till fem minuters mellanrum. Ett relä som inte hörts på sex och en halv minut, eller en sömnig nod på tio, försvinner från listan.';
+      'Varje nod skickar då och då ett kort hjärtslag som säger vem och var den är; den här noden hör varje grannes med några minuters mellanrum. En granne som inte hörts på flera minuter försvinner från listan.';
 
   @override
   String get factDistance =>
@@ -1943,7 +1943,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get settingsPhonesHelp =>
-      'En nod kan ha upp till åtta telefoner. Vem som helst som står vid noden kan parkoppla med koden på skärmen, och varje parkopplad telefon kan ändra nodens inställningar. Ta därför bort telefoner du inte känner igen eller som inte längre används. För att ta bort en telefon krävs också koden på nodens skärm, som visar att du är på plats.\n\nEn telefon med hem här får sin post sparad på den här noden.\n\nEn av dem är ägare och bestämmer vem som har hem här, även på avstånd: ägaren kan ge en kontakt ett hem här, ta bort ett hem eller göra någon annan till ägare. Den som först gör noden till sitt hem blir ägare. Vid noden kan varje parkopplad telefon göra en annan till ägare med koden på skärmen.';
+      'Upp till åtta telefoner kan parkoppla med koden på nodens skärm, och var och en kan ändra nodens inställningar: ta bort en telefon du inte känner igen. Ägaren, från början den som först gjorde noden till sitt hem, bestämmer vem mer som har hem här, även på avstånd.';
 
   @override
   String get settingsPhonesFull =>
@@ -2126,7 +2126,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get nodeLostHelp =>
-      'Någon som är parkopplad med noden har tagit bort den här telefonen, noden har tappat sitt minne, eller så har du flyttat hit från en annan telefon: en parkoppling finns bara på den telefon där den gjordes.\n\nParkoppla igen: parkoppla på nytt med koden på nodens skärm. Visas när noden är inom räckhåll.\n\nGlöm: noden visas inte längre här.';
+      'Någon som är parkopplad med noden har tagit bort den här telefonen, noden har tappat sitt minne, eller så har du flyttat hit från en annan telefon. Parkoppla igen parkopplar på nytt med koden på nodens skärm medan noden är inom räckhåll; Glöm tar bort noden från listan här.';
 
   @override
   String get nodeConnected => 'Ansluten';
@@ -2577,7 +2577,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get homeHelp =>
-      'Ditt hem är en nod som har ström hela tiden och står på ett ställe. Noden sparar meddelanden till dig medan telefonen är borta, och ditt kort anger nodens adress, så kortet fungerar var du än är. Inkorgsknappen på första skärmen, Hämta min post, hämtar meddelandena till noden du är på.\n\nUtan hem är ditt kort tillfälligt: kortet anger noden du använder nu, som sparar din post bara så länge du kommer tillbaka till den.\n\nFör att göra en nod till ditt hem parkopplas telefonen med noden. En vän som äger en hemnod kan också ge dig ett hem där på distans.\n\nNär du väljer ett annat hem eller inget skickar ditt gamla hem dig posten som finns kvar och glömmer sedan bort dig.\n\nEtt hem som slutar svara kan vara avstängt, vara utom räckhåll eller ha glömt bort dig. Hämta igen senare. Svarar hemmet fortfarande inte, gör en annan nod till ditt hem eller välj Ta bort hemmet.\n\nAnvänd mitt befintliga hem är till för en telefon som har fått tillbaka din identitet från dina 12 ord: ange adressen till ditt hem, så blir noden ditt hem igen när den svarar.';
+      'Ditt hem är en nod som har ström och står på ett ställe: den sparar meddelanden till dig medan du är borta, ditt kort anger dess adress, och Hämta min post hämtar meddelandena till noden du är på. Utan hem är ditt kort tillfälligt: det anger noden du använder nu, eller använde senast, som sparar din post bara så länge du kommer tillbaka till den. Efter en återställning från dina 12 ord hittar Använd mitt befintliga hem ditt hem igen via dess adress.';
 
   @override
   String get homePeopleHelp =>
@@ -3050,7 +3050,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get identityHelp =>
-      'Filen innehåller din identitet, ditt namn, ditt hem, dina kontakter och noderna du har parkopplat med, och även dina meddelanden om du kryssar i rutan. Ditt lösenord låser filen: utan lösenordet kan ingen öppna den, inte ens du.\n\nPå den nya telefonen trycker du på Återställ från en fil och parkopplar sedan med dina noder igen: en parkoppling finns bara på telefonen där den gjordes. Ditt hem sparar din post under tiden, och du kan hämta posten från vilken annan nod som helst.\n\nAnvänd en telefon i taget: två telefoner med samma identitet skulle var och en ta emot post som den andra aldrig ser.\n\nDina 12 reservord ger bara tillbaka din identitet.';
+      'Filen innehåller din identitet, ditt namn, ditt hem, dina kontakter och noderna du har parkopplat med, och även dina meddelanden om du kryssar i rutan; ditt lösenord låser den, och utan lösenordet kan ingen öppna filen, inte ens du. På den nya telefonen trycker du på Återställ från en fil och parkopplar sedan med dina noder igen. Använd en telefon i taget: två telefoner med samma identitet skulle var och en ta emot post som den andra aldrig ser.';
 
   @override
   String get identitySaveHow =>

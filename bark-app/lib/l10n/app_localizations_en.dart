@@ -1170,7 +1170,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get factRole =>
-      'A relay has outside power, such as USB, and listens all the time, passing on texts for the nodes around it: the more relays, the farther texts reach. A sleepy node is on battery: to last, it sleeps and wakes only in short windows, and sends and receives through one relay near it, its anchor. A fixed relay that loses its power keeps relaying on battery until the battery runs low, and then turns sleepy. Holding the node\'s button switches its role until its power next changes.';
+      'A relay usually has outside power, such as USB, and listens all the time, passing texts on for the nodes around it. A sleepy node is on battery: it wakes only in short windows, and sends and receives through a relay near it, its anchor. Holding the node\'s button switches its role until its power next changes.';
 
   @override
   String get factMoving =>
@@ -1178,11 +1178,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get factAnchor =>
-      'A sleepy node sends and receives through one relay near it, its anchor. The anchor keeps the sleepy node\'s mail and hands it over in the short window after each time it wakes, and the sleepy node\'s address is its anchor\'s place. A sleepy node takes the first relay it hears as its anchor; with none yet it holds and passes on texts itself, at a higher cost to the channel.';
+      'A sleepy node sends and receives through one relay near it, its anchor: the anchor keeps its mail and hands it over each time it wakes, and the sleepy node\'s address is the anchor\'s place. With no anchor, it holds and passes on texts itself.';
 
   @override
   String get factPlace =>
-      'Texts find a node by its place: an address is a position and the node\'s ID, and each relay passes a text on toward that position. The place comes from the node\'s GPS, unless a person set it in the app\'s Settings, which wins, as for a relay indoors with no view of the sky. A node with no place yet sends no heartbeat, so no text can find it until it has one.';
+      'Texts find a node by its place: an address is a position and the node\'s ID. The place comes from the node\'s GPS, unless a person set it in the app\'s Settings, which wins. No text can reach a node with no place yet.';
 
   @override
   String get factPower =>
@@ -1194,7 +1194,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get factLastHeard =>
-      'Every node sends a short heartbeat now and then, saying who and where it is. A relay sends one every 5 to 15 seconds, each on the next of 13 channels, so this node hears it about once every one to three minutes; a sleepy node wakes to send one every two and a half to five minutes. A relay not heard for six and a half minutes, or a sleepy node for ten, leaves the list.';
+      'Every node sends a short heartbeat now and then, to say who and where it is; this node hears each neighbour\'s every few minutes. A neighbour not heard for several minutes leaves the list.';
 
   @override
   String get factDistance =>
@@ -1918,7 +1918,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPhonesHelp =>
-      'A node keeps up to eight phones. Anyone at it can pair, by the code on its screen, and every paired phone can change its settings, so remove a phone you do not know or one that is gone. A removal also takes the code on the node\'s screen, to show you are there.\n\nA phone with a home here has its mail kept at this node.\n\nThe owner, one of them, chooses who has a home here, also from far away: they can give a contact a home here, remove one, or make someone else the owner. The first to make the node their home is its owner. At the node, any paired phone can make another the owner by the code on the screen.';
+      'Up to eight phones can pair, by the code on the node\'s screen, and each can change its settings: remove a phone you do not know. The owner, at first whoever first made the node their home, chooses who else has a home here, also from afar.';
 
   @override
   String get settingsPhonesFull => 'Full: remove one before another can pair.';
@@ -2100,7 +2100,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nodeLostHelp =>
-      'Someone paired with it removed this phone, the node lost its memory, or you moved here from another phone: a pairing stays on the phone it was made on.\n\nPair again: pair anew with the code on its screen. Shown while the node is in reach.\n\nForget: stop listing the node here.';
+      'Someone paired with it removed this phone, the node lost its memory, or you moved here from another phone. Pair again pairs anew by the code on its screen, while the node is in reach; Forget stops listing it here.';
 
   @override
   String get nodeConnected => 'Connected';
@@ -2546,7 +2546,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeHelp =>
-      'Your home is a node that stays on power in one place. It keeps texts to you while your phone is away, and your card carries its address, so the card stays good wherever you go. The inbox button on the first screen, Fetch my mail, brings them to the node you are on.\n\nWithout a home your card is temporary: it names the node you use now, which keeps your mail only while you come back to it.\n\nTo make a node your home, the phone pairs with it. A friend who owns a home node can also give you a home there from afar.\n\nWhen you choose another home, or none, your old home sends you the mail it keeps, then forgets you.\n\nA home that stops answering may be off or out of reach, or may have lost your place there. Fetch again later; if it still does not answer, make another node your home, or choose Remove home.\n\nUse my existing home is for a phone that got your identity back from your 12 words: give your home\'s address, and once your home answers it is your home again.';
+      'Your home is a node on power in one place: it keeps texts to you while you are away, your card carries its address, and Fetch my mail brings the texts to the node you are on. Without a home your card is temporary: it names the node you use now, or used last, which keeps your mail only while you come back to it. After a restore from your 12 words, Use my existing home finds your home again by its address.';
 
   @override
   String get homePeopleHelp =>
@@ -3015,7 +3015,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get identityHelp =>
-      'The file holds your identity, name, home, contacts and the nodes you paired with, and your messages if you tick the box. Your password locks it: without it nobody can open the file, not even you.\n\nOn the new phone, tap Restore from a file, then pair with your nodes again: a pairing stays on the phone it was made on. Your home keeps your mail meanwhile, and you can fetch it from any other node.\n\nUse one phone at a time: two phones with one identity would each take mail the other never sees.\n\nYour 12 words bring back your identity alone.';
+      'The file holds your identity, name, home, contacts and the nodes you paired with, and your messages if you tick the box; your password locks it, and without it nobody can open the file, not even you. On the new phone, tap Restore from a file, then pair with your nodes again. Use one phone at a time: two phones with one identity would each take mail the other never sees.';
 
   @override
   String get identitySaveHow => 'Save it to a file to move to a new phone.';

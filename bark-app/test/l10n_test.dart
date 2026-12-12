@@ -62,6 +62,23 @@ void main() {
     expect(manualPage, endsWith('/bark/manual.html'));
   });
 
+  test('a help text says at most three sentences, as people do not read '
+      'long ones', () {
+    for (final k in [
+      'factRole',
+      'factAnchor',
+      'factPlace',
+      'factLastHeard',
+      'settingsPhonesHelp',
+      'homeHelp',
+      'identityHelp',
+      'nodeLostHelp',
+    ]) {
+      final n = RegExp(r'[.!?](\s|$)').allMatches(english[k] as String).length;
+      expect(n, lessThanOrEqualTo(3), reason: k);
+    }
+  });
+
   test(
     'an error says itself in the language asked, and stays English in the log',
     () {
