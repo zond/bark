@@ -2481,10 +2481,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// the plane centred on the destination, the same at every node, so
     /// that the hops that are not wrong strictly approach it and form no
     /// loop. A hand-over to the addressed node ends the search, and is
-    /// never wrong. A node measures from the position it reads near: its
-    /// place, or with none a position within reach of it; one that knows
-    /// no position knows no receiver's, and every hop of it is wrong. A
-    /// sleepy node, which reads near its anchor, forwards nothing.
+    /// never wrong. A node measures from its place: a sleepy node that
+    /// drains what it held as a relay too, though it reads near its
+    /// anchor. One with no place measures from the position it reads near,
+    /// within reach of it; one that knows no position knows no receiver's,
+    /// and every hop of it is wrong.
     fn wrong_hop(&self, out: &Outgoing) -> bool {
         let m = &out.message;
         if out.to == m.dst_id() {
@@ -2493,7 +2494,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let Some(to) = self.neighbours.get(out.to) else {
             return true;
         };
-        let Some(own) = self.reads_near() else {
+        let own = match self.placed() {
+            true => Some(self.config.node.position),
+            false => self.reads_near(),
+        };
+        let Some(own) = own else {
             return true;
         };
         let plane = LocalPlane::new(m.dst_pos());
