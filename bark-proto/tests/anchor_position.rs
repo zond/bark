@@ -141,8 +141,7 @@ fn an_answer_lost_is_asked_for_again() {
 
 /// A node stored as carried, plugged in, is carried at its first fix; four
 /// hours of fixes at one place make it fixed there, and it stores that
-/// place: rebooted, it is fixed there at once (spec "Position", "Fixed
-/// and carried").
+/// place: rebooted, it is fixed there at once (spec "Position").
 #[test]
 fn a_node_stored_as_carried_made_fixed_reboots_fixed() {
     let s = 0;

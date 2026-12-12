@@ -1128,7 +1128,7 @@ fn a_switch_after_the_answer_asks_nothing() {
 /// relay with no anchor and no place: it still reads near the anchor's
 /// position, and takes its application's message, which it hands to a
 /// relay it hears, with no burst owed (spec "Positions on the wire",
-/// "Plugged in and unplugged", "Receiving DATA").
+/// "Sleepy nodes", "Receiving DATA").
 #[test]
 fn an_answered_node_plugged_in_reads_near_its_old_anchor_and_sends() {
     let (mut r, mut now) = answered(84);
