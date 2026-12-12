@@ -350,10 +350,16 @@ floor ([neighbour table](protocol.md#neighbour-table)): fragile below 4.1 dB; go
 from 6.9 dB, a full frame through a fade of 2σ, 8 dB; fair between.
 
 **Ask.** A write of a neighbour's ID asks that neighbour for its status
-([neighbour status](protocol.md#neighbour-status)); an empty write begins a burst
-([heartbeat](protocol.md#heartbeat)). The node responds to a write once it has taken
-it, whether or not the neighbour is live or a burst begins. The app
-writes an empty one when the person refreshes the map; it asks the
+([neighbour status](protocol.md#neighbour-status)); the node responds
+once it has taken it, whether or not the neighbour is live. An empty
+write begins a burst ([heartbeat](protocol.md#heartbeat)); the node
+responds once it has taken it, and with the ATT error 0x80, not ready,
+when it begins none: it has no place, its bucket cannot pay for a burst
+now, or it flushes to turn sleepy. One it did not take in time is
+answered 0x0E. A burst taken is still given up if the bucket cannot pay
+by its first heartbeat, a moment later. The app
+writes an empty one when the person refreshes the map, and on 0x80
+tells the person to try again later; it asks the
 neighbours it shows when the person opens or refreshes the map, and one
 neighbour when the person opens its details; never at other times
 (retries: `bark-app/README.md`). Each answer the node

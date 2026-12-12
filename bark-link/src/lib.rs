@@ -134,8 +134,9 @@ pub mod att {
     /// Unlikely Error).
     pub const UNLIKELY: u8 = 0x0E;
     /// Not now: the node takes no message, or the turn is another phone's
-    /// ([`crate::turn`]); the app waits for [`crate::Status::ready`]. The
-    /// first application error code, 0x80 to 0x9F.
+    /// ([`crate::turn`]), and the app waits for [`crate::Status::ready`];
+    /// or, to the empty [`Ask`], it begins no burst (spec "The neighbour
+    /// map"). The first application error code, 0x80 to 0x9F.
     pub const NOT_READY: u8 = 0x80;
     /// The node refused a begin, a commit or a reboot of an update; Update
     /// says why ([`crate::update::Refusal`]).

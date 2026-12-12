@@ -863,6 +863,12 @@ pub fn take_request<R>(f: impl FnOnce(From, &Request) -> Option<(R, bool)>) -> O
     Some(r)
 }
 
+/// The node's side: the request the step took is refused after all, as
+/// the core told in that step ([`answer`]).
+pub fn refuse_taken() {
+    ANSWERING.lock(|a| a.set(a.get().map(|(mark, _)| (mark, false))));
+}
+
 /// The node's side: what `f` makes of the request that waits, which
 /// waits on.
 pub fn waiting<R>(f: impl FnOnce(From, &Request) -> R) -> Option<R> {
@@ -2920,12 +2926,16 @@ async fn write_ask(
     from: From,
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
 ) -> Result<(), AttErrorCode> {
-    let request = match value(w, bark_link::Ask::decode)? {
-        bark_link::Ask::Neighbour(id) => bark_driver::Request::Ask(id),
-        bark_link::Ask::Scan => bark_driver::Request::Scan,
-    };
-    ask(from, Request::Core(request)).await;
-    Ok(())
+    match value(w, bark_link::Ask::decode)? {
+        bark_link::Ask::Neighbour(id) => {
+            ask(from, Request::Core(bark_driver::Request::Ask(id))).await;
+            Ok(())
+        }
+        bark_link::Ask::Scan => {
+            let taken = ask_in_time(from, Request::Core(bark_driver::Request::Scan)).await;
+            link::scanned(taken).map_err(AttErrorCode::new)
+        }
+    }
 }
 
 async fn write_clock(

@@ -103,6 +103,18 @@ pub fn confirmed(moved: Option<bool>) -> Result<(), u8> {
     }
 }
 
+/// What the empty Ask is answered, by whether the core took the scan
+/// (spec "The neighbour map", Ask): 0x80 when it begins no burst, so that
+/// the app shows no search that is not on the air; none when the node's
+/// loop did not answer in time, which is no refusal, so 0x0E.
+pub fn scanned(taken: Option<bool>) -> Result<(), u8> {
+    match taken {
+        Some(true) => Ok(()),
+        Some(false) => Err(bark_link::att::NOT_READY),
+        None => Err(bark_link::att::UNLIKELY),
+    }
+}
+
 /// Another link, as [`second_guest`] sees it.
 #[derive(Clone, Copy, Debug)]
 pub struct Other {
@@ -172,6 +184,16 @@ mod tests {
         assert_eq!(confirmed(Some(true)), Ok(()));
         assert_eq!(confirmed(Some(false)), Err(0x13));
         assert_eq!(confirmed(None), Err(0x0E));
+    }
+
+    /// A scan the core refused is answered not ready, which the app tells
+    /// the person; one the loop did not answer is not answered so.
+    #[test]
+    fn a_refused_scan_is_not_ready() {
+        use super::scanned;
+        assert_eq!(scanned(Some(true)), Ok(()));
+        assert_eq!(scanned(Some(false)), Err(0x80));
+        assert_eq!(scanned(None), Err(0x0E));
     }
 
     use super::*;
