@@ -22,7 +22,8 @@ use bark_proto::wire::Data;
 
 use crate::ids::key;
 use crate::metrics::{AddrFate, AddrKind, LostHow};
-use crate::sim::{Lock, Sim};
+use crate::radio::Lock;
+use crate::sim::Sim;
 
 /// Thresholds above the noise floor, dB of averaged packet RSSI, for the
 /// nearest alternative that clears each.

@@ -17,7 +17,7 @@ use crate::ids::key;
 use crate::metrics::{AddrFate, LostHow, Outcome, BOOT_MINUTE};
 use crate::phy::{self, Deaf, Loss};
 use crate::rng::{stream_seed, uniform_at, Purpose};
-use crate::sim::{Arrival, ExKind, Lock, Rx, Sim};
+use crate::sim::{ExKind, Sim};
 use crate::texts::FrameKind;
 use crate::walk::MovingLink;
 use bark_proto::radio::{header_end, CHANNELS, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
@@ -85,6 +85,79 @@ pub(crate) struct Packet {
     pub nth: u64,
 }
 
+/// A signal on the air at a node: a packet or an interferer.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Arrival {
+    /// Unique per transmission or interferer burst.
+    pub key: u64,
+    pub channel: u8,
+    pub dbm: f64,
+    pub mw: f64,
+    pub end: Instant,
+    /// CAD can see it.
+    pub lora: bool,
+    /// One of ours: a packet a receiver can lock to, at our spreading
+    /// factor, as opposed to an interferer burst.
+    pub frame: bool,
+    /// For a frame over a stored link to a receiver that does not hear its
+    /// channel, which reads none of its power: `dbm` and `mw` are NaN, and
+    /// this is the link's place in the sender's row, from which they are
+    /// worked out when the receiver comes to hear the channel
+    /// (`Sim::hear`). `u32::MAX` otherwise.
+    pub link: u32,
+}
+
+/// What a receiver's demodulator is doing.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Lock {
+    /// Searching for a preamble.
+    Idle,
+    /// Locked to a packet.
+    Rx(Rx),
+    /// Demodulating a corrupted packet; deaf until then.
+    Corrupt(Instant),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rx {
+    pub key: u64,
+    pub channel: u8,
+    pub dbm: f64,
+    pub mw: f64,
+    pub preamble_end: Instant,
+    /// Until here a lost packet frees the receiver: the header has not
+    /// yet told it the packet's length.
+    pub header_end: Instant,
+    pub end: Instant,
+    /// When a duty-cycled receiver detected its preamble, if it was one.
+    pub caught: Option<Instant>,
+    /// Weight of a preamble symbol in the hazard (`radio::Packet`).
+    pub preamble_weight: f64,
+    /// Worst instantaneous interference so far, harmless frames included,
+    /// mW: the reported SNR.
+    pub max_i_mw: f64,
+    /// Worst interference so far that the hazard counted, mW, and what
+    /// the strongest frame it counted was then (`Addressed::lost_how`).
+    pub max_hurt_mw: f64,
+    pub max_i_how: crate::metrics::LostHow,
+    /// Error hazard accrued up to `since`, and the hazard at which the
+    /// packet is lost, drawn at lock.
+    pub spent: f64,
+    pub budget: f64,
+    /// Since when `rate` (hazard per symbol) and `cause` hold.
+    pub since: Instant,
+    pub rate: f64,
+    pub cause: Loss,
+    /// Whether the threshold rule would pass the packet so far.
+    pub threshold_ok: bool,
+    /// The interference `rate` was computed for, co-channel and adjacent
+    /// mW, so that a change elsewhere in the band costs no recomputation.
+    pub rated_for: Option<(f64, f64)>,
+    /// A lock to a frame on a neighbouring channel, and how it ends
+    /// (`RadioParams::neighbour_lock`); its fate is drawn at lock, and it
+    /// is no candidate reception.
+    pub neighbour: Option<crate::radio::Neighbour>,
+}
 impl Rx {
     /// Sum the hazard up to `now`. Returns when the packet was lost, if it
     /// was.
