@@ -178,6 +178,18 @@ const TIMERS: [Timer; 16] = [
     Timer::Seek,
 ];
 
+/// What a node finds due at an instant (`Relay::left_due`): the first
+/// timer, the first job ready, and the times of the steps every event
+/// takes that are past. For a driver's report; read through `Debug`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeftDue {
+    timer: Option<Timer>,
+    job: Option<Job>,
+    window_ends: Option<Instant>,
+    feed: Option<Instant>,
+    app_ready: Option<Instant>,
+}
+
 /// A sleepy node's anchor: the node that is not sleepy whose home channel
 /// it listens on and whose position is its address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -858,6 +870,23 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         .min()
     }
 
+    /// What [`Self::due_at`] finds due at `now`. After `handle` nothing
+    /// is; a driver that is asked to wake the node again and again at one
+    /// instant names with this what the node did not act on.
+    pub fn left_due(&self, now: Instant) -> LeftDue {
+        let past = |t: Option<Instant>| t.filter(|&t| t <= now);
+        LeftDue {
+            timer: TIMERS.iter().copied().find(|&t| self.due(t, now)),
+            job: JOBS
+                .iter()
+                .copied()
+                .find(|&j| self.ready_at(j).is_some_and(|t| t <= now)),
+            window_ends: past(self.window_ends()),
+            feed: past(self.feed_wakeup()),
+            app_ready: past(self.own.app_ready_at),
+        }
+    }
+
     /// Serve the radio: feed the send queue, then start ready jobs in order
     /// until one takes the radio. A job that needed no excursion lets the
     /// next be tried. Not inlined: in `handle` it took 0.9 KB more of the
@@ -1233,10 +1262,8 @@ impl<const H: usize, const Q: usize> Core for Node<H, Q> {
         // free, no step's time (`docs/core-interface.md`, "Time").
         debug_assert!(
             self.due_at().is_none_or(|t| t > now),
-            "left due: timer {:?}, job {:?}",
-            TIMERS.iter().find(|&&t| self.due(t, now)),
-            JOBS.iter()
-                .find(|&&j| self.ready_at(j).is_some_and(|t| t <= now)),
+            "left due: {:?}",
+            self.left_due(now)
         );
         debug_assert!(
             self.follow_timed(),
