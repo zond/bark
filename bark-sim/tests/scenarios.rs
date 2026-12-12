@@ -1393,9 +1393,9 @@ fn a_relay_whose_home_reads_loud_moves() {
     };
     let before = tr
         .iter()
+        .rev()
         .filter(|(t, _)| *t < 241.0)
-        .filter_map(|(_, l)| home(l))
-        .last()
+        .find_map(|(_, l)| home(l))
         .expect("a home");
     let moved = tr
         .iter()
