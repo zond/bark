@@ -1346,6 +1346,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .flatten()
             .filter(|n| n.holds_mail() && !hb.sleepy && !hb.carried)
             .map(|n| n.rssi);
+        self.neighbours.reads(self.knows_position());
         let heard = self.neighbours.heard(&hb, position, rssi, &self.plane, now);
         if let Some(a) = average {
             let rotation = self.config.numbers.boot_listen;

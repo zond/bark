@@ -615,7 +615,9 @@ replaces, in this order,
    50 m (roadmap D68, D70).
 
 Failing all three it is not added (roadmap D12, D69). A sleepy node with
-an anchor replaces no entry.
+an anchor replaces no entry. A node that knows no position reads no
+distance, and takes no step 3
+([positions on the wire](#positions-on-the-wire)).
 
 A beat fills the neighbour table as any heartbeat, the entry marked
 sleepy. A sleepy node's heartbeat with the ping flag adds no entry; it
