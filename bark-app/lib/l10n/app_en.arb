@@ -295,10 +295,21 @@
     "description": "The node has just started; how long until it is ready.",
     "placeholders": {"wait": {"type": "String", "example": "0:42"}}
   },
-  "statusHearsNone": "Hears no other node yet: texts wait here",
-  "statusNoRelay": "No relay in reach: texts wait here",
+  "statusHearsNone": "Hears no other node: texts wait on the phone",
+  "@statusHearsNone": {
+    "description": "The node hears no other node and takes no text now: the phone keeps them until it does."
+  },
+  "statusHearsNoneNow": "Hears no other node right now",
+  "@statusHearsNoneNow": {
+    "description": "The node hears no other node at the moment, but still takes texts."
+  },
+  "statusNoRelay": "No relay in reach: texts wait on the phone",
   "@statusNoRelay": {
-    "description": "A sleepy node in anchorless mode: it hears no relay to hold its texts, and keeps them until it does."
+    "description": "A sleepy node in anchorless mode that takes no text now: the phone keeps them until it does."
+  },
+  "statusNoRelayNow": "No relay in reach",
+  "@statusNoRelayNow": {
+    "description": "A sleepy node in anchorless mode that still takes texts, passing them through other sleepy nodes."
   },
   "statusHears": "{count, plural, =1{Hears 1 node} other{Hears {count} nodes}}",
   "@statusHears": {

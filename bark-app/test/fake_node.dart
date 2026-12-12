@@ -874,6 +874,13 @@ class FakeNode implements NodeLink {
     _freeAfter(wait);
   }
 
+  /// Its anchor missed its last heartbeat: it counts no neighbour heard,
+  /// but keeps the anchor and takes messages still.
+  void anchorSilent() {
+    _heard = 0;
+    _notify();
+  }
+
   /// It hears a neighbour again, and takes messages.
   void hearNeighbour() {
     _alone = false;

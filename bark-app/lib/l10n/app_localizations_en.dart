@@ -491,10 +491,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get statusHearsNone => 'Hears no other node yet: texts wait here';
+  String get statusHearsNone => 'Hears no other node: texts wait on the phone';
 
   @override
-  String get statusNoRelay => 'No relay in reach: texts wait here';
+  String get statusHearsNoneNow => 'Hears no other node right now';
+
+  @override
+  String get statusNoRelay => 'No relay in reach: texts wait on the phone';
+
+  @override
+  String get statusNoRelayNow => 'No relay in reach';
 
   @override
   String statusHears(int count) {

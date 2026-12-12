@@ -501,11 +501,17 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get statusHearsNone =>
-      'Ще не чує інших вузлів: повідомлення чекають тут';
+      'Не чує інших вузлів: повідомлення чекають у телефоні';
+
+  @override
+  String get statusHearsNoneNow => 'Зараз не чує інших вузлів';
 
   @override
   String get statusNoRelay =>
-      'Немає ретранслятора поблизу: повідомлення чекають тут';
+      'Немає ретранслятора поблизу: повідомлення чекають у телефоні';
+
+  @override
+  String get statusNoRelayNow => 'Немає ретранслятора поблизу';
 
   @override
   String statusHears(int count) {

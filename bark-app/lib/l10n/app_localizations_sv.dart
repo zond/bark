@@ -501,11 +501,17 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get statusHearsNone =>
-      'Hör ingen annan nod än: meddelanden väntar här';
+      'Hör ingen annan nod: meddelanden väntar i telefonen';
+
+  @override
+  String get statusHearsNoneNow => 'Hör ingen annan nod just nu';
 
   @override
   String get statusNoRelay =>
-      'Inget relä inom räckhåll: meddelanden väntar här';
+      'Inget relä inom räckhåll: meddelanden väntar i telefonen';
+
+  @override
+  String get statusNoRelayNow => 'Inget relä inom räckhåll';
 
   @override
   String statusHears(int count) {

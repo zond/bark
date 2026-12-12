@@ -893,15 +893,20 @@ Future<bool> confirm(
     false;
 
 /// How the connected node fares, in words: still in its first rotation,
-/// with no relay to hold its texts, or how many other nodes it hears
-/// (spec "Phone link", Status).
+/// with no relay in reach, or how many other nodes it hears; with none,
+/// whether texts wait on the phone, as they do while the node does not
+/// say ready (spec "Phone link", Status, Sending).
 String health(Session s) {
   final left = s.bootLeftS;
   if (left > 0) return tr.statusStarting(clock(left));
-  if (s.status?.anchorless ?? false) return tr.statusNoRelay;
-  final n = s.status?.heard ?? 0;
-  if (n == 0) return tr.statusHearsNone;
-  return tr.statusHears(n);
+  final st = s.status;
+  final takes = st?.ready ?? false;
+  if (st?.anchorless ?? false) {
+    return takes ? tr.statusNoRelayNow : tr.statusNoRelay;
+  }
+  final n = st?.heard ?? 0;
+  if (n > 0) return tr.statusHears(n);
+  return takes ? tr.statusHearsNoneNow : tr.statusHearsNone;
 }
 
 /// A found node's signal in a word: strong, fair or weak.

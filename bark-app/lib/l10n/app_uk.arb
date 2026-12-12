@@ -135,8 +135,10 @@
   "statusPairedUpdated": "Підключено до спареного вузла {node}, оновлено до версії {version}",
   "statusHomeAt": "Дім: {node}",
   "statusStarting": "Запуск, {wait}",
-  "statusHearsNone": "Ще не чує інших вузлів: повідомлення чекають тут",
-  "statusNoRelay": "Немає ретранслятора поблизу: повідомлення чекають тут",
+  "statusHearsNone": "Не чує інших вузлів: повідомлення чекають у телефоні",
+  "statusHearsNoneNow": "Зараз не чує інших вузлів",
+  "statusNoRelay": "Немає ретранслятора поблизу: повідомлення чекають у телефоні",
+  "statusNoRelayNow": "Немає ретранслятора поблизу",
   "statusHears": "{count, plural, one{Чує {count} вузол} few{Чує {count} вузли} many{Чує {count} вузлів} other{Чує {count} вузла}}",
 
   "signalUnknown": "сигнал невідомий",

@@ -131,7 +131,23 @@ void main() {
     });
   });
 
-  test('a node in anchorless mode says no relay is in reach', () {
+  test('a node that hears none says texts wait on the phone only while '
+      'it takes none', () {
+    run((async, p, node) {
+      async.elapse(FakeNode.firstRotation);
+      node.anchorSilent();
+      async.flushMicrotasks();
+      expect(p.session.status!.ready, isTrue);
+      expect(health(p.session), 'Hears no other node right now');
+      node.loseNeighbours();
+      async.flushMicrotasks();
+      expect(p.session.status!.ready, isFalse);
+      expect(health(p.session), 'Hears no other node: texts wait on the phone');
+    });
+  });
+
+  test('a node in anchorless mode says no relay is in reach, and that '
+      'texts wait on the phone only while it takes none', () {
     run((async, p, node) {
       async.elapse(FakeNode.firstRotation);
       node
@@ -139,12 +155,15 @@ void main() {
         ..anchorless = true
         ..changed();
       async.flushMicrotasks();
-      expect(health(p.session), 'No relay in reach: texts wait here');
+      expect(health(p.session), 'No relay in reach');
+      node.loseNeighbours();
+      async.flushMicrotasks();
+      expect(health(p.session), 'No relay in reach: texts wait on the phone');
       node
         ..anchorless = false
-        ..changed();
+        ..hearNeighbour();
       async.flushMicrotasks();
-      expect(health(p.session), 'Hears ${FakeNode.relaysHeard} nodes');
+      expect(health(p.session), 'Hears 1 node');
     });
   });
 
