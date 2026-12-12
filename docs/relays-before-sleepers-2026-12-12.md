@@ -213,29 +213,40 @@ Each step is written down in this note as it is done.
 
 ## Built
 
-Steps 4 and 5, one agent in one checkout, 2026-12-12; not yet reviewed adversarially.
+Steps 4 and 5, one agent in one checkout, 2026-12-12; reviewed adversarially
+2026-12-13, and the findings below mended.
 
 - **The core.** `Neighbours::victim` walks the four steps as one list and returns the
   least recently heard entry of the first that has one, this node's own anchor
-  excluded once for all; `near_victim` is gone. `Neighbours::sleeps` is set before each
-  heartbeat as `reads` is. `Heard::Replaced` carries the step (`GaveWay`), and the node
-  traces each place given (`Trace::GaveWay`), which the simulator counts. The pinned
-  ID is kept as an ID with `NodeId::NONE` for none, not an option, so that the table
-  stays within the size its test allows, its entries and 64 bytes. The firmware image
-  grows by 200 bytes, 39 blocks of the budget's 40 as before.
+  excluded once for all; `near_victim` is gone. Whether the hearing node is sleepy and
+  reads positions is an argument of `Neighbours::heard` (`Hearer`), not a setting the
+  table keeps. `Heard::Replaced` carries the step (`GaveWay`), and the node traces each
+  place given (`Trace::GaveWay`), which the simulator counts. The firmware image grows
+  by 200 bytes, 39 blocks of the budget's 40 as before.
+- **Entry flags a beat behind.** An entry says what the neighbour's last heartbeat
+  said. A sleepy node that lost its anchor is listed with an anchor until its next
+  beat, and may be taken by step 3 meanwhile; one that bursts before it beats is
+  listed without an anchor and with no beat counted, and keeps its place. Either ends
+  within a rotation of its beats, by step 2 if not before, and no delivery is lost:
+  an entry taken is only the way to a node, as for one that expired.
 - **Tests of the core**, each as the plan lists it, in `tables/neighbours.rs` and
   `node/relay/tests/gave_way.rs`. The hand-over in flight: X's channel busy, the relay
   takes X's place; the attempts to X then go by its ID with one wrong hop, X no longer
   in the table, and once they fail the message goes to the relay with none.
 - **The simulator** counts at every node, from the trace and from each heartbeat at a
   full table, places by step and newcomers turned away, by the newcomer's kind and by
-  whether the hearing node is sleepy. The summary shows them only where a sleepy node's
-  table filled; elsewhere a run reads as before. The per-relay counts the series file
-  carried (`evictions`, `rejections`), which nothing read, are replaced by them.
+  whether the hearing node is sleepy after it handled the heartbeat. The summary's
+  text shows them only where a sleepy node's table filled; elsewhere it reads as
+  before. In the JSON summary and the series file, each node's `core` counts lose
+  `evictions` and `rejections`, which nothing read, and gain `full_table` (places
+  given, newcomers turned away), and the summary gains `full_tables` where a sleepy
+  node's table filled; nothing else differs.
 - **The app.** A neighbour's open sheet asked on for a neighbour gone from the table and
   ended with "It did not answer." and an Ask again that could bring nothing. Once the
-  table read at a status no longer holds it, the sheet now says "This node no longer
-  hears it." with no button (English, Swedish, Ukrainian; `test/map_test.dart`).
+  table read at a status no longer holds it, the sheet now says "No longer among this
+  node's neighbours." with no button, as one that gave its place may still be heard,
+  and its asks stop, which the node would drop; back in the table it reads as any
+  neighbour not yet asked (English, Swedish, Ukrainian; `test/map_test.dart`).
 
 ## Measured
 
@@ -245,8 +256,8 @@ text is written by a person on a sleepy node, so it is also the share of texts f
 sleepy nodes delivered. "Step 3" counts the places it gave at sleepy nodes.
 
 **`herd-after-update`, seeds 1 to 5.** The fault came in seeds 1 and 5; seeds 2 to 4
-filled no sleepy node's table with a relay to come, and read the same to the byte but
-for the new count lines.
+filled no sleepy node's table with a relay to come, and their text summaries read the
+same to the byte but for the new count lines.
 
 | seed | anchored after the reboot | spells without an anchor open at the end | addressed by an answer, mean / most | step 3 |
 |---|---|---|---|---|
@@ -271,8 +282,10 @@ after its boot, by its anchorless beat, in place of never.
 
 Over the four seeds of `review-s4-small` delivered is 96.48 → 96.50 % and airtime per
 delivered text 22.9 → 22.8 s; seed to seed each moves by more than the change. Texts to
-sleepy nodes are 116 to 154 a run. Sleepy nodes that took an anchor at boot are within
-eight of before in every run.
+sleepy nodes, 116 to 154 a run, pooled over the four seeds: 516 of 560 → 505 of 551
+delivered (92.1 → 91.7 %); at three times S4's rate 87.5 → 88.1 % (below). That is noise;
+a small effect either way is not excluded. Sleepy nodes that took an anchor at boot are
+within eight of before in every run.
 
 **S4 at three times the rate** (`per_person_per_hour` 2.875), seed 1, 3.6 GB and 58 min
 a run: delivered 93.3 → 93.4 % (50 804 of 54 453, 50 826 of 54 415), dropped 516 →
@@ -280,5 +293,4 @@ a run: delivered 93.3 → 93.4 % (50 804 of 54 453, 50 826 of 54 415), dropped 5
 step 3 gave 1273 places at sleepy nodes, against 1209 by step 1, 5167 by step 2 and
 204 by step 4.
 
-No harm is seen, and the herd's fault is gone. Still to do: the adversarial reviews of
-this build, then the boards and a phone.
+No harm is seen, and the herd's fault is gone. Still to do: the boards and a phone.
