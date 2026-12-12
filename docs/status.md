@@ -103,13 +103,14 @@ indented under it, so the way back is plain.
   - [x] what a person sees whose node is on an island: the text is given back to
         the app when no way out is found; fine for now (the user, 2026-12-12)
 - [>] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`)
-  - [>] the simulator's code in parts (phase 7)
+  - [x] the simulator's code in parts (phase 7): the same output byte for byte
   - [x] the app's session in parts (phase 8)
   - [>] the app's interface against the rules: read, 28 findings
-        (`docs/app-interface-2026-12-12.md`); the plain ones to build once the
-        session is split, three for the owner
+        (`docs/app-interface-2026-12-12.md`); the plain ones built; three for
+        the owner, one needs the node
   - [>] the specification read for special cases that the general rule would
-        serve
+        serve: 33 looked at, 24 to keep, 4 to remove, 5 to measure. The four go
+        with the full position in the heartbeat, which the owner is to decide
   - [ ] the last read
   - [>] the image's size: 39 blocks of 40 (2026-12-12); the owner's reviewer
         goes through it once more before the release
