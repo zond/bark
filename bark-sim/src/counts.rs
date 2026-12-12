@@ -65,7 +65,7 @@ impl Sim {
             }
             Trace::Demoted { .. } => c.demoted += 1,
             Trace::AnchorListen { .. } => {
-                self.anchor_listen_at[node as usize] = Some(self.now);
+                self.anchors.listen_at[node as usize] = Some(self.now);
                 let c = &mut self.metrics.nodes[node as usize].core;
                 c.anchor_listens += 1;
                 if self.fixing && self.now >= self.settle {

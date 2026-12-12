@@ -844,10 +844,10 @@ impl Sim {
                         .is_some_and(|a| a.id == id)
                 }),
                 dst_sleepy_end: self.relays[o.dst as usize].sleepy(),
-                dst_switch_s: self.anchor_switch[o.dst as usize]
+                dst_switch_s: self.anchors.switch[o.dst as usize]
                     .0
                     .map(|t| t.as_micros() as f64 / 1e6),
-                dst_switches: self.anchor_switch[o.dst as usize].1,
+                dst_switches: self.anchors.switch[o.dst as usize].1,
                 holder_links_anchor_end: o.holder.is_some_and(|h| {
                     let anchor = self.relays[o.dst as usize]
                         .anchor()

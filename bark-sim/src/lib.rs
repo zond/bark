@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 mod addressed;
+mod anchors;
 mod app;
 mod battery;
 pub mod boots;

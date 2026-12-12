@@ -210,12 +210,7 @@ impl Sim {
             ScriptAction::Remove | ScriptAction::Restart | ScriptAction::Wipe
         );
         if removes && node < self.relays() {
-            let id = self.relays[node as usize].id();
-            for n in self.relays()..self.node_count() as u32 {
-                if self.relays[n as usize].anchor().is_some_and(|a| a.id == id) {
-                    self.orphans.entry(n).or_insert((self.now, None));
-                }
-            }
+            self.anchor_taken(node);
         }
         match action {
             ScriptAction::Remove => {
