@@ -20,7 +20,7 @@ indented under it, so the way back is plain.
 - [>] 2. The heartbeat's timing and the sleepy node's anchor rules (roadmap D274,
       `docs/beat-timing-2026-12-08.md`)
   - [x] today's rules, the timing and the rules as built compared on the baseline
-  - [>] the rules made lean: no automatic burst, a watch that widens
+  - [x] the rules made lean: no automatic burst, a watch that widens
     - [x] measured: the watch that doubles does as well as the burst with every
           ping answered and loads the band less; threefold is worse
     - [x] looked at and left: a text sent after a beat in place of the long
@@ -117,7 +117,9 @@ Each is now in the specification, the code or the scenarios.
 
 ## Open questions for the user
 
-- The anchor rules come back for a decision once step 1 is done.
+- The anchor rules were decided on 2026-12-10 and are built. Open beside them: a
+  person's node on USB in a noisy room relays though it does not reach the mesh
+  (below).
 - Mail to a home waits for its owner's next fetch, ten a day. The user is hesitant
   about anything sent automatically; no change is proposed.
 
