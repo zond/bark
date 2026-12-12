@@ -14,8 +14,13 @@ indented under it, so the way back is plain.
   - [x] the measured radio figures, noise, roof relays and sited relays in the city
         scenarios (`docs/roof-relays-2026-12-10.md`)
   - [x] the indoor noise from a house measured on 2026-10-31, in a suburb
-  - [ ] each bench scenario run in the simulator and compared with the boards
-        (approved 2026-12-10)
+  - [x] each bench scenario run in the simulator and compared with the boards
+        (`docs/bench-twins-2026-12-12.md`): every check the simulator can
+        express passes; the boards' updates are 10 to 20 % slower
+  - [ ] frames lost between boards a hand apart, measured and put in the
+        simulator
+  - [ ] the bench scenario S2 run on the boards again, under the anchor rules of
+        2026-12-10
   - [ ] noise measured in a flat in a city
 - [>] 2. The heartbeat's timing and the sleepy node's anchor rules (roadmap D274,
       `docs/beat-timing-2026-12-08.md`)
@@ -136,6 +141,7 @@ Each is now in the specification, the code or the scenarios.
 | A queue held by a burst that was due and could not start asked for a wakeup already past, without end; a burst given up could leave a queued message with no wakeup. | fixed in the core, 2026-12-12; found by a simulation that never ended |
 | A relay with no place takes its application's message and holds it until it has a place. | core |
 | A burst is given up, with no word to the app, when the bucket holds less than 1.05 s as its first heartbeat would go. The map's refresh then shows 5 s of "Looking" over an unchanged table. A text sent meanwhile is handled truly. | proposed: the node refuses the scan's write and the app says so; to decide |
+| A relay back from its own reboot takes a text before it knows its neighbours and returns it for no way. | seen in the bench twins; to look at |
 | The specification did not say that a burst which is due holds hand-overs. | written, 2026-12-12 |
 | The simulator built for speed does not notice a wakeup that changes nothing: it runs for ever. | simulator: a guard |
 | An owner cannot see whether a node reaches the greater mesh or only a neighbour that reaches nothing. | the app and the screen, later |
