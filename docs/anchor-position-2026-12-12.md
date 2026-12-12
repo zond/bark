@@ -67,11 +67,11 @@ mesh is in this state at once.
   it stays a relay on battery, silent, for days: `power` calls `relay_on(Battery)`, and
   `power_calls` turns a relay on battery sleepy only when low or carried, and
   `Motion::Unplaced` is not carried. This change makes it turn sleepy at once (row
-  26c); the time on USB is To decide 3.
+  26c); the time on USB is the one item under To decide.
 
 So the nodes that ask are the carried sleepy nodes and the boards never placed, at
-each boot, and those unplugged with no place, and nobody else. Storing a carried node's anchor would not cure it: the
-node may have been carried far while off, and reading near that anchor is the
+each boot, and those unplugged with no place, and nobody else. Storing a carried
+node's anchor would not cure it: the node may have been carried far while off, and reading near that anchor is the
 rejected reference from a last kept position ("Considered and not taken").
 
 A second fault, of a node with a place: a sleepy node carried farther than half a
@@ -125,23 +125,24 @@ code does today. Nothing is stored for it, nothing comes from the phone.
 | 15 | answers and channel moves of a relay with no place | "A relay with no place, which has sent no heartbeat, sends none" ("Channel moves"); "A relay with no place, which sends no heartbeat, gives an answer up when it falls due" ("Heartbeat", slots) | the first goes, as "Position" says it for every heartbeat; the second reads "A node with no position to send gives up a heartbeat that answers another when it falls due" |
 | 16 | the silent anchor of a node with no place | a listen that hears no relay that holds mail keeps the anchor, "with a watch as wide as its last ordinary one, and it counts no miss until it has decoded a frame, of any node, or gained a place" ("Relay choice", After a reboot). The code widens that watch by the drift since the anchor's last heartbeat that timed it (`watch_of`, `relay/anchor.rs`: 200 ppm × the silence, three times early and once late), so after about 2.8 days of silence (195 s / 800 ppm) the watch is a rotation wide and the radio is on all the time, 5.8 mA | kept, at the end of "Relay choice", with no watch: the node keeps the anchor unless it was last heard carried or sleepy; the anchor stays not heard (D275); it keeps no watch for it, and as a node with no timing for its anchor ("Relay choice", Asleep) counts a miss each worst-case rotation from the listen and listens again at the second; it beats to it. It ends when a listen hears a heartbeat of the anchor that times its slots or takes another relay that holds mail, or when the node has a place. Why kept: in anchorless mode a node receives duty-cycled and hears relays only through their long-preamble answers to its beats; with no place it sends none. Its cost and delay are stated there (below), with the stall that remains |
 | 17 | a node with no place whose anchor turns carried or sleepy | a sentence of its own ("Relay choice") | removed: row 16's exception and the listen's rule, which keeps no anchor last heard carried or sleepy, say it |
-| 18 | the application's message at a sleepy node with no anchor and no place | not said; the code routes it by positions it cannot read | "Receiving DATA" (the conditions for taking one): it takes one only with a place; "Sleepy nodes alone" points there. Phone link "Sending": row 25 |
+| 18 | the application's message at a node that knows no position and has no anchor | not said; the code routes it by positions it cannot read, a relay with no place among them (`accepts_send` in `relay/forward.rs` has no such check) | one rule in "Receiving DATA" (the conditions for taking one): it "knows a position or has an anchor". It covers a sleepy node in anchorless mode with no place and a relay with no place, which have no position to route by. "Has an anchor" is there because a sleepy node with an anchor not yet answered hands its message to the anchor, or to a relay that answered its burst, which routes it. "Sleepy nodes alone" points there. Phone link "Sending": row 25. The owner's yes, 2026-12-12 |
+| 18a | the first fix of a node stored as carried | fixed there (D83; `Motion::at_boot` gives `Unplaced`, and `place_at` makes it `Motion::fixed`), and stored so: a node with no place takes a fix only while its anchor is not heard (row 19), and so fixed it measures no motion while anchored again, so a reboot elsewhere leaves it a stale place | "Position", A node's place: carried there, and it stores no place until it is fixed again; four hours still make it fixed, as any carried node. "Fixed and carried": the place it stands is not that fix. node.md: the stored carried flag is in force, the node being carried at its first fix as it was when it stopped. D83's reason, a fresh board measured into carried 72 s after its first fix, does not reach a node carried when it stopped. The owner's yes, 2026-12-12 |
 | 19 | the GPS of a node with no place | "searches until it has one, anchor or not" ("Beats"); the code: at boot, then 9 h after each search that found nothing, anchor or not | searches "whenever it has no anchor or its anchor is not heard, but not within the pause after a search that found nothing"; with an anchor it hears it runs none; a search ends "when the node has an anchor it hears". The table's "with an anchor: no search" joins "between searches, and with none to make". Why: the answer gives an anchored node what its search was for, and a first fix would make a carried node fixed and store it so, the bench fault of 2026-11-06 |
 | 20 | the heard table's fill ("Neighbour table") | "if the sleepy bit is alone", which leaves out a carried sleepy node; the code takes every beat but an anchorless one (`beat = !hb.anchorless && …`, `relay/heartbeat.rs`), carried or not | "a beat fills the heard table too, carried or not; an anchorless beat does not", as the code does. A carried node with no place must be answered, so the spec follows the code |
-| 21 | open item O19 | a sleepy node carried farther than half a period while it hears no relay reads its next anchor a period off | as it is, with the cure to measure: asking every anchor it takes, as a node that knows no position does |
+| 21 | open item O19 | a sleepy node carried farther than half a period while it hears no relay reads its next anchor a period off | as it is, with the cure to measure: asking every anchor it takes, as a node that knows no position does. The other path to a stale place, a first fix taken while the anchor was silent and stored as fixed, is closed by row 18a |
 | 22 | phone link Status, bit 5 and `address` | "placed: it has a place, and `address` holds a position"; `address` "its own, or a sleepy node's anchor's" | bit 5 "it has an address" ("Addresses"); `address` its address's position, zero when bit 5 is clear |
 | 23 | phone link Ask's value and error | id(6) status(18), 24 bytes; 0x80 "such as having no place" | id(6) status(25), 31 bytes; at the default MTU its notification lacks what the neighbour gathers and the address. "Each answer the node is given, to the app's ask or its own, is Ask's value from then on". 0x80 "such as sending no heartbeat" |
 | 24 | phone link Neighbours, a neighbour's position | "its position" | zero while the node knows no position to rebuild it near |
-| 25 | phone link "Sending", why the node takes no message | not said | the app tells the person why from Status. Bits 2 and 7 set and bit 5 clear is exactly a sleepy node in anchorless mode with no place: an anchorless node's address is its own place. It cannot be confused with an anchored node not yet answered, which has neither bit 6 nor bit 7 (a sleepy node's first rotation ends at the first fixed relay it hears, `finish_boot`) and is ready, nor with one in its first rotation, bit 6, which is not ready for want of a relay. No new bit |
+| 25 | phone link "Sending", why the node takes no message | not said | the app tells the person why from Status: bit 5 clear with bit 2 clear (a relay) or bit 7 set (a sleepy node in anchorless mode) is a node with no place and no anchor, which takes no message while it knows no position, until it has a place or, sleepy, an anchor. A node in its first rotation, bit 6, is not ready for want of a relay; an anchored node not yet answered has neither bit 6 nor bit 7 (a sleepy node's first rotation ends at the first fixed relay it hears, `finish_boot`) and is ready. A relay or anchorless node with no place that still knows its last anchor's position takes messages and is ready, so the line shows only with ready clear. No new bit. The copy: "No place yet: this node needs a GPS fix or a map point before it can send." |
 | 26 | "What the protocol omits", No authentication | no forged answer | a forger in reach may answer in an anchor's name a node that knows no position and asked it, first after its ask, with an address whole periods off on either axis: the node's address and every position it rebuilds are off by those periods until it has a place or knows no position again, as after a reboot. Row 8's check bounds it to that |
 | 26a | "Fixed and carried", the table's row for a sleepy node with an anchor | "none" | "none, but its first, with no place" (row 19) |
-| 26b | "Next hop", the order's step 4 | distance to the destination, nearest first | the same; "a node that knows no position counts every distance as equal". It matters for a sleepy node's own message given to a relay that answered its burst while its anchor is silent, and for a relay with no place (To decide 2) |
+| 26b | "Next hop", the order's step 4 | distance to the destination, nearest first | the same; "a node that knows no position counts every distance as equal". It matters for a sleepy node's own message given to a relay that answered its burst while its anchor is silent, and for a sleepy node with an anchor not yet answered; a node that knows no position and has no anchor takes no message of its own to route (row 18) |
 | 26c | "Sleepy nodes", Plugged in and unplugged | a carried relay unplugged turns sleepy at once; a relay with no place unplugged stays a relay on battery, silent, for days (rows above "Which nodes boot knowing no position") | "a carried relay, or one with no place, unplugged ... sleepy at once" (D152 marked). Plugged in: "on its home channel, which is its anchor's until it moves" |
 | 26d | phone link "The payload", the card's node address | the node the phone is linked to, or was last | the same, "none while that node's Status has bit 5 clear, as it has no address" |
 | 27 | the link's version | 2 | stays 2: "The link's version", below |
 | 28 | the air's format | 1 | stays 1 (D208): before the first deployment every board is updated together |
 | 29 | the stored record and page layouts | record version 1 (`bark-node/src/store.rs`), page layout 3 (`bark-fw/logic/src/store.rs`) | unchanged: nothing new is kept; the anchor's position is not stored for a carried node |
-| 30 | node.md, the carried flag in the stored state | "kept; still since the boot" | "decides whether the stored place is taken at boot: a node stored as carried boots with no place, and one built with a place boots fixed there; the flag itself is not in force after a boot", as the code does: `Motion::at_boot` never gives a carried node, `as_built` clears the flag on a build with a place, and only the simulator boots it carried (`relay/boot.rs`) |
+| 30 | node.md, the carried flag in the stored state | "kept; still since the boot" | "a node stored as carried boots with no place, and its first fix makes it carried there, not fixed, so it stores no place until it is fixed again; one built with a place boots fixed there". `as_built` clears the flag on a build with a place, and only the simulator boots a node carried at a stored place (`relay/boot.rs`) |
 | 31 | roadmap | D83, D91, D157, D274 | D276 added; D83, D91, D152, D157 and D274 marked revised by it |
 | 32 | `docs/status.md` | the cure first drafted; the silent watch's drift "a rule to decide"; the search's wording and the carried flag "with the cure" | this note's path and cure; those rows marked mended by D276 in the documents |
 | 33 | the simulator | every restart boots placed at the position the node had | a restart boots from the record as a board does: plan, step 6 |
@@ -152,7 +153,7 @@ The specification's rules for a node with no place, in `docs/protocol.md` unless
 | | where | the rule | now |
 |---|---|---|---|
 | a | "Channel moves" | a relay with no place sends no move's heartbeats | removed (row 15) |
-| b | "Position", A node's place | its first accepted fix is its place, fixed, checked against no neighbour | stays (To decide 1) |
+| b | "Position", A node's place | its first accepted fix is its place, fixed, checked against no neighbour | fixed there, or carried there if it is stored as carried, then storing no place until fixed again (row 18a) |
 | c | "Position", A node's place | it sends no heartbeat | unless it is a sleepy node with an anchor (row 12) |
 | c2 | "Position", A node's place | — | it is not carried (row 13) |
 | d | "Position", A node's place | once placed, it rebuilds near its place, and a relay heartbeats | removed (row 12) |
@@ -164,7 +165,7 @@ The specification's rules for a node with no place, in `docs/protocol.md` unless
 | m | "Sleepy nodes alone" | its address is its own position | none with no place (rows 2, 18) |
 | n | "Positions on the wire" | read near its own or its anchor's | row 10 |
 | o, p | "Neighbour status"; phone link "Status" | bit 0 and bit 5 "placed" | "it has an address" (rows 3, 22) |
-| q | "Receiving DATA" | — | a sleepy node without an anchor takes its application's message only with a place (row 18; To decide 2) |
+| q | "Receiving DATA" | — | a node that knows no position and has no anchor takes no message from its application, a relay with no place among them (row 18) |
 | r | "Sleepy nodes", Plugged in | — | a relay with no place, heartbeats once it has one (row 2) |
 | s | "Sleepy nodes", the unplug table | — | a relay with no place unplugged turns sleepy at once (row 26c) |
 | t | "Next hop" | — | a node that knows no position counts every distance as equal (row 26b) |
@@ -256,45 +257,26 @@ deployment the same change would need a new service UUID.
 
 ## To decide
 
-1. **Is a node stored as carried carried at its first fix?** Today its first fix
-   makes it fixed there (D83; `Motion::at_boot` gives `Unplaced`, and `place_at`
-   makes it `Motion::fixed`), and stored so. Under row 19 a node with no place takes
-   a fix only while its anchor is not heard, and so fixed it measures no motion while
-   anchored again; a reboot elsewhere then leaves it a stale place. The rule would
-   be: a node stored as carried is carried at its first fix and stores no place;
-   four hours still make it fixed, as for any carried node. It adds one clause to
-   rule b and removes none, and makes the stored carried flag mean what it says
-   (node.md's row then reads "kept"). D83's reason, a fresh board whose first fix
-   became carried 72 s later, does not reach it: a carried node is carried from that
-   fix, not measured into it. Recommended: yes.
-2. **Does a node that knows no position and has no anchor take its application's
-   message?** A relay with no place hands its application's message on
-   (`accepts_send` in `relay/forward.rs` has no such check; `docs/status.md`), with
-   no position to route it by and no flat plane but one centred on 0, 0. "A node that
-   knows no position and has no anchor takes no message from its application" would
-   be the one rule, replacing rule q for sleepy nodes and covering such a relay.
-   "Has no anchor" is needed: a sleepy node with an anchor not yet answered hands its
-   message to the anchor, or to a relay that answered its burst, which routes it.
-   Recommended: yes.
+**A carried node that reboots on USB.** It is a relay with no place: no heartbeat, no
+address, until a fix or a map point, or until it is unplugged (it then turns sleepy at
+once, row 26c). Its GPS runs on USB; indoors it may get no fix. The options:
 
-3. **A carried node that reboots on USB.** It is a relay with no place: no heartbeat,
-   no address, until a fix or a map point, or until it is unplugged (it then turns
-   sleepy at once, row 26c). Its GPS runs on USB; indoors it may get no fix. The
-   options:
-   - leave it: a relay needs a place, and the person can set a map point from the
-     app, which the app can offer while Status has bit 5 clear and bit 2 clear;
-   - a node with no place on USB works as a sleepy node does until it has a place:
-     takes an anchor, asks it, is reachable. Its role then no longer follows its power
-     alone, and its sleepy flag, which says "on battery" (D71, D72: every heartbeat
-     flag a measured property), would be false on USB.
-   Recommended: leave it. D71 makes the role follow the power and D72 makes each flag
-   a measured property; a node on USB that says sleepy bends the flag to get a
-   behaviour, which `AGENTS.md` rules out. The case is a person's own node on their
-   charger, whose phone is at hand to set a map point; the app should say so in the
-   line it shows for a node with no place.
+- leave it, as the specification says today: a relay needs a place, and the person
+  can set a map point from the app, which the app offers while Status has bit 5 and
+  bit 2 clear (row 25);
+- a node with no place on USB works as a sleepy node does until it has a place: takes
+  an anchor, asks it, is reachable. Its role then no longer follows its power alone,
+  and its sleepy flag, which says "on battery" (D71, D72: every heartbeat flag a
+  measured property), would be false on USB.
 
-Nothing from rows 5 and 25 is the owner's: the stored anchor and the Status bits
-settle them as the code stands.
+Recommended: leave it. D71 makes the role follow the power and D72 makes each flag a
+measured property; a node on USB that says sleepy bends the flag to get a behaviour,
+which `AGENTS.md` rules out. The case is a person's own node on their charger, whose
+phone is at hand to set a map point.
+
+Rows 18 and 18a were here; the owner said yes to both on 2026-12-12. Nothing from rows
+5 and 25 is the owner's: the stored anchor and the Status bits settle them as the code
+stands.
 
 Found apart from this change: a node with no place stores nothing at all
 (`Node::keep` returns early), so a board never placed loses its home channel, its
@@ -345,14 +327,18 @@ Each step is written down in this note as it is done.
    with no place; the burst's gates `begin_burst`, `burst_due_at`,
    `boot_burst_sleepy` and the scan's `NoPlace`, all on whether the node sends
    heartbeats; a heard position kept unread while the node knows none),
-   `relay/motion.rs` (`first_place`), `relay/anchor.rs` (`Follow::Unheard`,
+   `relay/motion.rs` (`first_place`; `place_at`, which makes the node `Motion::fixed`
+   at its first fix, makes one stored as carried `Motion::carried_at` there, the stored
+   record read from `config.node.stored`; `to_keep` then keeps the old record's place
+   and the carried flag, as for any carried node), `relay/anchor.rs` (`Follow::Unheard`,
    `Listened::Unheard`, `Left` and `unheard_ends` give way to the kept, not-heard
    anchor; an anchor taken with no position known holds none until the answer;
    leaving it with no place keeps its position to read near), `relay/gps.rs`
    (`searches_anchored` on whether the anchor is heard), `node/relay.rs` (`address`
    none before the answer, `replane`), `tables/neighbours.rs` (`rebuild`,
-   `status_due`), `tables/heard.rs`, `relay/forward.rs` (`accepts_send`, rule q and To
-   decide 2; for a node that knows no position, row 26b: `choose` drops the distance
+   `status_due`), `tables/heard.rs`, `relay/forward.rs` (`accepts_send`: rule q, no
+   message from the application while the node knows no position and has no anchor;
+   for a node that knows no position, row 26b: `choose` drops the distance
    from its order, `owns` owns nothing, `ends_at` ends only at the addressed node,
    `wrong_hop` judges nothing by position, and `self.plane` and each neighbour's
    `local` are not read), `relay/update.rs` (its choices by `local` distance, the same),
@@ -367,7 +353,8 @@ Each step is written down in this note as it is done.
    `settings_screen.dart`, `map_screen.dart`'s burst gate, `debug_screen.dart`
    "Placed" to "Address"; copy that becomes false: `factPlace` "No text can reach a
    node with no place yet", `mapNoPlaceNoBurst`, in en, sv and uk; one line, shown
-   for Status bits 2 and 7 set and 5 clear, that the node needs a GPS fix or a map
+   while ready is clear for Status bit 5 clear with bit 2 clear or bit 7 set, that the
+   node needs a GPS fix or a map
    point before it can send, row 25); `bark-app/README.md` ("Placed: yes"); the
    manual, `site/manual.html` with `site/sv/` and `site/uk/` ("A node must know where
    it stands", "A node carried about first needs its GPS"); `bark-sim` (`boot_stored`
@@ -398,7 +385,11 @@ Each step is written down in this note as it is done.
    - a relay with no place answers with bit 0 clear and the address zero, an
      anchorless node with a place its own;
    - a node with no place and no anchor sends no heartbeat and no burst, and takes
-     no message from its application;
+     no message from its application; a relay with no place takes none either, and
+     one that knows its last anchor's position takes one;
+   - a node stored as carried is carried at its first fix, stores no place, boots
+     again with none, and is fixed after four hours still; a board built without a
+     place and never placed is fixed at its first fix;
    - a listen by a node with no place that hears no relay that holds mail keeps the
      anchor, still counted not heard, and its watch widens as any; one whose anchor
      turned carried or sleepy is in anchorless mode;
