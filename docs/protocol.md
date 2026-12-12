@@ -491,7 +491,7 @@ what is held for it after its next beat.
 | a node's boot by power-on or by its reset button, not a reboot of its own (into a new image, or after a fault or the watchdog) | a relay's at its first heartbeat; a sleepy node's at boot ([relay choice](#relay-choice)) |
 | the button turning a node relay ([nodes](#nodes)) | at once, ending one that runs |
 | the app ([the neighbour map](phone-link.md#the-neighbour-map)) | at once, unless one runs; the node refuses the app when its bucket cannot pay for a burst (below) or it flushes to turn sleepy |
-| a sleepy node whose application gives it a message ([receiving DATA](#receiving-data)) while it has no anchor, has missed its anchor's last heartbeat or listens for the anchor ([relay choice](#relay-choice)) | at once, unless one runs; the bucket is asked only as its first heartbeat would go (below) |
+| a sleepy node whose application gives it a message ([receiving DATA](#receiving-data)) while it has no anchor, has missed its anchor's last heartbeat, listened for it in vain, or listens for it ([relay choice](#relay-choice)) | at once, unless one runs; the bucket is asked only as its first heartbeat would go (below) |
 
 A node with no position to send ([position](#position)) begins no
 burst, and refuses the app's.
@@ -1761,10 +1761,11 @@ not counted (roadmap D47, D48, D50, D58, D92). How long a cell lasts:
 A sleepy node with an anchor hands its own message to the anchor while the
 anchor is live, with count 0 ([hop count](#hop-count)), and otherwise to
 its next hop as any node does ([next hop](#next-hop)). To a node that
-has missed its anchor's last heartbeat, or listens for it
-([relay choice](#relay-choice)), and has heard no frame of it since the
-first missed watch opened or the listen began, the anchor is a last
-resort: a relay that answered its burst takes the message. A node without
+has missed its anchor's last heartbeat, listened for it in vain, or
+listens for it ([relay choice](#relay-choice)), and has heard no frame of
+it since the first missed watch opened, the listen in vain ended or the
+listen began, the anchor is a last resort: a relay that answered its
+burst takes the message. A node without
 an anchor sends as a relay does ([sleepy nodes alone](#sleepy-nodes-alone);
 roadmap D46). The anchor takes it only as fresh work
 ([receiving DATA](#receiving-data); roadmap D31, D34), and the node takes

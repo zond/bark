@@ -63,9 +63,17 @@ fn pings(seen: &[(Instant, Action)]) -> Vec<Instant> {
         .collect()
 }
 
+/// Where the relays a node with no place hears stand: away from the
+/// point it reads nothing near, so that a fault in reading shows: Kyiv.
+const AWAY: Position = Position {
+    lat: 9_404_562,
+    lon: 5_691_183,
+};
+
 /// `r` hears at `now` a heartbeat of the fixed relay `id`: its burst's if
 /// `ping`, else its slot heartbeat on time; `carried` and on `home`, else
-/// on `r`'s home channel, as given.
+/// on `r`'s home channel, as given. The relay stands at `r`'s place, or
+/// with none at [`AWAY`].
 fn hear_from(
     r: &mut Relay,
     now: &mut Instant,
@@ -85,7 +93,10 @@ fn hear_from(
         ping,
         timing: None,
         id,
-        short: r.config.node.position.short(),
+        short: match r.placed() {
+            true => r.config.node.position.short(),
+            false => AWAY.short(),
+        },
         section: None,
     };
     hear(r, now, &Packet::Heartbeat(hb));
@@ -873,9 +884,9 @@ fn a_node_that_knows_no_position_asks_its_anchor_again_until_answered() {
     // No answer comes: it asks again.
     let (_, again) = until_asked(&mut r, &mut now, rotation.mul(2));
     assert!(again, "asked again");
-    let seen = told(&mut r, &mut now, 80, Some(Position::default()));
+    let seen = told(&mut r, &mut now, 80, Some(AWAY));
     assert_eq!(traced(&seen, Trace::AnchorTold { taken: true }), 1);
-    assert_eq!(r.address(), Some(Position::default()));
+    assert_eq!(r.address(), Some(AWAY));
     let (_, more) = until_asked(&mut r, &mut now, rotation.mul(2));
     assert!(!more, "no ask once answered");
 }
@@ -887,8 +898,11 @@ fn a_node_that_knows_no_position_asks_its_anchor_again_until_answered() {
 /// (spec "Beats").
 #[test]
 fn only_the_anchor_s_first_agreeing_answer_after_an_ask_is_taken() {
-    let anchor = Position::default();
-    let off = Position { lat: 5, lon: 0 };
+    let anchor = AWAY;
+    let off = Position {
+        lat: AWAY.lat + 5,
+        ..AWAY
+    };
     let kinds = ["other node", "no address", "disagrees", "unasked"];
     for kind in kinds {
         let (mut r, _) = anchored_by_a_ping(false, 79);
@@ -926,8 +940,8 @@ fn a_forged_answer_that_agrees_is_taken() {
     let rotation = r.config.numbers.boot_listen;
     assert!(until_asked(&mut r, &mut now, rotation.mul(2)).1);
     let forged = Position {
-        lat: 65_536,
-        lon: 0,
+        lat: AWAY.lat + 65_536,
+        ..AWAY
     };
     let seen = told(&mut r, &mut now, 80, Some(forged));
     assert_eq!(traced(&seen, Trace::AnchorTold { taken: true }), 1);
@@ -939,7 +953,7 @@ fn a_forged_answer_that_agrees_is_taken() {
 /// (spec "Positions on the wire").
 #[test]
 fn positions_heard_before_the_answer_are_rebuilt_right_after_it() {
-    let anchor = Position::from_degrees(50.45, 30.52);
+    let anchor = AWAY;
     let other = Position {
         lat: anchor.lat + 3000,
         lon: anchor.lon - 2000,
@@ -1066,7 +1080,111 @@ fn a_place_ends_the_ask_and_its_answer_counts_for_nothing() {
     let t = now;
     run(&mut r, &mut now, t, pending);
     assert!(r.placed() && r.knows_position());
-    let seen = told(&mut r, &mut now, 80, Some(Position::default()));
+    let seen = told(&mut r, &mut now, 80, Some(AWAY));
     assert_eq!(traced(&seen, Trace::AnchorTold { taken: true }), 0);
     assert_eq!(traced(&seen, Trace::AnchorTold { taken: false }), 0);
+}
+
+/// A node with no place answered by its anchor, `seed`: what it knows,
+/// and when.
+fn answered(seed: u64) -> (Relay, Instant) {
+    let (mut r, taken) = anchored_by_a_ping(false, seed);
+    let mut now = taken;
+    let rotation = r.config.numbers.boot_listen;
+    assert!(until_asked(&mut r, &mut now, rotation.mul(2)).1);
+    let seen = told(&mut r, &mut now, 80, Some(AWAY));
+    assert_eq!(traced(&seen, Trace::AnchorTold { taken: true }), 1);
+    assert_eq!(r.address(), Some(AWAY));
+    (r, now)
+}
+
+/// A node with no place that took its anchor's answer and then takes
+/// another anchor knows the new one's position, read near the old one's,
+/// and asks it nothing (spec "Beats", "Positions on the wire").
+#[test]
+fn a_switch_after_the_answer_asks_nothing() {
+    let (mut r, answered_at) = answered(83);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = answered_at;
+    let t = answered_at + rotation.mul(4) + secs(1);
+    run(&mut r, &mut now, t, Vec::new());
+    assert_eq!(r.anchor_unheard(), Some(name(80)));
+    let t = now + rotation.mul(2) + secs(10);
+    run(&mut r, &mut now, t, Vec::new());
+    assert!(r.listen_since().is_some(), "listens");
+    hear_ping(&mut r, &mut now, 81);
+    let t = now + rotation + secs(1);
+    let seen = run(&mut r, &mut now, t, Vec::new());
+    assert_eq!(listens(&seen).1, [Listened::Took]);
+    let anchor = r.anchor().expect("an anchor");
+    assert_eq!(anchor.id, name(81));
+    assert_eq!(anchor.position, Some(AWAY));
+    assert_eq!(r.address(), Some(AWAY));
+    let (_, asked) = until_asked(&mut r, &mut now, rotation.mul(2));
+    assert!(!asked, "asks nothing");
+}
+
+/// A node with no place answered by its anchor, then plugged in, is a
+/// relay with no anchor and no place: it still reads near the anchor's
+/// position, and takes its application's message, which it hands to a
+/// relay it hears, with no burst owed (spec "Positions on the wire",
+/// "Plugged in and unplugged", "Receiving DATA").
+#[test]
+fn an_answered_node_plugged_in_reads_near_its_old_anchor_and_sends() {
+    let (mut r, mut now) = answered(84);
+    let power = Event::Platform(Platform::Power { external: true });
+    let mut pending = Vec::new();
+    r.handle(power, now, &mut |a| pending.push(a));
+    let t = now + secs(1);
+    run(&mut r, &mut now, t, pending);
+    assert!(!r.sleepy() && !r.placed() && r.anchor().is_none());
+    assert_eq!(r.reads_near(), Some(AWAY));
+    let beside = Position {
+        lat: AWAY.lat + 3000,
+        lon: AWAY.lon - 2000,
+    };
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        timing: Some(0),
+        id: name(82),
+        short: beside.short(),
+        section: None,
+    };
+    hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+    assert_eq!(r.neighbours.get(name(82)).map(|n| n.position), Some(beside));
+    assert!(r.accepts_send(now));
+    let pending = send(&mut r, now);
+    let t = now + secs(5);
+    let seen = run(&mut r, &mut now, t, pending);
+    assert!(!handed(&seen).is_empty(), "handed on");
+    assert!(r.burst_due_at().is_none(), "no burst without a place");
+}
+
+/// A node with no place that knows no position, its anchor silent, sends
+/// its person's message to a relay that answered its burst (spec "Beats",
+/// "A sleepy node's own message").
+#[test]
+fn an_own_message_with_a_silent_anchor_goes_to_a_relay_that_answered() {
+    let (mut r, taken) = anchored_by_a_ping(false, 85);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = taken;
+    let t = taken + rotation.mul(4) + secs(1);
+    run(&mut r, &mut now, t, Vec::new());
+    assert_eq!(r.anchor_unheard(), Some(name(80)));
+    assert!(!r.knows_position());
+    let pending = send(&mut r, now);
+    let t = now + secs(2);
+    let mut seen = run(&mut r, &mut now, t, pending);
+    assert!(!pings(&seen).is_empty(), "a burst");
+    hear_ping(&mut r, &mut now, 81);
+    let t = now + secs(8);
+    seen.extend(run(&mut r, &mut now, t, Vec::new()));
+    assert_eq!(handed(&seen).first(), Some(&name(81)));
 }

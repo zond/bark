@@ -884,10 +884,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.stage == Stage::Running
             && self.sleep().is_some_and(|s| match s.anchor {
                 None => true,
-                Some(a) => matches!(
-                    a.follow,
-                    Follow::Asleep { missed: 1.., .. } | Follow::Listen { .. }
-                ),
+                Some(a) => {
+                    a.unheard
+                        || matches!(
+                            a.follow,
+                            Follow::Asleep { missed: 1.., .. } | Follow::Listen { .. }
+                        )
+                }
             })
     }
 
@@ -902,6 +905,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     missed: 1.., since, ..
                 }
                 | Follow::Listen { since, .. } => since,
+                // Kept unheard after a listen in vain, which ended then.
+                Follow::Asleep { since, .. } if a.unheard => since,
                 Follow::Asleep { .. } | Follow::Choose { .. } => return false,
             };
             a.heard_at < since
