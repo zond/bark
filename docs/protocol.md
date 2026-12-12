@@ -297,8 +297,10 @@ stored as a fixed node ([implementation notes](node.md#implementation-notes)), o
 has a map point. A carried node stores none (roadmap D133). A node with no
 place:
 
-- takes its first accepted fix as its place, fixed, at once, without the
-  carried rule below; its driver checks that fix against no neighbour;
+- takes its first accepted fix as its place at once, without the carried
+  rule below: fixed there, or carried there if it is stored as carried,
+  and then it stores no place until it is fixed again (below); its driver
+  checks that fix against no neighbour;
 - has **no position to send**, and sends no heartbeat, which carries a
   short position ([positions on the wire](#positions-on-the-wire)),
   unless it is a sleepy node with an anchor, whose heartbeats, a burst's
@@ -345,7 +347,7 @@ D219). Which fixes become its position:
 
 | | |
 |---|---|
-| the place it stands | its first accepted fix, its map point, or the place it took when last made fixed |
+| the place it stands | its first accepted fix, unless it was stored as carried ([position](#position), A node's place), its map point, or the place it took when last made fixed |
 | far fix | an accepted fix more than the carried radius from that place |
 | carried | after 72 s of far fixes with none near between, counting only time in which the GPS gave fixes (72 s: 2 × 50 m at 1.4 m/s). A sleepy node without an anchor, which fixes once a delivery TTL ([beats](#beats)): two far fixes at least 72 s apart |
 | time without fixes | while the GPS runs and gives no fix that passes the checks, the driver says so, and the time until the next fix does not count; a sleepy node's time between searches counts |
@@ -1161,9 +1163,9 @@ depends on what the packet gives it to do:
     ([send queue](#send-queue), Before a reboot), has a live neighbour,
     in its first rotation a relay among them
     ([channel at boot](#channel-at-boot)), has been in anchorless mode a delivery
-    TTL if it is ([sleepy nodes alone](#sleepy-nodes-alone)), has a place
-    if it is a sleepy node without an anchor ([position](#position)), has
-    room in its send queue and
+    TTL if it is ([sleepy nodes alone](#sleepy-nodes-alone)), knows a
+    position or has an anchor ([position](#position)), has room in its
+    send queue and
     bucket for a full frame on top of what they hold, and not every
     neighbour is banned; for a sleepy node with a
     live anchor, not the anchor

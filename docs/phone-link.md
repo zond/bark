@@ -203,9 +203,11 @@ The app writes Send while ready is set. The node answers once it has taken
 the message, or with the ATT error 0x80, not ready, when it takes none
 now; the app then waits for ready ([addresses](protocol.md#addresses),
 [receiving DATA](protocol.md#receiving-data)). While ready is clear the
-app tells the person why from Status. Bits 2 and 7 set and bit 5 clear
-are a sleepy node in anchorless mode with no place: it takes no message
-until it has a place or an anchor.
+app tells the person why from Status. Bit 5 clear with bit 2 clear, a
+relay, or with bit 7 set, a sleepy node in anchorless mode, is a node
+with no place and no anchor: it takes no message while it knows no
+position ([receiving DATA](protocol.md#receiving-data)), until it has a
+place or, sleepy, an anchor.
 
 **Turns.** The node's phones, paired and guests, take turns, and the turn
 is ready: the node sets it, while it takes a message, for one phone at a
