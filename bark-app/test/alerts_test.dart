@@ -343,7 +343,7 @@ void main() {
     final app = model(n, DateTime.now);
     await t.runAsync(app.load);
     app.fakeNode = FakeNode(now: app.now, sodium: sodium, app: app.me.identity);
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
 

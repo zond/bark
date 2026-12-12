@@ -324,7 +324,7 @@ void main() {
       'at a reconnect and after a restart changes nothing', () {
     run((async, p, node, now) {
       final s = p.session;
-      s.setPaired(nodeName(FakeNode.id));
+      s.admin.setPaired(nodeName(FakeNode.id));
       node.noWayFor = (_, _) => true;
       p.messenger.sendText(friendOf(p, node), 'lost');
       async.elapse(const Duration(seconds: 1));
@@ -534,7 +534,7 @@ void main() {
   test('why, and what the node gave back, are kept across a restart', () {
     run((async, p, node, now) {
       final s = p.session;
-      s.setPaired(nodeName(FakeNode.id));
+      s.admin.setPaired(nodeName(FakeNode.id));
       node.noWayFor = (_, _) => true;
       p.messenger.sendText(friendOf(p, node), 'lost');
       async.elapse(const Duration(seconds: 1));

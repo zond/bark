@@ -25,10 +25,11 @@ class Messenger {
 
   Messenger(this.sodium, this.me, this.contacts, this.session, this.now) {
     session.reader = receive;
-    session.homeKey = (n) => isHome(n.id) ? me.mailboxKey.extractBytes() : null;
+    session.admin.homeKey = (n) =>
+        isHome(n.id) ? me.mailboxKey.extractBytes() : null;
     session.recipient = (n) => recipientTag(sodium, me.identity, n.id);
     session.name = () => me.name;
-    session.nextSent = me.nextSent;
+    session.admin.nextSent = me.nextSent;
     session.foundNoWay = _noWay;
   }
 

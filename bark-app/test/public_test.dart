@@ -69,13 +69,13 @@ void main() {
       'it', () {
     run((async, paired, guest, node) {
       expect(node.pairedTag, tagOf(paired));
-      expect(paired.session.nodePublic, isTrue);
-      paired.session.writePublic(false);
+      expect(paired.session.admin.nodePublic, isTrue);
+      paired.session.admin.writePublic(false);
       async.flushMicrotasks();
-      expect((node.public, paired.session.nodePublic), (false, false));
-      paired.session.writePublic(true);
+      expect((node.public, paired.session.admin.nodePublic), (false, false));
+      paired.session.admin.writePublic(true);
       async.flushMicrotasks();
-      expect((node.public, paired.session.nodePublic), (true, true));
+      expect((node.public, paired.session.admin.nodePublic), (true, true));
     });
   });
 
@@ -135,10 +135,15 @@ void main() {
       expect((s.connected, s.guest), (true, true));
       expect(g.tag, tagOf(guest));
       expect(tagOf(guest), isNot(tagOf(paired)));
-      expect((s.nodeTime, s.nodeHome, s.nodePublic), (null, null, null));
+      expect(
+        (s.admin.nodeTime, s.admin.nodeHome, s.admin.nodePublic),
+        (null, null, null),
+      );
       expect(s.log.where((l) => l.text.contains('0x5')), isEmpty);
       Object? failed;
-      s.writePublic(true).then<void>((_) {}, onError: (Object e) => failed = e);
+      s.admin
+          .writePublic(true)
+          .then<void>((_) {}, onError: (Object e) => failed = e);
       async.flushMicrotasks();
       expect(failed, isA<StateError>());
       expect(node.public, isTrue);
@@ -270,7 +275,7 @@ void main() {
     run((async, paired, guest, node) {
       final ids = [for (final r in paired.session.file.received) r.id];
       expect(ids, hasLength(2));
-      paired.session.unpair();
+      paired.session.admin.unpair();
       async.flushMicrotasks();
       expect(paired.session.connected, isFalse);
       final before = paired.session.log.length;

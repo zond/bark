@@ -184,7 +184,7 @@ Future<void> act(
 /// takes: the node's at it, else the owner's list; with no list, as once
 /// the link ended, it is not known to have gone.
 bool _listed(AppModel app, PhoneRecord r, bool atNode) =>
-    (atNode ? app.session.phones : app.mailbox.listed)?.any(
+    (atNode ? app.session.admin.phones : app.mailbox.listed)?.any(
       (x) =>
           x.number == r.number &&
           (x.paired || !r.paired) &&
@@ -241,7 +241,7 @@ Future<void> _byCode(
   final owner = change == RecordChange.owner;
   while (context.mounted) {
     try {
-      await s.askCode();
+      await s.admin.askCode();
     } catch (e) {
       if (context.mounted) {
         say(context, tr.peopleCodeFailed(said(e)));
@@ -263,7 +263,7 @@ Future<void> _byCode(
     }
     if (code == null) return;
     try {
-      await s.byCode(r, change, int.parse(code));
+      await s.admin.byCode(r, change, int.parse(code));
       if (context.mounted) {
         say(
           context,

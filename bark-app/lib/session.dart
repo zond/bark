@@ -12,6 +12,7 @@ import 'link.dart';
 import 'looking_around.dart';
 import 'message_file.dart';
 import 'node_link.dart';
+import 'node_admin.dart';
 import 'nodes.dart';
 import 'on_link.dart';
 import 'outgoing.dart';
@@ -51,18 +52,15 @@ String logTime(DateTime at) => at.toLocal().toIso8601String().substring(11, 23);
 /// read: a choice, as each try costs the node a search through its ring.
 const int confirmTries = 3;
 
-/// How long the app waits for the link to end after an unpairing write
-/// failed: the longest supervision timeout, 32 s (Bluetooth Core
-/// Specification 5.0, Vol 6 Part B §4.5.2), by which a link the node
-/// ended is over for the phone too.
-const Duration unpairEnd = Duration(seconds: 32);
-
 class Session extends ChangeNotifier implements OnLink {
   @override
   final DateTime Function() now;
 
   /// What the phone keeps, in `store`.
   late final MessageFile file;
+
+  /// What the person tends on the node itself.
+  late final NodeAdmin admin = NodeAdmin(this, file);
 
   /// What the node knows of the nodes around it.
   late final LookingAround around = LookingAround(this);
@@ -80,9 +78,6 @@ class Session extends ChangeNotifier implements OnLink {
 
   /// Told of each message kept, once.
   void Function(Received)? kept;
-
-  /// The mailbox key a node should hold, if it is the person's home.
-  Uint8List? Function(NodeInfo)? homeKey;
 
   /// The person's recipient tag at a node, which the app writes to it as
   /// it connects (spec "Phone link", Public).
@@ -107,30 +102,6 @@ class Session extends ChangeNotifier implements OnLink {
   NodeInfo? node;
   @override
   Status? status;
-
-  /// The node's time as last read, after the app wrote its own.
-  NodeTime? nodeTime;
-
-  /// The node's Home as last read.
-  NodeHome? nodeHome;
-
-  /// The node's records of phones as last read; the paired phones' alone
-  /// to read (spec "Phone link", Phones).
-  List<PhoneRecord>? phones;
-
-  /// Status's `phones` as the last read of [phones] began; null before the
-  /// first on this link.
-  int? _phonesAt;
-
-  /// The read of [phones] under way, on [_phonesLink], and whether it is
-  /// to read them again.
-  Future<void>? _readingPhones;
-  NodeLink? _phonesLink;
-  bool _phonesAgain = false;
-
-  /// Whether the node serves phones that have not paired, as last read;
-  /// the paired phone's alone to read.
-  bool? nodePublic;
 
   /// The link is a guest's, on a public node that is not the person's:
   /// only Node, Status, Send, Inbox, Given back and Recipient may be
@@ -218,15 +189,6 @@ class Session extends ChangeNotifier implements OnLink {
     _fetchOverWhenDue();
     notifyListeners();
     return file.rewrite();
-  }
-
-  /// The node `name` holds this phone's bond, or no longer does; the
-  /// other nodes paired with stay.
-  Future<void> setPaired(String name, {bool lost = false}) async {
-    if (!file.nodes.setPaired(name, lost: lost)) return;
-    note(lost ? 'Pairing: $name is no longer ours' : 'Pairing: $name');
-    notifyListeners();
-    await file.save(state: true);
   }
 
   void _badValue(Object e) => tellIn((w) => w.sessionBadValue(said(e, w)));
@@ -322,10 +284,7 @@ class Session extends ChangeNotifier implements OnLink {
       guestRead = tagged && await _resume(link, n) && await _drain();
       return true;
     }
-    await _setClock(link);
-    await _readPhones(link);
-    await _keepHome(link, n);
-    await _readPublic(link);
+    await admin.attached(link, n, recipient?.call(n));
     await around.subscribe(link);
     return true;
   }
@@ -428,253 +387,6 @@ class Session extends ChangeNotifier implements OnLink {
     tell(notServedLine(n), about: name, log: notServedLine(n, english));
   }
 
-  Future<void> _readPublic(NodeLink link) async {
-    try {
-      nodePublic = await link.readPublic();
-      note('Public: ${nodePublic! ? 'yes' : 'no'}');
-    } catch (e) {
-      note('Public: $e');
-    }
-    notifyListeners();
-  }
-
-  /// Makes the node public, or the person's alone, and reads it back.
-  Future<bool> writePublic(bool public) async {
-    final link = owned('Public');
-    await link.setPublic(public);
-    nodePublic = await link.readPublic();
-    note('Public: wrote ${public ? 'yes' : 'no'}, reads ${nodePublic!}');
-    notifyListeners();
-    return nodePublic!;
-  }
-
-  /// Has the connected node forget this phone's bond, and forgets the
-  /// node here, the others paired with staying: the app no longer looks
-  /// for it (spec "Phone link", Public). Throws only when the write failed
-  /// and the link stayed up: the node then keeps the phone.
-  Future<void> unpair() async {
-    final link = owned('Unpairing');
-    final name = nodeName(node!.id);
-    try {
-      await link.unpair();
-    } catch (e) {
-      // The node answers the write, then ends the link, and Android may
-      // report the write failed as that end overtakes the answer, with its
-      // catch-all GATT error 133, as at a reboot (`updater.dart`): a link
-      // that ends is the node having forgotten the phone.
-      if (!await _ends(link)) rethrow;
-      note('Unpairing: the link ended under the write ($e), taken as done');
-    }
-    file.nodes.unpaired(name);
-    note('Pairing: unpaired from $name');
-    notifyListeners();
-    await file.save(state: true);
-    await link.close();
-  }
-
-  /// Forgets the node `name`, no longer this phone's, the others paired
-  /// with staying: the person lets it go (roadmap D173).
-  Future<void> forget(String name) async {
-    if (!file.nodes.unpaired(name)) return;
-    note('Pairing: forgot $name');
-    notifyListeners();
-    await file.save(state: true);
-  }
-
-  /// Whether `link` ends within [unpairEnd].
-  static Future<bool> _ends(NodeLink link) =>
-      link.closed.then((_) => true).timeout(unpairEnd, onTimeout: () => false);
-
-  /// Gives the person's home its key, silently, and reads Home. A home
-  /// may have been reflashed, or the identity restored from its words;
-  /// the node changes nothing when it holds that key already.
-  ///
-  /// The node says whether the home is this phone's person's, and the key
-  /// goes silently only where a record with the person's tag holds a
-  /// home: one their phone left by unpairing, which the write joins to
-  /// this phone's, or another phone of theirs. With none, a phone paired
-  /// with the node removed the home (spec "Phone link", Phones), and the
-  /// person is told rather than overruled.
-  Future<void> _keepHome(NodeLink link, NodeInfo n) async {
-    try {
-      var key = homeKey?.call(n);
-      if (key != null) {
-        final h = await link.readHome();
-        final tag = recipient?.call(n);
-        final kept = (phones ?? const <PhoneRecord>[]).any(
-          (r) => r.home && !r.mine && r.tag != null && r.tag == tag,
-        );
-        if (h.mine || !kept) key = null;
-        if (!h.mine && !kept) _homeTaken();
-      }
-      if (key != null) await link.setHome(await _homeSet(key));
-      nodeHome = await link.readHome();
-      note(
-        key != null
-            ? 'Home: the key written to the person\'s home; $nodeHome'
-            : 'Home: $nodeHome',
-      );
-    } catch (e) {
-      note('Home: $e');
-    }
-    notifyListeners();
-  }
-
-  /// At this link the person's home said a phone paired with it removed
-  /// their home there, as the link came up ([_keepHome]) or during it
-  /// ([_readPhones]).
-  bool homeRemoved = false;
-
-  void _homeTaken() {
-    homeRemoved = true;
-    tellIn((w) => w.sessionHomeTaken);
-  }
-
-  /// Reads the node's records, page by page, once the read under way, if
-  /// any, is done: a read asked for while one runs makes it read again,
-  /// so the list ends as the node's newest.
-  Future<void> _readPhones(NodeLink link) {
-    _phonesAgain = true;
-    final running = _readingPhones;
-    if (running != null && _phonesLink == link) return running;
-    if (_link != link) return Future.value();
-    _phonesLink = link;
-    return _readingPhones = _phonesLoop(link);
-  }
-
-  /// Reads the records until a read finds Status's `phones` where it was
-  /// as the read began, so that no list is made of the pages of two. Once
-  /// the screen shows the node, its Node and Home are read again too, as
-  /// a node's room and whether it is anyone's home follow its records.
-  Future<void> _phonesLoop(NodeLink link) async {
-    try {
-      while (_phonesAgain && _link == link) {
-        _phonesAgain = false;
-        _phonesAt = status?.phones;
-        final all = <PhoneRecord>[];
-        var from = 0;
-        do {
-          await link.setPhonesFrom(from);
-          final page = await link.readPhones();
-          all.addAll(page.records);
-          // A next place at or before the last guards against a loop.
-          from = page.next > from ? page.next : 0;
-        } while (from != 0);
-        // A change since the read began moves `phones`, and [statusRead]
-        // asks for another read.
-        statusRead(await link.readStatus());
-        if (_phonesAgain || _link != link) continue;
-        phones = all;
-        note(
-          'Phones: ${all.length} records, '
-          '${all.where((r) => r.paired).length} paired, '
-          '${all.where((r) => r.home).length} homes',
-        );
-        if (nodeHome != null) {
-          final n = await link.readNode();
-          if (_link == link && listEquals(n.id, node?.id)) node = n;
-          final h = await link.readHome();
-          if (_link == link) {
-            // A phone paired with the node removed the home while this
-            // one was linked.
-            final taken = nodeHome!.mine && !h.mine && homeKey?.call(n) != null;
-            nodeHome = h;
-            if (taken) _homeTaken();
-          }
-        }
-        notifyListeners();
-      }
-    } catch (e) {
-      note('Phones: $e');
-      notifyListeners();
-    } finally {
-      if (_phonesLink == link) _readingPhones = null;
-    }
-  }
-
-  /// Reads the node's records again.
-  Future<void> readPhones() => _readPhones(owned('Phones'));
-
-  /// Has the node draw a fresh code on its screen.
-  Future<void> askCode() async {
-    await owned('Phones').askCode();
-    note('Phones: a code asked for');
-  }
-
-  /// Makes `change` to record `r` with the `code` the node's screen
-  /// shows, then reads the records and Home again. Throws [AttException]
-  /// 0x81 for a code not taken, wrong or late, and 0x13 for a record or
-  /// part the node no longer holds.
-  Future<void> byCode(PhoneRecord r, RecordChange change, int code) async {
-    final link = owned('Phones');
-    try {
-      await link.byCode(r.number, change, code);
-      note('Phones: record ${r.number}: ${change.name} by code');
-    } finally {
-      await _readPhones(link);
-      try {
-        nodeHome = await link.readHome();
-      } catch (e) {
-        note('Home: $e');
-      }
-      notifyListeners();
-    }
-  }
-
-  /// The next `sent` of the person's, later than any given before.
-  Future<int> Function()? nextSent;
-
-  /// `key` with a fresh `sent`, so that every later fetch is later than
-  /// it: the node takes none that is not (spec "Phone link", Settings).
-  Future<HomeSet> _homeSet(List<int> key) async {
-    final next = nextSent;
-    if (next == null) throw StateError('no sent to write Home with');
-    return (key: key, sent: await next());
-  }
-
-  /// Reads Home again, as the node may have forgotten a key since the
-  /// connection began; null when no node is linked or it gave none.
-  Future<NodeHome?> readHomeAgain() async {
-    final link = _link;
-    if (link == null || nodeHome == null) return null;
-    final h = await link.readHome();
-    if (_link != link) return null;
-    final changed = h.mine != nodeHome!.mine || h.set != nodeHome!.set;
-    nodeHome = h;
-    if (changed) notifyListeners();
-    return h;
-  }
-
-  /// Writes Home, the mailbox key or none, with a fresh `sent`, and reads
-  /// it back.
-  Future<NodeHome> writeHome(List<int>? key) async {
-    final link = owned('Home');
-    await link.setHome(key == null ? null : await _homeSet(key));
-    nodeHome = await link.readHome();
-    if (nodeHome!.mine) homeRemoved = false;
-    await _readPhones(link);
-    note('Home: wrote ${key == null ? 'no key' : 'the key'}, reads $nodeHome');
-    notifyListeners();
-    return nodeHome!;
-  }
-
-  /// Gives the node the phone's time and UTC offset, silently: a node
-  /// without them only shows no time.
-  Future<void> _setClock(NodeLink link) async {
-    final t = now();
-    try {
-      await link.setClock(
-        t.millisecondsSinceEpoch ~/ 1000,
-        t.timeZoneOffset.inMinutes,
-      );
-      nodeTime = await link.readClock();
-      note('Clock: ${describeTime(nodeTime!, english)}');
-    } catch (e) {
-      note('Clock: $e');
-    }
-    notifyListeners();
-  }
-
   /// Closes the link, which is detached once this returns: a link's own
   /// report of its end may come later, as Bluetooth's does.
   Future<void> disconnect() async {
@@ -695,13 +407,7 @@ class Session extends ChangeNotifier implements OnLink {
     node = null;
     givenBack = null;
     _givenBackRead = false;
-    nodeTime = null;
-    nodeHome = null;
-    homeRemoved = false;
-    phones = null;
-    _phonesAt = null;
-    _phonesAgain = false;
-    nodePublic = null;
+    admin.detached();
     guest = false;
     around.detached();
     _askedAt = null;
@@ -723,11 +429,7 @@ class Session extends ChangeNotifier implements OnLink {
     // A guest's count is 0, and its link is read once its first write is
     // answered ([attach]).
     if (s.inbox > 0 && !guest) _drain();
-    final link = _link;
-    final at = _phonesAt;
-    if (!guest && link != null && at != null && s.phones != at) {
-      unawaited(_readPhones(link));
-    }
+    admin.statusChanged(s);
     _neighbourBack(s);
     _pump();
   }
@@ -1175,17 +877,6 @@ class Session extends ChangeNotifier implements OnLink {
     await addReceived(Received(m.msgId, m.payload, now()));
   }
 
-  Future<void> setMapPoint(Position? p) async {
-    final link = _link;
-    if (link == null || guest) return;
-    try {
-      await link.setMapPoint(p);
-      note('Map point: ${p ?? 'cleared'}');
-    } catch (e) {
-      tellIn((w) => w.sessionPlaceFailed(said(e, w)));
-    }
-  }
-
   @override
   void dispose() {
     _retry?.cancel();
@@ -1198,24 +889,4 @@ class Session extends ChangeNotifier implements OnLink {
     _statusSeen.close();
     super.dispose();
   }
-}
-
-/// The node's time as a person reads it: UTC, the source, the offset; in
-/// `words`, by default the language spoken.
-String describeTime(NodeTime t, [AppLocalizations? words]) {
-  final w = words ?? tr;
-  final o = t.offsetMin;
-  final sign = o < 0 ? '-' : '+';
-  final offset =
-      'UTC$sign${(o.abs() ~/ 60).toString().padLeft(2, '0')}:'
-      '${(o.abs() % 60).toString().padLeft(2, '0')}';
-  final utc = DateTime.fromMillisecondsSinceEpoch(
-    t.utcS * 1000,
-    isUtc: true,
-  ).toIso8601String();
-  return switch (t.source) {
-    TimeSource.none => w.sessionClockNone(offset),
-    TimeSource.gps => w.sessionClockGps(utc, offset),
-    TimeSource.phone => w.sessionClockPhone(utc, offset),
-  };
 }

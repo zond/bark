@@ -1273,7 +1273,7 @@ fresh `sent` to Home, 37 bytes, the next of its own rising count, so
 that every later fetch is later than it: a node takes no fetch of a key
 that is not later than the write that set it (spec "Phone link",
 Settings; roadmap D236). Every write of a key does so, in one place
-(`Session.writeHome`, and the silent one at the home). It reads Home
+(`NodeAdmin.writeHome`, and the silent one at the home). It reads Home
 back, and makes the node the home only if it then says it holds the
 person's (`mine`); otherwise it says so and changes nothing. A key
 written takes the owner's seat if it is empty, so the first person to

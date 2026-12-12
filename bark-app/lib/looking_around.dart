@@ -20,9 +20,9 @@ typedef NeighbourTable = ({
 });
 
 class LookingAround {
-  final OnLink on;
+  final OnLink session;
 
-  LookingAround(this.on);
+  LookingAround(this.session);
 
   /// The node's neighbour table as last read.
   NeighbourTable? neighbours;
@@ -63,7 +63,7 @@ class LookingAround {
   }
 
   Future<NeighbourTable> _readNeighbours() async {
-    final link = on.owned('Neighbours');
+    final link = session.owned('Neighbours');
     final list = <Neighbour>[];
     var slot = 0;
     NeighbourPage page;
@@ -80,22 +80,23 @@ class LookingAround {
       floorDbm: page.floorDbm,
       own: page.own,
       list: list,
-      at: on.now(),
+      at: session.now(),
     );
-    if (on.link == link) neighbours = t;
-    on.note('Neighbours: ${list.length}, noise floor ${t.floorDbm} dBm');
-    on.changed();
+    if (session.link == link) neighbours = t;
+    session.note('Neighbours: ${list.length}, noise floor ${t.floorDbm} dBm');
+    session.changed();
     return t;
   }
 
   /// Reads Status again for its GPS's signal and its age, whose moves the
   /// node does not notify (spec "Phone link", Status); the rest is as notified.
   Future<void> readGps() async {
-    final link = on.owned('Status');
+    final link = session.owned('Status');
     final s = await link.readStatus();
-    if (on.link != link) return;
-    on.status = on.status?.copyWith(gpsCn0: s.gpsCn0, gpsAge: s.gpsAge) ?? s;
-    on.changed();
+    if (session.link != link) return;
+    session.status =
+        session.status?.copyWith(gpsCn0: s.gpsCn0, gpsAge: s.gpsAge) ?? s;
+    session.changed();
   }
 
   /// Subscribes to Ask with the others, at every connection: an answer
@@ -107,7 +108,7 @@ class LookingAround {
     try {
       await link.subscribeAsk();
     } catch (e) {
-      on.note('Ask: $e');
+      session.note('Ask: $e');
     }
   }
 
@@ -121,9 +122,9 @@ class LookingAround {
   /// channel and are lost under load, so the one who looks asks again,
   /// not the node. An older answer stays until a new one replaces it.
   Future<void> askNeighbours(Iterable<Neighbour> list) {
-    final link = on.owned('Ask');
-    final ids = _asks.look(list.map((n) => hex(n.id)), on.now());
-    on.changed();
+    final link = session.owned('Ask');
+    final ids = _asks.look(list.map((n) => hex(n.id)), session.now());
+    session.changed();
     return _send(link, ids);
   }
 
@@ -131,21 +132,21 @@ class LookingAround {
   /// one's wait starting as it is written.
   Future<void> _send(NodeLink link, List<String> ids) {
     if (ids.isEmpty) return _asking;
-    on.note('Ask: ${ids.length} neighbours');
+    session.note('Ask: ${ids.length} neighbours');
     return _asking = _asking.then((_) async {
       for (final id in ids) {
-        if (on.link != link) return;
+        if (session.link != link) return;
         // Its series ended while earlier asks were written: the map shut.
         if (_asks.state(id) != AskState.asking) continue;
         try {
           await link.ask(parseHex(id)!);
         } catch (e) {
-          on.note('Ask: ${nodeName(parseHex(id)!)}: $e');
+          session.note('Ask: ${nodeName(parseHex(id)!)}: $e');
         }
-        if (on.link != link) return;
-        _asks.sent(id, on.now());
+        if (session.link != link) return;
+        _asks.sent(id, session.now());
       }
-      on.changed();
+      session.changed();
       _askLater();
     });
   }
@@ -154,18 +155,18 @@ class LookingAround {
     _askTimer?.cancel();
     final at = _asks.next;
     if (at == null) return;
-    final wait = at.difference(on.now());
+    final wait = at.difference(session.now());
     _askTimer = Timer(wait.isNegative ? Duration.zero : wait, _askDue);
   }
 
   void _askDue() {
-    final link = on.link;
+    final link = session.link;
     if (link == null) return;
-    final (:again, :gaveUp) = _asks.due(on.now());
+    final (:again, :gaveUp) = _asks.due(session.now());
     for (final id in gaveUp) {
-      on.note('Ask: ${nodeName(parseHex(id)!)} did not answer');
+      session.note('Ask: ${nodeName(parseHex(id)!)} did not answer');
     }
-    on.changed();
+    session.changed();
     unawaited(_send(link, again));
     if (again.isEmpty) _askLater();
   }
@@ -175,9 +176,9 @@ class LookingAround {
     if (a == null) return;
     final key = hex(a.id);
     answers[key] = a.status;
-    _asks.answered(key, on.now());
-    on.note('Ask: ${nodeName(a.id)} answers ${a.status.lines.join(', ')}');
-    on.changed();
+    _asks.answered(key, session.now());
+    session.note('Ask: ${nodeName(a.id)} answers ${a.status.lines.join(', ')}');
+    session.changed();
   }
 
   /// Ends every series of asks: the person stopped looking.
@@ -211,7 +212,7 @@ class LookingAround {
   /// refusal when it begins none ([AttError.noAirtime],
   /// [AttError.notReady]).
   Future<bool> ping() async {
-    final link = on.owned('Ask');
+    final link = session.owned('Ask');
     if (pinging || _pingWriting) return false;
     _pingWriting = true;
     try {
@@ -221,13 +222,13 @@ class LookingAround {
     } finally {
       _pingWriting = false;
     }
-    if (on.link != link) return false;
-    on.note('Ask: a burst');
+    if (session.link != link) return false;
+    session.note('Ask: a burst');
     _pingOver = Timer(pingEvery, () {
       _pingOver = null;
-      on.changed();
+      session.changed();
     });
-    on.changed();
+    session.changed();
     return true;
   }
 

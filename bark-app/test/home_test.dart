@@ -73,11 +73,11 @@ void main() {
 
   test('made the home: the key written and read back', () {
     run((async, app) {
-      expect(app.session.nodeHome!.set, isFalse);
+      expect(app.session.admin.nodeHome!.set, isFalse);
       final here = app.session.address!;
       expect(said(async, app.mailbox.makeHome(here)), 'This node is your home');
       expect(app.fakeNode!.homeKey, app.me.keys.mailbox.extractBytes());
-      expect(app.session.nodeHome!.set, isTrue);
+      expect(app.session.admin.nodeHome!.set, isTrue);
       expect(app.me.home.toString(), here.toString());
       expect(app.mailbox.atHome, isTrue);
     });
@@ -120,7 +120,7 @@ void main() {
       said(async, app.mailbox.makeHome(app.session.address!));
       expect(said(async, app.mailbox.noHome()), 'Home removed');
       expect(app.fakeNode!.homeKey, isNull);
-      expect(app.session.nodeHome!.set, isFalse);
+      expect(app.session.admin.nodeHome!.set, isFalse);
       expect(app.me.home, isNull);
     });
   });
@@ -304,7 +304,7 @@ void main() {
       async.flushMicrotasks();
       expect(log(app), isNot(contains(contains('the key written'))));
       expect(app.fakeNode!.homeKeyChanges, 1);
-      expect(app.session.nodeHome!.mine, isTrue);
+      expect(app.session.admin.nodeHome!.mine, isTrue);
       expect(app.mailbox.homeKeyGone, isFalse);
     });
   });
@@ -386,7 +386,7 @@ void main() {
       async.flushMicrotasks();
       app.connectFake();
       async.flushMicrotasks();
-      expect(app.session.nodeHome!.set, isTrue);
+      expect(app.session.admin.nodeHome!.set, isTrue);
       expect(app.mailbox.othersHome, isTrue);
       expect(app.mailbox.holdsOtherKey, isFalse);
     });
@@ -399,7 +399,7 @@ void main() {
       final card = app.me.cardTime;
       async.elapse(const Duration(seconds: 5));
       // As a fixed node that took a fresh place at boot.
-      app.session.setMapPoint(Position.fromDegrees(50.46, 30.53));
+      app.session.admin.setMapPoint(Position.fromDegrees(50.46, 30.53));
       async.flushMicrotasks();
       final here = app.session.address!;
       expect(here.toString(), isNot(old.toString()));
@@ -451,7 +451,7 @@ void main() {
       final sent = cards(app);
       final each = app.contacts.list.length;
       expect(app.cardUnsent, isFalse);
-      app.session.setMapPoint(Position.fromDegrees(50.46, 30.53));
+      app.session.admin.setMapPoint(Position.fromDegrees(50.46, 30.53));
       async.flushMicrotasks();
       expect(app.me.home.toString(), app.session.address.toString());
       expect(cards(app), sent);

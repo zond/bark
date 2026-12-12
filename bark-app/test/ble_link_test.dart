@@ -35,6 +35,7 @@ import 'fake_node.dart';
 
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/node_admin.dart';
 import 'package:bark_app/node_link.dart';
 import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
@@ -357,7 +358,7 @@ void main() {
         );
         if (!pairedInReach) ble.inReach.remove(paired);
         UniversalBle.setInstance(ble);
-        app.session.setPaired(nodeName(FakeNode.id));
+        app.session.admin.setPaired(nodeName(FakeNode.id));
         async.flushMicrotasks();
         app.links.startSearch();
         body(async, app, ble);
@@ -537,7 +538,7 @@ void main() {
         final name = nodeName(FakeNode.id);
         final home = Address(Position.fromDegrees(50, 30), FakeNode.id);
         app.me.setHome(home);
-        app.session.setPaired(name, lost: true);
+        app.session.admin.setPaired(name, lost: true);
         async.elapse(const Duration(seconds: 1));
         bool? gone = false;
         app.links.forget(name).then((v) => gone = v);
@@ -622,7 +623,9 @@ void main() {
         ble.allowed = allowed;
         if (withPaired && !pairedInReach) ble.inReach.remove(paired);
         UniversalBle.setInstance(ble);
-        if (withPaired && stored) app.session.setPaired(nodeName(FakeNode.id));
+        if (withPaired && stored) {
+          app.session.admin.setPaired(nodeName(FakeNode.id));
+        }
         async.flushMicrotasks();
         app.links.startSearch();
         body(async, app, ble);
@@ -1350,7 +1353,7 @@ void main() {
       run(withPaired: true, pairedInReach: true, (async, app, ble) {
         ble.inReach.removeAll({weak, strong});
         ble.nodes[paired]!.paired = false;
-        app.session.setPaired(nodeName(FakeNode.id), lost: true);
+        app.session.admin.setPaired(nodeName(FakeNode.id), lost: true);
         async.elapse(lookRound * 2);
         expect(ble.connects, [paired]);
         expect(app.links.guestNode, nodeName(FakeNode.id));
@@ -1660,7 +1663,7 @@ void main() {
         'by the code', () {
       run(bonds: {strong}, (async, app, ble) {
         ble.nodes[strong]!.paired = false;
-        app.session.setPaired(nodeName(strongId), lost: true);
+        app.session.admin.setPaired(nodeName(strongId), lost: true);
         app.links.stopLooking();
         async.flushMicrotasks();
         app.links.connect(
@@ -1683,7 +1686,7 @@ void main() {
         ble
           ..keepsBonds = true
           ..nodes[strong]!.paired = false;
-        app.session.setPaired(nodeName(strongId), lost: true);
+        app.session.admin.setPaired(nodeName(strongId), lost: true);
         app.links.stopLooking();
         async.flushMicrotasks();
         Object? failed;
@@ -1708,7 +1711,7 @@ void main() {
       run(bonds: {strong}, (async, app, ble) {
         final name = nodeName(strongId);
         ble.nodes[strong]!.paired = false;
-        app.session.setPaired(name, lost: true);
+        app.session.admin.setPaired(name, lost: true);
         expect(app.links.lostInReach(name), isFalse);
         async.elapse(round);
         expect(app.links.lostInReach(name), isTrue);
@@ -1721,7 +1724,7 @@ void main() {
         expect(app.session.file.nodes.lost, isEmpty);
         // Out of reach for the span the search takes to call it so, the
         // row offers it no more.
-        app.session.setPaired(name, lost: true);
+        app.session.admin.setPaired(name, lost: true);
         app.links.disconnect();
         ble.inReach.remove(strong);
         async.elapse(lookRound * (ownGone + 1));
@@ -1847,8 +1850,8 @@ void main() {
         if (withHome) {
           app.me.setHome(Address(Position.fromDegrees(50, 30), FakeNode.id));
         }
-        app.session.setPaired(nodeName(FakeNode.id));
-        app.session.setPaired(nodeName(nearId));
+        app.session.admin.setPaired(nodeName(FakeNode.id));
+        app.session.admin.setPaired(nodeName(nearId));
         async.flushMicrotasks();
         app.links.startSearch();
         body(async, app, ble);
@@ -2245,7 +2248,7 @@ void main() {
         ble.inReach.remove(mine);
         ble.rssi.addAll({bonded: -50});
         UniversalBle.setInstance(ble);
-        app.session.setPaired(nodeName(FakeNode.id));
+        app.session.admin.setPaired(nodeName(FakeNode.id));
         async.flushMicrotasks();
         app.links.startSearch();
         body(async, app, ble);

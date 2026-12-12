@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../app.dart';
 import '../l10n.dart';
 import '../link.dart';
+import '../node_admin.dart';
 import '../outgoing.dart';
 import '../session.dart';
 import 'common.dart';
@@ -217,17 +218,17 @@ class DebugScreen extends StatelessWidget {
       _row(tr.debugLink, s.guest ? tr.debugLinkGuest : tr.debugLinkPaired),
       _row(tr.debugLinkVersion, '${n.version}'),
       _row(tr.debugFirmwareImage, '${n.image}'),
-      _row(tr.debugClock, switch (s.nodeTime) {
+      _row(tr.debugClock, switch (s.admin.nodeTime) {
         null => tr.notRead,
         final t => describeTime(t),
       }),
-      _row(tr.debugPublic, switch (s.nodePublic) {
+      _row(tr.debugPublic, switch (s.admin.nodePublic) {
         null when s.guest => tr.debugPublicGuest,
         null => tr.notRead,
         final p => _yes(p),
       }),
       // What the node holds, in the log's words.
-      _row(tr.debugHome, '${s.nodeHome ?? tr.notRead}'),
+      _row(tr.debugHome, '${s.admin.nodeHome ?? tr.notRead}'),
       ListTile(
         contentPadding: EdgeInsets.zero,
         title: Text(tr.debugAddress),

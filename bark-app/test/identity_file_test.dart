@@ -365,7 +365,7 @@ void main() {
         expect(again.file.nodes[home]!.lost, isTrue);
         again.dispose();
         // Pairing anew makes it the phone's own again.
-        done(async, fresh.session.setPaired(home));
+        done(async, fresh.session.admin.setPaired(home));
         expect(fresh.session.file.nodes[home]!.lost, isFalse);
         expect(fresh.session.file.nodes.own, {home});
       });
@@ -516,7 +516,7 @@ void main() {
       await old.load();
       await fresh.load();
       await old.me.setName('Ann');
-      await old.session.setPaired(nodeName(FakeNode.id));
+      await old.session.admin.setPaired(nodeName(FakeNode.id));
     });
 
     Future<void> to(String text) async {

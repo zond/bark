@@ -15,6 +15,7 @@ import 'l10n.dart';
 import 'link.dart';
 import 'me.dart';
 import 'messenger.dart';
+import 'node_admin.dart';
 import 'nodes.dart';
 import 'outgoing.dart';
 import 'session.dart';
@@ -101,7 +102,7 @@ class Mailbox extends ChangeNotifier {
   /// ([_leftHere]): the app does not know why it holds it, so the person
   /// says whether it forgets them.
   bool get holdsOtherKey {
-    final h = session.nodeHome, n = session.node;
+    final h = session.admin.nodeHome, n = session.node;
     final leaving =
         n != null && hex(me.leaving?.home.id ?? const []) == hex(n.id);
     return !atHome && h != null && h.mine && !leaving;
@@ -110,14 +111,16 @@ class Mailbox extends ChangeNotifier {
   /// The connected node, not the person's home, is someone else's. Only
   /// its keeper, or a removal by the code on its screen, takes that key.
   bool get othersHome {
-    final h = session.nodeHome;
+    final h = session.admin.nodeHome;
     return !atHome && h != null && !h.mine && h.set;
   }
 
   /// The person's home does not hold their mailbox key now: a phone
-  /// paired with it may have removed it ([Session.homeRemoved]).
+  /// paired with it may have removed it ([NodeAdmin.homeRemoved]).
   bool get homeKeyGone =>
-      atHome && session.nodeHome?.mine == false && session.homeRemoved;
+      atHome &&
+      session.admin.nodeHome?.mine == false &&
+      session.admin.homeRemoved;
 
   /// Fetches to the node's address; returns what to tell the person. Only
   /// the person's word fetches, as fetched mail crosses the city twice
@@ -169,7 +172,7 @@ class Mailbox extends ChangeNotifier {
   Future<String> makeHome(Address a) async {
     final n = session.node;
     if (n == null) return tr.mailboxNotConnected;
-    final h = await session.writeHome(me.keys.mailbox.extractBytes());
+    final h = await session.admin.writeHome(me.keys.mailbox.extractBytes());
     if (!h.mine) return tr.mailboxRefused;
     final left = !atHome && await _leave();
     if (await me.setHome(a)) await messenger.sendCardToAll();
@@ -182,7 +185,7 @@ class Mailbox extends ChangeNotifier {
   Future<String> noHome() async {
     if (me.home == null) return tr.mailboxNoHome;
     final at = atHome;
-    final h = at ? await session.writeHome(null) : null;
+    final h = at ? await session.admin.writeHome(null) : null;
     if (h != null && h.mine) return tr.mailboxRefusedStillHome;
     final left = !at && await _leave();
     if (await me.setHome(null)) await messenger.sendCardToAll();
@@ -360,7 +363,7 @@ class Mailbox extends ChangeNotifier {
   bool _takenUp = false;
 
   Future<void> _takeUp(LeftHome l) async {
-    final h = await session.readHomeAgain();
+    final h = await session.admin.readHomeAgain();
     if (h == null || me.leaving != null) return;
     final holds = h.mine && !messenger.isHome(l.home.id);
     await me.dropLeft(l.home.id);
@@ -460,7 +463,7 @@ class Mailbox extends ChangeNotifier {
   /// Takes the mailbox key from a connected node that is not the home,
   /// on the person's word ([holdsOtherKey]).
   Future<String> clearKey() async {
-    final h = await session.writeHome(null);
+    final h = await session.admin.writeHome(null);
     return h.mine ? tr.mailboxRefusedStillKeeps : tr.mailboxForgotYou;
   }
 
@@ -513,7 +516,7 @@ class Mailbox extends ChangeNotifier {
   /// phone is paired there; null elsewhere.
   PhoneRecord? get _ownRecord {
     if (!atHome || session.guest) return null;
-    return session.phones?.where((r) => r.mine).firstOrNull;
+    return session.admin.phones?.where((r) => r.mine).firstOrNull;
   }
 
   /// The home holds the person's key as its owner's: as Phones says it at
@@ -554,7 +557,7 @@ class Mailbox extends ChangeNotifier {
   /// again takes an empty one (spec "Phone link", Settings).
   Future<String> becomeOwner() async {
     if (!atHome) return tr.mailboxNotAtHome;
-    await session.writeHome(me.mailboxKey.extractBytes());
+    await session.admin.writeHome(me.mailboxKey.extractBytes());
     return isOwner ? tr.mailboxYouOwner : tr.mailboxNotTaken;
   }
 

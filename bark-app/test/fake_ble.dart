@@ -473,7 +473,7 @@ extension FakeNodeOf on AppModel {
     );
     final name = nodeName(n.nodeId);
     if (!session.file.nodes.paired.contains(name)) {
-      await session.setPaired(name);
+      await session.admin.setPaired(name);
     }
     await links.connect(FoundNode(fakeDevice, name, -60, public: n.public));
   }

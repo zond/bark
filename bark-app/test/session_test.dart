@@ -18,6 +18,7 @@ import 'fake_node.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/messenger.dart';
+import 'package:bark_app/node_admin.dart';
 import 'package:bark_app/node_link.dart';
 import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/received.dart';
@@ -195,7 +196,7 @@ void main() {
 
   test('attach gives the node the phone\'s clock', () {
     run((async, p, node) {
-      final t = p.session.nodeTime!;
+      final t = p.session.admin.nodeTime!;
       expect(t.source, TimeSource.phone);
       expect(t.utcS, start.millisecondsSinceEpoch ~/ 1000);
       expect(t.offsetMin, start.timeZoneOffset.inMinutes);
@@ -833,7 +834,7 @@ void main() {
       final s = p.session;
       var reads = 0;
       node.onPhonesRead = () => reads++;
-      List<int> numbers() => [for (final r in s.phones!) r.number];
+      List<int> numbers() => [for (final r in s.admin.phones!) r.number];
       expect(numbers(), [1]);
       expect(s.node!.room, maxPhones - 1);
 
@@ -841,9 +842,9 @@ void main() {
       node.changed();
       async.flushMicrotasks();
       expect(numbers(), [1, 2]);
-      expect(s.phones![1].name, 'Bo');
+      expect(s.admin.phones![1].name, 'Bo');
       expect(s.node!.room, maxPhones - 2);
-      expect(s.nodeHome!.set, isFalse);
+      expect(s.admin.nodeHome!.set, isFalse);
 
       node.others[0] = const PhoneRecord(
         number: 2,
@@ -853,8 +854,8 @@ void main() {
       );
       node.changed();
       async.flushMicrotasks();
-      expect(s.phones![1].home, isTrue);
-      expect(s.nodeHome!.set, isTrue);
+      expect(s.admin.phones![1].home, isTrue);
+      expect(s.admin.nodeHome!.set, isTrue);
 
       node.others.clear();
       node.changed();
@@ -880,13 +881,13 @@ void main() {
       node.changed();
       async.flushMicrotasks();
       List<int> numbers(List<PhoneRecord> rs) => [for (final r in rs) r.number];
-      expect(numbers(s.phones!), [1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(numbers(s.admin.phones!), [1, 2, 3, 4, 5, 6, 7, 8]);
 
       // Seen by the app: every list it shows.
       final shown = <List<int>>[];
-      List<PhoneRecord>? last = s.phones;
+      List<PhoneRecord>? last = s.admin.phones;
       s.addListener(() {
-        final rs = s.phones;
+        final rs = s.admin.phones;
         if (rs != null && !identical(rs, last)) shown.add(numbers(rs));
         last = rs;
       });
@@ -904,7 +905,7 @@ void main() {
       expect(shown, [
         [1, 3, 4, 5, 6, 7, 8],
       ]);
-      expect(s.phones!.last.name, name(9));
+      expect(s.admin.phones!.last.name, name(9));
       expect(pages, greaterThan(2));
     });
   });
@@ -945,8 +946,8 @@ void main() {
       expect(s.notice, isNull);
       expect(node.pairedName, 'Ann');
       // The owner's values of this app's version are read as on any node.
-      expect(s.nodePublic, isTrue);
-      expect(s.nodeHome, isNotNull);
+      expect(s.admin.nodePublic, isTrue);
+      expect(s.admin.nodeHome, isNotNull);
       s.disconnect();
       async.flushMicrotasks();
       expect(attached(async, s, node, guest: true), isTrue);
@@ -1090,9 +1091,9 @@ void main() {
       'survive a restart', () {
     run((async, p, node) {
       const a = 'bark-fa4e00000001', b = 'bark-0ce400000002';
-      p.session.setPaired(a);
-      p.session.setPaired(b);
-      p.session.setPaired(a, lost: true);
+      p.session.admin.setPaired(a);
+      p.session.admin.setPaired(b);
+      p.session.admin.setPaired(a, lost: true);
       async.flushMicrotasks();
       final again = p.again(sodium, () => start);
       async.flushMicrotasks();
@@ -1104,13 +1105,13 @@ void main() {
 
   test('the node paired with, its loss and a stop survive a restart', () {
     run((async, p, node) {
-      p.session.setPaired('bark-fa4e00000001');
+      p.session.admin.setPaired('bark-fa4e00000001');
       async.flushMicrotasks();
       var again = p.again(sodium, () => start);
       async.flushMicrotasks();
       expect(again.session.file.nodes.paired, {'bark-fa4e00000001'});
       expect(again.session.file.nodes.lost, isEmpty);
-      again.session.setPaired('bark-fa4e00000001', lost: true);
+      again.session.admin.setPaired('bark-fa4e00000001', lost: true);
       async.flushMicrotasks();
       again = again.again(sodium, () => start);
       async.flushMicrotasks();

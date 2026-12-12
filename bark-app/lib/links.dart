@@ -420,10 +420,10 @@ class Links extends ChangeNotifier {
       if (await session.attach(link, guest: guest) && !guest) {
         if (!session.connected) throw LinkEnded(name);
         _roundsAfresh();
-        await session.setPaired(nodeName(session.node!.id));
+        await session.admin.setPaired(nodeName(session.node!.id));
       }
     } on NotOurs catch (e) {
-      await session.setPaired(e.node, lost: true);
+      await session.admin.setPaired(e.node, lost: true);
       pairAgain = again;
       rethrow;
     } finally {
@@ -535,7 +535,7 @@ class Links extends ChangeNotifier {
       if (r.moved) {
         r.moved = false;
         if (await BleLink.bonded(n.deviceId)) {
-          await session.setPaired(n.name);
+          await session.admin.setPaired(n.name);
           continue;
         }
         await session.file.save(state: true);
@@ -570,7 +570,7 @@ class Links extends ChangeNotifier {
   Future<bool> _unpair() async {
     final device = linkDevice;
     final n = session.node;
-    await session.unpair();
+    await session.admin.unpair();
     if (device == null || n == null) return true;
     final name = nodeName(n.id);
     _roundsAfresh();
@@ -609,7 +609,7 @@ class Links extends ChangeNotifier {
   /// person forgets the node in the phone's Bluetooth settings. The home
   /// stays, as the node keeps the mailbox key.
   Future<bool?> forget(String name) async {
-    await session.forget(name);
+    await session.admin.forget(name);
     final device = nodes[name]?.heard?.deviceId;
     if (device == null) return null;
     return _forgetBond(name, device);

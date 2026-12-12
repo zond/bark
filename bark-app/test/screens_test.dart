@@ -87,7 +87,7 @@ void main() {
   testWidgets('conversations, a thread, settings, card and debug', (t) async {
     final app = await model(t);
     app.fakeNode = FakeNode(now: app.now, sodium: sodium, app: app.me.identity);
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(BarkApp(app));
     expect(find.textContaining('No conversations yet'), findsOneWidget);
     // No contact yet, so nobody to lose: no backup banner.
@@ -1272,7 +1272,7 @@ void main() {
     await press('Set home', 'goes to your contact.');
     expect(app.mailbox.atHome, isTrue);
     // The home at a new place is still the home: no button to make it one.
-    await app.session.setMapPoint(Position.fromDegrees(50.46, 30.53));
+    await app.session.admin.setMapPoint(Position.fromDegrees(50.46, 30.53));
     await t.pumpAndSettle();
     expect(app.me.home.toString(), app.session.address.toString());
     expect(find.text('Remove home'), findsOneWidget);
@@ -1305,7 +1305,7 @@ void main() {
     await app.me.setHome(home);
     await t.pumpAndSettle();
     // A move, then the dialog: the dialog sends the card, and the line goes.
-    await app.session.setMapPoint(Position.fromDegrees(50.47, 30.54));
+    await app.session.admin.setMapPoint(Position.fromDegrees(50.47, 30.54));
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
       find.text('Send my card'),
@@ -1336,7 +1336,7 @@ void main() {
     await t.runAsync(() => app.mailbox.makeHome(app.session.address!));
     expect(app.cardUnsent, isFalse);
     // The node takes a new place, and forgets what it stored.
-    await app.session.setMapPoint(Position.fromDegrees(50.46, 30.53));
+    await app.session.admin.setMapPoint(Position.fromDegrees(50.46, 30.53));
     await t.pump();
     expect(app.cardUnsent, isTrue);
     await app.session.disconnect();
@@ -1401,7 +1401,7 @@ void main() {
   ) async {
     final app = await model(t);
     app.fakeNode = FakeNode(now: app.now, sodium: sodium, app: app.me.identity);
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(BarkApp(app));
     expect(find.text('Not connected. Texts wait on the phone'), findsOneWidget);
     await t.tap(find.textContaining('Not connected'));
@@ -1476,7 +1476,7 @@ void main() {
       'still yours; the next tap connects without pairing', (t) async {
     final app = await model(t);
     app.fakeNode = FakeNode(now: app.now, sodium: sodium, app: app.me.identity);
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await app.links.stopLooking();
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
@@ -1512,7 +1512,7 @@ void main() {
     await app.connectFake();
     await app.me.setHome(Address(Position.fromDegrees(50, 30), FakeNode.id));
     // Paired with another since, which another phone has paired with.
-    await app.session.setPaired('bark-0ce400000002', lost: true);
+    await app.session.admin.setPaired('bark-0ce400000002', lost: true);
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     expect(
@@ -1553,7 +1553,7 @@ void main() {
       2,
     ]);
     await app.me.setHome(home);
-    await app.session.setPaired(lost, lost: true);
+    await app.session.admin.setPaired(lost, lost: true);
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     final forget = find.widgetWithText(TextButton, 'Forget');
@@ -1598,7 +1598,7 @@ void main() {
       const PhoneRecord(number: 4, home: true, name: 'Cy'),
     ]);
     await app.connectFake();
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     // The name from the card went to the node.
@@ -1699,7 +1699,7 @@ void main() {
       app: app.me.identity,
     );
     await app.connectFake();
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     expect(find.widgetWithText(TextButton, 'Remove'), findsNothing);
@@ -1779,7 +1779,7 @@ void main() {
       app: app.me.identity,
     )..version = linkVersion + 1;
     await app.connectFake();
-    await app.session.setPaired('bark-0ce400000002');
+    await app.session.admin.setPaired('bark-0ce400000002');
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     expect(app.session.notice, isNull);
@@ -1850,7 +1850,7 @@ void main() {
   ) async {
     final app = await model(t);
     await app.connectFake();
-    await app.session.setPaired(nodeName(FakeNode.id));
+    await app.session.admin.setPaired(nodeName(FakeNode.id));
     await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
     await t.pump();
     final unpair = find.widgetWithText(TextButton, 'Unpair');
@@ -1968,7 +1968,7 @@ void main() {
     await t.runAsync(() => Future<void>.delayed(Duration.zero));
     await t.pump();
     expect(app.fakeNode!.public, isFalse);
-    expect(app.session.nodePublic, isFalse);
+    expect(app.session.admin.nodePublic, isFalse);
 
     // A phone not paired with it, on the node public again: connected as
     // a guest, by a tap.
