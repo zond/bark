@@ -488,7 +488,10 @@ answers, most where many nodes ask together, so a node's own doubt of its
 anchor is met by listening ([relay choice](#relay-choice)).
 
 A burst begins only if the bucket keeps the reply reserve after its 13
-heartbeats ([duty cycle cap](#duty-cycle-cap)). A node that begins its
+heartbeats ([duty cycle cap](#duty-cycle-cap)): this is asked when its
+first heartbeat would go, and a burst the bucket cannot pay for then is
+given up. From the time a burst is due until it begins or is given up,
+the node begins no hand-over either. A node that begins its
 flush to turn sleepy ([sleepy nodes](#sleepy-nodes)) ends its burst, and
 the app begins none while it flushes.
 
