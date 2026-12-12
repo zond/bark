@@ -171,6 +171,48 @@ void main() {
     });
   });
 
+  test('a node with no place and no anchor says it needs one to send; '
+      'not one that takes messages', () {
+    const noPlace =
+        'No place yet: this node needs a GPS fix or a map point before it '
+        'can send.';
+    run((async, p, node) {
+      async.elapse(FakeNode.firstRotation);
+      // A relay with no place.
+      node
+        ..fixed = false
+        ..changed();
+      async.flushMicrotasks();
+      expect(p.session.status!.ready, isFalse);
+      expect(p.session.status!.address, isNull);
+      expect(health(p.session), noPlace);
+      // A sleepy node in anchorless mode with no place.
+      node
+        ..sleepy = true
+        ..anchorless = true
+        ..changed();
+      async.flushMicrotasks();
+      expect(health(p.session), noPlace);
+      // Sleepy with an anchor, not yet told where it is: no address, but
+      // it takes messages.
+      node
+        ..anchorless = false
+        ..anchorKnown = false
+        ..changed();
+      async.flushMicrotasks();
+      expect(p.session.status!.address, isNull);
+      expect(p.session.status!.ready, isTrue);
+      expect(health(p.session), isNot(noPlace));
+      // Told: its anchor's position is its address.
+      node
+        ..anchorKnown = true
+        ..changed();
+      async.flushMicrotasks();
+      expect(p.session.status!.address, isNotNull);
+      expect(health(p.session), isNot(noPlace));
+    });
+  });
+
   test('attach drains the inbox: two first messages from the fake friend', () {
     run((async, p, node) {
       final s = p.session;

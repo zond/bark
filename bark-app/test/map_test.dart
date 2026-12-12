@@ -373,7 +373,8 @@ void main() {
       ('Role', named('role, sleepy')),
       ('Moving', named('moving')),
       ('Anchor', named('anchor')),
-      ('Place', named('place, set by a person')),
+      // Its beats carry its anchor's position, its address.
+      ('Place', named('place, its anchor\'s')),
       ('Power', named('battery')),
       ('Link', named('link strength, good')),
       ('Last heard', named('last heard')),
@@ -407,7 +408,7 @@ void main() {
     expect(
       find.descendant(
         of: sheet,
-        matching: find.textContaining('set by a person\n'),
+        matching: find.textContaining('its anchor\'s\n'),
       ),
       findsOneWidget,
     );
@@ -517,7 +518,10 @@ void main() {
       final near = newRelay(1, 200);
       final far = newRelay(2, -400);
       for (final n in [near, far]) {
-        fake.statuses[hex(n.id)] = const NeighbourStatus(placed: true);
+        fake.statuses[hex(n.id)] = NeighbourStatus(
+          addressed: true,
+          address: n.position,
+        );
       }
       fake.answersToPing.addAll([
         (const Duration(seconds: 1), near),
@@ -604,6 +608,131 @@ void main() {
     expect(fake.asked.length, greaterThan(before));
     expect(find.textContaining('failed'), findsNothing);
     await t.pump(Asks.wait * Asks.rounds);
+    await shut(t, app);
+    debugPrint = print;
+  });
+
+  testWidgets('a refresh on a sleepy node with an anchor and no place yet: '
+      'it looks around, as it has a position to send', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    final app = await openMap(
+      t,
+      make: (now, me) => FakeNode(now: now, sodium: sodium, app: me)
+        ..sleepy = true
+        ..fixed = false
+        ..anchorKnown = false,
+    );
+    final fake = app.fakeNode!;
+    await t.pump(FakeNode.firstRotation);
+    fake.changed();
+    await t.pump();
+    expect(app.session.status!.address, isNull);
+    await t.tap(find.byTooltip('Look for nearby nodes'));
+    await t.pump();
+    expect(fake.pings, 1);
+    expect(find.textContaining('no place yet, so it asks only'), findsNothing);
+    await t.pump(LookingAround.burstRuns);
+    await t.pump(Asks.wait * Asks.rounds);
+    await shut(t, app);
+    debugPrint = print;
+  });
+
+  testWidgets('a node that knows no position lists its neighbours, draws '
+      'none at 0, 0, and shows where one is once it answers', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    final app = await openMap(
+      t,
+      make: (now, me) =>
+          FakeNode(now: now, sodium: sodium, app: me)..fixed = false,
+    );
+    final fake = app.fakeNode!;
+    await t.pump(FakeNode.answerAfter);
+    await t.pumpAndSettle();
+    final list = fake.neighbours.values.toList();
+    expect(
+      app.session.around.neighbours!.list.every(
+        (n) => n.position.lat == 0 && n.position.lon == 0,
+      ),
+      isTrue,
+    );
+    expect(find.byType(FlutterMap), findsNothing);
+    expect(
+      find.text(
+        'This node doesn\'t know where it is yet, so its neighbours are '
+        'listed here, not drawn.',
+      ),
+      findsOneWidget,
+    );
+    for (final n in list) {
+      expect(find.textContaining(nodeLabel(n.id)), findsOneWidget);
+    }
+    final sheet = find.byType(BottomSheet);
+    Finder line(String text) =>
+        find.descendant(of: sheet, matching: find.text(text));
+    // One that answered with its address: where it is, from its answer.
+    final told = list.first;
+    await t.tap(find.textContaining(nodeLabel(told.id)));
+    await t.pumpAndSettle();
+    String where(Position p) =>
+        '${p.latDeg.toStringAsFixed(5)}, ${p.lonDeg.toStringAsFixed(5)}';
+    expect(line('from GPS\n${where(told.position)}'), findsOneWidget);
+    await closeSheet(t);
+    // One that never answers: not known yet.
+    final silent = list.last;
+    expect(fake.statuses[hex(silent.id)], isNull);
+    await t.tap(find.textContaining(nodeLabel(silent.id)));
+    await t.pumpAndSettle();
+    expect(line('not known yet'), findsOneWidget);
+    await closeSheet(t);
+    await t.pump(Asks.wait * Asks.rounds);
+    await shut(t, app);
+    debugPrint = print;
+  });
+
+  testWidgets('an answer to the node\'s own ask, for a neighbour the app did '
+      'not ask, fills that neighbour\'s sheet and asks nothing', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    final app = await openMap(t);
+    final fake = app.fakeNode!;
+    await t.pump(FakeNode.answerAfter);
+    await t.pump(Asks.wait * Asks.rounds);
+    await t.pumpAndSettle();
+    // The one that never answers the app.
+    final anchor = fake.neighbours.values.last;
+    final key = hex(anchor.id);
+    expect(app.session.around.answers[key], isNull);
+    fake.answerOwnAsk(
+      anchor.id,
+      NeighbourStatus(
+        addressed: true,
+        address: anchor.position,
+        usb: true,
+        heard: 7,
+        strong: 5,
+      ),
+    );
+    await t.pump();
+    expect(app.session.around.answers[key]!.heard, 7);
+    fake.asked.clear();
+    await t.tap(
+      find.byWidgetPredicate(
+        (w) => w is Icon && w.semanticLabel == nodeLabel(anchor.id),
+      ),
+    );
+    await t.pumpAndSettle();
+    // Answered just now: not asked again.
+    expect(fake.asked, isEmpty);
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('hears 7'),
+      ),
+      findsOneWidget,
+    );
+    await closeSheet(t);
     await shut(t, app);
     debugPrint = print;
   });
@@ -794,7 +923,7 @@ void main() {
     // Opened again, it alone is asked; it answers the second ask, and
     // its rows appear in the open sheet.
     fake.statuses[key] = const NeighbourStatus(
-      placed: true,
+      addressed: true,
       heard: 5,
       strong: 3,
       version: 9,
@@ -1043,7 +1172,7 @@ void main() {
     fake.changed();
     await t.pump(FakeNode.answerAfter);
     await t.pumpAndSettle();
-    expect(app.session.status!.placed, isTrue);
+    expect(app.session.status!.address, isNotNull);
     await open();
     expect(distance, findsNothing);
     await closeSheet(t);
@@ -1073,7 +1202,9 @@ void main() {
     await t.pump(FakeNode.answerAfter);
     await t.pumpAndSettle();
     expect(
-      find.text('1 neighbour has no place: it is drawn at this node'),
+      find.text(
+        '1 neighbour is drawn at this node until it knows where it is itself',
+      ),
       findsOneWidget,
     );
     final drawn = t

@@ -332,10 +332,13 @@ class Status {
   final bool sleepy;
   final bool carried;
   final bool mapPoint;
-  final bool placed;
   final bool booting;
   final bool anchorless;
-  final Position address;
+
+  /// The position of the node's address, flags bit 5; null while it has
+  /// none, as a sleepy node with an anchor has until the anchor tells it
+  /// where it is (spec "Addresses").
+  final Position? address;
   final int batteryMv;
   final int relays;
 
@@ -368,12 +371,11 @@ class Status {
     this.sleepy = false,
     this.carried = false,
     this.mapPoint = false,
-    this.placed = false,
     this.booting = false,
     this.anchorless = false,
     this.relays = 0,
     this.bootLeftS = 0,
-    this.address = const Position(0, 0),
+    this.address,
     this.batteryMv = 0,
     this.inbox = 0,
     this.heard = 0,
@@ -383,18 +385,30 @@ class Status {
     this.gpsAge = gpsAgeNone,
   });
 
+  /// It has a position to send, without which it begins no burst (spec
+  /// "Position"): an address, or as a sleepy node an anchor, whose short
+  /// position it sends before it knows the anchor's whole. Past its first
+  /// rotation a sleepy node has an anchor unless it is in anchorless mode.
+  bool get sendsPosition =>
+      address != null || (sleepy && !anchorless && !booting);
+
+  /// It takes no message for want of a place and an anchor: a relay, or a
+  /// sleepy node in anchorless mode, with no address (spec "Phone link",
+  /// Sending). One that still knows its last anchor's position takes
+  /// messages, and says ready.
+  bool get noPlaceNoAnchor =>
+      !ready && address == null && (!sleepy || anchorless);
+
   Status copyWith({
     bool? ready,
     bool? externalPower,
     bool? sleepy,
     bool? carried,
     bool? mapPoint,
-    bool? placed,
     bool? booting,
     bool? anchorless,
     int? relays,
     int? bootLeftS,
-    Position? address,
     int? batteryMv,
     int? inbox,
     int? heard,
@@ -408,12 +422,11 @@ class Status {
     sleepy: sleepy ?? this.sleepy,
     carried: carried ?? this.carried,
     mapPoint: mapPoint ?? this.mapPoint,
-    placed: placed ?? this.placed,
     booting: booting ?? this.booting,
     anchorless: anchorless ?? this.anchorless,
     relays: relays ?? this.relays,
     bootLeftS: bootLeftS ?? this.bootLeftS,
-    address: address ?? this.address,
+    address: address,
     batteryMv: batteryMv ?? this.batteryMv,
     inbox: inbox ?? this.inbox,
     heard: heard ?? this.heard,
@@ -429,14 +442,14 @@ class Status {
     sleepy,
     carried,
     mapPoint,
-    placed,
+    address != null,
     booting,
     anchorless,
   ].indexed.fold(0, (f, e) => f | ((e.$2 ? 1 : 0) << e.$1));
 
   Uint8List encode() => Uint8List.fromList([
     _flags,
-    ...(placed ? address.encode() : List.filled(Position.wireLen, 0)),
+    ...(address?.encode() ?? List.filled(Position.wireLen, 0)),
     ..._be16(batteryMv),
     relays,
     heard,
@@ -458,10 +471,9 @@ class Status {
       sleepy: flag(2),
       carried: flag(3),
       mapPoint: flag(4),
-      placed: flag(5),
       booting: flag(6),
       anchorless: flag(7),
-      address: Position.decode(b.sublist(1, at)),
+      address: flag(5) ? Position.decode(b.sublist(1, at)) : null,
       batteryMv: _u16(b, at),
       relays: b[at + 2],
       heard: b[at + 3],
@@ -657,6 +669,9 @@ const double goodAboveFloorDb = 6.92;
 class Neighbour {
   static const len = nodeIdLen + Position.wireLen + 2 + 2 + 1;
   final Uint8List id;
+
+  /// Zero while the node knows no position to read it near (spec
+  /// "Positions on the wire").
   final Position position;
 
   /// The averaged RSSI of its link, tenths of a dBm.
@@ -694,9 +709,10 @@ class Neighbour {
 
   double get rssiDbm => rssiDdbm / 10;
 
-  Neighbour withAge(int ageS) => Neighbour(
+  /// As read `ageS` after it was last heard, at `at` if given.
+  Neighbour withAge(int ageS, {Position? at}) => Neighbour(
     id,
-    position,
+    at ?? position,
     rssiDdbm: rssiDdbm,
     ageS: ageS,
     sleepy: sleepy,
@@ -1029,10 +1045,11 @@ Uint8List encodePing() => Uint8List(0);
 /// What a neighbour's own screen shows, as it answers an ask (spec
 /// "Phone link", Ask).
 class NeighbourStatus {
-  static const len = 1 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 4 + 1 + 1 + 1;
+  static const len =
+      1 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 4 + 1 + 1 + 1 + Position.wireLen;
 
-  /// Its bytes before the image gathered, which a notification at the
-  /// default MTU carries whole.
+  /// Its bytes before the image gathered and the address, which a
+  /// notification at the default MTU carries whole.
   static const ungatheredLen = 1 + 1 + 1 + 1 + 1 + 1 + 1 + 4;
 
   /// The battery byte at or below the level at which a fixed relay turns
@@ -1045,7 +1062,9 @@ class NeighbourStatus {
   /// The battery byte while the level has not been read, and on USB.
   static const batteryNotRead = 255;
 
-  final bool placed;
+  /// It has an address, flags bit 0: for a relay, a place (spec
+  /// "Addresses").
+  final bool addressed;
   final bool sleepy;
 
   /// Sleepy, with a relay that holds its mail.
@@ -1082,8 +1101,12 @@ class NeighbourStatus {
   final int complete;
   final int have;
 
+  /// The position of its address; null while it has none, and in an
+  /// answer cut short ([decode]).
+  final Position? address;
+
   const NeighbourStatus({
-    this.placed = false,
+    this.addressed = false,
     this.sleepy = false,
     this.anchored = false,
     this.carried = false,
@@ -1099,6 +1122,7 @@ class NeighbourStatus {
     this.blocks = 0,
     this.complete = 0,
     this.have = 0,
+    this.address,
   });
 
   /// The percentage left; null while low, not read or on USB, as the
@@ -1107,7 +1131,7 @@ class NeighbourStatus {
       !usb && battery > batteryLow && battery <= batteryFull ? battery : null;
 
   int get _flags => [
-    placed,
+    addressed,
     sleepy,
     anchored,
     carried,
@@ -1127,16 +1151,18 @@ class NeighbourStatus {
     blocks,
     complete,
     have,
+    ...(address?.encode() ?? List.filled(Position.wireLen, 0)),
   ]);
 
-  /// The flags' spare bits, for a later version, are ignored; without the
-  /// image gathered whole it gathers none.
+  /// The flags' spare bits, for a later version, are ignored; cut short
+  /// of the image gathered and the address, as a notification at the
+  /// default MTU is, it gathers none and has no address.
   static NeighbourStatus decode(List<int> b) {
     if (b.length < ungatheredLen) throw const Malformed('neighbour status');
     bool flag(int bit) => b[0] & (1 << bit) != 0;
     final whole = b.length >= len;
     return NeighbourStatus(
-      placed: flag(0),
+      addressed: flag(0),
       sleepy: flag(1),
       anchored: flag(2),
       carried: flag(3),
@@ -1152,13 +1178,15 @@ class NeighbourStatus {
       blocks: whole ? b[15] : 0,
       complete: whole ? b[16] : 0,
       have: whole ? b[17] : 0,
+      address: whole && flag(0) ? Position.decode(b.sublist(18, len)) : null,
     );
   }
 
-  /// What it is, in the words of its screen's first line.
+  /// What it is, in the words of its screen's first line; a relay's
+  /// address is its place.
   String get role => sleepy
       ? (anchored ? 'SLEEPY ANCHORED' : 'SLEEPY NO ANCHOR')
-      : !placed
+      : !addressed
       ? 'RELAY NO PLACE'
       : carried
       ? 'CARRIED RELAY'

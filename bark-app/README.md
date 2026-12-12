@@ -174,7 +174,12 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   which sends it to every contact, one message each; the line then
   goes. The app sends no card by itself (roadmap D126).
 - **A thread.** The texts sent to and received from one identity, in
-  order, and a field at the bottom to write the next. Each text's small
+  order, and a field at the bottom to write the next. Above the field,
+  while the connected node takes no text for want of a place and an
+  anchor, Status ready clear with no address (bit 5) on a relay (bit 2
+  clear) or a sleepy node in anchorless mode (bit 7), a line says "No
+  place yet: this node needs a GPS fix or a map point before it can
+  send." (spec "Phone link", Sending). Each text's small
   line has its time, then where it went, then its state, as icons the
   text's size whose tooltips give the words: a house, to their home; a
   pin, to where they were; an hourglass, to the node on a temporary
@@ -301,7 +306,9 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   another phone to scan, then **Share**, which hands the card as text
   and the code as an image to Android's share sheet, **Scan their
   card** to add theirs as in Contacts, and your name. A **Details**
-  fold holds your identity, the home's address, the node's, and the
+  fold holds your identity, the home's address, the node's, none while
+  that node's Status says it has no address (spec "Phone link", The
+  payload), and the
   card as text, each to copy. Without a home the card is temporary: a dashed frame around
   the code, an hourglass in its corner outside the code's quiet zone
   and the word TEMPORARY under it, and a line that says so. Without a
@@ -313,7 +320,8 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   where they matter: by the connection line, Home node and the node's
   phones.
   - **Node**: the connection line and its help (as on the first
-    screen), how the connected node fares, the nodes the phone is
+    screen), how the connected node fares, which says the thread's
+    no-place line when that holds, the nodes the phone is
     paired with, then one button that stops the phone using a node until
     the person taps a node's row again: **Disconnect** while a link is
     up, which stops the search too, or **Stop looking** while the search
@@ -444,8 +452,12 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   walker, `carried`, or a house, `stays put`), Anchor, for a sleepy
   node only (`anchored`, or `no anchor yet`; on this node's own sheet
   the anchor's ID, as the link names no neighbour's anchor), Place (a
-  satellite, `from GPS`, a pin, `set by a person`, with the
-  coordinates under it, or a crossed-out pin, `no place yet`), Power (a
+  satellite, `from GPS`, a pin, `set by a person`, an anchor, `its
+  anchor's`, for a sleepy node with an anchor, whose heartbeats carry its
+  anchor's position, with the coordinates under it, or a crossed-out
+  pin, `no place yet` for this node, `not known yet` for a neighbour
+  while this node knows no position to read its position near and its
+  answer has given no address), Power (a
   plug on USB, a battery with its percent), Link (an antenna, `good`,
   `fair` or `weak` by the margin of the link's RSSI over the noise
   floor, in the link's colour, and in its help the thresholds and the
@@ -488,8 +500,12 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   the table once the burst has run, and only then are the neighbours
   asked: the node holds asks until its burst has run, and the app would
   count one sent sooner unanswered and send it again. A node with no
-  place sends no burst, so for one the app writes none, shows no
-  spinner, and reads and asks at once, as it does when the write fails.
+  position to send begins no burst (spec "Position"): one with no
+  address (Status bit 5) that is not a sleepy node with an anchor, past
+  its first rotation and not in anchorless mode. For one the app writes
+  none, says "The node has no place yet, so it asks only the nodes it
+  already hears.", shows no spinner, and reads and asks at once, as it
+  does when the write fails.
   A node that begins no burst refuses the write (spec "Phone link",
   Ask), and the app also says so in a brief line: that the airtime is
   used up on 0x83, and that the node cannot look now on 0x80, and on
@@ -508,6 +524,13 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   asked unless its series is under way or it answered within the last
   10 s, so a tap during a series, or several in quick succession, sends
   nothing more. An older answer stays shown until a new one replaces it.
+  The node also notifies the answers to its own asks, a sleepy node's to
+  its anchor (spec "Beats"); each is taken as any answer, for the
+  neighbour it is from, asked or not, and counts as its fresh answer. An
+  answer carries the neighbour's address, and the details show it as
+  Place while this node knows no position to read the neighbour's near;
+  a notification cut to the 20 bytes of the default MTU has neither the
+  image gathered nor the address (spec "Phone link", Ask).
   While a neighbour has no answer its details say so where its power
   would be: `Asking it for power, neighbours and version…`, then, once
   the asks ran out, `It did not answer.` (for a sleepy node `It did not
@@ -541,8 +564,14 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   location permissions it had; no background location. Tiles come from the network and are
   kept on the phone for a year, so an area seen once draws again
   without internet; without either, the markers and lines are drawn on
-  a blank background and a line says why. A neighbour with no place
-  is drawn with this node, without a line, and a line says how many.
+  a blank background and a line says why. A neighbour's position is
+  zero while the node knows no position to read it near (spec "Phone
+  link", Neighbours): it is drawn with this node, without a line, and a
+  line says how many, "2 neighbours are drawn at this node until it
+  knows where it is itself"; with nowhere to draw this node either, the
+  map gives way to a list of the neighbours under "This node doesn't
+  know where it is yet, so its neighbours are listed here, not drawn.",
+  each row opening its details.
 - **Debug**, at the bottom of Settings. Your identity, home node and
   mailbox state; Node, what Home reads, every Status field, its GPS signal among them, the last
   Given back value with why, each sent and received message's kind, `sent`, ID
@@ -1058,7 +1087,13 @@ still hears some; it may take a message and end the link before the
 phone hears the answer. Its Given back stays across the phone's links
 until it takes another message, which empties it without a
 notification, as a node's does; and the same ID again after a no way
-is taken and goes nowhere, as the relays that searched have it. Behind it is one person, the **fake friend**, with an identity
+is taken and goes nowhere, as the relays that searched have it. A test
+may take its fix away (`fixed`): with no place and no anchor it has no
+address, says not ready, takes no message and refuses a burst with
+0x80. Sleepy with an anchor, it has an address once told its anchor's
+position (`anchorKnown`), and until then none, its neighbours'
+positions zero, but takes messages and bursts; a test may notify an
+answer to an ask of its own (`answerOwnAsk`). Behind it is one person, the **fake friend**, with an identity
 of their own: they start with two first messages to you in the inbox,
 with their card, and answer each text you send them with a sealed
 "Echo: " of it 5 s later; a text in parts once every part has come,
@@ -1656,14 +1691,14 @@ a phone (Trying it).
    first rotation counting down from 3:15 (a relay) or 6:30 (a sleepy
    node), the relays it knows and the neighbours it hears, sleepy ones
    too.
-4. A node with a GPS fix or a map point shows "Placed: yes" and an
-   address, and **Nearby nodes** draws it with the relays it hears, each line's
+4. A node with a GPS fix or a map point shows an address and an
+   Address position, and **Nearby nodes** draws it with the relays it hears, each line's
    colour its link's quality. **Look for nearby nodes** on the map turns
    to a spinner for 5 s, and a relay in reach that the node did not know
    appears on the map within about 4 s. Without one, Settings under **Home node**
    says "This node has no place yet"; set one under **This node**,
-   **Place**, typed or by **Use this phone's location**: Status changes
-   to placed and map point. A text names the node's address only once it
+   **Place**, typed or by **Use this phone's location**: Status gets an
+   address and the map point. A text names the node's address only once it
    has one. With neighbours, each marker
    shows its screen's role within a second or, asked again, a few;
    the node's log says `ble: ask` for each ask, `status of` for each

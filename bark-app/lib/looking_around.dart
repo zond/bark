@@ -171,7 +171,8 @@ class LookingAround {
     if (again.isEmpty) _askLater();
   }
 
-  /// Takes a neighbour's answer the node notified.
+  /// Takes a neighbour's answer the node notified, to the app's ask or the
+  /// node's own (spec "Phone link", Ask): either is what it says now.
   void answered(Answer? a) {
     if (a == null) return;
     final key = hex(a.id);
@@ -206,7 +207,7 @@ class LookingAround {
   bool _pingWriting = false;
 
   /// Has the node begin a burst (spec "Phone link", Ask), which it begins
-  /// only if it has a place; none while one is written or within
+  /// only if it has a position to send ([Status.sendsPosition]); none while one is written or within
   /// [pingEvery] of the last the node took. Whether the node took it; a
   /// failed write throws and leaves no burst counted, as does the node's
   /// refusal when it begins none ([AttError.noAirtime],

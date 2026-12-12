@@ -553,6 +553,87 @@ void main() {
     app.disposeWithNode();
   });
 
+  testWidgets('the card names the node only while its Status says it has '
+      'an address', (t) async {
+    final app = await model(t);
+    await app.connectFake();
+    await t.pump();
+    await t.pump();
+    final at = app.session.address!;
+    expect(app.me.card.now.toString(), at.toString());
+    final fake = app.fakeNode!
+      ..fixed = false
+      ..changed();
+    await t.pump();
+    await t.pump();
+    expect(app.session.status!.address, isNull);
+    expect(app.me.card.now, isNull);
+    fake
+      ..fixed = true
+      ..changed();
+    await t.pump();
+    await t.pump();
+    expect(app.me.card.now.toString(), at.toString());
+    await app.session.disconnect();
+    await t.pump();
+    app.disposeWithNode();
+  });
+
+  testWidgets('where a text is written, a node with no place and no anchor '
+      'says why it takes none, and no other node does', (t) async {
+    final app = await model(t);
+    final olena = Contact(
+      PersonCard(
+        List.filled(32, 5),
+        Address(Position.fromDegrees(50, 30), [1, 2, 3, 4, 5, 6]),
+        1,
+        'Olena',
+      ),
+      'Olena',
+    );
+    await t.runAsync(() => app.contacts.put(olena));
+    await app.connectFake();
+    await t.pump();
+    await t.pumpWidget(MaterialApp(home: ThreadScreen(app, olena.key)));
+    await t.pump();
+    final line = find.text(
+      'No place yet: this node needs a GPS fix or a map point before it '
+      'can send.',
+    );
+    expect(line, findsNothing);
+    final fake = app.fakeNode!;
+    Future<void> say() async {
+      fake.changed();
+      await t.pump();
+      await t.pump();
+    }
+
+    // A relay with no place.
+    fake.fixed = false;
+    await say();
+    expect(line, findsOneWidget);
+    // A sleepy node in anchorless mode with no place.
+    fake
+      ..sleepy = true
+      ..anchorless = true;
+    await say();
+    expect(line, findsOneWidget);
+    // A sleepy node with an anchor and no place yet takes messages.
+    fake.anchorless = false;
+    await say();
+    expect(line, findsNothing);
+    // A relay with a place.
+    fake
+      ..sleepy = false
+      ..fixed = true;
+    await say();
+    expect(line, findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await app.session.disconnect();
+    await t.pump();
+    app.disposeWithNode();
+  });
+
   testWidgets('a scanned card without a name opens its thread, Unnamed', (
     t,
   ) async {

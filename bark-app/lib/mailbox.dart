@@ -83,12 +83,20 @@ class Mailbox extends ChangeNotifier {
     session.sending.fetchNews = tr.mailboxHomeNoAnswer;
   }
 
-  /// Keeps the node's address for the card, and the home's.
+  /// Keeps the node's address for the card, and the home's: none while
+  /// the node's Status says it has none (spec "Phone link", The payload).
   void _nodeAddress() {
-    final a = session.address;
-    if (a == null || !session.connected) {
+    if (!session.connected) {
       // The link ended: the card says when it was last up.
-      if (!session.connected && me.linked) unawaited(me.unlinked());
+      if (me.linked) unawaited(me.unlinked());
+      return;
+    }
+    if (session.status == null) return;
+    final a = session.address;
+    if (a == null) {
+      if (!me.linked || me.nodeAddress != null) {
+        unawaited(me.setNodeAddress(null));
+      }
       return;
     }
     if (!me.linked || a.toString() != me.nodeAddress?.toString()) {

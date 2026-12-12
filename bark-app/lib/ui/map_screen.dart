@@ -227,6 +227,15 @@ Fact _position(Position p, {required bool mapPoint}) => !_placed(p)
         tr.factPlaceFromGps(_where(p)),
       );
 
+/// A sleepy node's place with an anchor: its address, the anchor's (spec
+/// "Addresses").
+Fact _anchorsPlace(Position p) => Fact(
+  Icons.anchor,
+  FactKind.place,
+  tr.factPlaceAnchorsName,
+  tr.factPlaceAnchors(_where(p)),
+);
+
 /// The people at the node `id`: those whose home it is, "You" first when
 /// it is the person's, and the contacts last seen there, with when. A node
 /// on the map is often a person's.
@@ -303,11 +312,11 @@ List<List<int>> places(List<Offset> at, double target) {
   return out;
 }
 
-/// A node on the map: where its marker goes and how big it is, its name
-/// and kind as a list of the nodes at one place says them, its marker,
-/// with a count when it stands for several, and its sheet.
+/// A node on the map: where its marker goes, if anywhere, and how big it
+/// is, its name and kind as a list of the nodes at one place says them,
+/// its marker, with a count when it stands for several, and its sheet.
 class _Spot {
-  final LatLng point;
+  final LatLng? point;
   final double width;
   final double height;
   final String name;
@@ -417,15 +426,16 @@ class _MapScreenState extends State<MapScreen> {
   /// in, reads the table and asks the neighbours on it: the node begins no
   /// ask while its burst runs, and the app would count one sent then
   /// unanswered and send it again. The answers in between move the node's
-  /// status, which reads the table. A node with no place sends no burst,
-  /// so it is read and asked at once, as when the write fails; when the
-  /// node begins no burst or did not take the write in time, the person
-  /// is told so, as the node says it (spec "Phone link", Ask).
+  /// status, which reads the table. A node with no position to send
+  /// begins no burst (spec "Position"), so it is read and asked at once,
+  /// as when the write fails; when the node begins no burst or did not
+  /// take the write in time, the person is told so, as the node says it
+  /// (spec "Phone link", Ask).
   Future<void> _refresh() async {
     if (_s.around.pinging) return;
     _readGps();
     if (_you != null) _showMe();
-    if (!(_s.status?.placed ?? false)) {
+    if (!(_s.status?.sendsPosition ?? false)) {
       say(context, tr.mapNoPlaceNoBurst);
       return _again();
     }
@@ -512,12 +522,12 @@ class _MapScreenState extends State<MapScreen> {
     final you = _you;
     // Without the phone's, at its address, where others reach it: a
     // sleepy node's is its anchor's.
-    final st = _s.status;
-    final drawn =
-        own ?? you ?? (st != null && st.placed ? _at(st.address) : null);
+    final address = _s.status?.address;
+    final drawn = own ?? you ?? (address == null ? null : _at(address));
     final anchor = t.list.where((n) => n.anchor).firstOrNull;
-    // A neighbour with no place is no point of the map: it is drawn with
-    // this node, which hears it, and has no line.
+    // A neighbour's position is zero while the node knows no position to
+    // read it near (spec "Phone link", Neighbours): it is no point of the
+    // map, but drawn with this node, which hears it, with no line.
     final unplaced = t.list.where((m) => !_placed(m.position)).length;
     final points = [
       ?drawn,
@@ -526,7 +536,19 @@ class _MapScreenState extends State<MapScreen> {
         if (_placed(m.position)) _at(m.position),
     ];
     if (points.isEmpty) {
-      return _say(tr.mapNothing);
+      if (t.list.isEmpty) return _say(tr.mapNothing);
+      // Nowhere to draw them: listed.
+      return ListView(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(tr.mapNeighboursListed),
+          ),
+          for (final s in _spots(context, t, null))
+            _tile(s, () => _open(context, s)),
+        ],
+      );
     }
     return Stack(
       children: [
@@ -599,10 +621,13 @@ class _MapScreenState extends State<MapScreen> {
             // separates nodes that are near but not at one place.
             Builder(
               builder: (context) {
-                final spots = _spots(context, t, drawn);
+                final spots = [
+                  for (final s in _spots(context, t, drawn))
+                    if (s.point != null) s,
+                ];
                 final camera = MapCamera.of(context);
                 final groups = places([
-                  for (final s in spots) camera.latLngToScreenOffset(s.point),
+                  for (final s in spots) camera.latLngToScreenOffset(s.point!),
                 ], kMinInteractiveDimension);
                 return MarkerLayer(
                   // The node most likely wanted drawn last, on top.
@@ -628,7 +653,7 @@ class _MapScreenState extends State<MapScreen> {
                   you == null ? tr.mapNoPlaceNoLines : tr.mapNoPlaceAtYou,
                 ),
               if (unplaced > 0 && drawn != null)
-                _banner(tr.mapNeighboursNoPlace(unplaced)),
+                _banner(tr.mapNeighboursUnknown(unplaced)),
               if (_noTiles) _banner(tr.mapNoTiles),
               if (_error case final e?) _banner(tr.mapLastReadFailed(said(e))),
               _legend(t),
@@ -641,14 +666,16 @@ class _MapScreenState extends State<MapScreen> {
 
   /// The nodes on the map in the order a person most likely wants one
   /// where several share a place: this node, then relays, then sleepy
-  /// nodes, each kind in the table's order.
+  /// nodes, each kind in the table's order. A neighbour whose position
+  /// the node does not know is drawn at `own`, and at no point when that
+  /// is null.
   List<_Spot> _spots(BuildContext context, NeighbourTable t, LatLng? own) {
     final app = widget.app;
     _Spot neighbour(Neighbour m) {
       final said = _s.around.answers[hex(m.id)];
       final look = _NeighbourMarker(m, t, own, said, _s.now());
       return _Spot(
-        _placed(m.position) ? _at(m.position) : own!,
+        _placed(m.position) ? _at(m.position) : own,
         width: said == null
             ? _NeighbourMarker.size
             : _NeighbourMarker.labelledWidth,
@@ -689,11 +716,10 @@ class _MapScreenState extends State<MapScreen> {
             _NodeMarker(widget.app, t).facts(),
           ),
         ),
-      // One with no place is drawn with this node, if that is drawn.
       for (final m in t.list)
-        if (!m.sleepy && (own != null || _placed(m.position))) neighbour(m),
+        if (!m.sleepy) neighbour(m),
       for (final m in t.list)
-        if (m.sleepy && (own != null || _placed(m.position))) neighbour(m),
+        if (m.sleepy) neighbour(m),
     ];
   }
 
@@ -770,7 +796,7 @@ class _MapScreenState extends State<MapScreen> {
       );
     }
     return Marker(
-      point: first.point,
+      point: first.point!,
       width: first.width,
       height: first.height,
       child: child,
@@ -809,23 +835,26 @@ class _MapScreenState extends State<MapScreen> {
                 ),
                 const SizedBox(height: 8),
                 for (final s in here)
-                  Semantics(
-                    button: true,
-                    child: ListTile(
-                      leading: Icon(s.icon, color: s.color),
-                      title: Text('${s.name} · ${s.kind}'),
-                      subtitle: s.people == null ? null : Text(s.people!),
-                      onTap: () {
-                        Navigator.pop(sheet);
-                        _open(context, s);
-                      },
-                    ),
-                  ),
+                  _tile(s, () {
+                    Navigator.pop(sheet);
+                    _open(context, s);
+                  }),
               ],
             ),
           ),
         ),
       );
+
+  /// A node's row in a list of nodes, which `onTap` opens.
+  Widget _tile(_Spot s, VoidCallback onTap) => Semantics(
+    button: true,
+    child: ListTile(
+      leading: Icon(s.icon, color: s.color),
+      title: Text('${s.name} · ${s.kind}'),
+      subtitle: s.people == null ? null : Text(s.people!),
+      onTap: onTap,
+    ),
+  );
 
   Widget _banner(String s) => Card(
     child: Padding(padding: const EdgeInsets.all(8), child: Text(s)),
@@ -966,13 +995,8 @@ class _NodeMarker {
         ),
       // A sleepy node with an anchor has no place of its own: others reach
       // it at its anchor's, its address.
-      if (!_placed(t.own) && st.sleepy && st.placed)
-        Fact(
-          Icons.anchor,
-          FactKind.place,
-          tr.factPlaceAnchorsName,
-          tr.factPlaceAnchors(_where(st.address)),
-        )
+      if (st.address case final a? when !_placed(t.own) && st.sleepy)
+        _anchorsPlace(a)
       else
         _position(t.own, mapPoint: st.mapPoint),
       _power(
@@ -1044,11 +1068,15 @@ class _NeighbourMarker {
         : const Distance().as(LengthUnit.Meter, own!, _at(n.position));
     final s = said;
     final sleepy = s?.sleepy ?? n.sleepy;
+    final anchored = s?.anchored ?? !n.anchorless;
+    // Its address as it answered, while this node knows no position to
+    // read the one it heard near.
+    final at = _placed(n.position) ? n.position : s?.address;
     return [
       _role(sleepy),
       _moving(s?.carried ?? n.carried),
       if (sleepy)
-        _anchored(s?.anchored ?? !n.anchorless)
+        _anchored(anchored)
       else if (n.anchor)
         Fact(
           Icons.anchor,
@@ -1056,7 +1084,18 @@ class _NeighbourMarker {
           tr.factAnchorName,
           tr.factThisNodesAnchor,
         ),
-      _position(n.position, mapPoint: n.mapPoint),
+      // A sleepy node's beats carry its anchor's position, its address.
+      if (at == null)
+        Fact(
+          Icons.location_off,
+          FactKind.place,
+          tr.factPlaceName,
+          tr.factPlaceUnknown,
+        )
+      else if (sleepy && anchored)
+        _anchorsPlace(at)
+      else
+        _position(at, mapPoint: n.mapPoint),
       if (s != null)
         _power(
           usb: s.usb,

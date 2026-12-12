@@ -874,6 +874,12 @@ abstract class AppLocalizations {
   /// **'No relay in reach'**
   String get statusNoRelayNow;
 
+  /// The connected node, a relay or a sleepy node with no relay in reach, has no place and takes no text until it has one; a map point is a place set by hand in Settings. Shown under This node and above the box where a text is written.
+  ///
+  /// In en, this message translates to:
+  /// **'No place yet: this node needs a GPS fix or a map point before it can send.'**
+  String get statusNoPlace;
+
   /// How many other nodes the connected node hears.
   ///
   /// In en, this message translates to:
@@ -1903,7 +1909,7 @@ abstract class AppLocalizations {
   /// No description provided for @factPlace.
   ///
   /// In en, this message translates to:
-  /// **'Texts find a node by its place: an address is a position and the node\'s ID. The place comes from the node\'s GPS, unless a person set it in the app\'s Settings, which wins. No text can reach a node with no place yet.'**
+  /// **'Texts find a node by its address: a position and the node\'s ID. A relay\'s position is its place, from its GPS unless a person set one in the app\'s Settings, which wins; no text reaches a relay with no place yet. A sleepy node with an anchor is found at its anchor\'s place and needs no fix of its own.'**
   String get factPlace;
 
   /// No description provided for @factPower.
@@ -2224,6 +2230,12 @@ abstract class AppLocalizations {
   /// **'no place yet'**
   String get factNoPlace;
 
+  /// The value of the row factPlaceLabel on a neighbour's sheet: the node the phone is on does not know yet where it is itself, so it cannot tell where the neighbour is.
+  ///
+  /// In en, this message translates to:
+  /// **'not known yet'**
+  String get factPlaceUnknown;
+
   /// The place was set by hand in the app; the position follows on a line of its own.
   ///
   /// In en, this message translates to:
@@ -2439,6 +2451,12 @@ abstract class AppLocalizations {
   /// **'The node has no place yet and has heard no neighbour: nothing to draw.'**
   String get mapNothing;
 
+  /// Above a list of the node's neighbours, shown in place of the map while there is no position to draw them at.
+  ///
+  /// In en, this message translates to:
+  /// **'This node doesn\'t know where it is yet, so its neighbours are listed here, not drawn.'**
+  String get mapNeighboursListed;
+
   /// The credit the street map's makers require, in the map's corner.
   ///
   /// In en, this message translates to:
@@ -2457,11 +2475,11 @@ abstract class AppLocalizations {
   /// **'The node has no place of its own: it is drawn where you are.'**
   String get mapNoPlaceAtYou;
 
-  /// No description provided for @mapNeighboursNoPlace.
+  /// The node the phone is on does not know yet where it is, so it cannot tell where its neighbours are; 'it' is this node.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, one{{count} neighbour has no place: it is drawn at this node} other{{count} neighbours have no place: they are drawn at this node}}'**
-  String mapNeighboursNoPlace(int count);
+  /// **'{count, plural, one{{count} neighbour is drawn at this node until it knows where it is itself} other{{count} neighbours are drawn at this node until it knows where it is itself}}'**
+  String mapNeighboursUnknown(int count);
 
   /// No description provided for @mapNoTiles.
   ///
@@ -2853,11 +2871,11 @@ abstract class AppLocalizations {
   /// **'Address'**
   String get debugAddress;
 
-  /// The value of debugAddress; lower case.
+  /// The value of debugAddress while the node has no address; lower case.
   ///
   /// In en, this message translates to:
-  /// **'none yet: no place'**
-  String get debugNoPlace;
+  /// **'none yet'**
+  String get debugNoAddress;
 
   /// No description provided for @debugAddressCopied.
   ///
@@ -2871,7 +2889,7 @@ abstract class AppLocalizations {
   /// **'Not read'**
   String get debugStatusNotRead;
 
-  /// A row's label under debugStatus; its value is debugYes or debugNo, as are those of the rows after it up to debugPlaced.
+  /// A row's label under debugStatus; its value is debugYes or debugNo, as are those of the rows after it up to debugMapPoint.
   ///
   /// In en, this message translates to:
   /// **'Ready to take a message'**
@@ -2900,12 +2918,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Position from a map point'**
   String get debugMapPoint;
-
-  /// The node has a place.
-  ///
-  /// In en, this message translates to:
-  /// **'Placed'**
-  String get debugPlaced;
 
   /// A row's label under debugStatus: a sleepy node that hears no relay to take as its anchor; the spec calls it anchorless.
   ///
