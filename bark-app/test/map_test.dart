@@ -1041,6 +1041,42 @@ void main() {
     debugPrint = print;
   });
 
+  testWidgets('a neighbour the node no longer keeps: its open sheet says so '
+      'and offers no ask', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    t.view.physicalSize = const Size(1200, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final app = await openMap(t);
+    final fake = app.fakeNode!;
+    final MapEntry(key: slot, value: silent) = fake.neighbours.entries
+        .singleWhere((e) => !fake.statuses.containsKey(hex(e.value.id)));
+    await t.pump(FakeNode.answerAfter);
+    await t.tap(marker(silent));
+    await t.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    Finder line(String text) =>
+        find.descendant(of: sheet, matching: find.text(text));
+    expect(line(asking), findsOneWidget);
+    // It expires, or gives its place to another, and the table is read
+    // again at the node's next status.
+    fake.neighbours.remove(slot);
+    fake.changed();
+    await t.pump();
+    await t.pump();
+    expect(line('This node no longer hears it.'), findsOneWidget);
+    expect(line(asking), findsNothing);
+    // Its asks run out, and the sheet still says why.
+    await t.pump(Asks.wait * Asks.rounds);
+    expect(line('This node no longer hears it.'), findsOneWidget);
+    expect(line('It did not answer.'), findsNothing);
+    expect(find.text('Ask again'), findsNothing);
+    await closeSheet(t);
+    await shut(t, app);
+    debugPrint = print;
+  });
+
   test('every fact has its help, two to four sentences', () {
     for (final k in FactKind.values) {
       final sentences = RegExp(r'[.!?](\s|$)').allMatches(factHelp(k)).length;

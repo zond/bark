@@ -732,11 +732,13 @@ class _MapScreenState extends State<MapScreen> {
 
   /// A neighbour's sheet as it stands now, from the table read last, or
   /// `then`'s if the link is gone: it changes as the answer comes or the
-  /// asks run out.
+  /// asks run out, and says so once the node no longer keeps the
+  /// neighbour, as it expired or gave its place to another; asks for it
+  /// would bring nothing (phone-link.md "The neighbour map").
   Widget _neighbourSheet(Neighbour was, NeighbourTable then) {
     final table = _s.around.neighbours ?? then;
-    final n =
-        table.list.where((n) => hex(n.id) == hex(was.id)).firstOrNull ?? was;
+    final kept = table.list.where((n) => hex(n.id) == hex(was.id)).firstOrNull;
+    final n = kept ?? was;
     final said = _s.around.answers[hex(n.id)];
     // Distances run from the node's own position: a sleepy node's address
     // is its anchor's, and one with no fix has none.
@@ -749,7 +751,9 @@ class _MapScreenState extends State<MapScreen> {
     );
     final facts = look.facts();
     final sleepy = said?.sleepy ?? n.sleepy;
-    final line = said != null
+    final line = kept == null
+        ? _Line(tr.mapNoLongerHeard)
+        : said != null
         ? null
         : switch (_s.around.askState(n.id)) {
             AskState.asking => _Line(tr.mapAsking),

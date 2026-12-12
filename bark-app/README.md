@@ -536,7 +536,11 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   the asks ran out, `It did not answer.` (for a sleepy node `It did not
   answer: it sleeps between its windows.`) with an **Ask again** button,
   which starts a new series for it alone, as opening its details again
-  does. The rows appear in the open details when the answer comes. This
+  does. The rows appear in the open details when the answer comes. Once
+  the table read at a status no longer holds the neighbour, as it
+  expired or gave its place to another (spec "Neighbour table"), its open
+  details say `This node no longer hears it.` in that place, with no
+  button: an ask for it would bring nothing. This
   node's own details ask nothing. The
   node is drawn at its own position, not its address, so a sleepy node
   with a fix is not drawn on its anchor; a sleepy neighbour with an anchor is drawn
