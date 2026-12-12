@@ -37,9 +37,10 @@
 #
 # S is built to report battery whatever USB says, so it is sleepy from its
 # boot and still logs (docs/bringup-2026-11-06.md, "A sleepy node"), and
-# with no place built in (no `place_m`, so no BARK_LAT/BARK_LON). Its
-# record must be empty: a board that ran earlier scenarios keeps a stored
-# place, and boots fixed there (`Relay::reset`). Keep S away from a
+# with no place built in (no `place_m`, so no BARK_LAT/BARK_LON). It is
+# fresh: the setup erases its store (`forget store`), as a board that ran
+# earlier scenarios keeps a stored place and would boot fixed there
+# (`Relay::reset`). Keep S away from a
 # window: a fix before it takes A gives it a place, and the run is void.
 # Other boards are silenced before the run: S must hear one relay.
 #
@@ -63,9 +64,6 @@
 
 about = "a sleepy node with no place takes a relay as anchor, asks it where it is, has its address, and gets texts; again after a reboot"
 duration_s = 2400.0
-waits_for = [
-  "a bench way to drop a board's stored record (S's earlier runs stored a place, and a board built with none boots fixed at it)",
-]
 
 [[boards]]
 name = "A"
@@ -74,6 +72,7 @@ place_m = 0.0
 [[boards]]
 name = "S"
 env = { BARK_ON_BATTERY = "1" }
+fresh = true
 
 # A's place as its status prints it, which S's address must equal: the
 # place built from degrees rounds to the position's counts.

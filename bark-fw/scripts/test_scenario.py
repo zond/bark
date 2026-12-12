@@ -174,6 +174,12 @@ within_s = 6.3
         self.assertIsNone(got.group("why"))
         got = scenario.FORGOT.search("bench: forget refused: the staged slot is taken")
         self.assertEqual(got.group("why"), "the staged slot is taken")
+        got = scenario.FORGOT_STORE.search("bench: forgot the store: the record, the offset and the phones")
+        self.assertIsNotNone(got)
+        self.assertIsNone(got.group("why"))
+        got = scenario.FORGOT_STORE.search("bench: forget store refused: the store was not erased")
+        self.assertEqual(got.group("why"), "the store was not erased")
+        self.assertIsNone(scenario.FORGOT_STORE.search("bench: forgot the image gathered and the versions given up"))
 
     def test_an_action_that_failed_fails_the_run(self):
         with tempfile.TemporaryDirectory() as d:

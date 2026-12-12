@@ -78,6 +78,9 @@ pub enum Command<'a> {
     Status,
     /// Drop what the node keeps of images other than its own, and reboot.
     Forget,
+    /// Drop everything the node stored, its record, the UTC offset and
+    /// its phones, and reboot: it boots as a board never run.
+    ForgetStore,
     /// Keep the processor in thread mode for ever, so that no task runs,
     /// for the watchdog to end.
     Spin,
@@ -112,7 +115,7 @@ impl Payload<'_> {
 
 /// The commands, for a line that is none of them.
 pub const HELP: &str = "commands: text <id> <lat> <lon> <words> | payload <address> <hex> | \
-power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | loud <k> <dbm> | loud off | flip | scan | reboot | status | forget | spin | fault";
+power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | loud <k> <dbm> | loud off | flip | scan | reboot | status | forget | forget store | spin | fault";
 
 pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
     let line = line.trim();
@@ -169,7 +172,11 @@ pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
         "scan" => Command::Scan,
         "reboot" => Command::Reboot,
         "status" => Command::Status,
-        "forget" => Command::Forget,
+        "forget" => match args.next() {
+            None => Command::Forget,
+            Some("store") => Command::ForgetStore,
+            Some(_) => return Err("forget: nothing, or store"),
+        },
         "spin" => Command::Spin,
         "fault" => Command::Fault,
         _ => return Err(HELP),
@@ -436,6 +443,7 @@ mod tests {
         assert_eq!(parse(" reboot "), Ok(Command::Reboot));
         assert_eq!(parse("status"), Ok(Command::Status));
         assert_eq!(parse("forget"), Ok(Command::Forget));
+        assert_eq!(parse("forget store"), Ok(Command::ForgetStore));
         assert_eq!(parse("flip"), Ok(Command::Flip));
         assert_eq!(parse("scan"), Ok(Command::Scan));
         assert_eq!(parse("spin"), Ok(Command::Spin));
@@ -463,6 +471,7 @@ mod tests {
             "loud on",
             "reboot now",
             "forget all",
+            "forget store now",
             "spin 10",
             "scan 3",
             "home 3",

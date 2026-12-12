@@ -8,7 +8,8 @@ docs/bench-suite-2026-11-13.md. Run through scripts/bench.py from bark-fw/:
 
 `run` builds a bench build for each board, the boards' image versions 1
 to n in the order the scenario lists them; has each board, alone on the
-air, forget the images earlier runs left it; flashes each board with the
+air, forget the images earlier runs left it, and a fresh board all it
+stored; flashes each board with the
 loader and its image and checks the version it reports; logs every board
 through one reader a port, does the scenario's actions at their times,
 and then judges the logs: the standing checks (checks.py) and the
@@ -41,6 +42,7 @@ without a package (tomllib):
     forged = "signature"        # with serves: that image's signature spoiled
     silent = false              # kept in its bootloader for the run
     on_boot = ["..."]           # console commands typed at each boot
+    fresh = false               # its store erased in the setup: nothing stored
 
     [[actions]]
     at_s = 60.0
@@ -119,6 +121,8 @@ FORGET_TRIES = 4
 VERSION = re.compile(r"(?:image version |\bimage_version=)(\d+)\b")
 # The bench build's answer to `forget` (bark-fw/README.md, "Bench build").
 FORGOT = re.compile(r"^bench: (forgot the image gathered|forget refused: (?P<why>.*))")
+# Its answer to `forget store`.
+FORGOT_STORE = re.compile(r"^bench: (forgot the store|forget store refused: (?P<why>.*))")
 VAR = re.compile(r"\$\{([A-Za-z_][\w]*(?:\.[\w]+)?)\}")
 
 
@@ -139,6 +143,7 @@ class Board:
     forged: str | None = None
     silent: bool = False
     on_boot: list[str] = field(default_factory=list)
+    fresh: bool = False
 
 
 @dataclass
@@ -224,7 +229,7 @@ def load(path: str | Path) -> Scenario:
     take(d, {"name", "about", "duration_s", "seed", "waits_for", "boards", "actions", "pass", "checks"}, p.name)
     boards = []
     for b in d.get("boards", []):
-        take(b, {"name", "place_m", "deaf_to", "env", "serves", "forged", "silent", "on_boot"}, f"board {b.get('name')}")
+        take(b, {"name", "place_m", "deaf_to", "env", "serves", "forged", "silent", "on_boot", "fresh"}, f"board {b.get('name')}")
         if not re.fullmatch(r"[A-Za-z_]\w*", b.get("name", "")):
             raise Bad("a board's name is a word")
         env = b.get("env", {})
@@ -683,27 +688,34 @@ class Live:
         """Flashed, the board drops what it keeps of the images of earlier
         runs, which used the same versions for other builds: the image it
         gathered and the versions it gave up (bark-fw/README.md, "Bench
-        build", `forget`). It reboots, and is silenced again."""
-        node = self.ids[b.name]
+        build", `forget`); a fresh board then all it stored (`forget
+        store`). It reboots after each, and is silenced again."""
         self.flash(b)
+        self.forget_by(b, "forget", FORGOT)
+        if b.fresh:
+            self.forget_by(b, "forget store", FORGOT_STORE)
+        self.reset(b.name, "off")
+
+    def forget_by(self, b: Board, command: str, answer: re.Pattern) -> None:
+        """`command` said until answered, and the reboot that follows."""
+        node = self.ids[b.name]
         # A board may boot twice after a UF2 and lose a command said in
         # between (f4f5 and 3112, 2026-11-17): said again until answered.
         got = None
         for _ in range(FORGET_TRIES):
             t = time.time()
-            bench.say(node, "forget")
-            self.note(board=b.name, do="say", command="forget", resets=True, t=t)
-            got = self.cap.wait(node, FORGOT, t, FORGET_S)
+            bench.say(node, command)
+            self.note(board=b.name, do="say", command=command, resets=True, t=t)
+            got = self.cap.wait(node, answer, t, FORGET_S)
             if got is not None:
                 break
         if got is None or got[1].group("why"):
-            sys.exit(f"{b.name}: forget: {got[1].group('why') if got else 'no answer'}")
+            sys.exit(f"{b.name}: {command}: {got[1].group('why') if got else 'no answer'}")
         rebooted = self.cap.wait(node, checks.REBOOT, got[0], BOOT_S)
         if rebooted is None:
-            sys.exit(f"{b.name}: forgot, and no reboot")
+            sys.exit(f"{b.name}: {command}, and no reboot")
         # The old boot's last lines reach the host within the log's drain.
         self.runs(b, rebooted[0] + checks.LOG_DRAIN_S)
-        self.reset(b.name, "off")
 
     def act(self, a: Action, label: str) -> None:
         """One action; one that cannot be done is a failure of the run,
