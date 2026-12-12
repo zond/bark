@@ -183,10 +183,10 @@ connection:
 | flags bit 0 | ready: the node takes a message from this phone now ([sending](#sending)) |
 | bit 1 | on external power, USB |
 | bits 2, 3, 4 | sleepy, carried, map point, as its heartbeat says them ([packet formats](protocol.md#packet-formats)) |
-| bit 5 | it has an address, whose position `address` holds; else `address` is zero ([addresses](protocol.md#addresses), [beats](protocol.md#beats)) |
+| bit 5 | it has an address ([addresses](protocol.md#addresses)) |
 | bit 6 | its first rotation runs ([channel at boot](protocol.md#channel-at-boot)) |
 | bit 7 | in anchorless mode ([sleepy nodes alone](protocol.md#sleepy-nodes-alone)) |
-| address | the position of its address: its own, or a sleepy node's anchor's ([addresses](protocol.md#addresses)) |
+| address | its address's position; zero when bit 5 is clear |
 | battery | millivolts as last read, uncalibrated; 0 on external power and before the first reading |
 | relays | the relays it knows |
 | heard | its live neighbours, sleepy or not, as a status asked counts them: an anchor it missed is not heard ([neighbour status](protocol.md#neighbour-status); roadmap D159, D275) |
@@ -328,7 +328,8 @@ while it stays in the table. A read starts with the slot to write next,
 the node's noise floor in dBm, signed ([busy estimate](protocol.md#busy-estimate)),
 the node's own position, zero while it has none (for a sleepy node not its
 address; [position](protocol.md#position)), and the bytes of each neighbour, 18, by
-which the app steps. Each neighbour: its ID, its position, `rssi_ema` in
+which the app steps. Each neighbour: its ID, its position, zero while the node knows no
+position to rebuild it near ([positions on the wire](protocol.md#positions-on-the-wire)), `rssi_ema` in
 tenths of a dBm, signed, the whole seconds since it was last heard, at
 most 65 535, and its flags:
 
@@ -358,7 +359,7 @@ responds once it has taken it. When it begins none it answers with an
 ATT error: 0x83, no airtime, when its bucket cannot pay for a burst now
 ([duty cycle cap](protocol.md#duty-cycle-cap)), which refills within a
 minute; 0x80, not ready, for any other reason, such as sending no
-heartbeat, with no place and no anchor, or flushing to turn sleepy; and 0x0E when its loop did not take the
+heartbeat ([position](protocol.md#position)) or flushing to turn sleepy; and 0x0E when its loop did not take the
 write in time. A burst taken is still given up if the bucket cannot pay
 by its first heartbeat, a moment later. The app writes an empty one
 when the person refreshes the map, and at each of these errors says
@@ -366,10 +367,10 @@ the node cannot look now, on 0x83 that its airtime is used up; it asks the
 neighbours it shows when the person opens or refreshes the map, and one
 neighbour when the person opens its details; never at other times
 (retries: `bark-app/README.md`). Each answer the node
-is given, the answers to its own asks of its anchor among them
-([neighbour status](protocol.md#neighbour-status)), the neighbour's ID and
-its status as the radio carries it, is Ask's value from then on, notified to the paired phones; empty before the
-first since boot.
+is given, to the app's ask or its own
+([neighbour status](protocol.md#neighbour-status)), is Ask's value from
+then on: the neighbour's ID and its status as the radio carries it,
+notified to the paired phones; empty before the first since boot.
 
 ### Updates from the phone
 
