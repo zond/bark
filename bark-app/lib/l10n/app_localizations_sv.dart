@@ -862,7 +862,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String threadReactionSeen(String name) {
-    return '$name ser din reaktion på sitt meddelande.';
+    return '$name ser din reaktion på sitt meddelande när den har kommit fram.';
   }
 
   @override

@@ -847,7 +847,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String threadReactionSeen(String name) {
-    return '$name sees your reaction on their text.';
+    return '$name sees your reaction on their text once it arrives.';
   }
 
   @override

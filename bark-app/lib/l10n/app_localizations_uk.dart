@@ -870,7 +870,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String threadReactionSeen(String name) {
-    return '$name побачить вашу реакцію на своє повідомлення.';
+    return '$name побачить вашу реакцію на своє повідомлення, щойно вона дійде.';
   }
 
   @override

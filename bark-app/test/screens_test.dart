@@ -188,7 +188,7 @@ void main() {
     expect(find.byType(ActionChip), findsNothing);
     await hold();
     expect(
-      find.textContaining('sees your reaction on their text'),
+      find.textContaining('sees your reaction on their text once it arrives'),
       findsOneWidget,
     );
     expect(find.text('Copy text'), findsOneWidget);
@@ -2209,10 +2209,7 @@ void main() {
     expect(app.links.guestNode, 'bark-0ce400000004');
     await t.pumpWidget(BarkApp(app));
     await t.pump();
-    expect(
-      find.text('No home yet: make this node your home?'),
-      findsOneWidget,
-    );
+    expect(find.text('No home yet: make this node your home?'), findsOneWidget);
     // Why, behind its help.
     await t.tap(find.byTooltip('About Home node'));
     await t.pumpAndSettle();

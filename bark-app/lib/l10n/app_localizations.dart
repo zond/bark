@@ -1387,7 +1387,7 @@ abstract class AppLocalizations {
   /// No description provided for @threadReactionSeen.
   ///
   /// In en, this message translates to:
-  /// **'{name} sees your reaction on their text.'**
+  /// **'{name} sees your reaction on their text once it arrives.'**
   String threadReactionSeen(String name);
 
   /// The emoji's names are in English only, so a search finds English words.

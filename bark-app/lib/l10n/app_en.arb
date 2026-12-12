@@ -571,7 +571,7 @@
   "@threadTakenMark": {
     "description": "The mark on a sent text the node has taken."
   },
-  "threadReactionSeen": "{name} sees your reaction on their text.",
+  "threadReactionSeen": "{name} sees your reaction on their text once it arrives.",
   "@threadReactionSeen": {
     "placeholders": {"name": {"type": "String"}}
   },

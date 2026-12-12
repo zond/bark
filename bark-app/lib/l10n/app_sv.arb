@@ -230,7 +230,7 @@
   "threadToWhere": "Dit personen var",
   "threadToHome": "Till personens hem",
   "threadTakenMark": "Skickat ut i nätet, som inte säger när det kommer fram",
-  "threadReactionSeen": "{name} ser din reaktion på sitt meddelande.",
+  "threadReactionSeen": "{name} ser din reaktion på sitt meddelande när den har kommit fram.",
 
   "emojiSearch": "Sök emoji på engelskt namn",
   "emojiNone": "Ingen emoji med det namnet.",
