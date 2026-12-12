@@ -171,7 +171,7 @@ fn the_same_anchor_moved_keeps_the_wait() {
     let (mut r, mut now) = anchored(22);
     let id = silenced(&mut r, &mut now);
     let end = entry(&r, id).not_before;
-    let mut a = r.anchor().unwrap();
+    let mut a = r.anchor_held().unwrap();
     a.position.lat += 1000;
     r.set_anchor(Some(a), now);
     assert_eq!(entry(&r, id).not_before, end);

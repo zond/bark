@@ -325,6 +325,9 @@ pub struct SleepSummary {
     /// people wrote and of them delivered. Nobody can write to them while
     /// they have none: they give no address.
     pub unplaced: (u64, u64, u64, u64),
+    /// Texts sent to an address their destination no longer had, as a
+    /// sender writes to the last it learnt, and of them delivered.
+    pub old_address: (u64, u64),
     /// The GPS's mean current per sleepy node, mA, searching and in
     /// standby (`bark_proto::gps`); mean, median and 90th percentile.
     pub gps_ma: [f64; 3],
@@ -914,6 +917,7 @@ impl Sim {
                     got,
                 )
             },
+            old_address: self.old_address_texts(),
             gps_ma,
             sleepy_hours: sleepy_us as f64 / 3.6e9,
             gps_searches_per_h: searches as f64 * 3.6e9 / window as f64 / nodes.len() as f64,
@@ -1319,8 +1323,15 @@ impl Summary {
             if z.unplaced.0 > 0 {
                 let _ = writeln!(
                     s,
-                    "sleepy nodes with no place at boot: {}, of which placed by the end {}; their people wrote {} texts, {} delivered, counted in the delivered share above; nobody could write to them while they had no place, as they give no address, and no such text is counted",
+                    "sleepy nodes with no place at boot: {}, of which placed by the end {}; their people wrote {} texts, {} delivered, counted in the delivered share above; nobody could write to them before they first had an address, as they give none, and no such text is counted",
                     z.unplaced.0, z.unplaced.1, z.unplaced.2, z.unplaced.3
+                );
+            }
+            if z.old_address.0 > 0 {
+                let _ = writeln!(
+                    s,
+                    "texts to an address the node no longer had, the last its sender learnt: {}, delivered {}",
+                    z.old_address.0, z.old_address.1
                 );
             }
             let f = |x: Option<f64>| x.map_or_else(|| "-".into(), |x| format!("{x:.0}"));
@@ -1333,6 +1344,20 @@ impl Summary {
                 f(last),
                 m.anchor_changes
             );
+            if m.anchor_asks > 0 {
+                let [n, sum, last] = m.addressed;
+                let _ = writeln!(
+                    s,
+                    "asks of an anchor by nodes that knew no position after the settle time: {} by {} nodes, {:.1} each; answers taken {}, not taken {}; addressed by an answer {n}, after a mean {:.0} s and at most {:.0} s from their boot",
+                    m.anchor_asks,
+                    m.anchor_askers,
+                    m.anchor_asks as f64 / m.anchor_askers.max(1) as f64,
+                    m.anchor_told[0],
+                    m.anchor_told[1],
+                    sum as f64 / n.max(1) as f64 / 1e6,
+                    last as f64 / 1e6
+                );
+            }
             let causes: Vec<String> = crate::metrics::ANCHOR_CAUSES
                 .iter()
                 .zip(m.anchor_changes_by)

@@ -58,7 +58,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return Ok(());
         };
         let listens = if self.config.switches.sleepy_listens {
-            !n.missed || retry
+            !n.missed() || retry
         } else {
             self.heard.awake(node, now)
         };
@@ -70,7 +70,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // Outside its window, and not known to be out of reach, its oldest
         // but a return, which never goes so and keeps nothing newer
         // waiting (spec "Return to parent").
-        let early = !listens && !self.config.switches.sleepy_listens && !n.missed;
+        let early = !listens && !self.config.switches.sleepy_listens && !n.missed();
         if !listens && !early {
             return Ok(());
         }

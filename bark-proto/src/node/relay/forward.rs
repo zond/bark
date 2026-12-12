@@ -850,12 +850,16 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Whether this relay owns the destination `dst` of another node's
-    /// message (spec "Owner").
+    /// message (spec "Owner"): only by its own position, its address, so
+    /// not with no place.
     fn owns(&self, w: &Ways, dst: Position) -> bool {
         if self.sleepy() || self.motion.carried() || self.leaving() {
             return false;
         }
-        if dst == self.config.node.position {
+        let Some(me) = self.address() else {
+            return false;
+        };
+        if dst == me {
             return true;
         }
         if self.booting() {
@@ -941,9 +945,16 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let others = slots(w.live & !w.resort).any(open);
         let tier = |slot: usize| Ways::has(w.resort, slot) != others;
         let addressed = |slot: usize| self.in_slot(slot).id == dst_id;
+        // A node that knows no position reads none of its neighbours':
+        // every distance is the same to it (spec "Next hop").
+        let knows = self.knows_position();
+        let distance = |n: &Neighbour| match knows {
+            true => n.local.distance2(target),
+            false => 0.0,
+        };
         let rank = |a: usize, b: usize| {
             let (na, nb) = (self.in_slot(a), self.in_slot(b));
-            let (da, db) = (na.local.distance2(target), nb.local.distance2(target));
+            let (da, db) = (distance(na), distance(nb));
             addressed(b)
                 .cmp(&addressed(a))
                 .then(Ways::has(w.faint, a).cmp(&Ways::has(w.faint, b)))
@@ -974,11 +985,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// Whether a message to `dst` may end at `n`: it is the destination or
-    /// may own it (spec "Owner"). Gone round such a node, a message would
+    /// may own it (spec "Owner"); by position only where this node knows
+    /// one to read `n`'s near. Gone round such a node, a message would
     /// only wander among its neighbours to the hop cap.
     fn ends_at(&self, n: &Neighbour, (dst_id, dst): (NodeId, Position)) -> bool {
         n.id == dst_id
-            || (n.holds_mail()
+            || (self.knows_position()
+                && n.holds_mail()
                 && n.local.distance2(self.plane.point(dst)) <= OWNER_RADIUS_M * OWNER_RADIUS_M)
     }
 
@@ -1655,10 +1668,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Whether the application may send now: it holds no message of the
     /// application's, it has a live way on, in its first rotation a
-    /// relay, its send queue takes a full frame, and the way on is not
+    /// relay, it knows a position or has an anchor, which routes the
+    /// message, its send queue takes a full frame, and the way on is not
     /// banned (spec "Receiving DATA", "Channel at boot").
     pub(super) fn accepts_send(&self, now: Instant) -> bool {
         self.own.id.is_none()
+            && (self.knows_position() || self.anchor().is_some())
             && !self.draining()
             && now >= self.own.retry_at
             && self.neighbours.ways_on(now).next().is_some()
@@ -2010,7 +2025,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// Whether the delivery `out` goes outside its node's window, with the
     /// long preamble (spec "Delivery").
     fn early(&self, out: &Outgoing) -> bool {
-        out.preamble >= LONG_PREAMBLE_SYMBOLS && self.heard.get(out.to).is_some_and(|n| !n.missed)
+        out.preamble >= LONG_PREAMBLE_SYMBOLS && self.heard.get(out.to).is_some_and(|n| !n.missed())
     }
 
     /// Address the forward `out` from the state as it is now
@@ -2466,7 +2481,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// the plane centred on the destination, the same at every node, so
     /// that the hops that are not wrong strictly approach it and form no
     /// loop. A hand-over to the addressed node ends the search, and is
-    /// never wrong.
+    /// never wrong. A node measures from its place: a sleepy node that
+    /// drains what it held as a relay too, though it reads near its
+    /// anchor. One with no place measures from the position it reads near,
+    /// within reach of it; one that knows no position knows no receiver's,
+    /// and every hop of it is wrong.
     fn wrong_hop(&self, out: &Outgoing) -> bool {
         let m = &out.message;
         if out.to == m.dst_id() {
@@ -2475,10 +2494,17 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let Some(to) = self.neighbours.get(out.to) else {
             return true;
         };
+        let own = match self.placed() {
+            true => Some(self.config.node.position),
+            false => self.reads_near(),
+        };
+        let Some(own) = own else {
+            return true;
+        };
         let plane = LocalPlane::new(m.dst_pos());
         let origin = Point::default();
         let (mine, theirs) = (
-            plane.point(self.config.node.position).distance2(origin),
+            plane.point(own).distance2(origin),
             plane.point(to.position).distance2(origin),
         );
         theirs >= mine
@@ -3205,6 +3231,59 @@ mod tests {
         ];
         for (rule, ends, room, next, waits, parent, then) in rows {
             assert_eq!(way(ends, room, next, waits, parent, now), then, "{rule}");
+        }
+    }
+
+    /// A node that knows no position counts every distance as equal (spec
+    /// "Next hop"): of two relays, it does not take the one nearer the
+    /// destination for that, where a node that knows its place does.
+    #[test]
+    fn a_node_that_knows_no_position_counts_every_distance_equal() {
+        use crate::node::{Config, Core, NodeFacts};
+        use crate::wire::Heartbeat;
+        let at = |lat: i32| Position { lat, lon: 0 };
+        let dst = (NodeId::from_u64(99), at(3000));
+        for placed in [true, false] {
+            let config = Config {
+                node: NodeFacts {
+                    placed,
+                    ..NodeFacts::DEFAULT
+                },
+                ..Config::default()
+            };
+            let mut r = crate::node::Relay::new(config, 3);
+            let now = Instant::ZERO + Duration::from_secs(1);
+            // The far relay has the lower ID, which breaks a tie.
+            for (id, p) in [(5, at(-2000)), (9, at(2000))] {
+                let hb = Heartbeat {
+                    sleepy: false,
+                    anchorless: false,
+                    carried: false,
+                    home: r.home,
+                    format: crate::wire::FORMAT,
+                    map_point: false,
+                    leaving: false,
+                    ping: true,
+                    timing: None,
+                    id: NodeId::from_u64(id),
+                    short: p.short(),
+                    section: None,
+                };
+                let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+                let event = crate::event::Event::Received {
+                    channel: r.home,
+                    rssi_dbm: -80,
+                    snr_db: 10,
+                    bytes: &f.bytes[..f.len as usize],
+                };
+                r.handle(event, now, &mut |_| {});
+            }
+            assert_eq!(r.knows_position(), placed);
+            let record = Record::new(MsgId::test(7), None, (0, 0), now);
+            let w = r.ways(now);
+            let hop = r.next_hop(&w, &record, 0, 0, dst).map(|(_, n)| n.id);
+            let want = if placed { 9 } else { 5 };
+            assert_eq!(hop, Some(NodeId::from_u64(want)), "placed {placed}");
         }
     }
 }

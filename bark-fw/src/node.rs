@@ -407,7 +407,7 @@ impl App for LinkApp<'_> {
                     use bark_fw_logic::link::Answer;
                     crate::ble::refuse_taken(match why {
                         bark_proto::NoScan::Airtime => Answer::NoAirtime,
-                        bark_proto::NoScan::NoPlace | bark_proto::NoScan::Leaving => Answer::Not,
+                        bark_proto::NoScan::NoPosition | bark_proto::NoScan::Leaving => Answer::Not,
                     });
                 }
             }
@@ -415,6 +415,7 @@ impl App for LinkApp<'_> {
                 log::info!("status of {:02x?}: {:?}", from.0, status);
                 crate::ble::told_status(bark_link::Answer {
                     from: *from,
+                    addressed: status.address.is_some(),
                     status: *status,
                 });
             }
@@ -520,7 +521,6 @@ fn status(core: &Role, now: Instant, battery_mv: u16, installing: Option<u32>) -
         sleepy: core.sleepy(),
         carried: core.carried(),
         map_point: core.on_map_point(),
-        placed: core.placed(),
         booting: core.booting(),
         anchorless: core.in_anchorless_mode(),
         relays: core.relays_known(now),
@@ -551,6 +551,9 @@ fn neighbours_page(
     use bark_link::neighbours::{ddbm, encode, Header, Neighbour, PER_PAGE};
     let table = core.neighbour_table();
     let anchor = core.anchor().map(|a| a.id);
+    // Unread while the node knows no position to rebuild them near (spec
+    // "Positions on the wire").
+    let knows = core.knows_position();
     let mut page = [Neighbour::default(); PER_PAGE];
     let mut len = 0;
     let mut next = 0;
@@ -560,9 +563,13 @@ fn neighbours_page(
             break;
         }
         let age_s = now.since(n.last_heard).as_micros() / 1_000_000;
+        let position = match knows {
+            true => n.position,
+            false => Position::default(),
+        };
         page[len] = Neighbour {
             id: n.id,
-            position: n.position,
+            position,
             rssi_ddbm: ddbm(n.rssi),
             age_s: age_s.min(u64::from(u16::MAX)) as u16,
             sleepy: n.sleepy,
@@ -626,7 +633,7 @@ fn screen(core: &Role, cell: &Cell, now: Instant) -> bark_screen::State {
     };
     bark_screen::State {
         starting: core.booting(),
-        placed: s.placed,
+        placed: core.placed(),
         sleepy: s.sleepy || core.leaving(),
         anchored: s.anchored,
         carried: s.carried,

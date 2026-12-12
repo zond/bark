@@ -321,6 +321,8 @@ pub struct Neighbours {
     params: NeighbourParams,
     /// The entry kept whatever its age ([`Neighbours::pin`]).
     pinned: Option<NodeId>,
+    /// The node reads the positions it hears ([`Neighbours::reads`]).
+    reads: bool,
 }
 
 impl Neighbours {
@@ -331,7 +333,15 @@ impl Neighbours {
             images: [None; IMAGES],
             params,
             pinned: None,
+            reads: true,
         }
+    }
+
+    /// Whether the node reads the positions it hears: one that knows no
+    /// position keeps them unread, and no distance of them decides an
+    /// eviction (spec "Positions on the wire", "Neighbour table").
+    pub fn reads(&mut self, reads: bool) {
+        self.reads = reads;
     }
 
     /// What [`Neighbours::new`] builds, made where the table lies, with
@@ -341,6 +351,7 @@ impl Neighbours {
         self.images.fill(None);
         self.params = params;
         self.pinned = None;
+        self.reads = true;
     }
 
     /// The parameters.
@@ -1186,11 +1197,11 @@ impl Neighbours {
     /// For a relay `new` within the owner radius of this node, the slot of
     /// the least recently heard relay beyond it: one turned away would have
     /// its messages claimed by its neighbour (spec "Neighbour table",
-    /// eviction step 3).
+    /// eviction step 3). None while the node reads no positions.
     fn near_victim(&self, new: &Neighbour) -> Option<usize> {
         let r2 = OWNER_RADIUS_M * OWNER_RADIUS_M;
         let near = |n: &Neighbour| n.local.distance2(Default::default()) <= r2;
-        if !new.holds_mail() || !near(new) {
+        if !self.reads || !new.holds_mail() || !near(new) {
             return None;
         }
         self.slots()
@@ -1416,6 +1427,24 @@ mod tests {
         }
         assert!(t.get(id(10)).is_some());
         assert_eq!(hear(&mut t, 3001, 0, -90, at(102)), Heard::Rejected);
+    }
+
+    /// A node that knows no position reads no distance: a newcomer that
+    /// would be within the owner radius takes no place by it (spec
+    /// "Neighbour table").
+    #[test]
+    fn a_node_that_knows_no_position_takes_no_step_3() {
+        let mut t = Neighbours::new(params());
+        for k in 0..NEIGHBOURS as i32 {
+            hear(&mut t, 2000 + k, 0, -90, at(1 + k as u64));
+        }
+        t.reads(false);
+        assert_eq!(hear(&mut t, 10, 0, -90, at(100)), Heard::Rejected);
+        t.reads(true);
+        assert!(matches!(
+            hear(&mut t, 10, 0, -90, at(100)),
+            Heard::Replaced(..)
+        ));
     }
 
     #[test]

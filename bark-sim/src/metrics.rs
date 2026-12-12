@@ -253,6 +253,9 @@ pub struct CoreCounts {
     /// Rotations a sleepy node listened to check its anchor
     /// (spec "Relay choice").
     pub anchor_listens: u64,
+    /// Asks of an anchor whose position the node did not know (spec
+    /// "Beats").
+    pub anchor_asks: u64,
     /// Messages a sleepy node took from this node as their holder.
     pub delivered: u64,
     /// Messages a neighbour took: sent on or returned to the parent
@@ -1146,6 +1149,17 @@ pub struct SleepMetrics {
     /// Checks of the anchor a GPS fix started: the node had moved too far
     /// from where it chose (spec "Relay choice").
     pub fix_listens: u64,
+    /// Asks of an anchor whose position the node did not know (spec
+    /// "Beats").
+    pub anchor_asks: u64,
+    /// The nodes that asked so at least once.
+    pub anchor_askers: u64,
+    /// The first answers from the anchor after an ask: taken as the node's
+    /// address, and not.
+    pub anchor_told: [u64; 2],
+    /// Answers taken: how many, and the time from each node's boot to its
+    /// answer, µs, summed and the longest.
+    pub addressed: [u64; 3],
 }
 
 /// `SleepMetrics::waited`: the window after the node's beat.

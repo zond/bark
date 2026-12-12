@@ -111,6 +111,9 @@ pub(crate) struct OriginRecord {
     /// was sent, and whether it was no longer the destination's then.
     pub(crate) address_age: Option<Duration>,
     pub(crate) stale: bool,
+    /// It went to an address its destination did not have when it was
+    /// sent: one the sender learnt earlier, its contact's or not.
+    pub(crate) to_old_address: bool,
     /// It went to its destination's home (`homes.rs`), and when its
     /// person read it there through a fetch.
     pub(crate) to_home: bool,
@@ -789,6 +792,14 @@ impl Sim {
         Some(st)
     }
 
+    /// The texts sent to an address their destination did not have then,
+    /// and of them delivered.
+    pub(crate) fn old_address_texts(&self) -> (u64, u64) {
+        let old = self.texts.records.iter().filter(|o| o.to_old_address);
+        let got = old.clone().filter(|o| o.fate == Fate::Delivered).count();
+        (old.count() as u64, got as u64)
+    }
+
     /// The texts written by the people whose nodes booted with no place,
     /// and of them delivered.
     pub(crate) fn unplaced_texts(&self) -> (u64, u64) {
@@ -872,7 +883,7 @@ impl Sim {
         let from = if src < self.relays() {
             Some(src)
         } else {
-            relay_at(self.relays[src as usize].address())
+            self.relays[src as usize].address().and_then(relay_at)
         };
         // A relay that walks has no stored links to judge by.
         let walks = |r: u32| self.walks.as_ref().is_some_and(|w| w.walks(r));
@@ -959,6 +970,7 @@ mod tests {
             src_sleepy: false,
             address_age: None,
             stale: false,
+            to_old_address: false,
             to_home: false,
             fetched_at: None,
             reply: false,

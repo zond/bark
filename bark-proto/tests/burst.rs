@@ -1153,9 +1153,10 @@ fn an_ask_is_answered_while_the_burst_goes() {
     assert!(asked);
 }
 
-/// The button turns a sleepy node with no place relay: it begins no burst,
-/// then or once it has a place, which its first heartbeat follows, a slot
-/// (spec "Heartbeat", "Position").
+/// The button turns a sleepy node with no place relay: one that beat to
+/// its anchor with the anchor's short position, it has no position to send
+/// as a relay, and begins no burst, then or once it has a place, which its
+/// first heartbeat follows, a slot (spec "Heartbeat", "Position").
 #[test]
 fn the_button_on_a_node_with_no_place_begins_no_burst() {
     let (a, s) = (0, 1);
@@ -1174,9 +1175,11 @@ fn the_button_on_a_node_with_no_place_begins_no_burst() {
     h.link(a, s);
     h.run_until(at(600), |_| false);
     assert!(h.nodes[s].core.sleepy());
+    assert!(!heartbeats(&h, s, Instant::ZERO).is_empty(), "beats");
     turn(&mut h, s, By::Button);
+    let turned = h.now;
     h.run_until(at(700), |_| false);
-    assert!(heartbeats(&h, s, Instant::ZERO).is_empty(), "no place");
+    assert!(heartbeats(&h, s, turned).is_empty(), "no place");
     h.command(
         s,
         AppCommand::SetPosition {

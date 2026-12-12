@@ -18,6 +18,24 @@ impl Sim {
             _ => 0,
         };
         match *t {
+            Trace::AnchorAsked if self.now >= self.settle => {
+                let c = &mut self.metrics.nodes[node as usize].core;
+                c.anchor_asks += 1;
+                let first = c.anchor_asks == 1;
+                let s = &mut self.metrics.sleep;
+                s.anchor_asks += 1;
+                s.anchor_askers += u64::from(first);
+            }
+            Trace::AnchorTold { taken } if self.now >= self.settle => {
+                let since_boot = self.now.since(self.booted_at[node as usize]).as_micros();
+                let s = &mut self.metrics.sleep;
+                s.anchor_told[usize::from(!taken)] += 1;
+                if taken {
+                    s.addressed[0] += 1;
+                    s.addressed[1] += since_boot;
+                    s.addressed[2] = s.addressed[2].max(since_boot);
+                }
+            }
             Trace::ReturnHeld { msg_id, .. } => {
                 self.texts.returns_held.insert((node, msg_id));
                 self.metrics.app.returns.held += 1;

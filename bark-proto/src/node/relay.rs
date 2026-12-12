@@ -37,6 +37,16 @@ mod update;
 
 use anchor::Anchored;
 pub use anchor::CLOCK_DRIFT_PPM;
+
+/// A sleepy node's anchor as it may be read outside the core: its ID, and
+/// its position only where the node knows it (spec "Beats").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnchorView {
+    /// The anchor's ID.
+    pub id: NodeId,
+    /// Its position, if the node knows it.
+    pub position: Option<Position>,
+}
 use boot::random_channel;
 pub use drain::{Held, HeldAt};
 use radio::Radio;
@@ -51,7 +61,7 @@ use crate::event::{Action, AppCommand, AppEvent, Event, Platform, UpdateStore};
 use crate::geo::LocalPlane;
 use crate::ids::{MsgId, NodeId};
 use crate::node::{Config, Core, Rng};
-use crate::position::Position;
+use crate::position::{Position, ShortName};
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::store::{Role, Stored, STILL_KEPT_H};
@@ -168,8 +178,10 @@ const TIMERS: [Timer; 16] = [
     Timer::Move,
     Timer::AckWait,
     Timer::Role,
-    Timer::Gps,
+    // After the watch, whose miss may leave the anchor not heard, which
+    // starts a search of a node with no place (spec "Beats").
     Timer::AnchorWatch,
+    Timer::Gps,
     Timer::OwnAlone,
     Timer::HandOn,
     Timer::HeardExpiry,
@@ -362,6 +374,10 @@ pub struct Node<const H: usize, const Q: usize> {
     home: Channel,
     /// The GPS receiver's latest reading (spec "Neighbour status").
     gps_reading: gps::Reading,
+    /// The last anchor's position the node knew: what it reads near with
+    /// no place and no anchor whose position it knows (spec "Positions on
+    /// the wire").
+    last_anchor: Option<Position>,
     plane: LocalPlane,
     rng: Rng,
     delivered: Delivered,
@@ -413,6 +429,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             forwarding: Forwarding::IDLE,
             heard: Heard::from_config(&config),
             gps_reading: gps::Reading::NONE,
+            last_anchor: None,
             motion: Motion::at_boot(&config),
             gps: gps::Gps::NONE,
             delivery: DeliveryQueue::from_config(&config),
@@ -469,6 +486,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             mode,
             battery,
             gps_reading,
+            last_anchor,
             radio,
             neighbours,
             records,
@@ -485,7 +503,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         } = self;
         *stored = config.node.stored;
         *id = node_id;
-        *plane = LocalPlane::new(config.node.position);
+        // Centred where it reads near, once its place is known, below.
+        *plane = LocalPlane::ORIGIN;
         *h = home;
         *stage = Stage::Off;
         // It counts on from what it had stood still, once it is a relay
@@ -499,6 +518,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         *mode = Self::mode_at_boot();
         *battery = Battery::at_boot(Self::low_at_boot(&config));
         *gps_reading = gps::Reading::NONE;
+        *last_anchor = None;
         *radio = Radio::new(
             &config,
             Channel::all().next().expect("the plan has channels"),
@@ -518,6 +538,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         *spread = Spread::new();
         *c = config;
         *r = rng;
+        self.replane();
     }
 
     /// Current home channel.
@@ -541,16 +562,71 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.id
     }
 
-    /// The position in this node's address and the one it works by (spec
-    /// "Addresses", "Beats"): its own, or a sleepy node's anchor's.
-    /// `NodeFacts::position` stays its own place, for when it relays again.
-    pub fn address(&self) -> Position {
-        self.anchor()
-            .map_or(self.config.node.position, |a| a.position)
+    /// The position of this node's address, if it has one (spec
+    /// "Addresses"): a relay's own; a sleepy node's anchor's once it knows
+    /// it; a sleepy node's without an anchor, its own when it has a place.
+    /// `NodeFacts::position` stays its own position, for when it relays
+    /// again.
+    pub fn address(&self) -> Option<Position> {
+        match self.sleep().and_then(|s| s.anchor) {
+            Some(a) => a.known.then_some(a.anchor.position),
+            None => self.motion.placed().then_some(self.config.node.position),
+        }
     }
 
-    /// A sleepy node's anchor, if it has chosen one.
-    pub fn anchor(&self) -> Option<Anchor> {
+    /// The position this node rebuilds short positions near, if it knows
+    /// one (spec "Positions on the wire", "Position"): a sleepy node's
+    /// anchor's while it has one and knows it; else its own place; else,
+    /// with no place, the last anchor's it knew.
+    pub fn reads_near(&self) -> Option<Position> {
+        if let Some(a) = self.sleep().and_then(|s| s.anchor).filter(|a| a.known) {
+            return Some(a.anchor.position);
+        }
+        if self.motion.placed() {
+            return Some(self.config.node.position);
+        }
+        self.last_anchor
+    }
+
+    /// Whether this node knows a position (spec "Position"): with none it
+    /// reads none of the short positions it hears, and every neighbour's
+    /// distance is the same to it.
+    pub fn knows_position(&self) -> bool {
+        self.reads_near().is_some()
+    }
+
+    /// The short position this node's heartbeats carry, if it has a
+    /// position to send (spec "Position"): a sleepy node's anchor's, as its
+    /// heartbeats carry it, known or not; else its own place's.
+    pub(super) fn short_to_send(&self) -> Option<ShortName> {
+        match self.anchor_held() {
+            Some(a) => Some(a.position.short()),
+            None => self
+                .motion
+                .placed()
+                .then(|| self.config.node.position.short()),
+        }
+    }
+
+    /// Whether this node has a position to send, which every heartbeat
+    /// carries (spec "Position").
+    pub(super) fn sends_position(&self) -> bool {
+        self.short_to_send().is_some()
+    }
+
+    /// A sleepy node's anchor, if it has chosen one, with its position
+    /// where the node knows it (spec "Beats").
+    pub fn anchor(&self) -> Option<AnchorView> {
+        let a = self.sleep()?.anchor?;
+        Some(AnchorView {
+            id: a.anchor.id,
+            position: a.known.then_some(a.anchor.position),
+        })
+    }
+
+    /// The anchor as the node holds it: a position it does not know is the
+    /// short position heard, kept unread (spec "Positions on the wire").
+    pub(super) fn anchor_held(&self) -> Option<Anchor> {
         Some(self.sleep()?.anchor?.anchor)
     }
 
@@ -750,7 +826,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             place: kept.map_or(place, |s| s.place),
             carried,
             map_point: kept.map_or(self.motion.map_point(), |s| s.map_point),
-            anchor: self.anchor().filter(|_| !carried),
+            anchor: self.anchor_held().filter(|_| !carried),
             role: match self.mode {
                 Mode::Relay(..) => Role::Relay,
                 Mode::Sleepy(s) => Role::Sleepy {
@@ -1011,9 +1087,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     fn received(&mut self, bytes: &[u8], rssi: i16, now: Instant, emit: &mut dyn FnMut(Action)) {
         let decoded = Packet::decode(bytes);
         self.set_aside_own(decoded.ok(), bytes.len(), now);
-        if decoded.is_ok() {
-            self.unheard_ends();
-        }
         // A decoded frame proves this image works with another node's
         // (spec "Updates over the mesh"); a piece names no sender, but no
         // node hears its own.
@@ -1065,11 +1138,20 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.replane();
     }
 
-    /// The plane is centred on the position the node works by, its
-    /// address, and every neighbour's point is on it.
+    /// The plane is centred on the position the node reads near, which is
+    /// its address where it has one, and every neighbour's point is on it.
+    /// A node that knows no position reads no point (`relay/forward.rs`).
     pub(super) fn replane(&mut self) {
-        self.plane = LocalPlane::new(self.address());
+        self.plane = LocalPlane::new(self.reads_near().unwrap_or_default());
         self.neighbours.replane(&self.plane);
+    }
+
+    /// The node has come to know `near`, or a place there: every short
+    /// position it holds is rebuilt near it, and the plane centred anew
+    /// (spec "Positions on the wire").
+    pub(super) fn rebuild_near(&mut self, near: Position) {
+        self.neighbours.rebuild(near);
+        self.replane();
     }
 
     fn app(&mut self, cmd: AppCommand<'_>, now: Instant, emit: &mut dyn FnMut(Action)) {

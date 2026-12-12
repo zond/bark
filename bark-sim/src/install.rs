@@ -351,6 +351,7 @@ impl Sim {
         m.phase[i] = Phase::Running;
         let row = m.row[i].take().expect("staged");
         m.rows[row].back = Some(self.now);
+        self.booted_at[i] = self.now;
         let st = &mut self.nodes[i];
         st.alive = true;
         // A stream apart from the restarts', as a board's hardware

@@ -101,7 +101,8 @@ fn changes(h: &Harness<Relay>, i: usize) -> usize {
 
 /// Node `from`'s application sends `text` to node `to` at its address now.
 fn send(h: &mut Harness<Relay>, from: usize, to: usize, text: &[u8]) -> MsgId {
-    let (dst_pos, dst_id) = (h.nodes[to].core.address(), h.nodes[to].core.id());
+    let dst_id = h.nodes[to].core.id();
+    let dst_pos = h.nodes[to].core.address().expect("an address");
     h.command(
         from,
         AppCommand::Send {
@@ -176,7 +177,7 @@ fn a_sleepy_node_plugged_in_relays_and_gets_its_mail() {
     power(&mut h, s, true);
     assert!(!h.nodes[s].core.sleepy());
     assert_eq!(h.nodes[s].core.anchor(), None);
-    assert_eq!(h.nodes[s].core.address(), pos(20.0));
+    assert_eq!(h.nodes[s].core.address(), Some(pos(20.0)));
     assert_eq!(traced(&h, s, Trace::Role { sleepy: false }), 1);
     assert!(h.run_until(h.now + secs(5), |h| delivered_at(h, s, id).is_some()));
     assert_eq!(changes(&h, s), 1);
@@ -383,7 +384,7 @@ fn a_lone_relay_turned_sleepy_is_anchorless_and_plugged_in_again_a_relay() {
     assert!(!h.nodes[r].core.sleepy());
     h.run_for(secs(60));
     assert_eq!(beats_sleepy(&h, r), Some(false));
-    assert_eq!(h.nodes[r].core.address(), pos(0.0));
+    assert_eq!(h.nodes[r].core.address(), Some(pos(0.0)));
 }
 
 /// A node that turns carried, a relay or a sleepy node, heartbeats at

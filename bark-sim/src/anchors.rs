@@ -8,13 +8,16 @@
 use crate::ids::key;
 use crate::sim::Sim;
 use crate::texts::Fate;
-use bark_proto::{Duration, Event, Instant, NodeId, Position};
+use bark_proto::node::AnchorView;
+use bark_proto::{Duration, Event, Instant, NodeId};
 use std::collections::HashMap;
 
 /// The anchors' history, per node and over the run.
 pub(crate) struct Anchors {
     /// When each sleepy node first took an anchor.
     first: Vec<Option<Instant>>,
+    /// Each sleepy node's anchor, by ID, as last followed.
+    anchor: Vec<Option<NodeId>>,
     /// Per node, when its core last checked its anchor
     /// (`Trace::AnchorListen`), and when it last came back into reach.
     pub(crate) listen_at: Vec<Option<Instant>>,
@@ -44,6 +47,7 @@ impl Anchors {
     pub(crate) fn new(n: usize) -> Anchors {
         Anchors {
             first: vec![None; n],
+            anchor: vec![None; n],
             listen_at: vec![None; n],
             back_since: vec![None; n],
             switch: vec![(None, 0); n],
@@ -71,7 +75,7 @@ impl Sim {
     pub(crate) fn anchors_after(&mut self, node: u32) {
         let now = self.now;
         let c = &self.relays[node as usize];
-        let anchor = c.anchor().map(|a| a.position);
+        let anchor = c.anchor();
         let alone = c.in_anchorless_mode();
         let since = &mut self.anchors.anchorless_since[node as usize];
         match (*since, alone) {
@@ -117,15 +121,17 @@ impl Sim {
         }
     }
 
-    /// Leaf `node` is attached to `relay` after an event: keep its address
-    /// and count a change of relay.
-    fn attached(&mut self, node: u32, relay: Option<Position>) {
-        let Some(p) = relay else { return };
-        let last = self.traffic.address[node as usize];
-        if last != Some(p) {
+    /// Leaf `node` has the anchor `anchor` after an event: count a change
+    /// of anchor, followed by ID, and keep its address once the node knows
+    /// the anchor's position, as a sender learns it from the node.
+    fn attached(&mut self, node: u32, anchor: Option<AnchorView>) {
+        let Some(a) = anchor else { return };
+        let i = node as usize;
+        let last = self.anchors.anchor[i];
+        if last != Some(a.id) {
             if let Some(old) = last {
-                self.metrics.nodes[node as usize].relay_changes += 1;
-                let w = &mut self.anchors.switch[node as usize];
+                self.metrics.nodes[i].relay_changes += 1;
+                let w = &mut self.anchors.switch[i];
                 *w = (Some(self.now), w.1 + 1);
                 if self.now >= self.settle {
                     let cause = self.anchor_cause(node, old);
@@ -134,9 +140,12 @@ impl Sim {
                     s.anchor_changes_by[cause] += 1;
                 }
             } else {
-                self.anchors.first[node as usize] = Some(self.now);
+                self.anchors.first[i] = Some(self.now);
             }
-            self.traffic.address[node as usize] = Some(p);
+            self.anchors.anchor[i] = Some(a.id);
+        }
+        if let Some(p) = a.position {
+            self.traffic.address[i] = Some(p);
         }
     }
 
@@ -147,14 +156,17 @@ impl Sim {
     /// anchor, within two boot listens and a delivery TTL of coming back
     /// into reach, within a boot listen of a listen for the anchor, else a switch
     /// to a better margin.
-    fn anchor_cause(&self, node: u32, old: Position) -> usize {
+    fn anchor_cause(&self, node: u32, old: NodeId) -> usize {
         let i = node as usize;
         let listen = self.relays[i].config().numbers.boot_listen;
         let ttl = self.relays[i].config().numbers.delivery_ttl;
         let within = |t: Option<Instant>, d: Duration| t.is_some_and(|t| self.now.since(t) <= d);
         let walker = self.walks.as_ref().and_then(|w| w.walker(node));
-        let gone = (0..self.n_relays)
-            .find(|&r| self.relays[r as usize].config().node.position == old)
+        let gone = self
+            .relay_index
+            .get(&key(old))
+            .copied()
+            .or_else(|| self.switcher_by_id(old))
             .is_some_and(|r| {
                 let c = &self.relays[r as usize];
                 !self.nodes[r as usize].alive || c.sleepy() || c.carried()

@@ -203,7 +203,8 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
     // in O's reach, O would send it the message at once (spec "Next hop").
     h.unlink(r, s);
     h.unlink(o, s);
-    let (dst_pos, dst_id) = (h.nodes[s].core.address(), h.nodes[s].core.id());
+    let dst_id = h.nodes[s].core.id();
+    let dst_pos = h.nodes[s].core.address().expect("an address");
     let text = b"held when the battery goes low";
     h.command(
         o,

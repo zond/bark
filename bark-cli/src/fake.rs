@@ -92,8 +92,7 @@ impl FakeNode {
             },
             status: Status {
                 external_power: true,
-                placed: true,
-                address: Position::from_degrees(50.45, 30.52),
+                address: Some(Position::from_degrees(50.45, 30.52)),
                 relays: 3,
                 heard: 4,
                 gps_cn0: 38,
@@ -172,7 +171,7 @@ impl FakeNode {
                 self.answers.push((
                     id,
                     bark_proto::status::Status {
-                        placed: true,
+                        address: Some(Position::from_degrees(50.45, 30.52)),
                         gps_cn0: 21,
                         gps_age: bark_proto::status::ReadingAge(20),
                         version: 46,
@@ -470,7 +469,7 @@ impl Link for FakeLink {
                         0
                     },
                     floor_dbm: n.floor_dbm,
-                    own: n.status.address,
+                    own: n.status.address.unwrap_or_default(),
                 };
                 let mut b = [0; neighbours::MAX_LEN];
                 let len = neighbours::encode(&header, &page, &mut b);
@@ -530,8 +529,7 @@ impl Link for FakeLink {
             Char::MapPoint => match taken(MapPoint::decode(v))? {
                 MapPoint::Set(p) => {
                     n.status.map_point = true;
-                    n.status.placed = true;
-                    n.status.address = p;
+                    n.status.address = Some(p);
                 }
                 MapPoint::Clear => n.status.map_point = false,
             },
@@ -678,8 +676,16 @@ impl Link for FakeLink {
                     if let (Some(&(from, status)), true) =
                         (answer, self.subscribed.contains(&Char::Ask))
                     {
-                        self.queue
-                            .push_back((Char::Ask, Answer { from, status }.encode().to_vec()));
+                        self.queue.push_back((
+                            Char::Ask,
+                            Answer {
+                                from,
+                                addressed: status.address.is_some(),
+                                status,
+                            }
+                            .encode()
+                            .to_vec(),
+                        ));
                     }
                 }
                 Ask::Scan => n.bursts += 1,

@@ -86,7 +86,7 @@ Terms. Each names a state, not a kind of node.
 |---|---|
 | **relay** | a node that is not sleepy, carried or not: listens all the time, heartbeats on every channel, forwards |
 | **fixed** | not carried |
-| **anchor** | the fixed relay a sleepy node chooses ([relay choice](#relay-choice)); its position is the sleepy node's address, its home channel the sleepy node's |
+| **anchor** | the fixed relay a sleepy node chooses ([relay choice](#relay-choice)); its position, once the sleepy node knows it, the sleepy node's address ([addresses](#addresses)), its home channel the sleepy node's |
 | **anchorless** | a heartbeat's flag: its sender is a sleepy node with no anchor ([packet formats](#packet-formats)) |
 | **anchorless mode** | how a sleepy node works once it has found no fixed relay ([sleepy nodes alone](#sleepy-nodes-alone)) |
 | **burst** | 13 heartbeats in a quarter second, one on each channel, which the relays in reach answer within 4 s ([heartbeat](#heartbeat)) |
@@ -271,7 +271,7 @@ them. Until the last has gone no hand-over and no piece of an image goes
 ([updates over the mesh](#updates-over-the-mesh)); a heartbeat whose slot
 comes, and a burst's, go before the rest. A sleepy node whose window
 passes meanwhile gets what is held for it after its next beat, as with a
-burst. A relay with no place, which has sent no heartbeat, sends none.
+burst.
 
 A neighbour that misses them sends to the old channel until it next hears
 the relay ([neighbour table](#neighbour-table)), as a rule at the relay's
@@ -297,12 +297,20 @@ stored as a fixed node ([implementation notes](node.md#implementation-notes)), o
 has a map point. A carried node stores none (roadmap D133). A node with no
 place:
 
-- takes its first accepted fix as its place, fixed, at once, without the
-  carried rule below; its driver checks that fix against no neighbour;
-- sends no heartbeat before it has a place
-  ([positions on the wire](#positions-on-the-wire));
-- once placed, rebuilds the positions it heard near its place, and a relay
-  heartbeats from then, as at boot (roadmap D83).
+- takes its first accepted fix as its place at once, without the carried
+  rule below: fixed there, or carried there if it is stored as carried,
+  and then it stores no place until it is fixed again (below); its driver
+  checks that fix against no neighbour;
+- has **no position to send**, and sends no heartbeat, which carries a
+  short position ([positions on the wire](#positions-on-the-wire)),
+  unless it is a sleepy node with an anchor, whose heartbeats, a burst's
+  too, carry the anchor's short position ([beats](#beats));
+- is not carried, as it has measured nothing, and its heartbeats say so.
+
+A node **knows no position** while it has no place and knows the position
+of no anchor, its own or one it had: neither read near a position it knew
+nor told by the anchor ([beats](#beats)). It then reads none of the short
+positions it hears ([positions on the wire](#positions-on-the-wire)).
 
 **The map point.** The app sets and clears it ([settings](phone-link.md#settings)).
 While set: the node takes no fix, its driver hands none, a relay's GPS
@@ -335,11 +343,11 @@ D219). Which fixes become its position:
 | carried | each fix |
 | sleepy, fixed, no anchor | each far fix; stands at its place again at a fix that is not far |
 | relay, fixed | none: it keeps its place (roadmap D63) |
-| sleepy with an anchor | none: its position is its anchor's, and its carried flag stays as it is ([beats](#beats)) |
+| sleepy with an anchor | none; with no place and its anchor not heard, its first, its place ([position](#position), A node's place). Its position is its anchor's, and it measures no motion: its carried flag stays as it was when it took the anchor or, stored as carried, as that first fix made it ([beats](#beats)) |
 
 | | |
 |---|---|
-| the place it stands | its first accepted fix, its map point, or the place it took when last made fixed |
+| the place it stands | its first accepted fix, unless it was stored as carried ([position](#position), A node's place), its map point, or the place it took when last made fixed |
 | far fix | an accepted fix more than the carried radius from that place |
 | carried | after 72 s of far fixes with none near between, counting only time in which the GPS gave fixes (72 s: 2 × 50 m at 1.4 m/s). A sleepy node without an anchor, which fixes once a delivery TTL ([beats](#beats)): two far fixes at least 72 s apart |
 | time without fixes | while the GPS runs and gives no fix that passes the checks, the driver says so, and the time until the next fix does not count; a sleepy node's time between searches counts |
@@ -361,7 +369,8 @@ time.
 
 ## Heartbeat
 
-Every node heartbeats. This section is a relay's where it does not say
+A node heartbeats, but for one that has no position to send
+([position](#position)). This section is a relay's where it does not say
 otherwise; a sleepy node's heartbeats are rarer ([beats](#beats),
 [sleepy nodes alone](#sleepy-nodes-alone)).
 
@@ -418,8 +427,9 @@ carry none. A relay knows its slots once its first is set: by the last
 heartbeat of its boot's or its button's burst (the table above), gone,
 skipped or ended, else at its boot or its turn. Before then, of
 heartbeats, it sends only its burst's; an answer or a heartbeat at a
-change due before then waits. A relay with no place, which sends no
-heartbeat, gives an answer up when it falls due.
+change due before then waits. A node with no position to send
+([position](#position)) gives up a heartbeat that answers another
+(answers, below) when it falls due.
 
 A neighbour times a relay's slots by the last of its heartbeats heard
 with neither the ping nor the sleepy flag: started at time t on channel c
@@ -478,10 +488,13 @@ what is held for it after its next beat.
 
 | a burst is begun by | |
 |---|---|
-| a node's boot by power-on or by its reset button, not a reboot of its own (into a new image, or after a fault or the watchdog) | a relay's at its first heartbeat; a sleepy node's at boot, if it has a place ([relay choice](#relay-choice)) |
-| the button turning a node relay ([nodes](#nodes)) | at once, ending one that runs; none if the node has no place |
-| the app ([the neighbour map](phone-link.md#the-neighbour-map)) | at once, unless one runs; the node refuses the app when it has no place, its bucket cannot pay for a burst (below) or it flushes to turn sleepy |
-| a sleepy node whose application gives it a message ([receiving DATA](#receiving-data)) while it has no anchor, has missed its anchor's last heartbeat or listens for the anchor ([relay choice](#relay-choice)) | at once, unless one runs or the node has no place; the bucket is asked only as its first heartbeat would go (below) |
+| a node's boot by power-on or by its reset button, not a reboot of its own (into a new image, or after a fault or the watchdog) | a relay's at its first heartbeat; a sleepy node's at boot ([relay choice](#relay-choice)) |
+| the button turning a node relay ([nodes](#nodes)) | at once, ending one that runs |
+| the app ([the neighbour map](phone-link.md#the-neighbour-map)) | at once, unless one runs; the node refuses the app when its bucket cannot pay for a burst (below) or it flushes to turn sleepy |
+| a sleepy node whose application gives it a message ([receiving DATA](#receiving-data)) while it has no anchor, has missed its anchor's last heartbeat, listened for it in vain, or listens for it ([relay choice](#relay-choice)) | at once, unless one runs; the bucket is asked only as its first heartbeat would go (below) |
+
+A node with no position to send ([position](#position)) begins no
+burst, and refuses the app's.
 
 Each burst is begun by a person. A burst costs 13 heartbeats and their
 answers, most where many nodes ask together, so a node's own doubt of its
@@ -602,24 +615,29 @@ replaces, in this order,
    50 m (roadmap D68, D70).
 
 Failing all three it is not added (roadmap D12, D69). A sleepy node with
-an anchor replaces no entry.
+an anchor replaces no entry. A node that knows no position reads no
+distance, and takes no step 3
+([positions on the wire](#positions-on-the-wire)).
 
 A beat fills the neighbour table as any heartbeat, the entry marked
 sleepy. A sleepy node's heartbeat with the ping flag adds no entry; it
 refreshes one that is there. A node is taken to be in anchorless mode
 ([sleepy nodes alone](#sleepy-nodes-alone)) only once its anchorless beat
-has been heard, a burst's heartbeat not counted. At a node that is not sleepy it fills the heard table too if the
-sleepy bit is alone ([heard table](#heard-table)).
+has been heard, a burst's heartbeat not counted. At a node that is not
+sleepy a beat fills the heard table too, the carried flag set or not; an
+anchorless beat does not ([heard table](#heard-table)).
 
 ### Neighbour status
 
-A node asks a neighbour for its status only when its app asks
-([the neighbour map](phone-link.md#the-neighbour-map)). The **ask** names the node
-asked and the node asking. The **answer** ([packet formats](#packet-formats)):
+A node asks a neighbour for its status when its app asks
+([the neighbour map](phone-link.md#the-neighbour-map)), and a sleepy node
+that knows no position asks the anchor it takes ([beats](#beats)). The
+**ask** names the node asked and the node asking. The **answer**
+([packet formats](#packet-formats)):
 
 | field | bytes | content |
 |---|---|---|
-| flags | 1 | bit 0 placed ([position](#position)); bit 1 sleepy, bit 3 carried ([nodes](#nodes)); bit 2 anchored: sleepy with an anchor ([relay choice](#relay-choice)); bit 4 on external power; bits 5–7 zero, ignored |
+| flags | 1 | bit 0 it has an address ([addresses](#addresses)); bit 1 sleepy, bit 3 carried ([nodes](#nodes)); bit 2 anchored: sleepy with an anchor ([relay choice](#relay-choice)); bit 4 on external power; bits 5–7 zero, ignored |
 | battery | 1 | 0 at or below the low level, about 20 % ([sleepy nodes](#sleepy-nodes)); 1–100 about that share of charge left, from its last reading by the cell's curve ([the battery](node.md#the-battery)); 255 not read, and on USB; 101 to 254 are read as not read |
 | heard | 1 | its live neighbours, at most 64 ([neighbour table](#neighbour-table)), less a sleepy node's anchor that it missed at its last heartbeat, or listened for in vain, and has not heard since: kept, not heard ([relay choice](#relay-choice); roadmap D275) |
 | strong | 1 | of them, those with margin |
@@ -631,6 +649,7 @@ asked and the node asking. The **answer** ([packet formats](#packet-formats)):
 | blocks | 1 | that image's blocks, the table's among them; 0 if none |
 | complete | 1 | the blocks of it it holds from the first |
 | have | 1 | the pieces it holds of the block after them |
+| address | 7 | its address's position; zero when bit 0 is clear |
 
 The age's code tells 0 to 15 minutes exactly, then in steps that double
 every 16 codes; a step is under a sixteenth of the age plus 16 minutes.
@@ -638,25 +657,34 @@ every 16 codes; a step is under a sixteenth of the age plus 16 minutes.
 Each is one frame, one hop, neither answered nor sent again. A node:
 
 - asks only a live neighbour;
-- answers an ask addressed to it from a live neighbour, once; one from a
+- answers an ask addressed to it from a live neighbour, or from a sleepy
+  node in its heard table ([heard table](#heard-table)), once; one from a
   node it does not hear it leaves unanswered;
 - sends each on the other node's home channel, long preamble to a sleepy
   one, after a listen-before-talk as a heartbeat's, given up after its
-  three checks, paid from the bucket with the reply reserve kept
-  ([duty cycle cap](#duty-cycle-cap)); after the hand-overs, an answer
-  before an ask;
+  three checks, paid from the bucket with the reply reserve kept, waiting
+  until the bucket holds it ([duty cycle cap](#duty-cycle-cap)); after
+  the hand-overs, an answer before an ask;
 - hands every answer addressed to it to its app.
 
-Ask: 14 bytes, 15.68 ms. Answer: 32 bytes, 24.64 ms. With the long
-preamble: 249.92 and 258.88 ms.
+Ask: 14 bytes, 15.68 ms. Answer: 39 bytes, 28.48 ms. With the long
+preamble: 249.92 and 262.72 ms.
 
 ## Forwarding
 
 ### Addresses
 
-A destination address is a position and a node ID: a relay's own position,
-or a sleepy node's anchor's, and the recipient's ID
-([node identity](#node-identity), [nodes](#nodes)). A sender learns an
+A destination address is a position and a node ID, the recipient's
+([node identity](#node-identity), [nodes](#nodes)). A node's address has
+the position of:
+
+- a relay: its own;
+- a sleepy node with an anchor: the anchor's, once it knows it
+  ([beats](#beats));
+- a sleepy node without an anchor: its own, when it has a place
+  ([position](#position)).
+
+A node with none of these has no address. A sender learns an
 address from an earlier message, a person's card
 ([the payload](phone-link.md#the-payload)), or a directory; the network has no lookup.
 Sending to an area: open item O7.
@@ -985,7 +1013,9 @@ one chosen as its hand-over starts ([send queue](#send-queue)). The
 2. neighbours with margin before those without (roadmap D38);
 3. within each, not demoted before demoted (roadmap D25, D36, D42);
 4. within each, distance to the destination position in the local plane
-   ([positions on the wire](#positions-on-the-wire)), nearest first;
+   ([positions on the wire](#positions-on-the-wire)), nearest first; a
+   node that knows no position ([position](#position)) counts every
+   distance as equal;
 5. equal distances by ID.
 
 The relay sends to the first candidate once its ban has ended; with no
@@ -1135,8 +1165,9 @@ depends on what the packet gives it to do:
     ([send queue](#send-queue), Before a reboot), has a live neighbour,
     in its first rotation a relay among them
     ([channel at boot](#channel-at-boot)), has been in anchorless mode a delivery
-    TTL if it is ([sleepy nodes alone](#sleepy-nodes-alone)), has room in
-    its send queue and
+    TTL if it is ([sleepy nodes alone](#sleepy-nodes-alone)), knows a
+    position or has an anchor ([position](#position)), has room in its
+    send queue and
     bucket for a full frame on top of what they hold, and not every
     neighbour is banned; for a sleepy node with a
     live anchor, not the anchor
@@ -1368,14 +1399,17 @@ longer while nothing needs their place.
 (roadmap D71). A sleepy node plugged in is a relay at once:
 
 - it leaves its anchor;
-- its address becomes its own position, or its first fix within a search's
-  limit if that is far ([position](#position));
-- it heartbeats as a relay, the first at once ([heartbeat](#heartbeat)),
-  on its home channel, its anchor's until then.
+- its address has its own position ([addresses](#addresses)), or its
+  first fix within a search's limit if that is far
+  ([position](#position)); with no place it is a relay with no place and
+  no address until a fix or a map point;
+- it heartbeats as a relay once it has a place, the first at once
+  ([heartbeat](#heartbeat)), on its home channel, which is its anchor's
+  until it moves.
 
 | | |
 |---|---|
-| a carried relay unplugged, or a relay on battery that turns carried | sleepy at once (roadmap D152) |
+| a carried relay, or one with no place, unplugged, or a relay on battery that turns carried | sleepy at once (roadmap D152, D276) |
 | a relay on battery whose battery is low | turns sleepy |
 | a node its battery turned sleepy | relays again when its battery is high while it is fixed, after a reboot too (roadmap D261) |
 | any node on external power | relays |
@@ -1486,13 +1520,6 @@ keeps it, and listens a rotation in each 34 minutes.
 first rotation; it beats to it at once and once more within a heartbeat
 interval, and listens for it at once.
 
-A node with no place sends no heartbeat ([position](#position)), so
-in anchorless mode it could not be found. A listen by such a node that
-hears no relay that holds mail leaves it its anchor, with a watch as wide
-as its last ordinary one, and it counts no miss until it has decoded a
-frame, of any node, or gained a place; then it counts from none. Whether
-it has a place when the listen ends decides which rule it follows.
-
 **Switching.** Whenever a node with an anchor hears a heartbeat of another
 relay that holds mail, in its first choice's listen, in a listen for the
 anchor, in a watch, a window or a burst, it moves to that relay only when
@@ -1509,11 +1536,29 @@ once for the strongest other relay that is live in its table, holds mail
 and is not carried; with none there, it listens for the anchor at once,
 and that listen keeps no anchor last heard sleepy or carried, whose own
 heartbeats do not end it. A node already in its first choice's listen or
-a listen for the anchor goes on, and that listen's end decides so. A node
-with no place leaves such an anchor as any node does, as a carried or a
-sleepy node holds no mail: with no other relay heard it has no anchor,
-sends nothing, and takes the first relay that holds mail it hears. The node's address
-changes as at any switch.
+a listen for the anchor goes on, and that listen's end decides so. The
+node's address changes as at any switch.
+
+**A node with no place.** A listen for the anchor by a sleepy node with
+no place that hears no relay that holds mail leaves it its anchor, unless
+the anchor was last heard carried or sleepy: in anchorless mode a node
+hears relays only through their answers to its beats, and with no place
+it sends none. The anchor stays not heard
+([neighbour status](#neighbour-status)), and the node keeps no watch for
+it: as a node that has heard no heartbeat of its anchor that times its
+slots (Asleep, above), it counts a miss each worst-case rotation from the
+listen and at the second listens for the anchor again, and it goes on
+beating to it. This ends when a listen hears a heartbeat of the anchor
+that times its slots or takes another relay that holds mail, or when the
+node has a place. Meanwhile the node finds an anchor that comes back
+within 585 s, about 10 minutes, and receives 195 s of each 585 at
+5.8 mA: its radio draws about 2.1 mA, against 0.56 mA with an anchor it
+hears and at most 0.61 mA in anchorless mode ([delivery](#delivery)), and
+a full cell lasts it about 14 days against 54
+([the battery](node.md#the-battery)). A node with no place whose anchor
+turns carried or sleepy while it has heard no other relay that holds
+mail is in anchorless mode with no place: it sends nothing and hears
+almost nothing until a fix, one search in 9 h ([beats](#beats)).
 
 ### Beats
 
@@ -1546,30 +1591,50 @@ each at least half an anchorless beat period after the last) and at most
 ([neighbour table](#neighbour-table)) or the neighbour is heard with the
 sleepy bit alone.
 
-**GPS.** A sleepy node with an anchor works by the anchor's position: its
-address, the position its beats carry, the centre of its flat plane and
-the point it rebuilds short positions near
-([positions on the wire](#positions-on-the-wire); a node carried farther
-while it hears no relay: open item O19). It takes no fix, runs no search
-and measures nothing of its motion: it keeps the carried flag it had when
-it took the anchor until it is in anchorless mode or a relay again
-([position](#position); roadmap D80, D91). Its own position, the last by
-its own fixes, is where it stands when plugged in
-([sleepy nodes](#sleepy-nodes)).
+**The anchor's position.** A sleepy node that takes an anchor while it
+knows no position ([position](#position)) asks the anchor for its status
+([neighbour status](#neighbour-status)) after each beat it sends it, until
+it takes an answer: the first after an ask whose sender is its anchor
+then, whose flags' bit 0 is set and whose `address` agrees on both axes
+with the short position it holds for the anchor. That `address` is the
+anchor's position, and the node asks no more. Its first beat to the
+anchor goes at once, the second 5 to 15 s later, the rest 150 to 300 s
+apart (the table above), so an ask unanswered, or an answer lost or not
+taken, is asked again within 300 s. An answer from an anchor whose place
+changed since the heartbeat the node holds is taken after the anchor's
+next heartbeat on the node's channel and the node's next beat, within
+195 + 300 s. Its beats copy the short position of the anchor's
+heartbeats, so it beats before it knows the full one.
 
-Without an anchor a sleepy node searches when it enters anchorless mode and once
-a delivery TTL while it stays so
-([sleepy nodes alone](#sleepy-nodes-alone); roadmap D80). A search ends at
-the first fix that passes the checks ([position](#position)), after 60 s,
-or when the node takes an anchor. A node with no place searches until it
-has one, anchor or not. A relay's GPS: [a relay's GPS](node.md#a-relays-gps).
+**GPS.** A sleepy node with an anchor works by the anchor's position, once
+it knows it: its address, the centre of its flat plane and the point it
+rebuilds short positions near
+([positions on the wire](#positions-on-the-wire); a node carried farther
+while it hears no relay: open item O19). Until then its own messages go
+to its anchor, or to a relay that answered its burst, which route them
+([a sleepy node's own message](#a-sleepy-nodes-own-message)). It takes no
+fix and runs no search unless it has no place and its anchor is not heard
+([neighbour status](#neighbour-status)): a fix that comes while it hears
+the anchor, of a search its heartbeat ends, is dropped. It measures
+nothing of its motion and keeps the carried flag it had when it took the
+anchor, or that its first fix gave it, until it is in anchorless mode or
+a relay again ([position](#position); roadmap D80, D91). Its own position, the last by its own fixes, is where it stands
+when plugged in ([sleepy nodes](#sleepy-nodes)).
+
+Without an anchor a sleepy node searches when it enters anchorless mode
+and once a delivery TTL while it stays so
+([sleepy nodes alone](#sleepy-nodes-alone); roadmap D80). A node with no
+place searches whenever it has no anchor or its anchor is not heard, but
+not within the pause after a search that found nothing (below). A search
+ends at the first fix that passes the checks ([position](#position)),
+after 60 s, or when the node has an anchor it hears. A relay's GPS:
+[a relay's GPS](node.md#a-relays-gps).
 
 | | |
 |---|---|
-| with an anchor | no search: standby, 20 µA (L76K hardware design, Table 2) |
 | search limit | 60 s: two of the 30 s frames that carry the satellites' orbits (IS-GPS-200) |
 | after a search that found nothing | none for 9 h: 60 s at 29 mA is 0.48 mAh; once in 8.6 h keeps it within a tenth of the radio's 0.56 mA ([delivery](#delivery)), rounded up to the hour |
-| between searches | standby, 20 µA |
+| between searches, and with none to make | standby, 20 µA (L76K hardware design, Table 2) |
 
 A sleepy node with an anchor does not sweep the channels
 ([busy estimate](#busy-estimate)) or move its home channel by the busy
@@ -1696,10 +1761,11 @@ not counted (roadmap D47, D48, D50, D58, D92). How long a cell lasts:
 A sleepy node with an anchor hands its own message to the anchor while the
 anchor is live, with count 0 ([hop count](#hop-count)), and otherwise to
 its next hop as any node does ([next hop](#next-hop)). To a node that
-has missed its anchor's last heartbeat, or listens for it
-([relay choice](#relay-choice)), and has heard no frame of it since the
-first missed watch opened or the listen began, the anchor is a last
-resort: a relay that answered its burst takes the message. A node without
+has missed its anchor's last heartbeat, listened for it in vain, or
+listens for it ([relay choice](#relay-choice)), and has heard no frame of
+it since the first missed watch opened, the listen in vain ended or the
+listen began, the anchor is a last resort: a relay that answered its
+burst takes the message. A node without
 an anchor sends as a relay does ([sleepy nodes alone](#sleepy-nodes-alone);
 roadmap D46). The anchor takes it only as fresh work
 ([receiving DATA](#receiving-data); roadmap D31, D34), and the node takes
@@ -1719,7 +1785,8 @@ A sleepy node that hears no fixed relay in its first rotation
 none ([relay choice](#relay-choice)), is in **anchorless mode**:
 
 - it forwards at once what it is given;
-- its address is its own position, and it owns it;
+- its address is its own position, which it owns; with no place it has
+  none ([addresses](#addresses), [receiving DATA](#receiving-data));
 - a DATA for it does not wait for a beat.
 
 It receives duty-cycled and has no window: every frame to it carries the
@@ -2041,6 +2108,13 @@ radio range can forge any frame, within its duty cycle:
 - send a heartbeat in an anchor's name and send its sleepy nodes elsewhere
   ([relay choice](#relay-choice));
 - claim the position of a destination and own it ([owner](#owner));
+- answer in an anchor's name a sleepy node that knows no position and
+  asked it, first after its ask, with an address a whole number of periods
+  from the anchor's on either axis
+  ([positions on the wire](#positions-on-the-wire)): the node takes it,
+  and its address and every position it rebuilds are off by those periods
+  until it has a place or knows no position again, as after a reboot
+  ([beats](#beats));
 - name in its section an image nobody holds, which its hearers seek, a
   lease in each round of their seeks, and their sections name it
   meanwhile and not what they hold: with four such images, four leases
@@ -2191,7 +2265,7 @@ ASK       first(1) format(1) to(6) from(6)                                  = 14
           aux = 16; to, from = the IDs of the node asked and the node asking
 STATUS    first(1) format(1) to(6) from(6) flags(1) battery(1) heard(1)
           strong(1) proven(1) gps(1) gps_age(1) version(4) gathers(4)
-          blocks(1) complete(1) have(1)                                     = 32
+          blocks(1) complete(1) have(1) address(7)                          = 39
           aux = 17; to, from = the IDs of the node that asked and the node
           answering; the rest as [neighbour status](#neighbour-status) says
 ```
@@ -2227,10 +2301,16 @@ on a flat plane centred on itself: `Δy = Δlat · R`,
 
 **Short position.** The heartbeat carries a node's position in 4 bytes:
 the low 16 bits of its latitude count, then the low 16 bits of its
-longitude count, big-endian. A receiver rebuilds the full position as the
-one candidate within half a period of its own on each axis, a sleepy
-node's anchor's while it has one ([beats](#beats)), each axis wrapping as
-its field does. The period is 65 536
+longitude count, big-endian. A receiver rebuilds each short position as
+it hears it, as the one candidate within half a period on each axis of
+the position it reads near, each axis wrapping as its field does: a
+sleepy node's anchor's while it has one and knows it ([beats](#beats)),
+so a new anchor's is read near the anchor left; else its own place;
+else, for a node with no place, the last anchor's it knew, as a relay
+too. A node with none of these knows no position
+([position](#position)): it keeps what it hears and rebuilds it near the
+first position it comes to know. At its first place a node rebuilds near
+it every position it holds. The period is 65 536
 counts: 39 km of latitude, 39 km × cos(latitude) of longitude (25 km at
 50° N). DATA `dst_pos` is the full 7 bytes (roadmap D14).
 
@@ -2248,7 +2328,7 @@ those of the bring-up order, `roadmap.md` Phase 2.
 | O12 | Confirm RAK WisMesh Repeater 433 availability for rooftop solar units | procurement |
 | O16 | GPS wander of a still relay indoors: how far a still node's fixes lie from one of its own for 72 s ([position](#position)); the bench so far is in `docs/gps-bench-2026-11-06.md` | step 2 bench, roadmap D70, D136 |
 | O18 | The lowest mean C/N0 of a fix that is taken, 22 dB-Hz by reasoning and by fixes indoors ([position](#position), `docs/gps-bench-2026-11-20.md`); what the L76K reads under an open sky, and what a spoofer's satellites show, are not yet measured | a node under an open sky, roadmap D74, D234 |
-| O19 | A sleepy node carried farther than half a short position's period, 19.5 km north-south and less east-west, while it hears no relay: it rebuilds its next anchor's position a period off, and the neighbour check drops the fix that would correct it ([beats](#beats), [position](#position)) | later, roadmap D91 |
+| O19 | A sleepy node carried farther than half a short position's period, 19.5 km north-south and less east-west, while it hears no relay: it rebuilds its next anchor's position a period off, and the neighbour check drops the fix that would correct it ([beats](#beats), [position](#position)). The cure to measure: every sleepy node asks each anchor it takes, as one that knows no position does, with the answer's preamble | later, roadmap D91, D276 |
 | O24 | The cell's curve in the cold: a discharge bench run at 0 °C or below, and one at a relay's current, against the curve at room temperature ([the battery](node.md#the-battery)); one cell, one run so far | bench, roadmap D210 |
 | O25 | A fetch's reply lost on its way stays marked sent at the home, so a person with no phone at the home never gets that item ([mailbox](phone-link.md#mailbox), The answer). A fetch that says which items its phone has would let the home clear a mark only for an item that arrived | later |
 | O26 | The duty-cycled receive's cycle is derived for a beat every 60 s, which no node has ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)): the cycle of least current for the beats nodes send, and what a longer long preamble costs the senders | a protocol change, to be measured |

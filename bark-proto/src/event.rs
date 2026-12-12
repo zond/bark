@@ -393,8 +393,9 @@ pub enum AppEvent {
 /// "Heartbeat").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NoScan {
-    /// It has no place, which a heartbeat carries.
-    NoPlace,
+    /// It has no position to send, which a heartbeat carries (spec
+    /// "Position").
+    NoPosition,
     /// Its bucket cannot pay for a burst and keep the reply reserve.
     Airtime,
     /// It flushes to turn sleepy.
@@ -776,6 +777,19 @@ pub enum Trace {
     /// A sleepy node's anchor turned carried, and the node leaves it
     /// (spec "Relay choice").
     AnchorCarried,
+    /// A relay on battery with no place leaves to turn sleepy (spec "Sleepy
+    /// nodes").
+    UnplacedOnBattery,
+    /// A sleepy node that does not know its anchor's position asked the
+    /// anchor for its status (spec "Beats").
+    AnchorAsked,
+    /// The first answer from the anchor after such an ask came; `taken`:
+    /// it told the anchor's position, which is now the node's address
+    /// (spec "Beats").
+    AnchorTold {
+        /// Its address agreed with the anchor's short position.
+        taken: bool,
+    },
     /// The `Action::Transmit` that follows is a heartbeat for a change of
     /// the node's flags or map point (spec "Heartbeat").
     Changed,

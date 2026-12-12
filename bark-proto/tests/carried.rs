@@ -293,7 +293,7 @@ fn a_relay_carried_on_noise_is_fixed_again_at_its_old_place() {
     let r = 0;
     let mut h = Harness::powered(vec![node(0.0, false, 1)]);
     h.run_until(at(100), |_| false);
-    let address = h.nodes[r].core.address();
+    let address = h.nodes[r].core.address().expect("an address");
     assert_eq!(address, pos(0.0));
     for _ in 0..=73 {
         fix(&mut h, r, 330.0);
@@ -305,7 +305,7 @@ fn a_relay_carried_on_noise_is_fixed_again_at_its_old_place() {
         h.run_for(secs(60));
     }
     assert!(!h.nodes[r].core.carried());
-    assert_eq!(h.nodes[r].core.address(), address);
+    assert_eq!(h.nodes[r].core.address(), Some(address));
     h.run_for(secs(30));
     assert_eq!(h.nodes[r].stored.map(|s| s.place), Some(address));
 }
@@ -331,7 +331,7 @@ fn the_first_far_fix_flushes_the_delivery_queue_once() {
         let sid = h.nodes[s].core.id();
         // S out of reach: the hand-overs at once go unanswered.
         h.unlink(r, s);
-        let dst = h.nodes[s].core.address();
+        let dst = h.nodes[s].core.address().expect("an address");
         let id = send(&mut h, o, dst, sid, b"for the walker's node");
         let waits = |h: &Harness<Relay>| {
             h.nodes[r]

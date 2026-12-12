@@ -255,8 +255,11 @@ fix that passes, and none while a map point is set, and the core takes none then
 fixed sleepy one without an anchor each far fix and its place at a near one, a fixed relay
 keeps its position, and a sleepy node with an anchor takes none and keeps the flag it had: its position is its
 anchor's, which it beats and rebuilds the short positions it hears near, and
-`Node::address` gives it (roadmap D70, D72, D91). A node's address changes with its
-position, and a relay's sleepy nodes' with it (spec "Node identity").
+`Node::address` gives it (roadmap D70, D72, D91). `Node::address` is `None` while the
+node has no address: a node with no place and no anchor, or a sleepy node whose anchor's
+position it does not yet know, which it asks the anchor for (spec "Beats", roadmap
+D276). A node's address changes with its position, and a relay's sleepy nodes' with it
+(spec "Node identity").
 
 `Platform::NoFix` says the GPS runs but gives no fix the driver hands: the receiver
 lost its fix, its satellites failed the C/N0 check, or the fix was beyond reach. The
@@ -270,15 +273,21 @@ was handed it, whether the GPS runs or rests since; before the first since the n
 started it tells none (spec "Neighbour status", roadmap D237, D251).
 
 `NodeFacts::placed` says whether `NodeFacts::position` is the node's place: a board built
-with one, or the simulator's nodes. Without it and without a stored place the node has
-none (`Node::placed` false): it sends no heartbeat, stores nothing, and takes its first
-accepted fix as its place (roadmap D83). Until then the driver checks its fixes against
-no neighbour, since the core cannot rebuild their positions.
+with one, or the simulator's nodes. Without it and without a stored place, or with a
+stored place of a carried node, the node has none (`Node::placed` false): it has no
+position to send, and sends no heartbeat and begins no burst, unless it is a sleepy node
+with an anchor, whose heartbeats carry the anchor's short position; it stores nothing,
+and takes its first accepted fix as its place, carried there if it is stored as carried
+(spec "Position", roadmap D83, D276). Until then the driver checks its fixes against no
+neighbour, since the core cannot rebuild their positions. `Node::knows_position` says
+whether it reads the short positions it hears at all.
 
 `Action::Locate(until)` asks the driver to run the GPS until `until` and hand the first
 fix that passes its checks as `Platform::Fix`, then stop it; a later one moves the end,
 and one at or before `now` ends the search at once. A sleepy node asks while it has no
-anchor, and ends the search under way when it takes one (spec "Beats", roadmap D80, D91);
+anchor, and ends the search under way when it takes one; one with no place asks too
+while its anchor is not heard, and ends the search when it hears it again (spec "Beats",
+roadmap D80, D91, D276);
 a resting relay asks at boot, when it turns relay and at its radio's sign of motion, and
 one that rests for its still time every half hour or hour (spec "Position", roadmap D82,
 D250).
@@ -487,7 +496,7 @@ was lost. An ask or answer given up after its listen-before-talk checks is
 air. `AppCommand::Scan` asks who is in reach: the node begins a burst at once, unless
 one runs, and the relays in reach answer it within 4 s (spec "Heartbeat", "The neighbour
 map"); a burst its boot owes, as a relay's before its first heartbeat, goes then. When
-no burst would begin, as the node has no place, its bucket cannot pay for a burst and
+no burst would begin, as the node has no position to send, its bucket cannot pay for a burst and
 keep the reply reserve, or it flushes to turn sleepy, it changes nothing and emits
 `AppEvent::ScanRefused(why)` in the same step, so that the driver can answer the
 application's ask. A scan taken may still be given up as its first heartbeat would go,

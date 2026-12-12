@@ -117,8 +117,9 @@ for 247 by an MTU exchange (Vol 3 Part F §3.4.2) as soon as it connects.
 The node also takes long writes and serves long reads (Vol 3 Part F
 §3.4.6, §3.4.4.5). A notified value fits the 20 bytes a notification
 carries at the default MTU of 23 (Vol 3 Part F §3.4.7.1; roadmap D119),
-except Ask's, 24: at that MTU its notification lacks what the neighbour
-gathers, which the app shows as nothing gathered (roadmap D158).
+except Ask's, 31: at that MTU its notification lacks what the neighbour
+gathers and its address, which the app shows as nothing gathered and no
+address (roadmap D158, D276).
 
 The service has one random UUID, its second 16 bits counting the service
 and its characteristics in the order of this table, `000f` unused:
@@ -146,7 +147,7 @@ and its characteristics in the order of this table, `000f` unused:
 | Public | `28bc000e-…` | read | public(1) | 1 |
 | | | write | 0 private, 1 public, 2 unpair | 1 |
 | Ask | `28bc0010-…` | write | id(6) to ask that neighbour; empty to begin a burst | 0, 6 |
-| | | read, notify | id(6) status(18), empty when none | 0, 24 |
+| | | read, notify | id(6) status(25), empty when none | 0, 31 |
 | Phones | `28bc0011-…` | write | 0 then slot(1) to read from; 1 for a code; 2 then number(2) what(1) code(3) to remove | 2, 1, 7 |
 | | | read | next(1), then per record number(2) flags(1) day(2) tag(1) name_len(1) name(0–32) | 1–244 |
 
@@ -182,10 +183,10 @@ connection:
 | flags bit 0 | ready: the node takes a message from this phone now ([sending](#sending)) |
 | bit 1 | on external power, USB |
 | bits 2, 3, 4 | sleepy, carried, map point, as its heartbeat says them ([packet formats](protocol.md#packet-formats)) |
-| bit 5 | placed: it has a place, and `address` holds a position; else `address` is zero ([position](protocol.md#position)) |
+| bit 5 | it has an address ([addresses](protocol.md#addresses)) |
 | bit 6 | its first rotation runs ([channel at boot](protocol.md#channel-at-boot)) |
 | bit 7 | in anchorless mode ([sleepy nodes alone](protocol.md#sleepy-nodes-alone)) |
-| address | the position of its address: its own, or a sleepy node's anchor's ([addresses](protocol.md#addresses)) |
+| address | its address's position; zero when bit 5 is clear |
 | battery | millivolts as last read, uncalibrated; 0 on external power and before the first reading |
 | relays | the relays it knows |
 | heard | its live neighbours, sleepy or not, as a status asked counts them: an anchor it missed is not heard ([neighbour status](protocol.md#neighbour-status); roadmap D159, D275) |
@@ -201,7 +202,12 @@ connection:
 The app writes Send while ready is set. The node answers once it has taken
 the message, or with the ATT error 0x80, not ready, when it takes none
 now; the app then waits for ready ([addresses](protocol.md#addresses),
-[receiving DATA](protocol.md#receiving-data)).
+[receiving DATA](protocol.md#receiving-data)). While ready is clear the
+app tells the person why from Status. Bit 5 clear with bit 2 clear, a
+relay, or with bit 7 set, a sleepy node in anchorless mode, is a node
+with no place and no anchor: it takes no message while it knows no
+position ([receiving DATA](protocol.md#receiving-data)), until it has a
+place or, sleepy, an anchor.
 
 **Turns.** The node's phones, paired and guests, take turns, and the turn
 is ready: the node sets it, while it takes a message, for one phone at a
@@ -327,7 +333,9 @@ while it stays in the table. A read starts with the slot to write next,
 the node's noise floor in dBm, signed ([busy estimate](protocol.md#busy-estimate)),
 the node's own position, zero while it has none (for a sleepy node not its
 address; [position](protocol.md#position)), and the bytes of each neighbour, 18, by
-which the app steps. Each neighbour: its ID, its position, `rssi_ema` in
+which the app steps. Each neighbour: its ID, its position, zero while the
+node knows no position to rebuild it near
+([positions on the wire](protocol.md#positions-on-the-wire)), `rssi_ema` in
 tenths of a dBm, signed, the whole seconds since it was last heard, at
 most 65 535, and its flags:
 
@@ -356,18 +364,20 @@ write begins a burst ([heartbeat](protocol.md#heartbeat)); the node
 responds once it has taken it. When it begins none it answers with an
 ATT error: 0x83, no airtime, when its bucket cannot pay for a burst now
 ([duty cycle cap](protocol.md#duty-cycle-cap)), which refills within a
-minute; 0x80, not ready, for any other reason, such as having no place
-or flushing to turn sleepy; and 0x0E when its loop did not take the
-write in time. A burst taken is still given up if the bucket cannot pay
-by its first heartbeat, a moment later. The app writes an empty one
+minute; 0x80, not ready, for any other reason, such as having no
+position to send ([position](protocol.md#position)) or flushing to turn
+sleepy; and 0x0E when its loop did not take the write in time. A burst
+taken is still given up if the bucket cannot pay by its first heartbeat,
+a moment later. The app writes an empty one
 when the person refreshes the map, and at each of these errors says
 the node cannot look now, on 0x83 that its airtime is used up; it asks the
 neighbours it shows when the person opens or refreshes the map, and one
 neighbour when the person opens its details; never at other times
 (retries: `bark-app/README.md`). Each answer the node
-is given, the neighbour's ID and its status as the radio carries it, is
-Ask's value from then on, notified to the paired phones; empty before the
-first since boot.
+is given, to the app's ask or its own
+([neighbour status](protocol.md#neighbour-status)), is Ask's value from
+then on: the neighbour's ID and its status as the radio carries it,
+notified to the paired phones; empty before the first since boot.
 
 ### Updates from the phone
 
@@ -678,7 +688,7 @@ an address; 16 parts hold 3 168 bytes (roadmap D137, D221, D222).
 | identity | 32 | |
 | home time | 4 | when the home was set or cleared, as `sent` |
 | home address | 0 or 13 | |
-| node address, time | 0 or 13 + 4 | the node the phone is linked to, or was last, when the card is made or shown, unless it is the home; then when the phone was last linked to it, as `sent`: now, to the minute, while linked, else when the link ended |
+| node address, time | 0 or 13 + 4 | the node the phone is linked to, or was last, when the card is made or shown, unless it is the home; then when the phone was last linked to it, as `sent`: now, to the minute, while linked, else when the link ended; none while that node's Status has bit 5 clear, as it has no address ([the service](#the-service), Status) |
 | name | 0 to 32 | display name, UTF-8 |
 
 As text: `BARK:` and the bytes in base32 (RFC 4648) without padding. A

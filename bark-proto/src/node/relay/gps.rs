@@ -177,6 +177,8 @@ pub(super) struct Situation {
     pub(super) carried: bool,
     pub(super) placed: bool,
     pub(super) anchored: bool,
+    /// A sleepy node with an anchor it hears (spec "Neighbour status").
+    pub(super) anchor_heard: bool,
     /// A sleepy node without an anchor, past its boot listen.
     pub(super) anchorless: bool,
     /// Since when a relay has been on battery, or leaving.
@@ -189,11 +191,11 @@ fn after_power_ends(s: &Situation, after_power: Duration) -> Option<Instant> {
     Some(s.unplugged? + after_power)
 }
 
-/// Whether a sleepy node searches while it has an anchor: only one with
-/// no place, which cannot rebuild its anchor's position without a fix of
-/// its own.
-fn searches_anchored(placed: bool) -> bool {
-    !placed
+/// Whether a sleepy node with no place searches whenever the pause after
+/// a search that found nothing allows: with no anchor, or one it does not
+/// hear, whose answer cannot tell it where it is (spec "Beats").
+fn searches_unplaced(s: &Situation) -> bool {
+    !s.placed && !s.anchor_heard
 }
 
 impl<const H: usize, const Q: usize> Node<H, Q> {
@@ -295,13 +297,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// The node took an anchor and works by its position: a search under
-    /// way ends, unless the node has no place. A `Locate` at or before now
-    /// ends a search (`docs/core-interface.md`, "Application").
+    /// The node took an anchor, which it hears: a search under way ends
+    /// (spec "Beats"). A `Locate` at or before now ends a search
+    /// (`docs/core-interface.md`, "Application").
     pub(super) fn gps_anchored(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        if searches_anchored(self.motion.placed()) {
-            return;
-        }
         if let Some(s) = self.searches_mut() {
             s.due = false;
         }
@@ -340,8 +339,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// When a sleepy node's next search is due of its own accord: anchorless,
-    /// once a delivery TTL (spec "Sleepy nodes alone"); without a place,
-    /// when the back-off ends; never at a map point, where none starts
+    /// once a delivery TTL (spec "Sleepy nodes alone"); without a place and
+    /// an anchor it hears, when the back-off ends; never at a map point,
+    /// where none starts
     /// (spec "Position", the map point), as a time due that starts nothing
     /// stays due. None for a relay, whose GPS has other rules.
     fn sleepy_at(&self, s: &Situation) -> Option<Instant> {
@@ -349,7 +349,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.gps.until.is_some() || s.map_point {
             return None;
         }
-        if searches_anchored(s.placed) {
+        if searches_unplaced(s) {
             return Some(searches.allowed_at());
         }
         if !s.anchorless {
@@ -378,6 +378,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 searches.failed_at = Some(Mark::of(now));
             }
         }
+        if self.search_heard_ends(&s) {
+            self.gps.until = None;
+            emit(Action::Locate(now));
+        }
         let asked = self.sleepy_at(&s).is_some_and(|t| now >= t);
         if let Some(searches) = self.searches_mut().filter(|_| asked) {
             searches.due = true;
@@ -387,8 +391,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let due = match &mut self.mode {
             Mode::Sleepy(sleep) => {
                 let searches = &mut sleep.searches;
-                // No fix is taken while a map point is set, nor with an anchor.
-                let anchored = s.anchored && !searches_anchored(s.placed);
+                // No fix is taken while a map point is set, nor with an
+                // anchor, but by a node with no place that does not hear it.
+                let anchored = s.anchored && !searches_unplaced(&s);
                 let held = now < searches.allowed_at() || s.map_point || anchored;
                 core::mem::take(&mut searches.due) && !held
             }
@@ -424,8 +429,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     .filter(|_| !w.has(AFTER_POWER_OVER)),
             ),
         };
-        let asked = asked.then_some(Instant::ZERO);
+        let asked = (asked || self.search_heard_ends(&s)).then_some(Instant::ZERO);
         earlier(earlier(asked, self.gps.until.map(Mark::at)), other)
+    }
+
+    /// Whether a sleepy node's search under way ends as it has an anchor it
+    /// hears (spec "Beats").
+    fn search_heard_ends(&self, s: &Situation) -> bool {
+        self.gps.until.is_some() && self.sleepy() && s.anchor_heard
     }
 
     pub(super) fn gps_situation(&self) -> Situation {
@@ -435,6 +446,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             carried: self.motion.carried(),
             placed: self.motion.placed(),
             anchored: self.anchored_sleepy(),
+            anchor_heard: self.anchored_sleepy() && self.anchor_unheard().is_none(),
             anchorless: self.in_anchorless_mode(),
             unplugged: self.unplugged(),
             still_min: self.still_min,
