@@ -467,6 +467,9 @@ pub struct App<A> {
 impl<A> From<A> for App<A> {
     fn from(inner: A) -> App<A> {
         log::warn!("bench build: commands on the serial port (--features bench)");
+        if crate::gps::NO_FIX {
+            log::warn!("bench build: no fix handed to the node (BARK_NO_FIX)");
+        }
         App {
             inner,
             reported: None,

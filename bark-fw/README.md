@@ -80,6 +80,23 @@ fails without `BARK_BENCH_ONLY=1`, with the console, or for any other
 value; the node logs `bench build: boot taken for a person's
 (BARK_PERSON_BOOT)` after its `stored` line.
 
+`BARK_NO_FIX=1` at build time, in a bench-only node image, keeps the
+board from having a fix: the receiver searches as the node asks and logs
+each fix (`gps: fix at ..`), but hands the node none, so a board on a
+desk where the receiver finds the sky stays with no place (bench
+scenario `d276-no-place`). The build fails without `BARK_BENCH_ONLY=1`
+or for any other value; the node logs `bench build: no fix handed to the
+node (BARK_NO_FIX)` after its `node id=` line.
+
+`BARK_NO_FIX=1` at build time, in a bench build (Bench build, below),
+keeps the board from having a fix: the receiver searches as the node
+asks and logs each fix (`gps: fix at ..`), but hands the node none, so a
+board on a desk where the receiver finds the sky stays with no place
+(bench scenario `d276-no-place`). The build fails without
+`BARK_BENCH_ONLY=1`, without `--features bench`, or for any other value;
+the node logs `bench build: no fix handed to the node (BARK_NO_FIX)`
+after `bench build: commands on the serial port`.
+
 `BARK_ADV_INTERVAL_MS=<ms>` at build time sets the phone link's
 advertising interval, a multiple of 5 ms from 20 to 10 240, in place of
 its 1 022.5 ms (`src/ble.rs`), to see on the bench whether how often
