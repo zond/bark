@@ -382,6 +382,9 @@ pub enum ScriptAction {
 #[serde(deny_unknown_fields)]
 pub struct ScriptedEvent {
     pub at_s: f64,
+    /// A node reference, or `anchor:` and one: the relay that sleepy node
+    /// holds as its anchor when the first event naming its anchor runs,
+    /// the same relay for every later one; none if it holds no anchor.
     pub node: String,
     pub action: ScriptAction,
     /// Channel for listen, transmit, lbt and rssi.
@@ -902,6 +905,8 @@ pub struct UpdateSpec {
     /// When the relay is given a second release, one version up, seconds;
     /// `None` for none.
     pub next_at_s: Option<f64>,
+    /// Nodes that run a version above every release, and so take none.
+    pub above: Vec<String>,
 }
 
 impl Default for UpdateSpec {
@@ -913,6 +918,7 @@ impl Default for UpdateSpec {
             forger: None,
             forged_until_s: None,
             next_at_s: None,
+            above: Vec::new(),
         }
     }
 }

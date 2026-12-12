@@ -777,6 +777,8 @@ struct ScriptEntry {
     dbm: Option<i16>,
     own_reboot: bool,
     boot_text: bool,
+    /// `node` is the sleepy node whose anchor the event acts on.
+    anchor_of: bool,
 }
 
 /// The mean C/N0 of every simulated GPS reading, dB-Hz: an open sky's,
@@ -980,6 +982,9 @@ pub struct Sim {
     /// (`holders.rs`).
     pub(crate) holder_beats: crate::holders::HolderBeats,
     script: Vec<ScriptEntry>,
+    /// The relay each sleepy node held as its anchor when the first
+    /// scripted event naming its anchor ran (`ScriptedEvent::node`).
+    anchors_named: HashMap<u32, u32>,
     /// Results of scripted excursions, in completion order.
     pub script_log: Vec<ScriptResult>,
     cadence: Option<Duration>,
@@ -1532,6 +1537,7 @@ impl Sim {
             msg_minutes: None,
             holder_beats: Default::default(),
             script: Vec::new(),
+            anchors_named: HashMap::new(),
             script_log: Vec::new(),
             cadence: sc.metrics.cadence_s.map(secs),
             end: Instant::ZERO + secs(sc.duration_s),
@@ -1809,7 +1815,10 @@ impl Sim {
             self.back_at = vec![None; self.avail_rng.len()];
         }
         for (k, e) in sc.events.iter().enumerate() {
-            let node = resolve(placed, &e.node)?;
+            let (node, anchor_of) = match e.node.strip_prefix("anchor:") {
+                Some(r) => (resolve(placed, r)?, true),
+                None => (resolve(placed, &e.node)?, false),
+            };
             let channel = match e.channel {
                 Some(c) => Some(
                     Channel::new(c).ok_or_else(|| format!("event {k}: channel {c} out of plan"))?,
@@ -1833,7 +1842,7 @@ impl Sim {
                 .events
                 .iter()
                 .any(|r| r.action == ScriptAction::Remove && r.node == e.node && r.at_s < e.at_s);
-            if e.action == ScriptAction::Start && !removed_before {
+            if e.action == ScriptAction::Start && !removed_before && !anchor_of {
                 // Off until then, whatever its switch-on time; one removed
                 // before is on until the remove.
                 self.pending_boot[node as usize] = false;
@@ -1847,6 +1856,7 @@ impl Sim {
                 dbm: e.dbm,
                 own_reboot: e.own_reboot,
                 boot_text: e.boot_text,
+                anchor_of,
             });
             self.push(Instant::ZERO + secs(e.at_s), Ev::Script(k as u32));
         }
@@ -4820,6 +4830,14 @@ impl Sim {
         let e = &self.script[k as usize];
         let (node, action, channel, len, preamble) =
             (e.node, e.action, e.channel, e.len, e.preamble);
+        let node = match e.anchor_of {
+            false => node,
+            true => match self.anchor_named(node) {
+                Some(a) => a,
+                None => return,
+            },
+        };
+        let e = &self.script[k as usize];
         let (dbm, text) = (e.dbm, e.boot_text);
         let boot = if e.own_reboot {
             BootKind::Own
@@ -4887,7 +4905,19 @@ impl Sim {
         }
     }
 
-    /// Power a node off for good: its excursion, transmission, reception
+    /// The relay `sleepy` holds as its anchor now, or held when an event
+    /// first named its anchor; `None` if it holds none.
+    fn anchor_named(&mut self, sleepy: u32) -> Option<u32> {
+        if let Some(&a) = self.anchors_named.get(&sleepy) {
+            return Some(a);
+        }
+        let id = self.relays[sleepy as usize].anchor()?.id;
+        let a = self.ids.iter().position(|&i| i == id)? as u32;
+        self.anchors_named.insert(sleepy, a);
+        Some(a)
+    }
+
+    /// Power a node off: its excursion, transmission, reception
     /// and timers end now.
     pub fn remove(&mut self, node: u32) {
         self.died_holding(node);

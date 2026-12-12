@@ -238,7 +238,9 @@ powers it on again, and it boots from what it stored, as after a
 restart. A restart, or such a start, with `own_reboot = true` is a
 reboot of the node's own, which begins no burst (spec "Heartbeat"); else
 it is a person's. An image given to a node while it is off is in its
-flash when it boots.
+flash when it boots. An event's node may be `anchor:` and a sleepy
+node's name: the relay that node holds as its anchor when the first
+event naming its anchor runs, and the same relay for every later one.
 
 **Loud.** A scripted `loud` with `dbm` makes every RSSI reading the
 node's driver hands its core on `channel`, or on its home channel at
@@ -255,7 +257,8 @@ stages it and reboots into it as the firmware does
 (spec "Updates over the mesh", the install; `bark-sim/src/install.rs`). With `[update]` the
 image is whole when the node holds every block; with `[install]` each
 node chosen by `share` holds it at a time drawn uniformly within
-`over_s` from `from_s`, the settle time by default, without the pieces.
+`over_s` from `from_s`, the settle time by default, without the pieces. A node named in `[update] above` runs a version above
+every release and takes none.
 After every event at a node with an image staged the driver asks its
 core to drain while `bark_node::install::drains` says so, and reboots
 it once `policy::quiet` says so, with no phone links and no mailbox
