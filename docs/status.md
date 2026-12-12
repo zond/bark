@@ -41,7 +41,7 @@ indented under it, so the way back is plain.
         text goes to a relay that answered, taken when the next watch misses
     - [x] measured again after the review's changes: deliveries a little up, the
           rest unchanged
-  - [ ] the faults found on the way, below
+  - [>] the faults found on the way, below
   - [x] boards and a phone: six bench scenarios (boot, line, sleepy mail, sleepy
         boot, wake, give-back) and the phone test pass; merged
   - [>] a board on the roof unit's version takes the new version over the air, on
@@ -130,18 +130,20 @@ Each is now in the specification, the code or the scenarios.
 
 | | |
 |---|---|
-| A sleepy node with no place that has an anchor never receives duty-cycled; it listens all the time. | core; found by the simulator's review, 2026-12-09 |
+| A sleepy node with no place that has an anchor never received duty-cycled; it listened all the time. | fixed in the core, 2026-12-12 |
 | A text to an out-of-date address almost never arrives, and one to a position nobody owns wanders about 200 hops. | protocol question |
-| A node with no place widens its watch without bound. | core |
+| A node with no place widened its watch through each listen for a silent anchor, without bound. | fixed in the core, 2026-12-12: the watch stays as wide as its last ordinary one, as the specification says. That width leaves out the drift of the silence itself: with clocks over about 65 ppm apart and half an hour of silence the returning anchor is missed. A rule to decide |
 | The listen for a silent anchor received duty-cycled, so it heard no heartbeat. | fixed on the anchor branch |
 | A strong frame one to three channels away left the receiver about 16 dB deaf until it was started again. | mended in the driver, `docs/receiver-restart-2026-12-09.md` and passed on the boards |
 | While a frame 40 dB stronger is on the air one or two channels away, a weak frame is lost. | to measure at field levels; may touch the channel plan |
 | The radio hears about 30 dB less in a noisy room than the simulator assumed. | to measure; goes into the simulator |
-| A person's node on USB in a noisy room relays and takes an address though it does not reach the mesh: 7 to 18 % of the district's texts with 10 to 16 dB of indoor noise. | accepted for now (the user, 2026-12-12); to check that the sender is told |
+| A person's node on USB in a noisy room relays and takes an address though it does not reach the mesh: 7 to 18 % of the district's texts with 10 to 16 dB of indoor noise. | accepted for now (the user, 2026-12-12); the sender is not told, see the row on texts that wait |
 | A queue held by a burst that was due and could not start asked for a wakeup already past, without end; a burst given up could leave a queued message with no wakeup. | fixed in the core, 2026-12-12; found by a simulation that never ended |
-| A relay with no place takes its application's message and holds it until it has a place. | core |
+| A relay with no place took its application's message and held it until it had a place. | fixed in the core, 2026-12-12 |
 | A burst is given up, with no word to the app, when the bucket holds less than 1.05 s as its first heartbeat would go. The map's refresh then shows 5 s of "Looking" over an unchanged table. A text sent meanwhile is handled truly. | proposed: the node refuses the scan's write and the app says so; to decide |
 | A relay back from its own reboot takes a text before it knows its neighbours and returns it for no way. | seen in the bench twins; to look at |
+| A node with a place that hears its anchor's frames but never a heartbeat that times its slots widens its watch with each listen. | rare; a rule to decide |
+| A text to a node that does not reach the mesh, or to an out-of-date address, waits in the delivery queue of a relay near the address and its sender is not told: about 3 % of the district's texts over two hours, three seeds; 1 % are dropped, almost none given back. | protocol question; the hops are acknowledged and nothing end to end |
 | The specification did not say that a burst which is due holds hand-overs. | written, 2026-12-12 |
 | The simulator built for speed does not notice a wakeup that changes nothing: it runs for ever. | simulator: a guard |
 | An owner cannot see whether a node reaches the greater mesh or only a neighbour that reaches nothing. | the app and the screen, later |
