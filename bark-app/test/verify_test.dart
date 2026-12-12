@@ -10,6 +10,7 @@ import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/messenger.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:fake_async/fake_async.dart';
@@ -236,7 +237,7 @@ void main() {
       overtaken(async, a, b);
       // B's text, without a reaction.
       write(async, b, a, 'unanswered');
-      final mine = b.session.outbox.last;
+      final mine = b.session.outbox.last as OutText;
       final before = b.of(a);
       // Anyone holding both cards: a new address, and a reaction to a
       // text A has not read, each after the card.

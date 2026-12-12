@@ -19,6 +19,7 @@ import 'fake_node.dart';
 
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:fake_async/fake_async.dart';
@@ -104,9 +105,7 @@ void main() {
             home.id,
             recipientTag(sodium, app.me.identity, home.id),
           );
-      app.session.queue(
-        Outgoing(home, stale, at: app.now(), kind: OutKind.fetch, sent: before),
-      );
+      app.session.queue(OutFetch(home, stale, at: app.now(), sent: before));
       async.elapse(const Duration(minutes: 1));
       expect(f.commands, isEmpty);
       // The next one is later, and taken.
@@ -142,14 +141,14 @@ void main() {
       expect(app.me.leaving!.home.toString(), home.toString());
       // Nothing goes while no node is linked to answer to.
       async.elapse(const Duration(seconds: 5));
-      expect(app.session.outbox.where((o) => o.kind == OutKind.fetch), isEmpty);
+      expect(app.session.outbox.whereType<OutFetch>(), isEmpty);
 
       app.connectFake();
       async.flushMicrotasks();
       // The fake is the home away too: it answers each fetch, the first
       // with the item it kept, then the leave with its summary alone.
       async.elapse(const Duration(minutes: 2));
-      final fetches = app.session.outbox.where((o) => o.kind == OutKind.fetch);
+      final fetches = app.session.outbox.whereType<OutFetch>();
       expect(fetches.map((o) => o.dst.toString()), [
         home.toString(),
         home.toString(),
@@ -178,7 +177,7 @@ void main() {
       app.connectFake();
       async.flushMicrotasks();
       async.elapse(const Duration(minutes: 2));
-      final fetches = app.session.outbox.where((o) => o.kind == OutKind.fetch);
+      final fetches = app.session.outbox.whereType<OutFetch>();
       expect(fetches.single.command, isNull);
       expect(f.commands.single, (null, Outcome.removed));
       expect(app.me.leaving, isNull);
@@ -204,14 +203,11 @@ void main() {
       expect(f.homeRecords, isEmpty);
       async.elapse(Session.fetchAnswerWait - const Duration(seconds: 5));
       expect(app.me.leaving, isNotNull);
-      final fetches = app.session.outbox.where((o) => o.kind == OutKind.fetch);
+      final fetches = app.session.outbox.whereType<OutFetch>();
       expect(fetches.length, 2);
       async.elapse(const Duration(seconds: 7));
       expect(app.me.leaving, isNull);
-      expect(
-        app.session.outbox.where((o) => o.kind == OutKind.fetch).length,
-        2,
-      );
+      expect(app.session.outbox.whereType<OutFetch>().length, 2);
       expect(log(app), contains(contains('did not answer the leave')));
     });
   });
@@ -424,8 +420,7 @@ void main() {
     async.flushMicrotasks();
   }
 
-  int cards(AppModel app) =>
-      app.session.outbox.where((o) => o.kind == OutKind.card).length;
+  int cards(AppModel app) => app.session.outbox.whereType<OutCard>().length;
 
   test('a carried home that wanders sends no card', () {
     run((async, app) {

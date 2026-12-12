@@ -3,12 +3,13 @@
 
 import 'contacts.dart';
 import 'l10n.dart';
+import 'outgoing.dart';
 import 'session.dart';
 
 /// One text in a thread, sent or received, of one part or several.
 class Entry {
   /// A sent text's parts, in order; empty for a received one.
-  final List<Outgoing> outs;
+  final List<OutText> outs;
 
   /// A received text's parts by number, null where one has not come;
   /// empty for a sent one.
@@ -77,10 +78,10 @@ List<Conversation> conversations(
   // A text's parts are one entry, where its first part to be queued or
   // to come stands. Ties keep sent before received and each list's own
   // order, which List.sort, not being stable, would not.
-  final outs = <String, List<Outgoing>>{};
+  final outs = <String, List<OutText>>{};
   final firstOut = <String, int>{};
   for (final (i, o) in outbox.indexed) {
-    if (o.kind != OutKind.text || o.to == null) continue;
+    if (o is! OutText) continue;
     final k = '${o.to}/${o.first}/${o.of}';
     (outs[k] ??= []).add(o);
     firstOut.putIfAbsent(k, () => i);
@@ -97,7 +98,7 @@ List<Conversation> conversations(
     for (final MapEntry(key: k, value: os) in outs.entries)
       (
         Entry.sent(os..sort((a, b) => a.part - b.part)),
-        os.first.to!,
+        os.first.to,
         0,
         firstOut[k]!,
       ),

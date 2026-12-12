@@ -36,6 +36,7 @@ import 'fake_node.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/node_link.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/common.dart';
@@ -688,12 +689,14 @@ void main() {
         expect(ble.connects, [strong]);
         final s = app.session;
         final dst = Address(Position.fromDegrees(50, 30), [9, 9, 9, 9, 9, 9]);
-        final o = Outgoing(
+        final o = OutText(
           dst,
           mail(app, [9, 9, 9, 9, 9, 9], 7),
           at: start,
-          kind: OutKind.text,
           sent: 1,
+          to: 'ab',
+          toward: Toward.there,
+          body: 'hi',
         );
         s.queue(o);
         async.elapse(lookRound);
@@ -971,12 +974,14 @@ void main() {
         final node = installs(async, app, ble);
         // A text written meanwhile waits on the phone.
         final dst = Address(Position.fromDegrees(50, 30), [9, 9, 9, 9, 9, 9]);
-        final o = Outgoing(
+        final o = OutText(
           dst,
           mail(app, [9, 9, 9, 9, 9, 9], 7),
           at: start,
-          kind: OutKind.text,
           sent: 1,
+          to: 'ab',
+          toward: Toward.there,
+          body: 'hi',
         );
         app.session.queue(o);
         async.elapse(swapAway);
@@ -1163,12 +1168,14 @@ void main() {
         async.elapse(round + lookRound);
         expect(ble.connects, [strong]);
         final dst = Address(Position.fromDegrees(50, 30), [9, 9, 9, 9, 9, 9]);
-        final o = Outgoing(
+        final o = OutText(
           dst,
           mail(app, [9, 9, 9, 9, 9, 9], 7),
           at: start,
-          kind: OutKind.text,
           sent: 1,
+          to: 'ab',
+          toward: Toward.there,
+          body: 'hi',
         );
         app.session.queue(o);
         async.elapse(lookRound);
@@ -1783,7 +1790,7 @@ void main() {
         async.elapse(round);
         expect(ble.connects, [strong]);
         final f = app.session.outbox.single;
-        expect(f.kind, OutKind.fetch);
+        expect(f, isA<OutFetch>());
         expect(f.dst.toString(), home.toString());
         expect(f.state, OutState.taken);
         expect(app.me.fetchQueued, isFalse);
@@ -2108,11 +2115,10 @@ void main() {
         async.elapse(round);
         expect(app.links.linkDevice, near);
         final s = app.session;
-        final fetch = Outgoing(
+        final fetch = OutFetch(
           Address(Position.fromDegrees(50, 30), FakeNode.id),
           Uint8List(40),
           at: s.now(),
-          kind: OutKind.fetch,
           sent: 1,
         );
         s.queue(fetch);

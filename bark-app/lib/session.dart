@@ -12,209 +12,8 @@ import 'l10n.dart';
 import 'link.dart';
 import 'node_link.dart';
 import 'nodes.dart';
+import 'outgoing.dart';
 import 'store.dart';
-
-enum OutState {
-  /// Waiting in the app for the node to be ready.
-  queued,
-
-  /// Written; the node has not answered yet.
-  writing,
-
-  /// The node has it.
-  taken,
-
-  /// The node gave it back, for [Outgoing.why]: offered again by itself
-  /// once the node can take it, busy or with no neighbour, and for no way
-  /// only on the person's word (spec "Phone link", Given back).
-  givenBack,
-
-  /// The node will never take it as written: it answered the write with
-  /// an error other than not ready.
-  refused,
-}
-
-/// What a sent message carries for the person.
-enum OutKind {
-  /// A text.
-  text,
-
-  /// A reaction to a received text.
-  reaction,
-
-  /// The person's card.
-  card,
-
-  /// A fetch from the person's mailbox.
-  fetch,
-
-  /// The person's home, given to a contact.
-  home,
-}
-
-/// Which of a contact's addresses a message went to.
-enum Toward {
-  /// The node they were last known at, from their messages or their
-  /// card (roadmap D162).
-  there,
-
-  /// Their home's mailbox, the address on their card.
-  home,
-}
-
-class Outgoing {
-  final Address dst;
-  final Uint8List payload;
-  final int id;
-
-  /// When the person queued it, for ordering a conversation.
-  final DateTime at;
-  final OutKind kind;
-
-  /// The contact's identity in hex; for a fetch, the contact a command
-  /// on it is about, if any.
-  final String? to;
-
-  /// A fetch's command (spec "Mailbox", The owner's commands), by which
-  /// its summary's outcome is read.
-  final Uint8List? command;
-
-  /// Its `sent`, by which the other side names it.
-  final int sent;
-
-  /// A text's words.
-  final String? body;
-
-  /// Which of the contact's addresses it went to; null for a fetch.
-  final Toward? toward;
-
-  /// Its number and the count of parts, for a part of a split text; 1 of
-  /// 1 otherwise.
-  final int part;
-  final int of;
-
-  /// A fetch: a reply of its round came from the home node.
-  bool answered;
-
-  /// A text: the other side's reaction, one emoji, and the `sent` of the
-  /// message that carried it, so that an older one coming late does not
-  /// replace it.
-  String? reaction;
-  int reactionSent;
-  OutState state;
-
-  /// Why the node gave it back, while [state] is [OutState.givenBack].
-  Why? why;
-  DateTime? retryAt;
-  String? error;
-
-  /// The IDs of the parts of a text this one's text was sent again in
-  /// place of (`Messenger.sendAgain`): one may yet come back, and is no
-  /// stranger's.
-  List<int> replaced;
-
-  Outgoing(
-    this.dst,
-    this.payload, {
-    required this.at,
-    required this.kind,
-    required this.sent,
-    this.to,
-    this.command,
-    this.body,
-    this.toward,
-    this.part = 1,
-    this.of = 1,
-    this.answered = false,
-    this.reaction,
-    this.reactionSent = 0,
-    this.state = OutState.queued,
-    this.why,
-    this.replaced = const [],
-  }) : id = msgId(dst, payload);
-
-  /// Given back because its search found no way: it waits for the person.
-  bool get noWay => state == OutState.givenBack && why == Why.noWay;
-
-  /// Leaves the given-back state to be offered to the node again.
-  void requeue() {
-    state = OutState.queued;
-    why = null;
-    retryAt = null;
-  }
-
-  /// The `sent` of its text's first part, which names the text.
-  int get first => sent - part + 1;
-
-  String get text => switch (kind) {
-    OutKind.text => body ?? '',
-    OutKind.reaction => 'Reaction ${body ?? ''}',
-    OutKind.card => 'Your card',
-    OutKind.fetch => 'Fetch from your mailbox',
-    OutKind.home => 'A home at your node',
-  };
-
-  Map<String, dynamic> toJson() => {
-    'dst': dst.toString(),
-    'payload': hex(payload),
-    'at': at.toIso8601String(),
-    'kind': kind.name,
-    'to': to,
-    if (command case final c?) 'command': hex(c),
-    'sent': sent,
-    'body': body,
-    'toward': toward?.name,
-    'part': part,
-    'of': of,
-    'answered': answered,
-    'reaction': reaction,
-    'reactionSent': reactionSent,
-    // An answer the app did not hear may have been a take; offered again,
-    // the same message has the same ID and is one message to every node.
-    'state': (state == OutState.writing ? OutState.queued : state).name,
-    if (why case final w?) 'why': w.name,
-    'retryAt': retryAt?.toIso8601String(),
-    'error': error,
-    if (replaced.isNotEmpty) 'replaced': replaced,
-  };
-
-  static Outgoing fromJson(Map<String, dynamic> j) {
-    final kind = OutKind.values.byName(j['kind'] as String);
-    final state = OutState.values.byName(j['state'] as String);
-    return Outgoing(
-        Address.parse(j['dst'] as String)!,
-        parseHex(j['payload'] as String)!,
-        at: DateTime.parse(j['at'] as String),
-        kind: kind,
-        to: j['to'] as String?,
-        // Absent from a fetch without one, and from every other kind.
-        command: switch (j['command']) {
-          null => null,
-          final c => parseHex(c as String)!,
-        },
-        sent: j['sent'] as int,
-        body: j['body'] as String?,
-        toward: j['toward'] == null
-            ? null
-            : Toward.values.byName(j['toward'] as String),
-        part: j['part'] as int,
-        of: j['of'] as int,
-        answered: j['answered'] as bool,
-        reaction: j['reaction'] as String?,
-        reactionSent: j['reactionSent'] as int,
-        state: state,
-        // Before the node said why, every message came back busy.
-        why: state != OutState.givenBack
-            ? null
-            : Why.values.byName(j['why'] as String? ?? Why.busy.name),
-        replaced: [for (final i in j['replaced'] as List? ?? []) i as int],
-      )
-      ..retryAt = j['retryAt'] == null
-          ? null
-          : DateTime.parse(j['retryAt'] as String)
-      ..error = j['error'] as String?;
-  }
-}
 
 /// A received text, or a payload that did not open: kept for the debug
 /// screen, in no conversation.
@@ -1507,7 +1306,7 @@ class Session extends ChangeNotifier {
     final id = msgIdHex(g.msgId);
     final o = outbox.where((o) => o.id == g.msgId).firstOrNull;
     if (o == null) {
-      if (outbox.any((o) => o.replaced.contains(g.msgId))) {
+      if (outbox.any((o) => o is OutText && o.replaced.contains(g.msgId))) {
         note('Given back: $id was sent again already');
       } else {
         tellIn((w) => w.sessionGivenBackUnknown(id));
@@ -1598,7 +1397,7 @@ class Session extends ChangeNotifier {
     bool state = false,
   }) async {
     outbox.add(o);
-    if (o.kind == OutKind.fetch) _fetchOverWhenDue();
+    if (o is OutFetch) _fetchOverWhenDue();
     notifyListeners();
     await save(out: [o], received: received, state: state);
     _pump();
@@ -1620,8 +1419,8 @@ class Session extends ChangeNotifier {
   /// come, and [fetchAnswerWait] has not passed since it was queued; one
   /// given back busy or with no neighbour goes again by itself. Stored
   /// with the queue, so it is still waited for after a restart.
-  Outgoing? get fetchWaiting {
-    final o = outbox.where((o) => o.kind == OutKind.fetch).lastOrNull;
+  OutFetch? get fetchWaiting {
+    final o = outbox.whereType<OutFetch>().lastOrNull;
     if (o == null || o.answered) return null;
     if (o.noWay || o.state == OutState.refused) return null;
     return now().difference(o.at) < fetchAnswerWait ? o : null;
@@ -1635,8 +1434,8 @@ class Session extends ChangeNotifier {
     _fetchOver?.cancel();
     final t = now();
     DateTime? first;
-    for (final o in outbox) {
-      if (o.kind != OutKind.fetch || o.answered) continue;
+    for (final o in outbox.whereType<OutFetch>()) {
+      if (o.answered) continue;
       final end = o.at.add(fetchAnswerWait);
       if (end.isAfter(t) && (first == null || end.isBefore(first))) {
         first = end;
@@ -1668,7 +1467,8 @@ class Session extends ChangeNotifier {
     int remaining = 0,
   }) async {
     final o = outbox
-        .where((o) => o.kind == OutKind.fetch && o.sent == round)
+        .whereType<OutFetch>()
+        .where((o) => o.sent == round)
         .firstOrNull;
     if (nothingNew) {
       note('Fetch $round: no new mail');
@@ -1721,8 +1521,8 @@ class Session extends ChangeNotifier {
   /// them is offered to the node again and a second ask finds nothing;
   /// they come back if `make` fails. Whether it was sent again.
   Future<bool> sendAgain(
-    List<Outgoing> old,
-    Future<List<Outgoing>> Function(List<int> replaced) make,
+    List<OutText> old,
+    Future<List<OutText>> Function(List<int> replaced) make,
   ) async {
     if (!old.any((o) => o.noWay) ||
         old.any((o) => o.state == OutState.writing) ||
@@ -1733,7 +1533,7 @@ class Session extends ChangeNotifier {
     final kept = [for (final i in places) outbox[i]];
     outbox.removeWhere(old.contains);
     notifyListeners();
-    final List<Outgoing> parts;
+    final List<OutText> parts;
     try {
       parts = await make([
         for (final o in old) ...[o.id, ...o.replaced],

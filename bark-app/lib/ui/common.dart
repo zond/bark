@@ -12,6 +12,7 @@ import '../card.dart';
 import '../l10n.dart';
 import '../link.dart';
 import '../node_link.dart';
+import '../outgoing.dart';
 import '../session.dart';
 
 /// Keeps the app's window out of screenshots, screen recordings and the
@@ -289,13 +290,13 @@ Future<void> explainMessage(
 /// Whether a sent text's parts are all here and all in one state, for one
 /// reason, so that one part's marks stand for them all: a text whose
 /// other parts were cancelled is not sent whole.
-bool partsAgree(List<Outgoing> outs) =>
+bool partsAgree(List<OutText> outs) =>
     outs.length == outs.first.of &&
     outs.every((o) => o.state == outs.first.state && o.why == outs.first.why);
 
 /// A sent text's parts' states in words when they differ: how many of its
 /// parts the node has taken and the first problem.
-String partsLabel(Session s, List<Outgoing> outs) {
+String partsLabel(Session s, List<OutText> outs) {
   final taken = outs.where((o) => o.state == OutState.taken);
   final problem = outs
       .where(
@@ -310,7 +311,7 @@ String partsLabel(Session s, List<Outgoing> outs) {
 }
 
 /// A sent text's state in words, one part's or the parts'.
-String textLabel(Session s, List<Outgoing> outs) =>
+String textLabel(Session s, List<OutText> outs) =>
     partsAgree(outs) ? stateLabel(s, outs.first) : partsLabel(s, outs);
 
 /// Rebuilds on every change of the model, the session and the contacts.

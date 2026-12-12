@@ -17,6 +17,7 @@ import 'package:bark_app/decision.dart' show ownGone;
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/messenger.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/settings_screen.dart';
@@ -471,6 +472,7 @@ class _Steps {
     }
     final o = await _until(
       () => app.session.outbox
+          .whereType<OutText>()
           .where((o) => o.to == c.key && o.body == text)
           .firstOrNull,
       const Duration(seconds: 5),

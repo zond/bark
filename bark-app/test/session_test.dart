@@ -19,6 +19,7 @@ import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/messenger.dart';
 import 'package:bark_app/node_link.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/ui/common.dart';
 import 'package:bark_app/store.dart';
@@ -355,7 +356,7 @@ void main() {
 
       p.messenger.sendText(f, 'hi');
       async.flushMicrotasks();
-      final o = p.session.outbox.last;
+      final o = p.session.outbox.last as OutText;
       expect(o.toward, Toward.there);
       expect(o.dst.toString(), first);
       // The echo comes from a node that has moved on.
@@ -404,7 +405,7 @@ void main() {
       final f = friendOf(p, node);
       p.messenger.sendText(f, 'a');
       async.elapse(const Duration(seconds: 6));
-      final a = p.session.outbox.single;
+      final a = p.session.outbox.single as OutText;
       expect(a.reaction, isNull);
       final heart = fromFriend(node, p, 99, [ReactionRecord(a.sent, '❤️')]);
       p.messenger.receive(InboxMessage(1, heart));
@@ -425,16 +426,13 @@ void main() {
       async.elapse(const Duration(seconds: 1));
       expect(echo.reaction, '😮');
       final sent = p.session.outbox.last;
-      expect(sent.kind, OutKind.reaction);
+      expect(sent, isA<OutReaction>());
       expect(formOf(sent.payload), Form.boxed);
       // A second press replaces it, and goes again.
       p.messenger.react(echo, '🇺🇦');
       async.elapse(const Duration(seconds: 1));
       expect(echo.reaction, '🇺🇦');
-      expect(
-        p.session.outbox.where((o) => o.kind == OutKind.reaction).length,
-        2,
-      );
+      expect(p.session.outbox.whereType<OutReaction>().length, 2);
       // More than one character is refused, and nothing changes.
       expect(p.messenger.react(echo, '👍👍'), throwsA(isA<BadPayload>()));
       async.elapse(const Duration(seconds: 1));
@@ -447,13 +445,7 @@ void main() {
     fakeAsync((async) {
       DateTime now() => start.add(async.elapsed);
       final s = Session(store: MemoryStore(), now: now);
-      final f = Outgoing(
-        elsewhere,
-        Uint8List(8),
-        at: now(),
-        kind: OutKind.fetch,
-        sent: 1,
-      );
+      final f = OutFetch(elsewhere, Uint8List(8), at: now(), sent: 1);
       s.queue(f);
       async.flushMicrotasks();
       expect(s.fetchWaiting, f);
@@ -505,16 +497,17 @@ void main() {
   });
 
   test('a stored reaction is its emoji', () {
-    final out = Outgoing(
+    final out = OutText(
       Address(const Position(0, 0), Uint8List(6)),
       Uint8List(1),
       at: DateTime.utc(2026),
-      kind: OutKind.text,
       sent: 1,
+      to: 'ab',
+      toward: Toward.there,
       body: 'a',
       reaction: '🦔',
     ).toJson();
-    expect(Outgoing.fromJson(out).reaction, '🦔');
+    expect((Outgoing.fromJson(out) as OutText).reaction, '🦔');
     final r = Received(
       1,
       [],
@@ -573,7 +566,7 @@ void main() {
         expect(parts.length, greaterThan(1));
         p.messenger.sendText(f, text);
         async.flushMicrotasks();
-        final out = p.session.outbox;
+        final out = p.session.outbox.cast<OutText>();
         expect(out.length, parts.length);
         final n = parts.length;
         for (final (i, o) in out.indexed) {
@@ -629,7 +622,7 @@ void main() {
         p.messenger.react(last, '😂');
         async.flushMicrotasks();
         final sent = s.outbox.last;
-        expect(sent.kind, OutKind.reaction);
+        expect(sent, isA<OutReaction>());
         final r = opened(p, node, sent.payload).$2.single as ReactionRecord;
         expect((r.sent, r.emoji), (5000, '😂'));
         expect(entry().arrived.map((r) => r.reaction), ['😂', '😂']);
@@ -650,7 +643,7 @@ void main() {
         final f = friendOf(p, node);
         p.messenger.sendText(f, List.filled(60, 'word').join(' '));
         async.flushMicrotasks();
-        final out = [...p.session.outbox];
+        final out = [...p.session.outbox.cast<OutText>()];
         expect(out.length, greaterThan(1));
         void react(int id, int sent, int names, String e) =>
             p.messenger.receive(
@@ -729,8 +722,7 @@ void main() {
       for (final (top, bottom) in [(70, 39), (38, 7), (6, 1)]) {
         p.messenger.fetch(elsewhere);
         async.flushMicrotasks();
-        final o = p.session.outbox.last;
-        expect(o.kind, OutKind.fetch);
+        final o = p.session.outbox.last as OutFetch;
         expect(o.dst.toString(), home.toString());
         final f = Fetch.open(sodium, p.me.keys.mailbox, home.id, o.payload);
         expect(f.address.toString(), elsewhere.toString());

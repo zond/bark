@@ -21,6 +21,7 @@ import 'fake_node.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/main.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/settings_screen.dart';
@@ -208,7 +209,7 @@ void main() {
       app.messenger.sendText(app.contacts.byKey(friend(app))!, 'a');
       async.elapse(const Duration(seconds: 6));
       n.log.clear();
-      final a = app.session.outbox.first;
+      final a = app.session.outbox.first as OutText;
       app.messenger.receive(fromFriend(app, 1, [ReactionRecord(a.sent, '❤️')]));
       async.flushMicrotasks();
       expect(a.reaction, '❤️');
@@ -240,7 +241,7 @@ void main() {
 
       app.contacts.archiveConversation(f);
       async.flushMicrotasks();
-      final a = app.session.outbox.first;
+      final a = app.session.outbox.first as OutText;
       app.messenger.receive(fromFriend(app, 1, [ReactionRecord(a.sent, '👍')]));
       async.flushMicrotasks();
       expect(app.contacts.isArchived(f), isTrue);

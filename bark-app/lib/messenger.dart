@@ -12,6 +12,7 @@ import 'contacts.dart';
 import 'l10n.dart';
 import 'link.dart';
 import 'me.dart';
+import 'outgoing.dart';
 import 'session.dart';
 
 class Messenger {
@@ -41,21 +42,24 @@ class Messenger {
   /// unless that thread is on the screen; a reaction or the card the
   /// person sends again by choosing it again; a fetch by fetching.
   void _noWay(Outgoing o) {
-    final name = contacts.byKey(o.to)?.name;
-    switch (o.kind) {
-      case OutKind.text when name != null && !onScreen(o.to!):
+    final name = switch (o) {
+      ToContact(:final to) => contacts.byKey(to)?.name,
+      OutFetch() => null,
+    };
+    switch (o) {
+      case OutText(:final to) when name != null && !onScreen(to):
         session.tellIn((w) => w.sendTextNoWay(name));
-      case OutKind.text:
+      case OutText():
         return;
-      case OutKind.fetch:
+      case OutFetch():
         if (isHome(o.dst.id)) session.fetchNews = tr.mailboxFetchNoWay;
-      case OutKind.reaction when name != null:
-        session.tellIn((w) => w.sendReactionNoWay(o.body ?? '', name));
-      case OutKind.card when name != null:
+      case OutReaction(:final emoji) when name != null:
+        session.tellIn((w) => w.sendReactionNoWay(emoji, name));
+      case OutCard() when name != null:
         session.tellIn((w) => w.sendCardNoWay(name));
-      case OutKind.home when name != null:
+      case OutHome() when name != null:
         session.tellIn((w) => w.sendHomeNoWay(name));
-      case OutKind.reaction || OutKind.card || OutKind.home:
+      case OutReaction() || OutCard() || OutHome():
         return;
     }
   }
@@ -160,26 +164,25 @@ class Messenger {
   /// `parts` of a text sealed to `c` at `toward`, each with its own
   /// `sent`, in a row; the first names the IDs it is sent again in place
   /// of, `replaced`, and the reaction `was` the old text's.
-  Future<List<Outgoing>> _text(
+  Future<List<OutText>> _text(
     Contact c,
     String text,
     Toward toward,
     List<String> parts, {
     List<int> replaced = const [],
-    Outgoing? was,
+    OutText? was,
   }) async {
     final n = parts.length;
     final first = await me.nextSents(n);
     final dst = c.addressOf(toward);
     return [
       for (final (i, part) in parts.indexed)
-        Outgoing(
+        OutText(
           dst,
           (await _seal(c, dst, [
             TextRecord(part, i + 1, n),
           ], sent: first + i)).$1,
           at: now(),
-          kind: OutKind.text,
           to: c.key,
           sent: first + i,
           body: part,
@@ -200,8 +203,8 @@ class Messenger {
   /// "Phone link", Given back). A receiver that had it shows both. The
   /// reaction on it stays; one they give the old text later names a
   /// `sent` the phone no longer has, and is dropped.
-  Future<void> sendAgain(Contact c, List<Outgoing> outs, Toward toward) async {
-    final text = outs.map((o) => o.body ?? '').join();
+  Future<void> sendAgain(Contact c, List<OutText> outs, Toward toward) async {
+    final text = outs.map((o) => o.body).join();
     final parts = _checked(c, text);
     final again = await session.sendAgain(
       outs,
@@ -233,14 +236,13 @@ class Messenger {
     }
     session.usedReaction(emoji);
     await session.queue(
-      Outgoing(
+      OutReaction(
         dst,
         p,
         at: now(),
-        kind: OutKind.reaction,
         to: c.key,
         sent: sent,
-        body: emoji,
+        emoji: emoji,
         toward: t,
       ),
       received: parts,
@@ -255,15 +257,7 @@ class Messenger {
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [CardRecord(me.card.encode())]);
     await session.queue(
-      Outgoing(
-        dst,
-        p,
-        at: now(),
-        kind: OutKind.card,
-        to: c.key,
-        sent: sent,
-        toward: t,
-      ),
+      OutCard(dst, p, at: now(), to: c.key, sent: sent, toward: t),
     );
   }
 
@@ -274,15 +268,7 @@ class Messenger {
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [HomeRecord(h.home, h.key)]);
     await session.queue(
-      Outgoing(
-        dst,
-        p,
-        at: now(),
-        kind: OutKind.home,
-        to: c.key,
-        sent: sent,
-        toward: t,
-      ),
+      OutHome(dst, p, at: now(), to: c.key, sent: sent, toward: t),
     );
   }
 
@@ -343,13 +329,12 @@ class Messenger {
       recipientTag(sodium, me.identity, home.id),
     );
     await session.queue(
-      Outgoing(
+      OutFetch(
         home,
         p,
         at: now(),
-        kind: OutKind.fetch,
         sent: sent,
-        to: about,
+        about: about,
         command: command?.encode(),
       ),
     );
@@ -566,7 +551,7 @@ class Messenger {
         case ReactionRecord(:final sent, :final emoji):
           final parts = [
             for (final o in session.outbox)
-              if (o.to == from && o.kind == OutKind.text && o.first == sent) o,
+              if (o is OutText && o.to == from && o.first == sent) o,
           ];
           if (parts.isEmpty || h.sent <= parts.first.reactionSent) break;
           for (final o in parts) {

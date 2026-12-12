@@ -14,6 +14,7 @@ import 'package:bark_app/app_layer.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:fake_async/fake_async.dart';
@@ -94,7 +95,7 @@ void main() {
       expect(added.tag, recipientTag(sodium, friend.card.identity, home.id));
       expect(added.name, 'Fake friend');
       expect(news(app), 'Fake friend has a home at yours now. They are told');
-      final gifts = app.session.outbox.where((o) => o.kind == OutKind.home);
+      final gifts = app.session.outbox.whereType<OutHome>();
       final pair = SivKeys.pair(
         sodium,
         app.me.identity,
@@ -197,7 +198,7 @@ void main() {
       expect((g.home.toString(), hex(g.key)), (given.toString(), hex(key)));
 
       f.homeRecords.add(FakeHomeRecord(5, key, name: 'Me too'));
-      final cards = app.session.outbox.where((o) => o.kind == OutKind.card);
+      final cards = app.session.outbox.whereType<OutCard>();
       final sent = cards.length;
       expect(
         said(async, app.mailbox.useGift(app.contacts.byKey(friend.key)!)),
@@ -210,8 +211,8 @@ void main() {
       expect(app.contacts.byKey(friend.key)!.gift, isNull);
       expect(cards.length, sent + 1);
       expect(app.me.leaving!.home.toString(), before.toString());
-      final toGiven = app.session.outbox.where(
-        (o) => o.kind == OutKind.fetch && o.dst.toString() == given.toString(),
+      final toGiven = app.session.outbox.whereType<OutFetch>().where(
+        (o) => o.dst.toString() == given.toString(),
       );
       final k = SecureKey.fromList(sodium, key);
       expect(
@@ -264,7 +265,7 @@ void main() {
       app.me.setHome(away);
       async.flushMicrotasks();
       f.removedRecords.add(f.homeRecords.removeAt(0));
-      final cards = app.session.outbox.where((o) => o.kind == OutKind.card);
+      final cards = app.session.outbox.whereType<OutCard>();
       final sent = cards.length;
       said(async, app.mailbox.fetchNow());
       async.elapse(answered);

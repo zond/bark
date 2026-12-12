@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:bark_app/link.dart';
-import 'package:bark_app/session.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -30,11 +30,10 @@ void main() {
   const tail = '"retryAt":null,"error":null';
 
   test('a text part, with its reaction and the IDs it replaced', () {
-    final o = Outgoing(
+    final o = OutText(
       dst,
       payload,
       at: at,
-      kind: OutKind.text,
       to: 'ab',
       sent: 9,
       body: 'hello',
@@ -54,11 +53,10 @@ void main() {
   });
 
   test('a text given back, kept with why and its wait', () {
-    final o = Outgoing(
+    final o = OutText(
       dst,
       payload,
       at: at,
-      kind: OutKind.text,
       to: 'ab',
       sent: 9,
       body: 'hi',
@@ -76,11 +74,10 @@ void main() {
   });
 
   test('a text being written is kept as queued', () {
-    final o = Outgoing(
+    final o = OutText(
       dst,
       payload,
       at: at,
-      kind: OutKind.text,
       to: 'ab',
       sent: 9,
       body: 'hi',
@@ -91,14 +88,13 @@ void main() {
   });
 
   test('a reaction', () {
-    final o = Outgoing(
+    final o = OutReaction(
       dst,
       payload,
       at: at,
-      kind: OutKind.reaction,
       to: 'ab',
       sent: 9,
-      body: '❤',
+      emoji: '❤',
       toward: Toward.there,
     );
     expect(
@@ -110,11 +106,10 @@ void main() {
   });
 
   test('a card, refused', () {
-    final o = Outgoing(
+    final o = OutCard(
       dst,
       payload,
       at: at,
-      kind: OutKind.card,
       to: 'ab',
       sent: 9,
       toward: Toward.home,
@@ -129,11 +124,10 @@ void main() {
   });
 
   test('a home given', () {
-    final o = Outgoing(
+    final o = OutHome(
       dst,
       payload,
       at: at,
-      kind: OutKind.home,
       to: 'ab',
       sent: 9,
       toward: Toward.there,
@@ -147,13 +141,12 @@ void main() {
   });
 
   test('a fetch with a command about a contact, answered', () {
-    final o = Outgoing(
+    final o = OutFetch(
       dst,
       payload,
       at: at,
-      kind: OutKind.fetch,
       sent: 9,
-      to: 'cd',
+      about: 'cd',
       command: Uint8List.fromList([7, 8]),
       answered: true,
     );
@@ -166,7 +159,7 @@ void main() {
   });
 
   test('a plain fetch', () {
-    final o = Outgoing(dst, payload, at: at, kind: OutKind.fetch, sent: 9);
+    final o = OutFetch(dst, payload, at: at, sent: 9);
     expect(
       stored(o),
       '{$head,"kind":"fetch","to":null,"sent":9,"body":null,"toward":null,'
@@ -192,6 +185,6 @@ void main() {
       '"part":1,"of":1,"answered":false,"reaction":null,'
       '"reactionSent":0,"state":"taken",$tail}',
     ) as Map<String, dynamic>;
-    expect(Outgoing.fromJson(j).toward, isNull);
+    expect((Outgoing.fromJson(j) as OutText).toward, isNull);
   });
 }

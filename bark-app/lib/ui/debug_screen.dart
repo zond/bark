@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../app.dart';
 import '../l10n.dart';
 import '../link.dart';
+import '../outgoing.dart';
 import '../session.dart';
 import 'common.dart';
 import 'update_screen.dart';
@@ -69,7 +70,10 @@ class DebugScreen extends StatelessWidget {
             for (final o in s.outbox.reversed)
               _raw(
                 '${msgIdHex(o.id)} to ${o.dst}',
-                '${o.kind.name} ${o.sent} to ${_who(o.to)}, '
+                '${o.kind} ${o.sent} to ${_who(switch (o) {
+                      ToContact(:final to) => to,
+                      OutFetch(:final about) => about,
+                    })}, '
                     '${o.state.name}${_wait(s, o)}'
                     '${o.error == null ? '' : ', ${o.error}'}, '
                     'queued ${o.at.toLocal()}\n'

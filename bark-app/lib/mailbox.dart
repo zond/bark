@@ -16,6 +16,7 @@ import 'link.dart';
 import 'me.dart';
 import 'messenger.dart';
 import 'nodes.dart';
+import 'outgoing.dart';
 import 'session.dart';
 
 class Mailbox extends ChangeNotifier {
@@ -232,7 +233,7 @@ class Mailbox extends ChangeNotifier {
   /// that is for the network finding no way there.
   ({Address home, bool over, bool noWay})? get tried {
     if (me.home != null) return null;
-    final o = session.outbox.where((o) => o.kind == OutKind.fetch).lastOrNull;
+    final o = session.outbox.whereType<OutFetch>().lastOrNull;
     final l = me.leaving?.home;
     if (o == null || o.answered || o.command != null) return null;
     if (l != null && hex(l.id) == hex(o.dst.id)) return null;
@@ -247,7 +248,8 @@ class Mailbox extends ChangeNotifier {
       return _leavingAnswered(l, round, s);
     }
     final o = session.outbox
-        .where((o) => o.kind == OutKind.fetch && o.sent == round)
+        .whereType<OutFetch>()
+        .where((o) => o.sent == round)
         .firstOrNull;
     if (o == null) return;
     if (s.outcome == Outcome.removed) return _homeRemoved(o);
@@ -268,7 +270,7 @@ class Mailbox extends ChangeNotifier {
   /// mail (spec "Mailbox", The answer). If it is the home, the person has
   /// none now, and the card without it goes to the contacts, as for No
   /// home node; a home they named ([tryHome]) changes nothing.
-  Future<void> _homeRemoved(Outgoing o) async {
+  Future<void> _homeRemoved(OutFetch o) async {
     final h = me.home;
     session.note('Home: ${nodeName(o.dst.id)} says the home was removed');
     if (h == null || hex(h.id) != hex(o.dst.id)) {
@@ -286,7 +288,8 @@ class Mailbox extends ChangeNotifier {
     final h = me.home;
     if (h == null) return false;
     final o = session.outbox
-        .where((o) => o.kind == OutKind.fetch && hex(o.dst.id) == hex(h.id))
+        .whereType<OutFetch>()
+        .where((o) => hex(o.dst.id) == hex(h.id))
         .lastOrNull;
     return o != null &&
         !o.answered &&
@@ -588,7 +591,7 @@ class Mailbox extends ChangeNotifier {
 
   /// What the home did with the command of the fetch `o`, which `s`
   /// answers; told to the person once.
-  Future<void> _obeyed(Outgoing o, RoundSummary s) async {
+  Future<void> _obeyed(OutFetch o, RoundSummary s) async {
     final bytes = o.command;
     final outcome = s.outcome;
     if (bytes == null || outcome == null) return;
@@ -608,7 +611,7 @@ class Mailbox extends ChangeNotifier {
       case (_, Outcome.notAllowed):
         news = tr.mailboxNotOwner;
       case (AddCommand(), Outcome.ok || Outcome.already):
-        final to = contacts.byKey(o.to);
+        final to = contacts.byKey(o.about);
         final share = to?.share;
         if (to == null || share == null) {
           news = null;

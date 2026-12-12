@@ -9,6 +9,7 @@ import 'package:bark_app/app.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,13 +70,13 @@ void main() {
     },
   );
 
-  Outgoing text(int sent, String body) => Outgoing(
+  OutText text(int sent, String body) => OutText(
     Address.parse('47c0490ad9ff80fa4e00000001')!,
     Uint8List.fromList([...parseHex('4024e7d17894f3bfc974f62668')!, sent]),
     at: at,
-    kind: OutKind.text,
     sent: sent,
     to: 'ab',
+    toward: null,
     body: body,
   );
 
@@ -94,7 +95,7 @@ void main() {
     await again.load();
     expect(store.fault, isNull);
     expect(store.text, saved);
-    expect(again.outbox.single.body, 'hello');
+    expect(again.outbox.single.text, 'hello');
     expect(again.received.single.from, 'cd');
     expect(again.stopped, isTrue);
   });
@@ -132,11 +133,11 @@ void main() {
     await s.drop(a);
     final again = Session(store: store, now: () => at);
     await again.load();
-    expect(again.outbox.map((o) => o.body), ['b']);
+    expect(again.outbox.map((o) => o.text), ['b']);
     await again.queue(text(9, 'c'));
     final third = Session(store: store, now: () => at);
     await third.load();
-    expect(third.outbox.map((o) => o.body), ['b', 'c']);
+    expect(third.outbox.map((o) => o.text), ['b', 'c']);
   });
 
   test('a write cut off loses that change alone, and the file is written '
@@ -151,14 +152,14 @@ void main() {
     final again = Session(store: store, now: () => at);
     await again.load();
     expect(store.fault, isNull);
-    expect(again.outbox.map((o) => o.body), ['kept']);
+    expect(again.outbox.map((o) => o.text), ['kept']);
     expect(store.text, endsWith('\n'));
     expect(store.text, isNot(contains('cut')));
     // What follows lands after whole lines.
     await again.queue(text(9, 'after'));
     final third = Session(store: store, now: () => at);
     await third.load();
-    expect(third.outbox.map((o) => o.body), ['kept', 'after']);
+    expect(third.outbox.map((o) => o.text), ['kept', 'after']);
   });
 
   test('a bark.json of version 3, the whole state as one object, reads '
@@ -192,7 +193,7 @@ void main() {
     await s.load();
     expect(store.fault, isNull);
     expect(store.aside, isEmpty);
-    expect(s.outbox.single.body, 'hello');
+    expect(s.outbox.single.text, 'hello');
     expect(s.received.single.reaction, '👍');
     expect(s.nodes.paired, {'bark-fa4e00000001'});
     expect(s.stopped, isTrue);
@@ -200,7 +201,7 @@ void main() {
     expect(lines(store).first, '{"version":${Session.version}}');
     final again = Session(store: store, now: () => at);
     await again.load();
-    expect(again.outbox.single.body, 'hello');
+    expect(again.outbox.single.text, 'hello');
     expect(again.nodes.paired, {'bark-fa4e00000001'});
     expect(again.reactionsUsed, {'👍': 2});
   });
@@ -243,7 +244,7 @@ void main() {
       await s.load();
       expect(store.fault, isNull);
       expect(store.aside, isEmpty);
-      expect(s.outbox.single.body, 'hello');
+      expect(s.outbox.single.text, 'hello');
       expect(s.nodes.paired, {'bark-fa4e00000001'});
       expect(s.nodes['bark-fa4e00000002']!.lastKept, isNull);
       expect(lines(store).first, '{"version":${Session.version}}');

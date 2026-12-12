@@ -33,6 +33,7 @@ import 'fake_node.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/main.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/app_layer.dart';
@@ -190,8 +191,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byTooltip('You reacted: red heart'), findsOneWidget);
     final reacted = app.session.outbox.last;
-    expect(reacted.kind, OutKind.reaction);
-    expect(reacted.body, '❤️');
+    expect(reacted, isA<OutReaction>());
+    expect((reacted as OutReaction).emoji, '❤️');
     // The chip sits half over the bubble's lower edge, on the corner
     // toward the middle: the right of a received text, with room below.
     Rect chipOf(String text) => t.getRect(
@@ -231,7 +232,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byTooltip('You reacted: red heart'), findsNothing);
     expect(find.byTooltip('You reacted: grinning face'), findsOneWidget);
-    expect(app.session.outbox.last.body, '😀');
+    expect((app.session.outbox.last as OutReaction).emoji, '😀');
     await hold();
     final search = find.byKey(const ValueKey('emoji search'));
     await t.enterText(search, 'hedge');
@@ -247,17 +248,16 @@ void main() {
     await t.tap(find.byTooltip('hedgehog'));
     await t.pumpAndSettle();
     expect(find.byTooltip('You reacted: hedgehog'), findsOneWidget);
-    expect(app.session.outbox.last.body, '🦔');
-    expect(
-      app.session.outbox.where((o) => o.kind == OutKind.reaction).length,
-      3,
-    );
+    expect((app.session.outbox.last as OutReaction).emoji, '🦔');
+    expect(app.session.outbox.whereType<OutReaction>().length, 3);
     await hold();
     expect(firstRow().take(3), ['🦔', '😀', '❤️']);
     Navigator.pop(t.element(find.byType(BottomSheet)));
     await t.pumpAndSettle();
 
-    final hello = app.session.outbox.firstWhere((o) => o.body == 'hello');
+    final hello = app.session.outbox.whereType<OutText>().firstWhere(
+      (o) => o.body == 'hello',
+    );
     final f = app.fakeNode!.friend;
     final heart = writePlain(
       Header(greater(f.identity, app.me.identity), hello.sent + 60),
@@ -782,7 +782,7 @@ void main() {
     expect(find.text('Their home node'), findsNothing);
     await t.tap(find.text('Where Olena was 20 min ago'));
     await t.pumpAndSettle();
-    final out = app.session.outbox.single;
+    final out = app.session.outbox.single as OutText;
     expect(out.dst.toString(), node.toString());
     expect(out.toward, Toward.there);
 
@@ -795,7 +795,7 @@ void main() {
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     expect(find.text('Send to'), findsNothing);
-    expect(app.session.outbox.last.body, 'again');
+    expect(app.session.outbox.last.text, 'again');
     expect(app.session.outbox.last.dst.toString(), node.toString());
 
     await t.runAsync(
@@ -842,7 +842,7 @@ void main() {
     }
 
     await send('to the mailbox', 'Their home node');
-    var o = app.session.outbox.last;
+    var o = app.session.outbox.last as OutText;
     expect(o.body, 'to the mailbox');
     expect(o.dst.toString(), home.toString());
     expect(o.toward, Toward.home);
@@ -850,7 +850,7 @@ void main() {
 
     // Per text: the next asks again.
     await send('to where she was', 'Where Olena was 1 h ago');
-    o = app.session.outbox.last;
+    o = app.session.outbox.last as OutText;
     expect(o.body, 'to where she was');
     expect(o.dst.toString(), there.toString());
     expect(o.toward, Toward.there);
@@ -957,7 +957,7 @@ void main() {
     await t.enterText(find.byType(TextField), long);
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
-    final out = app.session.outbox;
+    final out = app.session.outbox.cast<OutText>();
     expect(out.map((o) => o.part), [1, 2]);
     expect(find.text(long), findsOneWidget);
     expect(find.byTooltip('Waiting for a node'), findsOneWidget);
@@ -1102,7 +1102,7 @@ void main() {
     await t.pumpAndSettle();
     final again = app.session.outbox.single;
     expect(again.id, isNot(o.id));
-    expect(again.body, 'hello');
+    expect(again.text, 'hello');
     expect(find.text('Send again'), findsNothing);
     expect(find.byTooltip('Waiting for a node'), findsOneWidget);
 
@@ -1170,7 +1170,7 @@ void main() {
     await t.pump();
     await t.pump();
     expect(app.me.fetchQueued, isFalse);
-    final f = app.session.outbox.where((o) => o.kind == OutKind.fetch);
+    final f = app.session.outbox.whereType<OutFetch>();
     expect(f.single.dst.toString(), away.toString());
 
     // It waits for the home's answer, which brings the one item there.
@@ -2232,7 +2232,7 @@ void main() {
     expect(waiting, findsOneWidget);
     await t.pump(FakeNode.handOver);
     await t.pump();
-    final fetches = app.session.outbox.where((o) => o.kind == OutKind.fetch);
+    final fetches = app.session.outbox.whereType<OutFetch>();
     expect(fetches.last.state, OutState.givenBack);
     expect(fetches.last.why, Why.busy);
     expect(waiting, findsOneWidget);

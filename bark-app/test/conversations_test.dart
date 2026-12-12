@@ -6,6 +6,7 @@ import 'package:bark_app/card.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/conversations.dart';
 import 'package:bark_app/link.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,16 +21,15 @@ void main() {
   );
   final petro = Contact(PersonCard(List.filled(32, 2), where, 0, ''), 'Petro');
   var sent = 0;
-  Outgoing out(String to, String t, int min, {OutKind kind = OutKind.text}) =>
-      Outgoing(
-        where,
-        Uint8List.fromList([sent++]),
-        at: at(min),
-        kind: kind,
-        sent: sent,
-        to: to,
-        body: t,
-      );
+  OutText out(String to, String t, int min) => OutText(
+    where,
+    Uint8List.fromList([sent++]),
+    at: at(min),
+    sent: sent,
+    to: to,
+    toward: Toward.there,
+    body: t,
+  );
   Received got(String? from, String t, int min) => Received(
     0,
     [sent++],
@@ -56,8 +56,23 @@ void main() {
       [olena],
       [
         out(id(1), 'hi', 0),
-        out(id(1), '', 1, kind: OutKind.reaction),
-        out(id(1), '', 2, kind: OutKind.card),
+        OutReaction(
+          where,
+          Uint8List.fromList([sent++]),
+          at: at(1),
+          sent: sent,
+          to: id(1),
+          toward: Toward.there,
+          emoji: '👍',
+        ),
+        OutCard(
+          where,
+          Uint8List.fromList([sent++]),
+          at: at(2),
+          sent: sent,
+          to: id(1),
+          toward: Toward.there,
+        ),
       ],
       [got(null, 'noise', 3)],
     );
@@ -95,13 +110,13 @@ void main() {
       part: n,
       of: 3,
     );
-    Outgoing outPart(int sent, int n, String t, int min) => Outgoing(
+    OutText outPart(int sent, int n, String t, int min) => OutText(
       where,
       Uint8List.fromList([sent]),
       at: at(min),
-      kind: OutKind.text,
       sent: sent,
       to: id(1),
+      toward: Toward.there,
       body: t,
       part: n,
       of: 2,

@@ -10,6 +10,7 @@ import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/main.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/settings_screen.dart';
@@ -77,10 +78,7 @@ void main() {
     await t.pump();
     await t.pump();
     expect(find.textContaining('Sent to your home'), findsOneWidget);
-    expect(
-      app.session.outbox.where((o) => o.kind == OutKind.fetch).single.command,
-      isNotNull,
-    );
+    expect(app.session.outbox.whereType<OutFetch>().single.command, isNotNull);
     await settle(t);
     await done(t, app);
   });
