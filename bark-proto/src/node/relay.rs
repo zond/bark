@@ -1052,10 +1052,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 tag,
             } => {
                 // A person waits: a node in doubt of its anchor asks who
-                // is in reach (spec "Heartbeat"). The message goes whether
-                // or not a burst begins.
+                // is in reach (spec "Heartbeat").
                 if self.anchor_in_doubt() {
-                    let _ = self.scan(now, emit);
+                    self.burst_at_once(now, emit);
                 }
                 self.originate((dst_pos, dst_id), payload, tag, now, emit)
             }

@@ -525,11 +525,33 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// The app asks who is in reach: a burst at once, unless one runs; one
-    /// owed goes now. Refused, changing nothing, when no burst would begin
-    /// as far as is known now (spec "Heartbeat", "The neighbour map"). One
-    /// that passes may still be given up when its first heartbeat goes, a
-    /// moment later, if the bucket has paid for something meanwhile.
+    /// A person waits on who is in reach: a burst at once, unless one
+    /// runs, the node has no place or it flushes to turn sleepy; one owed
+    /// goes now. Whether the bucket pays for it is asked as its first
+    /// heartbeat goes (spec "Heartbeat").
+    pub(super) fn burst_at_once(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
+        if self.due(Timer::BurstEnd, now) {
+            self.run(Timer::BurstEnd, now, emit);
+        }
+        // The turn would choose an anchor and may retune while the
+        // burst's answers come to the home channel.
+        if self.leaving() {
+            return;
+        }
+        match self.radio.beacon.ping.burst {
+            Burst::Going { .. } | Burst::Running { .. } => {}
+            Burst::Owed { ref mut from, .. } if self.motion.placed() => *from = now,
+            Burst::Owed { .. } => {}
+            Burst::Idle => self.begin_burst(now),
+        }
+    }
+
+    /// The app asks who is in reach: [`Self::burst_at_once`], but refused,
+    /// changing nothing, when no burst would begin as far as is known now,
+    /// so that the app can say so; the bucket is asked here too (spec
+    /// "Heartbeat", "The neighbour map"). One that passes may still be
+    /// given up when its first heartbeat goes, a moment later, if the
+    /// bucket has paid for something meanwhile.
     pub(super) fn scan(
         &mut self,
         now: Instant,
@@ -538,27 +560,20 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.due(Timer::BurstEnd, now) {
             self.run(Timer::BurstEnd, now, emit);
         }
-        // The turn would choose an anchor and may retune while the
-        // burst's answers come to the home channel.
         if self.leaving() {
             return Err(NoScan::Leaving);
         }
-        if matches!(
+        let runs = matches!(
             self.radio.beacon.ping.burst,
             Burst::Going { .. } | Burst::Running { .. }
-        ) {
-            return Ok(());
-        }
-        if !self.motion.placed() {
+        );
+        if !runs && !self.motion.placed() {
             return Err(NoScan::NoPlace);
         }
-        if !self.burst_paid(now) {
+        if !runs && !self.burst_paid(now) {
             return Err(NoScan::Airtime);
         }
-        match self.radio.beacon.ping.burst {
-            Burst::Owed { ref mut from, .. } => *from = now,
-            _ => self.begin_burst(now),
-        }
+        self.burst_at_once(now, emit);
         Ok(())
     }
 
