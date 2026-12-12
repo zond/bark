@@ -428,7 +428,7 @@
   "mapAsking": "Frågar den om ström, grannar och version…",
   "mapNoAnswerSleepy": "Den svarade inte: den sover mellan sina vakna stunder.",
   "mapNoAnswer": "Den svarade inte.",
-  "mapNoLongerHeard": "Den här noden hör den inte längre.",
+  "mapNoLongerHeard": "Inte längre bland den här nodens grannar.",
   "mapNodesHere": "{count, plural, one{{count} nod här} other{{count} noder här}}",
   "mapNodesHereNamed": "{count, plural, one{{count} nod här: {names}} other{{count} noder här: {names}}}",
   "mapNeighboursRead": "{count, plural, one{{count} granne, läst {time}} other{{count} grannar, lästa {time}}}",

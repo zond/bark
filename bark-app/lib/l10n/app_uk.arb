@@ -428,7 +428,7 @@
   "mapAsking": "Запитуємо в нього живлення, сусідів і версію…",
   "mapNoAnswerSleepy": "Він не відповів: між пробудженнями він спить.",
   "mapNoAnswer": "Він не відповів.",
-  "mapNoLongerHeard": "Цей вузол більше його не чує.",
+  "mapNoLongerHeard": "Більше не серед сусідів цього вузла.",
   "mapNodesHere": "{count, plural, one{{count} вузол тут} few{{count} вузли тут} many{{count} вузлів тут} other{{count} вузла тут}}",
   "mapNodesHereNamed": "{count, plural, one{{count} вузол тут: {names}} few{{count} вузли тут: {names}} many{{count} вузлів тут: {names}} other{{count} вузла тут: {names}}}",
   "mapNeighboursRead": "{count, plural, one{{count} сусід, зчитано {time}} few{{count} сусіди, зчитано {time}} many{{count} сусідів, зчитано {time}} other{{count} сусіда, зчитано {time}}}",

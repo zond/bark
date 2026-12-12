@@ -1041,8 +1041,8 @@ void main() {
     debugPrint = print;
   });
 
-  testWidgets('a neighbour the node no longer keeps: its open sheet says so '
-      'and offers no ask', (t) async {
+  testWidgets('a neighbour the node no longer keeps: its open sheet says so, '
+      'its asks stop, and it reads as before once it is back', (t) async {
     final print = debugPrint;
     debugPrint = (_, {wrapWidth}) {};
     t.view.physicalSize = const Size(1200, 2400);
@@ -1052,6 +1052,8 @@ void main() {
     final fake = app.fakeNode!;
     final MapEntry(key: slot, value: silent) = fake.neighbours.entries
         .singleWhere((e) => !fake.statuses.containsKey(hex(e.value.id)));
+    final key = hex(silent.id);
+    const gone = 'No longer among this node\'s neighbours.';
     await t.pump(FakeNode.answerAfter);
     await t.tap(marker(silent));
     await t.pumpAndSettle();
@@ -1065,13 +1067,25 @@ void main() {
     fake.changed();
     await t.pump();
     await t.pump();
-    expect(line('This node no longer hears it.'), findsOneWidget);
+    expect(line(gone), findsOneWidget);
     expect(line(asking), findsNothing);
-    // Its asks run out, and the sheet still says why.
+    // Its series ends: no ask goes out for it, and the sheet still says why.
+    final asked = fake.asked.where((a) => a == key).length;
     await t.pump(Asks.wait * Asks.rounds);
-    expect(line('This node no longer hears it.'), findsOneWidget);
+    expect(fake.asked.where((a) => a == key).length, asked);
+    expect(line(gone), findsOneWidget);
     expect(line('It did not answer.'), findsNothing);
     expect(find.text('Ask again'), findsNothing);
+    // It is kept again: the line clears and the sheet reads as for any
+    // neighbour not yet asked.
+    fake.neighbours[slot] = silent;
+    fake.changed();
+    await t.pump();
+    await t.pump();
+    expect(line(gone), findsNothing);
+    expect(line(asking), findsNothing);
+    expect(line('It did not answer.'), findsNothing);
+    expect(app.session.around.askState(silent.id), AskState.never);
     await closeSheet(t);
     await shut(t, app);
     debugPrint = print;

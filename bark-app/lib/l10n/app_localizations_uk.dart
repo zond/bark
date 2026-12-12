@@ -1588,7 +1588,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mapNoAnswer => 'Він не відповів.';
 
   @override
-  String get mapNoLongerHeard => 'Цей вузол більше його не чує.';
+  String get mapNoLongerHeard => 'Більше не серед сусідів цього вузла.';
 
   @override
   String mapNodesHere(int count) {

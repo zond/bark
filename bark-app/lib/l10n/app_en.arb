@@ -1166,9 +1166,9 @@
   "@mapNoAnswer": {
     "description": "'It' is the neighbour."
   },
-  "mapNoLongerHeard": "This node no longer hears it.",
+  "mapNoLongerHeard": "No longer among this node's neighbours.",
   "@mapNoLongerHeard": {
-    "description": "On a neighbour's sheet, once the connected node no longer keeps the neighbour, which went silent or gave its place to another; 'it' is the neighbour."
+    "description": "On a neighbour's sheet, once the connected node's list of neighbours no longer holds it: it went silent, or gave its place to another while still heard."
   },
   "mapNodesHere": "{count, plural, one{{count} node here} other{{count} nodes here}}",
   "@mapNodesHere": {

@@ -82,7 +82,11 @@ class LookingAround {
       list: list,
       at: session.now(),
     );
-    if (session.link == link) neighbours = t;
+    if (session.link == link) {
+      neighbours = t;
+      _asks.keep({for (final n in list) hex(n.id)});
+      _askLater();
+    }
     session.note('Neighbours: ${list.length}, noise floor ${t.floorDbm} dBm');
     session.changed();
     return t;
