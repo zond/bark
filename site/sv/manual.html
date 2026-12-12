@@ -76,9 +76,10 @@ sida. En enhet som heter <code>TECHOBOOT</code> dyker upp på datorn.</li>
 startar om. En del datorer visar ett felmeddelande när den försvinner; det kan du strunta i.</li>
 </ol>
 <p>Skärmen visar nu en QR-kod med nodens ID under. Det här behöver du bara göra en gång: senare versioner kommer av sig själva (<a href="#updates">Uppdateringar</a>).</p>
-<p><strong>Ge den en plats.</strong> En nod måste veta var den står, eftersom adresser
+<p><strong>Ge den en plats.</strong> Ett relä måste veta var det står, eftersom adresser
 är platser. Det tar den reda på med sin GPS, som behöver fri sikt mot himlen och kan ta några minuter på sig första gången. Inomhus, eller om du vill ha en exakt plats, anger du den i stället i appen: <strong>Inställningar</strong>, <strong>Den här noden</strong>,
-<strong>Plats</strong>.</p>
+<strong>Plats</strong>. En sömnig nod nås på platsen för reläet den kommunicerar
+via, så en nod som bärs i fickan behöver ingen GPS-position.</p>
 <p><strong>Ge den ström.</strong> Noden avgör själv sin roll utifrån hur den får ström och om den rör sig:</p>
 <ul>
 <li><strong>Med laddare</strong> är den ett relä och hjälper alla omkring sig.</li>
@@ -102,8 +103,8 @@ räknas som stillastående och fungerar som relä; gör den sömnig på det här
 <p><strong>Slå på den.</strong> En nod som står still, eller vars plats du har
 angett i appen, frågar vilka som finns inom räckhåll när den slås på.
 Inom några sekunder svarar reläerna i närheten, och kartan i appen visar
-dem. En nod som bärs omkring behöver först sin GPS (<strong>Ge den en
-plats</strong>, ovan).</p>
+dem. En nod som bärs omkring kan nås så snart den har hittat ett relä att
+kommunicera via, med eller utan GPS-position.</p>
 <h2 id="the-nodes-screen-and-buttons">Nodens skärm och knappar</h2>
 <p>Noden har två knappar på sidan. En liten text på skärmen visar vad var och en gör.</p>
 <ul>
@@ -351,7 +352,7 @@ omkring sig kan göra det.</li>
 </tr>
 <tr>
 <td><code>RELAY NO PLACE</code> på noden</td>
-<td>Den har ingen GPS-position. Ge den fri sikt mot himlen, eller ange platsen i appen.</td>
+<td>Den har ingen GPS-position. Ge den fri sikt mot himlen, eller ange platsen i appen. Utan laddare blir den sömnig och behöver ingen.</td>
 </tr>
 <tr>
 <td><code>SLEEPY NO ANCHOR</code>, eller "Inget relä inom räckhåll" i appen</td>

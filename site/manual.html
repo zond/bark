@@ -86,11 +86,12 @@ restarts. Some computers show an error as it disappears; ignore it.</li>
 </ol>
 <p>The screen now shows a QR code with the node's ID under it. You do this
 once: later versions arrive by themselves (<a href="#updates">Updates</a>).</p>
-<p><strong>Give it a place.</strong> A node must know where it stands, because
+<p><strong>Give it a place.</strong> A relay must know where it stands, because
 addresses are places. It finds out from its GPS, which needs a view of
 the sky and may take some minutes the first time. Indoors, or to be
 exact, set the place from the app instead: <strong>Settings</strong>, <strong>This node</strong>,
-<strong>Place</strong>.</p>
+<strong>Place</strong>. A sleepy node is reached at the place of the relay it
+talks through, so one carried in a pocket needs no GPS fix.</p>
 <p><strong>Give it power.</strong> The node chooses what it is by its power and
 by whether it moves:</p>
 <ul>
@@ -118,7 +119,8 @@ rather keep its battery for yourself.</p>
 <p><strong>Switch it on.</strong> A node that stays put, or whose place you set in
 the app, asks who is in reach when it is switched on. Within seconds the
 relays nearby answer, and the app's map shows them. A node carried
-about first needs its GPS (<strong>Give it a place</strong>, above).</p>
+about can be reached once it has found a relay to talk through, GPS fix
+or not.</p>
 <h2 id="the-nodes-screen-and-buttons">The node's screen and buttons</h2>
 <p>The node has two buttons on its side. A small label on the screen
 points at each.</p>
@@ -462,7 +464,7 @@ an answer tells you it came
 </tr>
 <tr>
 <td><code>RELAY NO PLACE</code> on the node</td>
-<td>It has no GPS fix. Give it a view of the sky, or set its place in the app.</td>
+<td>It has no GPS fix. Give it a view of the sky, or set its place in the app. Off its charger it turns sleepy and needs none.</td>
 </tr>
 <tr>
 <td><code>SLEEPY NO ANCHOR</code>, or "No relay in reach" in the app</td>

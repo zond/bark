@@ -22,7 +22,8 @@ shows as a QR code. Both pages are also in Swedish and Ukrainian.
   roof, passes on everyone's messages. A node in a pocket runs on its
   battery for a long time by sleeping most of the time, and sends and
   receives through a relay near it.
-- **Addresses are places.** Every node knows where it stands. A message
+- **Addresses are places.** A relay knows where it stands, and a pocket
+  node is reached at its relay's place. A message
   is sent toward a place, and each node hands it to the neighbour
   nearest to that place. Nothing is registered anywhere.
 - **A home node.** People move, so you can make one node your home: it
