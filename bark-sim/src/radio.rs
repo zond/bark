@@ -14,7 +14,7 @@
 //! then is dated to when the budget ran out.
 
 use crate::ids::key;
-use crate::metrics::{AddrFate, LostHow, Outcome, BOOT_MINUTE};
+use crate::metrics::{AddrFate, FullTables, LostHow, Outcome, BOOT_MINUTE};
 use crate::phy::{self, Deaf, Loss};
 use crate::rng::{stream_seed, uniform_at, Purpose};
 use crate::sim::{ExKind, Sim};
@@ -22,6 +22,7 @@ use crate::texts::FrameKind;
 use crate::walk::MovingLink;
 use bark_proto::radio::{header_end, CHANNELS, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::sniff;
+use bark_proto::tables::neighbours::NEIGHBOURS;
 use bark_proto::wire::Packet as WirePacket;
 use bark_proto::{Channel, Duration, Event, Instant, MAX_FRAME};
 
@@ -542,13 +543,14 @@ impl Sim {
                 .round()
                 .clamp(-128.0, 127.0) as i8;
             let heartbeat = match WirePacket::decode(&bytes[..len]) {
-                Ok(WirePacket::Heartbeat(h)) if b < self.relays() => Some(h.id),
+                Ok(WirePacket::Heartbeat(h)) => Some(h),
                 _ => None,
             };
-            let before = heartbeat.map(|p| self.table_holds(b, p));
+            let before = heartbeat.map(|h| self.table_holds(b, h.id));
             let entries = heartbeat
-                .filter(|_| before.is_some_and(|(held, _)| !held))
+                .filter(|_| b < self.relays() && before.is_some_and(|(held, _)| !held))
                 .and_then(|_| self.tables_entries(b));
+            let sleepy = self.relays[b as usize].sleepy();
             self.deliver(
                 b,
                 Event::Received {
@@ -558,14 +560,15 @@ impl Sim {
                     bytes: &bytes[..len],
                 },
             );
-            if let (Some(p), Some((false, len))) = (heartbeat, before) {
-                // Added without growing the table, it took a place.
-                let (added, after) = self.table_holds(b, p);
-                let c = &mut self.metrics.nodes[b as usize].core;
-                if !added {
-                    c.rejections += 1;
-                } else if after <= len {
-                    c.evictions += 1;
+            // A newcomer to a full table not added was turned away; a
+            // burst's heartbeat adds no entry whatever the room. A place
+            // given is counted by its trace (`counts.rs`).
+            if let (Some(h), Some((false, NEIGHBOURS))) = (heartbeat, before) {
+                if !(h.sleepy && h.ping) && !self.table_holds(b, h.id).0 {
+                    let kind = FullTables::kind(h.sleepy, h.anchorless, h.carried);
+                    let at = &mut self.metrics.full_tables.heard[usize::from(sleepy)];
+                    at[kind][FullTables::TURNED_AWAY] += 1;
+                    self.metrics.nodes[b as usize].core.full_table[1] += 1;
                 }
             }
             if let Some(old) = entries {

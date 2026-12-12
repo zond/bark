@@ -221,7 +221,7 @@ pub struct NodeMetrics {
 }
 
 /// Counts of what a core reported in its traces (`bark_proto::Trace`), and
-/// of what heartbeats did to a relay's neighbour table.
+/// of what heartbeats did to its neighbour table.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct CoreCounts {
     /// Home channel moves after the boot choice (spec "Channel moves").
@@ -300,12 +300,54 @@ pub struct CoreCounts {
     /// Deliveries whose node had stopped listening when their hand-over
     /// would have started (spec "Delivery queue").
     pub deliveries_late: u64,
-    /// Heartbeats from a relay not in the table that took the place of
-    /// one that was (spec "Neighbour table").
-    pub evictions: u64,
-    /// Heartbeats from a relay not in the table that found no place
-    /// (spec "Neighbour table").
-    pub rejections: u64,
+    /// Heartbeats from a node not in its full neighbour table: given a
+    /// place, then turned away ([`FullTables`]).
+    pub full_table: [u64; 2],
+}
+
+/// Heartbeats from a node not in a full neighbour table, a burst's not
+/// counted, over the whole run (spec "Neighbour table", eviction): by
+/// where heard, at a node not sleepy then at a sleepy one; by the
+/// newcomer's kind ([`FullTables::kind`]); places given by each step, in
+/// the order of `bark_proto::tables::neighbours::GaveWay`, then turned
+/// away.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct FullTables {
+    pub heard: [[[u64; 5]; 4]; 2],
+}
+
+impl FullTables {
+    /// The newcomer kinds, in the order of their index.
+    pub const KINDS: [&'static str; 4] = [
+        "relays that hold mail",
+        "carried relays",
+        "sleepy nodes in anchorless mode",
+        "sleepy nodes with an anchor",
+    ];
+
+    /// The index of a newcomer's kind by its heartbeat's flags.
+    pub fn kind(sleepy: bool, anchorless: bool, carried: bool) -> usize {
+        match (sleepy, anchorless, carried) {
+            (false, _, false) => 0,
+            (false, _, true) => 1,
+            (true, true, _) => 2,
+            (true, false, _) => 3,
+        }
+    }
+
+    /// The column of a place given by `step`.
+    pub fn step(step: bark_proto::tables::neighbours::GaveWay) -> usize {
+        use bark_proto::tables::neighbours::GaveWay;
+        match step {
+            GaveWay::Demoted => 0,
+            GaveWay::Silent => 1,
+            GaveWay::Sleepy => 2,
+            GaveWay::Far => 3,
+        }
+    }
+
+    /// The column of a newcomer turned away.
+    pub const TURNED_AWAY: usize = 4;
 }
 
 /// The kind of a frame [`Addressed`] follows, its first index. The
@@ -1602,6 +1644,8 @@ pub struct Metrics {
     /// replaced.
     pub events: u64,
     pub research: Research,
+    /// Heartbeats at full neighbour tables.
+    pub full_tables: FullTables,
     last_sample: SampleMark,
 }
 
