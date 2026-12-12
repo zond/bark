@@ -745,6 +745,16 @@ pub enum Trace {
         /// This relay is at its duty-cycle cap (spec "Duty cycle cap").
         at_cap: bool,
     },
+    /// A newcomer to the full neighbour table took the place of an entry
+    /// (spec "Neighbour table").
+    GaveWay {
+        /// The entry that gave way.
+        neighbour: NodeId,
+        /// The newcomer.
+        to: NodeId,
+        /// The eviction step that gave the place.
+        step: crate::tables::neighbours::GaveWay,
+    },
     /// A demoted neighbour answered this relay (spec "Neighbour table").
     Answered {
         /// The neighbour.

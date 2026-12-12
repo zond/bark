@@ -5593,6 +5593,7 @@ fn the_default_wrong_hop_cap() {
 }
 
 mod anchor_wait;
+mod gave_way;
 mod queue;
 mod timing;
 mod watch;

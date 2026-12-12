@@ -295,8 +295,9 @@ pub enum Heard {
     Refreshed(usize),
     /// A new neighbour was added to a free slot.
     Added(usize),
-    /// A new neighbour took the slot of this one.
-    Replaced(usize, Neighbour),
+    /// A new neighbour took the slot of this one, which gave way by
+    /// that eviction step.
+    Replaced(usize, Neighbour, GaveWay),
     /// The newcomer was not added: the table is full of live, working
     /// neighbours, or it is a sleepy node's burst.
     Rejected,
@@ -306,10 +307,26 @@ impl Heard {
     /// The slot that now holds a neighbour it did not hold before.
     pub fn new_occupant(self) -> Option<usize> {
         match self {
-            Heard::Added(i) | Heard::Replaced(i, _) => Some(i),
+            Heard::Added(i) | Heard::Replaced(i, ..) => Some(i),
             Heard::Refreshed(_) | Heard::Rejected => None,
         }
     }
+}
+
+/// The eviction step by which an entry of a full table gave way to a
+/// newcomer, in their order (spec "Neighbour table").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GaveWay {
+    /// Step 1: it was demoted, and does not answer.
+    Demoted,
+    /// Step 2: it had missed a worst-case rotation, and has fallen silent.
+    Silent,
+    /// Step 3: at a sleepy node, a sleepy node with an anchor, for a relay
+    /// that holds mail.
+    Sleepy,
+    /// Step 4: an entry beyond the owner radius, for a fixed relay that
+    /// holds mail within it.
+    Far,
 }
 
 /// The neighbour table.
@@ -319,10 +336,13 @@ pub struct Neighbours {
     /// The images the entries' sections name ([`Told`]).
     images: [Option<crate::update::Image>; IMAGES],
     params: NeighbourParams,
-    /// The entry kept whatever its age ([`Neighbours::pin`]).
-    pinned: Option<NodeId>,
+    /// The entry kept whatever its age ([`Neighbours::pin`]), or
+    /// [`NodeId::NONE`] for none: with the two flags after it, one word.
+    pinned: NodeId,
     /// The node reads the positions it hears ([`Neighbours::reads`]).
     reads: bool,
+    /// The node is sleepy ([`Neighbours::sleeps`]).
+    sleeps: bool,
 }
 
 impl Neighbours {
@@ -332,8 +352,9 @@ impl Neighbours {
             slots: [None; NEIGHBOURS],
             images: [None; IMAGES],
             params,
-            pinned: None,
+            pinned: NodeId::NONE,
             reads: true,
+            sleeps: false,
         }
     }
 
@@ -344,14 +365,21 @@ impl Neighbours {
         self.reads = reads;
     }
 
+    /// Whether the node is sleepy: a relay that holds mail then takes the
+    /// place of a sleepy node with an anchor (spec "Neighbour table").
+    pub fn sleeps(&mut self, sleeps: bool) {
+        self.sleeps = sleeps;
+    }
+
     /// What [`Neighbours::new`] builds, made where the table lies, with
     /// no copy of it on the stack.
     pub fn reset(&mut self, params: NeighbourParams) {
         self.slots.fill(None);
         self.images.fill(None);
         self.params = params;
-        self.pinned = None;
+        self.pinned = NodeId::NONE;
         self.reads = true;
+        self.sleeps = false;
     }
 
     /// The parameters.
@@ -527,7 +555,7 @@ impl Neighbours {
 
     /// Whether `n` has expired at `now`.
     pub fn is_expired(&self, n: &Neighbour, now: Instant) -> bool {
-        Some(n.id) != self.pinned && now.since(n.last_heard) >= self.expire_after(n)
+        !self.is_pinned(n) && now.since(n.last_heard) >= self.expire_after(n)
     }
 
     fn expire_after(&self, n: &Neighbour) -> Duration {
@@ -541,10 +569,15 @@ impl Neighbours {
     }
 
     /// Keep the entry of `id`, if any, whatever its age and against any
-    /// newcomer: a sleeping node's anchor (spec "Relay choice"). `None`
+    /// newcomer: this node's own anchor (spec "Relay choice"). `None`
     /// keeps none.
     pub fn pin(&mut self, id: Option<NodeId>) {
-        self.pinned = id;
+        self.pinned = id.unwrap_or(NodeId::NONE);
+    }
+
+    /// Whether `n` is the entry kept against any newcomer.
+    fn is_pinned(&self, n: &Neighbour) -> bool {
+        n.id == self.pinned && n.id != NodeId::NONE
     }
 
     /// Neighbours that work at `now`, with their slots: live and not
@@ -661,9 +694,9 @@ impl Neighbours {
         if new.last_resort() {
             return Heard::Rejected;
         }
-        match self.victim(now).or_else(|| self.near_victim(&new)) {
-            Some(i) => match self.slots[i].replace(new) {
-                Some(old) => Heard::Replaced(i, old),
+        match self.victim(&new, now) {
+            Some((i, step)) => match self.slots[i].replace(new) {
+                Some(old) => Heard::Replaced(i, old, step),
                 None => Heard::Added(i),
             },
             None => Heard::Rejected,
@@ -938,7 +971,7 @@ impl Neighbours {
     /// When the entry of `id` expires, if there is one and it is not kept.
     pub fn expiry_of(&self, id: NodeId) -> Option<Instant> {
         self.get(id)
-            .filter(|n| Some(n.id) != self.pinned)
+            .filter(|n| !self.is_pinned(n))
             .map(|n| n.last_heard + self.expire_after(n))
     }
 
@@ -947,7 +980,7 @@ impl Neighbours {
     pub fn last_way_expiry(&self) -> Option<Instant> {
         let mut last = Instant::ZERO;
         for n in self.iter().filter(|n| n.way_on()) {
-            if Some(n.id) == self.pinned {
+            if self.is_pinned(n) {
                 return None;
             }
             last = last.max(n.last_heard + self.expire_after(n));
@@ -958,7 +991,7 @@ impl Neighbours {
     /// When the next entry expires, if any.
     pub fn next_expiry(&self) -> Option<Instant> {
         self.iter()
-            .filter(|n| Some(n.id) != self.pinned)
+            .filter(|n| !self.is_pinned(n))
             .map(|n| n.last_heard + self.expire_after(n))
             .min()
     }
@@ -1194,36 +1227,33 @@ fn average(avg: f32, dbm: i16) -> f32 {
 }
 
 impl Neighbours {
-    /// For a relay `new` within the owner radius of this node, the slot of
-    /// the least recently heard relay beyond it: one turned away would have
-    /// its messages claimed by its neighbour (spec "Neighbour table",
-    /// eviction step 3). None while the node reads no positions.
-    fn near_victim(&self, new: &Neighbour) -> Option<usize> {
+    /// The slot a newcomer `new` takes in a full table at `now`, and the
+    /// step that gave it: the least recently heard entry of the first step
+    /// that has one, this node's own anchor never among them (spec
+    /// "Neighbour table", eviction).
+    fn victim(&self, new: &Neighbour, now: Instant) -> Option<(usize, GaveWay)> {
         let r2 = OWNER_RADIUS_M * OWNER_RADIUS_M;
         let near = |n: &Neighbour| n.local.distance2(Default::default()) <= r2;
-        if !self.reads || !new.holds_mail() || !near(new) {
-            return None;
-        }
-        self.slots()
-            .filter(|(_, n)| Some(n.id) != self.pinned && !near(n))
-            .min_by_key(|(_, n)| n.last_heard)
-            .map(|(i, _)| i)
-    }
-
-    /// Which slot of a full table a newcomer takes at `now`, if any, by
-    /// eviction steps 1 and 2 (spec "Neighbour table").
-    fn victim(&self, now: Instant) -> Option<usize> {
-        let oldest = |demoted: bool| {
+        let gives_way = |step: GaveWay, n: &Neighbour| match step {
+            GaveWay::Demoted => self.is_demoted(n, now),
+            GaveWay::Silent => now.since(n.last_heard) >= self.params.stale_after,
+            GaveWay::Sleepy => self.sleeps && new.holds_mail() && n.last_resort(),
+            // A node that reads no positions knows no distance.
+            GaveWay::Far => self.reads && new.holds_mail() && near(new) && !near(n),
+        };
+        [
+            GaveWay::Demoted,
+            GaveWay::Silent,
+            GaveWay::Sleepy,
+            GaveWay::Far,
+        ]
+        .into_iter()
+        .find_map(|step| {
             self.slots()
-                .filter(|(_, n)| Some(n.id) != self.pinned && self.is_demoted(n, now) == demoted)
+                .filter(|(_, n)| !self.is_pinned(n) && gives_way(step, n))
                 .min_by_key(|(_, n)| n.last_heard)
-                .map(|(i, _)| i)
-        };
-        let stale = |i: &usize| {
-            self.slot(*i)
-                .is_some_and(|n| now.since(n.last_heard) >= self.params.stale_after)
-        };
-        oldest(true).or_else(|| oldest(false).filter(stale))
+                .map(|(i, _)| (i, step))
+        })
     }
 }
 
@@ -1418,7 +1448,7 @@ mod tests {
         assert_eq!(hear(&mut t, 3000, 0, -90, at(100)), Heard::Rejected);
         let near = hear(&mut t, 10, 0, -90, at(100));
         assert!(
-            matches!(near, Heard::Replaced(_, old) if old.id == id(2000)),
+            matches!(near, Heard::Replaced(_, old, GaveWay::Far) if old.id == id(2000)),
             "{near:?}"
         );
         // Near ones are not made way for.
@@ -1433,7 +1463,7 @@ mod tests {
     /// would be within the owner radius takes no place by it (spec
     /// "Neighbour table").
     #[test]
-    fn a_node_that_knows_no_position_takes_no_step_3() {
+    fn a_node_that_knows_no_position_takes_no_step_4() {
         let mut t = Neighbours::new(params());
         for k in 0..NEIGHBOURS as i32 {
             hear(&mut t, 2000 + k, 0, -90, at(1 + k as u64));
@@ -1642,6 +1672,148 @@ mod tests {
             hear_anchorless(&mut t, 202, -80, at(300)),
             Heard::Replaced(..)
         ));
+    }
+
+    /// A table full of sleepy nodes with an anchor, heard at 0..63 s, at a
+    /// node sleepy or not, `reads` whether it reads positions.
+    fn full_of_sleepers(sleeps: bool, reads: bool) -> Neighbours {
+        let mut t = Neighbours::new(params());
+        t.sleeps(sleeps);
+        t.reads(reads);
+        for k in 0..NEIGHBOURS as i32 {
+            assert!(hear_sleepy(&mut t, 2000 + k, -80, at(k as u64))
+                .new_occupant()
+                .is_some());
+        }
+        t
+    }
+
+    /// Hear neighbour `i` as a carried relay.
+    fn hear_carried(t: &mut Neighbours, i: i32, now: Instant) -> Heard {
+        let (hb, p) = hb(i, 0);
+        let hb = Heartbeat {
+            carried: true,
+            ..hb
+        };
+        t.heard(&hb, p, -80, &plane(), now)
+    }
+
+    /// At a sleepy node a relay that holds mail takes the place of the
+    /// sleepy node with an anchor heard longest ago; a carried relay, a
+    /// sleepy node with an anchor or one in anchorless mode is turned away
+    /// while none is demoted or silent (spec "Neighbour table", step 3).
+    #[test]
+    fn at_a_sleepy_node_a_relay_takes_a_sleepy_node_s_place() {
+        let mut t = full_of_sleepers(true, true);
+        assert_eq!(hear_carried(&mut t, 10, at(100)), Heard::Rejected);
+        assert_eq!(hear_sleepy(&mut t, 11, -80, at(100)), Heard::Rejected);
+        assert_eq!(hear_anchorless(&mut t, 12, -80, at(100)), Heard::Rejected);
+        let got = hear(&mut t, 13, 0, -80, at(100));
+        assert!(
+            matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(2000)),
+            "{got:?}"
+        );
+        let got = hear(&mut t, 14, 0, -80, at(100));
+        assert!(
+            matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(2001)),
+            "{got:?}"
+        );
+    }
+
+    /// At a relay the same table turns a relay away, as its sleepy nodes'
+    /// entries tell it what update each gathers (spec "Neighbour table").
+    #[test]
+    fn at_a_relay_a_relay_is_turned_away_by_sleepy_nodes() {
+        let mut t = full_of_sleepers(false, true);
+        assert_eq!(hear(&mut t, 3000, 0, -80, at(100)), Heard::Rejected);
+    }
+
+    /// A sleepy node in anchorless mode does not give way by step 3: it
+    /// relays for other anchorless nodes.
+    #[test]
+    fn an_anchorless_sleepy_node_does_not_give_way_to_a_relay() {
+        let mut t = Neighbours::new(params());
+        t.sleeps(true);
+        for k in 0..NEIGHBOURS as i32 {
+            hear_anchorless(&mut t, 2000 + k, -80, at(k as u64));
+            t.beat_heard(id(2000 + k), Channel::new(0).unwrap(), at(k as u64));
+            assert!(t.get(id(2000 + k)).unwrap().in_anchorless_mode());
+        }
+        assert_eq!(hear(&mut t, 3000, 0, -80, at(100)), Heard::Rejected);
+        // One with an anchor among them is the one that gives way.
+        hear_sleepy(&mut t, 2030, -80, at(100));
+        let got = hear(&mut t, 3000, 0, -80, at(101));
+        assert!(
+            matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(2030)),
+            "{got:?}"
+        );
+    }
+
+    /// This node's own anchor never gives way, whatever its age or state.
+    #[test]
+    fn this_node_s_own_anchor_never_gives_way() {
+        let mut t = full_of_sleepers(true, true);
+        t.pin(Some(id(2000)));
+        let got = hear(&mut t, 3000, 0, -80, at(100));
+        assert!(
+            matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(2001)),
+            "{got:?}"
+        );
+        // Demoted, and later silent, it is still kept.
+        for _ in 0..DEMOTE_AFTER_FAILURES {
+            t.failed(id(2000), at(100));
+        }
+        for s in [101, 400] {
+            let got = hear(&mut t, 3000 + s as i32, 0, -80, at(s));
+            assert!(
+                matches!(got, Heard::Replaced(_, old, _) if old.id != id(2000)),
+                "{got:?}"
+            );
+        }
+        assert!(t.get(id(2000)).is_some());
+    }
+
+    /// A demoted entry, then one silent for a worst-case rotation, goes
+    /// before a sleepy node with an anchor, though heard after it.
+    #[test]
+    fn demoted_and_silent_entries_go_before_a_sleepy_node() {
+        let mut t = Neighbours::new(params());
+        t.sleeps(true);
+        hear(&mut t, 1, 0, -80, at(0));
+        hear(&mut t, 2, 0, -80, at(10));
+        for k in 2..NEIGHBOURS as i32 {
+            hear_sleepy(&mut t, 2000 + k, -80, at(250));
+        }
+        for _ in 0..DEMOTE_AFTER_FAILURES {
+            t.failed(id(2), at(250));
+        }
+        let got = hear(&mut t, 3000, 0, -80, at(260));
+        assert!(
+            matches!(got, Heard::Replaced(_, old, GaveWay::Demoted) if old.id == id(2)),
+            "{got:?}"
+        );
+        let got = hear(&mut t, 3001, 0, -80, at(260));
+        assert!(
+            matches!(got, Heard::Replaced(_, old, GaveWay::Silent) if old.id == id(1)),
+            "{got:?}"
+        );
+        let got = hear(&mut t, 3002, 0, -80, at(260));
+        assert!(
+            matches!(got, Heard::Replaced(_, _, GaveWay::Sleepy)),
+            "{got:?}"
+        );
+    }
+
+    /// A node that knows no position reads no distance, but takes step 3,
+    /// which needs none.
+    #[test]
+    fn a_node_that_knows_no_position_takes_step_3() {
+        let mut t = full_of_sleepers(true, false);
+        let got = hear(&mut t, 3000, 0, -80, at(100));
+        assert!(
+            matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(2000)),
+            "{got:?}"
+        );
     }
 
     /// A sleepy node's burst adds no entry, with an anchor or without,
@@ -1910,13 +2082,13 @@ mod tests {
             t.failed(id(40), at(100));
         }
         match hear(&mut t, 101, 0, -80, at(101)) {
-            Heard::Replaced(40, old) => assert_eq!(old.position, pos(40)),
+            Heard::Replaced(40, old, GaveWay::Demoted) => assert_eq!(old.position, pos(40)),
             other => panic!("{other:?}"),
         }
         // Entry 0, last heard at 0 s, is stale at 195 s.
         assert_eq!(hear(&mut t, 102, 0, -80, at(194)), Heard::Rejected);
         match hear(&mut t, 103, 0, -80, at(195)) {
-            Heard::Replaced(0, old) => assert_eq!(old.position, pos(0)),
+            Heard::Replaced(0, old, GaveWay::Silent) => assert_eq!(old.position, pos(0)),
             other => panic!("{other:?}"),
         }
         assert_eq!(t.len(), NEIGHBOURS);

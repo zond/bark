@@ -13,7 +13,7 @@ use crate::radio::{time_on_air, Channel, CHANNELS, MIN_PREAMBLE_SYMBOLS, TX_STAR
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::budget::REPLY_RESERVE;
 use crate::tables::heard::beat_period;
-use crate::tables::neighbours::{Neighbour, Neighbours, NEIGHBOURS};
+use crate::tables::neighbours::{Heard, Neighbour, Neighbours, NEIGHBOURS};
 use crate::time::{Duration, Instant};
 use crate::wire::{
     Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX, MAX_TIMING, TIMING_LONG, TIMING_UNIT,
@@ -1347,7 +1347,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .filter(|n| n.holds_mail() && !hb.sleepy && !hb.carried)
             .map(|n| n.rssi);
         self.neighbours.reads(self.knows_position());
+        self.neighbours.sleeps(self.sleepy());
         let heard = self.neighbours.heard(&hb, position, rssi, &self.plane, now);
+        if let Heard::Replaced(_, old, step) = heard {
+            emit(Action::Trace(Trace::GaveWay {
+                neighbour: old.id,
+                to: hb.id,
+                step,
+            }));
+        }
         if let Some(a) = average {
             let rotation = self.config.numbers.boot_listen;
             self.surprise(rssi as f32 - a, rotation, now, emit);
