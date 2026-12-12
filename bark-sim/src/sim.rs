@@ -259,6 +259,8 @@ pub(crate) struct NodeState {
     pub ex: Option<Excursion>,
     pub ex_gen: u32,
     pub wake_at: Option<Instant>,
+    /// The instant it was last woken at, and how many times at it.
+    pub woken: (Instant, u32),
     pub lock: Lock,
     pub arrivals: Vec<Arrival>,
     pub observer: Option<u32>,
@@ -676,6 +678,14 @@ fn c_hold_all(sim: &Sim) -> bool {
         .is_some_and(|c| c.hold_rate == crate::scenario::HoldRate::All)
 }
 
+/// The most times a node is woken at one instant before the run stops
+/// as stuck: a core that asks again and again for a time already past
+/// would otherwise hold simulated time still for ever. Honest runs wake a
+/// node once an instant: 6.9 million wakeups of 3 619 nodes in
+/// `review-s4-small.toml`, seed 1, and every test of the simulator with
+/// a limit of 1. A stuck node is woken millions of times a second.
+const WAKES_AT_ONE_INSTANT: u32 = 1000;
+
 /// How long a place a contact was last known at is taken as where they
 /// are: `bark-app` `contacts.dart` `Contact.fresh`, a minute, in which a
 /// person on foot moves about 90 m (roadmap D162).
@@ -874,6 +884,10 @@ pub struct Sim {
     heap: Events<Ev>,
     /// The cores' wakeups, apart from `heap` (`queue.rs`).
     wakeups: Wakeups,
+    /// For the test of the guard against a wakeup that changes nothing:
+    /// the node whose core asks always to be woken at once.
+    #[cfg(test)]
+    stuck_at_now: Option<u32>,
     seq: u64,
     pub(crate) txs: Vec<Option<AirTx>>,
     free_slots: Vec<u32>,
@@ -1404,6 +1418,7 @@ impl Sim {
                 ex: None,
                 ex_gen: 0,
                 wake_at: None,
+                woken: (Instant::ZERO, 0),
                 lock: Lock::Idle,
                 arrivals: Vec::new(),
                 observer: None,
@@ -1480,6 +1495,8 @@ impl Sim {
             now: Instant::ZERO,
             heap: Events::new(),
             wakeups: Wakeups::new(n),
+            #[cfg(test)]
+            stuck_at_now: None,
             seq: 0,
             txs: Vec::new(),
             free_slots: Vec::new(),
@@ -2116,6 +2133,13 @@ impl Sim {
                 let st = &mut self.nodes[n as usize];
                 if st.alive {
                     st.wake_at = None;
+                    st.woken = match st.woken {
+                        (at, times) if at == self.now => (at, times + 1),
+                        _ => (self.now, 1),
+                    };
+                    if st.woken.1 > WAKES_AT_ONE_INSTANT {
+                        self.stuck(n);
+                    }
                     self.deliver(n, Event::Wakeup);
                 }
                 if self.wakeups.get(n) == Some(next) {
@@ -2127,6 +2151,20 @@ impl Sim {
             }
         }
         self.now = self.now.max(t);
+    }
+
+    /// Stop the run: `node` asks to be woken at the instant it was just
+    /// woken at, and would be for ever, as simulated time does not pass.
+    #[cold]
+    fn stuck(&self, node: u32) -> ! {
+        let local = self.clocks[node as usize].local(self.now);
+        panic!(
+            "node {} woken {} times at {} s without time passing; due: {:?}",
+            self.label(node),
+            WAKES_AT_ONE_INSTANT,
+            self.now.as_micros() as f64 / 1e6,
+            self.relays[node as usize].left_due(local),
+        );
     }
 
     fn dispatch(&mut self, ev: Ev) {
@@ -2419,6 +2457,13 @@ impl Sim {
         self.handover_after(node);
         let c = &mut self.relays[node as usize];
         let wake = c.next_wakeup().map(|t| clock.true_time(t));
+        // A core stuck at the instant it was woken at, for the guard's test.
+        #[cfg(test)]
+        let wake = if self.stuck_at_now == Some(node) {
+            Some(now)
+        } else {
+            wake
+        };
         if node >= self.n_relays || c.sleepy() {
             let anchor = c.anchor().map(|a| a.position);
             let alone = c.in_anchorless_mode();
@@ -5480,6 +5525,21 @@ impl bark_node::app::Parts for Parts<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A node whose core asks to be woken at the instant it was just
+    /// woken at stops the run, named, rather than holding time still for
+    /// ever.
+    #[test]
+    #[should_panic(expected = "node relay 0 (A) woken 1000 times at 1 s without time passing")]
+    fn a_node_woken_again_and_again_at_one_instant_stops_the_run() {
+        let sc =
+            Scenario::new("stuck", 1, 10.0).point("A", crate::scenario::RoleSpec::Relay, 0.0, 0.0);
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run_until(Instant::from_micros(1_000_000));
+        sim.stuck_at_now = Some(0);
+        sim.deliver(0, Event::Wakeup);
+        sim.run_until(Instant::from_micros(2_000_000));
+    }
 
     /// A clock off by 50 ppm reads 50 µs more or less a second, and a
     /// timer set on it fires at the first true microsecond it reads the
