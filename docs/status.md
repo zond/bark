@@ -143,7 +143,7 @@ Each is now in the specification, the code or the scenarios.
 |---|---|
 | A sleepy node with no place that has an anchor never received duty-cycled; it listened all the time. | fixed in the core, 2026-12-12 |
 | A text to an out-of-date address almost never arrives, and one to a position nobody owns wanders about 200 hops. | protocol question |
-| A node with no place widened its watch through each listen for a silent anchor, without bound. | fixed in the core, 2026-12-12: the watch stayed as wide as its last ordinary one, which left out the drift of the silence. Mended in the specification with D276: the watch widens and listens as any node's (`docs/anchor-position-2026-12-12.md`); the code with that change |
+| A node with no place widened its watch through each listen for a silent anchor, without bound. | fixed in the core, 2026-12-12: the watch stayed as wide as its last ordinary one, which left out the drift of the silence. Mended in the specification with D276: after a listen that keeps a silent anchor the node keeps no watch for it, and listens a rotation in each three as a node with no timing does, about 2.1 mA (`docs/anchor-position-2026-12-12.md`); the code with that change |
 | The listen for a silent anchor received duty-cycled, so it heard no heartbeat. | fixed on the anchor branch |
 | A strong frame one to three channels away left the receiver about 16 dB deaf until it was started again. | mended in the driver, `docs/receiver-restart-2026-12-09.md` and passed on the boards |
 | While a frame 40 dB stronger is on the air one or two channels away, a weak frame is lost. | to measure at field levels; may touch the channel plan |
