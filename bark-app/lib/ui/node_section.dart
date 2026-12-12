@@ -74,8 +74,11 @@ class NodeSection extends StatelessWidget {
       Row(
         children: [
           FilledButton(
-            onPressed: app.links.scanning || app.links.connecting
+            // Off while a connection is being made: no scan may start.
+            onPressed: app.links.scanning
                 ? app.links.stopScan
+                : app.links.connecting
+                ? null
                 : () => trySay(context, app.links.scan, tr.nodeScanFailed),
             child: Text(app.links.scanning ? tr.nodeStopScan : tr.nodeScan),
           ),

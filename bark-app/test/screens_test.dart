@@ -1524,6 +1524,21 @@ void main() {
     app.disposeWithNode();
   });
 
+  testWidgets('Scan is off while a connection is being made', (t) async {
+    final app = await model(t);
+    app.links.linking = Linking.connecting;
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    final scan = find.widgetWithText(FilledButton, 'Scan');
+    expect(t.widget<FilledButton>(scan).enabled, isFalse);
+    expect(find.text('Connecting…'), findsOneWidget);
+    app.links.linking = Linking.none;
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    expect(t.widget<FilledButton>(scan).enabled, isTrue);
+    await t.pumpWidget(const SizedBox());
+    app.disposeWithNode();
+  });
+
   testWidgets('a connect to the node connected, or during one, does nothing', (
     t,
   ) async {
