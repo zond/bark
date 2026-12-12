@@ -1,0 +1,84 @@
+# Twin of the bench's d276-no-place (bark-fw/bench/d276-no-place.toml): a
+# sleepy node with no place and nothing stored, beside a relay, takes the
+# relay as its anchor, beats to it, asks it for its status and has the
+# relay's position as its address from the answer; a text to that address
+# reaches it. Rebooted, a reboot of its own, it stores nothing and does it
+# all again, and a second text reaches it. S has no place as a node of
+# `[places] none` does, which only a sleepy node placed indoors can be;
+# indoors changes no link of the table.
+
+name = "bench-d276-no-place"
+seed = 1
+duration_s = 2400.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+# The desk, as a1-boot.toml gives it.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[places]
+none = 1.0
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "A", b = "S", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "A"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "S"
+role = "leaf"
+x = 0.0
+y = 0.0
+indoor = true
+
+[[events]]
+at_s = 1200.0
+node = "S"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "S"
+interval_s = 1e9
+start_s = 780.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "S"
+interval_s = 1e9
+start_s = 1980.0
+payload_bytes = 30
