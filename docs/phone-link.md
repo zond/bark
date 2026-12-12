@@ -203,9 +203,9 @@ The app writes Send while ready is set. The node answers once it has taken
 the message, or with the ATT error 0x80, not ready, when it takes none
 now; the app then waits for ready ([addresses](protocol.md#addresses),
 [receiving DATA](protocol.md#receiving-data)). While ready is clear the
-app tells the person why from Status: among the reasons, a sleepy node
-without an anchor and with no place, Status bits 2 and 6 or 7 set and
-bit 5 clear, takes no message until it has one.
+app tells the person why from Status. Bits 2 and 7 set and bit 5 clear
+are a sleepy node in anchorless mode with no place: it takes no message
+until it has one.
 
 **Turns.** The node's phones, paired and guests, take turns, and the turn
 is ready: the node sets it, while it takes a message, for one phone at a
@@ -331,8 +331,9 @@ while it stays in the table. A read starts with the slot to write next,
 the node's noise floor in dBm, signed ([busy estimate](protocol.md#busy-estimate)),
 the node's own position, zero while it has none (for a sleepy node not its
 address; [position](protocol.md#position)), and the bytes of each neighbour, 18, by
-which the app steps. Each neighbour: its ID, its position, zero while the node knows no
-position to rebuild it near ([positions on the wire](protocol.md#positions-on-the-wire)), `rssi_ema` in
+which the app steps. Each neighbour: its ID, its position, zero while the
+node knows no position to rebuild it near
+([positions on the wire](protocol.md#positions-on-the-wire)), `rssi_ema` in
 tenths of a dBm, signed, the whole seconds since it was last heard, at
 most 65 535, and its flags:
 
@@ -362,9 +363,10 @@ responds once it has taken it. When it begins none it answers with an
 ATT error: 0x83, no airtime, when its bucket cannot pay for a burst now
 ([duty cycle cap](protocol.md#duty-cycle-cap)), which refills within a
 minute; 0x80, not ready, for any other reason, such as sending no
-heartbeat ([position](protocol.md#position)) or flushing to turn sleepy; and 0x0E when its loop did not take the
-write in time. A burst taken is still given up if the bucket cannot pay
-by its first heartbeat, a moment later. The app writes an empty one
+heartbeat ([position](protocol.md#position)) or flushing to turn sleepy;
+and 0x0E when its loop did not take the write in time. A burst taken is
+still given up if the bucket cannot pay by its first heartbeat, a moment
+later. The app writes an empty one
 when the person refreshes the map, and at each of these errors says
 the node cannot look now, on 0x83 that its airtime is used up; it asks the
 neighbours it shows when the person opens or refreshes the map, and one
