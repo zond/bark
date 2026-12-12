@@ -373,3 +373,51 @@ fn wait_ended_in_a_watch(late: bool) {
         "{to_a:?}, the burst run at {ran:?}"
     );
 }
+
+/// The hand-over fails while a burst is owed and due, which holds the
+/// queue, and the burst is then given up for the bucket in the same
+/// event: the queue keeps a wakeup of its own, and the message, waiting
+/// for the silent anchor, is offered again when that wait ends.
+#[test]
+fn a_burst_given_up_releases_the_queue() {
+    let (mut r, mut now) = anchored(28);
+    let (id, pending) = send_own(&mut r, now);
+    let start = now;
+    let mut sent = drive_from(&mut r, &mut now, start, pending);
+    let attempts = usize::from(r.config.numbers.hop_attempts);
+    // To the last attempt's ACK wait.
+    while datas(&sent, name(A)).len() < attempts || !entry(&r, id).in_flight() {
+        let until = now + Duration::from_millis(1);
+        sent.extend(drive(&mut r, &mut now, until));
+        now = now.max(until);
+        assert!(now < start + s(30), "no last attempt");
+    }
+    r.handle(Event::App(AppCommand::Scan), now, &mut |_| {});
+    let spend = r.radio.budget().available(now);
+    r.radio.budget_mut().record(spend, now);
+    let asked = now;
+    let mut failed = false;
+    while !failed {
+        let until = now + Duration::from_millis(1);
+        drive_all(&mut r, &mut now, until, Vec::new(), &mut |_, a| {
+            failed |= matches!(a, Action::Trace(Trace::HandOverFailed { .. }));
+        });
+        now = now.max(until);
+        assert!(now < asked + s(10), "the hand-over fails");
+    }
+    assert!(!r.bursting(), "given up for the bucket");
+    let again = entry(&r, id).not_before;
+    assert!(entry(&r, id).for_anchor && again > now);
+    // The queue's own wakeup, not another's that happens to come first.
+    let wake = r.forwarding.wake;
+    assert!(
+        wake.is_some_and(|t| t <= again),
+        "{wake:?}, again {again:?}"
+    );
+    let sent = drive(&mut r, &mut now, again + s(5));
+    let to_a = datas(&sent, name(A));
+    assert!(
+        to_a.first().is_some_and(|&t| t < again + s(5)),
+        "{to_a:?}, offered again from {again:?}"
+    );
+}

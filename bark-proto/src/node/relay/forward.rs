@@ -1911,10 +1911,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         // "Heartbeat"); one under way goes on. The rule is the hand-over
         // job's readiness, so that a wakeup it asks for is acted on.
         if !self.handover_after_burst(now).is_some_and(|t| t <= now) {
-            // A wake before an owed burst's start, passed unserved, is
-            // held with the burst ([`Self::handover_after_burst`]).
-            if let Some(from) = self.burst_due_at() {
-                self.forwarding.wake = self.forwarding.wake.map(|t| t.max(from));
+            // Held by an owed burst, the queue wakes no earlier than the
+            // burst's start, and so not while the burst is owed; it is
+            // due once the burst is given up, which may happen later in
+            // this pass of the jobs ([`Self::handover_after_burst`]).
+            // A burst that goes or runs ends in an event of its own.
+            if let Some(from) = self.burst_due_at().filter(|_| !self.queue.is_empty()) {
+                let wake = self.forwarding.wake.map_or(from, |t| t.max(from));
+                self.forwarding.wake = Some(wake);
             }
             return;
         }
@@ -2292,9 +2296,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Start listen-before-talk for the current hand-over if it is due and
     /// the budget lets it; else it is deferred (spec "Duty cycle cap"). The
-    /// job is also ready for the send queue's next look, which `schedule`
-    /// takes before the jobs, and which is taken here when a job before
-    /// this one made it due: a burst given up for the bucket.
+    /// job is also ready when the send queue is due a look. `schedule`
+    /// looks before the jobs; this looks again for a queue that a job
+    /// before this one made due, by giving a burst up for the bucket.
     pub(super) fn start_handover(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
         if self.handover_idle() {
             self.prepare(now, emit);
