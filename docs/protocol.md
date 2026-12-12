@@ -343,7 +343,7 @@ D219). Which fixes become its position:
 | carried | each fix |
 | sleepy, fixed, no anchor | each far fix; stands at its place again at a fix that is not far |
 | relay, fixed | none: it keeps its place (roadmap D63) |
-| sleepy with an anchor | none, but its first, with no place: its position is its anchor's, and its carried flag stays as it is ([beats](#beats)) |
+| sleepy with an anchor | none; with no place and its anchor not heard, its first, its place ([position](#position), A node's place). Its position is its anchor's, and it measures no motion: its carried flag stays as it was when it took the anchor or, stored as carried, as that first fix made it ([beats](#beats)) |
 
 | | |
 |---|---|
@@ -1612,10 +1612,11 @@ while it hears no relay: open item O19). Until then its own messages go
 to its anchor, or to a relay that answered its burst, which route them
 ([a sleepy node's own message](#a-sleepy-nodes-own-message)). It takes no
 fix and runs no search unless it has no place and its anchor is not heard
-([neighbour status](#neighbour-status)); it measures nothing of its motion
-and keeps the carried flag it had when it took the anchor until it is in
-anchorless mode or a relay again ([position](#position); roadmap D80,
-D91). Its own position, the last by its own fixes, is where it stands
+([neighbour status](#neighbour-status)): a fix that comes while it hears
+the anchor, of a search its heartbeat ends, is dropped. It measures
+nothing of its motion and keeps the carried flag it had when it took the
+anchor, or that its first fix gave it, until it is in anchorless mode or
+a relay again ([position](#position); roadmap D80, D91). Its own position, the last by its own fixes, is where it stands
 when plugged in ([sleepy nodes](#sleepy-nodes)).
 
 Without an anchor a sleepy node searches when it enters anchorless mode

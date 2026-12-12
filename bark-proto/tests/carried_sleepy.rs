@@ -43,9 +43,10 @@ fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
 
 /// A node at `east` on battery stored as carried, as one whose fixes
 /// walked before its reboot is (`store.rs`): it boots with no place, and
-/// the first fix a test gives it makes it carried there (spec "Position").
-/// A sleepy node with an anchor it hears runs no search, so this is how a
-/// carried sleepy node comes to be in these tests.
+/// the first fix a test gives it, before it has an anchor, makes it
+/// carried there (spec "Position"). A sleepy node with an anchor it hears
+/// takes no fix, so this is how a carried sleepy node comes to be in
+/// these tests.
 fn carried_node(east: f64, seed: u64) -> (Relay, bool) {
     let stored = Stored {
         home: Channel::all().next().expect("a channel"),
@@ -73,6 +74,15 @@ fn carried_node(east: f64, seed: u64) -> (Relay, bool) {
 
 fn at(s: u64) -> Instant {
     Instant::ZERO + secs(s)
+}
+
+/// Node `i`, started at 10 s, takes its first fix just after its boot,
+/// before it hears an anchor, which would have it take none (spec
+/// "Beats").
+fn first_fix(h: &mut Harness<Relay>, i: usize, east: f64) {
+    h.run_until(at(10), |_| false);
+    assert!(h.nodes[i].core.anchor().is_none());
+    fix(h, i, east);
 }
 
 fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
@@ -185,12 +195,10 @@ fn the_four_combinations_heartbeat_their_flags() {
     h.link(f, p);
     h.start_at(s, at(10));
     h.start_at(p, at(10));
+    first_fix(&mut h, p, 30.0);
     h.run_until(at(1000), |_| false);
     let rid = h.nodes[r].core.id();
     assert_eq!(h.nodes[p].core.anchor().map(|a| a.id), Some(rid));
-    // Stored as carried, P has no place until a fix, then is carried.
-    assert!(!h.nodes[p].core.placed());
-    fix(&mut h, p, 30.0);
     assert!(h.nodes[p].core.carried());
     assert!(h.nodes[l].core.in_anchorless_mode());
     walk_until_carried(&mut h, f, 300.0);
@@ -314,9 +322,9 @@ fn a_carried_sleepy_node_plugged_in_is_a_carried_relay() {
     // C anchors to R, and listens on its channel once plugged in.
     h.set_rssi(r, c, -60);
     h.start_at(c, at(10));
-    h.run_until(at(1000), |_| false);
     let stop = 20.0;
-    fix(&mut h, c, stop);
+    first_fix(&mut h, c, stop);
+    h.run_until(at(1000), |_| false);
     assert!(h.nodes[c].core.carried() && h.nodes[c].core.anchor().is_some());
     power(&mut h, c, true);
     assert!(!h.nodes[c].core.sleepy() && h.nodes[c].core.carried());
@@ -450,12 +458,12 @@ fn a_map_point_fixes_any_node() {
         let mut h = Harness::powered(vec![node(0.0, true, 51), carried]);
         h.link(r, n);
         h.start_at(n, at(10));
+        if !external {
+            first_fix(&mut h, n, 20.0);
+        }
         h.run_until(at(1000), |_| false);
         if external {
             walk_until_carried(&mut h, n, 20.0);
-        } else {
-            fix(&mut h, n, 20.0);
-            h.run_for(secs(5));
         }
         assert!(h.nodes[n].core.carried());
         let changes = traced(&h, n, Trace::Changed);

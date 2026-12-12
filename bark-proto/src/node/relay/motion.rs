@@ -371,6 +371,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// A GPS fix that passed the driver's checks (spec "Position").
     pub(super) fn fix(&mut self, at: Position, now: Instant, emit: &mut dyn FnMut(Action)) {
+        // A sleepy node with no place and an anchor it hears takes no fix:
+        // one from a search the anchor's heartbeat ends is dropped (spec
+        // "Beats"). One with a place is refused by `Motion::fix`.
+        if !self.motion.placed() && self.anchored_sleepy() && self.anchor_unheard().is_none() {
+            return;
+        }
         let sleepy = self.sleepy();
         let fixed = self.motion.fix(
             at,

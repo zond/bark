@@ -128,8 +128,7 @@ fn a_map_point_places_it() {
 /// A sleepy node with no place takes an anchor and beats to it, its
 /// heartbeats carrying the anchor's short position; it asks the anchor,
 /// whose answer is its address, and with an anchor it hears it searches
-/// no more. A first fix later is its place, fixed, and its address stays
-/// its anchor's (spec "Position", "Beats").
+/// no more and takes no fix, its first too (spec "Position", "Beats").
 #[test]
 fn a_sleepy_node_with_no_place_beats_to_its_anchor_and_asks_it() {
     let mut h = pair(false);
@@ -148,11 +147,33 @@ fn a_sleepy_node_with_no_place_beats_to_its_anchor_and_asks_it() {
             position: pos(30.0),
         },
     );
-    assert!(h.nodes[1].core.placed() && !h.nodes[1].core.carried());
+    assert!(!h.nodes[1].core.placed(), "no fix taken");
     let anchor = h.nodes[1].core.anchor().expect("an anchor");
     assert_eq!(anchor.position, Some(pos(0.0)));
     assert_eq!(h.nodes[1].core.address(), Some(pos(0.0)));
+}
+
+/// A sleepy node with no place whose anchor falls silent searches, and
+/// takes its first fix as its place: fixed there, its address still its
+/// anchor's (spec "Position", "Beats").
+#[test]
+fn a_sleepy_node_with_no_place_takes_a_fix_while_its_anchor_is_not_heard() {
+    let mut h = pair(false);
+    h.run_until(at(1000), |_| false);
+    assert_eq!(h.nodes[1].core.address(), Some(pos(0.0)));
+    let searches = h.nodes[1].located.len();
+    h.kill(0);
+    let quiet = |h: &Harness<Relay>| h.nodes[1].located.len() > searches;
+    assert!(h.run_until(at(40_000), quiet), "a search");
+    h.command(
+        1,
+        Platform::Fix {
+            position: pos(30.0),
+        },
+    );
+    assert!(h.nodes[1].core.placed() && !h.nodes[1].core.carried());
     assert_eq!(h.nodes[1].core.config().node.position, pos(30.0));
+    assert_eq!(h.nodes[1].core.address(), Some(pos(0.0)));
 }
 
 /// The check a driver makes before it hands a fix (spec "Position"):
