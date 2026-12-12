@@ -1597,6 +1597,11 @@
     "description": "The node's place, from its own GPS.",
     "placeholders": {"address": {"type": "String", "description": "The node's position in degrees."}}
   },
+  "settingsPlaceAnchors": "Its anchor's place: {address}.",
+  "@settingsPlaceAnchors": {
+    "description": "A sleepy node's place, which is its anchor's: the relay it sends and receives through.",
+    "placeholders": {"address": {"type": "String", "description": "The position in degrees."}}
+  },
   "settingsPlaceHow": "For a node indoors, out of GPS reach. It wins over GPS until cleared.",
   "@settingsPlaceHow": {
     "description": "Under settingsPlace: what a place set by hand is for. It is that place; cleared by the button settingsPlaceClear."

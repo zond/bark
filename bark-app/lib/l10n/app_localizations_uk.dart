@@ -2028,6 +2028,11 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String settingsPlaceAnchors(String address) {
+    return 'Як у якоря: $address.';
+  }
+
+  @override
   String get settingsPlaceHow =>
       'Для вузла в приміщенні, куди не сягає GPS. Діє замість GPS, доки його не очистять.';
 

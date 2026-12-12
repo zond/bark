@@ -3255,6 +3255,12 @@ abstract class AppLocalizations {
   /// **'From its GPS: {address}.'**
   String settingsPlaceByGps(String address);
 
+  /// A sleepy node's place, which is its anchor's: the relay it sends and receives through.
+  ///
+  /// In en, this message translates to:
+  /// **'Its anchor\'s place: {address}.'**
+  String settingsPlaceAnchors(String address);
+
   /// Under settingsPlace: what a place set by hand is for. It is that place; cleared by the button settingsPlaceClear.
   ///
   /// In en, this message translates to:

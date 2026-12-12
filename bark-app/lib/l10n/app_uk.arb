@@ -551,6 +551,7 @@
   "settingsNoPlace": "Місце вузла ще не задано.",
   "settingsPlaceByPerson": "Задано вручну: {address}.",
   "settingsPlaceByGps": "З GPS вузла: {address}.",
+  "settingsPlaceAnchors": "Як у якоря: {address}.",
   "settingsPlaceHow": "Для вузла в приміщенні, куди не сягає GPS. Діє замість GPS, доки його не очистять.",
   "settingsLatitude": "Широта",
   "settingsLongitude": "Довгота",

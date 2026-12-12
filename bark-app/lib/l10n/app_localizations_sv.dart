@@ -2015,6 +2015,11 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
+  String settingsPlaceAnchors(String address) {
+    return 'Ankarets plats: $address.';
+  }
+
+  @override
   String get settingsPlaceHow =>
       'För en nod inomhus, utom räckhåll för GPS. Platsen gäller i stället för GPS tills du rensar den.';
 

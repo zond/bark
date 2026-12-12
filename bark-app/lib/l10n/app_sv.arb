@@ -551,6 +551,7 @@
   "settingsNoPlace": "Noden har ingen plats än.",
   "settingsPlaceByPerson": "Angiven för hand: {address}.",
   "settingsPlaceByGps": "Från nodens GPS: {address}.",
+  "settingsPlaceAnchors": "Ankarets plats: {address}.",
   "settingsPlaceHow": "För en nod inomhus, utom räckhåll för GPS. Platsen gäller i stället för GPS tills du rensar den.",
   "settingsLatitude": "Latitud",
   "settingsLongitude": "Longitud",

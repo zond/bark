@@ -598,6 +598,57 @@ void main() {
     app.disposeWithNode();
   });
 
+  testWidgets('this node\'s place says where it comes from, a sleepy '
+      'node\'s its anchor\'s; Clear only with a place set by hand', (t) async {
+    var clock = DateTime.utc(2026, 12, 12);
+    final app = AppModel(
+      sodium: sodium,
+      me: Me(MemoryStore(), sodium, () => clock),
+      session: Session(store: MemoryStore(), now: () => clock),
+      contacts: Contacts(MemoryStore()),
+      now: () => clock,
+    );
+    await t.runAsync(app.load);
+    await app.connectFake();
+    // Past its first rotation.
+    clock = clock.add(FakeNode.firstRotation);
+    final fake = app.fakeNode!..changed();
+    await t.pump();
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    final gps = find.textContaining('From its GPS: ');
+    await t.scrollUntilVisible(
+      gps,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final clear = find.widgetWithText(OutlinedButton, 'Clear');
+    expect(clear, findsNothing);
+
+    fake
+      ..sleepy = true
+      ..changed();
+    await t.pump();
+    expect(gps, findsNothing);
+    expect(find.textContaining('Its anchor\'s place: '), findsOneWidget);
+    fake
+      ..anchorless = true
+      ..changed();
+    await t.pump();
+    expect(gps, findsOneWidget);
+
+    fake
+      ..sleepy = false
+      ..anchorless = false;
+    await app.session.admin.setMapPoint(Position.fromDegrees(50, 30));
+    await t.pump();
+    expect(find.textContaining('Set by a person: '), findsOneWidget);
+    expect(clear, findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await app.session.disconnect();
+    await t.pump();
+    app.disposeWithNode();
+  });
+
   testWidgets('the backup banner shows once there is a contact, and lands '
       'on the backup, tinted for a moment', (t) async {
     final app = await model(t);

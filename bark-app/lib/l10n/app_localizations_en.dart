@@ -1989,6 +1989,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String settingsPlaceAnchors(String address) {
+    return 'Its anchor\'s place: $address.';
+  }
+
+  @override
   String get settingsPlaceHow =>
       'For a node indoors, out of GPS reach. It wins over GPS until cleared.';
 
