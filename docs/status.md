@@ -117,9 +117,7 @@ Each is now in the specification, the code or the scenarios.
 
 ## Open questions for the user
 
-- The anchor rules were decided on 2026-12-10 and are built. Open beside them: a
-  person's node on USB in a noisy room relays though it does not reach the mesh
-  (below).
+- The anchor rules were decided on 2026-12-10 and are built.
 - Mail to a home waits for its owner's next fetch, ten a day. The user is hesitant
   about anything sent automatically; no change is proposed.
 
@@ -134,7 +132,7 @@ Each is now in the specification, the code or the scenarios.
 | A strong frame one to three channels away left the receiver about 16 dB deaf until it was started again. | mended in the driver, `docs/receiver-restart-2026-12-09.md` and passed on the boards |
 | While a frame 40 dB stronger is on the air one or two channels away, a weak frame is lost. | to measure at field levels; may touch the channel plan |
 | The radio hears about 30 dB less in a noisy room than the simulator assumed. | to measure; goes into the simulator |
-| A person's node on USB in a noisy room relays and takes an address though it does not reach the mesh: 7 to 18 % of the district's texts with 10 to 16 dB of indoor noise. | protocol question, with the anchor rules |
+| A person's node on USB in a noisy room relays and takes an address though it does not reach the mesh: 7 to 18 % of the district's texts with 10 to 16 dB of indoor noise. | accepted for now (the user, 2026-12-12); to check that the sender is told |
 | A queue held by a burst that was due and could not start asked for a wakeup already past, without end; a burst given up could leave a queued message with no wakeup. | fixed in the core, 2026-12-12; found by a simulation that never ended |
 | A relay with no place takes its application's message and holds it until it has a place. | core |
 | A burst is given up, with no word to the app, when the bucket holds less than 1.05 s as its first heartbeat would go. The map's refresh then shows 5 s of "Looking" over an unchanged table. A text sent meanwhile is handled truly. | proposed: the node refuses the scan's write and the app says so; to decide |
