@@ -237,6 +237,7 @@ class FakeNode implements NodeLink {
   /// node's is not its stored place either.
   bool carried = false;
   bool sleepy = false;
+  bool externalPower = true;
 
   /// Whether its GPS has a fix; without one and no map point it has no
   /// place. A test may change it.
@@ -616,7 +617,7 @@ class FakeNode implements NodeLink {
     final g = p is FakeGuest ? p : null;
     return Status(
       ready: _ready && !_alone && (!public || _turn == p),
-      externalPower: true,
+      externalPower: externalPower,
       sleepy: sleepy,
       carried: carried,
       mapPoint: _mapPoint != null,

@@ -403,6 +403,8 @@
   "mapShowMe": "Visa var jag är",
   "mapLookNearby": "Leta efter noder i närheten",
   "mapLooking": "Letar efter noder i närheten…",
+  "mapNoAirtime": "Sändtiden är slut. Försök igen snart.",
+  "mapCannotLook": "Noden kan inte leta just nu. Försök igen senare.",
   "mapNotConnected": "Inte ansluten till en nod: anslut för att se dess grannar.",
   "mapGuest": "Ansluten som gäst: bara telefonen som är parkopplad med noden ser dess grannar.",
   "mapReadFailed": "Det gick inte att läsa grannarna: {error}",

@@ -85,7 +85,8 @@ class AttError {
   static const unlikelyError = 0x0E;
   static const valueNotAllowed = 0x13;
 
-  /// The node takes no message now; wait for ready.
+  /// The node takes no message now, and waits for ready; or, to the
+  /// empty Ask, it begins no burst now.
   static const notReady = 0x80;
 
   /// The node refused an update's begin, commit or reboot; Update says

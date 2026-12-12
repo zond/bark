@@ -623,6 +623,41 @@ void main() {
     debugPrint = print;
   });
 
+  for (final onUsb in [true, false]) {
+    testWidgets(
+      'a refresh the node refuses, ${onUsb ? 'on USB' : 'a relay '
+                'on battery'}: no spinner, a line that says why as far as is known, '
+      'the table read',
+      (t) async {
+        final print = debugPrint;
+        debugPrint = (_, {wrapWidth}) {};
+        final app = await openMap(
+          t,
+          make: (now, me) =>
+              FakeNode(now: now, sodium: sodium, app: me)
+                ..externalPower = onUsb,
+        );
+        final fake = app.fakeNode!
+          ..pingFails = const AttException(AttError.notReady);
+        await t.pump(FakeNode.answerAfter);
+        final reads = fake.tableReads;
+        await t.tap(find.byTooltip('Look for nearby nodes'));
+        await t.pump();
+        expect(app.session.pinging, isFalse);
+        expect(find.byTooltip('Looking for nearby nodes…'), findsNothing);
+        final airtime = find.text('Airtime used up. Try again soon.');
+        final either = find.text("The node can't look now. Try again later.");
+        expect(airtime, onUsb ? findsOneWidget : findsNothing);
+        expect(either, onUsb ? findsNothing : findsOneWidget);
+        expect(fake.tableReads, reads + 1);
+        await t.pump(const Duration(seconds: 5));
+        await t.pump(Asks.wait * Asks.rounds);
+        await shut(t, app);
+        debugPrint = print;
+      },
+    );
+  }
+
   testWidgets('a disconnect during a burst ends it; a map shut during one '
       'leaves nothing running', (t) async {
     final print = debugPrint;
