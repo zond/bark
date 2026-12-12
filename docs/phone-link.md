@@ -205,7 +205,7 @@ now; the app then waits for ready ([addresses](protocol.md#addresses),
 [receiving DATA](protocol.md#receiving-data)). While ready is clear the
 app tells the person why from Status. Bits 2 and 7 set and bit 5 clear
 are a sleepy node in anchorless mode with no place: it takes no message
-until it has one.
+until it has a place or an anchor.
 
 **Turns.** The node's phones, paired and guests, take turns, and the turn
 is ready: the node sets it, while it takes a message, for one phone at a
@@ -362,11 +362,11 @@ write begins a burst ([heartbeat](protocol.md#heartbeat)); the node
 responds once it has taken it. When it begins none it answers with an
 ATT error: 0x83, no airtime, when its bucket cannot pay for a burst now
 ([duty cycle cap](protocol.md#duty-cycle-cap)), which refills within a
-minute; 0x80, not ready, for any other reason, such as sending no
-heartbeat ([position](protocol.md#position)) or flushing to turn sleepy;
-and 0x0E when its loop did not take the write in time. A burst taken is
-still given up if the bucket cannot pay by its first heartbeat, a moment
-later. The app writes an empty one
+minute; 0x80, not ready, for any other reason, such as having no
+position to send ([position](protocol.md#position)) or flushing to turn
+sleepy; and 0x0E when its loop did not take the write in time. A burst
+taken is still given up if the bucket cannot pay by its first heartbeat,
+a moment later. The app writes an empty one
 when the person refreshes the map, and at each of these errors says
 the node cannot look now, on 0x83 that its airtime is used up; it asks the
 neighbours it shows when the person opens or refreshes the map, and one
@@ -686,7 +686,7 @@ an address; 16 parts hold 3 168 bytes (roadmap D137, D221, D222).
 | identity | 32 | |
 | home time | 4 | when the home was set or cleared, as `sent` |
 | home address | 0 or 13 | |
-| node address, time | 0 or 13 + 4 | the node the phone is linked to, or was last, when the card is made or shown, unless it is the home; then when the phone was last linked to it, as `sent`: now, to the minute, while linked, else when the link ended |
+| node address, time | 0 or 13 + 4 | the node the phone is linked to, or was last, when the card is made or shown, unless it is the home; then when the phone was last linked to it, as `sent`: now, to the minute, while linked, else when the link ended; none while that node's Status has bit 5 clear, as it has no address ([the service](#the-service), Status) |
 | name | 0 to 32 | display name, UTF-8 |
 
 As text: `BARK:` and the bytes in base32 (RFC 4648) without padding. A
