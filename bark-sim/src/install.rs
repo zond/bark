@@ -309,7 +309,7 @@ impl Sim {
         let i = node as usize;
         let local = self.clocks[i].local(self.now);
         // Its own message kept before and not yet taken is kept again.
-        let own = self.apps[i].reboot();
+        let own = self.app.nodes[i].reboot();
         let slots: Vec<[u8; SLOT_LEN]> = slots(own, self.relays[i].held(local)).collect();
         // The returns it holds for sleepy parents the reboot drops
         // (spec "Return to parent").
@@ -383,7 +383,7 @@ impl Sim {
         let mut lost = Vec::new();
         for s in core::mem::take(&mut m.carry[i]) {
             match put_back(r, &s, ago, local) {
-                Back::Own => self.apps[i].keep(s),
+                Back::Own => self.app.nodes[i].keep(s),
                 Back::Core => {}
                 Back::NoRoom(id) => lost.push(id),
                 Back::Torn => unreachable!("a slot kept is whole"),

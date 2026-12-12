@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 mod addressed;
+mod app;
 mod battery;
 pub mod boots;
 mod carried;
@@ -46,6 +47,7 @@ mod tables;
 mod testing;
 pub mod texts;
 mod trace;
+mod traffic;
 mod update;
 mod walk;
 

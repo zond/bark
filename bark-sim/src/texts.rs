@@ -336,7 +336,7 @@ impl Sim {
         let len = payload.len();
         let m = &mut self.metrics;
         m.nodes[node as usize].messages_in += 1;
-        let (tag, from) = match self.contacts.is_some() {
+        let (tag, from) = match self.traffic.contacts.is_some() {
             true => match crate::contacts::read(payload) {
                 Some(r) => (r.tag, r.from),
                 None => {
@@ -575,12 +575,13 @@ impl Sim {
             // the air, at the end (`Node::taking`).
             .flat_map(|(_, r)| r.holding().chain(r.taking()));
         let waiting = self
+            .traffic
             .offers
             .iter()
             .enumerate()
             .filter(|(i, _)| alive(*i))
             .filter_map(|(_, o)| o.as_ref().map(|o| o.tag));
-        let own = self.apps.iter().filter_map(|a| a.own());
+        let own = self.app.nodes.iter().filter_map(|a| a.own());
         let own = own.filter_map(|s| bark_node::carry::decode(&s).map(|m| m.msg_id()));
         let kept = self.install.iter().flat_map(|m| m.waiting()).chain(own);
         relays
@@ -712,7 +713,7 @@ impl Sim {
                 at.entry(tag).or_insert(k);
             }
         }
-        for o in self.offers.iter().flatten() {
+        for o in self.traffic.offers.iter().flatten() {
             at.insert(o.tag, 0);
         }
         at
@@ -721,7 +722,7 @@ impl Sim {
     /// The texts to contacts a delivery TTL before the end by where they
     /// were sent (`summary::Dest`); `None` without contacts.
     pub(crate) fn by_destination(&self) -> Option<[crate::summary::Dest; 5]> {
-        self.contacts.as_ref()?;
+        self.traffic.contacts.as_ref()?;
         let ttl = self.relays[0].config().numbers.delivery_ttl;
         let mut d = [crate::summary::Dest::default(); 5];
         let mut within = [[0u64; 3]; 5];
@@ -760,7 +761,7 @@ impl Sim {
     /// destination's, by how old the address was, and what became of
     /// them; `None` without contacts.
     pub(crate) fn stale(&self, replies: bool) -> Option<crate::summary::Stale> {
-        self.contacts.as_ref()?;
+        self.traffic.contacts.as_ref()?;
         let mut st = crate::summary::Stale {
             to_contacts: 0,
             stale: [[0; 4]; 4],
