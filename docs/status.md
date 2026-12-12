@@ -74,7 +74,7 @@ indented under it, so the way back is plain.
     - [x] that rule at four and eight times the traffic (2026-12-11): it
           delivers no more, drops more, and leaves 20 more sleepy nodes
           without an anchor. Not taken
-    - [>] instead, no change on the air: a neighbour that has not answered
+    - [x] instead, no change on the air: a neighbour that has not answered
           gets one hand-over before it is demoted, one that has gets three.
           Four seeds: airtime 9 to 21 % less, deliveries level at the
           scenario's traffic and 2.4 % more at eight times it, the slowest
@@ -89,8 +89,10 @@ indented under it, so the way back is plain.
             lengthened the first ban. Ranking such a neighbour last without
             giving it up saves nothing; three hand-overs for a return do not
             mend the drops
-      - [ ] the user to decide: build it, or leave it and first measure where
-            today's airtime goes
+      - [x] measured with such a neighbour not chosen at all once demoted
+            (2026-12-12): airtime 30 to 34 % less, dropped +9, +48 and +59
+      - [x] decided by the user 2026-12-12: neither is taken, today's rule
+            keeps trying. To look at again with figures from a deployment
   - [ ] what a person sees whose node is on an island: how soon a text comes back,
         and that the app says why
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
@@ -140,7 +142,7 @@ indented under it, so the way back is plain.
 |---|---|---|
 | `main` | the released line | green |
 | `beat-timing` | D274 part one, the driver's log order, the measured figures | waits for step 2 |
-| `trusted-neighbours` | D275 in the specification: a neighbour that has not answered is demoted after one failed hand-over | waits for the user's decision |
+| `trusted-neighbours` | D275 in the specification: a neighbour that has not answered is demoted after one failed hand-over | not taken (2026-12-12); kept for its text |
 | `bt-c` | D274 part two, the anchor rules as built and reviewed | parked until step 1 is done |
 
 ## Boards

@@ -1,9 +1,10 @@
 # A neighbour is trusted once it has answered
 
-*2026-12-10, rewritten 2026-12-11. A protocol change in the making
-(contributor guide, "Changing the protocol"). Step 1, the list of changes,
-is below, cleared by the user in outline 2026-12-11; step 2, the
-specification's text, is next. Nothing is built outside a scratch checkout.*
+*2026-12-10, rewritten 2026-12-11, closed 2026-12-12. A protocol change
+considered (contributor guide, "Changing the protocol"), measured in a
+scratch checkout, and not taken: the user decided on 2026-12-12 to keep
+today's rule, which keeps trying. The specification's text for it is on the
+branch `trusted-neighbours`, unmerged.*
 
 ## What goes wrong
 
@@ -36,7 +37,7 @@ With the scenario's noise:
   has the message already and that few relays reach: the heaviest message
   was delivered after 8 s and then cost 8 459 frames sent by 376 nodes.
 
-## The change
+## The change considered
 
 A node already knows which neighbours hear it: those that have answered
 (specification, "Neighbour table": an ACK to its hand-over, or a DATA the
@@ -55,29 +56,38 @@ For each thing, how it is and how it will be.
 | a sleeping node's anchor | demoted after three failed hand-overs | the same, answered or not |
 | packets on the air | | no change |
 
-A return goes to a relay that handed the message here, which has therefore
-answered: returns are as today.
-
 ## Measured
 
 In a scratch checkout, the city at its own traffic, four times and eight
-times that; four seeds each; the difference from today's with its standard
-error:
+times that; eight seeds each; the difference from today's with its standard
+error. "Last" is the change as the table states it. "Banned" adds that a
+demoted neighbour that never answered is not chosen at all, unless it is
+the message's destination or a sleeping node's anchor.
 
-| traffic | airtime | texts delivered | dropped | sleepy nodes never anchored | latency, 90th percentile |
-|---|---|---|---|---|---|
-| ×1 | 59 500 → 51 400 s | 2 520, −24 ± 8 | +4 ± 3 | 50, +4 ± 2 | 104 → 88 s |
-| ×4 | 86 800 → 79 000 s | 9 870, −28 ± 45 | +10 ± 3 | 52, +3 ± 1 | 158 → 127 s |
-| ×8 | 128 500 → 101 900 s | 18 420, +438 ± 142 | −12 ± 10 | 55, −2 ± 2 | 221 → 182 s |
+| traffic | today's airtime | last: airtime | delivered | dropped | banned: airtime | delivered | dropped |
+|---|---|---|---|---|---|---|---|
+| ×1 | 57 000 s | −13 % | 2 524, 0 ± 6 | 15, +2 ± 2 | −31 % | −2 ± 4 | +9 ± 1 |
+| ×4 | 84 600 s | −6 % | 9 882, −30 ± 23 | 44, +21 ± 5 | −30 % | −19 ± 23 | +48 ± 8 |
+| ×8 | 123 100 s | −13 % | 18 534, +269 ± 54 | 93, +4 ± 7 | −34 % | +482 ± 68 | +59 ± 15 |
 
-- At the scenario's own traffic 22 ± 7 fewer texts are begun, and of those
-  begun the same share is delivered.
-- The sleepy nodes without an anchor do not differ: over the twelve pairs
-  of runs +1.8 ± 1.3, where the count moves by as much between two
-  traffics of one seed.
-- At eight times the traffic fewer texts are refused at their origin, and
-  2.4 % more are delivered.
-- A sleepy node's radio draws 0.03 to 0.07 mA less.
+- Banned, the 90th percentile of latency falls 25 to 57 s and a sleepy
+  node's radio draws 11 to 20 % less; last, both move little.
+- The tries at demoted neighbours when no other is left therefore take
+  about a fifth of the airtime, and save some tens of texts in a run.
+- Banning every demoted neighbour, answered or not, saves a little more
+  airtime and drops more still (+15, +72, +141).
+- The sleepy nodes without an anchor do not differ.
+- An earlier, larger figure for "last" (9 to 21 %) came of an experiment
+  that also lengthened the first ban.
+
+## Decided
+
+Today's rule stays. A dropped text is a fault and airtime is a cost; the
+ban doubles the drops at the scenario's traffic, and "last" saves little.
+The simulator's one-way links stay one-way for a whole run, where a real
+link fades and recovers, so trying again is worth more in the field than
+these runs show. To look at again with figures from a deployment: the
+fifth of the airtime that goes to last tries.
 
 ## Measured and not taken
 
@@ -95,16 +105,3 @@ less, but a good neighbour whose first ACK is lost is passed over: the
 
 **Ranking by the neighbour's noise floor**, all neighbours still used: no
 gain, as a search tries every neighbour in the end.
-
-## On the boards
-
-The change adds no threshold. To be seen on the desk before it lands: two
-boards, one in so much noise that it does not hear the other; the frames
-the quiet one sends it for one message, nine as it is and three with the
-change; and that the first answer, once the noise is taken away, gives the
-neighbour its three hand-overs.
-
-## To decide
-
-**Whether "has answered" is kept over a restart** with the stored
-neighbour table, or begins unset. Settled with the specification's text.
