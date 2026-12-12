@@ -112,6 +112,13 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('My 12 words'), findsOneWidget);
     expect(find.text(app.me.phrase.join(' ')), findsOneWidget);
+    // Dismissed, they are not counted as written down.
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+    expect(find.text('My 12 words'), findsNothing);
+    expect(app.me.backedUp, isFalse);
+    await t.tap(find.text('Show my words'));
+    await t.pumpAndSettle();
     await t.tap(find.text('I wrote them down'));
     await t.pumpAndSettle();
     expect(app.me.backedUp, isTrue);
@@ -143,6 +150,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('Not verified yet'), findsOneWidget);
     await t.enterText(find.byType(TextField), 'hello');
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pump();
     await t.pump();
@@ -180,7 +188,7 @@ void main() {
     expect(find.byType(ActionChip), findsNothing);
     await hold();
     expect(
-      find.textContaining('sees your reaction on their text'),
+      find.textContaining('sees your reaction on their text once it arrives'),
       findsOneWidget,
     );
     expect(find.text('Copy text'), findsOneWidget);
@@ -384,6 +392,13 @@ void main() {
     expect(find.byType(DebugScreen), findsOneWidget);
     expect(find.text('fa4e00000001'), findsOneWidget);
     expect(find.text('Identity'), findsOneWidget);
+    // The home once: what the card carries is the home.
+    Finder inDebug(String s) => find.descendant(
+      of: find.byType(DebugScreen),
+      matching: find.text(s, skipOffstage: false),
+    );
+    expect(inDebug('Home node'), findsOneWidget);
+    expect(inDebug('Card address'), findsNothing);
     await t.scrollUntilVisible(
       find.text('Clock'),
       100,
@@ -453,6 +468,9 @@ void main() {
     expect(find.textContaining('Not a card'), findsOneWidget);
     await t.enterText(find.byType(TextField).first, card.toText());
     await t.pump();
+    // The home by the name its node shows, not its address's digits.
+    expect(find.text('ID 010203040506'), findsOneWidget);
+    expect(find.text(where.toString()), findsNothing);
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     // The new contact's thread, empty, ready to write in.
@@ -485,6 +503,35 @@ void main() {
     expect(find.textContaining('Set your name first'), findsNothing);
     expect(find.byType(QrImageView), findsOneWidget);
 
+    await t.pumpWidget(const SizedBox());
+    app.disposeWithNode();
+  });
+
+  testWidgets('a temporary card says which node it names: none yet, the one '
+      'used now, or the one used last', (t) async {
+    // Tall enough for the whole card screen.
+    t.view.physicalSize = const Size(800, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final app = await model(t);
+    await t.runAsync(() => app.me.setName('Ana'));
+    await t.pumpWidget(BarkApp(app));
+    await t.tap(find.byTooltip('My card'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('no node used yet, it names none'), findsOne);
+    await app.connectFake();
+    await t.pump();
+    await t.pump();
+    expect(app.me.linked, isTrue);
+    expect(find.textContaining('it names the node you use now'), findsOne);
+    await app.session.disconnect();
+    await t.pump();
+    await t.pump();
+    expect(app.me.linked, isFalse);
+    expect(find.textContaining('it names the node you used last'), findsOne);
+    await t.tap(find.text('Details'));
+    await t.pumpAndSettle();
+    expect(find.text('The node I used last'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     app.disposeWithNode();
   });
@@ -598,6 +645,57 @@ void main() {
     app.disposeWithNode();
   });
 
+  testWidgets('this node\'s place says where it comes from, a sleepy '
+      'node\'s its anchor\'s; Clear only with a place set by hand', (t) async {
+    var clock = DateTime.utc(2026, 12, 12);
+    final app = AppModel(
+      sodium: sodium,
+      me: Me(MemoryStore(), sodium, () => clock),
+      session: Session(store: MemoryStore(), now: () => clock),
+      contacts: Contacts(MemoryStore()),
+      now: () => clock,
+    );
+    await t.runAsync(app.load);
+    await app.connectFake();
+    // Past its first rotation.
+    clock = clock.add(FakeNode.firstRotation);
+    final fake = app.fakeNode!..changed();
+    await t.pump();
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    final gps = find.textContaining('From its GPS: ');
+    await t.scrollUntilVisible(
+      gps,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final clear = find.widgetWithText(OutlinedButton, 'Clear');
+    expect(clear, findsNothing);
+
+    fake
+      ..sleepy = true
+      ..changed();
+    await t.pump();
+    expect(gps, findsNothing);
+    expect(find.textContaining('Its anchor\'s place: '), findsOneWidget);
+    fake
+      ..anchorless = true
+      ..changed();
+    await t.pump();
+    expect(gps, findsOneWidget);
+
+    fake
+      ..sleepy = false
+      ..anchorless = false;
+    await app.session.admin.setMapPoint(Position.fromDegrees(50, 30));
+    await t.pump();
+    expect(find.textContaining('Set by a person: '), findsOneWidget);
+    expect(clear, findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await app.session.disconnect();
+    await t.pump();
+    app.disposeWithNode();
+  });
+
   testWidgets('the backup banner shows once there is a contact, and lands '
       'on the backup, tinted for a moment', (t) async {
     final app = await model(t);
@@ -638,6 +736,63 @@ void main() {
     expect(at.top, greaterThanOrEqualTo(0));
     expect(at.bottom, lessThanOrEqualTo(view.height));
     await t.pumpWidget(const SizedBox());
+    app.disposeWithNode();
+  });
+
+  testWidgets('a chat\'s Send is off while the field is empty, and Send my '
+      'card shows only with an address, and says it is queued', (t) async {
+    final app = await model(t);
+    final where = Address(Position.fromDegrees(50, 30), [1, 2, 3, 4, 5, 6]);
+    final olena = Contact(
+      PersonCard(List.filled(32, 5), where, 1, 'Olena'),
+      'Olena',
+    );
+    final nowhere = Contact(
+      PersonCard(List.filled(32, 6), null, 1, 'Ivan'),
+      'Ivan',
+    );
+    await t.runAsync(() async {
+      await app.contacts.put(olena);
+      await app.contacts.put(nowhere);
+    });
+    await t.pumpWidget(MaterialApp(home: ThreadScreen(app, olena.key)));
+    IconButton send() =>
+        t.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.send));
+    expect(send().onPressed, isNull);
+    await t.enterText(find.byType(TextField), 'Hi');
+    await t.pump();
+    expect(send().onPressed, isNotNull);
+
+    // No node used yet and no home: no address of the person's to answer
+    // to, so the card cannot go.
+    final menu = find.byType(PopupMenuButton<void Function()>);
+    Future<void> openMenu() async {
+      await t.tap(menu);
+      await t.pumpAndSettle();
+      expect(find.text('Rename'), findsOneWidget);
+    }
+
+    await openMenu();
+    expect(find.text('Send my card'), findsNothing);
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+
+    await app.connectFake();
+    await t.pump();
+    await openMenu();
+    await t.tap(find.text('Send my card'));
+    await t.runAsync(() => Future<void>.delayed(Duration.zero));
+    await t.pumpAndSettle();
+    expect(find.text('Your card is queued'), findsOneWidget);
+    expect(app.session.file.outbox.whereType<OutCard>(), isNotEmpty);
+
+    // A contact with no address cannot be sent it.
+    await t.pumpWidget(MaterialApp(home: ThreadScreen(app, nowhere.key)));
+    await openMenu();
+    expect(find.text('Send my card'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await app.session.disconnect();
+    await t.pump();
     app.disposeWithNode();
   });
 
@@ -778,6 +933,7 @@ void main() {
     await t.runAsync(() => app.me.setNodeAddress(home));
     await t.pumpWidget(MaterialApp(home: ThreadScreen(app, hex(id))));
     await t.enterText(find.byType(TextField), 'hi');
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     expect(find.text('Last seen there 20 min ago'), findsOneWidget);
@@ -794,6 +950,7 @@ void main() {
     );
     await t.pump();
     await t.enterText(find.byType(TextField), 'again');
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     expect(find.text('Send to'), findsNothing);
@@ -828,6 +985,7 @@ void main() {
 
     Future<void> send(String words, String choice) async {
       await t.enterText(find.byType(TextField), words);
+      await t.pump();
       await t.tap(find.byTooltip('Send'));
       await t.pumpAndSettle();
       expect(find.text('Where Olena was 1 h ago'), findsOneWidget);
@@ -957,6 +1115,7 @@ void main() {
     // Sent: one bubble with the whole text; the parts agree, so the
     // usual mark.
     await t.enterText(find.byType(TextField), long);
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     final out = app.session.file.outbox.cast<OutText>();
@@ -1026,6 +1185,7 @@ void main() {
     await t.runAsync(() => app.contacts.put(olena));
     await t.pumpWidget(MaterialApp(home: ThreadScreen(app, olena.key)));
     await t.enterText(find.byType(TextField), 'hello');
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     final o = app.session.file.outbox.single;
@@ -1121,6 +1281,7 @@ void main() {
     // The sheet's Cancel removes one that waits for a node; one the
     // network has taken has none.
     await t.enterText(find.byType(TextField), 'later');
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     final later = app.session.file.outbox.single..state = OutState.taken;
@@ -1142,9 +1303,8 @@ void main() {
     app.disposeWithNode();
   });
 
-  testWidgets('the fetch button: with a home only, and why nothing is sent', (
-    t,
-  ) async {
+  testWidgets('the fetch button: with a home only, not at it, and why '
+      'nothing is sent', (t) async {
     final app = await model(t);
     await t.pumpWidget(BarkApp(app));
     expect(find.byTooltip('Fetch my mail'), findsNothing);
@@ -1223,14 +1383,13 @@ void main() {
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
 
-    // The home itself: its mail is in its inbox, nothing is sent. (Leaving
+    // The home itself: its mail is in its inbox, so no button. (Leaving
     // the home before is the home tests', as it waits on the clock.)
     await app.me.setHome(null);
     await app.mailbox.makeHome(app.session.address!);
     await t.pump();
-    final before = app.session.file.outbox.length;
-    await fetch('At your home, your mail comes by itself');
-    expect(app.session.file.outbox.length, before);
+    expect(app.mailbox.atHome, isTrue);
+    expect(find.byTooltip('Fetch my mail'), findsNothing);
 
     await t.pumpWidget(const SizedBox());
     await app.session.disconnect();
@@ -1302,6 +1461,7 @@ void main() {
     await app.me.setHome(Address(home.pos, [1, 2, 3, 4, 5, 6]));
     await t.pumpAndSettle();
     expect(app.mailbox.atHome, isFalse);
+    expect(find.text('At ID 010203040506.'), findsOneWidget);
     expect(find.text('Set home'), findsOneWidget);
     await app.me.setHome(home);
     await t.pumpAndSettle();
@@ -1380,6 +1540,21 @@ void main() {
     app.disposeWithNode();
   });
 
+  testWidgets('Scan is off while a connection is being made', (t) async {
+    final app = await model(t);
+    app.links.linking = Linking.connecting;
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    final scan = find.widgetWithText(FilledButton, 'Scan');
+    expect(t.widget<FilledButton>(scan).enabled, isFalse);
+    expect(find.text('Connecting…'), findsOneWidget);
+    app.links.linking = Linking.none;
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    expect(t.widget<FilledButton>(scan).enabled, isTrue);
+    await t.pumpWidget(const SizedBox());
+    app.disposeWithNode();
+  });
+
   testWidgets('a connect to the node connected, or during one, does nothing', (
     t,
   ) async {
@@ -1439,8 +1614,8 @@ void main() {
       find.text('ID FA4E00000001 does not know this phone'),
       findsOneWidget,
     );
-    expect(find.textContaining('Pair again: pair anew'), findsOne);
-    expect(find.textContaining('Forget: stop listing'), findsOne);
+    expect(find.textContaining('Pair again pairs anew'), findsOne);
+    expect(find.textContaining('Forget stops listing'), findsOne);
     await t.tapAt(const Offset(10, 10));
     await t.pumpAndSettle();
 
@@ -2041,13 +2216,13 @@ void main() {
     expect(app.links.guestNode, 'bark-0ce400000004');
     await t.pumpWidget(BarkApp(app));
     await t.pump();
-    expect(
-      find.textContaining(
-        'No home node yet. Make this one your home? It keeps texts to you '
-        'while you are away. You pair first, with the code on its screen.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('No home yet: make this node your home?'), findsOneWidget);
+    // Why, behind its help.
+    await t.tap(find.byTooltip('About Home node'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('A home keeps texts to you'), findsOneWidget);
+    Navigator.pop(t.element(find.byType(BottomSheet)));
+    await t.pumpAndSettle();
     await t.tap(find.text('Set home'));
     for (var i = 0; i < 10; i++) {
       await t.pump(const Duration(milliseconds: 100));

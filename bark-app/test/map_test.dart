@@ -573,7 +573,8 @@ void main() {
   }
 
   testWidgets('a refresh on a node with no place: no burst asked for, no '
-      'spinner, the table read and the neighbours asked at once', (t) async {
+      'spinner, it says why, the table read and the neighbours asked at '
+      'once', (t) async {
     final print = debugPrint;
     debugPrint = (_, {wrapWidth}) {};
     final app = await openMap(
@@ -591,6 +592,13 @@ void main() {
     expect(fake.pings, 0);
     expect(find.byTooltip('Looking for nearby nodes\u2026'), findsNothing);
     expect(fake.tableReads, reads + 1);
+    expect(
+      find.text(
+        'The node has no place yet, so it asks only the nodes it already '
+        'hears.',
+      ),
+      findsOneWidget,
+    );
     // The neighbours shown asked again, their answers now old.
     expect(fake.asked.length, greaterThan(before));
     expect(find.textContaining('failed'), findsNothing);
@@ -1003,6 +1011,45 @@ void main() {
     debugPrint = print;
   });
 
+  testWidgets('a neighbour\'s distance runs from this node\'s own place: none '
+      'from a sleepy node with no fix of its own', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    t.view.physicalSize = const Size(1200, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final app = await openMap(t);
+    final fake = app.fakeNode!;
+    final other = fake.neighbours[3]!;
+    final distance = find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.text('Distance'),
+    );
+    Future<void> open() async {
+      await t.tap(
+        find.byWidgetPredicate(
+          (w) => w is Icon && w.semanticLabel == nodeLabel(other.id),
+        ),
+      );
+      await t.pumpAndSettle();
+    }
+
+    await t.pump(FakeNode.answerAfter);
+    await open();
+    expect(distance, findsOneWidget);
+    await closeSheet(t);
+    fake.sleepy = true;
+    fake.changed();
+    await t.pump(FakeNode.answerAfter);
+    await t.pumpAndSettle();
+    expect(app.session.status!.placed, isTrue);
+    await open();
+    expect(distance, findsNothing);
+    await closeSheet(t);
+    await shut(t, app);
+    debugPrint = print;
+  });
+
   testWidgets('a neighbour with no place is drawn with this node, without a '
       'line, and the map stays where the placed nodes are', (t) async {
     final print = debugPrint;
@@ -1362,6 +1409,11 @@ void main() {
     for (final n in fake) {
       expect(icon(nodeLabel(n.id)), findsOneWidget);
     }
+    // A sleepy node is the moon its facts show, on its marker and in the
+    // legend; a battery means power.
+    final sleepy = fake.firstWhere((n) => n.sleepy && !n.carried);
+    expect(t.widget<Icon>(icon(nodeLabel(sleepy.id))).icon, Icons.bedtime);
+    expect(find.byIcon(Icons.battery_std), findsNothing);
     expect(find.textContaining('No street map here'), findsOneWidget);
 
     // The demoted one, fragile: its details.

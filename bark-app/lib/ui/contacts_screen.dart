@@ -7,6 +7,7 @@ import '../app.dart';
 import '../card.dart';
 import '../contacts.dart';
 import '../l10n.dart';
+import '../link.dart' show nodeLabel;
 import 'archived_screen.dart';
 import 'common.dart';
 import 'scan_screen.dart';
@@ -212,13 +213,11 @@ class _AddContactScreenState extends State<AddContactScreen> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(tr.homeNode),
-              subtitle: Text(
-                card!.home?.toString() ??
-                    (card!.now == null
-                        ? tr.contactsNoHomeNoNode
-                        : tr.contactsNoHomeTemporary),
-                style: const TextStyle(fontFamily: 'monospace'),
-              ),
+              subtitle: Text(switch (card!) {
+                PersonCard(home: final h?) => nodeLabel(h.id),
+                PersonCard(now: null) => tr.contactsNoHomeNoNode,
+                _ => tr.contactsNoHomeTemporary,
+              }),
             ),
           const SizedBox(height: 16),
           TextField(

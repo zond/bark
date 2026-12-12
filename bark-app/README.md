@@ -124,9 +124,9 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   line at
   the top says which node the phone is on, in one of four ways:
   "Connected to your home, ID …"; "Connected to ID …, paired. Home at
-  ID …" on another node the phone is paired with; "Connected to ID … as
-  a guest. Home at ID …" during errands at a public node and between
-  them; and "Not connected. Looking for ID …; texts wait on the phone",
+  ID …" on another node the phone is paired with; "Using ID … as a
+  guest. Home at ID …" during errands at a public node and between
+  them, while Bluetooth is on; and "Not connected. Looking for ID …; texts wait on the phone",
   naming the home, another paired node or "a public node", or "Not
   connected. Bluetooth is off: turn it on to reach …". Without a home
   the home part is left out. With the search stopped it says "Not
@@ -149,13 +149,14 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   **Undo**; a line at the bottom then counts the archived ones, "2
   archived", and leads to Archived.
   The pen button starts a conversation from the contacts. With a home
-  node, the inbox button in the bar, **Fetch my mail**, sends a fetch to
+  node, away from it, the inbox button in the bar, **Fetch my mail**, sends a fetch to
   it, which the app does only when asked, and says "Fetching your
   mail". The button is then off, an hourglass that says it waits for
   the home's answer and how long at most (32 minutes, the spec's
   bounds on the way there and back), until a reply comes, "No new mail"
   if the home has nothing new, or the network finds no way to the
-  home, which says "No way found to your home"; a fetch given back busy or with no neighbour goes again by
+  home, which says "No way found to your home", or the wait ends with
+  no answer, "Your home did not answer"; a fetch given back busy or with no neighbour goes again by
   itself and the button goes on waiting. With
   no node connected the fetch waits, the button saying "Fetch waits for
   a node", and goes from the next node the phone links to, addressed to
@@ -322,7 +323,8 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
     public node the phone is not paired with uses it as a guest; its
     **Pair** pairs with it (A guest's home, below). Under "Paired
     with" each paired node, the home first, says "Your home",
-    "connected", "not in reach" while the search looks, "Needs an
+    "connected", "too weak here" or "not in reach" while the search
+    looks with Bluetooth on, "Needs an
     update. Tap to try again" for one passed over for its version,
     "Not looking. Tap to connect" once the person has stopped the
     search, or "Does not know this phone", with **Pair again** while
@@ -409,7 +411,7 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   by the margin of the link's averaged RSSI over the node's noise floor
   (spec "Phone link", Neighbours), dashed while the node avoids it,
   demoted or banned. A legend says the bands in dB and the icons: a
-  relay is a tower; a sleepy node a battery; a carried one a walker; each in its link's colour;
+  relay is a tower; a sleepy node a moon; a carried one a walker; each in its link's colour;
   the node itself is a target. Nodes too close on the screen to tap
   apart, their 48 dp tap targets (Material's least) overlapping, share
   one marker with their count, which the legend explains. It is drawn
@@ -527,7 +529,7 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   without internet; without either, the markers and lines are drawn on
   a blank background and a line says why. A neighbour with no place
   is drawn with this node, without a line, and a line says how many.
-- **Debug**, at the bottom of Settings. Your identity, card address, home node and
+- **Debug**, at the bottom of Settings. Your identity, home node and
   mailbox state; Node, what Home reads, every Status field, its GPS signal among them, the last
   Given back value with why, each sent and received message's kind, `sent`, ID
   and payload in hex, and a log of the link's events since the app
@@ -1890,8 +1892,8 @@ a phone (Trying it).
     fetch taken and a summary; then "Q has a home at yours now. They are
     told", and a message goes to Q. On Q, the first screen and Q's
     thread with P say "P gave you a home at ID …", A's ID. **Use it**:
-    "ID … is your home", Q's home under **Settings** is A's address,
-    Debug's card address A's, a fetch goes to A from B and is answered,
+    "ID … is your home", Q's home under **Settings** and on Debug is A,
+    a fetch goes to A from B and is answered,
     and **Send my card** is not asked for: the card went to Q's
     contacts. A second **Share my home node** on P sends the same key:
     A's log shows the add answered "already there", and Q is sent the
@@ -1924,8 +1926,8 @@ a phone (Trying it).
 27. At the home as a guest. The phone of step 26, at A, which it is not
     paired with: it goes on its errands at A as a guest, and a text to P's
     card that arrived at A is read at the next errand, though A's record
-    for P claims it; **Fetch my mail** says "At your home, your mail comes
-    by itself".
+    for P claims it; during an errand at A the bar has no **Fetch my
+    mail**, as the mail comes by itself.
 28. Home's start. On a phone whose home is A, at A: **Remove home**,
     then **Set home** again: the node's log shows `ble:
     home of record … set`; a **Fetch my mail** from B right after is

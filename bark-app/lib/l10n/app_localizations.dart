@@ -625,8 +625,14 @@ abstract class AppLocalizations {
   /// No description provided for @commonHomeOffer.
   ///
   /// In en, this message translates to:
-  /// **'No home node yet. Make this one your home? It keeps texts to you while you are away. You pair first, with the code on its screen.'**
+  /// **'No home yet: make this node your home?'**
   String get commonHomeOffer;
+
+  /// The help on commonHomeOffer, under the title homeNode. Set home is the button setHome.
+  ///
+  /// In en, this message translates to:
+  /// **'A home keeps texts to you while you are away. Set home pairs the phone with the node first, by the code on its screen.'**
+  String get commonHomeOfferHelp;
 
   /// A button: make the node the person's home.
   ///
@@ -781,19 +787,19 @@ abstract class AppLocalizations {
   /// No description provided for @statusGuest.
   ///
   /// In en, this message translates to:
-  /// **'Connected to {node} as a guest'**
+  /// **'Using {node} as a guest'**
   String statusGuest(String node);
 
   /// No description provided for @statusGuestInstalling.
   ///
   /// In en, this message translates to:
-  /// **'Connected to {node} as a guest, installing version {version}'**
+  /// **'Using {node} as a guest, installing version {version}'**
   String statusGuestInstalling(String node, int version);
 
   /// No description provided for @statusGuestUpdated.
   ///
   /// In en, this message translates to:
-  /// **'Connected to {node} as a guest, updated to version {version}'**
+  /// **'Using {node} as a guest, updated to version {version}'**
   String statusGuestUpdated(String node, int version);
 
   /// No description provided for @statusAtHome.
@@ -1381,7 +1387,7 @@ abstract class AppLocalizations {
   /// No description provided for @threadReactionSeen.
   ///
   /// In en, this message translates to:
-  /// **'{name} sees your reaction on their text.'**
+  /// **'{name} sees your reaction on their text once it arrives.'**
   String threadReactionSeen(String name);
 
   /// The emoji's names are in English only, so a search finds English words.
@@ -1756,6 +1762,12 @@ abstract class AppLocalizations {
   /// **'The node I use now'**
   String get cardNodeNow;
 
+  /// As cardNodeNow, while the phone is linked to no node: the node it was linked to last.
+  ///
+  /// In en, this message translates to:
+  /// **'The node I used last'**
+  String get cardNodeLast;
+
   /// No description provided for @cardCopyNode.
   ///
   /// In en, this message translates to:
@@ -1797,6 +1809,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Temporary card: with no home node, it names the node you use now. Set a home in Settings.'**
   String get cardTemporaryHow;
+
+  /// No description provided for @cardTemporaryLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Temporary card: with no home node, it names the node you used last. Set a home in Settings.'**
+  String get cardTemporaryLast;
+
+  /// No description provided for @cardTemporaryNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Temporary card: with no home node and no node used yet, it names none. Set a home in Settings.'**
+  String get cardTemporaryNone;
 
   /// Under the QR code of a card with a home node: the card holds that node's address.
   ///
@@ -1867,7 +1891,7 @@ abstract class AppLocalizations {
   /// The help under the row Role of a node's sheet on the map; the other fact messages are the help of the rows they name.
   ///
   /// In en, this message translates to:
-  /// **'A relay has outside power, such as USB, and listens all the time, passing on texts for the nodes around it: the more relays, the farther texts reach. A sleepy node is on battery: to last, it sleeps and wakes only in short windows, and sends and receives through one relay near it, its anchor. A fixed relay that loses its power keeps relaying on battery until the battery runs low, and then turns sleepy. Holding the node\'s button switches its role until its power next changes.'**
+  /// **'A relay usually has outside power, such as USB, and listens all the time, passing texts on for the nodes around it. A sleepy node is on battery: it wakes only in short windows, and sends and receives through a relay near it, its anchor. Holding the node\'s button switches its role until its power next changes.'**
   String get factRole;
 
   /// No description provided for @factMoving.
@@ -1879,13 +1903,13 @@ abstract class AppLocalizations {
   /// No description provided for @factAnchor.
   ///
   /// In en, this message translates to:
-  /// **'A sleepy node sends and receives through one relay near it, its anchor. The anchor keeps the sleepy node\'s mail and hands it over in the short window after each time it wakes, and the sleepy node\'s address is its anchor\'s place. A sleepy node takes the first relay it hears as its anchor; with none yet it holds and passes on texts itself, at a higher cost to the channel.'**
+  /// **'A sleepy node sends and receives through one relay near it, its anchor: the anchor keeps its mail and hands it over each time it wakes, and the sleepy node\'s address is the anchor\'s place. With no anchor, it holds and passes on texts itself.'**
   String get factAnchor;
 
   /// No description provided for @factPlace.
   ///
   /// In en, this message translates to:
-  /// **'Texts find a node by its place: an address is a position and the node\'s ID, and each relay passes a text on toward that position. The place comes from the node\'s GPS, unless a person set it in the app\'s Settings, which wins, as for a relay indoors with no view of the sky. A node with no place yet sends no heartbeat, so no text can find it until it has one.'**
+  /// **'Texts find a node by its place: an address is a position and the node\'s ID. The place comes from the node\'s GPS, unless a person set it in the app\'s Settings, which wins. No text can reach a node with no place yet.'**
   String get factPlace;
 
   /// No description provided for @factPower.
@@ -1903,7 +1927,7 @@ abstract class AppLocalizations {
   /// No description provided for @factLastHeard.
   ///
   /// In en, this message translates to:
-  /// **'Every node sends a short heartbeat now and then, saying who and where it is. A relay sends one every 5 to 15 seconds, each on the next of 13 channels, so this node hears it about once every one to three minutes; a sleepy node wakes to send one every two and a half to five minutes. A relay not heard for six and a half minutes, or a sleepy node for ten, leaves the list.'**
+  /// **'Every node sends a short heartbeat now and then, to say who and where it is; this node hears each neighbour\'s every few minutes. A neighbour not heard for several minutes leaves the list.'**
   String get factLastHeard;
 
   /// No description provided for @factDistance.
@@ -2409,6 +2433,12 @@ abstract class AppLocalizations {
   /// **'The node can\'t look now. Try again later.'**
   String get mapCannotLook;
 
+  /// Told when the map is refreshed on a node with no place: it cannot have the nodes in reach answer, so only its neighbours already listed are asked again.
+  ///
+  /// In en, this message translates to:
+  /// **'The node has no place yet, so it asks only the nodes it already hears.'**
+  String get mapNoPlaceNoBurst;
+
   /// No description provided for @mapNotConnected.
   ///
   /// In en, this message translates to:
@@ -2696,18 +2726,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Identity'**
   String get debugIdentity;
-
-  /// A row's label: the home address the person's card carries.
-  ///
-  /// In en, this message translates to:
-  /// **'Card address'**
-  String get debugCardAddress;
-
-  /// The value of debugCardAddress; lower case.
-  ///
-  /// In en, this message translates to:
-  /// **'none: no home'**
-  String get debugNoneNoHome;
 
   /// A row's value: there is none; lower case.
   ///
@@ -3102,7 +3120,7 @@ abstract class AppLocalizations {
   /// The help on the node's phones. 'One of them' is one of the phones with a home here.
   ///
   /// In en, this message translates to:
-  /// **'A node keeps up to eight phones. Anyone at it can pair, by the code on its screen, and every paired phone can change its settings, so remove a phone you do not know or one that is gone. A removal also takes the code on the node\'s screen, to show you are there.\n\nA phone with a home here has its mail kept at this node.\n\nThe owner, one of them, chooses who has a home here, also from far away: they can give a contact a home here, remove one, or make someone else the owner. The first to make the node their home is its owner. At the node, any paired phone can make another the owner by the code on the screen.'**
+  /// **'Up to eight phones can pair, by the code on the node\'s screen, and each can change its settings: remove a phone you do not know. The owner, at first whoever first made the node their home, chooses who else has a home here, also from afar.'**
   String get settingsPhonesHelp;
 
   /// Under settingsPhonesPaired, when the node has as many phones as it can.
@@ -3254,6 +3272,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'From its GPS: {address}.'**
   String settingsPlaceByGps(String address);
+
+  /// A sleepy node's place, which is its anchor's: the relay it sends and receives through.
+  ///
+  /// In en, this message translates to:
+  /// **'Its anchor\'s place: {address}.'**
+  String settingsPlaceAnchors(String address);
 
   /// Under settingsPlace: what a place set by hand is for. It is that place; cleared by the button settingsPlaceClear.
   ///
@@ -3414,7 +3438,7 @@ abstract class AppLocalizations {
   /// The help of nodeLostTitle. Pair again and Forget are the buttons pairAgain and nodeForget.
   ///
   /// In en, this message translates to:
-  /// **'Someone paired with it removed this phone, the node lost its memory, or you moved here from another phone: a pairing stays on the phone it was made on.\n\nPair again: pair anew with the code on its screen. Shown while the node is in reach.\n\nForget: stop listing the node here.'**
+  /// **'Someone paired with it removed this phone, the node lost its memory, or you moved here from another phone. Pair again pairs anew by the code on its screen, while the node is in reach; Forget stops listing it here.'**
   String get nodeLostHelp;
 
   /// How a node in Settings stands, as a line of its own: the phone is connected to it. Also the first word of a found node's row, before words such as nodeFoundPublic.
@@ -3464,6 +3488,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your home, not in reach'**
   String get nodeHomeAway;
+
+  /// How a paired node stands: the phone hears it, too weakly to use it, and uses another node meanwhile.
+  ///
+  /// In en, this message translates to:
+  /// **'Too weak here'**
+  String get nodeWeak;
+
+  /// No description provided for @nodeHomeWeak.
+  ///
+  /// In en, this message translates to:
+  /// **'Your home, too weak here'**
+  String get nodeHomeWeak;
 
   /// How a paired node stands: the phone is not looking for nodes.
   ///
@@ -3933,11 +3969,11 @@ abstract class AppLocalizations {
   /// **'None: your card is temporary.'**
   String get homeNone;
 
-  /// Under the heading homeNode: the home's address.
+  /// Under the heading homeNode: the home node.
   ///
   /// In en, this message translates to:
-  /// **'At {address}.'**
-  String homeAt(String address);
+  /// **'At {node}.'**
+  String homeAt(String node);
 
   /// The place is the node's position, from its GPS or set by hand under This node; not room for more.
   ///
@@ -4016,6 +4052,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No way found to your home'**
   String get mailboxFetchNoWay;
+
+  /// Told by the Fetch my mail button once the wait for the home's answer to a fetch is over with none.
+  ///
+  /// In en, this message translates to:
+  /// **'Your home did not answer'**
+  String get mailboxHomeNoAnswer;
 
   /// While the home named with homeUseExisting has not answered.
   ///
@@ -4116,7 +4158,7 @@ abstract class AppLocalizations {
   /// The help on the home node. Fetch my mail, Remove home and Use my existing home are the buttons commonFetch, homeRemove and homeUseExisting.
   ///
   /// In en, this message translates to:
-  /// **'Your home is a node that stays on power in one place. It keeps texts to you while your phone is away, and your card carries its address, so the card stays good wherever you go. The inbox button on the first screen, Fetch my mail, brings them to the node you are on.\n\nWithout a home your card is temporary: it names the node you use now, which keeps your mail only while you come back to it.\n\nTo make a node your home, the phone pairs with it. A friend who owns a home node can also give you a home there from afar.\n\nWhen you choose another home, or none, your old home sends you the mail it keeps, then forgets you.\n\nA home that stops answering may be off or out of reach, or may have lost your place there. Fetch again later; if it still does not answer, make another node your home, or choose Remove home.\n\nUse my existing home is for a phone that got your identity back from your 12 words: give your home\'s address, and once your home answers it is your home again.'**
+  /// **'Your home is a node on power in one place: it keeps texts to you while you are away, your card carries its address, and Fetch my mail brings the texts to the node you are on. Without a home your card is temporary: it names the node you use now, or used last, which keeps your mail only while you come back to it. After a restore from your 12 words, Use my existing home finds your home again by its address.'**
   String get homeHelp;
 
   /// The help of homePeople. 'Each' is each of those changes.
@@ -4854,7 +4896,7 @@ abstract class AppLocalizations {
   /// The help of Settings' section myIdentity, on the identity file. Restore from a file is the button identityRestore; the box is identityAddMessages.
   ///
   /// In en, this message translates to:
-  /// **'The file holds your identity, name, home, contacts and the nodes you paired with, and your messages if you tick the box. Your password locks it: without it nobody can open the file, not even you.\n\nOn the new phone, tap Restore from a file, then pair with your nodes again: a pairing stays on the phone it was made on. Your home keeps your mail meanwhile, and you can fetch it from any other node.\n\nUse one phone at a time: two phones with one identity would each take mail the other never sees.\n\nYour 12 words bring back your identity alone.'**
+  /// **'The file holds your identity, name, home, contacts and the nodes you paired with, and your messages if you tick the box; your password locks it, and without it nobody can open the file, not even you. On the new phone, tap Restore from a file, then pair with your nodes again. Use one phone at a time: two phones with one identity would each take mail the other never sees.'**
   String get identityHelp;
 
   /// Under the heading myIdentity: 'it' is the identity.

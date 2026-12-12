@@ -110,7 +110,7 @@ class CardScreen extends StatelessWidget {
                   ),
                 if (card?.now case final n?)
                   copyable(
-                    tr.cardNodeNow,
+                    app.me.linked ? tr.cardNodeNow : tr.cardNodeLast,
                     n.toString(),
                     copy: tr.cardCopyNode,
                     copied: tr.cardNodeCopied,
@@ -165,7 +165,15 @@ class CardScreen extends StatelessWidget {
           : _qr(card.toText()),
     ),
     const SizedBox(height: 16),
-    Text(card.temporary ? tr.cardTemporaryHow : tr.cardHomeHow),
+    Text(
+      !card.temporary
+          ? tr.cardHomeHow
+          : card.now == null
+          ? tr.cardTemporaryNone
+          : app.me.linked
+          ? tr.cardTemporaryHow
+          : tr.cardTemporaryLast,
+    ),
   ];
 
   Future<void> _scan(BuildContext context) async {

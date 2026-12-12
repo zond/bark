@@ -419,7 +419,10 @@ class _MapScreenState extends State<MapScreen> {
     if (_s.around.pinging) return;
     _readGps();
     if (_you != null) _showMe();
-    if (!(_s.status?.placed ?? false)) return _again();
+    if (!(_s.status?.placed ?? false)) {
+      say(context, tr.mapNoPlaceNoBurst);
+      return _again();
+    }
     try {
       if (!await _s.around.ping()) return;
     } catch (e) {
@@ -702,12 +705,13 @@ class _MapScreenState extends State<MapScreen> {
     final table = _s.around.neighbours ?? then;
     final n =
         table.list.where((n) => hex(n.id) == hex(was.id)).firstOrNull ?? was;
-    final placed = _s.status?.placed ?? false;
     final said = _s.around.answers[hex(n.id)];
+    // Distances run from the node's own position: a sleepy node's address
+    // is its anchor's, and one with no fix has none.
     final look = _NeighbourMarker(
       n,
       table,
-      placed ? _at(table.own) : null,
+      _placed(table.own) ? _at(table.own) : null,
       said,
       _s.now(),
     );
@@ -859,7 +863,7 @@ class _MapScreenState extends State<MapScreen> {
             ),
             band(Quality.fragile, tr.mapBandFragile(_tenths(fairAboveFloorDb))),
             kind(Icons.cell_tower, tr.mapLegendRelay),
-            kind(Icons.battery_std, tr.mapLegendSleepy),
+            kind(Icons.bedtime, tr.mapLegendSleepy),
             kind(Icons.directions_walk, tr.mapLegendCarried),
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -1111,7 +1115,7 @@ class _NeighbourMarker {
   IconData get icon => n.carried
       ? Icons.directions_walk
       : n.sleepy
-      ? Icons.battery_std
+      ? Icons.bedtime
       : Icons.cell_tower;
 
   /// Its marker, with `count` when it stands for that many at its place.

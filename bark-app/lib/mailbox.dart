@@ -54,6 +54,7 @@ class Mailbox extends ChangeNotifier {
   }
 
   void _sessionChanged() {
+    _fetchOver();
     _nodeAddress();
     unawaited(sendQueuedFetch());
     _ownerSeen();
@@ -67,6 +68,19 @@ class Mailbox extends ChangeNotifier {
     session.removeListener(_sessionChanged);
     _leaveTimer?.cancel();
     super.dispose();
+  }
+
+  /// The fetch last waited for, while its answer is awaited.
+  OutFetch? _waited;
+
+  /// Tells the person, where they fetched, that the home did not answer
+  /// once the wait for a fetch's answer ends with none ([homeSilent]); a
+  /// fetch given back for no way is told so as it comes back.
+  void _fetchOver() {
+    final was = _waited;
+    _waited = session.sending.fetchWaiting;
+    if (was == null || _waited != null || was.noWay || !homeSilent) return;
+    session.sending.fetchNews = tr.mailboxHomeNoAnswer;
   }
 
   /// Keeps the node's address for the card, and the home's.

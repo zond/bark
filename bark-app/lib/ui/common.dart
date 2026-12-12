@@ -383,9 +383,6 @@ String notPairedLine(Object e) => e is NotPaired
     ? tr.commonNotPaired(said(e))
     : tr.commonPairingFailed(said(e));
 
-/// While no home is set and the phone uses a public node as a guest that
-/// can be one ([AppModel.offerHome]): makes it the home in one tap,
-/// pairing first.
 /// The homes contacts gave the person, or only `of`'s, each with **Use
 /// it** and **Not now** (`README.md`, "A home given").
 class GiftLines extends StatelessWidget {
@@ -436,6 +433,9 @@ class GiftLines extends StatelessWidget {
   );
 }
 
+/// While no home is set and the phone uses a public node as a guest that
+/// can be one (`Mailbox.offerHome`): makes it the home in one tap,
+/// pairing first; why is behind its help.
 class HomeOfferLine extends StatelessWidget {
   final AppModel app;
   const HomeOfferLine(this.app, {super.key});
@@ -453,6 +453,7 @@ class HomeOfferLine extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
+                HelpButton(tr.homeNode, tr.commonHomeOfferHelp),
                 TextButton(
                   onPressed: app.mailbox.notHome,
                   child: Text(tr.notNow),
@@ -524,7 +525,8 @@ Future<void> askToForget(BuildContext context, AppModel app, String text) =>
       ),
     );
 
-/// "Fetch my mail", in an app bar, while the person has a home node; it
+/// "Fetch my mail", in an app bar, while the person has a home node and
+/// is not on it, where the mail comes by itself; it
 /// says what was done, or why nothing was sent. While a fetch waits for
 /// its answer the button is off and says so; "No new mail", or how many
 /// more the home holds, is told once, and the count stays on the button
@@ -594,7 +596,10 @@ class _FetchButtonState extends State<FetchButton> {
       Ticking(when: app.session.sending.fetchWaiting != null, _button);
 
   Widget _button(BuildContext context) {
-    if (app.me.home == null) return const SizedBox.shrink();
+    // At the home the mail comes by itself.
+    if (app.me.home == null || app.mailbox.atHome) {
+      return const SizedBox.shrink();
+    }
     final s = app.session;
     if (app.me.fetchQueued) {
       return IconButton(

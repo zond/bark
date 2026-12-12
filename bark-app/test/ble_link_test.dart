@@ -41,6 +41,7 @@ import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/common.dart';
+import 'package:bark_app/ui/node_section.dart' show pairedState;
 import 'package:bark_app/updater.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -414,6 +415,9 @@ void main() {
           lookingLine(app),
           'Not connected. Bluetooth is off: turn it on to reach ID FA4E00000001',
         );
+        // Not looking, the phone cannot tell whether the node is in reach.
+        final name = nodeName(FakeNode.id);
+        expect(pairedState(app, name, home: false, on: false), '');
         async.elapse(const Duration(minutes: 1));
         expect(ble.connects, [paired]);
         ble.power(true);
@@ -509,7 +513,7 @@ void main() {
         expect(ble.bonds, isEmpty);
         expect(ble.pairings, 0);
         expect(app.session.file.nodes.lost, contains(nodeName(FakeNode.id)));
-        expect(connectionLine(app), 'Connected to ID FA4E00000001 as a guest');
+        expect(connectionLine(app), 'Using ID FA4E00000001 as a guest');
       });
     });
 
@@ -742,7 +746,7 @@ void main() {
         expect(app.links.ownAway, isTrue);
         expect(ble.connects, [strong]);
         expect(app.session.connected, isFalse);
-        const using = 'Connected to ID 0CE400000004 as a guest';
+        const using = 'Using ID 0CE400000004 as a guest';
         expect(connectionLine(app), using);
         expect(app.held?.title, using);
         // The card's node is the one in use.
@@ -779,6 +783,8 @@ void main() {
         expect(ble.connects, [strong]);
         expect(app.session.connected, isFalse);
         expect(connectionHelp(app), contains('too weakly'));
+        final name = nodeName(FakeNode.id);
+        expect(pairedState(app, name, home: false, on: false), 'Too weak here');
         ble.rssi[paired] = weakDbm;
         async.elapse(lookRound);
         expect(ble.connects, [strong, paired]);
@@ -945,7 +951,7 @@ void main() {
         async.elapse(lookRound * 2);
         expect(app.links.ownAway, isTrue);
         expect(ble.connects.last, strong);
-        expect(connectionLine(app), 'Connected to ID 0CE400000004 as a guest');
+        expect(connectionLine(app), 'Using ID 0CE400000004 as a guest');
       });
     });
 
@@ -1410,7 +1416,7 @@ void main() {
         app.links.stopScan();
         async.elapse(round);
         expect(ble.connects, [strong]);
-        expect(app.held?.title, 'Connected to ID 0CE400000004 as a guest');
+        expect(app.held?.title, 'Using ID 0CE400000004 as a guest');
       });
     });
 
@@ -1464,7 +1470,7 @@ void main() {
         expect(connectionHelp(app), startsWith('The phone looks every 15'));
         async.elapse(lookRound);
         const line =
-            'Connected to ID 0CE400000004 as a guest. Home at ID 090909090909';
+            'Using ID 0CE400000004 as a guest. Home at ID 090909090909';
         expect(connectionLine(app), line);
         expect(app.held?.title, line);
         expect(connectionHelp(app), startsWith('None of your paired nodes'));
@@ -1480,8 +1486,25 @@ void main() {
     test('a phone paired with none says why it uses a public node', () {
       run((async, app, ble) {
         async.elapse(round);
-        expect(connectionLine(app), 'Connected to ID 0CE400000004 as a guest');
+        expect(connectionLine(app), 'Using ID 0CE400000004 as a guest');
         expect(connectionHelp(app), startsWith('No node of yours is near'));
+      });
+    });
+
+    test('with Bluetooth off, no public node is in use: the line says '
+        'Bluetooth is off, and no home is offered', () {
+      run((async, app, ble) {
+        async.elapse(round);
+        expect(app.links.guestNode, isNotNull);
+        ble.power(false);
+        async.elapse(const Duration(seconds: 1));
+        expect(app.links.guestNode, isNull);
+        expect(app.mailbox.offerHome, isFalse);
+        expect(
+          connectionLine(app),
+          'Not connected. Bluetooth is off: turn it on to reach a public node',
+        );
+        expect(connectionHelp(app), startsWith('Bluetooth is off.'));
       });
     });
 
@@ -1920,7 +1943,7 @@ void main() {
         expect(ble.connects, [strong]);
         expect(
           connectionLine(app),
-          'Connected to ID 0CE400000004 as a guest. Home at ID FA4E00000001',
+          'Using ID 0CE400000004 as a guest. Home at ID FA4E00000001',
         );
         // The other paired node back in reach: on it at once.
         ble.inReach.add(near);

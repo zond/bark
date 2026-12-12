@@ -400,8 +400,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   ];
 
+  /// Shows the words; they count as written down only on the person's
+  /// word, not when the dialog is dismissed.
   Future<void> _showWords() async {
-    await showDialog<void>(
+    final wrote = await showDialog<bool>(
       context: context,
       builder: (context) => Secret(
         child: AlertDialog(
@@ -412,14 +414,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           actions: [
             FilledButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.pop(context, true),
               child: Text(tr.settingsWroteThem),
             ),
           ],
         ),
       ),
     );
-    await app.me.setBackedUp();
+    if (wrote == true) await app.me.setBackedUp();
   }
 
   Future<void> _restore() async {
@@ -441,15 +443,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) say(context, tr.restoredIdentity);
   }
 
-  /// The node's place, from its GPS or set here.
+  /// The node's place, from its GPS or set here; a sleepy node's with an
+  /// anchor is its anchor's, map point or not (spec "Beats", GPS). Past
+  /// its first rotation a sleepy node has an anchor unless it is in
+  /// anchorless mode (spec "Relay choice").
   List<Widget> _place() {
     final s = app.session;
     final st = s.status;
+    final anchors = st != null && st.sleepy && !st.anchorless && !st.booting;
     return [
       _subheading(tr.settingsPlace),
       Text(
         st == null || !st.placed
             ? tr.settingsNoPlace
+            : anchors
+            ? tr.settingsPlaceAnchors('${st.address}')
             : st.mapPoint
             ? tr.settingsPlaceByPerson('${st.address}')
             : tr.settingsPlaceByGps('${st.address}'),
@@ -473,10 +481,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: _setMapPoint,
             child: Text(tr.settingsPlaceSetButton),
           ),
-          OutlinedButton(
-            onPressed: () => s.admin.setMapPoint(null),
-            child: Text(tr.settingsPlaceClear),
-          ),
+          if (st?.mapPoint ?? false)
+            OutlinedButton(
+              onPressed: () => s.admin.setMapPoint(null),
+              child: Text(tr.settingsPlaceClear),
+            ),
         ],
       ),
     ];
