@@ -676,8 +676,16 @@ impl Link for FakeLink {
                     if let (Some(&(from, status)), true) =
                         (answer, self.subscribed.contains(&Char::Ask))
                     {
-                        self.queue
-                            .push_back((Char::Ask, Answer { from, status }.encode().to_vec()));
+                        self.queue.push_back((
+                            Char::Ask,
+                            Answer {
+                                from,
+                                addressed: status.address.is_some(),
+                                status,
+                            }
+                            .encode()
+                            .to_vec(),
+                        ));
                     }
                 }
                 Ask::Scan => n.bursts += 1,

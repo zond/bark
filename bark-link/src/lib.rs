@@ -845,7 +845,12 @@ impl Ask {
 pub struct Answer {
     /// The neighbour that answered.
     pub from: NodeId,
-    /// What it says of itself.
+    /// Whether it has an address: bit 0 of the flags as it sent them,
+    /// read also where the address was cut off. A writer sets it with
+    /// the address, which is what is encoded.
+    pub addressed: bool,
+    /// What it says of itself: its address only where it has one and the
+    /// value carried it.
     pub status: bark_proto::status::Status,
 }
 
@@ -864,7 +869,8 @@ impl Answer {
 
     /// Read a value, `None` when empty, ignoring what a later version
     /// appends. One cut short of the gathered image, as a notification at
-    /// the default MTU is, reads as gathering none and with no address.
+    /// the default MTU is, reads as gathering none and with no address,
+    /// whether it has one told by `addressed`.
     pub fn decode(b: &[u8]) -> Result<Option<Answer>, Malformed> {
         let mut status = [0u8; STATUS];
         match b.len() {
@@ -877,6 +883,7 @@ impl Answer {
                 let status = bark_proto::wire::decode_status(&status);
                 Ok(Some(Answer {
                     from: node_id(b),
+                    addressed: status.address.is_some(),
                     status: bark_proto::status::Status {
                         address: status.address.filter(|_| whole),
                         ..status

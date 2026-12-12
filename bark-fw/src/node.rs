@@ -415,6 +415,7 @@ impl App for LinkApp<'_> {
                 log::info!("status of {:02x?}: {:?}", from.0, status);
                 crate::ble::told_status(bark_link::Answer {
                     from: *from,
+                    addressed: status.address.is_some(),
                     status: *status,
                 });
             }

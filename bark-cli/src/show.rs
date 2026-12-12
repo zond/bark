@@ -96,12 +96,18 @@ pub fn answer(a: &Answer) -> Vec<String> {
         format!(
             "flags {}",
             named(&[
-                (s.address.is_some(), "addressed"),
+                (a.addressed, "addressed"),
                 (s.sleepy, "sleepy"),
                 (s.anchored, "anchored"),
                 (s.carried, "carried"),
             ])
         ),
+        // A notification cut at the default MTU tells an address, not it.
+        match (s.address, a.addressed) {
+            (Some(p), _) => format!("address {p}"),
+            (None, true) => "address not_read".into(),
+            (None, false) => "address none".into(),
+        },
         format!("battery {battery}"),
         format!("heard {}", s.neighbours.heard),
         format!("strong {}", s.neighbours.strong),
@@ -275,6 +281,31 @@ mod tests {
         assert_eq!(lines[0], "flags none");
         assert_eq!(lines[1], "address none");
         assert_eq!(lines.last().unwrap(), "gps_age none");
+    }
+
+    /// An answer cut at the default MTU says the neighbour has an
+    /// address it did not carry.
+    #[test]
+    fn an_answer_tells_its_address_or_that_it_was_cut() {
+        let whole = Answer {
+            from: NodeId::from_u64(1),
+            addressed: true,
+            status: bark_proto::status::Status {
+                address: Some(Position::from_degrees(50.45, 30.52)),
+                ..Default::default()
+            },
+        };
+        let cut = Answer::decode(&whole.encode()[..20]).unwrap().unwrap();
+        assert_eq!(answer(&cut)[1], "flags addressed");
+        assert_eq!(answer(&cut)[2], "address not_read");
+        let p = whole.status.address.unwrap();
+        assert_eq!(answer(&whole)[2], format!("address {p}"));
+        let none = Answer {
+            addressed: false,
+            status: Default::default(),
+            ..whole
+        };
+        assert_eq!(answer(&none)[2], "address none");
     }
 
     #[test]

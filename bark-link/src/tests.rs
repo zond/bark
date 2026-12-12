@@ -213,6 +213,7 @@ fn vectors() {
     assert_eq!(Ask::Scan.encode(), []);
     let answer = Answer {
         from: to,
+        addressed: true,
         status: bark_proto::status::Status {
             address: Some(kyiv),
             sleepy: true,
@@ -244,7 +245,7 @@ fn vectors() {
     );
     assert_eq!(Answer::decode(&answer.encode()), Ok(Some(answer)));
     // A notification's 20 bytes at the default MTU, and the least it may
-    // carry: gathering none, and no address.
+    // carry: gathering none, and no address, but that it has one.
     let gathers_none = Answer {
         status: bark_proto::status::Status {
             gathering: Default::default(),
@@ -395,6 +396,7 @@ fn reads_ignore_what_a_later_version_appends() {
     assert_eq!(NodeTime::decode(&longer[..6]), Err(Malformed::Length));
     let a = Answer {
         from: NodeId([3; 6]),
+        addressed: false,
         status: bark_proto::status::Status::default(),
     };
     let mut longer = [0xAA; Answer::LEN + 2];
