@@ -7,7 +7,9 @@
 use crate::ids::key;
 use crate::metrics::Outcome;
 use crate::phy::Deaf;
-use crate::sim::{BeatFate, Fate, Sim};
+use crate::sim::Sim;
+use crate::texts::BeatFate;
+use crate::texts::Fate;
 use bark_proto::{MsgId, NodeId, Trace};
 use std::collections::HashMap;
 
@@ -48,8 +50,8 @@ impl Sim {
         };
         let relays = self.relays();
         let r = &self.relays[holder as usize];
-        let dst = self.origins[tag as usize].dst as usize;
-        let w = &mut self.origins[tag as usize].watch;
+        let dst = self.texts.records[tag as usize].dst as usize;
+        let w = &mut self.texts.records[tag as usize].watch;
         w.queued_at = Some(self.now);
         w.known = r.heard_nodes().get(to).is_some();
         w.anchored = self.relays[dst].anchor().is_some_and(|a| a.id == r.id());
@@ -61,7 +63,7 @@ impl Sim {
         if !holders.contains(&holder) {
             holders.push(holder);
         }
-        self.origins[tag as usize].holder = Some(holder);
+        self.texts.records[tag as usize].holder = Some(holder);
         self.holder_beats
             .queued_for
             .entry((holder, key(to)))
@@ -73,7 +75,7 @@ impl Sim {
     /// each message it holds for that node.
     pub(crate) fn holder_heard(&mut self, receiver: u32, id: NodeId) {
         if let Some(tags) = self.holder_beats.queued_for.get_mut(&(receiver, key(id))) {
-            let origins = &mut self.origins;
+            let origins = &mut self.texts.records;
             tags.retain(|&t| origins[t as usize].fate == Fate::Unaccounted);
             for &t in tags.iter() {
                 origins[t as usize].holder_beats += 1;
@@ -159,7 +161,7 @@ impl Sim {
     /// A DATA of the message `msg` went from `src` with the long preamble.
     pub(crate) fn note_long_try(&mut self, msg: MsgId, src: u32) {
         if let Some(tag) = self.msg_tag(msg) {
-            let o = &mut self.origins[tag as usize];
+            let o = &mut self.texts.records[tag as usize];
             if o.holder == Some(src) {
                 o.watch.long_tries += 1;
             }
@@ -172,7 +174,7 @@ impl Sim {
         let Some(holders) = w.holders_of.get_mut(&id) else {
             return Vec::new();
         };
-        let (queued, origins) = (&w.queued_for, &self.origins);
+        let (queued, origins) = (&w.queued_for, &self.texts.records);
         holders.retain(|&h| {
             queued.get(&(h, id)).is_some_and(|tags| {
                 tags.iter()
@@ -187,7 +189,7 @@ impl Sim {
     fn watch_note(&mut self, holder: u32, id: u64, fate: BeatFate, elsewhere: bool) {
         if let Some(tags) = self.holder_beats.queued_for.get(&(holder, id)) {
             for &t in tags {
-                let o = &mut self.origins[t as usize];
+                let o = &mut self.texts.records[t as usize];
                 if o.fate == Fate::Unaccounted {
                     o.watch.beats[fate as usize] += 1;
                     o.watch.elsewhere += u32::from(elsewhere);

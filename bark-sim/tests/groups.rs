@@ -3,7 +3,7 @@
 
 use bark_proto::{Duration, Instant};
 use bark_sim::scenario::{DarkGroup, RoleSpec, TrafficSpec};
-use bark_sim::sim::Fate;
+use bark_sim::texts::Fate;
 use bark_sim::{Scenario, Sim};
 
 /// A relay R and two sleepy nodes S1 and S2 that hear it and each other.

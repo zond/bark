@@ -44,6 +44,7 @@ pub mod summary;
 mod tables;
 #[cfg(test)]
 mod testing;
+pub mod texts;
 mod trace;
 mod update;
 mod walk;

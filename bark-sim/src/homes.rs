@@ -16,7 +16,8 @@
 //! answer.
 
 use crate::rng::{Purpose, Stream};
-use crate::sim::{Ev, Fate, Sim};
+use crate::sim::{Ev, Sim};
+use crate::texts::Fate;
 use bark_app_layer::seal::{self, recipient, Fetch, Form};
 use bark_app_layer::Address;
 use bark_link::phones::RECORDS;
@@ -352,7 +353,7 @@ impl Sim {
         let Some(t) = crate::contacts::read(payload) else {
             return false;
         };
-        let Some(o) = self.origins.get(t.tag as usize) else {
+        let Some(o) = self.texts.records.get(t.tag as usize) else {
             return false;
         };
         let home = self.person(o.dst).and_then(|p| homes.home(p));
@@ -361,7 +362,7 @@ impl Sim {
         }
         let since = self.now.since(o.t).as_micros();
         let own = o.dst == node;
-        let o = &mut self.origins[t.tag as usize];
+        let o = &mut self.texts.records[t.tag as usize];
         o.fate = Fate::Delivered;
         o.delivered_at = Some(self.now);
         self.metrics.app.delivered += 1;
@@ -412,7 +413,8 @@ impl Sim {
                 continue;
             };
             let ours = self
-                .origins
+                .texts
+                .records
                 .get(t.tag as usize)
                 .is_some_and(|o| o.to_home && o.dst == node);
             if !ours {
@@ -421,7 +423,7 @@ impl Sim {
             let h = self.homed_mut(p);
             h.rounds[i].got += 1;
             h.rounds[i].last = Some(now);
-            let o = &mut self.origins[t.tag as usize];
+            let o = &mut self.texts.records[t.tag as usize];
             if o.fetched_at.is_none() {
                 o.fetched_at = Some(now);
                 self.contact_text(t.tag, t.from);
@@ -438,10 +440,10 @@ impl Sim {
 
     /// Texts kept at a home that their person had not read by the end.
     pub(crate) fn kept_unread(&self) -> u64 {
-        let unread = |o: &&crate::sim::OriginRecord| {
+        let unread = |o: &&crate::texts::OriginRecord| {
             o.to_home && o.fate == Fate::Delivered && o.fetched_at.is_none()
         };
-        self.origins.iter().filter(unread).count() as u64
+        self.texts.records.iter().filter(unread).count() as u64
     }
 
     /// What the summary gives of the homes, if there are any.
@@ -472,7 +474,7 @@ impl Sim {
             last_item_s: (None, None),
             airtime_s: homes.air_us.map(|us| us as f64 / 1e6),
         };
-        for o in self.origins.iter().filter(|o| o.to_home) {
+        for o in self.texts.records.iter().filter(|o| o.to_home) {
             if o.fate == Fate::Delivered {
                 s.kept += 1;
                 match o.fetched_at {

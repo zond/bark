@@ -435,7 +435,7 @@ impl Sim {
             return;
         }
         match self.msg_tag(msg_id) {
-            Some(_) => self.mark_ended(msg_id, crate::sim::Fate::GivenBack { node, why }),
+            Some(_) => self.mark_ended(msg_id, crate::texts::Fate::GivenBack { node, why }),
             None if why == bark_proto::Why::NoWay => self.metrics.app.replies_no_way += 1,
             None => {}
         }
@@ -521,7 +521,7 @@ impl Sim {
             if d + x + f + u > 0 {
                 let mut why = std::collections::BTreeMap::new();
                 for f in self.kept_messages(|k| k == at) {
-                    if let crate::sim::Fate::Dropped { reason, .. } = f {
+                    if let crate::texts::Fate::Dropped { reason, .. } = f {
                         *why.entry(format!("{reason:?}")).or_insert(0u64) += 1;
                     }
                 }
@@ -533,7 +533,7 @@ impl Sim {
         }
         let mut why = std::collections::BTreeMap::new();
         for f in self.kept_messages(|_| true) {
-            if let crate::sim::Fate::Dropped { reason, .. } = f {
+            if let crate::texts::Fate::Dropped { reason, .. } = f {
                 *why.entry(format!("{reason:?}")).or_insert(0u64) += 1;
             }
         }

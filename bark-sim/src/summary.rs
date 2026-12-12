@@ -8,8 +8,9 @@ use crate::metrics::{
     percentile, DropCounts, HopPlaceRefusals, NodeMetrics, RxCounts, SleepMetrics, SleepyReturns,
     TypeAirtime, WhyCounts, AFTER_BEAT, AFTER_TAKE, FIRST_TRIES,
 };
-use crate::sim::{Fate, Sim};
+use crate::sim::Sim;
 use crate::siting::Sited;
+use crate::texts::Fate;
 use bark_proto::gps::{GPS_CURRENT_UA, GPS_STANDBY_UA};
 use bark_proto::radio::CHANNELS;
 use bark_proto::sniff::{RX_CURRENT_UA, SNIFF_CURRENT_NA, TX_CURRENT_UA};

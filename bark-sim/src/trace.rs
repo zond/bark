@@ -7,7 +7,7 @@
 //! Channel checks and sweep readings are left out: a relay takes thirteen a
 //! second and they would drown everything else.
 
-use crate::sim::MsgTags;
+use crate::texts::MsgTags;
 use bark_proto::wire::Packet;
 use bark_proto::{Action, AppCommand, AppEvent, Event, Instant, MsgId, NodeId, Trace, WireId};
 use std::collections::HashMap;
