@@ -920,7 +920,7 @@ impl Sim {
             gps_ended: ended,
             anchorless_spells: [
                 self.anchorless_spells(Instant::ZERO),
-                self.anchorless_spells(self.removal.unwrap_or(Instant::MAX)),
+                self.anchorless_spells(self.script.first_removal().unwrap_or(Instant::MAX)),
             ],
             m: self.metrics.sleep,
             orphans: self.orphans(),
@@ -945,7 +945,7 @@ impl Sim {
 
     fn phases(&self) -> Vec<PhaseSummary> {
         let end = self.end().min(self.now());
-        let removal = self.removal.unwrap_or(end).min(end);
+        let removal = self.script.first_removal().unwrap_or(end).min(end);
         let settle = self.settle.min(removal);
         let bounds = [
             ("before settle", Instant::ZERO, settle),

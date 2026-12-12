@@ -24,9 +24,8 @@ use crate::noise::Noise;
 use crate::phy::{self, Deaf, ErrorCurve, Loss, RadioParams};
 use crate::queue::{self, Events, Wakeups};
 use crate::rng::{stream_seed, uniform_at, Purpose, Stream};
-use crate::scenario::{
-    resolve, Destination, Ids, PlacedNode, RoleSpec, Scenario, ScriptAction, TrafficSpec,
-};
+use crate::scenario::{resolve, Destination, Ids, PlacedNode, RoleSpec, Scenario, TrafficSpec};
+use crate::script::Script;
 use crate::siting::{self, Sited};
 use crate::trace::{Names, Tracer};
 use crate::walk::{MovingLink, Walks};
@@ -739,59 +738,6 @@ struct Offer {
     len: u8,
 }
 
-/// A scripted excursion's result.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScriptResult {
-    /// A listen-before-talk finished.
-    Lbt {
-        node: u32,
-        at: Instant,
-        channel: u8,
-        /// The CAD detected a preamble.
-        busy: bool,
-        /// The RSSI read while it sampled.
-        dbm: i16,
-    },
-    /// RSSI read.
-    Rssi {
-        node: u32,
-        at: Instant,
-        channel: u8,
-        dbm: i16,
-    },
-    /// Transmission finished.
-    TxDone {
-        /// Node.
-        node: u32,
-        /// When.
-        at: Instant,
-    },
-}
-
-impl ScriptResult {
-    /// When the excursion completed.
-    pub fn at(&self) -> Instant {
-        match *self {
-            ScriptResult::Lbt { at, .. }
-            | ScriptResult::Rssi { at, .. }
-            | ScriptResult::TxDone { at, .. } => at,
-        }
-    }
-}
-
-struct ScriptEntry {
-    node: u32,
-    action: ScriptAction,
-    channel: Option<Channel>,
-    len: u8,
-    preamble: u16,
-    dbm: Option<i16>,
-    own_reboot: bool,
-    boot_text: bool,
-    /// `node` is the sleepy node whose anchor the event acts on.
-    anchor_of: bool,
-}
-
 /// The mean C/N0 of every simulated GPS reading, dB-Hz: an open sky's,
 /// about 40 on the boards (`docs/gps-bench-2026-11-20.md`). The simulator
 /// has no satellites; the number only fills the node's status.
@@ -996,12 +942,8 @@ pub struct Sim {
     /// The beats of sleepy nodes at the holders of messages for them
     /// (`holders.rs`).
     pub(crate) holder_beats: crate::holders::HolderBeats,
-    script: Vec<ScriptEntry>,
-    /// The relay each sleepy node held as its anchor when the first
-    /// scripted event naming its anchor ran (`ScriptedEvent::node`).
-    anchors_named: HashMap<u32, u32>,
-    /// Results of scripted excursions, in completion order.
-    pub script_log: Vec<ScriptResult>,
+    /// The scenario's scripted events (`script.rs`).
+    pub(crate) script: Script,
     cadence: Option<Duration>,
     end: Instant,
     actions: Vec<Action>,
@@ -1010,10 +952,8 @@ pub struct Sim {
     pub(crate) scenario_name: String,
     pub(crate) seed: u64,
     pub(crate) per_node_summary: bool,
-    /// Phase boundaries for the summary: the scenario's settle time, and
-    /// the first scripted removal.
+    /// The scenario's settle time, a phase boundary of the summary.
     pub(crate) settle: Instant,
-    pub(crate) removal: Option<Instant>,
     /// The event trace, when asked for (`Sim::trace_to`).
     tracer: Option<Tracer>,
     /// Per relay, its connected component among the relays at the start
@@ -1377,9 +1317,7 @@ impl Sim {
             offered: HashMap::new(),
             msg_minutes: None,
             holder_beats: Default::default(),
-            script: Vec::new(),
-            anchors_named: HashMap::new(),
-            script_log: Vec::new(),
+            script: Script::default(),
             cadence: sc.metrics.cadence_s.map(secs),
             end: Instant::ZERO + secs(sc.duration_s),
             actions: Vec::new(),
@@ -1388,12 +1326,6 @@ impl Sim {
             seed: sc.seed,
             per_node_summary: sc.metrics.per_node,
             settle: Instant::ZERO + secs(sc.settled_s()),
-            removal: sc
-                .events
-                .iter()
-                .filter(|e| e.action == ScriptAction::Remove)
-                .map(|e| Instant::ZERO + secs(e.at_s))
-                .min(),
             tracer: None,
             component: Vec::new(),
             sited,
@@ -1655,51 +1587,10 @@ impl Sim {
             }
             self.back_at = vec![None; self.avail_rng.len()];
         }
-        for (k, e) in sc.events.iter().enumerate() {
-            let (node, anchor_of) = match e.node.strip_prefix("anchor:") {
-                Some(r) => (resolve(placed, r)?, true),
-                None => (resolve(placed, &e.node)?, false),
-            };
-            let channel = match e.channel {
-                Some(c) => Some(
-                    Channel::new(c).ok_or_else(|| format!("event {k}: channel {c} out of plan"))?,
-                ),
-                None => None,
-            };
-            if matches!(
-                e.action,
-                ScriptAction::Listen
-                    | ScriptAction::Transmit
-                    | ScriptAction::Lbt
-                    | ScriptAction::Rssi
-            ) && channel.is_none()
-            {
-                return Err(format!("event {k}: {:?} needs a channel", e.action));
-            }
-            if e.action == ScriptAction::Loud && e.dbm.is_none() {
-                return Err(format!("event {k}: loud needs dbm"));
-            }
-            let removed_before = sc
-                .events
-                .iter()
-                .any(|r| r.action == ScriptAction::Remove && r.node == e.node && r.at_s < e.at_s);
-            if e.action == ScriptAction::Start && !removed_before && !anchor_of {
-                // Off until then, whatever its switch-on time; one removed
-                // before is on until the remove.
-                self.pending_boot[node as usize] = false;
-            }
-            self.script.push(ScriptEntry {
-                node,
-                action: e.action,
-                channel,
-                len: e.len.unwrap_or(16),
-                preamble: e.preamble_symbols.unwrap_or(MIN_PREAMBLE_SYMBOLS),
-                dbm: e.dbm,
-                own_reboot: e.own_reboot,
-                boot_text: e.boot_text,
-                anchor_of,
-            });
-            self.push(Instant::ZERO + secs(e.at_s), Ev::Script(k as u32));
+        self.script = Script::new(sc, placed, &mut self.pending_boot)?;
+        let times: Vec<Instant> = self.script.times().collect();
+        for (k, at) in times.into_iter().enumerate() {
+            self.push(at, Ev::Script(k as u32));
         }
         if let Some(step) = self.links.fading_step() {
             self.push(Instant::ZERO + step, Ev::FadeTick);
@@ -2608,7 +2499,7 @@ impl Sim {
 
     /// Perform one action for `node`. `scripted` actions come from the
     /// scenario rather than the core; their completions go to the log.
-    fn apply(&mut self, node: u32, a: Action, scripted: bool) {
+    pub(crate) fn apply(&mut self, node: u32, a: Action, scripted: bool) {
         let traced = (!scripted && self.tracer.is_some()).then_some(a);
         if matches!(
             a,
@@ -2796,7 +2687,7 @@ impl Sim {
         }
     }
 
-    fn listen(&mut self, node: u32, c: Channel) {
+    pub(crate) fn listen(&mut self, node: u32, c: Channel) {
         let now = self.now;
         let retune = self.radio.retune();
         let boot = Duration::from_micros(self.radio.stby_to_rx_us);
@@ -3051,23 +2942,7 @@ impl Sim {
             ExKind::Transmit => Event::TxDone,
         };
         if ex.scripted {
-            let at = self.now;
-            self.script_log.push(match result {
-                Event::LbtDone { channel, busy, dbm } => ScriptResult::Lbt {
-                    node,
-                    at,
-                    channel: channel.index(),
-                    busy,
-                    dbm,
-                },
-                Event::RssiSample { channel, dbm } => ScriptResult::Rssi {
-                    node,
-                    at,
-                    channel: channel.index(),
-                    dbm,
-                },
-                _ => ScriptResult::TxDone { node, at },
-            });
+            self.script.completed(node, self.now, result);
         } else {
             self.deliver(node, result);
         }
@@ -4696,98 +4571,7 @@ impl Sim {
             .flatten()
     }
 
-    // ---- Scripted events -------------------------------------------------
-
-    fn run_script(&mut self, k: u32) {
-        let e = &self.script[k as usize];
-        let (node, action, channel, len, preamble) =
-            (e.node, e.action, e.channel, e.len, e.preamble);
-        let node = match e.anchor_of {
-            false => node,
-            true => match self.anchor_named(node) {
-                Some(a) => a,
-                None => return,
-            },
-        };
-        let e = &self.script[k as usize];
-        let (dbm, text) = (e.dbm, e.boot_text);
-        let boot = if e.own_reboot {
-            BootKind::Own
-        } else {
-            BootKind::Restart
-        };
-        let removes = matches!(
-            action,
-            ScriptAction::Remove | ScriptAction::Restart | ScriptAction::Wipe
-        );
-        if removes && node < self.n_relays {
-            let id = self.relays[node as usize].id();
-            for n in self.n_relays..self.node_count() as u32 {
-                if self.relays[n as usize].anchor().is_some_and(|a| a.id == id) {
-                    self.orphans.entry(n).or_insert((self.now, None));
-                }
-            }
-        }
-        match action {
-            ScriptAction::Remove => {
-                self.remove(node);
-                self.nodes[node as usize].off = true;
-            }
-            ScriptAction::Restart => self.reboot(node, boot, text),
-            ScriptAction::Wipe => {
-                self.stored[node as usize] = None;
-                self.reboot(node, BootKind::Wipe, text);
-            }
-            ScriptAction::Start if self.nodes[node as usize].off => {
-                self.boot_stored(node, boot, text)
-            }
-            ScriptAction::Start => self.start(node, BootKind::Start),
-            ScriptAction::Loud => {
-                let c = channel.unwrap_or_else(|| self.relays[node as usize].home());
-                self.nodes[node as usize].loud = Some((c, dbm.expect("validated")));
-            }
-            ScriptAction::Plug => self.set_power(node, true),
-            ScriptAction::Unplug => self.set_power(node, false),
-            ScriptAction::Hold if self.nodes[node as usize].alive => {
-                self.deliver(node, Event::Platform(Platform::ForceRole));
-            }
-            ScriptAction::Hold => {}
-            ScriptAction::Scan if self.nodes[node as usize].alive => {
-                self.deliver(node, Event::App(AppCommand::Scan));
-            }
-            ScriptAction::Scan => {}
-            ScriptAction::Sniff => self.apply(node, Action::Sniff(self.end), true),
-            ScriptAction::Listen => self.listen(node, channel.expect("validated")),
-            ScriptAction::Lbt => self.apply(node, Action::Lbt(channel.expect("validated")), true),
-            ScriptAction::Rssi => self.apply(node, Action::Rssi(channel.expect("validated")), true),
-            ScriptAction::Transmit => {
-                // A test signal no node takes for a packet: a bench
-                // frame's first byte, then the event's number.
-                let mut bytes = [0u8; MAX_FRAME];
-                bytes[0] = bark_proto::wire::BENCH_FIRST;
-                bytes[1..5].copy_from_slice(&k.to_le_bytes());
-                let f = Frame {
-                    channel: channel.expect("validated"),
-                    preamble_symbols: preamble,
-                    len,
-                    bytes,
-                };
-                self.apply(node, Action::Transmit(f), true);
-            }
-        }
-    }
-
-    /// The relay `sleepy` holds as its anchor now, or held when an event
-    /// first named its anchor; `None` if it holds none.
-    fn anchor_named(&mut self, sleepy: u32) -> Option<u32> {
-        if let Some(&a) = self.anchors_named.get(&sleepy) {
-            return Some(a);
-        }
-        let id = self.relays[sleepy as usize].anchor()?.id;
-        let a = self.ids.iter().position(|&i| i == id)? as u32;
-        self.anchors_named.insert(sleepy, a);
-        Some(a)
-    }
+    // ---- Switching nodes off and on -------------------------------------
 
     /// Power a node off: its excursion, transmission, reception
     /// and timers end now.
@@ -4975,7 +4759,7 @@ impl Sim {
     /// Power a node off and on again. Its new core draws from a new
     /// random stream, as a board's hardware generator would after a
     /// reboot.
-    fn reboot(&mut self, node: u32, kind: BootKind, text: bool) {
+    pub(crate) fn reboot(&mut self, node: u32, kind: BootKind, text: bool) {
         if !self.nodes[node as usize].alive {
             return;
         }
@@ -4986,7 +4770,7 @@ impl Sim {
 
     /// `node`, off, boots from what it stored; its application offers a
     /// text at once if `text` (`watch_boot`).
-    fn boot_stored(&mut self, node: u32, kind: BootKind, text: bool) {
+    pub(crate) fn boot_stored(&mut self, node: u32, kind: BootKind, text: bool) {
         let st = &mut self.nodes[node as usize];
         st.off = false;
         st.alive = true;

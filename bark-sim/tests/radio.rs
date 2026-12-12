@@ -10,7 +10,7 @@ use bark_proto::Instant;
 use bark_sim::metrics::RxCounts;
 use bark_sim::phy::{RadioParams, Reception};
 use bark_sim::scenario::{RoleSpec::Leaf, ScriptAction};
-use bark_sim::sim::ScriptResult;
+use bark_sim::script::ScriptResult;
 use bark_sim::{Scenario, Sim};
 
 /// Two transmitters T1 (node 0) and T2 (node 1) heard by receiver R (node
@@ -80,7 +80,7 @@ fn single_packet_airtime_matches_datasheet_formula() {
         let p = RadioParams::default();
         let done = 1_000_000 + p.rx_to_tx_us + p.synth_hop_us + expect_us + p.stby_to_rx_us;
         assert_eq!(
-            sim.script_log,
+            sim.script_log(),
             vec![ScriptResult::TxDone {
                 node: 0,
                 at: Instant::from_micros(done)
@@ -362,7 +362,7 @@ fn lbt_sees_lora_above_sensitivity_and_rssi_sums_power() {
         .script(1.040, "R", ScriptAction::Rssi, Some(5));
     let sim = run(&sc);
     let got: Vec<_> = sim
-        .script_log
+        .script_log()
         .iter()
         .filter_map(|r| match *r {
             ScriptResult::Lbt { busy, dbm, .. } => Some(format!("lbt {busy} {dbm}")),
@@ -390,7 +390,7 @@ fn lbt_sees_lora_above_sensitivity_and_rssi_sums_power() {
         .script(1.0, "R", ScriptAction::Lbt, Some(5))
         .script(1.1, "R", ScriptAction::Rssi, Some(5)));
     assert_eq!(
-        sim.script_log
+        sim.script_log()
             .iter()
             .filter(|r| matches!(
                 r,
@@ -400,7 +400,7 @@ fn lbt_sees_lora_above_sensitivity_and_rssi_sums_power() {
         2
     );
     assert!(sim
-        .script_log
+        .script_log()
         .iter()
         .any(|r| matches!(r, ScriptResult::Rssi { dbm, .. } if *dbm == noise)));
     // CAD misses with probability 1 never report busy.
@@ -410,7 +410,7 @@ fn lbt_sees_lora_above_sensitivity_and_rssi_sums_power() {
     sc.radio.cad_miss_probability = 1.0;
     let sim = run(&sc);
     assert!(sim
-        .script_log
+        .script_log()
         .iter()
         .any(|r| matches!(r, ScriptResult::Lbt { busy: false, .. })));
 }
@@ -435,7 +435,7 @@ fn interferers_are_heard_by_rssi_and_by_the_cad_only_if_lora_like() {
         });
         let sim = run(&sc);
         // 100 m at exponent 2 from 40 dB at 1 m: 80 dB loss, -80 dBm.
-        assert!(sim.script_log.iter().any(|r| matches!(
+        assert!(sim.script_log().iter().any(|r| matches!(
             *r,
             ScriptResult::Lbt {
                 node: 2,
@@ -445,7 +445,7 @@ fn interferers_are_heard_by_rssi_and_by_the_cad_only_if_lora_like() {
             } if busy == lora
         )));
         assert!(sim
-            .script_log
+            .script_log()
             .iter()
             .any(|r| matches!(r, ScriptResult::Rssi { dbm: -80, .. })));
     }
@@ -665,7 +665,7 @@ fn cad_checks_share_their_luck_across_variants() {
             sc = sc.script(t + 0.002, "R", ScriptAction::Lbt, Some(5));
         }
         let busy: Vec<bool> = run(&sc)
-            .script_log
+            .script_log()
             .iter()
             .filter_map(|r| match *r {
                 ScriptResult::Lbt { busy, .. } => Some(busy),
@@ -691,7 +691,7 @@ fn noisy(mut sc: Scenario, rise_db: f64) -> Scenario {
 
 /// The results of R's scripted checks, in order.
 fn checks(sim: &Sim) -> Vec<String> {
-    sim.script_log
+    sim.script_log()
         .iter()
         .filter_map(|r| match *r {
             ScriptResult::Lbt { busy, .. } => Some(format!("lbt {busy}")),
@@ -752,7 +752,7 @@ fn channels_hear_noise_of_their_own_and_none_below_the_floor() {
         }
         let sim = run(&sc);
         let read: Vec<i16> = sim
-            .script_log
+            .script_log()
             .iter()
             .filter_map(|r| match *r {
                 ScriptResult::Rssi { dbm, .. } => Some(dbm),
