@@ -728,6 +728,63 @@ void main() {
     app.disposeWithNode();
   });
 
+  testWidgets('a chat\'s Send is off while the field is empty, and Send my '
+      'card shows only with an address, and says it is queued', (t) async {
+    final app = await model(t);
+    final where = Address(Position.fromDegrees(50, 30), [1, 2, 3, 4, 5, 6]);
+    final olena = Contact(
+      PersonCard(List.filled(32, 5), where, 1, 'Olena'),
+      'Olena',
+    );
+    final nowhere = Contact(
+      PersonCard(List.filled(32, 6), null, 1, 'Ivan'),
+      'Ivan',
+    );
+    await t.runAsync(() async {
+      await app.contacts.put(olena);
+      await app.contacts.put(nowhere);
+    });
+    await t.pumpWidget(MaterialApp(home: ThreadScreen(app, olena.key)));
+    IconButton send() =>
+        t.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.send));
+    expect(send().onPressed, isNull);
+    await t.enterText(find.byType(TextField), 'Hi');
+    await t.pump();
+    expect(send().onPressed, isNotNull);
+
+    // No node used yet and no home: no address of the person's to answer
+    // to, so the card cannot go.
+    final menu = find.byType(PopupMenuButton<void Function()>);
+    Future<void> openMenu() async {
+      await t.tap(menu);
+      await t.pumpAndSettle();
+      expect(find.text('Rename'), findsOneWidget);
+    }
+
+    await openMenu();
+    expect(find.text('Send my card'), findsNothing);
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+
+    await app.connectFake();
+    await t.pump();
+    await openMenu();
+    await t.tap(find.text('Send my card'));
+    await t.runAsync(() => Future<void>.delayed(Duration.zero));
+    await t.pumpAndSettle();
+    expect(find.text('Your card is queued'), findsOneWidget);
+    expect(app.session.file.outbox.whereType<OutCard>(), isNotEmpty);
+
+    // A contact with no address cannot be sent it.
+    await t.pumpWidget(MaterialApp(home: ThreadScreen(app, nowhere.key)));
+    await openMenu();
+    expect(find.text('Send my card'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await app.session.disconnect();
+    await t.pump();
+    app.disposeWithNode();
+  });
+
   testWidgets('Remove contact and Restore from words ask first', (t) async {
     final app = await model(t);
     final olena = Contact(

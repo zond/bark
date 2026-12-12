@@ -252,6 +252,12 @@ class Messenger {
     );
   }
 
+  /// Whether [sendCard] can send to `c` now: `c` has an address, and the
+  /// person one to answer to, unless `c` holds their card ([_seal]).
+  bool canSendCard(Contact c) =>
+      c.unasked(now()) != null &&
+      (c.hasMine || me.card.home != null || me.nodeAddress != null);
+
   /// Sends the person's card to `c`.
   Future<void> sendCard(Contact c) async {
     final t = c.unasked(now());

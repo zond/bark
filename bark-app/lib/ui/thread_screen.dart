@@ -230,10 +230,21 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     value: () => _name(contact),
                     child: Text(tr.threadRename),
                   ),
-                  PopupMenuItem(
-                    value: () => app.messenger.sendCard(contact),
-                    child: Text(tr.commonSendCard),
-                  ),
+                  if (app.messenger.canSendCard(contact))
+                    PopupMenuItem(
+                      value: () async {
+                        try {
+                          await app.messenger.sendCard(contact);
+                          if (context.mounted)
+                            say(context, tr.commonCardQueued);
+                        } catch (e) {
+                          if (context.mounted) {
+                            say(context, tr.commonCardFailed(said(e)));
+                          }
+                        }
+                      },
+                      child: Text(tr.commonSendCard),
+                    ),
                   if (app.mailbox.isOwner)
                     PopupMenuItem(
                       value: () async {
@@ -392,10 +403,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
             ),
           ),
         ),
-        IconButton(
-          tooltip: tr.threadSend,
-          icon: const Icon(Icons.send),
-          onPressed: () => _send(to),
+        // Off while there is nothing to send.
+        ValueListenableBuilder(
+          valueListenable: text,
+          builder: (context, v, _) => IconButton(
+            tooltip: tr.threadSend,
+            icon: const Icon(Icons.send),
+            onPressed: v.text.isEmpty ? null : () => _send(to),
+          ),
         ),
       ],
     ),
