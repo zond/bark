@@ -27,13 +27,9 @@ const double _chipHeight = 28;
 /// against the card's edge.
 const double _cardMargin = 4;
 
-/// A position to five decimals, about a metre.
-String _at(Position p) =>
-    '${p.latDeg.toStringAsFixed(5)}, ${p.lonDeg.toStringAsFixed(5)}';
-
-/// What the app keeps of a sent text that its bubble does not say: the
-/// node it went to and where that is, its parts, how it was sealed (spec
-/// "Payload", Forms), and each part's message ID.
+/// What a person asks of a sent text that its bubble does not say: the
+/// node it went to, its parts and how it was sealed (spec "Payload",
+/// Forms). Its position and message IDs are on the Debug screen.
 List<(String, String)> sentDetails(List<OutText> outs) {
   final o = outs.first;
   final sealed = switch (formOf(o.payload)) {
@@ -43,19 +39,15 @@ List<(String, String)> sentDetails(List<OutText> outs) {
   };
   return [
     (tr.threadToNode, nodeLabel(o.dst.id)),
-    (tr.threadAt, _at(o.dst.pos)),
     if (o.of > 1) (tr.receivedParts, '${o.of}'),
     if (sealed != null) (tr.threadSealed, sealed),
-    (
-      tr.threadMessageIds(outs.length),
-      outs.map((o) => msgIdHex(o.id)).join(', '),
-    ),
   ];
 }
 
 /// What the app keeps of a received text that its bubble does not say:
 /// when the sender wrote it, by their phone's clock, how many of its
-/// parts have come, how it was sealed, and each part's message ID.
+/// parts have come and how it was sealed. Its message IDs are on the
+/// Debug screen.
 List<(String, String)> receivedDetails(Entry e) {
   final r = e.arrived.first;
   final first = r.first;
@@ -69,10 +61,6 @@ List<(String, String)> receivedDetails(Entry e) {
     if (r.of > 1)
       (tr.threadPartsHere, tr.threadPartsOf(e.arrived.length, r.of)),
     if (sealed != null) (tr.threadSealed, sealed),
-    (
-      tr.threadMessageIds(e.arrived.length),
-      e.arrived.map((r) => msgIdHex(r.id)).join(', '),
-    ),
   ];
 }
 
@@ -439,28 +427,23 @@ class _ThreadScreenState extends State<ThreadScreen> {
     void help() => mine
         ? explainMessage(
             context,
-            actions: [
-              if (!archived && _droppable(e.outs).isNotEmpty)
-                (
-                  Icons.cancel_outlined,
-                  tr.threadCancelSending,
-                  () => _drop(e.outs),
-                ),
-            ],
-            details: sentDetails(e.outs),
-            marks: sentStates,
+            live: Listenable.merge([app.changes, Seconds.instance]),
+            () => _sentSheet(e.outs, archived, to),
           )
         : explainMessage(
             context,
-            actions: [
-              (
-                to == null ? Icons.copy : Icons.add_reaction_outlined,
-                to == null ? tr.threadCopy : tr.threadReact,
-                () => _react(e, to),
-              ),
-            ],
-            details: receivedDetails(e),
-            marks: receivedMarks,
+            () => (
+              now: const [],
+              actions: [
+                (
+                  to == null ? Icons.copy : Icons.add_reaction_outlined,
+                  to == null ? tr.threadCopy : tr.threadReact,
+                  () => _react(e, to),
+                ),
+              ],
+              details: receivedDetails(e),
+              marks: receivedMarks,
+            ),
           );
     final reaction = mine
         ? e.outs.first.reaction
@@ -516,7 +499,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           children: [
                             Text(when(e.at), style: small),
                             if (mine)
-                              ..._sentMarks(e.outs, small, scheme)
+                              ..._sentMarks(e.outs, small, scheme, help)
                             else
                               ..._receivedMarks(e, verified, small, color),
                           ],
@@ -614,12 +597,47 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
   }
 
+  /// A sent text's sheet: the state it is in, with what that means, and
+  /// what may be done with it now, the bubble's buttons too; the other
+  /// marks behind one line. `archived` and `to` as [_bubble]'s.
+  MessageSheet _sentSheet(List<OutText> outs, bool archived, Contact? to) {
+    final s = app.session;
+    final busy = outs.where((o) => sentMarkOf(o) == SentMark.busy).firstOrNull;
+    final now = sentMarksNow(outs);
+    return (
+      now: [
+        for (final m in now)
+          switch (sentMarkHelp(m)) {
+            // Its wait, counting down.
+            (final icon, _, final words) when m == SentMark.busy => (
+              icon,
+              capital(stateLabel(s, busy!)),
+              words,
+            ),
+            final h => h,
+          },
+      ],
+      actions: [
+        if (!archived && _waits(outs) && to != null)
+          (Icons.send, tr.threadSendAgain, () => _sendAgain(to, outs)),
+        if (!archived && _droppable(outs).isNotEmpty)
+          (Icons.cancel_outlined, tr.threadCancelSending, () => _drop(outs)),
+      ],
+      details: sentDetails(outs),
+      marks: [
+        for (final m in SentMark.values)
+          if (!now.contains(m)) sentMarkHelp(m),
+      ],
+    );
+  }
+
   /// Where a sent text went and how far it got: one part's marks when the
-  /// parts agree, else their states in words.
+  /// parts agree, else their states in words. A tap on a mark does `help`.
   List<Widget> _sentMarks(
     List<OutText> outs,
     TextStyle small,
     ColorScheme scheme,
+    VoidCallback help,
   ) {
     final o = outs.first;
     final color = scheme.onSurfaceVariant;
@@ -634,7 +652,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ),
         ),
       ] else
-        ..._state(o, small, color),
+        ..._state(o, small, color, help),
     ];
   }
 
@@ -676,73 +694,76 @@ class _ThreadScreenState extends State<ThreadScreen> {
   };
 
   /// A sent text's state, each its own icon (common.dart
-  /// [sentStates]). Not yet with the node shows a clock rather than
+  /// [sentMarkHelp]). Not yet with the node shows a clock rather than
   /// nothing, so a missing mark never means two things. A state that is a
   /// problem keeps its words, which say why.
-  List<Widget> _state(OutText o, TextStyle small, Color color) =>
-      switch (o.state) {
-        OutState.queued => [
-          _stateMark([o], Icons.schedule, capital(tr.sentQueued), small, color),
-        ],
-        OutState.writing => [
-          _stateMark([o], Icons.sync, capital(tr.sentWriting), small, color),
-        ],
-        OutState.taken => [
-          _stateMark([o], Icons.check, tr.threadTakenMark, small, color),
-        ],
-        OutState.givenBack => [
-          switch (o.why!) {
-            Why.noNeighbour => _stateMark(
-              [o],
-              Icons.wifi_tethering_off,
-              capital(tr.sentNoNeighbour),
-              small,
-              color,
-            ),
-            Why.noWay => _stateMark(
-              [o],
-              Icons.wrong_location,
-              capital(tr.sentNoWay),
-              small,
-              color,
-            ),
-            Why.busy => _stateMark(
-              [o],
-              Icons.hourglass_bottom,
-              tr.sentBusy,
-              small,
-              color,
-            ),
-          },
-          const SizedBox(width: 4),
-          Flexible(
-            child: Ticking(
-              when: o.why == Why.busy,
-              (_) => Text(capital(stateLabel(app.session, o)), style: small),
-            ),
-          ),
-        ],
-        OutState.refused => [
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(capital(stateLabel(app.session, o)), style: small),
-          ),
-        ],
-      };
+  List<Widget> _state(
+    OutText o,
+    TextStyle small,
+    Color color,
+    VoidCallback help,
+  ) => switch (o.state) {
+    OutState.queued => [
+      _stateMark(help, Icons.schedule, capital(tr.sentQueued), small, color),
+    ],
+    OutState.writing => [
+      _stateMark(help, Icons.sync, capital(tr.sentWriting), small, color),
+    ],
+    OutState.taken => [
+      _stateMark(help, Icons.check, tr.threadTakenMark, small, color),
+    ],
+    OutState.givenBack => [
+      switch (o.why!) {
+        Why.noNeighbour => _stateMark(
+          help,
+          Icons.wifi_tethering_off,
+          capital(tr.sentNoNeighbour),
+          small,
+          color,
+        ),
+        Why.noWay => _stateMark(
+          help,
+          Icons.wrong_location,
+          capital(tr.sentNoWay),
+          small,
+          color,
+        ),
+        Why.busy => _stateMark(
+          help,
+          Icons.hourglass_bottom,
+          tr.sentBusy,
+          small,
+          color,
+        ),
+      },
+      const SizedBox(width: 4),
+      Flexible(
+        child: Ticking(
+          when: o.why == Why.busy,
+          (_) => Text(capital(stateLabel(app.session, o)), style: small),
+        ),
+      ),
+    ],
+    OutState.refused => [
+      const SizedBox(width: 4),
+      Flexible(child: Text(capital(stateLabel(app.session, o)), style: small)),
+    ],
+  };
 
-  /// A sent text's state mark, which a tap explains with the others,
-  /// under the details of `outs`, the text's parts.
+  /// A sent text's state mark, which a tap explains: `help` opens the
+  /// text's sheet.
   Widget _stateMark(
-    List<OutText> outs,
+    VoidCallback help,
     IconData icon,
     String words,
     TextStyle small,
     Color color,
-  ) => InkWell(
-    onTap: () =>
-        explainMessage(context, details: sentDetails(outs), marks: sentStates),
-    child: _mark(icon, words, small, color),
-  );
+  ) => InkWell(onTap: help, child: _mark(icon, words, small, color));
+
+  /// Whether a part's search found no way, so that the text waits for the
+  /// person to send it again or cancel it, and none is being handed over.
+  bool _waits(List<OutText> outs) =>
+      outs.any((o) => o.noWay) && !outs.any((o) => o.state == OutState.writing);
 
   /// The parts not yet with the node, which the person may cancel.
   List<OutText> _droppable(List<OutText> outs) => [
@@ -764,10 +785,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// can take it, which no button makes sooner: its Cancel is in the
   /// sheet a tap opens, as every waiting text's is.
   Widget _actions(List<OutText> outs, Contact? to) {
-    final waits =
-        outs.any((o) => o.noWay) &&
-        !outs.any((o) => o.state == OutState.writing);
-    if (!waits) return const SizedBox.shrink();
+    if (!_waits(outs)) return const SizedBox.shrink();
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

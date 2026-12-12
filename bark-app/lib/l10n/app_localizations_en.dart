@@ -231,7 +231,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sentTakenHelp =>
-      'The node has it and passes it on. The network does not say when it arrives; it gives it back if it finds no way there.';
+      'The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found.';
 
   @override
   String get sentBusy => 'The network is busy';
@@ -651,7 +651,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get threadToNode => 'To node';
 
   @override
-  String get threadAt => 'At';
+  String get threadWhatMarksMean => 'What the marks mean';
 
   @override
   String get threadSealed => 'Sealed';
@@ -667,17 +667,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get threadSealedIntroIn => 'to you, as a first message';
-
-  @override
-  String threadMessageIds(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Message IDs',
-      one: 'Message ID',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get threadWritten => 'Written';
@@ -843,7 +832,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get threadTakenMark =>
-      'Sent into the network, which does not say when it arrives';
+      'Sent into the network, which does not say whether it arrives';
 
   @override
   String threadReactionSeen(String name) {
@@ -1192,8 +1181,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'USB means outside power, on which a node can relay all the time. On battery the figure is read from the cell\'s voltage, so it is rough; on this node\'s own sheet it is the raw reading in millivolts. At about a fifth left the battery counts as low, and a relay on it turns sleepy to save the rest.';
 
   @override
-  String get factLink =>
-      'How well this node hears the other one: how far its signal is above the radio noise here. Below about 4 dB a full text is often lost when the signal fades, so the link is fragile and used only when no other is left; from about 7 dB it is good; between, fair. It is measured one way: the other node may hear this one better or worse.';
+  String factLink(String fair, String good) {
+    return 'How well this node hears the other one: how far its signal stands above the radio noise here. Below $fair dB a full text is often lost when the signal fades, so the link is weak and used only when no other is left; from $good dB it is good; between, fair. It is measured one way: the other node may hear this one better or worse.';
+  }
 
   @override
   String get factLastHeard =>
@@ -1205,7 +1195,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get factKnown =>
-      'What the node says of its own neighbours, in three counts. Heard: the nodes whose heartbeats it hears. Strong: of those, the ones heard well enough that a full text gets through a fade, so they likely hear it too. Exchanged: of those, the ones that have taken a text from it, which proves they hear it.';
+      'How many nodes this node hears, by its own count. One it hears well likely hears it too; one that has taken a text from it surely does.';
 
   @override
   String factGpsSignal(int floor) {
@@ -1221,12 +1211,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'This node has handed it a text and it took it. That proves the link works both ways: it hears this node, as well as being heard.';
 
   @override
-  String get factDemoted =>
-      'It did not answer this node\'s last three tries to pass it a text, so it may no longer hear this node. Until it answers again, or for six and a half minutes, it is tried only after every other neighbour with a good enough link.';
-
-  @override
-  String get factAvoided =>
-      'It turned a text down, asking for a wait, or did not answer one. Nothing is sent to it for a while; texts go round it meanwhile, and wait for it only where there is no other way.';
+  String get factSkipped =>
+      'It did not answer this node lately, or asked it to wait. Texts go another way where they can, and it is tried again later.';
 
   @override
   String get factPaired =>
@@ -1257,7 +1243,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get factDistanceLabel => 'Distance';
 
   @override
-  String get factKnownLabel => 'Known';
+  String get factKnownLabel => 'Neighbours';
 
   @override
   String get gpsSignal => 'GPS signal';
@@ -1266,13 +1252,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get factVersionLabel => 'Version';
 
   @override
-  String get factExchangedLabel => 'Exchanged';
+  String get factExchangedLabel => 'Both ways';
 
   @override
-  String get factDemotedLabel => 'Demoted';
-
-  @override
-  String get factAvoidedLabel => 'Avoided';
+  String get factSkippedLabel => 'Skipped for now';
 
   @override
   String get factPairedLabel => 'Paired';
@@ -1314,7 +1297,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get factLinkFairName => 'link strength, fair';
 
   @override
-  String get factLinkFragileName => 'link strength, fragile';
+  String get factLinkWeakName => 'link strength, weak';
 
   @override
   String get factLastHeardName => 'last heard';
@@ -1323,7 +1306,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get factDistanceName => 'distance';
 
   @override
-  String get factKnownName => 'neighbours known';
+  String get factKnownName => 'neighbours';
 
   @override
   String get factVersionName => 'firmware version';
@@ -1332,13 +1315,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get factPairedName => 'paired';
 
   @override
-  String get factExchangedName => 'exchanged';
+  String get factExchangedName => 'heard both ways';
 
   @override
-  String get factDemotedName => 'demoted';
-
-  @override
-  String get factAvoidedName => 'avoided';
+  String get factSkippedName => 'skipped for now';
 
   @override
   String get factRoleSleepy =>
@@ -1429,7 +1409,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get factLinkFair => 'fair';
 
   @override
-  String get factLinkFragile => 'fragile';
+  String get factLinkWeak => 'weak';
 
   @override
   String factLinkDetail(String rssi, String margin) {
@@ -1452,8 +1432,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String factKnownValue(int heard, int strong, int exchanged) {
-    return '$heard heard · $strong strong · $exchanged exchanged';
+  String factKnownValue(int heard) {
+    return 'hears $heard';
+  }
+
+  @override
+  String factKnownDetail(int heard, int strong, int exchanged) {
+    return 'Of the $heard it hears, $strong are heard well and $exchanged have taken a text from it.';
   }
 
   @override
@@ -1470,11 +1455,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get factExchangedValue => 'it took a message from this node';
 
   @override
-  String get factDemotedValue => 'it did not answer its last texts';
-
-  @override
-  String get factAvoidedValue =>
-      'for now: it turned a text down or did not answer';
+  String get factSkippedValue => 'tried again later';
 
   @override
   String get factPairedWithThis => 'with this phone';
@@ -1599,19 +1580,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String mapBandGood(String good) {
-    return 'good ≥ $good dB';
-  }
+  String get mapLegend => 'Legend';
 
   @override
-  String mapBandFair(String fair, String good) {
-    return 'fair $fair–$good dB';
-  }
+  String get mapBandGood => 'good link';
 
   @override
-  String mapBandFragile(String fair) {
-    return 'fragile < $fair dB over the noise floor';
-  }
+  String get mapBandFair => 'fair link';
+
+  @override
+  String get mapBandWeak => 'weak link';
 
   @override
   String get mapLegendRelay => 'a relay';
@@ -1624,6 +1602,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mapLegendShared => 'nodes at one place';
+
+  @override
+  String get mapLegendSkipped => 'skipped for now';
 
   @override
   String get mapLegendYou =>

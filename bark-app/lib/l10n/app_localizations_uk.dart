@@ -236,7 +236,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sentTakenHelp =>
-      'Вузол отримав його й передає далі. Мережа не каже, коли воно дійде; вона поверне його, якщо не знайде шляху туди.';
+      'Вузол отримав його й передає далі. Мережа не каже, чи воно дійде: якщо вузол одержувача вимкнено або перенесено, воно може не дійти ніколи. Воно повернеться, якщо шляху туди не знайдено.';
 
   @override
   String get sentBusy => 'Мережа зайнята';
@@ -668,7 +668,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get threadToNode => 'На вузол';
 
   @override
-  String get threadAt => 'Місце';
+  String get threadWhatMarksMean => 'Що означають позначки';
 
   @override
   String get threadSealed => 'Зашифровано';
@@ -684,19 +684,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get threadSealedIntroIn => 'для вас, як перше повідомлення';
-
-  @override
-  String threadMessageIds(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'ID повідомлень',
-      many: 'ID повідомлень',
-      few: 'ID повідомлень',
-      one: 'ID повідомлення',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get threadWritten => 'Написано';
@@ -866,7 +853,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get threadTakenMark =>
-      'Надіслано в мережу; вона не каже, коли воно дійде';
+      'Надіслано в мережу; вона не каже, чи воно дійде';
 
   @override
   String threadReactionSeen(String name) {
@@ -1218,8 +1205,9 @@ class AppLocalizationsUk extends AppLocalizations {
       'USB означає зовнішнє живлення, від якого вузол може працювати ретранслятором весь час. Від батареї значення визначається за напругою елемента, тож воно приблизне; на панелі самого цього вузла це необроблене значення в мілівольтах. Коли лишається близько п\'ятої частини, заряд вважається низьким, і ретранслятор на батареї стає сонним, щоб зберегти решту.';
 
   @override
-  String get factLink =>
-      'Наскільки добре цей вузол чує інший: наскільки його сигнал вищий за радіошум тут. Нижче приблизно 4 дБ повне повідомлення часто губиться, коли сигнал слабшає, тож зв\'язок ненадійний і використовується, лише коли іншого не лишилося; від приблизно 7 дБ він добрий; між ними середній. Його виміряно в один бік: інший вузол може чути цей краще чи гірше.';
+  String factLink(String fair, String good) {
+    return 'Наскільки добре цей вузол чує інший: наскільки його сигнал вищий за радіошум тут. Нижче $fair дБ повне повідомлення часто губиться, коли сигнал слабшає, тож зв\'язок слабкий і використовується, лише коли іншого не лишилося; від $good дБ він добрий; між ними середній. Його виміряно в один бік: інший вузол може чути цей краще чи гірше.';
+  }
 
   @override
   String get factLastHeard =>
@@ -1231,7 +1219,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get factKnown =>
-      'Що вузол каже про своїх сусідів, трьома числами. Чутні: вузли, чий сигнал присутності він чує. Сильні: з них ті, яких чути так добре, що повне повідомлення проходить, навіть коли сигнал згасає, тож вони, ймовірно, теж його чують. Обмінялися: з них ті, що прийняли від нього повідомлення, а це доводить, що вони його чують.';
+      'Скільки вузлів чує цей вузол, за його власним підрахунком. Той, кого він чує добре, ймовірно, теж чує його; той, хто взяв від нього повідомлення, чує напевно.';
 
   @override
   String factGpsSignal(int floor) {
@@ -1247,12 +1235,8 @@ class AppLocalizationsUk extends AppLocalizations {
       'Цей вузол передав йому повідомлення, і той його прийняв. Це доводить, що зв\'язок працює в обидва боки: той вузол не лише чутно, він і сам чує цей.';
 
   @override
-  String get factDemoted =>
-      'Він не відповів на останні три спроби цього вузла передати йому повідомлення, тож, можливо, більше не чує цей вузол. Доки він знову не відповість, або протягом шести з половиною хвилин, його пробують лише після всіх інших сусідів із достатньо добрим зв\'язком.';
-
-  @override
-  String get factAvoided =>
-      'Він відхилив повідомлення, попросивши зачекати, або не відповів на нього. Якийсь час йому нічого не надсилають; повідомлення тим часом ідуть в обхід і чекають на нього лише там, де іншого шляху немає.';
+  String get factSkipped =>
+      'Останнім часом він не відповідав цьому вузлу або просив зачекати. Повідомлення йдуть іншим шляхом, де можуть, а його спробують знову пізніше.';
 
   @override
   String get factPaired =>
@@ -1283,7 +1267,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get factDistanceLabel => 'Відстань';
 
   @override
-  String get factKnownLabel => 'Відомі сусіди';
+  String get factKnownLabel => 'Сусіди';
 
   @override
   String get gpsSignal => 'Сигнал GPS';
@@ -1292,13 +1276,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get factVersionLabel => 'Версія';
 
   @override
-  String get factExchangedLabel => 'Обмінялися';
+  String get factExchangedLabel => 'В обидва боки';
 
   @override
-  String get factDemotedLabel => 'Нижчий пріоритет';
-
-  @override
-  String get factAvoidedLabel => 'Оминають';
+  String get factSkippedLabel => 'Поки що пропускають';
 
   @override
   String get factPairedLabel => 'Спарений';
@@ -1340,7 +1321,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get factLinkFairName => 'зв\'язок, середній';
 
   @override
-  String get factLinkFragileName => 'зв\'язок, ненадійний';
+  String get factLinkWeakName => 'зв\'язок, слабкий';
 
   @override
   String get factLastHeardName => 'востаннє чути';
@@ -1349,7 +1330,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get factDistanceName => 'відстань';
 
   @override
-  String get factKnownName => 'відомі сусіди';
+  String get factKnownName => 'сусіди';
 
   @override
   String get factVersionName => 'версія прошивки';
@@ -1358,13 +1339,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get factPairedName => 'спарений';
 
   @override
-  String get factExchangedName => 'обмінялися';
+  String get factExchangedName => 'чути в обидва боки';
 
   @override
-  String get factDemotedName => 'нижчий пріоритет';
-
-  @override
-  String get factAvoidedName => 'оминають';
+  String get factSkippedName => 'поки що пропускають';
 
   @override
   String get factRoleSleepy =>
@@ -1455,7 +1433,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get factLinkFair => 'середній';
 
   @override
-  String get factLinkFragile => 'ненадійний';
+  String get factLinkWeak => 'слабкий';
 
   @override
   String factLinkDetail(String rssi, String margin) {
@@ -1478,8 +1456,13 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String factKnownValue(int heard, int strong, int exchanged) {
-    return 'чутні $heard · сильні $strong · обмінялися $exchanged';
+  String factKnownValue(int heard) {
+    return 'чує $heard';
+  }
+
+  @override
+  String factKnownDetail(int heard, int strong, int exchanged) {
+    return 'Чує $heard; з них добре чути $strong, а повідомлення від нього взяли $exchanged.';
   }
 
   @override
@@ -1496,11 +1479,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get factExchangedValue => 'він прийняв повідомлення від цього вузла';
 
   @override
-  String get factDemotedValue => 'він не відповів на останні повідомлення';
-
-  @override
-  String get factAvoidedValue =>
-      'поки що: він відхилив повідомлення або не відповів';
+  String get factSkippedValue => 'спробують знову пізніше';
 
   @override
   String get factPairedWithThis => 'з цим телефоном';
@@ -1633,19 +1612,16 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String mapBandGood(String good) {
-    return 'добрий ≥ $good дБ';
-  }
+  String get mapLegend => 'Умовні позначення';
 
   @override
-  String mapBandFair(String fair, String good) {
-    return 'середній $fair–$good дБ';
-  }
+  String get mapBandGood => 'добрий зв\'язок';
 
   @override
-  String mapBandFragile(String fair) {
-    return 'ненадійний < $fair дБ над радіошумом';
-  }
+  String get mapBandFair => 'середній зв\'язок';
+
+  @override
+  String get mapBandWeak => 'слабкий зв\'язок';
 
   @override
   String get mapLegendRelay => 'ретранслятор';
@@ -1658,6 +1634,9 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get mapLegendShared => 'вузли в одному місці';
+
+  @override
+  String get mapLegendSkipped => 'поки що пропускають';
 
   @override
   String get mapLegendYou =>

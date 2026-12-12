@@ -378,7 +378,7 @@ void main() {
       ('Link', named('link strength, good')),
       ('Last heard', named('last heard')),
       ('Distance', named('distance')),
-      ('Known', named('neighbours known')),
+      ('Neighbours', named('neighbours')),
       ('GPS signal', named('GPS signal')),
       ('Version', named('firmware version')),
     ];
@@ -412,12 +412,12 @@ void main() {
       findsOneWidget,
     );
     expect(line('57%'), findsOneWidget);
-    expect(line('4 heard \u00b7 2 strong \u00b7 1 exchanged'), findsOneWidget);
+    expect(line('hears 4'), findsOneWidget);
     expect(line('V9'), findsOneWidget);
     // An anchored sleepy node's GPS rests: none since it started.
     expect(line('no reading'), findsOneWidget);
     expect(line('40 s ago'), findsOneWidget);
-    expect(named('exchanged'), findsNothing);
+    expect(named('heard both ways'), findsNothing);
     await closeSheet(t);
     await t.pumpAndSettle();
 
@@ -437,7 +437,8 @@ void main() {
     await closeSheet(t);
     await t.pumpAndSettle();
 
-    // The one that never answers keeps the app's flags.
+    // The one that never answers keeps the app's flags: banned, it is
+    // skipped for now, as a demoted one is.
     final silent = list.singleWhere(
       (n) => !fake.statuses.containsKey(hex(n.id)),
     );
@@ -446,7 +447,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(BottomSheet),
-        matching: find.text('for now: it turned a text down or did not answer'),
+        matching: find.text('tried again later'),
       ),
       findsOneWidget,
     );
@@ -461,7 +462,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(BottomSheet),
-        matching: icon('neighbours known'),
+        matching: icon('neighbours'),
       ),
       findsNothing,
     );
@@ -808,7 +809,7 @@ void main() {
     await t.pump(Asks.wait + FakeNode.answerAfter);
     expect(fake.asked, [key, key]);
     expect(line(asking), findsNothing);
-    expect(line('5 heard \u00b7 3 strong \u00b7 0 exchanged'), findsOneWidget);
+    expect(line('hears 5'), findsOneWidget);
     expect(named('firmware version'), findsOneWidget);
     expect(named('power'), findsNothing);
     expect(named('battery'), findsOneWidget);
@@ -1326,7 +1327,13 @@ void main() {
     expect(place.asked, 1);
     expect(youDot, findsOneWidget);
     expect(find.textContaining('it is drawn where you are'), findsOneWidget);
+    // The legend, opened, says what the dot is.
+    expect(find.textContaining('never sent or kept'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('legend')));
+    await t.pumpAndSettle();
     expect(find.textContaining('never sent or kept'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('legend')));
+    await t.pumpAndSettle();
     // The thin line from where the node is drawn to its anchor, and no
     // other.
     final [line] = lines().polylines;
@@ -1416,14 +1423,40 @@ void main() {
     expect(find.byIcon(Icons.battery_std), findsNothing);
     expect(find.textContaining('No street map here'), findsOneWidget);
 
-    // The demoted one, fragile: its details.
+    // The legend: closed as the map opens, the count of neighbours read
+    // on its line; a tap opens the link's colours in plain words, with
+    // no figures, and closes it again.
+    final legend = find.byKey(const ValueKey('legend'));
+    expect(find.text('Legend'), findsOneWidget);
+    expect(find.text('good link'), findsNothing);
+    await t.tap(legend);
+    await t.pumpAndSettle();
+    for (final w in [
+      'good link',
+      'fair link',
+      'weak link',
+      'skipped for now',
+      'a relay',
+    ]) {
+      expect(find.text(w), findsOneWidget);
+    }
+    expect(
+      find.descendant(of: legend, matching: find.textContaining('dB')),
+      findsNothing,
+    );
+    await t.tap(legend);
+    await t.pumpAndSettle();
+    expect(find.text('good link'), findsNothing);
+    expect(find.textContaining('${fake.length} neighbours'), findsOneWidget);
+
+    // The demoted one, weak: its details.
     final demoted = fake.singleWhere((n) => n.demoted);
     await t.tap(icon(nodeLabel(demoted.id)));
     await t.pumpAndSettle();
     expect(find.text('ID FA4E00000103'), findsOneWidget);
-    expect(icon('link strength, fragile'), findsOneWidget);
+    expect(icon('link strength, weak'), findsOneWidget);
     // The row says the word; its help gives the numbers.
-    expect(find.text('fragile'), findsOneWidget);
+    expect(find.text('weak'), findsOneWidget);
     expect(find.textContaining('dBm'), findsNothing);
     await t.tap(find.text('Link'));
     await t.pumpAndSettle();
@@ -1433,8 +1466,20 @@ void main() {
     );
     Navigator.pop(t.element(find.byType(BottomSheet).last));
     await t.pumpAndSettle();
-    expect(find.text('Demoted'), findsOneWidget);
-    expect(find.text('it did not answer its last texts'), findsOneWidget);
+    // Demoted and banned are one state to a person, with one help.
+    expect(find.text('Skipped for now'), findsOneWidget);
+    expect(find.text('tried again later'), findsOneWidget);
+    await t.tap(find.text('Skipped for now'));
+    await t.pumpAndSettle();
+    expect(
+      find.text(
+        'It did not answer this node lately, or asked it to wait. Texts go '
+        'another way where they can, and it is tried again later.',
+      ),
+      findsOneWidget,
+    );
+    Navigator.pop(t.element(find.byType(BottomSheet).last));
+    await t.pumpAndSettle();
     expect(icon('distance'), findsOneWidget);
     await closeSheet(t);
     await t.pumpAndSettle();
@@ -1443,7 +1488,7 @@ void main() {
     await t.tap(icon('this node'));
     await t.pumpAndSettle();
     expect(find.text('Relays known: 3'), findsNothing);
-    expect(icon('neighbours known'), findsOneWidget);
+    expect(icon('neighbours'), findsOneWidget);
     expect(icon('paired'), findsOneWidget);
     expect(icon('moving'), findsOneWidget);
 

@@ -14,7 +14,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:intl/intl.dart' show NumberFormat;
 import 'package:latlong2/latlong.dart';
 
 import '../app.dart';
@@ -57,15 +56,19 @@ Color qualityColor(Quality q) => switch (q) {
 String qualityName(Quality q) => switch (q) {
   Quality.good => tr.factLinkGood,
   Quality.fair => tr.factLinkFair,
-  Quality.fragile => tr.factLinkFragile,
+  Quality.fragile => tr.factLinkWeak,
 };
 
 /// A link's quality as a screen reader names its row's icon.
 String _qualitySaid(Quality q) => switch (q) {
   Quality.good => tr.factLinkGoodName,
   Quality.fair => tr.factLinkFairName,
-  Quality.fragile => tr.factLinkFragileName,
+  Quality.fragile => tr.factLinkWeakName,
 };
+
+/// The dashes of a line to a neighbour the node skips for now, and of
+/// its sample in the legend.
+const _dashes = <double>[10, 8];
 
 bool _placed(Position p) => p.lat != 0 || p.lon != 0;
 
@@ -75,12 +78,9 @@ String _signed(num v, {bool plus = false}) {
   return r < 0 ? '\u2212${-r}' : (plus ? '+$r' : '$r');
 }
 
-/// `v` to one decimal, in the language spoken's form, ungrouped.
-String _tenths(double v) => NumberFormat('0.0', tr.localeName).format(v);
-
 /// A distance in metres, in kilometres from 1 km.
 String distance(double m) =>
-    m < 1000 ? tr.factMetres(m.round()) : tr.factKilometres(_tenths(m / 1000));
+    m < 1000 ? tr.factMetres(m.round()) : tr.factKilometres(tenths(m / 1000));
 
 /// Seconds since, as a person says it.
 String secondsAgo(int s) =>
@@ -90,14 +90,20 @@ String secondsAgo(int s) =>
 String _where(Position p) =>
     '${p.latDeg.toStringAsFixed(5)}, ${p.lonDeg.toStringAsFixed(5)}';
 
-/// The neighbours a node knows as its screen's KNOWN line counts them:
+/// The neighbours a node knows, as its screen's KNOWN line counts them:
 /// heard, heard with the margin a full frame needs through a fade, and
 /// those that have taken a message from it (spec "Neighbour status").
-String known(int heard, int strong, int exchanged) =>
-    tr.factKnownValue(heard, strong, exchanged);
+/// The row says how many it hears; its help, the three counts.
+Fact known(int heard, int strong, int exchanged) => Fact(
+  Icons.hub,
+  FactKind.known,
+  tr.factKnownName,
+  tr.factKnownValue(heard),
+  detail: tr.factKnownDetail(heard, strong, exchanged),
+);
 
 /// [known] of the table read.
-String knownOf(NeighbourTable t) => known(
+Fact knownOf(NeighbourTable t) => known(
   t.list.length,
   t.list.where((n) => n.quality(t.floorDbm) != Quality.fragile).length,
   t.list.where((n) => n.proven).length,
@@ -558,9 +564,9 @@ class _MapScreenState extends State<MapScreen> {
                       points: [own, _at(m.position)],
                       color: qualityColor(m.quality(t.floorDbm)),
                       strokeWidth: 4,
-                      // A link the node avoids for now, dashed.
+                      // A link the node skips for now, dashed.
                       pattern: m.demoted || m.banned
-                          ? StrokePattern.dashed(segments: const [10, 8])
+                          ? StrokePattern.dashed(segments: _dashes)
                           : const StrokePattern.solid(),
                     ),
                 ],
@@ -825,69 +831,89 @@ class _MapScreenState extends State<MapScreen> {
     child: Padding(padding: const EdgeInsets.all(8), child: Text(s)),
   );
 
+  /// Whether the legend is open; closed as the map opens.
+  bool _legendOpen = false;
+
+  /// How many neighbours were read, and when; a tap opens what the
+  /// colours and icons mean, and closes it again.
   Widget _legend(NeighbourTable t) {
-    Widget band(Quality q, String words) => Row(
+    const small = TextStyle(fontSize: 12);
+    Widget item(Widget sample, String words) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 16, height: 4, color: qualityColor(q)),
+        sample,
         const SizedBox(width: 4),
-        Text(words, style: const TextStyle(fontSize: 12)),
+        Flexible(child: Text(words, style: small)),
       ],
     );
-    Widget kind(IconData icon, String words) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16),
-        const SizedBox(width: 4),
-        Text(words, style: const TextStyle(fontSize: 12)),
-      ],
-    );
+    Widget band(Quality q, String words) =>
+        item(Container(width: 16, height: 4, color: qualityColor(q)), words);
+    final dash = Theme.of(context).colorScheme.outline;
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 4,
-          children: [
-            Text(
-              tr.mapNeighboursRead(t.list.length, when(t.at)),
-              style: const TextStyle(fontSize: 12),
-            ),
-            band(Quality.good, tr.mapBandGood(_tenths(goodAboveFloorDb))),
-            band(
-              Quality.fair,
-              tr.mapBandFair(
-                _tenths(fairAboveFloorDb),
-                _tenths(goodAboveFloorDb),
-              ),
-            ),
-            band(Quality.fragile, tr.mapBandFragile(_tenths(fairAboveFloorDb))),
-            kind(Icons.cell_tower, tr.mapLegendRelay),
-            kind(Icons.bedtime, tr.mapLegendSleepy),
-            kind(Icons.directions_walk, tr.mapLegendCarried),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Badge.count(count: 2),
-                const SizedBox(width: 4),
-                Text(tr.mapLegendShared, style: const TextStyle(fontSize: 12)),
-              ],
-            ),
-            if (_you != null)
+      child: InkWell(
+        key: const ValueKey('legend'),
+        onTap: () => setState(() => _legendOpen = !_legendOpen),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _youDot(context, size: 12),
-                  const SizedBox(width: 4),
-                  Flexible(
+                  Expanded(
                     child: Text(
-                      tr.mapLegendYou,
-                      style: const TextStyle(fontSize: 12),
+                      tr.mapNeighboursRead(t.list.length, when(t.at)),
+                      style: small,
                     ),
+                  ),
+                  Text(tr.mapLegend, style: small),
+                  Icon(
+                    _legendOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 16,
                   ),
                 ],
               ),
-          ],
+              if (_legendOpen) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    band(Quality.good, tr.mapBandGood),
+                    band(Quality.fair, tr.mapBandFair),
+                    band(Quality.fragile, tr.mapBandWeak),
+                    item(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final w in _dashes) ...[
+                            Container(width: w / 2, height: 4, color: dash),
+                            const SizedBox(width: 4),
+                          ],
+                        ],
+                      ),
+                      tr.mapLegendSkipped,
+                    ),
+                    item(
+                      const Icon(Icons.cell_tower, size: 16),
+                      tr.mapLegendRelay,
+                    ),
+                    item(
+                      const Icon(Icons.bedtime, size: 16),
+                      tr.mapLegendSleepy,
+                    ),
+                    item(
+                      const Icon(Icons.directions_walk, size: 16),
+                      tr.mapLegendCarried,
+                    ),
+                    item(Badge.count(count: 2), tr.mapLegendShared),
+                    if (_you != null)
+                      item(_youDot(context, size: 12), tr.mapLegendYou),
+                  ],
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -953,7 +979,7 @@ class _NodeMarker {
         usb: st.externalPower,
         reading: st.batteryMv == 0 ? null : tr.millivolts(st.batteryMv),
       ),
-      Fact(Icons.hub, FactKind.known, tr.factKnownName, knownOf(t)),
+      knownOf(t),
       gpsFact(st.gpsCn0, st.gpsAge),
       // The node's screen's own form of a version.
       Fact(
@@ -1065,12 +1091,7 @@ class _NeighbourMarker {
           distance(far),
         ),
       if (s != null) ...[
-        Fact(
-          Icons.hub,
-          FactKind.known,
-          tr.factKnownName,
-          known(s.heard, s.strong, s.proven),
-        ),
+        known(s.heard, s.strong, s.proven),
         gpsFact(s.gpsCn0, s.gpsAge),
         // The versions in the node's screen's own form.
         if (s.version != 0)
@@ -1095,19 +1116,12 @@ class _NeighbourMarker {
           tr.factExchangedName,
           tr.factExchangedValue,
         ),
-      if (n.demoted)
+      if (n.demoted || n.banned)
         Fact(
           Icons.trending_down,
-          FactKind.demoted,
-          tr.factDemotedName,
-          tr.factDemotedValue,
-        ),
-      if (n.banned)
-        Fact(
-          Icons.block,
-          FactKind.avoided,
-          tr.factAvoidedName,
-          tr.factAvoidedValue,
+          FactKind.skipped,
+          tr.factSkippedName,
+          tr.factSkippedValue,
         ),
     ];
   }

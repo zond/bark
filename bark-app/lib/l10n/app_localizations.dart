@@ -469,7 +469,7 @@ abstract class AppLocalizations {
   /// No description provided for @sentTakenHelp.
   ///
   /// In en, this message translates to:
-  /// **'The node has it and passes it on. The network does not say when it arrives; it gives it back if it finds no way there.'**
+  /// **'The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found.'**
   String get sentTakenHelp;
 
   /// No description provided for @sentBusy.
@@ -1096,11 +1096,11 @@ abstract class AppLocalizations {
   /// **'To node'**
   String get threadToNode;
 
-  /// A sent text's details: the position of the node it went to.
+  /// On the sheet of a sent text, below its state: a line that opens what every mark on a sent text means.
   ///
   /// In en, this message translates to:
-  /// **'At'**
-  String get threadAt;
+  /// **'What the marks mean'**
+  String get threadWhatMarksMean;
 
   /// A text's details: how it was encrypted, such as threadSealedForThem.
   ///
@@ -1131,12 +1131,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'to you, as a first message'**
   String get threadSealedIntroIn;
-
-  /// A text's details: the label of its parts' message IDs; count is how many.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{Message ID} other{Message IDs}}'**
-  String threadMessageIds(int count);
 
   /// A received text's details: when the sender wrote it.
   ///
@@ -1381,7 +1375,7 @@ abstract class AppLocalizations {
   /// The mark on a sent text the node has taken.
   ///
   /// In en, this message translates to:
-  /// **'Sent into the network, which does not say when it arrives'**
+  /// **'Sent into the network, which does not say whether it arrives'**
   String get threadTakenMark;
 
   /// No description provided for @threadReactionSeen.
@@ -1921,8 +1915,8 @@ abstract class AppLocalizations {
   /// No description provided for @factLink.
   ///
   /// In en, this message translates to:
-  /// **'How well this node hears the other one: how far its signal is above the radio noise here. Below about 4 dB a full text is often lost when the signal fades, so the link is fragile and used only when no other is left; from about 7 dB it is good; between, fair. It is measured one way: the other node may hear this one better or worse.'**
-  String get factLink;
+  /// **'How well this node hears the other one: how far its signal stands above the radio noise here. Below {fair} dB a full text is often lost when the signal fades, so the link is weak and used only when no other is left; from {good} dB it is good; between, fair. It is measured one way: the other node may hear this one better or worse.'**
+  String factLink(String fair, String good);
 
   /// No description provided for @factLastHeard.
   ///
@@ -1939,7 +1933,7 @@ abstract class AppLocalizations {
   /// No description provided for @factKnown.
   ///
   /// In en, this message translates to:
-  /// **'What the node says of its own neighbours, in three counts. Heard: the nodes whose heartbeats it hears. Strong: of those, the ones heard well enough that a full text gets through a fade, so they likely hear it too. Exchanged: of those, the ones that have taken a text from it, which proves they hear it.'**
+  /// **'How many nodes this node hears, by its own count. One it hears well likely hears it too; one that has taken a text from it surely does.'**
   String get factKnown;
 
   /// No description provided for @factGpsSignal.
@@ -1960,17 +1954,11 @@ abstract class AppLocalizations {
   /// **'This node has handed it a text and it took it. That proves the link works both ways: it hears this node, as well as being heard.'**
   String get factExchanged;
 
-  /// No description provided for @factDemoted.
+  /// No description provided for @factSkipped.
   ///
   /// In en, this message translates to:
-  /// **'It did not answer this node\'s last three tries to pass it a text, so it may no longer hear this node. Until it answers again, or for six and a half minutes, it is tried only after every other neighbour with a good enough link.'**
-  String get factDemoted;
-
-  /// No description provided for @factAvoided.
-  ///
-  /// In en, this message translates to:
-  /// **'It turned a text down, asking for a wait, or did not answer one. Nothing is sent to it for a while; texts go round it meanwhile, and wait for it only where there is no other way.'**
-  String get factAvoided;
+  /// **'It did not answer this node lately, or asked it to wait. Texts go another way where they can, and it is tried again later.'**
+  String get factSkipped;
 
   /// No description provided for @factPaired.
   ///
@@ -2026,10 +2014,10 @@ abstract class AppLocalizations {
   /// **'Distance'**
   String get factDistanceLabel;
 
-  /// The neighbours the node knows; the value is factKnownValue.
+  /// The neighbours the node hears; the value is factKnownValue.
   ///
   /// In en, this message translates to:
-  /// **'Known'**
+  /// **'Neighbours'**
   String get factKnownLabel;
 
   /// A row's label on a node's sheet on the map and on the debug screen: how strongly the node's GPS hears the satellites. Also what a screen reader says for the row's icon.
@@ -2044,23 +2032,17 @@ abstract class AppLocalizations {
   /// **'Version'**
   String get factVersionLabel;
 
-  /// The other node has taken a text from this one; the value is factExchangedValue.
+  /// The other node has taken a text from this one, so each hears the other; the value is factExchangedValue.
   ///
   /// In en, this message translates to:
-  /// **'Exchanged'**
+  /// **'Both ways'**
   String get factExchangedLabel;
 
-  /// This node tries the other one last for now; the value is factDemotedValue.
+  /// This node passes texts to the other one only after others, or not at all, for now; the value is factSkippedValue.
   ///
   /// In en, this message translates to:
-  /// **'Demoted'**
-  String get factDemotedLabel;
-
-  /// This node sends nothing to the other one for now; the value is factAvoidedValue.
-  ///
-  /// In en, this message translates to:
-  /// **'Avoided'**
-  String get factAvoidedLabel;
+  /// **'Skipped for now'**
+  String get factSkippedLabel;
 
   /// On the sheet of the node the phone is on; the value is factPairedWithThis.
   ///
@@ -2140,11 +2122,11 @@ abstract class AppLocalizations {
   /// **'link strength, fair'**
   String get factLinkFairName;
 
-  /// No description provided for @factLinkFragileName.
+  /// No description provided for @factLinkWeakName.
   ///
   /// In en, this message translates to:
-  /// **'link strength, fragile'**
-  String get factLinkFragileName;
+  /// **'link strength, weak'**
+  String get factLinkWeakName;
 
   /// No description provided for @factLastHeardName.
   ///
@@ -2161,7 +2143,7 @@ abstract class AppLocalizations {
   /// No description provided for @factKnownName.
   ///
   /// In en, this message translates to:
-  /// **'neighbours known'**
+  /// **'neighbours'**
   String get factKnownName;
 
   /// No description provided for @factVersionName.
@@ -2179,20 +2161,14 @@ abstract class AppLocalizations {
   /// No description provided for @factExchangedName.
   ///
   /// In en, this message translates to:
-  /// **'exchanged'**
+  /// **'heard both ways'**
   String get factExchangedName;
 
-  /// No description provided for @factDemotedName.
+  /// No description provided for @factSkippedName.
   ///
   /// In en, this message translates to:
-  /// **'demoted'**
-  String get factDemotedName;
-
-  /// No description provided for @factAvoidedName.
-  ///
-  /// In en, this message translates to:
-  /// **'avoided'**
-  String get factAvoidedName;
+  /// **'skipped for now'**
+  String get factSkippedName;
 
   /// The value of the row factRoleLabel, lower case after the label; 'its' is the node's. The other row values are lower case too.
   ///
@@ -2332,11 +2308,11 @@ abstract class AppLocalizations {
   /// **'fair'**
   String get factLinkFair;
 
-  /// No description provided for @factLinkFragile.
+  /// A link's quality, as factLinkGood.
   ///
   /// In en, this message translates to:
-  /// **'fragile'**
-  String get factLinkFragile;
+  /// **'weak'**
+  String get factLinkWeak;
 
   /// Under the help of the row factLinkLabel.
   ///
@@ -2362,11 +2338,17 @@ abstract class AppLocalizations {
   /// **'{kilometres} km'**
   String factKilometres(String kilometres);
 
-  /// The three counts of the node's neighbours that factKnown explains: Heard, Strong, Exchanged.
+  /// How many neighbours the node hears; after the label factKnownLabel.
   ///
   /// In en, this message translates to:
-  /// **'{heard} heard · {strong} strong · {exchanged} exchanged'**
-  String factKnownValue(int heard, int strong, int exchanged);
+  /// **'hears {heard}'**
+  String factKnownValue(int heard);
+
+  /// Under the help of the row factKnownLabel: the node's own counts of its neighbours.
+  ///
+  /// In en, this message translates to:
+  /// **'Of the {heard} it hears, {strong} are heard well and {exchanged} have taken a text from it.'**
+  String factKnownDetail(int heard, int strong, int exchanged);
 
   /// The firmware version the node runs, and a newer one it gathers over the radio with how many of its blocks it holds.
   ///
@@ -2385,17 +2367,11 @@ abstract class AppLocalizations {
   /// **'it took a message from this node'**
   String get factExchangedValue;
 
-  /// 'It' is the other node; 'its last texts' are the last texts this node passed it.
+  /// No description provided for @factSkippedValue.
   ///
   /// In en, this message translates to:
-  /// **'it did not answer its last texts'**
-  String get factDemotedValue;
-
-  /// 'It' is the other node.
-  ///
-  /// In en, this message translates to:
-  /// **'for now: it turned a text down or did not answer'**
-  String get factAvoidedValue;
+  /// **'tried again later'**
+  String get factSkippedValue;
 
   /// No description provided for @factPairedWithThis.
   ///
@@ -2553,23 +2529,29 @@ abstract class AppLocalizations {
   /// **'{count, plural, one{{count} neighbour, read {time}} other{{count} neighbours, read {time}}}'**
   String mapNeighboursRead(int count, String time);
 
-  /// In the legend: a good link's margin over the noise.
+  /// The map's legend, folded: the line a tap opens it by.
   ///
   /// In en, this message translates to:
-  /// **'good ≥ {good} dB'**
-  String mapBandGood(String good);
+  /// **'Legend'**
+  String get mapLegend;
+
+  /// In the legend, beside a line's colour; lower case, as the legend's other words.
+  ///
+  /// In en, this message translates to:
+  /// **'good link'**
+  String get mapBandGood;
 
   /// No description provided for @mapBandFair.
   ///
   /// In en, this message translates to:
-  /// **'fair {fair}–{good} dB'**
-  String mapBandFair(String fair, String good);
+  /// **'fair link'**
+  String get mapBandFair;
 
-  /// No description provided for @mapBandFragile.
+  /// No description provided for @mapBandWeak.
   ///
   /// In en, this message translates to:
-  /// **'fragile < {fair} dB over the noise floor'**
-  String mapBandFragile(String fair);
+  /// **'weak link'**
+  String get mapBandWeak;
 
   /// In the legend, beside the icon of a relay; lower case, as the legend's other words.
   ///
@@ -2594,6 +2576,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'nodes at one place'**
   String get mapLegendShared;
+
+  /// In the legend, beside a dashed line: a neighbour this node skips for now (factSkippedLabel).
+  ///
+  /// In en, this message translates to:
+  /// **'skipped for now'**
+  String get mapLegendSkipped;
 
   /// In the legend, beside the dot for the phone.
   ///

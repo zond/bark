@@ -32,6 +32,16 @@ class NodeSection extends StatelessWidget {
     Linking.paired || Linking.attaching => tr.nodePairedConnecting,
   };
 
+  /// The one button that stops the phone using a node until the person
+  /// connects again, a tap on a node's row: Disconnect while a link is up,
+  /// which ends the search too; Stop looking while it only looks. Null
+  /// when it neither, as nothing would stop.
+  (String, VoidCallback)? _stop() => app.session.connected
+      ? (tr.nodeDisconnect, app.links.disconnect)
+      : lookingLine(app) != null
+      ? (tr.nodeStopLooking, app.links.stopLooking)
+      : null;
+
   List<Widget> _connection(BuildContext context) {
     final s = app.session;
     return [
@@ -53,24 +63,17 @@ class NodeSection extends StatelessWidget {
       ..._paired(context),
       // Below the paired nodes, so that Disconnect, which only ends the
       // link, is not taken for Unpair.
-      if (s.connected)
-        Align(
+      switch (_stop()) {
+        (final label, final act) => Align(
           alignment: Alignment.centerLeft,
           child: OutlinedButton(
-            onPressed: app.links.disconnect,
-            child: Text(tr.nodeDisconnect),
+            key: const ValueKey('stop'),
+            onPressed: act,
+            child: Text(label),
           ),
-        )
-      else if (lookingLine(app) != null)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            onPressed: app.links.stopLooking,
-            child: Text(tr.nodeStopLooking),
-          ),
-        )
-      else
-        const SizedBox(height: 8),
+        ),
+        null => const SizedBox(height: 8),
+      },
       Row(
         children: [
           FilledButton(

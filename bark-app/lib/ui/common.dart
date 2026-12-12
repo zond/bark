@@ -186,22 +186,74 @@ String lastSeen(int day, DateTime now) {
 String capital(String s) =>
     s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
-/// The states of a sent text, in the order it moves through them, each
-/// with its icon, and the reaction it may get, for the sheet a tap on the
+/// The marks of a sent text: its states, in the order it moves through
+/// them, and the reaction it may get.
+enum SentMark {
+  queued,
+  writing,
+  taken,
+  busy,
+  noNeighbour,
+  noWay,
+  refused,
+  reaction,
+}
+
+/// A mark's icon, its title and what it means, for the sheet a tap on the
 /// text opens.
-List<(IconData, String, String)> get sentStates => [
-  (Icons.schedule, capital(tr.sentQueued), tr.sentQueuedHelp),
-  (Icons.sync, capital(tr.sentWriting), tr.sentWritingHelp),
-  (Icons.check, capital(tr.sentTaken), tr.sentTakenHelp),
-  (Icons.hourglass_bottom, tr.sentBusy, tr.sentBusyHelp),
-  (
+(IconData, String, String) sentMarkHelp(SentMark m) => switch (m) {
+  SentMark.queued => (
+    Icons.schedule,
+    capital(tr.sentQueued),
+    tr.sentQueuedHelp,
+  ),
+  SentMark.writing => (Icons.sync, capital(tr.sentWriting), tr.sentWritingHelp),
+  SentMark.taken => (Icons.check, capital(tr.sentTaken), tr.sentTakenHelp),
+  SentMark.busy => (Icons.hourglass_bottom, tr.sentBusy, tr.sentBusyHelp),
+  SentMark.noNeighbour => (
     Icons.wifi_tethering_off,
     capital(tr.sentNoNeighbour),
     tr.sentNoNeighbourHelp,
   ),
-  (Icons.wrong_location, capital(tr.sentNoWay), tr.sentNoWayHelp),
-  (Icons.block, capital(tr.sentRefused), tr.sentRefusedHelp),
-  (Icons.add_reaction_outlined, tr.sentReaction, tr.sentReactionHelp),
+  SentMark.noWay => (
+    Icons.wrong_location,
+    capital(tr.sentNoWay),
+    tr.sentNoWayHelp,
+  ),
+  SentMark.refused => (
+    Icons.block,
+    capital(tr.sentRefused),
+    tr.sentRefusedHelp,
+  ),
+  SentMark.reaction => (
+    Icons.add_reaction_outlined,
+    tr.sentReaction,
+    tr.sentReactionHelp,
+  ),
+};
+
+/// The state mark of one part of a sent text.
+SentMark sentMarkOf(Outgoing o) => switch (o.state) {
+  OutState.queued => SentMark.queued,
+  OutState.writing => SentMark.writing,
+  OutState.taken => SentMark.taken,
+  // Given back, it always has a why.
+  OutState.givenBack => switch (o.why!) {
+    Why.noNeighbour => SentMark.noNeighbour,
+    Why.noWay => SentMark.noWay,
+    Why.busy => SentMark.busy,
+  },
+  OutState.refused => SentMark.refused,
+};
+
+/// The marks a sent text bears now, in [SentMark]'s order: its parts'
+/// states, one each, and its reaction if it has one.
+List<SentMark> sentMarksNow(List<OutText> outs) => [
+  for (final m in SentMark.values)
+    if (m == SentMark.reaction
+        ? outs.first.reaction != null
+        : outs.any((o) => sentMarkOf(o) == m))
+      m,
 ];
 
 /// What each mark on a received text means, for the sheet a tap on its
@@ -219,26 +271,51 @@ List<(IconData, String, String)> get receivedMarks => [
   (Icons.schedule, tr.receivedTime, tr.receivedTimeHelp),
 ];
 
-/// What a person may do with a message, first; then its details that
-/// its bubble does not show, as label and value; then what each of its
-/// marks means. An action closes the sheet before it runs.
+/// What the sheet of a message shows, from its top: the marks it bears
+/// now, each with what it means; what a person may do with it; its
+/// details that its bubble does not show, as label and value; and what
+/// each mark means, behind one line when its own marks come first.
+typedef MessageSheet = ({
+  List<(IconData, String, String)> now,
+  List<(IconData, String, VoidCallback)> actions,
+  List<(String, String)> details,
+  List<(IconData, String, String)> marks,
+});
+
+/// Opens the sheet `sheet` makes, made anew as `live` changes, so that it
+/// never shows a state the message has left. An action closes the sheet
+/// before it runs.
 Future<void> explainMessage(
-  BuildContext context, {
-  List<(IconData, String, VoidCallback)> actions = const [],
-  required List<(String, String)> details,
-  required List<(IconData, String, String)> marks,
+  BuildContext context,
+  MessageSheet Function() sheet, {
+  Listenable? live,
 }) => showModalBottomSheet<void>(
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
   builder: (context) {
-    final text = Theme.of(context).textTheme;
-    return SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (actions.isNotEmpty) ...[
+    Widget body(BuildContext context) {
+      final text = Theme.of(context).textTheme;
+      final (:now, :actions, :details, :marks) = sheet();
+      final meanings = [
+        for (final (icon, title, words) in marks)
+          ListTile(
+            leading: Icon(icon),
+            title: Text(title),
+            subtitle: Text(words),
+          ),
+      ];
+      return SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (icon, title, words) in now)
+                ListTile(
+                  leading: Icon(icon),
+                  title: Text(title, style: text.titleMedium),
+                  subtitle: Text(words),
+                ),
               for (final (icon, title, act) in actions)
                 ListTile(
                   leading: Icon(icon),
@@ -248,42 +325,51 @@ Future<void> explainMessage(
                     act();
                   },
                 ),
-              const Divider(),
-            ],
-            if (details.isNotEmpty) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                child: Text(tr.commonThisMessage, style: text.titleMedium),
-              ),
-              for (final (label, value) in details)
+              if (now.isNotEmpty || actions.isNotEmpty) const Divider(),
+              if (details.isNotEmpty) ...[
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(label),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: SelectableText(value, textAlign: TextAlign.end),
-                      ),
-                    ],
-                  ),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Text(tr.commonThisMessage, style: text.titleMedium),
                 ),
-              const Divider(),
+                for (final (label, value) in details)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: SelectableText(
+                            value,
+                            textAlign: TextAlign.end,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const Divider(),
+              ],
+              if (now.isEmpty)
+                ...meanings
+              else
+                ExpansionTile(
+                  key: const ValueKey('marks'),
+                  title: Text(tr.threadWhatMarksMean),
+                  children: meanings,
+                ),
             ],
-            for (final (icon, title, words) in marks)
-              ListTile(
-                leading: Icon(icon),
-                title: Text(title),
-                subtitle: Text(words),
-              ),
-          ],
+          ),
         ),
-      ),
-    );
+      );
+    }
+
+    return live == null
+        ? body(context)
+        : ListenableBuilder(listenable: live, builder: (c, _) => body(c));
   },
 );
 
