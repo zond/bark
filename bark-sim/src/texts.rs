@@ -872,7 +872,7 @@ impl Sim {
         let from = if src < self.relays() {
             Some(src)
         } else {
-            relay_at(self.relays[src as usize].address())
+            self.relays[src as usize].address().and_then(relay_at)
         };
         // A relay that walks has no stored links to judge by.
         let walks = |r: u32| self.walks.as_ref().is_some_and(|w| w.walks(r));

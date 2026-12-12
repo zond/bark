@@ -739,7 +739,7 @@ pub fn publish(status: Status, counts: Option<[u8; RECORDS]>) {
             flags,
             status.relays,
             status.heard,
-            status.address
+            status.address.unwrap_or_default()
         );
     }
     let turn = turn_advanced();

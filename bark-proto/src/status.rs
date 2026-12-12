@@ -3,6 +3,7 @@
 //! answering in `node/relay/status.rs`.
 
 use crate::node::NeighbourCounts;
+use crate::position::Position;
 
 /// The battery as a node's screen says it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,8 +24,8 @@ pub enum Battery {
 /// What a node's screen shows of its state (spec "Neighbour status").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
-    /// It has a place (spec "Position").
-    pub placed: bool,
+    /// The position of its address, if it has one (spec "Addresses").
+    pub address: Option<Position>,
     /// It is sleepy (spec "Nodes").
     pub sleepy: bool,
     /// Sleepy, with an anchor that holds its mail (spec "Relay choice").

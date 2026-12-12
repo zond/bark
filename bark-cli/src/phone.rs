@@ -301,8 +301,8 @@ pub fn recipient<L: Link>(l: &mut L, me: &Me, n: &Node, name: &str) -> Result<()
 /// linked to the node: the node's ID and the position of its address,
 /// once it has one (spec "Addresses").
 pub fn here(n: &Node, s: &Status) -> Option<Address> {
-    s.placed.then_some(Address {
-        position: s.address,
+    s.address.map(|position| Address {
+        position,
         node: n.id,
     })
 }
@@ -959,7 +959,7 @@ mod tests {
         assert_eq!(read.id, id(0xfa4e_0000_0001));
         assert_eq!(read.image, 46);
         let s = node_status(&mut l).unwrap();
-        assert!(s.placed && s.external_power);
+        assert!(s.address.is_some() && s.external_power);
     }
 
     #[test]

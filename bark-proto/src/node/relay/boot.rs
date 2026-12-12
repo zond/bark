@@ -1,7 +1,6 @@
 //! The first rotation after boot and the choice of home channel (spec
 //! "Channel at boot", "Home channel selection").
 
-use super::motion::Motion;
 use super::{Anchor, NeighbourCounts, Node, Stage};
 use crate::event::{Action, AppEvent, Trace};
 use crate::node::{heartbeat_interval, Rng};
@@ -21,12 +20,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         let ends = self.boot_end(now);
         self.stage = Stage::Booting { from: now, ends };
         self.radio.sweep.restart(now);
-        // One with no place is carried at none: its first fix is its
-        // place, fixed (`relay/motion.rs`).
-        if self.motion.placed() && self.config.node.stored.is_some_and(|s| s.carried) {
-            // Still since now: no clock ran while it was off.
-            self.motion = Motion::carried_at(self.config.node.position, now);
-        }
         // At a random phase of its interval: nodes that boot together, after
         // a power cut, would otherwise heartbeat in step whenever their
         // intervals have a small common multiple.

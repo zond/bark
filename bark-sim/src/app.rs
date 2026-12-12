@@ -220,8 +220,11 @@ impl Sim {
         if !self.relays[src as usize].accepts_send(local) {
             return false;
         }
+        let Some(dst_pos) = self.relays[dst as usize].address() else {
+            return false;
+        };
         let cmd = AppCommand::Send {
-            dst_pos: self.relays[dst as usize].address(),
+            dst_pos,
             dst_id: self.node_id(dst),
             payload,
             tag: crate::traffic::TRAFFIC.tag(),
@@ -394,7 +397,7 @@ mod tests {
         assert_eq!(sim.app.mailboxes[0].as_ref().unwrap().mailbox.newest(), 3);
         let key = Sim::mailbox_key(1, 0);
         let address = Address {
-            position: sim.relays[2].address(),
+            position: sim.relays[2].address().expect("an address"),
             node: sim.node_id(2),
         };
         let home = sim.node_id(0);
@@ -473,7 +476,7 @@ mod tests {
         let owner = Sim::mailbox_key(1, 0);
         let eve = [9u8; 32];
         let address = Address {
-            position: sim.relays[2].address(),
+            position: sim.relays[2].address().expect("an address"),
             node: sim.node_id(2),
         };
         let home = sim.node_id(0);

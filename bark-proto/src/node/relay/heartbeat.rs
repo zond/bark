@@ -414,12 +414,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// When the burst owed is due (spec "Heartbeat"): not before the node
-    /// has a place, which its heartbeats carry. A relay with no place owes
-    /// its boot's burst until it has one ([`Self::heartbeats_from`]), and
-    /// that burst holds nothing back meanwhile.
+    /// has a position to send, which its heartbeats carry. A relay with no
+    /// place owes its boot's burst until it has one
+    /// ([`Self::heartbeats_from`]), and that burst holds nothing back
+    /// meanwhile.
     pub(super) fn burst_due_at(&self) -> Option<Instant> {
         match self.radio.beacon.ping.burst {
-            Burst::Owed { from, .. } if self.motion.placed() => Some(from),
+            Burst::Owed { from, .. } if self.sends_position() => Some(from),
             _ => None,
         }
     }
@@ -461,9 +462,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// The node turned sleepy while it boots: a sleepy node's boot burst
-    /// goes at once, and only if it has a place (spec "Heartbeat").
+    /// goes at once, and only if it has a position to send (spec
+    /// "Heartbeat").
     pub(super) fn boot_burst_sleepy(&mut self, now: Instant) {
-        let placed = self.motion.placed();
+        let placed = self.sends_position();
         let burst = &mut self.radio.beacon.ping.burst;
         if let Some(m) = burst.marks_mut() {
             m.slots_wait = false;
@@ -486,12 +488,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// A burst at once, ending one that runs, if the node has a place,
-    /// which a heartbeat carries (spec "Heartbeat", "Position"). Whether
-    /// the bucket pays for it is asked as its first heartbeat goes. Slots
-    /// that waited for the burst it replaces wait for it.
+    /// A burst at once, ending one that runs, if the node has a position
+    /// to send, which a heartbeat carries (spec "Heartbeat", "Position").
+    /// Whether the bucket pays for it is asked as its first heartbeat goes.
+    /// Slots that waited for the burst it replaces wait for it.
     pub(super) fn begin_burst(&mut self, now: Instant) {
-        match self.motion.placed() {
+        match self.sends_position() {
             true => {
                 let burst = &mut self.radio.beacon.ping.burst;
                 *burst = Burst::Owed {
@@ -526,7 +528,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// A person waits on who is in reach: a burst at once, unless one
-    /// runs, the node has no place or it flushes to turn sleepy; one owed
+    /// runs, the node has no position to send or it flushes to turn
+    /// sleepy; one owed
     /// goes now. Whether the bucket pays for it is asked as its first
     /// heartbeat goes (spec "Heartbeat").
     pub(super) fn burst_at_once(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
@@ -538,9 +541,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.leaving() {
             return;
         }
+        let sends = self.sends_position();
         match self.radio.beacon.ping.burst {
             Burst::Going { .. } | Burst::Running { .. } => {}
-            Burst::Owed { ref mut from, .. } if self.motion.placed() => *from = now,
+            Burst::Owed { ref mut from, .. } if sends => *from = now,
             Burst::Owed { .. } => {}
             Burst::Idle => self.begin_burst(now),
         }
@@ -567,8 +571,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             self.radio.beacon.ping.burst,
             Burst::Going { .. } | Burst::Running { .. }
         );
-        if !runs && !self.motion.placed() {
-            return Err(NoScan::NoPlace);
+        if !runs && !self.sends_position() {
+            return Err(NoScan::NoPosition);
         }
         if !runs && !self.burst_paid(now) {
             return Err(NoScan::Airtime);
@@ -610,9 +614,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// would carry the long preamble (spec "Channel at boot"); only its
     /// burst may go before.
     pub(super) fn heartbeats(&self) -> bool {
-        // A heartbeat carries only the short position, which a node with
-        // no place cannot give (spec "Position").
-        if !self.motion.placed() {
+        // Every heartbeat carries a short position (spec "Position").
+        if !self.sends_position() {
             return false;
         }
         match self.stage {
@@ -653,7 +656,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         };
         let role = (on && !(b.ping.burst.slots_wait() && beat == Beat::Slot))
             .then_some((b.next_at, b.rotation, beat));
-        let placed = self.motion.placed() && self.stage != Stage::Off;
+        let placed = self.sends_position() && self.stage != Stage::Off;
         let burst = match b.ping.burst {
             Burst::Owed { .. } => self
                 .burst_due_at()
@@ -679,7 +682,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .map(|(id, c, at)| (at, c, Beat::Answer(id)));
         // Kept whatever the node is: it is judged when due, and a relay
         // that heartbeats keeps it until its slots are known. One with no
-        // place, which sends no heartbeat, gives it up when due.
+        // position to send, which sends no heartbeat, gives it up when due.
         let ping_answer = b
             .ping
             .answer
@@ -816,7 +819,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             ping: beat == Beat::Burst,
             timing: None,
             id: self.id,
-            short: self.address().short(),
+            // Sent only when there is one (`heartbeats`).
+            short: self.short_to_send().unwrap_or_default(),
             section: None,
         };
         let reaches_home = self
@@ -1197,9 +1201,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             Beat::Change => {
                 // A sleepy node's heartbeat on its anchor's channel is a
-                // beat to whoever hears it: its window follows (spec "Beats").
+                // beat to whoever hears it (spec "Beats").
                 if sent && self.anchored_sleepy() && channel == self.home {
-                    self.awake_until(now + self.heard.params().awake);
+                    self.beat_went(now);
                 }
             }
             Beat::Burst => self.burst_sent(channel, sent, now),
@@ -1209,8 +1213,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 // afresh.
                 self.radio.beacon.reach = None;
                 if sent && self.anchored_sleepy() {
-                    // The window after its beat (spec "Delivery").
-                    self.awake_until(now + self.heard.params().awake);
+                    self.beat_went(now);
                 }
                 // Without an anchor, the next channel each beat whether or
                 // not this one went; with one, the rotation is not used.
@@ -1291,11 +1294,19 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             self.radio.beacon.change = None;
         }
         if sent && channel == self.home && self.anchored_sleepy() {
-            self.awake_until(now + self.heard.params().awake);
+            self.beat_went(now);
             if self.radio.beacon.next_at <= now {
                 self.radio.beacon.next_at = now + self.beat_interval();
             }
         }
+    }
+
+    /// A beat went to the anchor: the window after it (spec "Delivery"),
+    /// and the ask of a node that does not know its anchor's position
+    /// (spec "Beats").
+    fn beat_went(&mut self, now: Instant) {
+        self.awake_until(now + self.heard.params().awake);
+        self.ask_anchor(now);
     }
 
     /// A ping was heard from `id`, which listens on `home`: the answer is
@@ -1324,8 +1335,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return;
         }
         // Rebuilt near the position the node works by, which with an
-        // anchor is within reach of every node it hears (spec "Beats").
-        let position = hb.position(self.address());
+        // anchor is within reach of every node it hears (spec "Beats");
+        // kept unread, its short position whole, while it knows none.
+        let position = hb.position(self.reads_near().unwrap_or_default());
         // A fixed relay's averaged RSSI before this heartbeat, for a relay
         // that watches its radio for a sign that it moves (`relay/gps.rs`).
         let average = self

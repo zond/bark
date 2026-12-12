@@ -268,15 +268,14 @@ pub struct Status {
     pub carried: bool,
     /// The node's position is a map point, not a GPS fix (spec "Position").
     pub map_point: bool,
-    /// [`Status::address`] holds a position; else it is zero.
-    pub placed: bool,
     /// The first rotation is under way (spec "Channel at boot").
     pub booting: bool,
     /// A sleepy node without an anchor (spec "Sleepy nodes alone").
     pub anchorless: bool,
-    /// The position of the node's address: its own, or a sleepy node's
-    /// anchor's (spec "Addresses").
-    pub address: Position,
+    /// The position of the node's address, if it has one: its own, or a
+    /// sleepy node's anchor's (spec "Addresses"). Bit 5 of the flags; the
+    /// field is zero without it.
+    pub address: Option<Position>,
     /// The battery in millivolts as last read, uncalibrated; 0 on external
     /// power and before the first reading.
     pub battery_mv: u16,
@@ -324,10 +323,9 @@ impl Status {
         sleepy: false,
         carried: false,
         map_point: false,
-        placed: false,
         booting: false,
         anchorless: false,
-        address: Position { lat: 0, lon: 0 },
+        address: None,
         battery_mv: 0,
         relays: 0,
         heard: 0,
@@ -346,7 +344,7 @@ impl Status {
             self.sleepy,
             self.carried,
             self.map_point,
-            self.placed,
+            self.address.is_some(),
             self.booting,
             self.anchorless,
         ]
@@ -359,8 +357,8 @@ impl Status {
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut b = [0u8; Self::LEN];
         b[0] = self.flags();
-        if self.placed {
-            b[Self::AT_ADDRESS..Self::AT_BATTERY].copy_from_slice(&self.address.encode());
+        if let Some(a) = self.address {
+            b[Self::AT_ADDRESS..Self::AT_BATTERY].copy_from_slice(&a.encode());
         }
         b[Self::AT_BATTERY..Self::AT_RELAYS].copy_from_slice(&self.battery_mv.to_be_bytes());
         b[Self::AT_RELAYS] = self.relays;
@@ -386,10 +384,9 @@ impl Status {
             sleepy: flag(2),
             carried: flag(3),
             map_point: flag(4),
-            placed: flag(5),
             booting: flag(6),
             anchorless: flag(7),
-            address: position(&b[Self::AT_ADDRESS..]),
+            address: flag(5).then(|| position(&b[Self::AT_ADDRESS..])),
             battery_mv: u16_at(b, Self::AT_BATTERY),
             relays: b[Self::AT_RELAYS],
             heard: b[Self::AT_HEARD],
@@ -867,22 +864,23 @@ impl Answer {
 
     /// Read a value, `None` when empty, ignoring what a later version
     /// appends. One cut short of the gathered image, as a notification at
-    /// the default MTU is, reads as gathering none.
+    /// the default MTU is, reads as gathering none and with no address.
     pub fn decode(b: &[u8]) -> Result<Option<Answer>, Malformed> {
         let mut status = [0u8; STATUS];
         match b.len() {
             0 => Ok(None),
             n if n < ID + STATUS_UNGATHERED => Err(Malformed::Length),
             n => {
-                let whole = if n >= Self::LEN {
-                    STATUS
-                } else {
-                    STATUS_UNGATHERED
-                };
-                status[..whole].copy_from_slice(&b[ID..ID + whole]);
+                let whole = n >= Self::LEN;
+                let len = if whole { STATUS } else { STATUS_UNGATHERED };
+                status[..len].copy_from_slice(&b[ID..ID + len]);
+                let status = bark_proto::wire::decode_status(&status);
                 Ok(Some(Answer {
                     from: node_id(b),
-                    status: bark_proto::wire::decode_status(&status),
+                    status: bark_proto::status::Status {
+                        address: status.address.filter(|_| whole),
+                        ..status
+                    },
                 }))
             }
         }
@@ -899,7 +897,7 @@ const STATUS_UNGATHERED: usize = 11;
 
 // Every value fits one ATT PDU at the MTU the node offers; Status and
 // Given back fit one at the default MTU, and Ask's answer all but the
-// gathered image.
+// gathered image and the address.
 const _: () = assert!(Send::MAX_LEN <= value_room(ATT_MTU));
 const _: () = assert!(Message::MAX_LEN <= value_room(ATT_MTU));
 const _: () = assert!(Status::LEN <= value_room(DEFAULT_ATT_MTU));

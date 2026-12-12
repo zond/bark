@@ -32,6 +32,8 @@ enum Turn {
     Low,
     /// A relay leaves, carried on battery.
     Carried,
+    /// A relay leaves, on battery with no place.
+    Unplaced,
 }
 
 impl<const H: usize, const Q: usize> Node<H, Q> {
@@ -210,8 +212,12 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                 };
                 // The person asks who is in reach: a burst at once, which
                 // ends one that runs (spec "Heartbeat"). A node that had no
-                // slots begins them after it.
-                self.begin_burst(now);
+                // slots begins them after it. As a relay it has a position
+                // to send only with a place, whatever it sent sleepy.
+                match self.motion.placed() {
+                    true => self.begin_burst(now),
+                    false => self.end_burst(now),
+                }
                 match self.mode {
                     // A relay in its first rotation, which is a relay's.
                     Mode::Sleepy(_) if booting => {
@@ -250,9 +256,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// What the node's power, battery and place call for now, if anything
     /// (spec "Sleepy nodes"): a sleepy node turned so by its battery
-    /// relays again once that is not low and it is not carried; a relay on
-    /// battery leaves when its battery is low, or when it is carried unless
-    /// a person forced it to relay.
+    /// relays again once that is not low while it is fixed; a relay on
+    /// battery leaves when its battery is low, or when it is carried or has
+    /// no place, unless a person forced it to relay.
     fn power_calls(&self) -> Option<Turn> {
         if self.stage != Stage::Running {
             return None;
@@ -260,7 +266,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         match self.mode {
             Mode::Sleepy(s) => {
                 let free = self.battery.forced().is_none();
-                let relays = free && s.by_battery && !self.battery.low() && !self.motion.carried();
+                let fixed = self.motion.placed() && !self.motion.carried();
+                let relays = free && s.by_battery && !self.battery.low() && fixed;
                 relays.then_some(Turn::Relay)
             }
             Mode::Relay(Power::Leaving(_), _) => None,
@@ -272,6 +279,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
                     None
                 } else if on_battery && self.motion.carried() {
                     Some(Turn::Carried)
+                } else if on_battery && !self.motion.placed() {
+                    Some(Turn::Unplaced)
                 } else {
                     None
                 }
@@ -293,6 +302,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             }
             Some(Turn::Carried) => {
                 emit(Action::Trace(Trace::CarriedOnBattery));
+                self.leave(now);
+            }
+            Some(Turn::Unplaced) => {
+                emit(Action::Trace(Trace::UnplacedOnBattery));
                 self.leave(now);
             }
         }

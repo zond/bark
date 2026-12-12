@@ -332,8 +332,11 @@ pub(super) struct View<'a> {
     pub(super) neighbours: &'a Neighbours,
     pub(super) config: &'a Config,
     pub(super) home: Channel,
-    /// Its own position: a sleepy node whose address it is, is its own.
-    pub(super) position: Position,
+    /// Its address's position, if it has one: a relay's is its own.
+    pub(super) position: Option<Position>,
+    /// It knows a position: with none every distance is the same to it
+    /// (spec "Next hop").
+    pub(super) knows: bool,
     pub(super) id: NodeId,
     /// It streams: a relay past its first rotation.
     pub(super) spreads: bool,
@@ -352,7 +355,8 @@ macro_rules! view {
             neighbours: &$node.neighbours,
             config: &$node.config,
             home: $node.home,
-            position: $node.config.node.position,
+            position: $node.address(),
+            knows: $node.knows_position(),
             id: $node.id,
             spreads: $node.stage == Stage::Running && !$node.sleepy(),
             sleepy: $node.sleepy(),
@@ -1081,7 +1085,7 @@ impl Spread {
         now: Instant,
     ) -> bool {
         if n.sleepy {
-            return n.position == v.position;
+            return Some(n.position) == v.position;
         }
         if n.home == v.home {
             return true;
@@ -1099,7 +1103,7 @@ impl Spread {
                 && m.home != n.home
                 && k > u.complete
                 && (k > mine || k == mine && m.id.0 < v.id.0)
-                && m.local.distance2(n.local) <= far
+                && (!v.knows || m.local.distance2(n.local) <= far)
         })
     }
 
@@ -2739,7 +2743,7 @@ mod tests {
         now: Instant,
     ) -> bool {
         if n.sleepy {
-            return n.position == v.position;
+            return Some(n.position) == v.position;
         }
         if n.home == v.home {
             return true;
@@ -2760,7 +2764,7 @@ mod tests {
                 && m.home != n.home
                 && k > u.complete
                 && (k > mine || k == mine && m.id.0 < v.id.0)
-                && m.local.distance2(n.local) <= far
+                && (!v.knows || m.local.distance2(n.local) <= far)
         })
     }
 

@@ -17,7 +17,8 @@
 //! PIECE      first format version block index bytes               = 255
 //! ASK        first format to from                                 = 14
 //! STATUS     first format to from flags battery heard strong
-//!            proven gps version gathers blocks complete have      = 32
+//!            proven gps version gathers blocks complete have
+//!            address                                              = 39
 //! ```
 
 use crate::event::MAX_FRAME;
@@ -230,15 +231,16 @@ const STATUS_GATHERS: usize = STATUS_VERSION + VERSION_LEN;
 const STATUS_BLOCKS: usize = STATUS_GATHERS + VERSION_LEN;
 const STATUS_COMPLETE: usize = STATUS_BLOCKS + 1;
 const STATUS_HAVE: usize = STATUS_COMPLETE + 1;
+const STATUS_ADDRESS: usize = STATUS_HAVE + 1;
 /// Bytes of the status itself, after whom and from whom: what the phone
 /// link passes on as it is (spec "Phone link").
-pub const STATUS_LEN: usize = STATUS_HAVE + 1 - ASK_LEN;
+pub const STATUS_LEN: usize = STATUS_ADDRESS + POS_LEN - ASK_LEN;
 /// A status told's length (spec "Neighbour status").
 pub const STATUS_FRAME_LEN: usize = ASK_LEN + STATUS_LEN;
 // An image's version is 4 bytes, as in a heartbeat's section.
 const VERSION_LEN: usize = 4;
 // The status's flags.
-const PLACED: u8 = 0x01;
+const ADDRESSED: u8 = 0x01;
 const STATUS_SLEEPY: u8 = 0x02;
 const ANCHORED: u8 = 0x04;
 const STATUS_CARRIED: u8 = 0x08;
@@ -251,14 +253,7 @@ const _: () = assert!(
     crate::tables::neighbours::NEIGHBOURS <= u8::MAX as usize,
     "a neighbour count fits a byte"
 );
-const _: () = assert!(ASK_LEN == 14 && STATUS_LEN == 18 && STATUS_FRAME_LEN == 32);
-const _: () = assert!(
-    !free(STATUS_FRAME_LEN - 1, 1)
-        && free(STATUS_FRAME_LEN, 1)
-        && free(STATUS_FRAME_LEN + 1, 1)
-        && !free(STATUS_FRAME_LEN + 2, 1),
-    "spec \"Neighbour status\": the GPS's signal costs a block, its age none, and a byte's room is left"
-);
+const _: () = assert!(ASK_LEN == 14 && STATUS_LEN == 25 && STATUS_FRAME_LEN == 39);
 
 const _: () = assert!(HEARTBEAT_LEN == 13 && ACK_LEN == 18);
 const _: () = assert!(DATA_HEADER_LEN == 29 && DATA_HEADER_MAX == 31);
@@ -435,7 +430,7 @@ pub enum StatusFrame {
 pub fn encode_status(s: &Status, b: &mut [u8; STATUS_LEN]) {
     let flag = |set: bool, bit: u8| if set { bit } else { 0 };
     let at = |i: usize| i - ASK_LEN;
-    b[at(STATUS_FLAGS)] = flag(s.placed, PLACED)
+    b[at(STATUS_FLAGS)] = flag(s.address.is_some(), ADDRESSED)
         | flag(s.sleepy, STATUS_SLEEPY)
         | flag(s.anchored, ANCHORED)
         | flag(s.carried, STATUS_CARRIED)
@@ -456,10 +451,13 @@ pub fn encode_status(s: &Status, b: &mut [u8; STATUS_LEN]) {
     b[at(STATUS_BLOCKS)] = g.blocks;
     b[at(STATUS_COMPLETE)] = g.complete;
     b[at(STATUS_HAVE)] = g.have;
+    let address = s.address.map_or([0; POS_LEN], Position::encode);
+    b[at(STATUS_ADDRESS)..].copy_from_slice(&address);
 }
 
 /// The status in the [`STATUS_LEN`] bytes `b`; flag bits it does not
-/// know are ignored, and a battery byte that is no percent is not read.
+/// know are ignored, a battery byte that is no percent is not read, and
+/// the address only with its flag.
 pub fn decode_status(b: &[u8; STATUS_LEN]) -> Status {
     let at = |i: usize| i - ASK_LEN;
     let word = |i: usize| {
@@ -474,7 +472,8 @@ pub fn decode_status(b: &[u8; STATUS_LEN]) -> Status {
         (false, _) => Battery::NotRead,
     };
     Status {
-        placed: flags & PLACED != 0,
+        address: (flags & ADDRESSED != 0)
+            .then(|| Position::decode(b[at(STATUS_ADDRESS)..].try_into().expect("POS_LEN bytes"))),
         sleepy: flags & STATUS_SLEEPY != 0,
         anchored: flags & ANCHORED != 0,
         carried: flags & STATUS_CARRIED != 0,
@@ -972,7 +971,7 @@ mod tests {
             }
             Packet::Update(Update::Piece { .. }) => 255,
             Packet::Status(StatusFrame::Ask { .. }) => 14,
-            Packet::Status(StatusFrame::Tell { .. }) => 32,
+            Packet::Status(StatusFrame::Tell { .. }) => 39,
         };
         assert_eq!(len, expected);
         assert_eq!(Packet::decode(&buf[..len]).as_ref(), Ok(p));
@@ -984,9 +983,36 @@ mod tests {
         use crate::sniff::LONG_PREAMBLE_SYMBOLS;
         let us = |len: usize, pre| time_on_air(len as u8, pre).as_micros();
         assert_eq!(us(ASK_LEN, MIN_PREAMBLE_SYMBOLS), 15_680);
-        assert_eq!(us(STATUS_FRAME_LEN, MIN_PREAMBLE_SYMBOLS), 24_640);
+        assert_eq!(us(STATUS_FRAME_LEN, MIN_PREAMBLE_SYMBOLS), 28_480);
         assert_eq!(us(ASK_LEN, LONG_PREAMBLE_SYMBOLS), 249_920);
-        assert_eq!(us(STATUS_FRAME_LEN, LONG_PREAMBLE_SYMBOLS), 258_880);
+        assert_eq!(us(STATUS_FRAME_LEN, LONG_PREAMBLE_SYMBOLS), 262_720);
+    }
+
+    /// spec "Packet formats": the answer is 39 bytes, and one of the 32 it
+    /// had before the address is no answer.
+    #[test]
+    fn a_status_answer_is_39_bytes_and_one_of_32_is_rejected() {
+        let status = Status {
+            address: Some(Position::from_degrees(50.45, 30.52)),
+            ..Status::default()
+        };
+        let tell = Packet::Status(StatusFrame::Tell {
+            to: NodeId::from_u64(1),
+            from: NodeId::from_u64(2),
+            status,
+        });
+        let mut buf = [0; MAX_FRAME];
+        assert_eq!(tell.encode(&mut buf), Ok(39));
+        assert_eq!(Packet::decode(&buf[..39]), Ok(tell));
+        assert_eq!(Packet::decode(&buf[..32]), Err(DecodeError::Short));
+        let none = Packet::Status(StatusFrame::Tell {
+            to: NodeId::from_u64(1),
+            from: NodeId::from_u64(2),
+            status: Status::default(),
+        });
+        none.encode(&mut buf).unwrap();
+        assert_eq!(buf[ASK_LEN] & ADDRESSED, 0);
+        assert_eq!(&buf[STATUS_ADDRESS..39], &[0; 7], "zero with no address");
     }
 
     proptest! {
@@ -1037,13 +1063,14 @@ mod tests {
             gps_age: u8,
             version: u32,
             gathering in (any::<u32>(), any::<u8>(), any::<u8>(), any::<u8>()),
+            address in position(),
         ) {
             let ask = Packet::Status(StatusFrame::Ask { to, from });
             round_trip(&ask);
             prop_assert_eq!(ask.sender(), Some(from));
             let usb = flags & 0x10 != 0;
             let status = Status {
-                placed: flags & 0x01 != 0,
+                address: (flags & 0x01 != 0).then_some(address),
                 sleepy: flags & 0x02 != 0,
                 anchored: flags & 0x04 != 0,
                 carried: flags & 0x08 != 0,
@@ -1068,7 +1095,7 @@ mod tests {
             prop_assert_eq!(buf[STATUS_CN0], gps_cn0, "the signal after the counts");
             prop_assert_eq!(buf[STATUS_AGE], gps_age, "its age after it");
             prop_assert_eq!(&buf[STATUS_GATHERS..STATUS_BLOCKS], &gathering.0.to_be_bytes()[..]);
-            prop_assert_eq!(&buf[STATUS_BLOCKS..STATUS_FRAME_LEN], &[gathering.1, gathering.2, gathering.3][..]);
+            prop_assert_eq!(&buf[STATUS_BLOCKS..STATUS_ADDRESS], &[gathering.1, gathering.2, gathering.3][..]);
         }
 
         #[test]

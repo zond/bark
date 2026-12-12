@@ -125,33 +125,34 @@ fn a_map_point_places_it() {
     assert!(!sent.is_empty() && sent.iter().all(|&p| p == pos(200.0)));
 }
 
-/// A sleepy node with no place may take an anchor but sends no beat, and
-/// searches all the same, since without a fix of its own it cannot
-/// rebuild its anchor's position; at its first fix it rebuilds that near
-/// its place, beats it as its address, and searches no more.
+/// A sleepy node with no place takes an anchor and beats to it, its
+/// heartbeats carrying the anchor's short position; it asks the anchor,
+/// whose answer is its address, and with an anchor it hears it searches
+/// no more. A first fix later is its place, fixed, and its address stays
+/// its anchor's (spec "Position", "Beats").
 #[test]
-fn a_sleepy_node_with_no_place_waits_for_its_first_fix() {
+fn a_sleepy_node_with_no_place_beats_to_its_anchor_and_asks_it() {
     let mut h = pair(false);
     h.run_until(at(1000), |_| false);
-    assert!(heartbeats(&h, 1, Instant::ZERO, pos(0.0)).is_empty());
     assert!(h.nodes[1].core.anchor().is_some());
+    let sent = heartbeats(&h, 1, Instant::ZERO, pos(0.0));
+    assert!(!sent.is_empty() && sent.iter().all(|&p| p == pos(0.0)));
+    assert_eq!(h.nodes[1].core.address(), Some(pos(0.0)));
+    assert!(!h.nodes[1].core.placed());
     let searches = h.nodes[1].located.len();
-    assert_eq!(searches, 1, "{:?}", h.nodes[1].located);
+    h.run_until(at(20_000), |_| false);
+    assert_eq!(h.nodes[1].located.len(), searches, "no search");
     h.command(
         1,
         Platform::Fix {
             position: pos(30.0),
         },
     );
-    assert!(!h.nodes[1].core.carried());
+    assert!(h.nodes[1].core.placed() && !h.nodes[1].core.carried());
     let anchor = h.nodes[1].core.anchor().expect("an anchor");
     assert_eq!(anchor.position, pos(0.0));
+    assert_eq!(h.nodes[1].core.address(), Some(pos(0.0)));
     assert_eq!(h.nodes[1].core.config().node.position, pos(30.0));
-    let since = h.now;
-    h.run_until(at(2000), |_| false);
-    let sent = heartbeats(&h, 1, since, pos(0.0));
-    assert!(!sent.is_empty() && sent.iter().all(|&p| p == pos(0.0)));
-    assert_eq!(h.nodes[1].located.len(), searches);
 }
 
 /// The check a driver makes before it hands a fix (spec "Position"):
@@ -178,12 +179,12 @@ fn a_fix_is_in_reach_near_a_known_relay() {
     assert!(!relay.fix_in_reach(pos(-2_800.0)));
 }
 
-/// A board built without a place whose stored state says it was carried has
-/// no place, since a carried node's stored place is where it stood when
-/// last fixed. It hears its neighbour before it has a place, sends no
-/// heartbeat, checks its first fix against no neighbour, and takes it as
-/// its place, fixed; the neighbour it heard is rebuilt near it, so the next
-/// fix is in reach.
+/// A board whose stored state says it was carried has no place, since a
+/// carried node's stored place is where it stood when last fixed. It hears
+/// its neighbour before it has a place, sends no heartbeat, checks its
+/// first fix against no neighbour, and takes it as its place, carried
+/// there, storing no new place; the neighbour it heard is rebuilt near
+/// it, so the next fix is in reach (spec "Position").
 #[test]
 fn a_node_stored_as_carried_has_no_place() {
     let stored = Stored {
@@ -227,15 +228,18 @@ fn a_node_stored_as_carried_has_no_place() {
         },
     );
     let node = &h.nodes[1].core;
-    assert!(node.placed() && !node.carried());
+    assert!(node.placed() && node.carried());
     assert_eq!(node.config().node.position, pos(300.0));
     assert_eq!(node.neighbours().next().map(|n| n.position), Some(pos(0.0)));
     assert!(node.fix_in_reach(pos(350.0)));
     h.run_until(at(620), |_| false);
     let sent = heartbeats(&h, 1, at(600), pos(0.0));
     assert!(!sent.is_empty() && sent.iter().all(|&p| p == pos(300.0)));
-    let kept = h.nodes[1].stored.expect("a place to keep");
-    assert_eq!((kept.place, kept.carried), (pos(300.0), false));
+    let kept = h.nodes[1].stored;
+    assert!(
+        kept.is_none_or(|k| k.carried && k.place != pos(300.0)),
+        "{kept:?}"
+    );
 }
 
 /// A sleepy node with no place plugged in still takes its first accepted

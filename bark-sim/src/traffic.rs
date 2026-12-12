@@ -388,12 +388,12 @@ impl Sim {
         let tag = self.texts.records.len() as u32;
         let reachable = self.reachable(src, dst_pos);
         let src_pos = if src < self.n_relays && !self.switches(src) {
-            self.relay_position(src)
+            Some(self.relay_position(src))
         } else {
             self.relays[src as usize].address()
         };
         let relay_at = |p: Position| (0..self.n_relays).find(|&r| self.positions[r as usize] == p);
-        let (src_relay, dst_relay) = (relay_at(src_pos), relay_at(dst_pos));
+        let (src_relay, dst_relay) = (src_pos.and_then(relay_at), relay_at(dst_pos));
         self.texts.records.push(OriginRecord {
             src,
             dst,
@@ -575,11 +575,11 @@ impl Sim {
 
     /// The address `node` gives its phone now (phone-link.md, "Status"):
     /// its own position, or a sleepy node's anchor's, and its ID; none
-    /// while it has no place.
+    /// while it has none (spec "Addresses").
     pub(crate) fn own_address(&self, node: u32) -> Option<Address> {
-        let core = &self.relays[node as usize];
-        core.placed().then(|| Address {
-            position: core.address(),
+        let position = self.relays[node as usize].address()?;
+        Some(Address {
+            position,
             node: self.ids[node as usize],
         })
     }
@@ -596,24 +596,20 @@ impl Sim {
             return Some(self.relay_position(node));
         }
         let leaf = &self.relays[node as usize];
-        // A node with no place tells its phone no address
-        // (phone-link.md, "Status"), so no card or text carries one.
-        if !leaf.placed() {
-            return None;
-        }
+        // A node with no address tells its phone none (phone-link.md,
+        // "Status"), so no card or text carries one.
+        let own = leaf.address()?;
         if switches && !leaf.sleepy() {
             // On USB: its own position, which its core holds.
-            return Some(leaf.address());
+            return Some(own);
         }
-        if self.n_relays == 0 {
-            // No node that is not sleepy: a sleepy node's own position.
-            return Some(leaf.address());
+        if self.n_relays == 0 || leaf.in_anchorless_mode() {
+            // No node that is not sleepy, or none heard: its own position.
+            return Some(own);
         }
-        if leaf.in_anchorless_mode() {
-            return Some(leaf.address());
-        }
-        if let Some(a) = leaf.anchor() {
-            self.traffic.address[node as usize] = Some(a.position);
+        if leaf.anchor().is_some() {
+            // Its anchor's position, which it knows.
+            self.traffic.address[node as usize] = Some(own);
         }
         self.traffic.address[node as usize]
     }

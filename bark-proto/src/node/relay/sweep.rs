@@ -142,10 +142,11 @@ struct HomeReading {
 
 impl<const H: usize, const Q: usize> Node<H, Q> {
     /// This relay moved its home from `old`: it tells the move on every
-    /// channel, unless it has no place and so has sent no heartbeat, and
-    /// takes its listeners along (spec "Channel moves").
+    /// channel, unless it has no position to send and so sends no
+    /// heartbeat, and takes its listeners along (spec "Channel moves",
+    /// "Position").
     pub(super) fn moved_from(&mut self, old: Channel, now: Instant) {
-        if self.motion.placed() {
+        if self.sends_position() {
             self.radio.beacon.moved_from(old);
         }
         self.take_listeners(old, now);

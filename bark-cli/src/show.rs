@@ -96,7 +96,7 @@ pub fn answer(a: &Answer) -> Vec<String> {
         format!(
             "flags {}",
             named(&[
-                (s.placed, "placed"),
+                (s.address.is_some(), "addressed"),
                 (s.sleepy, "sleepy"),
                 (s.anchored, "anchored"),
                 (s.carried, "carried"),
@@ -215,16 +215,16 @@ fn flags(s: &Status) -> String {
         (s.sleepy, "sleepy"),
         (s.carried, "carried"),
         (s.map_point, "map_point"),
-        (s.placed, "placed"),
+        (s.address.is_some(), "addressed"),
         (s.booting, "first_rotation"),
         (s.anchorless, "anchorless"),
     ])
 }
 
 pub fn status(s: &Status) -> Vec<String> {
-    let address = match s.placed {
-        true => s.address.to_string(),
-        false => "none".into(),
+    let address = match s.address {
+        Some(a) => a.to_string(),
+        None => "none".into(),
     };
     vec![
         format!("flags {}", flags(s)),
@@ -259,17 +259,16 @@ mod tests {
     fn status_names_its_flags_and_a_place() {
         let s = Status {
             ready: true,
-            placed: true,
             booting: true,
-            address: Position::from_degrees(50.45, 30.52),
+            address: Some(Position::from_degrees(50.45, 30.52)),
             battery_mv: 3900,
             gps_cn0: 27,
             gps_age: ReadingAge(37),
             ..Status::EMPTY
         };
         let lines = status(&s);
-        assert_eq!(lines[0], "flags ready placed first_rotation");
-        assert_eq!(lines[1], format!("address {}", s.address));
+        assert_eq!(lines[0], "flags ready addressed first_rotation");
+        assert_eq!(lines[1], format!("address {}", s.address.unwrap()));
         assert_eq!(lines[2], "battery_mv 3900");
         assert_eq!(lines[lines.len() - 2..], ["gps_cn0 27", "gps_age_min 68"]);
         let lines = status(&Status::EMPTY);

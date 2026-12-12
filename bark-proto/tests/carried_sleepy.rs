@@ -41,10 +41,11 @@ fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
     (Relay::new(config, seed), external)
 }
 
-/// A node at `east` on battery that boots carried, as one whose fixes
-/// walked before its reboot does (`store.rs`): a sleepy node with an
-/// anchor takes no fix, so this is how a carried sleepy node comes to be
-/// in these tests.
+/// A node at `east` on battery stored as carried, as one whose fixes
+/// walked before its reboot is (`store.rs`): it boots with no place, and
+/// the first fix a test gives it makes it carried there (spec "Position").
+/// A sleepy node with an anchor it hears runs no search, so this is how a
+/// carried sleepy node comes to be in these tests.
 fn carried_node(east: f64, seed: u64) -> (Relay, bool) {
     let stored = Stored {
         home: Channel::all().next().expect("a channel"),
@@ -187,6 +188,9 @@ fn the_four_combinations_heartbeat_their_flags() {
     h.run_until(at(1000), |_| false);
     let rid = h.nodes[r].core.id();
     assert_eq!(h.nodes[p].core.anchor().map(|a| a.id), Some(rid));
+    // Stored as carried, P has no place until a fix, then is carried.
+    assert!(!h.nodes[p].core.placed());
+    fix(&mut h, p, 30.0);
     assert!(h.nodes[p].core.carried());
     assert!(h.nodes[l].core.in_anchorless_mode());
     walk_until_carried(&mut h, f, 300.0);
@@ -224,7 +228,7 @@ fn a_sleepy_node_with_an_anchor_takes_no_fix() {
     h.run_until(at(1000), |_| false);
     let rid = h.nodes[r].core.id();
     assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
-    assert_eq!(h.nodes[s].core.address(), pos(0.0));
+    assert_eq!(h.nodes[s].core.address(), Some(pos(0.0)));
     let before = h.now;
     let mut east = 20.0;
     for _ in 0..40 {
@@ -242,7 +246,7 @@ fn a_sleepy_node_with_an_anchor_takes_no_fix() {
         .count();
     assert_eq!(listens, 0);
     assert_eq!(h.nodes[s].core.config().node.position, pos(20.0));
-    assert_eq!(h.nodes[s].core.address(), pos(0.0));
+    assert_eq!(h.nodes[s].core.address(), Some(pos(0.0)));
     let beats = heartbeats(&h, s, before);
     assert!(!beats.is_empty() && beats.iter().all(|b| b.0 == SLEEPY));
     let last = last_heartbeat_since(&h, s, before).expect("a beat");
@@ -287,7 +291,7 @@ fn an_anchorless_node_measures_its_fixes_and_keeps_the_flag_at_an_anchor() {
     stand(&mut h, l, stop, STILL + 120);
     assert!(h.nodes[l].core.carried());
     assert_eq!(h.nodes[l].core.config().node.position, pos(stop));
-    assert_eq!(h.nodes[l].core.address(), pos(0.0));
+    assert_eq!(h.nodes[l].core.address(), Some(pos(0.0)));
     assert_eq!(last_type(&h, l), SLEEPY | CARRIED);
 }
 
@@ -312,6 +316,7 @@ fn a_carried_sleepy_node_plugged_in_is_a_carried_relay() {
     h.start_at(c, at(10));
     h.run_until(at(1000), |_| false);
     let stop = 20.0;
+    fix(&mut h, c, stop);
     assert!(h.nodes[c].core.carried() && h.nodes[c].core.anchor().is_some());
     power(&mut h, c, true);
     assert!(!h.nodes[c].core.sleepy() && h.nodes[c].core.carried());
@@ -387,10 +392,10 @@ fn a_still_sleepy_node_plugged_in_keeps_its_place() {
     h.link(r, s);
     h.start_at(s, at(10));
     h.run_until(at(1000), |_| false);
-    assert_eq!(h.nodes[s].core.address(), pos(0.0));
+    assert_eq!(h.nodes[s].core.address(), Some(pos(0.0)));
     power(&mut h, s, true);
     assert!(!h.nodes[s].core.sleepy() && !h.nodes[s].core.carried());
-    assert_eq!(h.nodes[s].core.address(), pos(20.0));
+    assert_eq!(h.nodes[s].core.address(), Some(pos(20.0)));
     let here = 100.0;
     h.run_for(secs(10));
     fix(&mut h, s, here);
@@ -448,6 +453,9 @@ fn a_map_point_fixes_any_node() {
         h.run_until(at(1000), |_| false);
         if external {
             walk_until_carried(&mut h, n, 20.0);
+        } else {
+            fix(&mut h, n, 20.0);
+            h.run_for(secs(5));
         }
         assert!(h.nodes[n].core.carried());
         let changes = traced(&h, n, Trace::Changed);

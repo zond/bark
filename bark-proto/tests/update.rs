@@ -519,7 +519,7 @@ fn only_its_anchor_streams_to_a_sleepy_node() {
         .anchor()
         .expect("the sleepy node has an anchor");
     let other = (0..2)
-        .find(|&i| h.nodes[i].core.address() != anchor.position)
+        .find(|&i| h.nodes[i].core.address() != Some(anchor.position))
         .unwrap();
     h.deliver_app(0, UpdateStore::Holds(IMAGE));
     h.deliver_app(1, UpdateStore::Holds(IMAGE));

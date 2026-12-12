@@ -100,7 +100,7 @@ fn a_fixed_relay_on_battery_relays_until_its_battery_is_low() {
     battery(&mut h, r, false);
     h.run_for(secs(1));
     assert!(!h.nodes[r].core.sleepy(), "at the high level");
-    assert_eq!(h.nodes[r].core.address(), pos(0.0));
+    assert_eq!(h.nodes[r].core.address(), Some(pos(0.0)));
 }
 
 /// A relay its battery turned sleepy is a relay again on external power,
@@ -339,9 +339,10 @@ fn plugged_in_at_its_boot_it_relays_once_the_boot_ends() {
     assert_eq!(h.nodes[r].stored.expect("kept").role, Role::Relay);
 }
 
-/// A carried node its battery turned sleepy stays sleepy at a high
-/// reading until it stands still long enough to be fixed, and relays then
-/// (spec "Sleepy nodes", "Position").
+/// A carried node its battery turned sleepy boots with no place, and is
+/// carried at its first fix; it stays sleepy at a high reading until it
+/// stands still long enough to be fixed, and relays then (spec "Sleepy
+/// nodes", "Position").
 #[test]
 fn a_carried_node_its_battery_turned_sleepy_relays_once_fixed() {
     let r = 0;
@@ -370,6 +371,9 @@ fn a_carried_node_its_battery_turned_sleepy_relays_once_fixed() {
     h.run_for(secs(1));
     battery(&mut h, r, false);
     h.run_for(secs(60));
+    assert!(!h.nodes[r].core.placed() && h.nodes[r].core.sleepy());
+    h.command(r, Platform::Fix { position: pos(0.0) });
+    h.run_for(secs(1));
     assert!(h.nodes[r].core.carried() && h.nodes[r].core.sleepy());
     let mut stood = 0;
     while h.nodes[r].core.carried() {

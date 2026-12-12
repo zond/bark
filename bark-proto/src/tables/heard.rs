@@ -60,9 +60,36 @@ pub struct HeardNode {
     pub last_heard: Instant,
     /// Until when it listens.
     pub awake_until: Instant,
-    /// A delivery to it went unanswered since its last beat: it is not
-    /// listening, and its messages wait for its next beat.
-    pub missed: bool,
+    /// What is marked of it, [`MISSED`] and [`TELL`], in one byte: the
+    /// entry stays 24 bytes, as the table is 256 of them.
+    marks: u8,
+}
+
+/// A delivery to it went unanswered since its last beat: it is not
+/// listening, and its messages wait for its next beat.
+const MISSED: u8 = 1;
+/// It asked for this node's status, and the answer has not gone (spec
+/// "Neighbour status").
+const TELL: u8 = 2;
+
+impl HeardNode {
+    /// Whether a delivery to it went unanswered since its last beat.
+    pub fn missed(&self) -> bool {
+        self.marks & MISSED != 0
+    }
+
+    /// Whether this node owes it the answer to its ask.
+    pub fn tell(&self) -> bool {
+        self.marks & TELL != 0
+    }
+
+    fn mark(&mut self, mark: u8, on: bool) {
+        self.marks = if on {
+            self.marks | mark
+        } else {
+            self.marks & !mark
+        };
+    }
 }
 
 /// The heard table, of up to `N` nodes: a sleepy node keeps none (spec
@@ -85,7 +112,7 @@ const EMPTY: HeardNode = HeardNode {
     },
     last_heard: Instant::ZERO,
     awake_until: Instant::ZERO,
-    missed: false,
+    marks: 0,
 };
 
 impl<const N: usize> Heard<N> {
@@ -134,7 +161,7 @@ impl<const N: usize> Heard<N> {
             n.home = home;
             n.last_heard = now;
             n.awake_until = awake;
-            n.missed = false;
+            n.mark(MISSED, false);
             return true;
         }
         let new = HeardNode {
@@ -142,7 +169,7 @@ impl<const N: usize> Heard<N> {
             home,
             last_heard: now,
             awake_until: awake,
-            missed: false,
+            marks: 0,
         };
         if self.nodes.push(new).is_ok() {
             return true;
@@ -166,7 +193,7 @@ impl<const N: usize> Heard<N> {
     /// Whether `id` listens at `now`.
     pub fn awake(&self, id: NodeId, now: Instant) -> bool {
         self.get(id)
-            .is_some_and(|n| now < n.awake_until && !n.missed)
+            .is_some_and(|n| now < n.awake_until && !n.missed())
     }
 
     /// `id` took a message at `now`: it listens one hand-over for the next.
@@ -174,7 +201,7 @@ impl<const N: usize> Heard<N> {
         let awake = now + self.params.linger;
         if let Some(n) = self.get_mut(id) {
             n.awake_until = awake;
-            n.missed = false;
+            n.mark(MISSED, false);
             n.last_heard = now;
         }
     }
@@ -199,7 +226,29 @@ impl<const N: usize> Heard<N> {
     /// A delivery to `id` went unanswered: it is not listening.
     pub fn missed(&mut self, id: NodeId) {
         if let Some(n) = self.get_mut(id) {
-            n.missed = true;
+            n.mark(MISSED, true);
+        }
+    }
+
+    /// `id` asked for this node's status: the answer is owed if it is in
+    /// the table (spec "Neighbour status"). Returns whether it is.
+    pub fn tell_due(&mut self, id: NodeId) -> bool {
+        let Some(n) = self.get_mut(id) else {
+            return false;
+        };
+        n.mark(TELL, true);
+        true
+    }
+
+    /// The next node owed an answer, if any.
+    pub fn next_tell(&self) -> Option<NodeId> {
+        self.iter().find(|n| n.tell()).map(|n| n.id)
+    }
+
+    /// The answer to `id` went, or was given up.
+    pub fn told(&mut self, id: NodeId) {
+        if let Some(n) = self.get_mut(id) {
+            n.mark(TELL, false);
         }
     }
 
@@ -275,7 +324,7 @@ mod tests {
         assert!(!t.awake(id(1), at(16)), "a missed delivery: asleep");
         assert!(t.heard(id(1), ch(4), at(300)));
         let n = *t.get(id(1)).unwrap();
-        assert_eq!((n.home, n.missed), (ch(4), false));
+        assert_eq!((n.home, n.missed()), (ch(4), false));
         assert!(t.awake(id(1), at(300)));
     }
 
@@ -296,6 +345,22 @@ mod tests {
         assert!(t.get(id(1)).is_none());
         t.sent(id(2), ch(5), at(1650));
         assert!(t.is_empty(), "DATA alone does not make a node sleepy");
+    }
+
+    /// An ask is answered once, and only for a node in the table; a beat
+    /// or a missed delivery leaves the answer owed.
+    #[test]
+    fn an_ask_from_a_node_in_the_table_is_owed_one_answer() {
+        let mut t = Heard::<HEARD>::from_config(&Config::default());
+        assert!(!t.tell_due(id(1)), "not in the table");
+        assert!(t.heard(id(1), ch(3), at(0)));
+        assert!(t.tell_due(id(1)));
+        t.missed(id(1));
+        assert!(t.heard(id(1), ch(3), at(1)));
+        assert_eq!(t.next_tell(), Some(id(1)));
+        assert!(!t.get(id(1)).unwrap().missed());
+        t.told(id(1));
+        assert_eq!(t.next_tell(), None);
     }
 
     /// A full table makes way for every newcomer, weak or strong, in the

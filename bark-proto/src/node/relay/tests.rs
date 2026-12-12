@@ -4525,6 +4525,7 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
                 id: name(61),
                 position: r.config.node.position,
             },
+            true,
             now,
             r.config.numbers.boot_listen,
         )),
@@ -4977,7 +4978,7 @@ fn a_status_asked_is_told_on_the_asker_s_channel() {
     let me = r.id();
     let sent = hear(&mut r, &mut now, &Packet::Status(Ask { to: me, from: a }));
     let status = Status {
-        placed: true,
+        address: r.address(),
         sleepy: false,
         anchored: false,
         carried: false,
@@ -5836,7 +5837,7 @@ fn the_app_s_scan_is_refused_with_no_place() {
     drive(&mut r, &mut now, start);
     now = now.max(start);
     let (pending, refused) = scan_at(&mut r, now);
-    assert_eq!(refused, Some(crate::NoScan::NoPlace));
+    assert_eq!(refused, Some(crate::NoScan::NoPosition));
     let until = now + Duration::from_secs(5);
     let sent = drive_from(&mut r, &mut now, until, pending);
     assert!(heartbeats_in(&sent).is_empty(), "{sent:?}");
@@ -6657,10 +6658,12 @@ fn a_check_under_a_preamble_gives_no_reading() {
     assert_eq!(read, [c]);
 }
 
-/// A relay with no place, on battery past its GPS's hour, rests its GPS
-/// as any relay does, and asks for no wakeup already due: it runs no
-/// sleepy node's search, which would take what its GPS keeps (node.md
-/// "A relay's GPS").
+/// A relay with no place, unplugged, turns sleepy at once (spec
+/// "Plugged in and unplugged"); held to relay by a person, it is a relay
+/// on battery with no place, which past its GPS's hour rests its GPS as
+/// any relay does, and asks for no wakeup already due: it runs no sleepy
+/// node's search, which would take what its GPS keeps (node.md "A relay's
+/// GPS").
 #[test]
 fn a_relay_without_a_place_rests_its_gps_after_its_hour() {
     let config = Config {
@@ -6691,12 +6694,20 @@ fn a_relay_without_a_place_rests_its_gps_after_its_hour() {
     let unplugged = now;
     let mut pending = Vec::new();
     let power = Event::Platform(Platform::Power { external: false });
-    r.handle(power, now, &mut |a| {
+    let mut traces = Vec::new();
+    r.handle(power, now, &mut |a| match a {
+        Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_) => pending.push(a),
+        Action::Trace(t) => traces.push(t),
+        _ => {}
+    });
+    assert!(r.sleepy() && traces.contains(&Trace::UnplacedOnBattery));
+    r.handle(Event::Platform(Platform::ForceRole), now, &mut |a| {
         if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
             pending.push(a);
         }
     });
-    assert!(!r.sleepy() && !r.motion.placed() && r.unplugged().is_some());
+    assert!(!r.sleepy() && !r.leaving() && !r.motion.placed());
+    assert!(r.unplugged().is_some());
     // Its own wakeups, each checked as its driver checks them, until a
     // while past the hour; one radio action at a time, completed at once.
     let end = unplugged + after_power + Duration::from_secs(600);
@@ -7482,46 +7493,132 @@ fn a_move_s_heartbeat_waits_again_after_a_reply_spends_the_bucket() {
 }
 
 /// A relay with no place owes its boot's burst until it has one, as it
-/// sends no heartbeat before; a burst owed and not begun holds no
-/// hand-over, and the relay hands its application's message on to the
-/// relay it hears (spec "Heartbeat", "Position", "Receiving DATA").
+/// sends no heartbeat before. One that knows no position takes no message
+/// of its application's; one that knows the position of the anchor it had
+/// takes it, and a burst owed and not begun holds no hand-over: it hands
+/// the message on to the relay it hears (spec "Heartbeat", "Position",
+/// "Receiving DATA").
 #[test]
-fn a_relay_with_no_place_hands_its_application_s_message_on() {
-    let config = Config {
-        node: NodeFacts {
-            placed: false,
-            ..NodeFacts::DEFAULT
-        },
-        ..Config::default()
-    };
-    let mut r = Relay::new(config, 7);
-    let mut now = Instant::ZERO;
-    let booted = Instant::ZERO + Duration::from_secs(300);
-    drive(&mut r, &mut now, booted);
-    now = now.max(booted);
-    assert!(!r.sleepy() && !r.placed() && !r.booting());
-    hear_neighbour(&mut r, &mut now, name(70), false);
-    assert!(r.accepts_send(now));
-    let send = AppCommand::Send {
-        dst_pos: Position::from_degrees(50.5, 30.6),
-        dst_id: name(78),
-        payload: b"from a node with no place",
-        tag: 3,
-    };
-    let mut pending = Vec::new();
-    r.handle(Event::App(send), now, &mut |a| pending.push(a));
-    let mut handed = Vec::new();
-    let until = now + Duration::from_secs(5);
-    drive_all(&mut r, &mut now, until, pending, &mut |_, a| {
-        if let Action::Transmit(f) = a {
-            if let Ok(Packet::Data(d)) = Packet::decode(f.payload()) {
-                handed.push(d.dst_hop);
-            }
+fn a_relay_with_no_place_takes_its_application_s_message_only_knowing_a_position() {
+    for knows in [false, true] {
+        let config = Config {
+            node: NodeFacts {
+                placed: false,
+                ..NodeFacts::DEFAULT
+            },
+            ..Config::default()
+        };
+        let mut r = Relay::new(config, 7);
+        let mut now = Instant::ZERO;
+        let booted = Instant::ZERO + Duration::from_secs(300);
+        drive(&mut r, &mut now, booted);
+        now = now.max(booted);
+        assert!(!r.sleepy() && !r.placed() && !r.booting());
+        if knows {
+            // As a sleepy node that had an anchor and was plugged in.
+            r.last_anchor = Some(Position::from_degrees(50.4, 30.5));
         }
-    });
-    assert_eq!(handed.first(), Some(&name(70)));
-    assert!(
-        r.burst_due_at().is_none(),
-        "no burst is due without a place"
+        hear_neighbour(&mut r, &mut now, name(70), false);
+        assert_eq!(r.knows_position(), knows);
+        assert_eq!(r.accepts_send(now), knows, "knows {knows}");
+        if !knows {
+            continue;
+        }
+        let send = AppCommand::Send {
+            dst_pos: Position::from_degrees(50.5, 30.6),
+            dst_id: name(78),
+            payload: b"from a node with no place",
+            tag: 3,
+        };
+        let mut pending = Vec::new();
+        r.handle(Event::App(send), now, &mut |a| pending.push(a));
+        let mut handed = Vec::new();
+        let until = now + Duration::from_secs(5);
+        drive_all(&mut r, &mut now, until, pending, &mut |_, a| {
+            if let Action::Transmit(f) = a {
+                if let Ok(Packet::Data(d)) = Packet::decode(f.payload()) {
+                    handed.push(d.dst_hop);
+                }
+            }
+        });
+        assert_eq!(handed.first(), Some(&name(70)));
+        assert!(
+            r.burst_due_at().is_none(),
+            "no burst is due without a place"
+        );
+    }
+}
+
+/// A sleepy node with no place in anchorless mode knows no position and
+/// takes no message of its application's, where one with a place takes
+/// it (spec "Receiving DATA", "Sleepy nodes alone").
+#[test]
+fn an_anchorless_node_that_knows_no_position_takes_no_message() {
+    for placed in [true, false] {
+        let config = Config {
+            node: NodeFacts {
+                placed,
+                ..NodeFacts::DEFAULT
+            },
+            ..Config::default()
+        };
+        let mut r = Relay::new(config, 5);
+        let pending = on_battery(&mut r);
+        let mut now = Instant::ZERO;
+        let t = Instant::ZERO + Duration::from_secs(1000);
+        drive_from(&mut r, &mut now, t, pending);
+        now = now.max(t);
+        assert!(r.in_anchorless_mode());
+        hear_neighbour(&mut r, &mut now, name(70), true);
+        assert!(r.anchor().is_none());
+        assert_eq!(r.knows_position(), placed);
+        assert_eq!(r.accepts_send(now), placed, "placed {placed}");
+    }
+}
+
+/// An anchor whose neighbour table is full answers a sleepy node it holds
+/// only in its heard table, as it hears it beat: on the home channel it
+/// has there, with the long preamble (spec "Neighbour status", "Beats").
+#[test]
+fn an_anchor_with_a_full_neighbour_table_answers_from_its_heard_table() {
+    use crate::tables::neighbours::NEIGHBOURS;
+    use crate::wire::StatusFrame::{Ask, Tell};
+    let (mut r, mut now, _, _) = with_two_neighbours();
+    for k in 0..NEIGHBOURS as u32 {
+        hear_neighbour(&mut r, &mut now, name(1000 + k), false);
+    }
+    let me = r.id();
+    let s = name(90);
+    let home = Channel::new(7).unwrap();
+    // S beats to it: a sleepy node's heartbeat on S's home channel.
+    let hb = Heartbeat {
+        sleepy: true,
+        anchorless: false,
+        carried: false,
+        home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: false,
+        timing: None,
+        id: s,
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+    assert!(r.neighbours.get(s).is_none(), "not a neighbour");
+    assert!(r.heard.get(s).is_some(), "in the heard table");
+    let sent = hear(&mut r, &mut now, &Packet::Status(Ask { to: me, from: s }));
+    let told = Tell {
+        to: s,
+        from: me,
+        status: r.status(now),
+    };
+    assert_eq!(
+        status_frames(&sent),
+        [(7, LONG_PREAMBLE_SYMBOLS, told)],
+        "told once, on S's channel"
     );
+    let later = now + Duration::from_secs(10);
+    assert!(status_frames(&drive(&mut r, &mut now, later)).is_empty());
 }

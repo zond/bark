@@ -17,8 +17,8 @@ use crate::Config;
 /// Whether a node is fixed or carried, and the fixes that decide it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Motion {
-    /// It has no place (spec "Position"): a board built without one, until
-    /// its first accepted fix, which is its place.
+    /// It has no place (spec "Position"): a board built without one, or one
+    /// stored as carried, until its first accepted fix, which is its place.
     Unplaced,
     /// Fixed at `at`, its place.
     Fixed { at: Position, by: By },
@@ -90,16 +90,20 @@ impl Motion {
     }
 
     /// Fixed where `config` puts it after a boot. A carried node's stored
-    /// place is where it last stood, so it is no place (spec "Position").
+    /// place is where it last stood, so it is no place, whatever it was
+    /// built with: a build with a place clears the stored carried flag
+    /// (`bark_fw_logic::store::as_built`; spec "Position", node.md
+    /// "Implementation notes").
     pub(super) const fn at_boot(config: &Config) -> Motion {
         match config.node.stored {
-            Some(s) if !s.carried && s.map_point => Motion::Fixed {
+            Some(s) if s.carried => Motion::Unplaced,
+            Some(s) if s.map_point => Motion::Fixed {
                 at: config.node.position,
                 by: By::MapPoint,
             },
-            Some(s) if !s.carried => Motion::fixed(config.node.position),
-            _ if config.node.placed => Motion::fixed(config.node.position),
-            _ => Motion::Unplaced,
+            Some(_) => Motion::fixed(config.node.position),
+            None if config.node.placed => Motion::fixed(config.node.position),
+            None => Motion::Unplaced,
         }
     }
 
@@ -401,35 +405,46 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// A fix taken as the node's place: fixed there at once; a relay whose
-    /// place moved says so at once.
+    /// A fix taken as the node's place: fixed there at once, but a first
+    /// place of a node stored as carried, which is carried there and
+    /// stores no place until it is fixed again (spec "Position"); a relay
+    /// whose place moved, or a node that heartbeats and turned carried,
+    /// says so at once.
     fn place_at(&mut self, at: Position, now: Instant) {
         let had = self.motion.placed();
+        let sent = self.sends_position();
         let moved = at != self.config.node.position;
         if !had {
             self.first_place(at, now);
         }
         self.set_position(at);
-        self.motion = Motion::fixed(at);
+        let carried = !had && self.stored.is_some_and(|s| s.carried);
+        self.motion = match carried {
+            true => Motion::carried_at(at, now),
+            false => Motion::fixed(at),
+        };
         self.still_from(now);
-        if had && moved && !self.sleepy() {
+        if (had && moved && !self.sleepy()) || (carried && sent) {
             self.changed();
         }
     }
 
-    /// A node with no place has one: it rebuilds the short positions it
-    /// heard near it, and heartbeats from now.
+    /// A node with no place has one: it rebuilds near it every short
+    /// position it holds, its anchor's among them, and one that had no
+    /// position to send heartbeats from now (spec "Positions on the wire",
+    /// "Position").
     fn first_place(&mut self, at: Position, now: Instant) {
+        let sent = self.sends_position();
         self.neighbours.rebuild(at);
-        if let Some(a) = self
-            .sleep_mut()
-            .and_then(|s| s.anchor.as_mut())
-            .map(|a| &mut a.anchor)
-        {
-            a.position = Position::from_short(a.position.short(), at);
+        if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
+            a.anchor.position = Position::from_short(a.anchor.position.short(), at);
+            a.known = true;
+            self.last_anchor = Some(a.anchor.position);
         }
-        self.unheard_ends();
-        self.heartbeats_from(now);
+        self.unheard_ends(now);
+        if !sent {
+            self.heartbeats_from(now);
+        }
     }
 
     /// Plugged in ([`Motion::plugged_in`]).

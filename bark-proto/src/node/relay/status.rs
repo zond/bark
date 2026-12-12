@@ -1,6 +1,9 @@
-//! A neighbour's status asked and told (spec "Neighbour status"). Pending
-//! questions and answers are marks in the neighbour table; the status job
-//! sends one frame at a time and never resends: the application asks again.
+//! A neighbour's status asked and told (spec "Neighbour status"), and a
+//! sleepy node's ask of its anchor for its position (spec "Beats").
+//! Pending questions and answers are marks in the neighbour table, and an
+//! answer to a sleepy node in the heard table a mark there; the status job
+//! sends one frame at a time and never resends: the application, or the
+//! next beat, asks again.
 
 use super::{Job, Node};
 use crate::event::{Action, AppEvent, Frame, Trace};
@@ -45,7 +48,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     pub fn status(&self, now: Instant) -> Status {
         let (gps_cn0, gps_age) = self.gps_reading(now);
         Status {
-            placed: self.placed(),
+            address: self.address(),
             sleepy: self.sleepy(),
             anchored: self.anchor().is_some(),
             carried: self.carried(),
@@ -65,6 +68,19 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
+    /// A beat went to the anchor, on its channel: a node that does not
+    /// know its anchor's position asks it, until it takes an answer (spec
+    /// "Beats"). Its anchor's entry is kept whatever its age, so it is a
+    /// live neighbour.
+    pub(super) fn ask_anchor(&mut self, now: Instant) {
+        let Some(a) = self.sleep().and_then(|s| s.anchor).filter(|a| !a.known) else {
+            return;
+        };
+        if self.neighbours.status_due(a.anchor.id, false, now) {
+            self.radio.asking.marked(now);
+        }
+    }
+
     pub(super) fn status_heard(
         &mut self,
         f: StatusFrame,
@@ -74,16 +90,44 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         match f {
             StatusFrame::Ask { to, from } if to == self.id => {
                 // An asker this node does not hear could not hear it
-                // either, and its home channel is not known.
-                if self.neighbours.status_due(from, true, now) {
+                // either, and its home channel is not known; a sleepy node
+                // in the heard table it hears beat.
+                if self.neighbours.status_due(from, true, now) || self.heard.tell_due(from) {
                     self.radio.asking.marked(now);
                 }
             }
             StatusFrame::Tell { to, from, status } if to == self.id => {
                 emit(Action::App(AppEvent::Status { from, status }));
+                self.anchor_told(from, status, emit);
             }
             _ => {}
         }
+    }
+
+    /// An answer from `from` saying `status`: the first from the anchor
+    /// after an ask, with an address whose short position agrees with the
+    /// one the node holds for the anchor, gives a node that does not know
+    /// it the anchor's position, and every short position it holds is
+    /// rebuilt near it (spec "Beats", "Positions on the wire").
+    fn anchor_told(&mut self, from: NodeId, status: Status, emit: &mut dyn FnMut(Action)) {
+        let Some(a) = self
+            .sleep_mut()
+            .and_then(|s| s.anchor.as_mut())
+            .filter(|a| a.anchor.id == from && a.asked)
+        else {
+            return;
+        };
+        a.asked = false;
+        let held = a.anchor.position.short();
+        let Some(at) = status.address.filter(|p| p.short() == held && !a.known) else {
+            emit(Action::Trace(Trace::AnchorTold { taken: false }));
+            return;
+        };
+        a.anchor.position = at;
+        a.known = true;
+        self.last_anchor = Some(at);
+        self.rebuild_near(at);
+        emit(Action::Trace(Trace::AnchorTold { taken: true }));
     }
 
     /// A burst begins: a question waiting for its channel goes back to its
@@ -103,16 +147,36 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         // A question begins only once a burst has run; an answer, or a
         // frame under way, goes (spec "Heartbeat").
-        if self.radio.asking.current.is_none() && !self.neighbours.tells() {
+        let tells = self.neighbours.tells() || self.heard.next_tell().is_some();
+        if self.radio.asking.current.is_none() && !tells {
             return self.after_burst(at);
         }
         Some(at)
     }
 
+    /// The next status frame due, as `(id, tell)`: an answer to a
+    /// neighbour, then one to a sleepy node in the heard table, then, if
+    /// `asks`, a question (spec "Neighbour status").
+    fn next_status(&mut self, now: Instant, asks: bool) -> Option<(NodeId, bool)> {
+        if let Some(next) = self.neighbours.next_status(now, false) {
+            return Some(next);
+        }
+        if let Some(id) = self.heard.next_tell() {
+            return Some((id, true));
+        }
+        self.neighbours.next_status(now, asks)
+    }
+
     /// The frame to `to`, telling or asking, as it goes now; `None` if
-    /// `to` is no longer in the table.
+    /// `to` is in neither table. A sleepy node answered from the heard
+    /// table listens on the home channel it has there, and is sent the
+    /// long preamble.
     fn status_frame(&self, to: NodeId, tell: bool, now: Instant) -> Option<Frame> {
-        let n = self.neighbours.get(to)?;
+        let (home, sleepy) = match self.neighbours.get(to) {
+            Some(n) => (n.home, n.sleepy),
+            None if tell => (self.heard.get(to)?.home, true),
+            None => return None,
+        };
         let from = self.id;
         let f = match tell {
             true => StatusFrame::Tell {
@@ -122,11 +186,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             },
             false => StatusFrame::Ask { to, from },
         };
-        let preamble = match n.sleepy {
+        let preamble = match sleepy {
             true => LONG_PREAMBLE_SYMBOLS,
             false => MIN_PREAMBLE_SYMBOLS,
         };
-        Some(mac::frame(&Packet::Status(f), n.home, preamble))
+        Some(mac::frame(&Packet::Status(f), home, preamble))
     }
 
     /// Start the check of the channel for the next status frame due, once
@@ -136,7 +200,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Some((to, tell, _)) => (to, tell),
             None => {
                 let asks = !self.burst_runs(now);
-                let Some((to, tell)) = self.neighbours.next_status(now, asks) else {
+                let Some((to, tell)) = self.next_status(now, asks) else {
                     // Questions held for a burst wait for its end.
                     if asks {
                         self.radio.asking.ready_at = Instant::MAX;
@@ -193,10 +257,22 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
         self.status_done(to, tell);
         self.radio.send(Job::Status, f, now, emit);
+        // The first answer from the anchor after it may tell its position.
+        if let Some(a) = self
+            .sleep_mut()
+            .and_then(|s| s.anchor.as_mut())
+            .filter(|a| !tell && a.anchor.id == to && !a.known)
+        {
+            a.asked = true;
+            emit(Action::Trace(Trace::AnchorAsked));
+        }
     }
 
     fn status_done(&mut self, to: NodeId, tell: bool) {
         self.neighbours.status_gone(to, tell);
+        if tell {
+            self.heard.told(to);
+        }
         self.radio.asking.current = None;
     }
 }

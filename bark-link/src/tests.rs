@@ -27,11 +27,10 @@ proptest! {
     #[test]
     fn status_round_trips(flags: u8, address in pos(), battery_mv: u16, relays: u8, heard: u8, boot_left_s: u16, installing: u16, inbox: u8, phones: u8, gps_cn0: u8, gps_age: u8) {
         let bit = |b: u8| flags & (1 << b) != 0;
-        let placed = bit(5);
         let s = Status {
             ready: bit(0), external_power: bit(1), sleepy: bit(2), carried: bit(3),
-            map_point: bit(4), placed, booting: bit(6), anchorless: bit(7),
-            address: if placed { address } else { Position::default() },
+            map_point: bit(4), booting: bit(6), anchorless: bit(7),
+            address: bit(5).then_some(address),
             battery_mv, relays, heard, boot_left_s, installing, inbox, phones, gps_cn0,
             gps_age: bark_proto::status::ReadingAge(gps_age),
         };
@@ -137,11 +136,10 @@ fn vectors() {
     let status = Status {
         ready: true,
         external_power: true,
-        placed: true,
         booting: true,
         relays: 3,
         boot_left_s: 100,
-        address: kyiv,
+        address: Some(kyiv),
         inbox: 2,
         heard: 5,
         installing: 0x0118,
@@ -206,7 +204,8 @@ fn vectors() {
     assert_eq!(none.encode(), [0, 0, 0, 0, 0, 60, 0]);
     assert_eq!(&name(to), b"bark-010203040506");
 
-    // The app's vector: a sleepy node without an anchor, placed, at 57 %,
+    // The app's vector: a sleepy node without an anchor, with an address,
+    // Kyiv's, at 57 %,
     // hearing 5, 3 strong, 2 proven, its GPS's satellites at 23 dB-Hz
     // 24 minutes ago, running version 0x01020304, gathering version 14 of 31 blocks,
     // holding 14 and 40 pieces of the next.
@@ -215,7 +214,7 @@ fn vectors() {
     let answer = Answer {
         from: to,
         status: bark_proto::status::Status {
-            placed: true,
+            address: Some(kyiv),
             sleepy: true,
             anchored: false,
             carried: false,
@@ -238,14 +237,18 @@ fn vectors() {
     };
     assert_eq!(
         answer.encode(),
-        [1, 2, 3, 4, 5, 6, 0x03, 57, 5, 3, 2, 23, 20, 1, 2, 3, 4, 0, 0, 0, 14, 31, 14, 40]
+        [
+            1, 2, 3, 4, 5, 6, 0x03, 57, 5, 3, 2, 23, 20, 1, 2, 3, 4, 0, 0, 0, 14, 31, 14, 40, 0x47,
+            0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80
+        ]
     );
     assert_eq!(Answer::decode(&answer.encode()), Ok(Some(answer)));
     // A notification's 20 bytes at the default MTU, and the least it may
-    // carry: gathering none.
+    // carry: gathering none, and no address.
     let gathers_none = Answer {
         status: bark_proto::status::Status {
             gathering: Default::default(),
+            address: None,
             ..answer.status
         },
         ..answer
@@ -436,7 +439,7 @@ fn every_value_fits_its_pdu() {
     assert_eq!(value_room(ATT_MTU), 244);
     assert_eq!(value_room(DEFAULT_ATT_MTU), 20);
     assert_eq!(Status::LEN, 20);
-    assert_eq!(Answer::LEN, 24);
+    assert_eq!(Answer::LEN, 31);
     assert_eq!(Node::LEN, 13);
     assert_eq!(home::Home::LEN, 8);
 }

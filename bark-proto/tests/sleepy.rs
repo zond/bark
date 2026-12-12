@@ -79,7 +79,8 @@ fn delivered_at(h: &Harness<Relay>, i: usize, id: MsgId) -> Option<Instant> {
 /// Node `from`'s application sends `text` to node `to` at the address `to`
 /// has now (spec "Addresses").
 fn send(h: &mut Harness<Relay>, from: usize, to: usize, text: &[u8]) -> MsgId {
-    let (dst_pos, dst_id) = (h.nodes[to].core.address(), h.nodes[to].core.id());
+    let dst_id = h.nodes[to].core.id();
+    let dst_pos = h.nodes[to].core.address().expect("an address");
     h.command(
         from,
         AppCommand::Send {
@@ -117,7 +118,7 @@ fn a_sleepy_node_beats_on_its_anchor_s_channel_slowly() {
     assert_eq!(anchor.id, h.nodes[strong].core.id());
     assert_eq!(
         sleepy.address(),
-        h.nodes[strong].core.config().node.position
+        Some(h.nodes[strong].core.config().node.position)
     );
     let home = h.nodes[strong].core.home();
     assert_eq!(h.resting(s), Some(home));
@@ -343,7 +344,7 @@ fn sleepy_nodes_alone_meet_and_route() {
     h.run_until(at(195) + rotation.mul(2), |_| false);
     assert_eq!(
         h.nodes[2].core.address(),
-        pos(800.0, 0.0),
+        Some(pos(800.0, 0.0)),
         "its own position"
     );
     assert!(h.nodes[1].core.anchor().is_none());
@@ -1609,7 +1610,8 @@ fn offered_at_its_owner(
     h.run_until(at(1000), |_| false);
     assert!(h.nodes[s].core.anchor().is_some());
     let text = b"the long way round";
-    let (dst_pos, dst_id) = (h.nodes[s].core.address(), h.nodes[s].core.id());
+    let dst_id = h.nodes[s].core.id();
+    let dst_pos = h.nodes[s].core.address().expect("an address");
     let data = Data {
         wrong: u8::MAX,
         sender_home: h.resting(q).unwrap(),
