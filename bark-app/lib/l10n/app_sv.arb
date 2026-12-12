@@ -676,7 +676,7 @@
   "fullNode": "Den här noden är full: åtta telefoner är parkopplade med den.",
 
   "homeNone": "Ingen: ditt kort är tillfälligt.",
-  "homeAt": "Adress: {address}.",
+  "homeAt": "Noden {node}.",
   "homeNoPlace": "Den här noden har ingen plats än, så den kan inte bli ett hem.",
   "homeNoPlaceSetIt": "Den här noden har ingen plats än, så den kan inte bli ett hem. Ange platsen under Den här noden.",
   "homeNeedsPower": "Ett hem måste ha ström hela tiden och stå på ett ställe.",

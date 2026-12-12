@@ -2454,8 +2454,8 @@ class AppLocalizationsSv extends AppLocalizations {
   String get homeNone => 'Ingen: ditt kort är tillfälligt.';
 
   @override
-  String homeAt(String address) {
-    return 'Adress: $address.';
+  String homeAt(String node) {
+    return 'Noden $node.';
   }
 
   @override

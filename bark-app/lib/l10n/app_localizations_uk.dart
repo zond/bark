@@ -2469,8 +2469,8 @@ class AppLocalizationsUk extends AppLocalizations {
   String get homeNone => 'Немає: ваша картка тимчасова.';
 
   @override
-  String homeAt(String address) {
-    return 'Адреса: $address.';
+  String homeAt(String node) {
+    return 'Вузол $node.';
   }
 
   @override

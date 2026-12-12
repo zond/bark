@@ -2425,8 +2425,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeNone => 'None: your card is temporary.';
 
   @override
-  String homeAt(String address) {
-    return 'At $address.';
+  String homeAt(String node) {
+    return 'At $node.';
   }
 
   @override

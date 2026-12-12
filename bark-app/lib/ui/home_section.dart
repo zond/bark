@@ -39,7 +39,7 @@ class HomeSection extends StatelessWidget {
     final full = guest?.room == 0;
     return [
       SettingsHeading(tr.homeNode, help: tr.homeHelp),
-      Text(home == null ? tr.homeNone : tr.homeAt('$home')),
+      Text(home == null ? tr.homeNone : tr.homeAt(nodeLabel(home.id))),
       if (here == null && (paired ? st != null : guest != null))
         Padding(
           padding: const EdgeInsets.only(top: 8),

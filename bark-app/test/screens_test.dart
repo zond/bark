@@ -150,6 +150,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('Not verified yet'), findsOneWidget);
     await t.enterText(find.byType(TextField), 'hello');
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pump();
     await t.pump();
@@ -460,6 +461,9 @@ void main() {
     expect(find.textContaining('Not a card'), findsOneWidget);
     await t.enterText(find.byType(TextField).first, card.toText());
     await t.pump();
+    // The home by the name its node shows, not its address's digits.
+    expect(find.text('ID 010203040506'), findsOneWidget);
+    expect(find.text(where.toString()), findsNothing);
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     // The new contact's thread, empty, ready to write in.
@@ -922,6 +926,7 @@ void main() {
     await t.runAsync(() => app.me.setNodeAddress(home));
     await t.pumpWidget(MaterialApp(home: ThreadScreen(app, hex(id))));
     await t.enterText(find.byType(TextField), 'hi');
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     expect(find.text('Last seen there 20 min ago'), findsOneWidget);
@@ -938,6 +943,7 @@ void main() {
     );
     await t.pump();
     await t.enterText(find.byType(TextField), 'again');
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     expect(find.text('Send to'), findsNothing);
@@ -972,6 +978,7 @@ void main() {
 
     Future<void> send(String words, String choice) async {
       await t.enterText(find.byType(TextField), words);
+      await t.pump();
       await t.tap(find.byTooltip('Send'));
       await t.pumpAndSettle();
       expect(find.text('Where Olena was 1 h ago'), findsOneWidget);
@@ -1101,6 +1108,7 @@ void main() {
     // Sent: one bubble with the whole text; the parts agree, so the
     // usual mark.
     await t.enterText(find.byType(TextField), long);
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     final out = app.session.file.outbox.cast<OutText>();
@@ -1170,6 +1178,7 @@ void main() {
     await t.runAsync(() => app.contacts.put(olena));
     await t.pumpWidget(MaterialApp(home: ThreadScreen(app, olena.key)));
     await t.enterText(find.byType(TextField), 'hello');
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     final o = app.session.file.outbox.single;
@@ -1265,6 +1274,7 @@ void main() {
     // The sheet's Cancel removes one that waits for a node; one the
     // network has taken has none.
     await t.enterText(find.byType(TextField), 'later');
+    await t.pump();
     await t.tap(find.byTooltip('Send'));
     await t.pumpAndSettle();
     final later = app.session.file.outbox.single..state = OutState.taken;
@@ -1444,6 +1454,7 @@ void main() {
     await app.me.setHome(Address(home.pos, [1, 2, 3, 4, 5, 6]));
     await t.pumpAndSettle();
     expect(app.mailbox.atHome, isFalse);
+    expect(find.text('At ID 010203040506.'), findsOneWidget);
     expect(find.text('Set home'), findsOneWidget);
     await app.me.setHome(home);
     await t.pumpAndSettle();

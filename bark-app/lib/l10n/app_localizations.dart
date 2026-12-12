@@ -3975,11 +3975,11 @@ abstract class AppLocalizations {
   /// **'None: your card is temporary.'**
   String get homeNone;
 
-  /// Under the heading homeNode: the home's address.
+  /// Under the heading homeNode: the home node.
   ///
   /// In en, this message translates to:
-  /// **'At {address}.'**
-  String homeAt(String address);
+  /// **'At {node}.'**
+  String homeAt(String node);
 
   /// The place is the node's position, from its GPS or set by hand under This node; not room for more.
   ///
