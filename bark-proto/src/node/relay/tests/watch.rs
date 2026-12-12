@@ -489,6 +489,36 @@ fn a_silent_anchor_s_watch_does_not_grow() {
     assert!(first < secs(5), "{first:?}");
 }
 
+/// The same while it decodes now and then a frame of a node that holds no
+/// mail, which ends each wait unheard: its misses and listens come round
+/// again, and its watch stays as wide as it was, where the clocks' drift
+/// since the anchor's last heartbeat would in days have it watch a whole
+/// rotation (spec "Relay choice").
+#[test]
+fn a_silent_anchor_s_watch_does_not_grow_through_listens() {
+    let (mut r, taken) = anchored_by_a_ping(false, 79);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = taken;
+    run(&mut r, &mut now, taken + rotation + secs(1), Vec::new());
+    hear_from(&mut r, &mut now, name(80), false, false, None);
+    let width = |r: &Relay| r.watch().map(|(from, to)| to.since(from));
+    let first = width(&r).expect("a watch");
+    let mut listened = 0;
+    let mut widest = first;
+    for hour in 1..=72u64 {
+        let seen = run(&mut r, &mut now, taken + secs(3600 * hour), Vec::new());
+        listened += listens(&seen).1.len();
+        // A sleepy neighbour alone: a frame, of a node that holds no mail.
+        hear_neighbour(&mut r, &mut now, name(70), true);
+        if matches!(r.follow(), Some(Follow::Asleep { missed: 0, .. })) {
+            widest = widest.max(width(&r).expect("a watch"));
+        }
+    }
+    assert!(listened > 10, "{listened} listens");
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+    assert!(widest < first + secs(1), "{first:?} then {widest:?}");
+}
+
 /// A sleepy node that boots with a stored anchor listens for it at once,
 /// and sends a burst only where its boot does (spec "Relay choice",
 /// "Heartbeat").
