@@ -3465,6 +3465,18 @@ abstract class AppLocalizations {
   /// **'Your home, not in reach'**
   String get nodeHomeAway;
 
+  /// How a paired node stands: the phone hears it, too weakly to use it, and uses another node meanwhile.
+  ///
+  /// In en, this message translates to:
+  /// **'Too weak here'**
+  String get nodeWeak;
+
+  /// No description provided for @nodeHomeWeak.
+  ///
+  /// In en, this message translates to:
+  /// **'Your home, too weak here'**
+  String get nodeHomeWeak;
+
   /// How a paired node stands: the phone is not looking for nodes.
   ///
   /// In en, this message translates to:

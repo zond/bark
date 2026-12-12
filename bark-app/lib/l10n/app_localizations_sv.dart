@@ -2134,6 +2134,12 @@ class AppLocalizationsSv extends AppLocalizations {
   String get nodeHomeAway => 'Ditt hem, inte inom räckhåll';
 
   @override
+  String get nodeWeak => 'För svag signal här';
+
+  @override
+  String get nodeHomeWeak => 'Ditt hem, för svag signal här';
+
+  @override
   String get nodeNotLooking => 'Letar inte. Tryck för att ansluta';
 
   @override

@@ -41,6 +41,7 @@ import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/ui/common.dart';
+import 'package:bark_app/ui/node_section.dart' show pairedState;
 import 'package:bark_app/updater.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -414,6 +415,9 @@ void main() {
           lookingLine(app),
           'Not connected. Bluetooth is off: turn it on to reach ID FA4E00000001',
         );
+        // Not looking, the phone cannot tell whether the node is in reach.
+        final name = nodeName(FakeNode.id);
+        expect(pairedState(app, name, home: false, on: false), '');
         async.elapse(const Duration(minutes: 1));
         expect(ble.connects, [paired]);
         ble.power(true);
@@ -779,6 +783,11 @@ void main() {
         expect(ble.connects, [strong]);
         expect(app.session.connected, isFalse);
         expect(connectionHelp(app), contains('too weakly'));
+        final name = nodeName(FakeNode.id);
+        expect(
+          pairedState(app, name, home: false, on: false),
+          'Too weak here',
+        );
         ble.rssi[paired] = weakDbm;
         async.elapse(lookRound);
         expect(ble.connects, [strong, paired]);

@@ -2108,6 +2108,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nodeHomeAway => 'Your home, not in reach';
 
   @override
+  String get nodeWeak => 'Too weak here';
+
+  @override
+  String get nodeHomeWeak => 'Your home, too weak here';
+
+  @override
   String get nodeNotLooking => 'Not looking. Tap to connect';
 
   @override

@@ -891,6 +891,10 @@ class Links extends ChangeNotifier {
       !(session.connected && !session.guest) &&
       ownPassedOver(situation(heard: _lastRound));
 
+  /// The paired node `n` was heard in the last round and passed over, too
+  /// weak beside another ([ownWeak]).
+  bool heardWeak(String n) => ownWeak && _lastRound.any((h) => h.name == n);
+
   /// Whether the link in use may be closed with nothing lost: nothing in
   /// flight on it ([Session.inFlight]) and no firmware update under way
   /// ([Updater.underWay]).

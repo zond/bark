@@ -587,6 +587,8 @@
   "nodeHomeUnserved": "Ditt hem, kan inte användas än. Tryck för att försöka igen",
   "nodeAway": "Inte inom räckhåll",
   "nodeHomeAway": "Ditt hem, inte inom räckhåll",
+  "nodeWeak": "För svag signal här",
+  "nodeHomeWeak": "Ditt hem, för svag signal här",
   "nodeNotLooking": "Letar inte. Tryck för att ansluta",
   "nodeHomeNotLooking": "Ditt hem, letar inte. Tryck för att ansluta",
   "nodeYourHome": "Ditt hem",

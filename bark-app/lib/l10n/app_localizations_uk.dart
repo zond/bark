@@ -2148,6 +2148,12 @@ class AppLocalizationsUk extends AppLocalizations {
   String get nodeHomeAway => 'Ваш дім, не поруч';
 
   @override
+  String get nodeWeak => 'Тут сигнал заслабкий';
+
+  @override
+  String get nodeHomeWeak => 'Ваш дім, тут сигнал заслабкий';
+
+  @override
   String get nodeNotLooking => 'Пошук вимкнено. Натисніть, щоб підключитися';
 
   @override

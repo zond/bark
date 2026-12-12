@@ -322,7 +322,8 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
     public node the phone is not paired with uses it as a guest; its
     **Pair** pairs with it (A guest's home, below). Under "Paired
     with" each paired node, the home first, says "Your home",
-    "connected", "not in reach" while the search looks, "Needs an
+    "connected", "too weak here" or "not in reach" while the search
+    looks with Bluetooth on, "Needs an
     update. Tap to try again" for one passed over for its version,
     "Not looking. Tap to connect" once the person has stopped the
     search, or "Does not know this phone", with **Pair again** while

@@ -1715,6 +1715,11 @@
     "description": "How a paired node stands: the phone looks for it and does not hear it."
   },
   "nodeHomeAway": "Your home, not in reach",
+  "nodeWeak": "Too weak here",
+  "@nodeWeak": {
+    "description": "How a paired node stands: the phone hears it, too weakly to use it, and uses another node meanwhile."
+  },
+  "nodeHomeWeak": "Your home, too weak here",
   "nodeNotLooking": "Not looking. Tap to connect",
   "@nodeNotLooking": {
     "description": "How a paired node stands: the phone is not looking for nodes."

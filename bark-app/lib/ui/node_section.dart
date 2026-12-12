@@ -178,24 +178,8 @@ class NodeSection extends StatelessWidget {
   Future<void> _lostHelp(BuildContext context, String n) =>
       showHelp(context, tr.nodeLostTitle(shownName(n)), tr.nodeLostHelp);
 
-  /// How a paired node stands, in words. A paired node the search hears
-  /// it connects to, so one not connected while it looks is out of reach,
-  /// unless it passes the node over for its version; while the phone is on
-  /// another node the search stops and cannot tell.
-  String _pairedState(String n, {required bool home, required bool on}) {
-    final r = app.session.file.nodes[n];
-    return on
-        ? (home ? tr.nodeHomeConnected : tr.nodeConnected)
-        : r?.lost ?? false
-        ? (home ? tr.nodeHomeLost : tr.nodeLost)
-        : r?.unserved ?? false
-        ? (home ? tr.nodeHomeUnserved : tr.nodeUnserved)
-        : app.links.searchOn
-        ? (home ? tr.nodeHomeAway : tr.nodeAway)
-        : app.session.file.stopped
-        ? (home ? tr.nodeHomeNotLooking : tr.nodeNotLooking)
-        : (home ? tr.nodeYourHome : '');
-  }
+  String _pairedState(String n, {required bool home, required bool on}) =>
+      pairedState(app, n, home: home, on: on);
 
   Widget _found(BuildContext context, FoundNode n) {
     final guest = n.public && !app.links.pairedNodes.contains(n.name);
@@ -317,4 +301,32 @@ class NodeSection extends StatelessWidget {
       }
     }, tr.nodeForgetFailed);
   }
+}
+
+/// How the paired node `n` stands, in words. A paired node the search
+/// hears well it connects to, so one not connected while it looks is heard
+/// too weakly or out of reach, unless it passes the node over for its
+/// version; with Bluetooth off, or while the phone is on another node, the
+/// search does not look and cannot tell.
+String pairedState(
+  AppModel app,
+  String n, {
+  required bool home,
+  required bool on,
+}) {
+  final r = app.session.file.nodes[n];
+  final looks = app.links.searchOn && app.links.bluetoothOn;
+  return on
+      ? (home ? tr.nodeHomeConnected : tr.nodeConnected)
+      : r?.lost ?? false
+      ? (home ? tr.nodeHomeLost : tr.nodeLost)
+      : r?.unserved ?? false
+      ? (home ? tr.nodeHomeUnserved : tr.nodeUnserved)
+      : looks && app.links.heardWeak(n)
+      ? (home ? tr.nodeHomeWeak : tr.nodeWeak)
+      : looks
+      ? (home ? tr.nodeHomeAway : tr.nodeAway)
+      : app.session.file.stopped
+      ? (home ? tr.nodeHomeNotLooking : tr.nodeNotLooking)
+      : (home ? tr.nodeYourHome : '');
 }
