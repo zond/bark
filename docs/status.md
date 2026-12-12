@@ -40,8 +40,10 @@ indented under it, so the way back is plain.
   - [x] boards and a phone: six bench scenarios (boot, line, sleepy mail, sleepy
         boot, wake, give-back) and the phone test pass; merged
   - [>] a board on the roof unit's version takes the new version over the air, on
-        the desk, before the gateway is touched: it gathers; left to run to the
-        install
+        the desk, before the gateway is touched: it does not take it. The old
+        version refused the new image's block 0 3 623 times and gave the image
+        up after 29 h (2026-12-12); block 0's layout changed on 2026-12-04. How
+        the roof unit and the gateway get the new version is to decide
   - [x] a text to a node with no anchor sent after its beat, not with the long
         preamble: not built. Every DATA with the long preamble to a sleepy node is
         0.7 to 1.1 % of the airtime in the city and the district, eight seeds, so
