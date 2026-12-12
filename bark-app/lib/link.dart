@@ -86,7 +86,7 @@ class AttError {
   static const valueNotAllowed = 0x13;
 
   /// The node takes no message now, and waits for ready; or, to the
-  /// empty Ask, it begins no burst now.
+  /// empty Ask, it begins no burst now for a reason other than airtime.
   static const notReady = 0x80;
 
   /// The node refused an update's begin, commit or reboot; Update says
@@ -96,6 +96,10 @@ class AttError {
   /// The app and the node do not serve each other: one side's version is
   /// below the other's oldest (spec "Phone link", Versions).
   static const incompatible = 0x82;
+
+  /// No airtime for it now: the node's bucket cannot pay for what the
+  /// write asks, the empty Ask's burst (spec "Phone link", Ask).
+  static const noAirtime = 0x83;
 }
 
 /// A value too short, or of a length it never has; `what` names the

@@ -474,11 +474,10 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   count one sent sooner unanswered and send it again. A node with no
   place sends no burst, so for one the app writes none, shows no
   spinner, and reads and asks at once, as it does when the write fails.
-  A node that begins no burst refuses the write with 0x80 (spec "Phone
-  link", Ask), and the app also says so in a brief line: that the
-  airtime is used up on a sleepy node or one on USB, which do not flush
-  to turn sleepy; that the node cannot look now on a relay on battery,
-  which may be doing either.
+  A node that begins no burst refuses the write (spec "Phone link",
+  Ask), and the app also says so in a brief line: that the airtime is
+  used up on 0x83, and that the node cannot look now on 0x80, and on
+  0x0E, the write not taken in time.
   When it opens, when a refresh's asks go and when a
   neighbour's details are opened, it
   also asks, through Ask, what its own screen shows: every neighbour, or

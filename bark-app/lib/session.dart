@@ -1347,7 +1347,8 @@ class Session extends ChangeNotifier {
   /// only if it has a place; none while one is written or within
   /// [pingEvery] of the last the node took. Whether the node took it; a
   /// failed write throws and leaves no burst counted, as does the node's
-  /// refusal, [AttError.notReady], when it begins none.
+  /// refusal when it begins none ([AttError.noAirtime],
+  /// [AttError.notReady]).
   Future<bool> ping() async {
     final link = _owned('Ask');
     if (pinging || _pingWriting) return false;

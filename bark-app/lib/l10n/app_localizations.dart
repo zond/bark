@@ -2379,13 +2379,13 @@ abstract class AppLocalizations {
   /// **'Looking for nearby nodes…'**
   String get mapLooking;
 
-  /// Shown briefly when the map's refresh is refused because the node has used its allowed radio time; it refills within seconds.
+  /// Shown briefly when the node refuses the map's refresh because it has used its allowed radio time; it refills within a minute.
   ///
   /// In en, this message translates to:
   /// **'Airtime used up. Try again soon.'**
   String get mapNoAirtime;
 
-  /// Shown briefly when the map's refresh is refused by a relay on battery: it has used its allowed radio time, or it is about to turn sleepy, and the app cannot tell which.
+  /// Shown briefly when the node begins no search for the map's refresh for another reason than its radio time, such as being about to turn sleepy, or did not answer in time.
   ///
   /// In en, this message translates to:
   /// **'The node can\'t look now. Try again later.'**

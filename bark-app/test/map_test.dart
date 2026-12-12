@@ -623,39 +623,42 @@ void main() {
     debugPrint = print;
   });
 
-  for (final onUsb in [true, false]) {
-    testWidgets(
-      'a refresh the node refuses, ${onUsb ? 'on USB' : 'a relay '
-                'on battery'}: no spinner, a line that says why as far as is known, '
-      'the table read',
-      (t) async {
-        final print = debugPrint;
-        debugPrint = (_, {wrapWidth}) {};
-        final app = await openMap(
-          t,
-          make: (now, me) =>
-              FakeNode(now: now, sodium: sodium, app: me)
-                ..externalPower = onUsb,
-        );
-        final fake = app.fakeNode!
-          ..pingFails = const AttException(AttError.notReady);
-        await t.pump(FakeNode.answerAfter);
-        final reads = fake.tableReads;
-        await t.tap(find.byTooltip('Look for nearby nodes'));
-        await t.pump();
-        expect(app.session.pinging, isFalse);
-        expect(find.byTooltip('Looking for nearby nodes…'), findsNothing);
-        final airtime = find.text('Airtime used up. Try again soon.');
-        final either = find.text("The node can't look now. Try again later.");
-        expect(airtime, onUsb ? findsOneWidget : findsNothing);
-        expect(either, onUsb ? findsNothing : findsOneWidget);
-        expect(fake.tableReads, reads + 1);
-        await t.pump(const Duration(seconds: 5));
-        await t.pump(Asks.wait * Asks.rounds);
-        await shut(t, app);
-        debugPrint = print;
-      },
-    );
+  // What the node answers the empty Ask, where it is: a sleepy node on
+  // battery out of airtime, a relay on USB that flushes to turn sleepy,
+  // and a write its loop did not take in time.
+  for (final (code, sleepy, line) in [
+    (AttError.noAirtime, true, 'Airtime used up. Try again soon.'),
+    (AttError.notReady, false, "The node can't look now. Try again later."),
+    (
+      AttError.unlikelyError,
+      false,
+      "The node can't look now. Try again later.",
+    ),
+  ]) {
+    testWidgets('a refresh answered 0x${code.toRadixString(16)}: no '
+        'spinner, the line the node\'s answer says, the table read', (t) async {
+      final print = debugPrint;
+      debugPrint = (_, {wrapWidth}) {};
+      final app = await openMap(
+        t,
+        make: (now, me) => FakeNode(now: now, sodium: sodium, app: me)
+          ..sleepy = sleepy
+          ..externalPower = !sleepy,
+      );
+      final fake = app.fakeNode!..pingFails = AttException(code);
+      await t.pump(FakeNode.answerAfter);
+      final reads = fake.tableReads;
+      await t.tap(find.byTooltip('Look for nearby nodes'));
+      await t.pump();
+      expect(app.session.pinging, isFalse);
+      expect(find.byTooltip('Looking for nearby nodes\u2026'), findsNothing);
+      expect(find.text(line), findsOneWidget);
+      expect(fake.tableReads, reads + 1);
+      await t.pump(const Duration(seconds: 5));
+      await t.pump(Asks.wait * Asks.rounds);
+      await shut(t, app);
+      debugPrint = print;
+    });
   }
 
   testWidgets('a disconnect during a burst ends it; a map shut during one '

@@ -411,8 +411,9 @@ class _MapScreenState extends State<MapScreen> {
   /// ask while its burst runs, and the app would count one sent then
   /// unanswered and send it again. The answers in between move the node's
   /// status, which reads the table. A node with no place sends no burst,
-  /// so it is read and asked at once, as when the write fails or the node
-  /// refuses it, which the person is told.
+  /// so it is read and asked at once, as when the write fails; when the
+  /// node begins no burst or did not take the write in time, the person
+  /// is told so, as the node says it (spec "Phone link", Ask).
   Future<void> _refresh() async {
     if (_s.pinging) return;
     _readGps();
@@ -422,23 +423,17 @@ class _MapScreenState extends State<MapScreen> {
       if (!await _s.ping()) return;
     } catch (e) {
       _s.note('Ask: $e');
-      if (e is AttException && e.code == AttError.notReady && mounted) {
-        say(context, _refused());
-      }
+      final line = switch (e) {
+        AttException(code: AttError.noAirtime) => tr.mapNoAirtime,
+        AttException(code: AttError.notReady || AttError.unlikelyError) =>
+          tr.mapCannotLook,
+        _ => null,
+      };
+      if (line != null && mounted) say(context, line);
       return _again();
     }
     _burst?.cancel();
     _burst = Timer(Session.burstRuns, _again);
-  }
-
-  /// Why the node began no burst, as far as the app can tell (spec "Phone
-  /// link", Ask): a sleepy node or one on USB does not flush to turn
-  /// sleepy, so only its airtime is left; a relay on battery may be doing
-  /// either. A node with no place was not asked.
-  String _refused() {
-    final s = _s.status;
-    final flushes = s == null || !(s.sleepy || s.externalPower);
-    return flushes ? tr.mapCannotLook : tr.mapNoAirtime;
   }
 
   Future<void> _again() {

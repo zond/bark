@@ -1082,11 +1082,11 @@
   },
   "mapNoAirtime": "Airtime used up. Try again soon.",
   "@mapNoAirtime": {
-    "description": "Shown briefly when the map's refresh is refused because the node has used its allowed radio time; it refills within seconds."
+    "description": "Shown briefly when the node refuses the map's refresh because it has used its allowed radio time; it refills within a minute."
   },
   "mapCannotLook": "The node can't look now. Try again later.",
   "@mapCannotLook": {
-    "description": "Shown briefly when the map's refresh is refused by a relay on battery: it has used its allowed radio time, or it is about to turn sleepy, and the app cannot tell which."
+    "description": "Shown briefly when the node begins no search for the map's refresh for another reason than its radio time, such as being about to turn sleepy, or did not answer in time."
   },
   "mapNotConnected": "Not connected to a node: connect to see its neighbours.",
   "mapGuest": "Connected as a guest: only the phone paired with this node sees its neighbours.",
