@@ -437,17 +437,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String statusGuest(String node) {
-    return 'Connected to $node as a guest';
+    return 'Using $node as a guest';
   }
 
   @override
   String statusGuestInstalling(String node, int version) {
-    return 'Connected to $node as a guest, installing version $version';
+    return 'Using $node as a guest, installing version $version';
   }
 
   @override
   String statusGuestUpdated(String node, int version) {
-    return 'Connected to $node as a guest, updated to version $version';
+    return 'Using $node as a guest, updated to version $version';
   }
 
   @override

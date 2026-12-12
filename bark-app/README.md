@@ -124,9 +124,9 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   line at
   the top says which node the phone is on, in one of four ways:
   "Connected to your home, ID …"; "Connected to ID …, paired. Home at
-  ID …" on another node the phone is paired with; "Connected to ID … as
-  a guest. Home at ID …" during errands at a public node and between
-  them; and "Not connected. Looking for ID …; texts wait on the phone",
+  ID …" on another node the phone is paired with; "Using ID … as a
+  guest. Home at ID …" during errands at a public node and between
+  them, while Bluetooth is on; and "Not connected. Looking for ID …; texts wait on the phone",
   naming the home, another paired node or "a public node", or "Not
   connected. Bluetooth is off: turn it on to reach …". Without a home
   the home part is left out. With the search stopped it says "Not

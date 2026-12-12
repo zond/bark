@@ -249,15 +249,15 @@
     "description": "As statusGuestFor30s, for a minute after the node came back on a new version of its firmware. So are the other status…Updated messages.",
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}, "version": {"type": "int"}}
   },
-  "statusGuest": "Connected to {node} as a guest",
+  "statusGuest": "Using {node} as a guest",
   "@statusGuest": {
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}
   },
-  "statusGuestInstalling": "Connected to {node} as a guest, installing version {version}",
+  "statusGuestInstalling": "Using {node} as a guest, installing version {version}",
   "@statusGuestInstalling": {
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}, "version": {"type": "int"}}
   },
-  "statusGuestUpdated": "Connected to {node} as a guest, updated to version {version}",
+  "statusGuestUpdated": "Using {node} as a guest, updated to version {version}",
   "@statusGuestUpdated": {
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}, "version": {"type": "int"}}
   },

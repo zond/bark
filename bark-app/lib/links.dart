@@ -905,12 +905,13 @@ class Links extends ChangeNotifier {
   bool get ownAway => nodes.usable.isNotEmpty && _missed >= ownGone;
 
   /// The public node the phone uses as a guest, between its errands too:
-  /// the node of the last, while the search runs; or the node of a guest's
-  /// link the person made by a tap, while it is up.
+  /// the node of the last, while the search runs and Bluetooth is on, as
+  /// without it there is no next errand; or the node of a guest's link the
+  /// person made by a tap, while it is up.
   String? get guestNode {
     final l = _linkNow;
     if (l != null && l.guest && l.byTap) return l.node;
-    return searchOn ? nodes.guest : null;
+    return searchOn && bluetoothOn ? nodes.guest : null;
   }
 
   /// The link up is a guest's the person made by a tap, which the node

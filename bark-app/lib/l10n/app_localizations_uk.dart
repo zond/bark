@@ -446,17 +446,17 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String statusGuest(String node) {
-    return 'Підключено до $node як гість';
+    return 'Користуєтеся $node як гість';
   }
 
   @override
   String statusGuestInstalling(String node, int version) {
-    return 'Підключено до $node як гість, встановлюється версія $version';
+    return 'Користуєтеся $node як гість, встановлюється версія $version';
   }
 
   @override
   String statusGuestUpdated(String node, int version) {
-    return 'Підключено до $node як гість, оновлено до версії $version';
+    return 'Користуєтеся $node як гість, оновлено до версії $version';
   }
 
   @override

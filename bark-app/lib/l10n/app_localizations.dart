@@ -781,19 +781,19 @@ abstract class AppLocalizations {
   /// No description provided for @statusGuest.
   ///
   /// In en, this message translates to:
-  /// **'Connected to {node} as a guest'**
+  /// **'Using {node} as a guest'**
   String statusGuest(String node);
 
   /// No description provided for @statusGuestInstalling.
   ///
   /// In en, this message translates to:
-  /// **'Connected to {node} as a guest, installing version {version}'**
+  /// **'Using {node} as a guest, installing version {version}'**
   String statusGuestInstalling(String node, int version);
 
   /// No description provided for @statusGuestUpdated.
   ///
   /// In en, this message translates to:
-  /// **'Connected to {node} as a guest, updated to version {version}'**
+  /// **'Using {node} as a guest, updated to version {version}'**
   String statusGuestUpdated(String node, int version);
 
   /// No description provided for @statusAtHome.

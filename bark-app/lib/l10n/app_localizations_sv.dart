@@ -446,17 +446,17 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String statusGuest(String node) {
-    return 'Ansluten till $node som gäst';
+    return 'Använder $node som gäst';
   }
 
   @override
   String statusGuestInstalling(String node, int version) {
-    return 'Ansluten till $node som gäst, version $version installeras';
+    return 'Använder $node som gäst, version $version installeras';
   }
 
   @override
   String statusGuestUpdated(String node, int version) {
-    return 'Ansluten till $node som gäst, version $version är installerad';
+    return 'Använder $node som gäst, version $version är installerad';
   }
 
   @override
