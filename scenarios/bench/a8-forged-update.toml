@@ -1,0 +1,67 @@
+# Twin of the bench's A8 (bark-fw/bench/a8-forged-update.toml): C serves an
+# image whose table proves nothing; A and B seek it and refuse it. The
+# simulator's forger names a version far above the release; the release
+# itself is given to A only after the run.
+
+name = "bench-a8-forged-update"
+seed = 1
+duration_s = 1800.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+# The desk, as a1-boot.toml gives it.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "A", b = "B", dbm = -27.0 },
+  { a = "A", b = "C", dbm = -27.0 },
+  { a = "B", b = "C", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "A"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "B"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "C"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[update]
+holder = "A"
+at_s = 1e9
+forger = "C"

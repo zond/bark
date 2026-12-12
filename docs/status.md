@@ -14,13 +14,18 @@ indented under it, so the way back is plain.
   - [x] the measured radio figures, noise, roof relays and sited relays in the city
         scenarios (`docs/roof-relays-2026-12-10.md`)
   - [x] the indoor noise from a house measured on 2026-10-31, in a suburb
-  - [ ] each bench scenario run in the simulator and compared with the boards
-        (approved 2026-12-10)
+  - [x] each bench scenario run in the simulator and compared with the boards
+        (`docs/bench-twins-2026-12-12.md`): every check the simulator can
+        express passes; the boards' updates are 10 to 20 % slower
+  - [ ] frames lost between boards a hand apart, measured and put in the
+        simulator
+  - [ ] the bench scenario S2 run on the boards again, under the anchor rules of
+        2026-12-10
   - [ ] noise measured in a flat in a city
 - [>] 2. The heartbeat's timing and the sleepy node's anchor rules (roadmap D274,
       `docs/beat-timing-2026-12-08.md`)
   - [x] today's rules, the timing and the rules as built compared on the baseline
-  - [>] the rules made lean: no automatic burst, a watch that widens
+  - [x] the rules made lean: no automatic burst, a watch that widens
     - [x] measured: the watch that doubles does as well as the burst with every
           ping answered and loads the band less; threefold is worse
     - [x] looked at and left: a text sent after a beat in place of the long
@@ -95,13 +100,15 @@ indented under it, so the way back is plain.
             (2026-12-12): airtime 30 to 34 % less, dropped +9, +48 and +59
       - [x] decided by the user 2026-12-12: neither is taken, today's rule
             keeps trying. To look at again with figures from a deployment
-  - [ ] what a person sees whose node is on an island: how soon a text comes back,
-        and that the app says why
+  - [x] what a person sees whose node is on an island: the text is given back to
+        the app when no way out is found; fine for now (the user, 2026-12-12)
 - [ ] 3. The rest of the good-order plan (`docs/good-order-2026-11-29.md`): the
       simulator's code, the app, the image's size, the last read
 - [ ] 4. First deployment: the checklist, the solar unit, a release on the user's word
 
-## Decided by the user, not yet in the specification
+## Decided by the user since 2026-12-08
+
+Each is now in the specification, the code or the scenarios.
 
 | | |
 |---|---|
@@ -115,7 +122,7 @@ indented under it, so the way back is plain.
 
 ## Open questions for the user
 
-- The anchor rules come back for a decision once step 1 is done.
+- The anchor rules were decided on 2026-12-10 and are built.
 - Mail to a home waits for its owner's next fetch, ten a day. The user is hesitant
   about anything sent automatically; no change is proposed.
 
@@ -130,10 +137,11 @@ indented under it, so the way back is plain.
 | A strong frame one to three channels away left the receiver about 16 dB deaf until it was started again. | mended in the driver, `docs/receiver-restart-2026-12-09.md` and passed on the boards |
 | While a frame 40 dB stronger is on the air one or two channels away, a weak frame is lost. | to measure at field levels; may touch the channel plan |
 | The radio hears about 30 dB less in a noisy room than the simulator assumed. | to measure; goes into the simulator |
-| A person's node on USB in a noisy room relays and takes an address though it does not reach the mesh: 7 to 18 % of the district's texts with 10 to 16 dB of indoor noise. | protocol question, with the anchor rules |
+| A person's node on USB in a noisy room relays and takes an address though it does not reach the mesh: 7 to 18 % of the district's texts with 10 to 16 dB of indoor noise. | accepted for now (the user, 2026-12-12); to check that the sender is told |
 | A queue held by a burst that was due and could not start asked for a wakeup already past, without end; a burst given up could leave a queued message with no wakeup. | fixed in the core, 2026-12-12; found by a simulation that never ended |
 | A relay with no place takes its application's message and holds it until it has a place. | core |
 | A burst is given up, with no word to the app, when the bucket holds less than 1.05 s as its first heartbeat would go. The map's refresh then shows 5 s of "Looking" over an unchanged table. A text sent meanwhile is handled truly. | built on branch `scan-refused`, 2026-12-12: the node refuses the scan's write with 0x80 when the bucket cannot pay then, or it flushes to turn sleepy, and the app says so; a burst given up a moment after its scan was taken still shows "Looking" |
+| A relay back from its own reboot takes a text before it knows its neighbours and returns it for no way. | seen in the bench twins; to look at |
 | The specification did not say that a burst which is due holds hand-overs. | written, 2026-12-12 |
 | The simulator built for speed does not notice a wakeup that changes nothing: it runs for ever. | simulator: a guard |
 | An owner cannot see whether a node reaches the greater mesh or only a neighbour that reaches nothing. | the app and the screen, later |

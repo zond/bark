@@ -185,6 +185,7 @@ where they reach the mesh. `s4-sparse.toml` has none of it.
 | `district-x64-install.toml` | `district-x64.toml` with every node rebooting into a new image, each staged at a time drawn within the hour after the settle time | that nodes install under load and lose nothing; `update-under-load-2026-11-10.md` |
 | `dark-groups.toml` | four square kilometres at S4's densities, a relay at the centre and a building of 400 people beside it; a run adds the group that goes dark | the delivery queue while a group is dark; `unproven-2026-10-18.md` |
 | `sleepy-only.toml` | sixty sleepy nodes outdoors over a square kilometre, no relay | that sleepy nodes with no relay in reach route among themselves (spec "Sleepy nodes alone"); `anchorless-2026-10-18.md` |
+| `bench/*.toml` | the twins of the firmware's bench scenarios (`bark-fw/bench/`), on the desk as measured | the simulator against the boards; `bench-twins-2026-12-12.md` |
 
 The meshes' links follow S2's model with shadowing drawn from the run's
 seed, so each seed is a different mesh: some have holes, and some leave
@@ -232,7 +233,20 @@ Its core is built afresh with a new random seed and that stored state,
 and boots (spec "Channel at boot"), while its neighbours still list it.
 A scripted `wipe` does the same with the stored state erased, as a fresh
 board in its place. The summary counts the writes of stored state per
-node and day.
+node and day. A scripted `remove` powers a node off; a later `start`
+powers it on again, and it boots from what it stored, as after a
+restart. A restart, or such a start, with `own_reboot = true` is a
+reboot of the node's own, which begins no burst (spec "Heartbeat"); else
+it is a person's. An image given to a node while it is off is in its
+flash when it boots. An event's node may be `anchor:` and a sleepy
+node's name: the relay that node holds as its anchor when the first
+event naming its anchor runs, and the same relay for every later one.
+
+**Loud.** A scripted `loud` with `dbm` makes every RSSI reading the
+node's driver hands its core on `channel`, or on its home channel at
+that moment if none is given, read that level until the node powers off,
+as the firmware's bench command `loud` does; a listen-before-talk reads
+as measured.
 
 **Power and button.** A scripted `plug` or `unplug` gives a node
 external power or takes it, as `[power]` and `[battery]` do, and a
@@ -243,7 +257,8 @@ stages it and reboots into it as the firmware does
 (spec "Updates over the mesh", the install; `bark-sim/src/install.rs`). With `[update]` the
 image is whole when the node holds every block; with `[install]` each
 node chosen by `share` holds it at a time drawn uniformly within
-`over_s` from `from_s`, the settle time by default, without the pieces.
+`over_s` from `from_s`, the settle time by default, without the pieces. A node named in `[update] above` runs a version above
+every release and takes none.
 After every event at a node with an image staged the driver asks its
 core to drain while `bark_node::install::drains` says so, and reboots
 it once `policy::quiet` says so, with no phone links and no mailbox
@@ -265,7 +280,7 @@ relay, when each relay in its range, one that receives its heartbeat at
 or above sensitivity on average, first holds it in its neighbour table
 with the home channel it listens on then. At a scripted boot the node's
 application offers a text at once, to a relay chosen at random, and the
-summary gives when it arrived. The heartbeats of the run's first minute,
+summary gives when it arrived; with `boot_text = false` it offers none. The heartbeats of the run's first minute,
 before the settle time, are counted apart from the settled ones, for
 nodes switched on together (`bark-sim/src/boots.rs`).
 

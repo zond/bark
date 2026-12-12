@@ -1,0 +1,159 @@
+# Twin of the bench's S2 (bark-fw/bench/s2-silenced.toml): the middle relay
+# silenced during a text and during an update, then a sleepy node's anchor
+# silenced. A, B, C are A2's line; B serves its image from its boot; S is
+# sleepy. Whichever relay is S's anchor at 5 410 s is silenced, and the
+# same relay comes back at 6 000 s.
+
+name = "bench-s2-silenced"
+seed = 1
+duration_s = 21600.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+# The desk, as a1-boot.toml gives it.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "A", b = "B", dbm = -27.0 },
+  { a = "A", b = "C", dbm = -27.0, deaf = true },
+  { a = "A", b = "S", dbm = -27.0 },
+  { a = "B", b = "C", dbm = -27.0 },
+  { a = "B", b = "S", dbm = -27.0 },
+  { a = "C", b = "S", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "A"
+role = "relay"
+x = -150.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "B"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "C"
+role = "relay"
+x = 150.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "S"
+role = "leaf"
+x = 0.0
+y = 0.0
+
+# The node image of 2026-12-04, when the bench last ran A4: 592 608 bytes,
+# 39 blocks (docs/mesh-update-2026-12-04.md). Its holder serves it from
+# its boot, within the first minute.
+[update]
+holder = "B"
+at_s = 60.0
+image_bytes = 592608
+# S runs the highest version on the bench, and takes no image.
+above = ["S"]
+
+[[events]]
+at_s = 300.0
+node = "B"
+action = "remove"
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "C"
+interval_s = 1e9
+start_s = 310.0
+payload_bytes = 30
+
+[[events]]
+at_s = 600.0
+node = "B"
+action = "start"
+own_reboot = true
+boot_text = false
+
+[[events]]
+at_s = 3600.0
+node = "B"
+action = "remove"
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "C"
+interval_s = 1e9
+start_s = 3610.0
+payload_bytes = 30
+
+[[events]]
+at_s = 4200.0
+node = "B"
+action = "start"
+own_reboot = true
+boot_text = false
+
+[[events]]
+at_s = 5410.0
+node = "anchor:S"
+action = "remove"
+
+[[traffic]]
+kind = "periodic"
+from = "S"
+to = "A"
+interval_s = 1e9
+start_s = 5420.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "S"
+to = "B"
+interval_s = 1e9
+start_s = 5430.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "S"
+to = "C"
+interval_s = 1e9
+start_s = 5440.0
+payload_bytes = 30
+
+[[events]]
+at_s = 6000.0
+node = "anchor:S"
+action = "start"
+own_reboot = true
+boot_text = false

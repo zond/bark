@@ -1,0 +1,81 @@
+# Twin of the bench's d246-wake (bark-fw/bench/d246-wake.toml): a sleepy
+# node's text to a place where nobody stands goes to its anchor, which
+# returns it in the node's window; then the button's long press turns the
+# node relay and it bursts.
+
+name = "bench-d246-wake"
+seed = 1
+duration_s = 900.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+# The desk, as a1-boot.toml gives it.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "A", b = "S", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "A"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "S"
+role = "leaf"
+x = 0.0
+y = 0.0
+
+# Nowhere: a relay 2 km east of the desk that is never switched on, as
+# the bench's place where no board stands; a text to it is a text to a
+# place nobody owns.
+[[nodes]]
+place = "point"
+name = "N"
+role = "relay"
+x = 2000.0
+y = 0.0
+
+[[events]]
+at_s = 1e9
+node = "N"
+action = "start"
+
+[[traffic]]
+kind = "periodic"
+from = "S"
+to = "N"
+interval_s = 1e9
+start_s = 300.0
+payload_bytes = 30
+
+[[events]]
+at_s = 720.0
+node = "S"
+action = "hold"

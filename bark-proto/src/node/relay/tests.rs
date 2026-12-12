@@ -7480,3 +7480,48 @@ fn a_move_s_heartbeat_waits_again_after_a_reply_spends_the_bucket() {
     assert_told(&tells, old, r.home(), None);
     assert_eq!(tells[0].0, paid);
 }
+
+/// A relay with no place owes its boot's burst until it has one, as it
+/// sends no heartbeat before; a burst owed and not begun holds no
+/// hand-over, and the relay hands its application's message on to the
+/// relay it hears (spec "Heartbeat", "Position", "Receiving DATA").
+#[test]
+fn a_relay_with_no_place_hands_its_application_s_message_on() {
+    let config = Config {
+        node: NodeFacts {
+            placed: false,
+            ..NodeFacts::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut r = Relay::new(config, 7);
+    let mut now = Instant::ZERO;
+    let booted = Instant::ZERO + Duration::from_secs(300);
+    drive(&mut r, &mut now, booted);
+    now = now.max(booted);
+    assert!(!r.sleepy() && !r.placed() && !r.booting());
+    hear_neighbour(&mut r, &mut now, name(70), false);
+    assert!(r.accepts_send(now));
+    let send = AppCommand::Send {
+        dst_pos: Position::from_degrees(50.5, 30.6),
+        dst_id: name(78),
+        payload: b"from a node with no place",
+        tag: 3,
+    };
+    let mut pending = Vec::new();
+    r.handle(Event::App(send), now, &mut |a| pending.push(a));
+    let mut handed = Vec::new();
+    let until = now + Duration::from_secs(5);
+    drive_all(&mut r, &mut now, until, pending, &mut |_, a| {
+        if let Action::Transmit(f) = a {
+            if let Ok(Packet::Data(d)) = Packet::decode(f.payload()) {
+                handed.push(d.dst_hop);
+            }
+        }
+    });
+    assert_eq!(handed.first(), Some(&name(70)));
+    assert!(
+        r.burst_due_at().is_none(),
+        "no burst is due without a place"
+    );
+}

@@ -417,6 +417,60 @@ fn a_node_with_no_place_keeps_its_anchor_until_it_hears_a_frame() {
     }
 }
 
+/// The share of the time from `now` to `to` in which `r`, driven, was let
+/// receive duty-cycled: the sniff under way at `now`, and each
+/// `Action::Sniff`, until its end, the next `Sniff` or the next `Listen`,
+/// whichever comes first.
+fn sniffed_share(r: &mut Relay, now: &mut Instant, to: Instant) -> f64 {
+    let from = *now;
+    let under_way = r.sleep().and_then(|s| s.sniff_until);
+    let mut marks = vec![(from, under_way)];
+    drive_all(r, now, to, Vec::new(), &mut |t, a| match a {
+        Action::Sniff(until) => marks.push((t, Some(until))),
+        Action::Listen(_) => marks.push((t, None)),
+        _ => {}
+    });
+    marks.push((to, None));
+    let sniffed: u64 = marks
+        .windows(2)
+        .filter_map(|w| {
+            let (t, until) = w[0];
+            Some(until?.min(w[1].0).since(t).as_micros())
+        })
+        .sum();
+    sniffed as f64 / to.since(from).as_micros() as f64
+}
+
+/// A sleepy node with an anchor whose slots it knows receives duty-cycled
+/// between its windows and watches, with a place or without one: one with
+/// no place sends no beat, so no beat due keeps its radio on (spec "Sleepy
+/// nodes", "Position").
+#[test]
+fn a_node_with_no_place_and_an_anchor_receives_duty_cycled() {
+    for placed in [true, false] {
+        let (mut r, taken) = anchored_by_a_ping(placed, 79);
+        let mut now = taken;
+        let t = taken + r.config.numbers.boot_listen + secs(1);
+        run(&mut r, &mut now, t, Vec::new());
+        hear_from(&mut r, &mut now, name(80), false, false, None);
+        assert!(r.watch_at().is_some(), "placed {placed}: it watches");
+        let to = now + rotation_of(&r).mul(2);
+        let share = sniffed_share(&mut r, &mut now, to);
+        assert!(share > 0.9, "placed {placed}: {share}");
+        if !placed {
+            // Given a place, it beats at once.
+            let fix = Event::Platform(Platform::Fix {
+                position: r.config.node.position,
+            });
+            let mut pending = Vec::new();
+            r.handle(fix, now, &mut |a| pending.push(a));
+            let t = now + secs(1);
+            let seen = run(&mut r, &mut now, t, pending);
+            assert!(seen.iter().any(|(_, a)| matches!(a, Action::Transmit(_))));
+        }
+    }
+}
+
 /// A node with no place that keeps a silent anchor whose slots it knows
 /// watches for it no wider as the days go (spec "Relay choice").
 #[test]
@@ -433,6 +487,36 @@ fn a_silent_anchor_s_watch_does_not_grow() {
     run(&mut r, &mut now, taken + secs(3 * 86_400), Vec::new());
     assert_eq!(width(&r), Some(first));
     assert!(first < secs(5), "{first:?}");
+}
+
+/// The same while it decodes now and then a frame of a node that holds no
+/// mail, which ends each wait unheard: its misses and listens come round
+/// again, and its watch stays as wide as it was, where the clocks' drift
+/// since the anchor's last heartbeat would in days have it watch a whole
+/// rotation (spec "Relay choice").
+#[test]
+fn a_silent_anchor_s_watch_does_not_grow_through_listens() {
+    let (mut r, taken) = anchored_by_a_ping(false, 79);
+    let rotation = r.config.numbers.boot_listen;
+    let mut now = taken;
+    run(&mut r, &mut now, taken + rotation + secs(1), Vec::new());
+    hear_from(&mut r, &mut now, name(80), false, false, None);
+    let width = |r: &Relay| r.watch().map(|(from, to)| to.since(from));
+    let first = width(&r).expect("a watch");
+    let mut listened = 0;
+    let mut widest = first;
+    for hour in 1..=72u64 {
+        let seen = run(&mut r, &mut now, taken + secs(3600 * hour), Vec::new());
+        listened += listens(&seen).1.len();
+        // A sleepy neighbour alone: a frame, of a node that holds no mail.
+        hear_neighbour(&mut r, &mut now, name(70), true);
+        if matches!(r.follow(), Some(Follow::Asleep { missed: 0, .. })) {
+            widest = widest.max(width(&r).expect("a watch"));
+        }
+    }
+    assert!(listened > 10, "{listened} listens");
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+    assert!(widest < first + secs(1), "{first:?} then {widest:?}");
 }
 
 /// A sleepy node that boots with a stored anchor listens for it at once,

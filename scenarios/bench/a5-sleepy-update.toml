@@ -1,0 +1,61 @@
+# Twin of the bench's A5 (bark-fw/bench/a5-sleepy-update.toml): a sleepy
+# node installs a relay's image and is sleepy again on it. On the bench S
+# is on USB and its role is flipped to sleepy at every boot; here it is on
+# battery, sleepy by its power, at every boot.
+
+name = "bench-a5-sleepy-update"
+seed = 1
+duration_s = 72000.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+# The desk, as a1-boot.toml gives it.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "S", b = "R", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "R"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "S"
+role = "leaf"
+x = 0.0
+y = 0.0
+
+# The node image of 2026-12-04, when the bench last ran A4: 592 608 bytes,
+# 39 blocks (docs/mesh-update-2026-12-04.md). Its holder serves it from
+# its boot, within the first minute.
+[update]
+holder = "R"
+at_s = 60.0
+image_bytes = 592608

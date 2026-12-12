@@ -77,6 +77,9 @@ fn busy_block(seed: u64) -> Scenario {
         channel: None,
         len: None,
         preamble_symbols: None,
+        dbm: None,
+        own_reboot: false,
+        boot_text: true,
     });
     sc
 }
@@ -1332,4 +1335,108 @@ fn a_release_follows_another(seed: u64) {
         lacking.is_empty(),
         "nodes without the second release: {lacking:?}"
     );
+}
+
+/// A trace of `sc` run whole, by its lines.
+fn traced(sc: &Scenario, name: &str) -> Vec<(f64, String)> {
+    let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.trace"));
+    let mut sim = Sim::new(sc).expect("builds");
+    sim.trace_to(Box::new(std::fs::File::create(&file).unwrap()));
+    sim.run();
+    drop(sim);
+    std::fs::read_to_string(&file)
+        .unwrap()
+        .lines()
+        .map(|l| {
+            let (t, rest) = l.split_once(' ').unwrap();
+            (t.parse().unwrap(), rest.to_string())
+        })
+        .collect()
+}
+
+/// The twin of the bench's give-back (`scenarios/bench/d244-give-back.toml`):
+/// a node switched off by `remove` and on again by `start` boots from what
+/// it stored and takes a text, as a board back from its bootloader does.
+#[test]
+fn a_node_removed_and_started_again_takes_a_text() {
+    for seed in 1..=3 {
+        let mut sc = scenario("bench/d244-give-back.toml");
+        sc.seed = seed;
+        let tr = traced(&sc, &format!("d244-{seed}"));
+        let after = |from: f64, what: &str| {
+            tr.iter()
+                .find(|(t, l)| *t >= from && l.contains(what))
+                .map(|(t, _)| t - from)
+        };
+        let no_way = after(240.0, "(A): app given back #0 NoWay").expect("no way");
+        assert!(no_way < 30.0, "seed {seed}: {no_way} s");
+        let alone = after(310.0, "(A): app given back #1 NoNeighbour").expect("alone");
+        assert!(alone < 100.0, "seed {seed}: {alone} s");
+        assert!(
+            after(419.0, "(B): app boot").is_some(),
+            "seed {seed}: B boots"
+        );
+        let back = after(520.0, "(B): app message #2").expect("back");
+        assert!(back < 30.0, "seed {seed}: {back} s");
+    }
+}
+
+/// The twin of the bench's move (`scenarios/bench/d267-move.toml`): with
+/// every reading of its home loud, a relay moves off it.
+#[test]
+fn a_relay_whose_home_reads_loud_moves() {
+    let sc = scenario("bench/d267-move.toml");
+    let tr = traced(&sc, "d267");
+    let home = |l: &str| -> Option<u32> {
+        let rest = l.split("(A): store Stored { home: Channel(").nth(1)?;
+        rest.split(')').next()?.parse().ok()
+    };
+    let before = tr
+        .iter()
+        .rev()
+        .filter(|(t, _)| *t < 241.0)
+        .find_map(|(_, l)| home(l))
+        .expect("a home");
+    let moved = tr
+        .iter()
+        .filter(|(t, _)| *t >= 241.0)
+        .find(|(_, l)| home(l).is_some_and(|h| h != before));
+    let (t, _) = moved.expect("moved");
+    assert!(*t - 241.0 < 1060.0, "moved {} s after", t - 241.0);
+}
+
+/// The twin of the bench's S2 (`scenarios/bench/s2-silenced.toml`): the
+/// relay silenced at 5 410 s is the one S held as its anchor then, and the
+/// same relay comes back at 6 000 s; S, above the release, gathers
+/// nothing, while A and C install it.
+#[test]
+fn the_anchor_named_by_its_sleepy_node_is_silenced_and_back() {
+    let sc = scenario("bench/s2-silenced.toml");
+    let at = |s: u64| bark_proto::Instant::ZERO + bark_proto::Duration::from_secs(s);
+    let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("s2.trace");
+    let mut sim = Sim::new(&sc).expect("builds");
+    sim.trace_to(Box::new(std::fs::File::create(&file).unwrap()));
+    // Relays first, in file order: A, B, C; then S.
+    let s = 3;
+    sim.run_until(at(5409));
+    let anchor = sim.relay(s).anchor().expect("S has an anchor").id;
+    let a = (0..3)
+        .find(|&r| sim.relay(r).id() == anchor)
+        .expect("a relay");
+    sim.run_until(at(5411));
+    for r in 0..3 {
+        assert_eq!(
+            sim.switched_on(r).is_none(),
+            r == a,
+            "relay {r}, anchor {a}"
+        );
+    }
+    sim.run_until(at(6001));
+    assert!(sim.switched_on(a).is_some(), "the anchor is back");
+    sim.run();
+    drop(sim);
+    let trace = std::fs::read_to_string(&file).unwrap();
+    let installs = |n: &str| trace.contains(&format!("({n}): rebooting into the staged image"));
+    assert!(installs("A") && installs("C"), "A and C install");
+    assert!(!trace.contains("(S): seek image"), "S takes no image");
 }

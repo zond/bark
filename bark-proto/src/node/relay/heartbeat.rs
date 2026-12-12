@@ -396,8 +396,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// after the burst's start: the two then agree, and the burst's end,
     /// or its being given up, finds the queue due.
     pub(super) fn handover_after_burst(&self, at: Instant) -> Option<Instant> {
-        match self.radio.beacon.ping.burst {
-            Burst::Owed { from, .. } if from <= at => None,
+        match self.burst_due_at() {
+            Some(from) if from <= at => None,
             _ => self.after_burst(at),
         }
     }
@@ -413,10 +413,13 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         }
     }
 
-    /// When the burst owed is due (spec "Heartbeat").
+    /// When the burst owed is due (spec "Heartbeat"): not before the node
+    /// has a place, which its heartbeats carry. A relay with no place owes
+    /// its boot's burst until it has one ([`Self::heartbeats_from`]), and
+    /// that burst holds nothing back meanwhile.
     pub(super) fn burst_due_at(&self) -> Option<Instant> {
         match self.radio.beacon.ping.burst {
-            Burst::Owed { from, .. } => Some(from),
+            Burst::Owed { from, .. } if self.motion.placed() => Some(from),
             _ => None,
         }
     }
