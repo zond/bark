@@ -1514,6 +1514,10 @@ class AppLocalizationsSv extends AppLocalizations {
       'Noden kan inte leta just nu. Försök igen senare.';
 
   @override
+  String get mapNoPlaceNoBurst =>
+      'Noden har ingen plats än, så den frågar bara noderna den redan hör.';
+
+  @override
   String get mapNotConnected =>
       'Inte ansluten till en nod: anslut för att se dess grannar.';
 

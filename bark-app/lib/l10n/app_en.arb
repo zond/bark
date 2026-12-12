@@ -1106,6 +1106,10 @@
     "description": "Shown briefly when the node refuses the map's refresh because it has used its allowed radio time; it refills within a minute."
   },
   "mapCannotLook": "The node can't look now. Try again later.",
+  "mapNoPlaceNoBurst": "The node has no place yet, so it asks only the nodes it already hears.",
+  "@mapNoPlaceNoBurst": {
+    "description": "Told when the map is refreshed on a node with no place: it cannot have the nodes in reach answer, so only its neighbours already listed are asked again."
+  },
   "@mapCannotLook": {
     "description": "Shown briefly when the node begins no search for the map's refresh for another reason than its radio time, such as being about to turn sleepy, or did not answer in time."
   },

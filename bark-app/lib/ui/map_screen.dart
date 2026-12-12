@@ -419,7 +419,10 @@ class _MapScreenState extends State<MapScreen> {
     if (_s.around.pinging) return;
     _readGps();
     if (_you != null) _showMe();
-    if (!(_s.status?.placed ?? false)) return _again();
+    if (!(_s.status?.placed ?? false)) {
+      say(context, tr.mapNoPlaceNoBurst);
+      return _again();
+    }
     try {
       if (!await _s.around.ping()) return;
     } catch (e) {

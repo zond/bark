@@ -2427,6 +2427,12 @@ abstract class AppLocalizations {
   /// **'The node can\'t look now. Try again later.'**
   String get mapCannotLook;
 
+  /// Told when the map is refreshed on a node with no place: it cannot have the nodes in reach answer, so only its neighbours already listed are asked again.
+  ///
+  /// In en, this message translates to:
+  /// **'The node has no place yet, so it asks only the nodes it already hears.'**
+  String get mapNoPlaceNoBurst;
+
   /// No description provided for @mapNotConnected.
   ///
   /// In en, this message translates to:

@@ -1492,6 +1492,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mapCannotLook => 'The node can\'t look now. Try again later.';
 
   @override
+  String get mapNoPlaceNoBurst =>
+      'The node has no place yet, so it asks only the nodes it already hears.';
+
+  @override
   String get mapNotConnected =>
       'Not connected to a node: connect to see its neighbours.';
 

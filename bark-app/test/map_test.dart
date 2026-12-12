@@ -573,7 +573,8 @@ void main() {
   }
 
   testWidgets('a refresh on a node with no place: no burst asked for, no '
-      'spinner, the table read and the neighbours asked at once', (t) async {
+      'spinner, it says why, the table read and the neighbours asked at '
+      'once', (t) async {
     final print = debugPrint;
     debugPrint = (_, {wrapWidth}) {};
     final app = await openMap(
@@ -591,6 +592,13 @@ void main() {
     expect(fake.pings, 0);
     expect(find.byTooltip('Looking for nearby nodes\u2026'), findsNothing);
     expect(fake.tableReads, reads + 1);
+    expect(
+      find.text(
+        'The node has no place yet, so it asks only the nodes it already '
+        'hears.',
+      ),
+      findsOneWidget,
+    );
     // The neighbours shown asked again, their answers now old.
     expect(fake.asked.length, greaterThan(before));
     expect(find.textContaining('failed'), findsNothing);

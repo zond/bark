@@ -1518,6 +1518,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mapCannotLook => 'Вузол зараз не може шукати. Спробуйте пізніше.';
 
   @override
+  String get mapNoPlaceNoBurst =>
+      'Вузол ще не має місця, тож запитує лише вузли, які вже чує.';
+
+  @override
   String get mapNotConnected =>
       'Немає підключення до вузла: підключіться, щоб побачити його сусідів.';
 
