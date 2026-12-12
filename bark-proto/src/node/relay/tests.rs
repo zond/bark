@@ -1908,7 +1908,7 @@ fn with_every_neighbour_banned() -> (Relay, Instant, Position) {
             short: at.short(),
             section: None,
         };
-        r.neighbours.heard(&hb, at, -80, &r.plane, now);
+        r.neighbours.heard(&hb, at, -80, &r.plane, now, r.hearer());
         r.neighbours.refused(hb.id, now + BAN);
     }
     let far = Position {
@@ -3946,7 +3946,7 @@ fn neighbour_counts_tell_heard_strong_and_proven() {
             short: at.short(),
             section: None,
         };
-        r.neighbours.heard(&hb, at, rssi, &r.plane, now);
+        r.neighbours.heard(&hb, at, rssi, &r.plane, now, r.hearer());
         ids.push(hb.id);
     }
     let counts = r.neighbour_counts(now);
@@ -5433,7 +5433,8 @@ fn first_hand_over_from(
             short: at(k).short(),
             section: None,
         };
-        r.neighbours.heard(&hb, at(k), -80, &r.plane, now);
+        r.neighbours
+            .heard(&hb, at(k), -80, &r.plane, now, r.hearer());
     }
     let data = Data {
         wrong,

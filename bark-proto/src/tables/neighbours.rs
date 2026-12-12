@@ -336,13 +336,21 @@ pub struct Neighbours {
     /// The images the entries' sections name ([`Told`]).
     images: [Option<crate::update::Image>; IMAGES],
     params: NeighbourParams,
-    /// The entry kept whatever its age ([`Neighbours::pin`]), or
-    /// [`NodeId::NONE`] for none: with the two flags after it, one word.
-    pinned: NodeId,
-    /// The node reads the positions it hears ([`Neighbours::reads`]).
-    reads: bool,
-    /// The node is sleepy ([`Neighbours::sleeps`]).
-    sleeps: bool,
+    /// The entry kept whatever its age ([`Neighbours::pin`]).
+    pinned: Option<NodeId>,
+}
+
+/// What the node that hears a newcomer is, which the eviction steps ask
+/// (spec "Neighbour table").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hearer {
+    /// It is sleepy: a relay that holds mail takes the place of a sleepy
+    /// node with an anchor.
+    pub sleepy: bool,
+    /// It reads the positions it hears: one that knows no position keeps
+    /// them unread, and no distance of them decides an eviction (spec
+    /// "Positions on the wire").
+    pub reads: bool,
 }
 
 impl Neighbours {
@@ -352,23 +360,8 @@ impl Neighbours {
             slots: [None; NEIGHBOURS],
             images: [None; IMAGES],
             params,
-            pinned: NodeId::NONE,
-            reads: true,
-            sleeps: false,
+            pinned: None,
         }
-    }
-
-    /// Whether the node reads the positions it hears: one that knows no
-    /// position keeps them unread, and no distance of them decides an
-    /// eviction (spec "Positions on the wire", "Neighbour table").
-    pub fn reads(&mut self, reads: bool) {
-        self.reads = reads;
-    }
-
-    /// Whether the node is sleepy: a relay that holds mail then takes the
-    /// place of a sleepy node with an anchor (spec "Neighbour table").
-    pub fn sleeps(&mut self, sleeps: bool) {
-        self.sleeps = sleeps;
     }
 
     /// What [`Neighbours::new`] builds, made where the table lies, with
@@ -377,9 +370,7 @@ impl Neighbours {
         self.slots.fill(None);
         self.images.fill(None);
         self.params = params;
-        self.pinned = NodeId::NONE;
-        self.reads = true;
-        self.sleeps = false;
+        self.pinned = None;
     }
 
     /// The parameters.
@@ -572,12 +563,12 @@ impl Neighbours {
     /// newcomer: this node's own anchor (spec "Relay choice"). `None`
     /// keeps none.
     pub fn pin(&mut self, id: Option<NodeId>) {
-        self.pinned = id.unwrap_or(NodeId::NONE);
+        self.pinned = id;
     }
 
     /// Whether `n` is the entry kept against any newcomer.
     fn is_pinned(&self, n: &Neighbour) -> bool {
-        n.id == self.pinned && n.id != NodeId::NONE
+        Some(n.id) == self.pinned
     }
 
     /// Neighbours that work at `now`, with their slots: live and not
@@ -599,9 +590,9 @@ impl Neighbours {
     }
 
     /// A heartbeat from `hb.id` at `position` was heard at `now` with
-    /// packet RSSI `rssi`. Refreshes its entry, or adds it; a sleepy node
-    /// with an anchor only into a free slot, and a sleepy node's burst not
-    /// at all (spec "Neighbour table").
+    /// packet RSSI `rssi`, by a node that is as `by` says. Refreshes its
+    /// entry, or adds it; a sleepy node with an anchor only into a free
+    /// slot, and a sleepy node's burst not at all (spec "Neighbour table").
     pub fn heard(
         &mut self,
         hb: &Heartbeat,
@@ -609,6 +600,7 @@ impl Neighbours {
         rssi: i16,
         plane: &LocalPlane,
         now: Instant,
+        by: Hearer,
     ) -> Heard {
         if let Some(i) = self.slot_of(hb.id) {
             if let Some(n) = &mut self.slots[i] {
@@ -694,7 +686,7 @@ impl Neighbours {
         if new.last_resort() {
             return Heard::Rejected;
         }
-        match self.victim(&new, now) {
+        match self.victim(&new, by, now) {
             Some((i, step)) => match self.slots[i].replace(new) {
                 Some(old) => Heard::Replaced(i, old, step),
                 None => Heard::Added(i),
@@ -1231,15 +1223,15 @@ impl Neighbours {
     /// step that gave it: the least recently heard entry of the first step
     /// that has one, this node's own anchor never among them (spec
     /// "Neighbour table", eviction).
-    fn victim(&self, new: &Neighbour, now: Instant) -> Option<(usize, GaveWay)> {
+    fn victim(&self, new: &Neighbour, by: Hearer, now: Instant) -> Option<(usize, GaveWay)> {
         let r2 = OWNER_RADIUS_M * OWNER_RADIUS_M;
         let near = |n: &Neighbour| n.local.distance2(Default::default()) <= r2;
         let gives_way = |step: GaveWay, n: &Neighbour| match step {
             GaveWay::Demoted => self.is_demoted(n, now),
             GaveWay::Silent => now.since(n.last_heard) >= self.params.stale_after,
-            GaveWay::Sleepy => self.sleeps && new.holds_mail() && n.last_resort(),
+            GaveWay::Sleepy => by.sleepy && new.holds_mail() && n.last_resort(),
             // A node that reads no positions knows no distance.
-            GaveWay::Far => self.reads && new.holds_mail() && near(new) && !near(n),
+            GaveWay::Far => by.reads && new.holds_mail() && near(new) && !near(n),
         };
         [
             GaveWay::Demoted,
@@ -1261,6 +1253,12 @@ impl Neighbours {
 mod tests {
     use super::*;
     use crate::tables::DEMOTE_AFTER_FAILURES;
+
+    /// A relay that reads positions, as the tests hear by unless they say.
+    const RELAY: Hearer = Hearer {
+        sleepy: false,
+        reads: true,
+    };
 
     fn params() -> NeighbourParams {
         NeighbourParams::from_config(&Config::default())
@@ -1294,7 +1292,7 @@ mod tests {
             carried: false,
             ..hb
         };
-        t.heard(&hb, p, rssi, &plane(), now)
+        t.heard(&hb, p, rssi, &plane(), now, RELAY)
     }
 
     /// A neighbour's entry says it is leaving the air while its last
@@ -1307,7 +1305,7 @@ mod tests {
         let mut at = Instant::ZERO;
         for leaving in [true, true, false, true] {
             at += Duration::from_secs(10);
-            t.heard(&Heartbeat { leaving, ..hb }, p, -90, &plane(), at);
+            t.heard(&Heartbeat { leaving, ..hb }, p, -90, &plane(), at, RELAY);
             let n = t.get(id(1)).unwrap();
             assert_eq!(n.leaving, leaving);
             assert!(!t.is_banned(n, at) && !t.is_demoted(n, at));
@@ -1320,7 +1318,7 @@ mod tests {
     fn the_next_heartbeat_follows_the_rotation() {
         let mut t = Neighbours::new(params());
         let (hb, p) = hb(1, 0);
-        t.heard(&hb, p, -90, &plane(), Instant::ZERO);
+        t.heard(&hb, p, -90, &plane(), Instant::ZERO, RELAY);
         let at = Instant::from_micros(7_000_000);
         let interval = Duration::from_secs(10);
         t.slot_heard(
@@ -1351,7 +1349,7 @@ mod tests {
             for part_ms in [0, 4, 900, 9_999] {
                 let mut t = Neighbours::new(params());
                 let (hb, p) = hb(1, 0);
-                t.heard(&hb, p, -90, &plane(), Instant::ZERO);
+                t.heard(&hb, p, -90, &plane(), Instant::ZERO, RELAY);
                 let since = interval.mul(steps) + Duration::from_millis(part_ms);
                 t.slot_heard(id(1), on, slot + since, since, interval);
                 let n = *t.get(id(1)).unwrap();
@@ -1386,7 +1384,7 @@ mod tests {
         for steps in 0..CHANNELS as u64 {
             let mut t = Neighbours::new(params());
             let (hb, p) = hb(1, 0);
-            t.heard(&hb, p, -90, &plane(), Instant::ZERO);
+            t.heard(&hb, p, -90, &plane(), Instant::ZERO, RELAY);
             let since = interval.mul(steps) + Duration::from_secs(5);
             t.slot_heard(id(1), on, at(3), since, interval);
             let n = *t.get(id(1)).unwrap();
@@ -1422,7 +1420,7 @@ mod tests {
     /// Hear neighbour `i`'s heartbeat on channel `home`.
     fn hear(t: &mut Neighbours, i: i32, home: u8, rssi: i16, now: Instant) -> Heard {
         let (hb, p) = hb(i, home);
-        t.heard(&hb, p, rssi, &plane(), now)
+        t.heard(&hb, p, rssi, &plane(), now, RELAY)
     }
 
     fn at(s: u64) -> Instant {
@@ -1468,13 +1466,17 @@ mod tests {
         for k in 0..NEIGHBOURS as i32 {
             hear(&mut t, 2000 + k, 0, -90, at(1 + k as u64));
         }
-        t.reads(false);
-        assert_eq!(hear(&mut t, 10, 0, -90, at(100)), Heard::Rejected);
-        t.reads(true);
-        assert!(matches!(
-            hear(&mut t, 10, 0, -90, at(100)),
-            Heard::Replaced(..)
-        ));
+        let unread = Hearer {
+            reads: false,
+            ..RELAY
+        };
+        let got = heard_by(&mut t, unread, Kind::Relay, 10, at(100));
+        assert_eq!(got, Heard::Rejected);
+        let got = heard_by(&mut t, RELAY, Kind::Relay, 10, at(100));
+        assert!(
+            matches!(got, Heard::Replaced(_, _, GaveWay::Far)),
+            "{got:?}"
+        );
     }
 
     #[test]
@@ -1559,7 +1561,7 @@ mod tests {
                 ping: true,
                 ..hb
             };
-            t.heard(&hb, p, -80, &plane(), at(s));
+            t.heard(&hb, p, -80, &plane(), at(s), RELAY);
         };
         let every = Duration::from_secs(60);
         hear_anchorless(&mut t, 0, -80, at(0));
@@ -1606,7 +1608,7 @@ mod tests {
                 ping: true,
                 ..hb
             };
-            t.heard(&hb, p, -80, &plane(), at(s));
+            t.heard(&hb, p, -80, &plane(), at(s), RELAY);
         };
         hear(&mut t, 0, 0, -80, at(0));
         assert!(t.get(id(0)).unwrap().way_on());
@@ -1638,7 +1640,7 @@ mod tests {
     fn hear_sleepy(t: &mut Neighbours, i: i32, rssi: i16, now: Instant) -> Heard {
         let (hb, p) = hb(i, 0);
         let hb = Heartbeat { sleepy: true, ..hb };
-        t.heard(&hb, p, rssi, &plane(), now)
+        t.heard(&hb, p, rssi, &plane(), now, RELAY)
     }
 
     /// A sleepy node with an anchor is in the table, marked sleepy, a last
@@ -1674,28 +1676,48 @@ mod tests {
         ));
     }
 
-    /// A table full of sleepy nodes with an anchor, heard at 0..63 s, at a
-    /// node sleepy or not, `reads` whether it reads positions.
-    fn full_of_sleepers(sleeps: bool, reads: bool) -> Neighbours {
-        let mut t = Neighbours::new(params());
-        t.sleeps(sleeps);
-        t.reads(reads);
-        for k in 0..NEIGHBOURS as i32 {
-            assert!(hear_sleepy(&mut t, 2000 + k, -80, at(k as u64))
-                .new_occupant()
-                .is_some());
-        }
-        t
+    /// A node sleepy that reads positions.
+    const SLEEPY: Hearer = Hearer {
+        sleepy: true,
+        reads: true,
+    };
+
+    /// A newcomer's kind, by its heartbeat's flags.
+    #[derive(Clone, Copy)]
+    enum Kind {
+        Relay,
+        Carried,
+        Sleepy,
+        Anchorless,
     }
 
-    /// Hear neighbour `i` as a carried relay.
-    fn hear_carried(t: &mut Neighbours, i: i32, now: Instant) -> Heard {
+    /// `by` hears node `i`'s heartbeat as a node of `kind` at `now`.
+    fn heard_by(t: &mut Neighbours, by: Hearer, kind: Kind, i: i32, now: Instant) -> Heard {
         let (hb, p) = hb(i, 0);
+        let (sleepy, anchorless, carried) = match kind {
+            Kind::Relay => (false, false, false),
+            Kind::Carried => (false, false, true),
+            Kind::Sleepy => (true, false, false),
+            Kind::Anchorless => (true, true, false),
+        };
         let hb = Heartbeat {
-            carried: true,
+            sleepy,
+            anchorless,
+            carried,
             ..hb
         };
-        t.heard(&hb, p, -80, &plane(), now)
+        t.heard(&hb, p, -80, &plane(), now, by)
+    }
+
+    /// A table full of sleepy nodes with an anchor, heard at 0..63 s by
+    /// `by`.
+    fn full_of_sleepers(by: Hearer) -> Neighbours {
+        let mut t = Neighbours::new(params());
+        for k in 0..NEIGHBOURS as i32 {
+            let got = heard_by(&mut t, by, Kind::Sleepy, 2000 + k, at(k as u64));
+            assert!(got.new_occupant().is_some());
+        }
+        t
     }
 
     /// At a sleepy node a relay that holds mail takes the place of the
@@ -1704,28 +1726,30 @@ mod tests {
     /// while none is demoted or silent (spec "Neighbour table", step 3).
     #[test]
     fn at_a_sleepy_node_a_relay_takes_a_sleepy_node_s_place() {
-        let mut t = full_of_sleepers(true, true);
-        assert_eq!(hear_carried(&mut t, 10, at(100)), Heard::Rejected);
-        assert_eq!(hear_sleepy(&mut t, 11, -80, at(100)), Heard::Rejected);
-        assert_eq!(hear_anchorless(&mut t, 12, -80, at(100)), Heard::Rejected);
-        let got = hear(&mut t, 13, 0, -80, at(100));
-        assert!(
-            matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(2000)),
-            "{got:?}"
-        );
-        let got = hear(&mut t, 14, 0, -80, at(100));
-        assert!(
-            matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(2001)),
-            "{got:?}"
-        );
+        let mut t = full_of_sleepers(SLEEPY);
+        for (kind, i) in [
+            (Kind::Carried, 10),
+            (Kind::Sleepy, 11),
+            (Kind::Anchorless, 12),
+        ] {
+            assert_eq!(heard_by(&mut t, SLEEPY, kind, i, at(100)), Heard::Rejected);
+        }
+        for (i, old_id) in [(13, 2000), (14, 2001)] {
+            let got = heard_by(&mut t, SLEEPY, Kind::Relay, i, at(100));
+            assert!(
+                matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(old_id)),
+                "{got:?}"
+            );
+        }
     }
 
     /// At a relay the same table turns a relay away, as its sleepy nodes'
     /// entries tell it what update each gathers (spec "Neighbour table").
     #[test]
     fn at_a_relay_a_relay_is_turned_away_by_sleepy_nodes() {
-        let mut t = full_of_sleepers(false, true);
-        assert_eq!(hear(&mut t, 3000, 0, -80, at(100)), Heard::Rejected);
+        let mut t = full_of_sleepers(RELAY);
+        let got = heard_by(&mut t, RELAY, Kind::Relay, 3000, at(100));
+        assert_eq!(got, Heard::Rejected);
     }
 
     /// A sleepy node in anchorless mode does not give way by step 3: it
@@ -1733,16 +1757,16 @@ mod tests {
     #[test]
     fn an_anchorless_sleepy_node_does_not_give_way_to_a_relay() {
         let mut t = Neighbours::new(params());
-        t.sleeps(true);
         for k in 0..NEIGHBOURS as i32 {
-            hear_anchorless(&mut t, 2000 + k, -80, at(k as u64));
+            heard_by(&mut t, SLEEPY, Kind::Anchorless, 2000 + k, at(k as u64));
             t.beat_heard(id(2000 + k), Channel::new(0).unwrap(), at(k as u64));
             assert!(t.get(id(2000 + k)).unwrap().in_anchorless_mode());
         }
-        assert_eq!(hear(&mut t, 3000, 0, -80, at(100)), Heard::Rejected);
+        let got = heard_by(&mut t, SLEEPY, Kind::Relay, 3000, at(100));
+        assert_eq!(got, Heard::Rejected);
         // One with an anchor among them is the one that gives way.
-        hear_sleepy(&mut t, 2030, -80, at(100));
-        let got = hear(&mut t, 3000, 0, -80, at(101));
+        heard_by(&mut t, SLEEPY, Kind::Sleepy, 2030, at(100));
+        let got = heard_by(&mut t, SLEEPY, Kind::Relay, 3000, at(101));
         assert!(
             matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(2030)),
             "{got:?}"
@@ -1752,9 +1776,9 @@ mod tests {
     /// This node's own anchor never gives way, whatever its age or state.
     #[test]
     fn this_node_s_own_anchor_never_gives_way() {
-        let mut t = full_of_sleepers(true, true);
+        let mut t = full_of_sleepers(SLEEPY);
         t.pin(Some(id(2000)));
-        let got = hear(&mut t, 3000, 0, -80, at(100));
+        let got = heard_by(&mut t, SLEEPY, Kind::Relay, 3000, at(100));
         assert!(
             matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(2001)),
             "{got:?}"
@@ -1764,7 +1788,7 @@ mod tests {
             t.failed(id(2000), at(100));
         }
         for s in [101, 400] {
-            let got = hear(&mut t, 3000 + s as i32, 0, -80, at(s));
+            let got = heard_by(&mut t, SLEEPY, Kind::Relay, 3000 + s as i32, at(s));
             assert!(
                 matches!(got, Heard::Replaced(_, old, _) if old.id != id(2000)),
                 "{got:?}"
@@ -1778,26 +1802,26 @@ mod tests {
     #[test]
     fn demoted_and_silent_entries_go_before_a_sleepy_node() {
         let mut t = Neighbours::new(params());
-        t.sleeps(true);
-        hear(&mut t, 1, 0, -80, at(0));
-        hear(&mut t, 2, 0, -80, at(10));
+        heard_by(&mut t, SLEEPY, Kind::Relay, 1, at(0));
+        heard_by(&mut t, SLEEPY, Kind::Relay, 2, at(10));
         for k in 2..NEIGHBOURS as i32 {
-            hear_sleepy(&mut t, 2000 + k, -80, at(250));
+            heard_by(&mut t, SLEEPY, Kind::Sleepy, 2000 + k, at(250));
         }
         for _ in 0..DEMOTE_AFTER_FAILURES {
             t.failed(id(2), at(250));
         }
-        let got = hear(&mut t, 3000, 0, -80, at(260));
+        let mut next = |i| heard_by(&mut t, SLEEPY, Kind::Relay, i, at(260));
+        let got = next(3000);
         assert!(
             matches!(got, Heard::Replaced(_, old, GaveWay::Demoted) if old.id == id(2)),
             "{got:?}"
         );
-        let got = hear(&mut t, 3001, 0, -80, at(260));
+        let got = next(3001);
         assert!(
             matches!(got, Heard::Replaced(_, old, GaveWay::Silent) if old.id == id(1)),
             "{got:?}"
         );
-        let got = hear(&mut t, 3002, 0, -80, at(260));
+        let got = next(3002);
         assert!(
             matches!(got, Heard::Replaced(_, _, GaveWay::Sleepy)),
             "{got:?}"
@@ -1808,8 +1832,12 @@ mod tests {
     /// which needs none.
     #[test]
     fn a_node_that_knows_no_position_takes_step_3() {
-        let mut t = full_of_sleepers(true, false);
-        let got = hear(&mut t, 3000, 0, -80, at(100));
+        let by = Hearer {
+            sleepy: true,
+            reads: false,
+        };
+        let mut t = full_of_sleepers(by);
+        let got = heard_by(&mut t, by, Kind::Relay, 3000, at(100));
         assert!(
             matches!(got, Heard::Replaced(_, old, GaveWay::Sleepy) if old.id == id(2000)),
             "{got:?}"
@@ -1830,7 +1858,7 @@ mod tests {
                 ping: true,
                 ..hb
             };
-            t.heard(&hb, p, -80, &plane(), at(s))
+            t.heard(&hb, p, -80, &plane(), at(s), RELAY)
         };
         assert_eq!(ping(&mut t, 0, true, false, 0), Heard::Rejected);
         assert_eq!(ping(&mut t, 1, true, true, 0), Heard::Rejected);

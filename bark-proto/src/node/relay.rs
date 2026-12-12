@@ -69,7 +69,7 @@ use crate::tables::busy::BusyEstimator;
 use crate::tables::delivered::Delivered;
 use crate::tables::delivery::{DeliveryQueue, DELIVERY_QUEUE, INBOX};
 use crate::tables::heard::{Heard, HEARD};
-use crate::tables::neighbours::{Neighbour, NeighbourParams, Neighbours};
+use crate::tables::neighbours::{Hearer, Neighbour, NeighbourParams, Neighbours};
 use crate::tables::records::Records;
 use crate::tables::send_queue::{Kind, SendQueue, State};
 use crate::time::{earlier, Duration, Instant, Mark};
@@ -593,6 +593,14 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     /// distance is the same to it.
     pub fn knows_position(&self) -> bool {
         self.reads_near().is_some()
+    }
+
+    /// What this node is as its neighbour table's eviction asks it.
+    fn hearer(&self) -> Hearer {
+        Hearer {
+            sleepy: self.sleepy(),
+            reads: self.knows_position(),
+        }
     }
 
     /// The short position this node's heartbeats carry, if it has a

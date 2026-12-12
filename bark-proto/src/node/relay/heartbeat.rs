@@ -1346,9 +1346,10 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             .flatten()
             .filter(|n| n.holds_mail() && !hb.sleepy && !hb.carried)
             .map(|n| n.rssi);
-        self.neighbours.reads(self.knows_position());
-        self.neighbours.sleeps(self.sleepy());
-        let heard = self.neighbours.heard(&hb, position, rssi, &self.plane, now);
+        let by = self.hearer();
+        let heard = self
+            .neighbours
+            .heard(&hb, position, rssi, &self.plane, now, by);
         if let Heard::Replaced(_, old, step) = heard {
             emit(Action::Trace(Trace::GaveWay {
                 neighbour: old.id,
