@@ -233,7 +233,7 @@ class Mailbox extends ChangeNotifier {
   /// that is for the network finding no way there.
   ({Address home, bool over, bool noWay})? get tried {
     if (me.home != null) return null;
-    final o = session.outbox.whereType<OutFetch>().lastOrNull;
+    final o = session.file.outbox.whereType<OutFetch>().lastOrNull;
     final l = me.leaving?.home;
     if (o == null || o.answered || o.command != null) return null;
     if (l != null && hex(l.id) == hex(o.dst.id)) return null;
@@ -247,7 +247,7 @@ class Mailbox extends ChangeNotifier {
     if (l != null && (round == l.round || round == l.leaveRound)) {
       return _leavingAnswered(l, round, s);
     }
-    final o = session.outbox
+    final o = session.file.outbox
         .whereType<OutFetch>()
         .where((o) => o.sent == round)
         .firstOrNull;
@@ -287,7 +287,7 @@ class Mailbox extends ChangeNotifier {
   bool get homeSilent {
     final h = me.home;
     if (h == null) return false;
-    final o = session.outbox
+    final o = session.file.outbox
         .whereType<OutFetch>()
         .where((o) => hex(o.dst.id) == hex(h.id))
         .lastOrNull;

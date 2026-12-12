@@ -141,14 +141,14 @@ void main() {
       expect(app.me.leaving!.home.toString(), home.toString());
       // Nothing goes while no node is linked to answer to.
       async.elapse(const Duration(seconds: 5));
-      expect(app.session.outbox.whereType<OutFetch>(), isEmpty);
+      expect(app.session.file.outbox.whereType<OutFetch>(), isEmpty);
 
       app.connectFake();
       async.flushMicrotasks();
       // The fake is the home away too: it answers each fetch, the first
       // with the item it kept, then the leave with its summary alone.
       async.elapse(const Duration(minutes: 2));
-      final fetches = app.session.outbox.whereType<OutFetch>();
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
       expect(fetches.map((o) => o.dst.toString()), [
         home.toString(),
         home.toString(),
@@ -156,7 +156,7 @@ void main() {
       expect(fetches.first.command, isNull);
       expect(fetches.last.command, const LeaveCommand().encode());
       expect(
-        app.session.received.map((r) => r.body),
+        app.session.file.received.map((r) => r.body),
         contains('Left at your home node while you were away.'),
       );
       expect(f.homeRecords, isEmpty);
@@ -177,7 +177,7 @@ void main() {
       app.connectFake();
       async.flushMicrotasks();
       async.elapse(const Duration(minutes: 2));
-      final fetches = app.session.outbox.whereType<OutFetch>();
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
       expect(fetches.single.command, isNull);
       expect(f.commands.single, (null, Outcome.removed));
       expect(app.me.leaving, isNull);
@@ -203,11 +203,11 @@ void main() {
       expect(f.homeRecords, isEmpty);
       async.elapse(Session.fetchAnswerWait - const Duration(seconds: 5));
       expect(app.me.leaving, isNotNull);
-      final fetches = app.session.outbox.whereType<OutFetch>();
+      final fetches = app.session.file.outbox.whereType<OutFetch>();
       expect(fetches.length, 2);
       async.elapse(const Duration(seconds: 7));
       expect(app.me.leaving, isNull);
-      expect(app.session.outbox.whereType<OutFetch>().length, 2);
+      expect(app.session.file.outbox.whereType<OutFetch>().length, 2);
       expect(log(app), contains(contains('did not answer the leave')));
     });
   });
@@ -420,7 +420,8 @@ void main() {
     async.flushMicrotasks();
   }
 
-  int cards(AppModel app) => app.session.outbox.whereType<OutCard>().length;
+  int cards(AppModel app) =>
+      app.session.file.outbox.whereType<OutCard>().length;
 
   test('a carried home that wanders sends no card', () {
     run((async, app) {

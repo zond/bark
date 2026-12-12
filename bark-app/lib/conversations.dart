@@ -4,7 +4,7 @@
 import 'contacts.dart';
 import 'l10n.dart';
 import 'outgoing.dart';
-import 'session.dart';
+import 'received.dart';
 
 /// One text in a thread, sent or received, of one part or several.
 class Entry {

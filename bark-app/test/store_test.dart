@@ -9,7 +9,9 @@ import 'package:bark_app/app.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/message_file.dart';
 import 'package:bark_app/outgoing.dart';
+import 'package:bark_app/received.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,8 +49,8 @@ void main() {
     final store = MemoryStore('bark.json')..text = oldBark;
     final s = Session(store: store, now: () => at);
     await s.load();
-    expect(s.outbox, isEmpty);
-    expect(s.received, isEmpty);
+    expect(s.file.outbox, isEmpty);
+    expect(s.file.received, isEmpty);
     expect(store.text, isNull);
     expect(store.aside, {'bark.json.old-bad': oldBark});
     expect(store.fault, startsWith('Stored bark.json did not read'));
@@ -88,16 +90,16 @@ void main() {
     final s = Session(store: store, now: () => at);
     await s.queue(text(7, 'hello'));
     await s.addReceived(Received(1, [1, 2, 3], at, from: 'cd', sent: 5));
-    await s.setStopped(true);
+    await s.file.setStopped(true);
     final saved = store.text!;
-    expect(lines(store).first, '{"version":${Session.version}}');
+    expect(lines(store).first, '{"version":${MessageFile.version}}');
     final again = Session(store: store, now: () => at);
     await again.load();
     expect(store.fault, isNull);
     expect(store.text, saved);
-    expect(again.outbox.single.text, 'hello');
-    expect(again.received.single.from, 'cd');
-    expect(again.stopped, isTrue);
+    expect(again.file.outbox.single.text, 'hello');
+    expect(again.file.received.single.from, 'cd');
+    expect(again.file.stopped, isTrue);
   });
 
   test('a change adds a line, and the file is written whole once the '
@@ -110,18 +112,18 @@ void main() {
     expect(lines(store), hasLength(4));
     final before = store.text!;
     o.state = OutState.taken;
-    await s.save(out: [o]);
+    await s.file.save(out: [o]);
     expect(store.text, startsWith(before));
     expect(lines(store), hasLength(5));
     expect(lines(store)[3], contains('"state":"taken"'));
     for (var i = 0; i < 20; i++) {
-      await s.save(out: [o]);
+      await s.file.save(out: [o]);
       // Two held, the message and the state: never more than four changes.
       expect(lines(store).length, lessThanOrEqualTo(1 + 4 + 1));
     }
     final again = Session(store: store, now: () => at);
     await again.load();
-    expect(again.outbox.single.state, OutState.taken);
+    expect(again.file.outbox.single.state, OutState.taken);
   });
 
   test('a message dropped stays dropped', () async {
@@ -133,11 +135,11 @@ void main() {
     await s.drop(a);
     final again = Session(store: store, now: () => at);
     await again.load();
-    expect(again.outbox.map((o) => o.text), ['b']);
+    expect(again.file.outbox.map((o) => o.text), ['b']);
     await again.queue(text(9, 'c'));
     final third = Session(store: store, now: () => at);
     await third.load();
-    expect(third.outbox.map((o) => o.text), ['b', 'c']);
+    expect(third.file.outbox.map((o) => o.text), ['b', 'c']);
   });
 
   test('a write cut off loses that change alone, and the file is written '
@@ -152,14 +154,14 @@ void main() {
     final again = Session(store: store, now: () => at);
     await again.load();
     expect(store.fault, isNull);
-    expect(again.outbox.map((o) => o.text), ['kept']);
+    expect(again.file.outbox.map((o) => o.text), ['kept']);
     expect(store.text, endsWith('\n'));
     expect(store.text, isNot(contains('cut')));
     // What follows lands after whole lines.
     await again.queue(text(9, 'after'));
     final third = Session(store: store, now: () => at);
     await third.load();
-    expect(third.outbox.map((o) => o.text), ['kept', 'after']);
+    expect(third.file.outbox.map((o) => o.text), ['kept', 'after']);
   });
 
   test('a bark.json of version 3, the whole state as one object, reads '
@@ -193,17 +195,17 @@ void main() {
     await s.load();
     expect(store.fault, isNull);
     expect(store.aside, isEmpty);
-    expect(s.outbox.single.text, 'hello');
-    expect(s.received.single.reaction, '👍');
-    expect(s.nodes.paired, {'bark-fa4e00000001'});
-    expect(s.stopped, isTrue);
-    expect(s.reactionsUsed, {'👍': 2});
-    expect(lines(store).first, '{"version":${Session.version}}');
+    expect(s.file.outbox.single.text, 'hello');
+    expect(s.file.received.single.reaction, '👍');
+    expect(s.file.nodes.paired, {'bark-fa4e00000001'});
+    expect(s.file.stopped, isTrue);
+    expect(s.file.reactionsUsed, {'👍': 2});
+    expect(lines(store).first, '{"version":${MessageFile.version}}');
     final again = Session(store: store, now: () => at);
     await again.load();
-    expect(again.outbox.single.text, 'hello');
-    expect(again.nodes.paired, {'bark-fa4e00000001'});
-    expect(again.reactionsUsed, {'👍': 2});
+    expect(again.file.outbox.single.text, 'hello');
+    expect(again.file.nodes.paired, {'bark-fa4e00000001'});
+    expect(again.file.reactionsUsed, {'👍': 2});
   });
 
   test(
@@ -244,31 +246,31 @@ void main() {
       await s.load();
       expect(store.fault, isNull);
       expect(store.aside, isEmpty);
-      expect(s.outbox.single.text, 'hello');
-      expect(s.nodes.paired, {'bark-fa4e00000001'});
-      expect(s.nodes['bark-fa4e00000002']!.lastKept, isNull);
-      expect(lines(store).first, '{"version":${Session.version}}');
+      expect(s.file.outbox.single.text, 'hello');
+      expect(s.file.nodes.paired, {'bark-fa4e00000001'});
+      expect(s.file.nodes['bark-fa4e00000002']!.lastKept, isNull);
+      expect(lines(store).first, '{"version":${MessageFile.version}}');
       expect(store.text, isNot(contains('ringAfter')));
       // The guest's node, with no ID, is not kept.
       expect(store.text, isNot(contains('bark-fa4e00000002')));
-      s.nodes.of('bark-fa4e00000002').lastKept = 0x01020304;
-      await s.save(state: true);
+      s.file.nodes.of('bark-fa4e00000002').lastKept = 0x01020304;
+      await s.file.save(state: true);
       final again = Session(store: store, now: () => at);
       await again.load();
-      expect(again.nodes['bark-fa4e00000002']!.lastKept, 0x01020304);
+      expect(again.file.nodes['bark-fa4e00000002']!.lastKept, 0x01020304);
     },
   );
 
   test('a file of a future version is set aside', () async {
-    final future = '{"version":${Session.version + 1}}\n';
+    final future = '{"version":${MessageFile.version + 1}}\n';
     final store = MemoryStore('bark.json')..text = future;
     final s = Session(store: store, now: () => at);
     await s.load();
-    expect(store.aside, {'bark.json.old-${Session.version + 1}': future});
-    expect(store.fault, contains('version ${Session.version + 1}'));
+    expect(store.aside, {'bark.json.old-${MessageFile.version + 1}': future});
+    expect(store.fault, contains('version ${MessageFile.version + 1}'));
     // The next change writes the current version afresh.
-    await s.setStopped(true);
-    expect(lines(store).first, '{"version":${Session.version}}');
+    await s.file.setStopped(true);
+    expect(lines(store).first, '{"version":${MessageFile.version}}');
   });
 
   test('a line that does not read in the middle sets the file aside', () async {

@@ -752,14 +752,14 @@ String connectionLine(AppModel app) =>
 /// "Screens"; roadmap D163, D171).
 String connectionHelp(AppModel app) {
   final s = app.session;
-  final lost = [for (final n in app.session.nodes.lost) shownName(n)];
+  final lost = [for (final n in app.session.file.nodes.lost) shownName(n)];
   final lostLine = switch (lost) {
     [] => '',
     [final n] => '\n\n${tr.connectionLostOne(n)}',
     _ => '\n\n${tr.connectionLostMany(lost.join(', '))}',
   };
   final unserved = [
-    for (final r in app.session.nodes.records)
+    for (final r in app.session.file.nodes.records)
       if (r.unserved) shownName(r.name),
   ];
   final unservedLine = switch (unserved) {

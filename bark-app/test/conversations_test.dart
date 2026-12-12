@@ -7,7 +7,7 @@ import 'package:bark_app/contacts.dart';
 import 'package:bark_app/conversations.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/outgoing.dart';
-import 'package:bark_app/session.dart';
+import 'package:bark_app/received.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

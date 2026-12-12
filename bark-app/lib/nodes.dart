@@ -105,7 +105,7 @@ class NodeRecord {
         ..lost = j['lost'] as bool
         ..moved = j['moved'] as bool? ?? false
         // A record of layout 4 or before holds an item number in place
-        // of the ID, which no ID can be found from (`Session.version`).
+        // of the ID, which no ID can be found from (`MessageFile.version`).
         ..lastKept = j['lastKept'] as int?
         ..givenBackSeen = j['givenBackSeen'] as int?;
 }

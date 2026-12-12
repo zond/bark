@@ -19,8 +19,8 @@ import 'app_layer.dart';
 import 'contacts.dart';
 import 'l10n.dart';
 import 'link.dart';
+import 'message_file.dart';
 import 'nodes.dart';
-import 'session.dart';
 
 /// The layout's version, the header's byte after [magic]; a stored layout,
 /// so it counts up at every change (AGENTS.md, "Versions before the first
@@ -169,7 +169,7 @@ class IdentityFile {
   /// own files, each with that file's version: a change to either form is
   /// then a file this app refuses, not one it misreads. The messages'
   /// version is `bark.json`'s, whose layout may change while their forms
-  /// stay ([Session.messagesRead]).
+  /// stay ([MessageFile.messagesRead]).
   Map<String, dynamic> toJson() => {
     'seed': hex(seed),
     'name': name,
@@ -196,7 +196,7 @@ class IdentityFile {
     ],
     'messages': switch (messages) {
       null => null,
-      final m => Session.messagesJson(m),
+      final m => MessageFile.messagesJson(m),
     },
   };
 
@@ -207,7 +207,7 @@ class IdentityFile {
     final c = j['contacts'] as Map<String, dynamic>;
     if (c['version'] != Contacts.version) throw const OtherLayout();
     final m = j['messages'] as Map<String, dynamic>?;
-    if (m != null && !Session.messagesRead.contains(m['version'])) {
+    if (m != null && !MessageFile.messagesRead.contains(m['version'])) {
       throw const OtherLayout();
     }
     final h = j['home'] as Map<String, dynamic>?;
@@ -238,7 +238,7 @@ class IdentityFile {
             lastKept: e['lastKept'] as int?,
           ),
       ],
-      messages: m == null ? null : Session.messagesOf(m),
+      messages: m == null ? null : MessageFile.messagesOf(m),
     );
   }
 

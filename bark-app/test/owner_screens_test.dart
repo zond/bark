@@ -78,7 +78,10 @@ void main() {
     await t.pump();
     await t.pump();
     expect(find.textContaining('Sent to your home'), findsOneWidget);
-    expect(app.session.outbox.whereType<OutFetch>().single.command, isNotNull);
+    expect(
+      app.session.file.outbox.whereType<OutFetch>().single.command,
+      isNotNull,
+    );
     await settle(t);
     await done(t, app);
   });

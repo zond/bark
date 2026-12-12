@@ -10,96 +10,12 @@ import 'package:flutter/foundation.dart';
 import 'asks.dart';
 import 'l10n.dart';
 import 'link.dart';
+import 'message_file.dart';
 import 'node_link.dart';
 import 'nodes.dart';
 import 'outgoing.dart';
+import 'received.dart';
 import 'store.dart';
-
-/// A received text, or a payload that did not open: kept for the debug
-/// screen, in no conversation.
-class Received {
-  final int id;
-  final Uint8List payload;
-  final DateTime at;
-
-  /// The sender's identity in hex; null if the payload did not open.
-  final String? from;
-
-  /// Its `sent`, by which a reaction names it.
-  final int? sent;
-
-  /// The text.
-  final String? body;
-
-  /// It came out of the person's mailbox.
-  final bool mailbox;
-
-  /// Its number and the count of parts, for a part of a split text; 1 of
-  /// 1 otherwise.
-  final int part;
-  final int of;
-
-  /// It came as a first message, which anyone holding the person's card
-  /// and its sender's could have made.
-  final bool intro;
-
-  /// The person's reaction to it, one emoji.
-  String? reaction;
-
-  Received(
-    this.id,
-    List<int> payload,
-    this.at, {
-    this.from,
-    this.sent,
-    this.body,
-    this.mailbox = false,
-    this.part = 1,
-    this.of = 1,
-    this.intro = false,
-    this.reaction,
-  }) : payload = Uint8List.fromList(payload);
-
-  String get text => body ?? '(did not open) ${hex(payload)}';
-
-  /// The `sent` of its text's first part, which names the text.
-  int? get first => switch (sent) {
-    final s? => s - part + 1,
-    null => null,
-  };
-
-  /// Whether `o` is a part of the same text from the same sender.
-  bool sameText(Received o) =>
-      from != null && o.from == from && o.first == first && o.of == of;
-
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'payload': hex(payload),
-    'at': at.toIso8601String(),
-    'from': from,
-    'sent': sent,
-    'body': body,
-    'mailbox': mailbox,
-    'part': part,
-    'of': of,
-    'intro': intro,
-    'reaction': reaction,
-  };
-
-  static Received fromJson(Map<String, dynamic> j) => Received(
-    j['id'] as int,
-    parseHex(j['payload'] as String)!,
-    DateTime.parse(j['at'] as String),
-    from: j['from'] as String?,
-    sent: j['sent'] as int?,
-    body: j['body'] as String?,
-    mailbox: j['mailbox'] as bool,
-    part: j['part'] as int,
-    of: j['of'] as int,
-    intro: j['intro'] as bool,
-    reaction: j['reaction'] as String?,
-  );
-}
 
 /// The node's neighbour table: its noise floor, its own position, zero
 /// while it has none, its neighbours, and when it was read.
@@ -149,23 +65,15 @@ const int confirmTries = 3;
 /// ended is over for the phone too.
 const Duration unpairEnd = Duration(seconds: 32);
 
-/// The messages: the queue, what was received, and the reactions the
-/// person used most.
-typedef Messages = ({
-  List<Outgoing> outbox,
-  List<Received> received,
-  Map<String, int> reactionsUsed,
-});
-
-/// What the phone keeps besides the messages: the nodes, and whether the
-/// person stopped looking ([Session.stopped]).
-typedef _State = ({List<NodeRecord> nodes, bool stopped});
-
 class Session extends ChangeNotifier {
-  final Store store;
   final DateTime Function() now;
 
-  Session({required this.store, required this.now});
+  /// What the phone keeps, in `store`.
+  late final MessageFile file;
+
+  Session({required Store store, required this.now}) {
+    file = MessageFile(store, changed: notifyListeners);
+  }
 
   /// Reads a message from the inbox and keeps what it says; without one
   /// the payload is kept as it came.
@@ -254,19 +162,6 @@ class Session extends ChangeNotifier {
   /// The last thing worth telling the person.
   Notice? notice;
 
-  final List<Outgoing> outbox = [];
-  final List<Received> received = [];
-
-  /// What the phone knows of each node; kept with the queue, as whether
-  /// the phone is paired with a node and the last message it kept from a
-  /// node as a guest outlive the app's run.
-  final NodeStore nodes = NodeStore();
-
-  /// The person closed the link or stopped looking for the paired node:
-  /// the app does not look for it until they connect. Kept, so that the
-  /// app started with the phone does not look either.
-  bool stopped = false;
-
   bool _writing = false;
 
   /// The link whose inbox is being read, until that read ends: a read
@@ -307,199 +202,12 @@ class Session extends ChangeNotifier {
     return left.isNegative ? 0 : (left.inMilliseconds + 999) ~/ 1000;
   }
 
-  /// The version of `bark.json`'s layout: since 4 a log ([Store.loadLog])
-  /// of the changes below, so that a change costs what changed; 3 held
-  /// the whole state as one object, rewritten at every change, which
-  /// [load] still reads.
-  ///
-  /// Each line is a list of changes, kept whole or not at all:
-  /// `{"out": k, "o": {…}}` a sent message `k`, new or changed, and
-  /// `{"out": k}` one dropped; `{"in": k, "r": {…}}` a received one,
-  /// new or changed; `{"state": {…}}` the nodes, [stopped] and
-  /// [reactionsUsed]. The messages' own forms are [Outgoing.toJson] and
-  /// [Received.toJson], which an identity file carries too ([Messages]).
-  ///
-  /// A node's record keeps since 5 the ID of the last message kept from
-  /// it as a guest; 4 kept an item number in the node's ring, which [load]
-  /// reads as no ID ([NodeRecord.lastKept]).
-  static const version = 5;
-
-  /// The versions whose messages are in this app's forms: a file of 3
-  /// differs only in how it is laid out, one of 4 in a node's record.
-  static const messagesRead = {3, 4, version};
-
-  /// Each message's number in the file.
-  final _keys = Expando<int>();
-  int _lastKey = 0;
-  int _key(Object m) => _keys[m] ??= ++_lastKey;
-
-  /// The changes in the file, since it was last written whole.
-  int _inFile = 0;
-
-  /// The file is written whole at the next change: there is none of this
-  /// version yet, or an append failed and may have left half a line.
-  bool _rewriteNext = true;
-
-  /// The changes that rewriting the file would write: one a message, and
-  /// the state.
-  int get _live => outbox.length + received.length + 1;
-
   Future<void> load() async {
-    final r = await store.loadLog(
-      version,
-      _replay,
-      older: {3: (j) => (messages: messagesOf(j), state: _stateOf(j))},
-      olderLogs: {4},
-    );
-    if (r == null) return;
-    final (:messages, :state) = r.value;
-    outbox.addAll(messages.outbox);
-    received.addAll(messages.received);
-    reactionsUsed.addAll(messages.reactionsUsed);
-    nodes.load(state.nodes);
-    stopped = state.stopped;
-    _rewriteNext = r.afresh;
+    if (!await file.load()) return;
     _retryWhenDue();
     _fetchOverWhenDue();
     notifyListeners();
-    if (_rewriteNext || _inFile > 2 * _live) await _rewrite();
-  }
-
-  /// The messages and the state the changes of a log make, in order;
-  /// throws for a change it cannot read.
-  ({Messages messages, _State state}) _replay(List<Object?> lines) {
-    final out = <int, Outgoing>{};
-    final ins = <int, Received>{};
-    Map<String, dynamic>? state;
-    var n = 0;
-    for (final line in lines) {
-      for (final c in line as List) {
-        n++;
-        switch (c) {
-          case {'out': final int k, 'o': final Map<String, dynamic> o}:
-            out[k] = Outgoing.fromJson(o);
-          case {'out': final int k}:
-            out.remove(k);
-          case {'in': final int k, 'r': final Map<String, dynamic> r}:
-            ins[k] = Received.fromJson(r);
-          case {'state': final Map<String, dynamic> s}:
-            state = s;
-          default:
-            throw FormatException('a change $c');
-        }
-      }
-    }
-    final kept = state;
-    for (final MapEntry(:key, :value) in [...out.entries, ...ins.entries]) {
-      _keys[value] = key;
-      if (key > _lastKey) _lastKey = key;
-    }
-    _inFile = n;
-    return (
-      messages: (
-        outbox: [...out.values],
-        received: [...ins.values],
-        reactionsUsed: kept == null ? {} : _reactionsOf(kept),
-      ),
-      state: kept == null ? (nodes: [], stopped: false) : _stateOf(kept),
-    );
-  }
-
-  static _State _stateOf(Map<String, dynamic> j) => (
-    nodes: [
-      for (final e in j['nodes'] as List)
-        NodeRecord.fromJson(e as Map<String, dynamic>),
-    ],
-    stopped: j['stopped'] as bool,
-  );
-
-  static Map<String, int> _reactionsOf(Map<String, dynamic> j) => {
-    for (final e in (j['reactionsUsed'] as Map<String, dynamic>).entries)
-      e.key: e.value as int,
-  };
-
-  /// The messages of `j`, a file of a version of [messagesRead] or an
-  /// identity file's messages.
-  static Messages messagesOf(Map<String, dynamic> j) => (
-    outbox: [
-      for (final e in j['outbox'] as List)
-        Outgoing.fromJson(e as Map<String, dynamic>),
-    ],
-    received: [
-      for (final e in j['received'] as List)
-        Received.fromJson(e as Map<String, dynamic>),
-    ],
-    reactionsUsed: _reactionsOf(j),
-  );
-
-  /// `m` as [messagesOf] reads it, with this version.
-  static Map<String, dynamic> messagesJson(Messages m) => {
-    'version': version,
-    'outbox': [for (final o in m.outbox) o.toJson()],
-    'received': [for (final r in m.received) r.toJson()],
-    'reactionsUsed': m.reactionsUsed,
-  };
-
-  Map<String, dynamic> _outChange(Outgoing o) => {
-    'out': _key(o),
-    'o': o.toJson(),
-  };
-  Map<String, dynamic> _inChange(Received r) => {
-    'in': _key(r),
-    'r': r.toJson(),
-  };
-  Map<String, dynamic> _stateChange() => {
-    'state': {
-      'nodes': nodes.toJson(),
-      'stopped': stopped,
-      'reactionsUsed': reactionsUsed,
-    },
-  };
-
-  /// Saves what changed: the messages `out` and `received`, each in the
-  /// queue or kept, and with `state` the nodes, [stopped] and
-  /// [reactionsUsed]. One line of the file, which a kill at any moment
-  /// keeps whole or loses whole.
-  Future<void> save({
-    Iterable<Outgoing> out = const [],
-    Iterable<Received> received = const [],
-    bool state = false,
-  }) => _save([
-    for (final o in out) _outChange(o),
-    for (final r in received) _inChange(r),
-    if (state) _stateChange(),
-  ]);
-
-  Future<void> _save(List<Map<String, dynamic>> changes) async {
-    if (changes.isEmpty) return;
-    _inFile += changes.length;
-    // Written whole once the changes in the file outnumber those that
-    // rewriting it would write, so that it stays within about twice its
-    // contents and each change costs, over time, about two.
-    if (_rewriteNext || _inFile > 2 * _live) return _rewrite();
-    try {
-      await store.append(Store.logLine(changes));
-    } catch (_) {
-      _rewriteNext = true;
-      rethrow;
-    }
-  }
-
-  /// Writes the file whole, in place of the old one at once.
-  Future<void> _rewrite() async {
-    final text = Store.logText(version, [
-      for (final o in outbox) [_outChange(o)],
-      for (final r in received) [_inChange(r)],
-      [_stateChange()],
-    ]);
-    _inFile = _live;
-    _rewriteNext = false;
-    try {
-      await store.write(text);
-    } catch (_) {
-      _rewriteNext = true;
-      rethrow;
-    }
+    await file.compact();
   }
 
   /// Takes the nodes and the messages of an identity file, or no
@@ -511,45 +219,26 @@ class Session extends ChangeNotifier {
     List<Received> received = const [],
     Map<String, int> reactionsUsed = const {},
   }) {
-    this.outbox
-      ..clear()
-      ..addAll(outbox);
-    this.received
-      ..clear()
-      ..addAll(received);
-    this.reactionsUsed
-      ..clear()
-      ..addAll(reactionsUsed);
-    nodes.moveIn(ns);
+    file.moveIn(
+      ns,
+      outbox: outbox,
+      received: received,
+      reactionsUsed: reactionsUsed,
+    );
     fetchNews = null;
     _retryWhenDue();
     _fetchOverWhenDue();
     notifyListeners();
-    return _rewrite();
-  }
-
-  /// The person's identity was replaced from its words: what was read as
-  /// a guest was the old one's ([NodeStore.forgetGuestReads]).
-  Future<void> identityReplaced() async {
-    nodes.forgetGuestReads();
-    await save(state: true);
+    return file.rewrite();
   }
 
   /// The node `name` holds this phone's bond, or no longer does; the
   /// other nodes paired with stay.
   Future<void> setPaired(String name, {bool lost = false}) async {
-    if (!nodes.setPaired(name, lost: lost)) return;
+    if (!file.nodes.setPaired(name, lost: lost)) return;
     note(lost ? 'Pairing: $name is no longer ours' : 'Pairing: $name');
     notifyListeners();
-    await save(state: true);
-  }
-
-  /// The person stopped looking for the paired node, or connected.
-  Future<void> setStopped(bool s) async {
-    if (stopped == s) return;
-    stopped = s;
-    notifyListeners();
-    await save(state: true);
+    await file.save(state: true);
   }
 
   void _badValue(Object e) => tellIn((w) => w.sessionBadValue(said(e, w)));
@@ -608,7 +297,7 @@ class Session extends ChangeNotifier {
     guestRead = false;
     final about = notice?.about;
     if (about == null || about == nodeName(n.id)) notice = null;
-    nodes.of(nodeName(n.id)).unserved = false;
+    file.nodes.of(nodeName(n.id)).unserved = false;
     note(
       'Node: ${nodeName(n.id)}, link version ${n.version}, image ${n.image}'
       '${nodeNewer ? ', newer than this app\'s $linkVersion' : ''}'
@@ -661,17 +350,6 @@ class Session extends ChangeNotifier {
   /// its node.
   bool guestRead = false;
 
-  /// How many times the person has reacted with each emoji, the one used
-  /// last at the end, for the picker's first row (`emojis.dart`).
-  final Map<String, int> reactionsUsed = {};
-
-  /// Counts a reaction the person sent; saved with the message that
-  /// carries it, as the state.
-  void usedReaction(String emoji) {
-    final n = reactionsUsed.remove(emoji) ?? 0;
-    reactionsUsed[emoji] = n + 1;
-  }
-
   /// A guest's link begins before the oldest message in the node's ring:
   /// the guest writes the ID of the last it kept from the node, so that it
   /// reads on from there. Not found, as when the ring has wrapped past it
@@ -681,7 +359,7 @@ class Session extends ChangeNotifier {
   /// place unknown, and the inbox is not read: the next errand tries
   /// again. Whether the inbox is to be read.
   Future<bool> _resume(NodeLink link, NodeInfo n) async {
-    final id = nodes.of(nodeName(n.id)).lastKept;
+    final id = file.nodes.of(nodeName(n.id)).lastKept;
     if (id == null) return true;
     try {
       await link.confirm(id);
@@ -700,7 +378,7 @@ class Session extends ChangeNotifier {
   }
 
   /// Messages wait to be offered to the node, or one is being written.
-  bool get toSend => outbox.any(
+  bool get toSend => file.outbox.any(
     (o) => o.state == OutState.queued || o.state == OutState.writing,
   );
 
@@ -756,7 +434,7 @@ class Session extends ChangeNotifier {
   Future<void> _notServed(NodeLink link, NodeInfo n) async {
     await link.close();
     final name = nodeName(n.id);
-    nodes.of(name).unserved = true;
+    file.nodes.of(name).unserved = true;
     tell(notServedLine(n), about: name, log: notServedLine(n, english));
   }
 
@@ -807,20 +485,20 @@ class Session extends ChangeNotifier {
       if (!await _ends(link)) rethrow;
       note('Unpairing: the link ended under the write ($e), taken as done');
     }
-    nodes.unpaired(name);
+    file.nodes.unpaired(name);
     note('Pairing: unpaired from $name');
     notifyListeners();
-    await save(state: true);
+    await file.save(state: true);
     await link.close();
   }
 
   /// Forgets the node `name`, no longer this phone's, the others paired
   /// with staying: the person lets it go (roadmap D173).
   Future<void> forget(String name) async {
-    if (!nodes.unpaired(name)) return;
+    if (!file.nodes.unpaired(name)) return;
     note('Pairing: forgot $name');
     notifyListeners();
-    await save(state: true);
+    await file.save(state: true);
   }
 
   /// Whether `link` ends within [unpairEnd].
@@ -1285,7 +963,7 @@ class Session extends ChangeNotifier {
                 'wait ${g.waitS} s',
     );
     final n = node;
-    final r = n == null ? null : nodes.of(nodeName(n.id));
+    final r = n == null ? null : file.nodes.of(nodeName(n.id));
     final seen = r?.givenBackSeen;
     r?.givenBackSeen = g?.msgId;
     if (g != null && seen == g.msgId) {
@@ -1294,7 +972,7 @@ class Session extends ChangeNotifier {
     final o = g == null || seen == g.msgId ? null : _givenBack(g);
     notifyListeners();
     if (seen != g?.msgId || o != null) {
-      unawaited(save(out: [?o], state: seen != g?.msgId));
+      unawaited(file.save(out: [?o], state: seen != g?.msgId));
     }
   }
 
@@ -1304,9 +982,11 @@ class Session extends ChangeNotifier {
   /// node took it.
   Outgoing? _givenBack(GivenBack g) {
     final id = msgIdHex(g.msgId);
-    final o = outbox.where((o) => o.id == g.msgId).firstOrNull;
+    final o = file.outbox.where((o) => o.id == g.msgId).firstOrNull;
     if (o == null) {
-      if (outbox.any((o) => o is OutText && o.replaced.contains(g.msgId))) {
+      if (file.outbox.any(
+        (o) => o is OutText && o.replaced.contains(g.msgId),
+      )) {
         note('Given back: $id was sent again already');
       } else {
         tellIn((w) => w.sessionGivenBackUnknown(id));
@@ -1340,7 +1020,7 @@ class Session extends ChangeNotifier {
   void _neighbourBack(Status s) {
     if (!s.ready && s.heard == 0) return;
     final again = [
-      for (final o in outbox)
+      for (final o in file.outbox)
         if (o.state == OutState.givenBack && o.why == Why.noNeighbour) o,
     ];
     if (again.isEmpty) return;
@@ -1349,7 +1029,7 @@ class Session extends ChangeNotifier {
       note('Send ${msgIdHex(o.id)}: the node hears a neighbour, sent again');
     }
     notifyListeners();
-    unawaited(save(out: again));
+    unawaited(file.save(out: again));
     _pump();
   }
 
@@ -1362,7 +1042,7 @@ class Session extends ChangeNotifier {
   void _retryWhenDue() {
     _retry?.cancel();
     final due = [
-      for (final o in outbox)
+      for (final o in file.outbox)
         if (o.state == OutState.givenBack && o.why == Why.busy) ?o.retryAt,
     ];
     if (due.isEmpty) return;
@@ -1371,7 +1051,7 @@ class Session extends ChangeNotifier {
     _retry = Timer(wait.isNegative ? Duration.zero : wait, () {
       final t = now();
       final again = <Outgoing>[];
-      for (final o in outbox) {
+      for (final o in file.outbox) {
         final at = o.retryAt;
         if (o.state == OutState.givenBack &&
             o.why == Why.busy &&
@@ -1383,7 +1063,7 @@ class Session extends ChangeNotifier {
         }
       }
       notifyListeners();
-      unawaited(save(out: again));
+      unawaited(file.save(out: again));
       _pump();
       _retryWhenDue();
     });
@@ -1396,10 +1076,10 @@ class Session extends ChangeNotifier {
     Iterable<Received> received = const [],
     bool state = false,
   }) async {
-    outbox.add(o);
+    file.outbox.add(o);
     if (o is OutFetch) _fetchOverWhenDue();
     notifyListeners();
-    await save(out: [o], received: received, state: state);
+    await file.save(out: [o], received: received, state: state);
     _pump();
   }
 
@@ -1420,7 +1100,7 @@ class Session extends ChangeNotifier {
   /// given back busy or with no neighbour goes again by itself. Stored
   /// with the queue, so it is still waited for after a restart.
   OutFetch? get fetchWaiting {
-    final o = outbox.whereType<OutFetch>().lastOrNull;
+    final o = file.outbox.whereType<OutFetch>().lastOrNull;
     if (o == null || o.answered) return null;
     if (o.noWay || o.state == OutState.refused) return null;
     return now().difference(o.at) < fetchAnswerWait ? o : null;
@@ -1434,7 +1114,7 @@ class Session extends ChangeNotifier {
     _fetchOver?.cancel();
     final t = now();
     DateTime? first;
-    for (final o in outbox.whereType<OutFetch>()) {
+    for (final o in file.outbox.whereType<OutFetch>()) {
       if (o.answered) continue;
       final end = o.at.add(fetchAnswerWait);
       if (end.isAfter(t) && (first == null || end.isBefore(first))) {
@@ -1466,7 +1146,7 @@ class Session extends ChangeNotifier {
     required bool nothingNew,
     int remaining = 0,
   }) async {
-    final o = outbox
+    final o = file.outbox
         .whereType<OutFetch>()
         .where((o) => o.sent == round)
         .firstOrNull;
@@ -1483,14 +1163,14 @@ class Session extends ChangeNotifier {
     }
     o.answered = true;
     notifyListeners();
-    await save(out: [o]);
+    await file.save(out: [o]);
   }
 
   /// The parts of `r`'s text that have come, by number from 1, null
   /// where one has not.
   List<Received?> partsOf(Received r) {
     final parts = List<Received?>.filled(r.of, null);
-    for (final x in received) {
+    for (final x in file.received) {
       if (x.body != null && (identical(x, r) || x.sameText(r))) {
         parts[x.part - 1] = x;
       }
@@ -1500,19 +1180,17 @@ class Session extends ChangeNotifier {
 
   /// Keeps a received message.
   Future<void> addReceived(Received r) async {
-    received.add(r);
+    file.received.add(r);
     notifyListeners();
     kept?.call(r);
-    await save(received: [r]);
+    await file.save(received: [r]);
   }
 
   Future<void> drop(Outgoing o) async {
     if (o.state == OutState.writing) return;
-    outbox.remove(o);
+    file.outbox.remove(o);
     notifyListeners();
-    await _save([
-      {'out': _key(o)},
-    ]);
+    await file.save(dropped: [o]);
   }
 
   /// Sends the text whose parts are `old`, one given back for no way, again
@@ -1526,12 +1204,12 @@ class Session extends ChangeNotifier {
   ) async {
     if (!old.any((o) => o.noWay) ||
         old.any((o) => o.state == OutState.writing) ||
-        !old.every(outbox.contains)) {
+        !old.every(file.outbox.contains)) {
       return false;
     }
-    final places = [for (final o in old) outbox.indexOf(o)]..sort();
-    final kept = [for (final i in places) outbox[i]];
-    outbox.removeWhere(old.contains);
+    final places = [for (final o in old) file.outbox.indexOf(o)]..sort();
+    final kept = [for (final i in places) file.outbox[i]];
+    file.outbox.removeWhere(old.contains);
     notifyListeners();
     final List<OutText> parts;
     try {
@@ -1540,17 +1218,14 @@ class Session extends ChangeNotifier {
       ]);
     } catch (_) {
       for (final (i, at) in places.indexed) {
-        outbox.insert(at, kept[i]);
+        file.outbox.insert(at, kept[i]);
       }
       notifyListeners();
       rethrow;
     }
-    outbox.addAll(parts);
+    file.outbox.addAll(parts);
     notifyListeners();
-    await _save([
-      for (final o in old) {'out': _key(o)},
-      for (final o in parts) _outChange(o),
-    ]);
+    await file.save(dropped: old, out: parts);
     _pump();
     return true;
   }
@@ -1570,7 +1245,7 @@ class Session extends ChangeNotifier {
     final link = _link;
     final n = node;
     if (_writing || link == null || n == null || !_givenBackRead) return;
-    final o = outbox.where((o) => o.state == OutState.queued).firstOrNull;
+    final o = file.outbox.where((o) => o.state == OutState.queued).firstOrNull;
     if (o == null) return;
     // Out of turn, the write asks for it, unless it asked lately.
     final ready = status?.ready ?? false;
@@ -1589,7 +1264,7 @@ class Session extends ChangeNotifier {
       o.state = OutState.taken;
       note('Send ${msgIdHex(o.id)}: taken');
       // The node's Given back for this phone is empty from this take on.
-      final r = nodes.of(nodeName(n.id));
+      final r = file.nodes.of(nodeName(n.id));
       seenCleared = r.givenBackSeen != null;
       r.givenBackSeen = null;
     } on AttException catch (e) {
@@ -1622,7 +1297,7 @@ class Session extends ChangeNotifier {
       _writing = false;
     }
     notifyListeners();
-    await save(out: [o], state: seenCleared);
+    await file.save(out: [o], state: seenCleared);
     if (again) _pump();
   }
 
@@ -1641,7 +1316,7 @@ class Session extends ChangeNotifier {
     final link = _link, n = node;
     if (_draining == link || link == null || n == null) return false;
     _draining = link;
-    final asGuest = guest ? nodes.of(nodeName(n.id)) : null;
+    final asGuest = guest ? file.nodes.of(nodeName(n.id)) : null;
     void fault(String Function(AppLocalizations) words) =>
         asGuest != null ? note(words(english)) : tellIn(words);
     // The confirmation answered 0x13 just before, and the ID whose
@@ -1665,7 +1340,7 @@ class Session extends ChangeNotifier {
         await _keep(m);
         if (asGuest != null) {
           asGuest.lastKept = m.msgId;
-          await save(state: true);
+          await file.save(state: true);
         }
         try {
           await link.confirm(m.msgId);
@@ -1706,7 +1381,7 @@ class Session extends ChangeNotifier {
   Future<void> _keep(InboxMessage m) async {
     final read = reader;
     if (read != null) return read(m);
-    final dup = received.any(
+    final dup = file.received.any(
       (r) => r.id == m.msgId && listEquals(r.payload, m.payload),
     );
     if (dup) return;

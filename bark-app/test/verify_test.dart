@@ -81,12 +81,12 @@ void main() {
     from.messenger.sendText(from.of(to), text);
     async.flushMicrotasks();
     async.elapse(const Duration(seconds: 2));
-    return formOf(from.session.outbox.last.payload)!;
+    return formOf(from.session.file.outbox.last.payload)!;
   }
 
   /// Hands `from`'s outbox message `i` to `to`'s inbox.
   void deliver(FakeAsync async, Person from, Person to, int i) {
-    to.messenger.receive(InboxMessage(i, from.session.outbox[i].payload));
+    to.messenger.receive(InboxMessage(i, from.session.file.outbox[i].payload));
     async.flushMicrotasks();
   }
 
@@ -98,14 +98,16 @@ void main() {
     Person to, {
     Set<int> held = const {},
   }) {
-    final o = from.session.outbox;
+    final o = from.session.file.outbox;
     for (; from.carried < o.length; from.carried++) {
       if (held.contains(from.carried)) continue;
       deliver(async, from, to, from.carried);
     }
   }
 
-  List<String?> texts(Person p) => [for (final r in p.session.received) r.body];
+  List<String?> texts(Person p) => [
+    for (final r in p.session.file.received) r.body,
+  ];
 
   /// Both have each other's card, have read a message of the other's and
   /// write boxes; one more message each way verifies both.
@@ -215,7 +217,7 @@ void main() {
   }
 
   bool intro(Person p, String text) =>
-      p.session.received.singleWhere((r) => r.body == text).intro;
+      p.session.file.received.singleWhere((r) => r.body == text).intro;
 
   test('a first message overtaken by a box is kept, marked', () {
     run((async, a, b) {
@@ -237,7 +239,7 @@ void main() {
       overtaken(async, a, b);
       // B's text, without a reaction.
       write(async, b, a, 'unanswered');
-      final mine = b.session.outbox.last as OutText;
+      final mine = b.session.file.outbox.last as OutText;
       final before = b.of(a);
       // Anyone holding both cards: a new address, and a reaction to a
       // text A has not read, each after the card.

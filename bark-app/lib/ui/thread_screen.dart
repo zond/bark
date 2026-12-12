@@ -194,7 +194,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
   @override
   Widget build(BuildContext context) => Watch(app, (context) {
     final s = app.session;
-    final c = thread(widget.keyHex, app.contacts.list, s.outbox, s.received);
+    final c = thread(
+      widget.keyHex,
+      app.contacts.list,
+      s.file.outbox,
+      s.file.received,
+    );
     final contact = c.contact;
     final archived = app.contacts.isArchived(widget.keyHex);
     return Scaffold(
@@ -580,7 +585,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
             : _ReactionSheet(
                 to: to,
                 now: now,
-                frequent: frequentReactions(app.session.reactionsUsed),
+                frequent: frequentReactions(app.session.file.reactionsUsed),
                 copy: copy,
               ),
       ),

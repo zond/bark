@@ -209,7 +209,7 @@ class BenchFriend {
   Future<Outgoing> write(PersonCard card, String text) async {
     final c = await contacts.add(card);
     await messenger.sendText(c, text);
-    return session.outbox.last;
+    return session.file.outbox.last;
   }
 }
 
@@ -337,10 +337,10 @@ class _Steps {
   Future<String> pairNode() async {
     final name = bench.nodeName;
     if (bench.pairing == Pairing.fresh &&
-        app.session.nodes.own.contains(name)) {
+        app.session.file.nodes.own.contains(name)) {
       await _letGo(name);
     }
-    final ours = app.session.nodes.own.contains(name);
+    final ours = app.session.file.nodes.own.contains(name);
     if (bench.pairing == Pairing.bond && !ours) {
       throw const Failed('the phone is not paired with the node');
     }
@@ -383,7 +383,7 @@ class _Steps {
         if (s.connected &&
             !s.guest &&
             nodeName(s.node!.id) == name &&
-            app.session.nodes.own.contains(name) &&
+            app.session.file.nodes.own.contains(name) &&
             !app.links.connecting) {
           return true;
         }
@@ -471,7 +471,7 @@ class _Steps {
       await t.tap(find.text('Their home node'));
     }
     final o = await _until(
-      () => app.session.outbox
+      () => app.session.file.outbox
           .whereType<OutText>()
           .where((o) => o.to == c.key && o.body == text)
           .firstOrNull,
@@ -533,7 +533,7 @@ class _Steps {
     }
     host.sendToPhone(o.dst, o.payload, o.id);
     final r = await _until(
-      () => app.session.received
+      () => app.session.file.received
           .where((r) => r.from == friend.me.key && r.body == text)
           .firstOrNull,
       bench.receiveWait,

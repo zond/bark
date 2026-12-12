@@ -12,6 +12,8 @@ import 'package:bark_app/contacts.dart';
 import 'package:bark_app/identity_file.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
+import 'package:bark_app/message_file.dart';
+import 'package:bark_app/received.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/alerts.dart';
 import 'package:bark_app/store.dart';
@@ -208,14 +210,14 @@ void main() {
         ),
       ).toJson();
       final m = j['messages'] as Map<String, dynamic>;
-      expect(m['version'], Session.version);
+      expect(m['version'], MessageFile.version);
       m['version'] = 3;
       final old = IdentityFile.fromJson(
         jsonDecode(jsonEncode(j)) as Map<String, dynamic>,
       );
       expect(old.messages!.received.single.body, 'hi');
       expect(old.messages!.reactionsUsed, {'👍': 1});
-      m['version'] = Session.version + 1;
+      m['version'] = MessageFile.version + 1;
       expect(() => IdentityFile.fromJson(j), throwsA(isA<OtherLayout>()));
     });
 
@@ -260,7 +262,7 @@ void main() {
         old.mailbox.makeHome(old.session.address!);
         async.elapse(const Duration(seconds: 2));
         expect(old.contacts.list, hasLength(1));
-        expect(old.session.received, isNotEmpty);
+        expect(old.session.file.received, isNotEmpty);
         body(async, old, fresh);
         old.disposeWithNode();
         fresh.dispose();
@@ -296,10 +298,13 @@ void main() {
           jsonEncode([for (final c in old.contacts.list) c.toJson()]),
         );
         expect(
-          jsonEncode([for (final r in fresh.session.received) r.toJson()]),
-          jsonEncode([for (final r in old.session.received) r.toJson()]),
+          jsonEncode([for (final r in fresh.session.file.received) r.toJson()]),
+          jsonEncode([for (final r in old.session.file.received) r.toJson()]),
         );
-        expect(fresh.session.outbox, hasLength(old.session.outbox.length));
+        expect(
+          fresh.session.file.outbox,
+          hasLength(old.session.file.outbox.length),
+        );
         // Kept in the new phone's own files.
         expect((fresh.me.store as MemoryStore).state!['name'], 'Ann');
       });
@@ -331,8 +336,8 @@ void main() {
         done(async, fresh.moving.restoreFile(file, 'pw'));
         expect(fresh.me.key, old.me.key);
         expect(fresh.contacts.list, hasLength(1));
-        expect(fresh.session.received, isEmpty);
-        expect(fresh.session.outbox, isEmpty);
+        expect(fresh.session.file.received, isEmpty);
+        expect(fresh.session.file.outbox, isEmpty);
       });
     });
 
@@ -349,20 +354,20 @@ void main() {
         expect(fresh.me.keys.mailbox.extractBytes(), old.fakeNode!.homeKey);
         // The identity's own key is not kept as a given one.
         expect(fresh.me.givenKey, isNull);
-        final r = fresh.session.nodes[home]!;
+        final r = fresh.session.file.nodes[home]!;
         expect((r.paired, r.lost), (true, true));
-        expect(fresh.session.nodes.own, isEmpty);
-        expect(fresh.session.nodes.lost, {home});
+        expect(fresh.session.file.nodes.own, isEmpty);
+        expect(fresh.session.file.nodes.lost, {home});
         // Kept as such across a restart.
-        final again = Session(store: fresh.session.store, now: fresh.now);
+        final again = Session(store: fresh.session.file.store, now: fresh.now);
         again.load();
         async.flushMicrotasks();
-        expect(again.nodes[home]!.lost, isTrue);
+        expect(again.file.nodes[home]!.lost, isTrue);
         again.dispose();
         // Pairing anew makes it the phone's own again.
         done(async, fresh.session.setPaired(home));
-        expect(fresh.session.nodes[home]!.lost, isFalse);
-        expect(fresh.session.nodes.own, {home});
+        expect(fresh.session.file.nodes[home]!.lost, isFalse);
+        expect(fresh.session.file.nodes.own, {home});
       });
     });
 
@@ -376,13 +381,13 @@ void main() {
         done(async, old.session.disconnect());
         done(async, fresh.moving.restoreFile(file, 'pw'));
         final home = nodeName(FakeNode.id);
-        expect(fresh.session.nodes[home]!.moved, isTrue);
+        expect(fresh.session.file.nodes[home]!.moved, isTrue);
         // Android holds the bond, as the fake Bluetooth does.
         expect(old.fakeBle!.bonds, {fakeDevice});
         fresh.links.scan();
         async.elapse(const Duration(seconds: 1));
-        expect(fresh.session.nodes.own, {home});
-        expect(fresh.session.nodes[home]!.moved, isFalse);
+        expect(fresh.session.file.nodes.own, {home});
+        expect(fresh.session.file.nodes[home]!.moved, isFalse);
         expect(old.fakeBle!.bonds, {fakeDevice});
         done(async, fresh.links.stopScan());
       });
@@ -400,8 +405,8 @@ void main() {
         old.fakeBle!.bonds.clear();
         fresh.links.scan();
         async.elapse(const Duration(seconds: 1));
-        expect(fresh.session.nodes.lost, {home});
-        expect(fresh.session.nodes[home]!.moved, isFalse);
+        expect(fresh.session.file.nodes.lost, {home});
+        expect(fresh.session.file.nodes[home]!.moved, isFalse);
         done(async, fresh.links.stopScan());
       });
     });
@@ -426,16 +431,16 @@ void main() {
         'guest, and saves it so', () {
       run((async, old, fresh) {
         const name = 'bark-0ce400000002';
-        old.session.nodes.of(name)
+        old.session.file.nodes.of(name)
           ..lastKept = 0x1234
           ..ringReadAt = start;
-        done(async, old.session.save(state: true));
-        String stored() => (old.session.store as MemoryStore).text!;
+        done(async, old.session.file.save(state: true));
+        String stored() => (old.session.file.store as MemoryStore).text!;
         expect(stored(), contains('"lastKept":4660'));
         final seed = Uint8List.fromList(List.generate(seedLen, (i) => 9 + i));
         done(async, old.moving.restoreWords(seed));
-        expect(old.session.nodes[name]!.lastKept, isNull);
-        expect(old.session.nodes[name]!.ringReadAt, isNull);
+        expect(old.session.file.nodes[name]!.lastKept, isNull);
+        expect(old.session.file.nodes[name]!.ringReadAt, isNull);
         final lastState = stored()
             .split('\n')
             .lastWhere((l) => l.contains('"state"'));
@@ -453,7 +458,7 @@ void main() {
         );
         expect(fresh.me.key, before);
         expect(fresh.contacts.list, isEmpty);
-        expect(fresh.session.nodes.paired, isEmpty);
+        expect(fresh.session.file.nodes.paired, isEmpty);
       });
     });
 
@@ -484,9 +489,9 @@ void main() {
           expect(old.session.connected, isFalse);
           expect(old.me.key, fresh.me.key);
           expect(old.contacts.list, isEmpty);
-          expect(old.session.received, isEmpty);
+          expect(old.session.file.received, isEmpty);
           // This phone's own pairing stays: Android holds its bond.
-          expect(old.session.nodes.own, {nodeName(FakeNode.id)});
+          expect(old.session.file.nodes.own, {nodeName(FakeNode.id)});
         });
       },
     );

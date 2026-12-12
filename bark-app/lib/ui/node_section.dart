@@ -106,7 +106,7 @@ class NodeSection extends StatelessWidget {
   List<Widget> _paired(BuildContext context) {
     final s = app.session;
     final home = app.links.homeName;
-    final paired = app.session.nodes.paired;
+    final paired = app.session.file.nodes.paired;
     final names = [
       if (paired.contains(home)) home!,
       for (final n in paired)
@@ -123,7 +123,7 @@ class NodeSection extends StatelessWidget {
         ),
       ),
       for (final n in names)
-        if (app.session.nodes[n]!.lost)
+        if (app.session.file.nodes[n]!.lost)
           _lostRow(context, n, home: n == home)
         else
           ListTile(
@@ -183,7 +183,7 @@ class NodeSection extends StatelessWidget {
   /// unless it passes the node over for its version; while the phone is on
   /// another node the search stops and cannot tell.
   String _pairedState(String n, {required bool home, required bool on}) {
-    final r = app.session.nodes[n];
+    final r = app.session.file.nodes[n];
     return on
         ? (home ? tr.nodeHomeConnected : tr.nodeConnected)
         : r?.lost ?? false
@@ -192,7 +192,7 @@ class NodeSection extends StatelessWidget {
         ? (home ? tr.nodeHomeUnserved : tr.nodeUnserved)
         : app.links.searchOn
         ? (home ? tr.nodeHomeAway : tr.nodeAway)
-        : app.session.stopped
+        : app.session.file.stopped
         ? (home ? tr.nodeHomeNotLooking : tr.nodeNotLooking)
         : (home ? tr.nodeYourHome : '');
   }
@@ -209,7 +209,7 @@ class NodeSection extends StatelessWidget {
           text: [
             if (app.links.connectedTo(n.deviceId)) tr.nodeConnected,
             if (n.public) tr.nodeFoundPublic,
-            if (app.session.nodes[n.name]?.unserved ?? false)
+            if (app.session.file.nodes[n.name]?.unserved ?? false)
               tr.nodeFoundUnserved,
             signalWord(n.rssi),
           ].join(', '),
@@ -242,7 +242,7 @@ class NodeSection extends StatelessWidget {
   /// Pairs with `n`, a public node, by the code on its screen, once the
   /// person has read what pairing gives; the home is set apart.
   Future<void> _askPair(BuildContext context, FoundNode n) async {
-    if (app.session.nodes[n.name]?.asGuest?.room == 0) {
+    if (app.session.file.nodes[n.name]?.asGuest?.room == 0) {
       say(context, tr.fullNode);
       return;
     }

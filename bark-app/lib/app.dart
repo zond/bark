@@ -189,7 +189,12 @@ class AppModel {
     // and those read it.
     await me.load();
     await Future.wait([session.load(), contacts.load(), releases.load()]);
-    for (final s in [me.store, session.store, contacts.store, releases.store]) {
+    for (final s in [
+      me.store,
+      session.file.store,
+      contacts.store,
+      releases.store,
+    ]) {
       if (s.fault != null) session.note(s.fault!);
     }
     _checkWhenDue();
@@ -207,7 +212,7 @@ class AppModel {
   void _link() {
     unawaited(alerts.hold(held).catchError(_unnotified));
     final p = links.firstPaired;
-    final boot = p == null || session.stopped
+    final boot = p == null || session.file.stopped
         ? null
         : _looking(shownName(p), bluetooth: true);
     unawaited(alerts.atBoot(boot).catchError(_unnotified));
@@ -284,7 +289,7 @@ class AppModel {
     name: me.name.isNotEmpty,
     node:
         session.connected ||
-        session.nodes.paired.isNotEmpty ||
+        session.file.nodes.paired.isNotEmpty ||
         me.nodeAddress != null,
     contact: contacts.list.isNotEmpty,
   );

@@ -19,7 +19,7 @@ class ArchivedScreen extends StatelessWidget {
     final s = app.session;
     final cs = app.contacts;
     final threads = [
-      for (final c in conversations(cs.list, s.outbox, s.received))
+      for (final c in conversations(cs.list, s.file.outbox, s.file.received))
         if (cs.isArchived(c.key)) c,
     ];
     final contacts = [

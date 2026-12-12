@@ -68,7 +68,7 @@ class Links extends ChangeNotifier {
   }
 
   /// What the phone knows of each node.
-  NodeStore get nodes => session.nodes;
+  NodeStore get nodes => session.file.nodes;
 
   @override
   void dispose() {
@@ -408,7 +408,7 @@ class Links extends ChangeNotifier {
     // marks it again.
     if (_tapHeld) nodes.of(name).unserved = false;
     try {
-      await session.setStopped(false);
+      await session.file.setStopped(false);
       installs.leaving();
       if (session.connected) await session.disconnect();
       linkDevice = device;
@@ -538,7 +538,7 @@ class Links extends ChangeNotifier {
           await session.setPaired(n.name);
           continue;
         }
-        await session.save(state: true);
+        await session.file.save(state: true);
       }
       if (r.own || r.bondKept) continue;
       await _forgetBond(n.name, n.deviceId);
@@ -684,7 +684,7 @@ class Links extends ChangeNotifier {
     link: _linkNow,
     linking: connecting || _unpairing,
     radio: bluetoothAllowed && bluetoothOn && !scanning,
-    stopped: session.stopped,
+    stopped: session.file.stopped,
     awaited: installs.awaited,
     missed: _missed,
     busy: !settled,
@@ -865,7 +865,7 @@ class Links extends ChangeNotifier {
   /// stopped it, nor on a node of theirs, nor on a guest's link they made
   /// by a tap ([tappedGuest]), nor while unpairing.
   bool get searchOn {
-    if (!_searchStarted || session.stopped || _unpairing) return false;
+    if (!_searchStarted || session.file.stopped || _unpairing) return false;
     final l = _linkNow;
     return l == null || (l.guest && !l.byTap);
   }
@@ -928,5 +928,5 @@ class Links extends ChangeNotifier {
   }
 
   /// The person stops the search for the paired node, until they connect.
-  Future<void> stopLooking() => session.setStopped(true);
+  Future<void> stopLooking() => session.file.setStopped(true);
 }

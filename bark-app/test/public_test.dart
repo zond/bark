@@ -143,8 +143,8 @@ void main() {
       expect(failed, isA<StateError>());
       expect(node.public, isTrue);
       // The fake friend's first messages are the paired phone's alone.
-      expect(s.received, isEmpty);
-      expect(paired.session.received, hasLength(2));
+      expect(s.file.received, isEmpty);
+      expect(paired.session.file.received, hasLength(2));
     });
   });
 
@@ -157,7 +157,9 @@ void main() {
           i.message.payload[2],
   ];
 
-  List<int> got(Phone p) => [for (final r in p.session.received) r.payload[2]];
+  List<int> got(Phone p) => [
+    for (final r in p.session.file.received) r.payload[2],
+  ];
 
   /// The ID of the item `n` the test delivered for the tag `tag`.
   int idOf(FakeNode node, int tag, int n) => node.ring
@@ -187,18 +189,18 @@ void main() {
       // A payload too short to carry a tag is no one's.
       node.deliver(Uint8List.fromList([formatByte(Form.boxed)]));
       async.flushMicrotasks();
-      expect(paired.session.received, hasLength(3));
-      expect(paired.session.received.last.payload[2], 2);
+      expect(paired.session.file.received, hasLength(3));
+      expect(paired.session.file.received.last.payload[2], 2);
       expect(node.ring, hasLength(7));
       final key = nodeName(FakeNode.id);
-      expect(guest.session.nodes.of(key).lastKept, isNull);
+      expect(guest.session.file.nodes.of(key).lastKept, isNull);
 
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(got(guest), [1, 4]);
       expect(guest.session.guestRead, isTrue);
       final kept = idOf(node, tagOf(guest), 4);
-      expect(guest.session.nodes.of(key).lastKept, kept);
+      expect(guest.session.file.nodes.of(key).lastKept, kept);
       expect(node.ring, hasLength(7));
       expect(logOf(guest).where((l) => l.contains('on from')), isEmpty);
       guest.session.disconnect();
@@ -209,14 +211,17 @@ void main() {
       node.deliver(payloadFor(tagOf(guest), 5));
       final again = guest.again(sodium, () => start.add(async.elapsed));
       async.flushMicrotasks();
-      expect(again.session.nodes.of(key).lastKept, kept);
+      expect(again.session.file.nodes.of(key).lastKept, kept);
       again.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(logOf(again), contains('Inbox: on from ${msgIdHex(kept)}'));
       expect(readOf(again, node), [5]);
       expect(got(again), [1, 4, 5]);
       expect(again.session.guestRead, isTrue);
-      expect(again.session.nodes.of(key).lastKept, idOf(node, tagOf(guest), 5));
+      expect(
+        again.session.file.nodes.of(key).lastKept,
+        idOf(node, tagOf(guest), 5),
+      );
       again.session.disconnect();
       async.flushMicrotasks();
       again.session.dispose();
@@ -229,7 +234,7 @@ void main() {
         node.deliver(payloadFor(tagOf(guest), n));
       }
       final key = nodeName(FakeNode.id);
-      guest.session.nodes.of(key).lastKept = idOf(node, tagOf(guest), 2);
+      guest.session.file.nodes.of(key).lastKept = idOf(node, tagOf(guest), 2);
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(readOf(guest, node), [3, 4]);
@@ -248,12 +253,12 @@ void main() {
       async.flushMicrotasks();
       node.deliver(payloadFor(tagOf(paired), 7));
       async.flushMicrotasks();
-      expect(paired.session.received, hasLength(3));
+      expect(paired.session.file.received, hasLength(3));
       second.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(
-        [for (final r in second.session.received) r.id],
-        [for (final r in paired.session.received) r.id],
+        [for (final r in second.session.file.received) r.id],
+        [for (final r in paired.session.file.received) r.id],
       );
       expect(second.session.guestRead, isTrue);
       second.session.dispose();
@@ -263,7 +268,7 @@ void main() {
   test('a phone that unpairs reads its tag\'s items as a guest, from the '
       'oldest, and keeps none twice', () {
     run((async, paired, guest, node) {
-      final ids = [for (final r in paired.session.received) r.id];
+      final ids = [for (final r in paired.session.file.received) r.id];
       expect(ids, hasLength(2));
       paired.session.unpair();
       async.flushMicrotasks();
@@ -277,7 +282,7 @@ void main() {
             if (l.text.startsWith('Inbox: ${msgIdHex(id)}, ')) id,
       ];
       expect(read, ids);
-      expect([for (final r in paired.session.received) r.id], ids);
+      expect([for (final r in paired.session.file.received) r.id], ids);
       expect(paired.session.guestRead, isTrue);
     });
   });
@@ -292,13 +297,13 @@ void main() {
       async.flushMicrotasks();
       guest.session.disconnect();
       async.flushMicrotasks();
-      final first = guest.session.nodes.of(key).lastKept!;
+      final first = guest.session.file.nodes.of(key).lastKept!;
 
       node.restartRing();
       node.deliver(payloadFor(tagOf(guest), 1));
       node.deliver(payloadFor(tagOf(guest), 2));
       node.deliver(payloadFor(tagOf(guest), 3));
-      guest.session.nodes.of(key).lastKept = 0x0badf00d;
+      guest.session.file.nodes.of(key).lastKept = 0x0badf00d;
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(
@@ -307,10 +312,13 @@ void main() {
       );
       expect(readOf(guest, node), [1, 1, 2, 3]);
       expect(got(guest), [1, 2, 3]);
-      expect(guest.session.received.first.id, first);
+      expect(guest.session.file.received.first.id, first);
       expect(guest.session.notice, isNull);
       expect(guest.session.guestRead, isTrue);
-      expect(guest.session.nodes.of(key).lastKept, idOf(node, tagOf(guest), 3));
+      expect(
+        guest.session.file.nodes.of(key).lastKept,
+        idOf(node, tagOf(guest), 3),
+      );
     });
   });
 
@@ -319,7 +327,7 @@ void main() {
     run((async, paired, guest, node) {
       final key = nodeName(FakeNode.id);
       node.deliver(payloadFor(tagOf(guest), 1));
-      guest.session.nodes.of(key).lastKept = idOf(node, tagOf(guest), 1);
+      guest.session.file.nodes.of(key).lastKept = idOf(node, tagOf(guest), 1);
       node.deliver(payloadFor(tagOf(guest), 2));
       node.nextConfirmFault = const AttException(AttError.invalidLength);
       guest.session.attach(node.connectGuest(), guest: true);
@@ -331,7 +339,7 @@ void main() {
       );
       expect(logOf(guest).where((l) => l.contains('not found')), isEmpty);
       expect(readOf(guest, node), isEmpty);
-      expect(guest.session.received, isEmpty);
+      expect(guest.session.file.received, isEmpty);
       expect(guest.session.guestRead, isFalse);
       expect(guest.session.notice, isNull);
     });
@@ -342,7 +350,7 @@ void main() {
     run((async, paired, guest, node) {
       final key = nodeName(FakeNode.id);
       node.deliver(payloadFor(tagOf(guest), 1));
-      guest.session.nodes.of(key).lastKept = 0x0badf00d;
+      guest.session.file.nodes.of(key).lastKept = 0x0badf00d;
       node.guestRecipientFault = StateError('the write failed');
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
@@ -353,7 +361,7 @@ void main() {
         log.where((l) => l.startsWith('Inbox: ') && l.contains('0badf00d')),
         isEmpty,
       );
-      expect(guest.session.received, isEmpty);
+      expect(guest.session.file.received, isEmpty);
       expect(guest.session.guestRead, isFalse);
     });
   });
@@ -373,7 +381,10 @@ void main() {
       expect(guest.session.guestRead, isFalse);
       expect(guest.session.connected, isFalse);
       expect(guest.session.notice, isNull);
-      expect(guest.session.nodes.of(key).lastKept, idOf(node, tagOf(guest), 1));
+      expect(
+        guest.session.file.nodes.of(key).lastKept,
+        idOf(node, tagOf(guest), 1),
+      );
 
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
@@ -400,7 +411,10 @@ void main() {
       guest.sessionStore.text = '${lines.join('\n')}\n';
       final again = guest.again(sodium, () => start.add(async.elapsed));
       async.flushMicrotasks();
-      expect(again.session.nodes.of(key).lastKept, idOf(node, tagOf(guest), 1));
+      expect(
+        again.session.file.nodes.of(key).lastKept,
+        idOf(node, tagOf(guest), 1),
+      );
       expect(got(again), [1, 2]);
       again.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
@@ -426,7 +440,7 @@ void main() {
       expect(guest.session.guestRead, isFalse);
       expect(guest.session.notice, isNull);
       final kept = idOf(node, tagOf(guest), 2);
-      expect(guest.session.nodes.of(key).lastKept, kept);
+      expect(guest.session.file.nodes.of(key).lastKept, kept);
 
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
@@ -449,7 +463,7 @@ void main() {
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
       expect(guest.session.connected, isTrue);
-      expect(guest.session.received, isEmpty);
+      expect(guest.session.file.received, isEmpty);
       expect(guest.session.guestRead, isFalse);
       expect(guest.session.notice, isNull);
       expect(logOf(guest), contains(startsWith('Reading the inbox failed')));
@@ -460,7 +474,7 @@ void main() {
       guest.session.reader = (m) async => throw StateError('no room');
       guest.session.attach(node.connectGuest(), guest: true);
       async.flushMicrotasks();
-      expect(guest.session.received, isEmpty);
+      expect(guest.session.file.received, isEmpty);
       expect(guest.session.guestRead, isFalse);
       expect(guest.session.notice, isNull);
       guest.session.reader = read;
@@ -500,17 +514,16 @@ void main() {
       expect(guest.session.guestRead, isTrue);
       expect(guest.session.notice, isNull);
 
-      final before = paired.session.received.length;
+      final before = paired.session.file.received.length;
       node.deliver(payloadFor(tagOf(paired), 4));
       node.deliver(payloadFor(tagOf(paired), 5));
       node.confirmedFirst = true;
       node.deliver(payloadFor(tagOf(paired), 6));
       async.flushMicrotasks();
-      expect(paired.session.received.skip(before).map((r) => r.payload[2]), [
-        4,
-        5,
-        6,
-      ]);
+      expect(
+        paired.session.file.received.skip(before).map((r) => r.payload[2]),
+        [4, 5, 6],
+      );
       expect(paired.session.inFlight, isFalse);
       expect(paired.session.notice, isNull);
     });
@@ -521,15 +534,15 @@ void main() {
       'nothing told', () {
     run((async, paired, guest, node) {
       for (final times in [1, 2]) {
-        final before = paired.session.received.length;
+        final before = paired.session.file.received.length;
         node.slowConfirms = times;
         node.deliver(payloadFor(tagOf(paired), 10 + times));
         node.deliver(payloadFor(tagOf(paired), 20 + times));
         async.flushMicrotasks();
-        expect(paired.session.received.skip(before).map((r) => r.payload[2]), [
-          10 + times,
-          20 + times,
-        ]);
+        expect(
+          paired.session.file.received.skip(before).map((r) => r.payload[2]),
+          [10 + times, 20 + times],
+        );
         expect(paired.session.notice, isNull);
       }
       expect(paired.session.status?.inbox, 0);
@@ -565,7 +578,7 @@ void main() {
 
       node.deliver(payloadFor(tagOf(paired), 2));
       async.flushMicrotasks();
-      expect(paired.session.received.last.payload[2], 2);
+      expect(paired.session.file.received.last.payload[2], 2);
       expect(
         paired.session.notice?.text,
         startsWith('The node did not confirm a message in time'),
@@ -599,7 +612,10 @@ void main() {
       paired.session.reader = read;
       paired.session.attach(other.connectGuest(), guest: true);
       async.flushMicrotasks();
-      expect(paired.session.received.map((r) => r.payload[2]), contains(9));
+      expect(
+        paired.session.file.received.map((r) => r.payload[2]),
+        contains(9),
+      );
       expect(paired.session.guestRead, isTrue);
       gate.complete();
       async.flushMicrotasks();

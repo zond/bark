@@ -56,13 +56,13 @@ void main() {
 
   /// The texts the fake friend echoed, each whole.
   List<String> echoes(Session s) => [
-    for (final r in s.received)
+    for (final r in s.file.received)
       if (r.part == 1 && r.text.startsWith('Echo'))
         s.partsOf(r).map((x) => x?.text ?? '').join(),
   ];
 
   /// The queue, every message in it a text.
-  List<OutText> texts(Session s) => s.outbox.cast<OutText>();
+  List<OutText> texts(Session s) => s.file.outbox.cast<OutText>();
 
   int takes(Session s, int id) =>
       s.log.where((l) => l.text == 'Send ${msgIdHex(id)}: taken').length;
@@ -282,7 +282,7 @@ void main() {
       p.messenger.sendAgain(f, [o], Toward.there);
       p.messenger.sendAgain(f, [o], Toward.there);
       async.elapse(settle);
-      expect(s.outbox, hasLength(1));
+      expect(s.file.outbox, hasLength(1));
       async.elapse(FakeNode.echoAfter * 2);
       expect(echoes(s), ['Echo: lost']);
     });
@@ -333,12 +333,12 @@ void main() {
       s.dismissNotice();
       s.drop(o);
       async.flushMicrotasks();
-      expect(s.outbox, isEmpty);
+      expect(s.file.outbox, isEmpty);
 
       reconnect(async, s, node);
       expect(s.givenBack!.msgId, o.id);
       expect(s.notice, isNull);
-      expect(s.outbox, isEmpty);
+      expect(s.file.outbox, isEmpty);
 
       s.disconnect();
       final again = p.again(sodium, now);
@@ -360,7 +360,7 @@ void main() {
       async.elapse(const Duration(seconds: 1));
       p.messenger.sendText(f, 'b');
       async.elapse(const Duration(minutes: 5));
-      final [a, b] = s.outbox;
+      final [a, b] = s.file.outbox;
       expect(echoes(s), ['Echo: a', 'Echo: b']);
       node.giveBack(a.id, Why.noWay);
       async.flushMicrotasks();
@@ -478,9 +478,9 @@ void main() {
       node.noWayFor = (_, _) => true;
       p.messenger.sendCard(f);
       async.elapse(const Duration(seconds: 1));
-      expect(s.outbox.last.noWay, isTrue);
+      expect(s.file.outbox.last.noWay, isTrue);
       expect(s.notice!.text, 'Your card found no way to Fake friend.');
-      p.messenger.react(s.received.first, '👍');
+      p.messenger.react(s.file.received.first, '👍');
       async.elapse(settle);
       expect(s.notice!.text, 'Your reaction 👍 found no way to Fake friend.');
       p.messenger.sendHome(f, (
@@ -493,8 +493,8 @@ void main() {
         'The home you gave Fake friend found no way to them.',
       );
       async.elapse(const Duration(hours: 1));
-      expect(s.outbox.every((o) => o.noWay), isTrue);
-      expect(s.outbox.every((o) => node.writesOf[o.id] == 1), isTrue);
+      expect(s.file.outbox.every((o) => o.noWay), isTrue);
+      expect(s.file.outbox.every((o) => node.writesOf[o.id] == 1), isTrue);
     });
   });
 
@@ -540,10 +540,10 @@ void main() {
       async.elapse(const Duration(seconds: 1));
       final again = p.again(sodium, now);
       async.flushMicrotasks();
-      expect(again.session.outbox.single.why, Why.noWay);
+      expect(again.session.file.outbox.single.why, Why.noWay);
       expect(
-        again.session.nodes[nodeName(FakeNode.id)]!.givenBackSeen,
-        s.outbox.single.id,
+        again.session.file.nodes[nodeName(FakeNode.id)]!.givenBackSeen,
+        s.file.outbox.single.id,
       );
       again.session.dispose();
     });

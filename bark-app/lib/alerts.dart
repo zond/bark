@@ -7,7 +7,7 @@ import 'dart:typed_data';
 import 'contacts.dart';
 import 'conversations.dart';
 import 'l10n.dart';
-import 'session.dart';
+import 'received.dart';
 
 /// The phone's side of notifying, so that the decision in [Alerts] can be
 /// tested on the host.

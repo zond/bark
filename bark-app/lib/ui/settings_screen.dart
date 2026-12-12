@@ -318,7 +318,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _askUnpair() async {
     final s = app.session;
     final name = nodeName(s.node!.id);
-    final others = app.session.nodes.paired.length > 1;
+    final others = app.session.file.nodes.paired.length > 1;
     // With the last phone gone a node is public, whatever its phones set.
     final last = !(s.phones ?? const []).any((r) => r.paired && !r.mine);
     final ok = await showDialog<bool>(

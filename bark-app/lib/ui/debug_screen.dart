@@ -66,8 +66,8 @@ class DebugScreen extends StatelessWidget {
                     },
             ),
             heading(tr.debugSent),
-            if (s.outbox.isEmpty) Text(tr.debugNone),
-            for (final o in s.outbox.reversed)
+            if (s.file.outbox.isEmpty) Text(tr.debugNone),
+            for (final o in s.file.outbox.reversed)
               _raw(
                 '${msgIdHex(o.id)} to ${o.dst}',
                 '${o.kind} ${o.sent} to ${_who(switch (o) {
@@ -80,8 +80,8 @@ class DebugScreen extends StatelessWidget {
                     '${hex(o.payload)}',
               ),
             heading(tr.debugReceived),
-            if (s.received.isEmpty) Text(tr.debugNone),
-            for (final r in s.received.reversed)
+            if (s.file.received.isEmpty) Text(tr.debugNone),
+            for (final r in s.file.received.reversed)
               _raw(
                 '${msgIdHex(r.id)} from ${r.from == null ? 'nobody: did not open' : _who(r.from)}',
                 'sent ${r.sent}${r.intro ? ', a first message' : ''}'

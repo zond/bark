@@ -13,6 +13,7 @@ import 'l10n.dart';
 import 'link.dart';
 import 'me.dart';
 import 'outgoing.dart';
+import 'received.dart';
 import 'session.dart';
 
 class Messenger {
@@ -234,7 +235,7 @@ class Messenger {
     for (final x in parts) {
       x.reaction = emoji;
     }
-    session.usedReaction(emoji);
+    session.file.usedReaction(emoji);
     await session.queue(
       OutReaction(
         dst,
@@ -375,7 +376,7 @@ class Messenger {
   /// Reads one message from the node's inbox and keeps what it says.
   Future<void> receive(InboxMessage m) async {
     if (!await _open(m, m.payload, mailbox: false)) {
-      if (session.received.any((r) => r.id == m.msgId && r.from == null)) {
+      if (session.file.received.any((r) => r.id == m.msgId && r.from == null)) {
         return;
       }
       await session.addReceived(Received(m.msgId, m.payload, now()));
@@ -525,7 +526,7 @@ class Messenger {
     for (final r in rs) {
       switch (r) {
         case TextRecord(:final text, :final part, :final of):
-          final dup = session.received.any(
+          final dup = session.file.received.any(
             (x) => x.from == from && x.sent == h.sent,
           );
           if (!dup) {
@@ -550,7 +551,7 @@ class Messenger {
           }
         case ReactionRecord(:final sent, :final emoji):
           final parts = [
-            for (final o in session.outbox)
+            for (final o in session.file.outbox)
               if (o is OutText && o.to == from && o.first == sent) o,
           ];
           if (parts.isEmpty || h.sent <= parts.first.reactionSent) break;
@@ -558,7 +559,7 @@ class Messenger {
             o.reaction = emoji;
             o.reactionSent = h.sent;
           }
-          await session.save(out: parts);
+          await session.file.save(out: parts);
         case CardRecord(:final card):
           await _card(from, card);
         case HomeRecord(:final home, :final key):
