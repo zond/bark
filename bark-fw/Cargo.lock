@@ -120,6 +120,7 @@ dependencies = [
  "bark-parts",
  "bark-proto",
  "bark-screen",
+ "blake2",
  "cortex-m",
  "cortex-m-rt",
  "embassy-executor",

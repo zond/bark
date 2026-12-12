@@ -85,6 +85,9 @@ trouble-host = { path = "vendor/trouble-host", default-features = false, feature
 bark-link = { path = "../bark-link" }
 # The mailbox and its ring (src/mailbox.rs).
 bark-app-layer = { path = "../bark-app-layer" }
+# Its sealing's hash with each round a call rather than inlined, in this
+# image only: a few hashes per message, and the flash is scarce.
+blake2 = { version = "=0.10.6", default-features = false, features = ["size_opt"] }
 # What the e-paper shows, built and tested on the host (src/display.rs).
 bark-screen = { path = "../bark-screen" }
 # The GATT values' storage, the version trouble-host uses; the GPS's fix
