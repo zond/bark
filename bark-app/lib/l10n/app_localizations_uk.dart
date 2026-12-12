@@ -2519,6 +2519,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mailboxFetchNoWay => 'Шляху до вашого дому не знайдено';
 
   @override
+  String get mailboxHomeNoAnswer => 'Ваш дім не відповів';
+
+  @override
   String homeAsking(String node) {
     return 'Запитуємо пошту у вузла $node…';
   }

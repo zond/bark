@@ -4053,6 +4053,12 @@ abstract class AppLocalizations {
   /// **'No way found to your home'**
   String get mailboxFetchNoWay;
 
+  /// Told by the Fetch my mail button once the wait for the home's answer to a fetch is over with none.
+  ///
+  /// In en, this message translates to:
+  /// **'Your home did not answer'**
+  String get mailboxHomeNoAnswer;
+
   /// While the home named with homeUseExisting has not answered.
   ///
   /// In en, this message translates to:

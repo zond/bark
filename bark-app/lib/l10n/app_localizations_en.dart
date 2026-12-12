@@ -2473,6 +2473,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mailboxFetchNoWay => 'No way found to your home';
 
   @override
+  String get mailboxHomeNoAnswer => 'Your home did not answer';
+
+  @override
   String homeAsking(String node) {
     return 'Asking $node for your mail…';
   }

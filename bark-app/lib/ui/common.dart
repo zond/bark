@@ -524,7 +524,8 @@ Future<void> askToForget(BuildContext context, AppModel app, String text) =>
       ),
     );
 
-/// "Fetch my mail", in an app bar, while the person has a home node; it
+/// "Fetch my mail", in an app bar, while the person has a home node and
+/// is not on it, where the mail comes by itself; it
 /// says what was done, or why nothing was sent. While a fetch waits for
 /// its answer the button is off and says so; "No new mail", or how many
 /// more the home holds, is told once, and the count stays on the button
@@ -594,7 +595,10 @@ class _FetchButtonState extends State<FetchButton> {
       Ticking(when: app.session.sending.fetchWaiting != null, _button);
 
   Widget _button(BuildContext context) {
-    if (app.me.home == null) return const SizedBox.shrink();
+    // At the home the mail comes by itself.
+    if (app.me.home == null || app.mailbox.atHome) {
+      return const SizedBox.shrink();
+    }
     final s = app.session;
     if (app.me.fetchQueued) {
       return IconButton(

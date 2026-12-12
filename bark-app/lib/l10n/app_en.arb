@@ -2054,6 +2054,10 @@
     "placeholders": {"node": {"type": "String", "example": "ID FA4E00000001"}}
   },
   "mailboxFetchNoWay": "No way found to your home",
+  "mailboxHomeNoAnswer": "Your home did not answer",
+  "@mailboxHomeNoAnswer": {
+    "description": "Told by the Fetch my mail button once the wait for the home's answer to a fetch is over with none."
+  },
   "@mailboxFetchNoWay": {
     "description": "What became of a fetch of the mail whose search for the home node found no way."
   },

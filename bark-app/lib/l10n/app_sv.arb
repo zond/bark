@@ -689,6 +689,7 @@
   "homeNoAnswer": "{node} svarade inte. Inget ändrades.",
   "homeNoWay": "Ingen väg hittades till {node}. Inget ändrades.",
   "mailboxFetchNoWay": "Ingen väg hittades till ditt hem",
+  "mailboxHomeNoAnswer": "Ditt hem svarade inte",
   "homeAsking": "Frågar {node} efter din post…",
   "homeLeaving": "Lämnar {node}: noden skickar dig din post och glömmer sedan bort dig.",
   "homePeople": "Personer med hem här",

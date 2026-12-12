@@ -1286,9 +1286,8 @@ void main() {
     app.disposeWithNode();
   });
 
-  testWidgets('the fetch button: with a home only, and why nothing is sent', (
-    t,
-  ) async {
+  testWidgets('the fetch button: with a home only, not at it, and why '
+      'nothing is sent', (t) async {
     final app = await model(t);
     await t.pumpWidget(BarkApp(app));
     expect(find.byTooltip('Fetch my mail'), findsNothing);
@@ -1367,14 +1366,13 @@ void main() {
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
 
-    // The home itself: its mail is in its inbox, nothing is sent. (Leaving
+    // The home itself: its mail is in its inbox, so no button. (Leaving
     // the home before is the home tests', as it waits on the clock.)
     await app.me.setHome(null);
     await app.mailbox.makeHome(app.session.address!);
     await t.pump();
-    final before = app.session.file.outbox.length;
-    await fetch('At your home, your mail comes by itself');
-    expect(app.session.file.outbox.length, before);
+    expect(app.mailbox.atHome, isTrue);
+    expect(find.byTooltip('Fetch my mail'), findsNothing);
 
     await t.pumpWidget(const SizedBox());
     await app.session.disconnect();

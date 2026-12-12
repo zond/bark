@@ -149,13 +149,14 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   **Undo**; a line at the bottom then counts the archived ones, "2
   archived", and leads to Archived.
   The pen button starts a conversation from the contacts. With a home
-  node, the inbox button in the bar, **Fetch my mail**, sends a fetch to
+  node, away from it, the inbox button in the bar, **Fetch my mail**, sends a fetch to
   it, which the app does only when asked, and says "Fetching your
   mail". The button is then off, an hourglass that says it waits for
   the home's answer and how long at most (32 minutes, the spec's
   bounds on the way there and back), until a reply comes, "No new mail"
   if the home has nothing new, or the network finds no way to the
-  home, which says "No way found to your home"; a fetch given back busy or with no neighbour goes again by
+  home, which says "No way found to your home", or the wait ends with
+  no answer, "Your home did not answer"; a fetch given back busy or with no neighbour goes again by
   itself and the button goes on waiting. With
   no node connected the fetch waits, the button saying "Fetch waits for
   a node", and goes from the next node the phone links to, addressed to
@@ -1925,8 +1926,8 @@ a phone (Trying it).
 27. At the home as a guest. The phone of step 26, at A, which it is not
     paired with: it goes on its errands at A as a guest, and a text to P's
     card that arrived at A is read at the next errand, though A's record
-    for P claims it; **Fetch my mail** says "At your home, your mail comes
-    by itself".
+    for P claims it; during an errand at A the bar has no **Fetch my
+    mail**, as the mail comes by itself.
 28. Home's start. On a phone whose home is A, at A: **Remove home**,
     then **Set home** again: the node's log shows `ble:
     home of record … set`; a **Fetch my mail** from B right after is

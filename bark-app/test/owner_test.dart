@@ -303,8 +303,13 @@ void main() {
       said(async, app.mailbox.fetchNow());
       async.elapse(Sending.fetchAnswerWait - const Duration(seconds: 1));
       expect(app.mailbox.homeSilent, isFalse);
+      expect(news(app), isNull);
       async.elapse(const Duration(seconds: 2));
       expect(app.mailbox.homeSilent, isTrue);
+      // Told where the person fetched, once.
+      expect(news(app), 'Your home did not answer');
+      async.elapse(const Duration(minutes: 1));
+      expect(news(app), isNull);
       expect(app.me.home.toString(), away.toString(), reason: 'no change');
       f.homeAnswers = true;
       said(async, app.mailbox.fetchNow());

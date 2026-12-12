@@ -2503,6 +2503,9 @@ class AppLocalizationsSv extends AppLocalizations {
   String get mailboxFetchNoWay => 'Ingen väg hittades till ditt hem';
 
   @override
+  String get mailboxHomeNoAnswer => 'Ditt hem svarade inte';
+
+  @override
   String homeAsking(String node) {
     return 'Frågar $node efter din post…';
   }
