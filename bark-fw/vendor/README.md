@@ -107,6 +107,9 @@ without the `central` feature, 6 KB the image has no room for
   through the caller's frame twice. `AttributeServer::new_in` builds a server
   in a place given, its table filled there, as `new` builds one from a table
   passed by value. A test in `attribute_server.rs` builds a server both ways.
+- `src/packet_pool.rs`: a buffer of the pool is marked taken rather than
+  free, so that a new pool is all zeros and the default pool's static needs
+  no initial value in flash: 4 024 B of flash less, the same RAM.
 - The unit tests of `pairing` and `pairing::peripheral` pair against the
   central's side, so they run only with `central`.
 
