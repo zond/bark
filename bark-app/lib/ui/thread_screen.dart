@@ -28,7 +28,7 @@ const double _chipHeight = 28;
 const double _cardMargin = 4;
 
 /// What a person asks of a sent text that its bubble does not say: the
-/// node it went to, its parts and how it was sealed (spec "Payload",
+/// node it went to, its parts and how it was sealed (phone link "The payload",
 /// Forms). Its position and message IDs are on the Debug screen.
 List<(String, String)> sentDetails(List<OutText> outs) {
   final o = outs.first;

@@ -107,7 +107,9 @@ indented under it, so the way back is plain.
   - [x] the app's session in parts (phase 8)
   - [x] the app's interface against the rules: read, 28 findings
         (`docs/app-interface-2026-12-12.md`); all built but one, which
-        needs the node; none seen on a phone yet
+        needs the node. The day's firmware and app passed the six bench
+        scenarios and the phone test on 2026-12-12; the new screens are not
+        yet looked at by eye
   - [>] the specification read for special cases that the general rule would
         serve: 33 looked at, 24 to keep, 4 to remove, 5 to measure. The four, for a
         node with no place, are settled in its change
