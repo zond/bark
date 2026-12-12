@@ -80,14 +80,40 @@ the message's destination or a sleeping node's anchor.
 - An earlier, larger figure for "last" (9 to 21 %) came of an experiment
   that also lengthened the first ban.
 
+## Where the DATA airtime goes
+
+Today's code, the city, three runs (two at its own traffic, one at four
+times it), every DATA frame put to its hand-over and the hand-over to its
+end, as shares of the DATA airtime:
+
+| the hand-over | share | frames each |
+|---|---|---|
+| taken | 14 to 21 % | 1.3 to 1.5 |
+| answered seen | 10 to 13 % | 1.4 to 1.7 |
+| received, no ACK heard | 8 % | 6.0 to 6.6 |
+| not received: a neighbour with no failure counted | 38 to 46 % | 7.9 to 8.1 |
+| not received: a neighbour that failed before | 11 to 15 % | 5.5 to 6.2 |
+| not received: a demoted neighbour | 7 to 10 % | 3.0 |
+
+- Three fifths of the airtime goes to neighbours that receive nothing,
+  most of it in the first tries at one.
+- The heaviest 1 % of the messages take 64 to 68 % of the frames, each
+  sent by about 200 nodes; their frames divide as all frames do, with a
+  little more answered seen.
+- Of the texts delivered, 99 % had made 14 wrong hops or fewer; 0.3 %
+  arrived after more than 32 (the cap is 64).
+
 ## Decided
 
 Today's rule stays. A dropped text is a fault and airtime is a cost; the
 ban doubles the drops at the scenario's traffic, and "last" saves little.
 The simulator's one-way links stay one-way for a whole run, where a real
 link fades and recovers, so trying again is worth more in the field than
-these runs show. To look at again with figures from a deployment: the
-fifth of the airtime that goes to last tries.
+these runs show. The second copies after an unheard ACK and the searches for a place
+nobody reaches are bounded by the records and the wrong-hop cap, and are
+accepted (the user, 2026-12-12). To look at again with figures from a
+deployment: the fifth of the airtime that goes to last tries, and the
+wrong-hop cap.
 
 ## Measured and not taken
 
