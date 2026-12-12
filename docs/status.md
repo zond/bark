@@ -109,9 +109,9 @@ indented under it, so the way back is plain.
         (`docs/app-interface-2026-12-12.md`); all built but one, which
         needs the node; none seen on a phone yet
   - [>] the specification read for special cases that the general rule would
-        serve: 33 looked at, 24 to keep, 4 to remove, 5 to measure. The four were
-        to go with the change for a node with no place
-        (`docs/anchor-position-2026-12-12.md`); which of them it removes: to check
+        serve: 33 looked at, 24 to keep, 4 to remove, 5 to measure. The four, for a
+        node with no place, are settled in its change
+        (`docs/anchor-position-2026-12-12.md`)
   - [ ] the last read
   - [>] the image's size: 39 blocks of 40 (2026-12-12); the owner's reviewer
         goes through it once more before the release
@@ -143,7 +143,7 @@ Each is now in the specification, the code or the scenarios.
 |---|---|
 | A sleepy node with no place that has an anchor never received duty-cycled; it listened all the time. | fixed in the core, 2026-12-12 |
 | A text to an out-of-date address almost never arrives, and one to a position nobody owns wanders about 200 hops. | protocol question |
-| A node with no place widened its watch through each listen for a silent anchor, without bound. | fixed in the core, 2026-12-12: the watch stays as wide as its last ordinary one, as the specification says. That width leaves out the drift of the silence itself: with clocks over about 65 ppm apart and half an hour of silence the returning anchor is missed. A rule to decide |
+| A node with no place widened its watch through each listen for a silent anchor, without bound. | fixed in the core, 2026-12-12: the watch stayed as wide as its last ordinary one, which left out the drift of the silence. Mended in the specification with D276: the watch widens and listens as any node's (`docs/anchor-position-2026-12-12.md`); the code with that change |
 | The listen for a silent anchor received duty-cycled, so it heard no heartbeat. | fixed on the anchor branch |
 | A strong frame one to three channels away left the receiver about 16 dB deaf until it was started again. | mended in the driver, `docs/receiver-restart-2026-12-09.md` and passed on the boards |
 | While a frame 40 dB stronger is on the air one or two channels away, a weak frame is lost. | to measure at field levels; may touch the channel plan |
@@ -155,8 +155,8 @@ Each is now in the specification, the code or the scenarios.
 | A relay back from its own reboot takes a text before it knows its neighbours and returns it for no way. | seen in the bench twins; to look at |
 | A node with a place that hears its anchor's frames but never a heartbeat that times its slots widens its watch with each listen. | rare; a rule to decide |
 | A text to a node that does not reach the mesh, or to an out-of-date address, waits in the delivery queue of a relay near the address and its sender is not told: about 3 % of the district's texts over two hours, three seeds; 1 % are dropped, almost none given back. | protocol question; the hops are acknowledged and nothing end to end |
-| A carried sleepy node stores no place, so after every reboot, an update over the mesh among them, it has none: it takes an anchor and sends no beat, and cannot be reached until a fix. It searches 60 s at boot and then once in 9 h, so indoors it is out of reach for hours. Shown by a test of the core; the simulator and the bench builds give every node a place and cannot show it. | a fault. The cure the owner chose: a sleepy node with no place beats with its anchor's short position and asks its anchor for its status, whose answer carries the anchor's full position (`docs/anchor-position-2026-12-12.md`, the list and the specification written; to be reviewed) |
-| "A node with no place searches until it has one" reads as a search without pause; the table under it and the code say one search in 9 h. node.md says the carried flag is kept; without a place it is not. | the documents, with the cure |
+| A carried sleepy node stores no place, so after every reboot, an update over the mesh among them, it has none: it takes an anchor and sends no beat, and cannot be reached until a fix. It searches 60 s at boot and then once in 9 h, so indoors it is out of reach for hours. Shown by a test of the core; the simulator and the bench builds give every node a place and cannot show it. | a fault. The cure the owner chose: a sleepy node with no place beats with its anchor's short position and asks its anchor for its status, whose answer carries the anchor's full position (`docs/anchor-position-2026-12-12.md`, roadmap D276: the list and the specification written and reviewed once; to be cleared) |
+| "A node with no place searches until it has one" reads as a search without pause; the table under it and the code say one search in 9 h. node.md says the carried flag is kept; without a place it is not. | mended in the documents with D276 |
 | A sleepy node that walked out of reach gives its person's text back only after 12 to 34 minutes; a burst that no node answered could give it back in seconds. A burst can come back empty with the anchor in reach, so first: how often. | ahead (the user, 2026-12-12) |
 | The specification did not say that a burst which is due holds hand-overs. | written, 2026-12-12 |
 | The simulator built for speed does not notice a wakeup that changes nothing: it runs for ever. | simulator: a guard |
