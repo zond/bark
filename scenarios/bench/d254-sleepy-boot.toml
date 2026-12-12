@@ -1,0 +1,75 @@
+# Twin of the bench's d254-sleepy-boot (bark-fw/bench/d254-sleepy-boot.toml):
+# a sleepy node switched on beside a relay bursts, the relay answers, and
+# it takes the relay as anchor; asked, it bursts again; the relay asked
+# bursts and the sleepy node answers nothing. On the bench S is told USB at
+# 60 s, relays and keeps no anchor, and is rebooted as a person's at 90 s,
+# its build reporting battery whatever USB says, so that it boots sleepy
+# with no anchor. A node restarted here boots with the role it stored, and
+# one told USB stores a relay's, so S is instead wiped at 90 s, a person's
+# boot with nothing stored: sleepy by its battery, with its place and no
+# anchor.
+
+name = "bench-d254-sleepy-boot"
+seed = 1
+duration_s = 300.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+# The desk, as a1-boot.toml gives it.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "A", b = "S", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "A"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "S"
+role = "leaf"
+x = 0.0
+y = 0.0
+
+[[events]]
+at_s = 90.0
+node = "S"
+action = "wipe"
+boot_text = false
+
+[[events]]
+at_s = 200.0
+node = "S"
+action = "scan"
+
+[[events]]
+at_s = 260.0
+node = "A"
+action = "scan"

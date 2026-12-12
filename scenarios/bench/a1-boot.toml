@@ -1,0 +1,91 @@
+# Twin of the bench's A1, boot and join (bark-fw/bench/a1-boot.toml;
+# docs/bench-twins-2026-12-12.md): four relays on one desk, switched on
+# within a minute of each other, each holds its three neighbours and a
+# home channel.
+#
+# The desk as measured, shared by every twin in this directory:
+#
+# - Boards a metre or two apart at 10 dBm read each other at -25 to -27 dBm,
+#   within 2 dB over an hour (docs/bench-fading-2026-11-04.md): every link
+#   is -27 dBm, with 1 dB of fading over ten minutes.
+# - The desk's noise reads -84 to -94 dBm on a board, against the radio's
+#   thermal floor of -116.5 dBm (docs/bench-noise-2026-11-20.md,
+#   docs/two-way-neighbours-2026-12-10.md): 27.5 dB over it, 3 dB across
+#   boards and 2 dB across a board's channels.
+# - Sensitivity, and a frame on the next channel and the one after, as the
+#   boards measured them at strong levels on this desk, with the receiver
+#   locking to the next channel's frames
+#   (docs/simulator-realism-2026-12-09.md, piece 5).
+# - A board is flashed by its UF2, whose copy reboots it as a reboot of
+#   its own: no burst at boot (spec "Heartbeat").
+# - The bench's runner starts every board within a minute.
+#
+# The places are the ones the boards are built with, metres east of the
+# desk.
+
+name = "bench-a1-boot"
+seed = 1
+duration_s = 300.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "A", b = "B", dbm = -27.0 },
+  { a = "A", b = "C", dbm = -27.0 },
+  { a = "A", b = "D", dbm = -27.0 },
+  { a = "B", b = "C", dbm = -27.0 },
+  { a = "B", b = "D", dbm = -27.0 },
+  { a = "C", b = "D", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "A"
+role = "relay"
+x = -150.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "B"
+role = "relay"
+x = -50.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "C"
+role = "relay"
+x = 50.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "D"
+role = "relay"
+x = 150.0
+y = 0.0

@@ -1,0 +1,540 @@
+# Twin of the bench's S3 (bark-fw/bench/s3-reboots.toml): every board
+# rebooted at random, a reboot of its own, during an update that C serves;
+# texts between A and B. The times are drawn once, as the bench's runner
+# draws them: texts every 300 to 900 s and a reboot every 600 to 1 800 s of
+# one of the three until 14 400 s.
+
+name = "bench-s3-reboots"
+seed = 1
+duration_s = 18000.0
+settle_s = 240.0
+
+[boot]
+relays_s = 60.0
+sleepy_s = 60.0
+
+[origin]
+lat = 59.2148
+lon = 18.2130
+
+# The desk, as a1-boot.toml gives it.
+[radio]
+sensitivity_dbm = -117.0
+acr1_db = 18.0
+acr2_db = 30.0
+neighbour_lock = true
+
+[noise]
+mean_db = 27.5
+sigma_db = 3.0
+channel_sigma_db = 2.0
+
+[protocol]
+own_reboot = true
+
+[links]
+model = "table"
+fading = { sigma_db = 1.0, correlation_time_s = 600.0, step_s = 10.0 }
+table = [
+  { a = "A", b = "B", dbm = -27.0 },
+  { a = "A", b = "C", dbm = -27.0 },
+  { a = "B", b = "C", dbm = -27.0 },
+]
+
+[[nodes]]
+place = "point"
+name = "A"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "B"
+role = "relay"
+x = 0.0
+y = 0.0
+
+[[nodes]]
+place = "point"
+name = "C"
+role = "relay"
+x = 0.0
+y = 0.0
+
+# The node image of 2026-12-04, when the bench last ran A4: 592 608 bytes,
+# 39 blocks (docs/mesh-update-2026-12-04.md). Its holder serves it from
+# its boot, within the first minute.
+[update]
+holder = "C"
+at_s = 60.0
+image_bytes = 592608
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 300.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 450.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 680.6
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 880.0
+payload_bytes = 30
+
+[[events]]
+at_s = 900.0
+node = "C"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 1433.2
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 1489.1
+payload_bytes = 30
+
+[[events]]
+at_s = 1727.8
+node = "B"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 1750.7
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 2183.7
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 2247.3
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 2700.4
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 2746.4
+payload_bytes = 30
+
+[[events]]
+at_s = 3032.9
+node = "B"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 3297.6
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 3343.9
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 3783.7
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 3867.3
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 4222.3
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 4558.3
+payload_bytes = 30
+
+[[events]]
+at_s = 4648.4
+node = "C"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 4653.5
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 5229.3
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 5331.5
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 5687.8
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 5703.2
+payload_bytes = 30
+
+[[events]]
+at_s = 5720.4
+node = "A"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 6004.9
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 6016.1
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 6806.3
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 6818.6
+payload_bytes = 30
+
+[[events]]
+at_s = 6896.7
+node = "C"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 7366.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 7452.5
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 8123.3
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 8137.8
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 8424.6
+payload_bytes = 30
+
+[[events]]
+at_s = 8453.5
+node = "B"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 8549.4
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 8991.8
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 9444.9
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 9724.8
+payload_bytes = 30
+
+[[events]]
+at_s = 9851.2
+node = "B"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 10162.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 10260.9
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 10633.4
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 11029.2
+payload_bytes = 30
+
+[[events]]
+at_s = 11109.8
+node = "C"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 11133.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 11865.9
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 11870.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 12188.4
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 12503.7
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 12592.6
+payload_bytes = 30
+
+[[events]]
+at_s = 12640.8
+node = "C"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 13128.5
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 13454.5
+payload_bytes = 30
+
+[[events]]
+at_s = 13690.4
+node = "B"
+action = "restart"
+own_reboot = true
+boot_text = false
+
+[[traffic]]
+kind = "periodic"
+from = "A"
+to = "B"
+interval_s = 1e9
+start_s = 13992.0
+payload_bytes = 30
+
+[[traffic]]
+kind = "periodic"
+from = "B"
+to = "A"
+interval_s = 1e9
+start_s = 14007.8
+payload_bytes = 30

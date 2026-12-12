@@ -154,6 +154,9 @@ pub struct UpdateRun {
     sleepers: HashMap<u32, Vec<u32>>,
     /// The last heartbeat each node heard, its sender and when.
     beat_from: HashMap<u32, (u64, Instant)>,
+    /// Per node, whether it runs a version above every release, and so
+    /// takes none offered (`scenario::UpdateSpec::above`).
+    pub above: Vec<bool>,
 }
 
 impl UpdateRun {
@@ -225,6 +228,7 @@ impl UpdateRun {
             proved_after: Vec::new(),
             sleepers: HashMap::new(),
             beat_from: HashMap::new(),
+            above: vec![false; nodes],
         }
     }
 
@@ -232,6 +236,11 @@ impl UpdateRun {
     pub fn give(&mut self, now: Instant) {
         self.holds_at[self.holder as usize] = Some(now);
         self.held[self.holder as usize] = Some(self.image);
+    }
+
+    /// The image `node`'s flash holds whole, if any.
+    pub fn held(&self, node: u32) -> Option<Image> {
+        self.held[node as usize]
     }
 
     /// The second release is given to the first holder.
@@ -278,12 +287,13 @@ impl UpdateRun {
         Some(forger)
     }
 
-    /// The policy takes every image offered.
+    /// The policy takes every image offered, unless its node runs a
+    /// version above it.
     pub fn offered(&mut self, node: u32, image: Image) -> bool {
         if image == self.forged {
             self.forged_offered.insert(node);
         }
-        true
+        !self.above[node as usize]
     }
 
     /// The core seeks `image`'s table: the pieces kept are those of the
@@ -799,6 +809,9 @@ impl Sim {
         };
         let at = Instant::ZERO + secs(u.at_s.unwrap_or_else(|| sc.settled_s()));
         let mut run = crate::update::UpdateRun::new(u.image_bytes, holder, at, self.xy.len());
+        for name in &u.above {
+            run.above[resolve(placed, name)? as usize] = true;
+        }
         if let Some(name) = &u.forger {
             let until = u
                 .forged_until_s
