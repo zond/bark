@@ -400,8 +400,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   ];
 
+  /// Shows the words; they count as written down only on the person's
+  /// word, not when the dialog is dismissed.
   Future<void> _showWords() async {
-    await showDialog<void>(
+    final wrote = await showDialog<bool>(
       context: context,
       builder: (context) => Secret(
         child: AlertDialog(
@@ -412,14 +414,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           actions: [
             FilledButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.pop(context, true),
               child: Text(tr.settingsWroteThem),
             ),
           ],
         ),
       ),
     );
-    await app.me.setBackedUp();
+    if (wrote == true) await app.me.setBackedUp();
   }
 
   Future<void> _restore() async {

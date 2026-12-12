@@ -112,6 +112,13 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('My 12 words'), findsOneWidget);
     expect(find.text(app.me.phrase.join(' ')), findsOneWidget);
+    // Dismissed, they are not counted as written down.
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+    expect(find.text('My 12 words'), findsNothing);
+    expect(app.me.backedUp, isFalse);
+    await t.tap(find.text('Show my words'));
+    await t.pumpAndSettle();
     await t.tap(find.text('I wrote them down'));
     await t.pumpAndSettle();
     expect(app.me.backedUp, isTrue);
