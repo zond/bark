@@ -331,7 +331,8 @@ pub struct Availability {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ScriptAction {
-    /// Remove the node for good (power off).
+    /// Power the node off: it keeps only what it stored, and stays off
+    /// unless a later `start` powers it on again.
     Remove,
     /// Power the node off and on again at once: it loses every table and
     /// timer and boots afresh with the same ID and position, as a solar
@@ -351,7 +352,9 @@ pub enum ScriptAction {
     /// if the core had asked; a test of duty-cycled receive.
     Sniff,
     /// Power on a node that is off: a node with a `start` event is off
-    /// until it, and then boots, as a relay planted during the run does.
+    /// until it, and then boots, as a relay planted during the run does;
+    /// one a `remove` switched off boots afresh from what it stored, as
+    /// after a `restart`.
     Start,
     /// As `restart`, with the node's stored state erased: a fresh board
     /// in its place.
@@ -367,6 +370,11 @@ pub enum ScriptAction {
     /// A person reloads the node's map in the app: it asks who is in reach
     /// (`AppCommand::Scan`).
     Scan,
+    /// From now every RSSI reading the node's driver hands its core on
+    /// `channel`, or on its home channel at this moment if none is given,
+    /// reads `dbm`, as the firmware's bench command `loud` makes it;
+    /// listen-before-talk reads as measured.
+    Loud,
 }
 
 /// A scripted event.
@@ -385,6 +393,17 @@ pub struct ScriptedEvent {
     /// Preamble symbols for transmit; default the minimum.
     #[serde(default)]
     pub preamble_symbols: Option<u16>,
+    /// The level for loud, dBm.
+    #[serde(default)]
+    pub dbm: Option<i16>,
+    /// A restart, or a start after a remove, is a reboot of the node's
+    /// own, which begins no burst (spec "Heartbeat"); else a person's.
+    #[serde(default)]
+    pub own_reboot: bool,
+    /// A scripted boot's application offers a text at once (`boots.rs`);
+    /// false for none, as a bench board's does not.
+    #[serde(default = "yes")]
+    pub boot_text: bool,
 }
 
 /// Metrics options.
@@ -1185,6 +1204,9 @@ impl Scenario {
             channel,
             len: None,
             preamble_symbols: None,
+            dbm: None,
+            own_reboot: false,
+            boot_text: true,
         });
         self
     }
@@ -1205,6 +1227,9 @@ impl Scenario {
             channel: Some(channel),
             len: Some(len),
             preamble_symbols: Some(preamble),
+            dbm: None,
+            own_reboot: false,
+            boot_text: true,
         });
         self
     }

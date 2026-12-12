@@ -234,6 +234,11 @@ impl UpdateRun {
         self.held[self.holder as usize] = Some(self.image);
     }
 
+    /// The image `node`'s flash holds whole, if any.
+    pub fn held(&self, node: u32) -> Option<Image> {
+        self.held[node as usize]
+    }
+
     /// The second release is given to the first holder.
     pub fn give_next(&mut self, now: Instant) {
         self.next_holds_at[self.holder as usize] = Some(now);

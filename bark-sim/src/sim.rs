@@ -281,6 +281,12 @@ pub(crate) struct NodeState {
     pub sniff: Option<(Instant, Instant)>,
     /// Since when it has, for the count of that time.
     pub sniff_since: Instant,
+    /// Switched off by a scripted `remove` after it ran: a `start` boots it
+    /// again from what it stored.
+    pub off: bool,
+    /// Every RSSI reading on this channel reads this level
+    /// (`ScriptAction::Loud`), until the node powers off.
+    pub loud: Option<(Channel, i16)>,
 }
 
 impl NodeState {
@@ -768,6 +774,9 @@ struct ScriptEntry {
     channel: Option<Channel>,
     len: u8,
     preamble: u16,
+    dbm: Option<i16>,
+    own_reboot: bool,
+    boot_text: bool,
 }
 
 /// The mean C/N0 of every simulated GPS reading, dB-Hz: an open sky's,
@@ -1401,6 +1410,8 @@ impl Sim {
                 beats: BeatRing::default(),
                 sniff: None,
                 sniff_since: Instant::ZERO,
+                off: false,
+                loud: None,
             })
             .collect();
 
@@ -1815,8 +1826,16 @@ impl Sim {
             {
                 return Err(format!("event {k}: {:?} needs a channel", e.action));
             }
-            if e.action == ScriptAction::Start {
-                // Off until then, whatever its switch-on time.
+            if e.action == ScriptAction::Loud && e.dbm.is_none() {
+                return Err(format!("event {k}: loud needs dbm"));
+            }
+            let removed_before = sc
+                .events
+                .iter()
+                .any(|r| r.action == ScriptAction::Remove && r.node == e.node && r.at_s < e.at_s);
+            if e.action == ScriptAction::Start && !removed_before {
+                // Off until then, whatever its switch-on time; one removed
+                // before is on until the remove.
                 self.pending_boot[node as usize] = false;
             }
             self.script.push(ScriptEntry {
@@ -1825,6 +1844,9 @@ impl Sim {
                 channel,
                 len: e.len.unwrap_or(16),
                 preamble: e.preamble_symbols.unwrap_or(MIN_PREAMBLE_SYMBOLS),
+                dbm: e.dbm,
+                own_reboot: e.own_reboot,
+                boot_text: e.boot_text,
             });
             self.push(Instant::ZERO + secs(e.at_s), Ev::Script(k as u32));
         }
@@ -2211,7 +2233,7 @@ impl Sim {
                     BootKind::Restart
                 };
                 for n in members {
-                    self.reboot(n, kind);
+                    self.reboot(n, kind, true);
                 }
             }
             Ev::Fix(n) => self.fix(n),
@@ -3103,7 +3125,10 @@ impl Sim {
         let ex = st.ex.as_ref().expect("RSSI read during an excursion");
         let c = ex.channel.index();
         let mw = self.noise.at(node, c).mw + self.in_channel_mw(node, c, None);
-        let dbm = phy::dbm(mw).round() as i16;
+        let dbm = match st.loud {
+            Some((l, level)) if ex.kind == ExKind::Rssi && l == ex.channel => level,
+            _ => phy::dbm(mw).round() as i16,
+        };
         self.nodes[node as usize]
             .ex
             .as_mut()
@@ -4795,6 +4820,12 @@ impl Sim {
         let e = &self.script[k as usize];
         let (node, action, channel, len, preamble) =
             (e.node, e.action, e.channel, e.len, e.preamble);
+        let (dbm, text) = (e.dbm, e.boot_text);
+        let boot = if e.own_reboot {
+            BootKind::Own
+        } else {
+            BootKind::Restart
+        };
         let removes = matches!(
             action,
             ScriptAction::Remove | ScriptAction::Restart | ScriptAction::Wipe
@@ -4808,10 +4839,23 @@ impl Sim {
             }
         }
         match action {
-            ScriptAction::Remove => self.remove(node),
-            ScriptAction::Restart => self.restart(node),
-            ScriptAction::Wipe => self.wipe(node),
+            ScriptAction::Remove => {
+                self.remove(node);
+                self.nodes[node as usize].off = true;
+            }
+            ScriptAction::Restart => self.reboot(node, boot, text),
+            ScriptAction::Wipe => {
+                self.stored[node as usize] = None;
+                self.reboot(node, BootKind::Wipe, text);
+            }
+            ScriptAction::Start if self.nodes[node as usize].off => {
+                self.boot_stored(node, boot, text)
+            }
             ScriptAction::Start => self.start(node, BootKind::Start),
+            ScriptAction::Loud => {
+                let c = channel.unwrap_or_else(|| self.relays[node as usize].home());
+                self.nodes[node as usize].loud = Some((c, dbm.expect("validated")));
+            }
             ScriptAction::Plug => self.set_power(node, true),
             ScriptAction::Unplug => self.set_power(node, false),
             ScriptAction::Hold if self.nodes[node as usize].alive => {
@@ -4876,13 +4920,17 @@ impl Sim {
             }
         }
         self.power_on(node);
-        self.watch_boot(node, kind);
+        // An image given to it while it was off is in its flash.
+        if let Some(image) = self.update.as_ref().and_then(|u| u.held(node)) {
+            self.deliver(node, Event::UpdateStore(UpdateStore::Holds(image)));
+        }
+        self.watch_boot(node, kind, true);
     }
 
     /// Watch the boot of `node` (`boots.rs`). A scripted boot's application
     /// offers a text at once, to a relay chosen at random, so that what
     /// the boot does to it is not mixed with how a sleepy node is reached.
-    fn watch_boot(&mut self, node: u32, kind: BootKind) {
+    fn watch_boot(&mut self, node: u32, kind: BootKind, text: bool) {
         let sleepy = self.relays[node as usize].sleepy();
         let in_range: Vec<u32> = if sleepy {
             Vec::new()
@@ -4901,7 +4949,7 @@ impl Sim {
         let k = self
             .boots
             .begin(node, id, kind, sleepy, self.now, &in_range);
-        if kind == BootKind::Initial {
+        if kind == BootKind::Initial || !text {
             return;
         }
         let relays: Vec<u32> = (0..self.n_relays)
@@ -5012,26 +5060,33 @@ impl Sim {
     /// Power a node off and on again: it boots afresh with every table
     /// lost and its ID and position kept.
     pub fn restart(&mut self, node: u32) {
-        self.reboot(node, BootKind::Restart);
+        self.reboot(node, BootKind::Restart, true);
     }
 
     /// As [`Sim::restart`], with the node's stored state erased: a fresh
     /// board in its place.
     pub fn wipe(&mut self, node: u32) {
         self.stored[node as usize] = None;
-        self.reboot(node, BootKind::Wipe);
+        self.reboot(node, BootKind::Wipe, true);
     }
 
     /// Power a node off and on again. Its new core draws from a new
     /// random stream, as a board's hardware generator would after a
     /// reboot.
-    fn reboot(&mut self, node: u32, kind: BootKind) {
+    fn reboot(&mut self, node: u32, kind: BootKind, text: bool) {
         if !self.nodes[node as usize].alive {
             return;
         }
         self.died_holding(node);
         self.power_off(node, "restarted");
+        self.boot_stored(node, kind, text);
+    }
+
+    /// `node`, off, boots from what it stored; its application offers a
+    /// text at once if `text` (`watch_boot`).
+    fn boot_stored(&mut self, node: u32, kind: BootKind, text: bool) {
         let st = &mut self.nodes[node as usize];
+        st.off = false;
         st.alive = true;
         st.restarts += 1;
         let index = (st.restarts as u64) << 32 | node as u64;
@@ -5061,7 +5116,7 @@ impl Sim {
         for c in told {
             self.deliver(node, Event::UpdateStore(c));
         }
-        self.watch_boot(node, kind);
+        self.watch_boot(node, kind, text);
     }
 
     pub(crate) fn power_off(&mut self, node: u32, why: &str) {
@@ -5076,6 +5131,7 @@ impl Sim {
         self.wake(node);
         let st = &mut self.nodes[node as usize];
         st.alive = false;
+        st.loud = None;
         st.resting = None;
         st.wake_at = None;
         self.wakeups.set(node, None);

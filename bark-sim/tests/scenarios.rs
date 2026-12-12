@@ -77,6 +77,9 @@ fn busy_block(seed: u64) -> Scenario {
         channel: None,
         len: None,
         preamble_symbols: None,
+        dbm: None,
+        own_reboot: false,
+        boot_text: true,
     });
     sc
 }
@@ -1332,4 +1335,72 @@ fn a_release_follows_another(seed: u64) {
         lacking.is_empty(),
         "nodes without the second release: {lacking:?}"
     );
+}
+
+/// A trace of `sc` run whole, by its lines.
+fn traced(sc: &Scenario, name: &str) -> Vec<(f64, String)> {
+    let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.trace"));
+    let mut sim = Sim::new(sc).expect("builds");
+    sim.trace_to(Box::new(std::fs::File::create(&file).unwrap()));
+    sim.run();
+    drop(sim);
+    std::fs::read_to_string(&file)
+        .unwrap()
+        .lines()
+        .map(|l| {
+            let (t, rest) = l.split_once(' ').unwrap();
+            (t.parse().unwrap(), rest.to_string())
+        })
+        .collect()
+}
+
+/// The twin of the bench's give-back (`scenarios/bench/d244-give-back.toml`):
+/// a node switched off by `remove` and on again by `start` boots from what
+/// it stored and takes a text, as a board back from its bootloader does.
+#[test]
+fn a_node_removed_and_started_again_takes_a_text() {
+    for seed in 1..=3 {
+        let mut sc = scenario("bench/d244-give-back.toml");
+        sc.seed = seed;
+        let tr = traced(&sc, &format!("d244-{seed}"));
+        let after = |from: f64, what: &str| {
+            tr.iter()
+                .find(|(t, l)| *t >= from && l.contains(what))
+                .map(|(t, _)| t - from)
+        };
+        let no_way = after(240.0, "(A): app given back #0 NoWay").expect("no way");
+        assert!(no_way < 30.0, "seed {seed}: {no_way} s");
+        let alone = after(310.0, "(A): app given back #1 NoNeighbour").expect("alone");
+        assert!(alone < 100.0, "seed {seed}: {alone} s");
+        assert!(
+            after(419.0, "(B): app boot").is_some(),
+            "seed {seed}: B boots"
+        );
+        let back = after(520.0, "(B): app message #2").expect("back");
+        assert!(back < 30.0, "seed {seed}: {back} s");
+    }
+}
+
+/// The twin of the bench's move (`scenarios/bench/d267-move.toml`): with
+/// every reading of its home loud, a relay moves off it.
+#[test]
+fn a_relay_whose_home_reads_loud_moves() {
+    let sc = scenario("bench/d267-move.toml");
+    let tr = traced(&sc, "d267");
+    let home = |l: &str| -> Option<u32> {
+        let rest = l.split("(A): store Stored { home: Channel(").nth(1)?;
+        rest.split(')').next()?.parse().ok()
+    };
+    let before = tr
+        .iter()
+        .filter(|(t, _)| *t < 241.0)
+        .filter_map(|(_, l)| home(l))
+        .last()
+        .expect("a home");
+    let moved = tr
+        .iter()
+        .filter(|(t, _)| *t >= 241.0)
+        .find(|(_, l)| home(l).is_some_and(|h| h != before));
+    let (t, _) = moved.expect("moved");
+    assert!(*t - 241.0 < 1060.0, "moved {} s after", t - 241.0);
 }
