@@ -529,7 +529,7 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   without internet; without either, the markers and lines are drawn on
   a blank background and a line says why. A neighbour with no place
   is drawn with this node, without a line, and a line says how many.
-- **Debug**, at the bottom of Settings. Your identity, card address, home node and
+- **Debug**, at the bottom of Settings. Your identity, home node and
   mailbox state; Node, what Home reads, every Status field, its GPS signal among them, the last
   Given back value with why, each sent and received message's kind, `sent`, ID
   and payload in hex, and a log of the link's events since the app
@@ -1892,8 +1892,8 @@ a phone (Trying it).
     fetch taken and a summary; then "Q has a home at yours now. They are
     told", and a message goes to Q. On Q, the first screen and Q's
     thread with P say "P gave you a home at ID …", A's ID. **Use it**:
-    "ID … is your home", Q's home under **Settings** is A's address,
-    Debug's card address A's, a fetch goes to A from B and is answered,
+    "ID … is your home", Q's home under **Settings** and on Debug is A,
+    a fetch goes to A from B and is answered,
     and **Send my card** is not asked for: the card went to Q's
     contacts. A second **Share my home node** on P sends the same key:
     A's log shows the add answered "already there", and Q is sent the

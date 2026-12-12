@@ -151,7 +151,6 @@ class DebugScreen extends StatelessWidget {
     final me = app.me;
     return [
       _row(tr.debugIdentity, '${me.key.substring(0, 16)}…'),
-      _row(tr.debugCardAddress, '${me.home ?? tr.debugNoneNoHome}'),
       _row(tr.homeNode, '${me.home ?? tr.debugNoValue}'),
       _row(tr.debugUnsentAtHome, '${me.remaining}'),
       _row(tr.debugFetchRounds, '${me.rounds}'),

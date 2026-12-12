@@ -1702,12 +1702,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get debugIdentity => 'Identity';
 
   @override
-  String get debugCardAddress => 'Card address';
-
-  @override
-  String get debugNoneNoHome => 'none: no home';
-
-  @override
   String get debugNoValue => 'none';
 
   @override

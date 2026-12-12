@@ -392,6 +392,13 @@ void main() {
     expect(find.byType(DebugScreen), findsOneWidget);
     expect(find.text('fa4e00000001'), findsOneWidget);
     expect(find.text('Identity'), findsOneWidget);
+    // The home once: what the card carries is the home.
+    Finder inDebug(String s) => find.descendant(
+      of: find.byType(DebugScreen),
+      matching: find.text(s, skipOffstage: false),
+    );
+    expect(inDebug('Home node'), findsOneWidget);
+    expect(inDebug('Card address'), findsNothing);
     await t.scrollUntilVisible(
       find.text('Clock'),
       100,

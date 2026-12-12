@@ -1736,12 +1736,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get debugIdentity => 'Особа';
 
   @override
-  String get debugCardAddress => 'Адреса в картці';
-
-  @override
-  String get debugNoneNoHome => 'немає: дому немає';
-
-  @override
   String get debugNoValue => 'немає';
 
   @override

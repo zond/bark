@@ -462,8 +462,6 @@
   "debugNone": "Inga",
   "debugNothingYet": "Inget än",
   "debugIdentity": "Identitet",
-  "debugCardAddress": "Kortets adress",
-  "debugNoneNoHome": "ingen: inget hem",
   "debugNoValue": "ingen",
   "debugUnsentAtHome": "Brevlåda: kvar på hemnoden",
   "debugFetchRounds": "Hämtningar",

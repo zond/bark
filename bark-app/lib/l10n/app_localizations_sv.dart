@@ -1725,12 +1725,6 @@ class AppLocalizationsSv extends AppLocalizations {
   String get debugIdentity => 'Identitet';
 
   @override
-  String get debugCardAddress => 'Kortets adress';
-
-  @override
-  String get debugNoneNoHome => 'ingen: inget hem';
-
-  @override
   String get debugNoValue => 'ingen';
 
   @override

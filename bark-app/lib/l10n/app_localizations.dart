@@ -2727,18 +2727,6 @@ abstract class AppLocalizations {
   /// **'Identity'**
   String get debugIdentity;
 
-  /// A row's label: the home address the person's card carries.
-  ///
-  /// In en, this message translates to:
-  /// **'Card address'**
-  String get debugCardAddress;
-
-  /// The value of debugCardAddress; lower case.
-  ///
-  /// In en, this message translates to:
-  /// **'none: no home'**
-  String get debugNoneNoHome;
-
   /// A row's value: there is none; lower case.
   ///
   /// In en, this message translates to:

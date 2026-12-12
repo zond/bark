@@ -1288,14 +1288,6 @@
   "@debugIdentity": {
     "description": "A row's label: the start of the person's identity in hex."
   },
-  "debugCardAddress": "Card address",
-  "@debugCardAddress": {
-    "description": "A row's label: the home address the person's card carries."
-  },
-  "debugNoneNoHome": "none: no home",
-  "@debugNoneNoHome": {
-    "description": "The value of debugCardAddress; lower case."
-  },
   "debugNoValue": "none",
   "@debugNoValue": {
     "description": "A row's value: there is none; lower case."

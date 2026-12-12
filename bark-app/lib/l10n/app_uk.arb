@@ -462,8 +462,6 @@
   "debugNone": "Немає",
   "debugNothingYet": "Поки нічого",
   "debugIdentity": "Особа",
-  "debugCardAddress": "Адреса в картці",
-  "debugNoneNoHome": "немає: дому немає",
   "debugNoValue": "немає",
   "debugUnsentAtHome": "Скринька: лишилося вдома",
   "debugFetchRounds": "Запити пошти",
