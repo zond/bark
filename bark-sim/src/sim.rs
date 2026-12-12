@@ -6427,10 +6427,9 @@ mod tests {
 
     /// A sleepy node with an anchor receives duty-cycled between its
     /// windows (spec "Sleepy nodes", "Delivery"); one with no place takes
-    /// an anchor, as it cannot beat, and should sleep too. From the review
+    /// an anchor, though it cannot beat, and sleeps too. From the review
     /// of 2026-12-08.
     #[test]
-    #[ignore = "a fault of the core: docs/simulator-realism-2026-12-09.md, the review's findings"]
     fn review_unplaced_sleepy_node_with_an_anchor_sleeps() {
         let mut sc = block(4, 1800.0);
         sc.settle_s = 600.0;
