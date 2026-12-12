@@ -246,7 +246,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sentNoWayHelp =>
-      'The network found no way to their address: their node may be off or gone, or their address old. Send again tries once more, as a new message; Cancel removes it.';
+      'The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more, as a new message; Cancel removes it.';
 
   @override
   String get sentRefusedHelp =>
@@ -491,7 +491,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get statusHearsNone => 'Hears no other node yet: texts wait here';
+  String get statusHearsNone => 'Hears no other node: texts wait on the phone';
+
+  @override
+  String get statusHearsNoneNow => 'Hears no other node right now';
+
+  @override
+  String get statusNoRelay => 'No relay in reach: texts wait on the phone';
+
+  @override
+  String get statusNoRelayNow => 'No relay in reach';
 
   @override
   String statusHears(int count) {

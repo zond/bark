@@ -1088,9 +1088,9 @@ void main() {
     );
     expect(
       find.text(
-        'The network found no way to their address: their node may be off '
-        'or gone, or their address old. Send again tries once more, as a '
-        'new message; Cancel removes it.',
+        'The network found no way to their address: their node may be off, '
+        'their address old, or the nodes near you cut off from the rest. '
+        'Send again tries once more, as a new message; Cancel removes it.',
       ),
       findsOneWidget,
     );

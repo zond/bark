@@ -935,6 +935,15 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         })
     }
 
+    /// The anchor the node did not hear when it last expected it: silent
+    /// as above, or kept, with no place, after a listen that heard it not.
+    /// Its entry is kept, but it is not counted as heard (spec "Neighbour
+    /// status").
+    pub(super) fn anchor_unheard(&self) -> Option<NodeId> {
+        let unheard = self.anchor_silent() || matches!(self.follow(), Some(Follow::Unheard { .. }));
+        self.anchor().filter(|_| unheard).map(|a| a.id)
+    }
+
     /// A node that boots with a stored anchor listens for it (spec "Relay
     /// choice", after a reboot).
     pub(super) fn listen_after_reboot(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {

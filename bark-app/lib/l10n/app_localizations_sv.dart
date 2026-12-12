@@ -254,7 +254,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get sentNoWayHelp =>
-      'Nätet hittade ingen väg till adressen: noden kan vara avstängd eller borta, eller adressen inaktuell. Skicka igen försöker en gång till, som ett nytt meddelande; Avbryt tar bort det.';
+      'Nätet hittade ingen väg till adressen: mottagarens nod kan vara avstängd, adressen inaktuell, eller noderna nära dig avskurna från resten. Skicka igen försöker en gång till, som ett nytt meddelande; Avbryt tar bort det.';
 
   @override
   String get sentRefusedHelp =>
@@ -501,7 +501,17 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get statusHearsNone =>
-      'Hör ingen annan nod än: meddelanden väntar här';
+      'Hör ingen annan nod: meddelanden väntar i telefonen';
+
+  @override
+  String get statusHearsNoneNow => 'Hör ingen annan nod just nu';
+
+  @override
+  String get statusNoRelay =>
+      'Inget relä inom räckhåll: meddelanden väntar i telefonen';
+
+  @override
+  String get statusNoRelayNow => 'Inget relä inom räckhåll';
 
   @override
   String statusHears(int count) {

@@ -493,7 +493,7 @@ abstract class AppLocalizations {
   /// Send again and Cancel are the buttons under the text.
   ///
   /// In en, this message translates to:
-  /// **'The network found no way to their address: their node may be off or gone, or their address old. Send again tries once more, as a new message; Cancel removes it.'**
+  /// **'The network found no way to their address: their node may be off, their address old, or the nodes near you cut off from the rest. Send again tries once more, as a new message; Cancel removes it.'**
   String get sentNoWayHelp;
 
   /// Cancel is the button under the text; Debug is the screen of the app's log.
@@ -844,11 +844,29 @@ abstract class AppLocalizations {
   /// **'Starting up, {wait}'**
   String statusStarting(String wait);
 
-  /// No description provided for @statusHearsNone.
+  /// The node hears no other node and takes no text now: the phone keeps them until it does.
   ///
   /// In en, this message translates to:
-  /// **'Hears no other node yet: texts wait here'**
+  /// **'Hears no other node: texts wait on the phone'**
   String get statusHearsNone;
+
+  /// The node hears no other node at the moment, but still takes texts.
+  ///
+  /// In en, this message translates to:
+  /// **'Hears no other node right now'**
+  String get statusHearsNoneNow;
+
+  /// A sleepy node in anchorless mode that takes no text now: the phone keeps them until it does.
+  ///
+  /// In en, this message translates to:
+  /// **'No relay in reach: texts wait on the phone'**
+  String get statusNoRelay;
+
+  /// A sleepy node in anchorless mode that still takes texts, passing them through other sleepy nodes.
+  ///
+  /// In en, this message translates to:
+  /// **'No relay in reach'**
+  String get statusNoRelayNow;
 
   /// How many other nodes the connected node hears.
   ///

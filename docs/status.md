@@ -163,7 +163,7 @@ Each is now in the specification, the code or the scenarios.
 |---|---|---|
 | `main` | the released line | green |
 | `beat-timing` | D274 part one, the driver's log order, the measured figures | waits for step 2 |
-| `trusted-neighbours` | D275 in the specification: a neighbour that has not answered is demoted after one failed hand-over | not taken (2026-12-12); kept for its text |
+| `trusted-neighbours` | a change to the specification: a neighbour that has not answered is demoted after one failed hand-over | not taken (2026-12-12); kept for its text |
 | `bt-c` | D274 part two, the anchor rules as built and reviewed | parked until step 1 is done |
 
 ## Boards

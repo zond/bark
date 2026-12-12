@@ -251,7 +251,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sentNoWayHelp =>
-      'Мережа не знайшла шляху до адреси: можливо, вузол вимкнено чи перенесено, або адреса застаріла. «Надіслати знову» пробує ще раз, як нове повідомлення; «Скасувати» видаляє його.';
+      'Мережа не знайшла шляху до адреси: можливо, вузол одержувача вимкнено, адреса застаріла або вузли поруч із вами відрізані від решти мережі. «Надіслати знову» пробує ще раз, як нове повідомлення; «Скасувати» видаляє його.';
 
   @override
   String get sentRefusedHelp =>
@@ -501,7 +501,17 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get statusHearsNone =>
-      'Ще не чує інших вузлів: повідомлення чекають тут';
+      'Не чує інших вузлів: повідомлення чекають у телефоні';
+
+  @override
+  String get statusHearsNoneNow => 'Зараз не чує інших вузлів';
+
+  @override
+  String get statusNoRelay =>
+      'Немає ретранслятора поблизу: повідомлення чекають у телефоні';
+
+  @override
+  String get statusNoRelayNow => 'Немає ретранслятора поблизу';
 
   @override
   String statusHears(int count) {
