@@ -122,7 +122,7 @@
   },
   "sentQueuedHelp": "On this phone, until a node is linked and ready for it.",
   "sentWritingHelp": "The phone is giving it to the node.",
-  "sentTakenHelp": "The node has it and passes it on. The network does not say when it arrives; it gives it back if it finds no way there.",
+  "sentTakenHelp": "The node has it and passes it on. The network does not say whether it arrives: if their node is off or has moved, it may never. It comes back if no way there is found.",
   "sentBusy": "The network is busy",
   "sentBusyHelp": "The network gave it back for now. The app sends it again by itself once the wait is over.",
   "sentNoNeighbourHelp": "The node hears no other node now. The app sends it again by itself once it does.",
@@ -407,9 +407,9 @@
   "@threadToNode": {
     "description": "A sent text's details: the node it went to."
   },
-  "threadAt": "At",
-  "@threadAt": {
-    "description": "A sent text's details: the position of the node it went to."
+  "threadWhatMarksMean": "What the marks mean",
+  "@threadWhatMarksMean": {
+    "description": "On the sheet of a sent text, below its state: a line that opens what every mark on a sent text means."
   },
   "threadSealed": "Sealed",
   "@threadSealed": {
@@ -425,11 +425,6 @@
     "description": "How a received text was encrypted."
   },
   "threadSealedIntroIn": "to you, as a first message",
-  "threadMessageIds": "{count, plural, =1{Message ID} other{Message IDs}}",
-  "@threadMessageIds": {
-    "description": "A text's details: the label of its parts' message IDs; count is how many.",
-    "placeholders": {"count": {"type": "int"}}
-  },
   "threadWritten": "Written",
   "@threadWritten": {
     "description": "A received text's details: when the sender wrote it."
@@ -567,7 +562,7 @@
   "@threadSendAgain": {
     "description": "The button under a sent text whose search found no way: it sends the text once more."
   },
-  "threadTakenMark": "Sent into the network, which does not say when it arrives",
+  "threadTakenMark": "Sent into the network, which does not say whether it arrives",
   "@threadTakenMark": {
     "description": "The mark on a sent text the node has taken."
   },
@@ -862,18 +857,20 @@
   "factAnchor": "A sleepy node sends and receives through one relay near it, its anchor: the anchor keeps its mail and hands it over each time it wakes, and the sleepy node's address is the anchor's place. With no anchor, it holds and passes on texts itself.",
   "factPlace": "Texts find a node by its place: an address is a position and the node's ID. The place comes from the node's GPS, unless a person set it in the app's Settings, which wins. No text can reach a node with no place yet.",
   "factPower": "USB means outside power, on which a node can relay all the time. On battery the figure is read from the cell's voltage, so it is rough; on this node's own sheet it is the raw reading in millivolts. At about a fifth left the battery counts as low, and a relay on it turns sleepy to save the rest.",
-  "factLink": "How well this node hears the other one: how far its signal is above the radio noise here. Below about 4 dB a full text is often lost when the signal fades, so the link is fragile and used only when no other is left; from about 7 dB it is good; between, fair. It is measured one way: the other node may hear this one better or worse.",
+  "factLink": "How well this node hears the other one: how far its signal stands above the radio noise here. Below {fair} dB a full text is often lost when the signal fades, so the link is weak and used only when no other is left; from {good} dB it is good; between, fair. It is measured one way: the other node may hear this one better or worse.",
+  "@factLink": {
+    "placeholders": {"fair": {"type": "String", "example": "6.9", "description": "A number with one decimal, in the language's own form."}, "good": {"type": "String", "example": "6.9", "description": "A number with one decimal, in the language's own form."}}
+  },
   "factLastHeard": "Every node sends a short heartbeat now and then, to say who and where it is; this node hears each neighbour's every few minutes. A neighbour not heard for several minutes leaves the list.",
   "factDistance": "The straight line from this node's place to the other's, worked out by the app from the two positions, so it is shown only when both have a place. How far radio reaches depends on height and on what stands between: relays on rooftops hear each other at about 3 km.",
-  "factKnown": "What the node says of its own neighbours, in three counts. Heard: the nodes whose heartbeats it hears. Strong: of those, the ones heard well enough that a full text gets through a fade, so they likely hear it too. Exchanged: of those, the ones that have taken a text from it, which proves they hear it.",
+  "factKnown": "How many nodes this node hears, by its own count. One it hears well likely hears it too; one that has taken a text from it surely does.",
   "factGpsSignal": "How strongly the node's GPS hears the satellites, in dB-Hz, at its last reading, and how long ago that was: a node that stands still rests its GPS, so the reading can be old. Under {floor} the node takes no position from it; an open sky gives about 40. Move a node to where it reads higher, or set its place by hand.",
   "@factGpsSignal": {
     "placeholders": {"floor": {"type": "int", "description": "The weakest signal, in dB-Hz, the node takes a position from."}}
   },
   "factVersion": "The version of the firmware the node runs. A new version spreads by itself: a node given it, from a phone or over USB, passes it to the relays around it a piece at a time, leaving the channels to texts. A node takes only a newer version signed by the project, and while it gathers one this row says which and how many of its blocks it holds.",
   "factExchanged": "This node has handed it a text and it took it. That proves the link works both ways: it hears this node, as well as being heard.",
-  "factDemoted": "It did not answer this node's last three tries to pass it a text, so it may no longer hear this node. Until it answers again, or for six and a half minutes, it is tried only after every other neighbour with a good enough link.",
-  "factAvoided": "It turned a text down, asking for a wait, or did not answer one. Nothing is sent to it for a while; texts go round it meanwhile, and wait for it only where there is no other way.",
+  "factSkipped": "It did not answer this node lately, or asked it to wait. Texts go another way where they can, and it is tried again later.",
   "factPaired": "This phone is paired with this node: the node sends your texts into the network, and keeps the ones for you until the app reads them. Only the paired phone sees the node's neighbours on this map.",
   "factRoleLabel": "Role",
   "@factRoleLabel": {
@@ -895,9 +892,9 @@
   },
   "factLastHeardLabel": "Last heard",
   "factDistanceLabel": "Distance",
-  "factKnownLabel": "Known",
+  "factKnownLabel": "Neighbours",
   "@factKnownLabel": {
-    "description": "The neighbours the node knows; the value is factKnownValue."
+    "description": "The neighbours the node hears; the value is factKnownValue."
   },
   "gpsSignal": "GPS signal",
   "@gpsSignal": {
@@ -907,17 +904,13 @@
   "@factVersionLabel": {
     "description": "The version of the firmware the node runs."
   },
-  "factExchangedLabel": "Exchanged",
+  "factExchangedLabel": "Both ways",
   "@factExchangedLabel": {
-    "description": "The other node has taken a text from this one; the value is factExchangedValue."
+    "description": "The other node has taken a text from this one, so each hears the other; the value is factExchangedValue."
   },
-  "factDemotedLabel": "Demoted",
-  "@factDemotedLabel": {
-    "description": "This node tries the other one last for now; the value is factDemotedValue."
-  },
-  "factAvoidedLabel": "Avoided",
-  "@factAvoidedLabel": {
-    "description": "This node sends nothing to the other one for now; the value is factAvoidedValue."
+  "factSkippedLabel": "Skipped for now",
+  "@factSkippedLabel": {
+    "description": "This node passes texts to the other one only after others, or not at all, for now; the value is factSkippedValue."
   },
   "factPairedLabel": "Paired",
   "@factPairedLabel": {
@@ -947,15 +940,14 @@
   },
   "factLinkGoodName": "link strength, good",
   "factLinkFairName": "link strength, fair",
-  "factLinkFragileName": "link strength, fragile",
+  "factLinkWeakName": "link strength, weak",
   "factLastHeardName": "last heard",
   "factDistanceName": "distance",
-  "factKnownName": "neighbours known",
+  "factKnownName": "neighbours",
   "factVersionName": "firmware version",
   "factPairedName": "paired",
-  "factExchangedName": "exchanged",
-  "factDemotedName": "demoted",
-  "factAvoidedName": "avoided",
+  "factExchangedName": "heard both ways",
+  "factSkippedName": "skipped for now",
   "factRoleSleepy": "sleepy: wakes in windows, speaks through its anchor",
   "@factRoleSleepy": {
     "description": "The value of the row factRoleLabel, lower case after the label; 'its' is the node's. The other row values are lower case too."
@@ -1049,7 +1041,10 @@
     "description": "A link's quality; the link (factLinkLabel) is the other node's signal at this one. Also in the map's legend."
   },
   "factLinkFair": "fair",
-  "factLinkFragile": "fragile",
+  "factLinkWeak": "weak",
+  "@factLinkWeak": {
+    "description": "A link's quality, as factLinkGood."
+  },
   "factLinkDetail": "This link: {rssi} dBm, {margin} dB over the noise floor.",
   "@factLinkDetail": {
     "description": "Under the help of the row factLinkLabel.",
@@ -1069,9 +1064,14 @@
   "@factKilometres": {
     "placeholders": {"kilometres": {"type": "String", "example": "6.9", "description": "A number with one decimal, in the language's own form."}}
   },
-  "factKnownValue": "{heard} heard · {strong} strong · {exchanged} exchanged",
+  "factKnownValue": "hears {heard}",
   "@factKnownValue": {
-    "description": "The three counts of the node's neighbours that factKnown explains: Heard, Strong, Exchanged.",
+    "description": "How many neighbours the node hears; after the label factKnownLabel.",
+    "placeholders": {"heard": {"type": "int"}}
+  },
+  "factKnownDetail": "Of the {heard} it hears, {strong} are heard well and {exchanged} have taken a text from it.",
+  "@factKnownDetail": {
+    "description": "Under the help of the row factKnownLabel: the node's own counts of its neighbours.",
     "placeholders": {"heard": {"type": "int"}, "strong": {"type": "int"}, "exchanged": {"type": "int"}}
   },
   "factVersionGetting": "{version} · getting {gathers} {complete}/{blocks}",
@@ -1083,14 +1083,7 @@
   "@factExchangedValue": {
     "description": "'It' is the other node."
   },
-  "factDemotedValue": "it did not answer its last texts",
-  "@factDemotedValue": {
-    "description": "'It' is the other node; 'its last texts' are the last texts this node passed it."
-  },
-  "factAvoidedValue": "for now: it turned a text down or did not answer",
-  "@factAvoidedValue": {
-    "description": "'It' is the other node."
-  },
+  "factSkippedValue": "tried again later",
   "factPairedWithThis": "with this phone",
 
   "mapShowMe": "Show where I am",
@@ -1175,19 +1168,16 @@
     "description": "The legend's first line: how many neighbours the node knows, and when the app read them.",
     "placeholders": {"count": {"type": "int"}, "time": {"type": "String", "example": "14:05", "description": "Hours and minutes, with the date before them when not today."}}
   },
-  "mapBandGood": "good ≥ {good} dB",
+  "mapLegend": "Legend",
+  "@mapLegend": {
+    "description": "The map's legend, folded: the line a tap opens it by."
+  },
+  "mapBandGood": "good link",
   "@mapBandGood": {
-    "description": "In the legend: a good link's margin over the noise.",
-    "placeholders": {"good": {"type": "String", "example": "6.9", "description": "A number with one decimal, in the language's own form."}}
+    "description": "In the legend, beside a line's colour; lower case, as the legend's other words."
   },
-  "mapBandFair": "fair {fair}–{good} dB",
-  "@mapBandFair": {
-    "placeholders": {"fair": {"type": "String", "example": "6.9", "description": "A number with one decimal, in the language's own form."}, "good": {"type": "String", "example": "6.9", "description": "A number with one decimal, in the language's own form."}}
-  },
-  "mapBandFragile": "fragile < {fair} dB over the noise floor",
-  "@mapBandFragile": {
-    "placeholders": {"fair": {"type": "String", "example": "6.9", "description": "A number with one decimal, in the language's own form."}}
-  },
+  "mapBandFair": "fair link",
+  "mapBandWeak": "weak link",
   "mapLegendRelay": "a relay",
   "@mapLegendRelay": {
     "description": "In the legend, beside the icon of a relay; lower case, as the legend's other words."
@@ -1197,6 +1187,10 @@
   "mapLegendShared": "nodes at one place",
   "@mapLegendShared": {
     "description": "In the legend, beside a count on a marker."
+  },
+  "mapLegendSkipped": "skipped for now",
+  "@mapLegendSkipped": {
+    "description": "In the legend, beside a dashed line: a neighbour this node skips for now (factSkippedLabel)."
   },
   "mapLegendYou": "you: your position stays on this phone, never sent or kept",
   "@mapLegendYou": {

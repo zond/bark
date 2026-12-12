@@ -69,8 +69,10 @@ class DebugScreen extends StatelessWidget {
             heading(tr.debugSent),
             if (s.file.outbox.isEmpty) Text(tr.debugNone),
             for (final o in s.file.outbox.reversed)
+              // The message ID, and the node and position a text's sheet
+              // leaves out.
               _raw(
-                '${msgIdHex(o.id)} to ${o.dst}',
+                '${msgIdHex(o.id)} to ${nodeName(o.dst.id)} at ${o.dst.pos}',
                 '${o.kind} ${o.sent} to ${_who(switch (o) {
                       ToContact(:final to) => to,
                       OutFetch(:final about) => about,

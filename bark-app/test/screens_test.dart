@@ -41,7 +41,8 @@ import 'package:bark_app/store.dart';
 import 'package:bark_app/app_layer.dart';
 import 'package:bark_app/ble_link.dart' show FoundNode, strongDbm, weakDbm;
 import 'package:universal_ble/universal_ble.dart' show UniversalBle;
-import 'package:bark_app/ui/common.dart' show Secret, receivedMarks, signalWord;
+import 'package:bark_app/ui/common.dart'
+    show Secret, lookingLine, receivedMarks, signalWord;
 import 'package:bark_app/ui/card_screen.dart';
 import 'package:bark_app/ui/contacts_screen.dart';
 import 'package:bark_app/ui/debug_screen.dart';
@@ -58,7 +59,7 @@ import 'package:sodium/sodium.dart';
 import 'alerts_test.dart' show FakeNotifier;
 
 /// The one check's words: no news from the network past it.
-const sentTip = 'Sent into the network, which does not say when it arrives';
+const sentTip = 'Sent into the network, which does not say whether it arrives';
 
 void main() {
   test('a found node\'s signal in a word, at the thresholds chosen', () {
@@ -282,19 +283,23 @@ void main() {
     // On a sent text, the left corner.
     onEdge('hello', right: false);
     expect(inBubble('hello', taken), findsOneWidget);
-    // A tap on a state explains them all, the reaction too.
+    // A tap on a state explains it and the reaction, the marks it bears;
+    // the others' meanings wait behind a line.
     await t.tap(inBubble('hello', taken));
     await t.pumpAndSettle();
     expect(find.text('Their reaction'), findsOneWidget);
     expect(find.text('Confirmed by the recipient'), findsNothing);
     expect(
-      find.textContaining('it gives it back if it finds no way there'),
+      find.textContaining('It comes back if no way there is found.'),
       findsOneWidget,
     );
-    // Above them, what the bubble does not say: the node it went to.
+    expect(find.text('What the marks mean'), findsOneWidget);
+    expect(find.text('Waiting for a node'), findsNothing);
+    // Under them, what the bubble does not say: the node it went to;
+    // its position and message ID are on the Debug screen.
     expect(find.text('This message'), findsOneWidget);
     expect(find.text('To node'), findsOneWidget);
-    expect(find.text('Message ID'), findsOneWidget);
+    expect(find.textContaining('Message ID'), findsNothing);
     expect(find.text('Sealed'), findsOneWidget);
     Navigator.pop(t.element(find.byType(BottomSheet)));
     await t.pumpAndSettle();
@@ -417,6 +422,18 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Bench'), findsOneWidget);
+    // A sent text's message ID, with the node and position it went to,
+    // which its sheet leaves out.
+    final sent = app.session.file.outbox.whereType<OutText>().first;
+    final record = find.text(
+      '${msgIdHex(sent.id)} to ${nodeName(sent.dst.id)} at ${sent.dst.pos}',
+    );
+    await t.scrollUntilVisible(
+      record,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(record, findsOneWidget);
 
     // The log, copied oldest line first.
     String? copied;
@@ -1236,26 +1253,44 @@ void main() {
     );
     expect(find.text('You: hello, found no way there'), findsOneWidget);
 
-    // The sheet explains every mark.
+    // The sheet shows the state the text is in, with what it means, and
+    // what may be done now; the other marks' meanings behind one line.
     await t.pumpWidget(MaterialApp(home: ThreadScreen(app, olena.key)));
     await t.tap(find.text('hello'));
     await t.pumpAndSettle();
-    expect(find.text(lonely), findsOneWidget);
-    expect(
-      find.text(
-        'The node hears no other node now. The app sends it again by '
-        'itself once it does.',
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.text(
+    final sheet = find.byType(BottomSheet);
+    Finder inSheet(Finder f) => find.descendant(of: sheet, matching: f);
+    const noWayHelp =
         'The network found no way to their address: their node may be off, '
         'their address old, or the nodes near you cut off from the rest. '
-        'Send again tries once more, as a new message; Cancel removes it.',
-      ),
-      findsOneWidget,
-    );
+        'Send again tries once more, as a new message; Cancel removes it.';
+    const lonelyHelp =
+        'The node hears no other node now. The app sends it again by '
+        'itself once it does.';
+    expect(inSheet(find.text(noWay)), findsOneWidget);
+    expect(inSheet(find.text(noWayHelp)), findsOneWidget);
+    expect(inSheet(find.text('Send again')), findsOneWidget);
+    expect(inSheet(find.text('Cancel sending')), findsOneWidget);
+    expect(inSheet(find.text('To node')), findsOneWidget);
+    expect(inSheet(find.text('At')), findsNothing);
+    expect(inSheet(find.textContaining('Message ID')), findsNothing);
+    expect(inSheet(find.text(lonely)), findsNothing);
+    expect(inSheet(find.text(lonelyHelp)), findsNothing);
+    await t.tap(inSheet(find.text('What the marks mean')));
+    await t.pumpAndSettle();
+    expect(inSheet(find.text(lonely)), findsOneWidget);
+    expect(inSheet(find.text(lonelyHelp)), findsOneWidget);
+    expect(inSheet(find.text('Their reaction')), findsOneWidget);
+    // The state it is in, once.
+    expect(inSheet(find.text(noWayHelp)), findsOneWidget);
+    // The sheet follows the text: given back for no neighbour, its
+    // Send again goes.
+    await givenBack(Why.noNeighbour);
+    await t.pumpAndSettle();
+    expect(inSheet(find.text(lonelyHelp)), findsOneWidget);
+    expect(inSheet(find.text('Send again')), findsNothing);
+    expect(inSheet(find.text(noWayHelp)), findsOneWidget);
+    await givenBack(Why.noWay);
     await t.tapAt(const Offset(10, 10));
     await t.pumpAndSettle();
 
@@ -2209,6 +2244,30 @@ void main() {
     }
     await t.pump(const Duration(minutes: 1));
   }
+
+  testWidgets('one button stops the phone using a node: Disconnect while a '
+      'link is up, Stop looking while it only looks, none once stopped', (
+    t,
+  ) async {
+    final (app, ble) = await guestOnce(t);
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    await t.pump();
+    final stop = find.byKey(const ValueKey('stop'));
+    expect(find.widgetWithText(OutlinedButton, 'Disconnect'), findsOneWidget);
+    expect(find.text('Stop looking'), findsNothing);
+    // The link ends from the node's side; the search goes on.
+    await app.session.disconnect();
+    await t.pump();
+    expect(lookingLine(app), isNotNull);
+    expect(find.widgetWithText(OutlinedButton, 'Stop looking'), findsOneWidget);
+    expect(find.text('Disconnect'), findsNothing);
+    await t.ensureVisible(stop);
+    await t.tap(stop);
+    await t.pump();
+    expect(app.session.file.stopped, isTrue);
+    expect(stop, findsNothing);
+    await done(t, app, ble);
+  });
 
   testWidgets('a guest with no home: the first screen offers the node as '
       'the home, which pairs and then makes it the home', (t) async {

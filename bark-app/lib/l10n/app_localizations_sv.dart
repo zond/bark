@@ -239,7 +239,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get sentTakenHelp =>
-      'Noden har det och skickar det vidare. Nätet säger inte när det kommer fram; det lämnar tillbaka det om det inte hittar någon väg dit.';
+      'Noden har det och skickar det vidare. Nätet säger inte om det kommer fram: är mottagarens nod avstängd eller flyttad kanske det aldrig gör det. Det kommer tillbaka om ingen väg dit hittas.';
 
   @override
   String get sentBusy => 'Nätet är upptaget';
@@ -666,7 +666,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get threadToNode => 'Till nod';
 
   @override
-  String get threadAt => 'Plats';
+  String get threadWhatMarksMean => 'Vad symbolerna betyder';
 
   @override
   String get threadSealed => 'Krypterat';
@@ -682,17 +682,6 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get threadSealedIntroIn => 'för dig, som ett första meddelande';
-
-  @override
-  String threadMessageIds(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Meddelande-ID',
-      one: 'Meddelande-ID',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get threadWritten => 'Skrivet';
@@ -858,7 +847,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get threadTakenMark =>
-      'Skickat ut i nätet, som inte säger när det kommer fram';
+      'Skickat ut i nätet, som inte säger om det kommer fram';
 
   @override
   String threadReactionSeen(String name) {
@@ -1213,8 +1202,9 @@ class AppLocalizationsSv extends AppLocalizations {
       'USB betyder extern ström, och med den kan en nod vara relä hela tiden. På batteri räknas värdet ut från cellens spänning, så det är ungefärligt; i den här nodens egen vy visas den råa avläsningen i millivolt. När ungefär en femtedel är kvar räknas batteriet som lågt, och ett relä på batteri blir då sömnigt för att spara resten.';
 
   @override
-  String get factLink =>
-      'Hur bra den här noden hör den andra: hur högt dess signal ligger över radiobruset här. Under ungefär 4 dB går ett helt meddelande ofta förlorat när signalen sviktar, så länken är skör och används bara när ingen annan finns kvar; från ungefär 7 dB är den bra; däremellan medelgod. Den mäts åt ett håll: den andra noden kan höra den här bättre eller sämre.';
+  String factLink(String fair, String good) {
+    return 'Hur bra den här noden hör den andra: hur högt dess signal ligger över radiobruset här. Under $fair dB går ett helt meddelande ofta förlorat när signalen sviktar, så länken är svag och används bara när ingen annan finns kvar; från $good dB är den bra; däremellan medelgod. Den mäts åt ett håll: den andra noden kan höra den här bättre eller sämre.';
+  }
 
   @override
   String get factLastHeard =>
@@ -1226,7 +1216,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get factKnown =>
-      'Vad noden säger om sina egna grannar, i tre tal. Hörda: noderna vars hjärtslag den hör. Starka: av dem, de som hörs så väl att ett helt meddelande kommer igenom när signalen sviktar, så de hör troligen den också. Med utbyte: av dem, de som har tagit emot ett meddelande från den, vilket bevisar att de hör den.';
+      'Hur många noder den här noden hör, enligt den själv. En som den hör väl hör troligen den också; en som har tagit emot ett meddelande från den gör det säkert.';
 
   @override
   String factGpsSignal(int floor) {
@@ -1242,12 +1232,8 @@ class AppLocalizationsSv extends AppLocalizations {
       'Den här noden har lämnat ett meddelande till den, och den tog emot det. Det bevisar att länken fungerar åt båda hållen: den hör den här noden, och hörs själv.';
 
   @override
-  String get factDemoted =>
-      'Den svarade inte på den här nodens tre senaste försök att lämna ett meddelande till den, så den kanske inte längre hör den här noden. Tills den svarar igen, eller i sex och en halv minut, provas den först efter alla andra grannar med tillräckligt bra länk.';
-
-  @override
-  String get factAvoided =>
-      'Den tackade nej till ett meddelande och bad avsändaren vänta, eller svarade inte på ett. Inget skickas till den på ett tag; meddelanden går runt den så länge och väntar på den bara där det inte finns någon annan väg.';
+  String get factSkipped =>
+      'Den har inte svarat den här noden på sistone, eller har bett den vänta. Meddelanden tar en annan väg där de kan, och den provas igen senare.';
 
   @override
   String get factPaired =>
@@ -1278,7 +1264,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get factDistanceLabel => 'Avstånd';
 
   @override
-  String get factKnownLabel => 'Kända grannar';
+  String get factKnownLabel => 'Grannar';
 
   @override
   String get gpsSignal => 'GPS-signal';
@@ -1287,13 +1273,10 @@ class AppLocalizationsSv extends AppLocalizations {
   String get factVersionLabel => 'Version';
 
   @override
-  String get factExchangedLabel => 'Utbyte';
+  String get factExchangedLabel => 'Åt båda hållen';
 
   @override
-  String get factDemotedLabel => 'Nedprioriterad';
-
-  @override
-  String get factAvoidedLabel => 'Undviks';
+  String get factSkippedLabel => 'Hoppas över tills vidare';
 
   @override
   String get factPairedLabel => 'Parkopplad';
@@ -1335,7 +1318,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get factLinkFairName => 'länk, medelgod';
 
   @override
-  String get factLinkFragileName => 'länk, skör';
+  String get factLinkWeakName => 'länk, svag';
 
   @override
   String get factLastHeardName => 'senast hörd';
@@ -1344,7 +1327,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get factDistanceName => 'avstånd';
 
   @override
-  String get factKnownName => 'kända grannar';
+  String get factKnownName => 'grannar';
 
   @override
   String get factVersionName => 'programvaruversion';
@@ -1353,13 +1336,10 @@ class AppLocalizationsSv extends AppLocalizations {
   String get factPairedName => 'parkopplad';
 
   @override
-  String get factExchangedName => 'utbyte';
+  String get factExchangedName => 'hörs åt båda hållen';
 
   @override
-  String get factDemotedName => 'nedprioriterad';
-
-  @override
-  String get factAvoidedName => 'undviks';
+  String get factSkippedName => 'hoppas över tills vidare';
 
   @override
   String get factRoleSleepy =>
@@ -1450,7 +1430,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get factLinkFair => 'medelgod';
 
   @override
-  String get factLinkFragile => 'skör';
+  String get factLinkWeak => 'svag';
 
   @override
   String factLinkDetail(String rssi, String margin) {
@@ -1473,8 +1453,13 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String factKnownValue(int heard, int strong, int exchanged) {
-    return 'hörda $heard · starka $strong · med utbyte $exchanged';
+  String factKnownValue(int heard) {
+    return 'hör $heard';
+  }
+
+  @override
+  String factKnownDetail(int heard, int strong, int exchanged) {
+    return 'Av de $heard den hör hörs $strong väl, och $exchanged har tagit emot ett meddelande från den.';
   }
 
   @override
@@ -1492,11 +1477,7 @@ class AppLocalizationsSv extends AppLocalizations {
       'den tog emot ett meddelande från den här noden';
 
   @override
-  String get factDemotedValue => 'den svarade inte på de senaste meddelandena';
-
-  @override
-  String get factAvoidedValue =>
-      'tills vidare: den avböjde ett meddelande eller svarade inte';
+  String get factSkippedValue => 'provas igen senare';
 
   @override
   String get factPairedWithThis => 'med den här telefonen';
@@ -1622,19 +1603,16 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String mapBandGood(String good) {
-    return 'bra ≥ $good dB';
-  }
+  String get mapLegend => 'Teckenförklaring';
 
   @override
-  String mapBandFair(String fair, String good) {
-    return 'medelgod $fair–$good dB';
-  }
+  String get mapBandGood => 'bra länk';
 
   @override
-  String mapBandFragile(String fair) {
-    return 'skör < $fair dB över radiobruset';
-  }
+  String get mapBandFair => 'medelgod länk';
+
+  @override
+  String get mapBandWeak => 'svag länk';
 
   @override
   String get mapLegendRelay => 'ett relä';
@@ -1647,6 +1625,9 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get mapLegendShared => 'noder på samma plats';
+
+  @override
+  String get mapLegendSkipped => 'hoppas över tills vidare';
 
   @override
   String get mapLegendYou =>

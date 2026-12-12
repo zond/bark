@@ -2,8 +2,13 @@
 // taps it: in one place so that the texts are reviewed together. Each is
 // checked against the spec section named beside it.
 
+import 'package:intl/intl.dart';
+
 import '../l10n.dart';
 import '../link.dart';
+
+/// `v` to one decimal, in the language spoken's form, ungrouped.
+String tenths(double v) => NumberFormat('0.0', tr.localeName).format(v);
 
 /// Which fact a row of a node's sheet gives: its identity, from which its
 /// label and its help are made in the language spoken.
@@ -20,8 +25,7 @@ enum FactKind {
   gpsSignal,
   version,
   exchanged,
-  demoted,
-  avoided,
+  skipped,
   paired,
 }
 
@@ -39,8 +43,7 @@ String factLabel(FactKind k) => switch (k) {
   FactKind.gpsSignal => tr.gpsSignal,
   FactKind.version => tr.factVersionLabel,
   FactKind.exchanged => tr.factExchangedLabel,
-  FactKind.demoted => tr.factDemotedLabel,
-  FactKind.avoided => tr.factAvoidedLabel,
+  FactKind.skipped => tr.factSkippedLabel,
   FactKind.paired => tr.factPairedLabel,
 };
 
@@ -58,7 +61,10 @@ String factHelp(FactKind k) => switch (k) {
   // Spec "Nodes", "Sleepy nodes", "Neighbour status".
   FactKind.power => tr.factPower,
   // Spec "Phone link", Neighbours; "Neighbour table".
-  FactKind.link => tr.factLink,
+  FactKind.link => tr.factLink(
+    tenths(fairAboveFloorDb),
+    tenths(goodAboveFloorDb),
+  ),
   // Spec "Heartbeat", "Beats", "Neighbour table", Expiry.
   FactKind.lastHeard => tr.factLastHeard,
   // The app's own reckoning from the two places.
@@ -71,10 +77,9 @@ String factHelp(FactKind k) => switch (k) {
   FactKind.version => tr.factVersion,
   // Spec "Phone link", Neighbours, flag bit 7.
   FactKind.exchanged => tr.factExchanged,
-  // Spec "Neighbour table", Demotion.
-  FactKind.demoted => tr.factDemoted,
-  // Spec "Bans".
-  FactKind.avoided => tr.factAvoided,
+  // Demoted or banned, which a person need not tell apart: spec
+  // "Neighbour table", Demotion, and "Bans".
+  FactKind.skipped => tr.factSkipped,
   // Spec "Phone link", Sending, Receiving.
   FactKind.paired => tr.factPaired,
 };
