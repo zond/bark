@@ -50,9 +50,10 @@ kept of the core's state before the reboot, if anything, in `NodeFacts::stored` 
 with `NodeFacts::own_reboot` true when the boot is a reboot of the node's own, into a new
 image or after a fault or the watchdog, which it tells from the reset's cause; a boot by
 power-on or the reset button begins a burst, and one of its own does not (spec
-"Heartbeat"). It gives the duty bucket's level it kept, if any, in `NodeFacts::bucket`,
-`None` for a full bucket; `bucket()` is the level now, which the firmware keeps after each
-`handle` call (spec "Duty cycle cap").
+"Heartbeat"). A new core's duty bucket is full; a driver that kept the bucket's level
+across the reset gives it with `set_bucket(level, now)` before the first `handle` call, `now`
+that call's. `bucket(now)` is the level, which the firmware keeps after each step of its
+driver (spec "Duty cycle cap").
 
 ## 3. Radio
 
