@@ -1583,7 +1583,10 @@ impl Node {
                     }));
                 }
             }
-            self.anchor_timed(now, emit);
+            // One decoded from another channel times nothing.
+            if here {
+                self.anchor_timed(now, emit);
+            }
             // A run of pieces follows only a slot heartbeat on time, on its
             // channel (spec "Updates over the mesh").
             if self.sleepy() && hb.on_time_slot() && here {

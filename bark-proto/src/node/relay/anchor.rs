@@ -484,11 +484,11 @@ impl Node {
         }
     }
 
-    /// A frame the node's anchor sent to it, `from` naming its sender,
-    /// heard at `now`: a DATA addressed to it or the ACK of its own
-    /// hand-over shows the anchor there and taking its mail, and a
-    /// reboot's listen lasts at least a worst-case rotation after it (spec
-    /// "Relay choice", after a reboot).
+    /// A DATA addressed to the node from `from`, heard at `now`: from its
+    /// anchor, it shows the anchor there and handing it mail, and a
+    /// reboot's listen lasts at least a worst-case rotation after it. An
+    /// answer to the node's own sending does not: a node that sent often
+    /// would keep its receiver on (spec "Relay choice", after a reboot).
     pub(super) fn anchor_sent_here(&mut self, from: NodeId, now: Instant) {
         if self.anchor().map(|a| a.id) != Some(from) {
             return;

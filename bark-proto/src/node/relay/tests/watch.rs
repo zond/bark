@@ -1403,13 +1403,13 @@ fn rebooted_with_its_table(seed: u64) -> (Node, Instant, Vec<Action>) {
     (r, at, pending)
 }
 
-/// The ACK of the node's own hand-over from its anchor, in the listen
-/// after a reboot, keeps the listen going a worst-case rotation after it,
-/// as a DATA to the node does; an ACK from another relay does not (spec
-/// "Relay choice", after a reboot).
+/// The ACK of the node's own hand-over, from its anchor or another relay,
+/// in the listen after a reboot, does not keep the listen going: it
+/// answers the node's own sending, and a node that sent often would keep
+/// its receiver on (spec "Relay choice", after a reboot).
 #[test]
-fn the_anchor_s_ack_of_the_node_s_hand_over_keeps_the_listen_going() {
-    for (from, extends) in [(80, true), (81, false)] {
+fn an_ack_of_the_node_s_hand_over_does_not_keep_the_listen_going() {
+    for from in [80, 81] {
         let (mut r, at, pending) = rebooted_with_its_table(127);
         let rotation = r.config.numbers.boot_listen;
         let mut now = at;
@@ -1442,8 +1442,8 @@ fn the_anchor_s_ack_of_the_node_s_hand_over_keeps_the_listen_going() {
         let acked = now;
         hear(&mut r, &mut now, &Packet::Ack(ack));
         let ends = r.listen_ends().expect("listens");
-        assert_eq!(ends == acked + rotation, extends, "from {from}");
-        assert_eq!(ends == at + secs(390), !extends, "from {from}");
+        assert!(ends < acked + rotation, "from {from}");
+        assert_eq!(ends, at + secs(390), "from {from}");
     }
 }
 
@@ -1505,4 +1505,70 @@ fn the_anchor_heard_with_a_full_table_is_admitted() {
     assert!(r.neighbours.get(name(200)).is_none(), "the oldest gave way");
     assert!(r.listen_since().is_none());
     assert!(r.watch_at().is_some());
+}
+
+/// `r` hears at `now` a heartbeat of the relay `id`, which times its slots,
+/// sent on the channel after the node's home and decoded on its home.
+fn hear_from_next_channel(r: &mut Node, now: &mut Instant, id: NodeId) -> Vec<(Instant, Action)> {
+    let hb = Heartbeat {
+        sent: 0,
+        role: HeartbeatRole::Relay,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        ping: false,
+        timing: None,
+        id,
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    let f = mac::frame(&Packet::Heartbeat(hb), r.home.next(), MIN_PREAMBLE_SYMBOLS).unwrap();
+    let event = Event::Received {
+        channel: r.home,
+        rssi_dbm: -60,
+        snr_db: 10,
+        bytes: &f.bytes[..f.len as usize],
+    };
+    let mut pending = Vec::new();
+    r.handle(event, *now, &mut |a| pending.push(a));
+    let until = *now;
+    run(r, now, until, pending)
+}
+
+/// The anchor's heartbeat decoded from another channel, in the listen
+/// after a reboot, times nothing: the listen goes on, with no watch, until
+/// a heartbeat sent on the node's channel keeps the anchor (spec "Relay
+/// choice", after a reboot; "Heartbeat", slots).
+#[test]
+fn a_reboot_s_listen_is_not_ended_by_the_anchor_s_heartbeat_from_another_channel() {
+    let mut r = stored(true, 131);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    run(&mut r, &mut now, Instant::ZERO + secs(60), pending);
+    let seen = hear_from_next_channel(&mut r, &mut now, name(80));
+    assert_eq!(listens(&seen).1, []);
+    assert!(r.listen_since().is_some(), "it listens on");
+    assert!(r.watch().is_none(), "no watch");
+    hear_from(&mut r, &mut now, name(80), false, false, None);
+    assert!(r.listen_since().is_none());
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+}
+
+/// A relay heard in the listen after a reboot only by a heartbeat decoded
+/// from another channel was not heard by one that times its slots: at
+/// 390 s the node does not take it, and a placed node is in anchorless
+/// mode (spec "Relay choice", after a reboot).
+#[test]
+fn a_reboot_s_listen_takes_no_relay_heard_only_from_another_channel() {
+    let mut r = stored(true, 133);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    let mut seen = run(&mut r, &mut now, Instant::ZERO + secs(60), pending);
+    seen.extend(hear_from_next_channel(&mut r, &mut now, name(81)));
+    assert!(r.neighbours.get(name(81)).is_some(), "an entry");
+    seen.extend(run(&mut r, &mut now, Instant::ZERO + secs(400), Vec::new()));
+    assert_eq!(listens(&seen).1, [Listened::Anchorless]);
+    assert_eq!(r.anchor().map(|a| a.id), None);
+    assert!(r.in_anchorless_mode());
 }

@@ -1116,18 +1116,12 @@ impl Node {
         // A node's DATA says where it listens now (spec "Packet sender"),
         // a sleepy node's that it is still in reach (spec "Heard table"). Its
         // DATA and ACKs show how well it is heard (spec "Neighbour table").
-        // A DATA addressed here, or the ACK of this node's hand-over:
-        // its sender sent to this node (spec "Relay choice", after a
-        // reboot).
-        let here = match decoded {
-            Ok(Packet::Data(d)) if d.dst_hop == self.id => Some(d.src_hop),
-            Ok(Packet::Ack(a)) if self.in_flight().is_some_and(|o| o.answered_by(a, self.id)) => {
-                Some(a.from)
+        // A DATA addressed here: its sender hands this node its mail
+        // (spec "Relay choice", after a reboot).
+        if let Ok(Packet::Data(d)) = decoded {
+            if d.dst_hop == self.id {
+                self.anchor_sent_here(d.src_hop, now);
             }
-            _ => None,
-        };
-        if let Some(from) = here {
-            self.anchor_sent_here(from, now);
         }
         match decoded {
             Ok(Packet::Data(d)) => {

@@ -1611,10 +1611,12 @@ comes within T of its boot and its slot on the node's channel within 12 ×
 T more, so its heartbeat there comes within 13 × 15 s and the lateness,
 195.9 s, of its boot, and the listen hears it from an anchor that
 restarts up to 194 s after the node, as in an update over the mesh. A
-frame the anchor sends to this node in the listen, a DATA addressed to it
-or the ACK of its own hand-over, shows the anchor there and taking its
-mail: the listen then lasts at least a worst-case rotation after it. The
-anchor's other frames keep nothing.
+DATA the anchor addresses to this node in the listen shows the anchor
+there and handing it mail: the listen then lasts at least a worst-case
+rotation after it, so it ends at most 195 s after the last such DATA. The
+anchor's other frames, the ACKs of the node's own hand-overs among them,
+keep nothing: they answer the node's own sending, which would otherwise
+keep its receiver on.
 
 At the listen's end the node takes the strongest other relay that holds
 mail of those it heard by a heartbeat in the listen, without the margin
@@ -1628,7 +1630,7 @@ RSSI is at least 8 dB above the anchor's: 2σ of the difference at
 σ = 4 dB. The ends above that take the strongest relay heard, of the
 first choice's listen, of a widened watch that misses and of a listen for
 the anchor, do so without this margin. An anchor with no neighbour entry,
-as after a reboot but into a new image, which keeps the table
+as after any reboot but one into a new image, which keeps the table
 ([updates over the mesh](#updates-over-the-mesh)), has no level to
 compare: the node moves from it only as a listen decides.
 

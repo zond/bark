@@ -418,3 +418,21 @@ Delivery and current move within the seeds' spread; anchorless spells fall by 10
 run. With D291 no relay of these runs gave up a
 slot heartbeat on its home channel, which is how the collapse began.
 
+
+## After the second review
+
+Three faults mended, each with a test in `relay/tests/watch.rs`:
+
+- **A heartbeat from another channel.** D292 made a heartbeat decoded from a channel
+  other than the one it was sent on time nothing, but the anchor's such heartbeat
+  still ended the listen as heard and set a watch from an entry with no slots, which
+  panicked in a debug build; and a relay heard only so was marked heard by a
+  heartbeat in the listen and could be taken at its end with no timing. Both now
+  need the heartbeat sent on the channel heard.
+- **The listen's extension.** Each ACK of the node's own hand-over from its anchor
+  extended the listen by a worst-case rotation: a person sending more often than
+  that kept the receiver on, at 5.8 mA, however the anchor's heartbeats fared. Only
+  a DATA the anchor addresses to the node extends it now, so the listen ends at most
+  195 s after the last; the ACKs answer the node's own sending and keep nothing.
+- **Wording.** An anchor with no entry is one "as after any reboot but one into a new
+  image, which keeps the table".

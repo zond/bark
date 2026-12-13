@@ -123,9 +123,10 @@ pub struct Neighbour {
     /// time, it needs no aging; it stops at 18 h, far past any lease; it
     /// fits the entry's padding.
     pub(crate) still_s: u16,
-    /// A heartbeat of it was heard since this node's last listen for its
-    /// anchor began ([`Neighbours::listen_begins`]): a reboot's listen
-    /// takes only a relay heard so (spec "Relay choice", after a reboot).
+    /// A heartbeat of it sent on the channel heard was heard since this
+    /// node's last listen for its anchor began
+    /// ([`Neighbours::listen_begins`]): a reboot's listen takes only a
+    /// relay heard so (spec "Relay choice", after a reboot).
     pub(crate) beat_in_listen: bool,
 }
 
@@ -664,8 +665,8 @@ impl Neighbours {
                 }
                 n.unanswered = false;
                 n.last_heard = now;
-                n.beat_in_listen = true;
                 if here {
+                    n.beat_in_listen = true;
                     n.rssi = average(n.rssi, rssi);
                 }
             }
@@ -706,7 +707,7 @@ impl Neighbours {
             ask: false,
             still_s: 0,
             tell: false,
-            beat_in_listen: true,
+            beat_in_listen: here,
         };
         if let Some(i) = self.slots.iter().position(Option::is_none) {
             self.slots[i] = Some(new);
