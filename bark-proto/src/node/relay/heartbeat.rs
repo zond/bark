@@ -1026,6 +1026,8 @@ impl Node {
 
     /// Check the budget before the channel: nothing else transmits between
     /// this check and the transmission, and the bucket only fills meanwhile.
+    /// True too when a heartbeat is skipped or given up: another may be due
+    /// at once, and the scheduler looks again.
     pub(super) fn start_heartbeat(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
         // A person waits for a burst: it does not wait out a widened watch,
         // which may be minutes long.
@@ -1071,17 +1073,18 @@ impl Node {
                 _ => SkipCause::Sending,
             };
             self.slot_skipped(cause, now, emit);
-            return false;
+            return true;
         }
         // Asked before the channel as the heartbeat would go if the check
         // found it clear now; asked again at the check, which may find it
         // longer: a section fallen due, or a slot come meanwhile.
         let Some((_, _, _, f)) = self.heartbeat_going(now) else {
             self.heartbeat_done(now, false);
-            return false;
+            return true;
         };
+        let answer = matches!(self.radio.beacon.current, Some((_, Beat::PingAnswer(_))));
         if !self.heartbeat_paid(mac::airtime(&f), now, emit) {
-            return false;
+            return answer && self.radio.beacon.current.is_none();
         }
         self.radio.check(Job::Heartbeat, f.channel, emit);
         true

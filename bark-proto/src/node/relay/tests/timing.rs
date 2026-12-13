@@ -1353,3 +1353,25 @@ fn between_a_slot_heartbeat_s_checks_others_go_but_not_a_burst() {
     r.slot_checks_again_at(now);
     assert_eq!(r.heartbeat_taken(now), Some(Beat::Slot), "a burst going");
 }
+
+/// A slot heartbeat skipped when taken leaves the burst's next heartbeat
+/// due: it is checked in the same step, not left for a wakeup.
+#[test]
+fn a_burst_goes_on_in_the_step_its_slot_heartbeat_is_skipped() {
+    let (mut r, mut now) = before_a_slot(1, ms(50));
+    let s = r.slots().unwrap();
+    now = now.max(s.next + ms(100));
+    r.slot_checks_again_at(now + ms(50));
+    r.begin_burst(now);
+    assert_eq!(r.heartbeat_taken(now), Some(Beat::Burst));
+    let late = s.next + ms(1000);
+    r.slot_checks_again_at(late);
+    let mut skipped = false;
+    let mut checked = false;
+    r.handle(Event::Wakeup, late, &mut |a| match a {
+        Action::Trace(Trace::HeartbeatSkipped { slot: true, .. }) => skipped = true,
+        Action::Lbt(_) => checked = true,
+        _ => {}
+    });
+    assert!(skipped && checked, "skipped {skipped}, checked {checked}");
+}

@@ -305,6 +305,12 @@ heartbeat waiting for its next check: thirteen heartbeats, after which the slot
 heartbeat was often past its lateness. A burst now waits for the slot heartbeat's
 checks (item 3); other heartbeats still go between them.
 
+**A skip when taken.** A slot heartbeat skipped as it was taken, held past its
+lateness, ended the beacon's turn, so that a going burst's next heartbeat, due at
+once, waited with the radio free; the core's own check that nothing is left due
+caught it in the driver's test of a radio that reads every channel busy. The
+scheduler now looks again after such a skip. No figure above changed with it.
+
 **The radio's reset.** The bound of item 9 is restated: a reception can hold any
 check, and another heartbeat or the relay's own sends the first, so a skipped slot
 may have one check, not three.
