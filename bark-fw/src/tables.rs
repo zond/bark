@@ -103,12 +103,7 @@ pub async fn restore(
         return None;
     };
     let Some(away_us) = bark_fw_logic::kept::away_us(cause, swapped, mark, h.written_us) else {
-        log::info!(
-            "tables: kept, but the time away is not known (cause {}, swapped {}, mark {}); erased unused",
-            cause,
-            swapped.is_some(),
-            mark.is_some()
-        );
+        log::info!("tables: kept, but the time away is not known; erased unused");
         erase().await;
         return None;
     };
