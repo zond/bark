@@ -1314,14 +1314,15 @@ it, is not strictly nearer to `dst_pos` than the sender's own, or the
 sender does not know it (a return to a parent no longer in its table).
 Both distances are measured in the plane centred on `dst_pos`
 ([positions on the wire](#positions-on-the-wire)). A return is judged by
-the same rule. Only the search's hand-overs count: a sleepy node sends its
-own message to its anchor with `wrong` 0, and a hand-over to the node the
-message is addressed to, an owner's delivery among them
-([delivery](#delivery)), adds nothing.
+the same rule. Two hand-overs add nothing: the own message of a sleepy
+node with an anchor, sent with `wrong` 0, and any hand-over to the node
+the message is addressed to, an owner's delivery among them
+([delivery](#delivery)).
 
 `wrong` is set and repeated with `hops`, and only grows. A relay that
-would have to send a `wrong` above its cap drops the message. The cap is
-64, a node's setting; the byte holds 255 (roadmap D220).
+would have to send a `wrong` above its cap drops the message, but for an
+owner's delivery to its node, which the cap does not bind (roadmap D256).
+The cap is 64, a node's setting; the byte holds 255 (roadmap D220).
 
 #### Overload waits
 

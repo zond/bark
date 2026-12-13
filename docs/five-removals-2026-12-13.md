@@ -55,8 +55,8 @@ and the removal does not change that decision. D279 records the removal.
 
 | | is | will be |
 |---|---|---|
-| spec "Hop count" | "Three hand-overs add nothing: one to the node the message is addressed to; an owner's delivery to its node; a sleepy node's own message to its anchor, sent with `wrong` 0." | "Only the search's hand-overs count: a sleepy node sends its own message to its anchor with `wrong` 0, and a hand-over to the node the message is addressed to, an owner's delivery among them, adds nothing." |
-| code | `wrong_hop` returns false for a hand-over to `dst_id`; `count` gives a delivery to `dst_id` its counts without the cap, and a sleepy node's own message `(0, 0)` | the same. Folding the delivery's branch of `count` into the general branch is optional, since both give the same counts |
+| spec "Hop count" | "Three hand-overs add nothing: one to the node the message is addressed to; an owner's delivery to its node; a sleepy node's own message to its anchor, sent with `wrong` 0." The cap's exception for a delivery (D256) is not stated | "Two hand-overs add nothing: the own message of a sleepy node with an anchor, sent with `wrong` 0, and any hand-over to the node the message is addressed to, an owner's delivery among them." The cap does not bind an owner's delivery to its node, stated in one clause |
+| code | `wrong_hop` returns false for a hand-over to `dst_id`; `count` gives an owner's delivery to `dst_id` its counts without the cap, and the own message of a sleepy node with an anchor `(0, 0)`, whoever takes it (`anchored_sleepy()`) | the same. `count`'s delivery branch stays: folded into the general branch, it would drop a delivery whose received `wrong` is above this node's cap |
 
 The read said the three matter only to a message already at the cap, "which
 without them is dropped one hop earlier; in every other case nothing changes".
@@ -67,8 +67,8 @@ Reading the rule shows otherwise:
   `dst_pos`. The anchor's delivery to it is therefore never strictly nearer:
   without the exception, almost every delivery is a wrong hop.
 - A sleepy node measures from its place, or reads near its anchor if it has
-  none. Its hand-over to its anchor is not strictly nearer either: always
-  without a place, and often with one.
+  none. Its first hand-over, most often to its anchor, is not strictly
+  nearer either: to its anchor always without a place, and often with one.
 - So without the exceptions, nearly every text from a phone to a phone gains
   one or two wrong hops that no search made. The cap falls from 64 to 62 or 63
   for nearly every text. A text whose search used 63 or 64 wrong hops is then
@@ -89,20 +89,18 @@ So 32 of 10 095 delivered texts (0.32 %) used more than 32 wrong hops, as the
 earlier measurement found, and at most 4 (0.04 %) used 63 or more. Those 4
 would be lost without the exceptions. Each would cost the most air a text can
 cost before it was dropped. D256 kept "the wrong-hop cap does not bind a
-delivery" for this reason.
+delivery" for this reason; the specification did not say so, and now does in
+one clause.
 
-The two that stay are not special cases but the ends of the search. The search
-is a traversal of relays ("Why the search finds a path"). It starts at the
-anchor, which takes a sleepy node's own message as fresh work with `hops` 0,
-and it ends at the addressed node. The third exception, an owner's delivery,
-was a case of the second, since a delivery always goes to `dst_id`. It goes as
+Two exceptions stay. The third, an owner's delivery, was a case of the second,
+since an owner's delivery goes to the node addressed (`dst_id`), and it goes as
 a separate rule.
 
 - **Air, link, store, code behaviour:** nothing changes.
 - **What could go wrong:** nothing; the text now states two exceptions where
   it stated three.
 - **Shown by:** the tests stay as they are
-  (`a_message_at_the_hop_cap_is_still_delivered`,
+  (`a_message_past_the_wrong_hop_cap_is_still_delivered`,
   `a_sleepy_node_s_own_message_starts_with_no_wrong_hop`). The simulator gives
   the same output.
 
@@ -178,7 +176,7 @@ nothing and would let a mismatched app misread every flag after bit 1.
 | | is | will be |
 |---|---|---|
 | spec "Regulatory limits", Kept by | the bucket; "no transmission longer than 1 s: an SF5 packet is at most 139 ms, 373 ms with the long preamble"; the power | the bucket; the power |
-| code | `tables/budget.rs` `MAX_TRANSMISSION` = 1 s: the bucket refuses a longer frame, and asserts that the 1 s fits its depth; `sniff.rs`'s test asserts that the longest frame is under "the second the regulations allow" | `MAX_TRANSMISSION` and its checks go; a compile-time assertion that the longest frame, 255 bytes with the long preamble, fits the bucket's depth (6 s); the property tests draw airtimes up to that frame, not up to 1 s |
+| code | `tables/budget.rs` `MAX_TRANSMISSION` = 1 s: the bucket refuses a longer frame, and asserts that the 1 s fits its depth; `sniff.rs`'s test asserts that the longest frame is under "the second the regulations allow" | `MAX_TRANSMISSION` and its checks go; a compile-time assertion that the longest frame, 255 bytes with the long preamble, 372.8 ms, with the largest reserve, the reply reserve of 864 ms, fits the bucket's depth of 6 s (`Budget::allowed_at` gives no time for a need past the depth); the property tests draw airtimes up to that frame, not up to 1 s |
 
 Neither row of the table sets a limit on a transmission's length. ERC/REC 70-03
 band g1 sets 10 mW e.r.p. and a 10 % duty cycle. The Ukrainian row РІ 50-3-1
@@ -192,15 +190,17 @@ the design (commit `1b754d7a`). Nothing else reads it:
 - Listen-before-talk's 500 ms, the ACK timeout, the reserves and the long
   preamble are not derived from it.
 
-What the bucket does need is that every frame fits its depth, or a frame could
-wait for ever. That is what the code will assert.
+What the bucket does need is that every frame with its reserve fits its depth:
+`allowed_at` gives no time for a need past the depth, and the frame would wait
+for ever. The longest frame with the reply reserve is 1 236.8 ms against 6 s.
+That is what the code will assert.
 
 - **Air, link, store:** nothing changes.
 - **What could go wrong:** a later change that lengthens frames. If the receive
   cycle is retuned for the real beat period (open item O26), a long preamble
   of about 0.53 s gives a 255-byte frame of about 0.67 s. That frame is legal,
-  and it fits the bucket; a frame longer than the depth would fail the
-  assertion at build time.
+  and with the reply reserve it fits the bucket; a frame and reserve past the
+  depth would fail the assertion at build time.
 - **Shown by:** the build, the budget's property tests and the simulator's
   output, which must not change.
 
@@ -213,8 +213,8 @@ wait for ever. That is what the code will assert.
    out "no rule uses it" twice, say that the app shows it, and drop only the
    heartbeat at clearing. The flag then lags by up to one rotation, 195 s,
    which the specification would state.
-2. **The wrong-hop exceptions (item 3).** Recommended: keep the two that mark
-   the search's ends, and drop the redundant third, as above. The alternative
+2. **The wrong-hop exceptions (item 3).** Recommended: keep two, and drop the
+   redundant third, as above. The alternative
    is to remove all three. That saves about three lines of code and one of
    text, but the cap falls to 62 or 63 for nearly every text, and the tail
    (0.04 % of delivered texts in `review-s4-small`) is dropped at the door.
@@ -260,7 +260,7 @@ flag.
 4. **The code's shape,** from the tables above:
    - `bark-proto`: `Node` without const parameters, `SleepyNode` and
      `can_relay` gone (item 1); `MAX_TRANSMISSION` gone, and the assertion that
-     the longest frame fits the depth (item 5); `Heartbeat::map_point`,
+     the longest frame with the reply reserve fits the depth (item 5); `Heartbeat::map_point`,
      `MAP_POINT` and `Neighbour::map_point` gone, with bit 3 written zero and
      not read, and the change heartbeat no longer sent at clearing; the stored
      `map_point` and `on_map_point()` stay (item 4).
@@ -272,8 +272,8 @@ flag.
    - Docs: `core-interface.md`.
    - Do not bump any version: the air format stays 1, the link version 2, and
      the stored layouts are unchanged.
-5. **Build.** One agent in its own checkout for items 1, 3 (if the optional
-   fold is taken) and 5, all in `bark-proto`. One agent for item 4, after the
+5. **Build.** One agent in its own checkout for items 1 and 5, both in
+   `bark-proto`; item 3 changes no code. One agent for item 4, after the
    owner's answer, across core, link, firmware and app. Review their work, then
    have other agents review it adversarially. Run what CI runs.
 6. **Run.** Simulations before `main`: `review-s4-small` seeds 1 to 4 and
