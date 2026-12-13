@@ -224,3 +224,55 @@ Step 3 is the review of this change; step 4, the code's plan:
   slot channel, begun about 100 ms before the slot, for 0.3 to 0.6 s and for more
   than 0.9 s; the relay's trace shows the heartbeat sent late with its timing in
   the first, skipped in the second, and a sleepy node's watch hears the first.
+
+## Built
+
+Steps 4 and 5 are in the commit that names D291, as planned, with these the plan did
+not name: the deadline is checked again when the slot heartbeat begins, so that one
+the bucket or the relay's own sends held past it is skipped there, its skip not busy;
+a slot heartbeat waiting for its next check is ordered last among the heartbeats due,
+and its `retry` time is cleared when its slot passes or new slots begin. Tests in
+`relay/tests/timing.rs`: `a_slot_heartbeat_checks_until_its_lateness`,
+`a_slot_heartbeat_the_bucket_holds_past_its_lateness_is_skipped`,
+`a_check_that_clears_too_late_skips_the_slot_heartbeat` and
+`an_answer_goes_between_the_slot_heartbeat_s_checks`; two that assumed three checks
+were changed. The simulator counts skips by cause, the slot heartbeats sent late, those
+past the lateness, and the latest. The bench scenario `bark-fw/bench/d291-late.toml`
+is written and not run: the console's carrier lasts whole seconds and cannot be timed
+to a slot, so the carriers run back to back at random, 1 s long and then 2 s, and the
+conditions look for a slot heartbeat late by more than three checks reach, none past
+the lateness, and one skipped for a busy channel.
+
+The firmware's image grew by 840 B of flash, 39 blocks over the mesh as before.
+
+## Measured
+
+Release builds of the simulator, D291 against the code before it on the same line
+(D288 and D292), `review-s4-small` on 16 seeds, `district-x64` on 4 and the four mass
+reboots on 4:
+
+| scenario | delivered % | slot skips for a busy channel | relays that gave any up | sent past the lateness, latest | anchor watches missed |
+|---|---|---|---|---|---|
+| `review-s4-small` | 96.31 → 96.11, −0.20 ± 0.09 | 316 → 2 | 157 → 3 | 0 → 0, 722 → 832 ms | 15 187 → 15 084 |
+| `district-x64` | 51.88 → 52.28, +0.40 ± 1.68 | 10 245 → 2 584 | 864 → 182 | 1 → 0, 3 508 → 872.5 ms | 8 559 → 7 342 |
+| own reboot | 90.80 → 91.07 | 71 → 2 | 31 → 2 | 0 → 0 | 9 268 → 8 981 |
+| person's reboot | 88.25 → 89.87 | 122 → 1 | 31 → 1 | 0 → 0 | 9 290 → 9 090 |
+| relay after | 90.63 → 90.54 | 71 → 3 | 30 → 2 | 0 → 0 | 9 878 → 10 185 |
+| relay with | 90.34 → 90.27 | 67 → 3 | 30 → 3 | 0 → 0 | 9 376 → 9 302 |
+
+The skips fell as the scratch builds showed, no slot heartbeat started past the
+lateness, and the person's reboot lost the seed whose sleepy nodes drew 0.47 mA
+before. In `district-x64` 72 a run were skipped for another cause, the bucket or the
+relay's own sends.
+
+One cost the scratch builds did not show: in `review-s4-small` delivery fell 0.20
+points, ± 0.09 on 16 seeds, and 0.3 points within 300 and 600 s; the relays sent 7 %
+more DATA and lost 877 more ACKs a run, almost all below sensitivity, on weak links.
+Delivery within 60 s moved −0.93 on the first eight seeds and +0.15 on the next eight.
+Not yet traced. One account fits: a slot heartbeat given up was counted by each
+hearer as one due and not heard, a reading at the floor, which lowered the averaged
+reading of the links it was given up to; with nearly none given up, weak links keep
+higher averages and carry more hand-overs that fail. If so, the floor readings were
+a false state that happened to keep traffic off weak links, and the margin is what
+should.
+
