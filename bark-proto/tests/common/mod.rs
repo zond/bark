@@ -876,12 +876,17 @@ pub fn swap(
     h.kill(m);
     h.run_until(taken + away, |_| false);
     let now = h.now;
+    let exactly = bark_proto::Away {
+        shorter: away,
+        longer: Some(away),
+    };
+    fresh.rebooted(exactly, None, now);
     for k in &tables {
-        fresh.remember(k, away, now);
+        fresh.remember(k, now);
     }
     let own = held
         .into_iter()
-        .filter(|k| !fresh.put_back(&k.held(), away, now))
+        .filter(|k| !fresh.put_back(&k.held(), now))
         .collect();
     h.reboot(m, fresh);
     own

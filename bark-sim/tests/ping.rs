@@ -275,69 +275,76 @@ fn a_crowd_reloads_its_maps() {
 /// A relay and the twenty sleepy nodes anchored to it take an image over
 /// the mesh and reboot into it within the same second, as the nodes of an
 /// area do: a reboot of a node's own begins no burst, so the relay bursts
-/// not; each sleepy node listens for its stored anchor at once, and comes
-/// back to it (spec "Heartbeat", "Relay choice",
+/// not. With the time away measured each sleepy node keeps its watches and
+/// hears its anchor in them; bounded, each listens for its stored anchor
+/// at once; and each comes back to it (spec "Heartbeat", "Relay choice",
 /// "Updates over the mesh").
 #[test]
 fn nodes_that_reboot_into_an_update_together_burst_not() {
-    let mut sc = Scenario::new("update-together", 4, 2400.0).point("R", RoleSpec::Relay, 0.0, 0.0);
-    for k in 0..20 {
-        let a = k as f64 * std::f64::consts::TAU / 20.0;
-        sc = sc.point(
-            &format!("S{k}"),
-            RoleSpec::Leaf,
-            60.0 * a.cos(),
-            60.0 * a.sin(),
+    use bark_sim::scenario::AwayForm;
+    for (away, listens) in [(AwayForm::Measured, 0), (AwayForm::Bounded, 20)] {
+        let mut sc =
+            Scenario::new("update-together", 4, 2400.0).point("R", RoleSpec::Relay, 0.0, 0.0);
+        for k in 0..20 {
+            let a = k as f64 * std::f64::consts::TAU / 20.0;
+            sc = sc.point(
+                &format!("S{k}"),
+                RoleSpec::Leaf,
+                60.0 * a.cos(),
+                60.0 * a.sin(),
+            );
+        }
+        sc.install = Some(bark_sim::scenario::Installs {
+            from_s: Some(900.0),
+            over_s: 1.0,
+            share: 1.0,
+            away,
+            ..Default::default()
+        });
+        let file = trace_file(&format!("update-together-{away:?}"));
+        let mut sim = Sim::new(&sc).expect("builds");
+        sim.trace_to(Box::new(std::fs::File::create(&file).unwrap()));
+        sim.run();
+        let rows = sim.install_rows();
+        assert_eq!(rows.len(), 21, "every node installs");
+        let first = rows
+            .iter()
+            .filter_map(|r| r.rebooted)
+            .min()
+            .expect("rebooted");
+        let from = first.as_micros() as f64 / 1e6;
+        let l = lines(&file);
+        let bursts = count(&l, &sim.label(0), from, sc.duration_s, ": Burst");
+        let checks: usize = (1..sim.node_count() as u32)
+            .map(|i| {
+                count(
+                    &l,
+                    &sim.label(i),
+                    from,
+                    from + 60.0,
+                    ": AnchorListen { why: Reboot",
+                )
+            })
+            .sum();
+        let before: usize = (0..sim.node_count() as u32)
+            .map(|i| count(&l, &sim.label(i), 0.0, from, ": Burst"))
+            .sum();
+        println!(
+            "21 nodes rebooted into an update from {from:.1} s, the time away {away:?}: the \
+             relay's burst heartbeats after {bursts}, listens for the anchor at once {checks}, \
+             {before} before (their switch-on)"
         );
-    }
-    sc.install = Some(bark_sim::scenario::Installs {
-        from_s: Some(900.0),
-        over_s: 1.0,
-        share: 1.0,
-    });
-    let file = trace_file("update-together");
-    let mut sim = Sim::new(&sc).expect("builds");
-    sim.trace_to(Box::new(std::fs::File::create(&file).unwrap()));
-    sim.run();
-    let rows = sim.install_rows();
-    assert_eq!(rows.len(), 21, "every node installs");
-    let first = rows
-        .iter()
-        .filter_map(|r| r.rebooted)
-        .min()
-        .expect("rebooted");
-    let from = first.as_micros() as f64 / 1e6;
-    let l = lines(&file);
-    let bursts = count(&l, &sim.label(0), from, sc.duration_s, ": Burst");
-    let checks: usize = (1..sim.node_count() as u32)
-        .map(|i| {
-            count(
-                &l,
-                &sim.label(i),
-                from,
-                from + 60.0,
-                ": AnchorListen { why: Reboot",
-            )
-        })
-        .sum();
-    let before: usize = (0..sim.node_count() as u32)
-        .map(|i| count(&l, &sim.label(i), 0.0, from, ": Burst"))
-        .sum();
-    println!(
-        "21 nodes rebooted into an update from {from:.1} s: the relay's burst heartbeats \
-         after {bursts}, listens for the anchor at once {checks}, {before} before \
-         (their switch-on)"
-    );
-    assert_eq!(bursts, 0);
-    assert_eq!(checks, 20);
-    assert_eq!(before, 21 * 13);
-    let rid = sim.node_id(0);
-    for i in 1..sim.node_count() as u32 {
-        assert_eq!(
-            sim.relay(i).anchor().map(|a| a.id),
-            Some(rid),
-            "{}",
-            sim.label(i)
-        );
+        assert_eq!(bursts, 0);
+        assert_eq!(checks, listens, "{away:?}");
+        assert_eq!(before, 21 * 13);
+        let rid = sim.node_id(0);
+        for i in 1..sim.node_count() as u32 {
+            assert_eq!(
+                sim.relay(i).anchor().map(|a| a.id),
+                Some(rid),
+                "{} {away:?}",
+                sim.label(i)
+            );
+        }
     }
 }

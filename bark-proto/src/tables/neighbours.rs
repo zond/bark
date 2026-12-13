@@ -1167,21 +1167,24 @@ impl Neighbours {
     }
 
     /// Put back an entry [`Neighbours::kept`] gave, taken at `then`, into
-    /// its slot, its local point on `plane`: its slot's entry, or `None`
-    /// if the slot is taken or out of the table, or the entry has expired
-    /// by `now` or was last heard before the clock's epoch.
+    /// its slot, or where a neighbour heard since the boot holds it the
+    /// last free one, which a kept entry is least likely to want, its local point on `plane`: the slot it was kept in
+    /// and the one it is in now, or `None` if the table has no room, the
+    /// neighbour is in it already, or the entry has expired by `now` or
+    /// was last heard before the clock's epoch.
     pub fn restore(
         &mut self,
         b: &[u8; KEPT_LEN],
         then: super::kept::Then,
         plane: &LocalPlane,
         now: Instant,
-    ) -> Option<&Neighbour> {
+    ) -> Option<(usize, usize)> {
         use super::kept::{get, LEN};
-        let slot = usize::from(b[AT_SLOT]);
-        if self.slots.get(slot)?.is_some() {
-            return None;
-        }
+        let kept = usize::from(b[AT_SLOT]);
+        let slot = match self.slots.get(kept) {
+            Some(None) => kept,
+            _ => self.slots.iter().rposition(Option::is_none)?,
+        };
         let word = |at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
         let at = |k: usize| get(&b[AT_TIMES + k * LEN..], then);
         let position = Position::decode(b[AT_POSITION..AT_HOME].try_into().ok()?);
@@ -1228,7 +1231,7 @@ impl Neighbours {
             return None;
         }
         self.slots[slot] = Some(n);
-        self.slots[slot].as_ref()
+        Some((kept, slot))
     }
 }
 

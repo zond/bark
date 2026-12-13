@@ -1162,6 +1162,7 @@ fn nodes_reboot_into_a_staged_image_within_the_radio_s_wait() {
             from_s: Some(600.0),
             over_s: 1500.0,
             share: 1.0,
+            ..Default::default()
         });
         let mut sim = Sim::new(&sc).expect("builds");
         sim.run();

@@ -52,6 +52,7 @@ pub struct Wake {
     gps: Signal<CriticalSectionRawMutex, ()>,
     mailbox: Signal<CriticalSectionRawMutex, ()>,
     button: Signal<CriticalSectionRawMutex, ()>,
+    clock: Signal<CriticalSectionRawMutex, ()>,
 }
 
 impl Wake {
@@ -62,6 +63,7 @@ impl Wake {
             gps: Signal::new(),
             mailbox: Signal::new(),
             button: Signal::new(),
+            clock: Signal::new(),
         }
     }
 
@@ -93,6 +95,12 @@ impl Wake {
     pub fn button_held(&self) {
         self.button.signal(());
     }
+
+    /// The clock chip's reading has ended: what the reboot kept goes back
+    /// (`clock_chip.rs`).
+    pub fn clock(&self) {
+        self.clock.signal(());
+    }
 }
 
 pub static WAKE: Wake = Wake::new();
@@ -120,10 +128,12 @@ pub struct LinkApp<'a> {
 /// What the node's loop keeps beside the core: what it held across the
 /// reboot into a gathered image (`carry.rs`), and the application's step,
 /// which offers its own kept message again
-/// (`bark_node::app`).
+/// (`bark_node::app`); and the tables kept, until the clock chip's
+/// reading gives them back (`tables::Back`).
 pub struct Kept {
     pub carry: crate::carry::Carry,
     pub app: bark_node::app::App<usize>,
+    pub back: Option<crate::tables::Back>,
 }
 
 /// The board's parts of the application's step: the kept slots on the
@@ -265,20 +275,24 @@ impl Host for LinkApp<'_> {
     /// offers a message that waits, the mailbox's reply among them, by
     /// itself.
     async fn ready(&mut self, offer: bool) -> Ready {
-        use embassy_futures::select::{select6, Either6};
+        use embassy_futures::select::{select, select6, Either, Either6};
         loop {
             let w = &WAKE;
             let fix = w.gps.wait();
-            let new = match select6(
+            let six = select6(
                 w.power.wait(),
                 w.link.wait(),
                 fix,
                 w.mailbox.wait(),
                 crate::update::mesh::ready(),
                 w.button.wait(),
-            )
-            .await
-            {
+            );
+            // The node's loop gives back what the reboot kept.
+            let six = match select(six, w.clock.wait()).await {
+                Either::First(six) => six,
+                Either::Second(()) => return Ready::Own,
+            };
+            let new = match six {
                 Either6::First(()) => {
                     (Some(crate::power::reported()) != self.power).then_some(Ready::Driver)
                 }
@@ -809,6 +823,13 @@ pub async fn run<'a>(
             Timer::after(RETRY_PAUSE).await;
         }
         let now = bark_driver::Clock::now(&clock);
+        if driver.app().kept.back.is_some() {
+            if let Some(c2) = crate::clock_chip::reading() {
+                let (core, app) = driver.core_and_app_mut();
+                let b = app.kept.back.take();
+                crate::tables::Back::give(b, core.core, c2, app.kept).await;
+            }
+        }
         place_inbox_head(&mut driver);
         if let Some(version) = publish(&mut driver, &mut install, now) {
             let own = driver.app_mut().kept.app.reboot();
@@ -909,6 +930,9 @@ fn publish(
     if let Some(want) = install.ask(plan.step, now) {
         if crate::update::mesh::ask_reboot(want) {
             install.asked(want, now);
+            if want == bark_proto::Reboot::Closing {
+                crate::clock_chip::closing();
+            }
         }
     }
     staged.filter(|_| plan.reboot)

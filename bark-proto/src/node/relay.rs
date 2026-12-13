@@ -20,6 +20,7 @@
 //! there (spec "Heartbeat").
 
 mod anchor;
+mod back;
 mod battery;
 mod boot;
 mod delivery;
@@ -47,6 +48,8 @@ pub struct AnchorView {
     /// Its position, if the node knows it.
     pub position: Option<Position>,
 }
+use back::Back;
+pub use back::{Away, KeptSlot, SLOTS_ALLOWANCE};
 use boot::random_channel;
 use radio::Radio;
 pub use reboot::{Held, HeldAt};
@@ -362,6 +365,8 @@ pub struct Node {
     /// What the node last told its driver to keep across a reboot, or was
     /// handed back at boot.
     stored: Option<Stored>,
+    /// What a reboot the node closed for gives back, and whether it has.
+    back: Back,
     id: NodeId,
     home: Channel,
     /// The GPS receiver's latest reading (spec "Neighbour status").
@@ -401,6 +406,7 @@ impl Node {
         };
         Node {
             stored: None,
+            back: Back::NONE,
             id: NodeId::NONE,
             plane: LocalPlane::ORIGIN,
             home: channel,
@@ -463,6 +469,7 @@ impl Node {
         let Node {
             config: c,
             stored,
+            back,
             id,
             plane,
             rng: r,
@@ -489,6 +496,7 @@ impl Node {
             spread,
         } = self;
         *stored = config.node.stored;
+        *back = Back::NONE;
         *id = node_id;
         // Centred where it reads near, once its place is known, below.
         *plane = LocalPlane::ORIGIN;
@@ -1267,6 +1275,7 @@ impl Core for Node {
         if self.stage == Stage::Off {
             self.start(now, emit);
         }
+        self.apply_back(now, emit);
         // A frame received now took the radio since it started; a
         // heartbeat due meanwhile is counted first, against that. The
         // receiver is not told the preamble's length, so the start assumes
@@ -1420,7 +1429,7 @@ impl Core for Node {
     }
 
     fn next_wakeup(&self) -> Option<Instant> {
-        if self.stage == Stage::Off {
+        if self.stage == Stage::Off || self.back_pending() {
             return Some(Instant::ZERO);
         }
         self.due_at()

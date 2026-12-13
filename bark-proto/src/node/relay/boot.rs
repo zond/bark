@@ -133,7 +133,11 @@ impl Node {
         // If its boot bursts, the burst goes first, and its heartbeat on
         // the home channel is this beat (`burst_sent`).
         self.radio.beacon.beat(now, 1);
-        self.listen_after_reboot(now, emit);
+        // Back from a reboot it closed for, it may keep its watches; until
+        // what it kept is back it waits (`relay/back.rs`).
+        if !self.awaiting_kept() {
+            self.watches_back(now, emit);
+        }
     }
 
     pub(super) fn retune(&mut self, to: Channel, now: Instant, emit: &mut dyn FnMut(Action)) {

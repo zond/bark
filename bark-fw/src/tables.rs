@@ -6,16 +6,17 @@
 //! link at the first boot of the new image, aged by the time away, then
 //! erased.
 //!
-//! The board has no driver for its real-time clock, so the time away is
-//! taken at its longest (`bark_image::boot::time`): the time from the
-//! tables' taking to the reset, which the mark in RAM holds, the swap at
-//! the flash's maxima and the board's bootloader, and the time from the
-//! boot to their return, which the clock measures.
+//! The time away is measured on the board's clock chip where it can be
+//! (`clock_chip.rs`; `docs/node.md`, "The board's clock chip"), and else
+//! taken at its longest (`bark_fw_logic::kept::away_us`), or not known.
 
+use bark_fw_logic::clock_chip::{Edge, Taken};
+use bark_fw_logic::kept::away_ends;
+use bark_fw_logic::reset::Cause;
 use bark_image::ext_flash::PROGRAM_PAGE;
 use bark_image::layout::external::TABLES;
-use bark_node::tables::{give_back, whole, Header, Writing, HEADER_LEN, MAX_LEN};
-use bark_proto::Duration;
+use bark_node::tables::{give_back, whole, Header, Writing, HEADER_LEN, MAX_LEN, USED_AT};
+use bark_proto::{Away, Duration};
 use embedded_storage::nor_flash::ReadNorFlash;
 
 use crate::ext_flash;
@@ -32,7 +33,8 @@ async fn erase() {
 
 /// Keep `core`'s tables as they were at `taken`, when what it holds was
 /// kept too (`carry::keep`), just before the reset: the entries a page at
-/// a time, then the header, with the time since `taken`.
+/// a time, then the header, with the time since `taken`, the relay's next
+/// slot and the clock chip's reading.
 pub async fn keep(core: &Node, taken: embassy_time::Instant) {
     erase().await;
     let now = crate::clock::core(taken);
@@ -60,9 +62,11 @@ pub async fn keep(core: &Node, taken: embassy_time::Instant) {
         log::error!("tables: a write failed; none kept");
         return;
     }
+    let clock = crate::clock_chip::taken(taken).await;
     let written_us = taken.elapsed().as_micros() as u32;
     let counts = writing.counts();
-    let header = writing.header(written_us, crate::ble::given_backs_kept(now));
+    let phones = crate::ble::given_backs_kept(now);
+    let header = writing.header(written_us, phones, core.kept_slot(now), clock);
     match ext_flash::program(TABLES.start, &header.encode()).await {
         Ok(()) => log::info!(
             "tables: {} neighbours and {} records kept across the reboot",
@@ -78,56 +82,127 @@ fn read(at: usize, out: &mut [u8]) -> bool {
     ext_flash::with(|c| c.read(TABLES.start + at as u32, out)) == Some(Ok(()))
 }
 
-/// At boot, after `update::started`: give `core` the tables kept, and the
-/// phone link what its phones were given back, if the time away since they
-/// were taken is known, and erase them; that time, at its longest. It is
-/// known at a boot of `cause` that follows a swap of an image of `swapped`
-/// bytes, or the reboot the node asked for, which left `mark`, the time
-/// from their taking to the reset (`bark_fw_logic::kept::away_us`). Tables
-/// found at any other boot are only erased.
-pub async fn restore(
-    core: &mut Node,
-    cause: bark_fw_logic::reset::Cause,
+/// What a boot found kept across a reboot, to give back to the core and
+/// the phone link once the time away is known.
+pub struct Back {
+    header: Header,
+    cause: Cause,
     swapped: Option<u32>,
     mark: Option<u32>,
-) -> Option<Duration> {
-    let mut buf = [0u8; PAGE];
-    if ext_flash::with(|c| c.read(TABLES.start, &mut buf)) != Some(Ok(())) {
-        return None;
-    }
-    let Some(h) = Header::decode(&buf) else {
-        if Header::of_another_layout(&buf) {
-            log::warn!("tables: kept in another layout; erased unused");
-            erase().await;
+}
+
+impl Back {
+    /// At boot, after `update::started`: the tables' header, if one of this
+    /// layout is kept, its clock chip's reading marked used, as the boot
+    /// that reads the chip after it takes it; tables of another layout are
+    /// erased. The reset was of `cause`, after a swap of an image of
+    /// `swapped` bytes, and left `mark` (`bark_fw_logic::kept`).
+    pub async fn read(cause: Cause, swapped: Option<u32>, mark: Option<u32>) -> Option<Back> {
+        let mut buf = [0u8; PAGE];
+        if ext_flash::with(|c| c.read(TABLES.start, &mut buf)) != Some(Ok(())) {
+            return None;
         }
-        return None;
-    };
-    let Some(away_us) = bark_fw_logic::kept::away_us(cause, swapped, mark, h.written_us) else {
-        log::info!("tables: kept, but the time away is not known; erased unused");
-        erase().await;
-        return None;
-    };
-    // A torn write fails the check and gives nothing back.
-    if whole(&h, read) != Some(true) {
-        log::warn!("tables: the write was cut short; erased unused");
-        erase().await;
-        return None;
+        let Some(header) = Header::decode(&buf[..HEADER_LEN].try_into().ok()?) else {
+            if Header::of_another_layout(&buf[..HEADER_LEN].try_into().ok()?) {
+                log::warn!("tables: kept in another layout; erased unused");
+                erase().await;
+            }
+            return None;
+        };
+        let b = Back {
+            header,
+            cause,
+            swapped,
+            mark,
+        };
+        if b.awaits()
+            && ext_flash::program(TABLES.start + USED_AT as u32, &[0])
+                .await
+                .is_err()
+        {
+            log::error!("tables: the clock chip's reading not marked used");
+        }
+        Some(b)
     }
-    if mark.is_none() {
-        log::warn!("tables: no mark of the reset; the watchdog's period added to the time away");
+
+    /// The header holds an unused reading of the clock chip, and the reset
+    /// kept the chip's supply, so that the boot's reading measures the
+    /// time away.
+    pub fn awaits(&self) -> bool {
+        !self.header.used && Taken::decode(&self.header.clock).is_some() && !self.cause.power_lost()
     }
-    let now = crate::clock::core_now();
-    let ago = Duration::from_micros(away_us + embassy_time::Instant::now().as_micros());
-    let back = give_back(core, &h, read, ago, now);
-    crate::ble::given_backs_restore(&h.phones, now);
-    log::info!(
-        "tables: {} of {} neighbours and {} of {} records back, {} ms away at most",
-        back[0],
-        h.neighbours,
-        back[1],
-        h.records,
-        ago.as_millis()
-    );
-    erase().await;
-    Some(ago)
+
+    /// The time from the taking to now, from the clock chip's edge `c2`
+    /// on this boot's clock where it measures it, else the bound
+    /// (`bark_fw_logic::kept::away_us`), else not known.
+    fn away(&self, c2: Option<Edge>) -> Away {
+        let since_start = embassy_time::Instant::now().as_micros();
+        let reading = Taken::decode(&self.header.clock).zip(c2);
+        let h = &self.header;
+        let (shorter, longer) =
+            away_ends(self.cause, self.swapped, self.mark, h.written_us, reading);
+        if longer.is_some() && shorter == 0 && self.mark.is_none() {
+            log::warn!(
+                "tables: no mark of the reset; the watchdog's period added to the time away"
+            );
+        }
+        Away {
+            shorter: Duration::from_micros(shorter + since_start),
+            longer: longer.map(|l| Duration::from_micros(l + since_start)),
+        }
+    }
+
+    /// Give `core` the time away from the clock chip's edge `c2`, the
+    /// tables `back` holds, the messages kept, and the phone link what its
+    /// phones were given back; then erase the tables and let the phone
+    /// link start. With no tables, or the time away not known, only the
+    /// messages go back, which the core ages by the delivery TTL.
+    pub async fn give(
+        back: Option<Back>,
+        core: &mut Node,
+        c2: Option<Edge>,
+        kept: &mut crate::node::Kept,
+    ) {
+        let known = match back {
+            Some(b) => b.give_tables(core, c2).await,
+            None => false,
+        };
+        // The phones' tags came back with the tables, so the carried
+        // message's tag still names its phone.
+        kept.carry.put_back(core, known, &mut kept.app).await;
+        crate::ble::MAY_START.signal(());
+    }
+
+    /// [`Back::give`]'s time away and tables: whether the time away is
+    /// known.
+    async fn give_tables(self, core: &mut Node, c2: Option<Edge>) -> bool {
+        let now = crate::clock::core_now();
+        let away = self.away(c2);
+        let known = away.longer.is_some();
+        let h = &self.header;
+        core.rebooted(away, h.slot.filter(|_| known), now);
+        match away.longer {
+            None => log::info!("tables: kept, but the time away is not known; erased unused"),
+            // A torn write fails the check and gives nothing back.
+            Some(_) if whole(h, read) != Some(true) => {
+                log::warn!("tables: the write was cut short; erased unused")
+            }
+            Some(longer) => {
+                let back = give_back(core, h, read, now);
+                crate::ble::given_backs_restore(&h.phones, now, away.shorter);
+                log::info!(
+                    "tables: {} of {} neighbours and {} of {} records back, away {} to {} ms{}",
+                    back[0],
+                    h.neighbours,
+                    back[1],
+                    h.records,
+                    away.shorter.as_millis(),
+                    longer.as_millis(),
+                    if c2.is_some() { " measured" } else { "" }
+                );
+            }
+        }
+        erase().await;
+        known
+    }
 }

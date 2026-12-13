@@ -106,6 +106,8 @@ pub(crate) enum Ev {
     Install(u32),
     /// A node's swap is done and it starts the new image (`install.rs`).
     Swapped(u32),
+    /// A node's clock chip's reading arrives after its swap (`install.rs`).
+    Reading(u32),
     /// A walker ends its stop or its walk (walker index).
     Leg(u32),
     /// A walking node takes a GPS fix (node).
@@ -1238,6 +1240,7 @@ impl Sim {
             Ev::Stage(n) => self.stage(n, None),
             Ev::Install(n) => self.check_moment(n),
             Ev::Swapped(n) => self.swapped(n),
+            Ev::Reading(n) => self.reading(n),
             Ev::Sample => {
                 self.sample();
                 let c = self.cadence.expect("sampling on");

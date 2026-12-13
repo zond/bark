@@ -1287,3 +1287,47 @@ fn only_the_anchor_s_slot_heartbeat_sent_here_is_followed() {
         assert_eq!(r.spread.take_slot_heard(), d == 0, "{d} channels off");
     }
 }
+
+/// A sleepy node back from a reboot it closed for, the time away within
+/// the allowance and its anchor's slots in the kept table, keeps its
+/// watches with its misses counted from one, and listens for the anchor at
+/// the second miss since the boot; with the ends wider apart it listens at
+/// once (spec "Relay choice", After a reboot).
+#[test]
+fn a_reboot_with_the_time_away_measured_keeps_the_watches() {
+    for (spread, keeps) in [(Duration::from_millis(250), true), (secs(2), false)] {
+        let (r, heard) = watching(109);
+        let kept: Vec<_> = r.remembered(heard).collect();
+        let away = secs(60);
+        let t0 = heard + away;
+        let mut b = stored(true, 109);
+        b.awaits_kept();
+        let mut pending = Vec::new();
+        b.handle(Event::Wakeup, t0, &mut |a| pending.push(a));
+        let power = Platform::Power { external: false };
+        b.handle(Event::Platform(power), t0, &mut |a| pending.push(a));
+        assert!(b.sleepy());
+        assert!(b.listen_since().is_none(), "it waits for what it kept");
+        let given = crate::Away {
+            shorter: away,
+            longer: Some(away + spread),
+        };
+        b.rebooted(given, None, t0);
+        for k in &kept {
+            b.remember(k, t0);
+        }
+        b.handle(Event::Wakeup, t0, &mut |a| pending.push(a));
+        assert_eq!(b.listen_since().is_none(), keeps, "spread {spread:?}");
+        if !keeps {
+            continue;
+        }
+        assert!(b.watch_at().is_some(), "it watches");
+        let rotation = rotation_of(&b);
+        let mut now = t0;
+        let seen = run(&mut b, &mut now, t0 + rotation.mul(3), pending);
+        let open = missed(&seen);
+        assert_eq!(open.len(), 2, "{open:?}");
+        assert!(open[0] >= secs(1), "the first watch is widened: {open:?}");
+        assert_eq!(listens(&seen).0[0], ListenWhy::Reboot);
+    }
+}

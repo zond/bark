@@ -11,7 +11,8 @@
 //! simulator has no phone links and its mailboxes write at once, so the
 //! node never waits on links or writing: it closes as it is staged.
 
-use crate::rng::{stream_seed, Purpose, Stream};
+use crate::rng::{stream_seed, uniform_at, Purpose, Stream};
+use crate::scenario::AwayForm;
 use crate::sim::{secs, Ev, Sim};
 use bark_node::battery::BatteryLevels;
 use bark_node::carry::{decode, put_back, slots, Back, SLOT_LEN};
@@ -20,7 +21,8 @@ use bark_node::tables::{self, Header, Writing};
 use bark_proto::node::NodeFacts;
 use bark_proto::update::Image;
 use bark_proto::{
-    Config, Core, Duration, Event, HeldAt, Instant, MsgId, Node, Reboot, UpdateStore,
+    Away, Config, Core, Duration, Event, HeldAt, Instant, KeptSlot, MsgId, Node, Reboot,
+    UpdateStore,
 };
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
@@ -34,6 +36,10 @@ pub const RADIO_WAIT: Duration = Duration::from_micros(498_500);
 /// that fills the slot (`bark_image::boot::time`), as the simulator does
 /// not model the image's length.
 pub const SWAP_US: u64 = bark_image::boot::time::swap_us(bark_image::layout::ACTIVE.len);
+
+/// The most from the boot to the clock chip's reading, 1 005 ms: the wait
+/// for an edge (`docs/node.md`, "The board's clock chip").
+const READING_WAIT_US: u64 = 1_005_000;
 
 /// Where a kept message was, for the report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +116,14 @@ pub(crate) struct InstallModel {
     /// The duty bucket's level at the reboot, which the firmware keeps in
     /// RAM across it (spec "Duty cycle cap").
     bucket: Vec<i64>,
+    /// When the node took what it keeps, on its clock, and its next slot
+    /// then, as the tables' header keeps them.
+    taken: Vec<(Instant, Option<KeptSlot>)>,
+    /// How the time away is learnt, and the measurement's error.
+    away: (AwayForm, Duration),
+    /// First slots kept across a reboot, those before the schedule kept,
+    /// and those off its channel.
+    pub(crate) first_slots: [u64; 3],
     /// Per node, its row in `rows` while it installs.
     row: Vec<Option<usize>>,
     /// Per node, the loop's state for its install.
@@ -129,8 +143,11 @@ impl InstallModel {
         self.phase[node as usize] != Phase::Running
     }
 
-    fn new(n: usize) -> InstallModel {
+    fn new(n: usize, away: (AwayForm, Duration)) -> InstallModel {
         InstallModel {
+            taken: vec![(Instant::ZERO, None); n],
+            away,
+            first_slots: [0; 3],
             phase: vec![Phase::Running; n],
             image: vec![None; n],
             due: vec![false; n],
@@ -169,23 +186,47 @@ fn written_tables(core: &Node, now: Instant) -> (Vec<u8>, [usize; 2]) {
         body.extend_from_slice(writing.entry(&k));
     }
     let counts = writing.counts().map(usize::from);
-    // No phones, and taken at the reset.
-    let mut out = writing.header(0, [0; tables::PHONES_LEN]).encode().to_vec();
+    // No phones, and taken at the reset; the clock chip's reading is the
+    // simulator's own (`InstallModel::taken`).
+    let header = writing.header(
+        0,
+        [0; tables::PHONES_LEN],
+        core.kept_slot(now),
+        [0; tables::CLOCK_LEN],
+    );
+    let mut out = header.encode().to_vec();
     out.extend(body);
     (out, counts)
 }
 
-/// Give `core`, new after the swap, the tables `written` kept, as the
-/// firmware does at its boot at `now`, which takes the time away at its
-/// longest (`bark_image::boot::time`) where the swap took [`SWAP_US`]:
-/// the neighbour entries and records it took back, and how long before
-/// `now` it takes them to have been taken.
-fn take_back(core: &mut Node, written: &[u8], now: Instant) -> ([usize; 2], Option<Duration>) {
+/// The firmware's bound on the time away with no reading, at its boot:
+/// the time away at its longest (`bark_image::boot::time`) where the swap
+/// took [`SWAP_US`].
+fn bounded(written: &[u8]) -> Option<Away> {
+    let h = written
+        .get(..tables::HEADER_LEN)
+        .and_then(|b| Header::decode(b.try_into().ok()?))?;
+    use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
+    // The mark is left at the reset, which `written_us` times.
+    let longer = Duration::from_micros(
+        to_reset_max_us(Some(h.written_us), h.written_us)
+            + reset_to_clock_max_us(Some(bark_image::layout::ACTIVE.len)),
+    );
+    Some(Away {
+        shorter: Duration::ZERO,
+        longer: Some(longer),
+    })
+}
+
+/// Give `core`, new after the swap and told the time away, the tables
+/// `written` kept, as the firmware does at `now`: the neighbour entries
+/// and records it took back.
+fn take_back(core: &mut Node, written: &[u8], now: Instant) -> [usize; 2] {
     let Some(h) = written
         .get(..tables::HEADER_LEN)
         .and_then(|b| Header::decode(b.try_into().ok()?))
     else {
-        return ([0; 2], None);
+        return [0; 2];
     };
     let read = |at: usize, out: &mut [u8]| match written.get(at..at + out.len()) {
         Some(b) => {
@@ -194,17 +235,10 @@ fn take_back(core: &mut Node, written: &[u8], now: Instant) -> ([usize; 2], Opti
         }
         None => false,
     };
-    use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
-    // The mark is left at the reset, which `written_us` times.
-    let ago = Duration::from_micros(
-        to_reset_max_us(Some(h.written_us), h.written_us)
-            + reset_to_clock_max_us(Some(bark_image::layout::ACTIVE.len)),
-    );
     if tables::whole(&h, read) != Some(true) {
-        return ([0; 2], Some(ago));
+        return [0; 2];
     }
-    let back = tables::give_back(core, &h, read, ago, now);
-    (back.map(usize::from), Some(ago))
+    tables::give_back(core, &h, read, now).map(usize::from)
 }
 
 impl Sim {
@@ -215,7 +249,12 @@ impl Sim {
         if sc.update.is_none() && sc.install.is_none() {
             return Ok(());
         }
-        self.install = Some(InstallModel::new(n));
+        let p = sc.install.clone().unwrap_or_default();
+        if !(0.0..=1_000.0).contains(&p.error_ms) {
+            return Err("install: error_ms must be within 0 to 1 000".into());
+        }
+        let error = Duration::from_micros((p.error_ms * 1e3) as u64);
+        self.install = Some(InstallModel::new(n, (p.away, error)));
         let Some(p) = &sc.install else {
             return Ok(());
         };
@@ -343,6 +382,7 @@ impl Sim {
         r.kept_delivering = delivering;
         r.tables[..2].copy_from_slice(&counts);
         m.tables[i] = written;
+        m.taken[i] = (local, core.kept_slot(local));
         m.bucket[i] = core.bucket(local);
         for s in &slots {
             if let Some(h) = decode(s) {
@@ -390,16 +430,87 @@ impl Sim {
         let local = self.clocks[i].local(self.now);
         let m = self.install.as_mut().expect("installs");
         r.set_bucket(m.bucket[i], local);
+        let measured = m.away.0 == AwayForm::Measured;
+        if measured {
+            // The clock chip's reading arrives within the wait for an edge;
+            // until then the core sets no first slot and begins no listen.
+            r.awaits_kept();
+            let wait = uniform_at(
+                stream_seed(self.seed, Purpose::Away, 0),
+                node as u64,
+                row as u64,
+            );
+            let at = self.now + Duration::from_micros((wait * READING_WAIT_US as f64) as u64);
+            self.push(at, Ev::Reading(node));
+        } else {
+            self.give_back(node);
+        }
+        self.power_on(node);
+        if !measured {
+            self.read_back(node);
+        }
+        if let Some(im) = image {
+            self.deliver(node, Event::UpdateStore(UpdateStore::Holds(im)));
+        }
+        self.set_presence(node);
+    }
+
+    /// The clock chip's reading has arrived after `node`'s swap: what it
+    /// kept is given back.
+    pub(crate) fn reading(&mut self, node: u32) {
+        if !self.nodes[node as usize].alive {
+            return;
+        }
+        self.give_back(node);
+        // The core applies it at its next event.
+        self.deliver(node, Event::Wakeup);
+        self.first_slot_kept(node);
+        self.read_back(node);
+    }
+
+    /// Give `node`'s core, new after the swap, the time away, its tables
+    /// and the messages it kept.
+    fn give_back(&mut self, node: u32) {
+        let i = node as usize;
+        let local = self.clocks[i].local(self.now);
+        let m = self.install.as_mut().expect("installs");
+        let r = &mut self.relays[i];
+        let (taken, slot) = m.taken[i];
+        let away = match m.away.0 {
+            AwayForm::Measured => {
+                let truly = local.since(taken).as_micros() as i64;
+                let e = m.away.1.as_micros() as i64;
+                let u = uniform_at(
+                    stream_seed(self.seed, Purpose::Away, 1),
+                    node as u64,
+                    taken.as_micros(),
+                );
+                let measured = truly + ((2.0 * u - 1.0) * e as f64) as i64;
+                Some(Away {
+                    shorter: Duration::from_micros((measured - e).max(0) as u64),
+                    longer: Some(Duration::from_micros((measured + e) as u64)),
+                })
+            }
+            AwayForm::Bounded => bounded(&m.tables[i]),
+            AwayForm::Unknown => None,
+        };
+        let tags_kept = away.is_some();
+        let away = away.unwrap_or(Away {
+            shorter: Duration::ZERO,
+            longer: None,
+        });
+        r.rebooted(away, slot.filter(|_| tags_kept), local);
         let written = core::mem::take(&mut m.tables[i]);
-        let (back, ago) = take_back(r, &written, local);
+        let back = if tags_kept {
+            take_back(r, &written, local)
+        } else {
+            [0; 2]
+        };
+        let row = m.rows.iter().rposition(|w| w.node == node).expect("a row");
         m.rows[row].tables[2..].copy_from_slice(&back);
-        let tags_kept = ago.is_some();
-        // Unknown, the time away is taken as the delivery TTL: a queued
-        // message is then stale, never fresher than it is.
-        let ago = ago.unwrap_or(r.config().numbers.delivery_ttl);
         let mut lost = Vec::new();
         for s in core::mem::take(&mut m.carry[i]) {
-            match put_back(r, &s, ago, local) {
+            match put_back(r, &s, local) {
                 Back::Own(_) => self.app.nodes[i].keep(s, tags_kept),
                 Back::Core => {}
                 Back::NoRoom(id) => lost.push(id),
@@ -414,16 +525,43 @@ impl Sim {
             }
             self.message_dropped(node, id, bark_proto::DropReason::SendQueueFull);
         }
-        self.power_on(node);
-        // What it put back in its inbox, its application reads now.
-        while let Some((msg_id, _)) = self.relays[i].inbox() {
+    }
+
+    /// What `node` put back in its inbox its application reads, and it
+    /// offers its own kept messages again.
+    fn read_back(&mut self, node: u32) {
+        while let Some((msg_id, _)) = self.relays[node as usize].inbox() {
             self.app_event(node, bark_proto::AppEvent::Message { msg_id });
         }
-        if let Some(im) = image {
-            self.deliver(node, Event::UpdateStore(UpdateStore::Holds(im)));
-        }
-        self.set_presence(node);
         self.offer(node);
+    }
+
+    /// Check a relay's first slot after the reading against the schedule
+    /// it kept: on it, never before it (spec "Heartbeat", first slot).
+    fn first_slot_kept(&mut self, node: u32) {
+        let i = node as usize;
+        let local = self.clocks[i].local(self.now);
+        let r = &self.relays[i];
+        let m = self.install.as_mut().expect("installs");
+        let (taken, Some(kept)) = m.taken[i] else {
+            return;
+        };
+        let Some(first) = r.kept_slot(local) else {
+            return;
+        };
+        if r.sleepy() {
+            return;
+        }
+        let interval = bark_proto::node::heartbeat_interval(r.id(), r.config()).as_micros() as i64;
+        let since =
+            (local + first.after).as_micros() as i64 - (taken + kept.after).as_micros() as i64;
+        let steps = (since + interval / 2).div_euclid(interval);
+        let off = since - steps * interval;
+        let channels = i64::from(bark_proto::radio::CHANNELS);
+        let on = (i64::from(kept.channel.index()) + steps).rem_euclid(channels);
+        m.first_slots[0] += 1;
+        m.first_slots[1] += u64::from(off < 0);
+        m.first_slots[2] += u64::from(on != i64::from(first.channel.index()));
     }
 
     /// A node's own kept message is offered again.
@@ -496,6 +634,11 @@ impl Sim {
                 RADIO_WAIT.as_micros() as f64 / 1e3,
             );
         }
+        let _ = writeln!(
+            out,
+            "  first slots kept across a reboot: {}, early {}, off their channel {}",
+            m.first_slots[0], m.first_slots[1], m.first_slots[2],
+        );
         let sum = |k: usize| m.rows.iter().map(|r| r.tables[k]).sum::<usize>();
         let _ = writeln!(
             out,
@@ -594,7 +737,7 @@ mod tests {
     fn a_kept_message_given_back_to_go_again_is_counted() {
         let sc = Scenario::new("kept", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
         let mut sim = Sim::new(&sc).unwrap();
-        sim.install = Some(InstallModel::new(1));
+        sim.install = Some(InstallModel::new(1, (AwayForm::Bounded, Duration::ZERO)));
         sim.kept_given_back(false);
         sim.kept_given_back(true);
         assert_eq!(sim.install.as_ref().unwrap().offered_again, [0, 1]);
@@ -606,7 +749,7 @@ mod tests {
     fn the_bucket_is_kept_across_the_reboot() {
         let sc = Scenario::new("bucket", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
         let mut sim = Sim::new(&sc).unwrap();
-        sim.install = Some(InstallModel::new(1));
+        sim.install = Some(InstallModel::new(1, (AwayForm::Bounded, Duration::ZERO)));
         // Switched on, as at its first event.
         sim.nodes[0].alive = true;
         sim.stage(0, None);

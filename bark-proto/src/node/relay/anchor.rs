@@ -56,6 +56,11 @@ pub(super) struct Anchored {
     /// the boot after a reboot.
     pub(super) heard_at: Instant,
     pub(super) follow: Follow,
+    /// Its watches are those kept across a reboot it closed for, its
+    /// misses counted from one: the second miss since the boot listens for
+    /// the anchor, in place of a widened watch's rule (spec "Relay
+    /// choice", After a reboot).
+    pub(super) rebooted: bool,
 }
 
 impl Anchored {
@@ -76,6 +81,7 @@ impl Anchored {
                 missed: 0,
                 since: now,
             },
+            rebooted: false,
         }
     }
 }
@@ -248,6 +254,14 @@ impl Node {
             }
             Some(Follow::Choose { .. } | Follow::Listen { .. }) | None => {}
         }
+        self.not_rebooted();
+    }
+
+    /// Its misses count afresh: the rule after a reboot is over.
+    fn not_rebooted(&mut self) {
+        if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
+            a.rebooted = false;
+        }
     }
 
     /// When a sleepy node next needs its radio of its own accord: its
@@ -358,10 +372,22 @@ impl Node {
                         *since = opened.unwrap_or(now);
                     }
                     *missed = missed.saturating_add(1);
-                    *missed > 1
+                    *missed
                 }
                 Some(Follow::Choose { .. } | Follow::Listen { .. }) | None => return,
             };
+            // The second miss since a reboot that kept the watches.
+            if again > 2
+                && self
+                    .sleep()
+                    .and_then(|s| s.anchor)
+                    .is_some_and(|a| a.rebooted)
+            {
+                self.not_rebooted();
+                self.listen_for_anchor(ListenWhy::Reboot, now, emit);
+                return;
+            }
+            let again = again > 1;
             if again && self.missed_again(opened, now, emit) {
                 return;
             }
@@ -803,6 +829,7 @@ impl Node {
                 },
             };
         }
+        self.not_rebooted();
         self.pin_anchor();
     }
 

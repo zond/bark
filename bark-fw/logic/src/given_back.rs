@@ -235,11 +235,16 @@ impl<const N: usize> GivenBacks<N> {
         b
     }
 
-    /// What [`GivenBacks::keep`] kept, read at `now`: a record whose number
-    /// is no longer in `numbers` changed hands meanwhile. A busy wait runs
-    /// on from `now`, as if no time had passed: the time away's shorter
-    /// bound, so that the phone waits at least what it was told.
-    pub fn kept(b: &[u8; PHONES_LEN], numbers: [Option<u16>; RECORDS], now: Instant) -> Self {
+    /// What [`GivenBacks::keep`] kept, read at `now`, `away` the time away's
+    /// shorter end: a record whose number is no longer in `numbers` changed
+    /// hands meanwhile. A busy wait runs on by `away`, so that the phone
+    /// waits at least what it was told.
+    pub fn kept(
+        b: &[u8; PHONES_LEN],
+        numbers: [Option<u16>; RECORDS],
+        now: Instant,
+        away: Duration,
+    ) -> Self {
         let mut g = Self::new();
         if b[0] >= Sender::FIRST_PHONE {
             g.next = b[0];
@@ -257,9 +262,10 @@ impl<const N: usize> GivenBacks<N> {
             p.tag = Some(r[0]);
             p.given = Why::from_code(r[7]).map(|why| {
                 let wait = Duration::from_secs(u64::from(u16::from_be_bytes([r[8], r[9]])));
+                let left = wait.as_micros().saturating_sub(away.as_micros());
                 Given {
                     msg_id: WireId(u32::from_be_bytes([r[3], r[4], r[5], r[6]])),
-                    retry_at: now + wait,
+                    retry_at: now + Duration::from_micros(left),
                     why,
                 }
             });
@@ -403,7 +409,8 @@ mod tests {
     }
 
     /// Across a reboot into a new image a pairing keeps its tag and its
-    /// unread give-back, a busy wait as it was; a record
+    /// unread give-back, a busy wait run on by the time away's shorter end;
+    /// a record
     /// that changed hands meanwhile keeps nothing; the counter goes on.
     #[test]
     fn a_pairings_tag_and_give_back_are_kept_across_a_reboot() {
@@ -420,11 +427,13 @@ mod tests {
         let mut now_numbers = numbers;
         now_numbers[6] = Some(900);
         let now = Instant::ZERO + Duration::from_secs(2);
-        let mut back = GivenBacks::<LINKS>::kept(&bytes, now_numbers, now);
+        let away = Duration::from_millis(1_500);
+        let mut back = GivenBacks::<LINKS>::kept(&bytes, now_numbers, now, away);
         let read = back.read(0, Some(2)).expect("kept");
         assert_eq!((read.msg_id, read.why), (WireId(1), Why::Busy));
-        // 20 s were left at the reboot, and are left after it.
-        assert_eq!(read.value(now).wait_s, 20);
+        // 20 s were left at the reboot, 18.5 s after it: 19 in whole
+        // seconds rounded up.
+        assert_eq!(read.value(now).wait_s, 19);
         assert_eq!(back.read(0, Some(5)), None);
         assert_eq!(back.read(0, Some(6)), None, "changed hands");
         assert_eq!(back.give_back(c, given(4, Why::NoWay)), None);
@@ -433,7 +442,7 @@ mod tests {
         back.linked(1);
         assert_eq!(back.tag(1, None), Some(c + 1), "the counter went on");
         // Nothing kept: nothing restored.
-        let none = GivenBacks::<LINKS>::kept(&[0; PHONES_LEN], numbers, now);
+        let none = GivenBacks::<LINKS>::kept(&[0; PHONES_LEN], numbers, now, away);
         assert_eq!(none.read(0, Some(2)), None);
     }
 }

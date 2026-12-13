@@ -937,6 +937,29 @@ pub struct Installs {
     pub over_s: f64,
     /// The share of the nodes that install.
     pub share: f64,
+    /// How the node learns its time away after the swap.
+    pub away: AwayForm,
+    /// For [`AwayForm::Measured`], the error `e`, ms: the measurement is
+    /// drawn uniform within it of the true time away, and its ends are the
+    /// measurement less and plus it. The default is an install's
+    /// (`docs/node.md`, "The board's clock chip").
+    pub error_ms: f64,
+}
+
+/// How a node learns its time away across an install (spec "Updates over
+/// the mesh", the install).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AwayForm {
+    /// Measured on the board's clock chip, the reading arriving within the
+    /// wait for an edge after the boot.
+    #[default]
+    Measured,
+    /// No reading: the firmware's bound, given at the boot.
+    Bounded,
+    /// Not known: the tables are dropped and the messages aged by the
+    /// delivery TTL.
+    Unknown,
 }
 
 impl Default for Installs {
@@ -945,6 +968,8 @@ impl Default for Installs {
             from_s: None,
             over_s: 3600.0,
             share: 1.0,
+            away: AwayForm::Measured,
+            error_ms: 35.0,
         }
     }
 }

@@ -642,6 +642,13 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         &self.core
     }
 
+    /// The core and the application, for the node's own use between
+    /// steps, as to give the core what a reboot kept: the next step asks
+    /// the core afresh when it wakes.
+    pub fn core_and_app_mut(&mut self) -> (&mut C, &mut A) {
+        (&mut self.core, &mut self.app)
+    }
+
     /// The radio.
     pub fn radio(&self) -> &R {
         &self.radio
