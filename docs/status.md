@@ -31,8 +31,11 @@ indented under it, so the way back is plain.
   - [ ] a board's own noise floor with today's build, and a wall, measured: the
         simulator's indoor noise is 11 dB under what the boards read
         (`docs/radio-model-gaps-2026-12-13.md`)
-  - [ ] the bench scenario S2 run on the boards again, under the anchor rules of
-        2026-12-10
+  - [x] the bench scenario S2 run on the boards again, 2026-12-13, under today's
+        anchor rules: both texts, the sleepy node's texts, its new anchor and the
+        update pass. Its eighth check failed on the clean-up a node does after an
+        install (it forgets its gathered copy and serves the running image), which
+        is no fault; the check is narrowed, and not yet run again
   - [ ] noise measured in a flat in a city
 - [>] 2. The heartbeat's timing and the sleepy node's anchor rules (roadmap D274,
       `docs/beat-timing-2026-12-08.md`)

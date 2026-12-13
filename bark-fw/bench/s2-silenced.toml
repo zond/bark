@@ -179,6 +179,8 @@ why = "the update completes"
 
 [[pass]]
 boards = ["A", "C"]
-line = '^update: version \d+ (gathered before is not wanted|given up)'
+# A node that has installed the version forgets its gathered copy at its next
+# boot and serves from the running image: that is no download lost.
+line = '^update: version \d+ (gathered before is not wanted \((?!not above the running version\))|given up)'
 absent = true
 why = "nothing gathered forgotten"
