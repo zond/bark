@@ -237,15 +237,19 @@ seconds left of a wait, rounded up, and why, and notifies it:
 | 1 | no neighbour | 0; ready is set again once the node has a live neighbour |
 | 2 | no way | 0 |
 
-The value is that phone's own: the node's record of a message says which
-phone sent it ([message records](protocol.md#message-records)). It is the last message given
-back and stays until the node takes another message from that phone; an
+The value is that phone's own. Each pairing and each guest's link has a
+tag of its own, which the node's record of a message keeps
+([message records](protocol.md#message-records)); a pairing's lasts until its record
+changes hands. A message whose pairing or guest's link has ended since
+it was taken is told to no one. The value is the last message given back
+and stays until the node takes another message from that phone; an
 earlier one it replaces unread stays, to its app, taken. A paired phone
-reads it when it next links, unless the node has rebooted since, which
-forgets it. No phone is told of a message given back to a guest whose
-link has ended, nor of one the node kept across a reboot into a new image
-([updates over the mesh](protocol.md#updates-over-the-mesh)), whose sender it does
-not keep: that one the node offers again itself, unless it came back for
+reads it when it next links, unless the node has rebooted since, other
+than into a new image, which keeps it
+([updates over the mesh](protocol.md#updates-over-the-mesh), the install). The
+message a node keeps across a reboot into a new image, its
+application's own not yet taken, it offers again itself when it is given
+back busy or for no neighbour, and tells the phone that sent it only of
 no way. A message whose give-back its app never reads stays with the app
 as taken.
 
@@ -400,7 +404,10 @@ SHA-256, then its bytes.
 3. With every byte held, the app writes 1 to commit: the node checks the
    image against the header's hashes, and every other check its console's
    commit makes, and asks the loader for the swap.
-4. The app writes 2 to reboot: the node answers, ends the link and resets.
+4. The app writes 2 to reboot: the node answers and closes as for an
+   image gathered over the mesh, keeps what it holds, ends the link and
+   resets, within 498.5 ms of the answer and the time the link takes to
+   end ([updates over the mesh](protocol.md#updates-over-the-mesh), the install).
 
 Update's read: the state (0 idle, 1 receiving, 2 staged, 3 committed); why
 the last begin, commit or reboot was refused, 0 if it was not; the bytes

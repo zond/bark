@@ -141,6 +141,24 @@ Not kept: any other timer; a carried node's place; a carried sleepy node's
 anchor; the noise floor; that a node its battery turned sleepy has read
 high since, while carried.
 
+**Across a reset.** A reset other than a power-on or a brown-out keeps
+the RAM (nRF52840 Product Specification, POWER, Reset behaviour), and a
+few words in it below what the images use, beside the fault record:
+the duty bucket's level with its check, written after each send
+([duty cycle cap](protocol.md#duty-cycle-cap)), and, written last before
+a reset the node asks for, a mark and the time since it took what it
+keeps, which the next boot reads and clears. A word that fails its check
+is taken as not there.
+
+A reboot into a new image, gathered over the mesh or staged by a phone,
+keeps more, in the external flash: what the node holds, a page for each
+message, and its tables, with each paired phone's tag and its give-back
+not yet read, behind a header of layout 2
+([updates over the mesh](protocol.md#updates-over-the-mesh), the install). Any
+other reset, by the watchdog, a fault, the reset button or the power,
+comes unannounced and keeps only the store above, the mailbox and the
+words in the RAM.
+
 The same pages keep the phone link's state, in entries of one record or
 four of their own: each phone's record ([pairing](phone-link.md#pairing)), the last
 message its phone confirmed and the last fetch it took
