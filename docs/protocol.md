@@ -378,7 +378,8 @@ otherwise; a sleepy node's heartbeats are rarer ([beats](#beats),
 [sleepy nodes alone](#sleepy-nodes-alone)).
 
 A heartbeat ([packet formats](#packet-formats)): the packet's kind, the
-node's home channel, the newest format it speaks, its flags, its ID
+low two bits of the channel it is sent on, the node's home channel, the
+newest format it speaks, its flags, its ID
 ([node identity](#node-identity)), its short position
 ([positions on the wire](#positions-on-the-wire)). 13 bytes, 14.4 ms;
 with an update's section 26 bytes, 22.08 ms
@@ -438,14 +439,24 @@ without the sleepy flag: started at time t on channel c with timing d, or
 with none, d = 0, its slot on c was at t − d × 12 ms or up to a unit
 before; the next is on c + j, j × T later, and on c again 13 × T later.
 
-A radio may decode a frame sent on the channel next door as if sent on
-its own: the channels are spaced by the bandwidth, so the frame's samples
-are those of one on its own channel, weaker by the filter's rejection,
-and neither the frame nor the radio tells the two apart. A heartbeat so
-taken names a slot on another channel. A relay's burst sends on every
-channel 21 ms apart: two of its heartbeats heard on one channel within
-its run, one of them sent next door, time no slots, and the neighbour
-forgets the relay's.
+A radio may decode a frame sent on a channel nearby as if sent on its
+own: the channels are spaced by the bandwidth, so the frame's samples are
+those of one on its own channel, weaker by the filter's rejection, and the
+radio does not tell the two apart. A heartbeat so taken would name a slot
+on another channel. So every heartbeat, a sleepy node's beat among them,
+carries the low two bits of the channel it is sent on. One heard on a
+channel whose low two bits differ was sent on another: it times no slots
+and no beat, and its reading is not averaged into its sender's entry
+([neighbour table](#neighbour-table)); else it is used as any heartbeat.
+Channels one, two and three apart differ in those bits. Four apart they
+do not, and there the filter is the guard: four channels are 500 kHz off,
+past the 1.5 bandwidths at which the datasheet gives a rejection of 60 dB
+at SF7, and the boards measured 45 dB already at three channels
+(`docs/simulator-realism-2026-12-09.md`). A frame 60 dB down is taken
+only from a sender 60 dB above sensitivity, within about 16 m at full
+power by the path loss of [capacity and sizing](#capacity-and-sizing),
+and one so taken misplaces its sender's slots or beat until its next
+heartbeat heard.
 
 **A radio that reads every channel busy.** A slot heartbeat (above) skipped on every
 channel with no clear check between, 39 busy checks in a row: the driver
@@ -570,13 +581,13 @@ Per node, up to 64 entries, by node ID:
 | format | the newest format it speaks, from its heartbeat |
 | channel | where to transmit to it: from its heartbeat or from `aux` of a DATA it sent ([packet sender](#packet-sender)), whichever came last |
 | last_heard | local monotonic time |
-| rssi_ema | averaged RSSI, each new reading counting half: every frame heard from it, and each heartbeat due on this channel and not heard, as a reading at the floor weighted by the share of its window the radio listened ([heartbeat](#heartbeat)) |
+| rssi_ema | averaged RSSI, each new reading counting half: every frame heard from it but a heartbeat sent on another channel, which only starts a new entry ([heartbeat](#heartbeat)), and each heartbeat due on this channel and not heard, as a reading at the floor weighted by the share of its window the radio listened ([heartbeat](#heartbeat)) |
 | fail_count | failed hand-overs to it in a row with no answer between (demotion, below) |
 | banned_until | when its ban ends ([bans](#bans)) |
 | service, last take, told | service time, below |
 | line end | when the line of senders refused for want of it as the way on ends ([bans](#bans)) |
 | update | the section of its last heartbeat that carried one, and when heard ([updates over the mesh](#updates-over-the-mesh)) |
-| last_beat | one of its slots and that slot's channel: from its last heartbeat heard without the sleepy flag, or its last slot on this channel that passed unheard ([heartbeat](#heartbeat)) |
+| last_beat | one of its slots and that slot's channel: from its last heartbeat heard without the sleepy flag and sent on the channel it was heard on, or its last slot on this channel that passed unheard ([heartbeat](#heartbeat)); of a sleepy node, its last beat so heard and that beat's channel |
 
 **Expiry.** After a time without a heartbeat or an answer (demotion,
 below):
@@ -2314,7 +2325,7 @@ field, then the format version.
 
 | first byte | packet | the low bits |
 |---|---|---|
-| `1000 cccc` | heartbeat | `cccc` the home channel, 0 to 12 |
+| `10ss cccc` | heartbeat | `ss` the low two bits of the channel the frame is sent on, set on every heartbeat ([heartbeat](#heartbeat)); `cccc` the home channel, 0 to 12 |
 | `00aa aaaa` | DATA | `aux`: 0 to 12, a message, and the sender's home channel; 13 to 63, a frame from node to node of kind `aux` |
 | `s1aa aaaa` | ACK | `aux`, 0 if the offer is taken or seen, else the code of the wait the refuser asks, 1 to 63 ([bans](#bans)); `s` the seen flag ([the ACK](#the-ack)), with `aux` 0 (roadmap D76) |
 
@@ -2375,9 +2386,8 @@ groups of 7 bits, as a DATA's hop count is written (below). A later format that 
 puts it after the timing, and sends the section with an image version of
 0 when it has nothing to say.
 
-**Rejected:** a heartbeat whose first byte has bit 4 or 5 set or whose
-channel is 13 to 15; an ACK with the seen flag and a wait, or not of
-its 18 bytes; a DATA whose
+**Rejected:** a heartbeat whose home channel is 13 to 15; an ACK with
+the seen flag and a wait, or not of its 18 bytes; a DATA whose
 `aux` is a reserved kind; a DATA, ACK or frame from node to node in a
 format the node does not speak; a DATA count in more bytes than it needs,
 its first group 0, or with a third byte whose top bit is set; a

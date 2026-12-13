@@ -356,7 +356,9 @@ no timing goes.
    The rule that rejects a heartbeat with bit 4 or 5 set goes.
 
 Each of 1 to 3 changes the protocol's behaviour and waits for the owner's yes; the
-specification here carries D288 alone.
+specification here carries D288 alone. The owner chose 3 (d) on 2026-12-13, with no
+rule to use a heartbeat from another channel: roadmap D292, under "Channel bits"
+below.
 
 ## The plan
 
@@ -539,7 +541,8 @@ Three ways out:
   was lost; the own is about 18 dB stronger, so this needs the own to fail while the
   weaker decodes.
 
-Built: (c), with no change on the air; (a) is under "To decide". The class is older
+Built: (c), with no change on the air; (a) is under "To decide". (c) was
+replaced by the channel bits ("Channel bits", below). The class is older
 than this change: a relay's slot heartbeat on time decoded next door has named its
 sender's slots one channel and one interval off since hearers took a heartbeat's slot
 on the channel heard, and a heartbeat with timing since timing came (roadmap D274).
@@ -594,3 +597,39 @@ turned before their first slot after answering a ping.
   weights, whatever the seed.
 - The node's size: its burst's state holds the last relay's burst heartbeat heard, 24
   B more (`docs/core-interface.md`).
+
+## Channel bits
+
+Roadmap D292, approved by the owner on 2026-12-13: option (d) of "To decide", 3, in
+two bits. Its own number, as it changes every heartbeat on the air and a sleepy
+node's beat, where D288 changed a relay's burst; D288's row names it as its
+completion.
+
+**The change, as a list.**
+
+- "Packet formats": a heartbeat's first byte was `1000 cccc`, a heartbeat with bit 4
+  or 5 set rejected; it is `10ss cccc`, `ss` the low two bits of the channel the frame
+  is sent on, set on every heartbeat, a sleepy node's beat among them.
+- "Heartbeat", slots: a neighbour timed a relay's slots by any heartbeat heard, and
+  two of one burst heard on one channel timed none; a heartbeat heard on a channel
+  whose low two bits differ times no slots and no beat, and else is used as any.
+  The limit at four channels apart, and why the filter is enough there.
+- "Neighbour table": `rssi_ema` takes no reading from a heartbeat sent on another
+  channel but as the first of a new entry; `last_beat` comes from heartbeats sent on
+  the channel heard, and so does a sleepy node's beat time.
+- The code: the wire's field `sent` and its encoding; the one place a heartbeat is
+  built, `heartbeat()`, sets it from the channel it returns, which `mac::frame`
+  checks against the frame's channel; the hearer's rule in `heard()`; the state of
+  the last burst heartbeat heard and `Neighbours::slots_unknown` go, 24 B.
+
+**Why a new entry takes the reading.** It has no other: the alternative, no entry
+from such a heartbeat, adds a rule. The reading is low by the filter's rejection, so
+the entry's link looks weaker than it is until its next frame heard, which errs to
+the side of not using it.
+
+**A beat of a sleepy node's burst** is a beat only if sent on its home channel: a
+hearer on the home channel knows it was by the bits; one heard with other bits was
+sent on another channel and is no beat.
+
+**A run of pieces** follows only a slot heartbeat on time heard on the channel it was
+sent on: from another channel the pieces go there.
