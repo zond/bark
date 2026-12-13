@@ -599,4 +599,23 @@ mod tests {
         sim.kept_given_back(true);
         assert_eq!(sim.install.as_ref().unwrap().offered_again, [0, 1]);
     }
+
+    /// A node that spent part of its bucket before the reboot comes back
+    /// with that level, filled for no time, as the firmware's RAM keeps it.
+    #[test]
+    fn the_bucket_is_kept_across_the_reboot() {
+        let sc = Scenario::new("bucket", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.install = Some(InstallModel::new(1));
+        // Switched on, as at its first event.
+        sim.nodes[0].alive = true;
+        sim.stage(0, None);
+        let local = sim.clocks[0].local(sim.now);
+        let spent = Duration::from_micros(bark_proto::tables::budget::DEPTH.as_micros() / 3);
+        sim.relays[0].set_bucket(spent, local);
+        sim.install_reboot(0);
+        sim.swapped(0);
+        let local = sim.clocks[0].local(sim.now);
+        assert_eq!(sim.relays[0].bucket(local), spent);
+    }
 }

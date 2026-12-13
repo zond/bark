@@ -5,7 +5,9 @@
 #
 # A's reset is the one it asked for, so it finds its mark and ages what it
 # kept by the time away at its longest; B's duty bucket comes back from
-# RAM after each soft reset rather than full.
+# RAM after each soft reset rather than full. Once, B spends much of its
+# bucket on long texts just before a reboot: the level it comes back with
+# is below full.
 
 about = "the mark and the duty bucket kept across resets"
 # As D286's install under traffic.
@@ -50,8 +52,26 @@ expect = '^bench: send id=(?P<id>[0-9a-f]{8}) '
 every_s = [20.0, 60.0]
 until_s = 18600.0
 
+# Long texts, one each 2 s for 46 s, each about 0.3 s on air against the
+# bucket's 0.2 s of refill in 2 s; no expect, as a send the core turns
+# away is the point.
 [[actions]]
-at_s = 900.0
+at_s = 1150.0
+board = "B"
+do = "say"
+command = "text ${C.id} ${C.lat} ${C.lon} spending B's bucket: a long text, so that each frame takes much of the air the bucket refills, before the reboot just after; this one is padded out to near the most a message holds........"
+every_s = [2.0, 2.0]
+until_s = 1196.0
+
+[[actions]]
+at_s = 1200.0
+board = "B"
+do = "say"
+command = "reboot"
+name = "spent"
+
+[[actions]]
+at_s = 1800.0
 every_s = [1800.0, 3600.0]
 until_s = 14400.0
 board = "B"
@@ -62,6 +82,13 @@ command = "reboot"
 board = "B"
 line = '^radio: the duty bucket holds \d+ ms, as kept$'
 why = "B's bucket comes back from RAM after a soft reset"
+
+[[pass]]
+board = "B"
+line = '^radio: the duty bucket holds ([0-5]\d{3}|\d{1,3}) ms, as kept$'
+after = "spent"
+within_s = 60.0
+why = "the level B spent before the reboot comes back, below the full 6 000 ms"
 
 [[pass]]
 board = "A"

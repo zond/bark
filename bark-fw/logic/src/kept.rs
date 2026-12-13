@@ -7,6 +7,7 @@
 
 use crate::reset::Cause;
 use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
+use bark_proto::{Action, Core, Event, Instant, Node};
 
 /// Words in the region: each of [`Word`]'s value and check.
 pub const WORDS: usize = 4;
@@ -14,7 +15,8 @@ pub const WORDS: usize = 4;
 /// A value kept in the region.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Word {
-    /// The duty bucket's level, µs, written after each step of the driver.
+    /// The duty bucket's level, µs, written after each event the core is
+    /// told ([`handle`]).
     Bucket,
     /// The µs from taking what a reboot into a new image keeps to the
     /// reset, written last before a reset the node asks for and cleared
@@ -68,6 +70,21 @@ pub const fn bucket(cause: Cause, words: [u32; 2]) -> Option<u32> {
         return None;
     }
     Word::Bucket.open(words)
+}
+
+/// Tell `core` `event` at `now`, then `keep` the bucket's level, µs. The
+/// core debits a frame as it asks for it, and the driver sends it only
+/// once this returns, so that a reset during the frame or after it finds
+/// the level spent (spec "Duty cycle cap").
+pub fn handle(
+    core: &mut Node,
+    event: Event<'_>,
+    now: Instant,
+    emit: &mut dyn FnMut(Action),
+    keep: impl FnOnce(u32),
+) {
+    core.handle(event, now, emit);
+    keep(core.bucket(now).as_micros() as u32);
 }
 
 /// The longest time away, µs, from taking what a reboot keeps to the
@@ -126,6 +143,60 @@ mod tests {
             Some(700_000 + BOOTLOADER_MAX_US + CLOCK_START_US)
         );
         assert_eq!(away_us(WATCHDOG, None, None, 500_000), None);
+    }
+
+    /// The level of a frame the core asks for is kept before the driver
+    /// can send it: when the event that asked returns, spent.
+    #[test]
+    fn a_frames_debit_is_kept_before_it_is_sent() {
+        use bark_proto::{Config, Platform};
+        let mut core = Node::new(Config::default(), 7);
+        let mut kept = None;
+        let mut now = Instant::ZERO;
+        // A node on its battery bursts at boot, after reading the channels
+        // and a listen before talk, which they pass.
+        let mut events = std::vec![
+            Event::Platform(Platform::Power { external: false }),
+            Event::Wakeup
+        ];
+        for _ in 0..1_000 {
+            let event = events.pop().unwrap_or(Event::Wakeup);
+            let (mut asked, mut sent) = (None, false);
+            let before = kept;
+            handle(
+                &mut core,
+                event,
+                now,
+                &mut |a| match a {
+                    Action::Lbt(c) => asked = Some((c, true)),
+                    Action::Rssi(c) => asked = Some((c, false)),
+                    Action::Transmit(_) | Action::Serve(_) => sent = true,
+                    _ => {}
+                },
+                |level| kept = Some(level),
+            );
+            if sent {
+                assert_ne!(kept, before);
+                let level = core.bucket(now).as_micros() as u32;
+                assert_eq!(kept, Some(level));
+                assert!(u64::from(level) < bark_proto::tables::budget::DEPTH.as_micros());
+                return;
+            }
+            // A quiet channel, as the radio reads it.
+            let answer = asked.map(|(channel, lbt)| match lbt {
+                true => Event::LbtDone {
+                    channel,
+                    busy: false,
+                    dbm: -120,
+                },
+                false => Event::RssiSample { channel, dbm: -120 },
+            });
+            events.extend(answer);
+            if events.is_empty() {
+                now = core.next_wakeup().expect("a wakeup");
+            }
+        }
+        panic!("no frame sent");
     }
 
     /// A power-on or brown-out, as a power cut in the middle of a swap

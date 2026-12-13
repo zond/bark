@@ -809,8 +809,6 @@ pub async fn run<'a>(
             Timer::after(RETRY_PAUSE).await;
         }
         let now = bark_driver::Clock::now(&clock);
-        let level = driver.core().core.bucket(now).as_micros() as u32;
-        bark_parts::kept::write(bark_fw_logic::kept::Word::Bucket, level);
         place_inbox_head(&mut driver);
         if let Some(version) = publish(&mut driver, &mut install, now) {
             let own = driver.app_mut().kept.app.reboot();
@@ -1115,10 +1113,23 @@ impl bark_driver::WithBattery for Static {
                 level: read.level,
                 low: read.low,
             };
-            self.core.handle(Event::Platform(told), now, emit);
+            handle(self.core, Event::Platform(told), now, emit);
         }
         crate::store::keep_battery(self.cell.kept());
     }
+}
+
+/// Tell `core` `event`, and keep the bucket's level in the RAM before the
+/// driver sends what it asked for (`bark_fw_logic::kept::handle`).
+fn handle(
+    core: &mut Node,
+    event: Event<'_>,
+    now: Instant,
+    emit: &mut dyn FnMut(bark_proto::Action),
+) {
+    bark_fw_logic::kept::handle(core, event, now, emit, |level| {
+        bark_parts::kept::write(bark_fw_logic::kept::Word::Bucket, level)
+    });
 }
 
 impl Core for Static {
@@ -1135,7 +1146,7 @@ impl Core for Static {
         if let Some(external) = power {
             self.cell.power(external, now);
         }
-        self.core.handle(event, now, emit);
+        handle(self.core, event, now, emit);
         if power.is_some() {
             crate::store::keep_battery(self.cell.kept());
         }

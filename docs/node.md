@@ -144,8 +144,8 @@ high since, while carried.
 **Across a reset.** A reset other than a power-on or a brown-out keeps
 the RAM (nRF52840 Product Specification, POWER, Reset behaviour), and a
 few words in it below what the images use, beside the fault record:
-the duty bucket's level with its check, written after each send
-([duty cycle cap](protocol.md#duty-cycle-cap)), and, written last before
+the duty bucket's level with its check, written as each frame is paid
+for and before it is sent ([duty cycle cap](protocol.md#duty-cycle-cap)), and, written last before
 a reset the node asks for, a mark and the time since it took what it
 keeps, which the next boot reads and clears. A word that fails its check
 is taken as not there.
