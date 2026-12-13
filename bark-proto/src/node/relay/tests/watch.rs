@@ -2,11 +2,11 @@
 //! its listens for the anchor and the bursts a person's message begins
 //! (spec "Relay choice", "Heartbeat").
 
-use super::super::anchor::Follow;
 use super::*;
 use crate::event::{ListenWhy, Listened};
 use crate::node::heartbeat_interval;
 use crate::store::{Role, Stored};
+use crate::tables::neighbours::NEIGHBOURS;
 use crate::wire::HeartbeatRole;
 use std::vec;
 
@@ -388,33 +388,6 @@ fn a_burst_goes_at_once_in_a_widened_watch() {
     let until = now + secs(5);
     let all = usize::from(crate::radio::CHANNELS);
     assert_eq!(pings(&run(&mut r, &mut now, until, pending)).len(), all);
-}
-
-/// A sleepy node whose reboot's listen heard its stored anchor only by
-/// frames that time nothing keeps it with no watch to widen: it misses the
-/// anchor once a worst-case rotation, and listens for it at the second
-/// (spec "Relay choice", asleep).
-#[test]
-fn an_anchor_with_no_timing_is_listened_for_at_the_second_rotation() {
-    let mut r = stored(true, 107);
-    let pending = on_battery(&mut r);
-    let rotation = r.config.numbers.boot_listen;
-    let mut now = Instant::ZERO;
-    run(&mut r, &mut now, Instant::ZERO + secs(60), pending);
-    hear_untimed(&mut r, &mut now, 80);
-    let seen = run(
-        &mut r,
-        &mut now,
-        Instant::ZERO + rotation + secs(1),
-        Vec::new(),
-    );
-    assert_eq!(listens(&seen).1, [Listened::Heard]);
-    assert!(r.watch().is_none(), "no watch");
-    let t = now + rotation.mul(2) + secs(1);
-    let seen = run(&mut r, &mut now, t, Vec::new());
-    assert_eq!(listens(&seen).0, [ListenWhy::Silent]);
-    assert!(matches!(r.follow(), Some(Follow::Listen { .. })));
-    assert_eq!(r.listen_since(), Some(Instant::ZERO + rotation.mul(3)));
 }
 
 /// [`watching`], in the listen that the miss after its widest watch
@@ -1286,4 +1259,250 @@ fn only_the_anchor_s_slot_heartbeat_sent_here_is_followed() {
         r.heard(hb, crate::wire::HEARTBEAT_LEN, home, -60, now, &mut |_| {});
         assert_eq!(r.spread.take_slot_heard(), d == 0, "{d} channels off");
     }
+}
+
+/// [`stored`], its own reboot, booted at `at` on its battery: the
+/// actions to drive.
+fn boot_at(r: &mut Node, at: Instant) -> Vec<Action> {
+    let mut pending = Vec::new();
+    let mut keep = |a: Action| {
+        if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
+            pending.push(a);
+        }
+    };
+    r.handle(Event::Wakeup, at, &mut keep);
+    let power = Platform::Power { external: false };
+    r.handle(Event::Platform(power), at, &mut keep);
+    assert!(r.sleepy());
+    pending
+}
+
+/// When the listens in `seen` ended.
+fn listens_ended_at(seen: &[(Instant, Action)]) -> Vec<Instant> {
+    seen.iter()
+        .filter_map(|&(t, a)| match a {
+            Action::Trace(Trace::AnchorListened { .. }) => Some(t),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `r` hears its anchor 80 hand it a DATA for it at `now`.
+fn hear_data_from_anchor(r: &mut Node, now: &mut Instant) {
+    let data = crate::wire::Data {
+        wrong: 0,
+        sender_home: r.home,
+        dst_hop: r.id(),
+        src_hop: name(80),
+        dst_pos: r.config.node.position,
+        dst_id: r.id(),
+        hops: 1,
+        payload: b"for you",
+    };
+    hear(r, now, &Packet::Data(data));
+}
+
+/// A reboot with the anchor stored listens for it two worst-case
+/// rotations, 390 s, with no watch; a heartbeat of the anchor that times
+/// its slots ends the listen at once and keeps the anchor, which is then
+/// watched, whether it comes at once or late in the listen (spec "Relay
+/// choice", after a reboot).
+#[test]
+fn a_reboot_keeps_its_anchor_at_the_anchor_s_heartbeat() {
+    for at in [secs(5), secs(300), secs(389)] {
+        let mut r = stored(true, 121);
+        let pending = on_battery(&mut r);
+        assert_eq!(r.listen_ends(), Some(Instant::ZERO + secs(390)));
+        assert!(r.watch().is_none(), "no watch");
+        let mut now = Instant::ZERO;
+        run(&mut r, &mut now, Instant::ZERO + at, pending);
+        assert!(r.listen_since().is_some(), "{at:?}");
+        hear_from(&mut r, &mut now, name(80), false, false, None);
+        assert!(r.listen_since().is_none(), "{at:?}");
+        assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+        assert!(r.watch_at().is_some(), "{at:?}: it watches");
+    }
+}
+
+/// A reboot whose listen hears only the anchor's frames to others keeps
+/// nothing by them: at 390 s it takes the strongest other relay heard by a
+/// heartbeat, or, with none, a placed node is in anchorless mode (spec
+/// "Relay choice", after a reboot).
+#[test]
+fn a_reboot_s_listen_keeps_no_anchor_by_its_frames_to_others() {
+    for other in [true, false] {
+        let mut r = stored(true, 123);
+        let pending = on_battery(&mut r);
+        let mut now = Instant::ZERO;
+        let mut seen = run(&mut r, &mut now, Instant::ZERO + secs(60), pending);
+        hear_untimed(&mut r, &mut now, 80);
+        if other {
+            hear_ping(&mut r, &mut now, 81);
+        }
+        let t = now + secs(100);
+        seen.extend(run(&mut r, &mut now, t, Vec::new()));
+        hear_untimed(&mut r, &mut now, 80);
+        seen.extend(run(&mut r, &mut now, Instant::ZERO + secs(400), Vec::new()));
+        let outcome = match other {
+            true => Listened::Took,
+            false => Listened::Anchorless,
+        };
+        assert_eq!(listens(&seen).1, [outcome], "other {other}");
+        assert_eq!(
+            listens_ended_at(&seen),
+            [Instant::ZERO + secs(390)],
+            "other {other}"
+        );
+        let anchor = r.anchor().map(|a| a.id);
+        assert_eq!(anchor, other.then(|| name(81)), "other {other}");
+        assert_eq!(r.in_anchorless_mode(), !other);
+    }
+}
+
+/// An anchor that delivers to the node in the listen, its heartbeats lost,
+/// is there and takes the node's mail: each DATA it sends to the node keeps
+/// the listen going a worst-case rotation after it, and its first heartbeat
+/// heard keeps it (spec "Relay choice", after a reboot).
+#[test]
+fn a_working_anchor_whose_heartbeats_are_lost_is_kept() {
+    let mut r = stored(true, 125);
+    let rotation = r.config.numbers.boot_listen;
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    let mut seen = run(&mut r, &mut now, Instant::ZERO + secs(300), pending);
+    for k in 0..4 {
+        let heard = now;
+        hear_data_from_anchor(&mut r, &mut now);
+        assert_eq!(r.listen_ends(), Some(heard + rotation), "frame {k}");
+        let t = heard + secs(180);
+        seen.extend(run(&mut r, &mut now, t, Vec::new()));
+        assert!(r.listen_since().is_some(), "frame {k}");
+    }
+    assert_eq!(listens(&seen).1, []);
+    hear_from(&mut r, &mut now, name(80), false, false, None);
+    assert!(r.listen_since().is_none());
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+    assert!(r.watch_at().is_some());
+}
+
+/// [`watching`], rebooted into a new image, which keeps its neighbour
+/// table with the anchor's entry, 10 s later: the node, when it booted,
+/// and the actions to drive. It listens for the anchor.
+fn rebooted_with_its_table(seed: u64) -> (Node, Instant, Vec<Action>) {
+    let (old, heard) = watching(seed);
+    let kept: Vec<crate::Kept> = old.remembered(heard).collect();
+    let mut r = stored(true, seed);
+    let away = secs(10);
+    let at = heard + away;
+    for k in &kept {
+        r.remember(k, away, at);
+    }
+    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted));
+    let pending = boot_at(&mut r, at);
+    assert_eq!(r.listen_since(), Some(at));
+    (r, at, pending)
+}
+
+/// The ACK of the node's own hand-over from its anchor, in the listen
+/// after a reboot, keeps the listen going a worst-case rotation after it,
+/// as a DATA to the node does; an ACK from another relay does not (spec
+/// "Relay choice", after a reboot).
+#[test]
+fn the_anchor_s_ack_of_the_node_s_hand_over_keeps_the_listen_going() {
+    for (from, extends) in [(80, true), (81, false)] {
+        let (mut r, at, pending) = rebooted_with_its_table(127);
+        let rotation = r.config.numbers.boot_listen;
+        let mut now = at;
+        run(&mut r, &mut now, at + secs(200), pending);
+        let mut pending = send(&mut r, now);
+        let mut data = None;
+        let end = now + secs(30);
+        while data.is_none() {
+            assert!(now < end, "nothing handed over");
+            let t = now + Duration::from_millis(20);
+            let seen = run(&mut r, &mut now, t, core::mem::take(&mut pending));
+            data = seen.iter().find_map(|&(_, a)| match a {
+                Action::Transmit(f) => match Packet::decode(f.payload()) {
+                    Ok(Packet::Data(d)) => Some((d.dst_hop, d.msg_id())),
+                    _ => None,
+                },
+                _ => None,
+            });
+        }
+        let (to, id) = data.expect("handed over");
+        assert_eq!(to, name(80), "to the anchor");
+        let ack = crate::wire::Ack {
+            msg_id: id.wire(),
+            from: name(from),
+            to: r.id(),
+            refused: false,
+            wait: 0,
+            seen: false,
+        };
+        let acked = now;
+        hear(&mut r, &mut now, &Packet::Ack(ack));
+        let ends = r.listen_ends().expect("listens");
+        assert_eq!(ends == acked + rotation, extends, "from {from}");
+        assert_eq!(ends == at + secs(390), !extends, "from {from}");
+    }
+}
+
+/// A reboot into a new image keeps the neighbour table, with the anchor's
+/// entry: a DATA of the anchor to the node in the listen, which marks the
+/// entry heard, does not keep or re-take it at the end, and with no other
+/// relay heard by a heartbeat a placed node is in anchorless mode (spec
+/// "Relay choice", after a reboot).
+#[test]
+fn a_reboot_with_its_table_kept_does_not_retake_the_anchor_by_its_frames() {
+    let (mut r, at, pending) = rebooted_with_its_table(129);
+    let mut now = at;
+    let mut seen = run(&mut r, &mut now, at + secs(60), pending);
+    hear_data_from_anchor(&mut r, &mut now);
+    seen.extend(run(&mut r, &mut now, at + secs(400), Vec::new()));
+    assert_eq!(listens(&seen).1, [Listened::Anchorless]);
+    assert_eq!(listens_ended_at(&seen), [at + secs(390)]);
+    assert!(r.in_anchorless_mode());
+}
+
+/// An anchor that turns carried in the listen after a reboot is left at
+/// its end: its heartbeats, which still time its slots, do not end the
+/// listen, and with no other relay a placed node is in anchorless mode
+/// (spec "Relay choice", An anchor that turns carried or sleepy).
+#[test]
+fn an_anchor_turned_carried_in_a_reboot_s_listen_is_left_at_its_end() {
+    let mut r = stored(true, 131);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    let mut seen = run(&mut r, &mut now, Instant::ZERO + secs(60), pending);
+    hear_from(&mut r, &mut now, name(80), false, true, None);
+    assert!(r.listen_since().is_some(), "listens on");
+    seen.extend(run(&mut r, &mut now, Instant::ZERO + secs(400), Vec::new()));
+    assert_eq!(listens(&seen).1, [Listened::Anchorless]);
+    assert!(r.in_anchorless_mode());
+}
+
+/// A sleepy node's own anchor, heard with its neighbour table full of live
+/// relays that hold mail, takes the place of the entry heard longest ago,
+/// so that it is followed by its timing (spec "Neighbour table",
+/// eviction); any other relay would be turned away.
+#[test]
+fn the_anchor_heard_with_a_full_table_is_admitted() {
+    let mut r = stored(true, 133);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    run(&mut r, &mut now, Instant::ZERO + secs(10), pending);
+    for k in 0..NEIGHBOURS as u32 {
+        hear_from(&mut r, &mut now, name(200 + k), false, false, None);
+        let t = now + Duration::from_millis(100);
+        run(&mut r, &mut now, t, Vec::new());
+    }
+    assert!(r.neighbours.iter().count() == NEIGHBOURS, "full");
+    hear_from(&mut r, &mut now, name(81), false, false, None);
+    assert!(r.neighbours.get(name(81)).is_none(), "another turned away");
+    assert!(r.listen_since().is_some());
+    hear_from(&mut r, &mut now, name(80), false, false, None);
+    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted));
+    assert!(r.neighbours.get(name(200)).is_none(), "the oldest gave way");
+    assert!(r.listen_since().is_none());
+    assert!(r.watch_at().is_some());
 }

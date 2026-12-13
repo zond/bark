@@ -129,7 +129,6 @@ impl Node {
             ends: None,
         }));
         self.set_anchor(Some(a), now);
-        self.anchored(now);
         // If its boot bursts, the burst goes first, and its heartbeat on
         // the home channel is this beat (`burst_sent`).
         self.radio.beacon.beat(now, 1);

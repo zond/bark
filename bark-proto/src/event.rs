@@ -546,21 +546,24 @@ pub enum SlotPiece {
 /// Why a sleepy node listens for its anchor (spec "Relay choice").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListenWhy {
-    /// The watch after its misses would be a rotation wide, or it has no
-    /// timing for the anchor and missed twice.
+    /// The watch after its misses would be a rotation wide, or, with no
+    /// place, it kept the anchor unheard and missed it twice.
     Silent,
     /// The anchor turned carried or sleepy, and no other relay is live.
     AnchorLeft,
-    /// It booted with the anchor stored.
+    /// It booted with the anchor stored: two worst-case rotations, longer
+    /// while the anchor sends to it, kept only by its heartbeat.
     Reboot,
 }
 
 /// How a listen for the anchor ended (spec "Relay choice").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Listened {
-    /// A frame of the anchor was heard: kept.
+    /// A frame of the anchor was heard, or, after a reboot or kept
+    /// unheard, a heartbeat of it that times its slots: kept.
     Heard,
-    /// The strongest relay that holds mail heard taken.
+    /// The strongest relay that holds mail heard taken: after a reboot,
+    /// heard by a heartbeat, and another than the anchor.
     Took,
     /// No relay heard: in anchorless mode.
     Anchorless,
