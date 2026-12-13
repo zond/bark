@@ -1048,7 +1048,7 @@ B: update: block 1 of version 8 decoded and written, 2 of 31
 B: update: block 7 failed its check; gathered again
 B: update: version=8 length=471064 whole and checked: the loader swaps it in at the next boot
 B: update: about to reboot: the node takes no message from its application
-B: update: closing for the reboot: the node begins no hand-over
+B: update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way
 B: update: rebooting into version 8: the core has closed
 B: reboot
 B: update: version 8 confirmed

@@ -248,10 +248,11 @@ reads it when it next links. A reboot keeps it only when the node knows
 the longest it was away ([updates over the mesh](protocol.md#updates-over-the-mesh),
 the install, the time away); any other reboot empties it. A busy wait
 kept stays as it was, so that the phone waits at least what it was told
-and at most the time away more: after the reboot the node asked for, the
-time from its last writes to the reset and 2 s, or 66.6 s with a swap;
-after a swap without that reboot, the time since its tables were written
-and 666.6 s. The
+and at most the time away more. After the reboot the node asked for,
+that is the time from the moment it took what it keeps, before it
+writes it and ends its links, to the reset, and 2 s, or 66.6 s with a
+swap. After a swap without that reboot, it is the time from that moment
+to the tables' write, and 1 333.2 s. The
 message a node keeps across such a reboot, its application's own not yet
 taken, it offers again itself when it is given back busy or for no
 neighbour, and tells the phone that sent it only of no way; no other
