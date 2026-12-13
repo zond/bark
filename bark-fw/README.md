@@ -765,8 +765,13 @@ update: staged version=8, all 394112 bytes held; commit next
 update: committed version=8 length=394112: the loader swaps it in at the next boot
 update: reboot asked by the phone
 ble: disconnected 0x16
+update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way
 reboot
 ```
+
+The reboot then goes as one into an image gathered over the mesh from
+its close: what the node holds and its tables are kept (Updates over
+the mesh, below).
 
 and a refusal as `update: begin refused=Version { running: 8, staged: 8 }`,
 `update: begin refused=Signature(Unsigned)`,
@@ -948,13 +953,20 @@ confirmed itself.
   into the tables region, `tables: N neighbours and M records kept
   across the reboot`, and at the first boot of the new image back to the
   core, aged by the time away, `tables: N of N neighbours and M of M
-  records back, T ms away assumed`, then the region is erased
-  (`src/tables.rs`, roadmap D180). The board has no driver for its
-  real-time clock, so the time away is the swap's from the loader's
-  figures for the image's length (step 4 above), with the write and the
-  boot, which the clock measures; and the core's clock counts from
-  1 260.6 s before the boot, so that every entry still alive has an
-  instant on it (`src/clock.rs`). A phone that stays linked does not hold the reboot
+  records back, T ms away at most`, then the region is erased
+  (`src/tables.rs`, roadmap D180). The tables' header also keeps each
+  paired phone's tag and what it was given back and has not read
+  (roadmap D293). The board has no driver for its real-time clock, so
+  the time away is taken at its longest (`bark_image::boot::time`): the
+  time from the taking to the reset, which the node leaves in RAM with a
+  mark as it resets (`bark_fw_logic::kept`), else, `tables: no mark of
+  the reset`, the watchdog's 600 s; the swap at the external flash's
+  maxima for the image's length; and the board's bootloader; with the
+  boot, which the clock measures. The core's clock counts from 1 868.2 s
+  before the boot, so that every entry still alive has an instant on it
+  (`src/clock.rs`). The duty bucket's level is kept in the same RAM
+  across every reset that keeps it, `radio: the duty bucket holds N ms,
+  as kept`; a power-on or a brown-out starts it full. A phone that stays linked does not hold the reboot
   back: the node ends every link first, `ble: disconnected 0x16 slot N`
   for each, and waits for them to end, at most the longest supervision
   timeout, 32 s; the app looks for its node and connects again once it

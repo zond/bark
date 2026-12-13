@@ -889,7 +889,7 @@ pub fn waiting<R>(f: impl FnOnce(From, &Request) -> R) -> Option<R> {
 /// it to the core with the tag of its sender (`bark_fw_logic::given_back`).
 pub fn take_send<R>(f: impl FnOnce(Position, NodeId, &[u8], u8) -> R) -> Option<R> {
     let from = waiting(|from, _| from)?;
-    let tag = LINK.lock(|l| l.borrow().given_back.tag(from.slot, from.record))?;
+    let tag = LINK.lock(|l| l.borrow_mut().given_back.tag(from.slot, from.record))?;
     take_request(|_, r| match r {
         Request::Send {
             dst_pos,
@@ -1407,6 +1407,30 @@ pub async fn close_all() {
 /// The records changed: the links, the advertising, the node's loop and
 /// the phones follow what they say now (the mailbox and the screen follow
 /// in `phones.rs`).
+/// What the phones were given back and their pairings' tags, to keep
+/// across a reboot into a new image, at `now` (`tables.rs`).
+pub fn given_backs_kept(now: bark_proto::Instant) -> [u8; bark_node::tables::PHONES_LEN] {
+    LINK.lock(|l| {
+        let l = l.borrow();
+        l.given_back.keep(l.numbers, now)
+    })
+}
+
+/// At boot, before the links start: what [`given_backs_kept`] kept,
+/// `away` ago, read against the records as they are now.
+pub fn given_backs_restore(
+    kept: &[u8; bark_node::tables::PHONES_LEN],
+    away: bark_proto::Duration,
+    now: bark_proto::Instant,
+) {
+    let numbers = crate::phones::read(|p| p.records.map(|r| r.map(|r| r.number)));
+    LINK.lock(|l| {
+        let mut l = l.borrow_mut();
+        l.given_back = GivenBacks::kept(kept, numbers, away, now);
+        l.numbers = numbers;
+    });
+}
+
 pub fn records_changed() {
     let (public, numbers) =
         crate::phones::read(|p| (p.public(), p.records.map(|r| r.map(|r| r.number))));
@@ -1752,8 +1776,9 @@ struct After {
     wrote_changes: bool,
     /// End the link.
     close: bool,
-    /// Reboot into the image the phone staged.
-    reboot: bool,
+    /// Reboot into this version, the image the phone staged or the one
+    /// running.
+    reboot: Option<u32>,
 }
 
 impl Serving<'_, '_, '_> {
@@ -2039,9 +2064,10 @@ impl Serving<'_, '_, '_> {
         if after.close {
             conn.raw().disconnect();
         }
-        if after.reboot {
+        if let Some(version) = after.reboot {
             // Closed first, so that the phone has the answer and sees the
-            // node leave, not lose it.
+            // node leave, not lose it; then the node's loop closes, keeps
+            // what it holds and reboots (spec "Phone link", Updates).
             conn.raw().disconnect();
             let closed = async {
                 loop {
@@ -2052,7 +2078,7 @@ impl Serving<'_, '_, '_> {
                 }
             };
             let _ = embassy_time::with_timeout(SUPERVISION_MAX, closed).await;
-            crate::update::reboot().await;
+            crate::update::reboot_now(version);
         }
     }
 
@@ -2079,7 +2105,7 @@ impl Serving<'_, '_, '_> {
         } else if h == link.update.handle {
             let mut u = update.take().await;
             let answer = write_update(w, &mut u).await;
-            after.reboot = answer == Ok(true);
+            after.reboot = answer.ok().flatten();
             let _ = self.conn.set(&link.update, &progress(&u.phone));
             answer.map(|_| ())
         } else if h == link.send.handle {
@@ -2512,12 +2538,12 @@ const NOT_READY: AttErrorCode = AttErrorCode::new(bark_link::att::NOT_READY);
 const REFUSED: AttErrorCode = AttErrorCode::new(bark_link::att::REFUSED);
 
 /// Update, written: begin, commit or reboot (spec "Phone link", Updates);
-/// whether a reboot was asked for and may go ahead, or the refusal, which
-/// Update's read then says.
+/// the version a reboot asked for goes into, if it may go ahead, or the
+/// refusal, which Update's read then says.
 async fn write_update(
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
     staging: &mut Staging,
-) -> Result<bool, AttErrorCode> {
+) -> Result<Option<u32>, AttErrorCode> {
     enum Asked {
         Begin,
         Commit,
@@ -2538,10 +2564,10 @@ async fn write_update(
         }),
         _ => Err(AttErrorCode::INVALID_OFFSET),
     })?;
-    let done: Result<bool, Refusal> = match asked {
-        Asked::Begin => update.begin(header).await.map(|()| false),
-        Asked::Commit => update.commit().await.map(|()| false),
-        Asked::Reboot => update.reboot().map(|()| true),
+    let done: Result<Option<u32>, Refusal> = match asked {
+        Asked::Begin => update.begin(header).await.map(|()| None),
+        Asked::Commit => update.commit().await.map(|()| None),
+        Asked::Reboot => update.reboot().map(Some),
     };
     done.map_err(|_| REFUSED)
 }

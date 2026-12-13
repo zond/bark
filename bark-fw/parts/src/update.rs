@@ -484,7 +484,16 @@ pub fn reboot_allowed(flash: &Flash, power: Power) -> bool {
 pub async fn reboot<F: crate::usb_log::Format, const N: usize>(
     log: &crate::usb_log::Logger<F, N>,
 ) -> ! {
+    reboot_then(log, || {}).await
+}
+
+/// [`reboot`], with `last` done just before the reset.
+pub async fn reboot_then<F: crate::usb_log::Format, const N: usize>(
+    log: &crate::usb_log::Logger<F, N>,
+    last: impl FnOnce(),
+) -> ! {
     log::info!("reboot");
     log.drained().await;
+    last();
     cortex_m::peripheral::SCB::sys_reset()
 }

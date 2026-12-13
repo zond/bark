@@ -37,8 +37,12 @@ pub struct Held<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeldAt {
     /// The application's own message, not yet taken by a first hop: the
-    /// driver offers it again as the application's.
-    Own,
+    /// driver offers it again as the application's, with the tag of the
+    /// sender it came from.
+    Own {
+        /// Its sender's tag (`docs/core-interface.md`, "Application").
+        tag: u8,
+    },
     /// A forward or a return in the send queue.
     Forward {
         /// The neighbour it came from and its home channel then (spec
@@ -62,6 +66,16 @@ pub enum HeldAt {
         waits_for: NodeId,
         /// How long it had been queued.
         age: Duration,
+    },
+    /// A return held for a sleepy parent, to hand it in its window (spec
+    /// "Return to parent").
+    Return {
+        /// The sleepy parent.
+        parent: NodeId,
+        /// How long it had been queued.
+        age: Duration,
+        /// It went once in a flush to turn sleepy.
+        flushed: bool,
     },
     /// In the inbox, for the node's own application.
     Inbox {
@@ -106,9 +120,8 @@ impl Node {
 
     /// Every message the node holds at `now`, each once, in order: its send
     /// queue, its delivery queue and its inbox. A message on its way to a
-    /// sleepy node is the delivery queue's. A return held for a sleepy
-    /// parent is not: the reboot drops it ([`Node::held_returns`];
-    /// spec "Return to parent").
+    /// sleepy node, and a return held for a sleepy parent, are the delivery
+    /// queue's.
     pub fn held(&self, now: Instant) -> impl Iterator<Item = Held<'_>> + '_ {
         let queued = self
             .queue
@@ -118,7 +131,9 @@ impl Node {
                 let id = o.msg_id();
                 let record = self.records.get(id);
                 let at = match self.own.id == Some(id) {
-                    true => HeldAt::Own,
+                    true => HeldAt::Own {
+                        tag: record.and_then(Record::tag).unwrap_or_default(),
+                    },
                     false => HeldAt::Forward {
                         parent: record.and_then(Record::parent),
                         place: o.place,
@@ -145,9 +160,14 @@ impl Node {
                 at,
             }
         }
-        let delivery = self.delivery.iter().filter(|q| !q.returns()).map(move |q| {
+        let delivery = self.delivery.iter().map(move |q| {
             let age = now.since(q.enqueued);
             let at = match q.holds {
+                Holds::Here { flushed, .. } if q.returns() => HeldAt::Return {
+                    parent: q.node,
+                    age,
+                    flushed,
+                },
                 Holds::Here { flushed, .. } => HeldAt::Delivery { age, flushed },
                 Holds::For(waits_for) => HeldAt::Waiting { waits_for, age },
             };
@@ -162,40 +182,36 @@ impl Node {
         queued.chain(delivery).chain(inbox)
     }
 
-    /// The returns it holds for sleepy parents: those [`Node::held`] leaves
-    /// out, as a reboot into a new image drops them
-    /// (`DropReason::ReturnRebooted`; spec "Return to parent"), for the
-    /// driver's log.
-    pub fn held_returns(&self) -> impl Iterator<Item = MsgId> + '_ {
-        self.delivery
-            .iter()
-            .filter(|q| q.returns())
-            .map(|q| q.msg_id)
-    }
-
     /// Put back a message [`Node::held`] gave, taken `ago` before `now`;
     /// call after [`Node::remember`] and before the first event. Returns
     /// whether it was put back; the application's own never is, as the
     /// driver offers it again.
     pub fn put_back(&mut self, m: &Held<'_>, ago: Duration, now: Instant) -> bool {
         let id = m.msg_id();
-        let queued = |age: Duration| {
+        // For `node`, its destination or the sleepy parent it returns to.
+        let queued = |age: Duration, node: NodeId, holds: Holds| {
             let enqueued = now.as_micros().saturating_sub((ago + age).as_micros());
             Queued::new(
                 id,
                 m.dst_pos,
-                m.dst_id,
+                node,
                 m.payload,
                 Instant::from_micros(enqueued),
             )
             .map(|mut q| {
+                q.dst_id = m.dst_id;
                 q.hops = m.hops;
                 q.wrong = m.wrong;
+                q.holds = holds;
                 q
             })
         };
+        let here = |flushed| Holds::Here {
+            flushed,
+            relay_home: None,
+        };
         match m.at {
-            HeldAt::Own => false,
+            HeldAt::Own { .. } => false,
             HeldAt::Forward { parent, place } => {
                 if m.payload.len() > MAX_PAYLOAD {
                     return false;
@@ -228,29 +244,47 @@ impl Node {
                 }
                 self.push_forward(out, place, now)
             }
-            HeldAt::Delivery { age, .. } | HeldAt::Waiting { age, .. } => {
-                let Some(mut q) = queued(age) else {
-                    return false;
-                };
-                q.holds = match m.at {
-                    HeldAt::Waiting { waits_for, .. } => Holds::For(waits_for),
-                    _ => Holds::Here {
-                        flushed: matches!(m.at, HeldAt::Delivery { flushed: true, .. }),
-                        relay_home: None,
-                    },
-                };
-                let pushed = self.delivery.push(q) == Pushed::Queued;
-                self.forwarding.feed_due |= pushed;
-                pushed
+            HeldAt::Delivery { age, flushed } => {
+                self.put_back_delivery(queued(age, m.dst_id, here(flushed)))
             }
+            HeldAt::Waiting { waits_for, age } => {
+                self.put_back_delivery(queued(age, m.dst_id, Holds::For(waits_for)))
+            }
+            HeldAt::Return {
+                parent,
+                age,
+                flushed,
+            } => self.put_back_delivery(queued(age, parent, here(flushed))),
             HeldAt::Inbox { age } => {
-                let Some(q) = queued(age) else {
+                let Some(q) = queued(age, m.dst_id, Holds::HERE) else {
                     return false;
                 };
                 self.delivered.insert(id, q.enqueued);
                 self.inbox.push(q) == Pushed::Queued
             }
         }
+    }
+
+    /// The duty bucket's level at `now`, which a driver keeps across a reset
+    /// (spec "Duty cycle cap").
+    pub fn bucket(&self, now: Instant) -> Duration {
+        self.radio.budget().available(now)
+    }
+
+    /// The bucket holds `level` at `now`, at most its depth, as kept across
+    /// a reset; call before the first event, with `now` that event's.
+    pub fn set_bucket(&mut self, level: Duration, now: Instant) {
+        self.radio.set_budget(level, now);
+    }
+
+    /// Put `q` back in the delivery queue: whether there was room.
+    fn put_back_delivery(&mut self, q: Option<Queued>) -> bool {
+        let Some(q) = q else {
+            return false;
+        };
+        let pushed = self.delivery.push(q) == Pushed::Queued;
+        self.forwarding.feed_due |= pushed;
+        pushed
     }
 }
 
@@ -296,5 +330,22 @@ mod tests {
         assert_eq!(back.delivery.make_room(just_before), None);
         let gone = back.delivery.make_room(stale).map(|q| q.msg_id);
         assert_eq!(gone, Some(id(1)));
+    }
+
+    /// The bucket's level kept across a reset comes back as it was, filled
+    /// from then on, and never past the depth (spec "Duty cycle cap").
+    #[test]
+    fn the_buckets_level_comes_back_as_kept() {
+        use crate::tables::budget::{refill_time, DEPTH};
+        let mut r = Node::new(Config::default(), 1);
+        assert_eq!(r.bucket(at(10)), DEPTH, "full at boot");
+        let level = Duration::from_millis(250);
+        r.set_bucket(level, at(10));
+        assert_eq!(r.bucket(at(10)), level);
+        let full_at = at(10) + refill_time(DEPTH - level);
+        assert!(r.bucket(full_at - Duration::from_secs(1)) < DEPTH);
+        assert_eq!(r.bucket(full_at + Duration::from_millis(1)), DEPTH);
+        r.set_bucket(DEPTH + DEPTH, at(20));
+        assert_eq!(r.bucket(at(20)), DEPTH, "never past the depth");
     }
 }

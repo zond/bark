@@ -80,8 +80,9 @@ struct PoissonTraffic {
 }
 
 /// Who sends a text of the traffic model ([`AppCommand::Send`]): the
-/// node's one person, as the phone of its first record.
-pub(crate) const TRAFFIC: Sender = Sender::Record(0);
+/// node's one person, as its paired phone, whose pairing took the first
+/// tag.
+pub(crate) const TRAFFIC: Sender = Sender::Phone(Sender::FIRST_PHONE);
 
 /// How a text came to be written to its address
 /// ([`Sim::originate_to`]).

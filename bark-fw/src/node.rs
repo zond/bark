@@ -192,12 +192,12 @@ impl Parts for OnBoard {
         log::info!("carry: id={:08x} offered again", msg_id.wire().0);
     }
 
-    fn kept_given_back(&mut self, msg_id: MsgId, why: Why, ours: bool, _again: bool) {
+    fn kept_given_back(&mut self, msg_id: MsgId, why: Why, again: bool) {
         log::info!(
-            "carry: id={:08x} given back why={} ours={}",
+            "carry: id={:08x} given back why={} again={}",
             msg_id.wire().0,
             why_text(why),
-            ours
+            again
         );
     }
 
@@ -809,6 +809,8 @@ pub async fn run<'a>(
             Timer::after(RETRY_PAUSE).await;
         }
         let now = bark_driver::Clock::now(&clock);
+        let level = driver.core().core.bucket(now).as_micros() as u32;
+        bark_parts::kept::write(bark_fw_logic::kept::Word::Bucket, level);
         place_inbox_head(&mut driver);
         if let Some(version) = publish(&mut driver, &mut install, now) {
             let own = driver.app_mut().kept.app.reboot();
@@ -879,7 +881,8 @@ fn publish(
     now: Instant,
 ) -> Option<u32> {
     let core = &driver.core().core;
-    let staged = crate::update::mesh::staged();
+    // A phone's reboot goes as one into an image gathered over the mesh.
+    let staged = crate::update::reboot_asked().or(crate::update::mesh::staged());
     let cell = &driver.core().cell;
     let swap_allowed = publish_status(core, cell, now, driver.app().battery_mv, staged);
     serve_reads(core, now);
@@ -958,7 +961,7 @@ async fn reboot_into(core: &Node, own: Option<usize>, version: u32) -> ! {
     crate::ble::close_all().await;
     // Last, so that the time it took is known after the reset.
     crate::tables::keep(core, taken).await;
-    crate::update::reboot().await
+    crate::update::reboot_marked(taken).await
 }
 
 /// The periodic report: the driver's counters every [`REPORT_EVERY`], the
@@ -1036,6 +1039,7 @@ fn seen(core: &Node, placing: bool, swap_allowed: bool) -> Seen {
         writing: placing || !crate::mailbox::idle(),
         swap_allowed,
         closed: core.closed(),
+        asked: crate::update::reboot_asked().is_some(),
     }
 }
 

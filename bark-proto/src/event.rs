@@ -284,9 +284,6 @@ pub enum DropReason {
     /// A return held for a sleepy parent gave its place in the delivery
     /// queue up to a message for a node (spec "Delivery queue").
     ReturnEvicted,
-    /// A return held for a sleepy parent when its node rebooted into a new
-    /// image (spec "Return to parent"); `Node::held` leaves it out.
-    ReturnRebooted,
     /// A return held for a sleepy parent that the flush of a relay turning
     /// sleepy did not deliver (spec "Return to parent", "Sleepy nodes").
     ReturnNotFlushed,

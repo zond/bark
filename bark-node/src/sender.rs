@@ -1,46 +1,42 @@
 //! Who sent each message a node hands its core, by the tag the core hands
 //! back with a give-back (`docs/core-interface.md`, "Application").
 
-use bark_link::phones::RECORDS;
 use bark_proto::Why;
 
 /// Who sent a message, as its tag says. Every byte names one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sender {
-    /// The phone of the paired record at this place: tags 0 to 7.
-    Record(usize),
-    /// The mailbox's reply (spec "Mailbox"): tag 8.
+    /// The mailbox's reply (spec "Mailbox"): tag 0.
     Mailbox,
-    /// The message the node held across a reboot into a new image
-    /// (`carry.rs`), whose sender the flash does not keep: tag 9.
-    Carried,
-    /// A bench build's command (`bench.rs`): tag 10.
+    /// A bench build's command (`bench.rs`): tag 1.
     Bench,
-    /// A guest's link, by its number among the node's guest links, which
-    /// wraps after the 245 tags from 11 on. A guest's link ends 30 s after
-    /// it began (spec "Public nodes"), so a give-back reaches a later
-    /// guest only after that many links, and then names an ID its app
-    /// never sent.
-    Guest(u8),
+    /// A message the node kept across a reboot from an image that did not
+    /// keep its sender: tag 2. Told to no one.
+    Unknown,
+    /// A phone: a pairing, for as long as its record stays with that
+    /// phone, or a guest's link, for as long as it lasts (spec "Sending",
+    /// Given back). Its tag is drawn from one counter that wraps after the
+    /// 253 tags from 3 on, skipping those in use, so a give-back reaches a
+    /// later sender of the same tag only after that many pairings and links.
+    Phone(u8),
 }
 
-const MAILBOX: u8 = RECORDS as u8;
-const CARRIED: u8 = MAILBOX + 1;
-const BENCH: u8 = CARRIED + 1;
-const FIRST_GUEST: u8 = BENCH + 1;
+const MAILBOX: u8 = 0;
+const BENCH: u8 = 1;
+const UNKNOWN: u8 = 2;
+const FIRST_PHONE: u8 = 3;
 
 impl Sender {
-    /// The first guest link's tag.
-    pub const FIRST_GUEST: u8 = FIRST_GUEST;
+    /// The first phone's tag.
+    pub const FIRST_PHONE: u8 = FIRST_PHONE;
 
     /// Its tag.
     pub const fn tag(self) -> u8 {
         match self {
-            Sender::Record(i) => i as u8,
             Sender::Mailbox => MAILBOX,
-            Sender::Carried => CARRIED,
             Sender::Bench => BENCH,
-            Sender::Guest(g) => g,
+            Sender::Unknown => UNKNOWN,
+            Sender::Phone(t) => t,
         }
     }
 
@@ -48,10 +44,17 @@ impl Sender {
     pub const fn of(tag: u8) -> Sender {
         match tag {
             MAILBOX => Sender::Mailbox,
-            CARRIED => Sender::Carried,
             BENCH => Sender::Bench,
-            t if t < MAILBOX => Sender::Record(t as usize),
-            t => Sender::Guest(t),
+            UNKNOWN => Sender::Unknown,
+            t => Sender::Phone(t),
+        }
+    }
+
+    /// The phone's tag after `tag` in the counter's order.
+    pub const fn next_phone(tag: u8) -> u8 {
+        match tag.checked_add(1) {
+            Some(t) if t >= FIRST_PHONE => t,
+            _ => FIRST_PHONE,
         }
     }
 }
@@ -74,11 +77,17 @@ mod tests {
         for tag in 0..=u8::MAX {
             assert_eq!(Sender::of(tag).tag(), tag);
         }
-        assert_eq!(Sender::of(3), Sender::Record(3));
-        assert_eq!(Sender::of(8), Sender::Mailbox);
-        assert_eq!(Sender::of(9), Sender::Carried);
-        assert_eq!(Sender::of(10), Sender::Bench);
-        assert_eq!(Sender::of(11), Sender::Guest(11));
+        assert_eq!(Sender::of(0), Sender::Mailbox);
+        assert_eq!(Sender::of(1), Sender::Bench);
+        assert_eq!(Sender::of(2), Sender::Unknown);
+        assert_eq!(Sender::of(3), Sender::Phone(3));
+    }
+
+    #[test]
+    fn phone_tags_wrap_past_the_others() {
+        assert_eq!(Sender::next_phone(3), 4);
+        assert_eq!(Sender::next_phone(255), 3);
+        assert_eq!(Sender::next_phone(0), 3);
     }
 
     #[test]

@@ -716,10 +716,6 @@ drop_counts! {
     /// (spec "Delivery queue"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
     return_evicted,
-    /// A return held when its relay rebooted into a new image
-    /// (spec "Return to parent"); left out where none was.
-    #[serde(skip_serializing_if = "is_zero")]
-    return_rebooted,
     /// The delivery TTL ran out (spec "Delivery queue").
     queue_expired,
     /// The delivery queue was full (spec "Delivery queue").
@@ -750,7 +746,6 @@ impl DropCounts {
             DropReason::ReturnNoPlace => &mut self.return_no_place,
             DropReason::ReturnUnheard => &mut self.return_unheard,
             DropReason::ReturnEvicted => &mut self.return_evicted,
-            DropReason::ReturnRebooted => &mut self.return_rebooted,
             DropReason::ReturnNotFlushed => &mut self.return_not_flushed,
             DropReason::QueueExpired => &mut self.queue_expired,
             DropReason::DeliveryFull => &mut self.delivery_full,
@@ -793,7 +788,8 @@ pub struct SleepyReturns {
     pub evicted: u64,
     /// not delivered by the flush of a holder turning sleepy;
     pub not_flushed: u64,
-    /// held when the holder rebooted into a new image;
+    /// held when the holder rebooted into a new image and not put back
+    /// after it, which should not happen;
     pub rebooted: u64,
     /// at a count cap when they went;
     pub capped: u64,

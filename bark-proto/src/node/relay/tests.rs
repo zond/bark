@@ -4790,19 +4790,44 @@ fn own_message_returned(closing: bool) -> (crate::ids::MsgId, Vec<(Instant, Acti
     (id, seen)
 }
 
-/// A return held for a sleepy parent is not kept across a reboot into a
-/// new image: `held` leaves it out, `held_returns` names it, and the
-/// reboot does not wait for it (spec "Return to parent").
+/// A return held for a sleepy parent is kept across a reboot into a new
+/// image with its parent, and put back as a return to that parent, aged
+/// by the time away (spec "Return to parent"); the reboot does not wait
+/// for it.
 #[test]
-fn a_held_return_is_dropped_at_a_reboot() {
+fn a_held_return_is_kept_across_a_reboot() {
+    use super::reboot::HeldAt;
     let (mut r, id, _, _) = returning_to_sleepy(true, false);
     let now = Instant::ZERO + Duration::from_secs(10);
-    assert!(r.delivery.iter().any(|q| q.msg_id == id && q.returns()));
+    let q = *r
+        .delivery
+        .iter()
+        .find(|q| q.msg_id == id && q.returns())
+        .expect("held for its parent");
     r.queue.retain(|_, o| !o.kind.delivers());
-    assert!(!r.held(now).any(|h| h.msg_id() == id));
-    assert_eq!(r.held_returns().collect::<Vec<_>>(), [id]);
     r.set_reboot(Reboot::Closing);
-    assert!(r.closed(), "nothing a reboot keeps is held");
+    assert!(r.closed(), "the return does not hold the reboot back");
+    let held: Vec<_> = r.held(now).filter(|h| h.msg_id() == id).collect();
+    assert_eq!(held.len(), 1);
+    let HeldAt::Return { parent, age, .. } = held[0].at else {
+        panic!("not kept as a return: {:?}", held[0].at);
+    };
+    assert_eq!((parent, age), (q.node, now.since(q.enqueued)));
+    let mut back = Node::new(Config::default(), 2);
+    let later = Instant::ZERO + Duration::from_secs(100);
+    let away = Duration::from_secs(60);
+    assert!(back.put_back(&held[0], away, later));
+    let p = back
+        .delivery
+        .iter()
+        .find(|p| p.msg_id == id)
+        .expect("put back");
+    assert!(p.returns());
+    assert_eq!(
+        (p.node, p.dst_id, p.hops, p.wrong),
+        (q.node, q.dst_id, q.hops, q.wrong)
+    );
+    assert_eq!(p.enqueued, later - away - age);
 }
 
 /// A node closing for a reboot may reset while its hand-over waits, for

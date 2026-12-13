@@ -3,8 +3,9 @@
 //! ([`bark_proto::Node::remembered`]), neighbours then message records, in
 //! the core's encoding, behind a header.
 //!
-//! The header is written last and holds a check of the entries, so a write
-//! a power cut stopped, or an erased region, keeps nothing.
+//! The header is written last and holds a check of the entries and of what
+//! the application keeps of its phones in it, so a write a power cut
+//! stopped, or an erased region, keeps nothing.
 
 use bark_proto::tables::neighbours::{KEPT_LEN as NEIGHBOUR_LEN, NEIGHBOURS};
 use bark_proto::tables::records::{KEPT_LEN as RECORD_LEN, RECORDS};
@@ -21,10 +22,20 @@ pub const MAX_LEN: usize = HEADER_LEN + NEIGHBOURS * NEIGHBOUR_LEN + RECORDS * R
 
 const MAGIC: [u8; 4] = *b"tabl";
 
-/// The entries' layout: tables of another are not taken, so an image that
-/// changes an entry's layout raises it. Headers written before it had the
-/// neighbour count's high byte, always 0, in its place.
-const VERSION: u8 = 1;
+/// The tables' layout: tables of another are not taken, so an image that
+/// changes an entry's layout or the header's raises it. Headers written
+/// before it had the neighbour count's high byte, always 0, in its place;
+/// those of 1 had no phones.
+const VERSION: u8 = 2;
+
+/// Bytes the application keeps of its phones in the header: each paired
+/// record's tag and what it was given back and has not read, and the next
+/// tag (`bark_fw_logic::given_back`, spec "Sending", Given back): a tag, a
+/// record's number, a message's ID, why and a wait, 10 bytes each, and one.
+pub const PHONES_LEN: usize = 1 + bark_link::phones::RECORDS * 10;
+
+const PHONES: usize = 13 + CHECK_LEN;
+const _: () = assert!(PHONES + PHONES_LEN <= HEADER_LEN);
 
 /// Bytes of the check: the first of the entries' SHA-256.
 const CHECK_LEN: usize = 8;
@@ -39,20 +50,26 @@ pub struct Header {
     /// µs from when the core gave the tables to the header's write: time
     /// away the core is told of after the reboot.
     pub written_us: u32,
+    /// What the application keeps of its phones ([`PHONES_LEN`]).
+    pub phones: [u8; PHONES_LEN],
     check: [u8; CHECK_LEN],
 }
 
 impl Header {
-    /// The header of the entries `check` was fed.
-    pub fn new(neighbours: u16, records: u16, written_us: u32, check: Check) -> Header {
-        let full = check.0.finalize();
-        let mut c = [0; CHECK_LEN];
-        c.copy_from_slice(&full[..CHECK_LEN]);
+    /// The header of the entries `check` was fed, and of `phones`.
+    pub fn new(
+        neighbours: u16,
+        records: u16,
+        written_us: u32,
+        phones: [u8; PHONES_LEN],
+        check: Check,
+    ) -> Header {
         Header {
             neighbours,
             records,
             written_us,
-            check: c,
+            phones,
+            check: check.finish(&phones),
         }
     }
 
@@ -64,7 +81,8 @@ impl Header {
         b[5..7].copy_from_slice(&self.neighbours.to_be_bytes());
         b[7..9].copy_from_slice(&self.records.to_be_bytes());
         b[9..13].copy_from_slice(&self.written_us.to_be_bytes());
-        b[13..13 + CHECK_LEN].copy_from_slice(&self.check);
+        b[13..PHONES].copy_from_slice(&self.check);
+        b[PHONES..PHONES + PHONES_LEN].copy_from_slice(&self.phones);
         b
     }
 
@@ -75,7 +93,8 @@ impl Header {
             neighbours: u16::from_be_bytes([b[5], b[6]]),
             records: u16::from_be_bytes([b[7], b[8]]),
             written_us: u32::from_be_bytes([b[9], b[10], b[11], b[12]]),
-            check: b[13..13 + CHECK_LEN].try_into().ok()?,
+            phones: b[PHONES..PHONES + PHONES_LEN].try_into().ok()?,
+            check: b[13..PHONES].try_into().ok()?,
         };
         let fits = usize::from(h.neighbours) <= NEIGHBOURS && usize::from(h.records) <= RECORDS;
         (b[0..4] == MAGIC && b[4] == VERSION && fits).then_some(h)
@@ -112,9 +131,9 @@ impl Header {
         }
     }
 
-    /// Whether `check`, fed the entries read, matches.
+    /// Whether `check`, fed the entries read, matches, with the phones.
     pub fn matches(&self, check: Check) -> bool {
-        check.0.finalize()[..CHECK_LEN] == self.check
+        check.finish(&self.phones) == self.check
     }
 }
 
@@ -139,6 +158,15 @@ impl Check {
     /// Feed one entry's bytes.
     pub fn add(&mut self, b: &[u8]) {
         self.0.update(b);
+    }
+
+    /// The check of what was fed and then `phones`.
+    fn finish(mut self, phones: &[u8; PHONES_LEN]) -> [u8; CHECK_LEN] {
+        self.0.update(phones);
+        let full = self.0.finalize();
+        let mut c = [0; CHECK_LEN];
+        c.copy_from_slice(&full[..CHECK_LEN]);
+        c
     }
 }
 
@@ -170,9 +198,15 @@ impl Writing {
     }
 
     /// The header of what was written, `written_us` after the core gave
-    /// the tables.
-    pub fn header(self, written_us: u32) -> Header {
-        Header::new(self.counts[0], self.counts[1], written_us, self.check)
+    /// the tables, with `phones`.
+    pub fn header(self, written_us: u32, phones: [u8; PHONES_LEN]) -> Header {
+        Header::new(
+            self.counts[0],
+            self.counts[1],
+            written_us,
+            phones,
+            self.check,
+        )
     }
 }
 
@@ -242,7 +276,13 @@ mod tests {
             .iter()
             .filter(|k| matches!(k, Kept::Neighbour(_)))
             .count();
-        let h = Header::new(n as u16, (entries.len() - n) as u16, written_us, check);
+        let h = Header::new(
+            n as u16,
+            (entries.len() - n) as u16,
+            written_us,
+            PHONES_OF,
+            check,
+        );
         let mut out = h.encode().to_vec();
         out.extend(body);
         out
@@ -261,6 +301,8 @@ mod tests {
         h.matches(check).then_some((h, out))
     }
 
+    const PHONES_OF: [u8; PHONES_LEN] = [0x5A; PHONES_LEN];
+
     fn entries() -> Vec<Kept> {
         let mut v = Vec::new();
         for i in 0..3u8 {
@@ -277,6 +319,7 @@ mod tests {
         let e = entries();
         let (h, back) = read(&written(&e, 123_456)).expect("whole");
         assert_eq!((h.neighbours, h.records, h.written_us), (3, 5, 123_456));
+        assert_eq!(h.phones, PHONES_OF);
         assert_eq!(back, e);
     }
 
@@ -291,6 +334,9 @@ mod tests {
         let mut b = written(&e, 0);
         b[..HEADER_LEN].fill(0xFF);
         assert!(read(&b).is_none(), "no header");
+        let mut b = written(&e, 0);
+        b[PHONES + 3] ^= 1;
+        assert!(read(&b).is_none(), "the phones' bytes torn");
     }
 
     #[test]
@@ -298,6 +344,11 @@ mod tests {
         let mut b = written(&entries(), 0);
         b[4] = 0;
         assert!(read(&b).is_none(), "a header from before the version");
+        b[4] = 1;
+        assert!(read(&b).is_none(), "a header from before the phones");
+        assert!(Header::of_another_layout(
+            &b[..HEADER_LEN].try_into().unwrap()
+        ));
         b[4] = VERSION + 1;
         assert!(read(&b).is_none());
         let header = |b: &[u8]| -> [u8; HEADER_LEN] { b[..HEADER_LEN].try_into().unwrap() };
@@ -336,7 +387,7 @@ mod tests {
             body.extend_from_slice(writing.entry(k));
         }
         assert_eq!(writing.counts(), [2, 1]);
-        let h = writing.header(5);
+        let h = writing.header(5, PHONES_OF);
         let mut written = h.encode().to_vec();
         written.extend(body);
         let h = Header::decode(written[..HEADER_LEN].try_into().unwrap()).expect("a header");

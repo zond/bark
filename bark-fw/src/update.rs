@@ -132,6 +132,18 @@ pub async fn reboot() -> ! {
     base::reboot(&crate::LOGGER).await
 }
 
+/// [`reboot`] into a new image, what it keeps taken at `taken`: the mark
+/// and the time since, left last before the reset (`bark_fw_logic::kept`).
+pub async fn reboot_marked(taken: embassy_time::Instant) -> ! {
+    base::reboot_then(&crate::LOGGER, || {
+        let us = taken.elapsed().as_micros().min(u64::from(u32::MAX)) as u32;
+        bark_parts::kept::write(bark_fw_logic::kept::Word::Mark, us);
+    })
+    .await
+}
+
+pub use phone::{reboot_asked, reboot_now};
+
 pub use phone::{begun, note_power, power, Phone, CHANGED};
 
 mod phone;

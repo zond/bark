@@ -310,9 +310,8 @@ impl bark_node::app::Parts for Parts<'_> {
         self.sim.kept_offered();
     }
 
-    fn kept_given_back(&mut self, msg_id: MsgId, why: Why, ours: bool, again: bool) {
-        self.sim
-            .kept_given_back(self.node, msg_id, why, ours && again);
+    fn kept_given_back(&mut self, _: MsgId, _: Why, again: bool) {
+        self.sim.kept_given_back(again);
     }
 
     /// Busy or with no neighbour it goes again; for no way it is dropped,

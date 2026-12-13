@@ -42,15 +42,18 @@ pub(crate) enum KeptAt {
     Forward,
     /// In the delivery queue, for a sleepy node or a leaving neighbour.
     Delivery,
+    /// In the delivery queue, returning to a sleepy parent.
+    Return,
     Inbox,
 }
 
 impl KeptAt {
     fn of(at: HeldAt) -> KeptAt {
         match at {
-            HeldAt::Own => KeptAt::Own,
+            HeldAt::Own { .. } => KeptAt::Own,
             HeldAt::Forward { .. } => KeptAt::Forward,
             HeldAt::Delivery { .. } | HeldAt::Waiting { .. } => KeptAt::Delivery,
+            HeldAt::Return { .. } => KeptAt::Return,
             HeldAt::Inbox { .. } => KeptAt::Inbox,
         }
     }
@@ -104,6 +107,9 @@ pub(crate) struct InstallModel {
     carry: Vec<VecDeque<[u8; SLOT_LEN]>>,
     /// The tables kept across the reboot, as the firmware writes them.
     tables: Vec<Vec<u8>>,
+    /// The duty bucket's level at the reboot, which the firmware keeps in
+    /// RAM across it (spec "Duty cycle cap").
+    bucket: Vec<Duration>,
     /// Per node, its row in `rows` while it installs.
     row: Vec<Option<usize>>,
     /// Per node, the loop's state for its install.
@@ -130,6 +136,7 @@ impl InstallModel {
             due: vec![false; n],
             carry: vec![VecDeque::new(); n],
             tables: vec![Vec::new(); n],
+            bucket: vec![Duration::ZERO; n],
             row: vec![None; n],
             policy: vec![Install::new(); n],
             rows: Vec::new(),
@@ -162,15 +169,17 @@ fn written_tables(core: &Node, now: Instant) -> (Vec<u8>, [usize; 2]) {
         body.extend_from_slice(writing.entry(&k));
     }
     let counts = writing.counts().map(usize::from);
-    let mut out = writing.header(0).encode().to_vec();
+    // No phones, and taken at the reset.
+    let mut out = writing.header(0, [0; tables::PHONES_LEN]).encode().to_vec();
     out.extend(body);
     (out, counts)
 }
 
 /// Give `core`, new after the swap, the tables `written` kept, as the
-/// firmware does at its boot at `now`, the swap having taken [`SWAP_US`]:
+/// firmware does at its boot at `now`, which takes the time away at its
+/// longest (`bark_image::boot::time`) where the swap took [`SWAP_US`]:
 /// the neighbour entries and records it took back, and how long before
-/// `now` they were taken.
+/// `now` it takes them to have been taken.
 fn take_back(core: &mut Node, written: &[u8], now: Instant) -> ([usize; 2], Option<Duration>) {
     let Some(h) = written
         .get(..tables::HEADER_LEN)
@@ -185,7 +194,12 @@ fn take_back(core: &mut Node, written: &[u8], now: Instant) -> ([usize; 2], Opti
         }
         None => false,
     };
-    let ago = Duration::from_micros(SWAP_US + u64::from(h.written_us));
+    use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
+    // The mark is left at the reset, which `written_us` times.
+    let ago = Duration::from_micros(
+        to_reset_max_us(Some(h.written_us), h.written_us)
+            + reset_to_clock_max_us(bark_image::layout::ACTIVE.len),
+    );
     if tables::whole(&h, read) != Some(true) {
         return ([0; 2], Some(ago));
     }
@@ -290,6 +304,7 @@ impl Sim {
             writing: false,
             swap_allowed: self.swap_allowed(node),
             closed: core.closed(),
+            asked: false,
         };
         let now_step = core.reboot();
         let m = self.install.as_mut().expect("installs");
@@ -317,12 +332,6 @@ impl Sim {
         // Its own message kept before and not yet taken is kept again.
         let own = self.app.nodes[i].reboot();
         let slots: Vec<[u8; SLOT_LEN]> = slots(own, self.relays[i].held(local)).collect();
-        // The returns it holds for sleepy parents the reboot drops
-        // (spec "Return to parent").
-        let dropped: Vec<MsgId> = self.relays[i].held_returns().collect();
-        for id in dropped {
-            self.message_dropped(node, id, bark_proto::DropReason::ReturnRebooted);
-        }
         let core = &self.relays[i];
         let (written, counts) = written_tables(core, local);
         let delivering = core.delivery_queue().count() + core.inbox_len();
@@ -334,6 +343,7 @@ impl Sim {
         r.kept_delivering = delivering;
         r.tables[..2].copy_from_slice(&counts);
         m.tables[i] = written;
+        m.bucket[i] = core.bucket(local);
         for s in &slots {
             if let Some(h) = decode(s) {
                 m.kept.insert(h.msg_id(), KeptAt::of(h.at));
@@ -379,6 +389,7 @@ impl Sim {
         let r = &mut self.relays[i];
         let local = self.clocks[i].local(self.now);
         let m = self.install.as_mut().expect("installs");
+        r.set_bucket(m.bucket[i], local);
         let written = core::mem::take(&mut m.tables[i]);
         let (back, ago) = take_back(r, &written, local);
         m.rows[row].tables[2..].copy_from_slice(&back);
@@ -395,6 +406,11 @@ impl Sim {
             }
         }
         for id in lost {
+            // A return to a sleepy parent not put back is lost at the
+            // reboot (spec "Return to parent").
+            if self.texts.returns_held.remove(&(node, id)) {
+                self.metrics.app.returns.rebooted += 1;
+            }
             self.message_dropped(node, id, bark_proto::DropReason::SendQueueFull);
         }
         self.power_on(node);
@@ -421,28 +437,11 @@ impl Sim {
         self.install.as_ref().map_or(&[], |m| &m.rows)
     }
 
-    /// The core gave back `msg_id`, a kept message, for `why`. If
-    /// `again`, it is the one offered last and is offered again first.
-    /// Else, given back for no way, or one offered before the last, it
-    /// ends, as a text of the traffic model or a mailbox's reply does
-    /// (`sim.rs`).
-    pub(crate) fn kept_given_back(
-        &mut self,
-        node: u32,
-        msg_id: MsgId,
-        why: bark_proto::Why,
-        again: bool,
-    ) {
-        if again {
-            if let Some(m) = self.install.as_mut() {
-                m.offered_again[1] += 1;
-            }
-            return;
-        }
-        match self.msg_tag(msg_id) {
-            Some(_) => self.mark_ended(msg_id, crate::texts::Fate::GivenBack { node, why }),
-            None if why == bark_proto::Why::NoWay => self.metrics.app.replies_no_way += 1,
-            None => {}
+    /// The kept message was given back, and offered again if `again`; if
+    /// not, its sender is told as of any other message (`bark_node::app`).
+    pub(crate) fn kept_given_back(&mut self, again: bool) {
+        if let (true, Some(m)) = (again, self.install.as_mut()) {
+            m.offered_again[1] += 1;
         }
     }
 
@@ -521,6 +520,7 @@ impl Sim {
             ("own", KeptAt::Own),
             ("forwards", KeptAt::Forward),
             ("in the delivery queue", KeptAt::Delivery),
+            ("returns to a sleepy parent", KeptAt::Return),
             ("in the inbox", KeptAt::Inbox),
         ] {
             let [d, x, f, u] = self.kept_fates_of(|k| k == at);
@@ -585,21 +585,17 @@ mod tests {
     use super::*;
     use crate::scenario::RoleSpec;
     use crate::Scenario;
-    use bark_proto::{Position, Why};
 
     /// The application's own message kept across a reboot and given back
-    /// for no way is counted as a mailbox reply dropped as no way; one
-    /// given back to go again is counted as given back.
+    /// to go again is counted as given back; one given back for no way is
+    /// its sender's to count.
     #[test]
-    fn a_kept_message_given_back_for_no_way_is_counted() {
+    fn a_kept_message_given_back_to_go_again_is_counted() {
         let sc = Scenario::new("kept", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
         let mut sim = Sim::new(&sc).unwrap();
         sim.install = Some(InstallModel::new(1));
-        let id = MsgId::of(Position::default(), bark_proto::NodeId([1; 6]), b"kept");
-        sim.kept_given_back(0, id, Why::NoWay, false);
-        assert_eq!(sim.metrics.app.replies_no_way, 1);
-        sim.kept_given_back(0, id, Why::Busy, true);
-        assert_eq!(sim.metrics.app.replies_no_way, 1);
+        sim.kept_given_back(false);
+        sim.kept_given_back(true);
         assert_eq!(sim.install.as_ref().unwrap().offered_again, [0, 1]);
     }
 }

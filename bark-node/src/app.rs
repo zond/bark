@@ -7,7 +7,7 @@
 use crate::carry::{decode, SLOT_LEN};
 use crate::sender::{goes_again, Sender};
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{Instant, MsgId, NodeId, Position, Why};
+use bark_proto::{HeldAt, Instant, MsgId, NodeId, Position, Why};
 
 /// A message the application wants to send.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,9 +52,9 @@ pub trait Parts {
     /// The kept message is offered again.
     fn kept_offered(&mut self, msg_id: MsgId);
 
-    /// A kept message was given back for `why`: the one offered last if
-    /// `ours`, and then offered again if `again`.
-    fn kept_given_back(&mut self, msg_id: MsgId, why: Why, ours: bool, again: bool);
+    /// The kept message was given back for `why`, and is offered again if
+    /// `again`; if not, its sender is told.
+    fn kept_given_back(&mut self, msg_id: MsgId, why: Why, again: bool);
 
     /// The mailbox's reply was given back for `why`, to go again if
     /// `again`.
@@ -171,11 +171,15 @@ impl<S: Copy> App<S> {
                     payload[..m.payload.len()].copy_from_slice(m.payload);
                     parts.kept_offered(m.msg_id());
                     self.offered = true;
+                    let tag = match m.at {
+                        HeldAt::Own { tag } => tag,
+                        _ => Sender::Unknown.tag(),
+                    };
                     return Some(Outgoing {
                         dst_pos: m.dst_pos,
                         dst_id: m.dst_id,
                         len: m.payload.len(),
-                        tag: Sender::Carried.tag(),
+                        tag,
                     });
                 }
                 None => self.own = None,
@@ -190,8 +194,9 @@ impl<S: Copy> App<S> {
     }
 
     /// The core gave back `msg_id`, sent with `tag`, for `why`: to its
-    /// sender. One of the node's own goes again unless no way was found
-    /// ([`goes_again`]).
+    /// sender. One of the node's own, the mailbox's reply or the message
+    /// kept across a reboot, goes again unless no way was found
+    /// ([`goes_again`]); the kept message's sender is told of no way.
     pub fn given_back<P: Parts<Slot = S>>(
         &mut self,
         parts: &mut P,
@@ -201,23 +206,19 @@ impl<S: Copy> App<S> {
         tag: u8,
     ) {
         let again = goes_again(why);
-        match Sender::of(tag) {
-            Sender::Carried => {
-                let ours = self.offered && self.kept_id(parts) == Some(msg_id);
-                if ours {
-                    self.offered = false;
-                    if !again {
-                        self.own = None;
-                    }
-                }
-                parts.kept_given_back(msg_id, why, ours, again);
+        if self.offered && self.kept_id(parts) == Some(msg_id) {
+            self.offered = false;
+            parts.kept_given_back(msg_id, why, again);
+            if again {
+                return;
             }
+            self.own = None;
+        }
+        match Sender::of(tag) {
             Sender::Mailbox => parts.reply_given_back(msg_id, why, again),
             // A bench build's command, which its own application reads.
-            Sender::Bench => {}
-            Sender::Record(_) | Sender::Guest(_) => {
-                parts.person_given_back(tag, msg_id, retry_at, why)
-            }
+            Sender::Bench | Sender::Unknown => {}
+            Sender::Phone(_) => parts.person_given_back(tag, msg_id, retry_at, why),
         }
     }
 
@@ -275,6 +276,8 @@ mod tests {
     use std::vec::Vec;
 
     const DST: NodeId = NodeId([1, 2, 3, 4, 5, 6]);
+    /// The tag of the phone the kept message came from.
+    const PHONE: u8 = 40;
 
     fn slot(payload: &[u8]) -> [u8; SLOT_LEN] {
         encode(&Held {
@@ -283,7 +286,7 @@ mod tests {
             dst_id: DST,
             payload,
             hops: 0,
-            at: HeldAt::Own,
+            at: HeldAt::Own { tag: PHONE },
         })
         .expect("fits")
     }
@@ -320,7 +323,7 @@ mod tests {
         fn person(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
             let b = self.person.take()?;
             payload[0] = b;
-            Some(out(Sender::Record(2)))
+            Some(out(Sender::Phone(7)))
         }
 
         fn reply(&mut self, payload: &mut [u8; MAX_PAYLOAD]) -> Option<Outgoing> {
@@ -334,11 +337,10 @@ mod tests {
             self.said.push("kept offered");
         }
 
-        fn kept_given_back(&mut self, _: MsgId, _: Why, ours: bool, again: bool) {
-            self.said.push(match (ours, again) {
-                (true, true) => "kept again",
-                (true, false) => "kept let go",
-                (false, _) => "kept not ours",
+        fn kept_given_back(&mut self, _: MsgId, _: Why, again: bool) {
+            self.said.push(match again {
+                true => "kept again",
+                false => "kept let go",
             });
         }
 
@@ -350,8 +352,11 @@ mod tests {
             });
         }
 
-        fn person_given_back(&mut self, _: u8, _: MsgId, _: Instant, _: Why) {
-            self.said.push("person told");
+        fn person_given_back(&mut self, tag: u8, _: MsgId, _: Instant, _: Why) {
+            self.said.push(match tag {
+                PHONE => "kept's phone told",
+                _ => "person told",
+            });
         }
 
         fn arrive(&mut self, _: MsgId, _: &[u8]) -> Placed {
@@ -396,14 +401,11 @@ mod tests {
         assert!(app.kept_waits());
         let mut payload = [0; MAX_PAYLOAD];
         let o = app.take(&mut node, &mut payload).expect("kept");
-        assert_eq!(
-            (o.tag, &payload[..o.len]),
-            (Sender::Carried.tag(), &b"kept"[..])
-        );
+        assert_eq!((o.tag, &payload[..o.len]), (PHONE, &b"kept"[..]));
         assert!(!app.kept_waits());
         // Not given back, it was taken: the person's is next.
         let o = app.take(&mut node, &mut payload).expect("person");
-        assert_eq!((o.tag, payload[0]), (Sender::Record(2).tag(), b'p'));
+        assert_eq!((o.tag, payload[0]), (Sender::Phone(7).tag(), b'p'));
         assert_eq!(app.own(), None);
         let o = app.take(&mut node, &mut payload).expect("reply");
         assert_eq!((o.tag, payload[0]), (Sender::Mailbox.tag(), b'r'));
@@ -411,34 +413,37 @@ mod tests {
         assert_eq!(node.said, ["kept offered"]);
     }
 
+    /// The kept message, given back busy or for no neighbour, goes again
+    /// by the node's hand; for no way its phone is told (spec "Sending",
+    /// Given back). Another message of the same phone's is the phone's.
     #[test]
-    fn a_kept_message_given_back_goes_again_but_for_no_way() {
+    fn a_kept_message_given_back_goes_again_but_for_no_way_which_its_phone_is_told() {
         let s = slot(b"kept");
         let at = Instant::ZERO;
-        let carried = Sender::Carried.tag();
         let mut node = Node::default();
         let mut app = App::new();
         app.keep(s);
         let mut payload = [0; MAX_PAYLOAD];
         // Given back before it was offered: not the one offered.
-        app.given_back(&mut node, id_of(&s), at, Why::Busy, carried);
+        app.given_back(&mut node, id_of(&s), at, Why::Busy, PHONE);
         assert!(app.take(&mut node, &mut payload).is_some());
-        app.given_back(&mut node, id_of(&slot(b"other")), at, Why::Busy, carried);
-        app.given_back(&mut node, id_of(&s), at, Why::Busy, carried);
+        app.given_back(&mut node, id_of(&slot(b"other")), at, Why::Busy, PHONE);
+        app.given_back(&mut node, id_of(&s), at, Why::Busy, PHONE);
         assert!(app.kept_waits());
         assert!(app.take(&mut node, &mut payload).is_some());
-        app.given_back(&mut node, id_of(&s), at, Why::NoWay, carried);
+        app.given_back(&mut node, id_of(&s), at, Why::NoWay, PHONE);
         assert_eq!(app.own(), None);
         assert_eq!(app.take(&mut node, &mut payload), None);
         assert_eq!(
             node.said,
             [
-                "kept not ours",
+                "kept's phone told",
                 "kept offered",
-                "kept not ours",
+                "kept's phone told",
                 "kept again",
                 "kept offered",
-                "kept let go"
+                "kept let go",
+                "kept's phone told"
             ]
         );
     }
@@ -451,9 +456,10 @@ mod tests {
         let at = Instant::ZERO;
         app.given_back(&mut node, id, at, Why::Busy, Sender::Mailbox.tag());
         app.given_back(&mut node, id, at, Why::NoWay, Sender::Mailbox.tag());
-        app.given_back(&mut node, id, at, Why::NoWay, Sender::Record(0).tag());
-        app.given_back(&mut node, id, at, Why::Busy, Sender::Guest(200).tag());
+        app.given_back(&mut node, id, at, Why::NoWay, Sender::Phone(3).tag());
+        app.given_back(&mut node, id, at, Why::Busy, Sender::Phone(200).tag());
         app.given_back(&mut node, id, at, Why::Busy, Sender::Bench.tag());
+        app.given_back(&mut node, id, at, Why::NoWay, Sender::Unknown.tag());
         assert_eq!(
             node.said,
             ["reply again", "reply dropped", "person told", "person told"]

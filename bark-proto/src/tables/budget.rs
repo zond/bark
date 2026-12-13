@@ -223,6 +223,15 @@ impl Budget {
         }
     }
 
+    /// A bucket that holds `level` at `at`, at most its depth: one kept
+    /// across a reset (spec "Duty cycle cap").
+    pub fn holding(level: Duration, at: Instant) -> Self {
+        Budget {
+            units: units(level.min(DEPTH)),
+            at,
+        }
+    }
+
     /// Content at `now`, in bucket units.
     fn content(&self, now: Instant) -> i64 {
         let elapsed = now.as_micros().saturating_sub(self.at.as_micros()) as u128;

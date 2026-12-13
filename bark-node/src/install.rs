@@ -3,8 +3,9 @@
 //! driver the node's loop looks at what it is doing and tells its core how
 //! near the reboot is. While power allows a swap the node is about to
 //! reboot; it waits once for its phones, then closes, and reboots once
-//! its core has closed and its mailbox's write under way is done. The
-//! rule and the loop's own state for it.
+//! its core has closed and its mailbox's write under way is done. A
+//! reboot a phone asked for closes at once (spec "Phone link", Updates).
+//! The rule and the loop's own state for it.
 
 use bark_proto::Reboot;
 
@@ -48,6 +49,9 @@ pub struct Seen {
     pub swap_allowed: bool,
     /// Its core, closing, may reset (`bark_proto::Node::closed`).
     pub closed: bool,
+    /// A phone asked for the reboot, and its link has ended: there is no
+    /// phone to wait for.
+    pub asked: bool,
 }
 
 /// The version the status says the node is about to install: the one
@@ -121,7 +125,7 @@ impl<T: Copy> Install<T> {
             };
         }
         let since = *self.since.get_or_insert(now);
-        if self.closing.is_none() && !waits_for(seen, elapsed_ms(now, since)) {
+        if self.closing.is_none() && (seen.asked || !waits_for(seen, elapsed_ms(now, since))) {
             self.closing = Some(now);
         }
         let Some(closing) = self.closing else {
@@ -164,6 +168,7 @@ mod tests {
             writing: false,
             swap_allowed: true,
             closed: true,
+            asked: false,
         }
     }
 
@@ -255,6 +260,25 @@ mod tests {
             ..seen()
         };
         assert_eq!(step(&mut Install::new(), writing, 0), Reboot::Closing);
+    }
+
+    /// A reboot a phone asked for closes at once, whatever another phone
+    /// has half done (spec "Phone link", Updates).
+    #[test]
+    fn a_phones_reboot_closes_at_once() {
+        let asked = Seen {
+            links: Links::MidWay,
+            closed: false,
+            asked: true,
+            ..seen()
+        };
+        let mut i = Install::new();
+        assert_eq!(step(&mut i, asked, 0), Reboot::Closing);
+        let closed = Seen {
+            closed: true,
+            ..asked
+        };
+        assert!(plan(&mut i, closed, 1).reboot);
     }
 
     /// Closed, the reboot waits for the mailbox's write under way, and its

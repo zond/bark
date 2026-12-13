@@ -331,6 +331,11 @@ fn start_node(
     let config = node::config(stored.map(|s| s.core), reset);
     let cell = node::cell(stored);
     let core = node::core(config, clocks.seed);
+    // What the RAM kept across the reset (`bark_fw_logic::kept`), read
+    // before the node's loop writes the bucket's word again.
+    use bark_fw_logic::kept::{self, Word};
+    let mark = bark_parts::kept::take(Word::Mark);
+    let bucket = kept::bucket(reset, bark_parts::kept::read(Word::Bucket));
     // Its flash writes in a task of their own (`store.rs`).
     spawner.spawn(store::run(store).expect("spawned once"));
     // Its own task, so that its UART's bytes wake nothing else.
@@ -347,6 +352,8 @@ fn start_node(
             cell,
             core,
             config,
+            mark,
+            bucket,
         })
         .expect("spawned once"),
     );
@@ -507,6 +514,11 @@ struct NodeRadio {
     cell: node::Cell,
     core: &'static mut bark_proto::Node,
     config: bark_proto::Config,
+    /// The µs from taking what a reboot keeps to the reset, if this boot
+    /// follows the reset the node asked for.
+    mark: Option<u32>,
+    /// The duty bucket's level kept, µs, if the reset kept it.
+    bucket: Option<u32>,
 }
 
 /// The radio and the core on it: the radio up, the external flash found
@@ -543,7 +555,16 @@ async fn node_radio(n: NodeRadio) {
             ext_flash::init(n.flash);
             mailbox::open();
             let boot = update::started(n.shared);
-            let ago = tables::restore(n.core, boot.swapped).await;
+            // Full unless kept (spec "Duty cycle cap").
+            if let Some(us) = n.bucket {
+                let level = bark_proto::Duration::from_micros(u64::from(us));
+                n.core.set_bucket(level, clock::core_now());
+                log::info!(
+                    "radio: the duty bucket holds {} ms, as kept",
+                    level.as_millis()
+                );
+            }
+            let ago = tables::restore(n.core, boot.swapped, n.mark).await;
             // Unknown, the time away is taken as the delivery TTL: a queued
             // message is then stale, never fresher than it is.
             let ago = ago.unwrap_or(n.core.config().numbers.delivery_ttl);

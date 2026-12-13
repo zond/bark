@@ -1,14 +1,16 @@
-//! The node's neighbour table and message records, kept across the
-//! reboot into an image gathered over the mesh
-//! (spec "Updates over the mesh", the install; roadmap D180;
+//! The node's neighbour table and message records, and what its paired
+//! phones were given back, kept across the reboot into a new image
+//! (spec "Updates over the mesh", the install; roadmap D180, D293;
 //! `bark_node::tables`): written to their region of the external
-//! flash just before the reset, and given back to the core at the first
-//! boot of the new image, aged by the time the swap took, then erased.
+//! flash just before the reset, and given back to the core and the phone
+//! link at the first boot of the new image, aged by the time away, then
+//! erased.
 //!
 //! The board has no driver for its real-time clock, so the time away is
-//! taken from the loader's figures for the image swapped in
-//! (`bark_image::boot::time`), with the time from the tables' taking to
-//! the reset and from the boot to their return, which the clock measures.
+//! taken at its longest (`bark_image::boot::time`): the time from the
+//! tables' taking to the reset, which the mark in RAM holds, the swap at
+//! the flash's maxima and the board's bootloader, and the time from the
+//! boot to their return, which the clock measures.
 
 use bark_image::ext_flash::PROGRAM_PAGE;
 use bark_image::layout::external::TABLES;
@@ -60,7 +62,7 @@ pub async fn keep(core: &Node, taken: embassy_time::Instant) {
     }
     let written_us = taken.elapsed().as_micros() as u32;
     let counts = writing.counts();
-    let header = writing.header(written_us);
+    let header = writing.header(written_us, crate::ble::given_backs_kept(now));
     match ext_flash::program(TABLES.start, &header.encode()).await {
         Ok(()) => log::info!(
             "tables: {} neighbours and {} records kept across the reboot",
@@ -76,12 +78,14 @@ fn read(at: usize, out: &mut [u8]) -> bool {
     ext_flash::with(|c| c.read(TABLES.start + at as u32, out)) == Some(Ok(()))
 }
 
-/// At boot, after `update::started`: give `core` the tables kept, if the
-/// boot is the first of an image of `swapped` bytes just swapped in, and
-/// erase them; the time since they were taken, if it is known. Tables
-/// found at any other boot are from a reboot whose time away is not known,
-/// and are only erased.
-pub async fn restore(core: &mut Node, swapped: Option<u32>) -> Option<Duration> {
+/// At boot, after `update::started`: give `core` the tables kept, and the
+/// phone link what its phones were given back, if the boot is the first of
+/// an image of `swapped` bytes just swapped in, and erase them; the time
+/// since they were taken, at its longest, if it is known. `mark` is the
+/// time from their taking to the reset, if this boot follows the reset the
+/// node asked for. Tables found at any other boot are from a reboot whose
+/// time away is not known, and are only erased.
+pub async fn restore(core: &mut Node, swapped: Option<u32>, mark: Option<u32>) -> Option<Duration> {
     let mut buf = [0u8; PAGE];
     if ext_flash::with(|c| c.read(TABLES.start, &mut buf)) != Some(Ok(())) {
         return None;
@@ -111,15 +115,20 @@ pub async fn restore(core: &mut Node, swapped: Option<u32>) -> Option<Duration> 
             return None;
         }
     }
+    use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
+    if mark.is_none() {
+        log::warn!("tables: no mark of the reset; the watchdog's period added to the time away");
+    }
     let now = crate::clock::core_now();
     let ago = Duration::from_micros(
-        bark_image::boot::time::swap_us(length)
-            + u64::from(h.written_us)
+        to_reset_max_us(mark, h.written_us)
+            + reset_to_clock_max_us(length)
             + embassy_time::Instant::now().as_micros(),
     );
     let back = give_back(core, &h, read, ago, now);
+    crate::ble::given_backs_restore(&h.phones, ago, now);
     log::info!(
-        "tables: {} of {} neighbours and {} of {} records back, {} ms away assumed",
+        "tables: {} of {} neighbours and {} of {} records back, {} ms away at most",
         back[0],
         h.neighbours,
         back[1],

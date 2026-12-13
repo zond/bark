@@ -68,7 +68,7 @@ impl Carry {
         }
         if self.written > 0 {
             log::info!(
-                "carry: {} messages put back, {} not, {} ms away assumed, own to offer: {}",
+                "carry: {} messages put back, {} not, {} ms away at most, own to offer: {}",
                 back,
                 lost,
                 ago.as_millis(),

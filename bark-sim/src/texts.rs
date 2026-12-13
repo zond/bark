@@ -8,7 +8,7 @@ use crate::ids::key;
 use crate::metrics::DropReason;
 use crate::sim::Sim;
 use bark_app_layer::Address;
-use bark_proto::{Duration, Instant, MsgId, Position, Why, WireId};
+use bark_proto::{Duration, HeldAt, Instant, MsgId, Position, Why, WireId};
 use std::collections::{HashMap, HashSet};
 
 /// What became of a message, as far as the simulator has seen.
@@ -424,7 +424,6 @@ impl Sim {
             None => &mut r.taken,
             Some(DropReason::ReturnEvicted) => &mut r.evicted,
             Some(DropReason::ReturnNotFlushed) => &mut r.not_flushed,
-            Some(DropReason::ReturnRebooted) => &mut r.rebooted,
             Some(DropReason::HopCap | DropReason::WrongHopCap) => &mut r.capped,
             Some(_) => &mut r.other,
         } += 1;
@@ -436,8 +435,11 @@ impl Sim {
     /// [`SleepyReturns`]: crate::metrics::SleepyReturns
     pub(crate) fn returns_at_end(&self) -> (u64, u64) {
         let held = |&(node, id): &(u32, MsgId)| {
+            let now = self.clocks[node as usize].local(self.now);
             self.nodes[node as usize].alive
-                && self.relays[node as usize].held_returns().any(|m| m == id)
+                && self.relays[node as usize]
+                    .held(now)
+                    .any(|h| h.msg_id() == id && matches!(h.at, HeldAt::Return { .. }))
         };
         let at_end = self.texts.returns_held.iter().filter(|k| held(k)).count() as u64;
         (at_end, self.texts.returns_held.len() as u64 - at_end)
