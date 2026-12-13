@@ -23,13 +23,13 @@ mod anchor;
 mod battery;
 mod boot;
 mod delivery;
-mod drain;
 mod forward;
 mod gps;
 mod heartbeat;
 mod motion;
 mod power;
 mod radio;
+mod reboot;
 mod remember;
 mod status;
 mod sweep;
@@ -48,8 +48,8 @@ pub struct AnchorView {
     pub position: Option<Position>,
 }
 use boot::random_channel;
-pub use drain::{Held, HeldAt};
 use radio::Radio;
+pub use reboot::{Held, HeldAt};
 pub use remember::{remembered_within, Kept};
 use update::Spread;
 
@@ -57,7 +57,7 @@ use battery::Battery;
 use forward::{Forwarding, OwnMessage};
 pub use power::Forced;
 
-use crate::event::{Action, AppCommand, AppEvent, Event, Platform, UpdateStore};
+use crate::event::{Action, AppCommand, AppEvent, Event, Platform, Reboot, UpdateStore};
 use crate::geo::LocalPlane;
 use crate::ids::{MsgId, NodeId};
 use crate::node::{Config, Core, Rng};
@@ -990,7 +990,8 @@ impl Node {
     /// meanwhile later than its lateness allows (spec "Channel moves"). A
     /// hand-over that awaits its ACK listens at home already and holds the
     /// heartbeats back until it ends. The status job takes no question
-    /// while a burst runs ([`Self::ask_after_burst`]).
+    /// while a burst runs ([`Self::ask_after_burst`]). Closing for a
+    /// reboot, no hand-over goes on but the attempt under way.
     fn job_held(&self, job: Job) -> bool {
         let burst = self.burst_goes()
             && match job {
@@ -999,7 +1000,11 @@ impl Node {
                 Job::Sweep | Job::Update => true,
             };
         let tells = self.telling() && matches!(job, Job::HandOver | Job::Update);
-        burst || tells
+        // Closing for a reboot, an attempt on the air or awaiting its ACK
+        // still ends; no other begins (spec "Hand-over", step 6).
+        let closing =
+            job == Job::HandOver && self.reboot() == Reboot::Closing && !self.attempting();
+        burst || tells || closing
     }
 
     /// Start `job` if it is ready by `now` ([`Self::ready_at`]), but the
@@ -1215,7 +1220,7 @@ impl Node {
             UpdateStore::Block { image, index, ok } => self.spread.block_done(image, index, ok),
             UpdateStore::Rejected(version) => self.rejected(version, now),
             UpdateStore::Dropped(image) => self.dropped(image, now),
-            UpdateStore::Drain(on) => self.drain(on, now),
+            UpdateStore::Reboot(step) => self.set_reboot(step),
         }
     }
 }

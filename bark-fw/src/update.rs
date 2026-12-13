@@ -132,7 +132,7 @@ pub async fn reboot() -> ! {
     base::reboot(&crate::LOGGER).await
 }
 
-pub use phone::{begun, holds_slot, note_power, power, Phone, CHANGED};
+pub use phone::{begun, note_power, power, Phone, CHANGED};
 
 mod phone;
 

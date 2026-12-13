@@ -182,6 +182,7 @@ where they reach the mesh. `s4-sparse.toml` has none of it.
 | `s3-interferer.toml` | S3: S2 with a foreign transmitter on channel 6 from 1800 s and three rooftop relays that all hear each other | relays move off the channel, not all at once; sleepy nodes follow their anchors |
 | `corridor.toml` | five relays in a line, a sleepy node at each end, both sending every 30 s from the same instant | two flows meeting head on at every relay |
 | `ring.toml` | eight relays on an octagon, a sleepy node at each, each sending to the one three relays on every 2 s | relays at their duty cap whose waiting messages could close a circle |
+| `ring-install.toml` | `ring.toml` for an hour, every node rebooting into a new image, each staged at a time drawn within 40 minutes after the settle time | relays at their duty cap that go off the air for a swap; `three-removals-2026-12-13.md` |
 | `mesh-burst.toml` | 25 relays at random in a 2.5 km square, a sleepy node at each; every one sends across the mesh at the same instant every 10 minutes | routing around holes; every relay meeting crossing traffic at once |
 | `mesh-spread.toml` | the same mesh and flows, each sender starting at its own time; the middle relay restarts halfway | the same without the burst; routing around a relay that has lost its tables |
 | `s4-capacity.toml` | S4: 28 km², 664 relays of which 448 on roofs and 4 667 home nodes placed among the people, 20 000 indoor sleepy nodes, 70 % of them homed, 23 texts per node per day, one settled hour; switched on over 10 and 30 minutes, random IDs, drifting clocks, a fifth of the people walking | capacity and where it binds; `capacity-research-2026-10-15.md`, `realism-2026-10-18.md` |
@@ -191,6 +192,7 @@ where they reach the mesh. `s4-sparse.toml` has none of it.
 | `dense-movers.toml` | `dense.toml` with a fifth of the people's relays walking and the GPS checks on | relays that move; `dense-relays-2026-10-20.md`, `carried-2026-10-21.md` |
 | `dense-power.toml` | `dense-movers.toml` with every walker on battery while it walks and on USB at its stops, and a fifth of the other people's nodes switching at random | a role that follows the power; `power-role-2026-10-21.md` |
 | `district.toml` | a tenth of `dense-power.toml`'s city, 2.8 km² at the same densities, every node switched on at once, half an hour | the city's behaviour near and above its capacity in minutes; `district-2026-11-04.md` |
+| `district-install.toml` | `district.toml` for an hour and a half, every node rebooting into a new image, each staged at a time drawn within the hour after the settle time | that nodes install at the design rate and lose nothing; `three-removals-2026-12-13.md` |
 | `s4-boot.toml` | S4 with a dozen relays and a dozen sleepy nodes planted in its settled hour, and two dozen relays restarted, half with their stored state and half wiped | how soon a node switched on takes part; `fast-boot-2026-10-23.md` |
 | `s4-mass-boot.toml` | S4 with every node switched on in the same second | the boot after a power cut; `fast-boot-2026-10-23.md` |
 | `grid-down.toml` | S4 with every node's battery, and the grid down for four hours after an hour of the settled network | relays on battery in an outage; `battery-role-2026-10-25.md` |
@@ -272,18 +274,20 @@ image is whole when the node holds every block; with `[install]` each
 node chosen by `share` holds it at a time drawn uniformly within
 `over_s` from `from_s`, the settle time by default, without the pieces. A node named in `[update] above` runs a version above
 every release and takes none.
-After every event at a node with an image staged the driver asks its
-core to drain while `bark_node::install::drains` says so, and reboots
-it once `policy::quiet` says so, with no phone links and no mailbox
-write under way, as the simulator has none. It keeps what the core
-holds (`Relay::held`) in the slots the firmware writes to its flash,
+After every event at a node with an image staged the driver tells its
+core how near the reboot is as `bark_node::install` says, with no phone
+links and no mailbox write to wait for, as the simulator has none: the
+node closes as soon as its power allows the swap, and reboots once its
+core has closed (`Node::closed`). It keeps what the core
+holds (`Node::held`) in the slots the firmware writes to its flash,
 and its tables, is off for the swap, 59.0 s from the loader's figures
 (`bark-fw/README.md`, "Updates"), and comes back as after a restart,
 with a new core and its stored state. The new core takes the tables
-back and then the kept messages, each where it was (`Relay::put_back`);
+back and then the kept messages, each where it was (`Node::put_back`);
 the application's own message, if it held one, is offered again ahead
 of what is new. The summary gives,
-per node, the time from staging to reboot and what it kept, and the
+per node, the time from staging to reboot, the most from a close to
+its reboot against the radio's wait, and what it kept, and the
 fate of every kept message (`--installs FILE` writes the rows).
 
 **Boots.** Every boot, a node's switch-on and every scripted `start`,

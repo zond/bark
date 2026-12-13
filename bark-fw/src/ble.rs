@@ -698,7 +698,7 @@ const BATTERY_STEP_MV: u16 = (bark_node::battery::BATTERY_FULL_MV
 /// Receiving; "Mailbox"), after a step, the last counts standing while
 /// none are given, and
 /// notify the phones of a change of the flags, the relays, the neighbours
-/// heard, a count, the address or the version it drains to install, or of
+/// heard, a count, the address or the version it is about to install, or of
 /// the battery by a step (spec "Phone link", Status).
 pub fn publish(status: Status, counts: Option<[u8; RECORDS]>) {
     let counts = PUBLISHED.lock(|p| {
@@ -1362,7 +1362,7 @@ pub fn links() -> usize {
 }
 
 /// What the links are doing, for a reboot into an image gathered over
-/// the mesh (`bark_node::install::quiet`). Mid-way is what a reset would
+/// the mesh (`bark_node::install::waits_for`). Mid-way is what a reset would
 /// cut: a request written that the node has not answered, or whose reply
 /// is not yet sent, a notification not yet sent, such as a message given
 /// back, and a pairing. A link that is up and doing none of these is

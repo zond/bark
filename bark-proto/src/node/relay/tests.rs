@@ -3,7 +3,7 @@
 
 extern crate std;
 use super::*;
-use crate::event::{Frame, Refused, Trace};
+use crate::event::{Frame, Reboot, Refused, Trace};
 use crate::node::mac;
 use crate::node::{NodeFacts, Numbers, Switches};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
@@ -4767,7 +4767,7 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
 
 /// A return held for a sleepy parent is not kept across a reboot into a
 /// new image: `held` leaves it out, `held_returns` names it, and the
-/// drain does not wait for it (spec "Return to parent").
+/// reboot does not wait for it (spec "Return to parent").
 #[test]
 fn a_held_return_is_dropped_at_a_reboot() {
     let (mut r, id, _, _) = returning_to_sleepy(true, false);
@@ -4776,8 +4776,77 @@ fn a_held_return_is_dropped_at_a_reboot() {
     r.queue.retain(|_, o| !o.kind.delivers());
     assert!(!r.held(now).any(|h| h.msg_id() == id));
     assert_eq!(r.held_returns().collect::<Vec<_>>(), [id]);
-    r.drain(true, now);
-    assert!(r.drained(now), "nothing a reboot keeps is held");
+    r.set_reboot(Reboot::Closing);
+    assert!(r.closed(), "nothing a reboot keeps is held");
+}
+
+/// A node closing for a reboot may reset while its hand-over waits, for
+/// any cause, and not while an attempt is on the radio or awaits its ACK,
+/// nor while it owes an ACK (spec "Updates over the mesh", the install).
+#[test]
+fn a_closing_node_may_reset_while_its_hand_over_waits_alone() {
+    use crate::tables::send_queue::{Kind, Outgoing, State, Wait};
+    use crate::wire::{Data, MAX_PAYLOAD};
+    let mut r = Node::new(Config::default(), 1);
+    let mut now = Instant::ZERO + Duration::from_secs(10);
+    let payload = [7; MAX_PAYLOAD];
+    let d = Data {
+        wrong: 0,
+        sender_home: r.home,
+        dst_hop: name(2),
+        src_hop: r.id(),
+        dst_pos: Config::default().node.position,
+        dst_id: NOBODY,
+        hops: 1,
+        payload: &payload,
+    };
+    let out = Outgoing::of(&d, r.home, MIN_PREAMBLE_SYMBOLS, Kind::Forward);
+    r.queue.push(out).unwrap();
+    r.queue.select(0);
+    let states = [
+        (State::Queued, true),
+        (State::Held, true),
+        (State::Waiting(Wait::Turn), true),
+        (State::Waiting(Wait::Backoff), true),
+        (State::Waiting(Wait::Channel), true),
+        (State::Waiting(Wait::Reply), true),
+        (State::Waiting(Wait::Budget), true),
+        (State::Waiting(Wait::Retry), true),
+        (State::Radio, false),
+        (State::AwaitAck, false),
+    ];
+    for (state, closed) in states {
+        r.queue.current_mut().unwrap().state = state;
+        r.set_reboot(Reboot::Soon);
+        assert!(!r.closed(), "{state:?}, not closing");
+        r.set_reboot(Reboot::Closing);
+        assert_eq!(r.closed(), closed, "{state:?}");
+    }
+    r.queue.current_mut().unwrap().state = State::Waiting(Wait::Retry);
+    // A DATA offered to it: the ACK it owes holds the reset until it has
+    // gone out.
+    let other = [8; MAX_PAYLOAD];
+    let offered = Data {
+        dst_hop: r.id(),
+        src_hop: name(3),
+        payload: &other,
+        ..d
+    };
+    let f = mac::frame(&Packet::Data(offered), r.home, MIN_PREAMBLE_SYMBOLS);
+    let event = Event::Received {
+        channel: r.home,
+        rssi_dbm: -80,
+        snr_db: 10,
+        bytes: &f.bytes[..f.len as usize],
+    };
+    let mut pending = Vec::new();
+    r.handle(event, now, &mut |a| pending.push(a));
+    assert!(r.radio.replies.pending());
+    assert!(!r.closed(), "an ACK owed");
+    let until = now + Duration::from_millis(100);
+    drive_traces(&mut r, &mut now, until, pending);
+    assert!(!r.radio.replies.pending());
+    assert!(r.closed(), "the ACK gone out");
 }
 
 /// The application's message whose hand-over's frame has gone out is not
@@ -5547,19 +5616,19 @@ fn a_leaving_neighbour_is_gone_round_while_another_is_left() {
     assert_eq!(n.fail_count, 0);
 }
 
-/// Its heartbeats say it is leaving the air while it drains for a reboot
-/// and while it flushes to turn sleepy, and no longer once the drain
-/// opens again (spec "Packet formats").
+/// Its heartbeats say it is leaving while it flushes to turn sleepy, and
+/// not for a reboot into a new image, at any step of it
+/// (spec "Packet formats").
 #[test]
-fn a_node_s_heartbeat_says_it_is_leaving() {
+fn a_node_s_heartbeat_says_it_is_leaving_to_turn_sleepy_alone() {
     let mut r = Node::new(Config::default(), 1);
     let now = Instant::ZERO + Duration::from_secs(10);
     let leaving = |r: &Node| r.heartbeat().0.leaving;
     assert!(!leaving(&r));
-    r.drain(true, now);
-    assert!(leaving(&r), "draining");
-    r.drain(false, now);
-    assert!(!leaving(&r), "open again");
+    for step in [Reboot::Soon, Reboot::Closing, Reboot::Off] {
+        r.set_reboot(step);
+        assert!(!leaving(&r), "{step:?}");
+    }
     r.mode = Mode::Relay(Power::Leaving(now), gps::Watch::NONE);
     assert!(leaving(&r), "turning sleepy");
 }
@@ -6258,23 +6327,23 @@ fn a_relay_answers_each_ping_heard_after_its_last_answer() {
     );
 }
 
-/// A relay that leaves answers no ping, whether it drains to reboot into a
-/// new image or flushes to turn sleepy (spec "Heartbeat", answers: neither
-/// carried nor leaving).
+/// A relay that flushes to turn sleepy answers no ping; one about to
+/// reboot into a new image answers as any relay (spec "Heartbeat",
+/// answers: neither carried nor leaving).
 #[test]
 fn a_leaving_relay_answers_no_ping() {
     use crate::tables::budget::REPLY_RESERVE;
     let (mut r, mut now, _) = ping_heard(23, name(5), 400);
     r.handle(
-        Event::UpdateStore(UpdateStore::Drain(true)),
+        Event::UpdateStore(UpdateStore::Reboot(Reboot::Closing)),
         now,
         &mut |_| {},
     );
-    assert!(r.leaving_air());
+    assert!(!r.leaving());
     let pending = ping(&mut r, name(6), now);
     let until = now + Duration::from_secs(4);
     let traces = drive_traces(&mut r, &mut now, until, pending);
-    assert!(!traces.contains(&Trace::Answer), "draining");
+    assert!(traces.contains(&Trace::Answer), "about to reboot");
 
     let mut now = Instant::ZERO;
     let (mut r, _) = leaving_with_mail(19, &mut now);

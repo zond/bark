@@ -225,11 +225,9 @@ pub enum UpdateStore {
         /// The blocks the store holds, a bit each, block 0's among them.
         held: u64,
     },
-    /// Take no message from now, `true`, so that what the node holds
-    /// drains before it reboots into a staged image; or take them again,
-    /// `false` (spec "Updates over the mesh"). While draining,
-    /// [`crate::Core::accepts_send`] is false.
-    Drain(bool),
+    /// How near the driver is to rebooting into an image it staged
+    /// (spec "Updates over the mesh", the install).
+    Reboot(Reboot),
     /// A block, 1 or later, of the image the node gathers decoded from its
     /// stored pieces ([`Action::StorePiece`]); `ok` if it matched its
     /// entry, else the node gathers it again.
@@ -309,6 +307,23 @@ pub enum DropReason {
     NoPlaceLeft(Refused),
 }
 
+/// How near a driver is to rebooting into an image it staged
+/// (spec "Updates over the mesh", the install).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reboot {
+    /// Not about to: none is staged, or the power allows no swap.
+    #[default]
+    Off,
+    /// About to: the node takes no message from its application, and
+    /// otherwise goes on as any node while the driver waits for its
+    /// mailbox and its phones.
+    Soon,
+    /// Closing: it also begins no hand-over and no further attempt of one
+    /// (spec "Hand-over", step 6), so that it may reset once
+    /// [`crate::Node::closed`].
+    Closing,
+}
+
 /// Why a node refused a DATA packet (spec "Receiving DATA"), for logs and
 /// metrics through [`Trace::Refused`]. Not an end: its sender still holds
 /// the message.
@@ -330,8 +345,6 @@ pub enum Refused {
     SameHop,
     /// The delivery queue had no room for it (spec "Delivery queue").
     DeliveryFull,
-    /// The node drains for a reboot into a new image (spec "Send queue").
-    Draining,
     /// Received, and the ACK that takes it could not go out
     /// (spec "The ACK").
     Unanswered,

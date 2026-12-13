@@ -509,8 +509,8 @@ impl LinkApp<'_> {
     }
 }
 
-/// What the phone reads of `core` now, `installing` the version it drains
-/// to install (spec "Phone link", Status).
+/// What the phone reads of `core` now, `installing` the version it is
+/// about to install (spec "Phone link", Status).
 fn status(core: &Node, now: Instant, battery_mv: u16, installing: Option<u32>) -> Status {
     let external_power = crate::power::reported();
     let told = core.status(now);
@@ -858,14 +858,14 @@ fn place_inbox_head(driver: &mut NodeDriver<'_>) {
 
 /// After a step: the status and the power published, the phone's read
 /// served, the screen's state published, the phone's request answered,
-/// and the install's drain asked; the version to reboot into, at a quiet
-/// moment.
+/// and the install's step asked of the core; the version to reboot into,
+/// once the core has closed.
 ///
-/// An image gathered over the mesh and staged: the node drains, and the
-/// reboot into it waits for a moment that loses nothing
-/// (`bark_node::install`). The phones are told while it drains, and since
-/// the told status is a notification not yet sent, the reboot waits for
-/// it.
+/// An image gathered over the mesh and staged: the node is about to
+/// reboot into it, waits once for its mailbox and its phones, then closes
+/// (`bark_node::install`). The status that tells the phones goes first,
+/// so that its notification is under way when the links are looked at,
+/// and the reboot waits for it.
 fn publish(
     driver: &mut NodeDriver<'_>,
     install: &mut Install<embassy_time::Instant>,
@@ -873,13 +873,8 @@ fn publish(
 ) -> Option<u32> {
     let core = &driver.core().core;
     let staged = crate::update::mesh::staged();
-    let seen = seen(core, now);
-    let moment = install.moment(seen, embassy_time::Instant::now(), |now, t| {
-        (now - t).as_millis()
-    });
-    let plan = bark_node::install::plan(staged, moment);
     let cell = &driver.core().cell;
-    publish_status(core, cell, now, driver.app().battery_mv, plan.installing);
+    let swap_allowed = publish_status(core, cell, now, driver.app().battery_mv, staged);
     serve_reads(core, now);
     crate::display::publish(screen(core, cell, now));
     // A request the step was woken for and did not take is answered no: a
@@ -887,29 +882,40 @@ fn publish(
     driver.app_mut().scanning = false;
     crate::ble::answer(core::mem::take(&mut driver.app_mut().serving));
     let core = &driver.core().core;
-    let (version, want) = staged.zip(plan.drain)?;
-    if let Some(want) = install.ask(want, core.draining()) {
-        if crate::update::mesh::ask_drain(want) {
+    let plan = install.plan(
+        staged,
+        seen(core, swap_allowed),
+        embassy_time::Instant::now(),
+        |now, t| (now - t).as_millis(),
+    );
+    let (version, want) = staged.zip(plan.step)?;
+    if let Some(want) = install.ask(want, core.reboot()) {
+        if crate::update::mesh::ask_reboot(want) {
             install.asked(want);
         }
     }
     plan.reboot.then_some(version)
 }
 
-/// What the phones read of the node, and the power the update checks.
+/// What the phones read of the node, `staged` the version gathered over
+/// the mesh and staged, and the power the update checks: whether it
+/// allows a swap.
 fn publish_status(
     core: &Node,
     cell: &Cell,
     now: Instant,
     battery_mv: u16,
-    installing: Option<u32>,
-) {
-    let status = status(core, now, battery_mv, installing);
-    crate::update::note_power(crate::update::Power {
-        external: status.external_power,
+    staged: Option<u32>,
+) -> bool {
+    let power = crate::update::Power {
+        external: crate::power::reported(),
         battery_mv: cell.millivolts(battery_mv),
-    });
-    publish_ring(status);
+    };
+    crate::update::note_power(power);
+    let swap_allowed = crate::update::swap_allowed(power);
+    let installing = bark_node::install::installing(staged, swap_allowed);
+    publish_ring(status(core, now, battery_mv, installing));
+    swap_allowed
 }
 
 /// The value a phone reads now, if it asks for one of the core's
@@ -921,13 +927,13 @@ fn serve_reads(core: &Node, now: Instant) {
     });
 }
 
-/// At the quiet moment the node keeps what the core still holds and its
-/// tables, ends the phones' links first, and reboots into `version`. Its
+/// Once the core has closed the node keeps what the core still holds and
+/// its tables, ends the phones' links, and reboots into `version`. Its
 /// own message kept at the reboot before, in the slot `own` if the core
 /// has not taken it since, is kept again.
 async fn reboot_into(core: &Node, own: Option<usize>, version: u32) -> ! {
     log::info!(
-        "update: rebooting into version {} at a quiet moment",
+        "update: rebooting into version {}: the core has closed",
         version
     );
     // One moment for all that is kept, which the tables' header times
@@ -1014,18 +1020,14 @@ resets={} configured={} cold_starts={} tcxo_us={} tcxo_errors={} restarts={} res
     }
 }
 
-/// What the node is doing as a step ends, for the install's moment
+/// What the node is doing as a step ends, for the install
 /// (`bark_node::install`).
-fn seen(core: &Node, now: Instant) -> Seen {
-    let drained = core.drained(now);
-    let writing = !crate::mailbox::idle();
-    let power = crate::update::power();
+fn seen(core: &Node, swap_allowed: bool) -> Seen {
     Seen {
         links: crate::ble::doing(),
-        drained,
-        writing,
-        phone_update: crate::update::holds_slot(),
-        swap_allowed: crate::update::swap_allowed(power),
+        writing: !crate::mailbox::idle(),
+        swap_allowed,
+        closed: core.closed(),
     }
 }
 

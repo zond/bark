@@ -285,8 +285,8 @@ pub struct Status {
     pub heard: u8,
     /// Seconds left of the first rotation, rounded up; 0 once it is over.
     pub boot_left_s: u16,
-    /// The low 16 bits of the image version the node drains to install; 0
-    /// when none (spec "Updates over the mesh").
+    /// The low 16 bits of the image version the node is about to install;
+    /// 0 when none (spec "Updates over the mesh").
     pub installing: u16,
     /// The phone's messages in the node's ring not yet confirmed, at most
     /// 255; 0 on a guest's link (spec "Phone link", Status).

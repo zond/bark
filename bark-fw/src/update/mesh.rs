@@ -8,7 +8,7 @@
 //! the core asks to gather its image, keeps the pieces of the other blocks
 //! there (`bark_image::pieces`), fills the pieces the core serves, and
 //! stages a gathered image as the phone's update does, to reboot into it
-//! at a quiet moment.
+//! (`bark_node::install`).
 //!
 //! Its task steps the store one flash operation or one part of a piece
 //! at a time, and decodes the table sought a part at a time, letting the
@@ -36,7 +36,7 @@ use bark_image::policy;
 use bark_image::{Header, HEADER_LEN};
 use bark_proto::update::{Image, Piece};
 use bark_proto::wire::{Packet, Update, PIECE_BYTES, PIECE_HEADER_LEN};
-use bark_proto::{Frame, UpdateStore};
+use bark_proto::{Frame, Reboot, UpdateStore};
 use embassy_futures::select::{select, select3};
 use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, ThreadModeRawMutex};
 use embassy_sync::blocking_mutex::Mutex;
@@ -149,7 +149,7 @@ fn forget_gathered() {
     AHEAD.lock(|a| a.borrow_mut().forget());
 }
 
-/// Where the update stands, for the log and the quiet moment.
+/// Where the update stands, for the log and the install.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     /// No image held or gathered.
@@ -345,8 +345,8 @@ pub fn taken() -> u32 {
     TAKEN.load(Ordering::Relaxed)
 }
 
-/// The version staged, once the swap is asked for: the node reboots into
-/// it at a quiet moment.
+/// The version staged, once the swap is asked for: the node is about to
+/// reboot into it (`bark_node::install`).
 pub fn staged() -> Option<u32> {
     match phase() {
         Phase::Staged(v) => Some(v),
@@ -361,14 +361,19 @@ const _: () = assert!(
             / 1000
 );
 
-/// Ask the core to drain, or to take messages again, through the
-/// requests, which wakes the driver's step; whether the ask went in.
-pub fn ask_drain(want: bool) -> bool {
-    let sent = REQUESTS.try_send(UpdateStore::Drain(want)).is_ok();
+/// Tell the core how near the reboot is, through the requests, which
+/// wakes the driver's step; whether the ask went in.
+pub fn ask_reboot(step: Reboot) -> bool {
+    let sent = REQUESTS.try_send(UpdateStore::Reboot(step)).is_ok();
     if sent {
-        match want {
-            true => log::info!("update: draining for the reboot: the node takes no message"),
-            false => log::info!("update: taking messages again until the reboot may come"),
+        match step {
+            Reboot::Soon => log::info!(
+                "update: about to reboot: the node takes no message from its application"
+            ),
+            Reboot::Closing => {
+                log::info!("update: closing for the reboot: the node begins no hand-over")
+            }
+            Reboot::Off => log::info!("update: the power allows no swap: open until it does"),
         }
     }
     sent

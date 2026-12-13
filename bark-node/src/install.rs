@@ -1,41 +1,24 @@
 //! The reboot into an image gathered over the mesh and staged
 //! (spec "Updates over the mesh", the install): after each step of its
-//! driver the node's loop looks at the moment, drains its core while a
-//! swap may come, and reboots once the moment is quiet. The rule, the
-//! loop's own state for it, and the plan for a step.
+//! driver the node's loop looks at what it is doing and tells its core how
+//! near the reboot is. While power allows a swap the node is about to
+//! reboot; it waits once for its mailbox and its phones, then closes, and
+//! reboots once its core has closed. The rule and the loop's own state
+//! for it.
 
-/// What the node is doing when an image it gathered is checked and
-/// staged, and it would reboot into it.
-#[derive(Clone, Copy, Debug)]
-pub struct Moment {
-    /// What its phones' links are doing.
-    pub links: Links,
-    /// Its core holds nothing a reset would lose, or has drained for the
-    /// bound (`bark_proto::Node::drained`).
-    pub drained: bool,
-    /// Its mailbox writes to its flash.
-    pub writing: bool,
-    /// The phone's update is under way.
-    pub phone_update: bool,
-    /// A swap may start on its power: on USB, or on a battery above the
-    /// low level.
-    pub swap_allowed: bool,
-    /// How long it has waited for its mailbox and its phones since its
-    /// core drained, ms.
-    pub waited_ms: u64,
-}
+use bark_proto::Reboot;
 
-/// The longest the reboot waits for the mailbox's writes once the core
-/// has drained, ms: the six ops its queue holds
-/// (`bark_app_layer::flash_ring::OPS`), each a sector erase's 12 ms
+/// The longest the reboot waits for the mailbox's writes, ms, counted
+/// from the moment the node is about to reboot: the six ops its queue
+/// holds (`bark_app_layer::flash_ring::OPS`), each a sector erase's 12 ms
 /// (`ext_flash::ERASE_MAX_US`).
 pub const WRITE_WAIT_MS: u64 = 6 * 12;
 
-/// The longest the reboot waits for an exchange with a phone half done
-/// once the core has drained, ms: the ATT and Security Manager timeouts,
-/// 30 s each (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4). Without a
-/// bound a phone that writes without pause would hold the reboot back for
-/// good.
+/// The longest the reboot waits for an exchange with a phone half done,
+/// ms, counted from the moment the node is about to reboot: the ATT and
+/// Security Manager timeouts, 30 s each (Bluetooth Core Vol 3 Part F
+/// §3.3.3, Part H §3.4). Counted once, so that a phone that writes without
+/// pause cannot hold the reboot back.
 pub const EXCHANGE_WAIT_MS: u64 = 30_000;
 
 /// What the node's phone links are doing.
@@ -50,66 +33,53 @@ pub enum Links {
     MidWay,
 }
 
-/// Whether the node drains for the reboot, taking no message: only while
-/// a swap can come (spec "Updates over the mesh").
-pub fn drains(m: Moment) -> bool {
-    m.swap_allowed && !m.phone_update
-}
-
-/// Whether the node reboots into the staged image now
-/// (spec "Updates over the mesh"). A standing link does not hold it back:
-/// else a home node whose paired phone stays in reach would never install.
-pub fn quiet(m: Moment) -> bool {
-    drains(m)
-        && m.drained
-        && (!m.writing || m.waited_ms >= WRITE_WAIT_MS)
-        && (m.links != Links::MidWay || m.waited_ms >= EXCHANGE_WAIT_MS)
-}
-
-/// What the node is doing as a step ends, but for how long it has waited.
+/// What the node is doing as a step ends.
 #[derive(Clone, Copy, Debug)]
 pub struct Seen {
     /// What its phone links are doing.
     pub links: Links,
-    /// Its core may reboot (`Node::drained`).
-    pub drained: bool,
     /// Its mailbox has writes queued.
     pub writing: bool,
-    /// The phone's update holds the staged slot.
-    pub phone_update: bool,
-    /// The power allows a swap.
+    /// A swap may start on its power: on USB, or on a battery above the
+    /// low level.
     pub swap_allowed: bool,
+    /// Its core, closing, may reset (`bark_proto::Node::closed`).
+    pub closed: bool,
+}
+
+/// The version the status says the node is about to install: the one
+/// staged, while power allows the swap.
+pub fn installing(staged: Option<u32>, swap_allowed: bool) -> Option<u32> {
+    staged.filter(|_| swap_allowed)
+}
+
+/// Whether the mailbox or a phone holds the close back, `waited_ms` from
+/// the moment the node was about to reboot. A standing link does not:
+/// else a home node whose paired phone stays in reach would never
+/// install.
+pub fn waits_for(seen: Seen, waited_ms: u64) -> bool {
+    (seen.writing && waited_ms < WRITE_WAIT_MS)
+        || (seen.links == Links::MidWay && waited_ms < EXCHANGE_WAIT_MS)
 }
 
 /// What a step is to do about the install.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
-    /// The version the status says the node drains to install.
-    pub installing: Option<u32>,
-    /// With an image staged, whether the core is to drain or to take
-    /// messages again.
-    pub drain: Option<bool>,
+    /// With an image staged, the step of the reboot its core is to take.
+    pub step: Option<Reboot>,
     /// Reboot into the staged image now.
     pub reboot: bool,
 }
 
-/// The plan for a step that ends at moment `m`, `staged` the version
-/// whose swap is asked for.
-pub fn plan(staged: Option<u32>, m: Moment) -> Plan {
-    Plan {
-        installing: staged.filter(|_| drains(m)),
-        drain: staged.map(|_| drains(m)),
-        reboot: staged.is_some() && quiet(m),
-    }
-}
-
 /// The loop's state for the install, kept from step to step: since when
-/// the core has been drained while the node drains, and the drain last
-/// asked of the core and not yet seen there. `T` is the loop's instant.
+/// the node has been about to reboot, whether it has closed since, and
+/// the step last asked of the core and not yet seen there. `T` is the
+/// loop's instant.
 #[derive(Clone, Copy, Debug)]
 pub struct Install<T> {
     since: Option<T>,
-    asked: Option<bool>,
+    closing: bool,
+    asked: Option<Reboot>,
 }
 
 impl<T: Copy> Default for Install<T> {
@@ -119,37 +89,51 @@ impl<T: Copy> Default for Install<T> {
 }
 
 impl<T: Copy> Install<T> {
-    /// At boot: nothing waited for, nothing asked.
+    /// At boot: not about to reboot, nothing asked.
     pub const fn new() -> Self {
         Install {
             since: None,
+            closing: false,
             asked: None,
         }
     }
 
-    /// The moment at `now`, with how long the node has waited since its
-    /// core was drained, in ms as `elapsed_ms(now, since)` counts them.
-    /// A moment that does not drain, or a core not drained, starts the
-    /// wait again.
-    pub fn moment(&mut self, seen: Seen, now: T, elapsed_ms: impl Fn(T, T) -> u64) -> Moment {
-        let mut m = Moment {
-            links: seen.links,
-            drained: seen.drained,
-            writing: seen.writing,
-            phone_update: seen.phone_update,
-            swap_allowed: seen.swap_allowed,
-            waited_ms: 0,
-        };
-        self.since = (m.drained && drains(m)).then(|| self.since.unwrap_or(now));
-        m.waited_ms = self.since.map_or(0, |t| elapsed_ms(now, t));
-        m
+    /// The plan for a step that ends at `now` with `seen`, `staged` the
+    /// version whose swap is asked for; `elapsed_ms(now, since)` counts
+    /// ms. The waits count from the first such step, and once closed the
+    /// node stays closed: an exchange a phone begins then is cut by the
+    /// reset. Power that stops allowing the swap opens it again.
+    pub fn plan(
+        &mut self,
+        staged: Option<u32>,
+        seen: Seen,
+        now: T,
+        elapsed_ms: impl Fn(T, T) -> u64,
+    ) -> Plan {
+        if staged.is_none() || !seen.swap_allowed {
+            self.since = None;
+            self.closing = false;
+            return Plan {
+                step: staged.map(|_| Reboot::Off),
+                reboot: false,
+            };
+        }
+        let since = *self.since.get_or_insert(now);
+        self.closing |= !waits_for(seen, elapsed_ms(now, since));
+        Plan {
+            step: Some(match self.closing {
+                true => Reboot::Closing,
+                false => Reboot::Soon,
+            }),
+            reboot: self.closing && seen.closed,
+        }
     }
 
-    /// The drain to ask the core for, if `want` is not what it does
-    /// (`draining`) and was not asked already; once it does, nothing is
+    /// The step to ask the core for, if `want` is not the one it takes
+    /// (`now`) and was not asked already; once it takes it, nothing is
     /// left asked.
-    pub fn ask(&mut self, want: bool, draining: bool) -> Option<bool> {
-        if want == draining {
+    pub fn ask(&mut self, want: Reboot, now: Reboot) -> Option<Reboot> {
+        if want == now {
             self.asked = None;
             return None;
         }
@@ -157,7 +141,7 @@ impl<T: Copy> Install<T> {
     }
 
     /// The ask [`Install::ask`] gave reached the core's requests.
-    pub fn asked(&mut self, want: bool) {
+    pub fn asked(&mut self, want: Reboot) {
         self.asked = Some(want);
     }
 }
@@ -166,69 +150,25 @@ impl<T: Copy> Install<T> {
 mod tests {
     use super::*;
 
-    fn moment() -> Moment {
-        Moment {
+    fn seen() -> Seen {
+        Seen {
             links: Links::None,
-            drained: true,
             writing: false,
-            phone_update: false,
             swap_allowed: true,
-            waited_ms: 0,
+            closed: true,
         }
     }
 
-    #[test]
-    fn a_quiet_moment_has_nothing_under_way() {
-        assert!(drains(moment()));
-        assert!(quiet(moment()));
+    fn ms(now: u64, since: u64) -> u64 {
+        now - since
     }
 
-    #[test]
-    fn a_standing_idle_link_does_not_hold_the_reboot_back() {
-        assert!(quiet(Moment {
-            links: Links::Idle,
-            ..moment()
-        }));
+    fn plan(i: &mut Install<u64>, s: Seen, now: u64) -> Plan {
+        i.plan(Some(9), s, now, ms)
     }
 
-    #[test]
-    fn a_transfer_mid_way_holds_it_back() {
-        assert!(!quiet(Moment {
-            links: Links::MidWay,
-            ..moment()
-        }));
-    }
-
-    #[test]
-    fn a_phone_update_holds_it_back_and_opens_the_node() {
-        for links in [Links::None, Links::Idle] {
-            let m = Moment {
-                links,
-                phone_update: true,
-                ..moment()
-            };
-            assert!(!quiet(m) && !drains(m));
-        }
-    }
-
-    #[test]
-    fn a_message_held_within_the_bound_holds_it_back() {
-        for links in [Links::None, Links::Idle] {
-            let m = Moment {
-                links,
-                drained: false,
-                ..moment()
-            };
-            assert!(!quiet(m) && drains(m));
-        }
-    }
-
-    #[test]
-    fn a_mailbox_write_holds_it_back() {
-        assert!(!quiet(Moment {
-            writing: true,
-            ..moment()
-        }));
+    fn step(i: &mut Install<u64>, s: Seen, now: u64) -> Reboot {
+        plan(i, s, now).step.expect("staged")
     }
 
     /// The write bound is the mailbox's queue at the flash's longest op.
@@ -239,200 +179,187 @@ mod tests {
         assert_eq!(WRITE_WAIT_MS / erase_ms, 6);
     }
 
-    /// The mailbox and a phone hold the reboot back only within their
-    /// bounds, counted while the core is drained.
+    #[test]
+    fn nothing_staged_asks_nothing() {
+        let mut i = Install::new();
+        let p = i.plan(None, seen(), 0, ms);
+        assert_eq!(
+            p,
+            Plan {
+                step: None,
+                reboot: false
+            }
+        );
+    }
+
+    /// With nothing under way, or a link standing idle, the node closes
+    /// at once and reboots once its core has closed.
+    #[test]
+    fn a_quiet_moment_closes_at_once() {
+        for links in [Links::None, Links::Idle] {
+            let s = Seen { links, ..seen() };
+            let mut i = Install::new();
+            assert_eq!(
+                plan(&mut i, s, 0),
+                Plan {
+                    step: Some(Reboot::Closing),
+                    reboot: true
+                }
+            );
+            let mut i = Install::new();
+            let open = Seen { closed: false, ..s };
+            assert_eq!(
+                plan(&mut i, open, 0),
+                Plan {
+                    step: Some(Reboot::Closing),
+                    reboot: false
+                }
+            );
+        }
+    }
+
+    /// A write or an exchange half done holds the close back within its
+    /// wait, counted from the first step about to reboot.
     #[test]
     fn a_write_and_an_exchange_are_waited_for_within_their_bounds() {
         for (busy, bound) in [
             (
-                Moment {
+                Seen {
                     writing: true,
-                    ..moment()
+                    ..seen()
                 },
                 WRITE_WAIT_MS,
             ),
             (
-                Moment {
+                Seen {
                     links: Links::MidWay,
-                    ..moment()
+                    ..seen()
                 },
                 EXCHANGE_WAIT_MS,
             ),
         ] {
-            assert!(!quiet(Moment {
-                waited_ms: bound - 1,
-                ..busy
-            }));
-            assert!(quiet(Moment {
-                waited_ms: bound,
-                ..busy
-            }));
-        }
-        // Not past the core's own drain, nor while it may not drain.
-        let late = Moment {
-            waited_ms: EXCHANGE_WAIT_MS,
-            links: Links::MidWay,
-            writing: true,
-            ..moment()
-        };
-        assert!(!quiet(Moment {
-            drained: false,
-            ..late
-        }));
-        assert!(!quiet(Moment {
-            phone_update: true,
-            ..late
-        }));
-    }
-
-    #[test]
-    fn a_low_battery_holds_it_back_and_opens_the_node() {
-        for links in [Links::None, Links::Idle] {
-            let m = Moment {
-                links,
-                swap_allowed: false,
-                ..moment()
-            };
-            assert!(!quiet(m) && !drains(m));
-        }
-    }
-
-    fn seen() -> Seen {
-        Seen {
-            links: Links::None,
-            drained: true,
-            writing: false,
-            phone_update: false,
-            swap_allowed: true,
-        }
-    }
-
-    fn ms(now: u64, since: u64) -> u64 {
-        now - since
-    }
-
-    #[test]
-    fn the_plan_follows_the_moment() {
-        let m = |s: Seen, waited_ms| {
-            let mut i = Install::<u64>::new();
-            let mut m = i.moment(s, 0, ms);
-            m.waited_ms = waited_ms;
-            m
-        };
-        let quiet = m(seen(), 0);
-        let mid_way = m(
-            Seen {
-                links: Links::MidWay,
-                ..seen()
-            },
-            0,
-        );
-        let low = m(
-            Seen {
-                swap_allowed: false,
-                ..seen()
-            },
-            0,
-        );
-        let phone = m(
-            Seen {
-                phone_update: true,
-                ..seen()
-            },
-            0,
-        );
-        let held = m(
-            Seen {
-                drained: false,
-                ..seen()
-            },
-            0,
-        );
-        // (staged, moment) -> (installing, drain, reboot)
-        let table = [
-            (None, quiet, None, None, false),
-            (None, low, None, None, false),
-            (Some(9), quiet, Some(9), Some(true), true),
-            (Some(9), mid_way, Some(9), Some(true), false),
-            (Some(9), held, Some(9), Some(true), false),
-            (Some(9), low, None, Some(false), false),
-            (Some(9), phone, None, Some(false), false),
-        ];
-        for (staged, moment, installing, drain, reboot) in table {
+            let mut i = Install::new();
             assert_eq!(
-                plan(staged, moment),
+                plan(&mut i, busy, 100),
                 Plan {
-                    installing,
-                    drain,
-                    reboot
-                },
-                "{staged:?} {moment:?}"
+                    step: Some(Reboot::Soon),
+                    reboot: false
+                }
+            );
+            assert_eq!(step(&mut i, busy, 100 + bound - 1), Reboot::Soon);
+            assert_eq!(
+                plan(&mut i, busy, 100 + bound),
+                Plan {
+                    step: Some(Reboot::Closing),
+                    reboot: true
+                }
             );
         }
     }
 
+    /// The waits are counted once: a phone that keeps an exchange half
+    /// done, or the core's work between them, begins neither again.
     #[test]
-    fn the_wait_counts_from_the_first_drained_moment() {
+    fn the_waits_are_counted_once() {
         let mut i = Install::new();
-        let busy = Seen {
+        let mid_way = Seen {
             links: Links::MidWay,
+            closed: false,
             ..seen()
         };
-        assert_eq!(i.moment(busy, 100, ms).waited_ms, 0);
-        assert_eq!(i.moment(busy, 150, ms).waited_ms, 50);
-        let m = i.moment(busy, 100 + EXCHANGE_WAIT_MS, ms);
-        assert!(quiet(m));
-    }
-
-    #[test]
-    fn a_core_not_drained_or_a_moment_that_does_not_drain_starts_the_wait_again() {
-        for stop in [
-            Seen {
-                drained: false,
-                ..seen()
-            },
-            Seen {
-                swap_allowed: false,
-                ..seen()
-            },
-            Seen {
-                phone_update: true,
-                ..seen()
-            },
-        ] {
-            let mut i = Install::new();
-            let writing = Seen {
-                writing: true,
-                ..seen()
-            };
-            i.moment(writing, 0, ms);
-            assert_eq!(i.moment(stop, 10, ms).waited_ms, 0);
-            assert_eq!(i.moment(writing, 20, ms).waited_ms, 0);
-            assert_eq!(
-                i.moment(writing, 20 + WRITE_WAIT_MS, ms).waited_ms,
-                WRITE_WAIT_MS
-            );
+        let idle_open = Seen {
+            links: Links::Idle,
+            closed: false,
+            ..seen()
+        };
+        let mut now = 0;
+        // Each step a DATA taken and an ACK owed (the core not closed),
+        // the phone writing between.
+        while now < EXCHANGE_WAIT_MS {
+            assert_eq!(step(&mut i, mid_way, now), Reboot::Soon);
+            now += 50;
         }
+        assert_eq!(step(&mut i, mid_way, now), Reboot::Closing);
+        assert_eq!(step(&mut i, idle_open, now + 1), Reboot::Closing);
+    }
+
+    /// Once closed it stays closed: an exchange a phone begins in the
+    /// last moment is cut by the reset, and a write queued then is not
+    /// waited for.
+    #[test]
+    fn closed_it_stays_closed() {
+        let mut i = Install::new();
+        let open = Seen {
+            closed: false,
+            ..seen()
+        };
+        assert_eq!(step(&mut i, open, 0), Reboot::Closing);
+        let busy = Seen {
+            links: Links::MidWay,
+            writing: true,
+            ..seen()
+        };
+        assert_eq!(
+            plan(&mut i, busy, 10),
+            Plan {
+                step: Some(Reboot::Closing),
+                reboot: true
+            }
+        );
+    }
+
+    /// Power that stops allowing the swap opens the node, and the next
+    /// time it allows one the waits are counted again from then.
+    #[test]
+    fn power_that_stops_allowing_the_swap_opens_the_node() {
+        let mut i = Install::new();
+        let busy = Seen {
+            writing: true,
+            ..seen()
+        };
+        assert_eq!(step(&mut i, seen(), 0), Reboot::Closing);
+        let low = Seen {
+            swap_allowed: false,
+            ..seen()
+        };
+        assert_eq!(
+            plan(&mut i, low, 10),
+            Plan {
+                step: Some(Reboot::Off),
+                reboot: false
+            }
+        );
+        assert_eq!(step(&mut i, busy, 1000), Reboot::Soon);
+        assert_eq!(step(&mut i, busy, 1000 + WRITE_WAIT_MS - 1), Reboot::Soon);
+        assert_eq!(step(&mut i, busy, 1000 + WRITE_WAIT_MS), Reboot::Closing);
     }
 
     #[test]
-    fn a_drain_is_asked_once_until_the_core_does_it() {
+    fn the_version_installing_is_told_while_power_allows() {
+        assert_eq!(installing(Some(9), true), Some(9));
+        assert_eq!(installing(Some(9), false), None);
+        assert_eq!(installing(None, true), None);
+    }
+
+    #[test]
+    fn a_step_is_asked_once_until_the_core_takes_it() {
+        use Reboot::{Closing, Off, Soon};
         let mut i = Install::<u64>::new();
-        // (want, draining, sent) -> ask
+        // (want, now, sent) -> ask
         let table = [
             // Not sent: the core's requests were full; asked again.
-            (true, false, false, Some(true)),
-            (true, false, true, Some(true)),
-            (true, false, false, None),
-            (true, true, false, None),
-            (false, true, true, Some(false)),
-            (false, true, false, None),
-            (true, true, false, None),
-            (false, false, false, None),
-            (true, false, false, Some(true)),
+            (Soon, Off, false, Some(Soon)),
+            (Soon, Off, true, Some(Soon)),
+            (Soon, Off, false, None),
+            (Soon, Soon, false, None),
+            (Closing, Soon, true, Some(Closing)),
+            (Closing, Soon, false, None),
+            (Off, Closing, true, Some(Off)),
+            (Off, Off, false, None),
+            (Closing, Off, false, Some(Closing)),
         ];
-        for (n, (want, draining, sent, ask)) in table.into_iter().enumerate() {
-            assert_eq!(i.ask(want, draining), ask, "row {n}");
+        for (n, (want, now, sent, ask)) in table.into_iter().enumerate() {
+            assert_eq!(i.ask(want, now), ask, "row {n}");
             if sent {
                 i.asked(want);
             }
