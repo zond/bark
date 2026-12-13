@@ -100,7 +100,7 @@ impl Sim {
     }
 
     /// `relay` had the first far fix of a run: what it holds for its
-    /// sleepy nodes is flushed.
+    /// sleepy nodes is followed from here, to see who delivers it.
     fn note_far_fix(&mut self, relay: u32) {
         let walks = self.walks.as_ref().is_some_and(|w| w.walks(relay));
         let t = self.now;

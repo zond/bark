@@ -310,68 +310,64 @@ fn a_relay_carried_on_noise_is_fixed_again_at_its_old_place() {
     assert_eq!(h.nodes[r].stored.map(|s| s.place), Some(address));
 }
 
-/// R holds a message for its sleepy node S, which waits for S's beat
-/// after S did not answer. R's first far fix sends it at once, with the
-/// long preamble, one attempt; lost, it is not flushed again, and waits
-/// for the beat (spec "Delivery").
+/// R, on external power, holds a message for its sleepy node S, which
+/// waits for S's beat after S did not answer. A far fix sends nothing, and
+/// neither does the turn to carried 72 s of far fixes later: a relay
+/// flushes only as it leaves to turn sleepy (spec "Sleepy nodes", "Delivery";
+/// roadmap D287). The message waits for S's beat, as any.
 #[test]
-fn the_first_far_fix_flushes_the_delivery_queue_once() {
-    for lost in [false, true] {
-        let (r, o, s) = (0, 1, 2);
-        let mut h = Harness::powered(vec![
-            node(0.0, false, 11),
-            node(300.0, false, 12),
-            node(20.0, true, 13),
-        ]);
-        h.link(r, o);
-        h.link(r, s);
-        h.start_at(s, at(10));
-        h.run_until(at(1000), |_| false);
-        assert!(h.nodes[s].core.anchor().is_some());
-        let sid = h.nodes[s].core.id();
-        // S out of reach: the hand-overs at once go unanswered.
-        h.unlink(r, s);
-        let dst = h.nodes[s].core.address().expect("an address");
-        let id = send(&mut h, o, dst, sid, b"for the walker's node");
-        let waits = |h: &Harness<Node>| {
-            h.nodes[r]
-                .traces
-                .iter()
-                .any(|(_, t)| matches!(t, Trace::DeliveryWaits { msg_id, tried: true, .. } if *msg_id == id))
-        };
-        assert!(h.run_until(h.now + secs(60), waits));
-        let to_s = |h: &Harness<Node>| {
-            h.nodes[r]
-                .sent
-                .iter()
-                .filter(|(_, f)| {
-                    matches!(Packet::decode(f.payload()), Ok(Packet::Data(d)) if d.dst_hop == sid)
-                        && f.preamble_symbols == LONG_PREAMBLE_SYMBOLS
-                })
-                .count()
-        };
-        let before = to_s(&h);
-        if !lost {
-            h.link(r, s);
-        }
-        let far = h.now;
-        fix(&mut h, r, -320.0);
-        h.run_until(far + secs(5), |_| false);
-        assert_eq!(to_s(&h), before + 1, "one long attempt, lost: {lost}");
-        if lost {
-            assert_eq!(delivered_at(&h, s, id), None);
-            fix(&mut h, r, 0.0);
-            fix(&mut h, r, -330.0);
-            h.run_for(secs(5));
-            assert_eq!(to_s(&h), before + 1, "flushed once");
-        } else {
-            assert!(delivered_at(&h, s, id).is_some());
-            assert!(h.nodes[r].traces.iter().any(|(_, t)| matches!(
-                t,
-                Trace::Delivered { msg_id, by: Delivery::Flush, .. } if *msg_id == id
-            )));
-        }
+fn a_far_fix_and_the_turn_to_carried_on_external_power_flush_nothing() {
+    let (r, o, s) = (0, 1, 2);
+    let mut h = Harness::powered(vec![
+        node(0.0, false, 11),
+        node(300.0, false, 12),
+        node(20.0, true, 13),
+    ]);
+    h.link(r, o);
+    h.link(r, s);
+    h.start_at(s, at(10));
+    h.run_until(at(1000), |_| false);
+    assert!(h.nodes[s].core.anchor().is_some());
+    let sid = h.nodes[s].core.id();
+    // S out of reach: the hand-overs at once go unanswered.
+    h.unlink(r, s);
+    let dst = h.nodes[s].core.address().expect("an address");
+    let id = send(&mut h, o, dst, sid, b"for the walker's node");
+    let waits = |h: &Harness<Node>| {
+        h.nodes[r].traces.iter().any(
+            |(_, t)| matches!(t, Trace::DeliveryWaits { msg_id, tried: true, .. } if *msg_id == id),
+        )
+    };
+    assert!(h.run_until(h.now + secs(60), waits));
+    let long_to_s = |h: &Harness<Node>| {
+        h.nodes[r]
+            .sent
+            .iter()
+            .filter(|(_, f)| {
+                matches!(Packet::decode(f.payload()), Ok(Packet::Data(d)) if d.dst_hop == sid)
+                    && f.preamble_symbols == LONG_PREAMBLE_SYMBOLS
+            })
+            .count()
+    };
+    let before = long_to_s(&h);
+    h.link(r, s);
+    let far = h.now;
+    fix(&mut h, r, -320.0);
+    h.run_until(far + secs(5), |_| false);
+    assert_eq!(long_to_s(&h), before, "a far fix");
+    let mut k = 0;
+    while !h.nodes[r].core.carried() {
+        fix(&mut h, r, -320.0 - k as f64);
+        h.run_for(secs(1));
+        k += 1;
+        assert!(k < 600, "not carried");
     }
+    h.run_for(secs(5));
+    assert_eq!(long_to_s(&h), before, "the turn to carried");
+    assert!(!h.nodes[r].traces.iter().any(|(_, t)| matches!(
+        t,
+        Trace::Delivered { msg_id, by: Delivery::Flush, .. } if *msg_id == id
+    )));
 }
 
 /// A carried node owns nothing by position: a message to its position for

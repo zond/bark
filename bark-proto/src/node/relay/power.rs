@@ -103,8 +103,17 @@ impl Node {
         ends
     }
 
-    /// A relay on `power`, its GPS's watch kept if it was one.
+    /// A relay on `power`, its GPS's watch kept if it was one. A leave that
+    /// ends here, without the turn to sleepy, takes its flush's marks with
+    /// it: a later leave flushes those messages again (roadmap D287).
     fn relay_on(&mut self, power: Power) {
+        if self.leaving() && !matches!(power, Power::Leaving(_)) {
+            for q in self.delivery.iter_mut() {
+                if let Holds::Here { flushed, .. } = &mut q.holds {
+                    *flushed = false;
+                }
+            }
+        }
         self.mode = match self.mode {
             Mode::Relay(_, watch) => Mode::Relay(power, watch),
             Mode::Sleepy(_) => Mode::Relay(power, gps::Watch::NONE),
@@ -158,7 +167,8 @@ impl Node {
         match (sleepy, self.mode) {
             (false, Mode::Sleepy(_)) => self.turn_relay(Power::External, now, emit),
             // Back while it relays on battery, or during the flush: it
-            // holds mail again, and what was flushed stays queued.
+            // holds mail again, and what was flushed stays queued, to be
+            // flushed again if it leaves again.
             (false, Mode::Relay(..)) => {
                 self.relay_on(Power::External);
                 self.gps_plugged();

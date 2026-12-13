@@ -202,21 +202,18 @@ impl Node {
 
     /// Hand the send queue the next message that goes whether or not its
     /// node is in a window, one at a time: to a node heard as a relay, or
-    /// the flush once this node is far or leaving (spec "Delivery").
+    /// the flush once this node leaves to turn sleepy (spec "Delivery").
     /// Returns when the bucket will fit it, if only the bucket lacks.
     fn feed_direct(&mut self, now: Instant) -> Result<(), Option<Instant>> {
         if self.queue.iter().any(|o| o.kind == Kind::Direct) {
             return Ok(());
         }
-        // At a first far fix, or once it is leaving to turn sleepy.
-        let far = self.far() || self.leaving();
+        let leaving = self.leaving();
         let queued = |q: &Queued| self.queue.iter().any(|o| o.msg_id() == q.msg_id);
         let Some(q) = self
             .delivery
             .iter()
             .find(|q| {
-                // A return goes in a turn to sleepy's flush alone (spec
-                // "Return to parent").
                 let Holds::Here {
                     flushed,
                     relay_home,
@@ -224,8 +221,7 @@ impl Node {
                 else {
                     return false;
                 };
-                let flush = far && !flushed && (!q.returns() || self.leaving());
-                (relay_home.is_some() || flush) && !queued(q)
+                (relay_home.is_some() || leaving && !flushed) && !queued(q)
             })
             .copied()
         else {

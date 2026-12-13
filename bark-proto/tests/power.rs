@@ -214,6 +214,42 @@ fn holding(seed: u64) -> (Harness<Node>, MsgId) {
     (h, id)
 }
 
+/// A leave the button ends keeps what was flushed queued, unmarked: the
+/// next leave flushes it again (spec "Sleepy nodes", Turning sleepy;
+/// roadmap D287).
+#[test]
+fn a_leave_ended_and_begun_again_flushes_again() {
+    let (r, s) = (0, 2);
+    let (mut h, id) = holding(61);
+    let sid = h.nodes[s].core.id();
+    let long_to_s = |h: &Harness<Node>| {
+        h.nodes[r]
+            .sent
+            .iter()
+            .filter(|(_, f)| {
+                matches!(Packet::decode(f.payload()), Ok(Packet::Data(d)) if d.dst_hop == sid)
+                    && f.preamble_symbols == bark_proto::sniff::LONG_PREAMBLE_SYMBOLS
+            })
+            .count()
+    };
+    let force = |h: &mut Harness<Node>| h.command(r, Platform::ForceRole);
+    let before = long_to_s(&h);
+    force(&mut h);
+    assert!(h.nodes[r].core.leaving());
+    assert!(h.run_until(h.now + secs(30), |h| long_to_s(h) == before + 1));
+    assert!(
+        h.nodes[r].core.leaving(),
+        "still in its flush, its frame unanswered"
+    );
+    force(&mut h);
+    assert!(!h.nodes[r].core.leaving() && !h.nodes[r].core.sleepy());
+    assert!(h.nodes[r].core.delivery_queue().any(|(m, _)| m == id));
+    h.run_for(secs(30));
+    assert_eq!(long_to_s(&h), before + 1, "a relay again flushes nothing");
+    force(&mut h);
+    assert!(h.run_until(h.now + secs(30), |h| long_to_s(h) == before + 2));
+}
+
 /// A fixed relay unplugged changes nothing: it still owns and queues,
 /// and with power back nothing has happened.
 #[test]
@@ -288,9 +324,9 @@ fn a_relay_whose_battery_is_low_flushes_and_turns_sleepy() {
     }
 }
 
-/// A relay unplugged that turns carried has flushed at its first far
-/// fix: it turns sleepy as it turns carried, with no second flush, and
-/// stays carried: its beats are flagged sleepy and carried.
+/// A relay unplugged that turns carried turns sleepy at once: it
+/// flushes as it leaves, once, and not at its far fixes before (roadmap
+/// D287), and stays carried: its beats are flagged sleepy and carried.
 #[test]
 fn a_relay_unplugged_that_turns_carried_turns_sleepy_at_once() {
     let (r, s) = (0, 2);
@@ -314,12 +350,12 @@ fn a_relay_unplugged_that_turns_carried_turns_sleepy_at_once() {
         east += 10.0;
         h.run_for(secs(10));
     }
-    assert_eq!(long_to_s(&h), before + 1, "the far fix's flush");
+    assert!(long_to_s(&h) <= before + 1, "one flush");
     assert!(h.nodes[r].core.sleepy() || h.nodes[r].core.leaving());
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     assert_eq!(traced(&h, r, Trace::CarriedOnBattery), 1);
     h.run_for(secs(600));
-    assert_eq!(long_to_s(&h), before + 1, "no second flush");
+    assert_eq!(long_to_s(&h), before + 1, "one flush");
     assert!(h.nodes[r].core.carried());
     let last = h.nodes[r]
         .sent
@@ -330,7 +366,7 @@ fn a_relay_unplugged_that_turns_carried_turns_sleepy_at_once() {
             _ => None,
         });
     assert!(last.is_some_and(|hb| hb.sleepy && hb.carried), "{last:?}");
-    // What the far fix's flush did not deliver went on toward its address.
+    // What the flush did not deliver went on toward its address.
     // There S's anchor, R, has walked off, and O hears no beat of S's on
     // R's channel: the search ends at its origin, O, as
     // spec "Return to parent" ends one; R drops nothing.
