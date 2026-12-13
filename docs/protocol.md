@@ -391,7 +391,7 @@ bytes, one more block of five symbols, and nothing on 26
 |---|---|
 | interval | fixed per node, from the last byte b of its ID: T = 5 s + 10 s × b / 256, mean 10 s (roadmap D47, D230) |
 | first heartbeat | at a random time within T after boot |
-| first slot | for a node that has none: a heartbeat interval after the last heartbeat of its boot's or its button's burst (below); with no burst, its first heartbeat at boot, and for a node that turns relay a random time within T after the turn |
+| first slot | for a node that has none, set when it may first heartbeat as a relay, before it sends: a heartbeat interval after its boot's or its button's burst is due (below), whether the burst goes or is given up; with no burst, its first heartbeat at boot, and for a node that turns relay a random time within T after the turn |
 | channel | `k ← (k + 1) mod 13` every slot, from a random start, whether the heartbeat went or not |
 | **rotation** | 13 heartbeats: ≈130 s, at most 13 × 15 s = 195 s |
 | lateness | none early; at most 872.8 ms after it is due: a full frame with the long preamble, 372.8 ms, the ACK timeout, 100 ms, and two backoffs of 200 ms. A check held for a reception in progress waits at most that frame |
@@ -413,7 +413,7 @@ at every t + n × 13 × T, n any whole number, before the first as after.
 Each slot has at most one heartbeat, its **slot heartbeat**, sent by the
 procedure above from the slot's time; a skipped one is not sent later.
 
-A relay's heartbeat, the burst's apart, tells where its slots are, by its
+Every heartbeat of a relay tells where its slots are, by its
 **timing** ([packet formats](#packet-formats)):
 
 | | |
@@ -421,25 +421,22 @@ A relay's heartbeat, the burst's apart, tells where its slots are, by its
 | the timing | the time from the sender's latest slot on the heartbeat's channel to the heartbeat's start, in units of 12 ms, rounded down; a time from 0 to 13 × T |
 | the unit | 12 ms: the smallest with which two bytes, 16 383 units, reach the longest rotation, 195 s. One byte reaches 1 524 ms, past the lateness |
 | the start | when the frame would have begun with an ordinary preamble: its end less the airtime it has with one, so that a hearer need not know its preamble |
-| a slot heartbeat **on time** | one that starts less than 12 ms after its slot: it carries no timing, and no other heartbeat of a relay, the burst's apart, goes without. On a clear channel it starts 4.7 ms after its slot by these figures: the listen-before-talk, 3.1 ms, and the turn to transmit, 1.6 ms (roadmap D88); four boards measured 5.6 to 7 ms, 6.6 ms at the median (2026-12-08) |
+| a slot heartbeat **on time** | one that starts less than 12 ms after its slot: it carries no timing, and no other heartbeat of a relay goes without. On a clear channel it starts 4.7 ms after its slot by these figures: the listen-before-talk, 3.1 ms, and the turn to transmit, 1.6 ms (roadmap D88); four boards measured 5.6 to 7 ms, 6.6 ms at the median (2026-12-08) |
 | a slot heartbeat late | carries its lateness, one byte up to 1 524 ms |
-| another heartbeat (an answer, one at a change or at a channel move) | carries its timing, 0 written out. One with the ordinary preamble that starts on a channel from that channel's slot to the lateness after it, before the slot heartbeat has gone or been skipped, is the slot heartbeat, the only one of that slot: it carries what the slot heartbeat would, and is the answer too |
+| another heartbeat (an answer, one at a change or at a channel move, one of its burst) | carries its timing, 0 written out. One with the ordinary preamble, not a burst's, that starts on a channel from that channel's slot to the lateness after it, before the slot heartbeat has gone or been skipped, is the slot heartbeat, the only one of that slot: it carries what the slot heartbeat would, and is the answer too |
 
-A sleepy node has no slots, and its heartbeats carry no timing; a burst's
-carry none. A relay knows its slots once its first is set: by the last
-heartbeat of its boot's or its button's burst (the table above), gone,
-skipped or ended, else at its boot or its turn. Before then, of
-heartbeats, it sends only its burst's; an answer or a heartbeat at a
-change due before then waits. A node with no position to send
+A sleepy node has no slots, and its heartbeats carry no timing, its
+burst's among them. A relay's first slot is set before it sends any
+heartbeat (the table above), and slots reach back before the first as
+forward, so each of its heartbeats, its burst's too, has a latest slot on
+its channel to time. A node with no position to send
 ([position](#position)) gives up a heartbeat that answers another
 (answers, below) when it falls due.
 
 A neighbour times a relay's slots by the last of its heartbeats heard
-with neither the ping nor the sleepy flag: started at time t on channel c
-with timing d, or with none, d = 0, its slot on c was at t − d × 12 ms or
-up to a unit before; the next is on c + j, j × T later, and on c again
-13 × T later. A relay that hears a node's burst forgets that node's slots
-until it next hears such a heartbeat.
+without the sleepy flag: started at time t on channel c with timing d, or
+with none, d = 0, its slot on c was at t − d × 12 ms or up to a unit
+before; the next is on c + j, j × T later, and on c again 13 × T later.
 
 **A radio that reads every channel busy.** A slot heartbeat (above) skipped on every
 channel with no clear check between, 39 busy checks in a row: the driver
@@ -463,7 +460,8 @@ either way. A sleepy node counts nothing (roadmap D103, D105).
 update's section ([updates over the mesh](#updates-over-the-mesh)): one on
 each other channel in turn from the one after home, then one on the home
 channel, each by the procedure above as soon as the one before has gone or
-been skipped, 13 deaf times, 253.5 ms, on a clear band. Until the last has
+been skipped, 13 deaf times, on a clear band 273 ms with their timing, a
+relay's, and 253.5 ms without, a sleepy node's. Until the last has
 gone the node sends nothing else but ACKs, answers to asks
 ([neighbour status](#neighbour-status)) and a heartbeat whose slot comes, and between the checks of one
 that waits it listens on its home channel.
@@ -475,11 +473,11 @@ own, without an update's section unless it is the slot heartbeat too
 
 | heartbeat heard | answer |
 |---|---|
-| with the ping flag | ordinary preamble, at a random time from 253.5 ms, a burst on a clear band, to 2 853.5 ms, 13 backoffs of 200 ms more, after it, and only if the bucket keeps the reply reserve after it ([duty cycle cap](#duty-cycle-cap)). A relay owes one such answer at a time, the one due first of the pings it has heard: a heartbeat, it answers every node that hears it, and a ping heard while it goes gets none |
+| with the ping flag | ordinary preamble, at a random time from 273 ms, a relay's burst on a clear band, to 2 873 ms, 13 backoffs of 200 ms more, after it, and only if the bucket keeps the reply reserve after it ([duty cycle cap](#duty-cycle-cap)). A relay owes one such answer at a time, the one due first of the pings it has heard: a heartbeat, it answers every node that hears it, and a ping heard while it goes gets none |
 | with the anchorless flag and without ping | once the relay is past its first rotation ([channel at boot](#channel-at-boot)): long preamble, at a random time within 200 ms of it and again 60 s later, for two of the node's beat periods ([sleepy nodes alone](#sleepy-nodes-alone)) |
 
-A burst **runs** from its first heartbeat to 3 748.4 ms after its last:
-2 853.5 ms, an answer's lateness 872.8 ms and its airtime where it is a
+A burst **runs** from its first heartbeat to 3 767.9 ms after its last:
+2 873 ms, an answer's lateness 872.8 ms and its airtime where it is a
 slot heartbeat with an update's section, 22.08 ms. While it
 runs the node, sleepy or not, listens on its home channel and begins no
 hand-over ([hand-over](#hand-over)), run of pieces
@@ -568,7 +566,7 @@ Per node, up to 64 entries, by node ID:
 | service, last take, told | service time, below |
 | line end | when the line of senders refused for want of it as the way on ends ([bans](#bans)) |
 | update | the section of its last heartbeat that carried one, and when heard ([updates over the mesh](#updates-over-the-mesh)) |
-| last_beat | one of its slots and that slot's channel: from its last heartbeat heard with neither the ping nor the sleepy flag, or its last slot on this channel that passed unheard ([heartbeat](#heartbeat)) |
+| last_beat | one of its slots and that slot's channel: from its last heartbeat heard without the sleepy flag, or its last slot on this channel that passed unheard ([heartbeat](#heartbeat)) |
 
 **Expiry.** After a time without a heartbeat or an answer (demotion,
 below):
@@ -1952,7 +1950,7 @@ its cost:
 
 | event | airtime |
 |---|---|
-| a burst ([heartbeat](#heartbeat)), begun by a person | 13 × 14.4 ms over the 13 channels, and a 15.68 ms answer from each relay that hears it, on the node's home channel |
+| a burst ([heartbeat](#heartbeat)), begun by a person | 13 heartbeats over the 13 channels, a relay's with their timing, 15.68 ms each, 204 ms, a sleepy node's 14.4 ms each, 187 ms; and a 15.68 ms answer from each relay that hears it, on the node's home channel |
 | a status ask and its answer ([neighbour status](#neighbour-status)): the app's, and a sleepy node's that knows no position, after each beat until answered | 15.68 + 28.48 ms; the frame to a sleepy node with the long preamble, 249.92 or 262.72 ms |
 | a node in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) | 26 s an hour of beats over the 13 channels, and 4.0 s an hour on its channel from each sleepy neighbour that hears it ([beats](#beats)): with 9 such neighbours about 60 s an hour, about 250 times an anchored node's beats. It anchors at the first relay it hears, so it is a node out of the relays' reach, heard by few; how many there are the specification does not set |
 | a round of a mailbox fetch ([mailbox](phone-link.md#mailbox)) | the fetch and its summary each cross between the person and the home, two texts' cost, besides the items counted in 23 / (1 + f) |
@@ -2370,8 +2368,8 @@ its 18 bytes; a DATA whose
 `aux` is a reserved kind; a DATA, ACK or frame from node to node in a
 format the node does not speak; a DATA count in more bytes than it needs,
 its first group 0, or with a third byte whose top bit is set; a
-heartbeat with the timing flag and the ping or the sleepy flag, or whose
-timing is missing, has a first group of 0 with another after it, or has a
+heartbeat with the timing flag and the sleepy flag, or with the ping flag
+and neither of them, or whose timing is missing, has a first group of 0 with another after it, or has a
 second byte whose top bit is set. A heartbeat
 byte with channel 15 starts the bench frames of the firmware's measurement
 console (`bark-fw/README.md`).
