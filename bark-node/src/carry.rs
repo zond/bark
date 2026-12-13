@@ -22,8 +22,7 @@ pub const SLOT_LEN: usize = 256;
 pub const HELD_MAX: usize = SEND_QUEUE + HOP_SLOTS + DELIVERY_QUEUE + INBOX;
 
 const LEN: usize = 0;
-/// Where it was, in the low two bits; the rest written 0 and not read,
-/// as an older image set bit 2 for a flush's mark (roadmap D287).
+/// Where it was, in the low two bits, and the flushed mark.
 const AT: usize = LEN + 1;
 const ID: usize = AT + 1;
 const POS: usize = ID + 4;
@@ -45,6 +44,7 @@ const OWN: u8 = 0;
 const FORWARD: u8 = 1;
 const DELIVERY: u8 = 2;
 const INBOX_AT: u8 = 3;
+const FLUSHED: u8 = 4;
 
 /// An age in whole seconds, rounded up so that nothing kept is taken as
 /// fresher than it is. A queued message's age matters only against the
@@ -91,7 +91,11 @@ pub fn encode(m: &Held<'_>) -> Option<[u8; SLOT_LEN]> {
         }
         // One tag for both, told apart by the neighbour, none for a
         // message to deliver from here.
-        HeldAt::Delivery { age } => (DELIVERY, NodeId::NONE, age_bytes(age)),
+        HeldAt::Delivery { age, flushed } => (
+            DELIVERY | if flushed { FLUSHED } else { 0 },
+            NodeId::NONE,
+            age_bytes(age),
+        ),
         HeldAt::Waiting { waits_for, age } => (DELIVERY, waits_for, age_bytes(age)),
         HeldAt::Inbox { age } => (INBOX_AT, NodeId::NONE, age_bytes(age)),
     };
@@ -132,7 +136,10 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
             place: more[0],
         },
         DELIVERY => match node {
-            NodeId::NONE => HeldAt::Delivery { age: age_of(more) },
+            NodeId::NONE => HeldAt::Delivery {
+                age: age_of(more),
+                flushed: s[AT] & FLUSHED != 0,
+            },
             waits_for => HeldAt::Waiting {
                 waits_for,
                 age: age_of(more),
@@ -225,6 +232,11 @@ mod tests {
             },
             HeldAt::Delivery {
                 age: Duration::from_secs(1),
+                flushed: true,
+            },
+            HeldAt::Delivery {
+                age: Duration::from_secs(1),
+                flushed: false,
             },
             HeldAt::Inbox {
                 age: Duration::from_secs(86_400),

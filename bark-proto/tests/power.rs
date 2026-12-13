@@ -214,11 +214,12 @@ fn holding(seed: u64) -> (Harness<Node>, MsgId) {
     (h, id)
 }
 
-/// A leave the button ends keeps what was flushed queued, unmarked: the
-/// next leave flushes it again (spec "Sleepy nodes", Turning sleepy;
-/// roadmap D287).
+/// A leave the button ends keeps what was flushed queued; the next leave
+/// does not flush it again, as a message is flushed at most once while it
+/// is held, and the turn to sleepy hands it on (spec "Sleepy nodes",
+/// Turning sleepy; roadmap D287).
 #[test]
-fn a_leave_ended_and_begun_again_flushes_again() {
+fn a_second_leave_does_not_flush_again() {
     let (r, s) = (0, 2);
     let (mut h, id) = holding(61);
     let sid = h.nodes[s].core.id();
@@ -247,7 +248,9 @@ fn a_leave_ended_and_begun_again_flushes_again() {
     h.run_for(secs(30));
     assert_eq!(long_to_s(&h), before + 1, "a relay again flushes nothing");
     force(&mut h);
-    assert!(h.run_until(h.now + secs(30), |h| long_to_s(h) == before + 2));
+    assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
+    assert_eq!(long_to_s(&h), before + 1, "flushed once while held");
+    assert_eq!(traced(&h, r, Trace::HandedOn { msg_id: id }), 1);
 }
 
 /// A fixed relay unplugged changes nothing: it still owns and queues,
@@ -350,7 +353,7 @@ fn a_relay_unplugged_that_turns_carried_turns_sleepy_at_once() {
         east += 10.0;
         h.run_for(secs(10));
     }
-    assert!(long_to_s(&h) <= before + 1, "one flush");
+    assert_eq!(long_to_s(&h), before + 1, "the leave's flush");
     assert!(h.nodes[r].core.sleepy() || h.nodes[r].core.leaving());
     assert!(h.run_until(h.now + secs(60), |h| h.nodes[r].core.sleepy()));
     assert_eq!(traced(&h, r, Trace::CarriedOnBattery), 1);

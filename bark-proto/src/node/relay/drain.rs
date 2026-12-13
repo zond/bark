@@ -45,11 +45,13 @@ pub enum HeldAt {
         /// The send-queue place it held; 0 the regular room.
         place: u8,
     },
-    /// In the delivery queue, to deliver from here. A flush's mark is not
-    /// kept: it belongs to one leave, which the reboot ends (roadmap D287).
+    /// In the delivery queue, to deliver from here.
     Delivery {
         /// How long it had been queued.
         age: Duration,
+        /// It went once in a flush to turn sleepy, which it does not again
+        /// while it is held.
+        flushed: bool,
     },
     /// In the delivery queue, waiting for a neighbour leaving the air.
     Waiting {
@@ -158,7 +160,7 @@ impl Node {
         let delivery = self.delivery.iter().filter(|q| !q.returns()).map(move |q| {
             let age = now.since(q.enqueued);
             let at = match q.holds {
-                Holds::Here { .. } => HeldAt::Delivery { age },
+                Holds::Here { flushed, .. } => HeldAt::Delivery { age, flushed },
                 Holds::For(waits_for) => HeldAt::Waiting { waits_for, age },
             };
             held(q, at)
@@ -245,7 +247,7 @@ impl Node {
                 q.holds = match m.at {
                     HeldAt::Waiting { waits_for, .. } => Holds::For(waits_for),
                     _ => Holds::Here {
-                        flushed: false,
+                        flushed: matches!(m.at, HeldAt::Delivery { flushed: true, .. }),
                         relay_home: None,
                     },
                 };

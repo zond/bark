@@ -1,8 +1,8 @@
 //! A node that moves (spec "Position"): a fixed node keeps its position
 //! until a run of far fixes makes it carried; a carried node takes each
 //! fix, flags its heartbeats, owns nothing by position, and nobody anchors
-//! to it; the first far fix flushes the delivery queue; mail for a node
-//! heard as a relay goes to it directly.
+//! to it; a far fix flushes nothing; mail for a node heard as a relay goes
+//! to it directly.
 
 mod common;
 
