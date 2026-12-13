@@ -400,7 +400,10 @@ one more block of five symbols, and nothing on 26
 
 **Procedure.** Retune to channel k; listen-before-talk, up to three checks
 a random 0–200 ms apart; if every check is busy, skip; else send; retune
-home.
+home. A relay's slot heartbeat (below) is not skipped after three: it
+checks again a random 0–200 ms after each busy check until one is clear,
+and is skipped only once it could no longer start within the lateness
+after its slot, as long as its hearers wait for it (roadmap D291).
 
 | | |
 |---|---|
@@ -467,7 +470,7 @@ node so near its anchor sleeps through it, watches eight slots off and
 misses its anchor there ([relay choice](#relay-choice)).
 
 **A radio that reads every channel busy.** A slot heartbeat (above) skipped on every
-channel with no clear check between, 39 busy checks in a row: the driver
+channel with no clear check between, 13 in a row: the driver
 resets the radio, measures its oscillator's start and the offset above
 again, and logs it. Not applied to a sleepy node (roadmap D192).
 
