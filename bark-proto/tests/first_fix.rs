@@ -61,9 +61,9 @@ fn heartbeats(h: &Harness<Node>, i: usize, from: Instant, near: Position) -> Vec
 
 /// A relay with no place sends no heartbeat and stores nothing; its first
 /// fix is its place, fixed, and it heartbeats there at once: its first
-/// heartbeat is its boot's burst, which waited for the place, and its
-/// slots follow (spec "Heartbeat", "Position"); later fixes within the
-/// allowance move nothing.
+/// heartbeat is its first slot, then its boot's burst, which waited for
+/// the place, and its slots go on (spec "Heartbeat", "Position"); later
+/// fixes within the allowance move nothing.
 #[test]
 fn a_relay_with_no_place_waits_for_its_first_fix() {
     let mut h = pair(true);
@@ -93,8 +93,12 @@ fn a_relay_with_no_place_waits_for_its_first_fix() {
         })
         .collect();
     let burst = bark_proto::CHANNELS as usize;
-    assert!(flags[..burst].iter().all(|&(p, _)| p), "{flags:?}");
-    assert!(flags[burst..].iter().all(|&(p, r)| !p && r), "{flags:?}");
+    assert_eq!(flags[0], (false, true), "its first slot");
+    assert!(flags[1..=burst].iter().all(|&(p, _)| p), "{flags:?}");
+    assert!(
+        flags[burst + 1..].iter().all(|&(p, r)| !p && r),
+        "{flags:?}"
+    );
     assert_eq!(h.nodes[1].stored.map(|s| s.place), Some(pos(300.0)));
     for k in 0..100 {
         h.run_for(secs(1));

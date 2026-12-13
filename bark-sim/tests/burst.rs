@@ -2,17 +2,24 @@
 //! "Heartbeat", "Nodes"): it knows the relays in reach when the burst has
 //! run. One turned by its power does not.
 
-use bark_proto::node::{burst_tail, ANSWER_WINDOW, BURST_CLEAR};
+use bark_proto::node::{burst_tail, heartbeat_deaf, ANSWER_WINDOW, BURST_CLEAR};
 use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS};
-use bark_proto::wire::HEARTBEAT_LEN;
+use bark_proto::wire::{HEARTBEAT_LEN, TIMING_LONG};
 use bark_proto::{Config, Duration, Instant};
 use bark_sim::scenario::{RoleSpec, ScriptAction};
 use bark_sim::{Scenario, Sim};
 
-/// From the turn to the last answer: the burst on a clear band and the
-/// time it runs after its last heartbeat (spec "Heartbeat"): 3.98 s.
+/// The turn's first slot heartbeat, which goes before the burst (spec
+/// "Heartbeat", first slot): 21 ms.
+fn first_slot() -> Duration {
+    heartbeat_deaf(HEARTBEAT_LEN + TIMING_LONG)
+}
+
+/// From the turn to the last answer: the first slot's heartbeat, the burst
+/// on a clear band and the time it runs after its last heartbeat (spec
+/// "Heartbeat"): 4.06 s.
 fn bound() -> Duration {
-    BURST_CLEAR + burst_tail(&Config::default())
+    first_slot() + BURST_CLEAR + burst_tail(&Config::default())
 }
 
 fn at(s: f64) -> Instant {
@@ -63,7 +70,7 @@ fn ring(seed: u64, action: ScriptAction) -> Scenario {
 /// the 2 600 ms window after the ping it heard, all on the node's home
 /// channel, and the two overlap when they start within an airtime,
 /// 14.4 ms, of each other: 2a/T - (a/T)², 0.011. The pings they heard
-/// went within 253.5 ms of each other, which moves their windows that much
+/// went within 273 ms of each other, which moves their windows that much
 /// at most.
 fn overlap() -> f64 {
     let a = time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).as_micros() as f64;
@@ -72,13 +79,13 @@ fn overlap() -> f64 {
     2.0 * a / t - (a / t).powi(2)
 }
 
-/// Whether relay `i`, which hears the node alone, heard a heartbeat of it
-/// from `from` to `to` s, by the trace in `file`.
+/// Whether relay `i`, which hears the node alone, heard a heartbeat of its
+/// burst from `from` to `to` s, by the trace in `file`.
 fn heard(sim: &Sim, file: &std::path::Path, i: u32, from: f64, to: f64) -> bool {
     let line = format!("{}: rx ", sim.label(i));
     std::fs::read_to_string(file).unwrap().lines().any(|l| {
         let t = l.split(' ').next().unwrap().parse::<f64>().unwrap();
-        t >= from && t < to && l.contains(&line) && l.contains("HEARTBEAT")
+        t >= from && t < to && l.contains(&line) && l.contains("HEARTBEAT") && l.contains("ping")
     })
 }
 
@@ -110,7 +117,7 @@ fn the_button_wakes_a_node_that_knows_its_relays_within_the_bound() {
         assert!(!sim.relay(s).sleepy());
         let known: Vec<bool> = relays.iter().map(|&r| knows(&sim, s, r)).collect();
         sim.run();
-        let burst_ends = 1500.0 + BURST_CLEAR.as_micros() as f64 / 1e6;
+        let burst_ends = 1500.0 + (first_slot() + BURST_CLEAR).as_micros() as f64 / 1e6;
         for (k, &r) in relays.iter().enumerate() {
             let pinged = heard(&sim, &file, r, 1500.0, burst_ends);
             let answered = answers(&sim, &file, r, 1500.0);

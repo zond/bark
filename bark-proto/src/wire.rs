@@ -566,8 +566,9 @@ pub enum DecodeError {
     /// A DATA hop count in a longer form than it needs, or longer than the
     /// longest: each count has one form.
     Hops,
-    /// A heartbeat with the timing flag and the ping or the sleepy flag, or
-    /// whose timing is missing or in a longer form than it needs.
+    /// A heartbeat with the timing flag and the sleepy flag, with the ping
+    /// flag and neither of them, or whose timing is missing or in a longer
+    /// form than it needs.
     Timing,
     /// A frame from node to node of a kind reserved for later, DATA `aux`
     /// 13, 14 or 18 to 63.
@@ -582,8 +583,9 @@ pub enum EncodeError {
     PayloadTooLong,
     /// A DATA count above [`MAX_HOPS`].
     Hops,
-    /// A heartbeat's timing above [`MAX_TIMING`], or with the ping or
-    /// the sleepy flag, which every hearer rejects (spec "Packet formats").
+    /// A heartbeat's timing above [`MAX_TIMING`] or with the sleepy flag,
+    /// or the ping flag with neither, which every hearer rejects (spec
+    /// "Packet formats").
     Timing,
 }
 
@@ -670,8 +672,11 @@ impl Packet<'_> {
                     encode_section(section, &mut buf[HEARTBEAT_SECTION..]);
                     len += SECTION_LEN;
                 }
+                if h.ping && !h.sleepy && h.timing.is_none() {
+                    return Err(EncodeError::Timing);
+                }
                 if let Some(timing) = h.timing {
-                    if timing > MAX_TIMING || h.ping || h.sleepy {
+                    if timing > MAX_TIMING || h.sleepy {
                         return Err(EncodeError::Timing);
                     }
                     len += put_groups(&mut buf[len..], timing.into(), TIMING_LONG);
@@ -808,7 +813,10 @@ impl<'a> Packet<'a> {
             let home = channel(first & CHANNEL_MASK)?;
             let flags = b[HEARTBEAT_FLAGS];
             let timed = flags & TIMING != 0;
-            if timed && flags & (PING | SLEEPY) != 0 {
+            let sleepy = flags & SLEEPY != 0;
+            // A relay's burst tells its timing; a sleepy node has none
+            // (spec "Packet formats").
+            if (timed && sleepy) || (flags & PING != 0 && !timed && !sleepy) {
                 return Err(DecodeError::Timing);
             }
             // Read by the heartbeat's length: with the timing flag, the
@@ -1116,8 +1124,13 @@ mod tests {
         ) {
             // Every heartbeat is read, whatever format its sender speaks.
             let section = (runs % 2 == 0).then_some(Section { runs, image: None, complete: 0, have: 0 });
-            // A timing is a relay's, never a burst's.
-            let timing = timing.filter(|_| !ping && !sleepy);
+            // A timing is a relay's, never a sleepy node's, and a relay's
+            // burst always tells it.
+            let timing = match (sleepy, ping) {
+                (true, _) => None,
+                (false, true) => Some(timing.unwrap_or(0)),
+                (false, false) => timing,
+            };
             let hb = Heartbeat { sleepy, anchorless, carried, home, format, map_point, leaving, ping, timing, id, short: position.short(), section };
             round_trip(&Packet::Heartbeat(hb));
             prop_assert_eq!(Packet::Heartbeat(hb).sender(), Some(id));
@@ -1396,14 +1409,14 @@ mod tests {
         let mut hb = [0u8; HEARTBEAT_LEN];
         hb[FIRST] = HEARTBEAT_BIT;
         hb[VERSION] = FORMAT;
-        for flags in [0x00, 0x08, 0x10, 0x20, 0x80, 0xa0, 0xb8] {
+        for flags in [0x00, 0x08, 0x10, 0x80, 0x98] {
             hb[HEARTBEAT_FLAGS] = flags;
             let Ok(Packet::Heartbeat(h)) = Packet::decode(&hb) else {
                 panic!("{flags:#x}")
             };
             assert_eq!(h.map_point, flags & MAP_POINT != 0, "{flags:#x}");
             assert_eq!(h.leaving, flags & LEAVING != 0, "{flags:#x}");
-            assert_eq!(h.ping, flags & PING != 0, "{flags:#x}");
+            assert!(!h.ping, "{flags:#x}");
             assert_eq!(h.timing, None, "{flags:#x}");
             assert!(!h.sleepy && !h.anchorless && !h.carried, "{flags:#x}");
         }
@@ -1447,19 +1460,34 @@ mod tests {
             Packet::Heartbeat(over).encode(&mut buf),
             Err(EncodeError::Timing)
         );
-        // A burst's and a sleepy node's heartbeat carry none.
-        for (ping, sleepy) in [(true, false), (false, true)] {
+        // A sleepy node's heartbeat carries none, and a relay's burst
+        // always carries it.
+        for (ping, sleepy, timing) in [
+            (false, true, Some(0)),
+            (true, true, Some(0)),
+            (true, false, None),
+        ] {
             let hb = Heartbeat {
-                timing: Some(0),
+                timing,
                 ping,
                 sleepy,
                 ..heartbeat()
             };
             assert_eq!(
                 Packet::Heartbeat(hb).encode(&mut buf),
-                Err(EncodeError::Timing)
+                Err(EncodeError::Timing),
+                "{ping} {sleepy}"
             );
         }
+        let burst = Heartbeat {
+            timing: Some(300),
+            ping: true,
+            ..heartbeat()
+        };
+        let len = Packet::Heartbeat(burst).encode(&mut buf).unwrap();
+        assert_eq!(len, 15);
+        assert_eq!(buf[HEARTBEAT_FLAGS], PING | TIMING);
+        assert_eq!(Packet::decode(&buf[..len]), Ok(Packet::Heartbeat(burst)));
         // With the flag, 16 to 26 bytes hold no section: the timing is at
         // byte 13, and what follows it is ignored, as a later format's.
         let hb = Heartbeat {
@@ -1493,15 +1521,28 @@ mod tests {
             ..heartbeat()
         };
         let len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
-        for flag in [PING, SLEEPY] {
+        // With the sleepy flag, whatever the ping flag.
+        for flags in [SLEEPY, SLEEPY | PING] {
             let mut b = buf;
-            b[HEARTBEAT_FLAGS] |= flag;
+            b[HEARTBEAT_FLAGS] |= flags;
             assert_eq!(
                 Packet::decode(&b[..len]),
                 Err(DecodeError::Timing),
-                "{flag:#x}"
+                "{flags:#x}"
             );
         }
+        // A burst's with no timing, as an earlier release sent it.
+        let mut b = [0u8; HEARTBEAT_LEN];
+        b[FIRST] = HEARTBEAT_BIT;
+        b[VERSION] = FORMAT;
+        b[HEARTBEAT_FLAGS] = PING;
+        assert_eq!(
+            Packet::decode(&b),
+            Err(DecodeError::Timing),
+            "a burst's untimed"
+        );
+        b[HEARTBEAT_FLAGS] = PING | SLEEPY;
+        assert!(Packet::decode(&b).is_ok(), "a sleepy node's burst");
         assert_eq!(
             Packet::decode(&buf[..13]),
             Err(DecodeError::Timing),
@@ -1628,7 +1669,14 @@ mod tests {
                     ..hb
                 },
             ),
-            (0x20, Heartbeat { ping: true, ..hb }),
+            (
+                0x21,
+                Heartbeat {
+                    ping: true,
+                    sleepy: true,
+                    ..hb
+                },
+            ),
             (
                 0x40,
                 Heartbeat {

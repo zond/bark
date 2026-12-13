@@ -104,11 +104,12 @@ fn send(h: &mut Harness<Node>, from: usize, to: usize, text: &[u8]) -> MsgId {
 }
 
 /// A relay switched on beside a running one bursts at its first
-/// heartbeat, within an interval of its boot, and its slots follow a
-/// heartbeat interval after the burst. The running relay answers the ping
-/// on its channel once, with the ordinary preamble, at a random time in
-/// the window after it, on the new relay's channel, and each knows the
-/// other when the burst has run.
+/// heartbeat, within an interval of its boot: its first slot, whose
+/// heartbeat goes first, the burst's after it, and its next slot an
+/// interval after the first. The running relay, which reads the slots
+/// from the burst's timing, answers the ping on its channel once, with the
+/// ordinary preamble, at a random time in the window after it, on the new
+/// relay's channel, and each knows the other when the burst has run.
 #[test]
 fn a_relay_bursts_and_is_answered() {
     let (a, b) = (0, 1);
@@ -119,22 +120,28 @@ fn a_relay_bursts_and_is_answered() {
     h.run_until(planted + secs(60), |_| false);
     let c = Config::default();
     let beats = heartbeats_of(&h, b, planted);
-    let burst: Vec<_> = beats.iter().take(CHANNELS as usize).collect();
-    assert!(burst.iter().all(|x| x.4 && x.1 == RELAY), "{burst:?}");
+    assert!(!beats[0].4 && beats[0].1 == RELAY, "its first slot first");
     assert!(
-        burst[0].0 < planted + c.numbers.heartbeat_max,
+        beats[0].0 < planted + c.numbers.heartbeat_max,
         "its first heartbeat"
     );
+    let burst: Vec<_> = beats.iter().skip(1).take(CHANNELS as usize).collect();
+    assert!(burst.iter().all(|x| x.4 && x.1 == RELAY), "{burst:?}");
     let channels: std::collections::HashSet<u8> = burst.iter().map(|b| b.2).collect();
     assert_eq!(channels.len(), CHANNELS as usize, "every channel once");
     let span = burst[CHANNELS as usize - 1].0.since(burst[0].0);
     assert!(span < BURST_CLEAR, "{span:?}");
     let interval = bark_proto::node::heartbeat_interval(h.nodes[b].core.id(), &c);
-    let after = beats[CHANNELS as usize]
-        .0
-        .since(beats[CHANNELS as usize - 1].0);
+    let next = beats[CHANNELS as usize + 1];
+    assert!(!next.4, "the burst is over");
+    let after = next.0.since(beats[0].0);
     assert!(after.as_micros().abs_diff(interval.as_micros()) <= 5000);
-    assert!(!beats[CHANNELS as usize].4, "the burst is over");
+    let id = h.nodes[b].core.id();
+    let slotted = h.nodes[a]
+        .core
+        .neighbours()
+        .any(|n| n.id == id && n.slotted);
+    assert!(slotted, "A knows B's slots from its burst");
     // A's answer: one heartbeat on B's channel, out of A's slots.
     let home_b = h.nodes[b].core.home().index();
     let heard_at = burst

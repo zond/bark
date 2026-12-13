@@ -2098,15 +2098,15 @@ fn answers_time_the_watch() {
     let rid = h.nodes[r].core.id();
     assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
     let t0 = h.now;
-    // X asks about every 4 s for an hour; R answers one a heartbeat
+    // X asks about every 4 s for two hours; R answers one a heartbeat
     // interval, on X's home, which is R's and S's.
     let mut t = t0;
-    while t < t0 + secs(3600) {
+    while t < t0 + secs(7200) {
         t += secs(4);
         h.run_until(t, |_| false);
         h.command(x, AppCommand::Scan);
     }
-    h.run_until(t0 + secs(3700), |_| false);
+    h.run_until(t0 + secs(7300), |_| false);
     let answered = h.nodes[r]
         .traces
         .iter()

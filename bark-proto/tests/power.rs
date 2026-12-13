@@ -151,9 +151,10 @@ fn the_power_at_boot_sets_the_role() {
 
 /// A sleepy node plugged in is a relay at once: it leaves its anchor, its
 /// address is its own position, and it heartbeats as a relay, the first
-/// time at once on its home channel, its anchor's. Its old anchor, which
-/// held a message for it, hears it and hands the message over then
-/// (spec "Heartbeat", "Delivery").
+/// time at its first slot, within a heartbeat interval, on its home
+/// channel, its anchor's. Its old anchor, which held a message for it,
+/// hears it and hands the message over then (spec "Heartbeat",
+/// "Delivery").
 #[test]
 fn a_sleepy_node_plugged_in_relays_and_gets_its_mail() {
     let (r, o, s) = (0, 1, 2);
@@ -179,7 +180,8 @@ fn a_sleepy_node_plugged_in_relays_and_gets_its_mail() {
     assert_eq!(h.nodes[s].core.anchor(), None);
     assert_eq!(h.nodes[s].core.address(), Some(pos(20.0)));
     assert_eq!(traced(&h, s, Trace::Role { sleepy: false }), 1);
-    assert!(h.run_until(h.now + secs(5), |h| delivered_at(h, s, id).is_some()));
+    let within = Config::default().numbers.heartbeat_max + secs(5);
+    assert!(h.run_until(h.now + within, |h| delivered_at(h, s, id).is_some()));
     assert_eq!(changes(&h, s), 1);
     h.run_for(secs(1));
     assert!(h.nodes[r].traces.iter().any(|(_, t)| matches!(

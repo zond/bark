@@ -781,7 +781,10 @@ fn a_gatherer_that_hears_only_a_holder_elsewhere_is_served() {
 /// A holder streams today's image to one gatherer, pieces on the
 /// gatherer's home channel. They are the gatherer's own traffic and would
 /// follow it to any channel, so it does not count them as busy and stays
-/// (spec "Busy estimate").
+/// (spec "Busy estimate"). The pieces take about 1 % of the air there, so
+/// counted they would hold the home's share near it; the holder's own
+/// heartbeat that a home reading catches is counted, as it should be, and
+/// fades.
 #[test]
 fn a_gatherer_does_not_flee_the_pieces_sent_to_it() {
     use bark_proto::tables::busy::{percent, ONE};
@@ -820,7 +823,9 @@ fn a_gatherer_does_not_flee_the_pieces_sent_to_it() {
         most as f64 * 100.0 / ONE as f64
     );
     assert_eq!(moves, 0, "the gatherer moved");
-    assert!(most < percent(1), "the gatherer counts its own pieces");
+    let r = &h.nodes[1].core;
+    let last = r.busy().fraction(r.home());
+    assert!(last < percent(1) / 2, "the gatherer counts its own pieces");
 }
 
 /// A version far above any release, as a forged or mis-built section

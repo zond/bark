@@ -82,8 +82,10 @@ fn each_heartbeat_tells_the_slots() {
         plan(Beat::Answer(name(5)), c, long, at + ms(100)),
         timed(ms(100))
     );
-    // A burst's carries none.
-    assert_eq!(plan(Beat::Burst, c, min, at + on_time), Plan::NONE);
+    // A burst's is never the slot heartbeat: it carries its timing, 0
+    // written out.
+    assert_eq!(plan(Beat::Burst, c, min, at + on_time), timed(on_time));
+    assert_eq!(plan(Beat::Burst, c, min, at + ms(100)), timed(ms(100)));
 }
 
 /// A sleepy node has no slots, and its heartbeats say nothing of them
@@ -292,7 +294,7 @@ fn an_answer_after_the_slot_heartbeat_is_no_slot_heartbeat() {
         ),
         "the slot heartbeat went: {traces:?}"
     );
-    // Its answer comes 253.5 ms or more later.
+    // Its answer comes 273 ms or more later.
     let pending = ping_on(&mut r, name(5), s.channel, now);
     let mut frames = Vec::new();
     let mut slots = 0;
@@ -401,7 +403,7 @@ fn ping_on(r: &mut Node, asker: NodeId, home: Channel, now: Instant) -> Vec<Acti
         map_point: false,
         leaving: false,
         ping: true,
-        timing: None,
+        timing: Some(0),
         id: asker,
         short: r.config.node.position.short(),
         section: None,
@@ -418,17 +420,18 @@ fn ping_on(r: &mut Node, asker: NodeId, home: Channel, now: Instant) -> Vec<Acti
     pending
 }
 
-/// A relay whose first slot waits for its boot's burst sends, of
-/// heartbeats, only the burst's: an answer to a ping heard before then
-/// waits for the burst's last heartbeat, which sets the slots, and then
-/// tells them (spec "Heartbeat", slots).
+/// A booting relay's first slot is its first heartbeat, set at its boot:
+/// nothing goes before it, its slot heartbeat goes first, then its boot's
+/// burst, each heartbeat of which tells its timing, and an answer to a
+/// ping heard before the slot after them (spec "Heartbeat", first slot).
 #[test]
-fn a_relay_before_its_first_slot_answers_after_its_burst() {
+fn a_relay_before_its_first_slot_answers_after_it() {
     let mut r = Node::new(Config::default(), 5);
     let mut now = Instant::ZERO;
     let home = r.home;
     let pending = ping_on(&mut r, name(5), home, now);
-    assert!(r.slots().is_none(), "its slots wait for its burst");
+    let first = r.slots().expect("set at its boot").next;
+    assert!(first > now, "its first slot is to come");
     let mut frames = Vec::new();
     let mut traces = Vec::new();
     let until = Instant::ZERO + Duration::from_secs(20);
@@ -451,19 +454,30 @@ fn a_relay_before_its_first_slot_answers_after_its_burst() {
         .0;
     assert!(answered > last_ping, "{answered:?} before {last_ping:?}");
     assert!(
-        hbs.iter().all(|(t, _, hb)| hb.ping || *t > last_ping),
-        "only the burst's before: {hbs:?}"
+        hbs.iter().all(|(t, _, _)| *t >= first),
+        "none before: {hbs:?}"
+    );
+    let (_, _, slot) = hbs[0];
+    assert!(
+        !slot.ping && slot.timing.is_none(),
+        "the slot's first: {slot:?}"
+    );
+    assert!(
+        hbs.iter()
+            .filter(|(_, _, hb)| hb.ping)
+            .all(|(_, _, hb)| hb.timing.is_some()),
+        "a burst that tells its timing: {hbs:?}"
     );
     let (_, _, answer) = hbs.iter().find(|(t, _, _)| *t == answered).unwrap();
     assert!(answer.timing.is_some() || slot_heartbeat_at(answer.id, answered) == Some(true));
 }
 
-/// A relay that boots by a reboot of its own begins no burst, and its
-/// slots are known from its boot: an answer before its first slot tells
-/// them by a timing reckoned back from it, as if its slots had gone
-/// before (spec "Heartbeat", slots).
+/// A relay's slots are set from its boot, the same before its first as
+/// after: a heartbeat at its first slot on another channel, as its burst's
+/// there, tells a timing reckoned back from that slot, to one before the
+/// clock's zero (spec "Heartbeat", slots).
 #[test]
-fn an_answer_before_the_first_slot_reckons_back() {
+fn a_timing_at_the_first_slot_reckons_back() {
     let config = Config {
         node: NodeFacts {
             own_reboot: true,
@@ -479,21 +493,17 @@ fn an_answer_before_the_first_slot_reckons_back() {
     assert!(s.next > now, "its first slot is to come");
     // The next channel's first slot is an interval after it; its slot a
     // rotation before that, before the clock's zero, was the latest.
-    let since = now + s.interval.mul(12) - s.next;
-    let plan = r.heartbeat_plan(
-        Beat::PingAnswer(name(5)),
-        s.channel.next(),
-        MIN_PREAMBLE_SYMBOLS,
-        now,
-    );
+    let at = s.next + ms(20);
+    let since = at + s.interval.mul(12) - s.next;
+    let plan = r.heartbeat_plan(Beat::Burst, s.channel.next(), MIN_PREAMBLE_SYMBOLS, at);
     assert_eq!(plan.timing, units(since));
     assert_eq!(plan.slot, None);
 }
 
 /// A relay with no place given one by a map point heartbeats from then as
-/// at boot: its boot's burst, which sets its first slot; the heartbeat at
-/// the change, due at once, waits for the burst's last and then tells the
-/// slots (spec "Heartbeat", slots; "Position").
+/// at boot: its first slot at once, then its boot's burst, which tells its
+/// timing; the heartbeat at the change, due at once, waits for the burst's
+/// last (spec "Heartbeat", first slot; "Position").
 #[test]
 fn a_change_due_before_the_first_slot_waits_for_it() {
     let config = Config {
@@ -520,7 +530,7 @@ fn a_change_due_before_the_first_slot_waits_for_it() {
         now,
         &mut |a| pending.push(a),
     );
-    assert!(r.slots().is_none(), "its slots wait for its burst");
+    assert_eq!(r.slots().map(|s| s.next), Some(now), "its first slot");
     let mut frames = Vec::new();
     let mut changed = Vec::new();
     let until = now + Duration::from_secs(5);
@@ -532,8 +542,100 @@ fn a_change_due_before_the_first_slot_waits_for_it() {
     let hbs = heartbeats_in(&frames);
     let pings: Vec<_> = hbs.iter().filter(|(_, _, hb)| hb.ping).collect();
     assert_eq!(pings.len(), 13, "{hbs:?}");
+    assert!(
+        pings.iter().all(|(_, _, hb)| hb.timing.is_some()),
+        "{hbs:?}"
+    );
+    let (_, _, slot) = hbs[0];
+    assert!(
+        !slot.ping && slot.timing.is_none(),
+        "the slot's first: {slot:?}"
+    );
     assert_eq!(changed.len(), 1, "{hbs:?}");
     assert!(changed[0] > pings[12].0, "after the burst's last: {hbs:?}");
     let (_, _, change) = hbs.iter().find(|(t, _, _)| *t == changed[0]).unwrap();
     assert!(change.map_point && change.timing.is_some(), "{change:?}");
+}
+
+/// A burst neither sets nor moves a running relay's slots: sent, or given
+/// up when its first heartbeat would go and the bucket cannot pay for it,
+/// the slots after it are those before, and the slot heartbeats go on
+/// time (spec "Heartbeat", first slot).
+#[test]
+fn a_burst_leaves_the_slots_as_they_were() {
+    use crate::tables::budget::REPLY_RESERVE;
+    for short in [false, true] {
+        let mut r = Node::new(Config::default(), 9);
+        let mut now = Instant::ZERO;
+        let t = Instant::ZERO + Duration::from_secs(400);
+        drive(&mut r, &mut now, t);
+        now = now.max(t);
+        let before = r.slots().unwrap();
+        r.begin_burst(now);
+        if short {
+            let spend = r.radio.budget().available(now) - REPLY_RESERVE;
+            r.radio.budget_mut().record(spend, now);
+        }
+        let mut frames = Vec::new();
+        let mut traces = Vec::new();
+        let until = now + before.interval.mul(3);
+        drive_all(&mut r, &mut now, until, Vec::new(), &mut |t, a| match a {
+            Action::Transmit(f) => frames.push((t, f)),
+            Action::Trace(x) => traces.push(x),
+            _ => {}
+        });
+        let pings = heartbeats_in(&frames)
+            .iter()
+            .filter(|(_, _, hb)| hb.ping)
+            .count();
+        assert_eq!(pings == 0, short, "short {short}: {pings}");
+        let after = r.slots().unwrap();
+        let every = before.interval.as_micros();
+        let d = after.next.since(before.next).as_micros();
+        assert_eq!(d % every, 0, "short {short}: whole intervals on");
+        let k = d / every;
+        let on = (u64::from(before.channel.index()) + k) % u64::from(crate::radio::CHANNELS);
+        assert_eq!(u64::from(after.channel.index()), on, "short {short}");
+        let late: Vec<_> = traces
+            .iter()
+            .filter_map(|x| match x {
+                Trace::SlotHeartbeat { timing, .. } => Some(*timing),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            late.len() >= 2 && late.iter().all(Option::is_none),
+            "short {short}: {late:?}"
+        );
+    }
+}
+
+/// The app's scan on a booting relay before its first heartbeat makes that
+/// heartbeat now: its first slot's goes at once, then the burst its boot
+/// owed, so that no heartbeat tells a slot not yet sent (spec "Heartbeat",
+/// first slot).
+#[test]
+fn a_scan_before_the_first_slot_makes_it_now() {
+    let mut r = Node::new(Config::default(), 11);
+    let mut now = Instant::ZERO + ms(1);
+    let t = now;
+    drive(&mut r, &mut now, t);
+    let first = r.slots().expect("set at its boot").next;
+    assert!(first > now + ms(100), "its first slot is to come");
+    let mut pending = Vec::new();
+    r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
+    let scanned = now;
+    let until = now + Duration::from_secs(1);
+    let sent = drive_from(&mut r, &mut now, until, pending);
+    let hbs = heartbeats_in(&sent);
+    assert_eq!(
+        hbs.len(),
+        1 + usize::from(crate::radio::CHANNELS),
+        "{hbs:?}"
+    );
+    let (t, _, slot) = hbs[0];
+    assert!(slot.on_time_slot() && t < scanned + ms(10), "{hbs:?}");
+    assert!(hbs[1..]
+        .iter()
+        .all(|(_, _, hb)| hb.ping && hb.timing.is_some()));
 }

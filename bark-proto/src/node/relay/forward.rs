@@ -3225,7 +3225,7 @@ mod tests {
                     map_point: false,
                     leaving: false,
                     ping: true,
-                    timing: None,
+                    timing: Some(0),
                     id: NodeId::from_u64(id),
                     short: p.short(),
                     section: None,

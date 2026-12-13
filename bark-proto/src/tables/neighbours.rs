@@ -743,14 +743,6 @@ impl Neighbours {
         }
     }
 
-    /// A heartbeat of `id`'s burst was heard: its slots are not known until
-    /// its next slot heartbeat (spec "Heartbeat").
-    pub fn burst_heard(&mut self, id: NodeId) {
-        if let Some(n) = self.entry_mut(id) {
-            n.slotted = false;
-        }
-    }
-
     /// The slot of `id`'s heartbeat on this node's channel, due at `at`,
     /// has passed: its next comes a rotation of its `interval` later.
     pub fn slot_passed(&mut self, id: NodeId, at: Instant, on: Channel) {

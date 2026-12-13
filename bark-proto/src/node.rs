@@ -14,7 +14,9 @@ use crate::radio::{
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::store::Stored;
 use crate::time::{Duration, Instant};
-use crate::wire::{HEARTBEAT_LEN, HEARTBEAT_MAX as HEARTBEAT_MAX_LEN, MAX_TIMING, TIMING_UNIT};
+use crate::wire::{
+    HEARTBEAT_LEN, HEARTBEAT_MAX as HEARTBEAT_MAX_LEN, MAX_TIMING, TIMING_LONG, TIMING_UNIT,
+};
 
 mod mac;
 mod relay;
@@ -169,28 +171,30 @@ pub const fn heartbeat_lag(config: &Config) -> Duration {
     Duration::from_micros(attempt + backoffs)
 }
 
-/// How long a node is deaf for one heartbeat, from listening to listening
-/// (spec "Heartbeat", deaf time): its listen-before-talk check, 3.12 ms,
-/// the turn to transmit, 1.59 ms, its airtime, 14.4 ms, and 0.37 ms back
-/// to listening, 19.48 ms, rounded up to the half millisecond: 19.5 ms.
-pub const HEARTBEAT_DEAF: Duration = {
+/// How long a node is deaf for a heartbeat of `len` bytes, from listening
+/// to listening (spec "Heartbeat", deaf time): its listen-before-talk
+/// check, 3.12 ms, the turn to transmit, 1.59 ms, its airtime, and 0.37 ms
+/// back to listening, rounded up to the half millisecond: 19.5 ms for 13
+/// bytes, 14.4 ms on air, and 21 ms with the timing, 15.68 ms on air.
+pub const fn heartbeat_deaf(len: usize) -> Duration {
     let half = 500;
     let deaf = LBT_TIME.as_micros()
         + TX_START.as_micros()
-        + time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).as_micros()
+        + time_on_air(len as u8, MIN_PREAMBLE_SYMBOLS).as_micros()
         + TX_RETURN.as_micros();
     Duration::from_micros(deaf.div_ceil(half) * half)
-};
+}
 
-/// A burst on a clear band, 13 heartbeats one after another: 253.5 ms
-/// (spec "Heartbeat", the burst).
-pub const BURST_CLEAR: Duration = HEARTBEAT_DEAF.mul(CHANNELS as u64);
+/// A relay's burst on a clear band, 13 heartbeats with their timing one
+/// after another: 273 ms (spec "Heartbeat", the burst). A sleepy node's,
+/// with none, takes 253.5 ms.
+pub const BURST_CLEAR: Duration = heartbeat_deaf(HEARTBEAT_LEN + TIMING_LONG).mul(CHANNELS as u64);
 
 /// When, after the ping it heard, a relay answers (spec "Heartbeat",
-/// answers): from the end of a burst on a clear band, so that the asker
-/// is back on its home channel, to 13 listen-before-talk backoffs later,
-/// the span the 13 heartbeats of a paced burst gave their answers:
-/// 253.5 ms to 2 853.5 ms.
+/// answers): from the end of a relay's burst on a clear band, so that the
+/// asker is back on its home channel, to 13 listen-before-talk backoffs
+/// later, the span the 13 heartbeats of a paced burst gave their answers:
+/// 273 ms to 2 873 ms.
 pub const ANSWER_WINDOW: (Duration, Duration) = (
     BURST_CLEAR,
     Duration::from_micros(
@@ -202,7 +206,7 @@ pub const ANSWER_WINDOW: (Duration, Duration) = (
 /// (spec "Heartbeat"): the window's end, an answer's lateness,
 /// [`heartbeat_lag`], and its airtime, the longest heartbeat's since an
 /// answer may be a slot heartbeat with an update's section:
-/// 2 853.5 + 872.8 + 22.08 ms = 3 748.38 ms.
+/// 2 873 + 872.8 + 22.08 ms = 3 767.88 ms.
 pub const fn burst_tail(config: &Config) -> Duration {
     let airtime = time_on_air(HEARTBEAT_MAX_LEN as u8, crate::radio::MIN_PREAMBLE_SYMBOLS);
     Duration::from_micros(
@@ -210,10 +214,11 @@ pub const fn burst_tail(config: &Config) -> Duration {
     )
 }
 
-const _: () = assert!(HEARTBEAT_DEAF.as_micros() == 19_500);
-const _: () = assert!(BURST_CLEAR.as_micros() == 253_500);
-const _: () = assert!(ANSWER_WINDOW.1.as_micros() == 2_853_500);
-const _: () = assert!(burst_tail(&Config::DEFAULT).as_micros() == 3_748_380);
+const _: () = assert!(heartbeat_deaf(HEARTBEAT_LEN).as_micros() == 19_500);
+const _: () = assert!(heartbeat_deaf(HEARTBEAT_LEN + TIMING_LONG).as_micros() == 21_000);
+const _: () = assert!(BURST_CLEAR.as_micros() == 273_000);
+const _: () = assert!(ANSWER_WINDOW.1.as_micros() == 2_873_000);
+const _: () = assert!(burst_tail(&Config::DEFAULT).as_micros() == 3_767_880);
 
 /// Whether a heartbeat's timing reaches the longest rotation `config`
 /// gives, 13 of its longest intervals (spec "Heartbeat", slots). Past it a

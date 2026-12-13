@@ -1,8 +1,9 @@
-//! The burst and its answers (roadmap D254; spec "Heartbeat"): 13
+//! The burst and its answers (roadmap D254, D288; spec "Heartbeat"): 13
 //! heartbeats with the ping flag, one on each channel from the one after
-//! home round to home, one after another; the relays in reach answer each
-//! at a random time in 253.5 ms to 2 853.5 ms after it, one ping a heartbeat
-//! interval at most; while it runs its sender listens on its home channel.
+//! home round to home, one after another, a relay's each with its timing;
+//! the relays in reach answer each at a random time in 273 ms to 2 873 ms
+//! after it, one ping a heartbeat interval at most; while it runs its
+//! sender listens on its home channel.
 
 mod common;
 
@@ -123,8 +124,9 @@ fn knows(h: &Harness<Node>, i: usize, id: NodeId) -> bool {
 
 /// The burst in `hbs`: 13 heartbeats with the ping flag, ordinary
 /// preamble, no section, one on each channel from the one after `home`
-/// round to `home`, none a slot heartbeat. Its other flags are the
-/// sender's, alike on each.
+/// round to `home`, none a slot heartbeat, a relay's each with its timing
+/// and a sleepy node's with none. Its other flags are the sender's, alike
+/// on each.
 /// On a clear band they go one after another, within [`BURST_CLEAR`].
 fn check_burst(hbs: &[Sent], home: Channel, clear: bool) -> Vec<Sent> {
     let burst: Vec<Sent> = hbs.iter().filter(|b| b.ping).copied().collect();
@@ -139,7 +141,14 @@ fn check_burst(hbs: &[Sent], home: Channel, clear: bool) -> Vec<Sent> {
             (burst[0].sleepy, burst[0].anchorless, burst[0].carried)
         );
         assert_eq!(b.preamble, MIN_PREAMBLE_SYMBOLS);
-        assert_eq!(b.len, HEARTBEAT_LEN, "no section");
+        let timing = match b.sleepy {
+            true => {
+                assert_eq!(b.timing, None, "{b:?}");
+                0
+            }
+            false => 1 + usize::from(b.timing.expect("its timing") >= 128),
+        };
+        assert_eq!(b.len, HEARTBEAT_LEN + timing, "no section");
     }
     if clear {
         let span = burst[CHANNELS as usize - 1].at.since(burst[0].at);
@@ -148,18 +157,24 @@ fn check_burst(hbs: &[Sent], home: Channel, clear: bool) -> Vec<Sent> {
     burst
 }
 
-/// The heartbeats of `hbs` after its burst's last: the first is a slot, a
-/// heartbeat interval after it.
-fn check_slots_after(hbs: &[Sent], id: NodeId) {
+/// The heartbeats of `hbs` about its burst: the one before its first is
+/// its first slot, on time, and its next slot is a heartbeat interval
+/// after that (spec "Heartbeat", first slot).
+fn check_first_slot(hbs: &[Sent], id: NodeId) {
     let c = Config::default();
-    let last = hbs.iter().rev().find(|b| b.ping).unwrap().at;
-    let first = hbs.iter().find(|b| b.at > last).unwrap();
-    assert!(first.slot, "{first:?}");
-    let d = first.at.since(last);
+    let ping = hbs.iter().position(|b| b.ping).unwrap();
+    assert!(ping > 0, "{hbs:?}");
+    let first = hbs[ping - 1];
+    assert!(
+        first.slot && !first.promoted && first.timing.is_none(),
+        "{first:?}"
+    );
+    let next = hbs[ping..].iter().find(|b| b.slot).unwrap();
+    let d = next.at.since(first.at);
     let t = heartbeat_interval(id, &c);
     assert!(
         d >= t && d <= t + heartbeat_lag(&c),
-        "{d:?} to the first slot"
+        "{d:?} to the next slot"
     );
 }
 
@@ -213,11 +228,11 @@ fn carry(h: &mut Harness<Node>, r: usize) {
     }
 }
 
-/// A sleepy node the button turns relay sends its burst at once, its last
-/// heartbeat on its home channel the one that says the change, and every
-/// relay in reach answers it once on that channel, so that it knows them
-/// all when the burst has run; its slots begin a heartbeat interval after
-/// the burst (spec "Heartbeat").
+/// A sleepy node the button turns relay has its first slot at once, then
+/// sends its burst, its last heartbeat on its home channel the one that
+/// says the change, and every relay in reach answers it once on that
+/// channel, so that it knows them all when the burst has run (spec
+/// "Heartbeat").
 #[test]
 fn the_button_turns_a_sleepy_node_relay_with_a_burst() {
     for seed in [1, 11, 21] {
@@ -233,13 +248,19 @@ fn the_button_turns_a_sleepy_node_relay_with_a_burst() {
         assert_eq!(h.nodes[s].core.relays_known(h.now), 3);
         h.run_until(t0 + secs(60), |_| false);
         let hbs = heartbeats(&h, s, t0);
-        assert!(hbs[0].ping && hbs[0].at < t0 + secs(1), "at once: {hbs:?}");
+        assert!(hbs[0].slot && hbs[0].at < t0 + secs(1), "at once: {hbs:?}");
+        assert!(hbs[1].ping, "{hbs:?}");
         let burst = check_burst(&hbs, home, true);
         assert!(burst.iter().all(|b| !b.sleepy), "the change in each");
-        let before_slot = hbs.iter().take_while(|b| !b.slot).count();
-        assert_eq!(before_slot, CHANNELS as usize, "no heartbeat at the change");
+        let besides = hbs
+            .iter()
+            .skip(1)
+            .take_while(|b| !b.slot)
+            .filter(|b| !b.ping)
+            .count();
+        assert_eq!(besides, 0, "no heartbeat at the change");
         let sid = h.nodes[s].core.id();
-        check_slots_after(&hbs, sid);
+        check_first_slot(&hbs, sid);
         for r in [a, b, c] {
             assert_eq!(traced(&h, r, t0, Trace::Answer), 1, "relay {r}");
             let on_home: Vec<_> = heartbeats(&h, r, t0)
@@ -320,7 +341,8 @@ fn the_button_bursts_in_the_first_rotation() {
 }
 
 /// A sleepy node's beat under way when the button turns it, held by a
-/// busy channel, goes as a heartbeat out of any slot, and the burst is whole after it.
+/// busy channel, goes as a heartbeat out of any slot, with its timing;
+/// then the first slot, set at the turn, and the burst whole after it.
 #[test]
 fn a_beat_under_way_goes_out_of_the_slots() {
     let s = 3;
@@ -335,11 +357,15 @@ fn a_beat_under_way_goes_out_of_the_slots() {
     h.run_until(t0 + secs(60), |_| false);
     let hbs = heartbeats(&h, s, t0);
     let burst = check_burst(&hbs, home, false);
-    let last = burst[CHANNELS as usize - 1].at;
+    let (under_way, first) = (hbs[0], hbs[1]);
     assert!(
-        hbs.iter().filter(|b| b.at <= last).all(|b| !b.slot),
+        !under_way.slot && !under_way.ping && under_way.timing.is_some(),
         "{hbs:?}"
     );
+    assert!(first.slot && first.at < burst[0].at, "{hbs:?}");
+    let last = burst[CHANNELS as usize - 1].at;
+    let slots = hbs.iter().filter(|b| b.at <= last && b.slot).count();
+    assert_eq!(slots, 1, "{hbs:?}");
 }
 
 /// A node that turns sleepy again in its burst ends it: no ping of it
@@ -543,7 +569,7 @@ fn a_slot_due_in_a_burst_goes_on_time() {
         .unwrap()
         .at;
     let slot = last + t;
-    // A tenth of the 253.5 ms the burst takes before the slot.
+    // A tenth of the 273 ms the burst takes before the slot.
     h.run_until(slot - Duration::from_millis(25), |_| false);
     let t0 = h.now;
     h.command(s, AppCommand::Scan);
@@ -815,11 +841,11 @@ fn the_button_in_a_burst_ends_it_and_begins_another() {
     assert!(whole.iter().all(|b| !b.sleepy));
 }
 
-/// A relay that hears a neighbour's burst forgets its slots until its next
-/// slot heartbeat, and counts no heartbeat of it due and not heard
-/// meanwhile (spec "Heartbeat").
+/// A relay that hears a neighbour's burst keeps its slots, which each of
+/// the burst's heartbeats tells, and the neighbour's next slot heartbeat
+/// comes when they say (spec "Heartbeat").
 #[test]
-fn a_relay_forgets_a_neighbour_s_slots_at_its_burst() {
+fn a_relay_keeps_a_neighbour_s_slots_through_its_burst() {
     let (a, b) = (0, 1);
     let mut h = Harness::powered(vec![
         (Node::new(config(0.0, Some(4)), 65), true),
@@ -838,22 +864,31 @@ fn a_relay_forgets_a_neighbour_s_slots_at_its_burst() {
         })
     };
     assert!(h.run_until(t0 + secs(1), pinged));
-    let rssi = entry(&h).rssi;
-    assert!(!entry(&h).slotted);
+    let told = entry(&h);
+    assert!(told.slotted);
     let slot_heard = |h: &Harness<Node>| {
-        h.nodes[a].received.iter().any(|(t, f)| {
-            *t > t0 && matches!(Packet::decode(f), Ok(Packet::Heartbeat(hb)) if hb.on_time_slot())
-        })
+        h.nodes[a]
+            .received
+            .iter()
+            .find_map(|(t, f)| match Packet::decode(f) {
+                Ok(Packet::Heartbeat(hb)) if *t > t0 && hb.on_time_slot() => Some(*t),
+                _ => None,
+            })
     };
-    // Its next slot heartbeat on this channel comes within a rotation.
+    // Its next slot heartbeat on this channel comes within a rotation, as
+    // the burst told.
     let rotation = Config::default().numbers.boot_listen;
-    while !slot_heard(&h) {
-        assert!(h.now < t0 + rotation + secs(1));
-        assert!(!entry(&h).slotted);
-        assert_eq!(entry(&h).rssi, rssi, "no reading at the floor");
-        h.run_for(Duration::from_millis(500));
-    }
-    assert!(entry(&h).slotted);
+    assert!(h.run_until(t0 + rotation + secs(1), |h| slot_heard(h).is_some()));
+    let heard = entry(&h);
+    assert!(heard.slotted);
+    // The slot heard is one of those told: whole intervals on, a channel
+    // an interval, within the timing's unit and the slot's start.
+    let every = heartbeat_interval(bid, &Config::default()).as_micros();
+    let d = heard.beat_at.since(told.beat_at).as_micros();
+    let k = (d + every / 2) / every;
+    assert!(d.abs_diff(k * every) < 25_000, "{d} us, {k} intervals");
+    let on = (u64::from(told.beat_on.index()) + k) % u64::from(CHANNELS);
+    assert_eq!(u64::from(heard.beat_on.index()), on);
 }
 
 /// A relay answers one ping a heartbeat interval at most: five relays in

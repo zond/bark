@@ -209,7 +209,7 @@ impl Node {
                 // to send only with a place, whatever it sent sleepy.
                 match self.motion.placed() {
                     true => self.begin_burst(now),
-                    false => self.end_burst(now),
+                    false => self.end_burst(),
                 }
                 match self.mode {
                     // A relay in its first rotation, which is a relay's.
@@ -329,7 +329,7 @@ impl Node {
     /// listen until it is flat.
     fn leave(&mut self, now: Instant) {
         self.forwarding.feed_due = true;
-        self.end_burst(now);
+        self.end_burst();
         self.relay_on(Power::Leaving(now));
     }
 

@@ -1428,9 +1428,9 @@ longer while nothing needs their place.
   first fix within a search's limit if that is far
   ([position](#position)); with no place it is a relay with no place and
   no address until a fix or a map point;
-- it heartbeats as a relay once it has a place, the first at once
-  ([heartbeat](#heartbeat)), on its home channel, which is its anchor's
-  until it moves.
+- it heartbeats as a relay once it has a place, the first at its first
+  slot, within T ([heartbeat](#heartbeat)), on its home channel, which is
+  its anchor's until it moves.
 
 | | |
 |---|---|

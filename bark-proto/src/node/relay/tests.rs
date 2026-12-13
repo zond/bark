@@ -5944,12 +5944,13 @@ fn forced_alone(seed: u64, now: &mut Instant) -> (Node, Vec<Action>) {
     (r, pending)
 }
 
-/// The button turns a sleepy node relay: its burst goes at once, one
-/// heartbeat a channel from the one after home round to home, and its
-/// last says the change, so no heartbeat at the change goes besides; its
-/// slots begin a heartbeat interval after it (spec "Heartbeat"). With the
-/// bucket short of the burst and the reply reserve none begins, and the
-/// heartbeat at the change goes, after its first slot, at once.
+/// The button turns a sleepy node relay: its first slot is the turn, whose
+/// heartbeat goes first, then its burst at once, one heartbeat a channel
+/// from the one after home round to home, each telling its timing, and its
+/// last says the change, so no heartbeat at the change goes besides (spec
+/// "Heartbeat", first slot). With the bucket short of the burst and the
+/// reply reserve none begins, and the heartbeat at the change goes after
+/// the first slot, at once.
 #[test]
 fn the_burst_says_the_turn_to_relay() {
     use crate::tables::budget::REPLY_RESERVE;
@@ -5984,27 +5985,36 @@ fn the_burst_says_the_turn_to_relay() {
             .filter(|(t, _, hb)| !hb.ping && !hb.on_time_slot() && *t < turned + interval)
             .count();
         let first_slot = hbs.iter().find(|(_, _, hb)| hb.on_time_slot()).unwrap();
+        assert!(
+            hbs[0].2.on_time_slot(),
+            "its first heartbeat is its first slot: {hbs:?}"
+        );
+        assert!(first_slot.0 - turned < Duration::from_millis(20), "{hbs:?}");
         if short {
             assert!(pings.is_empty(), "short {short}: {hbs:?}");
             assert_eq!(changes, 1);
-            assert!(
-                hbs[0].2.on_time_slot(),
-                "its first heartbeat is its first slot: {hbs:?}"
-            );
             continue;
         }
         assert_eq!(pings.len(), usize::from(crate::radio::CHANNELS));
         assert_eq!(changes, 0, "{hbs:?}");
-        for (k, (_, f, _)) in pings.iter().enumerate() {
+        for (k, (_, f, hb)) in pings.iter().enumerate() {
             let want = (r.home.index() + 1 + k as u8) % crate::radio::CHANNELS;
             assert_eq!(f.channel.index(), want, "{k}");
             assert_eq!(f.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
-            assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN);
+            let timing = hb.timing.expect("its timing");
+            let bytes = 1 + usize::from(timing >= 128);
+            assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN + bytes);
         }
         let last = pings.last().unwrap().0;
         assert!(last - turned < Duration::from_millis(300), "{hbs:?}");
-        assert!(first_slot.0 >= last + interval, "{hbs:?}");
-        assert!(first_slot.0 < last + interval + Duration::from_secs(1));
+        // The next slot an interval after the first.
+        let next = hbs
+            .iter()
+            .filter(|(_, _, hb)| hb.on_time_slot())
+            .nth(1)
+            .expect("its second slot");
+        assert!(next.0 >= first_slot.0 + interval, "{hbs:?}");
+        assert!(next.0 < first_slot.0 + interval + Duration::from_millis(20));
     }
 }
 
@@ -6117,7 +6127,7 @@ fn the_app_s_scan_is_refused_when_the_bucket_cannot_pay() {
         let start = Instant::ZERO + Duration::from_secs(400);
         drive(&mut r, &mut now, start);
         now = now.max(start);
-        let need = super::heartbeat::BURST_AIRTIME + REPLY_RESERVE;
+        let need = super::heartbeat::burst_airtime(r.sleepy()) + REPLY_RESERVE;
         let less = Duration::from_millis(u64::from(short));
         let spend = r.radio.budget().available(now) - need + less;
         r.radio.budget_mut().record(spend, now);
@@ -6266,7 +6276,7 @@ fn ping(r: &mut Node, asker: NodeId, now: Instant) -> Vec<Action> {
         map_point: false,
         leaving: false,
         ping: true,
-        timing: None,
+        timing: Some(0),
         id: asker,
         short: r.config.node.position.short(),
         section: None,
@@ -6284,8 +6294,8 @@ fn ping(r: &mut Node, asker: NodeId, now: Instant) -> Vec<Action> {
 }
 
 /// A relay answers a ping on the channel it names, with the ordinary
-/// preamble and no section, at a random time from 253.5 ms to 2 853.5 ms after
-/// it, and within 3 748.4 ms (spec "Heartbeat", answers); not when the
+/// preamble and no section, at a random time from 273 ms to 2 873 ms after
+/// it, and within 3 767.9 ms (spec "Heartbeat", answers); not when the
 /// bucket would not keep the reply reserve after it.
 #[test]
 fn an_answer_to_a_ping_keeps_the_reply_reserve() {
@@ -6337,6 +6347,47 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
     // Spread over the window, not bunched at its start.
     assert!(seen.iter().any(|&a| a > to.div(2)), "{seen:?}");
     assert!(seen.iter().any(|&a| a < to.div(2)), "{seen:?}");
+}
+
+/// A relay's burst heartbeat with no timing, as an earlier release sent
+/// it, is rejected: no relay answers it or takes its sender into its table
+/// (spec "Packet formats").
+#[test]
+fn an_earlier_release_s_burst_is_rejected() {
+    let mut r = Node::new(Config::default(), 23);
+    let mut now = Instant::ZERO;
+    let t = Instant::ZERO + Duration::from_secs(400);
+    drive(&mut r, &mut now, t);
+    now = now.max(t);
+    let hb = Heartbeat {
+        sleepy: false,
+        anchorless: false,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: true,
+        timing: Some(0),
+        id: name(5),
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    let mut f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+    // Its timing taken off, the 13 bytes an earlier release sent.
+    f.bytes[2] &= !0x40;
+    let event = Event::Received {
+        channel: r.home,
+        rssi_dbm: -80,
+        snr_db: 10,
+        bytes: &f.bytes[..crate::wire::HEARTBEAT_LEN],
+    };
+    let mut pending = Vec::new();
+    r.handle(event, now, &mut |a| pending.push(a));
+    let until = now + Duration::from_secs(4);
+    let traces = drive_traces(&mut r, &mut now, until, pending);
+    assert!(!traces.contains(&Trace::Answer), "{traces:?}");
+    assert!(r.neighbours.get(name(5)).is_none());
 }
 
 /// A relay answers a ping, and the next heard once that answer has gone,
