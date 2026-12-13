@@ -2,8 +2,8 @@
 //! (`console.rs`; `../README.md`, "Console"): in place of the node, it
 //! takes commands on the USB serial port and drives the radio, the
 //! flashes and the battery's reading one measurement at a time. It runs
-//! no protocol core, no phone link and no GPS. Built with
-//! `BARK_SURVEY=<channel>` it is a survey's beacon.
+//! no protocol core and no phone link, and keeps the GPS in standby.
+//! Built with `BARK_SURVEY=<channel>` it is a survey's beacon.
 //!
 //! What it shares with the node is `bark_parts`.
 
@@ -23,6 +23,7 @@ use bark_proto::NodeId;
 use embassy_executor::Spawner;
 use embassy_futures::join::join3;
 use embassy_nrf::config::HfclkSource;
+use embassy_nrf::gpio::{Level, Output, OutputDrive};
 use embassy_nrf::usb::vbus_detect;
 use embassy_nrf::{bind_interrupts, peripherals, spim, usb};
 use embassy_usb::class::cdc_acm::CdcAcmClass;
@@ -40,9 +41,10 @@ bind_interrupts!(struct Irqs {
 });
 
 /// Which image this is, for the display and the log.
-const IMAGE: &str = match console::SURVEY {
-    None => "console",
-    Some(_) => "survey",
+const IMAGE: &str = match (console::SURVEY, console::QUIET) {
+    (None, _) => "console",
+    (Some(_), false) => "survey",
+    (Some(_), true) => "quiet survey",
 };
 
 // Taking every boot for a person's is a node image's: the console has
@@ -110,9 +112,18 @@ async fn main(spawner: Spawner) {
     let reset = fault::read_cause();
     // USBD needs the 32 MHz crystal oscillator running (nRF52840 Product
     // Specification, USBD chapter), and the stopwatch counts it
-    // (`clock.rs`): started here, for good.
-    let p = embassy_nrf::init(start::chip_config(HfclkSource::ExternalXtal));
+    // (`clock.rs`): started here, for good. A survey's runs only while on
+    // USB, as a node's does ([`Crystal`]).
+    let hfclk = match console::SURVEY {
+        None => HfclkSource::ExternalXtal,
+        Some(_) => HfclkSource::Internal,
+    };
+    let p = embassy_nrf::init(start::chip_config(hfclk));
     let board = bark_board::take_board!(p);
+    // The GPS rests in standby, its WAKEUP line low, as a node's does while
+    // its core wants no fix (`src/gps.rs`): left floating, the receiver
+    // may run, drawing tens of mA beside the radio. Held for good.
+    let _gps_standby = Output::new(board.gps.standby, Level::Low, OutputDrive::Standard);
 
     // The ID as the USB serial number, so that the host names each board's
     // port by it (`/dev/serial/by-id/`). The descriptor is read for as
@@ -146,7 +157,7 @@ async fn main(spawner: Spawner) {
 
     let shared = bark_parts::update::flash(embassy_nrf::nvmc::Nvmc::new(p.NVMC));
     let external = update::external();
-    let clock = clock::Clock::new(p.TIMER1);
+    let clock = clock::Clock::new(console::SURVEY.is_none().then_some(p.TIMER1));
     let mut lines = console::Lines::new();
     let channel = console::SURVEY.unwrap_or(bark_proto::Channel::new(0).expect("in the plan"));
     let flash = board.flash;
@@ -186,9 +197,36 @@ async fn main(spawner: Spawner) {
         screen.draw(&picture).await;
         core::future::pending::<()>().await
     };
-    // The LED while on USB; the crystal runs for good.
-    let led = bark_parts::power::on_usb_only(board.leds.green, async || Some(()));
+    // The LED and the crystal while on USB.
+    let led = bark_parts::power::on_usb_only(board.leds.green, async || Some(Crystal::hold()));
     join3(led, radio_task, shown).await;
+}
+
+/// The 32 MHz crystal held while on USB, which USBD needs. The console's
+/// runs for good from boot, for its stopwatch (`clock.rs`); a survey's is
+/// started here and stopped when USB goes, as a node's is, so that on its
+/// cell the high-frequency clock is the internal oscillator, started only
+/// while something needs it (`../README.md`, "The current on battery").
+struct Crystal;
+
+impl Crystal {
+    fn hold() -> Crystal {
+        if console::SURVEY.is_some() {
+            let clock = embassy_nrf::pac::CLOCK;
+            clock.events_hfclkstarted().write_value(0);
+            clock.tasks_hfclkstart().write_value(1);
+            while clock.events_hfclkstarted().read() == 0 {}
+        }
+        Crystal
+    }
+}
+
+impl Drop for Crystal {
+    fn drop(&mut self) {
+        if console::SURVEY.is_some() {
+            embassy_nrf::pac::CLOCK.tasks_hfclkstop().write_value(1);
+        }
+    }
 }
 
 /// The USB device.

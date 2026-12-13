@@ -56,16 +56,15 @@
 //! beacons on that channel through every frame length and power, each
 //! frame saying its power, and every minute reads the noise on every
 //! channel into a ring in RAM, which `survey` prints once the board is
-//! plugged in again ([`SURVEY`], [`Survey`]).
+//! plugged in again ([`SURVEY`], [`Survey`]); with `BARK_SURVEY_QUIET=1`
+//! it reads the noise only ([`QUIET`]).
 
 use core::fmt;
 
 use bark_driver::sx1262::{Start, TxTiming};
 use bark_driver::{Failure, Heard};
 use bark_parts::battery::Battery;
-use bark_proto::radio::{
-    time_on_air, Channel, CHANNELS, DUTY_CYCLE_PERCENT, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME,
-};
+use bark_proto::radio::{time_on_air, Channel, CHANNELS, DUTY_CYCLE_PERCENT, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::wire::{Packet, ACK_LEN, BENCH_FIRST, FORMAT, HEARTBEAT_LEN};
 use bark_proto::Frame;
@@ -176,6 +175,17 @@ pub const SURVEY: Option<Channel> = match option_env!("BARK_SURVEY") {
     },
 };
 
+/// A quiet survey, from `BARK_SURVEY_QUIET=1` at build time: it reads the
+/// noise and sends nothing, so that nothing of its own is on the air.
+pub const QUIET: bool = match option_env!("BARK_SURVEY_QUIET") {
+    None => false,
+    Some(v) => match (v.as_bytes(), SURVEY) {
+        (b"1", Some(_)) => true,
+        (b"1", None) => panic!("BARK_SURVEY_QUIET is a survey's: set BARK_SURVEY too"),
+        _ => panic!("BARK_SURVEY_QUIET is 1 or unset"),
+    },
+};
+
 /// The survey beacon's frame lengths (roadmap Phase 2, the loss-curve
 /// row); for each, every power from [`MIN_TX_DBM`] to [`MAX_TX_DBM`] in
 /// 1 dB steps.
@@ -192,26 +202,27 @@ fn survey_step(step: usize) -> (usize, i8) {
 
 /// How often the survey reads the noise.
 const SAMPLE_EVERY: Duration = Duration::from_secs(60);
-/// Readings a channel, back to back, as `noise <k> 100`: the 10th
-/// percentile then rests on ten readings.
+/// Readings a channel: the 10th percentile then rests on ten readings.
 const SAMPLE_READINGS: usize = 100;
-/// Wait after the retune before the first reading: four symbol periods,
-/// from when a reading is right (`docs/bench-2026-10-30.md`, RSSI against
-/// dwell).
-const SAMPLE_DWELL: Duration = Duration::from_micros(4 * SYMBOL_TIME.as_micros());
+/// Each reading is taken as a node takes one for its busy estimate: the
+/// receiver started afresh, the processor asleep through this dwell of
+/// four symbol periods, then one reading (`bark_driver`, `read_afresh`;
+/// spec "Busy estimate").
+const SAMPLE_DWELL: Duration = Duration::from_micros(bark_driver::RSSI_DWELL.as_micros());
 /// How long the ring reaches back: two days, in RAM the console build has
 /// spare, with a night and a day of margin over the 24 h a placement needs.
 const RING_HOURS: u64 = 48;
 const RING_LEN: usize = (RING_HOURS * 3600 / SAMPLE_EVERY.as_secs()) as usize;
 
-/// One minute's noise: the 10th percentile and the median of each
-/// channel's readings, whole dBm.
+/// One minute's noise: the 10th percentile, the median and the lowest of
+/// each channel's readings, whole dBm.
 #[derive(Clone, Copy)]
 struct Sample {
     /// Uptime when it was taken.
     at_s: u32,
     p10: [i8; CHANNELS as usize],
     median: [i8; CHANNELS as usize],
+    min: [i8; CHANNELS as usize],
 }
 
 impl Sample {
@@ -219,6 +230,7 @@ impl Sample {
         at_s: 0,
         p10: [0; CHANNELS as usize],
         median: [0; CHANNELS as usize],
+        min: [0; CHANNELS as usize],
     };
 }
 
@@ -257,12 +269,14 @@ impl Ring {
 }
 
 /// The survey build between commands: beacons on its channel through
-/// every length and power, and a noise reading every minute.
+/// every length and power, but in a quiet one, and a noise reading every
+/// minute.
 struct Survey {
     ch: Channel,
     /// The next beacon's place in the cycle, `0..SURVEY_STEPS`.
     step: usize,
-    next_beacon: Instant,
+    /// When the next beacon goes; none in a quiet survey.
+    next_beacon: Option<Instant>,
     next_sample: Instant,
     ring: &'static mut Ring,
 }
@@ -604,7 +618,7 @@ impl<'a> Console<'a> {
             survey: SURVEY.map(|ch| Survey {
                 ch,
                 step: 0,
-                next_beacon: Instant::now(),
+                next_beacon: (!QUIET).then(Instant::now),
                 next_sample: Instant::now(),
                 ring: Ring::take(),
             }),
@@ -620,8 +634,14 @@ impl<'a> Console<'a> {
             self.home.index(),
             self.power
         );
-        if let Some(s) = &self.survey {
-            log::info!(
+        match &self.survey {
+            Some(s) if QUIET => log::info!(
+                "survey ch={} quiet: no beacons sample_every_s={} ring_h={}",
+                s.ch.index(),
+                SAMPLE_EVERY.as_secs(),
+                RING_HOURS
+            ),
+            Some(s) => log::info!(
                 "survey ch={} lengths={} powers_dbm={}..={} sample_every_s={} ring_h={}",
                 s.ch.index(),
                 List(&SURVEY_LENGTHS),
@@ -629,14 +649,15 @@ impl<'a> Console<'a> {
                 MAX_TX_DBM,
                 SAMPLE_EVERY.as_secs(),
                 RING_HOURS
-            );
+            ),
+            None => {}
         }
         loop {
             let beacon_at = self.beacon.as_ref().map(|b| b.next);
-            let survey_at = self
-                .survey
-                .as_ref()
-                .map(|s| s.next_beacon.min(s.next_sample));
+            let survey_at = self.survey.as_ref().map(|s| match s.next_beacon {
+                Some(b) => b.min(s.next_sample),
+                None => s.next_sample,
+            });
             let due = match (beacon_at, survey_at) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
@@ -1312,7 +1333,11 @@ restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
         if self.beacon.as_ref().is_some_and(|b| b.next <= now) {
             self.send_beacon().await?;
         }
-        if self.survey.as_ref().is_some_and(|s| s.next_beacon <= now) {
+        if self
+            .survey
+            .as_ref()
+            .is_some_and(|s| s.next_beacon.is_some_and(|b| b <= now))
+        {
             self.survey_beacon().await?;
         }
         if self.survey.as_ref().is_some_and(|s| s.next_sample <= now) {
@@ -1363,14 +1388,15 @@ restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
         self.transmit(ch, power, preamble, len).await?;
         self.count_tx(len, preamble);
         if let Some(survey) = self.survey.as_mut() {
-            survey.next_beacon = sent + period;
+            survey.next_beacon = Some(sent + period);
         }
         self.rest().await?;
         Ok(())
     }
 
     /// One minute's noise reading on every channel, into the ring and the
-    /// log, as `noise <k> 100` would read each channel after the dwell.
+    /// log: each reading as a node takes one ([`SAMPLE_DWELL`]). It is
+    /// never taken during a beacon, which has ended before it starts.
     async fn survey_sample(&mut self) -> Result<(), Error> {
         let Some(survey) = self.survey.as_mut() else {
             return Ok(());
@@ -1382,21 +1408,24 @@ restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
         };
         let mut readings = [0i16; SAMPLE_READINGS];
         for (i, ch) in Channel::all().enumerate() {
-            self.listen(ch).await?;
-            Timer::after(SAMPLE_DWELL).await;
             for reading in readings.iter_mut() {
+                self.listening = false;
+                self.radio.listen_afresh(ch).await?;
+                Timer::after(SAMPLE_DWELL).await;
                 *reading = self.radio.rssi().await?;
             }
             readings.sort_unstable();
             sample.p10[i] = dbm(percentile(&readings, 10));
             sample.median[i] = dbm(percentile(&readings, 50));
+            sample.min[i] = dbm(readings[0]);
         }
         self.rest().await?;
         log::info!(
-            "survey t_s={} p10={} median={}",
+            "survey t_s={} p10={} median={} min={}",
             sample.at_s,
             List(&sample.p10),
-            List(&sample.median)
+            List(&sample.median),
+            List(&sample.min)
         );
         if let Some(survey) = self.survey.as_mut() {
             survey.ring.push(sample);
@@ -1413,8 +1442,9 @@ restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
         };
         crate::log_room().await;
         log::info!(
-            "survey ch={} step={} of {} samples={} of {} every_s={}",
+            "survey ch={} quiet={} step={} of {} samples={} of {} every_s={}",
             survey.ch.index(),
+            QUIET as u8,
             survey.step,
             SURVEY_STEPS,
             survey.ring.count,
@@ -1424,10 +1454,11 @@ restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
         for sample in survey.ring.newest(n) {
             crate::log_room().await;
             log::info!(
-                "survey t_s={} p10={} median={}",
+                "survey t_s={} p10={} median={} min={}",
                 sample.at_s,
                 List(&sample.p10),
-                List(&sample.median)
+                List(&sample.median),
+                List(&sample.min)
             );
         }
     }

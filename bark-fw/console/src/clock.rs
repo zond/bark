@@ -6,27 +6,36 @@
 //! (a CPU cycle counter would stop); the console reads the sequencer's
 //! phases on it. A node needs no such resolution, and a running TIMER
 //! keeps the high-frequency clock requested while the CPU sleeps (nRF52840
-//! Product Specification, TIMER and CLOCK).
+//! Product Specification, TIMER and CLOCK). So a survey build, which reads
+//! the noise a node would read, keeps the node's clock instead: the
+//! embassy clock, to 30.5 µs.
 
 use bark_proto::Instant;
 use embassy_time::{Timer, TICK_HZ};
 
 /// The stopwatch.
 pub struct Clock {
-    timer: embassy_nrf::timer::Timer<'static>,
-    /// The 32-bit counter extended to 64 bits: the last reading and the
-    /// wraps seen. It wraps after 71 minutes, so it is read at least that
-    /// often, which the console's loop does.
+    /// TIMER1, or none for the embassy clock.
+    timer: Option<embassy_nrf::timer::Timer<'static>>,
+    /// TIMER1's 32-bit counter extended to 64 bits: the last reading and
+    /// the wraps seen. It wraps after 71 minutes, so it is read at least
+    /// that often, which the console's loop does.
     extended: core::cell::Cell<(u32, u64)>,
 }
 
 impl Clock {
-    /// Start counting from zero.
-    pub fn new(timer: embassy_nrf::Peri<'static, embassy_nrf::peripherals::TIMER1>) -> Clock {
+    /// Start counting from zero on `timer`, or with none read the embassy
+    /// clock.
+    pub fn new(
+        timer: Option<embassy_nrf::Peri<'static, embassy_nrf::peripherals::TIMER1>>,
+    ) -> Clock {
         use embassy_nrf::timer::{Frequency, Timer};
-        let timer = Timer::new(timer);
-        timer.set_frequency(Frequency::F1MHz);
-        timer.start();
+        let timer = timer.map(|t| {
+            let timer = Timer::new(t);
+            timer.set_frequency(Frequency::F1MHz);
+            timer.start();
+            timer
+        });
         Clock {
             timer,
             extended: core::cell::Cell::new((0, 0)),
@@ -35,7 +44,10 @@ impl Clock {
 
     /// The counter now, in µs.
     pub fn now(&self) -> u32 {
-        self.timer.cc(0).capture()
+        match &self.timer {
+            Some(timer) => timer.cc(0).capture(),
+            None => embassy_time::Instant::now().as_micros() as u32,
+        }
     }
 
     /// µs since `start`, a value of [`Clock::now`].
@@ -45,6 +57,9 @@ impl Clock {
 
     /// Now, in µs, without a wrap.
     fn now_us(&self) -> u64 {
+        if self.timer.is_none() {
+            return embassy_time::Instant::now().as_micros();
+        }
         let (last, high) = self.extended.get();
         let now = self.now();
         let high = if now < last { high + (1 << 32) } else { high };

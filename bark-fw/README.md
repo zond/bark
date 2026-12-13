@@ -22,6 +22,7 @@ one of two things, chosen when it is built:
 | `cargo build --release` | the protocol core: a relay on USB, and on battery what its motion and its battery make it |
 | `cargo build --release -p bark-console` | the measurement console (below), `target/thumbv7em-none-eabihf/release/bark-console` |
 | `BARK_SURVEY=<k> cargo build --release -p bark-console` | the console as a survey on channel k, for a board left away from the host (Survey build, below) |
+| `BARK_SURVEY=<k> BARK_SURVEY_QUIET=1 cargo build --release -p bark-console` | the survey reading the noise only, sending nothing (Survey build, below) |
 
 Every board runs the same node. Its role is not a setting: the firmware
 reads whether USB power is present from the nRF52840's VBUS detection
@@ -1156,7 +1157,8 @@ doing without a phone. The text comes from a 5 × 7 bitmap font of the
 digits, the capital letters and a few signs, scaled by whole pixels.
 
 The console and survey images draw one picture at boot: the node ID as
-twelve hex digits, then the image's name, `CONSOLE` or `SURVEY`, and its
+twelve hex digits, then the image's name, `CONSOLE`, `SURVEY` or
+`QUIET SURVEY`, and its
 version as `V` and `BARK_IMAGE_VERSION`, a survey's with its channel as
 `CH`.
 
@@ -1919,7 +1921,8 @@ for BUSY low, which the chip raises from reset until it is ready (DS §9.1;
 `PWR_ON` is needed on battery: the rail is up when
 `PWR_EN AND (PWR_ON OR VBUS)`. The rail also feeds the GPS, which is
 therefore powered whenever the radio is; its WAKEUP line (P1.02) keeps it
-in standby when the core does not want it (`src/gps.rs`).
+in standby when the core does not want it (`src/gps.rs`), and always in
+the console.
 
 ## Console
 
@@ -1955,7 +1958,7 @@ retune times.
 | `stop` | stop the beacon | |
 | `ping <k>` | send an 18-byte ping on k, wait 1 s at home for the pong | `rtt_us` from TxDone to the pong, against the 100 ms ACK timeout (spec "Hand-over") |
 | `status [reset]` | node ID, uptime, battery mV, channel, power, counters, the radio's `resets`, `configured` (times the whole configuration was sent), `cold_starts` and `tcxo_us`, whether the node is public, from the bond, and the battery drains the node image kept; `reset` zeroes the counters | |
-| `survey [n]` | a survey build's noise log, the newest n minutes (default all), oldest first | the survey's channel and progress, then per minute `t_s`, `p10` and `median`, 13 values each |
+| `survey [n]` | a survey build's noise log, the newest n minutes (default all), oldest first | the survey's channel, whether it is `quiet` and its progress, then per minute `t_s`, `p10`, `median` and `min`, 13 values each |
 | `discharge [erase]` | a bench build's discharge log (Discharge log, below), oldest first; `erase` erases it | a header with `slots`, `every_s`, `bench_every_s` and the calibration `scale` the node keeps, then per sample `seq`, `utc_s`, `uptime_s`, `mv`, `external`, `sleepy`, `gps`, `bench`, `why` and `crc`, the CRC-16 of the line's text before it, then `discharge end samples=N` |
 | `stage <header hex>` | start staging an image (Updates) | `version`, `length`, `sha256`, or why it is refused |
 | `chunk <offset> <hex>` | write up to 256 bytes of it, at the offset the last chunk ended | `next` |
@@ -1997,21 +2000,46 @@ listens with `rx <k> <ms>` for as long as the host logs.
   give, per power and length, the frames heard and their RSSI and SNR,
   from which the loss curve and the RSSI calibration follow; the
   frames it did not hear are the cycle's missing sequence numbers.
-- **Noise**, once a minute: on each of the 13 channels, a retune, a
-  wait of four symbol periods for the reading to settle
-  (`docs/bench-2026-10-30.md`, RSSI against dwell), then 100 RSSI
-  readings back to back, as `noise <k> 100`, kept as the 10th
-  percentile and the median in whole dBm. The minute's line is logged,
-  and kept in a ring in RAM of the last 48 hours (86 KiB, only in this
-  build), which `survey` prints when the board is back on the host:
-  one line a minute, paced so the log buffer never drops one, about
-  12 s for two days.
+- **Noise**, once a minute: on each of the 13 channels, 100 RSSI
+  readings, each taken as a node takes one for its busy estimate: the
+  receiver started afresh on the channel, the processor asleep through
+  a wait of four symbol periods for the reading to settle
+  (`docs/bench-2026-10-30.md`, RSSI against dwell; roadmap D225), then
+  one reading. They are kept as the 10th percentile, the median and the
+  lowest, in whole dBm. A reading is never taken while a beacon is
+  sent: both run in turn on one task, and a beacon has ended before a
+  reading starts. The minute's line is logged, and kept in a ring in
+  RAM of the last 48 hours (124 KiB, only in this build), which
+  `survey` prints when the board is back on the host: one line a
+  minute, paced so the log buffer never drops one, under 20 s for two
+  days.
+
+Built with `BARK_SURVEY_QUIET=1` as well, the survey reads the noise and
+sends no beacons, so that nothing of its own is on the air: for a board's
+own floor, in a closed metal jar or a quiet room, with no second board
+needed. Its display and log say `quiet survey`.
+
+On its cell with no host a survey board sleeps as a node on battery
+does (The current on battery, below): the processor sleeps in `wfe`
+between beacons and readings; the 32 MHz crystal runs only on USB, so
+the high-frequency clock is otherwise the internal oscillator, started
+only while something needs it; the console's 1 µs stopwatch is not
+started, and its times are the embassy clock's, to 30.5 µs; the LED is
+dark; the GPS rests in standby, its WAKEUP line low (every console
+build does this); the external flash is in deep power-down and the
+e-paper's controller in deep sleep after the boot picture. What a node
+does and a survey does not: the phone link's 2.4 GHz radio and the
+crystal it starts for each of its events, the GPS's searches and the
+screen's refreshes, none of them timed to a node's readings, which they
+may fall on or not; and between operations the radio's duty-cycled
+receive, where a survey listens on k; in both the receiver is started
+afresh for each reading.
 
 The log never waits for a host: lines logged with no port open fill
 the 4 KiB buffer and newer ones are dropped (Log, below), so a survey
 board runs the same with and without one. Its home channel is k, so
-`ping k` from the near board is answered. The display says `SURVEY`
-and `CH<k>` (Display, above).
+`ping k` from the near board is answered. The display says `SURVEY`, or
+`QUIET SURVEY`, and `CH<k>` (Display, above).
 
 `scripts/measure.md` is the measurement plan for bring-up steps 1 to 3 and 5
 and bench item C1, with a table that maps the results onto the simulator's
