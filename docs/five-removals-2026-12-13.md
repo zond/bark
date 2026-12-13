@@ -131,7 +131,7 @@ move (roadmap D74's checks).
 | spec "Packet formats", bit 3 | "no rule uses it" | what it says, that it is shown to a person, and that the check of GPS fixes is to use it, no rule reading it yet |
 | spec "Neighbour table", flags | "map point is used by no rule" | the clause goes |
 | spec "Heartbeat", A heartbeat at a change | "... or its map point is cleared; a relay also when a map point is set or its place moves" | "...; a relay also when its position changes, to a map point set or to a fix it takes as its place" |
-| spec "Position", the map point | "Cleared: the node stays where it is, says so at once" | "Cleared: the node stays where it is"; a relay that sets one heartbeats at once, as its position moves; otherwise neighbours learn the flag's change from the next heartbeat, a relay's within a worst-case rotation, 195 s, a sleepy node's within a beat period, 300 s |
+| spec "Position", the map point | "Cleared: the node stays where it is, says so at once" | "Cleared: the node stays where it is"; a relay that sets one heartbeats at once, as its position moves; otherwise neighbours learn the flag's change with the next heartbeat they hear, on a clear band a relay's within a worst-case rotation, 195 s, a sleepy node's within a beat period, 300 s, later where a busy channel or the bucket holds one back |
 | code | `clear_map_point` asked for a heartbeat | it does not; the flag's comments in `wire.rs` and `tables/neighbours.rs` say what it is for |
 
 A sleepy node that sets a map point sends a heartbeat only if its carried flag
@@ -141,10 +141,11 @@ goes with its next beat, which the lag above covers.
 - **Air:** no layout changes; a cleared map point sends no heartbeat.
 - **Link, store:** unchanged; nothing counts up.
 - **What could go wrong:** a neighbour's sheet says "set by a person" for up to
-  195 s, or 300 s from a sleepy node, after the map point was cleared. Stated.
+  195 s, or 300 s from a sleepy node, after the map point was cleared, and
+  longer where a busy channel or the bucket holds a heartbeat back. Stated.
 - **Shown by:** `a_map_point_fixes_any_node` (`tests/carried_sleepy.rs`): after
-  the clear no change heartbeat goes, and the next heartbeat, within 300 s, says
-  no map point.
+  the clear no change heartbeat goes, and the neighbour's entry says no map
+  point within 195 s from a relay and 300 s from a sleepy node.
 
 ### 5. "No transmission longer than 1 s" (item 19): removed
 

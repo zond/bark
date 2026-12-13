@@ -320,9 +320,10 @@ rests ([a relay's GPS](node.md#a-relays-gps)), a sleepy node starts no search ([
 the node stays where it is, and its next accepted fix is its place
 (roadmap D84). A relay that sets one heartbeats at once, as its position
 moves ([heartbeat](#heartbeat)); otherwise its neighbours learn that the
-map point is set or cleared from its next heartbeat: a relay's within a
-worst-case rotation, 195 s, a sleepy node's within a beat period, 300 s
-([beats](#beats); roadmap D282).
+map point is set or cleared with its next heartbeat they hear: on a clear
+band a relay's within a worst-case rotation, 195 s, and a sleepy node's
+within a beat period, 300 s ([beats](#beats)), later where a busy channel
+or the bucket holds a heartbeat back (roadmap D282).
 
 **Checks.** A fix is dropped when:
 
