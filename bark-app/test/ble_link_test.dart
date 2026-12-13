@@ -903,9 +903,9 @@ void main() {
           connectionLine(app),
           'Connected to ID FA4E00000001, paired, installing version 24',
         );
-        expect(connectionHelp(app), contains('at most ten minutes'));
-        expect(connectionHelp(app), contains('restarts for about a minute'));
-        // The drain is over: it reboots, and ends the link.
+        expect(connectionHelp(app), contains('restarts shortly'));
+        expect(connectionHelp(app), contains('for about a minute'));
+        // It has closed: it reboots, and ends the link.
         ble.inReach.remove(paired);
         node.install();
         ble.drop(paired);
@@ -1152,14 +1152,14 @@ void main() {
       });
     });
 
-    test('a node whose drain reopened is not waited for: out of reach after '
-        'the ordinary two rounds', () {
+    test('a node whose power stopped allowing the swap is not waited for: '
+        'out of reach after the ordinary two rounds', () {
       run(withPaired: true, pairedInReach: true, (async, app, ble) {
         async.elapse(round);
         final node = ble.nodes[paired]!;
         node.gathered(24);
         async.flushMicrotasks();
-        // A phone's update, or a low battery, opens the drain again.
+        // A low battery: it is no longer about to install.
         node.installing = null;
         node.changed();
         async.flushMicrotasks();
@@ -2072,8 +2072,8 @@ void main() {
       });
     });
 
-    test('a move to the home from a paired node that drains to install is '
-        'no reboot: nothing is waited for', () {
+    test('a move to the home from a paired node about to install is no '
+        'reboot: nothing is waited for', () {
       run((async, app, ble) {
         ble.inReach.remove(home);
         async.elapse(round);

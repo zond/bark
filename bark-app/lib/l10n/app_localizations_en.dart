@@ -2735,7 +2735,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String installMeshHelp(String node, int version) {
-    return '$node got version $version from the nodes around it. It passes on the texts it holds, at most ten minutes, then restarts for about a minute. The phone reconnects by itself; nothing is lost.';
+    return '$node got version $version from the nodes around it. It restarts shortly, for about a minute. The phone reconnects by itself; nothing is lost.';
   }
 
   @override
