@@ -315,6 +315,60 @@ loaded home channel the relay gives up exactly that heartbeat.
    channel busy, or sends it late with its lateness, as it may already. Measured
    first: how often relays give up a slot heartbeat on their home channel under
    load, in `review-s4-small` and the mass scenarios.
+
+   **What the specification says now.** "Heartbeat": "Retune to channel k;
+   listen-before-talk, up to three checks a random 0–200 ms apart; if every check
+   is busy, skip; else send; retune home", and "Each slot has at most one
+   heartbeat, its slot heartbeat, sent by the procedure above from the slot's
+   time; a skipped one is not sent later." The lateness row bounds it: "none
+   early; at most 872.8 ms after it is due". The reason is the hearers' window:
+   "A heartbeat due and not heard" expects a neighbour's heartbeat from the slot,
+   less a unit and the drift, to the slot plus that lateness, about 1 s, and a
+   sleeping node's watch for its anchor is as wide. A heartbeat later than that
+   is outside every watch, and a node that listens all the time would hear it.
+
+   **Measured** (the simulator's count of `HeartbeatSkipped` slot heartbeats
+   against those sent, after the settle time; `skips.rs`). A run is the slots
+   given up in a row on one channel by one relay, a rotation apart; the misses
+   are sleeping nodes' watches for their anchor that closed unheard within 5 s
+   of the anchor giving up its slot on the node's channel.
+
+   | scenario, seeds | given up, home | given up, other channels | longest run, home / other | watches missed, after a give-up |
+   |---|---|---|---|---|
+   | `review-s4-small` 1, 2 | 0.10 %, 0.12 % | 0.26 %, 0.22 % | 1 / 2 | 207 of 14 810, 331 of 15 204 |
+   | `district` 1, 2 | 0 %, 0.02 % | 0.05 %, 0.05 % | 1 / 1 | 0 of 1 218, 10 of 1 227 |
+   | `district-x64` 1 | 1.34 % (599 of 44 872) | 1.87 % (10 093 of 538 525) | 9 / 12 | 2 338 of 8 696 |
+   | mass reboots, four, 4 seeds each (spread as in 3) | 0.03–0.22 % | 0.48–0.96 % | 0–2 / 1–4 | 3–364 a run on average |
+   | `sleepy-mass-own-reboot` with C, seed 3 | 0.54 % | 2.0 % | 4 / 10 | 1 329 of 9 911 |
+
+   `district-x64` delivers 47.5 % and is overloaded; there a relay's home slot
+   went unsent up to 9 rotations in a row. Elsewhere a run is one or two slots.
+   What the hearers then do: a watch missed is followed by the next, a rotation
+   later; a run of three on the only channel a hearer hears it on reaches the
+   three rotations after which an entry ages out, which happened only where the
+   longest run is 3 or more (`district-x64`, the seed above). The simulator
+   counts no entry aged out by cause; anchors changed after missed heartbeats were
+   4, 0 and 4 in `review-s4-small`, `district` and `district-x64` seed 1.
+
+   **The seed above.** After its own reboot at 1800 s, C gave up its home slot at
+   1913.8 s; its next on home went at 2092.5 s, 48 ms late, on a channel then
+   carrying 51 651 frames in the hour against 21 450 in the same seed before the
+   reboot-listen change. Of 400 reboot listens 281 ended anchorless after 390 s
+   (18 in the build before it), delivery fell to 79.0 % from 93.5 %, and 1 120
+   messages were given back as busy. The other three seeds of that scenario were
+   unchanged within noise. A node that listens after its reboot listens all the
+   time, so it would have heard a heartbeat sent late.
+
+   **A heartbeat sent late with its timing, by these figures.** Every heartbeat of
+   a relay can already tell its timing ("Heartbeat", slots), so a late slot
+   heartbeat names its slot exactly. Its cost is the slot heartbeats now given up,
+   each 15.68 ms with two bytes of timing: in `district-x64`, 10 692 of them,
+   168 s of air against 277 526 s in all, 0.06 %; elsewhere less. It goes only
+   after a clear check, as any heartbeat, so it adds no collision a sent one would
+   not; but it comes when the channel has just been busy three times, so its
+   chance of meeting another frame is above an ordinary heartbeat's. It would
+   reach relays and nodes that listen all the time, a reboot listen among them,
+   not a sleeping node whose watch closed about a second after the slot.
 2. Whether any frame of the anchor in the listen after a reboot, not only a frame
    to the node, keeps the listen going a worst-case rotation after it. It keeps a
    node from leaving an anchor that is plainly there; its cost is a listen that can
@@ -323,3 +377,23 @@ loaded home channel the relay gives up exactly that heartbeat.
 3. Whether the simulator's boot text, offered at once by every rebooting node, and
    its reboot groups, synchronised to the microsecond, should spread over the
    seconds a real group's boots would.
+
+   Done in the simulator: a group's members reboot at times drawn uniformly over
+   `over_s`, by default 1 s for a power cut and 60 s for a node's own reboot, as
+   after an update whose nodes reboot as each finishes gathering; neither figure
+   is measured, and 0 keeps the worst case. A group's boot text is off unless
+   `boot_text` asks. With that, four seeds each, the build before the
+   reboot-listen change against the build with it:
+
+   | | own reboot | person's reboot | relay with | relay after |
+   |---|---|---|---|---|
+   | delivered % | 93.47 / 93.52 | 93.34 / 93.38 | 93.14 / 89.52 | 93.22 / 93.23 |
+   | reboot listens kept | 382 / 388 | 381 / 390 | 382 / 322 | 382 / 389 |
+   | reboot listens ended anchorless | 18 / 8 | 18 / 9 | 18 / 76 | 18 / 8 |
+   | reboot listen p50 s | 17.5 / 76.8 | 1.8 / 1.8 | 17.9 / 130.0 | 17.5 / 76.8 |
+   | sleepy radio mA | 0.360 / 0.371 | 0.357 / 0.353 | 0.359 / 0.423 | 0.363 / 0.371 |
+   | missed with no timing | 4 / 0 | 0 / 0 | 4 / 0 | 5 / 0 |
+
+   The lost point of the synchronised runs is gone: the person's reboot and the
+   own reboot deliver as before. "Relay with" falls by one seed, the one traced
+   under 1 above; its other three seeds move by under 0.4 points.
