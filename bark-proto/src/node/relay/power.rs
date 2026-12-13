@@ -11,6 +11,7 @@ use crate::store::Role;
 use crate::tables::delivery::{Holds, Queued};
 use crate::tables::send_queue::{Outgoing, State};
 use crate::time::Instant;
+use crate::wire::HeartbeatRole;
 
 /// The role a person forced on a node (spec "Nodes").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +51,17 @@ impl Node {
     /// mail, and flushes what it holds first (spec "Sleepy nodes").
     pub fn leaving(&self) -> bool {
         matches!(self.mode, Mode::Relay(Power::Leaving(_), _))
+    }
+
+    /// The role its heartbeats tell (spec "Packet formats"): a sleepy
+    /// node's with an anchor or not, booting or not.
+    pub fn told_role(&self) -> HeartbeatRole {
+        match self.mode {
+            Mode::Sleepy(_) if self.anchored_sleepy() => HeartbeatRole::Sleepy,
+            Mode::Sleepy(_) => HeartbeatRole::Anchorless,
+            Mode::Relay(Power::Leaving(_), _) => HeartbeatRole::Leaving,
+            Mode::Relay(..) => HeartbeatRole::Relay,
+        }
     }
 
     /// Since when a relay has been on battery; once it is leaving, since

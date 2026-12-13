@@ -302,7 +302,7 @@ const LONG_FRAME: Duration = time_on_air(MAX_FRAME as u8, LONG_PREAMBLE_SYMBOLS)
 
 /// The preamble a DATA to `n` needs (spec "Sleepy nodes").
 fn preamble(n: &Neighbour) -> u16 {
-    if n.sleepy {
+    if n.sleepy() {
         LONG_PREAMBLE_SYMBOLS
     } else {
         MIN_PREAMBLE_SYMBOLS
@@ -795,7 +795,7 @@ impl Node {
             mark(&mut w.faint, n.rssi < margin);
             mark(&mut w.demoted, self.neighbours.is_demoted(n, now));
             mark(&mut w.banned, self.neighbours.is_banned(n, now));
-            mark(&mut w.leaving, n.leaving);
+            mark(&mut w.leaving, n.leaving());
             mark(&mut w.mail, n.holds_mail());
         }
         w
@@ -911,7 +911,7 @@ impl Node {
         let hop = self.choose(w, record, passed, dst);
         let (slot, n) = hop?;
         let refused = Ways::has(avoid & w.banned, slot);
-        if !refused && !(n.leaving && !self.ends_at(&n, dst)) {
+        if !refused && !(n.leaving() && !self.ends_at(&n, dst)) {
             return hop;
         }
         let round = (avoid & w.live & w.banned) | self.leaving_slots(w, dst);
@@ -1536,7 +1536,7 @@ impl Node {
         let ends = self
             .neighbours
             .get(by)
-            .is_some_and(|n| n.leaving && self.ends_at(n, (m.dst_id(), m.dst_pos())));
+            .is_some_and(|n| n.leaving() && self.ends_at(n, (m.dst_id(), m.dst_pos())));
         let id = m.id();
         ends && (self.delivery.has_room(now) || self.delivery.iter().any(|q| q.msg_id == id))
     }
@@ -1576,7 +1576,7 @@ impl Node {
         self.neighbours
             .live(now)
             .find(|(_, n)| n.id == id)
-            .is_none_or(|(_, n)| !n.leaving)
+            .is_none_or(|(_, n)| !n.leaving())
     }
 
     /// Each message that waits for a neighbour that has come back, or is
@@ -2151,7 +2151,7 @@ impl Node {
             && self
                 .neighbours
                 .get(parent)
-                .is_none_or(|n| n.sleepy && !n.in_anchorless_mode())
+                .is_none_or(|n| n.sleepy() && !n.in_anchorless_mode())
     }
 
     /// Whether this node is the holder of `id`, a sleepy node with an
@@ -2166,7 +2166,7 @@ impl Node {
             && self
                 .neighbours
                 .get(id)
-                .is_none_or(|n| n.sleepy && !n.in_anchorless_mode())
+                .is_none_or(|n| n.sleepy() && !n.in_anchorless_mode())
     }
 
     /// The return of `out` to the sleepy node `parent`, which this node
@@ -2960,6 +2960,7 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::HeartbeatRole;
 
     #[test]
     fn a_failed_hand_over() {
@@ -3218,13 +3219,11 @@ mod tests {
             for (id, p) in [(5, at(-2000)), (9, at(2000))] {
                 let hb = Heartbeat {
                     sent: 0,
-                    sleepy: false,
-                    anchorless: false,
+                    role: HeartbeatRole::Relay,
                     carried: false,
                     home: r.home,
                     format: crate::wire::FORMAT,
                     map_point: false,
-                    leaving: false,
                     ping: true,
                     timing: Some(0),
                     id: NodeId::from_u64(id),

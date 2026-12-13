@@ -185,7 +185,7 @@ fn the_four_combinations_heartbeat_their_flags() {
             .collect(),
     );
     // Without G, R would know no relay that holds mail once F is carried,
-    // and say so with the anchorless flag (spec "Heartbeat").
+    // and say so with the role anchorless (spec "Packet formats").
     h.link(r, g);
     for i in [f, s, p] {
         h.link(r, i);
@@ -217,7 +217,7 @@ fn the_four_combinations_heartbeat_their_flags() {
     assert_eq!(types(l), [SLEEPY | ANCHORLESS | CARRIED]);
     let pid = h.nodes[p].core.id();
     let heard = h.nodes[r].core.neighbours().find(|n| n.id == pid).unwrap();
-    assert!(heard.sleepy && heard.carried && !heard.anchorless);
+    assert!(heard.sleepy() && heard.carried && !heard.anchorless());
     // Being carried changes nothing of how a sleepy node anchors.
     assert_eq!(h.nodes[p].core.anchor().map(|a| a.id), Some(rid));
 }

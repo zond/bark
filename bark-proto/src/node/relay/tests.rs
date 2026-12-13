@@ -10,6 +10,7 @@ use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::budget::BAN;
 use crate::tables::send_queue::HOP_WAIT;
 use crate::wire::Heartbeat;
+use crate::wire::HeartbeatRole;
 use std::vec::Vec;
 
 /// The ID a test gives the relay heard at `p`.
@@ -84,13 +85,11 @@ fn a_sleepy_node_keeps_no_heard_table() {
     let other = name(77);
     let beat = Heartbeat {
         sent: 0,
-        sleepy: true,
-        anchorless: false,
+        role: HeartbeatRole::Sleepy,
         carried: false,
         home: r.home(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: other,
@@ -108,7 +107,7 @@ fn a_sleepy_node_keeps_no_heard_table() {
     r.handle(event, now, &mut |_| {});
     assert!(r.heard_nodes().is_empty());
     let n = r.neighbours().find(|n| n.id == other).copied();
-    assert!(n.is_some_and(|n| n.sleepy && n.last_resort()), "{n:?}");
+    assert!(n.is_some_and(|n| n.sleepy() && n.last_resort()), "{n:?}");
 }
 
 /// The application is told once, at the first frame from another node
@@ -150,13 +149,11 @@ fn the_first_frame_heard_is_told_once() {
     let (home, own) = (r.home(), r.id);
     let beat = |id| Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id,
@@ -415,13 +412,11 @@ fn the_first_choice_ends_without_the_anchor() {
     let beat = || {
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(4).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: anchor,
@@ -983,13 +978,11 @@ fn a_neighbour_s_burst_is_no_way_on() {
     let me = r.config.node.position;
     let ping = Heartbeat {
         sent: 0,
-        sleepy: true,
-        anchorless: true,
+        role: HeartbeatRole::Anchorless,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: true,
         timing: None,
         id: name(77),
@@ -1233,13 +1226,11 @@ fn waiting_entries_keep_arrival_order_through_bans() {
     };
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: b_home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: id_of(b),
@@ -1373,13 +1364,11 @@ fn a_message_that_waited_keeps_its_turn() {
     for (p, home) in [(d_pos, 5), (e_pos, 7)] {
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(home).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: id_of(p),
@@ -1516,13 +1505,11 @@ fn the_offer_keeps_the_mark() {
     };
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: Channel::new(5).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: id_of(d_pos),
@@ -1618,13 +1605,11 @@ fn an_answer_to_another_sender_is_not_ours() {
     };
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: Channel::new(5).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: id_of(d_pos),
@@ -1766,13 +1751,11 @@ fn a_neighbour_that_answers_stays_live() {
         now,
         &Packet::Heartbeat(Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(5).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: id_of(d_pos),
@@ -1869,13 +1852,11 @@ fn with_every_neighbour_banned() -> (Node, Instant, Position) {
         };
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(5).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: id_of(at),
@@ -2289,13 +2270,11 @@ fn handing_to_the_nearer(text: &[u8]) -> (Node, Instant, MsgId, Position, Positi
     for (p, home) in [(d_pos, 5), (e_pos, 7)] {
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(home).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: id_of(p),
@@ -2342,13 +2321,15 @@ fn hear_neighbour(r: &mut Node, now: &mut Instant, id: NodeId, alone: bool) {
     };
     let hb = Heartbeat {
         sent: 0,
-        sleepy: alone,
-        anchorless: alone,
+        role: if alone {
+            HeartbeatRole::Anchorless
+        } else {
+            HeartbeatRole::Relay
+        },
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: (!alone).then_some(0),
         id,
@@ -2720,13 +2701,11 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
     };
     let heartbeat = Packet::Heartbeat(Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: Channel::new(5).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: f,
@@ -2828,13 +2807,11 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
         drive_from(&mut r, &mut now, started, pending);
         let hb = Heartbeat {
             sent: crate::wire::sent_bits(r.home()),
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: r.home(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: other,
@@ -2894,13 +2871,11 @@ fn a_burst_or_a_change_waits_for_the_watch() {
         );
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: r.home(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: name(77),
@@ -2999,13 +2974,11 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
     );
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: Channel::new(5).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: d,
@@ -3070,13 +3043,11 @@ fn a_message_waiting_for_a_ban_goes_to_a_better_newcomer_at_once() {
     };
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: Channel::new(6).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: id_of(at),
@@ -3370,13 +3341,15 @@ fn handing_between_with(
     let beat = |p: Position, home: u8, peer: Peer| {
         Packet::Heartbeat(Heartbeat {
             sent: 0,
-            sleepy: matches!(peer, Peer::Sleepy),
-            anchorless: false,
+            role: if matches!(peer, Peer::Sleepy) {
+                HeartbeatRole::Sleepy
+            } else {
+                HeartbeatRole::Relay
+            },
             carried: matches!(peer, Peer::Carried { .. }),
             home: Channel::new(home).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: (!matches!(peer, Peer::Sleepy)).then_some(0),
             id: id_of(p),
@@ -3618,13 +3591,11 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
     if c_live {
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(7).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: c,
@@ -3723,13 +3694,11 @@ fn own_refused(lats: &[i32], bans: u8) -> (Node, Instant, Vec<(Instant, Frame)>)
     for (i, &k) in lats.iter().enumerate() {
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(5 + i as u8).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: id_of(at(k)),
@@ -4002,13 +3971,11 @@ fn neighbour_counts_tell_heard_strong_and_proven() {
         };
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(5).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: id_of(at),
@@ -4233,13 +4200,11 @@ fn a_held_message_without_its_record_is_delivered_from_its_highest_count() {
     assert!(r.records.get(id).is_none(), "only ACKed");
     let beat = Heartbeat {
         sent: 0,
-        sleepy: true,
-        anchorless: false,
+        role: HeartbeatRole::Sleepy,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: s,
@@ -4306,13 +4271,11 @@ fn returning_to(
     if heard {
         let beat = Heartbeat {
             sent: 0,
-            sleepy: true,
-            anchorless: false,
+            role: HeartbeatRole::Sleepy,
             carried: false,
             home: r.home,
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: s,
@@ -4410,13 +4373,11 @@ fn a_held_return_answered_seen_leaves_the_delivery_queue() {
     let mut now = seen.last().map_or(Instant::ZERO, |(t, _)| *t) + Duration::from_secs(10);
     let beat = Heartbeat {
         sent: 0,
-        sleepy: true,
-        anchorless: false,
+        role: HeartbeatRole::Sleepy,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: s,
@@ -4463,13 +4424,11 @@ fn a_held_return_without_its_record_is_counted_as_any_return() {
         q.wrong = if at_cap { cap } else { 3 };
         let beat = Heartbeat {
             sent: 0,
-            sleepy: true,
-            anchorless: false,
+            role: HeartbeatRole::Sleepy,
             carried: false,
             home: r.home,
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: s,
@@ -4544,13 +4503,11 @@ fn a_held_message_without_its_record_is_dropped_at_the_hop_cap() {
             .hops = MAX_HOPS;
         let beat = Heartbeat {
             sent: 0,
-            sleepy: true,
-            anchorless: false,
+            role: HeartbeatRole::Sleepy,
             carried: false,
             home: r.home,
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: s,
@@ -4687,13 +4644,11 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
     let mut now = Instant::ZERO + Duration::from_secs(20);
     let beat = Heartbeat {
         sent: 0,
-        sleepy: true,
-        anchorless: false,
+        role: HeartbeatRole::Sleepy,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: s,
@@ -5253,13 +5208,15 @@ fn with_two_neighbours() -> (Node, Instant, NodeId, NodeId) {
         };
         let hb = Heartbeat {
             sent: 0,
-            sleepy,
-            anchorless: false,
+            role: if sleepy {
+                HeartbeatRole::Sleepy
+            } else {
+                HeartbeatRole::Relay
+            },
             carried: false,
             home: Channel::new(home).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: (!sleepy).then_some(0),
             id: id_of(at),
@@ -5614,13 +5571,15 @@ fn first_hop_among(
     for (i, &(k, leaving)) in lats.iter().enumerate() {
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: if leaving {
+                crate::wire::HeartbeatRole::Leaving
+            } else {
+                crate::wire::HeartbeatRole::Relay
+            },
             carried: false,
             home: Channel::new(5 + i as u8).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving,
             ping: false,
             timing: None,
             id: id_of(at(k)),
@@ -5696,7 +5655,7 @@ fn a_leaving_neighbour_is_gone_round_while_another_is_left() {
     );
     let (r, now, _) = first_hop_among(&[(d, true), (e, false)], None, None);
     let n = r.neighbours.get(id(d)).unwrap();
-    assert!(n.leaving);
+    assert!(n.leaving());
     assert!(!r.neighbours.is_banned(n, now) && !r.neighbours.is_demoted(n, now));
     assert_eq!(n.fail_count, 0);
 }
@@ -5708,7 +5667,7 @@ fn a_leaving_neighbour_is_gone_round_while_another_is_left() {
 fn a_node_s_heartbeat_says_it_is_leaving_to_turn_sleepy_alone() {
     let mut r = Node::new(Config::default(), 1);
     let now = Instant::ZERO + Duration::from_secs(10);
-    let leaving = |r: &Node| r.heartbeat().0.leaving;
+    let leaving = |r: &Node| r.heartbeat().0.leaving();
     assert!(!leaving(&r));
     for step in [Reboot::Soon, Reboot::Closing, Reboot::Off] {
         r.set_reboot(step);
@@ -5768,13 +5727,11 @@ fn first_hand_over_from(
     for &k in lats {
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(5).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: id_of(at(k)),
@@ -6011,7 +5968,7 @@ fn the_burst_says_the_turn_to_relay() {
         let until = turned + interval + Duration::from_secs(5);
         let sent = drive_from(&mut r, &mut now, until, pending);
         let hbs = heartbeats_in(&sent);
-        assert!(hbs.iter().all(|(_, _, hb)| !hb.sleepy), "{hbs:?}");
+        assert!(hbs.iter().all(|(_, _, hb)| !hb.sleepy()), "{hbs:?}");
         let pings: Vec<_> = hbs.iter().filter(|(_, _, hb)| hb.ping).collect();
         let changes = hbs
             .iter()
@@ -6075,13 +6032,11 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Node, crate::ids::MsgId) 
     let me = r.config.node.position;
     let hb = Heartbeat {
         sent: 0,
-        sleepy: true,
-        anchorless: false,
+        role: HeartbeatRole::Sleepy,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: node,
@@ -6223,7 +6178,7 @@ fn a_hold_ends_a_leave() {
     let turned = now;
     let sent = drive_from(&mut r, &mut now, turned + Duration::from_secs(8), pending);
     let hbs = heartbeats_in(&sent);
-    assert!(hbs.iter().all(|(_, _, hb)| !hb.leaving), "{hbs:?}");
+    assert!(hbs.iter().all(|(_, _, hb)| !hb.leaving()), "{hbs:?}");
     assert!(hbs[0].2.ping && hbs[0].0 < turned + Duration::from_secs(1));
     assert_eq!(
         hbs.iter().filter(|(_, _, hb)| hb.ping).count(),
@@ -6294,13 +6249,11 @@ fn ping_heard(seed: u64, asker: NodeId, at_s: u64) -> (Node, Instant, Vec<Action
 fn ping(r: &mut Node, asker: NodeId, now: Instant) -> Vec<Action> {
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: Channel::new(0).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: true,
         timing: Some(0),
         id: asker,
@@ -6363,7 +6316,7 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
         let (t, f, hb) = answers[0];
         // Its timing, unless it became the slot heartbeat.
         let slot = slot_heartbeat_at(hb.id, t) == Some(true);
-        assert!(!hb.ping && !hb.anchorless && (slot || hb.timing.is_some()));
+        assert!(!hb.ping && !hb.anchorless() && (slot || hb.timing.is_some()));
         assert!(slot || hb.section.is_none());
         assert_eq!(f.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
         let after = t.since(heard);
@@ -6387,13 +6340,11 @@ fn an_earlier_release_s_burst_is_rejected() {
     now = now.max(t);
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: true,
         timing: Some(0),
         id: name(5),
@@ -6686,13 +6637,11 @@ fn handing_the_first(next: NodeId, next_pos: Position) -> (Node, Instant, [[u8; 
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: Channel::new(5).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: next,
@@ -7228,13 +7177,11 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
             let me = r.config.node.position;
             let hb = Heartbeat {
                 sent: 0,
-                sleepy: false,
-                anchorless: false,
+                role: HeartbeatRole::Relay,
                 carried: false,
                 home: r.home,
                 format: crate::wire::FORMAT,
                 map_point: false,
-                leaving: false,
                 ping: false,
                 timing: None,
                 id: name(100 + before.len() as u32),
@@ -7313,13 +7260,11 @@ fn a_node_turned_relay_counts_no_slot_it_slept_through() {
     let me = r.config.node.position;
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: name(100),
@@ -7407,13 +7352,11 @@ fn queue_forward(r: &mut Node, now: &mut Instant, home: Channel) -> NodeId {
     };
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: Some(0),
         id: id_of(p),
@@ -7493,7 +7436,7 @@ fn assert_told(
         assert_eq!(hb.home, new);
         let slot = slot_heartbeat_at(hb.id, *t) == Some(true);
         assert!(
-            !hb.sleepy && !hb.ping && (slot || hb.timing.is_some()),
+            !hb.sleepy() && !hb.ping && (slot || hb.timing.is_some()),
             "{hb:?}"
         );
         assert!(slot || hb.section.is_none(), "{hb:?}");
@@ -7814,7 +7757,7 @@ fn turning_sleepy_ends_a_move_s_heartbeats() {
     let until = now + Duration::from_secs(2);
     let sent = sent_on_band(&mut r, &mut now, until, pending, &|c| c == busy);
     let hbs = heartbeats_in(&sent);
-    assert!(hbs.iter().all(|(_, _, hb)| hb.sleepy), "{hbs:?}");
+    assert!(hbs.iter().all(|(_, _, hb)| hb.sleepy()), "{hbs:?}");
     assert!(hbs.len() <= 2, "{hbs:?}");
 }
 
@@ -8033,13 +7976,11 @@ fn an_anchor_with_a_full_neighbour_table_answers_from_its_heard_table() {
     // S beats to it: a sleepy node's heartbeat on S's home channel.
     let hb = Heartbeat {
         sent: 0,
-        sleepy: true,
-        anchorless: false,
+        role: HeartbeatRole::Sleepy,
         carried: false,
         home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: s,

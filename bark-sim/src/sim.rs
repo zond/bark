@@ -1535,11 +1535,11 @@ impl Sim {
             bark_proto::wire::Packet::decode(f.payload()),
             self.now >= self.settle,
         ) {
-            if !hb.ping && !hb.sleepy {
-                let bytes = crate::metrics::SlotTiming::bytes(hb.timing);
+            if !hb.ping && !hb.sleepy() {
+                let bytes = hb.timing.map_or(0, |_| bark_proto::wire::TIMING_LEN);
                 let bare = time_on_air(f.len - bytes as u8, f.preamble_symbols).as_micros();
                 let t = &mut self.metrics.slot_timing;
-                t.sent[bytes] += 1;
+                t.sent[usize::from(hb.timing.is_some())] += 1;
                 t.added_us += air - bare;
             }
         }

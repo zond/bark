@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::tables::neighbours::{GaveWay, NEIGHBOURS};
+use crate::wire::HeartbeatRole;
 
 fn s(n: u64) -> Duration {
     Duration::from_secs(n)
@@ -15,13 +16,15 @@ fn s(n: u64) -> Duration {
 fn heartbeat(id: NodeId, at: Position, home: u8, sleepy: bool) -> Heartbeat {
     Heartbeat {
         sent: 0,
-        sleepy,
-        anchorless: false,
+        role: if sleepy {
+            HeartbeatRole::Sleepy
+        } else {
+            HeartbeatRole::Relay
+        },
         carried: false,
         home: Channel::new(home).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: (!sleepy).then_some(0),
         id,

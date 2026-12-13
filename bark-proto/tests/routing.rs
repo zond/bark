@@ -8,6 +8,7 @@ use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::store::Role;
 use bark_proto::tables::budget::{hold, BAN};
 use bark_proto::tables::neighbours::{Neighbour, Neighbours};
+use bark_proto::wire::HeartbeatRole;
 use bark_proto::wire::{Packet, ACK_LEN};
 use bark_proto::{
     AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, Node, NodeId, Position,
@@ -1610,13 +1611,11 @@ fn a_carried_neighbour_is_a_next_hop_only_while_fresh() {
     }));
     let carried = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: true,
         home: h.resting(w).unwrap(),
         format: bark_proto::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: w_id,

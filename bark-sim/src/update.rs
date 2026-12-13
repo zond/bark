@@ -1046,7 +1046,7 @@ impl Sim {
                     })
                     .filter_map(|n| {
                         let i = relays.get(&key(n.id)).or(sleepy.get(&key(n.id)));
-                        i.map(|&i| (i, n.sleepy))
+                        i.map(|&i| (i, n.sleepy()))
                     })
                     .filter(|&(i, sleepy)| {
                         !sleepy || slot && cores[i as usize].anchor().is_some_and(|a| a.id == me)
@@ -1150,7 +1150,7 @@ impl Sim {
         let table_says = table
             .live(local)
             .map(|(_, n)| n)
-            .filter(|n| n.sleepy && n.home == r.home())
+            .filter(|n| n.sleepy() && n.home == r.home())
             .filter_map(|n| table.section(n))
             .filter(|x| x.gathers(image.version))
             .any(|x| {

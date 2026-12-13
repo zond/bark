@@ -8,6 +8,7 @@ use crate::event::Refused;
 use crate::node::{Numbers, Switches};
 use crate::tables::records::Record;
 use crate::tables::send_queue::{Message, State};
+use crate::wire::HeartbeatRole;
 
 /// A running relay that sends no heartbeat of its own for an hour.
 fn quiet_relay() -> (Node, Instant) {
@@ -36,13 +37,11 @@ fn quiet_relay() -> (Node, Instant) {
 fn heard_at(r: &mut Node, id: NodeId, at: Position, now: Instant) {
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: Channel::new(5).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id,

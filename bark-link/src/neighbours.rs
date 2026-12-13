@@ -59,7 +59,7 @@ pub struct Neighbour {
     pub anchor: bool,
     /// It is carried (spec "Nodes").
     pub carried: bool,
-    /// Its last heartbeat had the anchorless flag (spec "Heartbeat").
+    /// Its last heartbeat told it anchorless (spec "Packet formats").
     pub anchorless: bool,
     /// It has taken a message from this node, so it hears this node: a
     /// heartbeat shows only the way to it.

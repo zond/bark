@@ -173,7 +173,7 @@ impl Node {
     /// long preamble.
     fn status_frame(&self, to: NodeId, tell: bool, now: Instant) -> Option<Frame> {
         let (home, sleepy) = match self.neighbours.get(to) {
-            Some(n) => (n.home, n.sleepy),
+            Some(n) => (n.home, n.sleepy()),
             None if tell => (self.heard.get(to)?.home, true),
             None => return None,
         };

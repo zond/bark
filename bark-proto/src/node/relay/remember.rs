@@ -123,10 +123,12 @@ mod tests {
         };
         let hb = Heartbeat {
             sent: 0,
-            sleepy: i % 5 == 1,
-            anchorless: false,
+            role: match (i % 5 == 1, i % 4 == 3) {
+                (true, _) => crate::wire::HeartbeatRole::Sleepy,
+                (false, true) => crate::wire::HeartbeatRole::Leaving,
+                (false, false) => crate::wire::HeartbeatRole::Relay,
+            },
             carried: i % 7 == 2,
-            leaving: i % 4 == 3,
             ping: false,
             timing: (i % 5 != 1).then_some(0),
             home: Channel::new((i % 13) as u8).unwrap(),

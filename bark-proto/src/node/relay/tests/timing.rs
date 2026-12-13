@@ -6,6 +6,7 @@ use super::super::heartbeat::{Beat, Plan};
 use super::*;
 use crate::node::{heartbeat_lag, NodeFacts, Numbers, ANSWER_WINDOW};
 use crate::radio::TX_START;
+use crate::wire::HeartbeatRole;
 use crate::wire::TIMING_UNIT;
 use core::cell::Cell;
 
@@ -47,7 +48,7 @@ fn each_heartbeat_tells_the_slots() {
     assert_eq!(plan(Beat::Slot, c, min, at + on_time), slot(None, false));
     let last = TIMING_UNIT - Duration::from_micros(1);
     assert_eq!(plan(Beat::Slot, c, min, at + last), slot(None, false));
-    // Late: its lateness, one byte to the lateness and past it.
+    // Late: its lateness, to the lateness and past it.
     assert_eq!(plan(Beat::Slot, c, min, at + ms(12)), slot(Some(1), false));
     assert_eq!(plan(Beat::Slot, c, min, at + lag), slot(Some(72), false));
     assert_eq!(
@@ -106,7 +107,7 @@ fn a_sleepy_node_tells_no_slots() {
     assert!(hbs.len() > 13, "{hbs:?}");
     assert!(
         hbs.iter()
-            .all(|(_, _, hb)| hb.sleepy && hb.timing.is_none()),
+            .all(|(_, _, hb)| hb.sleepy() && hb.timing.is_none()),
         "{hbs:?}"
     );
     let plan = s.heartbeat_plan(Beat::Sleepy, s.home, MIN_PREAMBLE_SYMBOLS, now);
@@ -159,8 +160,8 @@ fn a_slot_heartbeat_on_a_clear_channel_is_on_time() {
 }
 
 /// A slot heartbeat whose first check finds the channel busy starts
-/// after its backoff and carries its lateness in whole units: one byte
-/// (spec "Heartbeat", slots).
+/// after its backoff and carries its lateness in whole units (spec
+/// "Heartbeat", slots).
 #[test]
 fn a_slot_heartbeat_late_after_a_busy_check_says_how_late() {
     let mut late = 0;
@@ -398,13 +399,11 @@ fn a_heartbeat_before_new_slots_passes_none() {
 fn ping_on(r: &mut Node, asker: NodeId, home: Channel, now: Instant) -> Vec<Action> {
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: true,
         timing: Some(0),
         id: asker,
@@ -703,13 +702,11 @@ fn a_heartbeat_heard_on_another_channel_times_that_channel() {
     let other = r.home.next();
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: other,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: Some(0),
         id: name(9),
@@ -730,15 +727,16 @@ fn a_heartbeat_heard_on_another_channel_times_that_channel() {
     assert_eq!(n.beat_at, now - mac::airtime(&f));
 }
 
-/// A heartbeat sent one, two or three channels from its hearer's and taken
-/// by the radio as on its own names that it came from there: it times no
+/// A heartbeat sent one to seven channels from its hearer's and taken by
+/// the radio as on its own names that it came from there: it times no
 /// slots of a relay and no beat of a sleepy node, and its reading, low by
-/// the filter's rejection, is not averaged in; four apart it reads alike
+/// the filter's rejection, is not averaged in; eight apart it reads alike
 /// (spec "Heartbeat", slots; "Neighbour table").
 #[test]
 fn a_heartbeat_from_another_channel_times_nothing() {
+    let mut alikes = 0;
     for sleepy in [false, true] {
-        for d in [-4i8, -3, -2, -1, 1, 2, 3, 4] {
+        for d in [-8i8, -7, -4, -1, 1, 4, 7, 8] {
             let (mut r, mut now) = before_a_slot(3, Duration::from_secs(3));
             let on = r.home;
             let Some(sent_on) = Channel::new((on.index() as i8 + d) as u8) else {
@@ -747,13 +745,15 @@ fn a_heartbeat_from_another_channel_times_nothing() {
             let short = r.config.node.position.short();
             let hb = |timing: u16| Heartbeat {
                 sent: 0,
-                sleepy,
-                anchorless: false,
+                role: if sleepy {
+                    HeartbeatRole::Sleepy
+                } else {
+                    HeartbeatRole::Relay
+                },
                 carried: false,
                 home: on,
                 format: crate::wire::FORMAT,
                 map_point: false,
-                leaving: false,
                 ping: false,
                 timing: (!sleepy).then_some(timing),
                 id: name(9),
@@ -780,7 +780,7 @@ fn a_heartbeat_from_another_channel_times_nothing() {
             now += Duration::from_secs(1);
             hear(&mut r, now, sent_on, 40 + 650, -78);
             let n = *r.neighbours.get(name(9)).unwrap();
-            let alike = d.unsigned_abs() == 4;
+            let alike = d.unsigned_abs() == 8;
             assert_eq!(
                 (n.beat_at, n.beat_on, n.rssi == own.rssi),
                 match alike {
@@ -791,10 +791,12 @@ fn a_heartbeat_from_another_channel_times_nothing() {
             );
             assert_eq!(n.last_heard, now, "heard all the same");
             if alike {
-                assert_ne!(n.beat_at, own.beat_at, "four apart is taken as its own");
+                assert_ne!(n.beat_at, own.beat_at, "eight apart is taken as its own");
+                alikes += 1;
             }
         }
     }
+    assert!(alikes > 0, "a channel eight apart was tried");
 }
 
 /// A heartbeat of `id` sent on `sent_on`, as `hb` makes it, heard by `r`
@@ -816,13 +818,15 @@ fn heard_from(r: &mut Node, hb: Heartbeat, sent_on: Channel, rssi_dbm: i16, now:
 fn plain(r: &Node, id: NodeId, home: Channel, sleepy: bool) -> Heartbeat {
     Heartbeat {
         sent: 0,
-        sleepy,
-        anchorless: false,
+        role: if sleepy {
+            HeartbeatRole::Sleepy
+        } else {
+            HeartbeatRole::Relay
+        },
         carried: false,
         home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: sleepy,
         timing: None,
         id,
@@ -1004,13 +1008,11 @@ fn a_timing_a_rotation_long_fits_two_bytes() {
     assert!(whole < u64::from(crate::wire::MAX_TIMING), "{whole}");
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: plan.timing,
         id: r.id,

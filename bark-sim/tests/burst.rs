@@ -198,7 +198,7 @@ fn grid(sim: &Sim, file: &std::path::Path, r: u32) -> (i64, i64, i64) {
 /// Each names the channel it was sent on, and one from another channel
 /// times nothing, so no hearer keeps slots that are not the relay's (spec
 /// "Heartbeat", slots). The simulator takes frames from at most two
-/// channels away; three and four apart are the core's test
+/// channels away; up to eight apart is the core's test
 /// (`a_heartbeat_from_another_channel_times_nothing`).
 #[test]
 fn a_burst_heard_from_channels_nearby_sets_no_false_slots() {

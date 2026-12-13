@@ -10,7 +10,7 @@ mod common;
 use bark_proto::node::{burst_tail, heartbeat_interval, heartbeat_lag, ANSWER_WINDOW, BURST_CLEAR};
 use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::radio::{Channel, MIN_PREAMBLE_SYMBOLS};
-use bark_proto::wire::{Packet, HEARTBEAT_LEN};
+use bark_proto::wire::{Packet, HEARTBEAT_LEN, TIMING_LEN};
 use bark_proto::{
     Action, AppCommand, Config, Core, Duration, Frame, Instant, Node, NodeId, Platform, Position,
     Trace, CHANNELS,
@@ -98,8 +98,8 @@ fn heartbeats(h: &Harness<Node>, i: usize, from: Instant) -> Vec<Sent> {
                     slot: slot(*t).is_some(),
                     promoted: slot(*t) == Some(true),
                     timing: hb.timing,
-                    anchorless: hb.anchorless,
-                    sleepy: hb.sleepy,
+                    anchorless: hb.anchorless(),
+                    sleepy: hb.sleepy(),
                     carried: hb.carried,
                     preamble: f.preamble_symbols,
                     len: f.payload().len(),
@@ -146,7 +146,10 @@ fn check_burst(hbs: &[Sent], home: Channel, clear: bool) -> Vec<Sent> {
                 assert_eq!(b.timing, None, "{b:?}");
                 0
             }
-            false => 1 + usize::from(b.timing.expect("its timing") >= 128),
+            false => {
+                assert!(b.timing.is_some(), "{b:?}");
+                TIMING_LEN
+            }
         };
         assert_eq!(b.len, HEARTBEAT_LEN + timing, "no section");
     }
@@ -691,7 +694,7 @@ fn a_hand_over_under_way_goes_on_through_a_burst() {
 
 /// The app asks: a relay bursts at once and keeps its slots, and the
 /// relays in reach answer, its sleepy node not; a sleepy node bursts in its
-/// role, with the sleepy flag, and listens until the answers are in; one
+/// role, told sleepy, and listens until the answers are in; one
 /// whose burst goes or runs does not burst again; one with no place does
 /// not (spec "Heartbeat", "The neighbour map").
 #[test]
@@ -765,7 +768,7 @@ fn the_app_begins_a_burst() {
 }
 
 /// The app asks on a node in anchorless mode: its burst has the ordinary
-/// preamble and the anchorless flag, its beats before and after the long
+/// preamble and the role anchorless, its beats before and after the long
 /// preamble and the flag (spec "Heartbeat", "Packet formats").
 #[test]
 fn the_app_bursts_on_an_anchorless_node() {

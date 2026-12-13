@@ -1130,7 +1130,7 @@ impl Node {
                 self.spread.beat_heard(now);
                 self.heard(hb, bytes.len(), channel, rssi, now, emit);
                 if let Some(section) = hb.section {
-                    self.section_heard(hb.id, hb.sleepy, section, now);
+                    self.section_heard(hb.id, hb.sleepy(), section, now);
                 }
                 // After the section, which says what the anchor holds.
                 if self.spread.take_slot_heard() {

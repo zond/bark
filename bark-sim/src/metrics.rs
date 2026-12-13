@@ -908,11 +908,11 @@ impl TypeAirtime {
         use bark_proto::wire::Packet;
         let long = preamble >= bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
         let c = match p {
-            Some(Packet::Heartbeat(h)) if h.anchorless && h.sleepy && long => {
+            Some(Packet::Heartbeat(h)) if h.anchorless() && h.sleepy() && long => {
                 &mut self.anchorless_us
             }
-            Some(Packet::Heartbeat(h)) if h.sleepy && long => &mut self.reach_us,
-            Some(Packet::Heartbeat(h)) if h.sleepy => &mut self.beat_us,
+            Some(Packet::Heartbeat(h)) if h.sleepy() && long => &mut self.reach_us,
+            Some(Packet::Heartbeat(h)) if h.sleepy() => &mut self.beat_us,
             Some(Packet::Heartbeat(_)) if long => &mut self.answer_us,
             Some(Packet::Heartbeat(_)) => &mut self.heartbeat_us,
             Some(Packet::Ack(_)) => &mut self.ack_us,
@@ -1009,13 +1009,12 @@ impl BootAirtime {
 /// after the settle time.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct SlotTiming {
-    /// Relays' heartbeats but a burst's, by their timing's length: none,
-    /// one byte, two.
-    pub sent: [u64; 3],
+    /// Relays' heartbeats but a burst's, without a timing and with.
+    pub sent: [u64; 2],
     /// Of them, slot heartbeats (`Trace::SlotHeartbeat`): on time, late,
-    /// and other heartbeats that became the slot's; each by the timing's
-    /// length.
-    pub slots: [[u64; 3]; 3],
+    /// and other heartbeats that became the slot's; each without a timing
+    /// and with.
+    pub slots: [[u64; 3]; 2],
     /// The airtime the timing added to them, µs.
     pub added_us: u64,
     /// Slot heartbeats by how late they started after their slot, in
@@ -1031,15 +1030,6 @@ pub struct SlotTiming {
 pub const LATENESS_MS: usize = 2000;
 
 impl SlotTiming {
-    /// The timing's length in bytes: 0 for none.
-    pub fn bytes(timing: Option<u16>) -> usize {
-        match timing {
-            None => 0,
-            Some(t) if t < 128 => 1,
-            Some(_) => 2,
-        }
-    }
-
     /// A slot heartbeat `late` after its slot, with `timing`, another
     /// heartbeat become the slot's if `promoted`, on its sender's home if
     /// `home`.
@@ -1055,7 +1045,7 @@ impl SlotTiming {
             (false, None) => 0,
             (false, Some(_)) => 1,
         };
-        self.slots[kind][Self::bytes(timing)] += 1;
+        self.slots[usize::from(timing.is_some())][kind] += 1;
         if self.lateness_ms.is_empty() {
             self.lateness_ms = vec![0; LATENESS_MS];
         }
@@ -1931,12 +1921,10 @@ mod tests {
         t.slot(ms(30), Some(2), false, true);
         t.slot(ms(400), Some(33), true, false);
         t.slot(ms(5000), Some(416), false, false);
-        assert_eq!(t.slots, [[1, 0, 0], [0, 1, 1], [0, 1, 0]]);
+        assert_eq!(t.slots, [[1, 0, 0], [0, 2, 1]]);
         assert_eq!(t.home, [2, 1]);
         assert_eq!(t.lateness_at(0.5), Some(30));
         assert_eq!(t.lateness_at(1.0), Some(LATENESS_MS - 1));
-        assert_eq!(SlotTiming::bytes(Some(127)), 1);
-        assert_eq!(SlotTiming::bytes(Some(128)), 2);
     }
 
     #[test]

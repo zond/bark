@@ -571,13 +571,13 @@ fn neighbours_page(
             position,
             rssi_ddbm: ddbm(n.rssi),
             age_s: age_s.min(u64::from(u16::MAX)) as u16,
-            sleepy: n.sleepy,
+            sleepy: n.sleepy(),
             map_point: n.map_point,
             demoted: table.is_demoted(n, now),
             banned: table.is_banned(n, now),
             anchor: Some(n.id) == anchor,
             carried: n.carried,
-            anchorless: n.anchorless,
+            anchorless: n.anchorless(),
             proven: n.taken_at > Instant::ZERO,
         };
         len += 1;

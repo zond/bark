@@ -21,7 +21,7 @@ use crate::tables::budget::{hold, BAN, LONGEST_BAN, LONGEST_TOLD};
 use crate::tables::heard::beat_period;
 use crate::tables::DEMOTE_AFTER_FAILURES;
 use crate::time::{Duration, Instant};
-use crate::wire::Heartbeat;
+use crate::wire::{Heartbeat, HeartbeatRole};
 
 /// Table capacity (spec "Neighbour table").
 pub const NEIGHBOURS: usize = 64;
@@ -50,9 +50,11 @@ pub struct Neighbour {
     /// Whether its position is a map point a person set: shown to a person;
     /// the check of GPS fixes is to trust it, and no rule reads it yet.
     pub map_point: bool,
-    /// Whether its last heartbeat said it is about to leave the air: a
-    /// next hop only where no other is (spec "Next hop").
-    pub leaving: bool,
+    /// The role its last heartbeat told: of a sleepy one, it is sent to
+    /// with the long preamble; one leaving is a next hop only where no
+    /// other is (spec "Next hop"); whether an anchorless one is in
+    /// anchorless mode is [`Neighbour::in_anchorless_mode`].
+    pub role: HeartbeatRole,
     /// What the last heartbeat that carried a section said of its images
     /// ([`Neighbours::section`]).
     pub update: Told,
@@ -66,11 +68,6 @@ pub struct Neighbour {
     pub rssi: f32,
     /// Failed hand-overs to it in a row, with no answer between.
     pub fail_count: u8,
-    /// The heartbeat's sleepy flag: it is sent to with the long preamble.
-    pub sleepy: bool,
-    /// The anchorless flag of its last heartbeat; whether it is in
-    /// anchorless mode is [`Neighbour::in_anchorless_mode`].
-    pub anchorless: bool,
     /// The heartbeat's carried flag ([`Neighbour::holds_mail`]).
     pub carried: bool,
     /// Heartbeats heard from it, up to [`BEATS`]; of an anchorless one,
@@ -129,10 +126,25 @@ pub struct Neighbour {
 }
 
 impl Neighbour {
+    /// Whether it is a sleepy node.
+    pub fn sleepy(&self) -> bool {
+        self.role.sleepy()
+    }
+
+    /// Whether it is a sleepy node with no anchor.
+    pub fn anchorless(&self) -> bool {
+        self.role == HeartbeatRole::Anchorless
+    }
+
+    /// Whether it is a relay about to turn sleepy.
+    pub fn leaving(&self) -> bool {
+        self.role == HeartbeatRole::Leaving
+    }
+
     /// Whether it is a sleepy node with an anchor: a next hop only where
     /// no other is (spec "Next hop").
     pub fn last_resort(&self) -> bool {
-        self.sleepy && !self.anchorless
+        self.role == HeartbeatRole::Sleepy
     }
 
     /// Whether it is in anchorless mode: a sleepy node without an anchor
@@ -140,7 +152,7 @@ impl Neighbour {
     /// next hop like any other, answered and sent beats with the long
     /// preamble (spec "Neighbour table", "Sleepy nodes alone").
     pub fn in_anchorless_mode(&self) -> bool {
-        self.sleepy && self.anchorless && self.beats > 0
+        self.anchorless() && self.beats > 0
     }
 
     /// Whether it is a way on: a relay, a sleepy node with an anchor or one
@@ -158,14 +170,14 @@ impl Neighbour {
 
     /// Whether it is not sleepy: it listens all the time.
     pub fn relay(&self) -> bool {
-        !self.sleepy
+        !self.sleepy()
     }
 
     /// Whether it holds mail: only such a node is an anchor, or keeps
     /// another from owning a destination it is nearer
     /// (spec "Relay choice", "Owner").
     pub fn holds_mail(&self) -> bool {
-        !self.sleepy && !self.carried
+        !self.sleepy() && !self.carried
     }
 
     /// Whether it is anchorless and was heard so in two consecutive
@@ -556,7 +568,7 @@ impl Neighbours {
     fn expire_after(&self, n: &Neighbour) -> Duration {
         if n.in_anchorless_mode() {
             self.params.anchorless_expire_after
-        } else if n.sleepy {
+        } else if n.sleepy() {
             self.params.sleepy_expire_after
         } else {
             self.params.expire_after
@@ -620,8 +632,7 @@ impl Neighbours {
                 n.home = hb.home;
                 n.format = hb.format;
                 n.map_point = hb.map_point;
-                n.leaving = hb.leaving;
-                let anchorless = hb.anchorless && hb.sleepy;
+                let anchorless = hb.anchorless();
                 let (min, max) = self.params.anchorless_rotations();
                 let gap = now.since(n.beat_at);
                 let alone = n.in_anchorless_mode();
@@ -639,9 +650,8 @@ impl Neighbours {
                     (true, false) if gap > max => 1,
                     _ => (n.beats + 1).min(BEATS),
                 };
-                n.sleepy = hb.sleepy;
+                n.role = hb.role;
                 n.carried = hb.carried;
-                n.anchorless = hb.anchorless;
                 if !hb.ping {
                     n.answered = 0;
                 }
@@ -653,7 +663,7 @@ impl Neighbours {
             }
             return Heard::Refreshed(i);
         }
-        if hb.sleepy && hb.ping {
+        if hb.sleepy() && hb.ping {
             // It looks for neighbours and is no way on: as it chooses an
             // anchor, every relay in reach would keep it.
             return Heard::Rejected;
@@ -665,15 +675,13 @@ impl Neighbours {
             home: hb.home,
             format: hb.format,
             map_point: hb.map_point,
-            leaving: hb.leaving,
+            role: hb.role,
             update: Told::NONE,
             last_heard: now,
             demoted_at: Instant::ZERO,
             banned_until: Instant::ZERO,
             rssi: rssi as f32,
             fail_count: 0,
-            sleepy: hb.sleepy,
-            anchorless: hb.anchorless,
             carried: hb.carried,
             beats: 1,
             beat_at: now,
@@ -1126,12 +1134,12 @@ impl Neighbours {
             b[AT_FORMAT] = n.format;
             let flags = [
                 (n.map_point, MAP_POINT),
-                (n.sleepy, SLEEPY),
-                (n.anchorless, ANCHORLESS),
+                (n.sleepy(), SLEEPY),
+                (n.anchorless(), ANCHORLESS),
                 (n.carried, CARRIED),
                 (n.slotted, SLOTTED),
                 (n.unanswered, UNANSWERED),
-                (n.leaving, LEAVING),
+                (n.leaving(), LEAVING),
             ];
             b[AT_FLAGS] = flags
                 .iter()
@@ -1191,11 +1199,14 @@ impl Neighbours {
             banned_until: at(BANNED_UNTIL).unwrap_or(Instant::ZERO),
             rssi: f32::from_bits(word(AT_RSSI)),
             fail_count: b[AT_FAIL_COUNT],
-            sleepy: flag(SLEEPY),
-            anchorless: flag(ANCHORLESS),
+            // Until its next heartbeat, as any.
+            role: match (flag(SLEEPY), flag(ANCHORLESS), flag(LEAVING)) {
+                (true, true, _) => HeartbeatRole::Anchorless,
+                (true, false, _) => HeartbeatRole::Sleepy,
+                (false, _, true) => HeartbeatRole::Leaving,
+                (false, _, false) => HeartbeatRole::Relay,
+            },
             carried: flag(CARRIED),
-            // Until a heartbeat without it, as any.
-            leaving: flag(LEAVING),
             beats: b[AT_BEATS],
             beat_at: at(BEAT_AT).unwrap_or(Instant::ZERO),
             beat_on: Channel::new(b[AT_BEAT_ON])?,
@@ -1276,13 +1287,11 @@ mod tests {
     fn hb(i: i32, home: u8) -> (Heartbeat, Position) {
         let hb = Heartbeat {
             sent: 0,
-            sleepy: false,
-            anchorless: false,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(home).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: Some(0),
             id: id(i),
@@ -1296,8 +1305,7 @@ mod tests {
     fn hear_anchorless(t: &mut Neighbours, i: i32, rssi: i16, now: Instant) -> Heard {
         let (hb, p) = hb(i, 0);
         let hb = Heartbeat {
-            sleepy: true,
-            anchorless: true,
+            role: HeartbeatRole::Anchorless,
             carried: false,
             ..hb
         };
@@ -1305,8 +1313,8 @@ mod tests {
     }
 
     /// A neighbour's entry says it is leaving the air while its last
-    /// heartbeat did: a heartbeat without the bit, from a node come back or
-    /// one that never sets it, clears it (spec "Neighbour table").
+    /// heartbeat did: a heartbeat that tells it a relay, from a node come
+    /// back or one that never left, clears it (spec "Neighbour table").
     #[test]
     fn the_last_heartbeat_says_whether_it_is_leaving() {
         let mut t = Neighbours::new(params());
@@ -1315,7 +1323,14 @@ mod tests {
         for leaving in [true, true, false, true] {
             at += Duration::from_secs(10);
             t.heard(
-                &Heartbeat { leaving, ..hb },
+                &Heartbeat {
+                    role: if leaving {
+                        HeartbeatRole::Leaving
+                    } else {
+                        HeartbeatRole::Relay
+                    },
+                    ..hb
+                },
                 p,
                 -90,
                 true,
@@ -1324,7 +1339,7 @@ mod tests {
                 RELAY,
             );
             let n = t.get(id(1)).unwrap();
-            assert_eq!(n.leaving, leaving);
+            assert_eq!(n.leaving(), leaving);
             assert!(!t.is_banned(n, at) && !t.is_demoted(n, at));
         }
     }
@@ -1526,7 +1541,7 @@ mod tests {
         );
         hear_anchorless(&mut t, 0, -80, at(0));
         hear(&mut t, 1, 0, -80, at(1000));
-        assert!(t.get(id(0)).unwrap().anchorless);
+        assert!(t.get(id(0)).unwrap().anchorless());
         assert_eq!(t.live(at(1200)).count(), 2);
         assert_eq!(t.live(at(1201)).count(), 1);
         assert_eq!(
@@ -1538,7 +1553,7 @@ mod tests {
     /// An anchorless neighbour stays anchorless once heard so in two
     /// consecutive rotations of its beats: not twice within half a
     /// rotation, 300 s, not across a rotation missed, more than 600 s and a
-    /// heartbeat's lag, and no more once heard with the sleepy bit alone.
+    /// heartbeat's lag, and no more once heard with the role sleepy.
     #[test]
     fn an_anchorless_neighbour_stays_anchorless_over_two_rotations() {
         let mut t = Neighbours::new(params());
@@ -1573,8 +1588,7 @@ mod tests {
         let ping = |t: &mut Neighbours, i: i32, s: u64| {
             let (hb, p) = hb(i, 0);
             let hb = Heartbeat {
-                sleepy: true,
-                anchorless: true,
+                role: HeartbeatRole::Anchorless,
                 ping: true,
                 ..hb
             };
@@ -1600,7 +1614,7 @@ mod tests {
         t.beat_heard(id(1), ch0, at(200));
         ping(&mut t, 1, 300);
         let n = *t.get(id(1)).unwrap();
-        assert!(n.anchorless && !n.in_anchorless_mode() && n.beats == 0);
+        assert!(n.anchorless() && !n.in_anchorless_mode() && n.beats == 0);
         assert_eq!(t.answer_due(every, 20), None);
         hear_anchorless(&mut t, 1, -80, at(320));
         t.beat_heard(id(1), ch0, at(320));
@@ -1620,8 +1634,7 @@ mod tests {
         let ping = |t: &mut Neighbours, s: u64| {
             let (hb, p) = hb(0, 0);
             let hb = Heartbeat {
-                sleepy: true,
-                anchorless: true,
+                role: HeartbeatRole::Anchorless,
                 ping: true,
                 ..hb
             };
@@ -1631,7 +1644,7 @@ mod tests {
         assert!(t.get(id(0)).unwrap().way_on());
         ping(&mut t, 10);
         let n = *t.get(id(0)).unwrap();
-        assert!(n.sleepy && n.anchorless, "its flags as heard");
+        assert!(n.sleepy() && n.anchorless(), "its flags as heard");
         assert!(!n.in_anchorless_mode() && !n.last_resort() && !n.way_on());
         assert_eq!(t.ways_on(at(10)).count(), 0);
         assert_eq!(t.live(at(10)).count(), 1);
@@ -1653,10 +1666,13 @@ mod tests {
         assert_eq!(t.ways_on(at(100)).count(), 1);
     }
 
-    /// Hear sleepy node `i`'s beat, the sleepy bit alone: it has an anchor.
+    /// Hear sleepy node `i`'s beat, with an anchor.
     fn hear_sleepy(t: &mut Neighbours, i: i32, rssi: i16, now: Instant) -> Heard {
         let (hb, p) = hb(i, 0);
-        let hb = Heartbeat { sleepy: true, ..hb };
+        let hb = Heartbeat {
+            role: HeartbeatRole::Sleepy,
+            ..hb
+        };
         t.heard(&hb, p, rssi, true, &plane(), now, RELAY)
     }
 
@@ -1668,13 +1684,13 @@ mod tests {
         assert_eq!(params().sleepy_expire_after, Duration::from_secs(600));
         hear_sleepy(&mut t, 0, -80, at(0));
         let n = *t.get(id(0)).unwrap();
-        assert!(n.sleepy && !n.anchorless && n.last_resort() && !n.relay());
+        assert!(n.sleepy() && !n.anchorless() && n.last_resort() && !n.relay());
         assert_eq!(t.live(at(599)).count(), 1);
         assert_eq!(t.live(at(600)).count(), 0);
         assert_eq!(t.next_expiry(), Some(at(600)));
         hear_anchorless(&mut t, 1, -80, at(0));
         let n = *t.get(id(1)).unwrap();
-        assert!(n.sleepy && n.anchorless && !n.last_resort());
+        assert!(n.sleepy() && n.anchorless() && !n.last_resort());
     }
 
     /// A sleepy node with an anchor takes a free slot but makes nobody
@@ -1711,15 +1727,14 @@ mod tests {
     /// `by` hears node `i`'s heartbeat as a node of `kind` at `now`.
     fn heard_by(t: &mut Neighbours, by: Hearer, kind: Kind, i: i32, now: Instant) -> Heard {
         let (hb, p) = hb(i, 0);
-        let (sleepy, anchorless, carried) = match kind {
-            Kind::Relay => (false, false, false),
-            Kind::Carried => (false, false, true),
-            Kind::Sleepy => (true, false, false),
-            Kind::Anchorless => (true, true, false),
+        let (role, carried) = match kind {
+            Kind::Relay => (HeartbeatRole::Relay, false),
+            Kind::Carried => (HeartbeatRole::Relay, true),
+            Kind::Sleepy => (HeartbeatRole::Sleepy, false),
+            Kind::Anchorless => (HeartbeatRole::Anchorless, false),
         };
         let hb = Heartbeat {
-            sleepy,
-            anchorless,
+            role,
             carried,
             ..hb
         };
@@ -1867,22 +1882,27 @@ mod tests {
     #[test]
     fn a_sleepy_node_s_burst_adds_no_entry() {
         let mut t = Neighbours::new(params());
-        let ping = |t: &mut Neighbours, i: i32, sleepy: bool, anchorless: bool, s: u64| {
+        let ping = |t: &mut Neighbours, i: i32, role: HeartbeatRole, s: u64| {
             let (hb, p) = hb(i, 0);
             let hb = Heartbeat {
-                sleepy,
-                anchorless,
+                role,
                 ping: true,
                 ..hb
             };
             t.heard(&hb, p, -80, true, &plane(), at(s), RELAY)
         };
-        assert_eq!(ping(&mut t, 0, true, false, 0), Heard::Rejected);
-        assert_eq!(ping(&mut t, 1, true, true, 0), Heard::Rejected);
+        assert_eq!(ping(&mut t, 0, HeartbeatRole::Sleepy, 0), Heard::Rejected);
+        assert_eq!(
+            ping(&mut t, 1, HeartbeatRole::Anchorless, 0),
+            Heard::Rejected
+        );
         assert!(t.is_empty());
-        assert_eq!(ping(&mut t, 2, false, false, 0), Heard::Added(0));
+        assert_eq!(ping(&mut t, 2, HeartbeatRole::Relay, 0), Heard::Added(0));
         hear_sleepy(&mut t, 0, -80, at(10));
-        assert_eq!(ping(&mut t, 0, true, false, 500), Heard::Refreshed(1));
+        assert_eq!(
+            ping(&mut t, 0, HeartbeatRole::Sleepy, 500),
+            Heard::Refreshed(1)
+        );
         assert_eq!(t.get(id(0)).unwrap().last_heard, at(500));
     }
 

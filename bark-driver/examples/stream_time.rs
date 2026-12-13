@@ -12,6 +12,7 @@
 //! `cargo run --release -p bark-driver --example stream_time`.
 
 use bark_proto::node::{NodeFacts, Numbers, Switches};
+use bark_proto::wire::HeartbeatRole;
 use bark_proto::{
     Action, Config, Core, Duration, Event, Instant, Node, NodeId, Position, UpdateStore, MAX_FRAME,
 };
@@ -126,13 +127,11 @@ fn run(neighbours: usize) -> (Vec<Call>, u64) {
             };
             let hb = Packet::Heartbeat(Heartbeat {
                 sent: bark_proto::wire::sent_bits(home),
-                sleepy: false,
-                anchorless: false,
+                role: HeartbeatRole::Relay,
                 carried: false,
                 home: nhome,
                 format: bark_proto::wire::FORMAT,
                 map_point: false,
-                leaving: false,
                 ping: false,
                 timing: None,
                 id: NodeId::from_u64(pos.short().0 as u64),

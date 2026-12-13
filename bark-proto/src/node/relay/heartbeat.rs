@@ -16,7 +16,7 @@ use crate::tables::heard::beat_period;
 use crate::tables::neighbours::{Heard, Neighbour, Neighbours, NEIGHBOURS};
 use crate::time::{Duration, Instant};
 use crate::wire::{
-    Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX, MAX_TIMING, TIMING_LONG, TIMING_UNIT,
+    Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX, MAX_TIMING, TIMING_LEN, TIMING_UNIT,
 };
 
 /// The heartbeat job's state.
@@ -300,7 +300,7 @@ pub(super) enum Beat {
 /// preamble, but its timing is reckoned from the start it would have had
 /// with the ordinary one (spec "Heartbeat", slots).
 fn heartbeat_airtime(hb: &Heartbeat, len: usize) -> Duration {
-    let preamble = if hb.anchorless && hb.sleepy && !hb.ping {
+    let preamble = if hb.anchorless() && !hb.ping {
         LONG_PREAMBLE_SYMBOLS
     } else {
         MIN_PREAMBLE_SYMBOLS
@@ -318,7 +318,7 @@ fn channel_bit(c: Channel) -> u16 {
 pub(super) const fn burst_airtime(sleepy: bool) -> Duration {
     let len = match sleepy {
         true => HEARTBEAT_LEN,
-        false => HEARTBEAT_LEN + TIMING_LONG,
+        false => HEARTBEAT_LEN + TIMING_LEN,
     };
     time_on_air(len as u8, MIN_PREAMBLE_SYMBOLS).mul(CHANNELS as u64)
 }
@@ -699,7 +699,7 @@ impl Node {
     fn tell_paid_at(&self, c: Channel) -> Instant {
         let len = match self.may_be_slot(Beat::Tell, c, MIN_PREAMBLE_SYMBOLS) {
             true => HEARTBEAT_MAX,
-            false => HEARTBEAT_LEN + TIMING_LONG,
+            false => HEARTBEAT_LEN + TIMING_LEN,
         };
         let airtime = time_on_air(len as u8, MIN_PREAMBLE_SYMBOLS);
         self.radio
@@ -796,20 +796,15 @@ impl Node {
             Beat::Sleepy if anchored => self.home,
             _ => channel,
         };
-        let sleepy = self.sleepy();
         let hb = Heartbeat {
+            role: self.told_role(),
             // Stamped from the frame's channel where it is framed
             // (`mac::frame`).
             sent: 0,
-            sleepy,
-            // True of every heartbeat, a burst's too, booting or not
-            // (spec "Packet formats").
-            anchorless: sleepy && !anchored,
             carried: self.motion.carried(),
             home: self.home,
             format: crate::wire::FORMAT,
             map_point: self.motion.map_point(),
-            leaving: self.leaving(),
             ping: beat == Beat::Burst,
             timing: None,
             id: self.id,
@@ -1139,7 +1134,7 @@ impl Node {
             }
             return;
         }
-        if !hb.sleepy && self.slots().is_none() {
+        if !hb.sleepy() && self.slots().is_none() {
             // A relay whose slots ceased to be known while it waited, as
             // when it lost its place: it could not tell them.
             self.heartbeat_done(now, false);
@@ -1353,7 +1348,7 @@ impl Node {
             .watches()
             .then(|| self.neighbours.get(hb.id))
             .flatten()
-            .filter(|n| here && n.holds_mail() && !hb.sleepy && !hb.carried)
+            .filter(|n| here && n.holds_mail() && !hb.sleepy() && !hb.carried)
             .map(|n| n.rssi);
         let by = self.hearer();
         let heard = self
@@ -1376,7 +1371,7 @@ impl Node {
         if hb.ping && !self.sleepy() {
             self.pinged(hb.id, hb.home, now);
         }
-        if hb.sleepy {
+        if hb.sleepy() {
             // A sleepy node has no slots: its last beat, not a burst's
             // heartbeat, which may be on another channel, times the answers
             // to it and its rotations (spec "Sleepy nodes alone", "Beats").
@@ -1394,7 +1389,7 @@ impl Node {
         if let Some(slot) = heard.new_occupant() {
             self.records.slot_reoccupied(slot);
             self.queue.slot_reoccupied(slot);
-            if let (Some(ends), false) = (self.stage.boot_ends(), hb.sleepy) {
+            if let (Some(ends), false) = (self.stage.boot_ends(), hb.sleepy()) {
                 // A relay learned in the first rotation: the application
                 // shows it.
                 emit(Action::App(AppEvent::Boot {
@@ -1403,10 +1398,10 @@ impl Node {
                 }));
             }
         }
-        if hb.sleepy {
+        if hb.sleepy() {
             // A burst's heartbeat is a beat only sent on the sender's home
             // channel (spec "Beats").
-            let beat = !hb.anchorless && (!hb.ping || (here && hb.home == channel));
+            let beat = !hb.anchorless() && (!hb.ping || (here && hb.home == channel));
             if !self.sleepy() && beat && self.heard.heard(hb.id, hb.home, now) {
                 self.deliver_now(hb.id, now);
             }
@@ -1416,7 +1411,7 @@ impl Node {
             }
             return;
         }
-        if !self.sleepy() && !hb.leaving {
+        if !self.sleepy() && !hb.leaving() {
             self.heard_as_relay(hb.id, hb.home);
         }
         if self.sleepy() && self.booting() && !hb.carried && self.chooses(now) {

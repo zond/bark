@@ -144,7 +144,7 @@ fn a_hundred_relays_switched_on_together() {
     let by = Config::default().numbers.heartbeat_max.as_micros() as f64 / 1e6 + burst_s();
     sim.run_until(at(by));
     let known: Vec<usize> = (0..100)
-        .map(|i| sim.relay(i).neighbours().filter(|n| !n.sleepy).count())
+        .map(|i| sim.relay(i).neighbours().filter(|n| !n.sleepy()).count())
         .collect();
     let least = *known.iter().min().unwrap();
     let mean = known.iter().sum::<usize>() as f64 / 100.0;

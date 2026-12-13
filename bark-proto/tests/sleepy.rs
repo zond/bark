@@ -8,6 +8,7 @@ use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::radio::MIN_PREAMBLE_SYMBOLS;
 use bark_proto::sniff::{anchorless_beat_period, LONG_PREAMBLE_SYMBOLS};
 use bark_proto::tables::heard::{beat_period, HeardParams};
+use bark_proto::wire::HeartbeatRole;
 use bark_proto::wire::{Data, Packet};
 use bark_proto::{
     AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, Node, NodeId, Position,
@@ -63,7 +64,7 @@ fn beats(h: &Harness<Node>, i: usize) -> Vec<(Instant, bark_proto::Channel, bool
         .sent
         .iter()
         .filter_map(|(t, f)| match Packet::decode(f.payload()) {
-            Ok(Packet::Heartbeat(hb)) => Some((*t, f.channel, hb.sleepy)),
+            Ok(Packet::Heartbeat(hb)) => Some((*t, f.channel, hb.sleepy())),
             _ => None,
         })
         .collect()
@@ -288,7 +289,7 @@ fn a_sleepy_node_is_a_last_resort() {
     let sid = h.nodes[s].core.id();
     let entry = h.nodes[o].core.neighbours().find(|n| n.id == sid).copied();
     assert!(
-        entry.is_some_and(|n| n.sleepy && n.last_resort()),
+        entry.is_some_and(|n| n.sleepy() && n.last_resort()),
         "{entry:?}"
     );
     assert!(h.nodes[o].core.heard_nodes().get(sid).is_some());
@@ -325,7 +326,7 @@ fn a_sleepy_node_is_a_last_resort() {
 
 /// Sleepy nodes that hear no other kind route among themselves: S1
 /// reaches S3 through S2. Without an anchor each beats with the
-/// anchorless bit and the long preamble, at most a beat period and a half
+/// role anchorless and the long preamble, at most a beat period and a half
 /// apart and on the next channel each time, and receives duty-cycled in
 /// between; every DATA to one has the long preamble
 /// (spec "Sleepy nodes alone").
@@ -361,8 +362,8 @@ fn sleepy_nodes_alone_meet_and_route() {
         .all(|(_, f)| match Packet::decode(f.payload()) {
             // Its burst at boot, which nobody answered, with no anchor and
             // the ordinary preamble.
-            Ok(Packet::Heartbeat(hb)) if hb.ping => hb.anchorless && !long(f),
-            Ok(Packet::Heartbeat(hb)) => hb.anchorless && long(f),
+            Ok(Packet::Heartbeat(hb)) if hb.ping => hb.anchorless() && !long(f),
+            Ok(Packet::Heartbeat(hb)) => hb.anchorless() && long(f),
             _ => true,
         });
     assert!(anchorless);
@@ -371,7 +372,7 @@ fn sleepy_nodes_alone_meet_and_route() {
     let n = h.nodes[1]
         .core
         .neighbours()
-        .filter(|n| n.anchorless)
+        .filter(|n| n.anchorless())
         .count();
     assert_eq!(n, 2);
     assert!(h.nodes[1].core.heard_nodes().is_empty());
@@ -473,7 +474,7 @@ fn a_relay_answers_an_anchorless_beat_and_brings_the_node_in() {
             _ => None,
         });
     assert_eq!(Some(ch), home, "on the channel its beat names");
-    // Once anchored the node beats with the sleepy bit, and R answers no more.
+    // Once anchored the node beats with the role sleepy, and R answers no more.
     h.run_for(secs(300));
     let after = h.nodes[r]
         .sent
@@ -1121,13 +1122,11 @@ fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
     let relay = &h.nodes[r].core;
     let hb = Heartbeat {
         sent: 0,
-        sleepy: false,
-        anchorless: false,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: relay.home(),
         format: bark_proto::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: relay.id(),
@@ -1483,7 +1482,7 @@ fn an_unanswered_delivery_waits_for_the_next_beat() {
 /// relay, and S, a sleepy node anchored to R, is its only neighbour. S
 /// hears one of A's long beats when it comes to S's channel, and from then
 /// on beats once a period on A's channel too, with the long preamble and
-/// the sleepy bit alone; A keeps it as a last resort, and its message for
+/// the role sleepy; A keeps it as a last resort, and its message for
 /// R goes through S, with the long preamble to S and the short one from S
 /// to R (spec "Beats", "Next hop").
 ///
@@ -1525,7 +1524,7 @@ fn a_pocket_learns_its_way_out_from_long_beats() {
     assert_eq!(Some(n.home), bark_proto::Channel::new(3));
     let reach = h.nodes[s].sent.iter().any(|(_, f)| {
         let beat = matches!(Packet::decode(f.payload()),
-            Ok(Packet::Heartbeat(hb)) if hb.sleepy && !hb.anchorless);
+            Ok(Packet::Heartbeat(hb)) if hb.sleepy() && !hb.anchorless());
         beat && f.preamble_symbols == LONG_PREAMBLE_SYMBOLS
             && Some(f.channel) == bark_proto::Channel::new(9)
     });

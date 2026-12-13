@@ -249,7 +249,7 @@ fn audit(seed: u64, jam: bool, toggle: bool) -> Found {
                     hb.sent, f.channel
                 ));
             }
-            if hb.sleepy {
+            if hb.sleepy() {
                 continue;
             }
             let long =

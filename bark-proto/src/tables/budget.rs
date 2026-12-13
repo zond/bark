@@ -24,7 +24,7 @@ use crate::radio::{time_on_air, DUTY_CYCLE_PERCENT, DUTY_CYCLE_WINDOW, MIN_PREAM
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::{retrying_span, ACK_TIMEOUT, HOP_ATTEMPTS, RETRY_BACKOFF};
 use crate::time::{Duration, Instant};
-use crate::wire::{ACK_LEN, AUX_MASK, HEARTBEAT_LEN, TIMING_LONG};
+use crate::wire::{ACK_LEN, AUX_MASK, HEARTBEAT_LEN, TIMING_LEN};
 
 /// Airtime allowed in any window: 10 % of an hour, 360 s.
 pub const BUDGET: Duration =
@@ -67,7 +67,7 @@ const _: () = assert!(LONGEST_FRAME.as_micros() + REPLY_RESERVE.as_micros() <= D
 /// Airtime everything but a heartbeat leaves in the bucket: one
 /// heartbeat's with its timing, 15.68 ms (spec "Duty cycle cap").
 pub const HEARTBEAT_RESERVE: Duration =
-    time_on_air((HEARTBEAT_LEN + TIMING_LONG) as u8, MIN_PREAMBLE_SYMBOLS);
+    time_on_air((HEARTBEAT_LEN + TIMING_LEN) as u8, MIN_PREAMBLE_SYMBOLS);
 
 /// Airtime of an ACK, taken or refused, 16.96 ms.
 pub const ACK_AIRTIME: Duration = time_on_air(ACK_LEN as u8, MIN_PREAMBLE_SYMBOLS);

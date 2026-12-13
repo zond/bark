@@ -15,7 +15,7 @@ use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::store::Stored;
 use crate::time::{Duration, Instant};
 use crate::wire::{
-    HEARTBEAT_LEN, HEARTBEAT_MAX as HEARTBEAT_MAX_LEN, MAX_TIMING, TIMING_LONG, TIMING_UNIT,
+    HEARTBEAT_LEN, HEARTBEAT_MAX as HEARTBEAT_MAX_LEN, MAX_TIMING, TIMING_LEN, TIMING_UNIT,
 };
 
 mod mac;
@@ -188,7 +188,7 @@ pub const fn heartbeat_deaf(len: usize) -> Duration {
 /// A relay's burst on a clear band, 13 heartbeats with their timing one
 /// after another: 273 ms (spec "Heartbeat", the burst). A sleepy node's,
 /// with none, takes 253.5 ms.
-pub const BURST_CLEAR: Duration = heartbeat_deaf(HEARTBEAT_LEN + TIMING_LONG).mul(CHANNELS as u64);
+pub const BURST_CLEAR: Duration = heartbeat_deaf(HEARTBEAT_LEN + TIMING_LEN).mul(CHANNELS as u64);
 
 /// When, after the ping it heard, a relay answers (spec "Heartbeat",
 /// answers): from the end of a relay's burst on a clear band, so that the
@@ -215,7 +215,7 @@ pub const fn burst_tail(config: &Config) -> Duration {
 }
 
 const _: () = assert!(heartbeat_deaf(HEARTBEAT_LEN).as_micros() == 19_500);
-const _: () = assert!(heartbeat_deaf(HEARTBEAT_LEN + TIMING_LONG).as_micros() == 21_000);
+const _: () = assert!(heartbeat_deaf(HEARTBEAT_LEN + TIMING_LEN).as_micros() == 21_000);
 const _: () = assert!(BURST_CLEAR.as_micros() == 273_000);
 const _: () = assert!(ANSWER_WINDOW.1.as_micros() == 2_873_000);
 const _: () = assert!(burst_tail(&Config::DEFAULT).as_micros() == 3_767_880);
@@ -229,14 +229,15 @@ pub const fn timing_reaches(config: &Config) -> bool {
 }
 
 // spec "Heartbeat": the timing's unit is the fewest whole milliseconds with
-// which its two bytes reach the longest rotation, and one byte holds a late
-// slot heartbeat's lateness.
+// which its largest reaches the longest rotation, and longer than a slot
+// heartbeat on a clear channel takes to start, so that one on time carries
+// none.
 const _: () = {
     let rotation = Config::DEFAULT.numbers.heartbeat_max.as_micros() * CHANNELS as u64;
     let unit = TIMING_UNIT.as_micros();
     assert!(unit.is_multiple_of(1000));
     assert!(timing_reaches(&Config::DEFAULT) && rotation > MAX_TIMING as u64 * (unit - 1000));
-    assert!(127 * unit > heartbeat_lag(&Config::DEFAULT).as_micros());
+    assert!(unit > crate::radio::LBT_TIME.as_micros() + crate::radio::TX_START.as_micros());
 };
 
 /// The most wrong hops a search may take by default (spec "Hop count",

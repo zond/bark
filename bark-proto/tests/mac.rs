@@ -174,7 +174,7 @@ fn heartbeat_rotates_through_every_channel_in_order() {
         let Ok(Packet::Heartbeat(hb)) = Packet::decode(f.payload()) else {
             panic!("not a heartbeat")
         };
-        assert!(hb.ping && hb.timing.is_some() && !hb.on_time_slot() && !hb.anchorless);
+        assert!(hb.ping && hb.timing.is_some() && !hb.on_time_slot() && !hb.anchorless());
         assert!(t.since(burst[0].0) < bark_proto::node::BURST_CLEAR);
     }
     assert_eq!(on, home, "its home last");
@@ -215,7 +215,7 @@ fn heartbeat_rotates_through_every_channel_in_order() {
                 hb.home,
                 hb.id,
                 hb.position(me),
-                hb.sleepy,
+                hb.sleepy(),
                 hb.on_time_slot()
             ),
             (
