@@ -17,8 +17,14 @@ indented under it, so the way back is plain.
   - [x] each bench scenario run in the simulator and compared with the boards
         (`docs/bench-twins-2026-12-12.md`): every check the simulator can
         express passes; the boards' updates are 10 to 20 % slower
-  - [ ] frames lost between boards a hand apart, measured and put in the
-        simulator
+  - [x] frames lost between boards a hand apart, measured from the bench logs
+        (`docs/radio-model-gaps-2026-12-13.md`): on a clean channel the boards
+        lose under 1 % of frames, as the simulator does, so nothing is added;
+        the updates' difference was a larger image. The next channel's locks
+        and the sweep's deaf time differ from the simulator's, to measure apart
+  - [ ] a board's own noise floor with today's build, and a wall, measured: the
+        simulator's indoor noise is 11 dB under what the boards read
+        (`docs/radio-model-gaps-2026-12-13.md`)
   - [ ] the bench scenario S2 run on the boards again, under the anchor rules of
         2026-12-10
   - [ ] noise measured in a flat in a city
