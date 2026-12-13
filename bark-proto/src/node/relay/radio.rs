@@ -110,8 +110,8 @@ impl Radio {
     }
 
     /// The bucket holding `level` at `now`, as kept across a reset.
-    pub(super) fn set_budget(&mut self, level: Duration, now: Instant) {
-        self.budget = Budget::holding(level, now);
+    pub(super) fn set_budget(&mut self, level_us: i64, now: Instant) {
+        self.budget = Budget::holding(level_us, now);
     }
 
     pub(super) fn busy(&self) -> &BusyEstimator {

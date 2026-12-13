@@ -112,8 +112,9 @@ impl<const N: usize> GivenBacks<N> {
         self.held
     }
 
-    /// The next tag no pairing and no guest's link holds. Of the 253, at
-    /// most `RECORDS + N` are held, so one is free.
+    /// The next tag no pairing, no guest's link and no kept message
+    /// ([`GivenBacks::hold`]) holds. Of the 253, at most `RECORDS + N + 1`
+    /// are held, so one is free.
     fn draw(&mut self) -> u8 {
         loop {
             let tag = self.next;

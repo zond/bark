@@ -265,16 +265,17 @@ impl Node {
         }
     }
 
-    /// The duty bucket's level at `now`, which a driver keeps across a reset
-    /// (spec "Duty cycle cap").
-    pub fn bucket(&self, now: Instant) -> Duration {
-        self.radio.budget().available(now)
+    /// The duty bucket's level at `now`, µs, negative for a debt, which a
+    /// driver keeps across a reset (spec "Duty cycle cap").
+    pub fn bucket(&self, now: Instant) -> i64 {
+        self.radio.budget().level(now)
     }
 
-    /// The bucket holds `level` at `now`, at most its depth, as kept across
-    /// a reset; call before the first event, with `now` that event's.
-    pub fn set_bucket(&mut self, level: Duration, now: Instant) {
-        self.radio.set_budget(level, now);
+    /// The bucket holds `level_us` µs at `now`, at most its depth, a debt
+    /// below zero, as kept across a reset; call before the first event,
+    /// `now` no later than that event's, and the bucket fills from `now`.
+    pub fn set_bucket(&mut self, level_us: i64, now: Instant) {
+        self.radio.set_budget(level_us, now);
     }
 
     /// Put `q` back in the delivery queue: whether there was room.
@@ -337,15 +338,24 @@ mod tests {
     #[test]
     fn the_buckets_level_comes_back_as_kept() {
         use crate::tables::budget::{refill_time, DEPTH};
+        let us = |d: Duration| d.as_micros() as i64;
         let mut r = Node::new(Config::default(), 1);
-        assert_eq!(r.bucket(at(10)), DEPTH, "full at boot");
+        assert_eq!(r.bucket(at(10)), us(DEPTH), "full at boot");
         let level = Duration::from_millis(250);
-        r.set_bucket(level, at(10));
-        assert_eq!(r.bucket(at(10)), level);
+        r.set_bucket(us(level), at(10));
+        assert_eq!(r.bucket(at(10)), us(level));
         let full_at = at(10) + refill_time(DEPTH - level);
-        assert!(r.bucket(full_at - Duration::from_secs(1)) < DEPTH);
-        assert_eq!(r.bucket(full_at + Duration::from_millis(1)), DEPTH);
-        r.set_bucket(DEPTH + DEPTH, at(20));
-        assert_eq!(r.bucket(at(20)), DEPTH, "never past the depth");
+        assert!(r.bucket(full_at - Duration::from_secs(1)) < us(DEPTH));
+        assert_eq!(r.bucket(full_at + Duration::from_millis(1)), us(DEPTH));
+        r.set_bucket(us(DEPTH + DEPTH), at(20));
+        assert_eq!(r.bucket(at(20)), us(DEPTH), "never past the depth");
+        // A debt, from a frame the bucket did not allow, comes back as one.
+        r.set_bucket(-us(level), at(30));
+        assert_eq!(r.bucket(at(30)), -us(level));
+        assert!(!r
+            .radio
+            .budget()
+            .would_allow(Duration::from_micros(1), at(30)));
+        assert_eq!(r.bucket(at(30) + refill_time(level)), 0);
     }
 }

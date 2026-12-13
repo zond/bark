@@ -67,7 +67,7 @@ pub struct Asked {
     pub swaps: bool,
 }
 
-/// The reboot a phone asked for, once its link has ended: the node's loop
+/// The reboot a phone asked for, from its answer: the node's loop
 /// closes and reboots as for an image gathered over the mesh (`node.rs`,
 /// spec "Phone link", Updates).
 static ASKED: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<Asked>>> =
@@ -75,7 +75,8 @@ static ASKED: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<Asked>>> =
 
 /// A reboot a phone asked for was dropped, as the power for its swap was
 /// gone ([`reboot_dropped`]): Update reads it refused for the battery until
-/// the phone asks again.
+/// the phone asks again, though the power come back, as refused tells the
+/// last ask's answer and the phone, back later, needs it.
 static DROPPED: Mutex<CriticalSectionRawMutex, core::cell::Cell<bool>> =
     Mutex::new(core::cell::Cell::new(false));
 
@@ -84,10 +85,10 @@ pub fn reboot_asked() -> Option<Asked> {
     ASKED.lock(|a| a.get())
 }
 
-/// The phone's link has ended after its reboot was answered
-/// ([`Phone::reboot`]): the node's loop takes it from here. The close is
-/// asked of the core at once, which wakes the loop's step; the loop asks
-/// again if it did not go in (`node.rs`, `publish`).
+/// A phone's reboot was answered ([`Phone::reboot`]), before its link is
+/// ended: the node takes no link from now on, and its loop takes it from
+/// here. The close is asked of the core at once, which wakes the loop's
+/// step; the loop asks again if it did not go in (`node.rs`, `publish`).
 pub fn reboot_now(asked: Asked) {
     ASKED.lock(|a| a.set(Some(asked)));
     crate::ble::advertise_anew();
@@ -294,11 +295,17 @@ impl Phone {
         DROPPED.lock(|d| d.set(false));
         let power = power();
         if super::reboot_allowed(self.flash, power) {
-            log::info!("update: reboot asked by the phone");
+            // The image the node comes back on: the phone's committed one,
+            // else one gathered over the mesh and staged, which the loader
+            // swaps in as well, else the one it runs.
+            let version = self
+                .committed
+                .map(|h| h.version)
+                .or(super::mesh::staged())
+                .unwrap_or(super::BARK_IMAGE_VERSION);
+            log::info!("update: reboot into version {} asked by the phone", version);
             return Ok(Asked {
-                version: self
-                    .committed
-                    .map_or(super::BARK_IMAGE_VERSION, |h| h.version),
+                version,
                 swaps: swap_requested(self.flash) == Ok(true),
             });
         }

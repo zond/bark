@@ -903,13 +903,12 @@ fn publish(
     let plan = install.plan(staged, seen, embassy_time::Instant::now(), |now, t| {
         (now - t).as_millis()
     });
-    let (version, want) = staged.zip(plan.step)?;
-    if let Some(want) = install.ask(want, core.reboot()) {
-        if crate::update::mesh::ask_reboot(want) {
-            install.asked(want);
-        }
+    // Asked at every step until the core takes it, `Off` too with nothing
+    // staged, so that a close whose reboot was dropped opens again.
+    if let Some(want) = bark_node::install::ask(plan.step, core.reboot()) {
+        crate::update::mesh::ask_reboot(want);
     }
-    plan.reboot.then_some(version)
+    staged.filter(|_| plan.reboot)
 }
 
 /// What the phones read of the node, `staged` the version gathered over

@@ -109,7 +109,7 @@ pub(crate) struct InstallModel {
     tables: Vec<Vec<u8>>,
     /// The duty bucket's level at the reboot, which the firmware keeps in
     /// RAM across it (spec "Duty cycle cap").
-    bucket: Vec<Duration>,
+    bucket: Vec<i64>,
     /// Per node, its row in `rows` while it installs.
     row: Vec<Option<usize>>,
     /// Per node, the loop's state for its install.
@@ -136,7 +136,7 @@ impl InstallModel {
             due: vec![false; n],
             carry: vec![VecDeque::new(); n],
             tables: vec![Vec::new(); n],
-            bucket: vec![Duration::ZERO; n],
+            bucket: vec![0; n],
             row: vec![None; n],
             policy: vec![Install::new(); n],
             rows: Vec::new(),
@@ -311,9 +311,9 @@ impl Sim {
         let plan = m.policy[i].plan(Some(0), seen, self.now, |now, t| {
             now.since(t).as_micros() / 1000
         });
-        let want = plan.step.expect("staged");
-        // The core takes the ask at once: nothing is left asked.
-        if m.policy[i].ask(want, now_step).is_some() {
+        let want = plan.step;
+        // The core takes the ask at once.
+        if bark_node::install::ask(want, now_step).is_some() {
             if want == Reboot::Closing {
                 let row = m.row[i].expect("staged");
                 m.rows[row].closing_from = Some(self.now);
@@ -611,7 +611,7 @@ mod tests {
         sim.nodes[0].alive = true;
         sim.stage(0, None);
         let local = sim.clocks[0].local(sim.now);
-        let spent = Duration::from_micros(bark_proto::tables::budget::DEPTH.as_micros() / 3);
+        let spent = bark_proto::tables::budget::DEPTH.as_micros() as i64 / 3;
         sim.relays[0].set_bucket(spent, local);
         sim.install_reboot(0);
         sim.swapped(0);

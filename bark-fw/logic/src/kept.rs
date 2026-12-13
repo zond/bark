@@ -60,19 +60,24 @@ impl Word {
 
 const _: () = assert!(Word::Mark.at() + 2 == WORDS && Word::Bucket.at() + 2 == Word::Mark.at());
 
-/// The bucket's level kept, µs, at a boot of `cause` with `words`: none
+/// The bucket's level kept, µs, negative for a debt, at a boot of `cause`
+/// with `words`: none
 /// after a power-on or a brown-out, which leaves no cause and need not
 /// keep the RAM, so that the bucket starts full (spec "Duty cycle cap"),
 /// nor for words that fail their check. The core takes no more than its
 /// depth.
-pub const fn bucket(cause: Cause, words: [u32; 2]) -> Option<u32> {
+pub const fn bucket(cause: Cause, words: [u32; 2]) -> Option<i32> {
     if cause.0 == 0 {
         return None;
     }
-    Word::Bucket.open(words)
+    match Word::Bucket.open(words) {
+        Some(w) => Some(w as i32),
+        None => None,
+    }
 }
 
-/// Tell `core` `event` at `now`, then `keep` the bucket's level, µs. The
+/// Tell `core` `event` at `now`, then `keep` the bucket's level, µs, as
+/// the word holds it: a debt's two's complement. The
 /// core debits a frame as it asks for it, and the driver sends it only
 /// once this returns, so that a reset during the frame or after it finds
 /// the level spent (spec "Duty cycle cap").
@@ -84,7 +89,7 @@ pub fn handle(
     keep: impl FnOnce(u32),
 ) {
     core.handle(event, now, emit);
-    keep(core.bucket(now).as_micros() as u32);
+    keep(core.bucket(now) as i32 as u32);
 }
 
 /// The longest time away, µs, from taking what a reboot keeps to the
@@ -177,9 +182,11 @@ mod tests {
             );
             if sent {
                 assert_ne!(kept, before);
-                let level = core.bucket(now).as_micros() as u32;
+                let level = core.bucket(now) as i32 as u32;
                 assert_eq!(kept, Some(level));
-                assert!(u64::from(level) < bark_proto::tables::budget::DEPTH.as_micros());
+                assert!(
+                    i64::from(level as i32) < bark_proto::tables::budget::DEPTH.as_micros() as i64
+                );
                 return;
             }
             // A quiet channel, as the radio reads it.

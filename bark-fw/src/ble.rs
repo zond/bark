@@ -1298,10 +1298,8 @@ async fn serve(
             loop {
                 let public = public();
                 let paired = crate::phones::read(|p| p.paired());
-                // None while a phone's reboot goes ahead: the phone, back
-                // before the reset, would find the old image running.
                 let rebooting = crate::update::reboot_asked().is_some();
-                if rebooting || !link::takes_link(links(), paired, LINKS) {
+                if !link::takes_link(links(), paired, LINKS, rebooting) {
                     ADVERTISE.wait().await;
                     continue;
                 }
@@ -2078,9 +2076,11 @@ impl Serving<'_, '_, '_> {
             conn.raw().disconnect();
         }
         if let Some(asked) = after.reboot {
-            // Closed first, so that the phone has the answer and sees the
-            // node leave, not lose it; then the node's loop closes, keeps
-            // what it holds and reboots (spec "Phone link", Updates).
+            // Asked once the answer is sent and before the link ends, so
+            // that no link is taken from then on; the node's loop closes,
+            // keeps what it holds and ends every link before it resets
+            // (spec "Phone link", Updates).
+            crate::update::reboot_now(asked);
             conn.raw().disconnect();
             let closed = async {
                 loop {
@@ -2091,7 +2091,6 @@ impl Serving<'_, '_, '_> {
                 }
             };
             let _ = embassy_time::with_timeout(SUPERVISION_MAX, closed).await;
-            crate::update::reboot_now(asked);
         }
     }
 

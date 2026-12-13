@@ -116,7 +116,20 @@ async fn main(spawner: Spawner) {
     // Read before anything else can panic or fault and overwrite them.
     let previous_panic = panic_persist::get_panic_message_utf8();
     let previous_fault = bark_parts::fault::previous();
-    let reset = bark_parts::fault::read_cause();
+    let cause = bark_parts::fault::read_cause();
+    // What the RAM kept across the reset (`bark_fw_logic::kept`), taken
+    // as the cause is: the mark cleared at once, so that a hang or a
+    // panic in this boot, which the loader may answer with a swap back,
+    // leaves none for the next; the bucket read before the node's loop
+    // writes it again.
+    let reset = Reset {
+        cause,
+        mark: bark_parts::kept::take(bark_fw_logic::kept::Word::Mark),
+        bucket: bark_fw_logic::kept::bucket(
+            cause,
+            bark_parts::kept::read(bark_fw_logic::kept::Word::Bucket),
+        ),
+    };
     stack::paint();
     let mut p = embassy_nrf::init(chip_config());
     build::start();
@@ -139,8 +152,8 @@ async fn main(spawner: Spawner) {
     );
     boot::note(|f| f.protection = Some(protection));
     log_lfclk(clocks.lf_found);
-    bark_parts::start::causes(reset, previous_panic, previous_fault);
-    boot::note(|f| f.reset = Some(reset));
+    bark_parts::start::causes(cause, previous_panic, previous_fault);
+    boot::note(|f| f.reset = Some(cause));
     spawner.spawn(touch_task().expect("spawned once"));
     // After the 32.768 kHz clock's probe, as the watchdog holds the clock.
     let dog = update::watchdog(p.WDT);
@@ -178,6 +191,18 @@ async fn main(spawner: Spawner) {
         user: board.buttons.user,
     };
     start_node(spawner, clocks, chip, parts, battery, hex, reset);
+}
+
+/// What the reset that began this boot left, taken first thing at boot.
+struct Reset {
+    /// Its causes.
+    cause: bark_fw_logic::reset::Cause,
+    /// The µs from taking what a reboot keeps to the reset, if this boot
+    /// follows the reset the node asked for.
+    mark: Option<u32>,
+    /// The duty bucket's level kept, µs, negative for a debt, if the
+    /// reset kept it.
+    bucket: Option<i32>,
 }
 
 /// The chip's configuration (`bark_parts::start::chip_config`), with every
@@ -313,7 +338,7 @@ fn start_node(
     board: NodeBoard,
     battery: bark_parts::battery::Battery<'static>,
     hex: &'static [u8; 2 * NodeId::LEN],
-    reset: bark_fw_logic::reset::Cause,
+    reset: Reset,
 ) {
     let mpsl = clocks.mpsl;
     spawner.spawn(blink(board.green, mpsl).expect("spawned once"));
@@ -328,14 +353,9 @@ fn start_node(
     // radio has raised the rail its ring's flash is on (`node_radio`).
     spawner.spawn(mailbox::run().expect("spawned once"));
     utc::init(utc::ppm(clocks.lf_found.source), offset_min);
-    let config = node::config(stored.map(|s| s.core), reset);
+    let config = node::config(stored.map(|s| s.core), reset.cause);
     let cell = node::cell(stored);
     let core = node::core(config, clocks.seed);
-    // What the RAM kept across the reset (`bark_fw_logic::kept`), read
-    // before the node's loop writes the bucket's word again.
-    use bark_fw_logic::kept::{self, Word};
-    let mark = bark_parts::kept::take(Word::Mark);
-    let bucket = kept::bucket(reset, bark_parts::kept::read(Word::Bucket));
     // Its flash writes in a task of their own (`store.rs`).
     spawner.spawn(store::run(store).expect("spawned once"));
     // Its own task, so that its UART's bytes wake nothing else.
@@ -352,9 +372,9 @@ fn start_node(
             cell,
             core,
             config,
-            reset,
-            mark,
-            bucket,
+            reset: reset.cause,
+            mark: reset.mark,
+            bucket: reset.bucket,
         })
         .expect("spawned once"),
     );
@@ -520,8 +540,9 @@ struct NodeRadio {
     /// The µs from taking what a reboot keeps to the reset, if this boot
     /// follows the reset the node asked for.
     mark: Option<u32>,
-    /// The duty bucket's level kept, µs, if the reset kept it.
-    bucket: Option<u32>,
+    /// The duty bucket's level kept, µs, negative for a debt, if the
+    /// reset kept it.
+    bucket: Option<i32>,
 }
 
 /// The radio and the core on it: the radio up, the external flash found
@@ -560,12 +581,8 @@ async fn node_radio(n: NodeRadio) {
             let boot = update::started(n.shared);
             // Full unless kept (spec "Duty cycle cap").
             if let Some(us) = n.bucket {
-                let level = bark_proto::Duration::from_micros(u64::from(us));
-                n.core.set_bucket(level, clock::core_now());
-                log::info!(
-                    "radio: the duty bucket holds {} ms, as kept",
-                    level.as_millis()
-                );
+                n.core.set_bucket(i64::from(us), clock::core_now());
+                log::info!("radio: the duty bucket holds {} ms, as kept", us / 1000);
             }
             let ago = tables::restore(n.core, n.reset, boot.swapped, n.mark).await;
             // The phones' tags came back with the tables, so the carried

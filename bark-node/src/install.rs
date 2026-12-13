@@ -50,8 +50,8 @@ pub struct Seen {
     pub power_allows: bool,
     /// Its core, closing, may reset (`bark_proto::Node::closed`).
     pub closed: bool,
-    /// A phone asked for the reboot, and its link has ended: there is no
-    /// phone to wait for.
+    /// A phone asked for the reboot and was answered: there is no phone
+    /// to wait for, as the node ends every link before it resets.
     pub asked: bool,
 }
 
@@ -78,21 +78,20 @@ pub fn waits_for(seen: Seen, waited_ms: u64) -> bool {
 /// What a step is to do about the install.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
-    /// With an image staged, the step of the reboot its core is to take.
-    pub step: Option<Reboot>,
+    /// The step of the reboot its core is to take: `Off` with nothing
+    /// staged, so that a close whose reboot was dropped opens again.
+    pub step: Reboot,
     /// Reboot into the staged image now.
     pub reboot: bool,
 }
 
 /// The loop's state for the install, kept from step to step: since when
-/// the node has been about to reboot, since when it has been closing, and
-/// the step last asked of the core and not yet seen there. `T` is the
-/// loop's instant.
+/// the node has been about to reboot, and since when it has been closing.
+/// `T` is the loop's instant.
 #[derive(Clone, Copy, Debug)]
 pub struct Install<T> {
     since: Option<T>,
     closing: Option<T>,
-    asked: Option<Reboot>,
 }
 
 impl<T: Copy> Default for Install<T> {
@@ -102,12 +101,11 @@ impl<T: Copy> Default for Install<T> {
 }
 
 impl<T: Copy> Install<T> {
-    /// At boot: not about to reboot, nothing asked.
+    /// At boot: not about to reboot.
     pub const fn new() -> Self {
         Install {
             since: None,
             closing: None,
-            asked: None,
         }
     }
 
@@ -128,7 +126,7 @@ impl<T: Copy> Install<T> {
             self.since = None;
             self.closing = None;
             return Plan {
-                step: staged.map(|_| Reboot::Off),
+                step: Reboot::Off,
                 reboot: false,
             };
         }
@@ -138,32 +136,24 @@ impl<T: Copy> Install<T> {
         }
         let Some(closing) = self.closing else {
             return Plan {
-                step: Some(Reboot::Soon),
+                step: Reboot::Soon,
                 reboot: false,
             };
         };
         let written = !seen.writing || elapsed_ms(now, closing) >= WRITE_WAIT_MS;
         Plan {
-            step: Some(Reboot::Closing),
+            step: Reboot::Closing,
             reboot: seen.closed && written,
         }
     }
+}
 
-    /// The step to ask the core for, if `want` is not the one it takes
-    /// (`now`) and was not asked already; once it takes it, nothing is
-    /// left asked.
-    pub fn ask(&mut self, want: Reboot, now: Reboot) -> Option<Reboot> {
-        if want == now {
-            self.asked = None;
-            return None;
-        }
-        (self.asked != Some(want)).then_some(want)
-    }
-
-    /// The ask [`Install::ask`] gave reached the core's requests.
-    pub fn asked(&mut self, want: Reboot) {
-        self.asked = Some(want);
-    }
+/// The step to ask the core for, `want`, if it does not take it (`now`):
+/// asked at every step until it does, so that an ask lost to full
+/// requests, or overtaken by another, as a phone's close queued after a
+/// dropped reboot's `Off`, is asked again.
+pub fn ask(want: Reboot, now: Reboot) -> Option<Reboot> {
+    (want != now).then_some(want)
 }
 
 #[cfg(test)]
@@ -189,7 +179,7 @@ mod tests {
     }
 
     fn step(i: &mut Install<u64>, s: Seen, now: u64) -> Reboot {
-        plan(i, s, now).step.expect("staged")
+        plan(i, s, now).step
     }
 
     /// The write bound is the mailbox's queue at the flash's longest op.
@@ -207,7 +197,7 @@ mod tests {
         assert_eq!(
             p,
             Plan {
-                step: None,
+                step: Reboot::Off,
                 reboot: false
             }
         );
@@ -223,7 +213,7 @@ mod tests {
             assert_eq!(
                 plan(&mut i, s, 0),
                 Plan {
-                    step: Some(Reboot::Closing),
+                    step: Reboot::Closing,
                     reboot: true
                 }
             );
@@ -232,7 +222,7 @@ mod tests {
             assert_eq!(
                 plan(&mut i, open, 0),
                 Plan {
-                    step: Some(Reboot::Closing),
+                    step: Reboot::Closing,
                     reboot: false
                 }
             );
@@ -251,7 +241,7 @@ mod tests {
         assert_eq!(
             plan(&mut i, busy, 100),
             Plan {
-                step: Some(Reboot::Soon),
+                step: Reboot::Soon,
                 reboot: false
             }
         );
@@ -259,7 +249,7 @@ mod tests {
         assert_eq!(
             plan(&mut i, busy, 100 + EXCHANGE_WAIT_MS),
             Plan {
-                step: Some(Reboot::Closing),
+                step: Reboot::Closing,
                 reboot: true
             }
         );
@@ -354,7 +344,7 @@ mod tests {
         assert_eq!(
             plan(&mut i, busy, 10),
             Plan {
-                step: Some(Reboot::Closing),
+                step: Reboot::Closing,
                 reboot: true
             }
         );
@@ -377,7 +367,7 @@ mod tests {
         assert_eq!(
             plan(&mut i, low, 10),
             Plan {
-                step: Some(Reboot::Off),
+                step: Reboot::Off,
                 reboot: false
             }
         );
@@ -415,28 +405,51 @@ mod tests {
         assert_eq!(installing(None, true), None);
     }
 
+    /// A step is asked at every step until the core takes it, so that
+    /// none lost or overtaken leaves the core where it should not be.
     #[test]
-    fn a_step_is_asked_once_until_the_core_takes_it() {
+    fn a_step_is_asked_until_the_core_takes_it() {
         use Reboot::{Closing, Off, Soon};
-        let mut i = Install::<u64>::new();
-        // (want, now, sent) -> ask
-        let table = [
-            // Not sent: the core's requests were full; asked again.
-            (Soon, Off, false, Some(Soon)),
-            (Soon, Off, true, Some(Soon)),
-            (Soon, Off, false, None),
-            (Soon, Soon, false, None),
-            (Closing, Soon, true, Some(Closing)),
-            (Closing, Soon, false, None),
-            (Off, Closing, true, Some(Off)),
-            (Off, Off, false, None),
-            (Closing, Off, false, Some(Closing)),
-        ];
-        for (n, (want, now, sent, ask)) in table.into_iter().enumerate() {
-            assert_eq!(i.ask(want, now), ask, "row {n}");
-            if sent {
-                i.asked(want);
-            }
+        assert_eq!(ask(Soon, Off), Some(Soon));
+        assert_eq!(ask(Soon, Soon), None);
+        assert_eq!(ask(Off, Closing), Some(Off));
+    }
+
+    /// A phone's reboot dropped while the core closed: the next steps,
+    /// with nothing staged, ask for `Off` until the core is open, though
+    /// the first ask was lost and a close queued by the phone's link was
+    /// taken after it.
+    #[test]
+    fn a_dropped_reboot_opens_the_core_again() {
+        use Reboot::{Closing, Off};
+        let mut i = Install::new();
+        let asked = Seen {
+            asked: true,
+            closed: false,
+            ..seen()
+        };
+        assert_eq!(step(&mut i, asked, 0), Closing);
+        let low = Seen {
+            power_allows: false,
+            ..asked
+        };
+        assert!(drops_ask(low));
+        // The step that drops it still sees the version: `Off`, lost.
+        assert_eq!(ask(step(&mut i, low, 1), Closing), Some(Off));
+        // Nothing staged since: `Off` again while the core is closing.
+        for now in 2..5 {
+            let p = i.plan(
+                None,
+                Seen {
+                    asked: false,
+                    ..low
+                },
+                now,
+                ms,
+            );
+            assert_eq!(ask(p.step, Closing), Some(Off));
+            assert!(!p.reboot);
         }
+        assert_eq!(ask(i.plan(None, seen(), 5, ms).step, Off), None);
     }
 }
