@@ -1418,7 +1418,7 @@ impl LeftFate {
 /// second index of [`Carried::held`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FarFate {
-    /// By the flush.
+    /// By its holder's flush as it left to turn sleepy, later.
     Flush = 0,
     /// At a later beat, or outside the window as before.
     Beat = 1,

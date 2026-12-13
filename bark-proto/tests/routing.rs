@@ -2569,7 +2569,7 @@ fn home_and_away_are_measured_alike() {
 ///
 /// O, refused, bans F without counting a failure (spec "Bans"); F is its
 /// only neighbour, so O holds its application's message and offers it again
-/// after its hold, and its application waits (spec "Return to parent",
+/// once each told wait has passed, and its application waits (spec "Return to parent",
 /// "Bans"). O and D cannot hear each other: now and then D's ACKs to F are
 /// lost under O's frames, all four of F's attempts go unanswered, and F
 /// returns the message to O as the search requires
