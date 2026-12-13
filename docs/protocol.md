@@ -1825,60 +1825,107 @@ as any sleepy node does and leaves anchorless mode.
 
 ## Capacity and sizing
 
-The figures the sizes above derive from; orders of magnitude, the hearing
-radius and the hop count each uncertain by 2×. Every frame is counted as
-taking its channel across the whole collision domain, as a rooftop
-relay's does; a frame from a node indoors or in the street is heard over
-less, so for those frames, sleepy nodes' beats and a text's first and
-last hops among them, the shares below are upper bounds.
+The figures the sizes above derive from, for a city the size of Kyiv:
+≈840 km², ≈400 km² built-up, ≈3 M people, 300 000 of them users, each
+with a sleepy node. Orders of magnitude.
 
-| | |
-|---|---|
-| city model (Kyiv) | ≈840 km², ≈400 km² built-up, ≈3 M people |
-| relays | indoor coverage ≈9.6 /km² (≈3,800); outdoor only ≈1.9 /km² (≈750) |
-| collision domain | ≈28 km² at a hearing radius of ≈3 km ([physical layer](#physical-layer)): ≈270 relays, ≈14 domains across the built-up city |
-| users | 300 000, each with a sleepy node: ≈20 000 in a domain, each anchored ([relay choice](#relay-choice)) |
-| one channel at SF5 | 1.95 kB/s raw; ≈680 B/s with listen-before-talk (≈35% usable) |
-| a text in a 100-byte payload | 39 to 52 bytes: the app's encryption and header take 48 to 61 ([the payload](phone-link.md#the-payload)) |
+**How far a frame takes the channel.** A frame takes a listener's channel
+where its power there exceeds the listener's noise by 4.7 dB, the power
+that lifts a reading by the busy estimate's 6 dB
+([busy estimate](#busy-estimate)); the **busy share** of a channel is the
+time it is so taken. A listen-before-talk also defers to a preamble
+detected down to sensitivity ([heartbeat](#heartbeat)), about 5 dB
+lower. The figures:
 
-**What every channel carries before any text.** Relays spread their slot
-heartbeats over the 13 channels ([heartbeat](#heartbeat)), and sleepy
-nodes beat on their anchors' home channels, spread over the 13 by the
-busy estimate ([beats](#beats)). A share is airtime per second over a
-domain, divided by 13:
-
-| load | per domain | share of each channel |
+| | | source |
 |---|---|---|
-| relays' slot heartbeats | 270 × 14.4 ms every 10 s | 3.0 % |
-| their sections, one rotation an hour ([updates over the mesh](#updates-over-the-mesh)) | 270 × 13 × 7.68 ms an hour | 0.06 % |
-| sleepy nodes' beats, 16 an hour of 14.4 ms, 230 ms an hour each | 20 000 × 230.4 ms an hour | 9.8 % |
-| their sections, one beat an hour | 20 000 × 7.68 ms an hour | 0.3 % |
-| sleepy nodes' windows | nothing on air | 0 |
-| **in all** | | **13.2 %** |
-| left for texts and their ACKs | 35 % − 13.2 % | **21.8 %** |
+| transmit power | +10 dBm ERP | [regulatory limits](#regulatory-limits) |
+| path loss | 25.2 dB at 1 m, free space at 434 MHz, and 36 dB a decade of distance | the exponent that makes 750 m in the street the reach of the 129 dB budget, +10 dBm to −119 dBm ([physical layer](#physical-layer)) |
+| a wall | 14.4 dB at each end indoors | what leaves 300 m indoors in the same budget |
+| roofs | 21.4 dB less between two roofs, 10 dB less between a roof and the street | 21.4 dB makes the hearing radius 3 km; 10 dB from one roof heard on a shore 1.5 km away (`scenarios/s4-capacity.toml`) |
+| spread about the mean | log-normal, 7.2 dB: shadowing 6 dB and fading 4 dB | the simulator's choice; to be measured |
+| noise | −116.5 dBm, the thermal noise of 125 kHz, −123 dBm, and the noise figure the datasheet's sensitivity implies, 6.5 dB; above it the place's own: 2 dB on a roof, 3 dB in the street, 10 dB indoors, each node spread by 6 dB | the place's noise is the simulator's choice; to be measured |
+| the next channel | 18 dB down, the one after 30 dB | boards on a desk, at strong levels (`docs/simulator-realism-2026-12-09.md`, piece 5); to be measured at field levels |
 
-A home ([mailbox](phone-link.md#mailbox)) is a fixed relay; the 270 are
-the relays that cover the domain, and every 100 homes besides add 1.1 %
-of each channel in heartbeats.
+These give a frame's **heard area**: the area around a listener over which
+a sender's frames take its channel, the spread and the two channels on
+each side counted, in km²:
 
-**What a text costs.** A 100-byte text over 8 hops: per hop a 129-byte
-DATA (74.6 ms) and its ACK (17.0 ms), 0.73 s of channel time. A text for
-a sleepy node goes its last hop with the long preamble, a DATA of
-308.8 ms ([next hop](#next-hop), [delivery](#delivery)), 0.97 s in all.
+| sender ↓ listener → | on a roof | in the street | indoors |
+|---|---|---|---|
+| on a roof | 11.7 | 2.6 | 0.07 |
+| in the street | 2.7 | 0.72 | 0.07 |
+| indoors | 0.12 | 0.11 | 0.011 |
 
-| | |
-|---|---|
-| city-wide, every text to a sleepy node | 14 × 13 × 0.218 / 0.97 s ≈ 41 texts/s: ≈12 a user a day |
-| city-wide, every text to a relay | 14 × 13 × 0.218 / 0.73 s ≈ 54 texts/s: ≈16 a user a day |
-| **design rate** | 23 texts a user a day at 300 000 users, 80 texts/s; with a share f of messages fetched from a [mailbox](phone-link.md#mailbox), which cross the city twice, 23 / (1 + f) |
+A frame from a node indoors takes the channel over a few hundred metres;
+one from a roof over 2 km. A listener's **heard load** G is the sum, over
+the senders around it, of their density, their share of time on air and
+their heard area, over the 13 channels; the busy share is 1 − e^−G, as
+frames overlap at random. A channel stays usable while its busy share is
+under ≈35 % (G ≈ 0.43), with listen-before-talk.
 
-By this count the channels carry half to two thirds of the design rate:
-the design rate is 1.5 to 2 times what they hold, and there is no margin.
-The count takes every frame to fill the domain; the simulator, in which a
-frame takes the channel only where it is heard, delivers the design rate
-in a patch of a domain at its density (`docs/capacity-2026-12-13.md`).
-The sizes above that derive from the design rate (the
-[delivery queue](#delivery-queue)) are sized for it, not for this count.
+**The city.** Per km² of the built-up city, as the simulator's city
+(`scenarios/s4-capacity.toml`) has it:
+
+| | per km² | on air |
+|---|---|---|
+| relays on roofs, one in a square of 250 m | 16 | heartbeats, 14.4 ms every 10 s ([heartbeat](#heartbeat)), and the texts' long hops |
+| relays in the street or on a windowsill | 7.7 | heartbeats |
+| homes ([mailbox](phone-link.md#mailbox)), fixed relays indoors, one for three users, 70 % of users homed | 167 | heartbeats |
+| users' sleepy nodes, indoors | 714 | beats, 16 an hour of 14.4 ms and a section an hour, 238 ms an hour ([beats](#beats)) |
+
+**What every channel carries before any text.** The heard load of
+heartbeats and beats:
+
+| listener | relays on roofs | in the street | homes | sleepy nodes' beats | in all |
+|---|---|---|---|---|---|
+| on a roof | 2.07 % | 0.23 % | 0.22 % | 0.04 % | **2.6 %** |
+| in the street | 0.46 % | 0.06 % | 0.21 % | 0.04 % | 0.8 % |
+| indoors | 0.01 % | 0.01 % | 0.02 % | 0.00 % | 0.04 % |
+
+A relay on a roof hears the most and binds first. The beats, which would
+take 10 % of every channel were each heard across the 28 km² within the
+hearing radius, take 0.04 % at a roof: a frame sent indoors stays near
+its sender.
+
+Mailbox fetches ([mailbox](phone-link.md#mailbox)) come when people ask,
+not with each text: at ten a day for each homed user, as the simulator
+has it, their rounds take about 8 % at a roof.
+
+**What a text costs.** A hop between roof relays, a 129-byte DATA
+(74.6 ms) and its ACK (17.0 ms), takes 1.07 s·km² of a roof's channel; a
+hop sent indoors, 0.011 s·km². A text's cost at a roof is the sum over
+its frames. The simulator measures, for each text added, 9 s·km² in a
+patch of 4 km² and 16 s·km² over 28 km² at three times the design rate,
+as paths lengthen with the area: as much as 15 hops between roofs. This
+model takes 16. That is the mean. Half of all texts take at most 3 hops
+and 0.72 s of airtime; the 1 % whose search goes round longest carry
+about two thirds of all texts' airtime, and so of their cost.
+
+**The capacity.** A roof's channel reaches 35 % busy when the texts take
+G = 0.43 − 0.026 for heartbeats and beats − 0.08 for fetch rounds = 0.32
+of it: 13 × 0.32 / 16 s·km² ≈ 0.26 texts a second for each km².
+
+| | texts a second for each km² | for 28 km², the area within the hearing radius | the built-up city, ≈400 km² | a user a day |
+|---|---|---|---|---|
+| at 35 % busy at a roof | 0.26 | 7.4 | 106 | ≈32 |
+| the same, without fetch rounds | 0.33 | 9.2 | 132 | ≈40 |
+| **design rate** | 0.19 | 5.3 | 80 | **23** |
+
+The design rate has a margin of 1.4 to 1.7 times. With a share f of
+messages fetched from a mailbox, which cross the city twice, it is
+23 / (1 + f) texts a person a day. A text in a 100-byte payload holds 39
+to 52 bytes: the app's encryption and header take 48 to 61
+([the payload](phone-link.md#the-payload)).
+
+What moves this most: the roofs' heard area, which grows by 14 % with
+each decibel less of noise or loss there; the texts' mean cost, which
+the longest searches set; and how often people fetch. A bound that takes
+every frame to be heard across the 28 km² within the hearing radius
+leaves half the design rate, but no listener hears so much: a roof hears
+12 km², a node indoors a few hundred metres. In the simulator delivery
+bends where this model puts the roofs at 35 % busy
+(`docs/capacity-2026-12-13.md`).
 
 **Loads that come with events**, counted in no figure above, each with
 its cost:
@@ -1889,7 +1936,7 @@ its cost:
 | a status ask and its answer ([neighbour status](#neighbour-status)): the app's, and a sleepy node's that knows no position, after each beat until answered | 15.68 + 28.48 ms; the frame to a sleepy node with the long preamble, 249.92 or 262.72 ms |
 | a node in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) | 26 s an hour of beats over the 13 channels, and 4.0 s an hour on its channel from each sleepy neighbour that hears it ([beats](#beats)): with 9 such neighbours about 60 s an hour, about 250 times an anchored node's beats. It anchors at the first relay it hears, so it is a node out of the relays' reach, heard by few; how many there are the specification does not set |
 | a round of a mailbox fetch ([mailbox](phone-link.md#mailbox)) | the fetch and its summary each cross between the person and the home, two texts' cost, besides the items counted in 23 / (1 + f) |
-| an update spreading ([updates over the mesh](#updates-over-the-mesh)) | on a channel, the pieces of the relays at home there, about one a pace, 1.0 %, or one a gap, 3.3 %, from one alone; 1.0 % from each relay that streams there from elsewhere; and while sleepy nodes gather, a section in every beat, 4.9 % more than the beats above |
+| an update spreading ([updates over the mesh](#updates-over-the-mesh)) | pieces of 138.6 ms: on a channel, from the relays at home there together about one a pace, 13.86 s, or one a gap, 4.16 s, from one alone, and one a pace from each relay that streams there from elsewhere; while a sleepy node gathers, a section of 7.68 ms in every beat |
 
 ## Updates over the mesh
 
