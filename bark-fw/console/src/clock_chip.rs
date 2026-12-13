@@ -4,34 +4,19 @@
 //! precisely its seconds edge is found by polling. The registers are
 //! decoded in `bark_fw_logic::clock_chip`.
 //!
-//! The bus is driven in software on the two pins, as the node's driver is
-//! planned to be (D294): open drain, with the pins' own pull-ups, as no
-//! schematic fact in the repository says the board has its own.
+//! The bus is the node's (`bark_parts::clock_chip`), driven here with the
+//! processor held where an edge is to be found precisely.
 
 use core::fmt;
 
-use bark_fw_logic::clock_chip::{
-    self as chip, Kept, Mark, Registers, ADDRESS, CONTROL_STATUS_1, MARK_WORDS, REGISTERS,
-    VL_SECONDS,
-};
+use bark_fw_logic::clock_chip::{self as chip, Kept, Mark, Registers, MARK_WORDS};
 use bark_fw_logic::reset::Cause;
 use bark_image::layout::PANIC_DUMP;
-use embassy_nrf::gpio::{Flex, OutputDrive, Pull};
+pub use bark_parts::clock_chip::Error;
+use embassy_nrf::gpio::{OutputDrive, Pull};
 use embassy_time::Timer;
 
 use crate::clock::Clock;
-
-/// Half a bit, µs, for each of SCL's low and high phases: above the
-/// standard mode's least low and high times, 4.7 µs and 4.0 µs (I2C-bus
-/// specification, UM10204, Table 10), about 100 kHz. Not the chip's
-/// 400 kHz: the pins' pull-ups, 13 kΩ typical (nRF52840 Product
-/// Specification, GPIO, RPU), rise slowly on the bus's capacitance, and
-/// a slow rise of SDA must still end within the low phase.
-const HALF_US: u32 = 5;
-
-/// How long SCL may take to rise once released, µs, before the bus is
-/// taken for held: far beyond any rise through a pull-up.
-const RISE_LIMIT_US: u32 = 1_000;
 
 /// The longest wait for the seconds to change, µs: a second, and room
 /// for the two clocks' rates and the reads.
@@ -158,221 +143,6 @@ fn crystal() {
     while CLOCK.events_hfclkstarted().read() == 0 {}
 }
 
-/// What went wrong on the bus.
-#[derive(Clone, Copy, Debug)]
-pub enum Error {
-    /// SDA or SCL low before a start: another driver, or the chip stuck.
-    Busy,
-    /// SCL did not rise once released.
-    ClockHeld,
-    /// No acknowledge of the address: no chip answers, or not at this
-    /// supply.
-    NoAnswer,
-    /// No acknowledge of a byte written.
-    Refused,
-    /// The seconds did not change within [`EDGE_LIMIT_US`]: the clock is
-    /// stopped.
-    NoEdge,
-    /// A register holds what no time does.
-    NoTime,
-}
-
-/// The bus on SDA and SCL, open drain: a pin set high is released and the
-/// pull-up raises it; set low, it is driven low.
-struct Bus {
-    sda: Flex<'static>,
-    scl: Flex<'static>,
-}
-
-impl Bus {
-    fn new(i2c: bark_board::I2c) -> Bus {
-        let mut sda = Flex::new(i2c.sda);
-        let mut scl = Flex::new(i2c.scl);
-        for pin in [&mut sda, &mut scl] {
-            pin.set_high();
-            pin.set_as_input_output(Pull::Up, OutputDrive::Standard0Disconnect1);
-        }
-        // INT, P0.16, is not read: it stays in its reset state.
-        Bus { sda, scl }
-    }
-
-    /// Free a bus a reset left in the middle of a read, the chip holding
-    /// SDA low for a bit it is sending: nine clocks let it finish the byte
-    /// and see no acknowledge, then a stop (UM10204, Bus clear). Returns
-    /// the lines as found, SDA then SCL, high or not.
-    fn recover(&mut self) -> (bool, bool) {
-        wait_us(HALF_US);
-        let found = (self.sda.is_high(), self.scl.is_high());
-        for _ in 0..9 {
-            self.scl.set_low();
-            wait_us(HALF_US);
-            let _ = self.scl_high();
-            wait_us(HALF_US);
-        }
-        self.scl.set_low();
-        wait_us(HALF_US);
-        let _ = self.stop();
-        found
-    }
-
-    /// Release SCL and wait for it to rise.
-    fn scl_high(&mut self) -> Result<(), Error> {
-        self.scl.set_high();
-        for _ in 0..RISE_LIMIT_US {
-            if self.scl.is_high() {
-                return Ok(());
-            }
-            wait_us(1);
-        }
-        Err(Error::ClockHeld)
-    }
-
-    fn start(&mut self) -> Result<(), Error> {
-        if !(self.sda.is_high() && self.scl.is_high()) {
-            return Err(Error::Busy);
-        }
-        self.sda.set_low();
-        wait_us(HALF_US);
-        self.scl.set_low();
-        wait_us(HALF_US);
-        Ok(())
-    }
-
-    /// A repeated start, from SCL low.
-    fn restart(&mut self) -> Result<(), Error> {
-        self.sda.set_high();
-        wait_us(HALF_US);
-        self.scl_high()?;
-        wait_us(HALF_US);
-        self.sda.set_low();
-        wait_us(HALF_US);
-        self.scl.set_low();
-        wait_us(HALF_US);
-        Ok(())
-    }
-
-    /// A stop, from SCL low; the bus is then free for at least the half
-    /// bit, above the standard mode's 4.7 µs between a stop and a start.
-    /// Both lines are released whatever SCL does: a stop that left SDA
-    /// driven low when SCL could not rise held the bus for good, until
-    /// the next transfer's recovery (on a89b, 2026-12-13).
-    fn stop(&mut self) -> Result<(), Error> {
-        self.sda.set_low();
-        wait_us(HALF_US);
-        let up = self.scl_high();
-        wait_us(HALF_US);
-        self.sda.set_high();
-        wait_us(HALF_US);
-        up
-    }
-
-    /// SDA and SCL as they read now, high or not, both released.
-    fn lines(&mut self) -> (bool, bool) {
-        self.sda.set_high();
-        self.scl.set_high();
-        wait_us(HALF_US);
-        (self.sda.is_high(), self.scl.is_high())
-    }
-
-    /// The lines read with the pins' pull-ups, pull-downs or neither,
-    /// nothing driven; the bus is set back as it was.
-    fn levels(&mut self, pull: Pull) -> (bool, bool) {
-        self.sda.set_as_input(pull);
-        self.scl.set_as_input(pull);
-        // 13 kΩ on a few hundred pF settles in a few µs.
-        wait_us(50);
-        let read = (self.sda.is_high(), self.scl.is_high());
-        for pin in [&mut self.sda, &mut self.scl] {
-            pin.set_high();
-            pin.set_as_input_output(Pull::Up, OutputDrive::Standard0Disconnect1);
-        }
-        read
-    }
-
-    /// One bit, from SCL low and back to it; what SDA read while SCL was
-    /// high.
-    fn bit(&mut self, one: bool) -> Result<bool, Error> {
-        match one {
-            true => self.sda.set_high(),
-            false => self.sda.set_low(),
-        }
-        wait_us(HALF_US);
-        self.scl_high()?;
-        wait_us(HALF_US);
-        let read = self.sda.is_high();
-        self.scl.set_low();
-        Ok(read)
-    }
-
-    /// Write a byte; whether it was acknowledged.
-    fn write_byte(&mut self, byte: u8) -> Result<bool, Error> {
-        for i in (0..8).rev() {
-            self.bit(byte >> i & 1 != 0)?;
-        }
-        Ok(!self.bit(true)?)
-    }
-
-    /// Read a byte, and acknowledge it if more are to follow.
-    fn read_byte(&mut self, more: bool) -> Result<u8, Error> {
-        let mut byte = 0;
-        for _ in 0..8 {
-            byte = byte << 1 | u8::from(self.bit(true)?);
-        }
-        self.bit(!more)?;
-        Ok(byte)
-    }
-
-    /// Read `out.len()` registers from `register` in one transfer.
-    fn read(&mut self, register: u8, out: &mut [u8]) -> Result<(), Error> {
-        let done = self.start().and_then(|()| {
-            if !self.write_byte(ADDRESS << 1)? {
-                return Err(Error::NoAnswer);
-            }
-            if !self.write_byte(register)? {
-                return Err(Error::Refused);
-            }
-            self.restart()?;
-            if !self.write_byte(ADDRESS << 1 | 1)? {
-                return Err(Error::NoAnswer);
-            }
-            let n = out.len();
-            for (i, b) in out.iter_mut().enumerate() {
-                *b = self.read_byte(i + 1 < n)?;
-            }
-            Ok(())
-        });
-        self.end(done)
-    }
-
-    /// Write `bytes` to the registers from `register` in one transfer.
-    fn write(&mut self, register: u8, bytes: &[u8]) -> Result<(), Error> {
-        let done = self.start().and_then(|()| {
-            if !self.write_byte(ADDRESS << 1)? {
-                return Err(Error::NoAnswer);
-            }
-            for &b in core::iter::once(&register).chain(bytes) {
-                if !self.write_byte(b)? {
-                    return Err(Error::Refused);
-                }
-            }
-            Ok(())
-        });
-        self.end(done)
-    }
-
-    /// A stop after a transfer begun, whatever it came to.
-    fn end(&mut self, done: Result<(), Error>) -> Result<(), Error> {
-        if matches!(done, Err(Error::Busy)) {
-            // Freed for the next transfer, which then says whether it
-            // helped.
-            self.recover();
-            return done;
-        }
-        let stopped = self.stop();
-        done.and(stopped)
-    }
-}
-
 /// An edge of the chip's seconds as the node's clock and the stopwatch
 /// saw it.
 #[derive(Clone, Copy)]
@@ -395,11 +165,9 @@ pub struct Edge {
     pub c: u32,
 }
 
-/// The clock chip on the board's I2C pins.
+/// The clock chip on the board's I2C pins, as the probe drives it.
 pub struct ClockChip {
-    bus: Bus,
-    /// SDA and SCL as the boot found them, before the bus was freed.
-    found: (bool, bool),
+    chip: bark_parts::clock_chip::ClockChip,
     /// What the boot found of a mark, which `clock` repeats, as a boot
     /// on the cell alone logs it to no host.
     boot: AtBoot,
@@ -410,11 +178,8 @@ impl ClockChip {
     /// read a kept mark and clear it, and if there was one, find the
     /// chip's next edge with the processor held.
     pub fn new(i2c: bark_board::I2c, clock: &Clock) -> ClockChip {
-        let mut bus = Bus::new(i2c);
-        let found = bus.recover();
         let mut chip = ClockChip {
-            bus,
-            found,
+            chip: bark_parts::clock_chip::ClockChip::new(i2c),
             boot: AtBoot::None,
         };
         let kept = read_mark();
@@ -430,7 +195,7 @@ impl ClockChip {
                 let edge = match chip.edge(clock) {
                     Err(Error::Busy) => {
                         wait_us(bark_image::ext_flash::RAIL_SETTLE_US);
-                        chip.bus.recover();
+                        chip.chip.recover();
                         chip.edge(clock)
                     }
                     edge => edge,
@@ -449,64 +214,35 @@ impl ClockChip {
         self.boot.log()
     }
 
+    /// Every register, the processor held.
     fn registers(&mut self) -> Result<Registers, Error> {
-        let mut r = [0; REGISTERS];
-        self.bus.read(CONTROL_STATUS_1, &mut r)?;
-        Ok(Registers(r))
-    }
-
-    fn vl_seconds(&mut self) -> Result<u8, Error> {
-        let mut s = [0];
-        self.bus.read(VL_SECONDS, &mut s)?;
-        Ok(s[0])
+        embassy_futures::block_on(self.chip.registers())
     }
 
     /// Poll the seconds register alone until it changes, each read right
     /// after the last, the processor held: at most [`EDGE_LIMIT_US`].
     fn edge(&mut self, clock: &Clock) -> Result<Edge, Error> {
-        let begun = clock.now_us();
-        let mut last = (begun, self.vl_seconds()?);
-        loop {
-            let fine = clock.now_us();
-            let at = node_us();
-            let s = self.vl_seconds()?;
-            let read = clock.now_us() - fine;
-            if chip::seconds(s) != chip::seconds(last.1) {
-                let registers = self.registers()?;
-                let t = registers.time().ok_or(Error::NoTime)?;
-                return Ok(Edge {
-                    at,
-                    fine,
-                    window: (fine - last.0) as u32,
-                    read: read as u32,
-                    registers,
-                    c: t.since_2000(),
-                });
-            }
-            if fine - begun > EDGE_LIMIT_US {
-                return Err(Error::NoEdge);
-            }
-            last = (fine, s);
-        }
+        let p = embassy_futures::block_on(self.chip.poll(|| clock.now_us(), EDGE_LIMIT_US))?;
+        // The node's clock at the poll's start, back from now by the
+        // stopwatch's time since.
+        let at = node_us() - (clock.now_us() - p.new_us);
+        let t = p.registers.time().ok_or(Error::NoTime)?;
+        Ok(Edge {
+            at,
+            fine: p.new_us,
+            window: (p.new_us - p.old_us) as u32,
+            read: (p.end_us - p.new_us) as u32,
+            registers: p.registers,
+            c: t.since_2000(),
+        })
     }
 
     /// An edge found precisely without holding the processor for a
     /// second: one found while yielding between reads, a sleep to just
     /// before the next, and that one polled for with the processor held.
     async fn edge_soon(&mut self, clock: &Clock) -> Result<Edge, Error> {
-        let begun = clock.now_us();
-        let first = self.vl_seconds()?;
-        let coarse = loop {
-            embassy_futures::yield_now().await;
-            let at = clock.now_us();
-            if chip::seconds(self.vl_seconds()?) != chip::seconds(first) {
-                break at;
-            }
-            if at - begun > EDGE_LIMIT_US {
-                return Err(Error::NoEdge);
-            }
-        };
-        self.sleep_after(clock, coarse).await;
+        let coarse = self.chip.poll(|| clock.now_us(), EDGE_LIMIT_US).await?;
+        self.sleep_after(clock, coarse.new_us).await;
         self.edge(clock)
     }
 
@@ -664,7 +400,7 @@ fn registers_hex(r: &Registers) -> impl fmt::Display + '_ {
 /// `clock`: the registers, VL, the time, the node's clock at the read,
 /// the supply and this boot's reset; then what the boot found of a mark.
 pub fn report(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
-    let now = chip.bus.lines();
+    let now = chip.chip.lines();
     let node = node_us();
     let at = clock.now_us();
     let r = chip.registers();
@@ -674,7 +410,7 @@ pub fn report(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
             "clock: {:?} bus={} bus_at_boot={} {} {} reset={}",
             e,
             line(now),
-            line(chip.found),
+            line(chip.chip.found()),
             Rail,
             Supply,
             reset
@@ -698,7 +434,7 @@ pub fn report(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
                 node,
                 at,
                 read,
-                line(chip.found),
+                line(chip.chip.found()),
                 Rail,
                 Supply,
                 Sources,
@@ -735,9 +471,9 @@ pub async fn pins(chip: &mut ClockChip) {
             };
             Timer::after_millis(ms).await;
         }
-        let up = chip.bus.levels(Pull::Up);
-        let down = chip.bus.levels(Pull::Down);
-        let none = chip.bus.levels(Pull::None);
+        let up = chip.chip.levels(Pull::Up);
+        let down = chip.chip.levels(Pull::Down);
+        let none = chip.chip.levels(Pull::None);
         log::info!(
             "clock pins {} pull_up={} pull_down={} no_pull={}",
             Rail,
@@ -750,7 +486,7 @@ pub async fn pins(chip: &mut ClockChip) {
 
 /// `clock set`: VL cleared and the count started from 2000-01-01.
 pub fn set(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
-    match chip.bus.write(CONTROL_STATUS_1, &chip::START) {
+    match embassy_futures::block_on(chip.chip.set()) {
         Ok(()) => report(chip, clock, reset),
         Err(e) => log::warn!("clock set: {:?}", e),
     }
