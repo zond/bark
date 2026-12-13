@@ -394,16 +394,13 @@ one more block of five symbols, and nothing on 26
 | first slot | set before the node sends: at boot, a random time within T after it (roadmap D73), or its first position to send if that comes later ([position](#position)); at a turn to relay, the next of the slots it has told since its boot, as its hearers keep them, or with none a random time within T after it |
 | channel | `k ← (k + 1) mod 13` every slot, from a random start, whether the heartbeat went or not |
 | **rotation** | 13 heartbeats: ≈130 s, at most 13 × 15 s = 195 s |
-| lateness | none early; at most 872.8 ms after it is due: a full frame with the long preamble, 372.8 ms, the ACK timeout, 100 ms, and two backoffs of 200 ms. A check held for a reception in progress waits at most that frame |
+| lateness | none early; at most 872.8 ms after it is due: an attempt of the node's own under way then, a full frame with the long preamble, 372.8 ms, and the ACK timeout, 100 ms, and two backoffs of 200 ms between three checks. A check held for a reception in progress waits at most that frame. Hearers wait this long for a slot heartbeat, which checks on through it |
 | deaf time | 19.5 ms per heartbeat, 21 ms with its timing: the listen-before-talk and the transmission below, rounded up to the half millisecond |
 | clocks | each node's within ±100 ppm of a rate all share: two part by up to 200 ppm (roadmap D230) |
 
 **Procedure.** Retune to channel k; listen-before-talk, up to three checks
 a random 0–200 ms apart; if every check is busy, skip; else send; retune
-home. A relay's slot heartbeat (below) is not skipped after three: it
-checks again a random 0–200 ms after each busy check until one is clear,
-and is skipped only once it could no longer start within the lateness
-after its slot, as long as its hearers wait for it (roadmap D291).
+home.
 
 | | |
 |---|---|
@@ -414,7 +411,11 @@ after its slot, as long as its hearers wait for it (roadmap D291).
 on at each (the table above); a slot on channel c at time t puts one on c
 at every t + n × 13 × T, n any whole number, before the first as after.
 Each slot has at most one heartbeat, its **slot heartbeat**, sent by the
-procedure above from the slot's time; a skipped one is not sent later.
+procedure above from the slot's time but for when it is skipped: it
+checks again a random 0–200 ms after each busy check, and is skipped, and
+not sent later, once it cannot start within the lateness after its slot,
+for a busy channel, the bucket or the relay's own sends. Another
+heartbeat due goes between its checks (roadmap D291).
 
 Every heartbeat of a relay tells where its slots are, by its
 **timing** ([packet formats](#packet-formats)):
@@ -469,10 +470,13 @@ next one before it expects it, and the error costs nothing. A sleepy
 node so near its anchor sleeps through it, watches eight slots off and
 misses its anchor there ([relay choice](#relay-choice)).
 
-**A radio that reads every channel busy.** A slot heartbeat (above) skipped on every
-channel with no clear check between, 13 in a row: the driver
+**A radio that reads every channel busy.** A slot heartbeat (above) skipped for a
+busy channel on every channel with no clear check between: the driver
 resets the radio, measures its oscillator's start and the offset above
-again, and logs it. Not applied to a sleepy node (roadmap D192).
+again, and logs it. A receiver that reads every channel busy is so reset
+13 slots after its fault, 13 × T and the lateness, at most 195.9 s. A
+skip for the bucket or the relay's own sends does not count. Not applied
+to a sleepy node (roadmap D192, D291).
 
 **A heartbeat due and not heard.** A relay expects each neighbour's
 heartbeat on its own channel once a rotation, in a window: from the slot,
