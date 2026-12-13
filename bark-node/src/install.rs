@@ -86,12 +86,14 @@ pub struct Plan {
 }
 
 /// The loop's state for the install, kept from step to step: since when
-/// the node has been about to reboot, and since when it has been closing.
-/// `T` is the loop's instant.
+/// the node has been about to reboot, since when it has been closing, and
+/// the step last put in the core's requests with the step the core then
+/// took. `T` is the loop's instant.
 #[derive(Clone, Copy, Debug)]
 pub struct Install<T> {
     since: Option<T>,
     closing: Option<T>,
+    asked: Option<(Reboot, Reboot)>,
 }
 
 impl<T: Copy> Default for Install<T> {
@@ -106,6 +108,7 @@ impl<T: Copy> Install<T> {
         Install {
             since: None,
             closing: None,
+            asked: None,
         }
     }
 
@@ -148,12 +151,26 @@ impl<T: Copy> Install<T> {
     }
 }
 
-/// The step to ask the core for, `want`, if it does not take it (`now`):
-/// asked at every step until it does, so that an ask lost to full
-/// requests, or overtaken by another, as a phone's close queued after a
-/// dropped reboot's `Off`, is asked again.
-pub fn ask(want: Reboot, now: Reboot) -> Option<Reboot> {
-    (want != now).then_some(want)
+impl<T> Install<T> {
+    /// The step to ask the core for, `want`, while it takes `now`: none
+    /// once it takes `want`, nor while the same ask waits in the requests
+    /// with the core where it was; else `want`, so that an ask lost to
+    /// full requests, or overtaken by another, as a phone's close taken
+    /// after a dropped reboot's `Off`, is asked again, and no copies pile
+    /// up between the driver's reads of the requests.
+    pub fn ask(&mut self, want: Reboot, now: Reboot) -> Option<Reboot> {
+        if want == now {
+            self.asked = None;
+            return None;
+        }
+        (self.asked != Some((want, now))).then_some(want)
+    }
+
+    /// The ask [`Install::ask`] gave went into the requests, the core
+    /// taking `now`.
+    pub fn asked(&mut self, want: Reboot, now: Reboot) {
+        self.asked = Some((want, now));
+    }
 }
 
 #[cfg(test)]
@@ -408,11 +425,19 @@ mod tests {
     /// A step is asked at every step until the core takes it, so that
     /// none lost or overtaken leaves the core where it should not be.
     #[test]
-    fn a_step_is_asked_until_the_core_takes_it() {
+    fn a_step_is_asked_once_until_the_core_takes_it() {
         use Reboot::{Closing, Off, Soon};
-        assert_eq!(ask(Soon, Off), Some(Soon));
-        assert_eq!(ask(Soon, Soon), None);
-        assert_eq!(ask(Off, Closing), Some(Off));
+        let mut i = Install::<u64>::new();
+        assert_eq!(i.ask(Soon, Off), Some(Soon));
+        // Not in the requests, as they were full: asked again.
+        assert_eq!(i.ask(Soon, Off), Some(Soon));
+        i.asked(Soon, Off);
+        // In the requests, the core not yet moved: no copy.
+        for _ in 0..5 {
+            assert_eq!(i.ask(Soon, Off), None);
+        }
+        assert_eq!(i.ask(Soon, Soon), None);
+        assert_eq!(i.ask(Off, Closing), Some(Off));
     }
 
     /// A phone's reboot dropped while the core closed: the next steps,
@@ -435,21 +460,27 @@ mod tests {
         };
         assert!(drops_ask(low));
         // The step that drops it still sees the version: `Off`, lost.
-        assert_eq!(ask(step(&mut i, low, 1), Closing), Some(Off));
+        let want = step(&mut i, low, 1);
+        assert_eq!(i.ask(want, Closing), Some(Off));
         // Nothing staged since: `Off` again while the core is closing.
-        for now in 2..5 {
-            let p = i.plan(
-                None,
-                Seen {
-                    asked: false,
-                    ..low
-                },
-                now,
-                ms,
-            );
-            assert_eq!(ask(p.step, Closing), Some(Off));
-            assert!(!p.reboot);
-        }
-        assert_eq!(ask(i.plan(None, seen(), 5, ms).step, Off), None);
+        let open = Seen {
+            asked: false,
+            ..low
+        };
+        let p = i.plan(None, open, 2, ms);
+        assert_eq!(i.ask(p.step, Closing), Some(Off));
+        assert!(!p.reboot);
+        // In the requests behind the phone's close, which the core takes
+        // first: once open, then closing again, it is asked anew.
+        i.asked(Off, Closing);
+        let want = i.plan(None, open, 3, ms).step;
+        assert_eq!(i.ask(want, Closing), None);
+        let want = i.plan(None, open, 4, ms).step;
+        assert_eq!(i.ask(want, Off), None);
+        let want = i.plan(None, open, 5, ms).step;
+        assert_eq!(i.ask(want, Closing), Some(Off));
+        i.asked(Off, Closing);
+        let want = i.plan(None, seen(), 6, ms).step;
+        assert_eq!(i.ask(want, Off), None);
     }
 }

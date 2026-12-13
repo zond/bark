@@ -903,10 +903,13 @@ fn publish(
     let plan = install.plan(staged, seen, embassy_time::Instant::now(), |now, t| {
         (now - t).as_millis()
     });
-    // Asked at every step until the core takes it, `Off` too with nothing
-    // staged, so that a close whose reboot was dropped opens again.
-    if let Some(want) = bark_node::install::ask(plan.step, core.reboot()) {
-        crate::update::mesh::ask_reboot(want);
+    // Asked until the core takes it, `Off` too with nothing staged, so
+    // that a close whose reboot was dropped opens again.
+    let now = core.reboot();
+    if let Some(want) = install.ask(plan.step, now) {
+        if crate::update::mesh::ask_reboot(want) {
+            install.asked(want, now);
+        }
     }
     staged.filter(|_| plan.reboot)
 }

@@ -2,7 +2,8 @@
 //! (`bark_fw_logic::kept`), in their region below every image's RAM
 //! (`bark_image::layout::KEPT`).
 
-use bark_fw_logic::kept::{Word, WORDS};
+use bark_fw_logic::kept::{Kept, Word, WORDS};
+use bark_fw_logic::reset::Cause;
 use bark_image::layout::KEPT;
 
 const _: () = assert!(WORDS * 4 == KEPT.len as usize);
@@ -27,11 +28,17 @@ pub fn write(word: Word, value: u32) {
     }
 }
 
-/// The value of `word`, if whole; then it is cleared, so that the next
-/// boot finds it only if written again.
-pub fn take(word: Word) -> Option<u32> {
-    let value = word.open(read(word));
-    // SAFETY: as in `read`.
-    unsafe { at(word).add(1).write_volatile(0) };
-    value
+/// What the region kept, at a boot of `cause` (`bark_fw_logic::kept::at_boot`).
+pub fn at_boot(cause: Cause) -> Kept {
+    let mut region = [0; WORDS];
+    for (i, w) in region.iter_mut().enumerate() {
+        // SAFETY: as in `at`.
+        *w = unsafe { (KEPT.start as *const u32).add(i).read_volatile() };
+    }
+    let kept = bark_fw_logic::kept::at_boot(cause, &mut region);
+    for (i, w) in region.into_iter().enumerate() {
+        // SAFETY: as in `at`.
+        unsafe { (KEPT.start as *mut u32).add(i).write_volatile(w) };
+    }
+    kept
 }

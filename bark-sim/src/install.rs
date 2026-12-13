@@ -313,7 +313,7 @@ impl Sim {
         });
         let want = plan.step;
         // The core takes the ask at once.
-        if bark_node::install::ask(want, now_step).is_some() {
+        if m.policy[i].ask(want, now_step).is_some() {
             if want == Reboot::Closing {
                 let row = m.row[i].expect("staged");
                 m.rows[row].closing_from = Some(self.now);

@@ -31,6 +31,15 @@ const CAUSES: [(u32, &str); 9] = [
 ];
 
 impl Cause {
+    /// Nothing bounds the time before this boot: a power-on or a
+    /// brown-out, which leave no bit, may have cut a swap or a reboot and
+    /// counts no time without power; and the reset button, the pin, may
+    /// have held the board's bootloader, which a second press keeps
+    /// waiting for a UF2 for as long as it is left.
+    pub const fn untimed(self) -> bool {
+        self.0 == 0 || self.0 & PIN != 0
+    }
+
     /// The boot is a reboot of the node's own, which begins no burst
     /// (spec "Heartbeat"; `bark_proto::NodeFacts::own_reboot`): a soft
     /// reset, which the firmware asks for to reboot into a new image or

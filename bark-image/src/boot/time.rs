@@ -73,14 +73,20 @@ pub const fn reset_to_clock_max_us(swapped: Option<u32>) -> u64 {
 }
 
 /// The longest time from taking what a reboot into a new image keeps to
-/// the reset, µs: the mark the node left, or without it, as when the
-/// watchdog or a fault reset the node after it wrote its tables,
-/// `written_us` and the watchdog's period, which ends such a wait
-/// (`crate::TRIAL_SECONDS`).
+/// the reset that began the boot, µs: the mark the node left; or without
+/// it, as when the watchdog or a fault reset the node after it wrote its
+/// tables, `written_us` and the watchdog's period, which ends any wait
+/// (`crate::TRIAL_SECONDS`); and as the new image may have taken the
+/// mark, never confirmed and been swapped back, a swap at the slot's
+/// longest and the trial's period, which the watchdog ends too.
 pub const fn to_reset_max_us(mark: Option<u32>, written_us: u32) -> u64 {
     match mark {
         Some(us) => us as u64,
-        None => written_us as u64 + crate::TRIAL_SECONDS as u64 * 1_000_000,
+        None => {
+            written_us as u64
+                + 2 * crate::TRIAL_SECONDS as u64 * 1_000_000
+                + reset_to_clock_max_us(Some(ACTIVE.len))
+        }
     }
 }
 
@@ -112,8 +118,11 @@ mod tests {
     }
 
     #[test]
-    fn without_the_mark_the_watchdogs_period_is_added() {
+    fn without_the_mark_a_swap_and_the_watchdogs_period_are_added() {
         assert_eq!(to_reset_max_us(Some(700_000), 500_000), 700_000);
-        assert_eq!(to_reset_max_us(None, 500_000), 600_500_000);
+        assert_eq!(
+            to_reset_max_us(None, 500_000),
+            500_000 + 2 * 600_000_000 + BOOTLOADER_MAX_US + swap_max_us(ACTIVE.len)
+        );
     }
 }

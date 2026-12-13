@@ -117,18 +117,11 @@ async fn main(spawner: Spawner) {
     let previous_panic = panic_persist::get_panic_message_utf8();
     let previous_fault = bark_parts::fault::previous();
     let cause = bark_parts::fault::read_cause();
-    // What the RAM kept across the reset (`bark_fw_logic::kept`), taken
-    // as the cause is: the mark cleared at once, so that a hang or a
-    // panic in this boot, which the loader may answer with a swap back,
-    // leaves none for the next; the bucket read before the node's loop
-    // writes it again.
+    // What the RAM kept across the reset, taken as the cause is, before
+    // this boot can hang or panic (`bark_fw_logic::kept::at_boot`).
     let reset = Reset {
         cause,
-        mark: bark_parts::kept::take(bark_fw_logic::kept::Word::Mark),
-        bucket: bark_fw_logic::kept::bucket(
-            cause,
-            bark_parts::kept::read(bark_fw_logic::kept::Word::Bucket),
-        ),
+        kept: bark_parts::kept::at_boot(cause),
     };
     stack::paint();
     let mut p = embassy_nrf::init(chip_config());
@@ -197,12 +190,8 @@ async fn main(spawner: Spawner) {
 struct Reset {
     /// Its causes.
     cause: bark_fw_logic::reset::Cause,
-    /// The µs from taking what a reboot keeps to the reset, if this boot
-    /// follows the reset the node asked for.
-    mark: Option<u32>,
-    /// The duty bucket's level kept, µs, negative for a debt, if the
-    /// reset kept it.
-    bucket: Option<i32>,
+    /// What the RAM kept across it.
+    kept: bark_fw_logic::kept::Kept,
 }
 
 /// The chip's configuration (`bark_parts::start::chip_config`), with every
@@ -373,8 +362,8 @@ fn start_node(
             core,
             config,
             reset: reset.cause,
-            mark: reset.mark,
-            bucket: reset.bucket,
+            mark: reset.kept.mark,
+            bucket: reset.kept.bucket,
         })
         .expect("spawned once"),
     );

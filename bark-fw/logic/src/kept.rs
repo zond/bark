@@ -60,19 +60,58 @@ impl Word {
 
 const _: () = assert!(Word::Mark.at() + 2 == WORDS && Word::Bucket.at() + 2 == Word::Mark.at());
 
+/// The deepest debt a kept level can show, µs: the core starts no frame
+/// the bucket does not hold, so a level below empty is never more than
+/// the longest frame's worth, 372.8 ms. A word that passes its check with
+/// a level below this was not written so, and would silence the node for
+/// hours: it is taken at this.
+pub const DEEPEST_US: i32 = -(bark_proto::tables::budget::LONGEST_FRAME.as_micros() as i32);
+
+// The word holds every level from the deepest debt to the depth.
+const _: () = assert!(
+    bark_proto::tables::budget::DEPTH.as_micros() <= i32::MAX as u64
+        && bark_proto::tables::budget::LONGEST_FRAME.as_micros() <= i32::MAX as u64
+);
+
 /// The bucket's level kept, µs, negative for a debt, at a boot of `cause`
-/// with `words`: none
-/// after a power-on or a brown-out, which leaves no cause and need not
-/// keep the RAM, so that the bucket starts full (spec "Duty cycle cap"),
-/// nor for words that fail their check. The core takes no more than its
-/// depth.
+/// with `words`: none after a power-on or a brown-out, which leaves no
+/// cause and need not keep the RAM, so that the bucket starts full (spec
+/// "Duty cycle cap"), nor for words that fail their check; never below
+/// [`DEEPEST_US`]. The core takes no more than its depth.
 pub const fn bucket(cause: Cause, words: [u32; 2]) -> Option<i32> {
     if cause.0 == 0 {
         return None;
     }
     match Word::Bucket.open(words) {
+        Some(w) if (w as i32) < DEEPEST_US => Some(DEEPEST_US),
         Some(w) => Some(w as i32),
         None => None,
+    }
+}
+
+/// What a boot takes from the region: the mark and the bucket's level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kept {
+    /// The µs from taking what a reboot keeps to the reset, if this boot
+    /// follows the reset the node asked for.
+    pub mark: Option<u32>,
+    /// The duty bucket's level kept, µs, negative for a debt.
+    pub bucket: Option<i32>,
+}
+
+/// Take what `region` kept across the reset at a boot of `cause`, first
+/// thing: the mark is cleared at once, so that a hang or a panic in this
+/// boot, which the loader may answer with a swap back, leaves none for
+/// the next boot; the bucket's word is left as it is, as it holds the
+/// level until the node's loop writes it again, and a reset before then
+/// must find that level, not none.
+pub fn at_boot(cause: Cause, region: &mut [u32; WORDS]) -> Kept {
+    let (b, m) = (Word::Bucket.at(), Word::Mark.at());
+    let mark = Word::Mark.open([region[m], region[m + 1]]);
+    region[m + 1] = 0;
+    Kept {
+        mark,
+        bucket: bucket(cause, [region[b], region[b + 1]]),
     }
 }
 
@@ -98,19 +137,20 @@ pub fn handle(
 /// `written_us` (spec "Updates over the mesh", the install): `None` where
 /// it is not known.
 ///
-/// - A power-on or a brown-out may have cut a swap, which the loader then
-///   finishes, or a reboot, and nothing counts the time without power.
+/// - After a power-on, a brown-out or the reset button nothing bounds it
+///   ([`Cause::untimed`]), mark or not.
 /// - Without a swap, only the reboot the node asked for, which left its
 ///   mark: its bootloader and the clock's start follow.
-/// - With a swap, the mark or else the watchdog's period, and the swap at
-///   its longest.
+/// - With a swap, the mark, or else the watchdog's period after a swap
+///   into an image that may have taken the mark and never confirmed; and
+///   the swap at its longest.
 pub const fn away_us(
     cause: Cause,
     swapped: Option<u32>,
     mark: Option<u32>,
     written_us: u32,
 ) -> Option<u64> {
-    if cause.0 == 0 || (swapped.is_none() && mark.is_none()) {
+    if cause.untimed() || (swapped.is_none() && mark.is_none()) {
         return None;
     }
     Some(to_reset_max_us(mark, written_us) + reset_to_clock_max_us(swapped))
@@ -123,6 +163,7 @@ mod tests {
 
     const SOFTWARE: Cause = Cause(1 << 2);
     const WATCHDOG: Cause = Cause(1 << 1);
+    const PIN: Cause = Cause(1 << 0);
 
     /// A swap after the reboot asked for: the mark and the swap at its
     /// longest; after the watchdog's reset, no mark, its period added.
@@ -133,10 +174,41 @@ mod tests {
             away_us(SOFTWARE, Some(100_000), Some(700_000), 500_000),
             Some(700_000 + swap)
         );
-        assert_eq!(
-            away_us(WATCHDOG, Some(100_000), None, 500_000),
-            Some(500_000 + 600_000_000 + swap)
+        assert!(
+            away_us(WATCHDOG, Some(100_000), None, 500_000).unwrap()
+                >= 500_000 + 600_000_000 + swap
         );
+    }
+
+    /// A new image whose boot fails before it restores the tables, after
+    /// it took the mark: it never confirms, the watchdog resets it after
+    /// its period, and the loader swaps the old image back, which boots
+    /// with no mark. The bound covers both swaps, each at its longest,
+    /// the trial, and the time from the tables' write to the first reset,
+    /// which the old image's watchdog ends.
+    #[test]
+    fn a_new_image_that_never_confirms_is_counted_with_both_swaps() {
+        use bark_image::layout::ACTIVE;
+        let trial = u64::from(bark_image::TRIAL_SECONDS) * 1_000_000;
+        let (old, new, written) = (300_000, ACTIVE.len, 400_000);
+        let to_reset = u64::from(written) + trial;
+        let truth =
+            to_reset + reset_to_clock_max_us(Some(new)) + trial + reset_to_clock_max_us(Some(old));
+        let away = away_us(WATCHDOG, Some(old), None, written).unwrap();
+        assert!(away >= truth, "{away} {truth}");
+    }
+
+    /// The reset button during a swap or a reboot: the mark may survive,
+    /// but a second press holds the board's bootloader for as long as it
+    /// is left, so the time away is not known, as at a power-on.
+    #[test]
+    fn the_reset_button_leaves_the_time_away_not_known() {
+        assert_eq!(away_us(PIN, Some(100_000), Some(700_000), 500_000), None);
+        assert_eq!(
+            away_us(Cause(PIN.0 | SOFTWARE.0), None, Some(700_000), 0),
+            None
+        );
+        assert_eq!(away_us(Cause(0), Some(100_000), Some(700_000), 0), None);
     }
 
     /// A reboot the node asked for with no swap: the mark, the bootloader
@@ -204,6 +276,54 @@ mod tests {
             }
         }
         panic!("no frame sent");
+    }
+
+    /// A debt kept goes through the word and back as one; a word that
+    /// passes its check below the deepest debt is taken at it.
+    #[test]
+    fn a_debt_comes_back_through_the_word() {
+        let words = Word::Bucket.seal((-5_000i32) as u32);
+        assert_eq!(bucket(SOFTWARE, words), Some(-5_000));
+        let deep = Word::Bucket.seal((-100_000_000i32) as u32);
+        assert_eq!(bucket(SOFTWARE, deep), Some(DEEPEST_US));
+        // And the level the loop keeps after an event is the debt, not 0.
+        let mut core = Node::new(bark_proto::Config::default(), 7);
+        core.set_bucket(-5_000, Instant::ZERO);
+        let mut kept = None;
+        handle(&mut core, Event::Wakeup, Instant::ZERO, &mut |_| {}, |w| {
+            kept = Some(w)
+        });
+        let back = bucket(SOFTWARE, Word::Bucket.seal(kept.unwrap()));
+        assert_eq!(back, Some(-5_000));
+    }
+
+    /// The boot takes the mark, which the next boot then lacks, and leaves
+    /// the bucket's word for a reset before the loop writes it.
+    #[test]
+    fn the_boot_clears_the_mark_and_leaves_the_bucket() {
+        let mut region = [0u32; WORDS];
+        let [b0, b1] = Word::Bucket.seal(2_000);
+        let [m0, m1] = Word::Mark.seal(700_000);
+        region[Word::Bucket.at()] = b0;
+        region[Word::Bucket.at() + 1] = b1;
+        region[Word::Mark.at()] = m0;
+        region[Word::Mark.at() + 1] = m1;
+        let first = at_boot(SOFTWARE, &mut region);
+        assert_eq!(
+            first,
+            Kept {
+                mark: Some(700_000),
+                bucket: Some(2_000)
+            }
+        );
+        let again = at_boot(WATCHDOG, &mut region);
+        assert_eq!(
+            again,
+            Kept {
+                mark: None,
+                bucket: Some(2_000)
+            }
+        );
     }
 
     /// A power-on or brown-out, as a power cut in the middle of a swap
