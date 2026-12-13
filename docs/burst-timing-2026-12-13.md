@@ -674,3 +674,14 @@ heartbeat is laid out afresh, related bits together. Cleared as proposed.
 the role and of each other. The node's status frame to a neighbour and to the phone
 keeps its sleepy and anchored bits: that layout is the status's own, the phone link's
 table does not change, and neither is a heartbeat's.
+
+**Built and measured.** The firmware's image 597 256 → 597 040 B of flash, 39 blocks
+over the mesh as before; static RAM 214 616 B and the stack 46 504 B, as before.
+Release builds of the simulator with the scratch count of timings set wrong, the
+two-bit form against the layout: `review-s4-small` with the next channels' model, 4
+seeds, no timing set wrong in either, as the model takes frames from two channels
+away at most; `review-s4-small`, `district`, `herd-after-update` and the four
+sleepy-mass reboots without it, two to four seeds: every run byte for byte the
+same, but the simulator's own count of relay heartbeats by the timing's length,
+whose one-byte and two-byte classes are now one, with the same total and the same
+airtime added by the timing.
