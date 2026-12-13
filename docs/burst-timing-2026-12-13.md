@@ -286,9 +286,74 @@ no timing goes.
 2. **The rule with no timing**, with the middle form or first startup: remove the
    general sentence, and give D276's case its own (above).
 
-3. **A timing that does not depend on the channel**, (a) in the second review below:
-   recommended only if the measured class of heartbeats decoded next door costs
-   watches; it changes what the timing field means.
+3. **A heartbeat decoded from the channel next door.** The second review (below)
+   weighs (a) a timing that does not depend on the channel, (b) the radio's
+   frequency error and (c) two of one burst on one channel, and builds (c). The
+   owner proposed (d): the heartbeat names the channel it is sent on.
+
+   *Room.* A heartbeat's first byte is `1000 cccc`: bits 4 and 5 are zero and a
+   heartbeat with either set is rejected; the flags' bit 7 is zero. Three bits are
+   free; the full channel, 0 to 12, takes four. So (d) fits in the 13 bytes as the
+   sent channel's two low bits, bits 4 and 5 of the first byte, or takes a byte for
+   the whole number.
+
+   *What a byte costs.* At SF5 a frame grows in blocks of 2.5 bytes, 1.28 ms each:
+   13 bytes take 14.4 ms, 14 and 15 bytes 15.68, 16 and 17 bytes 16.96. A slot
+   heartbeat on time would go from 14.4 to 15.68 ms, 9 % more of the air every relay
+   spends on its slots; one with a two-byte timing, a burst's, from 15.68 to 16.96.
+   A relay's burst would go from 203.84 to 220.48 ms of air, 273 to 289.6 ms on a
+   clear band; the answers' window from 2 873 to 2 889.6 ms; the burst's run from
+   3 767.88 to 3 785.8 ms after its last heartbeat (a slot heartbeat with its
+   section and timing from 22.08 to 23.36 ms). The bucket pays the same share more,
+   and the reply reserve counts a heartbeat 1.28 ms longer. Two bits cost none of
+   this.
+
+   *How far a frame reaches.* On the desk the next channel was about 18 dB down and
+   took the receiver's lock. The simulator's scenarios take the one after as 30 dB
+   down; the datasheet gives no figure between that and its 60 dB at 1.5 × the
+   bandwidth. A neighbour heard at −40 dBm, a few metres away, still decodes at
+   −70 dBm two channels off, far above the sensitivity. So ±2 is in reach of strong
+   neighbours, and ±3 is not ruled out. One parity bit tells ±1 apart but takes a
+   heartbeat from ±2 for one on the hearer's own channel, so it would still set false
+   slots; the two low bits tell ±1, ±2 and ±3 from the hearer's own channel.
+
+   *Which heartbeats.* Every one, a sleepy node's beat too: the field means "the two
+   low bits of the channel this frame was sent on" and is always set, and a sleepy
+   node's beat is timed by the channel it is heard on as a relay's slot is.
+
+   *What a hearer does.* The simplest true rule: a heartbeat whose bits do not match
+   the channel it was heard on teaches no slots and no beat time; everything else in
+   it is true wherever it was decoded, and it counts as heard. Timing the other
+   channel's slot from it would also be true for ±1, but ±2 is ambiguous in two bits
+   (+2 and −2 read alike), and such frames are a few in ten thousand (3 209 decodes
+   from next door a run in `review-s4-small`, 1 959 of them relay heartbeats): a
+   rule to use them buys nothing measurable. With (d), (c) goes: no state of the
+   last burst heartbeat heard, 24 B back, and the one case (c) cannot see, a lone
+   heartbeat from next door whose own was lost, is caught too.
+
+   *(a) beside it.* A timing counted from the sender's home channel needs no bits,
+   but only a heartbeat that carries timing has one: of the 1 959 relay heartbeats
+   decoded next door a run, 1 511 were slot heartbeats on time, which carry none and
+   would still name the wrong slot. To cover them (a) needs timing on every relay
+   heartbeat, the byte above or more, and it does nothing for a sleepy node's beat.
+   (a) is not simpler than two bits, and covers less.
+
+   *Other frames.* Of the other kinds, only the heartbeat reads the channel it was
+   heard on. A DATA names its receiver and gives its sender's home channel in
+   `aux`, where the ACK goes; an ACK names both nodes and the message; a status ask
+   and answer name both nodes; an update's piece names its image, block and index,
+   and is checked against the image's table, so one from another channel's run is a
+   true piece. None is harmed in what it says. Each frame's signal strength, though,
+   is averaged into its sender's entry, and a frame from next door reads 18 dB or
+   more low: one such sample in a few thousand moves a link's average, which with
+   (d) a heartbeat's can skip and a DATA's or ACK's cannot. That is small, and the
+   same under every option.
+
+   Recommended: **(d) in two bits**, bits 4 and 5 of the first byte, on every
+   heartbeat; a heartbeat sent on another channel teaches no slots; (c) removed. No
+   airtime, no byte, and it closes the class for every heartbeat. It is a change to
+   the frame, and the air's format stays 1 (D208): every node is updated together.
+   The rule that rejects a heartbeat with bit 4 or 5 set goes.
 
 Each of 1 to 3 changes the protocol's behaviour and waits for the owner's yes; the
 specification here carries D288 alone.
