@@ -5,6 +5,7 @@
 //! Each is a value and its check, so that RAM a reset did not keep, or
 //! that something else wrote, is taken as no word at all.
 
+use crate::clock_chip::{Edge, Taken};
 use crate::reset::Cause;
 use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
 use bark_proto::{Action, Core, Event, Instant, Node};
@@ -154,6 +155,28 @@ pub const fn away_us(
         return None;
     }
     Some(to_reset_max_us(mark, written_us) + reset_to_clock_max_us(swapped))
+}
+
+/// The time away, µs, from taking what a reboot keeps to the image's
+/// clock's start, as its two ends: measured on the clock chip from what
+/// the tables' header kept of it and the boot's edge, `reading`, whatever
+/// the reset but a power-on or a brown-out; else 0 and [`away_us`]'s
+/// bound; else 0 and none, not known (`docs/node.md`, "The board's clock
+/// chip").
+pub fn away_ends(
+    cause: Cause,
+    swapped: Option<u32>,
+    mark: Option<u32>,
+    written_us: u32,
+    reading: Option<(Taken, Edge)>,
+) -> (u64, Option<u64>) {
+    let measured = reading
+        .filter(|_| !cause.power_lost())
+        .and_then(|(t, c2)| t.away(c2));
+    match measured {
+        Some((shorter, longer)) => (shorter, Some(longer)),
+        None => (0, away_us(cause, swapped, mark, written_us)),
+    }
 }
 
 #[cfg(test)]
@@ -366,5 +389,56 @@ mod tests {
             assert_eq!(bucket(Cause(1 << bit), w), Some(250_000));
         }
         assert_eq!(bucket(Cause(1 << 2), [0, 0]), None);
+    }
+
+    /// The reading counts after every reset but a power-on or a
+    /// brown-out, the reset button's too; without one, the bound where it
+    /// holds; else not known.
+    #[test]
+    fn the_time_away_from_the_reading_the_bound_or_none() {
+        use crate::clock_chip::Rate;
+        let taken = Taken {
+            c1: 100,
+            e1_us: 0,
+            h1_us: 0,
+            rate: Rate {
+                k_ns: 1_000_000_000,
+                dk_ns: 0,
+            },
+        };
+        let c2 = Edge {
+            c: 160,
+            at_us: 0,
+            half_us: 0,
+        };
+        let reading = Some((taken, c2));
+        let (shorter, longer) = away_ends(PIN, None, None, 0, reading);
+        assert!(
+            shorter < 60_000_000 && longer.unwrap() > 60_000_000,
+            "the button's"
+        );
+        assert_eq!(
+            away_ends(Cause(0), None, Some(1), 0, reading),
+            (0, None),
+            "power-on"
+        );
+        let bound = away_us(SOFTWARE, Some(100_000), Some(700_000), 0);
+        assert_eq!(
+            away_ends(SOFTWARE, Some(100_000), Some(700_000), 0, None),
+            (0, bound)
+        );
+        let before = Edge { c: 99, ..c2 };
+        assert_eq!(
+            away_ends(
+                SOFTWARE,
+                Some(100_000),
+                Some(700_000),
+                0,
+                Some((taken, before))
+            ),
+            (0, bound),
+            "c2 before c1"
+        );
+        assert_eq!(away_ends(PIN, None, None, 0, None), (0, None));
     }
 }

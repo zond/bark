@@ -134,6 +134,156 @@ impl fmt::Display for Time {
     }
 }
 
+/// The widest spread of the chip's edges about one straight line through
+/// them, µs, taken twice the 13.1 ms measured on board 3112 over the
+/// second half of a 20-minute run: provisional until more boards are
+/// measured cold and warm (`docs/node.md`, "The board's clock chip").
+pub const W_US: u64 = 26_000;
+
+/// How far the rate over the time away may differ from the rate over the
+/// image's run, ns per second of the chip: two 32.768 kHz tuning forks
+/// fall by at most 0.04 ppm/°C² from a turnover of 20 to 30 °C (NX2012SE
+/// datasheet, MU01260), 0.04 × (30 + 20)² = 100 ppm from a run near one
+/// turnover to a time away at −20 °C. Provisional, as [`W_US`].
+pub const D_NS: u64 = 100_000;
+
+/// The longest wait for an edge, µs: a nominal second, slower by both
+/// crystals' tolerance, 2 × 20 ppm, and by [`D_NS`], 0.14 ms; longer by
+/// the most one second strays from the mean taken twice, 3.8 ms; and a
+/// poll, 0.52 ms: 1 004.5 ms, rounded up.
+pub const WAIT_US: u64 = 1_005_000;
+
+/// An edge of the chip's seconds: its count `c`, seconds since 2000, at
+/// `at_us` on the node's clock, the middle of the window the edge lies
+/// in, and `half_us`, half that window rounded up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Edge {
+    pub c: u32,
+    pub at_us: u64,
+    pub half_us: u32,
+}
+
+impl Edge {
+    /// The edge between the start of the last poll that read the old
+    /// second, `old_us`, and the end of the first that read the new,
+    /// `new_end_us`, if `registers`, read after that poll, hold a time
+    /// whose seconds are `polled`, the poll's new second, and VL is clear:
+    /// a pause between the poll and the read would otherwise put `c` a
+    /// second off.
+    pub fn found(old_us: u64, new_end_us: u64, polled: u8, registers: &Registers) -> Option<Edge> {
+        let t = registers.time()?;
+        if registers.vl() || t.second != seconds(polled)? || new_end_us < old_us {
+            return None;
+        }
+        let window = new_end_us - old_us;
+        Some(Edge {
+            c: t.since_2000(),
+            at_us: old_us + window / 2,
+            half_us: u32::try_from(window.div_ceil(2)).ok()?,
+        })
+    }
+}
+
+/// The node's seconds per second of the chip, measured between two edges:
+/// `k_ns` ns, and its error `dk_ns`, both per second of the chip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rate {
+    pub k_ns: u32,
+    pub dk_ns: u32,
+}
+
+impl Rate {
+    /// `k = (t1 − t0) / (c1 − c0)`, to the nearest ns, and
+    /// `δk = (W + h0 + h1) / (c1 − c0)` with the half ns of `k`'s rounding,
+    /// rounded up and all ones where larger; none where `c1` is not after
+    /// `c0`, or the node's clock went back.
+    pub fn measured(c0: Edge, c1: Edge) -> Option<Rate> {
+        let n = u64::from(c1.c.checked_sub(c0.c).filter(|&n| n > 0)?);
+        let t_ns = c1.at_us.checked_sub(c0.at_us)? * 1_000;
+        let k = (t_ns + n / 2) / n;
+        let spread_ns = (W_US + u64::from(c0.half_us) + u64::from(c1.half_us)) * 1_000;
+        let dk = spread_ns.div_ceil(n) + 1;
+        Some(Rate {
+            k_ns: u32::try_from(k).ok().filter(|&k| k > 0 && k < u32::MAX)?,
+            dk_ns: u32::try_from(dk).unwrap_or(u32::MAX),
+        })
+    }
+}
+
+/// What the node keeps of the chip at the taking, in the tables' header:
+/// the edge `c1`, `e1_us` its instant less the taking's, half its window,
+/// and the rate measured up to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Taken {
+    pub c1: u32,
+    pub e1_us: i32,
+    pub h1_us: u16,
+    pub rate: Rate,
+}
+
+/// Bytes [`Taken`] takes in the tables' header (`bark_node::tables`).
+pub const TAKEN_LEN: usize = 18;
+
+impl Taken {
+    /// The edge `c1` and the rate up to it, the taking at `taken_us` on
+    /// the node's clock; none where the edge lies more than an `i32` of µs
+    /// from the taking, or its window is that wide.
+    pub fn new(c1: Edge, rate: Rate, taken_us: u64) -> Option<Taken> {
+        let e1 = i64::try_from(c1.at_us).ok()? - i64::try_from(taken_us).ok()?;
+        Some(Taken {
+            c1: c1.c,
+            e1_us: i32::try_from(e1).ok()?,
+            h1_us: u16::try_from(c1.half_us).ok()?,
+            rate,
+        })
+    }
+
+    /// Big-endian, as the header's other fields.
+    pub fn encode(&self) -> [u8; TAKEN_LEN] {
+        let mut b = [0; TAKEN_LEN];
+        b[0..4].copy_from_slice(&self.c1.to_be_bytes());
+        b[4..8].copy_from_slice(&self.e1_us.to_be_bytes());
+        b[8..10].copy_from_slice(&self.h1_us.to_be_bytes());
+        b[10..14].copy_from_slice(&self.rate.k_ns.to_be_bytes());
+        b[14..18].copy_from_slice(&self.rate.dk_ns.to_be_bytes());
+        b
+    }
+
+    /// What `b` holds; none where it holds no rate, as when nothing was
+    /// taken.
+    pub fn decode(b: &[u8; TAKEN_LEN]) -> Option<Taken> {
+        let u = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+        let k_ns = u(10);
+        (k_ns != 0 && k_ns != u32::MAX).then_some(Taken {
+            c1: u(0),
+            e1_us: u(4) as i32,
+            h1_us: u16::from_be_bytes([b[8], b[9]]),
+            rate: Rate { k_ns, dk_ns: u(14) },
+        })
+    }
+
+    /// The time from the taking to the start of the new boot's clock, as
+    /// its two ends in µs, from the edge `c2` found on that clock:
+    /// `m = k × H + e1 − e2`, `e = W + h1 + h2 + (δk + D) × H` with
+    /// `H = c2 − c1`; the shorter end `m − e` rounded down and at least 0,
+    /// the longer `m + e` rounded up. None where `c2` is before `c1`, or
+    /// the longer end is below 0, which only a wrong reading gives.
+    pub fn away(&self, c2: Edge) -> Option<(u64, u64)> {
+        let h = i128::from(c2.c.checked_sub(self.c1)?);
+        let m_ns = i128::from(self.rate.k_ns) * h + i128::from(self.e1_us) * 1_000
+            - i128::from(c2.at_us) * 1_000;
+        let e_ns = i128::from(W_US + u64::from(self.h1_us) + u64::from(c2.half_us)) * 1_000
+            + (i128::from(self.rate.dk_ns) + i128::from(D_NS)) * h;
+        let longer = m_ns + e_ns;
+        if longer < 0 {
+            return None;
+        }
+        let shorter = (m_ns - e_ns).max(0) / 1_000;
+        let longer = (longer + 999) / 1_000;
+        Some((u64::try_from(shorter).ok()?, u64::try_from(longer).ok()?))
+    }
+}
+
 /// An edge of the chip's seconds kept across a reset: its count `c1`
 /// (seconds since 2000), the node's clock at it `e1` (µs, its low 32
 /// bits), and `left`, µs from it to the old boot's last instant, the
@@ -202,6 +352,180 @@ impl Mark {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The registers at `second` past a minute, VL clear.
+    fn at(second: u8) -> Registers {
+        let mut r = START;
+        r[2] = (second / 10) << 4 | second % 10;
+        Registers(r)
+    }
+
+    fn edge(c: u32, at_us: u64, half_us: u32) -> Edge {
+        Edge { c, at_us, half_us }
+    }
+
+    #[test]
+    fn an_edge_is_taken_only_if_the_registers_seconds_are_the_polls() {
+        let e = Edge::found(1_000, 1_516, 0x07, &at(7)).unwrap();
+        assert_eq!(e, edge(7, 1_258, 258));
+        // The registers read a second later than the poll saw.
+        assert_eq!(Edge::found(1_000, 1_516, 0x07, &at(8)), None);
+        let mut vl = at(7);
+        vl.0[2] |= 0x80;
+        assert_eq!(Edge::found(1_000, 1_516, 0x07, &vl), None, "VL");
+        assert_eq!(Edge::found(1_000, 1_516, 0x0A, &at(7)), None, "not BCD");
+    }
+
+    #[test]
+    fn the_rate_and_its_error_from_two_edges() {
+        // 100 chip seconds over 99.68 s of the node's: the chip 3 210 ppm
+        // fast.
+        let r = Rate::measured(edge(10, 1_000_000, 300), edge(110, 100_680_000, 200)).unwrap();
+        assert_eq!(r.k_ns, 996_800_000);
+        // (26 000 + 300 + 200) µs over 100 s, and the rounding's 1 ns.
+        assert_eq!(r.dk_ns, 265_001);
+        assert_eq!(
+            Rate::measured(edge(10, 0, 0), edge(10, 5, 0)),
+            None,
+            "c1 = c0"
+        );
+        assert_eq!(Rate::measured(edge(11, 0, 0), edge(10, 5, 0)), None);
+    }
+
+    #[test]
+    fn what_is_taken_reads_back_and_none_holds_no_rate() {
+        let t = Taken {
+            c1: 9_843 * 86_400,
+            e1_us: -1_234_567,
+            h1_us: 260,
+            rate: Rate {
+                k_ns: 996_800_000,
+                dk_ns: 30,
+            },
+        };
+        assert_eq!(Taken::decode(&t.encode()), Some(t));
+        assert_eq!(Taken::decode(&[0xFF; TAKEN_LEN]), None, "erased");
+        assert_eq!(Taken::decode(&[0; TAKEN_LEN]), None);
+        let c1 = edge(5, 10_000_000, 300);
+        assert_eq!(
+            Taken::new(c1, t.rate, 11_000_000).unwrap().e1_us,
+            -1_000_000
+        );
+        assert_eq!(Taken::new(c1, t.rate, 10_000_001 + (1 << 31)), None);
+    }
+
+    #[test]
+    fn the_time_away_and_its_ends() {
+        // A nominal chip, the rate exact; c1 0.4 s after the taking, c2
+        // 0.3 s after the new clock's start, 60 chip seconds apart.
+        let t = Taken {
+            c1: 1_000,
+            e1_us: 400_000,
+            h1_us: 300,
+            rate: Rate {
+                k_ns: 1_000_000_000,
+                dk_ns: 0,
+            },
+        };
+        let (shorter, longer) = t.away(edge(1_060, 300_000, 200)).unwrap();
+        let m = 60_100_000;
+        // W, both half-windows, and D over 60 s, 6 ms.
+        let e = 26_000 + 300 + 200 + 6_000;
+        assert_eq!((shorter, longer), (m - e, m + e));
+        // e1 negative: c1 before the taking.
+        let t = Taken {
+            e1_us: -400_000,
+            ..t
+        };
+        let (shorter, _) = t.away(edge(1_060, 300_000, 200)).unwrap();
+        assert_eq!(shorter, 59_300_000 - e);
+        // δk over H.
+        let t = Taken {
+            rate: Rate {
+                k_ns: 1_000_000_000,
+                dk_ns: 1_000,
+            },
+            ..t
+        };
+        let (s2, _) = t.away(edge(1_060, 300_000, 200)).unwrap();
+        assert_eq!(shorter - s2, 60);
+        assert_eq!(t.away(edge(999, 0, 0)), None, "c2 before c1");
+        // H = 0 and the clocks' parts larger: below 0 at both ends.
+        assert_eq!(t.away(edge(1_000, 5_000_000, 0)), None);
+    }
+
+    #[test]
+    fn the_ends_err_safe_in_their_rounding() {
+        let t = Taken {
+            c1: 0,
+            e1_us: 0,
+            h1_us: 0,
+            rate: Rate {
+                k_ns: 999_999_999,
+                dk_ns: 0,
+            },
+        };
+        // m = 0.999 999 999 s and e = 26.1 ms: m − e and m + e fall
+        // between microseconds.
+        let (shorter, longer) = t.away(edge(1, 0, 0)).unwrap();
+        assert_eq!((shorter, longer), (973_899, 1_026_100));
+    }
+
+    /// The edges board 3112 gave over 20 minutes: each a count, the node's
+    /// clock at the start of the read that saw it, the window and the read.
+    fn bench_edges() -> std::vec::Vec<Edge> {
+        include_str!("../tests/data/clock-3112-edges.txt")
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| {
+                let v: std::vec::Vec<u64> = l.split(' ').map(|w| w.parse().unwrap()).collect();
+                // The window ends with the read that saw the new second.
+                let (start, end) = (v[1] - v[2], v[1] + v[3]);
+                let w = end - start;
+                edge(v[0] as u32, start + w / 2, w.div_ceil(2) as u32)
+            })
+            .collect()
+    }
+
+    /// Over the bench's edges, at every span of the rate and every time
+    /// away of the table in `docs/carry-all-2026-12-13.md`, the two ends
+    /// hold the true time away: a test of the arithmetic, not a proof of
+    /// `W` or `D`.
+    #[test]
+    fn the_ends_hold_the_bench_s_time_away() {
+        let e = bench_edges();
+        assert_eq!(e.len(), 1_196);
+        let at_c = |c: u32| e.iter().find(|x| x.c == c).copied();
+        let mut checked = 0;
+        for span in [1u32, 5, 10, 30, 60, 300] {
+            for away in [2u32, 30, 66, 100, 600] {
+                for c0 in e.iter().step_by(7) {
+                    let (Some(c1), Some(c2)) = (at_c(c0.c + span), at_c(c0.c + span + away)) else {
+                        continue;
+                    };
+                    let rate = Rate::measured(*c0, c1).unwrap();
+                    // The taking 0.2 s before c1; the new clock started
+                    // 0.5 s before c2, on the same clock here.
+                    let taken_us = c1.at_us - 200_000;
+                    let start_us = c2.at_us - 500_000;
+                    let t = Taken::new(c1, rate, taken_us).unwrap();
+                    let c2 = Edge {
+                        at_us: c2.at_us - start_us,
+                        ..c2
+                    };
+                    let (shorter, longer) = t.away(c2).unwrap();
+                    let truly = start_us - taken_us;
+                    assert!(
+                        shorter <= truly && truly <= longer,
+                        "span {span} away {away} from {}: {shorter} {truly} {longer}",
+                        c0.c
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 3_000, "{checked}");
+    }
 
     #[test]
     fn the_start_reads_as_2000_with_vl_clear() {
