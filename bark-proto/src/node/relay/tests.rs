@@ -3776,25 +3776,101 @@ fn the_application_s_refused_message_goes_round_the_refuser() {
     assert!(first_data(&sent) < refused_at + BAN, "at once");
 }
 
+/// Refused by both its neighbours in a row, each telling one ban, the
+/// application's message is offered to each again once that neighbour's
+/// own ban ends, as a forward is: two refusals in a row do not hold it
+/// longer (spec "Bans", "Next hop"; roadmap D285).
+#[test]
+fn the_application_s_message_refused_by_two_waits_for_each_ban_alone() {
+    use crate::tables::budget::told;
+    use crate::wire::Ack;
+    let (mut r, d_refused, sent) = own_refused(&[10_000, 5_000], 1);
+    let me = r.config.node.position;
+    let (d, e) = (
+        id_of(Position {
+            lat: me.lat + 10_000,
+            ..me
+        }),
+        id_of(Position {
+            lat: me.lat + 5_000,
+            ..me
+        }),
+    );
+    assert_eq!(data_to(&sent), [(e, 1)], "E at once");
+    let id = sent
+        .iter()
+        .find_map(|(_, f)| match Packet::decode(f.payload()) {
+            Ok(Packet::Data(q)) => Some(q.msg_id()),
+            _ => None,
+        })
+        .unwrap();
+    let mut now = sent.last().unwrap().0 + Duration::from_millis(5);
+    let refusal = Ack {
+        msg_id: id.wire(),
+        from: e,
+        to: r.id(),
+        refused: true,
+        wait: 1,
+        seen: false,
+    };
+    let mut sent = hear(&mut r, &mut now, &Packet::Ack(refusal));
+    if data_to(&sent).is_empty() {
+        sent = until_sent(&mut r, &mut now, Vec::new());
+    }
+    assert_eq!(data_to(&sent), [(d, 1)], "D again");
+    let due = d_refused + told(1);
+    assert!(first_data(&sent) >= due, "within D's ban");
+    assert!(
+        first_data(&sent) < due + Duration::from_secs(1),
+        "held past D's ban"
+    );
+}
+
 /// With no other neighbour the application's refused message waits for
-/// the refuser's ban, the wait it told, and no longer (spec "Bans", "Next
-/// hop"; roadmap D285).
+/// the refuser's ban, the wait it told, and no longer, however many times
+/// in a row it is refused: the third offer after three refusals of one
+/// ban each comes one ban after the third (spec "Bans", "Next hop";
+/// roadmap D285).
 #[test]
 fn the_application_s_refused_message_alone_waits_for_the_refuser() {
     use crate::tables::budget::told;
-    for bans in [1, 4] {
-        let (r, refused_at, sent) = own_refused(&[10_000], bans);
-        let d = Position {
-            lat: r.config.node.position.lat + 10_000,
-            ..r.config.node.position
-        };
-        assert_eq!(data_to(&sent), [(id_of(d), 1)], "D again");
-        let due = refused_at + told(bans);
-        assert!(first_data(&sent) >= due, "within the wait, {bans}");
+    use crate::wire::Ack;
+    let (mut r, mut refused_at, mut sent) = own_refused(&[10_000], 1);
+    let me = r.config.node.position;
+    let d = id_of(Position {
+        lat: me.lat + 10_000,
+        ..me
+    });
+    for k in 1..=3 {
+        assert_eq!(data_to(&sent), [(d, 1)], "D again, refusal {k}");
+        let due = refused_at + told(1);
+        let offered = first_data(&sent);
+        assert!(offered >= due, "within the wait, refusal {k}");
         assert!(
-            first_data(&sent) < due + Duration::from_secs(1),
-            "after the wait, {bans}"
+            offered < due + Duration::from_secs(1),
+            "held past the wait, refusal {k}"
         );
+        let id = sent
+            .iter()
+            .find_map(|(_, f)| match Packet::decode(f.payload()) {
+                Ok(Packet::Data(q)) => Some(q.msg_id()),
+                _ => None,
+            })
+            .unwrap();
+        let mut now = sent.last().unwrap().0 + Duration::from_millis(5);
+        let refusal = Ack {
+            msg_id: id.wire(),
+            from: d,
+            to: r.id(),
+            refused: true,
+            wait: 1,
+            seen: false,
+        };
+        refused_at = now;
+        sent = hear(&mut r, &mut now, &Packet::Ack(refusal));
+        if data_to(&sent).is_empty() {
+            sent = until_sent(&mut r, &mut now, Vec::new());
+        }
     }
 }
 
