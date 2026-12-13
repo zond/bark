@@ -58,10 +58,13 @@ it measures of itself, independently, and publishes in its heartbeat
 - **Carried**: its GPS says it moves ([position](#position)). A carried
   relay is otherwise as any relay.
 
-Only a node with neither flag holds mail for sleepy nodes, owns a
-destination by its position ([owner](#owner)), or is an anchor
-([relay choice](#relay-choice)). A node that holds no mail owns only what
-is addressed to its ID.
+A node with neither flag **holds mail**: only such a node holds messages
+for sleepy nodes, owns a destination by its position ([owner](#owner)),
+or is an anchor ([relay choice](#relay-choice)). A relay leaving the air
+([packet formats](#packet-formats)) still holds mail: its flag does not
+tell a drain before a reboot, after which it comes back with its mail,
+from a flush to turn sleepy (roadmap D284). A node that holds no mail owns
+only what is addressed to its ID.
 
 **A forced role.** Holding the button
 ([screen and buttons](node.md#screen-and-buttons)) flips the role: a relay turns
@@ -313,8 +316,12 @@ positions it hears ([positions on the wire](#positions-on-the-wire)).
 **The map point.** The app sets and clears it ([settings](phone-link.md#settings)).
 While set: the node takes no fix, its driver hands none, a relay's GPS
 rests ([a relay's GPS](node.md#a-relays-gps)), a sleepy node starts no search ([beats](#beats)). Cleared:
-the node stays where it is, says so at once ([heartbeat](#heartbeat)), and
-its next accepted fix is its place (roadmap D84).
+the node stays where it is, and its next accepted fix is its place
+(roadmap D84). A relay that sets one heartbeats at once, as its position
+moves ([heartbeat](#heartbeat)); otherwise its neighbours learn that the
+map point is set or cleared from its next heartbeat: a relay's within a
+worst-case rotation, 195 s, a sleepy node's within a beat period, 300 s
+([beats](#beats); roadmap D282).
 
 **Checks.** A fix is dropped when:
 
@@ -511,9 +518,9 @@ node that begins its flush to turn sleepy ([sleepy nodes](#sleepy-nodes))
 ends its burst, and refuses the app's while it flushes.
 
 **A heartbeat at a change.** A node, sleepy or not, heartbeats once when
-its sleepy or carried flag changes or its map point is cleared; a relay
-also when a map point is set or its place moves to a fix it takes
-([position](#position); roadmap D71, D72). That heartbeat:
+its sleepy or carried flag changes; a relay also when its position
+changes, to a map point set or to a fix it takes as its place
+([position](#position); roadmap D71, D72, D282). That heartbeat:
 
 - goes on its home channel, ordinary preamble (long in anchorless mode), with
   listen-before-talk;
@@ -553,7 +560,7 @@ Per node, up to 64 entries, by node ID:
 |---|---|
 | id | from its heartbeat; the key |
 | position | from its heartbeat, rebuilt from the short position ([positions on the wire](#positions-on-the-wire)), and its local form for distances |
-| flags | sleepy, anchorless, carried, leaving, map point, from its last heartbeat ([packet formats](#packet-formats)); leaving holds until a heartbeat without it; map point is used by no rule; ping and timing are not kept |
+| flags | sleepy, anchorless, carried, leaving, map point, from its last heartbeat ([packet formats](#packet-formats)); leaving holds until a heartbeat without it; ping and timing are not kept |
 | format | the newest format it speaks, from its heartbeat |
 | channel | where to transmit to it: from its heartbeat or from `aux` of a DATA it sent ([packet sender](#packet-sender)), whichever came last |
 | last_heard | local monotonic time |
@@ -617,7 +624,7 @@ has one, this node's own anchor never among them
    neighbour with an anchor serves it only as a last resort
    ([next hop](#next-hop)). A relay turned away at boot leaves it with no
    anchor, and one with no place out of reach (roadmap D277);
-4. if the newcomer is a fixed relay that holds mail, within 50 m, the
+4. if the newcomer is a relay that holds mail, within 50 m, the
    owner radius ([owner](#owner)): an entry beyond 50 m, as a relay turned
    away would have its messages claimed by this node (roadmap D68, D70).
 
@@ -1543,8 +1550,8 @@ level to compare: the node moves from it only as a listen decides.
 
 **An anchor that turns carried or sleepy.** A node that hears its anchor's
 heartbeat with the carried or the sleepy flag (roadmap D71) leaves it: at
-once for the strongest other relay that is live in its table, holds mail
-and is not carried; with none there, it listens for the anchor at once,
+once for the strongest other relay that is live in its table and holds
+mail; with none there, it listens for the anchor at once,
 and that listen keeps no anchor last heard sleepy or carried, whose own
 heartbeats do not end it. A node already in its first choice's listen or
 a listen for the anchor goes on, and that listen's end decides so. The
@@ -1713,8 +1720,10 @@ for another node waits in the owner's delivery queue
 it is the node's **holder**. The last hop is not fresh work
 ([receiving DATA](#receiving-data)).
 
-It goes as DATA with the node's ID in `dst_hop` and `dst_id`, on the
-node's home channel from the heard table, ordinary preamble in the node's
+An owner's delivery has the node's ID in `dst_hop` and `dst_id`; a
+return held for a sleepy parent ([return to parent](#return-to-parent))
+has it in `dst_hop` and keeps its message's `dst_id`. Either goes as DATA
+on the node's home channel from the heard table, ordinary preamble in the node's
 window; the node answers with an ordinary ACK ([the ACK](#the-ack)). A
 delivery goes through the send queue as any hand-over
 ([hand-over](#hand-over)), first ([send queue](#send-queue)). A hand-over waiting between
@@ -2283,7 +2292,7 @@ A heartbeat's third byte is its **flags**, each set on its own:
 | 0 | sleepy | reachable in its window after its beat, or at any time with the long preamble ([nodes](#nodes)) |
 | 1 | anchorless | the sender knows no node that holds mail. Set by a sleepy node that has no anchor, in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) or not |
 | 2 | carried | the sender moves and holds mail for nobody ([nodes](#nodes)) |
-| 3 | map point | its position is a map point set in the app, not a GPS fix ([position](#position)); set while that is so, kept across a reboot; no rule uses it |
+| 3 | map point | its position is a map point a person set in the app, not a GPS fix ([position](#position)); set while that is so, kept across a reboot. Shown to a person ([the neighbour map](phone-link.md#the-neighbour-map)); the check of GPS fixes is to use it, trusting such a neighbour's position as no receiver's, and no rule reads it yet (roadmap D74, D282) |
 | 4 | leaving | set while the node drains before a reboot into a new image ([updates over the mesh](#updates-over-the-mesh)) and while it flushes what it holds to turn sleepy ([sleepy nodes](#sleepy-nodes)); what a sender does of it: [next hop](#next-hop) (roadmap D181) |
 | 5 | ping | a burst's heartbeat ([heartbeat](#heartbeat)) |
 | 6 | timing | the heartbeat's timing follows its 13 bytes and its section ([heartbeat](#heartbeat)) |
