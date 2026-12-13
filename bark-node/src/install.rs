@@ -2,16 +2,18 @@
 //! (spec "Updates over the mesh", the install): after each step of its
 //! driver the node's loop looks at what it is doing and tells its core how
 //! near the reboot is. While power allows a swap the node is about to
-//! reboot; it waits once for its mailbox and its phones, then closes, and
-//! reboots once its core has closed. The rule and the loop's own state
-//! for it.
+//! reboot; it waits once for its phones, then closes, and reboots once
+//! its core has closed and its mailbox's write under way is done. The
+//! rule and the loop's own state for it.
 
 use bark_proto::Reboot;
 
-/// The longest the reboot waits for the mailbox's writes, ms, counted
-/// from the moment the node is about to reboot: the six ops its queue
+/// The longest the reboot waits for the mailbox's write under way, ms,
+/// counted from the close, within the radio's wait: the six ops its queue
 /// holds (`bark_app_layer::flash_ring::OPS`), each a sector erase's 12 ms
-/// (`ext_flash::ERASE_MAX_US`).
+/// (`ext_flash::ERASE_MAX_US`). A message whose write a reset cut stays in
+/// the core's inbox and is placed again after the reboot; one written
+/// and not yet confirmed to the core would be written twice.
 pub const WRITE_WAIT_MS: u64 = 6 * 12;
 
 /// The longest the reboot waits for an exchange with a phone half done,
@@ -38,7 +40,8 @@ pub enum Links {
 pub struct Seen {
     /// What its phone links are doing.
     pub links: Links,
-    /// Its mailbox has writes queued.
+    /// Its mailbox has writes queued, or a message placed in it that is
+    /// not yet confirmed to the core.
     pub writing: bool,
     /// A swap may start on its power: on USB, or on a battery above the
     /// low level.
@@ -53,13 +56,11 @@ pub fn installing(staged: Option<u32>, swap_allowed: bool) -> Option<u32> {
     staged.filter(|_| swap_allowed)
 }
 
-/// Whether the mailbox or a phone holds the close back, `waited_ms` from
-/// the moment the node was about to reboot. A standing link does not:
-/// else a home node whose paired phone stays in reach would never
-/// install.
+/// Whether a phone holds the close back, `waited_ms` from the moment the
+/// node was about to reboot. A standing link does not: else a home node
+/// whose paired phone stays in reach would never install.
 pub fn waits_for(seen: Seen, waited_ms: u64) -> bool {
-    (seen.writing && waited_ms < WRITE_WAIT_MS)
-        || (seen.links == Links::MidWay && waited_ms < EXCHANGE_WAIT_MS)
+    seen.links == Links::MidWay && waited_ms < EXCHANGE_WAIT_MS
 }
 
 /// What a step is to do about the install.
@@ -72,13 +73,13 @@ pub struct Plan {
 }
 
 /// The loop's state for the install, kept from step to step: since when
-/// the node has been about to reboot, whether it has closed since, and
+/// the node has been about to reboot, since when it has been closing, and
 /// the step last asked of the core and not yet seen there. `T` is the
 /// loop's instant.
 #[derive(Clone, Copy, Debug)]
 pub struct Install<T> {
     since: Option<T>,
-    closing: bool,
+    closing: Option<T>,
     asked: Option<Reboot>,
 }
 
@@ -93,16 +94,17 @@ impl<T: Copy> Install<T> {
     pub const fn new() -> Self {
         Install {
             since: None,
-            closing: false,
+            closing: None,
             asked: None,
         }
     }
 
     /// The plan for a step that ends at `now` with `seen`, `staged` the
     /// version whose swap is asked for; `elapsed_ms(now, since)` counts
-    /// ms. The waits count from the first such step, and once closed the
-    /// node stays closed: an exchange a phone begins then is cut by the
-    /// reset. Power that stops allowing the swap opens it again.
+    /// ms. The wait for a phone counts from the first such step, and once
+    /// closed the node stays closed: an exchange a phone begins then is
+    /// cut by the reset. The wait for the mailbox counts from the close.
+    /// Power that stops allowing the swap opens it again.
     pub fn plan(
         &mut self,
         staged: Option<u32>,
@@ -112,20 +114,26 @@ impl<T: Copy> Install<T> {
     ) -> Plan {
         if staged.is_none() || !seen.swap_allowed {
             self.since = None;
-            self.closing = false;
+            self.closing = None;
             return Plan {
                 step: staged.map(|_| Reboot::Off),
                 reboot: false,
             };
         }
         let since = *self.since.get_or_insert(now);
-        self.closing |= !waits_for(seen, elapsed_ms(now, since));
+        if self.closing.is_none() && !waits_for(seen, elapsed_ms(now, since)) {
+            self.closing = Some(now);
+        }
+        let Some(closing) = self.closing else {
+            return Plan {
+                step: Some(Reboot::Soon),
+                reboot: false,
+            };
+        };
+        let written = !seen.writing || elapsed_ms(now, closing) >= WRITE_WAIT_MS;
         Plan {
-            step: Some(match self.closing {
-                true => Reboot::Closing,
-                false => Reboot::Soon,
-            }),
-            reboot: self.closing && seen.closed,
+            step: Some(Reboot::Closing),
+            reboot: seen.closed && written,
         }
     }
 
@@ -218,43 +226,57 @@ mod tests {
         }
     }
 
-    /// A write or an exchange half done holds the close back within its
-    /// wait, counted from the first step about to reboot.
+    /// An exchange half done holds the close back within its wait,
+    /// counted from the first step about to reboot; a write does not.
     #[test]
-    fn a_write_and_an_exchange_are_waited_for_within_their_bounds() {
-        for (busy, bound) in [
-            (
-                Seen {
-                    writing: true,
-                    ..seen()
-                },
-                WRITE_WAIT_MS,
-            ),
-            (
-                Seen {
-                    links: Links::MidWay,
-                    ..seen()
-                },
-                EXCHANGE_WAIT_MS,
-            ),
-        ] {
-            let mut i = Install::new();
-            assert_eq!(
-                plan(&mut i, busy, 100),
-                Plan {
-                    step: Some(Reboot::Soon),
-                    reboot: false
-                }
-            );
-            assert_eq!(step(&mut i, busy, 100 + bound - 1), Reboot::Soon);
-            assert_eq!(
-                plan(&mut i, busy, 100 + bound),
-                Plan {
-                    step: Some(Reboot::Closing),
-                    reboot: true
-                }
-            );
-        }
+    fn an_exchange_is_waited_for_within_its_bound() {
+        let busy = Seen {
+            links: Links::MidWay,
+            ..seen()
+        };
+        let mut i = Install::new();
+        assert_eq!(
+            plan(&mut i, busy, 100),
+            Plan {
+                step: Some(Reboot::Soon),
+                reboot: false
+            }
+        );
+        assert_eq!(step(&mut i, busy, 100 + EXCHANGE_WAIT_MS - 1), Reboot::Soon);
+        assert_eq!(
+            plan(&mut i, busy, 100 + EXCHANGE_WAIT_MS),
+            Plan {
+                step: Some(Reboot::Closing),
+                reboot: true
+            }
+        );
+        let writing = Seen {
+            writing: true,
+            ..seen()
+        };
+        assert_eq!(step(&mut Install::new(), writing, 0), Reboot::Closing);
+    }
+
+    /// Closed, the reboot waits for the mailbox's write under way, and its
+    /// message confirmed, at most its bound from the close.
+    #[test]
+    fn closed_the_reboot_waits_for_the_write_under_way() {
+        let mut i = Install::new();
+        let writing = Seen {
+            writing: true,
+            ..seen()
+        };
+        let open = Seen {
+            closed: false,
+            ..writing
+        };
+        assert_eq!(step(&mut i, open, 100), Reboot::Closing);
+        assert!(!plan(&mut i, writing, 110).reboot);
+        assert!(!plan(&mut i, writing, 100 + WRITE_WAIT_MS - 1).reboot);
+        assert!(plan(&mut i, seen(), 100 + WRITE_WAIT_MS - 1).reboot, "done");
+        assert!(plan(&mut i, writing, 100 + WRITE_WAIT_MS).reboot, "cut");
+        // The core's own wait stands past the mailbox's.
+        assert!(!plan(&mut i, open, 100 + WRITE_WAIT_MS).reboot);
     }
 
     /// The waits are counted once: a phone that keeps an exchange half
@@ -284,8 +306,7 @@ mod tests {
     }
 
     /// Once closed it stays closed: an exchange a phone begins in the
-    /// last moment is cut by the reset, and a write queued then is not
-    /// waited for.
+    /// last moment is cut by the reset.
     #[test]
     fn closed_it_stays_closed() {
         let mut i = Install::new();
@@ -296,7 +317,6 @@ mod tests {
         assert_eq!(step(&mut i, open, 0), Reboot::Closing);
         let busy = Seen {
             links: Links::MidWay,
-            writing: true,
             ..seen()
         };
         assert_eq!(
@@ -314,7 +334,7 @@ mod tests {
     fn power_that_stops_allowing_the_swap_opens_the_node() {
         let mut i = Install::new();
         let busy = Seen {
-            writing: true,
+            links: Links::MidWay,
             ..seen()
         };
         assert_eq!(step(&mut i, seen(), 0), Reboot::Closing);
@@ -330,8 +350,9 @@ mod tests {
             }
         );
         assert_eq!(step(&mut i, busy, 1000), Reboot::Soon);
-        assert_eq!(step(&mut i, busy, 1000 + WRITE_WAIT_MS - 1), Reboot::Soon);
-        assert_eq!(step(&mut i, busy, 1000 + WRITE_WAIT_MS), Reboot::Closing);
+        let end = 1000 + EXCHANGE_WAIT_MS;
+        assert_eq!(step(&mut i, busy, end - 1), Reboot::Soon);
+        assert_eq!(step(&mut i, busy, end), Reboot::Closing);
     }
 
     #[test]

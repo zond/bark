@@ -924,14 +924,16 @@ confirmed itself.
   application`, and goes on as any node; Status's `installing` tells
   its phones the version, published before the links are looked at, so
   that its notification is waited for (`node.rs`; roadmap D182). It
-  waits, counted once from then, for the mailbox's writes at most 72 ms
-  and for an exchange with a phone half done at most 30 s
-  (`install::WRITE_WAIT_MS`, `EXCHANGE_WAIT_MS`; `ble::doing`: a write
-  not yet answered or its reply not yet sent, a notification not yet
-  sent, a pairing). Then it closes, `update: closing for the reboot:
-  the node begins no hand-over`, and reboots once the core has closed
+  waits, counted once from then, for an exchange with a phone half done
+  at most 30 s (`install::EXCHANGE_WAIT_MS`; `ble::doing`: a write not
+  yet answered or its reply not yet sent, a notification not yet sent,
+  a pairing). Then it closes, `update: closing for the reboot: the node
+  sends nothing but its ACKs and the attempt under way`, places nothing
+  more in the mailbox, and reboots once the core has closed
   (`Node::closed`: no attempt of its own on the air or awaiting its ACK,
-  and no ACK owed), at most 498.5 ms later; an exchange a phone begins
+  and no ACK owed) and the mailbox's write under way is done and
+  confirmed, at most 72 ms from the close (`install::WRITE_WAIT_MS`: one
+  confirmed late would be placed twice), at most 498.5 ms in all; an exchange a phone begins
   meanwhile is cut by the reset. Power that stops allowing the swap
   opens it again, `update: the power allows no swap: open until it
   does`. What the core still holds then goes into the carried region

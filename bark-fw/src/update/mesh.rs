@@ -371,7 +371,7 @@ pub fn ask_reboot(step: Reboot) -> bool {
                 "update: about to reboot: the node takes no message from its application"
             ),
             Reboot::Closing => {
-                log::info!("update: closing for the reboot: the node begins no hand-over")
+                log::info!("update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way")
             }
             Reboot::Off => log::info!("update: the power allows no swap: open until it does"),
         }

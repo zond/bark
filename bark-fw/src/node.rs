@@ -776,8 +776,8 @@ type NodeApp<'a> = crate::build::App<LinkApp<'a>>;
 
 /// Run the core forever: after each step of the driver, the node's loop
 /// places the core's inbox's head in the ring, publishes what the phones
-/// and the screen show, serves the phone's read, drains and reboots for
-/// an image gathered over the mesh, keeps its flash tidy and logs its
+/// and the screen show, serves the phone's read, reboots into an image
+/// gathered over the mesh, keeps its flash tidy and logs its
 /// counters every [`REPORT_EVERY`].
 pub async fn run<'a>(
     node: Static,
@@ -845,8 +845,12 @@ fn log_start(config: &Config, dbm: i8) {
 
 /// Every message is placed in the ring one at a time, each confirmed to
 /// the core once it is (`request`); the phones read their own from the
-/// ring.
+/// ring. Closing for a reboot it places no more: what the inbox holds is
+/// kept across the reboot, and placed after it (`bark_node::install`).
 fn place_inbox_head(driver: &mut NodeDriver<'_>) {
+    if driver.core().core.reboot() == bark_proto::Reboot::Closing {
+        return;
+    }
     let head = driver.core().core.inbox().map(|(id, p)| {
         let mut payload = [0; MAX_PAYLOAD];
         payload[..p.len()].copy_from_slice(p);
@@ -862,10 +866,13 @@ fn place_inbox_head(driver: &mut NodeDriver<'_>) {
 /// once the core has closed.
 ///
 /// An image gathered over the mesh and staged: the node is about to
-/// reboot into it, waits once for its mailbox and its phones, then closes
+/// reboot into it, waits once for its phones, then closes, and reboots
+/// once the core has closed and the mailbox's write is done
 /// (`bark_node::install`). The status that tells the phones goes first,
 /// so that its notification is under way when the links are looked at,
-/// and the reboot waits for it.
+/// and the reboot waits for it. The step that first tells it cannot
+/// reboot: the core's `closed()` holds only once it has taken the close
+/// that step asks for, which reaches it through the requests.
 fn publish(
     driver: &mut NodeDriver<'_>,
     install: &mut Install<embassy_time::Instant>,
@@ -881,10 +888,11 @@ fn publish(
     // message the core does not take now.
     driver.app_mut().scanning = false;
     crate::ble::answer(core::mem::take(&mut driver.app_mut().serving));
+    let placing = driver.app().kept.app.placing();
     let core = &driver.core().core;
     let plan = install.plan(
         staged,
-        seen(core, swap_allowed),
+        seen(core, placing, swap_allowed),
         embassy_time::Instant::now(),
         |now, t| (now - t).as_millis(),
     );
@@ -1022,10 +1030,10 @@ resets={} configured={} cold_starts={} tcxo_us={} tcxo_errors={} restarts={} res
 
 /// What the node is doing as a step ends, for the install
 /// (`bark_node::install`).
-fn seen(core: &Node, swap_allowed: bool) -> Seen {
+fn seen(core: &Node, placing: bool, swap_allowed: bool) -> Seen {
     Seen {
         links: crate::ble::doing(),
-        writing: !crate::mailbox::idle(),
+        writing: placing || !crate::mailbox::idle(),
         swap_allowed,
         closed: core.closed(),
     }

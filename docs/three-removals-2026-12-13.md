@@ -221,13 +221,16 @@ scratch switch on `main` with rules 1 and 3:
 **S**, the rule the owner cleared on 2026-12-13, as a third review put
 it in order. From the staging, while its power allows a swap, the node
 is about to reboot: it takes no message from its application. It goes
-on as any node, hand-overs and all, while its mailbox has a write under
-way or an exchange with a phone is half done, the notification of
-`installing` among them; each of those waits is counted once, from the
-moment the node is about to reboot, and never begun again: at most 72 ms
-and 30 s. Then it is closing: it begins no hand-over and no further
-attempt of one, and reboots once no attempt of its own is on the air or
-awaiting its ACK and it owes no ACK. A hand-over not finished stays
+on as any node, hand-overs and all, while an exchange with a phone is
+half done, the notification of `installing` among them; that wait is
+counted once, from the moment the node is about to reboot, and never
+begun again: at most 30 s. Then it is closing: it sends nothing but its
+ACKs and the attempt under way, begins no hand-over and no further
+attempt of one, places nothing more in its mailbox, and reboots once no
+attempt of its own is on the air or awaiting its ACK, it owes no ACK,
+and the mailbox's write under way is done, at most 72 ms from the close
+(the build's review: a write done and not yet confirmed would place its
+message twice after the reboot). A hand-over not finished stays
 queued, is carried, and begins again after the reboot with all its
 attempts. Everything it holds is carried, its application's message
 included, as today. Until it reboots it answers DATA as at any time.
@@ -245,7 +248,8 @@ retune home, 0.39 ms, and the ACK timeout, 100 ms; then an ACK owed,
 17.0 ms with its 2 ms of turns and two retunes: at most 498.5 ms,
 whatever the channel or the bucket. That it begins no attempt is what
 makes it a bound: one begun in that time would extend it. From about to
-reboot to the reset: at most 30 s + 498.5 ms. A copy it offers again
+reboot to the reset: at most 30 s + 498.5 ms, each time the power
+allows the swap. A copy it offers again
 after the reboot to the same neighbour, whose ACK of the last attempt
 was lost, is answered as a retransmission ("Receiving DATA", case 3), so
 no second copy arises unless the message is routed elsewhere; the
@@ -302,11 +306,11 @@ decide" in the plan.
 | | is | will be |
 |---|---|---|
 | DATA while an image is staged | refused, as for want of anything else | answered as at any time |
-| hand-overs while an image is staged | as at any time, through the drain | as at any time through the waits for the mailbox and a phone; then none begun, the attempt in progress ends the wait, a hand-over not finished is carried |
+| hand-overs while an image is staged | as at any time, through the drain | as at any time through the wait for a phone; then none begun, the attempt in progress ends the wait, a hand-over not finished is carried |
 | its application's message | none taken from the staging | the same |
 | leaving flag | set from the staging until the reboot | not set |
-| `installing` | from the staging until the reboot | the same, now under a second but for the waits for a phone and the mailbox; the reboot waits for its notification |
-| it reboots | at empty queues and nothing half done, or at 600 s | after the waits for the mailbox and a phone, each counted once, then once no attempt of its own is on the air or awaiting its ACK and it owes no ACK: at most 30 s + 498.5 ms |
+| `installing` | from the staging until the reboot | the same, now under a second but for the wait for a phone; the reboot waits for its notification |
+| it reboots | at empty queues and nothing half done, or at 600 s | after the wait for a phone, counted once, then once no attempt of its own is on the air or awaiting its ACK, it owes no ACK and the mailbox's write under way is done: at most 30 s + 498.5 ms each time the power allows the swap |
 | what it holds at the reboot | carried, the application's message among it | the same |
 
 Spec: "Bans" loses "or at a node about to reboot"; "Send queue" loses
@@ -355,8 +359,9 @@ queues full; not while a DATA of its own is on the air or awaits its
 ACK, nor while an ACK is owed; a hand-over it had not finished, and its
 application's message, are carried, and the copy offered again to the
 same neighbour is answered as a retransmission. `bark-node/src/install.rs`:
-the waits counted once; no reboot in the step that first publishes
-`installing`. Simulations: the three scenarios above, with S's figures as
+the waits counted once. No reboot in the step that first publishes
+`installing`: `closed()` is false until the core has taken the close
+that step asks for (`bark-proto`). Simulations: the three scenarios above, with S's figures as
 the expectation and its bound from the moment a swap may start.
 
 ## 3. The flush at a first far fix (D287)
@@ -573,6 +578,12 @@ exact in the next polish.
    - **A leaving relay as an anchor** (D284): whether a sleepy node should
      still take a relay about to turn sleepy as its anchor, now that no
      hearer mistakes an install for it.
+   - **Power at the threshold.** `BatteryLevels::swap_allowed` has no
+     hysteresis: on battery a reading that wanders across the low level
+     clears and sets `installing` and begins the wait for a phone again
+     at each crossing, while the role's turn to sleepy has its 20 to 30 %
+     gap. How often it happens, and whether the swap should take the
+     role's gap, to be measured on a board on battery first.
 2. **Review** of this change to `protocol.md`, `phone-link.md` and the
    roadmap by agents apart, set to break it.
 3. **The code's shape**, as built.
@@ -653,18 +664,20 @@ exact in the next polish.
    | | `main` | the build |
    |---|---|---|
    | district at the design rate: originated, delivered | 7 143, 6 653 (93.1 %) | 7 146, 6 655 (93.1 %) |
-   | the same: lost in the network, duplicates | 97, 3 | 84, 2 |
+   | the same: lost in the network, duplicates | 98, 3 | 87, 2 |
    | the same: staging to reboot, most, relays / sleepy nodes | 601.8 s / 645.9 s | 0.2 s / 278.8 s |
    | the same: messages kept across a reboot | 273 | 460 |
    | district-x64: originated, delivered | 152 868, 70 950 (46.4 %) | 165 409, 84 305 (51.0 %) |
-   | the same: lost in the network, duplicates | 19 686, 430 | 17 247, 400 |
+   | the same: lost in the network, duplicates | 1 823, 430 | 1 549, 400 |
    | the same: staging to reboot, most, relays / sleepy nodes | 625.5 s / 657.0 s | 0.3 s / 278.8 s |
    | the same: messages kept across a reboot, of them dropped later | 13 550, 284 | 52 743, 768 |
    | ring: originated, delivered | 7 060, 6 898 | 7 642, 7 325 |
-   | the same: lost in the network, given back | 97, 107 | 72, 83 |
+   | the same: lost in the network, given back | 3, 2 556 | 3, 2 480 |
    | the same: staging to reboot, most, relays | 216.0 s | 0.0 s |
 
-   The most from a close to the reboot was 338.8 ms, within the radio's
+   "Lost in the network" is the summary's sum by cause, as in the tables
+   above; "given back" counts every give-back to the application, busy
+   among them. The most from a close to the reboot was 338.8 ms, within the radio's
    wait. A sleepy node's longer time from its staging is its power: the
    swap waits for a battery above the low level, and the waits count
    from when it allows one. A node no longer refuses its application for

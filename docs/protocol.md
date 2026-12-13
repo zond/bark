@@ -788,9 +788,10 @@ seen the packet ([the ACK](#the-ack)).
    The delivery queue keeps a delivery whatever its hand-over does
    ([delivery queue](#delivery-queue)). A node closing for a reboot
    ([updates over the mesh](#updates-over-the-mesh), the install) makes
-   no further check or attempt: the hand-over stays queued, as untried,
-   and a late ACK is not heard. (Roadmap D34, D36, D89, D102, D106,
-   D286.)
+   no further check or attempt: the hand-over stays queued, and a late
+   ACK is not heard. Should the node open again before the reset, its
+   retry goes on with the attempts it has made. (Roadmap D34, D36, D89,
+   D102, D106, D286.)
 
 **An attempt is a transmission.** A busy channel never moves a message to
 another neighbour, nor ends a return: it holds the message until it
@@ -2196,14 +2197,19 @@ phones the version ([the service](phone-link.md#the-service)); without
 that power it is not, and `installing` is cleared. It reboots in two
 steps:
 
-1. It goes on as any node while its mailbox has a write under way or an
-   exchange with a phone is half done: a write not yet answered, a
-   notification not yet sent, the one that tells `installing` among
-   them, or a pairing. Each is waited for once, from the moment the node
-   is about to reboot, and not begun again.
-2. Then it is **closing**: it begins no hand-over and no further attempt
-   of one ([hand-over](#hand-over), step 6), and reboots once no attempt
-   of its own is on the air or awaiting its ACK and it owes no ACK. A
+1. It goes on as any node while an exchange with a phone is half done:
+   a write not yet answered, a notification not yet sent, the one that
+   tells `installing` among them, or a pairing. This is waited for once,
+   from the moment the node is about to reboot, and not begun again.
+2. Then it is **closing**: it sends nothing but the ACKs it owes and the
+   attempt under way, begins no hand-over and no further attempt of one
+   ([hand-over](#hand-over), step 6), and places no more messages in its
+   mailbox. It reboots once no attempt of its own is on the air or
+   awaiting its ACK, it owes no ACK, and its mailbox's write under way
+   has ended and its message is confirmed to the core, or the wait for
+   it is over (below). A message whose
+   write the reset cuts stays in the inbox and is placed again after the
+   reboot; one written and not yet confirmed would be placed twice. A
    phone exchange begun meanwhile is cut by the reset, as by any link
    lost. It ends a standing link before it resets.
 
@@ -2216,9 +2222,10 @@ the swap, about a minute, the node is silent (roadmap D182, D286).
 
 | | |
 |---|---|
-| waits for the mailbox and a phone, step 1 | for its mailbox at most 72 ms, six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE); for a phone at most 30 s (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4) |
+| the wait for a phone, step 1 | at most 30 s (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4) |
+| the wait for the mailbox, step 2 | at most 72 ms from the close, within the radio's wait: six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE) |
 | the radio's wait, step 2 | at most 498.5 ms: an attempt whose channel check has begun, the retune 0.39 ms, the check 3.1 ms, the longest frame, 372.8 ms with the long preamble, and its 2 ms of turns, the retune home 0.39 ms and the ACK timeout 100 ms ([heartbeat](#heartbeat), [hand-over](#hand-over)); then an ACK owed, 17.0 ms, its 2 ms of turns and two retunes, 0.78 ms ([the ACK](#the-ack)) |
-| from about to reboot to the reset | at most 30 s + 498.5 ms |
+| from about to reboot to the reset | at most 30 s + 498.5 ms, each time the power allows the swap |
 | what it holds at the reboot | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its counts, its age and the time away (roadmap D201). Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's |
 | kept across the swap | the neighbour table, and the records, each with its long ID, of the messages active within the delivery TTL except that of its application's own message, every time in them aged by the swap's length ([heartbeat](#heartbeat); roadmap D180) |
 

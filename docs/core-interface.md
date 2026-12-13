@@ -452,13 +452,17 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
 - `UpdateStore::Reboot(step)`: how near the driver is to rebooting into an image it
   staged (spec "Updates over the mesh", the install). `Reboot::Soon`: it is about to
   reboot, and `accepts_send` is false; the node otherwise goes on as any node.
-  `Reboot::Closing`, once the driver's waits for its mailbox and its phones are over:
-  the node also begins no hand-over and no further attempt of one (spec "Hand-over",
-  step 6), and a hand-over it had begun stays queued. `Reboot::Off`: the power no longer
-  allows the swap, and the node goes on as before, a hand-over it had left off among it.
+  `Reboot::Closing`, once the driver's wait for its phones is over: the node sends
+  nothing but its ACKs and the attempt under way, and chooses nothing: it begins no
+  hand-over and no further attempt of one (spec "Hand-over", step 6), and a hand-over
+  it had begun stays queued; the driver places nothing more from the inbox.
+  `Reboot::Off`: the power no longer allows the swap, and the node goes on as before,
+  a hand-over it had left off among it.
   `reboot()` is the step last asked. `closed()` is when the driver may reset: closing,
   with no attempt of its own on the air or awaiting its ACK and no reply owed, at most
-  498.5 ms after the close. DATA the node answers as at any time throughout.
+  498.5 ms after the close; the driver also waits there for its mailbox's write under
+  way, at most 72 ms from the close, so that a message it confirms is not placed
+  twice. DATA the node answers as at any time throughout.
   `held(now)` is every message the node then holds, each once, as `Held { dst_pos, dst_id,
   payload, hops, wrong, at }`: the same message after the reboot, as its long ID,
   `Held::msg_id()`, is `MsgId::of` the three, the counts it goes on from, and in `at` where it was, the application's own,

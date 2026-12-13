@@ -255,6 +255,12 @@ impl<S: Copy> App<S> {
         Some(p.id)
     }
 
+    /// Whether a message is placed and not yet confirmed to the core: its
+    /// write under way, or done and not yet told.
+    pub fn placing(&self) -> bool {
+        self.placing.is_some()
+    }
+
     /// The message [`App::placed`] gave is confirmed to the core.
     pub fn confirmed(&mut self) {
         self.placing = None;
