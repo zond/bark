@@ -286,7 +286,11 @@ no timing goes.
 2. **The rule with no timing**, with the middle form or first startup: remove the
    general sentence, and give D276's case its own (above).
 
-Each of 1 and 2 changes the protocol's behaviour and waits for the owner's yes; the
+3. **A timing that does not depend on the channel**, (a) in the second review below:
+   recommended only if the measured class of heartbeats decoded next door costs
+   watches; it changes what the timing field means.
+
+Each of 1 to 3 changes the protocol's behaviour and waits for the owner's yes; the
 specification here carries D288 alone.
 
 ## The plan
@@ -412,11 +416,11 @@ needs no rule.
 
 A frame is taken only while the radio listens on the home channel: a check is a
 channel activity detection, a transmission receives nothing, and a reading's dwell is
-four symbols, under the 14.4 ms of the shortest frame. The simulator hands a node only
-frames on the channel it rests on. The one way a frame on another channel reaches the
-core is the radio decoding a strong frame from the channel next door; it names its
-sender's slots on that channel, one interval off, as before this change for any
-heartbeat. That is not mended here.
+four symbols, under the 14.4 ms of the shortest frame. The one way a frame on another
+channel reaches the core is the radio decoding a strong frame from the channel next
+door, which the driver and the simulator report on the channel the radio rests on; it
+names its sender's slots on that channel, one interval off. The second review, below,
+takes it up for a burst.
 
 Tests that fail on the commit and pass now: a relay rebooted by itself answers a ping
 before its first slot, within the answer window, on 20 seeds; a scan before the first
@@ -426,3 +430,102 @@ kept after a hearer's zero; a heartbeat heard on another channel. The timing aud
 counts again the slots a hearer kept after its zero on its own channel, and that none
 is taken a rotation late. The bucket test's burst airtime by role and the two-byte
 range of a timing a rotation long have their own tests.
+
+## Second review
+
+**A burst's heartbeat decoded from the channel next door.** A relay's burst sends on
+home + 1, ..., home + 12, then home, 20.8 ms apart. The channels are spaced by their
+bandwidth, 125 kHz, so a frame one channel away, sampled at the bandwidth, has the
+same samples as one on the receiver's channel: a chirp moved by the whole bandwidth
+folds onto itself. The receiver's filter takes about 18 dB off it, as measured on the
+desk on 2026-12-09, where the frame next door also took the receiver's lock; nothing
+else marks it. The driver reports such a frame on the receiver's channel, and so does
+the simulator, whose model of it (`RadioParams::neighbour_lock`) is off by default;
+the section above said wrongly that the simulator hands a node only frames on its own
+channel. A hearer near a bursting relay may decode the heartbeat sent on its channel
+and one sent next door, 20.8 ms before or after; the latter's timing names the slot on
+the other channel, which, taken as on its own, is one interval off, and the last
+decoded wins.
+
+Three ways out:
+
+- **(a) A timing that does not depend on the channel.** The timing counts from the
+  sender's latest slot on its home channel, which the frame carries, in place of the
+  heartbeat's own channel: the same two bytes, the same range of 13T. Every heartbeat
+  with timing then names the same slots wherever it was decoded. A slot heartbeat on
+  time carries none, and its hearer takes its slot on the channel heard: leaked, it is
+  one interval off, as it is today. To mend that too, every relay heartbeat carries
+  its timing: two bytes more on a slot heartbeat on time, 1.28 ms of airtime, the deaf
+  time 19.5 to 21 ms. It changes what a field on the air means, and waits for the
+  owner ("To decide", above).
+- **(b) The driver rejects the frame by its frequency error.** The SX1262 datasheet
+  gives for a LoRa packet only `GetPacketStatus`'s RssiPkt, SnrPkt and SignalRssiPkt,
+  and no frequency error. A reading would not tell either: an offset of exactly the
+  bandwidth folds onto the receiver's channel, and what is left is the two crystals'
+  offset, as on the receiver's own channel. Out.
+- **(c) Two of one burst heard on one channel time none.** A hearer that hears two
+  heartbeats of one relay's burst on one channel within the burst's run, 3 767.9 ms,
+  knows that one came from next door and cannot tell which: on a channel other than
+  the relay's home the frame from the channel below comes 20.8 ms before its own and
+  the one from above 20.8 ms after; on the home, the burst's last, the one from below
+  comes first and the one from above, the burst's first, 250 ms before. It takes no
+  slots from the second and forgets those the first set: the state before this
+  change for every burst. Left over is one heartbeat taken from next door whose own
+  was lost; the own is about 18 dB stronger, so this needs the own to fail while the
+  weaker decodes.
+
+Built: (c), with no change on the air; (a) is under "To decide". The class is older
+than this change: a relay's slot heartbeat on time decoded next door has named its
+sender's slots one channel and one interval off since hearers took a heartbeat's slot
+on the channel heard, and a heartbeat with timing since timing came (roadmap D274).
+Counted in `review-s4-small` on four seeds with the simulator's model of it on (the
+next channel 18 dB down, as the scenario has it; a tenth of such locks pass the
+header and one in twenty of those decodes, the model's assumptions until measured): a
+run takes 652 778 locks and decodes 3 209 frames from next door, of them 1 511 relay slot heartbeats on time, 428
+relay heartbeats with timing and 20 of a relay's burst. No hearer heard two of one
+burst on one channel, so the rule did not fire, and the runs with and without it are
+the same. With the model on, sleepy nodes listened 288 times a run with the widest
+watch or no timing, against 284 with it off, and their radio drew 0.400 mA against
+0.397: within the seeds' spread. The class is real on the desk and costs nothing
+measurable here; (a) waits for a figure from the boards that says otherwise.
+
+Tests: `two_of_one_burst_heard_on_one_channel_time_no_slots`, in the core, and
+`a_burst_heard_from_next_door_sets_no_false_slots` in the simulator: a relay scans
+beside six relays 40 dB above its noise, with the model on, the next channel 18 dB
+down and three in ten of those locks decoded, over six seeds; 20 hearers heard two of
+the burst and 16 kept the burst's slots, every one true. Without the rule the
+simulator's test fails on its first seed, a hearer keeping slots one channel off.
+
+**The roadmap's row** said what the code no longer does: no heartbeat before the
+first slot, and the first slot at the turn when a burst is owed. It now says what the
+specification does.
+
+**Power that comes and goes during the boot.** A relay that answers a ping before its
+first slot F tells its hearers F's slots. If its power then turns it sleepy and back,
+the turn to relay drew a fresh first slot F′, and the hearers kept F's, as the reviewer
+found on 32 seeds of 32. A relay now keeps the slots it has told since its boot: the
+beacon remembers the pending slot and its channel whenever the relay sends a heartbeat,
+and a turn to relay takes the next of those slots, within T of the turn, or a random
+one if it has told none. The fresh phase was there so that nodes turned together do
+not heartbeat in step; a node that has told slots keeps the random phase of its boot,
+which is as much its own. Nothing else relied on it. Test:
+`a_relay_turned_sleepy_and_back_keeps_the_slots_it_told`, 16 seeds, half of them
+turned before their first slot after answering a ping.
+
+**Lesser items.**
+
+- The table in "Heartbeat" had a row "first heartbeat, at a random time within T
+  after boot", which an answer or a burst may now precede; the row goes, and "first
+  slot" says the random time. A relay's boot burst begins at its first slot.
+- "Plugged in and unplugged" said the first heartbeat goes at once; with a burst going
+  it goes after, and with no place the first heartbeat is the first slot's, at the
+  place.
+- The comment in `bark-fw/bench/d246-wake.toml` described the first slot at the turn.
+- `answers_time_the_watch` needed S to hear two answers, which it did by its seeds'
+  luck: X now asks until S has heard three, an hour at least and six at most; six
+  other seeds pass.
+- The gatherer test required exactly one busy reading, the holder's heartbeat; it now
+  requires that every busy reading is a heartbeat and bounds the peak by their
+  weights, whatever the seed.
+- The node's size: its burst's state holds the last relay's burst heartbeat heard, 24
+  B more (`docs/core-interface.md`).
