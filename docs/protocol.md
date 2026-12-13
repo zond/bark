@@ -77,8 +77,8 @@ D252). One still in its first rotation is then a relay in its first
 rotation, which ends a rotation after its boot (roadmap D246).
 A forced relay on battery turns sleepy at its low battery level, which
 ends the force; on battery at that level a flip to relay is not taken. A
-reboot forgets the force. A node built only to be sleepy takes none. The
-heartbeat's flags say the role as it is (roadmap D160).
+reboot forgets the force. The heartbeat's flags say the role as it is
+(roadmap D160).
 
 Terms. Each names a state, not a kind of node.
 
@@ -112,8 +112,6 @@ Kept by:
 
 - an airtime token bucket per node that holds every hour within 10%
   ([duty cycle cap](#duty-cycle-cap));
-- no transmission longer than 1 s: an SF5 packet is at most 139 ms,
-  373 ms with the long preamble ([physical layer](#physical-layer));
 - +10 dBm at the connector; with the stock antenna (≈0 dBd) at most
   +10 dBm ERP.
 
@@ -1316,11 +1314,10 @@ it, is not strictly nearer to `dst_pos` than the sender's own, or the
 sender does not know it (a return to a parent no longer in its table).
 Both distances are measured in the plane centred on `dst_pos`
 ([positions on the wire](#positions-on-the-wire)). A return is judged by
-the same rule. Three hand-overs add nothing:
-
-- one to the node the message is addressed to;
-- an owner's delivery to its node ([delivery](#delivery));
-- a sleepy node's own message to its anchor, sent with `wrong` 0.
+the same rule. Only the search's hand-overs count: a sleepy node sends its
+own message to its anchor with `wrong` 0, and a hand-over to the node the
+message is addressed to, an owner's delivery among them
+([delivery](#delivery)), adds nothing.
 
 `wrong` is set and repeated with `hops`, and only grows. A relay that
 would have to send a `wrong` above its cap drops the message. The cap is
@@ -1706,8 +1703,6 @@ message (roadmap D186).
 messages ([packet formats](#packet-formats)) and ACKs a repeat without delivering
 it twice. When it needs the place, it forgets the one delivered or last
 repeated longest ago; time alone forgets nothing.
-
-A holder does not forward mail to a node's new anchor.
 
 ### Delivery
 
