@@ -233,3 +233,38 @@ within half the machine:
 node by a new image and see it keep the anchor at the anchor's heartbeat; then with
 the anchor off, see it listen 390 s and go anchorless; then reset both together and
 see it keep the anchor within 196 s of the anchor's boot.
+
+## Built
+
+Steps 4 and 5 are in the commit that names D289, as planned, with two differences.
+The end of a reboot's listen knows a relay heard by a heartbeat in it by a flag on
+the entry, cleared as any listen for the anchor begins, rather than a time: the entry
+keeps its 128 B. And `expect_from_entry` meets one more anchor with no timing, one
+that turned sleepy, whose beats time no slots and which the node leaves at once; the
+debug assertion allows that one alone. The test of a first choice whose anchor had
+no entry was removed: the entry is pinned, and could be lost only by hand.
+
+The simulator, before (the base, which is D288 alone in these scenarios) and after,
+four seeds of each sleepy-mass scenario and two of the others; ± is the spread over
+the seeds. "Relay with" and "relay after" are `sleepy-mass-own-reboot` with C
+restarting with its nodes, and five minutes after them.
+
+| | own reboot | | person's reboot | | relay with | | relay after | |
+|---|---|---|---|---|---|---|---|---|
+| | before | after | before | after | before | after | before | after |
+| delivered % | 91.16 | 90.17 | 90.03 | 89.67 | 90.63 | 90.74 | 90.68 | 89.84 |
+| reboot listens kept | 381 | 391 | 349 | 314 | 381 | 390 | 381 | 391 |
+| took another | 0 | 1 | 30 | 43 | 1 | 1 | 0 | 1 |
+| anchorless | 18 | 8 | 21 | 43 | 18 | 8 | 18 | 8 |
+| listen p50 / p90 / max s | 4 / 46 / 195 | 3 / 39 / 390 | 52 / 58 / 196 | 98 / 102 / 427 | 2 / 44 / 195 | 102 / 116 / 391 | 4 / 46 / 195 | 3 / 39 / 390 |
+| rotations missed with no timing | 28 | 0 | 220 | 0 | 30 | 0 | 29 | 0 |
+| sleepy radio mA | 0.362 | 0.363 | 0.402 | 0.394 | 0.367 | 0.380 | 0.368 | 0.368 |
+| anchor changes /1000 h | 117 | 109 | 139 | 152 | 116 | 108 | 120 | 113 |
+
+No miss with no timing is counted after the change in any run, and none kept unheard
+(no node here lacks a place). `review-s4-small`, `district` and `herd-after-update`
+count none before either; their delivered, current and listens are within noise.
+When C restarts with its nodes, the listens wait for its first heartbeat, about
+100 s, and keep it. The person's reboot varies widely between seeds before and
+after. The own reboot delivers 1.0 point less, ± 0.23 over four seeds; in its second
+seed the origins gave back 180 messages as busy against 67, a cause not yet traced.
