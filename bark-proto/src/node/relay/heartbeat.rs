@@ -768,8 +768,9 @@ impl Node {
 
     /// Whether the node answers: a relay neither carried nor leaving, for
     /// either cause; a ping from its boot on, an anchorless beat past its
-    /// first rotation (spec "Heartbeat", answers). Nobody anchors to a
-    /// node that holds no mail.
+    /// first rotation (spec "Heartbeat", answers). An answer offers the
+    /// node as a neighbour to rely on; a carried one moves, and a leaving
+    /// one is about to leave the air (spec "Packet formats").
     fn may_answer(&self) -> bool {
         !self.sleepy() && !self.motion.carried() && !self.leaving_air()
     }
