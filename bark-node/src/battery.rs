@@ -8,7 +8,7 @@
 use crate::drain::{Drain, Running, Step};
 use bark_proto::status;
 use bark_proto::store::Role;
-use bark_proto::{Duration, Instant, Relay};
+use bark_proto::{Duration, Instant, Node};
 
 /// A calibrated battery reading, millivolts, at which a fixed relay on
 /// battery turns sleepy, `low`, and at which a node its battery turned
@@ -257,7 +257,7 @@ impl Battery {
     /// leaves, which lasts a TTL at most, and while a relay is on
     /// external power or its GPS tracks, whose 29 mA would be taken for
     /// the relay's own drain.
-    pub fn running(&self, core: &Relay) -> Option<Running> {
+    pub fn running(&self, core: &Node) -> Option<Running> {
         if core.sleepy() {
             Some(Running::Sleepy)
         } else if self.on_usb() || core.leaving() || core.gps_tracks() {
@@ -349,7 +349,7 @@ impl Battery {
     /// How long `core` can go on as it runs now (spec "Sleepy nodes"):
     /// `None` on external power, before a reading, past the time, and
     /// without battery levels.
-    pub fn left(&self, core: &Relay, now: Instant) -> Option<Duration> {
+    pub fn left(&self, core: &Node, now: Instant) -> Option<Duration> {
         self.left_as(!core.sleepy() && !core.leaving(), now)
     }
 }

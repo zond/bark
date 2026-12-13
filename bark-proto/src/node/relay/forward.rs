@@ -1821,7 +1821,7 @@ impl Node {
     }
 
     /// `AppCommand::Send`: this node is the origin; ignored unless
-    /// [`Relay::accepts_send`]. The message is the application's until its
+    /// [`Node::accepts_send`]. The message is the application's until its
     /// first hop takes it (`own`); its record keeps `tag` for as long as it
     /// may come back (spec "Message records").
     ///
@@ -3250,7 +3250,7 @@ mod tests {
                 },
                 ..Config::default()
             };
-            let mut r = crate::node::Relay::new(config, 3);
+            let mut r = crate::node::Node::new(config, 3);
             let now = Instant::ZERO + Duration::from_secs(1);
             // The far relay has the lower ID, which breaks a tie.
             for (id, p) in [(5, at(-2000)), (9, at(2000))] {

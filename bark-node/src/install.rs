@@ -11,7 +11,7 @@ pub struct Moment {
     /// What its phones' links are doing.
     pub links: Links,
     /// Its core holds nothing a reset would lose, or has drained for the
-    /// bound (`bark_proto::Relay::drained`).
+    /// bound (`bark_proto::Node::drained`).
     pub drained: bool,
     /// Its mailbox writes to its flash.
     pub writing: bool,
@@ -71,7 +71,7 @@ pub fn quiet(m: Moment) -> bool {
 pub struct Seen {
     /// What its phone links are doing.
     pub links: Links,
-    /// Its core may reboot (`Relay::drained`).
+    /// Its core may reboot (`Node::drained`).
     pub drained: bool,
     /// Its mailbox has writes queued.
     pub writing: bool,

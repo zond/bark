@@ -8,7 +8,7 @@
 
 use bark_proto::tables::neighbours::{KEPT_LEN as NEIGHBOUR_LEN, NEIGHBOURS};
 use bark_proto::tables::records::{KEPT_LEN as RECORD_LEN, RECORDS};
-use bark_proto::{Duration, Instant, Kept, Relay};
+use bark_proto::{Duration, Instant, Kept, Node};
 use sha2::{Digest, Sha256};
 
 /// Bytes of the header: a program page of the external flash
@@ -203,7 +203,7 @@ pub fn whole(h: &Header, mut read: impl FnMut(usize, &mut [u8]) -> bool) -> Opti
 /// Give `core`, new after the swap, the entries `h` heads, at `now`, `ago`
 /// after they were taken: the neighbour entries and the records it took.
 pub fn give_back(
-    core: &mut Relay,
+    core: &mut Node,
     h: &Header,
     mut read: impl FnMut(usize, &mut [u8]) -> bool,
     ago: Duration,

@@ -17,7 +17,7 @@ use bark_proto::Duration;
 use embedded_storage::nor_flash::ReadNorFlash;
 
 use crate::ext_flash;
-use crate::node::Role;
+use bark_proto::Node;
 
 // A full neighbour table and every record fit, so none is left out.
 const _: () = assert!(MAX_LEN as u32 <= TABLES.len);
@@ -31,7 +31,7 @@ async fn erase() {
 /// Keep `core`'s tables as they were at `taken`, when what it holds was
 /// kept too (`carry::keep`), just before the reset: the entries a page at
 /// a time, then the header, with the time since `taken`.
-pub async fn keep(core: &Role, taken: embassy_time::Instant) {
+pub async fn keep(core: &Node, taken: embassy_time::Instant) {
     erase().await;
     let now = crate::clock::core(taken);
     let mut page = [0xFFu8; PAGE];
@@ -81,7 +81,7 @@ fn read(at: usize, out: &mut [u8]) -> bool {
 /// erase them; the time since they were taken, if it is known. Tables
 /// found at any other boot are from a reboot whose time away is not known,
 /// and are only erased.
-pub async fn restore(core: &mut Role, swapped: Option<u32>) -> Option<Duration> {
+pub async fn restore(core: &mut Node, swapped: Option<u32>) -> Option<Duration> {
     let mut buf = [0u8; PAGE];
     if ext_flash::with(|c| c.read(TABLES.start, &mut buf)) != Some(Ok(())) {
         return None;

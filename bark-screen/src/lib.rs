@@ -328,7 +328,7 @@ pub struct State {
     /// The image it gathers over the mesh, if any.
     pub getting: Option<Getting>,
     /// The role a hold of the user button would give, none where a hold
-    /// would not be taken (`bark_proto::Relay::hold`).
+    /// would not be taken (`bark_proto::Node::hold`).
     pub hold: Option<Hold>,
 }
 

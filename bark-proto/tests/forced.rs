@@ -6,7 +6,7 @@
 mod common;
 
 use bark_proto::node::NodeFacts;
-use bark_proto::{Config, Forced, Platform, Position, Relay, Trace};
+use bark_proto::{Config, Forced, Node, Platform, Position, Trace};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -30,15 +30,15 @@ fn config(east: f64, reads_battery: bool) -> Config {
     }
 }
 
-fn power(h: &mut Harness<Relay>, i: usize, external: bool) {
+fn power(h: &mut Harness<Node>, i: usize, external: bool) {
     h.command(i, Platform::Power { external });
 }
 
-fn force(h: &mut Harness<Relay>, i: usize) {
+fn force(h: &mut Harness<Node>, i: usize) {
     h.command(i, Platform::ForceRole);
 }
 
-fn battery(h: &mut Harness<Relay>, i: usize, low: bool) {
+fn battery(h: &mut Harness<Node>, i: usize, low: bool) {
     h.command(i, told(low));
 }
 
@@ -53,16 +53,16 @@ fn told(low: bool) -> Platform {
     Platform::Battery { level, low }
 }
 
-fn relaying(h: &Harness<Relay>, i: usize) -> bool {
+fn relaying(h: &Harness<Node>, i: usize) -> bool {
     !h.nodes[i].core.sleepy() && !h.nodes[i].core.leaving()
 }
 
 /// Two relays on USB in reach of each other, settled; node 0 with
 /// `battery` levels.
-fn pair(seed: u64, battery: bool) -> Harness<Relay> {
+fn pair(seed: u64, battery: bool) -> Harness<Node> {
     let mut h = Harness::powered(vec![
-        (Relay::new(config(0.0, battery), seed), true),
-        (Relay::new(config(300.0, true), seed + 1), true),
+        (Node::new(config(0.0, battery), seed), true),
+        (Node::new(config(300.0, true), seed + 1), true),
     ]);
     h.link(0, 1);
     h.run_until(common::at(600), |_| false);
@@ -70,7 +70,7 @@ fn pair(seed: u64, battery: bool) -> Harness<Relay> {
 }
 
 /// Walk node `r` off until it is carried.
-fn carry(h: &mut Harness<Relay>, r: usize) {
+fn carry(h: &mut Harness<Node>, r: usize) {
     let mut east = 300.0;
     while !h.nodes[r].core.carried() {
         h.command(

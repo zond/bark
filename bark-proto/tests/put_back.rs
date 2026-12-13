@@ -8,7 +8,7 @@ mod common;
 
 use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::wire::Packet;
-use bark_proto::{AppCommand, AppEvent, Config, HeldAt, MsgId, NodeId, Position, Relay, Trace};
+use bark_proto::{AppCommand, AppEvent, Config, HeldAt, MsgId, Node, NodeId, Position, Trace};
 use common::{secs, swap, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -18,8 +18,8 @@ fn pos(east: f64) -> Position {
     Position::from_degrees(lat, lon + east / (m_per_deg * lat.to_radians().cos()))
 }
 
-fn relay(east: f64, seed: u64) -> Relay {
-    Relay::new(
+fn relay(east: f64, seed: u64) -> Node {
+    Node::new(
         Config {
             node: NodeFacts {
                 position: pos(east),
@@ -36,11 +36,11 @@ fn relay(east: f64, seed: u64) -> Relay {
 }
 
 /// P, M and D in a line, 300 m apart, each hearing the next.
-fn line() -> Harness<Relay> {
+fn line() -> Harness<Node> {
     let mut h = Harness::new(vec![relay(0.0, 1), relay(300.0, 2), relay(600.0, 3)]);
     h.link(0, 1);
     h.link(1, 2);
-    let knows = |h: &Harness<Relay>, a: usize, b: usize| {
+    let knows = |h: &Harness<Node>, a: usize, b: usize| {
         let id = h.nodes[b].core.id();
         h.nodes[a].core.neighbours().any(|n| n.id == id)
     };
@@ -54,7 +54,7 @@ fn line() -> Harness<Relay> {
 }
 
 /// P sends a message to `dst`; run until M holds it.
-fn sent_to_m(h: &mut Harness<Relay>, dst: (Position, NodeId)) -> MsgId {
+fn sent_to_m(h: &mut Harness<Node>, dst: (Position, NodeId)) -> MsgId {
     let payload = b"across a reboot";
     h.command(
         0,
@@ -66,12 +66,12 @@ fn sent_to_m(h: &mut Harness<Relay>, dst: (Position, NodeId)) -> MsgId {
         },
     );
     let id = MsgId::of(dst.0, dst.1, payload);
-    let held = |h: &Harness<Relay>| h.nodes[1].core.holding().any(|x| x == id);
+    let held = |h: &Harness<Node>| h.nodes[1].core.holding().any(|x| x == id);
     assert!(h.run_until(h.now + secs(30), held), "M never held it");
     id
 }
 
-fn traced(h: &Harness<Relay>, node: usize, f: impl Fn(&Trace) -> bool) -> usize {
+fn traced(h: &Harness<Node>, node: usize, f: impl Fn(&Trace) -> bool) -> usize {
     h.nodes[node].traces.iter().filter(|(_, t)| f(t)).count()
 }
 
@@ -89,7 +89,7 @@ fn a_forward_carried_across_a_reboot_keeps_its_count_and_its_parent() {
     let own = swap(&mut h, m, relay(300.0, 2), secs(59));
     assert!(own.is_empty(), "not the application's");
     let (pid, did) = (h.nodes[p].core.id(), h.nodes[d].core.id());
-    let forwarded = |h: &Harness<Relay>| {
+    let forwarded = |h: &Harness<Node>| {
         traced(
             h,
             m,
@@ -100,7 +100,7 @@ fn a_forward_carried_across_a_reboot_keeps_its_count_and_its_parent() {
         h.run_until(h.now + secs(60), forwarded),
         "not handed to D with count 2"
     );
-    let returned = |h: &Harness<Relay>| {
+    let returned = |h: &Harness<Node>| {
         traced(
             h,
             m,
@@ -152,7 +152,7 @@ fn the_applications_own_message_stays_its_own() {
     );
     assert!(h.nodes[s].core.knows(id));
     assert!(!h.accepts(s), "took another while its own waits");
-    let arrived = |h: &Harness<Relay>| {
+    let arrived = |h: &Harness<Node>| {
         h.nodes[m]
             .app
             .iter()
@@ -181,7 +181,7 @@ fn the_same_message_again_from_the_parent_is_not_taken_twice() {
     let dst = (h.nodes[d].core.config().node.position, h.nodes[d].core.id());
     let id = sent_to_m(&mut h, dst);
     swap(&mut h, m, relay(300.0, 2), secs(2));
-    let arrived = |h: &Harness<Relay>| {
+    let arrived = |h: &Harness<Node>| {
         h.nodes[d]
             .app
             .iter()

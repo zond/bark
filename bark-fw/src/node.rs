@@ -24,7 +24,9 @@ use bark_node::battery::BatteryLevels;
 use bark_node::install::{Install, Seen};
 use bark_node::sender::Sender;
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{AppEvent, Config, Core, Event, Instant, MsgId, Platform, Position, Stored, Why};
+use bark_proto::{
+    AppEvent, Config, Core, Event, Instant, MsgId, Node, Platform, Position, Stored, Why,
+};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer};
@@ -33,9 +35,6 @@ use crate::clock::Clock;
 use crate::radio::Radio;
 use bark_parts::battery::Battery;
 use bark_parts::radio::{MAX_TX_DBM, MIN_TX_DBM};
-
-/// The node: every board runs the full one, which can be a relay.
-pub type Role = bark_proto::Relay;
 
 /// How often the driver's counters are logged; the uptime line's period.
 const REPORT_EVERY: Duration = Duration::from_secs(10);
@@ -512,7 +511,7 @@ impl LinkApp<'_> {
 
 /// What the phone reads of `core` now, `installing` the version it drains
 /// to install (spec "Phone link", Status).
-fn status(core: &Role, now: Instant, battery_mv: u16, installing: Option<u32>) -> Status {
+fn status(core: &Node, now: Instant, battery_mv: u16, installing: Option<u32>) -> Status {
     let external_power = crate::power::reported();
     let told = core.status(now);
     Status {
@@ -543,7 +542,7 @@ fn status(core: &Role, now: Instant, battery_mv: u16, installing: Option<u32>) -
 /// many as fit, and the slot to ask for next, 0 at the table's end (spec
 /// "Phone link", Neighbours); its length.
 fn neighbours_page(
-    core: &Role,
+    core: &Node,
     now: Instant,
     from: u8,
     b: &mut [u8; bark_link::neighbours::MAX_LEN],
@@ -620,7 +619,7 @@ fn publish_ring(status: Status) {
 /// leaves to turn sleepy shows as sleepy, the role it is turning to; and
 /// what a hold of the button gives, as the core takes it
 /// (node.md "Screen and buttons").
-fn screen(core: &Role, cell: &Cell, now: Instant) -> bark_screen::State {
+fn screen(core: &Node, cell: &Cell, now: Instant) -> bark_screen::State {
     use bark_proto::status::Battery as Told;
     use bark_proto::Forced;
     use bark_screen::{Battery, Hold};
@@ -745,19 +744,19 @@ pub fn cell(stored: Option<bark_node::store::Stored>) -> Cell {
 /// enum without a zero discriminant), and [`core`] must change with it.
 /// It is never used, so it is never copied, the lint's concern.
 #[allow(clippy::large_const_arrays)]
-const _: Role = unsafe { MaybeUninit::zeroed().assume_init() };
+const _: Node = unsafe { MaybeUninit::zeroed().assume_init() };
 
-/// The node, in static memory and set up in place: `Relay::new` builds the
+/// The node, in static memory and set up in place: `Node::new` builds the
 /// relay on the stack, which cannot hold it (`docs/core-interface.md`,
 /// "Memory"). The static is all zeros, so it lives in `.bss`, which the
 /// startup code zeroes, instead of being stored in flash and copied to RAM at
 /// boot. Once only.
-pub fn core(config: Config, seed: u64) -> &'static mut Role {
-    static CORE: static_cell::ConstStaticCell<MaybeUninit<Role>> =
+pub fn core(config: Config, seed: u64) -> &'static mut Node {
+    static CORE: static_cell::ConstStaticCell<MaybeUninit<Node>> =
         static_cell::ConstStaticCell::new(MaybeUninit::zeroed());
-    // SAFETY: the slot holds zero bytes, a valid `Role` (the constant
+    // SAFETY: the slot holds zero bytes, a valid `Node` (the constant
     // above), and `reset` sets every field the node reads to what
-    // `Relay::new` would (bark-driver's test
+    // `Node::new` would (bark-driver's test
     // `a_relay_reset_in_zeroed_memory_is_a_new_one`).
     let relay = unsafe { CORE.take().assume_init_mut() };
     relay.reset(config, seed);
@@ -899,7 +898,7 @@ fn publish(
 
 /// What the phones read of the node, and the power the update checks.
 fn publish_status(
-    core: &Role,
+    core: &Node,
     cell: &Cell,
     now: Instant,
     battery_mv: u16,
@@ -915,7 +914,7 @@ fn publish_status(
 
 /// The value a phone reads now, if it asks for one of the core's
 /// (`ble::serve_read`).
-fn serve_reads(core: &Role, now: Instant) {
+fn serve_reads(core: &Node, now: Instant) {
     crate::ble::serve_read(|r, b| match *r {
         crate::ble::Request::Neighbours(from) => neighbours_page(core, now, from, b),
         _ => 0,
@@ -926,7 +925,7 @@ fn serve_reads(core: &Role, now: Instant) {
 /// tables, ends the phones' links first, and reboots into `version`. Its
 /// own message kept at the reboot before, in the slot `own` if the core
 /// has not taken it since, is kept again.
-async fn reboot_into(core: &Role, own: Option<usize>, version: u32) -> ! {
+async fn reboot_into(core: &Node, own: Option<usize>, version: u32) -> ! {
     log::info!(
         "update: rebooting into version {} at a quiet moment",
         version
@@ -1017,7 +1016,7 @@ resets={} configured={} cold_starts={} tcxo_us={} tcxo_errors={} restarts={} res
 
 /// What the node is doing as a step ends, for the install's moment
 /// (`bark_node::install`).
-fn seen(core: &Role, now: Instant) -> Seen {
+fn seen(core: &Node, now: Instant) -> Seen {
     let drained = core.drained(now);
     let writing = !crate::mailbox::idle();
     let power = crate::update::power();
@@ -1050,7 +1049,7 @@ impl core::fmt::Display for Time {
 /// the node runs now in minutes, and the drains learned, a relay's and a
 /// sleepy node's, in ten-thousandths of a percent of the cell an hour, as
 /// the `Drain` line gives them at each sample (`bark_node::drain`).
-struct Drain<'a>(&'a Role, &'a Cell, Instant);
+struct Drain<'a>(&'a Node, &'a Cell, Instant);
 
 impl core::fmt::Display for Drain<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -1072,7 +1071,7 @@ impl core::fmt::Display for Drain<'_> {
 /// task's future and stack. `deaf`: a bench image's deafness
 /// (`update::Boot`).
 pub struct Static {
-    pub core: &'static mut Role,
+    pub core: &'static mut Node,
     /// The node's battery, from its board's readings.
     pub cell: Cell,
     pub deaf: bool,

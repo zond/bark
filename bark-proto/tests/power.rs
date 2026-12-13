@@ -7,7 +7,7 @@ mod common;
 use bark_proto::node::NodeFacts;
 use bark_proto::wire::Packet;
 use bark_proto::{
-    AppCommand, AppEvent, Config, Delivery, Instant, MsgId, Platform, Position, Relay, Trace,
+    AppCommand, AppEvent, Config, Delivery, Instant, MsgId, Node, Platform, Position, Trace,
 };
 use common::{secs, Harness};
 
@@ -20,7 +20,7 @@ fn pos(east: f64) -> Position {
 
 /// A node at `east` with the design's first rotation and battery levels,
 /// and whether it is on external power at boot.
-fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
+fn node(east: f64, external: bool, seed: u64) -> (Node, bool) {
     let config = Config {
         node: NodeFacts {
             position: pos(east),
@@ -29,16 +29,16 @@ fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
         },
         ..Config::default()
     };
-    (Relay::new(config, seed), external)
+    (Node::new(config, seed), external)
 }
 
 /// Node `i` reads its battery at the low level.
-fn low(h: &mut Harness<Relay>, i: usize) {
+fn low(h: &mut Harness<Node>, i: usize) {
     let level = bark_proto::status::Battery::Low;
     h.command(i, Platform::Battery { level, low: true });
 }
 
-fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
+fn fix(h: &mut Harness<Node>, i: usize, east: f64) {
     h.command(
         i,
         Platform::Fix {
@@ -47,7 +47,7 @@ fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
     );
 }
 
-fn delivered_by(h: &Harness<Relay>, i: usize, id: MsgId) -> Option<Delivery> {
+fn delivered_by(h: &Harness<Node>, i: usize, id: MsgId) -> Option<Delivery> {
     h.nodes[i].traces.iter().find_map(|(_, t)| match t {
         Trace::Delivered { msg_id, by, .. } if *msg_id == id => Some(*by),
         _ => None,
@@ -58,15 +58,15 @@ fn at(s: u64) -> Instant {
     Instant::ZERO + secs(s)
 }
 
-fn power(h: &mut Harness<Relay>, i: usize, external: bool) {
+fn power(h: &mut Harness<Node>, i: usize, external: bool) {
     h.command(i, Platform::Power { external });
 }
 
-fn traced(h: &Harness<Relay>, i: usize, want: Trace) -> usize {
+fn traced(h: &Harness<Node>, i: usize, want: Trace) -> usize {
     h.nodes[i].traces.iter().filter(|(_, t)| *t == want).count()
 }
 
-fn delivered_at(h: &Harness<Relay>, i: usize, id: MsgId) -> Option<Instant> {
+fn delivered_at(h: &Harness<Node>, i: usize, id: MsgId) -> Option<Instant> {
     h.nodes[i].app.iter().find_map(|(t, e)| match e {
         AppEvent::Message { msg_id, .. } if *msg_id == id => Some(*t),
         _ => None,
@@ -74,7 +74,7 @@ fn delivered_at(h: &Harness<Relay>, i: usize, id: MsgId) -> Option<Instant> {
 }
 
 /// Whether node `i` dropped message `id`.
-fn dropped(h: &Harness<Relay>, i: usize, id: MsgId) -> bool {
+fn dropped(h: &Harness<Node>, i: usize, id: MsgId) -> bool {
     h.nodes[i]
         .traces
         .iter()
@@ -82,7 +82,7 @@ fn dropped(h: &Harness<Relay>, i: usize, id: MsgId) -> bool {
 }
 
 /// Whether node `i`'s last heartbeat had the sleepy flag.
-fn beats_sleepy(h: &Harness<Relay>, i: usize) -> Option<bool> {
+fn beats_sleepy(h: &Harness<Node>, i: usize) -> Option<bool> {
     h.nodes[i]
         .sent
         .iter()
@@ -95,12 +95,12 @@ fn beats_sleepy(h: &Harness<Relay>, i: usize) -> Option<bool> {
 
 /// How many heartbeats node `i` sent for a change of its flags or map
 /// point.
-fn changes(h: &Harness<Relay>, i: usize) -> usize {
+fn changes(h: &Harness<Node>, i: usize) -> usize {
     traced(h, i, Trace::Changed)
 }
 
 /// Node `from`'s application sends `text` to node `to` at its address now.
-fn send(h: &mut Harness<Relay>, from: usize, to: usize, text: &[u8]) -> MsgId {
+fn send(h: &mut Harness<Node>, from: usize, to: usize, text: &[u8]) -> MsgId {
     let dst_id = h.nodes[to].core.id();
     let dst_pos = h.nodes[to].core.address().expect("an address");
     h.command(
@@ -191,7 +191,7 @@ fn a_sleepy_node_plugged_in_relays_and_gets_its_mail() {
 
 /// A relay holding a message for its sleepy node S, out of reach, and a
 /// second relay O that S also hears, weaker.
-fn holding(seed: u64) -> (Harness<Relay>, MsgId) {
+fn holding(seed: u64) -> (Harness<Node>, MsgId) {
     let (r, o, s) = (0, 1, 2);
     let mut h = Harness::powered(vec![
         node(0.0, true, seed),
@@ -283,7 +283,7 @@ fn a_relay_whose_battery_is_low_flushes_and_turns_sleepy() {
         assert_eq!(h.nodes[r].core.anchor().map(|a| a.id), Some(oid));
         h.link(r, s);
         h.lose = None;
-        let moved = |h: &Harness<Relay>| h.nodes[s].core.anchor().map(|a| a.id) == Some(oid);
+        let moved = |h: &Harness<Node>| h.nodes[s].core.anchor().map(|a| a.id) == Some(oid);
         assert!(h.run_until(h.now + secs(1500), moved), "lost: {lost}");
     }
 }
@@ -296,7 +296,7 @@ fn a_relay_unplugged_that_turns_carried_turns_sleepy_at_once() {
     let (r, s) = (0, 2);
     let (mut h, id) = holding(41);
     let sid = h.nodes[s].core.id();
-    let long_to_s = |h: &Harness<Relay>| {
+    let long_to_s = |h: &Harness<Node>| {
         h.nodes[r]
             .sent
             .iter()

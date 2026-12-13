@@ -1,7 +1,7 @@
 //! The protocol core: configuration, the node, and the `Core` trait that
 //! the driver programs against.
 //!
-//! The one node type, [`Relay`], is in `node/relay.rs` and `node/relay/`
+//! The one node type, [`Node`], is in `node/relay.rs` and `node/relay/`
 //! (spec "Nodes", "Sleepy nodes"); the radio discipline is in `node/mac.rs`,
 //! the per-hop transfer in `node/transfer.rs`.
 
@@ -22,7 +22,7 @@ mod transfer;
 
 pub use relay::{
     remembered_within, Anchor, AnchorView, Forced, Held, HeldAt, Kept, LeftDue, Load,
-    NeighbourCounts, Node, Relay, CLOCK_DRIFT_PPM,
+    NeighbourCounts, Node, CLOCK_DRIFT_PPM,
 };
 
 /// What a node is built with: its own facts, the protocol's numbers and the

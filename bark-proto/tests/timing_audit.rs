@@ -12,7 +12,7 @@ use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::tables::neighbours::Neighbours;
 use bark_proto::wire::{Packet, TIMING_UNIT};
 use bark_proto::{
-    AppCommand, Config, Duration, Frame, Instant, Platform, Position, Relay, Trace, CHANNELS,
+    AppCommand, Config, Duration, Frame, Instant, Node, Platform, Position, Trace, CHANNELS,
     MAX_FRAME,
 };
 use common::{at, Harness};
@@ -27,7 +27,7 @@ fn pos(east: f64) -> Position {
 
 /// A relay at `east`; one that boots by a reboot of its own begins no
 /// burst and knows its slots from its boot (spec "Heartbeat").
-fn relay(east: f64, own_reboot: bool, seed: u64) -> (Relay, bool) {
+fn relay(east: f64, own_reboot: bool, seed: u64) -> (Node, bool) {
     let config = Config {
         node: NodeFacts {
             position: pos(east),
@@ -36,7 +36,7 @@ fn relay(east: f64, own_reboot: bool, seed: u64) -> (Relay, bool) {
         },
         ..Config::default()
     };
-    (Relay::new(config, seed), true)
+    (Node::new(config, seed), true)
 }
 
 /// A slot heartbeat a relay handed to the radio: when, its slot and its
@@ -50,7 +50,7 @@ struct Slot {
 }
 
 /// The slots of relay `i` that its slot heartbeats show.
-fn slots(h: &Harness<Relay>, i: usize) -> Vec<Slot> {
+fn slots(h: &Harness<Node>, i: usize) -> Vec<Slot> {
     h.nodes[i]
         .traces
         .iter()
@@ -119,7 +119,7 @@ struct Reckoning {
 }
 
 /// Every hearer's reckoning of every relay whose slots it holds, now.
-fn reckonings(h: &Harness<Relay>) -> Vec<Reckoning> {
+fn reckonings(h: &Harness<Node>) -> Vec<Reckoning> {
     let mut all = Vec::new();
     for of in 0..RELAYS {
         let core = &h.nodes[of].core;

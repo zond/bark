@@ -29,7 +29,7 @@ const NOBODY: NodeId = NodeId([9; 6]);
 fn sizes() {
     // `docs/core-interface.md`, "Memory": the node outside its tables in
     // under 1 KiB, beside what it keeps across a reboot.
-    let relay = core::mem::size_of::<Relay>();
+    let relay = core::mem::size_of::<Node>();
     let tables = crate::tables::sizes::tables();
     let kept = 2 * core::mem::size_of::<Option<Stored>>();
     // Most of the spread is a bit for each piece of each of the 48 blocks
@@ -72,7 +72,7 @@ fn a_sleepy_node_keeps_no_heard_table() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 6);
+    let mut r = Node::new(config, 6);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     drive_from(
@@ -128,10 +128,10 @@ fn the_first_frame_heard_is_told_once() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 7);
+    let mut r = Node::new(config, 7);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(5));
-    let heard = |r: &mut Relay, now: Instant, bytes: &[u8]| {
+    let heard = |r: &mut Node, now: Instant, bytes: &[u8]| {
         let event = Event::Received {
             channel: r.home(),
             rssi_dbm: -80,
@@ -187,7 +187,7 @@ fn a_sleepy_node_owns_no_other_node_s_message() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 7);
+    let mut r = Node::new(config, 7);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     drive_from(
@@ -226,7 +226,7 @@ fn the_record_of_a_message_held_is_not_remembered() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 7);
+    let mut r = Node::new(config, 7);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     drive_from(
@@ -403,7 +403,7 @@ fn the_first_choice_ends_without_the_anchor() {
         },
         ..Config::default()
     };
-    let mut s = Relay::new(config, 5);
+    let mut s = Node::new(config, 5);
     let at = |ms: u64| Instant::ZERO + Duration::from_millis(ms);
     // Past the burst of its boot, at whose end it chooses (spec "Relay choice").
     let pending = on_battery(&mut s);
@@ -489,7 +489,7 @@ fn a_reset_relay_is_a_new_one() {
         },
         ..Config::default()
     };
-    let mut used = Relay::new(config, 1);
+    let mut used = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut used, &mut now, Instant::ZERO + Duration::from_secs(30));
     hear_neighbour(&mut used, &mut now, name(77), false);
@@ -510,7 +510,7 @@ fn a_reset_relay_is_a_new_one() {
         ..config
     };
     used.reset(other, 2);
-    let mut fresh = Relay::new(other, 2);
+    let mut fresh = Node::new(other, 2);
     assert_eq!(used.holding().count(), 0);
     let until = Instant::ZERO + Duration::from_secs(60);
     let (mut t_used, mut t_fresh) = (Instant::ZERO, Instant::ZERO);
@@ -546,7 +546,7 @@ fn a_delivery_waits_for_the_bucket_within_the_window() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     assert!(!r.booting());
@@ -635,7 +635,7 @@ fn a_delivery_goes_ahead_of_the_queue_in_the_bucket_too() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     now = Instant::ZERO + Duration::from_secs(10);
@@ -726,7 +726,7 @@ fn a_packet_that_cannot_be_answered_is_not_taken() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     assert!(!r.booting());
@@ -889,7 +889,7 @@ fn the_application_waits_for_room() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     r.handle(Event::Wakeup, now, &mut |_| {});
     assert!(!r.accepts_send(now), "alone");
@@ -902,7 +902,7 @@ fn the_application_waits_for_room() {
     // Messages for a sleepy node at this relay's position that is not
     // heard fill the delivery queue.
     let me = r.config.node.position;
-    let send = |r: &mut Relay, k: u8, now| {
+    let send = |r: &mut Node, k: u8, now| {
         let cmd = AppCommand::Send {
             dst_pos: me,
             dst_id: NodeId([1; 6]),
@@ -939,7 +939,7 @@ fn the_application_waits_for_room() {
 
     // A bucket spent down to a full frame keeps the application
     // waiting until it has refilled that much, and wakes the relay then.
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     hear_neighbour(&mut r, &mut now, name(77), false);
@@ -972,7 +972,7 @@ fn a_neighbour_s_burst_is_no_way_on() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     hear_neighbour(&mut r, &mut now, name(77), false);
@@ -1031,7 +1031,7 @@ fn a_packet_that_has_travelled_takes_a_hop_place() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     now = Instant::ZERO + Duration::from_secs(10);
@@ -1043,7 +1043,7 @@ fn a_packet_that_has_travelled_takes_a_hop_place() {
         ..r.config.node.position
     };
     let home = Channel::new(5).unwrap();
-    let offer = |r: &mut Relay, now: &mut Instant, tag: u8, hops: u32| {
+    let offer = |r: &mut Node, now: &mut Instant, tag: u8, hops: u32| {
         let payload = [tag; MAX_PAYLOAD];
         let d = Data {
             wrong: 0,
@@ -1110,7 +1110,7 @@ fn a_waiting_message_keeps_its_record() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     now = Instant::ZERO + Duration::from_secs(10);
@@ -1121,7 +1121,7 @@ fn a_waiting_message_keeps_its_record() {
         lat: r.config.node.position.lat + 100_000,
         ..r.config.node.position
     };
-    let offer = |r: &mut Relay, now: &mut Instant, tag: u8, hops: u32| {
+    let offer = |r: &mut Node, now: &mut Instant, tag: u8, hops: u32| {
         let payload = [tag; MAX_PAYLOAD];
         let d = Data {
             wrong: 0,
@@ -1202,7 +1202,7 @@ fn waiting_entries_keep_arrival_order_through_bans() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -1215,7 +1215,7 @@ fn waiting_entries_keep_arrival_order_through_bans() {
         ..me
     };
     let (home, b_home) = (r.home, Channel::new(5).unwrap());
-    let hear = |r: &mut Relay, now: Instant, p: &Packet<'_>| {
+    let hear = |r: &mut Node, now: Instant, p: &Packet<'_>| {
         let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS);
         let event = Event::Received {
             channel: home,
@@ -1351,7 +1351,7 @@ fn a_message_that_waited_keeps_its_turn() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -1417,7 +1417,7 @@ fn a_message_that_waited_keeps_its_turn() {
     }
     // D's ban ends while K is handed over.
     r.neighbours.refused(d, now + Duration::from_millis(1));
-    let answer = |r: &mut Relay, now: Instant, p: &Packet<'_>| {
+    let answer = |r: &mut Node, now: Instant, p: &Packet<'_>| {
         let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS);
         let event = Event::Received {
             channel: home,
@@ -1500,7 +1500,7 @@ fn the_offer_keeps_the_mark() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -1584,7 +1584,7 @@ fn an_answer_to_another_sender_is_not_ours() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -1597,7 +1597,7 @@ fn an_answer_to_another_sender_is_not_ours() {
         ..me
     };
     let home = r.home;
-    let hear = |r: &mut Relay, now: Instant, p: &Packet<'_>| {
+    let hear = |r: &mut Node, now: Instant, p: &Packet<'_>| {
         let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS);
         let event = Event::Received {
             channel: home,
@@ -1680,7 +1680,7 @@ fn an_answer_to_another_sender_is_not_ours() {
         to: name(0x0c0c_0c0c),
         ..to_me
     };
-    let banned = |r: &Relay, now| {
+    let banned = |r: &Node, now| {
         r.neighbours()
             .any(|n| n.position == d_pos && r.neighbours.is_banned(n, now))
     };
@@ -1726,7 +1726,7 @@ fn a_neighbour_that_answers_stays_live() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     // Past the burst of its boot.
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(20));
@@ -1740,7 +1740,7 @@ fn a_neighbour_that_answers_stays_live() {
         ..me
     };
     let home = r.home;
-    let hear = |r: &mut Relay, now: Instant, p: &Packet<'_>| {
+    let hear = |r: &mut Node, now: Instant, p: &Packet<'_>| {
         let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS);
         let event = Event::Received {
             channel: home,
@@ -1773,10 +1773,10 @@ fn a_neighbour_that_answers_stays_live() {
     );
     let expiry = r.neighbours.params().expire_after;
     assert_eq!(expiry, Duration::from_secs(390));
-    let live = |r: &Relay, now| r.neighbours.live(now).any(|(_, n)| n.position == d_pos);
+    let live = |r: &Node, now| r.neighbours.live(now).any(|(_, n)| n.position == d_pos);
 
     // Hand D a message and let D answer, taking it, then refusing one.
-    let answer = |r: &mut Relay, now: &mut Instant, tag: u8, refused: bool| {
+    let answer = |r: &mut Node, now: &mut Instant, tag: u8, refused: bool| {
         let payload = [tag];
         let data = Data {
             wrong: 0,
@@ -1833,7 +1833,7 @@ fn a_neighbour_that_answers_stays_live() {
 
 /// A running relay with two neighbours, both banned for one [`BAN`]
 /// from the returned instant, and a destination far beyond them.
-fn with_every_neighbour_banned() -> (Relay, Instant, Position) {
+fn with_every_neighbour_banned() -> (Node, Instant, Position) {
     let hour = Duration::from_secs(3600);
     let config = Config {
         numbers: Numbers {
@@ -1849,7 +1849,7 @@ fn with_every_neighbour_banned() -> (Relay, Instant, Position) {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -1886,7 +1886,7 @@ fn with_every_neighbour_banned() -> (Relay, Instant, Position) {
 /// own at 0, and send its reply. Returns the place it took and why it was
 /// refused, if it was.
 fn offer_data(
-    r: &mut Relay,
+    r: &mut Node,
     now: &mut Instant,
     dst: Position,
     tag: u8,
@@ -1899,7 +1899,7 @@ fn offer_data(
 /// [`offer_data`], also returning why the message was dropped, if it
 /// was.
 fn offer_dropped(
-    r: &mut Relay,
+    r: &mut Node,
     now: &mut Instant,
     dst: Position,
     tag: u8,
@@ -2098,7 +2098,7 @@ fn a_hand_over_stamps_its_count_at_its_first_transmission() {
 fn a_retransmission_or_a_copy_while_holding_is_only_acked() {
     use crate::wire::Data;
     let (mut r, mut now, far) = with_every_neighbour_banned();
-    let offer = |r: &mut Relay, now: &mut Instant, from: u32, hops: u32| {
+    let offer = |r: &mut Node, now: &mut Instant, from: u32, hops: u32| {
         let d = Data {
             wrong: 0,
             sender_home: Channel::new(5).unwrap(),
@@ -2186,7 +2186,7 @@ fn a_copy_after_the_addressed_relay_took_it_is_only_acked() {
         Packet::decode(f.payload()),
         Ok(Packet::Data(d)) if d.dst_hop == id_of(addressed)
     )));
-    let hear = |r: &mut Relay, now: &mut Instant, p: &Packet<'_>| {
+    let hear = |r: &mut Node, now: &mut Instant, p: &Packet<'_>| {
         let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS);
         let event = Event::Received {
             channel: r.home,
@@ -2244,7 +2244,7 @@ fn the_application_waits_while_every_neighbour_is_banned() {
 /// than E, holding a forward of a message whose record has highest
 /// count 1, with its hand-over to D on the air (spec "Next hop"). The
 /// relay, the time, the message and the two neighbours' positions.
-fn handing_to_the_nearer(text: &[u8]) -> (Relay, Instant, MsgId, Position, Position) {
+fn handing_to_the_nearer(text: &[u8]) -> (Node, Instant, MsgId, Position, Position) {
     use crate::tables::records::Record;
     use crate::tables::send_queue::{Kind, Outgoing};
     use crate::wire::Data;
@@ -2263,7 +2263,7 @@ fn handing_to_the_nearer(text: &[u8]) -> (Relay, Instant, MsgId, Position, Posit
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -2322,7 +2322,7 @@ fn handing_to_the_nearer(text: &[u8]) -> (Relay, Instant, MsgId, Position, Posit
 /// `r` hears the heartbeat of neighbour `id`, a relay or, `alone`, a
 /// sleepy node without an anchor, a little north of it: it has a live
 /// neighbour, as its application's message needs (spec "Receiving DATA").
-fn hear_neighbour(r: &mut Relay, now: &mut Instant, id: NodeId, alone: bool) {
+fn hear_neighbour(r: &mut Node, now: &mut Instant, id: NodeId, alone: bool) {
     let me = r.config.node.position;
     let p = Position {
         lat: me.lat + 10_000,
@@ -2347,7 +2347,7 @@ fn hear_neighbour(r: &mut Relay, now: &mut Instant, id: NodeId, alone: bool) {
 
 /// `r` hears `p` on its home channel at `now`, and runs until the
 /// actions that follow are done; the frames it sent.
-fn hear(r: &mut Relay, now: &mut Instant, p: &Packet<'_>) -> Vec<(Instant, Frame)> {
+fn hear(r: &mut Node, now: &mut Instant, p: &Packet<'_>) -> Vec<(Instant, Frame)> {
     let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS);
     let event = Event::Received {
         channel: r.home,
@@ -2366,7 +2366,7 @@ fn hear(r: &mut Relay, now: &mut Instant, p: &Packet<'_>) -> Vec<(Instant, Frame
 /// the frames it sent. It is woken first: a test that queued a frame
 /// itself did so outside any event, which the core looks at the queue
 /// after.
-fn until_sent(r: &mut Relay, now: &mut Instant, mut pending: Vec<Action>) -> Vec<(Instant, Frame)> {
+fn until_sent(r: &mut Node, now: &mut Instant, mut pending: Vec<Action>) -> Vec<(Instant, Frame)> {
     let mut woken = Vec::new();
     r.handle(Event::Wakeup, *now, &mut |a| woken.push(a));
     pending.splice(0..0, woken);
@@ -2605,7 +2605,7 @@ fn a_message_for_this_node_is_taken_when_its_ack_has_gone_out() {
             },
             ..Config::default()
         };
-        let mut r = Relay::new(config, 1);
+        let mut r = Node::new(config, 1);
         let mut now = Instant::ZERO;
         drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
         r.handle(
@@ -2682,7 +2682,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -2692,7 +2692,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
     };
     let f = id_of(f_pos);
     let home = r.home;
-    let hear = |r: &mut Relay, now: &mut Instant, p: &Packet<'_>, rssi: i16| {
+    let hear = |r: &mut Node, now: &mut Instant, p: &Packet<'_>, rssi: i16| {
         let frame = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS);
         let event = Event::Received {
             channel: home,
@@ -2720,7 +2720,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
         section: None,
     });
     hear(&mut r, &mut now, &heartbeat, -100);
-    let entry = |r: &Relay| *r.neighbours.get(f).unwrap();
+    let entry = |r: &Node| *r.neighbours.get(f).unwrap();
     let n = entry(&r);
     assert!(n.slotted && n.rssi == -100.0);
     let interval = heartbeat_interval(f, &r.config);
@@ -2803,7 +2803,7 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
     // Each node hears the heartbeat that started at `started`, with the
     // section or without, and gives the neighbour's slot and its watch.
     let hear = |sleepy: bool, section: bool| {
-        let mut r = Relay::new(config, 6);
+        let mut r = Node::new(config, 6);
         let mut now = Instant::ZERO;
         let pending = if sleepy {
             on_battery(&mut r)
@@ -2868,7 +2868,7 @@ fn a_burst_or_a_change_waits_for_the_watch() {
         ..Config::default()
     };
     for change in [false, true] {
-        let mut r = Relay::new(config, 6);
+        let mut r = Node::new(config, 6);
         let mut now = Instant::ZERO;
         let pending = on_battery(&mut r);
         drive_from(
@@ -2937,14 +2937,14 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
     use crate::wire::{Ack, Data};
     let (mut r, mut now, id, d_pos, _) = handing_to_the_nearer(b"answer");
     let d = id_of(d_pos);
-    let demote = |r: &mut Relay, now: Instant| {
+    let demote = |r: &mut Node, now: Instant| {
         for _ in 0..crate::tables::DEMOTE_AFTER_FAILURES {
             r.neighbours.failed(d, now);
         }
         let (_, n) = r.neighbours.by_id(d).unwrap();
         assert!(r.neighbours.is_demoted(n, now));
     };
-    let demoted = |r: &Relay, now: Instant| {
+    let demoted = |r: &Node, now: Instant| {
         let (_, n) = r.neighbours.by_id(d).unwrap();
         r.neighbours.is_demoted(n, now)
     };
@@ -3136,7 +3136,7 @@ fn a_second_message_for_a_banned_neighbour_waits_at_its_sender() {
         .map(|n| n.position)
         .min_by_key(|p| p.lat);
     let near = near.unwrap();
-    let offer = |r: &mut Relay, now: &mut Instant, tag: u8, hops: u32, dst: Position| {
+    let offer = |r: &mut Node, now: &mut Instant, tag: u8, hops: u32, dst: Position| {
         let payload = [tag; MAX_PAYLOAD];
         let d = Data {
             wrong: 0,
@@ -3219,7 +3219,7 @@ fn refusals_at_the_gate_are_told_a_line() {
         r.neighbours.refused(id, now);
         r.neighbours.set_service(id, service);
     }
-    let offer = |r: &mut Relay, now: &mut Instant, tag: u8| {
+    let offer = |r: &mut Node, now: &mut Instant, tag: u8| {
         let payload = [tag; MAX_PAYLOAD];
         let d = Data {
             wrong: 0,
@@ -3304,7 +3304,7 @@ enum Peer {
 /// counts north of it, D's position being the nearer, addressed to E if
 /// `to_e`. The relay, the time, the message, D and E, and the
 /// neighbour the forward was first handed to (spec "Next hop").
-fn handing_between(peer: Peer, to_e: bool) -> (Relay, Instant, MsgId, NodeId, NodeId, NodeId) {
+fn handing_between(peer: Peer, to_e: bool) -> (Node, Instant, MsgId, NodeId, NodeId, NodeId) {
     let (r, now, id, d, e, sent) = handing_between_with(peer, to_e, |_, _| {});
     let [(first, 2)] = data_to(&sent)[..] else {
         panic!("{:?}", data_to(&sent));
@@ -3318,8 +3318,8 @@ fn handing_between(peer: Peer, to_e: bool) -> (Relay, Instant, MsgId, NodeId, No
 fn handing_between_with(
     peer: Peer,
     to_e: bool,
-    prep: impl FnOnce(&mut Relay, Instant),
-) -> (Relay, Instant, MsgId, NodeId, NodeId, Vec<(Instant, Frame)>) {
+    prep: impl FnOnce(&mut Node, Instant),
+) -> (Node, Instant, MsgId, NodeId, NodeId, Vec<(Instant, Frame)>) {
     use crate::tables::records::Record;
     use crate::tables::send_queue::{Kind, Outgoing};
     use crate::wire::Data;
@@ -3338,7 +3338,7 @@ fn handing_between_with(
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     assert!(!r.booting() && r.placed());
@@ -3411,7 +3411,7 @@ fn data_preambles(sent: &[(Instant, Frame)]) -> Vec<(NodeId, u16)> {
 
 /// `from` answers the hand-over of `id` under way, taking it or, if
 /// `seen`, having seen it; the actions that follow at once.
-fn answered(r: &mut Relay, now: &mut Instant, id: MsgId, from: NodeId, seen: bool) -> Vec<Action> {
+fn answered(r: &mut Node, now: &mut Instant, id: MsgId, from: NodeId, seen: bool) -> Vec<Action> {
     use crate::wire::Ack;
     let ack = Ack {
         msg_id: id.wire(),
@@ -3438,7 +3438,7 @@ fn answered(r: &mut Relay, now: &mut Instant, id: MsgId, from: NodeId, seen: boo
 /// message, for at most ten seconds; the receiver of the frame, if any,
 /// and the drops it traced.
 fn settle(
-    r: &mut Relay,
+    r: &mut Node,
     now: &mut Instant,
     pending: Vec<Action>,
 ) -> (Option<NodeId>, Vec<crate::event::DropReason>) {
@@ -3511,7 +3511,7 @@ fn an_addressed_sleepy_node_is_sent_long_at_once() {
 /// "Next hop").
 #[test]
 fn a_busy_channel_does_not_hold_a_sleepy_node_back() {
-    let busy_7 = |r: &mut Relay, now: Instant| {
+    let busy_7 = |r: &mut Node, now: Instant| {
         // Channel 7, E's, busy one sweep in ten; the others quiet.
         for i in 0..20 {
             for c in Channel::all() {
@@ -3531,7 +3531,7 @@ fn a_busy_channel_does_not_hold_a_sleepy_node_back() {
 /// instead (spec "Next hop", "Duty cycle cap").
 #[test]
 fn a_spent_bucket_leaves_a_sleepy_node_to_its_anchor() {
-    let spend = |r: &mut Relay, now: Instant| {
+    let spend = |r: &mut Node, now: Instant| {
         let spend = r.radio.budget().available(now) - Duration::from_millis(1_000);
         r.radio.budget_mut().record(spend, now);
     };
@@ -3585,7 +3585,7 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -3662,7 +3662,7 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
 /// node's beat only where it is not (spec "Owner", "Next hop").
 #[test]
 fn an_owner_hands_to_the_addressed_neighbour_at_once() {
-    let me = Relay::new(Config::default(), 1).config.node.position;
+    let me = Node::new(Config::default(), 1).config.node.position;
     let c = id_of(Position {
         lat: me.lat + 50,
         lon: me.lon,
@@ -3675,7 +3675,7 @@ fn an_owner_hands_to_the_addressed_neighbour_at_once() {
 /// a far destination, whose application's message has gone out to the
 /// nearest and been refused by it, told a wait of `bans` bans. The
 /// relay, the time of the refusal and the frames sent after it.
-fn own_refused(lats: &[i32], bans: u8) -> (Relay, Instant, Vec<(Instant, Frame)>) {
+fn own_refused(lats: &[i32], bans: u8) -> (Node, Instant, Vec<(Instant, Frame)>) {
     use crate::wire::Ack;
     let hour = Duration::from_secs(3600);
     let config = Config {
@@ -3692,7 +3692,7 @@ fn own_refused(lats: &[i32], bans: u8) -> (Relay, Instant, Vec<(Instant, Frame)>
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -3806,7 +3806,7 @@ fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
     let at = r.config.node.position;
     // Offer a message for this node's application; whether it was taken
     // and, refused, why.
-    let offer = |r: &mut Relay, now: &mut Instant, tag: u8| {
+    let offer = |r: &mut Node, now: &mut Instant, tag: u8| {
         let payload = [tag; 8];
         let d = Data {
             wrong: 0,
@@ -3881,7 +3881,7 @@ fn neighbour_counts_tell_heard_strong_and_proven() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -3946,7 +3946,7 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     now = Instant::ZERO + Duration::from_secs(10);
@@ -4049,7 +4049,7 @@ fn what_a_node_held_waits_for_room_when_it_turns_sleepy() {
 /// own position, from name(1) with count 2: it owns the destination, does
 /// not hear `node`, and holds the message in its delivery queue. The
 /// relay, the time and the DATA it took.
-fn holding_for(node: NodeId) -> (Relay, Instant, crate::wire::Data<'static>) {
+fn holding_for(node: NodeId) -> (Node, Instant, crate::wire::Data<'static>) {
     use crate::wire::Data;
     let hour = Duration::from_secs(3600);
     let config = Config {
@@ -4066,7 +4066,7 @@ fn holding_for(node: NodeId) -> (Relay, Instant, crate::wire::Data<'static>) {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let first = Data {
@@ -4152,7 +4152,7 @@ fn a_held_message_without_its_record_is_delivered_from_its_highest_count() {
 /// the search has no candidate, and the message goes back to S
 /// (spec "Return to parent"). `full`: R's delivery queue is full of fresh
 /// messages for another node. Returns what R sent and did.
-fn returning_to_sleepy(heard: bool, full: bool) -> (Relay, MsgId, NodeId, Vec<(Instant, Action)>) {
+fn returning_to_sleepy(heard: bool, full: bool) -> (Node, MsgId, NodeId, Vec<(Instant, Action)>) {
     returning_to(heard, full, true, false, false)
 }
 
@@ -4165,7 +4165,7 @@ fn returning_to(
     own: bool,
     anchorless: bool,
     carried: bool,
-) -> (Relay, MsgId, NodeId, Vec<(Instant, Action)>) {
+) -> (Node, MsgId, NodeId, Vec<(Instant, Action)>) {
     use crate::ids::MsgId;
     use crate::tables::delivery::{Queued, DELIVERY_QUEUE};
     use crate::tables::records::Record;
@@ -4186,7 +4186,7 @@ fn returning_to(
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -4548,7 +4548,7 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 7);
+    let mut r = Node::new(config, 7);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     for k in [60, 61] {
@@ -4648,7 +4648,7 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
             ..Switches::DEFAULT
         },
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     hear_neighbour(&mut r, &mut now, name(77), false);
@@ -4722,7 +4722,7 @@ fn readiness_ends_on_time_when_the_last_neighbour_goes() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     hear_neighbour(&mut r, &mut now, name(77), false);
@@ -4856,7 +4856,7 @@ fn the_application_s_message_goes_back_when_the_last_neighbour_goes() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     hear_neighbour(&mut r, &mut now, name(77), false);
@@ -4913,7 +4913,7 @@ fn the_application_s_message_goes_back_when_the_last_neighbour_goes() {
 /// A relay on channel 3 that runs image version 9 and hears two
 /// neighbours, A, a relay at home on channel 5, and S, a sleepy node at
 /// home on channel 7 (spec "Neighbour status").
-fn with_two_neighbours() -> (Relay, Instant, NodeId, NodeId) {
+fn with_two_neighbours() -> (Node, Instant, NodeId, NodeId) {
     let hour = Duration::from_secs(3600);
     let config = Config {
         node: NodeFacts {
@@ -4932,7 +4932,7 @@ fn with_two_neighbours() -> (Relay, Instant, NodeId, NodeId) {
             ..Switches::DEFAULT
         },
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -5250,7 +5250,7 @@ fn a_status_frame_on_a_busy_channel_is_given_up() {
 fn the_status_tells_the_battery() {
     use crate::status::Battery;
     let (mut r, now, _, _) = with_two_neighbours();
-    let cmd = |r: &mut Relay, c: Platform| r.handle(Event::Platform(c), now, &mut |_| {});
+    let cmd = |r: &mut Node, c: Platform| r.handle(Event::Platform(c), now, &mut |_| {});
     assert_eq!(r.status(now).battery, Battery::NotRead);
     let told = |level, low| Platform::Battery { level, low };
     cmd(&mut r, told(Battery::Percent(62), false));
@@ -5273,7 +5273,7 @@ fn first_hop_among(
     lats: &[(i32, bool)],
     dst_id: Option<usize>,
     dst_pos: Option<usize>,
-) -> (Relay, Instant, NodeId) {
+) -> (Node, Instant, NodeId) {
     use crate::tables::records::Record;
     use crate::tables::send_queue::{Kind, Outgoing};
     use crate::wire::Data;
@@ -5292,7 +5292,7 @@ fn first_hop_among(
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -5394,9 +5394,9 @@ fn a_leaving_neighbour_is_gone_round_while_another_is_left() {
 /// opens again (spec "Packet formats").
 #[test]
 fn a_node_s_heartbeat_says_it_is_leaving() {
-    let mut r = Relay::new(Config::default(), 1);
+    let mut r = Node::new(Config::default(), 1);
     let now = Instant::ZERO + Duration::from_secs(10);
-    let leaving = |r: &Relay| r.heartbeat().0.leaving;
+    let leaving = |r: &Node| r.heartbeat().0.leaving;
     assert!(!leaving(&r));
     r.drain(true, now);
     assert!(leaving(&r), "draining");
@@ -5445,7 +5445,7 @@ fn first_hand_over_from(
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let me = r.config.node.position;
@@ -5516,7 +5516,7 @@ fn first_hand_over_from(
 /// (spec "Hop count").
 #[test]
 fn a_hand_over_away_from_the_destination_is_a_wrong_hop() {
-    let me = Relay::new(Config::default(), 1).config.node.position;
+    let me = Node::new(Config::default(), 1).config.node.position;
     let id = |k: i32| {
         id_of(Position {
             lat: me.lat + k,
@@ -5545,7 +5545,7 @@ fn a_hand_over_away_from_the_destination_is_a_wrong_hop() {
 /// a wrong one ends the message (spec "Hop count").
 #[test]
 fn a_wrong_hop_past_the_cap_ends_the_message() {
-    let me = Relay::new(Config::default(), 1).config.node.position;
+    let me = Node::new(Config::default(), 1).config.node.position;
     let id = |k: i32| {
         id_of(Position {
             lat: me.lat + k,
@@ -5646,8 +5646,8 @@ fn heartbeats_in(sent: &[(Instant, Frame)]) -> Vec<(Instant, Frame, Heartbeat)> 
 
 /// A node booted on battery and alone, anchorless by now, which the
 /// button turns relay; the actions it asked for.
-fn forced_alone(seed: u64, now: &mut Instant) -> (Relay, Vec<Action>) {
-    let mut r = Relay::new(Config::default(), seed);
+fn forced_alone(seed: u64, now: &mut Instant) -> (Node, Vec<Action>) {
+    let mut r = Node::new(Config::default(), seed);
     let pending = on_battery(&mut r);
     drive_from(
         &mut r,
@@ -5675,7 +5675,7 @@ fn the_burst_says_the_turn_to_relay() {
     use crate::tables::budget::REPLY_RESERVE;
     for short in [false, true] {
         let mut now = Instant::ZERO;
-        let mut r = Relay::new(Config::default(), 7);
+        let mut r = Node::new(Config::default(), 7);
         let pending = on_battery(&mut r);
         drive_from(
             &mut r,
@@ -5751,7 +5751,7 @@ fn a_flush_ends_the_burst_at_its_start() {
 /// A relay turned relay on battery by the button, past its first
 /// rotation, holding a message for a sleepy node it has heard, whose flush
 /// the bucket holds back: a hold makes it leave, and it stays leaving.
-fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId) {
+fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Node, crate::ids::MsgId) {
     use crate::ids::MsgId;
     use crate::tables::delivery::Queued;
     let (mut r, pending) = forced_alone(seed, now);
@@ -5833,7 +5833,7 @@ fn the_app_s_scan_is_refused_when_the_bucket_cannot_pay() {
     use crate::tables::budget::REPLY_RESERVE;
     for short in [false, true] {
         let mut now = Instant::ZERO;
-        let mut r = Relay::new(Config::default(), 5);
+        let mut r = Node::new(Config::default(), 5);
         let start = Instant::ZERO + Duration::from_secs(400);
         drive(&mut r, &mut now, start);
         now = now.max(start);
@@ -5865,7 +5865,7 @@ fn the_app_s_scan_is_refused_with_no_place() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 3);
+    let mut r = Node::new(config, 3);
     let mut now = Instant::ZERO;
     let start = Instant::ZERO + Duration::from_secs(60);
     drive(&mut r, &mut now, start);
@@ -5963,9 +5963,9 @@ fn a_hold_ends_a_leave_but_a_low_battery_s() {
 
 /// A ping heard by a relay past its first rotation, from the end of its
 /// heartbeat.
-fn ping_heard(seed: u64, asker: NodeId, at_s: u64) -> (Relay, Instant, Vec<Action>) {
+fn ping_heard(seed: u64, asker: NodeId, at_s: u64) -> (Node, Instant, Vec<Action>) {
     new_run();
-    let mut r = Relay::new(Config::default(), seed);
+    let mut r = Node::new(Config::default(), seed);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(at_s));
     now = Instant::ZERO + Duration::from_secs(at_s);
@@ -5976,7 +5976,7 @@ fn ping_heard(seed: u64, asker: NodeId, at_s: u64) -> (Relay, Instant, Vec<Actio
 
 /// `r` hears a ping of `asker` at `now`, which names channel 0 as its
 /// home.
-fn ping(r: &mut Relay, asker: NodeId, now: Instant) -> Vec<Action> {
+fn ping(r: &mut Node, asker: NodeId, now: Instant) -> Vec<Action> {
     let hb = Heartbeat {
         sleepy: false,
         anchorless: false,
@@ -6017,7 +6017,7 @@ fn an_answer_to_a_ping_keeps_the_reply_reserve() {
         let low = seed % 4 == 3;
         let (mut r, heard, pending) = if low {
             new_run();
-            let mut r = Relay::new(Config::default(), seed);
+            let mut r = Node::new(Config::default(), seed);
             let mut now = Instant::ZERO;
             drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(400));
             now = Instant::ZERO + Duration::from_secs(400);
@@ -6082,7 +6082,7 @@ fn a_relay_answers_each_ping_heard_after_its_last_answer() {
     let traces = drive_traces(&mut r, &mut now, until, pending);
     assert_eq!(traces.iter().filter(|t| **t == Trace::Answer).count(), 1);
 
-    let mut booting = Relay::new(Config::default(), 22);
+    let mut booting = Node::new(Config::default(), 22);
     let mut now = Instant::ZERO;
     drive(
         &mut booting,
@@ -6166,7 +6166,7 @@ fn no_role_is_kept_before_the_power_is_reported() {
             },
             ..Config::default()
         };
-        let mut r = Relay::new(config, 7);
+        let mut r = Node::new(config, 7);
         let mut now = Instant::ZERO;
         let mut kept = Vec::new();
         let mut keep = |a: Action| {
@@ -6195,14 +6195,14 @@ fn no_role_is_kept_before_the_power_is_reported() {
 /// [`crate::ids::sharing_an_id`]: its destination is the default relay.
 fn sharing_an_id() -> (Position, NodeId, [[u8; 4]; 2]) {
     let (pos, dst, pair) = crate::ids::sharing_an_id();
-    let r = Relay::new(Config::default(), 1);
+    let r = Node::new(Config::default(), 1);
     assert_eq!((r.config.node.position, r.id()), (pos, dst));
     (pos, dst, pair)
 }
 
 /// The DATA of `payload` to `(dst_pos, dst_id)` from `from` to `r`.
 fn data_for<'a>(
-    r: &Relay,
+    r: &Node,
     from: NodeId,
     (dst_pos, dst_id): (Position, NodeId),
     payload: &'a [u8],
@@ -6251,7 +6251,7 @@ fn a_message_whose_id_collides_with_one_delivered_is_not_lost() {
         ..Config::default()
     };
     let (pos, dst, pair) = sharing_an_id();
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     assert_eq!((r.config.node.position, r.id()), (pos, dst));
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
@@ -6298,7 +6298,7 @@ fn a_message_whose_id_collides_with_one_delivered_is_not_lost() {
 /// neighbour `next` at `next_pos`, handing it the first of the pair, a
 /// forward from `name(7)`: its DATA has gone out and the hand-over waits
 /// for the ACK. The relay, the time and the pair.
-fn handing_the_first(next: NodeId, next_pos: Position) -> (Relay, Instant, [[u8; 4]; 2]) {
+fn handing_the_first(next: NodeId, next_pos: Position) -> (Node, Instant, [[u8; 4]; 2]) {
     use crate::tables::records::Record;
     use crate::tables::send_queue::{Kind, Outgoing};
     let hour = Duration::from_secs(3600);
@@ -6323,7 +6323,7 @@ fn handing_the_first(next: NodeId, next_pos: Position) -> (Relay, Instant, [[u8;
             ..Switches::DEFAULT
         },
     };
-    let mut r = Relay::new(config, 2);
+    let mut r = Node::new(config, 2);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let hb = Heartbeat {
@@ -6429,7 +6429,7 @@ fn a_data_sharing_the_id_does_not_end_the_hand_over() {
 
 /// `r` hears `p` on its home channel at `now`, and runs until the
 /// actions that follow are done; its traces.
-fn hear_traces(r: &mut Relay, now: &mut Instant, p: &Packet<'_>) -> Vec<Trace> {
+fn hear_traces(r: &mut Node, now: &mut Instant, p: &Packet<'_>) -> Vec<Trace> {
     let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS);
     let event = Event::Received {
         channel: r.home,
@@ -6449,7 +6449,7 @@ fn hear_traces(r: &mut Relay, now: &mut Instant, p: &Packet<'_>) -> Vec<Trace> {
 }
 
 /// A relay of `seed` at the default position, on external power, booted.
-fn alone_at_the_pair(seed: u64) -> (Relay, Instant) {
+fn alone_at_the_pair(seed: u64) -> (Node, Instant) {
     let hour = Duration::from_secs(3600);
     let config = Config {
         numbers: Numbers {
@@ -6465,7 +6465,7 @@ fn alone_at_the_pair(seed: u64) -> (Relay, Instant) {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, seed);
+    let mut r = Node::new(config, seed);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     r.handle(
@@ -6636,7 +6636,7 @@ fn a_check_under_a_preamble_gives_no_reading() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 7);
+    let mut r = Node::new(config, 7);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     drive_from(
@@ -6650,7 +6650,7 @@ fn a_check_under_a_preamble_gives_no_reading() {
     // Until its next heartbeat's check, answered `(preamble, dbm)`; what
     // the node asks for after it waits in `pending`.
     let mut pending: Vec<Action> = Vec::new();
-    let mut check = |r: &mut Relay, now: &mut Instant, preamble: bool, dbm: i16| -> Channel {
+    let mut check = |r: &mut Node, now: &mut Instant, preamble: bool, dbm: i16| -> Channel {
         loop {
             let event = match pending.pop() {
                 Some(Action::Lbt(channel)) => {
@@ -6708,7 +6708,7 @@ fn a_relay_without_a_place_rests_its_gps_after_its_hour() {
         ..Config::default()
     };
     let after_power = config.numbers.gps_after_power;
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     let mut pending = Vec::new();
     let mut keep = |a: Action| {
@@ -6794,7 +6794,7 @@ fn a_bucket_spent_under_the_ack_does_not_end_the_message() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(4));
     let d = Data {
@@ -6847,7 +6847,7 @@ fn a_bucket_spent_under_the_ack_does_not_end_the_message() {
 /// only quiet one, where both their slots came since.
 #[test]
 fn a_move_counts_no_slot_it_did_not_listen_to() {
-    let mut r = Relay::new(Config::default(), 1);
+    let mut r = Node::new(Config::default(), 1);
     let mut now = Instant::ZERO;
     let mut pending = Vec::new();
     let keep = |pending: &mut Vec<Action>, a: Action| {
@@ -6942,7 +6942,7 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
 /// (spec "Heartbeat").
 #[test]
 fn a_node_turned_relay_counts_no_slot_it_slept_through() {
-    let mut r = Relay::new(Config::default(), 1);
+    let mut r = Node::new(Config::default(), 1);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     // Past its first rotations: anchorless, receiving duty-cycled.
@@ -6985,7 +6985,7 @@ fn a_node_turned_relay_counts_no_slot_it_slept_through() {
 
 /// A relay past its first rotation and its boot's burst, `before_slot`
 /// ahead of its next slot at `now`.
-fn before_a_slot(seed: u64, before_slot: Duration) -> (Relay, Instant) {
+fn before_a_slot(seed: u64, before_slot: Duration) -> (Node, Instant) {
     new_run();
     let config = Config {
         numbers: Numbers {
@@ -6994,7 +6994,7 @@ fn before_a_slot(seed: u64, before_slot: Duration) -> (Relay, Instant) {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, seed);
+    let mut r = Node::new(config, seed);
     let mut now = Instant::ZERO;
     let booted = Instant::ZERO + Duration::from_secs(60);
     drive(&mut r, &mut now, booted);
@@ -7014,7 +7014,7 @@ fn before_a_slot(seed: u64, before_slot: Duration) -> (Relay, Instant) {
 
 /// Make `r`'s home louder than every other channel and a move of it due
 /// at `now`; its home, which it leaves (spec "Channel moves").
-fn make_move_due(r: &mut Relay, now: Instant) -> Channel {
+fn make_move_due(r: &mut Node, now: Instant) -> Channel {
     let old = r.home();
     for _ in 0..8 {
         r.radio.busy_mut().sample(old, -60, now);
@@ -7027,7 +7027,7 @@ fn make_move_due(r: &mut Relay, now: Instant) -> Channel {
 }
 
 /// [`before_a_slot`], with a move due at `now`.
-fn due_to_move(seed: u64, before_slot: Duration) -> (Relay, Instant, Channel) {
+fn due_to_move(seed: u64, before_slot: Duration) -> (Node, Instant, Channel) {
     let (mut r, now) = before_a_slot(seed, before_slot);
     let old = make_move_due(&mut r, now);
     (r, now, old)
@@ -7035,7 +7035,7 @@ fn due_to_move(seed: u64, before_slot: Duration) -> (Relay, Instant, Channel) {
 
 /// Queue a message for a relay far north, which `r` hands to the relay it
 /// hears now, at home on `home`; that relay's ID.
-fn queue_forward(r: &mut Relay, now: &mut Instant, home: Channel) -> NodeId {
+fn queue_forward(r: &mut Node, now: &mut Instant, home: Channel) -> NodeId {
     use crate::tables::records::Record;
     use crate::tables::send_queue::Outgoing;
     use crate::wire::Data;
@@ -7141,7 +7141,7 @@ fn assert_told(
 
 /// Drive `r` as [`drive_band`] does; the frames it sent.
 fn sent_on_band(
-    r: &mut Relay,
+    r: &mut Node,
     now: &mut Instant,
     until: Instant,
     pending: Vec<Action>,
@@ -7367,7 +7367,7 @@ fn the_first_rotation_s_move_is_told() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 6);
+    let mut r = Node::new(config, 6);
     let mut now = Instant::ZERO;
     let early = Instant::ZERO + Duration::from_secs(10);
     drive(&mut r, &mut now, early);
@@ -7398,7 +7398,7 @@ fn a_relay_with_no_place_tells_no_move() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 11);
+    let mut r = Node::new(config, 11);
     let mut now = Instant::ZERO;
     let early = Instant::ZERO + Duration::from_secs(10);
     drive(&mut r, &mut now, early);
@@ -7538,7 +7538,7 @@ fn a_relay_that_knows_no_position_takes_no_message_of_its_application_s() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 7);
+    let mut r = Node::new(config, 7);
     let mut now = Instant::ZERO;
     let booted = Instant::ZERO + Duration::from_secs(300);
     drive(&mut r, &mut now, booted);
@@ -7562,7 +7562,7 @@ fn a_relay_with_no_place_answers_with_no_address() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 8);
+    let mut r = Node::new(config, 8);
     let mut now = Instant::ZERO;
     let booted = Instant::ZERO + Duration::from_secs(300);
     drive(&mut r, &mut now, booted);
@@ -7640,7 +7640,7 @@ fn an_anchorless_node_that_knows_no_position_takes_no_message() {
             },
             ..Config::default()
         };
-        let mut r = Relay::new(config, 5);
+        let mut r = Node::new(config, 5);
         let pending = on_battery(&mut r);
         let mut now = Instant::ZERO;
         let t = Instant::ZERO + Duration::from_secs(1000);

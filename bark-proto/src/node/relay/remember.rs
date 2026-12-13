@@ -104,7 +104,7 @@ mod tests {
     use crate::tables::neighbours::NEIGHBOURS;
     use crate::tables::records::{Record, RECORDS};
     use crate::wire::Heartbeat;
-    use crate::Relay;
+    use crate::Node;
     use std::vec::Vec;
 
     fn s(secs: u64) -> Duration {
@@ -116,7 +116,7 @@ mod tests {
     }
 
     /// Neighbour `i` heard at `now`, a relay on channel `i` mod 13.
-    fn hear(r: &mut Relay, i: u32, now: Instant) {
+    fn hear(r: &mut Node, i: u32, now: Instant) {
         let position = Position {
             lat: 1_000 * i as i32,
             lon: -700 * i as i32,
@@ -140,7 +140,7 @@ mod tests {
             .heard(&hb, position, -90 + i as i16 % 20, &plane, now, r.hearer());
     }
 
-    fn record(r: &mut Relay, id: u32, now: Instant) {
+    fn record(r: &mut Node, id: u32, now: Instant) {
         let parent = id
             .is_multiple_of(2)
             .then(|| (NodeId::from_u64(id as u64), Channel::new(3).unwrap()));
@@ -156,18 +156,18 @@ mod tests {
         r.records.put(at, rec);
     }
 
-    fn taken(r: &Relay, now: Instant) -> Vec<Kept> {
+    fn taken(r: &Node, now: Instant) -> Vec<Kept> {
         r.remembered(now).collect()
     }
 
-    fn put_back(r: &mut Relay, kept: &[Kept], ago: Duration, now: Instant) -> usize {
+    fn put_back(r: &mut Node, kept: &[Kept], ago: Duration, now: Instant) -> usize {
         kept.iter().filter(|k| r.remember(k, ago, now)).count()
     }
 
     #[test]
     fn a_full_table_and_every_record_come_back() {
         let config = Config::default();
-        let mut r = Relay::new(config, 1);
+        let mut r = Node::new(config, 1);
         let now = at(1_000);
         for i in 0..NEIGHBOURS as u32 {
             hear(&mut r, i, now - s(u64::from(i)));
@@ -183,7 +183,7 @@ mod tests {
         }
         let kept = taken(&r, now);
         assert_eq!(kept.len(), NEIGHBOURS + RECORDS);
-        let mut back = Relay::new(config, 2);
+        let mut back = Node::new(config, 2);
         assert_eq!(put_back(&mut back, &kept, Duration::ZERO, now), kept.len());
         for slot in 0..NEIGHBOURS {
             let (a, b) = (r.neighbours.slot(slot), back.neighbours.slot(slot));
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn every_instant_moves_by_the_time_away() {
         let config = Config::default();
-        let mut r = Relay::new(config, 3);
+        let mut r = Node::new(config, 3);
         let now = at(5_000);
         hear(&mut r, 0, now - s(100));
         let id = NodeId::from_u64(100);
@@ -213,7 +213,7 @@ mod tests {
         record(&mut r, 1, now - s(50));
         let kept = taken(&r, now);
         // The tables were taken 60 s before the new clock's 2 000 s.
-        let mut back = Relay::new(config, 4);
+        let mut back = Node::new(config, 4);
         let later = at(2_000);
         assert_eq!(put_back(&mut back, &kept, s(60), later), 2);
         let n = back.neighbours.get(id).unwrap();
@@ -236,13 +236,13 @@ mod tests {
         let config = Config::default();
         let expiry = NeighbourParams::from_config(&config).expire_after;
         assert_eq!(expiry, s(390));
-        let mut r = Relay::new(config, 5);
+        let mut r = Node::new(config, 5);
         let now = at(5_000);
         hear(&mut r, 0, now - s(300));
         let kept = taken(&r, now);
-        let mut back = Relay::new(config, 6);
+        let mut back = Node::new(config, 6);
         assert_eq!(put_back(&mut back, &kept, s(89), now), 1, "301 s + 89 s");
-        let mut back = Relay::new(config, 6);
+        let mut back = Node::new(config, 6);
         assert_eq!(put_back(&mut back, &kept, s(90), now), 0, "300 s + 90 s");
         assert!(back.neighbours.is_empty());
     }
@@ -251,15 +251,15 @@ mod tests {
     fn a_record_past_the_delivery_ttl_is_not_kept() {
         let config = Config::default();
         assert_eq!(config.numbers.delivery_ttl, s(600));
-        let mut r = Relay::new(config, 7);
+        let mut r = Node::new(config, 7);
         let now = at(5_000);
         record(&mut r, 1, now - s(600));
         record(&mut r, 2, now - s(590));
         let kept = taken(&r, now);
         assert_eq!(kept.len(), 1, "600 s idle is past the TTL");
-        let mut back = Relay::new(config, 8);
+        let mut back = Node::new(config, 8);
         assert_eq!(put_back(&mut back, &kept, s(9), now), 1);
-        let mut back = Relay::new(config, 8);
+        let mut back = Node::new(config, 8);
         assert_eq!(put_back(&mut back, &kept, s(10), now), 0, "590 s + 10 s");
         assert!(back.records.is_empty());
     }
@@ -267,13 +267,13 @@ mod tests {
     #[test]
     fn an_entry_from_before_the_epoch_is_dropped() {
         let config = Config::default();
-        let mut r = Relay::new(config, 9);
+        let mut r = Node::new(config, 9);
         let now = at(5_000);
         hear(&mut r, 0, now - s(10));
         record(&mut r, 1, now - s(10));
         let kept = taken(&r, now);
         // A clock that started 30 s ago, the tables taken 25 s before it.
-        let mut back = Relay::new(config, 10);
+        let mut back = Node::new(config, 10);
         assert_eq!(put_back(&mut back, &kept, s(55), at(30)), 0);
     }
 

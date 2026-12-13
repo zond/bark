@@ -8,7 +8,7 @@ mod common;
 
 use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::store::Role;
-use bark_proto::{Config, Platform, Position, Relay, Trace};
+use bark_proto::{Config, Node, Platform, Position, Trace};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -38,15 +38,15 @@ fn config(east: f64) -> Config {
     }
 }
 
-fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
-    (Relay::new(config(east), seed), external)
+fn node(east: f64, external: bool, seed: u64) -> (Node, bool) {
+    (Node::new(config(east), seed), external)
 }
 
-fn power(h: &mut Harness<Relay>, i: usize, external: bool) {
+fn power(h: &mut Harness<Node>, i: usize, external: bool) {
     h.command(i, Platform::Power { external });
 }
 
-fn battery(h: &mut Harness<Relay>, i: usize, low: bool) {
+fn battery(h: &mut Harness<Node>, i: usize, low: bool) {
     h.command(i, told(low));
 }
 
@@ -61,12 +61,12 @@ fn told(low: bool) -> Platform {
     Platform::Battery { level, low }
 }
 
-fn traced(h: &Harness<Relay>, i: usize, want: Trace) -> usize {
+fn traced(h: &Harness<Node>, i: usize, want: Trace) -> usize {
     h.nodes[i].traces.iter().filter(|(_, t)| *t == want).count()
 }
 
 /// Two relays in reach of each other, settled.
-fn pair(seed: u64) -> Harness<Relay> {
+fn pair(seed: u64) -> Harness<Node> {
     let mut h = Harness::powered(vec![node(0.0, true, seed), node(300.0, true, seed + 1)]);
     h.link(0, 1);
     h.run_until(common::at(600), |_| false);
@@ -163,8 +163,8 @@ fn a_relay_carried_on_battery_leaves_at_once() {
 /// Reboot node `r` on battery with `stored`, as its driver would: the
 /// same node, so the same ID.
 #[inline(never)]
-fn reboot_on_battery(h: &mut Harness<Relay>, r: usize, stored: bark_proto::Stored, seed: u64) {
-    let core = Relay::new(
+fn reboot_on_battery(h: &mut Harness<Node>, r: usize, stored: bark_proto::Stored, seed: u64) {
+    let core = Node::new(
         Config {
             node: NodeFacts {
                 node_id: h.nodes[r].core.id(),
@@ -261,7 +261,7 @@ fn a_node_its_battery_turned_sleepy_knows_it_after_a_reboot() {
 
 /// A relay its battery turned sleepy, sleepy again, and kept with no
 /// anchor, so that it reboots into its first rotation.
-fn turned_sleepy_by_its_battery(seed: u64) -> (Harness<Relay>, bark_proto::Stored) {
+fn turned_sleepy_by_its_battery(seed: u64) -> (Harness<Node>, bark_proto::Stored) {
     let r = 0;
     let mut h = pair(seed);
     power(&mut h, r, false);
@@ -367,7 +367,7 @@ fn a_carried_node_its_battery_turned_sleepy_relays_once_fixed() {
         },
         ..config(0.0)
     };
-    let mut h = Harness::powered(vec![(Relay::new(config, 75), false)]);
+    let mut h = Harness::powered(vec![(Node::new(config, 75), false)]);
     h.run_for(secs(1));
     battery(&mut h, r, false);
     h.run_for(secs(60));
@@ -409,7 +409,7 @@ fn without_levels_the_flag_is_not_taken() {
         },
         ..config(0.0)
     };
-    let mut h = Harness::powered(vec![(Relay::new(unread, 76), false)]);
+    let mut h = Harness::powered(vec![(Node::new(unread, 76), false)]);
     h.run_for(secs(60));
     assert!(h.nodes[0].core.sleepy());
     assert_eq!(h.nodes[0].core.hold(), Some(bark_proto::Forced::Relay));
@@ -432,7 +432,7 @@ fn without_levels_a_fixed_relay_relays_on() {
             },
             ..config(0.0)
         };
-        Relay::new(config, seed)
+        Node::new(config, seed)
     };
     let mut h = Harness::powered(vec![(unread(61, None), true), node(300.0, true, 62)]);
     h.link(0, 1);

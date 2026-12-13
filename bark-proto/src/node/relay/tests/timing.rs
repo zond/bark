@@ -90,7 +90,7 @@ fn each_heartbeat_tells_the_slots() {
 /// (spec "Heartbeat", slots).
 #[test]
 fn a_sleepy_node_tells_no_slots() {
-    let mut s = Relay::new(Config::default(), 3);
+    let mut s = Node::new(Config::default(), 3);
     let pending = on_battery(&mut s);
     let mut now = Instant::ZERO;
     let sent = drive_from(
@@ -114,7 +114,7 @@ fn a_sleepy_node_tells_no_slots() {
 /// The slot heartbeat sent and how late it started: when it was handed
 /// to the radio, its trace's start against it, its timing in the frame.
 fn slot_sent(
-    r: &mut Relay,
+    r: &mut Node,
     now: &mut Instant,
     until: Instant,
     taken: &dyn Fn(Channel) -> bool,
@@ -200,7 +200,7 @@ fn an_answer_on_the_slot_s_channel_after_it_is_the_slot_heartbeat() {
             },
             ..Config::default()
         };
-        let mut r = Relay::new(config, seed);
+        let mut r = Node::new(config, seed);
         let mut now = Instant::ZERO;
         let booted = Instant::ZERO + Duration::from_secs(40);
         drive(&mut r, &mut now, booted);
@@ -391,7 +391,7 @@ fn a_heartbeat_before_new_slots_passes_none() {
 }
 
 /// `r` hears a ping of `asker` at `now` that names `home`.
-fn ping_on(r: &mut Relay, asker: NodeId, home: Channel, now: Instant) -> Vec<Action> {
+fn ping_on(r: &mut Node, asker: NodeId, home: Channel, now: Instant) -> Vec<Action> {
     let hb = Heartbeat {
         sleepy: false,
         anchorless: false,
@@ -424,7 +424,7 @@ fn ping_on(r: &mut Relay, asker: NodeId, home: Channel, now: Instant) -> Vec<Act
 /// tells them (spec "Heartbeat", slots).
 #[test]
 fn a_relay_before_its_first_slot_answers_after_its_burst() {
-    let mut r = Relay::new(Config::default(), 5);
+    let mut r = Node::new(Config::default(), 5);
     let mut now = Instant::ZERO;
     let home = r.home;
     let pending = ping_on(&mut r, name(5), home, now);
@@ -471,7 +471,7 @@ fn an_answer_before_the_first_slot_reckons_back() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 6);
+    let mut r = Node::new(config, 6);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + ms(1));
     now = now.max(Instant::ZERO + ms(1));
@@ -507,7 +507,7 @@ fn a_change_due_before_the_first_slot_waits_for_it() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 7);
+    let mut r = Node::new(config, 7);
     let mut now = Instant::ZERO;
     let booted = Instant::ZERO + Duration::from_secs(60);
     drive(&mut r, &mut now, booted);

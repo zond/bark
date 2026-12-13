@@ -10,7 +10,7 @@ mod common;
 
 use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::status::ReadingAge;
-use bark_proto::{AppCommand, Config, Duration, Instant, MsgId, Platform, Position, Relay, Stored};
+use bark_proto::{AppCommand, Config, Duration, Instant, MsgId, Node, Platform, Position, Stored};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -30,7 +30,7 @@ const AFTER_POWER: Duration = Duration::from_secs(300);
 
 /// Five relays on USB 200 m apart, all hearing each other, with battery
 /// levels as a board has.
-fn row() -> Harness<Relay> {
+fn row() -> Harness<Node> {
     let nodes = (0..5)
         .map(|i| {
             let config = Config {
@@ -45,7 +45,7 @@ fn row() -> Harness<Relay> {
                 },
                 ..Config::default()
             };
-            (Relay::new(config, i as u64 + 1), true)
+            (Node::new(config, i as u64 + 1), true)
         })
         .collect();
     let mut h = Harness::powered(nodes);
@@ -57,7 +57,7 @@ fn row() -> Harness<Relay> {
     h
 }
 
-fn searches(h: &Harness<Relay>, from: Instant) -> usize {
+fn searches(h: &Harness<Node>, from: Instant) -> usize {
     h.nodes[0]
         .located
         .iter()
@@ -66,7 +66,7 @@ fn searches(h: &Harness<Relay>, from: Instant) -> usize {
 }
 
 /// Node 0 on battery from 600 s, its GPS past its hour from 900 s.
-fn resting() -> Harness<Relay> {
+fn resting() -> Harness<Node> {
     let mut h = row();
     h.run_until(at(600), |_| false);
     h.command(0, Platform::Power { external: false });
@@ -171,7 +171,7 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
             },
             ..Config::default()
         };
-        (Relay::new(c, seed), external)
+        (Node::new(c, seed), external)
     };
     let mut h = Harness::powered(vec![
         config(0.0, 1, true),
@@ -238,7 +238,7 @@ fn a_low_battery_s_flush_keeps_the_gps_at_rest() {
 #[test]
 fn the_status_tells_the_latest_signal_and_its_age() {
     let mut h = row();
-    let told = |h: &Harness<Relay>| {
+    let told = |h: &Harness<Node>| {
         let s = h.nodes[0].core.status(h.now);
         (s.gps_cn0, s.gps_age)
     };
@@ -272,14 +272,14 @@ fn the_status_tells_the_latest_signal_and_its_age() {
         },
         ..Config::default()
     };
-    h.reboot(0, Relay::new(config, 9));
+    h.reboot(0, Node::new(config, 9));
     assert_eq!(told(&h), (0, ReadingAge::NONE), "forgotten");
 }
 
 const HOUR: u64 = 3600;
 
 /// One relay on USB at `pos(0.0)`, alone, with `config`'s changes.
-fn alone(config: Config, seed: u64) -> Harness<Relay> {
+fn alone(config: Config, seed: u64) -> Harness<Node> {
     let config = Config {
         node: NodeFacts {
             position: pos(0.0),
@@ -287,11 +287,11 @@ fn alone(config: Config, seed: u64) -> Harness<Relay> {
         },
         ..config
     };
-    Harness::powered(vec![(Relay::new(config, seed), true)])
+    Harness::powered(vec![(Node::new(config, seed), true)])
 }
 
 /// The searches node 0 started from `from` until now, in hours after it.
-fn searched_at(h: &Harness<Relay>, from: Instant) -> Vec<f64> {
+fn searched_at(h: &Harness<Node>, from: Instant) -> Vec<f64> {
     h.nodes[0]
         .located
         .iter()
@@ -462,8 +462,8 @@ fn past_its_hour_on_battery_it_keeps_the_battery_rule() {
 }
 
 /// Rebooted with `stored`, on USB: the same node, so the same ID.
-fn reboot(h: &mut Harness<Relay>, stored: Stored, seed: u64) {
-    let core = Relay::new(
+fn reboot(h: &mut Harness<Node>, stored: Stored, seed: u64) {
+    let core = Node::new(
         Config {
             node: NodeFacts {
                 position: pos(0.0),

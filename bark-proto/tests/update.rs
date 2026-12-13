@@ -7,7 +7,7 @@ mod common;
 use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::update::{sweep_pieces, Image, FASTEST, GAP, PACE, SERVED_CHANNELS};
 use bark_proto::wire::{Packet, Update};
-use bark_proto::{AppCommand, Config, Instant, Position, Relay, UpdateStore};
+use bark_proto::{AppCommand, Config, Instant, Node, Position, UpdateStore};
 use common::{at, secs, Harness, Updates};
 
 fn pos(east: f64) -> Position {
@@ -18,8 +18,8 @@ fn pos(east: f64) -> Position {
     )
 }
 
-fn relay(east: f64, seed: u64) -> Relay {
-    Relay::new(
+fn relay(east: f64, seed: u64) -> Node {
+    Node::new(
         Config {
             node: NodeFacts {
                 position: pos(east),
@@ -32,8 +32,8 @@ fn relay(east: f64, seed: u64) -> Relay {
 }
 
 /// A relay whose home channel is set.
-fn relay_on(east: f64, seed: u64, home: u8) -> Relay {
-    Relay::new(
+fn relay_on(east: f64, seed: u64, home: u8) -> Node {
+    Node::new(
         Config {
             node: NodeFacts {
                 position: pos(east),
@@ -61,7 +61,7 @@ const NEEDS: [usize; 3] = [1, 64, 7];
 /// `n` relays that all hear each other, every one with the update's
 /// driver side, node 0 told it holds [`IMAGE`] once the first rotations
 /// are over.
-fn mesh(n: usize) -> Harness<Relay> {
+fn mesh(n: usize) -> Harness<Node> {
     let mut h = Harness::new(
         (0..n)
             .map(|i| relay(100.0 * i as f64, i as u64 + 1))
@@ -82,7 +82,7 @@ fn mesh(n: usize) -> Harness<Relay> {
     h
 }
 
-fn update_frames(h: &Harness<Relay>, i: usize) -> Vec<(Instant, bark_proto::Channel, u8)> {
+fn update_frames(h: &Harness<Node>, i: usize) -> Vec<(Instant, bark_proto::Channel, u8)> {
     h.nodes[i]
         .sent
         .iter()
@@ -378,7 +378,7 @@ fn a_block_that_fails_its_hash_is_gathered_again_and_not_served() {
 #[test]
 fn a_sleepy_node_gathers_after_its_anchor_s_slot_heartbeats() {
     let boot = Config::default().numbers.boot_listen;
-    let anchor = Relay::new(
+    let anchor = Node::new(
         Config {
             node: NodeFacts {
                 position: pos(0.0),
@@ -392,7 +392,7 @@ fn a_sleepy_node_gathers_after_its_anchor_s_slot_heartbeats() {
         },
         21,
     );
-    let sleepy = Relay::new(
+    let sleepy = Node::new(
         Config {
             node: NodeFacts {
                 position: pos(50.0),
@@ -471,7 +471,7 @@ fn a_sleepy_node_gathers_after_its_anchor_s_slot_heartbeats() {
 #[test]
 fn only_its_anchor_streams_to_a_sleepy_node() {
     let holder = |east, seed| {
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(east),
@@ -489,7 +489,7 @@ fn only_its_anchor_streams_to_a_sleepy_node() {
             seed,
         )
     };
-    let sleepy = Relay::new(
+    let sleepy = Node::new(
         Config {
             node: NodeFacts {
                 position: pos(50.0),
@@ -593,8 +593,8 @@ fn a_quota_short_by_lost_pieces_is_made_up() {
 }
 
 /// A relay that runs version `version` and holds no image.
-fn relay_running(east: f64, seed: u64, home: u8, version: u32) -> Relay {
-    Relay::new(
+fn relay_running(east: f64, seed: u64, home: u8, version: u32) -> Node {
+    Node::new(
         Config {
             node: NodeFacts {
                 position: pos(east),
@@ -612,7 +612,7 @@ fn relay_running(east: f64, seed: u64, home: u8, version: u32) -> Relay {
 }
 
 /// The heartbeats node `i` sent that carried a section, and their channels.
-fn sectioned(h: &Harness<Relay>, i: usize) -> Vec<(Instant, bark_proto::Channel)> {
+fn sectioned(h: &Harness<Node>, i: usize) -> Vec<(Instant, bark_proto::Channel)> {
     h.nodes[i]
         .sent
         .iter()
@@ -829,7 +829,7 @@ const FORGED: u32 = 0x7fff_ffff;
 
 /// A line: node 0 holds [`IMAGE`] once told, node 1 hears it and node 2,
 /// node 2 hears only node 1. Each relay has the update's driver side.
-fn line() -> Harness<Relay> {
+fn line() -> Harness<Node> {
     let mut h = Harness::new(vec![
         relay_on(0.0, 1, 3),
         relay_on(100.0, 2, 5),
@@ -871,7 +871,7 @@ fn section(f: &bark_proto::event::Frame) -> Option<bark_proto::update::Section> 
 
 /// Node `i`'s last heartbeat with `section` in place of its own, put on
 /// the air on node 1's home channel until node 1 has heard it once.
-fn forge(h: &mut Harness<Relay>, i: usize, section: bark_proto::update::Section) {
+fn forge(h: &mut Harness<Node>, i: usize, section: bark_proto::update::Section) {
     let (_, sent) = h.nodes[i]
         .sent
         .iter()
@@ -889,7 +889,7 @@ fn forge(h: &mut Harness<Relay>, i: usize, section: bark_proto::update::Section)
     f.len = forged.encode(&mut f.bytes).expect("a heartbeat encodes") as u8;
     f.channel = h.nodes[1].core.home();
     let before = h.nodes[1].received.len();
-    let heard = |h: &Harness<Relay>| {
+    let heard = |h: &Harness<Node>| {
         h.nodes[1].received[before..]
             .iter()
             .any(|r| r.1 == f.payload())
@@ -904,14 +904,14 @@ fn forge(h: &mut Harness<Relay>, i: usize, section: bark_proto::update::Section)
     panic!("node 1 never heard the forged heartbeat");
 }
 
-fn offered_forged(h: &Harness<Relay>, i: usize) -> bool {
+fn offered_forged(h: &Harness<Node>, i: usize) -> bool {
     let u = h.nodes[i].updates.as_ref().unwrap();
     u.offered.iter().any(|o| o.1.version == FORGED)
 }
 
 /// Every relay but the first holder came to hold the release within six
 /// hours of node 0's, and gathers nothing.
-fn release_everywhere(h: &mut Harness<Relay>) {
+fn release_everywhere(h: &mut Harness<Node>) {
     let done = h.run_until(h.now + secs(6 * 3600), |h| {
         h.nodes[1..]
             .iter()
@@ -997,7 +997,7 @@ fn an_image_nobody_holds_is_sought_a_lease_at_a_time() {
 fn a_fed_gather_is_not_left_for_a_claim() {
     let mut h = line();
     h.deliver_app(0, UpdateStore::Holds(IMAGE));
-    let gathers = |h: &Harness<Relay>| h.nodes[1].core.gathering().is_some_and(|g| g.1 >= 2);
+    let gathers = |h: &Harness<Node>| h.nodes[1].core.gathering().is_some_and(|g| g.1 >= 2);
     assert!(h.run_until(h.now + secs(3600), gathers));
     for k in 1..=5 {
         let mut claim = forged(1);
@@ -1028,7 +1028,7 @@ fn a_fed_gather_is_not_left_for_a_claim() {
 fn an_image_that_fails_as_it_is_staged_counts_no_more() {
     let mut h = line();
     h.deliver_app(0, UpdateStore::Holds(IMAGE));
-    let gathers = |h: &Harness<Relay>| h.nodes[1].core.gathering().is_some();
+    let gathers = |h: &Harness<Node>| h.nodes[1].core.gathering().is_some();
     assert!(h.run_until(h.now + secs(3600), gathers));
     h.deliver_app(1, UpdateStore::Rejected(IMAGE.version));
     assert_eq!(h.nodes[1].core.gathering(), None);
@@ -1054,7 +1054,7 @@ fn a_gather_is_fed_within_an_hour_and_a_lease() {
 /// (spec "Heartbeat", "Updates over the mesh").
 #[test]
 fn a_burst_begins_no_run_of_pieces() {
-    let anchor = Relay::new(
+    let anchor = Node::new(
         Config {
             node: NodeFacts {
                 position: pos(0.0),
@@ -1068,7 +1068,7 @@ fn a_burst_begins_no_run_of_pieces() {
         },
         21,
     );
-    let sleepy = Relay::new(
+    let sleepy = Node::new(
         Config {
             node: NodeFacts {
                 position: pos(50.0),
@@ -1089,10 +1089,10 @@ fn a_burst_begins_no_run_of_pieces() {
     h.run_until(at(1200), |_| false);
     assert!(h.nodes[1].core.anchor().is_some());
     h.deliver_app(0, UpdateStore::Holds(IMAGE));
-    let some = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().pieces.is_empty();
+    let some = |h: &Harness<Node>| !h.nodes[1].updates.as_ref().unwrap().pieces.is_empty();
     assert!(h.run_until(h.now + secs(600), some));
     let home = h.nodes[0].core.home();
-    let pieces_on_home = |h: &Harness<Relay>, from: Instant, to: Instant| {
+    let pieces_on_home = |h: &Harness<Node>, from: Instant, to: Instant| {
         h.nodes[0]
             .sent
             .iter()
@@ -1100,7 +1100,7 @@ fn a_burst_begins_no_run_of_pieces() {
             .filter(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Update(_))))
             .count()
     };
-    let slot_on_home = |h: &Harness<Relay>, after: Instant| {
+    let slot_on_home = |h: &Harness<Node>, after: Instant| {
         h.nodes[0]
             .sent
             .iter()
@@ -1211,7 +1211,7 @@ fn a_table_that_fails_its_proof_ends_its_seek() {
 /// lasts its lease (spec "Updates over the mesh").
 #[test]
 fn a_sleepy_node_that_seeks_listens_after_its_anchor_s_heartbeat() {
-    let anchor = Relay::new(
+    let anchor = Node::new(
         Config {
             node: NodeFacts {
                 position: pos(0.0),
@@ -1225,7 +1225,7 @@ fn a_sleepy_node_that_seeks_listens_after_its_anchor_s_heartbeat() {
         },
         21,
     );
-    let sleepy = Relay::new(
+    let sleepy = Node::new(
         Config {
             node: NodeFacts {
                 position: pos(50.0),
@@ -1312,7 +1312,7 @@ fn a_holder_sends_a_seeker_its_table_and_nothing_more() {
     let mut h = line();
     h.nodes[1].updates.as_mut().unwrap().hold_proofs = Some(Vec::new());
     h.deliver_app(0, UpdateStore::Holds(IMAGE));
-    let checked = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().proofs.is_empty();
+    let checked = |h: &Harness<Node>| !h.nodes[1].updates.as_ref().unwrap().proofs.is_empty();
     assert!(h.run_until(h.now + secs(3600), checked));
     let whole = h.now;
     h.run_for(longest_lease() + secs(60));
@@ -1348,7 +1348,7 @@ fn a_late_proof_still_begins_the_gather() {
     let mut h = line();
     h.nodes[1].updates.as_mut().unwrap().hold_proofs = Some(Vec::new());
     h.deliver_app(0, UpdateStore::Holds(IMAGE));
-    let checked = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().proofs.is_empty();
+    let checked = |h: &Harness<Node>| !h.nodes[1].updates.as_ref().unwrap().proofs.is_empty();
     assert!(h.run_until(h.now + secs(3600), checked));
     h.run_for(longest_lease() + secs(60));
     assert_eq!(
@@ -1388,7 +1388,7 @@ fn a_gather_not_answered_is_asked_again() {
     let mut h = line();
     h.nodes[1].updates.as_mut().unwrap().refuses = true;
     h.deliver_app(0, UpdateStore::Holds(IMAGE));
-    let asked = |h: &Harness<Relay>| h.nodes[1].updates.as_ref().unwrap().asked.len();
+    let asked = |h: &Harness<Node>| h.nodes[1].updates.as_ref().unwrap().asked.len();
     assert!(h.run_until(h.now + secs(3 * 3600), |h| asked(h) >= 3));
     let u = h.nodes[1].updates.as_ref().unwrap();
     assert_eq!(h.nodes[1].core.gathering(), None);
@@ -1418,7 +1418,7 @@ fn a_late_slot_heartbeat_begins_no_run_of_pieces() {
     use bark_proto::{Duration, Frame, Trace, MAX_FRAME};
     let mut lates = 0;
     for seed in [21, 23, 25, 27] {
-        let anchor = Relay::new(
+        let anchor = Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(0.0),
@@ -1432,7 +1432,7 @@ fn a_late_slot_heartbeat_begins_no_run_of_pieces() {
             },
             seed,
         );
-        let sleepy = Relay::new(
+        let sleepy = Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(50.0),
@@ -1442,7 +1442,7 @@ fn a_late_slot_heartbeat_begins_no_run_of_pieces() {
             },
             seed + 1,
         );
-        let other = Relay::new(
+        let other = Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(-300.0),
@@ -1465,12 +1465,12 @@ fn a_late_slot_heartbeat_begins_no_run_of_pieces() {
         h.run_until(at(1200), |_| false);
         assert!(h.nodes[1].core.anchor().is_some());
         h.deliver_app(0, UpdateStore::Holds(IMAGE));
-        let some = |h: &Harness<Relay>| !h.nodes[1].updates.as_ref().unwrap().pieces.is_empty();
+        let some = |h: &Harness<Node>| !h.nodes[1].updates.as_ref().unwrap().pieces.is_empty();
         assert!(h.run_until(h.now + secs(600), some));
         let home = h.nodes[0].core.home();
         // The anchor's slot heartbeats on its home: when handed to the
         // radio, and their timing.
-        let slots_on_home = |h: &Harness<Relay>, after: Instant| {
+        let slots_on_home = |h: &Harness<Node>, after: Instant| {
             h.nodes[0]
                 .traces
                 .iter()
@@ -1485,7 +1485,7 @@ fn a_late_slot_heartbeat_begins_no_run_of_pieces() {
                 })
                 .collect::<Vec<_>>()
         };
-        let pieces_on_home = |h: &Harness<Relay>, from: Instant, to: Instant| {
+        let pieces_on_home = |h: &Harness<Node>, from: Instant, to: Instant| {
             h.nodes[0]
                 .sent
                 .iter()
@@ -1495,7 +1495,7 @@ fn a_late_slot_heartbeat_begins_no_run_of_pieces() {
         };
         // How long the sleepy node listened after hearing the heartbeat
         // handed to the radio at `t`: until it next received duty-cycled.
-        let listened = |h: &Harness<Relay>, t: Instant| {
+        let listened = |h: &Harness<Node>, t: Instant| {
             let heard = h.nodes[1]
                 .received
                 .iter()

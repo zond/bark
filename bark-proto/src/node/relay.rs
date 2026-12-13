@@ -1,5 +1,5 @@
 //! The node and its loop: one event applied, the deadlines fired, the
-//! radio's jobs scheduled. Every node is a `Relay`, sleepy or not by its
+//! radio's jobs scheduled. Every node is a `Node`, sleepy or not by its
 //! power (spec "Nodes", "Sleepy nodes").
 //!
 //! The parts live in `relay/`: `boot.rs` (spec "Home channel selection"),
@@ -190,7 +190,7 @@ const TIMERS: [Timer; 16] = [
     Timer::Seek,
 ];
 
-/// What a node finds due at an instant (`Relay::left_due`): the first
+/// What a node finds due at an instant (`Node::left_due`): the first
 /// timer, the first job ready, and the times of the steps every event
 /// takes that are past. For a driver's report; read through `Debug`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,7 +295,7 @@ impl Stage {
     }
 }
 
-/// A snapshot of a relay's tables and budget ([`Relay::load`]).
+/// A snapshot of a relay's tables and budget ([`Node::load`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Load {
     /// Airtime in the duty-cycle bucket (spec "Duty cycle cap").
@@ -321,10 +321,6 @@ pub struct Load {
     /// Of `candidates`, the banned ones (spec "Bans").
     pub banned: usize,
 }
-
-/// The node by the name its drivers and tests use: every node is built
-/// with a relay's tables, sleepy or not (spec "Nodes").
-pub type Relay = Node;
 
 /// A node's live neighbours by what it knows of each
 /// ([`Node::neighbour_counts`]).
@@ -395,7 +391,7 @@ impl Node {
 
     /// A relay with empty tables, not set up, built at compile time so a
     /// driver can keep it in a static and set it up in place with
-    /// [`Relay::reset`]: a relay is 150 KiB, and [`Relay::new`] needs as much
+    /// [`Node::reset`]: a relay is 150 KiB, and [`Node::new`] needs as much
     /// again on the stack (`docs/core-interface.md`, "Memory").
     pub const UNSET: Self = {
         let config = Config::DEFAULT;
@@ -441,7 +437,7 @@ impl Node {
         relay
     }
 
-    /// Make this relay, in place, what [`Relay::new`] would build from
+    /// Make this relay, in place, what [`Node::new`] would build from
     /// `config` and `seed`: everything it held is gone.
     pub fn reset(&mut self, config: Config, seed: u64) {
         let mut rng = Rng::new(seed);

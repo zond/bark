@@ -13,7 +13,7 @@
 
 use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::{
-    Action, Config, Core, Duration, Event, Instant, NodeId, Position, Relay, UpdateStore, MAX_FRAME,
+    Action, Config, Core, Duration, Event, Instant, Node, NodeId, Position, UpdateStore, MAX_FRAME,
 };
 use std::time::Instant as Wall;
 
@@ -83,7 +83,7 @@ fn run(neighbours: usize) -> (Vec<Call>, u64) {
         last: 64,
         key: 0,
     };
-    let mut relay = Relay::new(config, 1);
+    let mut relay = Node::new(config, 1);
     let side = (neighbours as f64).sqrt().ceil() as usize;
     let nb: Vec<(Position, Channel, Option<u8>)> = (0..neighbours)
         .map(|i| {

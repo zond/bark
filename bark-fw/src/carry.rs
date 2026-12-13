@@ -19,7 +19,7 @@ use bark_proto::{Duration, Held};
 use embedded_storage::nor_flash::ReadNorFlash;
 
 use crate::ext_flash;
-use crate::node::Role;
+use bark_proto::Node;
 
 const SLOTS: usize = (CARRY.len as usize) / SLOT_LEN;
 const _: () = assert!(SLOTS >= HELD_MAX);
@@ -47,7 +47,7 @@ impl Carry {
     /// At boot, after the tables (`tables::restore`): put back into `core`
     /// what the region keeps, taken `ago` before now, and give `app` the
     /// application's own message to offer.
-    pub async fn put_back(&mut self, core: &mut Role, ago: Duration, app: &mut App<usize>) {
+    pub async fn put_back(&mut self, core: &mut Node, ago: Duration, app: &mut App<usize>) {
         let now = crate::clock::core_now();
         let mut s = [0; SLOT_LEN];
         let (mut back, mut lost) = (0, 0);

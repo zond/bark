@@ -18,7 +18,7 @@ use bark_node::install::{self as policy, Links, Moment};
 use bark_node::tables::{self, Header, Writing};
 use bark_proto::node::NodeFacts;
 use bark_proto::update::Image;
-use bark_proto::{Config, Core, Duration, Event, HeldAt, Instant, MsgId, Relay, UpdateStore};
+use bark_proto::{Config, Core, Duration, Event, HeldAt, Instant, MsgId, Node, UpdateStore};
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
 
@@ -148,7 +148,7 @@ impl InstallModel {
 /// The tables `core` keeps across a reboot at `now`, as the firmware
 /// writes them (`bark-fw/src/tables.rs`), and how many neighbour entries
 /// and records they hold.
-fn written_tables(core: &Relay, now: Instant) -> (Vec<u8>, [usize; 2]) {
+fn written_tables(core: &Node, now: Instant) -> (Vec<u8>, [usize; 2]) {
     let mut writing = Writing::new();
     let mut body = Vec::new();
     for k in core.remembered(now) {
@@ -164,7 +164,7 @@ fn written_tables(core: &Relay, now: Instant) -> (Vec<u8>, [usize; 2]) {
 /// firmware does at its boot at `now`, the swap having taken [`SWAP_US`]:
 /// the neighbour entries and records it took back, and how long before
 /// `now` they were taken.
-fn take_back(core: &mut Relay, written: &[u8], now: Instant) -> ([usize; 2], Option<Duration>) {
+fn take_back(core: &mut Node, written: &[u8], now: Instant) -> ([usize; 2], Option<Duration>) {
     let Some(h) = written
         .get(..tables::HEADER_LEN)
         .and_then(|b| Header::decode(b.try_into().ok()?))
@@ -370,7 +370,7 @@ impl Sim {
             },
             ..*r.config()
         };
-        *r = Relay::new(config, seed);
+        *r = Node::new(config, seed);
         self.battery_boots(node);
         let r = &mut self.relays[i];
         let local = self.clocks[i].local(self.now);

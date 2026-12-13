@@ -11,7 +11,7 @@ use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::radio::{Channel, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::wire::{Packet, HEARTBEAT_LEN};
 use bark_proto::{
-    Action, AppCommand, Config, Core, Duration, Frame, Instant, NodeId, Platform, Position, Relay,
+    Action, AppCommand, Config, Core, Duration, Frame, Instant, Node, NodeId, Platform, Position,
     Trace, CHANNELS,
 };
 use common::{at, ch, secs, Harness};
@@ -49,7 +49,7 @@ enum By {
     Button,
 }
 
-fn turn(h: &mut Harness<Relay>, i: usize, by: By) {
+fn turn(h: &mut Harness<Node>, i: usize, by: By) {
     match by {
         By::Power => h.command(i, Platform::Power { external: true }),
         By::Button => h.command(i, Platform::ForceRole),
@@ -76,7 +76,7 @@ struct Sent {
     len: usize,
 }
 
-fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<Sent> {
+fn heartbeats(h: &Harness<Node>, i: usize, from: Instant) -> Vec<Sent> {
     // The trace comes with the transmission, at the same instant.
     let slot = |at: Instant| {
         h.nodes[i].traces.iter().find_map(|(t, x)| match x {
@@ -109,7 +109,7 @@ fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<Sent> {
         .collect()
 }
 
-fn traced(h: &Harness<Relay>, i: usize, from: Instant, want: Trace) -> usize {
+fn traced(h: &Harness<Node>, i: usize, from: Instant, want: Trace) -> usize {
     h.nodes[i]
         .traces
         .iter()
@@ -117,7 +117,7 @@ fn traced(h: &Harness<Relay>, i: usize, from: Instant, want: Trace) -> usize {
         .count()
 }
 
-fn knows(h: &Harness<Relay>, i: usize, id: NodeId) -> bool {
+fn knows(h: &Harness<Node>, i: usize, id: NodeId) -> bool {
     h.nodes[i].core.neighbours().any(|n| n.id == id)
 }
 
@@ -166,13 +166,13 @@ fn check_slots_after(hbs: &[Sent], id: NodeId) {
 /// Relays A, B and C on channels 2, 5 and 9, a sleepy node S anchored
 /// to A that heard B and C last long enough ago to have forgotten them,
 /// and `extra` nodes in reach of all of them.
-fn anchored_with(seed: u64, extra: Vec<(Relay, bool)>) -> Harness<Relay> {
+fn anchored_with(seed: u64, extra: Vec<(Node, bool)>) -> Harness<Node> {
     let (a, b, c, s) = (0, 1, 2, 3);
     let mut cores = vec![
-        (Relay::new(config(0.0, Some(2)), seed), true),
-        (Relay::new(config(400.0, Some(5)), seed + 1), true),
-        (Relay::new(config(-400.0, Some(9)), seed + 2), true),
-        (Relay::new(config(20.0, None), seed + 3), false),
+        (Node::new(config(0.0, Some(2)), seed), true),
+        (Node::new(config(400.0, Some(5)), seed + 1), true),
+        (Node::new(config(-400.0, Some(9)), seed + 2), true),
+        (Node::new(config(20.0, None), seed + 3), false),
     ];
     let n = cores.len() + extra.len();
     cores.extend(extra);
@@ -194,12 +194,12 @@ fn anchored_with(seed: u64, extra: Vec<(Relay, bool)>) -> Harness<Relay> {
     h
 }
 
-fn anchored(seed: u64) -> Harness<Relay> {
+fn anchored(seed: u64) -> Harness<Node> {
     anchored_with(seed, Vec::new())
 }
 
 /// Walk node `r` off until it is carried.
-fn carry(h: &mut Harness<Relay>, r: usize) {
+fn carry(h: &mut Harness<Node>, r: usize) {
     let mut east = 100.0;
     while !h.nodes[r].core.carried() {
         h.command(
@@ -228,7 +228,7 @@ fn the_button_turns_a_sleepy_node_relay_with_a_burst() {
         let home = h.nodes[s].core.home();
         let t0 = h.now;
         turn(&mut h, s, By::Button);
-        let all = |h: &Harness<Relay>| ids.iter().all(|&id| knows(h, s, id));
+        let all = |h: &Harness<Node>| ids.iter().all(|&id| knows(h, s, id));
         assert!(h.run_until(t0 + bound(), all), "seed {seed}");
         assert_eq!(h.nodes[s].core.relays_known(h.now), 3);
         h.run_until(t0 + secs(60), |_| false);
@@ -293,9 +293,9 @@ fn the_button_bursts_in_the_first_rotation() {
             ..config(20.0, None)
         };
         let mut h = Harness::powered(vec![
-            (Relay::new(config(0.0, Some(2)), 71), true),
-            (Relay::new(config(400.0, Some(5)), 72), true),
-            (Relay::new(restarted, 73), false),
+            (Node::new(config(0.0, Some(2)), 71), true),
+            (Node::new(config(400.0, Some(5)), 72), true),
+            (Node::new(restarted, 73), false),
         ]);
         h.link(a, b);
         h.start_at(s, at(1000));
@@ -309,7 +309,7 @@ fn the_button_bursts_in_the_first_rotation() {
         let t0 = h.now;
         turn(&mut h, s, By::Button);
         let ids = [a, b].map(|i| h.nodes[i].core.id());
-        let all = |h: &Harness<Relay>| ids.iter().all(|&id| knows(h, s, id));
+        let all = |h: &Harness<Node>| ids.iter().all(|&id| knows(h, s, id));
         assert!(h.run_until(t0 + bound(), all), "{after} s");
         h.run_until(at(1000) + rotation + secs(60), |_| false);
         assert!(!h.nodes[s].core.booting(), "{after} s: a relay's rotation");
@@ -376,8 +376,8 @@ fn a_carried_relay_bursts_and_answers_none() {
     let mut h = anchored_with(
         51,
         vec![
-            (Relay::new(config(100.0, Some(11)), 55), true),
-            (Relay::new(config(-100.0, None), 56), true),
+            (Node::new(config(100.0, Some(11)), 55), true),
+            (Node::new(config(-100.0, None), 56), true),
         ],
     );
     carry(&mut h, d);
@@ -408,8 +408,8 @@ fn a_carried_relay_bursts_and_answers_none() {
 fn an_anchorless_node_turned_relay_bursts_with_the_ordinary_preamble() {
     let (a, s) = (0, 1);
     let mut h = Harness::powered(vec![
-        (Relay::new(config(0.0, Some(4)), 61), true),
-        (Relay::new(config(20.0, None), 62), false),
+        (Node::new(config(0.0, Some(4)), 61), true),
+        (Node::new(config(20.0, None), 62), false),
     ]);
     h.run_until(at(1000), |_| false);
     assert!(h.nodes[s].core.in_anchorless_mode());
@@ -445,8 +445,8 @@ fn an_answer_is_answered_by_no_one() {
         ..config(0.0, Some(3))
     };
     let mut h = Harness::new(vec![
-        Relay::new(short, 91),
-        Relay::new(
+        Node::new(short, 91),
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(300.0),
@@ -476,8 +476,8 @@ fn an_answer_is_answered_by_no_one() {
 fn a_burst_on_a_busy_band_ends_with_its_home() {
     let (a, s) = (0, 1);
     let mut h = Harness::powered(vec![
-        (Relay::new(config(0.0, Some(4)), 31), true),
-        (Relay::new(config(30.0, Some(7)), 32), true),
+        (Node::new(config(0.0, Some(4)), 31), true),
+        (Node::new(config(30.0, Some(7)), 32), true),
     ]);
     h.link(a, s);
     h.run_until(at(400), |_| false);
@@ -533,7 +533,7 @@ fn a_burst_on_a_busy_band_ends_with_its_home() {
 #[test]
 fn a_slot_due_in_a_burst_goes_on_time() {
     let s = 0;
-    let mut h = Harness::powered(vec![(Relay::new(config(0.0, Some(3)), 33), true)]);
+    let mut h = Harness::powered(vec![(Node::new(config(0.0, Some(3)), 33), true)]);
     h.run_until(at(400), |_| false);
     let id = h.nodes[s].core.id();
     let t = heartbeat_interval(id, &Config::default());
@@ -569,14 +569,14 @@ fn a_slot_due_in_a_burst_goes_on_time() {
 fn a_burst_holds_hand_overs_asks_and_sweeps() {
     let (a, s) = (0, 1);
     let mut h = Harness::powered(vec![
-        (Relay::new(config(0.0, Some(4)), 35), true),
-        (Relay::new(config(300.0, Some(7)), 36), true),
+        (Node::new(config(0.0, Some(4)), 35), true),
+        (Node::new(config(300.0, Some(7)), 36), true),
     ]);
     h.link(a, s);
     h.run_until(at(400), |_| false);
     let t0 = h.now;
     h.command(s, AppCommand::Scan);
-    let pinged = |h: &Harness<Relay>| !heartbeats(h, s, t0).is_empty();
+    let pinged = |h: &Harness<Node>| !heartbeats(h, s, t0).is_empty();
     assert!(h.run_until(t0 + secs(1), pinged));
     let dst_pos = h.nodes[a].core.config().node.position;
     let dst_id = h.nodes[a].core.id();
@@ -632,8 +632,8 @@ fn a_burst_holds_hand_overs_asks_and_sweeps() {
 fn a_hand_over_under_way_goes_on_through_a_burst() {
     let (a, s) = (0, 1);
     let mut h = Harness::powered(vec![
-        (Relay::new(config(0.0, Some(4)), 37), true),
-        (Relay::new(config(300.0, Some(7)), 38), true),
+        (Node::new(config(0.0, Some(4)), 37), true),
+        (Node::new(config(300.0, Some(7)), 38), true),
     ]);
     h.link(a, s);
     h.run_until(at(400), |_| false);
@@ -661,7 +661,7 @@ fn a_hand_over_under_way_goes_on_through_a_burst() {
             tag: 0,
         },
     );
-    let sent_data = |h: &Harness<Relay>| {
+    let sent_data = |h: &Harness<Node>| {
         h.nodes[s]
             .sent
             .iter()
@@ -744,7 +744,7 @@ fn the_app_begins_a_burst() {
     }
     // No place.
     let mut lost = Harness::powered(vec![(
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     placed: false,
@@ -769,7 +769,7 @@ fn the_app_begins_a_burst() {
 #[test]
 fn the_app_bursts_on_an_anchorless_node() {
     let s = 0;
-    let mut h = Harness::powered(vec![(Relay::new(config(0.0, None), 63), false)]);
+    let mut h = Harness::powered(vec![(Node::new(config(0.0, None), 63), false)]);
     h.run_until(at(1000), |_| false);
     assert!(h.nodes[s].core.in_anchorless_mode());
     let t0 = h.now;
@@ -822,17 +822,17 @@ fn the_button_in_a_burst_ends_it_and_begins_another() {
 fn a_relay_forgets_a_neighbour_s_slots_at_its_burst() {
     let (a, b) = (0, 1);
     let mut h = Harness::powered(vec![
-        (Relay::new(config(0.0, Some(4)), 65), true),
-        (Relay::new(config(100.0, Some(4)), 66), true),
+        (Node::new(config(0.0, Some(4)), 65), true),
+        (Node::new(config(100.0, Some(4)), 66), true),
     ]);
     h.link(a, b);
     h.run_until(at(400), |_| false);
     let bid = h.nodes[b].core.id();
-    let entry = |h: &Harness<Relay>| *h.nodes[a].core.neighbours().find(|n| n.id == bid).unwrap();
+    let entry = |h: &Harness<Node>| *h.nodes[a].core.neighbours().find(|n| n.id == bid).unwrap();
     assert!(entry(&h).slotted);
     let t0 = h.now;
     h.command(b, AppCommand::Scan);
-    let pinged = |h: &Harness<Relay>| {
+    let pinged = |h: &Harness<Node>| {
         h.nodes[a].received.iter().any(|(t, f)| {
             *t > t0 && matches!(Packet::decode(f), Ok(Packet::Heartbeat(hb)) if hb.ping)
         })
@@ -840,7 +840,7 @@ fn a_relay_forgets_a_neighbour_s_slots_at_its_burst() {
     assert!(h.run_until(t0 + secs(1), pinged));
     let rssi = entry(&h).rssi;
     assert!(!entry(&h).slotted);
-    let slot_heard = |h: &Harness<Relay>| {
+    let slot_heard = |h: &Harness<Node>| {
         h.nodes[a].received.iter().any(|(t, f)| {
             *t > t0 && matches!(Packet::decode(f), Ok(Packet::Heartbeat(hb)) if hb.on_time_slot())
         })
@@ -862,10 +862,10 @@ fn a_relay_forgets_a_neighbour_s_slots_at_its_burst() {
 #[test]
 fn a_relay_answers_one_ping_an_interval() {
     let r = 0;
-    let mut cores = vec![(Relay::new(config(0.0, Some(0)), 41), true)];
+    let mut cores = vec![(Node::new(config(0.0, Some(0)), 41), true)];
     for k in 1..6u64 {
         cores.push((
-            Relay::new(config(100.0 * k as f64, Some(k as u8)), 41 + k),
+            Node::new(config(100.0 * k as f64, Some(k as u8)), 41 + k),
             true,
         ));
     }
@@ -898,11 +898,11 @@ fn a_relay_answers_one_ping_an_interval() {
 #[test]
 fn sixty_four_relays_answer_a_burst() {
     let n = 64;
-    let mut cores = vec![(Relay::new(config(0.0, Some(6)), 1000), true)];
+    let mut cores = vec![(Node::new(config(0.0, Some(6)), 1000), true)];
     for k in 0..n {
         let east = 50.0 + 10.0 * k as f64;
         cores.push((
-            Relay::new(config(east, Some((k % 13) as u8)), 1001 + k),
+            Node::new(config(east, Some((k % 13) as u8)), 1001 + k),
             true,
         ));
     }
@@ -981,7 +981,7 @@ fn a_sleepy_node_s_burst_adds_it_nowhere() {
     let mut h = anchored(67);
     let sid = h.nodes[s].core.id();
     let heard_at =
-        |h: &Harness<Relay>, r: usize| h.nodes[r].core.heard_nodes().get(sid).map(|n| n.last_heard);
+        |h: &Harness<Node>, r: usize| h.nodes[r].core.heard_nodes().get(sid).map(|n| n.last_heard);
     let before = heard_at(&h, a).expect("its holder hears it beat");
     let t0 = h.now;
     h.command(s, AppCommand::Scan);
@@ -999,7 +999,7 @@ fn a_sleepy_node_s_burst_adds_it_nowhere() {
 }
 
 /// When node `i` moved its home from `from` on, if it did.
-fn moved_at(h: &Harness<Relay>, i: usize, from: Instant) -> Option<Instant> {
+fn moved_at(h: &Harness<Node>, i: usize, from: Instant) -> Option<Instant> {
     h.nodes[i]
         .traces
         .iter()
@@ -1008,7 +1008,7 @@ fn moved_at(h: &Harness<Relay>, i: usize, from: Instant) -> Option<Instant> {
 }
 
 /// When the burst node `i` began at `from` or after has run.
-fn burst_ends(h: &Harness<Relay>, i: usize, from: Instant) -> Instant {
+fn burst_ends(h: &Harness<Node>, i: usize, from: Instant) -> Instant {
     let last = heartbeats(h, i, from)
         .into_iter()
         .rfind(|b| b.ping)
@@ -1025,8 +1025,8 @@ fn burst_ends(h: &Harness<Relay>, i: usize, from: Instant) -> Instant {
 fn the_first_rotation_moves_no_home_while_a_burst_runs() {
     let (a, b) = (0, 1);
     let mut h = Harness::powered(vec![
-        (Relay::new(config(0.0, Some(4)), 101), true),
-        (Relay::new(config(300.0, None), 102), true),
+        (Node::new(config(0.0, Some(4)), 101), true),
+        (Node::new(config(300.0, None), 102), true),
     ]);
     h.link(a, b);
     h.run_until(at(1), |_| false);
@@ -1058,8 +1058,8 @@ fn a_move_waits_for_the_burst() {
     let (a, s) = (0, 1);
     let setup = || {
         let mut h = Harness::powered(vec![
-            (Relay::new(config(0.0, None), 111), true),
-            (Relay::new(config(20.0, None), 112), false),
+            (Node::new(config(0.0, None), 111), true),
+            (Node::new(config(20.0, None), 112), false),
         ]);
         h.link(a, s);
         h.run_until(at(1000), |_| false);
@@ -1076,7 +1076,7 @@ fn a_move_waits_for_the_burst() {
     };
     let c = Config::default();
     let limit =
-        |h: &Harness<Relay>| h.now + c.numbers.move_dwell + c.numbers.move_wait_max + secs(300);
+        |h: &Harness<Node>| h.now + c.numbers.move_dwell + c.numbers.move_wait_max + secs(300);
     // Unhindered, the relay moves at `t`.
     let mut first = setup();
     let t0 = first.now;
@@ -1119,8 +1119,8 @@ fn a_move_waits_for_the_burst() {
 fn an_ask_is_answered_while_the_burst_goes() {
     let (a, s) = (0, 1);
     let mut h = Harness::powered(vec![
-        (Relay::new(config(0.0, Some(4)), 39), true),
-        (Relay::new(config(30.0, Some(7)), 40), true),
+        (Node::new(config(0.0, Some(4)), 39), true),
+        (Node::new(config(30.0, Some(7)), 40), true),
     ]);
     h.link(a, s);
     h.run_until(at(400), |_| false);
@@ -1169,8 +1169,8 @@ fn the_button_on_a_node_with_no_place_begins_no_burst() {
         ..config(20.0, None)
     };
     let mut h = Harness::powered(vec![
-        (Relay::new(config(0.0, Some(2)), 121), true),
-        (Relay::new(lost, 122), false),
+        (Node::new(config(0.0, Some(2)), 121), true),
+        (Node::new(lost, 122), false),
     ]);
     h.link(a, s);
     h.run_until(at(600), |_| false);

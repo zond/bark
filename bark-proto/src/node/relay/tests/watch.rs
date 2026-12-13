@@ -16,7 +16,7 @@ fn secs(n: u64) -> Duration {
 /// What `r` did, driven from `pending` until `until`: each trace and each
 /// frame it sent, with when.
 fn run(
-    r: &mut Relay,
+    r: &mut Node,
     now: &mut Instant,
     until: Instant,
     pending: Vec<Action>,
@@ -75,7 +75,7 @@ const AWAY: Position = Position {
 /// on `r`'s home channel, as given. The relay stands at `r`'s place, or
 /// with none at [`AWAY`].
 fn hear_from(
-    r: &mut Relay,
+    r: &mut Node,
     now: &mut Instant,
     id: NodeId,
     ping: bool,
@@ -103,14 +103,14 @@ fn hear_from(
 }
 
 /// `r` hears the relay `id`'s burst's heartbeat at `now`.
-fn hear_ping(r: &mut Relay, now: &mut Instant, id: u32) {
+fn hear_ping(r: &mut Node, now: &mut Instant, id: u32) {
     hear_from(r, now, name(id), true, false, None);
 }
 
 /// A sleepy node, `placed` or not, alone past its boot until 1000 s,
 /// which then takes the relay 80 as its first anchor on hearing its
 /// burst's heartbeat, a frame that times nothing.
-fn anchored_by_a_ping(placed: bool, seed: u64) -> (Relay, Instant) {
+fn anchored_by_a_ping(placed: bool, seed: u64) -> (Node, Instant) {
     let config = Config {
         node: NodeFacts {
             placed,
@@ -118,7 +118,7 @@ fn anchored_by_a_ping(placed: bool, seed: u64) -> (Relay, Instant) {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, seed);
+    let mut r = Node::new(config, seed);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     let t = Instant::ZERO + secs(1000);
@@ -132,7 +132,7 @@ fn anchored_by_a_ping(placed: bool, seed: u64) -> (Relay, Instant) {
 
 /// A sleepy node with the relay 80 stored as its anchor, which reboots by
 /// its power, or as its own reboot if `own`.
-fn stored(own: bool, seed: u64) -> Relay {
+fn stored(own: bool, seed: u64) -> Node {
     let place = Config::default().node.position;
     let stored = Stored {
         home: Channel::new(3).unwrap(),
@@ -154,7 +154,7 @@ fn stored(own: bool, seed: u64) -> Relay {
         },
         ..Config::default()
     };
-    Relay::new(config, seed)
+    Node::new(config, seed)
 }
 
 /// How long each watch for the anchor in `seen` that missed was open.
@@ -174,7 +174,7 @@ fn missed(seen: &[(Instant, Action)]) -> Vec<Duration> {
 /// [`anchored_by_a_ping`], placed, past its first choice, which then
 /// hears the anchor's slot heartbeat on time, and so watches for the
 /// next. The node and when it heard that heartbeat.
-fn watching(seed: u64) -> (Relay, Instant) {
+fn watching(seed: u64) -> (Node, Instant) {
     let (mut r, taken) = anchored_by_a_ping(true, seed);
     let rotation = r.config.numbers.boot_listen;
     let mut now = taken;
@@ -186,7 +186,7 @@ fn watching(seed: u64) -> (Relay, Instant) {
 }
 
 /// The anchor's rotation as `r` reckons it.
-fn rotation_of(r: &Relay) -> Duration {
+fn rotation_of(r: &Node) -> Duration {
     heartbeat_interval(name(80), &r.config).mul(crate::radio::CHANNELS as u64)
 }
 
@@ -350,7 +350,7 @@ fn an_anchor_with_no_timing_is_listened_for_at_the_second_rotation() {
 
 /// [`anchored_by_a_ping`], placed, in the listen its second rotation
 /// without the anchor began. The node and when the listen began.
-fn listening(seed: u64) -> (Relay, Instant) {
+fn listening(seed: u64) -> (Node, Instant) {
     let (mut r, taken) = anchored_by_a_ping(true, seed);
     let rotation = r.config.numbers.boot_listen;
     let mut now = taken;
@@ -544,7 +544,7 @@ fn a_silent_anchor_kept_for_days_costs_a_bounded_current() {
 /// receive duty-cycled: the sniff under way at `now`, and each
 /// `Action::Sniff`, until its end, the next `Sniff` or the next `Listen`,
 /// whichever comes first.
-fn sniffed_share(r: &mut Relay, now: &mut Instant, to: Instant) -> f64 {
+fn sniffed_share(r: &mut Node, now: &mut Instant, to: Instant) -> f64 {
     let from = *now;
     let under_way = r.sleep().and_then(|s| s.sniff_until);
     let mut marks = vec![(from, under_way)];
@@ -622,7 +622,7 @@ fn a_reboot_listens_for_the_stored_anchor_at_once() {
 /// (spec "Sleepy nodes").
 #[test]
 fn a_node_that_turns_sleepy_takes_an_anchor_and_asks_nothing() {
-    let mut r = Relay::new(Config::default(), 87);
+    let mut r = Node::new(Config::default(), 87);
     let mut now = Instant::ZERO;
     let mut pending = Vec::new();
     r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
@@ -668,7 +668,7 @@ fn an_anchor_turned_carried_with_no_other_is_listened_for() {
 }
 
 /// A text of the node's application.
-fn send(r: &mut Relay, now: Instant) -> Vec<Action> {
+fn send(r: &mut Node, now: Instant) -> Vec<Action> {
     let send = AppCommand::Send {
         dst_pos: r.config.node.position,
         dst_id: name(78),
@@ -704,7 +704,7 @@ fn a_person_s_message_begins_a_burst_only_where_the_anchor_is_in_doubt() {
     let until = now + secs(10);
     assert_eq!(pings(&run(&mut r, &mut now, until, pending)).len(), all);
     // No anchor.
-    let mut r = Relay::new(Config::default(), 113);
+    let mut r = Node::new(Config::default(), 113);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     run(&mut r, &mut now, Instant::ZERO + secs(2000), pending);
@@ -809,11 +809,7 @@ fn traced(seen: &[(Instant, Action)], t: Trace) -> usize {
 
 /// `r` driven a second at a time, until it asks its anchor or `limit`
 /// passes. What it did, and whether it asked.
-fn until_asked(
-    r: &mut Relay,
-    now: &mut Instant,
-    limit: Duration,
-) -> (Vec<(Instant, Action)>, bool) {
+fn until_asked(r: &mut Node, now: &mut Instant, limit: Duration) -> (Vec<(Instant, Action)>, bool) {
     let end = *now + limit;
     let mut seen = Vec::new();
     while *now < end {
@@ -828,7 +824,7 @@ fn until_asked(
 
 /// `r` hears `from` answer it, its address `address`.
 fn told(
-    r: &mut Relay,
+    r: &mut Node,
     now: &mut Instant,
     from: u32,
     address: Option<Position>,
@@ -1087,7 +1083,7 @@ fn a_place_ends_the_ask_and_its_answer_counts_for_nothing() {
 
 /// A node with no place answered by its anchor, `seed`: what it knows,
 /// and when.
-fn answered(seed: u64) -> (Relay, Instant) {
+fn answered(seed: u64) -> (Node, Instant) {
     let (mut r, taken) = anchored_by_a_ping(false, seed);
     let mut now = taken;
     let rotation = r.config.numbers.boot_listen;
@@ -1196,7 +1192,7 @@ fn an_own_message_with_a_silent_anchor_goes_to_a_relay_that_answered() {
 #[test]
 fn a_sleepy_node_takes_a_relay_leaving_the_air_as_its_anchor() {
     for (alone, seed) in [(10, 91), (1000, 93)] {
-        let mut r = Relay::new(Config::default(), seed);
+        let mut r = Node::new(Config::default(), seed);
         let pending = on_battery(&mut r);
         let mut now = Instant::ZERO;
         run(&mut r, &mut now, Instant::ZERO + secs(alone), pending);

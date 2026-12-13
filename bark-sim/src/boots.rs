@@ -8,7 +8,7 @@
 //! text, offered at once, reaching its destination.
 
 use crate::metrics::percentile;
-use bark_proto::{Channel, Instant, NodeId, Relay};
+use bark_proto::{Channel, Instant, Node, NodeId};
 use serde::Serialize;
 
 /// What switched the node on.
@@ -111,7 +111,7 @@ impl Boots {
     pub(crate) fn after_event(
         &mut self,
         node: u32,
-        core: &Relay,
+        core: &Node,
         now: Instant,
         received: bool,
         home: impl Fn(u32) -> Channel,

@@ -10,9 +10,7 @@
 use bark_proto::tables::delivery::{DELIVERY_QUEUE, INBOX};
 use bark_proto::tables::send_queue::{HOP_SLOTS, SEND_QUEUE};
 use bark_proto::wire::MAX_PAYLOAD;
-use bark_proto::{
-    Channel, Duration, Held, HeldAt, Instant, MsgId, NodeId, Position, Relay, WireId,
-};
+use bark_proto::{Channel, Duration, Held, HeldAt, Instant, MsgId, Node, NodeId, Position, WireId};
 
 /// Bytes of a slot: a program page of the external flash (ZD25WQ16B
 /// datasheet, "Page Program"), so that each is one write.
@@ -189,7 +187,7 @@ pub enum Back {
 
 /// Put the message kept in slot `s` back into `core`, new after the swap,
 /// at `now`, `ago` after it was taken.
-pub fn put_back(core: &mut Relay, s: &[u8; SLOT_LEN], ago: Duration, now: Instant) -> Back {
+pub fn put_back(core: &mut Node, s: &[u8; SLOT_LEN], ago: Duration, now: Instant) -> Back {
     match decode(s) {
         None => Back::Torn,
         Some(m) if m.at == HeldAt::Own => Back::Own,

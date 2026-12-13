@@ -10,7 +10,7 @@ use bark_proto::sniff::{anchorless_beat_period, LONG_PREAMBLE_SYMBOLS};
 use bark_proto::tables::heard::{beat_period, HeardParams};
 use bark_proto::wire::{Data, Packet};
 use bark_proto::{
-    AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, NodeId, Position, Relay,
+    AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, Node, NodeId, Position,
     Trace, UpdateStore, Why,
 };
 use common::{secs, Harness};
@@ -29,11 +29,11 @@ fn pos(east: f64, north: f64) -> Position {
 /// external power. The first rotation is a full rotation in the design
 /// (spec "Channel at boot"); a short one keeps the tests quick, except for
 /// a sleepy node, which chooses its anchor at its end.
-fn node(east: f64, sleepy: bool, seed: u64) -> (Relay, bool) {
+fn node(east: f64, sleepy: bool, seed: u64) -> (Node, bool) {
     node_with(east, sleepy, seed, Config::default())
 }
 
-fn node_with(east: f64, sleepy: bool, seed: u64, config: Config) -> (Relay, bool) {
+fn node_with(east: f64, sleepy: bool, seed: u64, config: Config) -> (Node, bool) {
     let boot_listen = if sleepy {
         config.numbers.boot_listen
     } else {
@@ -50,7 +50,7 @@ fn node_with(east: f64, sleepy: bool, seed: u64, config: Config) -> (Relay, bool
         },
         ..config
     };
-    (Relay::new(config, seed), !sleepy)
+    (Node::new(config, seed), !sleepy)
 }
 
 fn at(s: u64) -> Instant {
@@ -58,7 +58,7 @@ fn at(s: u64) -> Instant {
 }
 
 /// The heartbeats node `i` sent: when, and the frame's channel.
-fn beats(h: &Harness<Relay>, i: usize) -> Vec<(Instant, bark_proto::Channel, bool)> {
+fn beats(h: &Harness<Node>, i: usize) -> Vec<(Instant, bark_proto::Channel, bool)> {
     h.nodes[i]
         .sent
         .iter()
@@ -69,7 +69,7 @@ fn beats(h: &Harness<Relay>, i: usize) -> Vec<(Instant, bark_proto::Channel, boo
         .collect()
 }
 
-fn delivered_at(h: &Harness<Relay>, i: usize, id: MsgId) -> Option<Instant> {
+fn delivered_at(h: &Harness<Node>, i: usize, id: MsgId) -> Option<Instant> {
     h.nodes[i].app.iter().find_map(|(t, e)| match e {
         AppEvent::Message { msg_id, .. } if *msg_id == id => Some(*t),
         _ => None,
@@ -78,7 +78,7 @@ fn delivered_at(h: &Harness<Relay>, i: usize, id: MsgId) -> Option<Instant> {
 
 /// Node `from`'s application sends `text` to node `to` at the address `to`
 /// has now (spec "Addresses").
-fn send(h: &mut Harness<Relay>, from: usize, to: usize, text: &[u8]) -> MsgId {
+fn send(h: &mut Harness<Node>, from: usize, to: usize, text: &[u8]) -> MsgId {
     let dst_id = h.nodes[to].core.id();
     let dst_pos = h.nodes[to].core.address().expect("an address");
     h.command(
@@ -164,13 +164,13 @@ fn a_sleepy_node_anchors_at_the_first_relay_and_then_takes_the_strongest() {
         h.set_rssi(weak, s, -100);
         h.set_rssi(strong, s, -97);
         h.start_at(s, at(10));
-        let anchored = |h: &Harness<Relay>| h.nodes[s].core.anchor().is_some();
+        let anchored = |h: &Harness<Node>| h.nodes[s].core.anchor().is_some();
         // The weak relay's heartbeat visits the node's channel within a
         // rotation of the node's start.
         let rotation = Config::default().numbers.heartbeat_max.mul(13);
         assert!(h.run_until(at(10) + rotation + secs(1), anchored));
         let first = h.now;
-        let id_of = |h: &Harness<Relay>, i: usize| h.nodes[i].core.id();
+        let id_of = |h: &Harness<Node>, i: usize| h.nodes[i].core.id();
         assert_eq!(
             h.nodes[s].core.anchor().map(|a| a.id),
             Some(id_of(&h, weak))
@@ -292,7 +292,7 @@ fn a_sleepy_node_is_a_last_resort() {
         "{entry:?}"
     );
     assert!(h.nodes[o].core.heard_nodes().get(sid).is_some());
-    let forwarded = |h: &Harness<Relay>, id: MsgId| {
+    let forwarded = |h: &Harness<Node>, id: MsgId| {
         h.nodes[o].traces.iter().find_map(|(_, t)| match t {
             Trace::Forwarded { msg_id, to, .. } if *msg_id == id => Some(*to),
             _ => None,
@@ -497,7 +497,7 @@ fn a_sleepy_node_alone_takes_no_message() {
 
 /// What node `i`'s application was given back of message `id`: when,
 /// why, and the tag it was sent with.
-fn given_back(h: &Harness<Relay>, i: usize, id: MsgId) -> Vec<(Instant, Why, u8)> {
+fn given_back(h: &Harness<Node>, i: usize, id: MsgId) -> Vec<(Instant, Why, u8)> {
     h.nodes[i]
         .app
         .iter()
@@ -512,7 +512,7 @@ fn given_back(h: &Harness<Relay>, i: usize, id: MsgId) -> Vec<(Instant, Why, u8)
 
 /// Node `from`'s application sends `text` with `tag` to a node nobody
 /// knows, far away: there is no way to it.
-fn send_nowhere(h: &mut Harness<Relay>, from: usize, text: &[u8], tag: u8) -> MsgId {
+fn send_nowhere(h: &mut Harness<Node>, from: usize, text: &[u8], tag: u8) -> MsgId {
     let (dst_pos, dst_id) = (pos(20_000.0, 0.0), NodeId([9; 6]));
     h.command(
         from,
@@ -546,7 +546,7 @@ fn a_sleepy_node_s_message_with_no_way_comes_back_to_it_in_its_window() {
     for (text, tag) in [(&b"nowhere to go"[..], 7), (&b"nor this one"[..], 200)] {
         assert!(h.run_until(h.now + secs(60), |h| h.accepts(s)));
         let id = send_nowhere(&mut h, s, text, tag);
-        let back = |h: &Harness<Relay>| !given_back(h, s, id).is_empty();
+        let back = |h: &Harness<Node>| !given_back(h, s, id).is_empty();
         assert!(
             h.run_until(h.now + secs(700), back),
             "{:?}",
@@ -659,7 +659,7 @@ fn a_sleepy_node_moves_only_to_a_much_stronger_node() {
     h.start_at(s, at(10));
     // A first rotation, a rotation to first hear the relay, and another.
     h.run_until(at(700), |_| false);
-    let id_of = |h: &Harness<Relay>, i: usize| h.nodes[i].core.id();
+    let id_of = |h: &Harness<Node>, i: usize| h.nodes[i].core.id();
     assert_eq!(
         h.nodes[s].core.anchor().map(|a| a.id),
         Some(id_of(&h, first))
@@ -674,7 +674,7 @@ fn a_sleepy_node_moves_only_to_a_much_stronger_node() {
     );
     h.set_rssi(second, s, -80);
     let moved =
-        |h: &Harness<Relay>| h.nodes[s].core.anchor().map(|a| a.id) == Some(id_of(h, second));
+        |h: &Harness<Node>| h.nodes[s].core.anchor().map(|a| a.id) == Some(id_of(h, second));
     assert!(h.run_until(h.now + secs(600), moved));
     let moved_at = h.now;
     assert_eq!(h.resting(s), bark_proto::Channel::new(7));
@@ -688,7 +688,7 @@ fn a_sleepy_node_moves_only_to_a_much_stronger_node() {
 }
 
 /// Time node `i`'s radio received duty-cycled between `from` and `to`.
-fn sniffed(h: &Harness<Relay>, i: usize, from: Instant, to: Instant) -> Duration {
+fn sniffed(h: &Harness<Node>, i: usize, from: Instant, to: Instant) -> Duration {
     h.nodes[i]
         .sniffed
         .iter()
@@ -768,7 +768,7 @@ fn a_sleeping_node_hears_the_ack_to_its_own_message() {
     h.start_at(s, at(10));
     h.run_until(at(1000), |_| false);
     // Receiving duty-cycled when the application sends.
-    let sniffing = |h: &Harness<Relay>| {
+    let sniffing = |h: &Harness<Node>| {
         h.nodes[s]
             .sniffed
             .last()
@@ -802,7 +802,7 @@ fn a_sleepy_node_waits_for_its_anchor_s_channel() {
     h.jam(s, anchor);
     let id = send(&mut h, s, r, b"through the noise");
     h.run_for(secs(10));
-    let dropped = |h: &Harness<Relay>| {
+    let dropped = |h: &Harness<Node>| {
         h.nodes[s]
             .traces
             .iter()
@@ -841,7 +841,7 @@ fn a_refused_message_goes_back_to_the_application_with_its_wait() {
         from == s && to == r && matches!(Packet::decode(bytes), Ok(Packet::Data(_)))
     }));
     let id = send(&mut h, s, r, b"refused");
-    let data = |h: &Harness<Relay>| {
+    let data = |h: &Harness<Node>| {
         h.nodes[s]
             .sent
             .iter()
@@ -869,7 +869,7 @@ fn a_refused_message_goes_back_to_the_application_with_its_wait() {
     frame.len = Packet::Ack(refusal).encode(&mut frame.bytes).unwrap() as u8;
     let sent = h.now;
     h.inject(r, frame);
-    let given = |h: &Harness<Relay>| {
+    let given = |h: &Harness<Node>| {
         h.nodes[s].app.iter().find_map(|(t, e)| match *e {
             AppEvent::GivenBack {
                 msg_id,
@@ -930,7 +930,7 @@ fn a_refused_message_goes_back_though_another_relay_is_in_reach() {
         from == s && to == r && matches!(Packet::decode(bytes), Ok(Packet::Data(_)))
     }));
     let id = send(&mut h, s, other, b"refused");
-    let data = |h: &Harness<Relay>| {
+    let data = |h: &Harness<Node>| {
         h.nodes[s]
             .sent
             .iter()
@@ -963,7 +963,7 @@ fn a_refused_message_goes_back_though_another_relay_is_in_reach() {
     };
     frame.len = Packet::Ack(refusal).encode(&mut frame.bytes).unwrap() as u8;
     h.inject(r, frame);
-    let given = |h: &Harness<Relay>| {
+    let given = |h: &Harness<Node>| {
         h.nodes[s].app.iter().find_map(|(t, e)| match *e {
             AppEvent::GivenBack {
                 msg_id,
@@ -1001,7 +1001,7 @@ fn a_burst_goes_on_one_beat_and_the_node_sniffs_a_hand_over_after_the_last() {
         lost += usize::from(lose);
         lose
     }));
-    let sniffing = |h: &Harness<Relay>| {
+    let sniffing = |h: &Harness<Node>| {
         h.nodes[s]
             .sniffed
             .last()
@@ -1012,7 +1012,7 @@ fn a_burst_goes_on_one_beat_and_the_node_sniffs_a_hand_over_after_the_last() {
         .iter()
         .map(|t| send(&mut h, r, s, *t))
         .collect();
-    let all = |h: &Harness<Relay>| ids.iter().all(|&id| delivered_at(h, s, id).is_some());
+    let all = |h: &Harness<Node>| ids.iter().all(|&id| delivered_at(h, s, id).is_some());
     assert!(h.run_until(h.now + secs(310), all));
     let got: Vec<Instant> = ids
         .iter()
@@ -1078,7 +1078,7 @@ fn a_sleeping_node_hears_its_anchor_every_rotation() {
 
 /// The latest slot of relay `r` on channel `c` at or before `t`, by the
 /// slot heartbeats it sent (spec "Heartbeat", slots).
-fn latest_slot(h: &Harness<Relay>, r: usize, c: bark_proto::Channel, t: Instant) -> Instant {
+fn latest_slot(h: &Harness<Node>, r: usize, c: bark_proto::Channel, t: Instant) -> Instant {
     let (slot, on) = h.nodes[r]
         .traces
         .iter()
@@ -1259,7 +1259,7 @@ fn a_node_whose_anchor_is_gone_chooses_again() {
     h.set_rssi(second, s, -100);
     h.start_at(s, at(10));
     h.run_until(at(1000), |_| false);
-    let id_of = |h: &Harness<Relay>, i: usize| h.nodes[i].core.id();
+    let id_of = |h: &Harness<Node>, i: usize| h.nodes[i].core.id();
     assert_eq!(
         h.nodes[s].core.anchor().map(|a| a.id),
         Some(id_of(&h, first))
@@ -1267,7 +1267,7 @@ fn a_node_whose_anchor_is_gone_chooses_again() {
     h.kill(first);
     let gone = h.now;
     let moved =
-        |h: &Harness<Relay>| h.nodes[s].core.anchor().map(|a| a.id) == Some(id_of(h, second));
+        |h: &Harness<Node>| h.nodes[s].core.anchor().map(|a| a.id) == Some(id_of(h, second));
     // In a widened watch that hears the other relay, or at the latest in
     // the listen after the widest: nine rotations at the longest interval,
     // half the widest watch and the listen.
@@ -1279,7 +1279,7 @@ fn a_node_whose_anchor_is_gone_chooses_again() {
 }
 
 /// The heartbeats with the ping flag node `i` sent from `from` on.
-fn pings_of(h: &Harness<Relay>, i: usize, from: Instant) -> usize {
+fn pings_of(h: &Harness<Node>, i: usize, from: Instant) -> usize {
     h.nodes[i]
         .sent
         .iter()
@@ -1315,11 +1315,11 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
         Duration::from_millis(32),
         Duration::from_millis(107),
     );
-    let moved = |h: &Harness<Relay>| h.resting(r) != Some(old);
+    let moved = |h: &Harness<Node>| h.resting(r) != Some(old);
     assert!(h.run_until(h.now + secs(1500), moved));
     let at_move = h.now;
     let new = h.resting(r).unwrap();
-    let follows = |h: &Harness<Relay>| h.resting(s) == Some(new);
+    let follows = |h: &Harness<Node>| h.resting(s) == Some(new);
     assert!(h.run_until(at_move + secs(600), follows));
     let c = Config::default();
     assert!(
@@ -1336,7 +1336,7 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
     let followed = h.now;
     let id = h.nodes[s].core.id();
     let known =
-        |h: &Harness<Relay>| h.nodes[r].core.heard_nodes().get(id).map(|n| n.home) == Some(new);
+        |h: &Harness<Node>| h.nodes[r].core.heard_nodes().get(id).map(|n| n.home) == Some(new);
     assert!(h.run_until(followed + c.numbers.heartbeat_max + secs(1), known));
     assert!(beats(&h, s)
         .iter()
@@ -1398,7 +1398,7 @@ fn a_holder_that_moves_sends_on_its_new_channel_to_who_listens() {
         Duration::from_millis(32),
         Duration::from_millis(107),
     );
-    let moved = |h: &Harness<Relay>| h.resting(r) != Some(old);
+    let moved = |h: &Harness<Node>| h.resting(r) != Some(old);
     assert!(h.run_until(h.now + secs(1500), moved));
     let new = h.resting(r).unwrap();
     let id = h.nodes[s].core.id();
@@ -1406,7 +1406,7 @@ fn a_holder_that_moves_sends_on_its_new_channel_to_who_listens() {
         h.nodes[r].core.heard_nodes().get(id).map(|n| n.home),
         Some(new)
     );
-    let follows = |h: &Harness<Relay>| h.resting(s) == Some(new);
+    let follows = |h: &Harness<Node>| h.resting(s) == Some(new);
     assert!(h.run_until(h.now + secs(1), follows));
     let sent_at = h.now;
     let msg = send(&mut h, r, s, b"after the move");
@@ -1459,7 +1459,7 @@ fn an_unanswered_delivery_waits_for_the_next_beat() {
         lost += usize::from(lose);
         lose
     }));
-    let waits = |h: &Harness<Relay>| {
+    let waits = |h: &Harness<Node>| {
         h.nodes[r].traces.iter().find_map(|(t, e)| match e {
             Trace::DeliveryWaits { msg_id, tried, .. } if *msg_id == id => Some((*t, *tried)),
             _ => None,
@@ -1509,7 +1509,7 @@ fn a_pocket_learns_its_way_out_from_long_beats() {
     let rotation = anchorless_beat_period(Config::default().numbers.delivery_ttl)
         .mul(bark_proto::radio::CHANNELS as u64);
     let sid = h.nodes[s].core.id();
-    let knows_s = |h: &Harness<Relay>| {
+    let knows_s = |h: &Harness<Node>| {
         h.nodes[a]
             .core
             .neighbours()
@@ -1595,7 +1595,7 @@ fn a_pocket_learns_its_way_out_from_long_beats() {
 /// and the message's ID.
 fn offered_at_its_owner(
     hops: bark_proto::wire::Hops,
-) -> (Harness<bark_proto::Relay>, usize, usize, MsgId) {
+) -> (Harness<bark_proto::Node>, usize, usize, MsgId) {
     use bark_proto::radio::MIN_PREAMBLE_SYMBOLS;
     use bark_proto::{Frame, MAX_FRAME};
     let (r, q, s) = (0, 1, 2);
@@ -1725,7 +1725,7 @@ fn a_sleepy_node_s_own_message_starts_with_no_wrong_hop() {
 }
 
 /// The status frames node `i` sent: when, and whether each is an answer.
-fn status_sent(h: &Harness<Relay>, i: usize) -> Vec<(Instant, bool)> {
+fn status_sent(h: &Harness<Node>, i: usize) -> Vec<(Instant, bool)> {
     use bark_proto::wire::StatusFrame;
     h.nodes[i]
         .sent
@@ -1739,7 +1739,7 @@ fn status_sent(h: &Harness<Relay>, i: usize) -> Vec<(Instant, bool)> {
 
 /// Whether node `i`'s application was handed an answer from `from` in
 /// `[since, until)`.
-fn told(h: &Harness<Relay>, i: usize, from: NodeId, since: Instant, until: Instant) -> bool {
+fn told(h: &Harness<Node>, i: usize, from: NodeId, since: Instant, until: Instant) -> bool {
     h.nodes[i].app.iter().any(|(t, e)| {
         matches!(e, AppEvent::Status { from: f, .. } if *f == from) && *t >= since && *t < until
     })
@@ -1747,7 +1747,7 @@ fn told(h: &Harness<Relay>, i: usize, from: NodeId, since: Instant, until: Insta
 
 /// Whether node `i` was off its channel or on the air at some time in
 /// `[from, to)`: a frame that came then may have gone unheard.
-fn away(h: &Harness<Relay>, i: usize, from: Instant, to: Instant) -> bool {
+fn away(h: &Harness<Node>, i: usize, from: Instant, to: Instant) -> bool {
     let n = &h.nodes[i];
     let sent = n
         .airtime
@@ -1767,7 +1767,7 @@ const APP_WAIT: Duration = Duration::from_secs(2);
 /// checks of the channel, as in a run of pieces after its slot heartbeat,
 /// and each is answered within the app's wait unless the anchor was off
 /// its channel or on the air while the ask was.
-fn asks_answered(h: &mut Harness<Relay>, s: usize, anchor: usize, asks: u64) {
+fn asks_answered(h: &mut Harness<Node>, s: usize, anchor: usize, asks: u64) {
     let id = h.nodes[anchor].core.id();
     let before = status_sent(h, s).len();
     let mut missed = Vec::new();
@@ -1885,7 +1885,7 @@ fn a_sleepy_node_s_ask_is_answered_while_its_anchor_streams_an_update() {
                 ..Switches::DEFAULT
             },
         };
-        (Relay::new(config, seed), true)
+        (Node::new(config, seed), true)
     };
     for gathers in [false, true] {
         for homes in [[1, 4, 6], [9, 9, 9]] {
@@ -1913,7 +1913,7 @@ fn a_sleepy_node_s_ask_is_answered_while_its_anchor_streams_an_update() {
             assert_eq!(anchor, h.nodes[relay].core.id());
             h.deliver_app(relay, UpdateStore::Holds(image));
             h.run_for(secs(600));
-            let pieces = |h: &Harness<Relay>| {
+            let pieces = |h: &Harness<Node>| {
                 h.nodes[relay]
                     .sent
                     .iter()
@@ -2033,7 +2033,7 @@ fn a_relay_and_its_sleepy_node_beat_on_a_channel_louder_than_the_others() {
 /// Node `i`'s watches for its anchor from `from` on: heard or not, and
 /// when the heartbeat started against the time expected
 /// (spec "Relay choice").
-fn watches(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(bool, i32)> {
+fn watches(h: &Harness<Node>, i: usize, from: Instant) -> Vec<(bool, i32)> {
     h.nodes[i]
         .traces
         .iter()
@@ -2048,7 +2048,7 @@ fn watches(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(bool, i32)> {
 }
 
 /// The listens for its anchor node `i` began from `from` on.
-fn listens_of(h: &Harness<Relay>, i: usize, from: Instant) -> usize {
+fn listens_of(h: &Harness<Node>, i: usize, from: Instant) -> usize {
     h.nodes[i]
         .traces
         .iter()
@@ -2058,7 +2058,7 @@ fn listens_of(h: &Harness<Relay>, i: usize, from: Instant) -> usize {
 
 /// The answers to pings that `i` heard from `from` on: heartbeats of the
 /// node `of` that are neither a burst's nor a slot heartbeat.
-fn answers_heard(h: &Harness<Relay>, i: usize, of: NodeId, from: Instant) -> usize {
+fn answers_heard(h: &Harness<Node>, i: usize, of: NodeId, from: Instant) -> usize {
     h.nodes[i]
         .received
         .iter()
@@ -2163,7 +2163,7 @@ fn a_sleeping_node_keeps_its_anchor_through_its_bursts() {
         ..Config::default()
     };
     let t1 = h.now;
-    h.reboot(r, Relay::new(config, 151));
+    h.reboot(r, Node::new(config, 151));
     assert_eq!(h.nodes[r].core.id(), rid);
     // Its slots moved: the watch widens until it hears where they are, or
     // the listen after the widest does.
