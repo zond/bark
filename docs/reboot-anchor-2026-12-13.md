@@ -397,3 +397,24 @@ loaded home channel the relay gives up exactly that heartbeat.
    The lost point of the synchronised runs is gone: the person's reboot and the
    own reboot deliver as before. "Relay with" falls by one seed, the one traced
    under 1 above; its other three seeds move by under 0.4 points.
+
+## Measured on D288, D291 and D292
+
+The four mass reboots on eight seeds each, with the simulator's spread of reboot
+groups: the line with D288, D292 and D291 built, against the same with this change.
+
+| | own reboot | person's reboot | relay with | relay after |
+|---|---|---|---|---|
+| delivered % | 93.79 / 93.87 | 93.92 / 93.95 | 93.53 / 93.63 | 93.54 / 93.57 |
+| sleepy radio mA | 0.363 / 0.362 | 0.360 / 0.360 | 0.363 / 0.364 | 0.366 / 0.365 |
+| anchorless spells | 110 / 100 | 110 / 100 | 109 / 99 | 111 / 100 |
+| reboot listens kept | — / 388 | — / 387 | — / 389 | — / 389 |
+| reboot listens ended anchorless | — / 8 | — / 9 | — / 8 | — / 8 |
+
+No seed collapses. In every seed of every scenario 4 to 12 of the 400 listens after a
+reboot ended anchorless, and the sleepy radio drew at most 0.415 mA, the same seed's
+0.413 without the change. "Relay with" seed 5, which collapsed without D291, has 4.
+Delivery and current move within the seeds' spread; anchorless spells fall by 10 a
+run. With D291 no relay of these runs gave up a
+slot heartbeat on its home channel, which is how the collapse began.
+
