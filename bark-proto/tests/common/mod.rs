@@ -811,8 +811,8 @@ pub const CARRIED: u8 = 0x4;
 pub fn heartbeat_flags(bytes: &[u8]) -> Option<u8> {
     match bark_proto::wire::Packet::decode(bytes) {
         Ok(bark_proto::wire::Packet::Heartbeat(h)) => Some(
-            (u8::from(h.sleepy) * SLEEPY)
-                | (u8::from(h.anchorless) * ANCHORLESS)
+            (u8::from(h.sleepy()) * SLEEPY)
+                | (u8::from(h.anchorless()) * ANCHORLESS)
                 | (u8::from(h.carried) * CARRIED),
         ),
         _ => None,

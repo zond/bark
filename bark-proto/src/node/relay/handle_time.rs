@@ -16,6 +16,7 @@
 
 extern crate std;
 use crate::node::{NodeFacts, Numbers, Switches};
+use crate::wire::HeartbeatRole;
 use std::println;
 use std::time::Instant as Wall;
 use std::vec::Vec;
@@ -119,13 +120,12 @@ impl Bench {
         let id = NodeId::from_u64(pos.short().0 as u64);
         let packet = match beat {
             true => Packet::Heartbeat(Heartbeat {
-                sleepy: false,
-                anchorless: false,
+                sent: crate::wire::sent_bits(ch(3)),
+                role: HeartbeatRole::Relay,
                 carried: false,
                 home,
                 format: crate::wire::FORMAT,
                 map_point: false,
-                leaving: false,
                 ping: false,
                 timing: None,
                 id,

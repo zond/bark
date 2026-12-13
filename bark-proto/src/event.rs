@@ -814,8 +814,9 @@ pub enum Trace {
         /// Its address agreed with the anchor's short position.
         taken: bool,
     },
-    /// The `Action::Transmit` that follows is a heartbeat for a change of
-    /// the node's sleepy or carried flag, or of a relay's position, to a
+    /// The `Action::Transmit` that follows is a heartbeat for a turn to
+    /// sleepy or relay, a change of the node's carried flag, or of a
+    /// relay's position, to a
     /// map point set or a fix taken as its place; not for a map point
     /// cleared (spec "Heartbeat", a heartbeat at a change).
     Changed,

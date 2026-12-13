@@ -66,14 +66,14 @@ impl Sim {
         let kind = match decoded {
             Some(Packet::Data(_)) => AirKind::Data,
             Some(Packet::Ack(_)) => AirKind::Ack,
-            Some(Packet::Heartbeat(h)) if !h.sleepy => AirKind::Heartbeat,
+            Some(Packet::Heartbeat(h)) if !h.sleepy() => AirKind::Heartbeat,
             Some(Packet::Heartbeat(_)) => AirKind::Beat,
             Some(Packet::Update(_) | Packet::Status(_)) | None => AirKind::Other,
         };
         self.addressed.kinds.insert(tx_key, (kind, src));
         if let Some(Packet::Heartbeat(h)) = decoded {
-            let in_slot = !h.sleepy
-                && !h.anchorless
+            let in_slot = !h.sleepy()
+                && !h.anchorless()
                 && preamble < sniff::LONG_PREAMBLE_SYMBOLS
                 && src < self.relays()
                 && start >= self.settle;
@@ -91,7 +91,7 @@ impl Sim {
                 },
             )),
             Some(Packet::Ack(a)) if src < self.relays() => Some((key(a.to), AddrKind::RelayAck)),
-            Some(Packet::Heartbeat(h)) if h.sleepy => self
+            Some(Packet::Heartbeat(h)) if h.sleepy() => self
                 .relay(src)
                 .anchor()
                 .map(|a| (key(a.id), AddrKind::Beat)),

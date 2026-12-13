@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::tables::neighbours::{GaveWay, NEIGHBOURS};
+use crate::wire::HeartbeatRole;
 
 fn s(n: u64) -> Duration {
     Duration::from_secs(n)
@@ -14,13 +15,16 @@ fn s(n: u64) -> Duration {
 /// heartbeat of a relay, home on `home`.
 fn heartbeat(id: NodeId, at: Position, home: u8, sleepy: bool) -> Heartbeat {
     Heartbeat {
-        sleepy,
-        anchorless: false,
+        sent: 0,
+        role: if sleepy {
+            HeartbeatRole::Sleepy
+        } else {
+            HeartbeatRole::Relay
+        },
         carried: false,
         home: Channel::new(home).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: (!sleepy).then_some(0),
         id,
@@ -31,7 +35,7 @@ fn heartbeat(id: NodeId, at: Position, home: u8, sleepy: bool) -> Heartbeat {
 
 /// `r` hears `hb` at `now`: the traces of what followed.
 fn hear_traced(r: &mut Node, now: &mut Instant, hb: Heartbeat) -> Vec<Trace> {
-    let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -71,

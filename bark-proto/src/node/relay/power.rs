@@ -11,6 +11,7 @@ use crate::store::Role;
 use crate::tables::delivery::{Holds, Queued};
 use crate::tables::send_queue::{Outgoing, State};
 use crate::time::Instant;
+use crate::wire::HeartbeatRole;
 
 /// The role a person forced on a node (spec "Nodes").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +51,17 @@ impl Node {
     /// mail, and flushes what it holds first (spec "Sleepy nodes").
     pub fn leaving(&self) -> bool {
         matches!(self.mode, Mode::Relay(Power::Leaving(_), _))
+    }
+
+    /// The role its heartbeats tell (spec "Packet formats"): a sleepy
+    /// node's with an anchor or not, booting or not.
+    pub fn told_role(&self) -> HeartbeatRole {
+        match self.mode {
+            Mode::Sleepy(_) if self.anchored_sleepy() => HeartbeatRole::Sleepy,
+            Mode::Sleepy(_) => HeartbeatRole::Anchorless,
+            Mode::Relay(Power::Leaving(_), _) => HeartbeatRole::Leaving,
+            Mode::Relay(..) => HeartbeatRole::Relay,
+        }
     }
 
     /// Since when a relay has been on battery; once it is leaving, since
@@ -209,7 +221,7 @@ impl Node {
                 // to send only with a place, whatever it sent sleepy.
                 match self.motion.placed() {
                     true => self.begin_burst(now),
-                    false => self.end_burst(now),
+                    false => self.end_burst(),
                 }
                 match self.mode {
                     // A relay in its first rotation, which is a relay's.
@@ -329,7 +341,7 @@ impl Node {
     /// listen until it is flat.
     fn leave(&mut self, now: Instant) {
         self.forwarding.feed_due = true;
-        self.end_burst(now);
+        self.end_burst();
         self.relay_on(Power::Leaving(now));
     }
 
@@ -355,6 +367,11 @@ impl Node {
             self.gps_due();
         }
         self.neighbours.pin(None);
+        // A relay sends its own position, and one with no place has none
+        // to send: its burst, begun sleepy with its anchor's, ends.
+        if !self.sends_position() {
+            self.end_burst();
+        }
         self.begin_slots(now);
         self.radio.sweep.restart(now);
         emit(Action::Listen(self.home));

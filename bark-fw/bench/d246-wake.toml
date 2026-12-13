@@ -54,10 +54,11 @@ after = "flip"
 within_s = 5.0
 why = "the flip turned the node relay"
 
-# 13 heartbeats back to back, one on each channel, the last on its home
-# channel the heartbeat at the change: 253.5 ms on a clear band (spec
-# "Heartbeat"); with a second for the step that takes the flip and the
-# host's clock.
+# At the turn, 13 heartbeats back to back, one on each channel, each
+# with its timing, the last on its home channel the heartbeat at the
+# change: 273 ms on a clear band; its first slot falls within T after
+# (spec "Heartbeat"). With a second for the step that takes the flip and
+# the host's clock.
 [[pass]]
 board = "S"
 line = '^Burst$'
@@ -66,8 +67,8 @@ within_s = 2.0
 count = 13
 why = "the node sent its burst"
 
-# A relay answers at a random time within 2 853.5 ms of the ping it heard,
-# all in 3 748.4 ms after the burst's last heartbeat (spec "Heartbeat");
+# A relay answers at a random time within 2 873 ms of the ping it heard,
+# all in 3 767.9 ms after the burst's last heartbeat (spec "Heartbeat");
 # A hears the burst on its home channel.
 [[pass]]
 board = "A"

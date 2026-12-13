@@ -8,7 +8,7 @@
 //! second and they would drown everything else.
 
 use crate::texts::MsgTags;
-use bark_proto::wire::Packet;
+use bark_proto::wire::{HeartbeatRole, Packet};
 use bark_proto::{Action, AppCommand, AppEvent, Event, Instant, MsgId, NodeId, Trace, WireId};
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -71,12 +71,18 @@ impl Tracer {
         let n = &self.names;
         match Packet::decode(bytes) {
             Ok(Packet::Heartbeat(h)) => format!(
-                "HEARTBEAT{} home {} format {}{}{}{}{}",
-                if h.sleepy { " (sleepy)" } else { "" },
+                "HEARTBEAT {} home {} sent bits {} format {}{}{}{}{}",
+                match h.role {
+                    HeartbeatRole::Relay => "relay",
+                    HeartbeatRole::Leaving => "leaving",
+                    HeartbeatRole::Sleepy => "sleepy",
+                    HeartbeatRole::Anchorless => "anchorless",
+                },
                 h.home.index(),
+                h.sent,
                 h.format,
                 if h.map_point { ", map point" } else { "" },
-                if h.leaving { ", leaving" } else { "" },
+                if h.carried { ", carried" } else { "" },
                 if h.ping { ", ping" } else { "" },
                 match h.timing {
                     Some(t) => format!(", timing {t}"),

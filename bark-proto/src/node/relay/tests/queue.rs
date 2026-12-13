@@ -8,6 +8,7 @@ use crate::event::Refused;
 use crate::node::{Numbers, Switches};
 use crate::tables::records::Record;
 use crate::tables::send_queue::{Message, State};
+use crate::wire::HeartbeatRole;
 
 /// A running relay that sends no heartbeat of its own for an hour.
 fn quiet_relay() -> (Node, Instant) {
@@ -35,20 +36,20 @@ fn quiet_relay() -> (Node, Instant) {
 /// `r` hears the neighbour `id` at `at`.
 fn heard_at(r: &mut Node, id: NodeId, at: Position, now: Instant) {
     let hb = Heartbeat {
-        sleepy: false,
-        anchorless: false,
+        sent: 0,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: Channel::new(5).unwrap(),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id,
         short: at.short(),
         section: None,
     };
-    r.neighbours.heard(&hb, at, -80, &r.plane, now, r.hearer());
+    r.neighbours
+        .heard(&hb, at, -80, true, &r.plane, now, r.hearer());
 }
 
 /// `r`'s position moved by `lat` and `lon`.
@@ -344,7 +345,7 @@ fn offer_full(
         hops: 0,
         payload: &payload,
     };
-    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,

@@ -102,20 +102,23 @@ struct Found {
     untimed: usize,
     promoted: usize,
     early: usize,
+    /// Early reckonings whose kept slot, on the hearer's own channel, was
+    /// still to come, and of them those taken a rotation too late.
+    ahead: usize,
     lost: usize,
     faults: Vec<String>,
 }
 
 /// What hearer `hearer` reckons at `at` of relay `of`'s next slot on its
 /// home channel then, `home`, and whether the slot it keeps is on that
-/// channel.
+/// channel and still to come.
 struct Reckoning {
     at: Instant,
     hearer: usize,
     of: usize,
     home: Channel,
     next: Instant,
-    own: bool,
+    ahead: bool,
 }
 
 /// Every hearer's reckoning of every relay whose slots it holds, now.
@@ -140,7 +143,7 @@ fn reckonings(h: &Harness<Node>) -> Vec<Reckoning> {
                 of,
                 home,
                 next: Neighbours::next_beat(nb, interval, home),
-                own: nb.beat_on == home,
+                ahead: nb.beat_on == home && nb.slot_ahead,
             });
         }
     }
@@ -151,7 +154,7 @@ fn audit(seed: u64, jam: bool, toggle: bool) -> Found {
     let n = RELAYS;
     // Every other relay boots by a reboot of its own: it answers the
     // others' boot bursts from its boot, with timings that may name slots
-    // before the hearers' clocks' zero.
+    // before the hearers' clocks' zero, and has no burst of its own.
     let cores = (0..n).map(|i| relay(i as f64 * 40.0, i % 2 == 1, seed * 100 + i as u64));
     let mut h = Harness::powered(cores.collect());
     for a in 0..n {
@@ -175,9 +178,8 @@ fn audit(seed: u64, jam: bool, toggle: bool) -> Found {
     // A burst every 37 s, each relay's in turn: its answers land on the
     // asker's home, now and then within the lateness after the answering
     // relay's slot there, which they then are.
-    // In the first seconds, while the hearers' clocks have run less than
-    // an interval, the answers to the boot's bursts may name slots before
-    // the clock's zero.
+    // In the first seconds the hearers hold the slots the boot's bursts
+    // told, each heartbeat of which carries its timing.
     let mut early = Vec::new();
     for s in 1..=20 {
         h.run_until(at(s), |_| false);
@@ -239,7 +241,15 @@ fn audit(seed: u64, jam: bool, toggle: bool) -> Found {
             let Ok(Packet::Heartbeat(hb)) = Packet::decode(f.payload()) else {
                 continue;
             };
-            if hb.ping || hb.sleepy {
+            // Every heartbeat names the channel it goes on, a sleepy
+            // node's too (spec "Packet formats").
+            if !hb.sent_on(f.channel) {
+                found.faults.push(format!(
+                    "relay {i}: bits {} at {t:?} on {:?}",
+                    hb.sent, f.channel
+                ));
+            }
+            if hb.sleepy() {
                 continue;
             }
             let long =
@@ -285,11 +295,13 @@ fn audit(seed: u64, jam: bool, toggle: bool) -> Found {
     // What each hearer reckons of a relay's next slot on its own home
     // channel: the first true one whose window had not closed when it
     // reckoned, a window closing within a second of its slot, or the one
-    // after where that window may have closed; or up to a unit later. Early, a hearer that kept the first slot after its
-    // clock's zero on its own channel takes the next there a rotation
-    // later (`Neighbours::slot_heard`).
+    // after where that window may have closed; or up to a unit later.
+    // Early, a hearer that kept the first slot after its clock's zero on
+    // its own channel takes that slot next (`Neighbours::slot_heard`); one
+    // it took a rotation later would be lost.
     let late = reckonings(&h);
     found.early = early.len();
+    found.ahead = early.iter().filter(|r| r.ahead).count();
     let early = early.into_iter().map(|r| (r, true));
     for (r, early) in early.chain(late.into_iter().map(|r| (r, false))) {
         let core = &h.nodes[r.of].core;
@@ -308,9 +320,9 @@ fn audit(seed: u64, jam: bool, toggle: bool) -> Found {
         let mut off = r.next.as_micros() as i64 - truth;
         // A slot before the reckoning whose window may have closed is past.
         let passed = truth < r.at.as_micros() as i64;
-        let lost = early && r.own && !passed;
-        if off >= rotation && (passed || lost) {
-            found.lost += usize::from(lost);
+        let lost = early && r.ahead && !passed && off >= rotation;
+        found.lost += usize::from(lost);
+        if off >= rotation && passed {
             off -= rotation;
         }
         if !(0..unit.as_micros() as i64).contains(&off) {
@@ -323,13 +335,16 @@ fn audit(seed: u64, jam: bool, toggle: bool) -> Found {
     found
 }
 
-/// Every relay heartbeat without a timing is a slot heartbeat that starts
-/// less than a unit after its slot; every timing names the slot within a
-/// unit; every hearer that holds a relay's slots expects the next where it
-/// is, within a unit; and some answers became their slot's heartbeat.
+/// Every heartbeat names the channel it is sent on; every relay heartbeat
+/// without a timing is a slot heartbeat that starts less than a unit after
+/// its slot; every timing, a burst's among them,
+/// names the slot within a unit; every hearer that holds a relay's slots
+/// expects the next where it is, within a unit; and some answers became
+/// their slot's heartbeat.
 #[test]
 fn every_timing_names_its_sender_s_slots() {
-    let (mut timed, mut untimed, mut promoted, mut early, mut lost) = (0, 0, 0, 0, 0);
+    let (mut timed, mut untimed, mut promoted, mut early) = (0, 0, 0, 0);
+    let (mut ahead, mut lost) = (0, 0);
     let mut faults = Vec::new();
     for seed in 1..=4 {
         for (jam, toggle) in [(false, false), (true, false), (true, true), (false, true)] {
@@ -338,6 +353,7 @@ fn every_timing_names_its_sender_s_slots() {
             untimed += f.untimed;
             promoted += f.promoted;
             early += f.early;
+            ahead += f.ahead;
             lost += f.lost;
             faults.extend(
                 f.faults
@@ -351,7 +367,8 @@ fn every_timing_names_its_sender_s_slots() {
     assert!(promoted > 0, "no answer became a slot heartbeat");
     assert!(early > 0, "no hearer held slots in the first seconds");
     assert!(
-        lost > 0,
+        ahead > 0,
         "no hearer kept a slot after its zero on its own channel"
     );
+    assert_eq!(lost, 0, "slots after a hearer's zero taken a rotation late");
 }

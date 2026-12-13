@@ -7,6 +7,7 @@ use super::*;
 use crate::ids::MsgId;
 use crate::node::FADE_RETRY;
 use crate::tables::send_queue::{Kind, Outgoing};
+use crate::wire::HeartbeatRole;
 
 const A: u32 = 61;
 const B: u32 = 62;
@@ -100,20 +101,20 @@ fn know(r: &mut Node, id: NodeId, now: Instant) {
         ..me
     };
     let hb = Heartbeat {
-        sleepy: false,
-        anchorless: false,
+        sent: 0,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: Some(0),
         id,
         short: at.short(),
         section: None,
     };
-    r.neighbours.heard(&hb, at, -80, &r.plane, now, r.hearer());
+    r.neighbours
+        .heard(&hb, at, -80, true, &r.plane, now, r.hearer());
 }
 
 /// `r` takes the relay `id`, known, as its anchor at `now`; the

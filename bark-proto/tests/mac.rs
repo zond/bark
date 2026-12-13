@@ -153,10 +153,10 @@ fn sweep_reads_one_channel_at_a_time_spread_over_the_interval() {
     }
 }
 
-/// A relay switched on sends its burst, from the channel after its home
-/// round to its home, one heartbeat after another, then its slots, a
-/// heartbeat interval after the burst's last and each a channel on
-/// (spec "Heartbeat").
+/// A relay switched on sends its first slot's heartbeat, then its burst,
+/// from the channel after its home round to its home, one heartbeat after
+/// another, each with its timing; then its slots, the next a heartbeat
+/// interval after the first and each a channel on (spec "Heartbeat").
 #[test]
 fn heartbeat_rotates_through_every_channel_in_order() {
     let c = Config::default();
@@ -165,7 +165,8 @@ fn heartbeat_rotates_through_every_channel_in_order() {
     h.run_until(end, |_| false);
     let interval = bark_proto::node::heartbeat_interval(h.nodes[0].core.id(), &c);
     let home = h.nodes[0].core.home();
-    let (burst, sent) = h.nodes[0].sent.split_at(CHANNELS as usize);
+    let (first, rest) = h.nodes[0].sent.split_at(1);
+    let (burst, after) = rest.split_at(CHANNELS as usize);
     let mut on = home;
     for (k, (t, f)) in burst.iter().enumerate() {
         on = on.next();
@@ -173,15 +174,16 @@ fn heartbeat_rotates_through_every_channel_in_order() {
         let Ok(Packet::Heartbeat(hb)) = Packet::decode(f.payload()) else {
             panic!("not a heartbeat")
         };
-        assert!(hb.ping && !hb.on_time_slot() && !hb.anchorless);
+        assert!(hb.ping && hb.timing.is_some() && !hb.on_time_slot() && !hb.anchorless());
         assert!(t.since(burst[0].0) < bark_proto::node::BURST_CLEAR);
     }
     assert_eq!(on, home, "its home last");
-    let after = sent[0].0.since(burst[CHANNELS as usize - 1].0);
+    let sent: Vec<_> = first.iter().chain(after).copied().collect();
+    let gap = sent[1].0.since(sent[0].0);
     // Give or take a check and the radio's start, each a few milliseconds.
     assert!(
-        after.as_micros().abs_diff(interval.as_micros()) <= 5000,
-        "{after:?}"
+        gap.as_micros().abs_diff(interval.as_micros()) <= 5000,
+        "{gap:?}"
     );
     assert!(
         sent.len() >= 2 * CHANNELS as usize,
@@ -213,7 +215,7 @@ fn heartbeat_rotates_through_every_channel_in_order() {
                 hb.home,
                 hb.id,
                 hb.position(me),
-                hb.sleepy,
+                hb.sleepy(),
                 hb.on_time_slot()
             ),
             (

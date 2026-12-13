@@ -2,17 +2,25 @@
 //! "Heartbeat", "Nodes"): it knows the relays in reach when the burst has
 //! run. One turned by its power does not.
 
-use bark_proto::node::{burst_tail, ANSWER_WINDOW, BURST_CLEAR};
+use bark_proto::node::{burst_tail, heartbeat_deaf, ANSWER_WINDOW, BURST_CLEAR};
 use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::wire::HEARTBEAT_LEN;
 use bark_proto::{Config, Duration, Instant};
 use bark_sim::scenario::{RoleSpec, ScriptAction};
 use bark_sim::{Scenario, Sim};
 
-/// From the turn to the last answer: the burst on a clear band and the
-/// time it runs after its last heartbeat (spec "Heartbeat"): 3.98 s.
+/// A slot of the new relay's that falls in its burst: its heartbeat, on
+/// time and so with no timing, goes then (spec "Heartbeat", the burst):
+/// 19.5 ms.
+fn slot_in_burst() -> Duration {
+    heartbeat_deaf(HEARTBEAT_LEN)
+}
+
+/// From the turn to the last answer: the burst on a clear band, a slot
+/// heartbeat that may fall in it, and the time it runs after its last
+/// heartbeat (spec "Heartbeat"): 4.06 s.
 fn bound() -> Duration {
-    BURST_CLEAR + burst_tail(&Config::default())
+    slot_in_burst() + BURST_CLEAR + burst_tail(&Config::default())
 }
 
 fn at(s: f64) -> Instant {
@@ -63,7 +71,7 @@ fn ring(seed: u64, action: ScriptAction) -> Scenario {
 /// the 2 600 ms window after the ping it heard, all on the node's home
 /// channel, and the two overlap when they start within an airtime,
 /// 14.4 ms, of each other: 2a/T - (a/T)², 0.011. The pings they heard
-/// went within 253.5 ms of each other, which moves their windows that much
+/// went within 273 ms of each other, which moves their windows that much
 /// at most.
 fn overlap() -> f64 {
     let a = time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).as_micros() as f64;
@@ -72,13 +80,13 @@ fn overlap() -> f64 {
     2.0 * a / t - (a / t).powi(2)
 }
 
-/// Whether relay `i`, which hears the node alone, heard a heartbeat of it
-/// from `from` to `to` s, by the trace in `file`.
+/// Whether relay `i`, which hears the node alone, heard a heartbeat of its
+/// burst from `from` to `to` s, by the trace in `file`.
 fn heard(sim: &Sim, file: &std::path::Path, i: u32, from: f64, to: f64) -> bool {
     let line = format!("{}: rx ", sim.label(i));
     std::fs::read_to_string(file).unwrap().lines().any(|l| {
         let t = l.split(' ').next().unwrap().parse::<f64>().unwrap();
-        t >= from && t < to && l.contains(&line) && l.contains("HEARTBEAT")
+        t >= from && t < to && l.contains(&line) && l.contains("HEARTBEAT") && l.contains("ping")
     })
 }
 
@@ -110,7 +118,7 @@ fn the_button_wakes_a_node_that_knows_its_relays_within_the_bound() {
         assert!(!sim.relay(s).sleepy());
         let known: Vec<bool> = relays.iter().map(|&r| knows(&sim, s, r)).collect();
         sim.run();
-        let burst_ends = 1500.0 + BURST_CLEAR.as_micros() as f64 / 1e6;
+        let burst_ends = 1500.0 + (slot_in_burst() + BURST_CLEAR).as_micros() as f64 / 1e6;
         for (k, &r) in relays.iter().enumerate() {
             let pinged = heard(&sim, &file, r, 1500.0, burst_ends);
             let answered = answers(&sim, &file, r, 1500.0);
@@ -160,4 +168,102 @@ fn plugging_in_draws_no_answer() {
             );
         }
     }
+}
+
+/// One of `r`'s slots and its channel, and its interval, by its slot
+/// heartbeats in the trace `file`.
+fn grid(sim: &Sim, file: &std::path::Path, r: u32) -> (i64, i64, i64) {
+    let line = format!("{}: SlotHeartbeat {{ channel: Channel(", sim.label(r));
+    let slots: Vec<(i64, i64)> = std::fs::read_to_string(file)
+        .unwrap()
+        .lines()
+        .filter_map(|l| {
+            let rest = &l[l.find(&line)? + line.len()..];
+            let c = rest[..rest.find(')')?].parse().ok()?;
+            let at = &rest[rest.find("slot: Instant(")? + 14..];
+            Some((c, at[..at.find(')')?].parse().ok()?))
+        })
+        .collect();
+    let (c0, t0) = slots[0];
+    let (c1, t1) = slots[1];
+    let steps = (c1 - c0).rem_euclid(13).max(1);
+    (c0, t0, (t1 - t0) / steps)
+}
+
+/// A relay's burst beside strong neighbours, whose radios take a frame
+/// from a channel nearby as their own, 18 dB down from the next channel
+/// and 30 dB from the one after, as measured on the desk (2026-12-09): a
+/// hearer may decode the burst's heartbeat on its own channel and others
+/// sent one or two channels off, whose timing names those channels' slots.
+/// Each names the channel it was sent on, and one from another channel
+/// times nothing, so no hearer keeps slots that are not the relay's (spec
+/// "Heartbeat", slots). The simulator takes frames from at most two
+/// channels away; up to eight apart is the core's test
+/// (`a_heartbeat_from_another_channel_times_nothing`).
+#[test]
+fn a_burst_heard_from_channels_nearby_sets_no_false_slots() {
+    let (mut leaks, mut timed) = ([0; 3], 0);
+    for seed in 1..=6 {
+        let mut sc = Scenario::new("burst-leak", seed, 620.0).point("R", RoleSpec::Relay, 0.0, 0.0);
+        for k in 0..6 {
+            let name = format!("H{k}");
+            sc = sc
+                .point(&name, RoleSpec::Relay, 10.0, k as f64)
+                .link("R", &name, -40.0);
+        }
+        let mut sc = sc.script(600.0, "R", ScriptAction::Scan, None);
+        sc.radio.neighbour_lock = true;
+        sc.radio.acr1_db = 18.0;
+        sc.radio.acr2_db = 30.0;
+        sc.radio.neighbour_header_fail = 0.0;
+        sc.radio.neighbour_decode = 0.3;
+        let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("burst-leak-{seed}.trace"));
+        let mut sim = Sim::new(&sc).expect("builds");
+        sim.trace_to(Box::new(std::fs::File::create(&file).unwrap()));
+        let r = node(&sim, "R");
+        // The burst has gone, and no slot heartbeat of R's since.
+        sim.run_until(at(600.3));
+        let id = sim.node_id(r);
+        let trace = std::fs::read_to_string(&file).unwrap();
+        let (c0, t0, every) = grid(&sim, &file, r);
+        let home = format!(" home {} sent bits ", sim.relay(r).home().index());
+        for k in 0..6 {
+            let h = node(&sim, &format!("H{k}"));
+            let rx = format!("{}: rx ch ", sim.label(h));
+            for l in trace
+                .lines()
+                .filter(|l| l.split(' ').next().unwrap().parse::<f64>().unwrap() >= 600.0)
+                .filter(|l| l.contains(&rx) && l.contains(&home))
+            {
+                let field = |after: &str| -> u8 {
+                    let rest = &l[l.find(after).unwrap() + after.len()..];
+                    rest.split(' ').next().unwrap().parse().unwrap()
+                };
+                // Two bits tell 0, 1 and 2 channels off, the model's reach.
+                let off = (field(&rx) + 4 - field("sent bits ")) % 4;
+                leaks[usize::from(off.min(4 - off))] += 1;
+            }
+            let n = sim.relay(h).neighbours().find(|n| n.id == id).unwrap();
+            if !n.slotted {
+                continue;
+            }
+            timed += 1;
+            let at = n.beat_at.as_micros() as i64;
+            let k = ((at - t0) as f64 / every as f64).round() as i64;
+            let on = (c0 + k).rem_euclid(13);
+            let label = sim.label(h);
+            assert_eq!(i64::from(n.beat_on.index()), on, "seed {seed}: {label}");
+            assert!(
+                (at - (t0 + k * every)).abs() < 500_000,
+                "seed {seed}: {label}"
+            );
+        }
+    }
+    println!("heard {leaks:?} of R's heartbeats sent 0, 1 and 2 channels off; {timed} timed it");
+    assert!(
+        leaks[1] > 0 && leaks[2] > 0,
+        "taken from one and two channels off: {leaks:?}"
+    );
+    assert!(timed > 0, "no hearer kept the burst's slots");
 }

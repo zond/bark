@@ -202,7 +202,7 @@ impl Sim {
             return;
         }
         if let Ok(Packet::Heartbeat(hb)) = Packet::decode(f.payload()) {
-            if hb.sleepy && hb.carried {
+            if hb.sleepy() && hb.carried {
                 self.carried_metrics().beats.add(air);
             }
         }

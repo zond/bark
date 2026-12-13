@@ -139,6 +139,15 @@ fn a_search_under_way_ends_at_an_anchor() {
         .expect("a heartbeat of the relay");
     answer.channel = h.resting(1).expect("listening");
     answer.preamble_symbols = LONG_PREAMBLE_SYMBOLS;
+    // Sent on that channel, it names it.
+    let Ok(Packet::Heartbeat(hb)) = Packet::decode(answer.payload()) else {
+        unreachable!()
+    };
+    let hb = bark_proto::wire::Heartbeat {
+        sent: bark_proto::wire::sent_bits(answer.channel),
+        ..hb
+    };
+    answer.len = Packet::Heartbeat(hb).encode(&mut answer.bytes).unwrap() as u8;
     h.inject(0, answer);
     assert!(h.run_until(until, |h| h.nodes[1].core.anchor().is_some()));
     let s = searches(&h, 1, Instant::ZERO);

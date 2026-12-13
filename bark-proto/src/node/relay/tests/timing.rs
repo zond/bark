@@ -4,8 +4,9 @@
 
 use super::super::heartbeat::{Beat, Plan};
 use super::*;
-use crate::node::{heartbeat_lag, NodeFacts, Numbers};
+use crate::node::{heartbeat_lag, NodeFacts, Numbers, ANSWER_WINDOW};
 use crate::radio::TX_START;
+use crate::wire::HeartbeatRole;
 use crate::wire::TIMING_UNIT;
 use core::cell::Cell;
 
@@ -47,7 +48,7 @@ fn each_heartbeat_tells_the_slots() {
     assert_eq!(plan(Beat::Slot, c, min, at + on_time), slot(None, false));
     let last = TIMING_UNIT - Duration::from_micros(1);
     assert_eq!(plan(Beat::Slot, c, min, at + last), slot(None, false));
-    // Late: its lateness, one byte to the lateness and past it.
+    // Late: its lateness, to the lateness and past it.
     assert_eq!(plan(Beat::Slot, c, min, at + ms(12)), slot(Some(1), false));
     assert_eq!(plan(Beat::Slot, c, min, at + lag), slot(Some(72), false));
     assert_eq!(
@@ -82,8 +83,10 @@ fn each_heartbeat_tells_the_slots() {
         plan(Beat::Answer(name(5)), c, long, at + ms(100)),
         timed(ms(100))
     );
-    // A burst's carries none.
-    assert_eq!(plan(Beat::Burst, c, min, at + on_time), Plan::NONE);
+    // A burst's is never the slot heartbeat: it carries its timing, 0
+    // written out.
+    assert_eq!(plan(Beat::Burst, c, min, at + on_time), timed(on_time));
+    assert_eq!(plan(Beat::Burst, c, min, at + ms(100)), timed(ms(100)));
 }
 
 /// A sleepy node has no slots, and its heartbeats say nothing of them
@@ -104,7 +107,7 @@ fn a_sleepy_node_tells_no_slots() {
     assert!(hbs.len() > 13, "{hbs:?}");
     assert!(
         hbs.iter()
-            .all(|(_, _, hb)| hb.sleepy && hb.timing.is_none()),
+            .all(|(_, _, hb)| hb.sleepy() && hb.timing.is_none()),
         "{hbs:?}"
     );
     let plan = s.heartbeat_plan(Beat::Sleepy, s.home, MIN_PREAMBLE_SYMBOLS, now);
@@ -157,8 +160,8 @@ fn a_slot_heartbeat_on_a_clear_channel_is_on_time() {
 }
 
 /// A slot heartbeat whose first check finds the channel busy starts
-/// after its backoff and carries its lateness in whole units: one byte
-/// (spec "Heartbeat", slots).
+/// after its backoff and carries its lateness in whole units (spec
+/// "Heartbeat", slots).
 #[test]
 fn a_slot_heartbeat_late_after_a_busy_check_says_how_late() {
     let mut late = 0;
@@ -292,7 +295,7 @@ fn an_answer_after_the_slot_heartbeat_is_no_slot_heartbeat() {
         ),
         "the slot heartbeat went: {traces:?}"
     );
-    // Its answer comes 253.5 ms or more later.
+    // Its answer comes 273 ms or more later.
     let pending = ping_on(&mut r, name(5), s.channel, now);
     let mut frames = Vec::new();
     let mut slots = 0;
@@ -324,9 +327,9 @@ fn an_answer_after_the_slot_heartbeat_is_no_slot_heartbeat() {
 }
 
 /// A relay whose slots were set anew while its slot heartbeat waited out a
-/// busy channel, as when it turned relay again, sends it as a heartbeat of
-/// no slot, with its timing, and its new first slot is not passed by it
-/// (spec "Heartbeat", slots).
+/// busy channel, as when it turned relay again before it had told any,
+/// sends it as a heartbeat of no slot, with its timing, and its new first
+/// slot is not passed by it (spec "Heartbeat", slots).
 #[test]
 fn a_heartbeat_before_new_slots_passes_none() {
     let mut tried = 0;
@@ -339,6 +342,8 @@ fn a_heartbeat_before_new_slots_passes_none() {
         let busy = |c: Channel| c == ch && first.replace(false);
         drive_band(&mut r, &mut now, at, Vec::new(), &busy, &mut |_, _| {});
         assert!(!first.get(), "seed {seed}");
+        // One that had told slots would keep them.
+        r.radio.beacon.told = None;
         r.begin_slots(now);
         let fresh = r.slots().unwrap();
         if fresh.next <= now + Duration::from_secs(1) {
@@ -393,20 +398,19 @@ fn a_heartbeat_before_new_slots_passes_none() {
 /// `r` hears a ping of `asker` at `now` that names `home`.
 fn ping_on(r: &mut Node, asker: NodeId, home: Channel, now: Instant) -> Vec<Action> {
     let hb = Heartbeat {
-        sleepy: false,
-        anchorless: false,
+        sent: 0,
+        role: HeartbeatRole::Relay,
         carried: false,
         home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: true,
-        timing: None,
+        timing: Some(0),
         id: asker,
         short: r.config.node.position.short(),
         section: None,
     };
-    let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -418,52 +422,84 @@ fn ping_on(r: &mut Node, asker: NodeId, home: Channel, now: Instant) -> Vec<Acti
     pending
 }
 
-/// A relay whose first slot waits for its boot's burst sends, of
-/// heartbeats, only the burst's: an answer to a ping heard before then
-/// waits for the burst's last heartbeat, which sets the slots, and then
-/// tells them (spec "Heartbeat", slots).
+/// A relay rebooted by itself owes no burst, and answers a ping heard
+/// before its first slot when the answer is due, within the answer window,
+/// telling its timing reckoned back from that slot (spec "Heartbeat",
+/// answers, slots).
 #[test]
-fn a_relay_before_its_first_slot_answers_after_its_burst() {
-    let mut r = Node::new(Config::default(), 5);
-    let mut now = Instant::ZERO;
-    let home = r.home;
-    let pending = ping_on(&mut r, name(5), home, now);
-    assert!(r.slots().is_none(), "its slots wait for its burst");
-    let mut frames = Vec::new();
-    let mut traces = Vec::new();
-    let until = Instant::ZERO + Duration::from_secs(20);
-    drive_all(&mut r, &mut now, until, pending, &mut |t, a| match a {
-        Action::Transmit(f) => frames.push((t, f)),
-        Action::Trace(x) => traces.push((t, x)),
-        _ => {}
-    });
-    let hbs = heartbeats_in(&frames);
-    let last_ping = hbs
-        .iter()
-        .filter(|(_, _, hb)| hb.ping)
-        .nth(12)
-        .expect("a burst")
-        .0;
-    let answered = traces
-        .iter()
-        .find(|(_, x)| *x == Trace::Answer)
-        .expect("an answer")
-        .0;
-    assert!(answered > last_ping, "{answered:?} before {last_ping:?}");
-    assert!(
-        hbs.iter().all(|(t, _, hb)| hb.ping || *t > last_ping),
-        "only the burst's before: {hbs:?}"
-    );
-    let (_, _, answer) = hbs.iter().find(|(t, _, _)| *t == answered).unwrap();
-    assert!(answer.timing.is_some() || slot_heartbeat_at(answer.id, answered) == Some(true));
+fn a_relay_answers_a_ping_before_its_first_slot() {
+    let config = Config {
+        node: NodeFacts {
+            own_reboot: true,
+            ..NodeFacts::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut before = 0;
+    for seed in 1..=20 {
+        let mut r = Node::new(config, seed);
+        let mut now = Instant::ZERO + ms(100);
+        let t = now;
+        drive(&mut r, &mut now, t);
+        now = now.max(t);
+        let heard = now;
+        let home = r.home;
+        let pending = ping_on(&mut r, name(5), home, now);
+        let first = r.slots().expect("set at its boot").next;
+        let mut frames = Vec::new();
+        let mut answered = None;
+        let until = heard + Duration::from_secs(20);
+        drive_all(&mut r, &mut now, until, pending, &mut |t, a| match a {
+            Action::Transmit(f) => frames.push((t, f)),
+            Action::Trace(Trace::Answer) => {
+                answered.get_or_insert(t);
+            }
+            _ => {}
+        });
+        let answered = answered.unwrap_or_else(|| panic!("seed {seed}: no answer"));
+        let (from, to) = ANSWER_WINDOW;
+        assert!(
+            answered >= heard + from && answered <= heard + to + ms(10),
+            "seed {seed}: {answered:?}"
+        );
+        if answered < first {
+            before += 1;
+            let hbs = heartbeats_in(&frames);
+            let (_, f, answer) = hbs.iter().find(|(t, _, _)| *t == answered).unwrap();
+            let interval = r.slots().unwrap().interval.as_micros() as i64;
+            let on = i64::from(first_channel(&r, first).index());
+            let start = (answered + TX_START).as_micros() as i64;
+            // The slots run back from the first: the latest on the
+            // answer's channel before it started.
+            let latest = (-26..13)
+                .map(|k: i64| (k, first.as_micros() as i64 + k * interval))
+                .filter(|&(k, at)| {
+                    (on + k).rem_euclid(13) == i64::from(f.channel.index()) && at <= start
+                })
+                .map(|(_, at)| at)
+                .max()
+                .unwrap();
+            let since = Duration::from_micros((start - latest) as u64);
+            assert_eq!(answer.timing, units(since), "seed {seed}");
+        }
+    }
+    assert!(before >= 5, "{before} of 20 answered before the first slot");
 }
 
-/// A relay that boots by a reboot of its own begins no burst, and its
-/// slots are known from its boot: an answer before its first slot tells
-/// them by a timing reckoned back from it, as if its slots had gone
-/// before (spec "Heartbeat", slots).
+/// The channel of `r`'s slot at `first`, from its slots now.
+fn first_channel(r: &Node, first: Instant) -> Channel {
+    let s = r.slots().unwrap();
+    let k = (s.next.as_micros() - first.as_micros()) / s.interval.as_micros();
+    let back = (u64::from(s.channel.index()) + 13 * 4 - k) % 13;
+    Channel::new(back as u8).unwrap()
+}
+
+/// A relay's slots are set from its boot, the same before its first as
+/// after: a heartbeat at its first slot on another channel, as its burst's
+/// there, tells a timing reckoned back from that slot, to one before the
+/// clock's zero (spec "Heartbeat", slots).
 #[test]
-fn an_answer_before_the_first_slot_reckons_back() {
+fn a_timing_at_the_first_slot_reckons_back() {
     let config = Config {
         node: NodeFacts {
             own_reboot: true,
@@ -479,23 +515,19 @@ fn an_answer_before_the_first_slot_reckons_back() {
     assert!(s.next > now, "its first slot is to come");
     // The next channel's first slot is an interval after it; its slot a
     // rotation before that, before the clock's zero, was the latest.
-    let since = now + s.interval.mul(12) - s.next;
-    let plan = r.heartbeat_plan(
-        Beat::PingAnswer(name(5)),
-        s.channel.next(),
-        MIN_PREAMBLE_SYMBOLS,
-        now,
-    );
+    let at = s.next + ms(20);
+    let since = at + s.interval.mul(12) - s.next;
+    let plan = r.heartbeat_plan(Beat::Burst, s.channel.next(), MIN_PREAMBLE_SYMBOLS, at);
     assert_eq!(plan.timing, units(since));
     assert_eq!(plan.slot, None);
 }
 
 /// A relay with no place given one by a map point heartbeats from then as
-/// at boot: its boot's burst, which sets its first slot; the heartbeat at
-/// the change, due at once, waits for the burst's last and then tells the
-/// slots (spec "Heartbeat", slots; "Position").
+/// at boot: its first slot at once, then its boot's burst, which tells its
+/// timing; the heartbeat at the change, due at once, waits for the burst's
+/// last (spec "Heartbeat", first slot, the burst; "Position").
 #[test]
-fn a_change_due_before_the_first_slot_waits_for_it() {
+fn a_change_at_a_first_place_waits_for_the_burst() {
     let config = Config {
         node: NodeFacts {
             placed: false,
@@ -520,7 +552,7 @@ fn a_change_due_before_the_first_slot_waits_for_it() {
         now,
         &mut |a| pending.push(a),
     );
-    assert!(r.slots().is_none(), "its slots wait for its burst");
+    assert_eq!(r.slots().map(|s| s.next), Some(now), "its first slot");
     let mut frames = Vec::new();
     let mut changed = Vec::new();
     let until = now + Duration::from_secs(5);
@@ -532,8 +564,459 @@ fn a_change_due_before_the_first_slot_waits_for_it() {
     let hbs = heartbeats_in(&frames);
     let pings: Vec<_> = hbs.iter().filter(|(_, _, hb)| hb.ping).collect();
     assert_eq!(pings.len(), 13, "{hbs:?}");
+    assert!(
+        pings.iter().all(|(_, _, hb)| hb.timing.is_some()),
+        "{hbs:?}"
+    );
+    let (_, _, slot) = hbs[0];
+    assert!(
+        !slot.ping && slot.timing.is_none(),
+        "the slot's first: {slot:?}"
+    );
     assert_eq!(changed.len(), 1, "{hbs:?}");
     assert!(changed[0] > pings[12].0, "after the burst's last: {hbs:?}");
     let (_, _, change) = hbs.iter().find(|(t, _, _)| *t == changed[0]).unwrap();
     assert!(change.map_point && change.timing.is_some(), "{change:?}");
+}
+
+/// A burst neither sets nor moves a running relay's slots: sent, or given
+/// up when its first heartbeat would go and the bucket cannot pay for it,
+/// the slots after it are those before, and the slot heartbeats go on
+/// time (spec "Heartbeat", first slot).
+#[test]
+fn a_burst_leaves_the_slots_as_they_were() {
+    use crate::tables::budget::REPLY_RESERVE;
+    for short in [false, true] {
+        let mut r = Node::new(Config::default(), 9);
+        let mut now = Instant::ZERO;
+        let t = Instant::ZERO + Duration::from_secs(400);
+        drive(&mut r, &mut now, t);
+        now = now.max(t);
+        let before = r.slots().unwrap();
+        r.begin_burst(now);
+        if short {
+            let spend = r.radio.budget().available(now) - REPLY_RESERVE;
+            r.radio.budget_mut().record(spend, now);
+        }
+        let mut frames = Vec::new();
+        let mut traces = Vec::new();
+        let until = now + before.interval.mul(3);
+        drive_all(&mut r, &mut now, until, Vec::new(), &mut |t, a| match a {
+            Action::Transmit(f) => frames.push((t, f)),
+            Action::Trace(x) => traces.push(x),
+            _ => {}
+        });
+        let pings = heartbeats_in(&frames)
+            .iter()
+            .filter(|(_, _, hb)| hb.ping)
+            .count();
+        assert_eq!(pings == 0, short, "short {short}: {pings}");
+        let after = r.slots().unwrap();
+        let every = before.interval.as_micros();
+        let d = after.next.since(before.next).as_micros();
+        assert_eq!(d % every, 0, "short {short}: whole intervals on");
+        let k = d / every;
+        let on = (u64::from(before.channel.index()) + k) % u64::from(crate::radio::CHANNELS);
+        assert_eq!(u64::from(after.channel.index()), on, "short {short}");
+        let late: Vec<_> = traces
+            .iter()
+            .filter_map(|x| match x {
+                Trace::SlotHeartbeat { timing, .. } => Some(*timing),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            late.len() >= 2 && late.iter().all(Option::is_none),
+            "short {short}: {late:?}"
+        );
+    }
+}
+
+/// The app's scan on a relay before its first slot sends the burst at
+/// once, in every case: one booting, which owes its boot's burst; one
+/// rebooted by itself, which owes none; and a sleepy node just plugged in.
+/// Each heartbeat of it tells its timing, and the first slot stays where
+/// it was set (spec "Heartbeat", first slot).
+#[test]
+fn a_scan_before_the_first_slot_goes_at_once() {
+    for case in 0..3 {
+        let config = Config {
+            node: NodeFacts {
+                own_reboot: case == 1,
+                ..NodeFacts::DEFAULT
+            },
+            ..Config::default()
+        };
+        let mut r = Node::new(config, 11);
+        let mut now = Instant::ZERO;
+        match case {
+            2 => {
+                let pending = on_battery(&mut r);
+                let t = Instant::ZERO + Duration::from_secs(1000);
+                drive_from(&mut r, &mut now, t, pending);
+                now = t;
+                let mut pending = Vec::new();
+                let power = Platform::Power { external: true };
+                r.handle(Event::Platform(power), now, &mut |a| pending.push(a));
+                assert!(!r.sleepy());
+                let t = now + ms(50);
+                drive_from(&mut r, &mut now, t, pending);
+                now = now.max(t);
+            }
+            _ => {
+                let t = Instant::ZERO + ms(100);
+                drive(&mut r, &mut now, t);
+                now = now.max(t);
+            }
+        }
+        let first = r.slots().expect("set before it sends").next;
+        if first <= now + ms(400) {
+            // The case needs a first slot after the burst.
+            r.radio.beacon.next_at(now + Duration::from_secs(4));
+        }
+        let first = r.slots().unwrap().next;
+        let mut pending = Vec::new();
+        r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
+        let scanned = now;
+        let until = now + ms(400);
+        let sent = drive_from(&mut r, &mut now, until, pending);
+        let hbs = heartbeats_in(&sent);
+        let pings: Vec<_> = hbs.iter().filter(|(_, _, hb)| hb.ping).collect();
+        assert_eq!(
+            pings.len(),
+            usize::from(crate::radio::CHANNELS),
+            "{case}: {hbs:?}"
+        );
+        assert!(pings[0].0 < scanned + ms(10), "{case}: {hbs:?}");
+        assert!(pings.iter().all(|(_, _, hb)| hb.timing.is_some()), "{case}");
+        assert_eq!(r.slots().unwrap().next, first, "{case}");
+    }
+}
+
+/// A relay's heartbeat taken on a channel other than its hearer's home, as
+/// one the radio took on the old home just before a move, times the
+/// sender's slots on that channel (spec "Heartbeat", slots).
+#[test]
+fn a_heartbeat_heard_on_another_channel_times_that_channel() {
+    let (mut r, now) = before_a_slot(3, Duration::from_secs(3));
+    let other = r.home.next();
+    let hb = Heartbeat {
+        sent: 0,
+        role: HeartbeatRole::Relay,
+        carried: false,
+        home: other,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        ping: false,
+        timing: Some(0),
+        id: name(9),
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    let f = mac::frame(&Packet::Heartbeat(hb), other, MIN_PREAMBLE_SYMBOLS).unwrap();
+    let event = Event::Received {
+        channel: other,
+        rssi_dbm: -80,
+        snr_db: 10,
+        bytes: &f.bytes[..f.len as usize],
+    };
+    r.handle(event, now, &mut |_| {});
+    let n = r.neighbours.get(name(9)).expect("an entry");
+    assert!(n.slotted);
+    assert_eq!(n.beat_on, other);
+    assert_eq!(n.beat_at, now - mac::airtime(&f));
+}
+
+/// A heartbeat sent one to seven channels either way from its hearer's
+/// and taken by the radio as on its own names that it came from there: it times no
+/// slots of a relay and no beat of a sleepy node, and its reading, low by
+/// the filter's rejection, is not averaged in; eight apart it reads alike
+/// (spec "Heartbeat", slots; "Neighbour table").
+#[test]
+fn a_heartbeat_from_another_channel_times_nothing() {
+    for sleepy in [false, true] {
+        for d in (-8i8..=8).filter(|&d| d != 0) {
+            let (mut r, mut now) = before_a_slot(3, Duration::from_secs(3));
+            // The hearer at home in the middle of the plan, or as near it as
+            // the offset allows.
+            let middle = 6i8.clamp(-d.min(0), 12 - d.max(0));
+            r.home = Channel::new(middle as u8).unwrap();
+            let on = r.home;
+            let sent_on = Channel::new((middle + d) as u8).unwrap();
+            let short = r.config.node.position.short();
+            let hb = |timing: u16| Heartbeat {
+                sent: 0,
+                role: if sleepy {
+                    HeartbeatRole::Sleepy
+                } else {
+                    HeartbeatRole::Relay
+                },
+                carried: false,
+                home: on,
+                format: crate::wire::FORMAT,
+                map_point: false,
+                ping: false,
+                timing: (!sleepy).then_some(timing),
+                id: name(9),
+                short,
+                section: None,
+            };
+            let hear = |r: &mut Node, now: Instant, sent_on: Channel, timing, rssi_dbm| {
+                let f = mac::frame(
+                    &Packet::Heartbeat(hb(timing)),
+                    sent_on,
+                    MIN_PREAMBLE_SYMBOLS,
+                )
+                .unwrap();
+                let event = Event::Received {
+                    channel: on,
+                    rssi_dbm,
+                    snr_db: 10,
+                    bytes: &f.bytes[..f.len as usize],
+                };
+                r.handle(event, now, &mut |_| {});
+            };
+            hear(&mut r, now, on, 40, -60);
+            let own = *r.neighbours.get(name(9)).expect("an entry");
+            now += Duration::from_secs(1);
+            hear(&mut r, now, sent_on, 40 + 650, -78);
+            let n = *r.neighbours.get(name(9)).unwrap();
+            let alike = d.unsigned_abs() == 8;
+            assert_eq!(
+                (n.beat_at, n.beat_on, n.rssi == own.rssi),
+                match alike {
+                    false => (own.beat_at, own.beat_on, true),
+                    true => (n.beat_at, n.beat_on, false),
+                },
+                "sleepy {sleepy}, {d} channels off"
+            );
+            assert_eq!(n.last_heard, now, "heard all the same");
+            if alike {
+                assert_ne!(n.beat_at, own.beat_at, "eight apart is taken as its own");
+            }
+        }
+    }
+}
+
+/// A heartbeat of `id` sent on `sent_on`, as `hb` makes it, heard by `r`
+/// on its home channel at `now` with `rssi_dbm`.
+fn heard_from(r: &mut Node, hb: Heartbeat, sent_on: Channel, rssi_dbm: i16, now: Instant) {
+    let hb = Heartbeat {
+        sent: crate::wire::sent_bits(sent_on),
+        ..hb
+    };
+    let len = Packet::Heartbeat(hb)
+        .encode(&mut [0; crate::event::MAX_FRAME])
+        .unwrap();
+    let home = r.home;
+    r.heard(hb, len, home, rssi_dbm, now, &mut |_| {});
+}
+
+/// A relay `id` on `home`'s heartbeat, on time, or of a sleepy node's
+/// burst.
+fn plain(r: &Node, id: NodeId, home: Channel, sleepy: bool) -> Heartbeat {
+    Heartbeat {
+        sent: 0,
+        role: if sleepy {
+            HeartbeatRole::Sleepy
+        } else {
+            HeartbeatRole::Relay
+        },
+        carried: false,
+        home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        ping: sleepy,
+        timing: None,
+        id,
+        short: r.config.node.position.short(),
+        section: None,
+    }
+}
+
+/// A relay that watches its radio for a sign that it moves sums the
+/// surprises of its fixed neighbours' heartbeats; one sent on another
+/// channel, low by the filter's rejection, is none (node.md "A relay's
+/// GPS").
+#[test]
+fn a_heartbeat_from_another_channel_is_no_surprise() {
+    for d in [-3i8, -2, -1, 1, 2, 3] {
+        let (mut r, now) = before_a_slot(3, Duration::from_secs(3));
+        // Still a day: its GPS rests and it watches its radio.
+        r.still_min = u16::MAX;
+        assert!(r.watches());
+        let home = r.home;
+        let Some(sent_on) = Channel::new((home.index() as i8 + d) as u8) else {
+            continue;
+        };
+        let hb = plain(&r, name(9), home, false);
+        heard_from(&mut r, hb, home, -60, now);
+        heard_from(&mut r, hb, home, -60, now + ms(1000));
+        assert_eq!(r.surprises(), 1, "the second heard on its channel");
+        for i in 2..6 {
+            heard_from(&mut r, hb, sent_on, -85, now + ms(1000 * i));
+        }
+        assert_eq!(r.surprises(), 1, "{d} channels off");
+    }
+}
+
+/// A sleepy node's burst heartbeat is a beat, which opens its window to
+/// a relay, only if sent on its home channel (spec "Beats"): one sent
+/// on the next channels and heard on the home is not.
+#[test]
+fn a_burst_heartbeat_from_another_channel_is_no_beat() {
+    for d in [-3i8, -2, -1, 0, 1, 2, 3] {
+        let (mut r, now) = before_a_slot(3, Duration::from_secs(3));
+        let home = r.home;
+        let Some(sent_on) = Channel::new((home.index() as i8 + d) as u8) else {
+            continue;
+        };
+        let hb = plain(&r, name(9), home, true);
+        heard_from(&mut r, hb, sent_on, -60, now);
+        assert_eq!(r.heard.get(name(9)).is_some(), d == 0, "{d} channels off");
+    }
+}
+
+/// A relay that told its slots, turned sleepy by its power and back keeps
+/// them: its next slot is one of those it told, not a fresh phase, which
+/// its hearers would take for the old (spec "Heartbeat", first slot).
+#[test]
+fn a_relay_turned_sleepy_and_back_keeps_the_slots_it_told() {
+    let config = Config {
+        node: NodeFacts {
+            own_reboot: true,
+            ..NodeFacts::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut early = 0;
+    for seed in 1..=16 {
+        let mut r = Node::new(config, seed);
+        let mut now = Instant::ZERO;
+        let sent = if seed % 2 == 0 {
+            // Running, its slot heartbeats gone.
+            let t = Instant::ZERO + Duration::from_secs(60);
+            drive(&mut r, &mut now, t)
+        } else {
+            // Still booting: an answer to a ping told its slots before
+            // the first, and its power flaps then.
+            let t = Instant::ZERO + ms(100);
+            drive(&mut r, &mut now, t);
+            now = now.max(t);
+            let home = r.home;
+            let pending = ping_on(&mut r, name(5), home, now);
+            let t = now + ANSWER_WINDOW.1 + ms(10);
+            let sent = drive_from(&mut r, &mut now, t, pending);
+            if heartbeats_in(&sent)
+                .iter()
+                .all(|(at, _, _)| *at >= r.slots().unwrap().next)
+            {
+                continue;
+            }
+            early += 1;
+            sent
+        };
+        assert!(
+            !heartbeats_in(&sent).is_empty(),
+            "seed {seed}: it told its slots"
+        );
+        let told = r.slots().unwrap();
+        for external in [false, true] {
+            let mut pending = Vec::new();
+            let power = Platform::Power { external };
+            r.handle(Event::Platform(power), now, &mut |a| pending.push(a));
+            let t = now + Duration::from_secs(7);
+            drive_from(&mut r, &mut now, t, pending);
+            now = now.max(t);
+        }
+        assert!(!r.sleepy(), "seed {seed}");
+        let s = r.slots().unwrap();
+        let every = told.interval.as_micros();
+        let k = (s.next.as_micros() - told.next.as_micros()) / every;
+        assert_eq!(
+            told.next.as_micros() + k * every,
+            s.next.as_micros(),
+            "seed {seed}"
+        );
+        let on = (u64::from(told.channel.index()) + k) % 13;
+        assert_eq!(u64::from(s.channel.index()), on, "seed {seed}");
+    }
+    assert!(early >= 2, "{early} of 8 told their slots before the first");
+}
+
+/// A burst's airtime, which the bucket must hold for it to begin, is that
+/// of its heartbeats by role: a relay's each at most 15.68 ms, with its
+/// timing, a sleepy node's 14.4 ms, with none (spec "Heartbeat", the
+/// burst).
+#[test]
+fn a_burst_costs_its_role_s_airtime() {
+    use super::super::heartbeat::burst_airtime;
+    for sleepy in [false, true] {
+        let mut r = Node::new(Config::default(), 21);
+        let mut now = Instant::ZERO;
+        if sleepy {
+            let pending = on_battery(&mut r);
+            let t = Instant::ZERO + Duration::from_secs(1000);
+            drive_from(&mut r, &mut now, t, pending);
+            now = t;
+        } else {
+            let t = Instant::ZERO + Duration::from_secs(400);
+            drive(&mut r, &mut now, t);
+            now = now.max(t);
+        }
+        r.begin_burst(now);
+        let until = now + ms(400);
+        let sent = drive(&mut r, &mut now, until);
+        let air: Vec<Duration> = heartbeats_in(&sent)
+            .iter()
+            .filter(|(_, _, hb)| hb.ping)
+            .map(|(_, f, _)| mac::airtime(f))
+            .collect();
+        assert_eq!(air.len(), usize::from(crate::radio::CHANNELS), "{sleepy}");
+        let each = burst_airtime(sleepy).div(u64::from(crate::radio::CHANNELS));
+        let total = air.iter().fold(Duration::ZERO, |a, &b| a + b);
+        match sleepy {
+            true => assert_eq!(total, burst_airtime(true)),
+            false => {
+                assert!(air.iter().all(|&a| a <= each), "{air:?}");
+                assert!(total > burst_airtime(true) && total <= burst_airtime(false));
+            }
+        }
+    }
+}
+
+/// A timing is the time since the latest slot on its channel, less than a
+/// rotation, and two bytes hold it at the longest interval: the timing
+/// just before a slot on the channel, a rotation after the one before, is
+/// whole, not cut to what two bytes hold, and goes on the wire (spec
+/// "Heartbeat", the unit).
+#[test]
+fn a_timing_a_rotation_long_fits_two_bytes() {
+    let interval = |seed| {
+        crate::node::heartbeat_interval(Node::new(Config::default(), seed).id, &Config::default())
+    };
+    let seed = (1..=40).max_by_key(|&seed| interval(seed)).unwrap();
+    let (r, _) = before_a_slot(seed, Duration::from_secs(1));
+    let s = r.slots().unwrap();
+    let rotation = s.interval.mul(u64::from(crate::radio::CHANNELS));
+    let start = s.next + rotation - Duration::from_micros(1);
+    let plan = r.heartbeat_plan(Beat::Tell, s.channel, MIN_PREAMBLE_SYMBOLS, start);
+    let whole = (rotation - Duration::from_micros(1)).as_micros() / TIMING_UNIT.as_micros();
+    assert_eq!(plan.slot, None);
+    assert_eq!(plan.timing.map(u64::from), Some(whole));
+    assert!(whole < u64::from(crate::wire::MAX_TIMING), "{whole}");
+    let hb = Heartbeat {
+        sent: 0,
+        role: HeartbeatRole::Relay,
+        carried: false,
+        home: r.home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        ping: false,
+        timing: plan.timing,
+        id: r.id,
+        short: r.config.node.position.short(),
+        section: None,
+    };
+    assert!(mac::frame(&Packet::Heartbeat(hb), s.channel, MIN_PREAMBLE_SYMBOLS).is_some());
 }

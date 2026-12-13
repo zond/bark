@@ -861,8 +861,21 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         if self.remeasure {
             self.measure(channel).await?;
         }
+        self.leave_rx_for(channel).await?;
         self.standby_xosc().await?;
         self.receive(channel).await.map(drop)
+    }
+
+    /// From a receive on another channel than `channel`, into a standby
+    /// with the receiver's flags cleared: a frame it ended there that
+    /// nobody read would be reported as heard on `channel`. Lost instead,
+    /// as one at a check is (`clear_stale_irq`).
+    async fn leave_rx_for(&mut self, channel: Channel) -> Result<(), Error<C::Error>> {
+        if matches!(self.held.mode, Mode::Rx | Mode::Sniff) && self.held.freq != Some(channel) {
+            self.standby_xosc().await?;
+            self.clear_stale_irq().await?;
+        }
+        Ok(())
     }
 
     /// Listen on `channel` from any state, with what was measured; whether
@@ -872,6 +885,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         if self.held.mode == Mode::Rx && self.held.freq == Some(channel) {
             return Ok(false);
         }
+        self.leave_rx_for(channel).await?;
         // A probe that is due ends receiving on `channel`, started.
         self.reprobe_if_due(channel).await?;
         if self.held.mode == Mode::Rx && self.held.freq == Some(channel) {
@@ -2086,7 +2100,28 @@ mod tests {
         run(radio.listen(ch(3))).unwrap();
         assert_eq!(take(&cmds), []);
         run(radio.listen(ch(7))).unwrap();
-        assert_eq!(take(&cmds), [Cmd::Standby(true), Cmd::Freq(7), Cmd::Rx]);
+        assert_eq!(
+            take(&cmds),
+            [Cmd::Standby(true), Cmd::ClearIrq, Cmd::Freq(7), Cmd::Rx]
+        );
+    }
+
+    /// A frame the receiver ended on one channel and nobody read is not
+    /// reported as heard on the next, whichever way the receiver moves.
+    #[test]
+    fn a_frame_ended_before_a_move_is_not_heard_on_the_new_channel() {
+        let (mut radio, _, _) = booted(board());
+        let mut buf = [0; MAX_FRAME];
+        for afresh in [false, true] {
+            run(radio.listen(ch(3))).unwrap();
+            radio.chip().latched = irq::HEADER_VALID | irq::RX_DONE;
+            match afresh {
+                false => run(radio.listen(ch(7))).map(drop),
+                true => run(radio.listen_afresh(ch(7))),
+            }
+            .unwrap();
+            assert_eq!(run(radio.service(&mut buf)), Ok(Heard::Nothing), "{afresh}");
+        }
     }
 
     #[test]

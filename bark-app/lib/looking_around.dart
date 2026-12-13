@@ -193,10 +193,11 @@ class LookingAround {
     _askTimer = null;
   }
 
-  /// How long a burst runs on a clear band: its 13 heartbeats, 253.5 ms, and
-  /// the 3 748.4 ms after the last within which the relays in reach answer
+  /// How long a burst runs on a clear band: its 13 heartbeats, 273 ms for a
+  /// relay's, which tell its timing, and less for a sleepy node's, and the
+  /// 3 767.9 ms after the last within which the relays in reach answer
   /// (spec "Heartbeat", the burst). On a busy band it runs longer.
-  static const burstRuns = Duration(microseconds: 253500 + 3748380);
+  static const burstRuns = Duration(microseconds: 273000 + 3767880);
 
   /// A relay answers one burst a heartbeat interval at most, and the
   /// shortest interval is 5 s (spec "Heartbeat"): a burst sooner after

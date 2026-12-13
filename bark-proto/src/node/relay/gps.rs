@@ -503,6 +503,12 @@ impl Node {
         Some(counted.after((still_mark(m) - m) * 60).at())
     }
 
+    /// The surprises summed in the rotation under way.
+    #[cfg(test)]
+    pub(super) fn surprises(&self) -> u8 {
+        self.gps_watch().map_or(0, |w| w.surprises)
+    }
+
     /// Whether a relay's GPS rests as it has been on battery past its hour.
     #[cfg(test)]
     pub(super) fn after_power_over(&self) -> bool {

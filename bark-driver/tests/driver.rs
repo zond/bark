@@ -5,6 +5,7 @@
 //! lateness or earliness is the driver's.
 
 use bark_proto::node::{NodeFacts, Numbers, Switches};
+use bark_proto::wire::HeartbeatRole;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -934,13 +935,12 @@ fn a_deaf_radio_drops_every_frame_of_its_node() {
     };
     let heartbeat = |id| {
         encode(Packet::Heartbeat(Heartbeat {
-            sleepy: false,
-            anchorless: false,
+            sent: 0,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: ch(3),
             format: bark_proto::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id,
@@ -1471,13 +1471,12 @@ fn a_relay_runs_through_the_loop() {
 
     let other = Position::from_degrees(50.46, 30.52);
     let hb = Packet::Heartbeat(Heartbeat {
-        sleepy: false,
-        anchorless: false,
+        sent: 0,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: ch(6),
         format: bark_proto::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: None,
         id: bark_proto::NodeId([6; 6]),

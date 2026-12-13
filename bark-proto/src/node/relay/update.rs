@@ -540,7 +540,7 @@ impl Spread {
         v.neighbours
             .live(now)
             .map(|(_, m)| m)
-            .filter(|m| !m.sleepy && Self::complete_of(v, m, image) > b)
+            .filter(|m| !m.sleepy() && Self::complete_of(v, m, image) > b)
             .max_by_key(|m| {
                 (
                     m.home == v.home,
@@ -882,7 +882,7 @@ impl Spread {
     /// Whether `n`'s section may offer this node an image: a relay's, and
     /// to a sleepy node only its anchor's, as they alone stream to it.
     fn offerer(v: &View<'_>, n: &Neighbour) -> bool {
-        !n.sleepy && (!v.sleepy || v.anchor == Some(n.id))
+        !n.sleepy() && (!v.sleepy || v.anchor == Some(n.id))
     }
 
     /// A heartbeat of `from`, a relay that may stream to this node if
@@ -1084,7 +1084,7 @@ impl Spread {
         mine: u8,
         now: Instant,
     ) -> bool {
-        if n.sleepy {
+        if n.sleepy() {
             return Some(n.position) == v.position;
         }
         if n.home == v.home {
@@ -1099,7 +1099,7 @@ impl Spread {
         let far = n.local.distance2(Point::default());
         !v.neighbours.live(now).any(|(j, m)| {
             let k = complete[j];
-            !m.sleepy
+            !m.sleepy()
                 && m.home != n.home
                 && k > u.complete
                 && (k > mine || k == mine && m.id.0 < v.id.0)
@@ -1158,7 +1158,7 @@ impl Spread {
 
     /// A gatherer's lease ([`lease`]).
     fn lease(v: &View<'_>, n: &Neighbour) -> Duration {
-        lease(v.config, n.id, n.sleepy)
+        lease(v.config, n.id, n.sleepy())
     }
 
     fn needs(&self, v: &View<'_>, now: Instant) -> [Need; CHANNELS as usize] {
@@ -1189,7 +1189,7 @@ impl Spread {
             }
             c.from = c.from.min(from);
             c.count = c.count.saturating_add(1);
-            c.sleepy = c.sleepy.saturating_add(u8::from(n.sleepy));
+            c.sleepy = c.sleepy.saturating_add(u8::from(n.sleepy()));
         }
         need
     }
@@ -1402,7 +1402,7 @@ impl Spread {
             bytes: &[0; PIECE_BYTES],
         };
         Some((
-            mac::frame(&Packet::Update(packet), c, MIN_PREAMBLE_SYMBOLS),
+            mac::frame(&Packet::Update(packet), c, MIN_PREAMBLE_SYMBOLS)?,
             block,
         ))
     }
@@ -1771,7 +1771,7 @@ mod tests {
     use crate::node::Config;
     use crate::node::{Numbers, Switches};
     use crate::tables::send_queue::{Message, Outgoing};
-    use crate::wire::Heartbeat;
+    use crate::wire::{Heartbeat, HeartbeatRole};
 
     /// The pace is a floor: alone and idle, the next piece goes after the
     /// gap; with a frame queued or another sender heard, it keeps the pace.
@@ -1848,7 +1848,9 @@ mod tests {
         let offered = |sleepy| {
             let mut r = holder_of_2();
             let (mut hb, at) = neighbour(&r, 7, 5, 5_000);
-            hb.sleepy = sleepy;
+            if sleepy {
+                hb.role = HeartbeatRole::Sleepy;
+            }
             hear(&mut r, (hb, at), section, now).map(|i| i.version)
         };
         assert_eq!(offered(true), None, "a sleepy sender offers nothing");
@@ -1896,13 +1898,12 @@ mod tests {
             ..me
         };
         let hb = Heartbeat {
-            sleepy: false,
-            anchorless: false,
+            sent: 0,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(home).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: NodeId::from_u64(n),
@@ -1921,8 +1922,9 @@ mod tests {
         t: Instant,
     ) -> Option<Image> {
         let plane = r.plane;
-        r.neighbours.heard(&hb, at, -80, &plane, t, r.hearer());
-        r.section_heard(hb.id, hb.sleepy, section, t);
+        r.neighbours
+            .heard(&hb, at, -80, true, &plane, t, r.hearer());
+        r.section_heard(hb.id, hb.sleepy(), section, t);
         let offered = r.spread.offered();
         if let Some(i) = offered {
             r.spread.policy(i, true, t);
@@ -2411,14 +2413,14 @@ mod tests {
         // A sleepy node of its own, at home on its channel, lacks a block.
         let me = r.config.node.position;
         let (mut hb, _) = neighbour(&r, 11, home.index(), 0);
-        hb.sleepy = true;
+        hb.role = HeartbeatRole::Sleepy;
         let lacking = Section {
             complete: 1,
             ..holding(image(2, 0))
         };
         let plane = r.plane;
         r.neighbours
-            .heard(&hb, Position { ..me }, -80, &plane, t0, r.hearer());
+            .heard(&hb, Position { ..me }, -80, true, &plane, t0, r.hearer());
         r.neighbours.section_heard(hb.id, lacking, t0);
         let named = |c| r.heartbeat_section(t0, c).and_then(|s| s.image);
         assert_eq!(named(home), Some(image(2, 0)), "what it streams");
@@ -2521,13 +2523,12 @@ mod tests {
             ..me
         };
         let hb = Heartbeat {
-            sleepy: false,
-            anchorless: false,
+            sent: 0,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(5).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: crate::ids::NodeId::from_u64(at.short().0 as u64),
@@ -2535,7 +2536,8 @@ mod tests {
             section: None,
         };
         let plane = r.plane;
-        r.neighbours.heard(&hb, at, -80, &plane, now, r.hearer());
+        r.neighbours
+            .heard(&hb, at, -80, true, &plane, now, r.hearer());
         let five = Channel::new(5).unwrap();
         let seeking = |have: u8| Section {
             runs: 1,
@@ -2594,13 +2596,12 @@ mod tests {
             ..me
         };
         let hb = Heartbeat {
-            sleepy: false,
-            anchorless: false,
+            sent: 0,
+            role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(5).unwrap(),
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: false,
             ping: false,
             timing: None,
             id: crate::ids::NodeId::from_u64(at.short().0 as u64),
@@ -2615,7 +2616,8 @@ mod tests {
         };
         let plane = r.plane;
         let beat = |r: &mut crate::Node, t: Instant| {
-            r.neighbours.heard(&hb, at, -80, &plane, t, r.hearer());
+            r.neighbours
+                .heard(&hb, at, -80, true, &plane, t, r.hearer());
         };
         beat(&mut r, now);
         r.neighbours.section_heard(hb.id, section, now);
@@ -2676,13 +2678,12 @@ mod tests {
                 ..me
             };
             let hb = Heartbeat {
-                sleepy: false,
-                anchorless: false,
+                sent: 0,
+                role: HeartbeatRole::Relay,
                 carried: false,
                 home: Channel::new(home).unwrap(),
                 format: crate::wire::FORMAT,
                 map_point: false,
-                leaving: false,
                 ping: false,
                 timing: None,
                 id: NodeId::from_u64(n),
@@ -2701,7 +2702,8 @@ mod tests {
         };
         let plane = r.plane;
         let hear = |r: &mut crate::Node, (hb, at): (Heartbeat, Position), s: Section, t| {
-            r.neighbours.heard(&hb, at, -80, &plane, t, r.hearer());
+            r.neighbours
+                .heard(&hb, at, -80, true, &plane, t, r.hearer());
             r.neighbours.section_heard(hb.id, s, t);
         };
         let served = |r: &crate::Node, t: Instant| {
@@ -2743,7 +2745,7 @@ mod tests {
         image: Image,
         now: Instant,
     ) -> bool {
-        if n.sleepy {
+        if n.sleepy() {
             return Some(n.position) == v.position;
         }
         if n.home == v.home {
@@ -2761,7 +2763,7 @@ mod tests {
         let far = n.local.distance2(Point::default());
         !v.neighbours.live(now).any(|(_, m)| {
             let k = Spread::complete_of(v, m, image);
-            !m.sleepy
+            !m.sleepy()
                 && m.home != n.home
                 && k > u.complete
                 && (k > mine || k == mine && m.id.0 < v.id.0)
@@ -2814,20 +2816,24 @@ mod tests {
                     },
                 };
                 let hb = Heartbeat {
-                    sleepy,
-                    anchorless: false,
+                    sent: 0,
+                    role: if sleepy {
+                        HeartbeatRole::Sleepy
+                    } else {
+                        HeartbeatRole::Relay
+                    },
                     carried: false,
                     home: Channel::new(rng.range(0, 5) as u8).unwrap(),
                     format: crate::wire::FORMAT,
                     map_point: false,
-                    leaving: false,
                     ping: false,
                     timing: (!sleepy).then_some(0),
                     id: NodeId::from_u64(rng.range(1, 1 << 40) << 8 | i),
                     short: at.short(),
                     section: None,
                 };
-                r.neighbours.heard(&hb, at, -80, &plane, now, r.hearer());
+                r.neighbours
+                    .heard(&hb, at, -80, true, &plane, now, r.hearer());
                 let version = match rng.range(0, 3) {
                     0 => continue,
                     1 => 3,
@@ -2857,7 +2863,7 @@ mod tests {
                         "round {round}, slot {j}, channel {c}"
                     );
                 }
-                if n.home != v.home && !n.sleepy && v.neighbours.section(n).is_some() {
+                if n.home != v.home && !n.sleepy() && v.neighbours.section(n).is_some() {
                     *if alone { &mut yes } else { &mut no } += 1;
                 }
             }

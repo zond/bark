@@ -279,7 +279,7 @@ fn a_message_held_for_a_dark_node_is_put_back_after_the_reboot() {
     assert!(age >= true_age && age <= true_age + secs(1), "{age:?}");
 }
 
-/// A relay about to reboot, at either step, sets no leaving flag: its
+/// A relay about to reboot, at either step, tells no role leaving: its
 /// neighbour never hears it leaving (spec "Packet formats").
 #[test]
 fn a_neighbour_never_hears_a_relay_about_to_reboot_leaving() {
@@ -290,7 +290,7 @@ fn a_neighbour_never_hears_a_relay_about_to_reboot_leaving() {
         h.nodes[s]
             .core
             .neighbours()
-            .any(|n| n.id == id && n.leaving)
+            .any(|n| n.id == id && n.leaving())
     };
     let rotations = Config::default().numbers.boot_listen.mul(2);
     for step in [Reboot::Soon, Reboot::Closing] {

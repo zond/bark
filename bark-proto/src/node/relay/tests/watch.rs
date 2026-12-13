@@ -7,6 +7,7 @@ use super::*;
 use crate::event::{ListenWhy, Listened};
 use crate::node::heartbeat_interval;
 use crate::store::{Role, Stored};
+use crate::wire::HeartbeatRole;
 use std::vec;
 
 fn secs(n: u64) -> Duration {
@@ -71,7 +72,8 @@ const AWAY: Position = Position {
 };
 
 /// `r` hears at `now` a heartbeat of the fixed relay `id`: its burst's if
-/// `ping`, else its slot heartbeat on time; `carried` and on `home`, else
+/// `ping`, which tells its timing, its latest slot on that channel just
+/// begun, else its slot heartbeat on time; `carried` and on `home`, else
 /// on `r`'s home channel, as given. The relay stands at `r`'s place, or
 /// with none at [`AWAY`].
 fn hear_from(
@@ -83,15 +85,14 @@ fn hear_from(
     home: Option<Channel>,
 ) {
     let hb = Heartbeat {
-        sleepy: false,
-        anchorless: false,
+        sent: 0,
+        role: HeartbeatRole::Relay,
         carried,
         home: home.unwrap_or(r.home),
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping,
-        timing: None,
+        timing: ping.then_some(0),
         id,
         short: match r.placed() {
             true => r.config.node.position.short(),
@@ -107,10 +108,24 @@ fn hear_ping(r: &mut Node, now: &mut Instant, id: u32) {
     hear_from(r, now, name(id), true, false, None);
 }
 
+/// `r` hears at `now` the relay `id` answer another node's hand-over: a
+/// frame of it that times nothing.
+fn hear_untimed(r: &mut Node, now: &mut Instant, id: u32) {
+    let ack = crate::wire::Ack {
+        msg_id: crate::ids::WireId(7),
+        from: name(id),
+        to: name(78),
+        refused: false,
+        wait: 0,
+        seen: false,
+    };
+    hear(r, now, &Packet::Ack(ack));
+}
+
 /// A sleepy node, `placed` or not, alone past its boot until 1000 s,
 /// which then takes the relay 80 as its first anchor on hearing its
-/// burst's heartbeat, a frame that times nothing.
-fn anchored_by_a_ping(placed: bool, seed: u64) -> (Node, Instant) {
+/// burst's heartbeat, which times its slots (spec "Heartbeat").
+fn anchored_by_its_burst(placed: bool, seed: u64) -> (Node, Instant) {
     let config = Config {
         node: NodeFacts {
             placed,
@@ -126,8 +141,47 @@ fn anchored_by_a_ping(placed: bool, seed: u64) -> (Node, Instant) {
     assert!(r.in_anchorless_mode());
     hear_ping(&mut r, &mut now, 80);
     assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
-    assert!(r.neighbours.get(name(80)).is_some_and(|n| !n.slotted));
+    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted));
     (r, t)
+}
+
+/// `r`, a node with no place, driven a rotation at a time until it keeps
+/// its anchor unheard, its watch missed and its listen unheard (spec
+/// "Relay choice", A node with no place). What it did meanwhile.
+fn until_unheard(r: &mut Node, now: &mut Instant) -> Vec<(Instant, Action)> {
+    let rotation = r.config.numbers.boot_listen;
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        if r.sleep().and_then(|s| s.anchor).is_some_and(|a| a.unheard) {
+            return seen;
+        }
+        let t = *now + rotation;
+        seen.extend(run(r, now, t, Vec::new()));
+    }
+    panic!("the anchor is not kept unheard");
+}
+
+/// `r` driven 5 s at a time until it listens for its anchor, at most
+/// three of its worst-case rotations.
+fn until_listens(r: &mut Node, now: &mut Instant) -> Vec<(Instant, Action)> {
+    let end = *now + r.config.numbers.boot_listen.mul(3);
+    let mut seen = Vec::new();
+    while r.listen_since().is_none() {
+        assert!(*now < end, "no listen");
+        let t = *now + secs(5);
+        seen.extend(run(r, now, t, Vec::new()));
+    }
+    seen
+}
+
+/// [`anchored_by_its_burst`] with no place, which hears nothing more of
+/// its anchor and so keeps it unheard. The node, when it began to, and
+/// what it did until then.
+fn unheard(seed: u64) -> (Node, Instant, Vec<(Instant, Action)>) {
+    let (mut r, taken) = anchored_by_its_burst(false, seed);
+    let mut now = taken;
+    let seen = until_unheard(&mut r, &mut now);
+    (r, now, seen)
 }
 
 /// A sleepy node with the relay 80 stored as its anchor, which reboots by
@@ -171,11 +225,11 @@ fn missed(seen: &[(Instant, Action)]) -> Vec<Duration> {
         .collect()
 }
 
-/// [`anchored_by_a_ping`], placed, past its first choice, which then
+/// [`anchored_by_its_burst`], placed, past its first choice, which then
 /// hears the anchor's slot heartbeat on time, and so watches for the
 /// next. The node and when it heard that heartbeat.
 fn watching(seed: u64) -> (Node, Instant) {
-    let (mut r, taken) = anchored_by_a_ping(true, seed);
+    let (mut r, taken) = anchored_by_its_burst(true, seed);
     let rotation = r.config.numbers.boot_listen;
     let mut now = taken;
     let t = taken + rotation + secs(1);
@@ -241,7 +295,7 @@ fn an_anchor_missed_at_its_last_heartbeat_is_not_counted_as_heard() {
         "kept"
     );
     assert_eq!(r.neighbour_counts(now).heard, 0);
-    hear_ping(&mut r, &mut now, 80);
+    hear_untimed(&mut r, &mut now, 80);
     assert_eq!(r.neighbour_counts(now).heard, 1);
 }
 
@@ -258,7 +312,7 @@ fn the_watch_widens_on_while_only_untimed_frames_of_the_anchor_are_heard() {
     for k in 1..=4u64 {
         let t = heard + rotation.mul(k) + rotation.div(4);
         open.extend(missed(&run(&mut r, &mut now, t, Vec::new())));
-        hear_ping(&mut r, &mut now, 80);
+        hear_untimed(&mut r, &mut now, 80);
         let (from, to) = r.watch().expect("a watch");
         let mid = from + Duration::from_micros(to.since(from).as_micros() / 2);
         open.extend(missed(&run(&mut r, &mut now, mid, Vec::new())));
@@ -304,7 +358,7 @@ fn a_frame_of_the_anchor_before_the_misses_does_not_keep_it() {
     let rotation = rotation_of(&r);
     let mut now = heard;
     run(&mut r, &mut now, heard + rotation - secs(50), Vec::new());
-    hear_ping(&mut r, &mut now, 80);
+    hear_untimed(&mut r, &mut now, 80);
     run(&mut r, &mut now, heard + rotation + secs(60), Vec::new());
     let (from, to) = r.watch().expect("a watch");
     let mid = from + Duration::from_micros(to.since(from).as_micros() / 2);
@@ -336,30 +390,44 @@ fn a_burst_goes_at_once_in_a_widened_watch() {
     assert_eq!(pings(&run(&mut r, &mut now, until, pending)).len(), all);
 }
 
-/// A sleepy node that took as its anchor a relay heard only by frames that
-/// time nothing has no watch to widen: from its first choice it misses the
+/// A sleepy node whose reboot's listen heard its stored anchor only by
+/// frames that time nothing keeps it with no watch to widen: it misses the
 /// anchor once a worst-case rotation, and listens for it at the second
 /// (spec "Relay choice", asleep).
 #[test]
 fn an_anchor_with_no_timing_is_listened_for_at_the_second_rotation() {
-    let (r, since) = listening(107);
-    assert!(matches!(r.follow(), Some(Follow::Listen { .. })));
-    let taken = Instant::ZERO + secs(1000);
-    assert_eq!(since, taken + r.config.numbers.boot_listen.mul(3));
-}
-
-/// [`anchored_by_a_ping`], placed, in the listen its second rotation
-/// without the anchor began. The node and when the listen began.
-fn listening(seed: u64) -> (Node, Instant) {
-    let (mut r, taken) = anchored_by_a_ping(true, seed);
+    let mut r = stored(true, 107);
+    let pending = on_battery(&mut r);
     let rotation = r.config.numbers.boot_listen;
-    let mut now = taken;
+    let mut now = Instant::ZERO;
+    run(&mut r, &mut now, Instant::ZERO + secs(60), pending);
+    hear_untimed(&mut r, &mut now, 80);
     let seen = run(
         &mut r,
         &mut now,
-        taken + rotation.mul(3) + secs(1),
+        Instant::ZERO + rotation + secs(1),
         Vec::new(),
     );
+    assert_eq!(listens(&seen).1, [Listened::Heard]);
+    assert!(r.watch().is_none(), "no watch");
+    let t = now + rotation.mul(2) + secs(1);
+    let seen = run(&mut r, &mut now, t, Vec::new());
+    assert_eq!(listens(&seen).0, [ListenWhy::Silent]);
+    assert!(matches!(r.follow(), Some(Follow::Listen { .. })));
+    assert_eq!(r.listen_since(), Some(Instant::ZERO + rotation.mul(3)));
+}
+
+/// [`watching`], in the listen that the miss after its widest watch
+/// began. The node and when the listen began.
+fn listening(seed: u64) -> (Node, Instant) {
+    let (mut r, heard) = watching(seed);
+    let mut now = heard;
+    let mut seen = Vec::new();
+    while r.listen_since().is_none() {
+        assert!(now < heard + rotation_of(&r).mul(12), "no listen");
+        let t = now + secs(5);
+        seen.extend(run(&mut r, &mut now, t, Vec::new()));
+    }
     assert_eq!(listens(&seen).0, [ListenWhy::Silent]);
     assert_eq!(pings(&seen), []);
     let since = r.listen_since().expect("listens");
@@ -367,8 +435,9 @@ fn listening(seed: u64) -> (Node, Instant) {
 }
 
 /// The ends of a listen for the anchor (spec "Relay choice"): a frame of
-/// the anchor heard in it keeps it; else the strongest relay that holds
-/// mail heard in it is taken; else a placed node is in anchorless mode.
+/// the anchor heard in it, one that times nothing here, keeps it; else the
+/// strongest relay that holds mail heard in it is taken; else a placed
+/// node is in anchorless mode.
 #[test]
 fn a_listen_keeps_the_anchor_takes_another_or_turns_anchorless() {
     for (heard, then, outcome) in [
@@ -381,8 +450,10 @@ fn a_listen_keeps_the_anchor_takes_another_or_turns_anchorless() {
         let mut now = since + secs(60);
         let t = now;
         run(&mut r, &mut now, t, Vec::new());
-        if let Some(id) = heard {
-            hear_ping(&mut r, &mut now, id);
+        match heard {
+            Some(80) => hear_untimed(&mut r, &mut now, 80),
+            Some(id) => hear_ping(&mut r, &mut now, id),
+            None => {}
         }
         let seen = run(&mut r, &mut now, since + rotation + secs(1), Vec::new());
         assert_eq!(listens(&seen).1, [outcome]);
@@ -428,16 +499,8 @@ fn the_anchor_s_heartbeat_ends_a_listen_at_once() {
 /// with no place).
 #[test]
 fn a_silent_anchor_of_a_node_with_no_place_is_kept_not_heard_with_no_watch() {
-    let (mut r, taken) = anchored_by_a_ping(false, 79);
+    let (mut r, mut now, seen) = unheard(79);
     let rotation = r.config.numbers.boot_listen;
-    let mut now = taken;
-    // The first choice's listen, two misses, the listen: four rotations.
-    let seen = run(
-        &mut r,
-        &mut now,
-        taken + rotation.mul(4) + secs(1),
-        Vec::new(),
-    );
     assert_eq!(
         listens(&seen),
         (vec![ListenWhy::Silent], vec![Listened::Unheard])
@@ -463,27 +526,22 @@ fn a_silent_anchor_of_a_node_with_no_place_is_kept_not_heard_with_no_watch() {
 }
 
 /// The silent anchor kept unheard ends when a listen hears a heartbeat of
-/// it that times its slots, or takes another relay that holds mail, or
-/// when the node has a place (spec "Relay choice", A node with no place).
+/// it that times its slots, its slot heartbeat or its burst's, or takes
+/// another relay that holds mail, or when the node has a place (spec
+/// "Relay choice", A node with no place).
 #[test]
 fn a_silent_anchor_kept_ends_by_its_heartbeat_another_relay_or_a_place() {
-    for end in ["timed", "other", "place"] {
-        let (mut r, taken) = anchored_by_a_ping(false, 79);
+    for end in ["timed", "burst", "other", "place"] {
+        let (mut r, mut now, _) = unheard(79);
         let rotation = r.config.numbers.boot_listen;
-        let mut now = taken;
-        run(
-            &mut r,
-            &mut now,
-            taken + rotation.mul(4) + secs(1),
-            Vec::new(),
-        );
         assert_eq!(r.anchor_unheard(), Some(name(80)), "{end}");
         // Into the next listen, two rotations on.
-        let t = now + rotation.mul(2) + secs(10);
+        until_listens(&mut r, &mut now);
+        let t = now + secs(10);
         run(&mut r, &mut now, t, Vec::new());
-        assert!(r.listen_since().is_some(), "{end}: listens");
         match end {
             "timed" => hear_from(&mut r, &mut now, name(80), false, false, None),
+            "burst" => hear_ping(&mut r, &mut now, 80),
             "other" => hear_ping(&mut r, &mut now, 81),
             _ => {
                 let fix = Event::Platform(Platform::Fix {
@@ -496,11 +554,12 @@ fn a_silent_anchor_kept_ends_by_its_heartbeat_another_relay_or_a_place() {
             }
         }
         if end != "other" {
-            // Followed afresh: by its slots, or by a fixed node's rules.
+            // Followed afresh by its slots, the place's by those its burst
+            // told.
             assert_eq!(r.anchor().map(|a| a.id), Some(name(80)), "{end}");
             assert_eq!(r.anchor_unheard(), None, "{end}");
             assert_eq!(r.placed(), end == "place");
-            assert_eq!(r.watch().is_some(), end == "timed", "{end}");
+            assert!(r.watch().is_some(), "{end}");
             continue;
         }
         let t = now + rotation + secs(1);
@@ -516,15 +575,9 @@ fn a_silent_anchor_kept_ends_by_its_heartbeat_another_relay_or_a_place() {
 /// the radio on all the time.
 #[test]
 fn a_silent_anchor_kept_for_days_costs_a_bounded_current() {
-    let (mut r, taken) = anchored_by_a_ping(false, 79);
+    let (mut r, mut now, _) = unheard(79);
+    let taken = now;
     let rotation = r.config.numbers.boot_listen;
-    let mut now = taken;
-    run(
-        &mut r,
-        &mut now,
-        taken + rotation.mul(4) + secs(1),
-        Vec::new(),
-    );
     // Receiving 5.8 mA, duty-cycled 0.129 mA (spec "Delivery", "Duty-cycled
     // receive and the long preamble").
     let current = |share: f64| (1.0 - share) * 5.8 + share * 0.129;
@@ -571,7 +624,7 @@ fn sniffed_share(r: &mut Node, now: &mut Instant, to: Instant) -> f64 {
 #[test]
 fn a_node_with_no_place_and_an_anchor_receives_duty_cycled() {
     for placed in [true, false] {
-        let (mut r, taken) = anchored_by_a_ping(placed, 79);
+        let (mut r, taken) = anchored_by_its_burst(placed, 79);
         let mut now = taken;
         let t = taken + r.config.numbers.boot_listen + secs(1);
         let seen = run(&mut r, &mut now, t, Vec::new());
@@ -648,7 +701,7 @@ fn a_node_that_turns_sleepy_takes_an_anchor_and_asks_nothing() {
 #[test]
 fn an_anchor_turned_carried_with_no_other_is_listened_for() {
     for placed in [true, false] {
-        let (mut r, taken) = anchored_by_a_ping(placed, 89);
+        let (mut r, taken) = anchored_by_its_burst(placed, 89);
         let rotation = r.config.numbers.boot_listen;
         let mut now = taken;
         let t = taken + rotation + secs(10);
@@ -837,7 +890,7 @@ fn told(
         status,
     };
     let p = Packet::Status(f);
-    let frame = mac::frame(&p, r.home, MIN_PREAMBLE_SYMBOLS);
+    let frame = mac::frame(&p, r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let mut seen = Vec::new();
     let event = Event::Received {
         channel: r.home,
@@ -860,8 +913,7 @@ fn told(
 /// it asks no more once it takes one (spec "Beats").
 #[test]
 fn a_node_that_knows_no_position_asks_its_anchor_again_until_answered() {
-    let (mut r, _) = anchored_by_a_ping(false, 79);
-    let mut now = Instant::ZERO + secs(1000);
+    let (mut r, mut now) = anchored_by_its_burst(false, 79);
     assert!(!r.knows_position() && r.address().is_none());
     let rotation = r.config.numbers.boot_listen;
     let (seen, asked) = until_asked(&mut r, &mut now, rotation.mul(2));
@@ -901,8 +953,7 @@ fn only_the_anchor_s_first_agreeing_answer_after_an_ask_is_taken() {
     };
     let kinds = ["other node", "no address", "disagrees", "unasked"];
     for kind in kinds {
-        let (mut r, _) = anchored_by_a_ping(false, 79);
-        let mut now = Instant::ZERO + secs(1000);
+        let (mut r, mut now) = anchored_by_its_burst(false, 79);
         let rotation = r.config.numbers.boot_listen;
         assert!(until_asked(&mut r, &mut now, rotation.mul(2)).1, "{kind}");
         let seen = match kind {
@@ -931,8 +982,7 @@ fn only_the_anchor_s_first_agreeing_answer_after_an_ask_is_taken() {
 /// (spec "Beats").
 #[test]
 fn a_forged_answer_that_agrees_is_taken() {
-    let (mut r, _) = anchored_by_a_ping(false, 79);
-    let mut now = Instant::ZERO + secs(1000);
+    let (mut r, mut now) = anchored_by_its_burst(false, 79);
     let rotation = r.config.numbers.boot_listen;
     assert!(until_asked(&mut r, &mut now, rotation.mul(2)).1);
     let forged = Position {
@@ -954,19 +1004,17 @@ fn positions_heard_before_the_answer_are_rebuilt_right_after_it() {
         lat: anchor.lat + 3000,
         lon: anchor.lon - 2000,
     };
-    let (mut r, _) = anchored_by_a_ping(false, 79);
-    let mut now = Instant::ZERO + secs(1000);
+    let (mut r, mut now) = anchored_by_its_burst(false, 79);
     // The anchor and a relay beside it, as heard by their shorts.
     let hb = |id: u32, short| Heartbeat {
-        sleepy: false,
-        anchorless: false,
+        sent: 0,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: true,
-        timing: None,
+        timing: Some(0),
         id: name(id),
         short,
         section: None,
@@ -1005,15 +1053,7 @@ fn a_fixed_sleepy_node_that_reboots_asks_nothing() {
 /// once the pause after a search that found nothing allows (spec "Beats").
 #[test]
 fn a_node_with_no_place_searches_while_its_anchor_is_not_heard() {
-    let (mut r, taken) = anchored_by_a_ping(false, 79);
-    let rotation = r.config.numbers.boot_listen;
-    let mut now = taken;
-    run(
-        &mut r,
-        &mut now,
-        taken + rotation.mul(4) + secs(1),
-        Vec::new(),
-    );
+    let (mut r, mut now, _) = unheard(79);
     assert_eq!(r.anchor_unheard(), Some(name(80)));
     let from = now;
     let mut searches = 0;
@@ -1031,25 +1071,18 @@ fn a_node_with_no_place_searches_while_its_anchor_is_not_heard() {
     assert!(searches >= 1, "{searches} searches");
 }
 
-/// The anchor kept unheard heard in a listen only by its burst's
-/// heartbeat, which times nothing, is not taken again as another relay:
-/// the wait goes on (spec "Relay choice", A node with no place).
+/// The anchor kept unheard heard in a listen only by a frame that times
+/// nothing is not taken again as another relay: the wait goes on (spec
+/// "Relay choice", A node with no place).
 #[test]
-fn a_kept_anchor_s_burst_heartbeat_does_not_end_its_wait() {
-    let (mut r, taken) = anchored_by_a_ping(false, 79);
+fn a_kept_anchor_s_untimed_frame_does_not_end_its_wait() {
+    let (mut r, mut now, _) = unheard(79);
     let rotation = r.config.numbers.boot_listen;
-    let mut now = taken;
-    run(
-        &mut r,
-        &mut now,
-        taken + rotation.mul(4) + secs(1),
-        Vec::new(),
-    );
     assert_eq!(r.anchor_unheard(), Some(name(80)));
-    let t = now + rotation.mul(2) + secs(10);
+    until_listens(&mut r, &mut now);
+    let t = now + secs(10);
     run(&mut r, &mut now, t, Vec::new());
-    assert!(r.listen_since().is_some(), "listens");
-    hear_ping(&mut r, &mut now, 80);
+    hear_untimed(&mut r, &mut now, 80);
     let t = now + rotation + secs(1);
     let seen = run(&mut r, &mut now, t, Vec::new());
     assert_eq!(listens(&seen).1, [Listened::Unheard]);
@@ -1061,12 +1094,10 @@ fn a_kept_anchor_s_burst_heartbeat_does_not_end_its_wait() {
 /// and counts as neither taken nor refused (spec "Beats").
 #[test]
 fn a_place_ends_the_ask_and_its_answer_counts_for_nothing() {
-    let (mut r, taken) = anchored_by_a_ping(false, 79);
-    let mut now = taken;
+    let (mut r, mut now) = anchored_by_its_burst(false, 79);
     let rotation = r.config.numbers.boot_listen;
     assert!(until_asked(&mut r, &mut now, rotation.mul(2)).1);
-    let t = taken + rotation.mul(4) + secs(1);
-    run(&mut r, &mut now, t, Vec::new());
+    until_unheard(&mut r, &mut now);
     assert_eq!(r.anchor_unheard(), Some(name(80)));
     let fix = Event::Platform(Platform::Fix {
         position: r.config.node.position,
@@ -1084,8 +1115,7 @@ fn a_place_ends_the_ask_and_its_answer_counts_for_nothing() {
 /// A node with no place answered by its anchor, `seed`: what it knows,
 /// and when.
 fn answered(seed: u64) -> (Node, Instant) {
-    let (mut r, taken) = anchored_by_a_ping(false, seed);
-    let mut now = taken;
+    let (mut r, mut now) = anchored_by_its_burst(false, seed);
     let rotation = r.config.numbers.boot_listen;
     assert!(until_asked(&mut r, &mut now, rotation.mul(2)).1);
     let seen = told(&mut r, &mut now, 80, Some(AWAY));
@@ -1099,15 +1129,13 @@ fn answered(seed: u64) -> (Node, Instant) {
 /// and asks it nothing (spec "Beats", "Positions on the wire").
 #[test]
 fn a_switch_after_the_answer_asks_nothing() {
-    let (mut r, answered_at) = answered(83);
+    let (mut r, mut now) = answered(83);
     let rotation = r.config.numbers.boot_listen;
-    let mut now = answered_at;
-    let t = answered_at + rotation.mul(4) + secs(1);
-    run(&mut r, &mut now, t, Vec::new());
+    until_unheard(&mut r, &mut now);
     assert_eq!(r.anchor_unheard(), Some(name(80)));
-    let t = now + rotation.mul(2) + secs(10);
+    until_listens(&mut r, &mut now);
+    let t = now + secs(10);
     run(&mut r, &mut now, t, Vec::new());
-    assert!(r.listen_since().is_some(), "listens");
     hear_ping(&mut r, &mut now, 81);
     let t = now + rotation + secs(1);
     let seen = run(&mut r, &mut now, t, Vec::new());
@@ -1140,13 +1168,12 @@ fn an_answered_node_plugged_in_reads_near_its_old_anchor_and_sends() {
         lon: AWAY.lon - 2000,
     };
     let hb = Heartbeat {
-        sleepy: false,
-        anchorless: false,
+        sent: 0,
+        role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
         format: crate::wire::FORMAT,
         map_point: false,
-        leaving: false,
         ping: false,
         timing: Some(0),
         id: name(82),
@@ -1168,11 +1195,7 @@ fn an_answered_node_plugged_in_reads_near_its_old_anchor_and_sends() {
 /// "A sleepy node's own message").
 #[test]
 fn an_own_message_with_a_silent_anchor_goes_to_a_relay_that_answered() {
-    let (mut r, taken) = anchored_by_a_ping(false, 85);
-    let rotation = r.config.numbers.boot_listen;
-    let mut now = taken;
-    let t = taken + rotation.mul(4) + secs(1);
-    run(&mut r, &mut now, t, Vec::new());
+    let (mut r, mut now, _) = unheard(85);
     assert_eq!(r.anchor_unheard(), Some(name(80)));
     assert!(!r.knows_position());
     let pending = send(&mut r, now);
@@ -1197,13 +1220,12 @@ fn a_sleepy_node_takes_a_relay_about_to_turn_sleepy_as_its_anchor() {
         run(&mut r, &mut now, Instant::ZERO + secs(alone), pending);
         assert!(r.booting() || r.in_anchorless_mode(), "alone {alone}");
         let hb = Heartbeat {
-            sleepy: false,
-            anchorless: false,
+            sent: 0,
+            role: HeartbeatRole::Leaving,
             carried: false,
             home: r.home,
             format: crate::wire::FORMAT,
             map_point: false,
-            leaving: true,
             ping: false,
             timing: None,
             id: name(80),
@@ -1212,5 +1234,56 @@ fn a_sleepy_node_takes_a_relay_about_to_turn_sleepy_as_its_anchor() {
         };
         hear(&mut r, &mut now, &Packet::Heartbeat(hb));
         assert_eq!(r.anchor().map(|a| a.id), Some(name(80)), "alone {alone}");
+    }
+}
+
+/// A sleepy node that took as its anchor a relay heard only by its
+/// burst's heartbeat, and heard nothing more in the rotation it chose in,
+/// watches for it by the slots that heartbeat's timing told: the relay's
+/// slots on the node's channel, whole rotations after the one the
+/// heartbeat named (spec "Heartbeat", "Relay choice").
+#[test]
+fn an_anchor_taken_by_its_burst_is_watched_by_its_timing() {
+    let (mut r, taken) = anchored_by_its_burst(true, 119);
+    let mut now = taken;
+    let t = taken + r.config.numbers.boot_listen + secs(1);
+    run(&mut r, &mut now, t, Vec::new());
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+    let at = r.watch_at().expect("a watch");
+    // The heartbeat named a slot just begun on the node's channel.
+    let every = rotation_of(&r).as_micros();
+    let d = at.since(taken).as_micros();
+    let off = d.abs_diff((d + every / 2) / every * every);
+    assert!(off < 20_000, "{at:?}: {off} us off a slot");
+}
+
+/// A sleepy node listens for its anchor's run of pieces after the
+/// anchor's slot heartbeat on time only if sent on the channel heard: one
+/// from another channel begins its run there (spec "Updates over the
+/// mesh").
+#[test]
+fn only_the_anchor_s_slot_heartbeat_sent_here_is_followed() {
+    for d in [-3i8, -2, -1, 0, 1, 2, 3] {
+        let (mut r, now) = anchored_by_its_burst(true, 1);
+        let home = r.home;
+        let Some(sent_on) = Channel::new((home.index() as i8 + d) as u8) else {
+            continue;
+        };
+        let hb = Heartbeat {
+            sent: crate::wire::sent_bits(sent_on),
+            role: HeartbeatRole::Relay,
+            carried: false,
+            home,
+            format: crate::wire::FORMAT,
+            map_point: false,
+            ping: false,
+            timing: None,
+            id: name(80),
+            short: r.config.node.position.short(),
+            section: None,
+        };
+        assert!(hb.on_time_slot());
+        r.heard(hb, crate::wire::HEARTBEAT_LEN, home, -60, now, &mut |_| {});
+        assert_eq!(r.spread.take_slot_heard(), d == 0, "{d} channels off");
     }
 }

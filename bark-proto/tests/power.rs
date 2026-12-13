@@ -81,14 +81,14 @@ fn dropped(h: &Harness<Node>, i: usize, id: MsgId) -> bool {
         .any(|(_, t)| matches!(t, Trace::Dropped { msg_id, .. } if *msg_id == id))
 }
 
-/// Whether node `i`'s last heartbeat had the sleepy flag.
+/// Whether node `i`'s last heartbeat told a sleepy role.
 fn beats_sleepy(h: &Harness<Node>, i: usize) -> Option<bool> {
     h.nodes[i]
         .sent
         .iter()
         .rev()
         .find_map(|(_, f)| match Packet::decode(f.payload()) {
-            Ok(Packet::Heartbeat(hb)) => Some(hb.sleepy),
+            Ok(Packet::Heartbeat(hb)) => Some(hb.sleepy()),
             _ => None,
         })
 }
@@ -151,9 +151,10 @@ fn the_power_at_boot_sets_the_role() {
 
 /// A sleepy node plugged in is a relay at once: it leaves its anchor, its
 /// address is its own position, and it heartbeats as a relay, the first
-/// time at once on its home channel, its anchor's. Its old anchor, which
-/// held a message for it, hears it and hands the message over then
-/// (spec "Heartbeat", "Delivery").
+/// time at its first slot, within a heartbeat interval, on its home
+/// channel, its anchor's. Its old anchor, which held a message for it,
+/// hears it and hands the message over then (spec "Heartbeat",
+/// "Delivery").
 #[test]
 fn a_sleepy_node_plugged_in_relays_and_gets_its_mail() {
     let (r, o, s) = (0, 1, 2);
@@ -179,7 +180,8 @@ fn a_sleepy_node_plugged_in_relays_and_gets_its_mail() {
     assert_eq!(h.nodes[s].core.anchor(), None);
     assert_eq!(h.nodes[s].core.address(), Some(pos(20.0)));
     assert_eq!(traced(&h, s, Trace::Role { sleepy: false }), 1);
-    assert!(h.run_until(h.now + secs(5), |h| delivered_at(h, s, id).is_some()));
+    let within = Config::default().numbers.heartbeat_max + secs(5);
+    assert!(h.run_until(h.now + within, |h| delivered_at(h, s, id).is_some()));
     assert_eq!(changes(&h, s), 1);
     h.run_for(secs(1));
     assert!(h.nodes[r].traces.iter().any(|(_, t)| matches!(
@@ -368,7 +370,7 @@ fn a_relay_unplugged_that_turns_carried_turns_sleepy_at_once() {
             Ok(Packet::Heartbeat(hb)) => Some(hb),
             _ => None,
         });
-    assert!(last.is_some_and(|hb| hb.sleepy && hb.carried), "{last:?}");
+    assert!(last.is_some_and(|hb| hb.sleepy() && hb.carried), "{last:?}");
     // What the flush did not deliver went on toward its address.
     // There S's anchor, R, has walked off, and O hears no beat of S's on
     // R's channel: the search ends at its origin, O, as
@@ -455,7 +457,7 @@ fn a_change_of_flag_heartbeats_at_once(external: bool) {
         *t > start
             && f.channel == home
             && matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb))
-                if hb.carried && hb.sleepy == !external)
+                if hb.carried && hb.sleepy() == !external)
     });
     assert!(flagged, "on its home channel, external: {external}");
     for _ in 0..300 {
@@ -468,7 +470,7 @@ fn a_change_of_flag_heartbeats_at_once(external: bool) {
 }
 
 /// A relay that turns sleepy says so on the channel it was at home on:
-/// its first heartbeat with the sleepy flag goes there, once, whatever
+/// its first heartbeat with a sleepy role goes there, once, whatever
 /// its new anchor's channel.
 #[test]
 fn a_relay_turning_sleepy_says_so_on_its_old_channel() {
@@ -486,7 +488,7 @@ fn a_relay_turning_sleepy_says_so_on_its_old_channel() {
         .iter()
         .filter(|(_, f)| {
             f.channel == old
-                && matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.sleepy)
+                && matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(hb)) if hb.sleepy())
         })
         .count();
     assert!(sleepy_on_old >= 1);

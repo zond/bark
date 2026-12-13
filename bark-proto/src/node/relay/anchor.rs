@@ -484,8 +484,8 @@ impl Node {
         }
     }
 
-    /// Whether the anchor's last heartbeat had neither the carried nor the
-    /// sleepy flag; a listen keeps it only then (spec "Relay
+    /// Whether the anchor's last heartbeat told neither a sleepy role nor
+    /// the carried flag; a listen keeps it only then (spec "Relay
     /// choice").
     pub(super) fn anchor_holds_mail(&self) -> bool {
         self.anchor()

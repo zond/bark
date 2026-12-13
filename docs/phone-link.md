@@ -347,7 +347,7 @@ most 65 535, and its flags:
 | bit 3 | banned ([bans](protocol.md#bans)) |
 | bit 4 | this sleepy node's anchor ([relay choice](protocol.md#relay-choice)) |
 | bit 5 | carried |
-| bit 6 | its last heartbeat had the anchorless flag |
+| bit 6 | its last heartbeat told it anchorless |
 | bit 7 | it has taken a message from this node |
 
 While the map is open the app reads Neighbours again at each notification

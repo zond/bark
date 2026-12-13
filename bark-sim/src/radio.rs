@@ -227,19 +227,19 @@ impl Sim {
             _ => {}
         }
         let beat = match decoded {
-            // A beat that opens a window: the sleepy bit alone.
-            Some(WirePacket::Heartbeat(h)) => Some(h.sleepy && !h.anchorless),
+            // A beat that opens a window: a sleepy node's with an anchor.
+            Some(WirePacket::Heartbeat(h)) => Some(h.sleepy() && !h.anchorless()),
             _ => None,
         };
         if let Some(WirePacket::Heartbeat(h)) = decoded.filter(|_| src >= self.relays()) {
             // Not its copies with the long preamble on anchorless
             // neighbours' channels (spec "Beats").
             let short = preamble < sniff::LONG_PREAMBLE_SYMBOLS;
-            if h.sleepy && (short || h.anchorless) {
-                self.holders_beat_starts(slot, key(h.id), h.anchorless);
+            if h.sleepy() && (short || h.anchorless()) {
+                self.holders_beat_starts(slot, key(h.id), h.anchorless());
             }
         }
-        if matches!(decoded, Some(WirePacket::Heartbeat(h)) if !h.sleepy)
+        if matches!(decoded, Some(WirePacket::Heartbeat(h)) if !h.sleepy())
             && (self.now >= self.settle
                 || self.now < Instant::ZERO + BOOT_MINUTE.min(self.settle.since(Instant::ZERO)))
         {
@@ -473,7 +473,7 @@ impl Sim {
         self.sleepy_data_ends(tx.key, &got);
         let heartbeat = matches!(
             WirePacket::decode(tx.frame.payload()),
-            Ok(WirePacket::Heartbeat(h)) if !h.sleepy
+            Ok(WirePacket::Heartbeat(h)) if !h.sleepy()
         );
         let losses = self.beat_losses.remove(&tx.key).unwrap_or_default();
         let first_minute = tx.start < self.settle && tx.start < Instant::ZERO + BOOT_MINUTE;
@@ -564,9 +564,9 @@ impl Sim {
             // given is counted by its trace (`counts.rs`); both read whether the
             // node is sleepy after it handled the heartbeat.
             if let (Some(h), Some((false, NEIGHBOURS))) = (heartbeat, before) {
-                if !(h.sleepy && h.ping) && !self.table_holds(b, h.id).0 {
+                if !(h.sleepy() && h.ping) && !self.table_holds(b, h.id).0 {
                     let sleepy = self.relays[b as usize].sleepy();
-                    let kind = FullTables::kind(h.sleepy, h.anchorless, h.carried);
+                    let kind = FullTables::kind(h.sleepy(), h.anchorless(), h.carried);
                     let at = &mut self.metrics.full_tables.heard[usize::from(sleepy)];
                     at[kind][FullTables::TURNED_AWAY] += 1;
                     self.metrics.nodes[b as usize].core.full_table[1] += 1;

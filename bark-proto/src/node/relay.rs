@@ -647,8 +647,8 @@ impl Node {
     }
 
     /// Whether this node is in anchorless mode: a sleepy node without an
-    /// anchor, past its boot listen (spec "Sleepy nodes alone"). The flag
-    /// its heartbeats carry is set before that too.
+    /// anchor, past its boot listen (spec "Sleepy nodes alone"). Its
+    /// heartbeats tell the role anchorless before that too.
     pub fn in_anchorless_mode(&self) -> bool {
         self.sleep().is_some_and(|s| s.anchor.is_none()) && self.stage == Stage::Running
     }
@@ -1096,7 +1096,15 @@ impl Node {
 
     // --- Reception ---
 
-    fn received(&mut self, bytes: &[u8], rssi: i16, now: Instant, emit: &mut dyn FnMut(Action)) {
+    /// A frame received while listening on `channel`.
+    fn received(
+        &mut self,
+        bytes: &[u8],
+        channel: Channel,
+        rssi: i16,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) {
         let decoded = Packet::decode(bytes);
         self.set_aside_own(decoded.ok(), bytes.len(), now);
         // A decoded frame proves this image works with another node's
@@ -1120,9 +1128,9 @@ impl Node {
         match decoded {
             Ok(Packet::Heartbeat(hb)) => {
                 self.spread.beat_heard(now);
-                self.heard(hb, bytes.len(), rssi, now, emit);
+                self.heard(hb, bytes.len(), channel, rssi, now, emit);
                 if let Some(section) = hb.section {
-                    self.section_heard(hb.id, hb.sleepy, section, now);
+                    self.section_heard(hb.id, hb.sleepy(), section, now);
                 }
                 // After the section, which says what the anchor holds.
                 if self.spread.take_slot_heard() {
@@ -1275,8 +1283,11 @@ impl Core for Node {
         match event {
             Event::Wakeup => {}
             Event::Received {
-                bytes, rssi_dbm, ..
-            } => self.received(bytes, rssi_dbm, now, emit),
+                bytes,
+                channel,
+                rssi_dbm,
+                ..
+            } => self.received(bytes, channel, rssi_dbm, now, emit),
             // The channel is clear only if neither the CAD saw a preamble
             // nor the reading was above the channel's busy threshold (spec
             // "Heartbeat", "Busy estimate").

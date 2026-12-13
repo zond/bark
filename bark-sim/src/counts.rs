@@ -41,7 +41,7 @@ impl Sim {
                 let core = &self.relays[node as usize];
                 let at = usize::from(core.sleepy());
                 if let Some(n) = core.neighbours().find(|n| n.id == to) {
-                    let kind = FullTables::kind(n.sleepy, n.anchorless, n.carried);
+                    let kind = FullTables::kind(n.sleepy(), n.anchorless(), n.carried);
                     self.metrics.full_tables.heard[at][kind][FullTables::step(step)] += 1;
                     self.metrics.nodes[node as usize].core.full_table[0] += 1;
                 }
