@@ -1552,11 +1552,8 @@ again as soon as it hears it:
 
 A watch that ends without a heartbeat of the anchor that times its slots
 is a **miss**. A heartbeat of the anchor that times its slots, heard in a
-watch or out of it, ends the count of misses in a row. A node that has
-heard no heartbeat of its anchor that times its slots has no watch: it
-counts a miss each worst-case rotation from when it took the anchor or
-from its last listen, and at the second listens for the anchor (below). A **frame of the anchor**,
-below, is any frame the node decodes whose sender is the anchor.
+watch or out of it, ends the count of misses in a row. A **frame of the
+anchor**, below, is any frame the node decodes whose sender is the anchor.
 
 **A watch that widens.** After a miss the node's next watch is 1 s wider
 than the watch above, half before it and half after, and after each
@@ -1597,13 +1594,19 @@ by the timing it has; else it takes the strongest relay it heard that
 holds mail; with none, it is in anchorless mode
 ([sleepy nodes alone](#sleepy-nodes-alone)). A node that hears its
 anchor's other frames and not the heartbeats that time its slots so
-keeps it, and listens a rotation in each 34 minutes, or in each 585 s if
-it has never heard such a heartbeat (Asleep, above).
+keeps it, and listens a rotation in each 34 minutes.
 
 **After a reboot.** A sleepy node that boots with a stored anchor
 ([implementation notes](node.md#implementation-notes)) takes it at once, with no
 first rotation; it beats to it at once and once more within a heartbeat
-interval, and listens for it at once.
+interval, and listens for it at once. This listen is two worst-case
+rotations, 390 s, as a sleepy node's first rotation is, so that it spans
+the anchor's own restart within it; a heartbeat of the anchor that times
+its slots ends it at once and keeps the anchor, as at a boot by a person
+the anchor's answer to the burst does. The anchor's other frames keep
+nothing: at the listen's end the node takes the strongest relay it heard
+that holds mail, without the margin below, or with none is in anchorless
+mode.
 
 **Switching.** Whenever a node with an anchor hears a heartbeat of another
 relay that holds mail, in its first choice's listen, in a listen for the
@@ -1630,10 +1633,8 @@ the anchor was last heard carried or sleepy: in anchorless mode a node
 hears relays only through their answers to its beats, and with no place
 it sends none. The anchor stays not heard
 ([neighbour status](#neighbour-status)), and the node keeps no watch for
-it: as a node that has heard no heartbeat of its anchor that times its
-slots (Asleep, above), it counts a miss each worst-case rotation from the
-listen and at the second listens for the anchor again, and it goes on
-beating to it. This ends when a listen hears a heartbeat of the anchor
+it: it sleeps two worst-case rotations from the listen's end and then
+listens for the anchor again, and it goes on beating to it. This ends when a listen hears a heartbeat of the anchor
 that times its slots or takes another relay that holds mail, or when the
 node has a place. Meanwhile the node finds an anchor that comes back
 within 585 s, about 10 minutes, and receives 195 s of each 585 at
