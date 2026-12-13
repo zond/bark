@@ -197,13 +197,19 @@ keeps its message's. Roadmap D283.
 - **Air, link, store:** the count such a return carries; nothing else.
 - **What could go wrong:** such a return at the cap is dropped where it went
   before. It is a return the search was ending anyway, and at the wrong-hop cap.
+  An owner's delivery without its record at the largest hop count is now
+  dropped too, as it was with its record; before, it went with the largest
+  count again.
 - **How often:** never in the runs below. A build that counted it found no
   held return without its record in `review-s4-small` seeds 1 and 2 nor in
   `district` seed 1: it needs the record table full while a return waits for
   a sleepy parent's beat.
 - **Shown by:** `a_held_return_without_its_record_is_counted_as_any_return`
   (`relay/tests.rs`), which fails on the code before: it goes with one wrong
-  hop more, and at the cap it is dropped.
+  hop more, and at the cap it is dropped. And
+  `a_held_message_without_its_record_is_dropped_at_the_hop_cap`: an owner's
+  delivery and a held return, each at the largest hop count, are dropped; it
+  fails if the check is taken from the branch without a record.
 
 ### 7. A relay leaving the air holds mail: the mend withdrawn, the specification made true
 

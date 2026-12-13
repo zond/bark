@@ -4405,6 +4405,81 @@ fn a_held_return_without_its_record_is_counted_as_any_return() {
     }
 }
 
+/// A message held for a sleepy node whose record has been replaced is
+/// dropped at the largest hop count, from the delivery queue's count, as
+/// with its record: an owner's delivery and a held return alike
+/// (spec "Hop count"; roadmap D283).
+#[test]
+fn a_held_message_without_its_record_is_dropped_at_the_hop_cap() {
+    use crate::event::DropReason;
+    use crate::wire::MAX_HOPS;
+    for owner in [true, false] {
+        let s = name(50);
+        let (mut r, mut now, id) = match owner {
+            true => {
+                let (r, now, first) = holding_for(s);
+                (r, now, first.msg_id())
+            }
+            false => {
+                let (r, id, _, seen) = returning_to_sleepy(true, false);
+                let now = seen.last().map_or(Instant::ZERO, |(t, _)| *t) + Duration::from_secs(10);
+                (r, now, id)
+            }
+        };
+        r.records.forget(id);
+        r.delivery
+            .iter_mut()
+            .find(|q| q.msg_id == id)
+            .expect("held")
+            .hops = MAX_HOPS;
+        let beat = Heartbeat {
+            sleepy: true,
+            anchorless: false,
+            carried: false,
+            home: r.home,
+            format: crate::wire::FORMAT,
+            map_point: false,
+            leaving: false,
+            ping: false,
+            timing: None,
+            id: s,
+            short: r.config.node.position.short(),
+            section: None,
+        };
+        let f = mac::frame(&Packet::Heartbeat(beat), r.home, MIN_PREAMBLE_SYMBOLS);
+        let event = Event::Received {
+            channel: r.home,
+            rssi_dbm: -80,
+            snr_db: 10,
+            bytes: &f.bytes[..f.len as usize],
+        };
+        let mut actions = Vec::new();
+        r.handle(event, now, &mut |a| actions.push(a));
+        let pending = actions.clone();
+        let until = now + Duration::from_secs(5);
+        let mut sent = Vec::new();
+        drive_all(&mut r, &mut now, until, pending, &mut |t, a| {
+            if let Action::Transmit(f) = a {
+                sent.push((t, f));
+            }
+            actions.push(a);
+        });
+        assert!(
+            data_to(&sent).is_empty(),
+            "owner {owner}: {:?}",
+            data_to(&sent)
+        );
+        assert!(
+            actions.contains(&Action::Trace(Trace::Dropped {
+                msg_id: id,
+                reason: DropReason::HopCap
+            })),
+            "owner {owner}"
+        );
+        assert!(!r.delivery.iter().any(|q| q.msg_id == id), "gone");
+    }
+}
+
 /// A return to a sleepy parent that finds no place in the delivery queue
 /// is dropped, as is one whose node is no longer heard; nobody is told
 /// (spec "Return to parent").
