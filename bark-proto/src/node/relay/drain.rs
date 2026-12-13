@@ -73,7 +73,7 @@ impl Held<'_> {
     }
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// `UpdateStore::Drain`: take no message from now, or take them again.
     pub(super) fn drain(&mut self, on: bool, now: Instant) {
         let from = &mut self.forwarding.drain_from;

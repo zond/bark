@@ -388,10 +388,10 @@ fn a_carried_node_its_battery_turned_sleepy_relays_once_fixed() {
 }
 
 /// The record's flag is not taken by a node without battery levels, which
-/// would never read high, nor by a node built only to be sleepy: each
-/// boots sleepy by its power, and keeps that it is.
+/// would never read high: it boots sleepy by its power, and keeps that it
+/// is.
 #[test]
-fn without_levels_or_room_to_relay_the_flag_is_not_taken() {
+fn without_levels_the_flag_is_not_taken() {
     let stored = bark_proto::Stored {
         home: common::ch(3),
         place: pos(0.0),
@@ -413,20 +413,6 @@ fn without_levels_or_room_to_relay_the_flag_is_not_taken() {
     h.run_for(secs(60));
     assert!(h.nodes[0].core.sleepy());
     assert_eq!(h.nodes[0].core.hold(), Some(bark_proto::Forced::Relay));
-    let kept = h.nodes[0].stored.expect("kept");
-    assert_eq!(kept.role, Role::Sleepy { by_battery: false });
-    let built = Config {
-        node: NodeFacts {
-            stored: Some(stored),
-            ..config(0.0).node
-        },
-        ..config(0.0)
-    };
-    let mut h = Harness::powered(vec![(bark_proto::SleepyNode::new(built, 77), false)]);
-    h.run_for(secs(60));
-    h.command(0, told(false));
-    h.run_for(secs(60));
-    assert!(h.nodes[0].core.sleepy());
     let kept = h.nodes[0].stored.expect("kept");
     assert_eq!(kept.role, Role::Sleepy { by_battery: false });
 }

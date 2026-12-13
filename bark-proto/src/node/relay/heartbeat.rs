@@ -330,7 +330,7 @@ fn channel_bit(c: Channel) -> u16 {
 pub(super) const BURST_AIRTIME: Duration =
     time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).mul(CHANNELS as u64);
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// Whether a burst is owed, goes or runs (spec "Heartbeat").
     #[cfg(test)]
     pub(super) fn bursting(&self) -> bool {

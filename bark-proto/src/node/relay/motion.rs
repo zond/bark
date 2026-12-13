@@ -332,7 +332,7 @@ impl Motion {
     }
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// Whether this node has a place (spec "Position"): until it has, its
     /// driver does not check fixes against its neighbours, whose positions
     /// it cannot rebuild.

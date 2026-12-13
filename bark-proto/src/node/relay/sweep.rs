@@ -140,7 +140,7 @@ struct HomeReading {
     dbm: Option<i16>,
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// This relay moved its home from `old`: it tells the move on every
     /// channel, unless it has no position to send and so sends no
     /// heartbeat, and takes its listeners along (spec "Channel moves",

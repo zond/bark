@@ -1613,7 +1613,7 @@ fn affordable(radio: &Radio, airtime: Duration, now: Instant) -> bool {
         .would_allow_keeping(airtime, REPLY_RESERVE, now)
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// The image this node holds whole, as its driver last said.
     pub fn image(&self) -> Option<Image> {
         self.spread.image()

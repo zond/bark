@@ -59,38 +59,6 @@ fn sizes() {
     // and the call stack, estimated at 16 KiB (node.md "Implementation notes").
     let ram = 255 * 1024 - 29_896 - 16 * 1024;
     assert!(relay <= ram, "{relay} of {ram}");
-    // A node built only to be sleepy spends nothing on the heard table
-    // and the delivery queue (spec "Sleepy nodes").
-    let sleepy = core::mem::size_of::<SleepyNode>();
-    let po_box = core::mem::size_of::<Heard>() + core::mem::size_of::<DeliveryQueue>();
-    std::println!("SleepyNode {sleepy} B, PO box {po_box} B");
-    assert!(
-        sleepy + po_box <= relay + 64,
-        "{sleepy} + {po_box} of {relay}"
-    );
-}
-
-/// A sleepy node built without the PO box does what a full one set
-/// up sleepy does.
-#[test]
-fn a_sleepy_node_without_the_po_box_is_a_sleepy_relay() {
-    let config = Config {
-        numbers: Numbers {
-            boot_listen: Duration::from_secs(1),
-            ..Numbers::DEFAULT
-        },
-        ..Config::default()
-    };
-    let mut full = Relay::new(config, 5);
-    let mut bare = SleepyNode::new(config, 5);
-    let p_full = on_battery(&mut full);
-    let p_bare = on_battery(&mut bare);
-    let until = Instant::ZERO + Duration::from_secs(900);
-    let (mut t_full, mut t_bare) = (Instant::ZERO, Instant::ZERO);
-    let sent_full = drive_from(&mut full, &mut t_full, until, p_full);
-    let sent_bare = drive_from(&mut bare, &mut t_bare, until, p_bare);
-    assert!(sent_full.len() > 5);
-    assert_eq!(sent_full, sent_bare);
 }
 
 /// A sleepy node fills its neighbour table from the beats it hears,
@@ -287,7 +255,7 @@ fn the_record_of_a_message_held_is_not_remembered() {
 
 /// Boot `r` on battery, as its driver reports at boot: sleepy. Returns
 /// the excursions it asked for, for [`drive_from`].
-fn on_battery<const H: usize, const Q: usize>(r: &mut Node<H, Q>) -> Vec<Action> {
+fn on_battery(r: &mut Node) -> Vec<Action> {
     let mut pending = Vec::new();
     let mut keep = |a: Action| {
         if matches!(a, Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_)) {
@@ -303,17 +271,13 @@ fn on_battery<const H: usize, const Q: usize>(r: &mut Node<H, Q>) -> Vec<Action>
 
 /// Drive `r` from its own wakeups until `until`, completing every radio
 /// action at once on a quiet channel. Returns the frames it sent.
-fn drive<const H: usize, const Q: usize>(
-    r: &mut Node<H, Q>,
-    now: &mut Instant,
-    until: Instant,
-) -> Vec<(Instant, Frame)> {
+fn drive(r: &mut Node, now: &mut Instant, until: Instant) -> Vec<(Instant, Frame)> {
     drive_from(r, now, until, Vec::new())
 }
 
 /// [`drive`], with `pending` the actions `r` has asked for already.
-fn drive_from<const H: usize, const Q: usize>(
-    r: &mut Node<H, Q>,
+fn drive_from(
+    r: &mut Node,
     now: &mut Instant,
     until: Instant,
     pending: Vec<Action>,
@@ -328,8 +292,8 @@ fn drive_from<const H: usize, const Q: usize>(
 }
 
 /// [`drive_from`], returning the traces instead of the frames.
-fn drive_traces<const H: usize, const Q: usize>(
-    r: &mut Node<H, Q>,
+fn drive_traces(
+    r: &mut Node,
     now: &mut Instant,
     until: Instant,
     pending: Vec<Action>,
@@ -345,8 +309,8 @@ fn drive_traces<const H: usize, const Q: usize>(
 
 /// Drive `r` as [`drive_from`] does, handing every action with its time
 /// to `seen`.
-fn drive_all<const H: usize, const Q: usize>(
-    r: &mut Node<H, Q>,
+fn drive_all(
+    r: &mut Node,
     now: &mut Instant,
     until: Instant,
     pending: Vec<Action>,
@@ -357,8 +321,8 @@ fn drive_all<const H: usize, const Q: usize>(
 
 /// [`drive_all`], with a preamble on the air whenever `r` checks a
 /// channel that `taken` names.
-fn drive_band<const H: usize, const Q: usize>(
-    r: &mut Node<H, Q>,
+fn drive_band(
+    r: &mut Node,
     now: &mut Instant,
     until: Instant,
     mut pending: Vec<Action>,
@@ -5762,10 +5726,7 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Relay, crate::ids::MsgId)
 
 /// The app's scan, handed at `now`: what the core emitted, and why it
 /// refused the scan, if it did.
-fn scan_at<const H: usize, const Q: usize>(
-    r: &mut Node<H, Q>,
-    now: Instant,
-) -> (Vec<Action>, Option<crate::NoScan>) {
+fn scan_at(r: &mut Node, now: Instant) -> (Vec<Action>, Option<crate::NoScan>) {
     let mut pending = Vec::new();
     r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
     let refused = pending.iter().find_map(|a| match a {

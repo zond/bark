@@ -322,9 +322,9 @@ pub struct Load {
     pub banned: usize,
 }
 
-/// A node that is not sleepy: its heard table and delivery queue at the
-/// design's sizes (spec "Heard table", "Delivery queue").
-pub type Relay = Node<HEARD, DELIVERY_QUEUE>;
+/// The node by the name its drivers and tests use: every node is built
+/// with a relay's tables, sleepy or not (spec "Nodes").
+pub type Relay = Node;
 
 /// A node's live neighbours by what it knows of each
 /// ([`Node::neighbour_counts`]).
@@ -340,19 +340,15 @@ pub struct NeighbourCounts {
     pub both_ways: u8,
 }
 
-/// A node built only to be sleepy, without the memory of a heard table and
-/// delivery queue; it stays sleepy whatever its power. A [`Relay`] on
-/// battery behaves the same and keeps them empty.
-pub type SleepyNode = Node<0, 0>;
-
-/// The node, with room for `H` sleepy nodes heard and `Q` messages for
-/// them (`docs/core-interface.md`, "Memory").
+/// The node, with room for [`HEARD`] sleepy nodes heard and
+/// [`DELIVERY_QUEUE`] messages for them, which a sleepy node does not fill
+/// (`docs/core-interface.md`, "Memory").
 ///
 /// Laid out as declared, what an event reads first and the tables after,
 /// so an event touches few memory pages: in a city-sized simulation the
 /// pages touched, not the instructions, set the speed.
 #[repr(C)]
-pub struct Node<const H: usize, const Q: usize> {
+pub struct Node {
     stage: Stage,
     /// The minutes this relay has stood still, up to `still_counted`, a
     /// whole second as the GPS keeps its times (`relay/gps.rs`).
@@ -381,8 +377,8 @@ pub struct Node<const H: usize, const Q: usize> {
     plane: LocalPlane,
     rng: Rng,
     delivered: Delivered,
-    heard: Heard<H>,
-    delivery: DeliveryQueue<Q>,
+    heard: Heard<HEARD>,
+    delivery: DeliveryQueue<DELIVERY_QUEUE>,
     /// The messages for its own application, until the application
     /// confirms each (spec "Receiving DATA", "Phone link").
     inbox: DeliveryQueue<INBOX>,
@@ -391,15 +387,10 @@ pub struct Node<const H: usize, const Q: usize> {
     records: Records,
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
-    /// A relay until its power says otherwise, unless it has no room for
-    /// a relay's mail (`relay/power.rs`): then sleepy, with no anchor yet.
+impl Node {
+    /// A relay until its power says otherwise (`relay/power.rs`).
     const fn mode_at_boot() -> Mode {
-        if Self::can_relay() {
-            Mode::Relay(Power::External, gps::Watch::NONE)
-        } else {
-            Mode::Sleepy(Sleep::new(false))
-        }
+        Mode::Relay(Power::External, gps::Watch::NONE)
     }
 
     /// A relay with empty tables, not set up, built at compile time so a
@@ -693,7 +684,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// The heard table.
-    pub fn heard_nodes(&self) -> &Heard<H> {
+    pub fn heard_nodes(&self) -> &Heard<HEARD> {
         &self.heard
     }
 
@@ -1233,7 +1224,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 }
 
-impl<const H: usize, const Q: usize> Core for Node<H, Q> {
+impl Core for Node {
     fn handle(&mut self, event: Event<'_>, now: Instant, emit: &mut dyn FnMut(Action)) {
         // Any use of the radio ends a sniff (`docs/core-interface.md`,
         // "Radio", rule 10), and an excursion takes it away from listening.

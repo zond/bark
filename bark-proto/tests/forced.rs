@@ -6,7 +6,7 @@
 mod common;
 
 use bark_proto::node::NodeFacts;
-use bark_proto::{Config, Forced, Platform, Position, Relay, SleepyNode, Trace};
+use bark_proto::{Config, Forced, Platform, Position, Relay, Trace};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -222,14 +222,4 @@ fn a_leaving_relay_flips_to_relay() {
     assert!(relaying(&h, r));
     h.run_for(secs(600));
     assert!(relaying(&h, r), "the carried flag does not turn it");
-}
-
-/// A node with no room for a relay's mail is never forced to relay.
-#[test]
-fn a_sleepy_node_without_room_is_not_forced() {
-    let mut h = Harness::powered(vec![(SleepyNode::new(config(0.0, true), 61), true)]);
-    h.run_until(common::at(600), |_| false);
-    h.command(0, Platform::ForceRole);
-    assert_eq!(h.nodes[0].core.forced(), None);
-    assert!(h.nodes[0].core.sleepy());
 }

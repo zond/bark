@@ -22,7 +22,7 @@ mod transfer;
 
 pub use relay::{
     remembered_within, Anchor, AnchorView, Forced, Held, HeldAt, Kept, LeftDue, Load,
-    NeighbourCounts, Node, Relay, SleepyNode, CLOCK_DRIFT_PPM,
+    NeighbourCounts, Node, Relay, CLOCK_DRIFT_PPM,
 };
 
 /// What a node is built with: its own facts, the protocol's numbers and the

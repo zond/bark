@@ -33,7 +33,7 @@ pub(super) fn onward(hops: Hops) -> Hops {
     hops.saturating_add(1).min(MAX_HOPS)
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// Whether the sleepy node `id` may be sent to with the short preamble
     /// at `now`: in the window after a beat, or with `sleepy_listens`
     /// whenever it is heard.

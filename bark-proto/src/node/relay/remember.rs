@@ -48,7 +48,7 @@ pub const fn remembered_within(config: &Config) -> Duration {
     Duration::from_micros(d)
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// What to keep across a reset at `now`: every neighbour entry, then
     /// every record within the delivery TTL of its last activity, but the
     /// application's own message's, which the application offers again.

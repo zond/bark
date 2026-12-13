@@ -374,7 +374,7 @@ impl OwnMessage {
     };
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// The send queue's current entry while its hand-over is under way.
     pub(super) fn in_flight(&self) -> Option<&Outgoing> {
         self.queue.current().filter(|o| o.in_flight())

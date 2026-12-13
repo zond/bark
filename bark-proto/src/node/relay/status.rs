@@ -43,7 +43,7 @@ impl Asking {
     }
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// What this node's screen shows of it now, and its status tells.
     pub fn status(&self, now: Instant) -> Status {
         let (gps_cn0, gps_age) = self.gps_reading(now);
