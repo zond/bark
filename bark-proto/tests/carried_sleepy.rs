@@ -496,9 +496,20 @@ fn a_map_point_fixes_any_node() {
         // clears it, and the next accepted fix is the place.
         fix(&mut h, n, 900.0);
         assert_eq!(h.nodes[n].core.config().node.position, pos(700.0));
+        // Cleared, it sends no heartbeat for it: nothing it sends moves,
+        // and its next heartbeat says so, within a rotation from a relay
+        // and a beat period from a sleepy node (spec "Position").
+        let changes = traced(&h, n, Trace::Changed);
         h.command(n, AppCommand::ClearMapPoint);
         let since = h.now;
-        h.run_until(at(5000), |h| last_heartbeat_since(h, n, since).is_some());
+        h.run_until(since + secs(300), |h| {
+            last_heartbeat_since(h, n, since).is_some()
+        });
+        assert_eq!(
+            traced(&h, n, Trace::Changed),
+            changes,
+            "external: {external}"
+        );
         let after = last_heartbeat_since(&h, n, since).expect("a heartbeat");
         assert!(!after.map_point, "external: {external}");
         fix(&mut h, n, 900.0);

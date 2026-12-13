@@ -801,7 +801,7 @@ pub enum Trace {
         taken: bool,
     },
     /// The `Action::Transmit` that follows is a heartbeat for a change of
-    /// the node's flags or map point (spec "Heartbeat").
+    /// the node's flags or a relay's position (spec "Heartbeat").
     Changed,
     /// The `Action::Transmit` that follows is a relay's answer to a ping
     /// or to a node in anchorless mode (spec "Heartbeat").
