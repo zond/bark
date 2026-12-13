@@ -563,7 +563,7 @@ exact in the next polish.
      `bark-node/src/carry.rs`, a bit of the AT byte, free in bits 5 to 7,
      marking a delivery slot as a return, with its parent's ID in the
      slot's NODE field, which a delivery not waiting for a neighbour
-     leaves unused; `relay/drain.rs` `held` would stop filtering
+     leaves unused; `relay/reboot.rs` `held` would stop filtering
      `returns()`, and `put_back` would queue it for its parent. It shares
      the 167 places, and the carry's stored layout counts up.
    - **The leaving flag for the turn to sleepy alone** (D181, D186):
@@ -575,71 +575,105 @@ exact in the next polish.
      hearer mistakes an install for it.
 2. **Review** of this change to `protocol.md`, `phone-link.md` and the
    roadmap by agents apart, set to break it.
-3. **The code's shape.**
+3. **The code's shape**, as built.
    - `bark-proto`:
-     - `event.rs`: `UpdateStore::Drain(bool)` becomes the state it says,
-       about to reboot or not; `Refused::Draining` goes, with
-       `DropReason::Draining`.
+     - `event.rs`: `UpdateStore::Drain(bool)` becomes
+       `UpdateStore::Reboot(Reboot)`, the step the driver has reached:
+       `Off`, `Soon` (about to reboot, waiting for the mailbox and a
+       phone) or `Closing`; `Refused::Draining` goes.
      - `relay/forward.rs`: `verdict` refuses nothing for an install;
        `accepts_send` and `send_ready_at` take nothing from the
-       application while the node is about to reboot, as now; the
-       scheduler begins no hand-over then (`relay.rs` `job_held`).
-     - `relay/drain.rs`, renamed for what it holds: `drained` becomes
-       "no frame exchange in progress": no DATA of its own on the radio or
-       awaiting its ACK, no reply owed; no queue, no bound; `drain_from`
-       goes; `draining` is renamed for "about to reboot".
-     - `relay/heartbeat.rs`: `may_answer` reads the leave to turn sleepy;
-       `leaving_air` goes as a synonym of `leaving`.
-     - Tests: `relay/tests.rs` (about lines 4780, 5560, 6269 to 6277),
-       `relay/tests/watch.rs` (about 1188), and `tests/drain.rs`,
-       rewritten: a staged node answers DATA, sets no leaving flag, begins
-       no hand-over, reboots with its queues full once no exchange is in
-       progress, and carries a hand-over it had not finished, its
-       application's message among what it holds.
-   - `bark-sim`: `metrics.rs` `refused.draining` goes; the install
-     report's "bound", `at_bound` and `refused_draining` go;
-     `tests/scenarios.rs` `nodes_reboot_into_a_staged_image_within_the_bound`
-     asserts the new bound from "may swap" to the reboot; the scenarios
-     `district-install.toml` and `ring-install.toml` committed apart from
-     the scratch switch; the comments in `district-x64*.toml` that speak
-     of the drain.
-   - `bark-node/src/install.rs`: `Moment.drained` and `ask(want,
-     draining)` renamed with the core; `drains` keeps the power, and its
-     `phone_update` term goes if a phone's update cannot begin while a
-     gathered image is staged (phone-link "Updates from the phone",
-     refused 3, busy), which the code step checks. **The notification
-     first**: today the drain keeps the first step after the staging
-     from rebooting; without it, `bark-fw/src/node.rs` `publish` computes
-     `seen()`, and so the plan's `reboot`, before `publish_status`
-     publishes `installing`, so a node with nothing in progress would
-     reboot in that same step and no phone would be told. `Install` keeps
-     whether it has published `installing`, and `plan` reboots only at a
-     later step; by then the Status notification not yet sent shows as
-     `Links::MidWay` (`ble::doing`, `NOTIFY`), and the reboot waits for it
-     as for any exchange half done.
-   - `bark-fw`: `node.rs` (about 891, 1012 to 1025, and the order above);
-     `update/mesh.rs`, its log lines on the drain; `ble.rs` (about 701,
-     1365).
-   - `bark-link/src/lib.rs` (about 288), where `installing` is said to be
-     the version the node drains for.
-   - `bark-node/src/carry.rs`: the application's slot stays; `slots()`
-     takes 167 held messages besides it, so that none is silently left
-     out (the reviews' 168th place).
-   - `bark-app`: `lib/installs.dart`, `draining` and `leaving()`;
-     `test/fake_node.dart`; the app's `installMeshHelp` in English,
-     Swedish and Ukrainian, and the files generated from them.
-   - Prose: `DEVELOPING.md` line 25; `bark-fw/README.md`, "Updates", its
-     lines on the install's moment, the wait and the drain, the log line
-     "draining for the reboot" and `Relay::drained`;
-     `bark-app/README.md`, "while the node drains", "whose drain opens
-     again" and "ten minutes"; `docs/core-interface.md` (about lines 165,
-     189 and 452 to 461).
-4. **Build.** One agent in its own checkout, at most eight cores, no
-   version bumped; review, then an adversarial review.
-5. **Measure.** The three scenarios above against `main`, at most three
-   runs at once, S's figures as the expectation. Then the bench: a new
-   scenario, an install under traffic with a phone linked, checking that
-   no DATA is refused for draining, that the reboot comes within the
-   bound of the moment a swap may start, and that the app shows
-   "installing" before the link ends; with the roadmap's bench row "An
-   install with phones linked".
+       application from `Soon` on; `Forwarding.drain_from` becomes the
+       step told. `relay.rs` `job_held`: closing, no hand-over goes but
+       the attempt on the radio or awaiting its ACK; the entry in flight
+       keeps its state, so power that opens the node again resumes it.
+     - `relay/drain.rs` becomes `relay/reboot.rs`: `reboot()` and
+       `closed()`, closing with no attempt of its own on the radio or
+       awaiting its ACK (`attempting()`) and no ACK owed
+       (`Replies::pending`); `drain`, `draining`, `drained` and
+       `drain_from` go, and with them `Replies::taking`.
+     - `relay/heartbeat.rs`: `may_answer` and the heartbeat's flag read
+       `leaving()`; `leaving_air` goes.
+     - Tests: `tests/drain.rs` becomes `tests/reboot.rs`: a relay under
+       load hands over while about to reboot, takes nothing from its
+       application, closes within the radio's wait with its queues full,
+       and loses nothing; a message for a dark node is put back; no
+       neighbour hears an installing relay leaving; a hand-over left off
+       whose ACK was lost is answered as a retransmission after the
+       reboot, one copy; power that stops allowing the swap resumes the
+       retry; the hand-over left off has its full attempts after the
+       reboot. `relay/tests.rs`: each state of the entry in flight, and
+       an owed ACK, against `closed()`; the heartbeat's flag and the
+       answer to a ping at each step.
+   - `bark-node/src/install.rs`: `Seen` holds the links, the mailbox's
+     writes, the power and `closed()`; `Install::plan` counts the waits
+     once from the first step the power allows the swap, latches the
+     close, and reboots once the core has closed; power that stops
+     allowing the swap opens the node and the next time counts afresh.
+     `phone_update` goes: a phone's update is refused while an image
+     gathered is staged (`update/phone.rs`, `begin`). `installing` is a
+     function of the staging and the power alone. Its tests: the waits
+     counted once under a phone that keeps an exchange half done and an
+     ACK owed at each step, the close latched, the power.
+   - `bark-node/src/carry.rs`: `slots()` takes 167 held messages besides
+     the application's own, `SLOTS` 168; the carried region's 11 sectors
+     hold 176, so no stored layout changes.
+   - `bark-fw`: `node.rs` `publish` publishes the status first, with
+     `installing` from the staging and the power, so that its
+     notification is under way, `Links::MidWay` (`ble::doing`, `NOTIFY`),
+     when `seen()` looks at the links: the notification first needs no
+     state of its own. `update/mesh.rs` `ask_reboot` and its three log
+     lines; `update.rs` no longer exports `holds_slot`.
+   - `bark-link/src/lib.rs`, `bark-fw/logic/src/link.rs`, `ble.rs`: the
+     words.
+   - `bark-sim`: `install.rs` drives `bark_node::install` as the firmware
+     does, with no phone and no mailbox write to wait for; its report
+     gives the most from a close to the reboot against the radio's wait,
+     498.5 ms (`RADIO_WAIT`), and drops the bound and the refusals for
+     draining; `metrics.rs` `refused.draining` goes;
+     `tests/scenarios.rs` asserts each reboot within the radio's wait of
+     its close, and `district-install.toml` and `ring-install.toml` are
+     their baselines with the installs. A test checks that the
+     application's message carried and given back for no way is still
+     counted.
+   - `bark-app`: `installs.dart` `draining` becomes `aboutToInstall`; the
+     help says the node restarts shortly, for about a minute, in
+     English, Swedish and Ukrainian; tests and `README.md`.
+   - `bark-fw/bench/d286-install-phone.toml`: A gathers C's image and
+     reboots while it carries texts between B and C, which do not hear
+     each other, with a phone linked to A; written, not yet run.
+4. **Build**, done 2026-12-13 in one checkout, no version bumped and no
+   stored layout changed. The firmware image is 112 bytes smaller than
+   `main`'s, 596 232 bytes; its static RAM is unchanged. Still to do:
+   review, then an adversarial review.
+5. **Measured**, `main` against the build, the same seeds; sums over
+   seeds 1 to 3, the ring seed 1. `review-s4-small` seed 1, which
+   installs nothing, gives the same figures to the line.
+
+   | | `main` | the build |
+   |---|---|---|
+   | district at the design rate: originated, delivered | 7 143, 6 653 (93.1 %) | 7 146, 6 655 (93.1 %) |
+   | the same: lost in the network, duplicates | 97, 3 | 84, 2 |
+   | the same: staging to reboot, most, relays / sleepy nodes | 601.8 s / 645.9 s | 0.2 s / 278.8 s |
+   | the same: messages kept across a reboot | 273 | 460 |
+   | district-x64: originated, delivered | 152 868, 70 950 (46.4 %) | 165 409, 84 305 (51.0 %) |
+   | the same: lost in the network, duplicates | 19 686, 430 | 17 247, 400 |
+   | the same: staging to reboot, most, relays / sleepy nodes | 625.5 s / 657.0 s | 0.3 s / 278.8 s |
+   | the same: messages kept across a reboot, of them dropped later | 13 550, 284 | 52 743, 768 |
+   | ring: originated, delivered | 7 060, 6 898 | 7 642, 7 325 |
+   | the same: lost in the network, given back | 97, 107 | 72, 83 |
+   | the same: staging to reboot, most, relays | 216.0 s | 0.0 s |
+
+   The most from a close to the reboot was 338.8 ms, within the radio's
+   wait. A sleepy node's longer time from its staging is its power: the
+   swap waits for a battery above the low level, and the waits count
+   from when it allows one. A node no longer refuses its application for
+   minutes, so more messages enter, and more are delivered at every
+   rate. Kept messages dropped later were dropped for the network's own
+   causes, as any message is: failed returns, the wrong-hop cap, stale
+   in a delivery queue, no route; none at the reboot itself but a
+   return held for a sleepy parent, as before. The simulator has
+   no phone and no mailbox, so the waits for them, and the
+   `installing` notification, are shown by `bark-node`'s tests and are
+   for the bench: `bark-fw/bench/d286-install-phone.toml`, with the
+   roadmap's row "An install with phones linked".
