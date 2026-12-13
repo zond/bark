@@ -474,7 +474,7 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   a forward with its parent and its place in the send queue, or a message in the delivery
   queue or the inbox with its age, a return held for a sleepy parent with that parent
   (spec "Return to parent"). `remembered(now)` is the neighbour table and the
-  message records as `Kept` entries in the core's own encoding, and `slots(now)` a relay's
+  message records as `Kept` entries in the core's own encoding, and `kept_slot(now)` a relay's
   next slot as `KeptSlot { after, channel }`, `after` the time from `now` to it, rounded
   up; a burst moves no slot, so a relay in one gives it too; a sleepy node has none. The
   driver keeps them all.
@@ -498,8 +498,8 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   interval and channel plan, so the stored layout changes with either.
 
   The firmware learns the time away from the board's clock chip (`node.md`), up to a
-  second after its boot, so the core may have run meanwhile: a core built with
-  `NodeFacts::awaits_kept` sets no first slot and begins no listen for its anchor until
+  second after its boot, so the core may have run meanwhile: a core told `awaits_kept()`
+  before its first event sets no first slot and begins no listen for its anchor until
   `rebooted`, and an entry `remember`
   brings for a neighbour heard since the boot is not taken, the newer standing. The
   simulator gives the two ends as a scenario chooses: measured, the true time away with

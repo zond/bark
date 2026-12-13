@@ -1,13 +1,14 @@
 # The clock chip's probe (2026-12-13)
 
-Roadmap D294 would have a node measure how long it was away across an
+Roadmap D294 has a node measure how long it was away across an
 install's reboot with the board's clock chip, a PCF8563 (U5 on the
 T-Echo's schematic; SDA P0.26, SCL P0.27, INT P0.16, CLKOUT not wired;
-its supply RTC3V3 through a diode from the nRF52840's VDD). Before a
-driver is built for the node, the bench must show four things on real
-boards (below). This probe is what the bench runs for them. It is part
+its supply RTC3V3 through a diode from the nRF52840's VDD). Before the
+node's driver was built, the bench had to show four things on real
+boards (below). This probe is what the bench ran for them. It is part
 of the measurement console (`bark-fw/console/src/clock_chip.rs`,
-`bark-fw/README.md`, "Console"); the node's image is unchanged.
+`bark-fw/README.md`, "Console"), and now drives the chip over the
+node's own bus (`bark-fw/parts/src/clock_chip.rs`).
 
 ## What it is
 
@@ -162,9 +163,10 @@ time since the mark.
 **(d) The edge's precision and the time away.** `clock edge 60`: the
 spread of `off_us`, as each edge is placed within its `window_us`;
 `node_vs_chip_ppm`, the node's 32.768 kHz crystal against the chip's
-(±5 ppm on average, §14.1; the node's within ±250 ppm as the node
-allows, `bark-fw/src/utc.rs`), and `fine_vs_chip_ppm`, the 32 MHz
-crystal against it. The two agreeing on a large figure would put the
+(±5 ppm on average, datasheet §14.1; the node's within its 20 ppm):
+the node's time less the chip's over the chip's, so a chip that runs
+fast reads negative; and `fine_vs_chip_ppm`, the 32 MHz crystal against
+it. The two agreeing on a large figure would put the
 error in the chip's crystal. The time away of ten soft resets: their
 spread, against the precision; their value is the reset's path through
 the bootloader, the loader and the console's start, alike each time.
@@ -193,25 +195,35 @@ What the probe assumes, and so what each failure would point at:
 
 | board | mainreg, vout | RTC3V3, V | BAT1 | (a) answers | (b) soft | (b) watchdog | (b) pin | (b) swap | (c) cell | (d) window, µs | (d) chip against the node's crystals and the host, ppm | (d) away, soft, ms |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 3112 | high, 3.3 V (REGOUT0 0xfffffffd) | | | yes, VL clear, counting since the factory | VL clear | yes: mark kept, away 566 482.721 ms, `reset=watchdog`, VL clear | | | | 1 336 (first build) | | 505.5 |
-| a89b | | | | yes | VL clear | | yes on USB: `reset=pin`, mark kept, away 43 002.472 ms (`left=0`, e2 997 528), VL clear | yes, to v2: away 46 006.836 ms (chip 998→1045, e2 862 976), `update: version 2 confirmed`, VL clear | counted (c 1 509 after, VL clear), but the boot's read failed: below | | +3 192 fast, residual ±1 ms over 60 edges | 507.2 |
+| 3112 | high, 3.3 V (REGOUT0 0xfffffffd) | | | yes, VL clear, counting since the factory | VL clear | yes: mark kept, away 566 482.721 ms, `reset=watchdog`, VL clear | | | | 1 336 (first build); 515 (mended) | 3 178 fast end to end over 20 minutes, 3 182.8 by least squares; the edges within 12.4 ms of the line | 505.5 |
+| a89b | | | | yes | VL clear | | yes on USB: `reset=pin`, mark kept, away 43 002.472 ms (`left=0`, e2 997 528), VL clear | yes, to v2: away 46 006.836 ms (chip 998→1045, e2 862 976), `update: version 2 confirmed`, VL clear | counted (c 1 509 after, VL clear), but the boot's read failed: below | | 3 202 fast (`node_vs_chip_ppm` −3 192), residual ±1 ms over 60 edges | 507.2 |
 
 **3112, the first build (2026-12-13).** The bus at boot idle; the nine
 registers read in 3 706 µs and the edge poll's one byte in 1 332 µs,
 three times the design's, from the wait counted at one cycle a loop.
-`clock edge 10` gave −1 393 ppm, about −1 100 µs a second, on the
-stopwatch alone. The second build timed the node's clock beside it.
+`clock edge 10` gave −1 393 ppm on the stopwatch alone, which ran on
+the internal oscillator: withdrawn. The second build ran the stopwatch
+on the 32 MHz crystal and timed the node's clock beside it.
 
-**a89b, the second build (2026-12-13).** `clock edge 60`: the chip runs
-3 192 ppm fast against both of the node's crystals, 32.768 kHz and
-32 MHz, and against the host: the error is the chip's crystal, beyond
-its ±5 ppm average (§14.1), not the node's. Over the longest swap,
-66 s, that is 211 ms, near the 250 ms allowed each side; so the node's
-driver must take the chip's rate against its own crystal, measured
-over the edges it polls at the taking or kept from earlier ones, not
-the chip's nominal second. The times away above are counted in the chip's
-fast seconds, so read long by the same 0.32 %: the swap's 46 s by
-147 ms. To settle on more boards.
+**a89b, the second build (2026-12-13).** `clock edge 60`:
+`node_vs_chip_ppm` −3 192, the chip 3 202 ppm fast against both of the
+node's crystals, 32.768 kHz and 32 MHz, and against the host: the error
+is the chip's crystal, beyond its ±5 ppm average (datasheet §14.1), not
+the node's. Over the longest swap, 66 s, that is 211 ms, beyond the
+slots' allowance of 125 ms each side; so the node measures the chip's
+rate against its own crystal over the whole time its image ran, not the
+chip's nominal second (`docs/node.md`, "The board's clock chip"). The
+times away above are counted in the chip's fast seconds, so read long
+by the same 0.32 %: the swap's 46 s by 147 ms.
+
+**3112, the mended probe (2026-12-13).** `clock edge 1200`, the node's
+clock on its crystal: 1 196 edges over 20 minutes, `node_vs_chip_ppm`
+−3 168 end to end, the chip 3 178 ppm fast, and 3 182.8 by least
+squares. The edges spread 12.4 ms about the run's straight line and
+13.1 ms about the line through its second half; one second differs from
+the mean by −1.9 to +1.7 ms. The two boards agree within 25 ppm. The
+edges are kept in `bark-fw/logic/tests/data/clock-3112-edges.txt`, over
+which the node's arithmetic is tested.
 
 **a89b on the cell alone.** `clock mark` on USB (c1 1 434), USB
 unplugged, the reset button pressed once on the cell, USB back about
