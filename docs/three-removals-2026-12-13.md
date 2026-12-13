@@ -223,8 +223,8 @@ exact in the next polish.
    becomes `a_far_fix_and_the_turn_to_carried_on_external_power_flush_nothing`;
    `power.rs` gains `a_second_leave_does_not_flush_again`, and
    `a_relay_unplugged_that_turns_carried_turns_sleepy_at_once` asserts
-   exactly one flush, the leave's. The firmware image is 376 bytes smaller,
-   596 344 bytes; its static RAM is unchanged. Still to do: review, then
+   exactly one flush, the leave's. The firmware image is 336 bytes smaller,
+   596 384 bytes; its static RAM is unchanged. Still to do: review, then
    an adversarial review.
 6. **Measured**, `main` against the build, the same seeds:
 
@@ -239,7 +239,8 @@ exact in the next polish.
    | district on power banks, seeds 1–12: delivered | 16 215 | 16 226 |
    | the same: lost in the network, mean [range] | 22.2 [10..34] | 23.8 [13..47] |
 
-   The corridor reproduces the measurement of rule 1 to the text. The
+   The build with the flushed mark kept gives the same figures in every
+   run. The corridor reproduces the measurement of rule 1 to the text. The
    power-bank losses rose in seeds 1 to 4 and fell in four of seeds 5 to
    12: noise, with deliveries the same. No flush delivered a message held
    at a first far fix in any run, before or after. The corridor
