@@ -1,5 +1,5 @@
 # An install under traffic with a phone linked (spec "Updates over the
-# mesh", the install; roadmap D286): A gathers the image C holds and
+# mesh", the install; roadmap D286): A gathers the image D holds and
 # reboots into it while it carries texts between B and C, which do not
 # hear each other, and while a phone is linked to it.
 #
@@ -15,28 +15,34 @@ about = "a relay installs under traffic with a phone linked"
 duration_s = 18900.0
 
 [[boards]]
+name = "A"
+place_m = 0.0
+
+# The server: its image is what A installs, so it is built with no
+# board ignored and A's place. Second, so its version is above A's;
+# B and C, higher still, take no image from it.
+[[boards]]
+name = "D"
+place_m = 0.0
+serves = true
+
+[[boards]]
 name = "B"
 place_m = -150.0
 deaf_to = "C"
 
 [[boards]]
-name = "A"
-place_m = 0.0
-
-# Last, so its version is the run's highest.
-[[boards]]
 name = "C"
 place_m = 150.0
 deaf_to = "B"
-serves = true
 
 # After the first rotation (spec "Channel at boot"), each way a text every
-# 20 to 60 s, through A, until the run's end.
+# 20 to 60 s, through A or D, until the run's end.
 [[actions]]
 at_s = 240.0
 board = "B"
 do = "say"
-command = "text ${C.id} ${C.lat} ${C.lon} from B through A"
+command = "text ${C.id} ${C.lat} ${C.lon} from B"
 expect = '^bench: send id=(?P<id>[0-9a-f]{8}) '
 every_s = [20.0, 60.0]
 until_s = 18600.0
@@ -45,7 +51,7 @@ until_s = 18600.0
 at_s = 250.0
 board = "C"
 do = "say"
-command = "text ${B.id} ${B.lat} ${B.lon} from C through A"
+command = "text ${B.id} ${B.lat} ${B.lon} from C"
 expect = '^bench: send id=(?P<id>[0-9a-f]{8}) '
 every_s = [20.0, 60.0]
 until_s = 18600.0
@@ -55,34 +61,54 @@ board = "A"
 line = '^update: about to reboot: the node takes no message from its application$'
 why = "staged, it is about to reboot"
 
-# The waits for the mailbox and a phone, 30 s at most, then the radio's
-# wait, 498.5 ms at most, and the log's second.
 [[pass]]
 board = "A"
-line = '^update: closing for the reboot: the node begins no hand-over$'
+line = '^ble: the phone in slot \d+ told version ${D.version} is about to be installed$'
+from = '^update: about to reboot:'
+within_s = 31.0
+why = "the linked phone hears of the install before the reset"
+
+# The wait for a phone, 30 s at most, then the radio's wait, 498.5 ms at
+# most, and the log's second.
+[[pass]]
+board = "A"
+line = '^update: closing for the reboot: '
 from = '^update: about to reboot:'
 within_s = 31.0
 why = "it closes once its phone's exchange is done, or its wait is over"
 
 [[pass]]
 board = "A"
-line = '^update: rebooting into version ${C.version}: the core has closed$'
+line = '^update: rebooting into version ${D.version}: the core has closed$'
 from = '^update: about to reboot:'
 within_s = 31.0
 why = "it reboots within the waits and the radio's"
 
 [[pass]]
 board = "A"
-line = '^update: version ${C.version} confirmed'
+line = '^update: version ${D.version} confirmed'
 why = "installed and confirmed"
 
-# Nothing is given back for the install: a text A took before its reboot
-# goes on after it.
+[[pass]]
+boards = ["B", "C"]
+line = '^update: (version \d+ whole|rebooting into)'
+absent = true
+why = "B and C, higher, install nothing"
+
+# Nothing is given back for the install, and what A carried across its
+# reboot arrives.
 [[pass]]
 boards = ["B", "C"]
 line = '^bench: message id=[0-9a-f]{8} given back'
 absent = true
 why = "no text given back"
+
+[[pass]]
+board = "A"
+line = '^carry: id=(?P<v>[0-9a-f]{8}) kept across the reboot$'
+count = 0
+seen_at = { boards = ["B", "C"], line = '^message id=(?P<v>[0-9a-f]{8})$' }
+why = "every text A carried across the reboot arrives"
 
 [[pass]]
 boards = ["B", "C"]

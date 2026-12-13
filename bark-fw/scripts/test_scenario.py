@@ -301,5 +301,33 @@ class Kept(unittest.TestCase):
         self.assertEqual(scenario.kept({**rule, "unless": "^reboot$"}, log, None, None), ("pass", "1 reboots"))
 
 
+class SeenAt(unittest.TestCase):
+    """Values one board logs found at others: the texts a board carried
+    across its reboot, delivered (d286-install-phone.toml)."""
+
+    def test_each_value_found_elsewhere(self):
+        def log(name, texts):
+            return scenario.checks.parse([line(1000.0 + t, 5.0 + t, x) for t, x in texts], name)
+        a = log("A", [(1.0, "carry: id=0000000a kept across the reboot"),
+                      (1.1, "carry: id=0000000b kept across the reboot")])
+        rule = {"board": "A", "line": r"^carry: id=(?P<v>[0-9a-f]{8}) kept", "count": 0,
+                "seen_at": {"boards": ["B", "C"], "line": r"^message id=(?P<v>[0-9a-f]{8})$"}}
+        b = log("B", [(30.0, "message id=0000000a")])
+        for c_texts, want in [([(40.0, "message id=0000000b")], ("pass", "A: 2 seen at B, C")),
+                              ([], ("fail", "A: 1 of 2 not seen at B, C: 0000000b"))]:
+            run = scenario.Run({"A": a, "B": b, "C": log("C", c_texts)}, {}, {}, 999.0, 1100.0)
+            self.assertEqual(scenario.judge(rule, run), want)
+        none = scenario.Run({"A": log("A", [(1.0, "uptime 6 s")]), "B": b, "C": log("C", [])}, {}, {}, 999.0, 1100.0)
+        self.assertEqual(scenario.judge(rule, none), ("pass", "A: 0 seen at B, C"))
+
+    def test_mistakes_are_named(self):
+        self.assertIn("seen_at needs a line with a group",
+                      bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nline = "(?P<v>x)"\n'
+                          'seen_at = { boards = ["C"], line = "x" }\n'))
+        self.assertIn("seen_at, no board D",
+                      bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nline = "(?P<v>x)"\n'
+                          'seen_at = { boards = ["D"], line = "(?P<v>x)" }\n'))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -488,6 +488,9 @@ struct Peer {
     /// The place it reads the records from (spec "Phone link", Phones); 0
     /// at each connection.
     phones_from: u8,
+    /// The version its phone was last told the node is about to install,
+    /// for the log; 0 at each connection.
+    installing: u16,
 }
 
 impl Peer {
@@ -502,6 +505,7 @@ impl Peer {
         sending: false,
         neighbours_from: 0,
         phones_from: 0,
+        installing: 0,
     };
 }
 
@@ -1834,10 +1838,25 @@ impl Serving<'_, '_, '_> {
         }
         refresh(slot, self.server, conn, self.update);
         if n.status {
-            let _ = link
-                .status
-                .notify(conn, &status_now(slot).encode(), true)
-                .await;
+            let status = status_now(slot);
+            let told = link.status.notify(conn, &status.encode(), true).await;
+            // The bench checks that a phone hears of an install before
+            // the reset.
+            let new = LINK.lock(|l| {
+                let p = &mut l.borrow_mut().phones[slot];
+                let new = told.is_ok() && p.installing != status.installing;
+                if new {
+                    p.installing = status.installing;
+                }
+                new
+            });
+            if new && status.installing != 0 {
+                log::info!(
+                    "ble: the phone in slot {} told version {} is about to be installed",
+                    slot,
+                    status.installing
+                );
+            }
         }
         if n.given_back {
             let _ = link
