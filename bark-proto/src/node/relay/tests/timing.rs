@@ -797,6 +797,83 @@ fn a_heartbeat_from_another_channel_times_nothing() {
     }
 }
 
+/// A heartbeat of `id` sent on `sent_on`, as `hb` makes it, heard by `r`
+/// on its home channel at `now` with `rssi_dbm`.
+fn heard_from(r: &mut Node, hb: Heartbeat, sent_on: Channel, rssi_dbm: i16, now: Instant) {
+    let hb = Heartbeat {
+        sent: crate::wire::sent_bits(sent_on),
+        ..hb
+    };
+    let len = Packet::Heartbeat(hb)
+        .encode(&mut [0; crate::event::MAX_FRAME])
+        .unwrap();
+    let home = r.home;
+    r.heard(hb, len, home, rssi_dbm, now, &mut |_| {});
+}
+
+/// A relay `id` on `home`'s heartbeat, on time, or of a sleepy node's
+/// burst.
+fn plain(r: &Node, id: NodeId, home: Channel, sleepy: bool) -> Heartbeat {
+    Heartbeat {
+        sent: 0,
+        sleepy,
+        anchorless: false,
+        carried: false,
+        home,
+        format: crate::wire::FORMAT,
+        map_point: false,
+        leaving: false,
+        ping: sleepy,
+        timing: None,
+        id,
+        short: r.config.node.position.short(),
+        section: None,
+    }
+}
+
+/// A relay that watches its radio for a sign that it moves sums the
+/// surprises of its fixed neighbours' heartbeats; one sent on another
+/// channel, low by the filter's rejection, is none (node.md "A relay's
+/// GPS").
+#[test]
+fn a_heartbeat_from_another_channel_is_no_surprise() {
+    for d in [-3i8, -2, -1, 1, 2, 3] {
+        let (mut r, now) = before_a_slot(3, Duration::from_secs(3));
+        // Still a day: its GPS rests and it watches its radio.
+        r.still_min = u16::MAX;
+        assert!(r.watches());
+        let home = r.home;
+        let Some(sent_on) = Channel::new((home.index() as i8 + d) as u8) else {
+            continue;
+        };
+        let hb = plain(&r, name(9), home, false);
+        heard_from(&mut r, hb, home, -60, now);
+        heard_from(&mut r, hb, home, -60, now + ms(1000));
+        assert_eq!(r.surprises(), 1, "the second heard on its channel");
+        for i in 2..6 {
+            heard_from(&mut r, hb, sent_on, -85, now + ms(1000 * i));
+        }
+        assert_eq!(r.surprises(), 1, "{d} channels off");
+    }
+}
+
+/// A sleepy node's burst heartbeat is a beat, which opens its window to
+/// a relay, only if sent on its home channel (spec "Beats"): one sent
+/// on the next channels and heard on the home is not.
+#[test]
+fn a_burst_heartbeat_from_another_channel_is_no_beat() {
+    for d in [-3i8, -2, -1, 0, 1, 2, 3] {
+        let (mut r, now) = before_a_slot(3, Duration::from_secs(3));
+        let home = r.home;
+        let Some(sent_on) = Channel::new((home.index() as i8 + d) as u8) else {
+            continue;
+        };
+        let hb = plain(&r, name(9), home, true);
+        heard_from(&mut r, hb, sent_on, -60, now);
+        assert_eq!(r.heard.get(name(9)).is_some(), d == 0, "{d} channels off");
+    }
+}
+
 /// A relay that told its slots, turned sleepy by its power and back keeps
 /// them: its next slot is one of those it told, not a fresh phase, which
 /// its hearers would take for the old (spec "Heartbeat", first slot).

@@ -610,7 +610,9 @@ pub enum EncodeError {
     /// or the ping flag with neither, which every hearer rejects (spec
     /// "Packet formats").
     Timing,
-    /// A heartbeat's channel bits above [`SENT_BITS`].
+    /// A heartbeat's channel bits above [`SENT_BITS`]: the field is a
+    /// byte, as its packet's fields are open to every builder of one, and
+    /// a larger value would spill into the frame's kind bits.
     Sent,
 }
 

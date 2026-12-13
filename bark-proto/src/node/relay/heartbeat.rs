@@ -16,8 +16,7 @@ use crate::tables::heard::beat_period;
 use crate::tables::neighbours::{Heard, Neighbour, Neighbours, NEIGHBOURS};
 use crate::time::{Duration, Instant};
 use crate::wire::{
-    sent_bits, Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX, MAX_TIMING, TIMING_LONG,
-    TIMING_UNIT,
+    Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX, MAX_TIMING, TIMING_LONG, TIMING_UNIT,
 };
 
 /// The heartbeat job's state.
@@ -799,7 +798,9 @@ impl Node {
         };
         let sleepy = self.sleepy();
         let hb = Heartbeat {
-            sent: sent_bits(channel),
+            // Stamped from the frame's channel where it is framed
+            // (`mac::frame`).
+            sent: 0,
             sleepy,
             // True of every heartbeat, a burst's too, booting or not
             // (spec "Packet formats").

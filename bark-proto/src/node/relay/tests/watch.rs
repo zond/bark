@@ -1263,3 +1263,36 @@ fn an_anchor_taken_by_its_burst_is_watched_by_its_timing() {
     let off = d.abs_diff((d + every / 2) / every * every);
     assert!(off < 20_000, "{at:?}: {off} us off a slot");
 }
+
+/// A sleepy node listens for its anchor's run of pieces after the
+/// anchor's slot heartbeat on time only if sent on the channel heard: one
+/// from another channel begins its run there (spec "Updates over the
+/// mesh").
+#[test]
+fn only_the_anchor_s_slot_heartbeat_sent_here_is_followed() {
+    for d in [-3i8, -2, -1, 0, 1, 2, 3] {
+        let (mut r, now) = anchored_by_its_burst(true, 1);
+        let home = r.home;
+        let Some(sent_on) = Channel::new((home.index() as i8 + d) as u8) else {
+            continue;
+        };
+        let hb = Heartbeat {
+            sent: crate::wire::sent_bits(sent_on),
+            sleepy: false,
+            anchorless: false,
+            carried: false,
+            home,
+            format: crate::wire::FORMAT,
+            map_point: false,
+            leaving: false,
+            ping: false,
+            timing: None,
+            id: name(80),
+            short: r.config.node.position.short(),
+            section: None,
+        };
+        assert!(hb.on_time_slot());
+        r.heard(hb, crate::wire::HEARTBEAT_LEN, home, -60, now, &mut |_| {});
+        assert_eq!(r.spread.take_slot_heard(), d == 0, "{d} channels off");
+    }
+}
