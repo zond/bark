@@ -191,7 +191,7 @@ connection:
 | relays | the relays it knows |
 | heard | its live neighbours, sleepy or not, as a status asked counts them: an anchor it missed is not heard ([neighbour status](protocol.md#neighbour-status); roadmap D159, D275) |
 | boot_left | seconds left of its first rotation, rounded up; 0 once it is over |
-| installing | the low 16 bits of the image version it drains to install ([updates over the mesh](protocol.md#updates-over-the-mesh), the install); 0 when none. The node ends its phones' links for a swap, and the app waits for it (roadmap D182) |
+| installing | the low 16 bits of the image version it is about to install ([updates over the mesh](protocol.md#updates-over-the-mesh), the install); 0 when none. The node ends its phones' links for a swap, and the app waits for it (roadmap D182) |
 | inbox | the phone's messages not yet confirmed ([receiving](#receiving)), at most 255; 0 on a guest's link |
 | phones | a count, wrapping, that moves at each change to what Phones lists for this phone ([phones](#phones)): a phone paired, removed or unpaired, a home set or cleared, a person added or gone, the owner's mark moved, a name or tag written, a phone's link up or down, a day; 0 on a guest's link. The node tells its linked paired phones once the records are written; at a change, the app reads Phones again |
 | gps | the GPS's signal, as a status asked tells it ([neighbour status](protocol.md#neighbour-status)); not notified, the app reads it |

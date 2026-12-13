@@ -162,9 +162,9 @@ the store, `Action::Store` and
 `NodeFacts::stored`, and the GPS: the request `Action::Locate` and the queries
 `gps_tracks` and `fix_in_reach`. The update's store: `UpdateStore::Holds`,
 `UpdateStore::Proof`, `UpdateStore::Gather`, `UpdateStore::Block`,
-`UpdateStore::Rejected`, `UpdateStore::Dropped` and `UpdateStore::Drain`, the actions
+`UpdateStore::Rejected`, `UpdateStore::Dropped` and `UpdateStore::Reboot`, the actions
 `Action::Seek`, `Action::Gather`, `Action::StorePiece` and `Action::Serve`, the queries
-`offered`, `drained`, `held` and `remembered` and the calls `policy` and `remember`.
+`offered`, `reboot`, `closed`, `held` and `remembered` and the calls `policy` and `remember`.
 
 `AppCommand::Send` originates a message to `(dst_pos, dst_id)` with an opaque payload of
 at most 224 bytes (§7) and a one-byte `tag`, which of the application's senders it is
@@ -186,7 +186,7 @@ heard without an anchor only in its burst is not (spec "Neighbour table"), in it
 rotation a relay among them (spec "Channel at boot"), for a delivery TTL after it turns anchorless none (spec
 "Sleepy nodes alone": the clock starts each time it does, counted from the whole second,
 rounded up, and stops mattering when it anchors; what it forwards for others is not held,
-and the end of that time is a wakeup), holds none and does not drain (below),
+and the end of that time is a wakeup), holds none and is not about to reboot (below),
 its send queue takes a full frame on top of what it holds (spec "Send queue"), and not
 every neighbour is banned, or for a sleepy node with a live anchor, the anchor (spec
 "Receiving DATA"). When only its bucket and bans keep it from accepting, its
@@ -449,16 +449,16 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   to confirm it (spec "Updates over the mesh", the install). `update::heard_within`
   is how long it waits, from its start.
 
-- `UpdateStore::Drain(true)`: the driver has staged an image and will reboot into it
-  (spec "Send queue", "Updates over the mesh", the install). From then the node refuses
-  every DATA that would give it work, `Refused::Draining`, with a place in the room's
-  line, a take it answered before standing, `accepts_send` is false, and its heartbeats
-  carry the leaving flag (spec "Packet formats"), as they do while a relay flushes to
-  turn sleepy.
-  `UpdateStore::Drain(false)` takes messages again. `drained(now)` is when the driver may
-  reboot: the send queue, the delivery queue and the inbox empty, but for returns held for
-  sleepy parents, and no reply owed that takes a DATA, or `Numbers::delivery_ttl` since the
-  whole second the drain began.
+- `UpdateStore::Reboot(step)`: how near the driver is to rebooting into an image it
+  staged (spec "Updates over the mesh", the install). `Reboot::Soon`: it is about to
+  reboot, and `accepts_send` is false; the node otherwise goes on as any node.
+  `Reboot::Closing`, once the driver's waits for its mailbox and its phones are over:
+  the node also begins no hand-over and no further attempt of one (spec "Hand-over",
+  step 6), and a hand-over it had begun stays queued. `Reboot::Off`: the power no longer
+  allows the swap, and the node goes on as before, a hand-over it had left off among it.
+  `reboot()` is the step last asked. `closed()` is when the driver may reset: closing,
+  with no attempt of its own on the air or awaiting its ACK and no reply owed, at most
+  498.5 ms after the close. DATA the node answers as at any time throughout.
   `held(now)` is every message the node then holds, each once, as `Held { dst_pos, dst_id,
   payload, hops, wrong, at }`: the same message after the reboot, as its long ID,
   `Held::msg_id()`, is `MsgId::of` the three, the counts it goes on from, and in `at` where it was, the application's own,

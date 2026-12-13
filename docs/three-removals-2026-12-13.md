@@ -6,9 +6,9 @@ and without; the owner approved removing three of them. For each this
 note says what is and what will be, what changes on the air, the phone
 link and the stored layouts, what could go wrong and how it will be
 shown, and holds the plan. Rules 1 and 3 (roadmap D285, D287) are
-specified and built here; rule 2 (D286), the drain, was measured in five
-forms and specified apart, and waits for the owner's choice. The note
-also reports on a fourth rule,
+specified and built; rule 2 (D286), the drain, was measured in five
+forms, the owner chose one, and its plan is its own. The note also
+reports on a fourth rule,
 the watch of a sleepy node that knows no timing for its anchor, which
 stays.
 
@@ -56,6 +56,308 @@ ban's end. Simulations: the corridor with its end relays writing to each
 other at 1 s and 0.25 s (the measurement's scratch scenarios, kept out of
 the repository), seeds 1 to 3, expecting the measured gain; S4 and the
 district, where the hold never acts, unchanged to the message.
+
+## 2. The drain before an install (D286)
+
+### What is
+
+A node that has staged an image gathered over the mesh **drains** (spec
+"Updates over the mesh", the install, before this change; D170, D181,
+D182):
+
+- it refuses every DATA that would give it work, as for want of anything
+  else, with a place in the room's line;
+- it takes no message from its application;
+- its heartbeats carry the leaving flag, and Status's `installing` names
+  the version;
+- it reboots once its send queue, delivery queue and inbox are empty, no
+  ACK that takes a DATA is owed, its mailbox writes nothing and no
+  exchange with a phone is half done; or once it has drained for the
+  delivery TTL, 600 s; then it waits at most 72 ms for the mailbox and
+  30 s for a phone;
+- what it holds then is written to its external flash and put back after
+  the reboot (D170, D201), its application's message offered again as the
+  application's; its neighbour table and records are kept (D180).
+
+`five-special-cases-2026-12-13.md` removed the refusal alone and found
+every seed of `district-x64-install` delivering 8 to 13 % more. The first
+text of this change then proposed to set the flag for a rotation of the
+node's own and reboot whatever it held. Two reviews found faults in it;
+this section measures five ways and picks one.
+
+### What the reviews found
+
+Each was checked in the code; all hold.
+
+| found | checked |
+|---|---|
+| A reset with a hand-over of the node's own under way, or just after it took a DATA whose ACK was lost, makes two copies; the half-done list lacked "a hand-over of its own with a frame out" (at most 3.15 s, spec "Bounds") | `relay/drain.rs` `drained` asks for empty queues and no ACK owed, not for a hand-over in flight. A lost ACK the node cannot know of: its sender tries again, meets silence and routes its copy on |
+| Returns coming back during the swap, 51.6 to 59.0 s, fail; a return whose parent is demoted is dropped | spec "Return to parent" |
+| A phone's text taken while the node is about to reboot and carried has no sender, so a later "no way" reaches no phone: a false state | phone-link "Given back", before this change: the sender of a kept message is not kept |
+| A sleepy node has no slots, so "a rotation of its own" is a relay's | spec "Heartbeat" |
+| At the design rate an idle relay reboots within seconds today; the first text flagged every install for 3 to 7.5 minutes | measured below: today's median from staging to reboot is 0 s at the design rate |
+| 13 × T is not quite a slot on every channel; "each neighbour hears" overstated | a slot heartbeat may be skipped on a busy channel or lost |
+| "Answers: a relay, neither carried nor leaving" stops an installing relay answering bursts | `may_answer` asks `!leaving_air()`. Moot with the chosen way, which sets no flag |
+| "Nodes", the forced role: "a relay still leaving" should say "leaving to turn sleepy" | changed |
+| The carry's 167 places can be 168 with the application's message kept from an earlier reboot | `bark-node/src/carry.rs` `slots()` chains the own message before the 167 held and takes 167, so one held message is silently not written. The application's message is still carried, so the code step mends it |
+
+### The five ways measured
+
+Scratch switches in the simulator (`BARK_SCRATCH_INSTALL`, a commit marked
+scratch, never to be merged):
+
+- **A**, today's drain.
+- **A′**, no refusal; its application's message not taken; the flag set;
+  a reboot at empty queues or 600 s, as measured before.
+- **B**, no refusal, no flag; a reboot at the first look at which no
+  hand-over of its own has a frame out and no ACK is owed, then the
+  mailbox and a phone as today. It was meant to begin no hand-over from
+  the staging; its switch did not hold that (traced below). It still
+  took its application's messages.
+- **C**, the first text: the flag for 13 × T, then a reboot as for B.
+- **D**, taking as at any time; then a stop in taking, as for want of
+  room and with the flag, for one hand-over's bound, 4.15 s; then a
+  reboot as for B.
+- **E**, measured after the choice: B, but from the staging it takes no
+  message from its application.
+- **S**, measured after the second review: from the staging it begins no
+  hand-over and takes no message from its application, and reboots once
+  no attempt of its own is on the air or awaiting its ACK and it owes no
+  ACK (below); the simulator has no phone or mailbox to wait for.
+
+Scenarios: `district-x64-install` (the district at 64 times the design
+rate, every node installing within the hour), seeds 1 to 3;
+`district-install`, the district at the design rate with every node
+installing within the hour, seeds 1 to 3 (written for this); the ring
+with every node installing within 40 minutes, seeds 1 to 10. Sums over
+the seeds:
+
+| | A | A′ | B | C | D |
+|---|---|---|---|---|---|
+| **64 ×, delivered per text sent** | 46.2 % | 49.0 % | 52.3 % | 50.9 % | 51.7 % |
+| lost in the network | 1 565 | 1 328 | 1 368 | 1 438 | 1 347 |
+| of them returns that failed | 1 333 | 1 062 | 1 075 | 1 147 | 1 080 |
+| given back busy / no neighbour / no way | 178 790 / 1 343 / 379 | 113 283 / 1 365 / 396 | 106 731 / 1 431 / 402 | 118 375 / 1 387 / 402 | 115 185 / 1 362 / 374 |
+| duplicate deliveries | 418 | 457 | 345 | 407 | 380 |
+| returns dropped as their parent rebooted | 27 | 30 | 14 | 15 | 26 |
+| hand-overs failed to a node swapping or back < 60 s | 42 805 | 40 584 | 66 250 | 42 470 | 65 316 |
+| demotions of such a node | 9 823 | 9 605 | 16 796 | 10 035 | 16 412 |
+| wrong hops per delivered text | 5.04 | 4.92 | 4.16 | 4.65 | 4.32 |
+| carried across a reboot | 13 390 | 18 917 | 41 432 | 39 212 | 40 486 |
+| of them delivered / dropped / in flight at the end | 4 584 / 298 / 8 307 | 8 045 / 403 / 10 249 | 24 181 / 609 / 16 359 | 22 154 / 675 / 16 073 | 23 901 / 625 / 15 619 |
+| "seen" answers to a carried message, per message carried | 1.7 | 2.9 | 3.3 | 3.8 | 3.6 |
+| the application's carried messages back for no way | 1 | 2 | 8 | 9 | 8 |
+| staging to reboot, relays, median / most | 521 / 611 s | 586 / 639 s | 0 / 11 s | 128 / 196 s | 5 / 17 s |
+| **design rate, delivered per text sent** | 93.4 % | 93.5 % | 93.5 % | 93.4 % | 93.5 % |
+| lost in the network | 64 | 73 | 67 | 72 | 74 |
+| duplicate deliveries | 6 | 5 | 3 | 2 | 2 |
+| hand-overs failed to a node swapping or back < 60 s | 15 643 | 15 080 | 15 292 | 9 121 | 14 580 |
+| demotions of such a node | 4 516 | 4 363 | 4 454 | 2 502 | 4 244 |
+| staging to reboot, relays, median / most | 0 / 602 s | 0 / 602 s | 0 / 7 s | 128 / 194 s | 5 / 12 s |
+| **ring, delivered per text sent** | 97.0 % | 97.1 % | 96.7 % | 96.7 % | 97.1 % |
+| lost in the network | 38 | 17 | 18 | 33 | 28 |
+| hand-overs failed to a node swapping or back < 60 s | 1 068 | 943 | 978 | 980 | 983 |
+| staging to reboot, relays, median / most | 42 / 600 s | 23 / 276 s | 0 / 2 s | 125 / 179 s | 5 / 14 s |
+
+In the ring the seeds spread from 94.8 to 98.3 % in every way, the
+difference being texts still in flight at the run's end; at the design
+rate and in the ring the five ways deliver alike.
+
+**Carried messages not delivered.** Under A′, 58 % of the messages carried
+in a run were not delivered, yet only 391 to 470 texts a run were lost in
+the network. The rest were in flight at the run's end: at 64 times the
+design rate 40 % of every text sent is still on its way when the run
+ends (p50 latency 15 minutes), and a message carried across a reboot was
+taken late, in the hour of installs. Of the carried texts 2 % were
+dropped, mostly as returns that failed, the network's commonest loss
+under that load.
+
+**Splits.** A lost ACK just before the reset leaves two copies, and a
+carried message meets "seen" where its search has been. Duplicate
+deliveries, the split that reaches a person, are fewest under B.
+"Seen" answers to carried messages rise with the number carried, 3.3 a
+message under B against 2.9 under A′; each costs a frame and its answer.
+
+### The choice: B
+
+*The owner chose B on 2026-12-13.* B delivers as much as any way at
+every load; it loses no more in the network, has the fewest duplicates
+and wrong hops, and reboots within seconds. Over D its edge in
+deliveries, 52.3 against 51.7 %, is within the spread between seeds; B
+is chosen over D for being the least rule: no refusal, no flag, no
+timer, and what it holds is carried.
+
+**What it costs.** Its neighbours are not told. One that hands it a
+message during the swap meets silence: two bans and three hand-overs,
+14.2 s, then demotes it for up to 390 s or until it answers again (spec
+"Bounds"). C's warning avoids 36 to 40 % of those failures and
+demotions, about 2 000 failed hand-overs a run at the design rate in the
+district of 718 relays, each up to three frames, without a delivery
+more, at the cost of holding every install two to three minutes and
+passing the node over for that time. D buys nothing over B: its pause in
+taking is too short to warn anyone.
+
+### B traced, and S
+
+Two reviews of B's specification found the rule written was not the
+rule measured; the second found it had no bound. Traced with the
+scratch switch on `main` with rules 1 and 3:
+
+- **B's close held nothing.** It held a new hand-over only while none was
+  in flight, but the node puts its next queued message in flight whenever
+  its radio is idle (`relay.rs` `schedule`, `relay/forward.rs`
+  `prepare`), so its hand-overs went on, one after another, until a look
+  found none with a frame out. The relays' longest waits, 12 to 15 s
+  under E and 36 s under B, were such runs. The 36 s, at one relay, was
+  mostly a busy channel: at most looks it was checking the channel or
+  waiting for it to clear. The others were attempts, ACK waits and retry
+  waits. None was the bucket.
+- **The sleepy nodes' 279 s**, and their 56 and 80 s, were the power:
+  each was staged on a battery that did not allow a swap, and rebooted at
+  once when it did. The figure "staging to reboot" above counts that
+  time; below, the time is counted from the moment a swap may start.
+- B took its application's messages after the staging; E does not.
+
+**S**, the rule the owner cleared on 2026-12-13, as a third review put
+it in order. From the staging, while its power allows a swap, the node
+is about to reboot: it takes no message from its application. It goes
+on as any node, hand-overs and all, while its mailbox has a write under
+way or an exchange with a phone is half done, the notification of
+`installing` among them; each of those waits is counted once, from the
+moment the node is about to reboot, and never begun again: at most 72 ms
+and 30 s. Then it is closing: it begins no hand-over and no further
+attempt of one, and reboots once no attempt of its own is on the air or
+awaiting its ACK and it owes no ACK. A hand-over not finished stays
+queued, is carried, and begins again after the reboot with all its
+attempts. Everything it holds is carried, its application's message
+included, as today. Until it reboots it answers DATA as at any time.
+
+The first text of S had the radio's step first and the waits after; in
+the code each DATA received began the waits again, so a phone writing
+without pause at a relay receiving steady DATA held the reboot for ever,
+with the node taking DATA and handing nothing on. In this order the node
+is closed only for the radio's wait.
+
+**The radio's wait** is the attempt in progress: the retune to the
+neighbour's channel, 0.39 ms, the channel check, 3.1 ms, the longest
+frame, 372.8 ms with the long preamble, with its 2 ms of turns, the
+retune home, 0.39 ms, and the ACK timeout, 100 ms; then an ACK owed,
+17.0 ms with its 2 ms of turns and two retunes: at most 498.5 ms,
+whatever the channel or the bucket. That it begins no attempt is what
+makes it a bound: one begun in that time would extend it. From about to
+reboot to the reset: at most 30 s + 498.5 ms. A copy it offers again
+after the reboot to the same neighbour, whose ACK of the last attempt
+was lost, is answered as a retransmission ("Receiving DATA", case 3), so
+no second copy arises unless the message is routed elsewhere; the
+duplicates below count what remains.
+
+S beside E, on `main` with rules 1 and 3, `district-x64-install` and
+`district-install` seeds 1 to 3, `ring-install` seed 1, summed:
+
+| | E | S |
+|---|---|---|
+| **64 ×, delivered per text sent** | 53.1 % | 53.6 % |
+| lost in the network | 1 275 | 1 225 |
+| duplicate deliveries | 364 | 374 |
+| hand-overs failed to a node swapping or back < 60 s | 66 031 | 66 082 |
+| returns dropped as their parent rebooted | 20 | 15 |
+| may swap to reboot, relays / sleepy nodes, most | 14.8 / 9.6 s | 0.39 / 0.18 s |
+| **design rate, delivered per text sent** | 93.3 % | 93.7 % |
+| lost in the network | 67 | 68 |
+| duplicate deliveries | 3 | 3 |
+| hand-overs failed to a node swapping or back < 60 s | 14 914 | 15 803 |
+| returns dropped as their parent rebooted | 2 | 9 |
+| may swap to reboot, relays / sleepy nodes, most | 4.8 / 2.6 s | 0.34 / 0.40 s |
+| **ring, delivered per text sent** | 95.9 % | the same, every figure |
+
+S delivers as E within the spread between seeds, and its reboots stay
+within the bound: at most 0.40 s from the moment a swap may start. The
+returns dropped at the design rate, 8 of the 9 in one seed, are within
+the spread such small counts have; the drop itself is today's (below).
+
+**Mixed images.** While this change spreads, an old node still drains
+and sets the leaving flag before its install; a new node reads the flag
+as today, so it treats an old draining neighbour as today's nodes do.
+A new node sets no flag for an install, and an old node meets its swap
+as silence, as it meets any neighbour gone quiet.
+
+**The limit that remains** is today's: phone-link "Given back" says "No
+phone is told of a message given back to a guest whose link has ended,
+nor of one the node kept across a reboot into a new image, whose sender
+it does not keep: that one the node offers again itself, unless it came
+back for no way." So a carried application's message that comes back for
+no way after the reboot finds no sender, and its phone is not told.
+Unchanged here.
+
+**Returns held for a sleepy parent** are dropped at every install (spec
+"Return to parent": "one the relay holds when it reboots into a new
+image; nobody is told"), so the sleepy origin is told nothing of its
+message: a false state, today's. Under S one can be taken and then
+dropped only within the radio's wait, 498.5 ms; one held from
+before the staging is dropped as today. Not changed here; see "To
+decide" in the plan.
+
+### What changes
+
+| | is | will be |
+|---|---|---|
+| DATA while an image is staged | refused, as for want of anything else | answered as at any time |
+| hand-overs while an image is staged | as at any time, through the drain | as at any time through the waits for the mailbox and a phone; then none begun, the attempt in progress ends the wait, a hand-over not finished is carried |
+| its application's message | none taken from the staging | the same |
+| leaving flag | set from the staging until the reboot | not set |
+| `installing` | from the staging until the reboot | the same, now under a second but for the waits for a phone and the mailbox; the reboot waits for its notification |
+| it reboots | at empty queues and nothing half done, or at 600 s | after the waits for the mailbox and a phone, each counted once, then once no attempt of its own is on the air or awaiting its ACK and it owes no ACK: at most 30 s + 498.5 ms |
+| what it holds at the reboot | carried, the application's message among it | the same |
+
+Spec: "Bans" loses "or at a node about to reboot"; "Send queue" loses
+"Before a reboot", and Choosing what to send chooses nothing while the
+node is closing; "Hand-over", step 6, makes no further attempt then;
+"Receiving DATA" says "is not about to reboot into a new image", the
+install's term; "Updates over the mesh", the install, is rewritten in
+two steps with the radio's wait and the worst case, and loses the
+phone's update, which replaces a staged image rather than holding its
+reboot back; "Packet formats", bit 4, says the sender is about to turn sleepy;
+"Nodes" says so of the relay that sets it; "Delivery queue", its
+paragraph on a neighbour that sets the flag, is headed "A neighbour about
+to turn sleepy". phone-link: `installing` is "the image version it is
+about to install". What the flag's readers do is unchanged.
+
+**On the air.** No format change; bit 4 is no longer set for an install.
+**The link.** No characteristic changes, so its version stays. **The
+store.** Unchanged, so nothing counts up.
+
+### What could go wrong
+
+- **Silence met.** Measured above: 56 to 73 % more failed hand-overs
+  at a node swapping or just back than with C's warning, and no fewer
+  deliveries.
+- **Returns during the swap** fail at the parent as for any silent
+  parent; measured, returns that failed are no more than under A′.
+- **More carried.** About 13 800 messages a run at 64 times the design
+  rate; at most 167 pages a reboot.
+- **A split** only where the message is routed elsewhere after the
+  reboot; the same neighbour answers the copy as a retransmission.
+  Duplicates measured are as E's.
+- **The phone not told.** With no drain, the first step after the
+  staging may find nothing in progress and reboot before Status's
+  `installing` has been notified, and the app would call the node out of
+  reach (D182). The notification not yet sent is an exchange half done,
+  so the reboot waits for it; the code must make it so (the plan, step 3).
+- **A phone exchange begun while the node closes** is cut by the reset,
+  as by any link lost, within 498.5 ms of the close.
+
+### How it will be shown
+
+Tests (`bark-proto`): a node with a staged image answers a DATA it would
+have refused, sets no leaving flag, and goes on handing over until it
+closes; closing, it begins no hand-over and may reboot at once with its
+queues full; not while a DATA of its own is on the air or awaits its
+ACK, nor while an ACK is owed; a hand-over it had not finished, and its
+application's message, are carried, and the copy offered again to the
+same neighbour is answered as a retransmission. `bark-node/src/install.rs`:
+the waits counted once; no reboot in the step that first publishes
+`installing`. Simulations: the three scenarios above, with S's figures as
+the expectation and its bound from the moment a swap may start.
 
 ## 3. The flush at a first far fix (D287)
 
@@ -247,3 +549,97 @@ exact in the next polish.
    scenarios stay out of the repository: the routing test above now
    holds what they showed. Then, when a car is to hand, a relay on a
    power bank driven away from its sleepy nodes.
+
+## The plan for rule 2
+
+1. **Chosen.** The owner chose B on 2026-12-13, and cleared S, the
+   simpler form of it with a stated bound, the same day. **To decide**,
+   each apart from this change and with a measurement first:
+   - **Returns held for a sleepy parent across the reboot.** The reboot
+     drops them, as today, and the sleepy origin is told nothing (counts
+     above). Under S a return can be taken and then dropped only within
+     the radio's wait, 498.5 ms; one held from before the
+     staging is dropped as today. Carrying them would take, in
+     `bark-node/src/carry.rs`, a bit of the AT byte, free in bits 5 to 7,
+     marking a delivery slot as a return, with its parent's ID in the
+     slot's NODE field, which a delivery not waiting for a neighbour
+     leaves unused; `relay/drain.rs` `held` would stop filtering
+     `returns()`, and `put_back` would queue it for its parent. It shares
+     the 167 places, and the carry's stored layout counts up.
+   - **The leaving flag for the turn to sleepy alone** (D181, D186):
+     whether passing over a relay about to turn sleepy, and the wait for
+     one where a message may end, earn their rules now that installs never
+     set the flag.
+   - **A leaving relay as an anchor** (D284): whether a sleepy node should
+     still take a relay about to turn sleepy as its anchor, now that no
+     hearer mistakes an install for it.
+2. **Review** of this change to `protocol.md`, `phone-link.md` and the
+   roadmap by agents apart, set to break it.
+3. **The code's shape.**
+   - `bark-proto`:
+     - `event.rs`: `UpdateStore::Drain(bool)` becomes the state it says,
+       about to reboot or not; `Refused::Draining` goes, with
+       `DropReason::Draining`.
+     - `relay/forward.rs`: `verdict` refuses nothing for an install;
+       `accepts_send` and `send_ready_at` take nothing from the
+       application while the node is about to reboot, as now; the
+       scheduler begins no hand-over then (`relay.rs` `job_held`).
+     - `relay/drain.rs`, renamed for what it holds: `drained` becomes
+       "no frame exchange in progress": no DATA of its own on the radio or
+       awaiting its ACK, no reply owed; no queue, no bound; `drain_from`
+       goes; `draining` is renamed for "about to reboot".
+     - `relay/heartbeat.rs`: `may_answer` reads the leave to turn sleepy;
+       `leaving_air` goes as a synonym of `leaving`.
+     - Tests: `relay/tests.rs` (about lines 4780, 5560, 6269 to 6277),
+       `relay/tests/watch.rs` (about 1188), and `tests/drain.rs`,
+       rewritten: a staged node answers DATA, sets no leaving flag, begins
+       no hand-over, reboots with its queues full once no exchange is in
+       progress, and carries a hand-over it had not finished, its
+       application's message among what it holds.
+   - `bark-sim`: `metrics.rs` `refused.draining` goes; the install
+     report's "bound", `at_bound` and `refused_draining` go;
+     `tests/scenarios.rs` `nodes_reboot_into_a_staged_image_within_the_bound`
+     asserts the new bound from "may swap" to the reboot; the scenarios
+     `district-install.toml` and `ring-install.toml` committed apart from
+     the scratch switch; the comments in `district-x64*.toml` that speak
+     of the drain.
+   - `bark-node/src/install.rs`: `Moment.drained` and `ask(want,
+     draining)` renamed with the core; `drains` keeps the power, and its
+     `phone_update` term goes if a phone's update cannot begin while a
+     gathered image is staged (phone-link "Updates from the phone",
+     refused 3, busy), which the code step checks. **The notification
+     first**: today the drain keeps the first step after the staging
+     from rebooting; without it, `bark-fw/src/node.rs` `publish` computes
+     `seen()`, and so the plan's `reboot`, before `publish_status`
+     publishes `installing`, so a node with nothing in progress would
+     reboot in that same step and no phone would be told. `Install` keeps
+     whether it has published `installing`, and `plan` reboots only at a
+     later step; by then the Status notification not yet sent shows as
+     `Links::MidWay` (`ble::doing`, `NOTIFY`), and the reboot waits for it
+     as for any exchange half done.
+   - `bark-fw`: `node.rs` (about 891, 1012 to 1025, and the order above);
+     `update/mesh.rs`, its log lines on the drain; `ble.rs` (about 701,
+     1365).
+   - `bark-link/src/lib.rs` (about 288), where `installing` is said to be
+     the version the node drains for.
+   - `bark-node/src/carry.rs`: the application's slot stays; `slots()`
+     takes 167 held messages besides it, so that none is silently left
+     out (the reviews' 168th place).
+   - `bark-app`: `lib/installs.dart`, `draining` and `leaving()`;
+     `test/fake_node.dart`; the app's `installMeshHelp` in English,
+     Swedish and Ukrainian, and the files generated from them.
+   - Prose: `DEVELOPING.md` line 25; `bark-fw/README.md`, "Updates", its
+     lines on the install's moment, the wait and the drain, the log line
+     "draining for the reboot" and `Relay::drained`;
+     `bark-app/README.md`, "while the node drains", "whose drain opens
+     again" and "ten minutes"; `docs/core-interface.md` (about lines 165,
+     189 and 452 to 461).
+4. **Build.** One agent in its own checkout, at most eight cores, no
+   version bumped; review, then an adversarial review.
+5. **Measure.** The three scenarios above against `main`, at most three
+   runs at once, S's figures as the expectation. Then the bench: a new
+   scenario, an install under traffic with a phone linked, checking that
+   no DATA is refused for draining, that the reboot comes within the
+   bound of the moment a swap may start, and that the app shows
+   "installing" before the link ends; with the roadmap's bench row "An
+   install with phones linked".
