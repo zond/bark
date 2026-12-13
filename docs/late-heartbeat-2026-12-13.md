@@ -49,29 +49,36 @@ Each item: how it is, and how it will be.
    for a busy channel, the bucket or the relay's own sends, is skipped and not
    sent later; until then it checks again a random 0–200 ms after each busy check.
    A check that clears too late to start in time skips it too. Sent late, its
-   timing, one byte up to 1 524 ms, tells how late, as now.
-2. **The lateness.** Its figure and derivation are unchanged: an attempt of the
-   node's own under way at the slot, a full long-preamble frame, 372.8 ms, and the
-   ACK timeout, 100 ms, and two backoffs of 200 ms between three checks; a check
-   held for a reception waits at most that frame. Hearers wait this long for a
-   slot heartbeat, which now checks on through it.
+   timing tells how late, as now.
+2. **The lateness.** Its figure is unchanged, and so is what it is: the longest
+   three checks of the procedure take, two backoffs of 200 ms, after an attempt of
+   the node's own under way at the slot, a full long-preamble frame, 372.8 ms, and
+   the ACK timeout, 100 ms; a check held for a reception waits at most that frame.
+   Every other heartbeat still makes three checks, and an answer that becomes the
+   slot heartbeat meets it so (item 5). Hearers wait this long for a slot
+   heartbeat, which now checks on until it could no longer start within it.
 3. **Other heartbeats meanwhile.** Is: the beacon serves one heartbeat at a time,
    so an answer, a tell or a heartbeat at a change waits behind the slot heartbeat
    until it goes or is skipped. Will be: another heartbeat due goes between the
    slot heartbeat's checks, and the slot heartbeat checks again after it. One that
    goes on the slot's channel within the lateness is the slot heartbeat, as now
    (item 5). Ping answers sent past the lateness after they were due: 0 in every
-   run, before and after, so none fell past the burst's run.
+   run, before and after, so none fell past the burst's run. A burst is the
+   exception: it has no deadline, and its 13 heartbeats going between two checks
+   would leave the slot heartbeat skipped; it waits for the slot heartbeat's
+   checks, so that the slot heartbeat at a relay's first slot goes before the
+   boot's burst, as D288 has it, though its first check is busy.
 4. **Hand-overs meanwhile.** Unchanged: between checks the relay may begin a
    hand-over, whose frame and ACK hold its radio up to 472.8 ms; if that leaves
    the slot heartbeat no time to start within the lateness, it is skipped
    (item 1). The review asked that no hand-over begin from the slot until the slot
-   heartbeat goes or is skipped. Measured (below), no slot heartbeat was skipped
-   for the relay's own sends in any run, with the hold or without it; the
-   messages' median latency was the same with and without, 2.36 and 2.37 s in
-   `review-s4-small`; and the overloaded district delivered 1.95 points less with
-   the hold, within its four seeds' spread of 1.26. The hold buys nothing measured
-   and is not taken.
+   heartbeat goes or is skipped. Counted by their true cause (after the second
+   review, below), the relay's own sends skip 0.12 slot heartbeats a run in
+   `review-s4-small` and 457 in the overloaded district, of 2 680 skipped there,
+   0.07 points of its slots: what the hold could save. The messages' median
+   latency was the same with and without it, 2.36 and 2.37 s in
+   `review-s4-small`, and the overloaded district delivered 1.95 points less with
+   it, on four seeds whose spread was 1.26. The hold is not taken.
 5. **Another heartbeat that becomes the slot heartbeat.** Unchanged: one that
    starts on the slot's channel within the lateness after the slot, before the
    slot heartbeat has gone or been skipped. It keeps three checks: it is an
@@ -88,18 +95,20 @@ Each item: how it is, and how it will be.
    carries its section and no run follows, as now.
 9. **The radio's reset.** Is: a slot heartbeat skipped on every channel with no
    clear check between, 39 busy checks in a row (D192). Will be: a slot heartbeat
-   skipped for a busy channel on every channel with no clear check between; a
-   skip for the bucket or the relay's own sends does not count. A receiver that
-   reads every channel busy is reset 13 slots after its fault, 13 × T and the
-   lateness, at most 195.9 s, as before. D192's reckoning, restated: a skip for a
-   busy channel follows every check its slot had time for, at most 203.1 ms
-   apart within 868 ms: five or more, and at least three where a reception held
-   the first for its frame, 372.8 ms. Thirteen such skips are 39 busy checks or
-   more, which a working radio reads by chance, at the 35 % a channel carries at
-   most, at most 0.35³⁹ of the time, about 2 × 10⁻¹⁸, the figure D192 gave. Only
-   where an attempt of the relay's own also held the first check, at most 472.8
-   ms, may a slot have one check, and 13 slots each so held are not a chance
-   reading. D291 does not revise D192: its reckoning holds with these figures.
+   skipped for a busy channel on every channel, with no check found clear and
+   followed by its transmission between; a skip for any other cause does not
+   count. A receiver that reads every channel busy is reset 13 slots after its
+   fault, 13 × T and the lateness, at most 195.9 s, as before. D192's reckoning,
+   restated: a skip for a busy channel follows every check its slot had time for,
+   at most 203.1 ms apart until 868 ms: five or more where nothing held them. A
+   reception can hold any check, up to 372.8 ms, and another heartbeat or the
+   relay's own sends can hold the first, so a slot may have as few as one: two
+   checks held for receptions leave the next past 868 ms. At the 35 % a channel
+   carries at most, a working radio reads a slot so by chance at most 0.35⁵,
+   about 1/200, and 13 running at most 0.35⁶⁵, about 10⁻³⁰; only where each of the
+   13 slots' checks was held near the lateness could it be 0.35¹³, about 10⁻⁶.
+   The count rests on the run itself: any check found clear and followed by its
+   transmission ends it. D291 revises D192's figure, 39 checks, not its rule.
 10. **Bucket and airtime.** None added: one heartbeat a slot as before. One sent
     late is 14 bytes, 15.68 ms, against 14.4 ms on time, paid as any slot
     heartbeat; the reply reserve already counts a heartbeat with its timing.
@@ -155,7 +164,8 @@ What the table shows:
 - **Given up.** The rule leaves 0 to 0.03 % given up where now gives up 0.07 to
   0.7 %, and 0.43 to 0.46 % in the overloaded district against 1.3 to 1.8 %. A
   skip whose last check was busy fell from 623 to 13 a run in `review-s4-small`.
-  None was skipped for the relay's own sends or the bucket.
+  The scratch builds read the cause from a flag of the whole beacon, which
+  misreported it (after the second review, below).
 - **Watches.** Anchor watches missed fell 1 to 2 % in the mass reboots and
   `review-s4-small`, and 14 % in the overloaded district.
 - **Delivery and refusals** moved within the seeds' spread everywhere but the
@@ -265,14 +275,59 @@ lateness, and the person's reboot lost the seed whose sleepy nodes drew 0.47 mA
 before. In `district-x64` 72 a run were skipped for another cause, the bucket or the
 relay's own sends.
 
-One cost the scratch builds did not show: in `review-s4-small` delivery fell 0.20
-points, ± 0.09 on 16 seeds, and 0.3 points within 300 and 600 s; the relays sent 7 %
-more DATA and lost 877 more ACKs a run, almost all below sensitivity, on weak links.
-Delivery within 60 s moved −0.93 on the first eight seeds and +0.15 on the next eight.
-Not yet traced. One account fits: a slot heartbeat given up was counted by each
-hearer as one due and not heard, a reading at the floor, which lowered the averaged
-reading of the links it was given up to; with nearly none given up, weak links keep
-higher averages and carry more hand-overs that fail. If so, the floor readings were
-a false state that happened to keep traffic off weak links, and the margin is what
-should.
+In `review-s4-small` delivery fell 0.20 points, ± 0.09 on 16 seeds, and the relays
+sent 7 % more DATA and lost 877 more ACKs a run. Traced after the second review
+(below), it is the base's draw, not D291.
 
+
+## After the second review
+
+**The cause of a skip.** The trace's `busy` was a flag of the whole beacon, set by
+whichever heartbeat checked last: a slot heartbeat whose check was busy, then held
+past its deadline by a hand-over or another heartbeat, was told busy, and one
+skipped after another heartbeat's clear check was told not. A skip found when the
+slot heartbeat is taken is never for a busy channel, as its own busy check gives it
+up when the next would begin too late; it is now told by what held it: the bucket,
+another heartbeat, or else the relay's own sends (`SkipCause`). The driver counts
+`Busy` only. Eight seeds of `review-s4-small` and four of `district-x64`, a run's
+skips by cause:
+
+| | busy | a reception | the bucket | another heartbeat | own sends |
+|---|---|---|---|---|---|
+| `review-s4-small` | 2.12 | 0 | 0 | 0 | 0.12 |
+| `district-x64` | 2 149.5 | 56 | 0 | 16.5 | 457.2 |
+
+The beacon-wide flag had counted 2.62 and 0.38, and 2 583.5 and 72.2. Item 4 is
+restated by these figures; its decision stands.
+
+**A burst between the checks.** A burst going, or owed, went wholly before a slot
+heartbeat waiting for its next check: thirteen heartbeats, after which the slot
+heartbeat was often past its lateness. A burst now waits for the slot heartbeat's
+checks (item 3); other heartbeats still go between them.
+
+**The radio's reset.** The bound of item 9 is restated: a reception can hold any
+check, and another heartbeat or the relay's own sends the first, so a skipped slot
+may have one check, not three.
+
+**The ACK cost, traced.** Lost relay ACKs, in the two first seeds of each build,
+were 99.5 % at a sender listening on the ACK's channel and free, none at one deaf,
+off its channel or retuning, and 90 to 91 % below sensitivity; 0 or 1 a run came
+late, and under 2 % were lost to a heartbeat. So no scheduling of a late heartbeat against
+an ACK takes them: they are lost on links weaker one way than the other, as the
+DATA and its ACK go on different channels, whose fades differ. Traced in seed 1:
+relay 409 hands a DATA to relay 654 on 654's channel, heard at −109 dBm, three
+times; each ACK on 409's channel is not heard by 409, which was listening there and
+heard other frames at −113 dBm; 409 demotes 654 and hands on to another relay.
+
+What changed their number was not D291. Against the base, every build differed by
+as much: a build that draws a backoff it does not use, which changes no decision,
+lost 322 ± 168 ACKs more on 48 seeds and sent 2 693 ± 1 348 more DATA, as D291's
+518 ± 181 and 3 904 ± 1 526. Against that build D291 loses 196 ± 160 more, within
+the seeds' spread, delivers +0.01 ± 0.06 points, within 60 s −0.11 ± 0.11, and
+spends 294 ± 237 s more airtime, also within the spread; ACKs lost to a heartbeat,
+8 ± 4 more of 11 800. Two builds bisected the rest: D291 with three checks kept, as
+before, still lost 429 ± 139 more than that build, and D291 with the slot heartbeat
+also kept current between its checks ran the same as that build in 46 seeds of
+48. The account given before, that a slot heartbeat given up counted as a reading at
+the floor pruned weak links, does not hold: the build with three checks gave up as
+many as the base and lost more. No cure is needed, and none is built.
