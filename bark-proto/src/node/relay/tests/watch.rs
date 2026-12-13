@@ -890,7 +890,7 @@ fn told(
         status,
     };
     let p = Packet::Status(f);
-    let frame = mac::frame(&p, r.home, MIN_PREAMBLE_SYMBOLS);
+    let frame = mac::frame(&p, r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let mut seen = Vec::new();
     let event = Event::Received {
         channel: r.home,

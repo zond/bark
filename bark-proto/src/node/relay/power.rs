@@ -355,6 +355,11 @@ impl Node {
             self.gps_due();
         }
         self.neighbours.pin(None);
+        // A relay sends its own position, and one with no place has none
+        // to send: its burst, begun sleepy with its anchor's, ends.
+        if !self.sends_position() {
+            self.end_burst();
+        }
         self.begin_slots(now);
         self.radio.sweep.restart(now);
         emit(Action::Listen(self.home));

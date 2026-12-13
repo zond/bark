@@ -344,7 +344,7 @@ fn offer_full(
         hops: 0,
         payload: &payload,
     };
-    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,

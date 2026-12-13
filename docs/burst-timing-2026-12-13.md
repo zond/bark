@@ -361,3 +361,68 @@ relay's home channel, hears the relay's burst heartbeat there, logs its timing, 
 watches the relay's next slot heartbeat on its channel at the time that timing gives,
 within the unit. Then a phone's scan of the relay's map, to see the burst's answers
 come as before.
+
+## Built
+
+Steps 4 and 5 are in the commit that names D288. The code took the shape planned,
+with these that the plan did not name: the burst owed is due no earlier than the
+first slot, and an app's scan or a person's burst on a relay that has sent nothing
+yet makes the first slot now, so that no burst heartbeat goes before it; the
+specification's "Plugged in and unplugged" said the first heartbeat goes at once, and
+now says at its first slot, within T. Tests that encoded the old order were changed to
+the new one: the boot, the first fix, the channel rotation, the turn by the button,
+the answers before the first slot, the burst's slots, and the wire's flags.
+
+Measured with the simulator, two seeds each, against the base: in `review-s4-small`,
+`district`, `herd-after-update` and the four sleepy-mass reboots every figure is the
+same to the byte. No relay bursts in them: the simulator boots its relays as reboots
+of their own, which begin none, and no scan or button is scripted. The change is seen
+only where a relay bursts, which the tests above and `bark-sim/tests/burst.rs` cover;
+the bench check of step 6 remains.
+
+## After review
+
+The code review of the commit found that "a relay sends nothing before its first slot"
+cost more than it bought, and the rule goes. Its reason came from the first draft,
+where the first slot was a burst and an interval away; with the first slot at most T
+after the relay can first send, it is not needed.
+
+**The argument, checked.** Let F be the first slot, on channel c₀, and let the relay
+first be able to send at s ≥ F − T: at boot F is within T of the boot, at a first
+place F is the place, at a turn to relay F is within T of the turn. A heartbeat at
+t ≥ F − T on channel c names the latest slot on c at or before t. For c = c₀ that is
+F − 13T, or F itself once t ≥ F, and the next on c is at or after F. For c = c₀ + j,
+j from 1 to 12, the slot F + jT − 13T is at most F − T ≤ t, so the latest is at least
+that one and the next on c is at least F + jT > F. Each next slot is a slot at or
+after F, so it is kept: sent, or skipped and counted. The timing is less than 13T,
+195 s at most, under the 196.6 s two bytes hold. It holds on all 13 channels and
+needs no rule.
+
+**What changed.**
+
+| | in the commit | now |
+|---|---|---|
+| a relay before its first slot | sends nothing; an answer, a tell or a heartbeat at a change waits for the slot | each goes when it is due, telling its timing reckoned back from the slots the first fixes |
+| the app's scan or a person's burst before the first slot | due no earlier than the first slot; in one case it moved the slot to now | at once in every case; the first slot stays |
+| the first slot at a turn to relay | the turn if a burst is owed or goes, else within T | within T, always |
+| a node plugged in | its first heartbeat at its first slot | its first at once, the one at the change, telling its timing |
+| a sleepy node with no place plugged in while it bursts | the burst stayed under way forever with no heartbeat able to go, and the one in its check went to the radio as an empty frame | the burst ends at the turn; a relay with no slots sends no heartbeat, a burst's among them; a frame that does not encode is a bug, asserted in tests and not sent |
+| a hearer whose clock has run less than T | kept the first slot after its zero and expected that channel's next a rotation later | keeps that slot as still to come and expects it |
+| the channel a heartbeat was heard on | the home | the one the radio reports, which differs only for a frame taken on the old home just before a move |
+
+A frame is taken only while the radio listens on the home channel: a check is a
+channel activity detection, a transmission receives nothing, and a reading's dwell is
+four symbols, under the 14.4 ms of the shortest frame. The simulator hands a node only
+frames on the channel it rests on. The one way a frame on another channel reaches the
+core is the radio decoding a strong frame from the channel next door; it names its
+sender's slots on that channel, one interval off, as before this change for any
+heartbeat. That is not mended here.
+
+Tests that fail on the commit and pass now: a relay rebooted by itself answers a ping
+before its first slot, within the answer window, on 20 seeds; a scan before the first
+slot goes at once on a booting relay, one rebooted by itself and a sleepy node just
+plugged in; a sleepy node with no place plugged in during its burst's check; a slot
+kept after a hearer's zero; a heartbeat heard on another channel. The timing audit
+counts again the slots a hearer kept after its zero on its own channel, and that none
+is taken a rotation late. The bucket test's burst airtime by role and the two-byte
+range of a timing a rotation long have their own tests.

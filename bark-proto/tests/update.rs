@@ -782,9 +782,9 @@ fn a_gatherer_that_hears_only_a_holder_elsewhere_is_served() {
 /// gatherer's home channel. They are the gatherer's own traffic and would
 /// follow it to any channel, so it does not count them as busy and stays
 /// (spec "Busy estimate"). The pieces take about 1 % of the air there, so
-/// counted they would hold the home's share near it; the holder's own
-/// heartbeat that a home reading catches is counted, as it should be, and
-/// fades.
+/// counted they would hold the home's share near it. The one home reading
+/// that catches the holder's heartbeat counts, as it should: the share
+/// peaks at that reading's weight and fades.
 #[test]
 fn a_gatherer_does_not_flee_the_pieces_sent_to_it() {
     use bark_proto::tables::busy::{percent, ONE};
@@ -823,6 +823,39 @@ fn a_gatherer_does_not_flee_the_pieces_sent_to_it() {
         most as f64 * 100.0 / ONE as f64
     );
     assert_eq!(moves, 0, "the gatherer moved");
+    let home = h.nodes[1].core.home();
+    let reads: Vec<Instant> = h.nodes[1]
+        .checks
+        .iter()
+        .filter(|(_, _, a, _)| *a == bark_proto::Action::Rssi(home))
+        .map(|(_, end, _, _)| *end)
+        .collect();
+    // The home readings that caught a frame of the holder other than a
+    // piece: its heartbeats, which are not the gatherer's own traffic.
+    let caught: Vec<(Instant, bool)> = h.nodes[0]
+        .sent
+        .iter()
+        .filter(|(_, f)| f.channel == home)
+        .filter_map(|(t, f)| {
+            let air = bark_proto::radio::time_on_air(f.len, f.preamble_symbols);
+            let read = reads.iter().find(|&&r| r >= *t && r < *t + air)?;
+            let packet = Packet::decode(f.payload());
+            let piece = matches!(packet, Ok(Packet::Update(Update::Piece { .. })));
+            let heartbeat = matches!(packet, Ok(Packet::Heartbeat(_)));
+            (!piece).then_some((*read, heartbeat))
+        })
+        .collect();
+    assert_eq!(caught.len(), 1, "{caught:?}");
+    let (read, heartbeat) = caught[0];
+    assert!(heartbeat, "the one busy reading is the holder's heartbeat");
+    // Its weight in the running mean is one over the readings so far, and
+    // the pieces add nothing to it.
+    let n = reads.iter().filter(|&&r| r <= read).count() as u32;
+    assert!(
+        most <= ONE / n + 1,
+        "at most {most}, one reading {}",
+        ONE / n
+    );
     let r = &h.nodes[1].core;
     let last = r.busy().fraction(r.home());
     assert!(last < percent(1) / 2, "the gatherer counts its own pieces");

@@ -31,7 +31,7 @@ fn heartbeat(id: NodeId, at: Position, home: u8, sleepy: bool) -> Heartbeat {
 
 /// `r` hears `hb` at `now`: the traces of what followed.
 fn hear_traced(r: &mut Node, now: &mut Instant, hb: Heartbeat) -> Vec<Trace> {
-    let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -71,

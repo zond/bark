@@ -190,7 +190,7 @@ impl Node {
             true => LONG_PREAMBLE_SYMBOLS,
             false => MIN_PREAMBLE_SYMBOLS,
         };
-        Some(mac::frame(&Packet::Status(f), home, preamble))
+        mac::frame(&Packet::Status(f), home, preamble)
     }
 
     /// Start the check of the channel for the next status frame due, once

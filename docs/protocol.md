@@ -391,7 +391,7 @@ bytes, one more block of five symbols, and nothing on 26
 |---|---|
 | interval | fixed per node, from the last byte b of its ID: T = 5 s + 10 s × b / 256, mean 10 s (roadmap D47, D230) |
 | first heartbeat | at a random time within T after boot |
-| first slot | for a node that has none: at boot, its first heartbeat, or its first position to send if that comes later ([position](#position)); at a turn to relay while a burst is owed or goes, the button's turn among them, the turn; at any other turn to relay, a random time within T after it |
+| first slot | set before the node sends: at boot, its first heartbeat, or its first position to send if that comes later ([position](#position)); at a turn to relay, a random time within T after it |
 | channel | `k ← (k + 1) mod 13` every slot, from a random start, whether the heartbeat went or not |
 | **rotation** | 13 heartbeats: ≈130 s, at most 13 × 15 s = 195 s |
 | lateness | none early; at most 872.8 ms after it is due: a full frame with the long preamble, 372.8 ms, the ACK timeout, 100 ms, and two backoffs of 200 ms. A check held for a reception in progress waits at most that frame |
@@ -426,9 +426,10 @@ Every heartbeat of a relay tells where its slots are, by its
 | another heartbeat (an answer, one at a change or at a channel move, one of its burst) | carries its timing, 0 written out. One with the ordinary preamble, not a burst's, that starts on a channel from that channel's slot to the lateness after it, before the slot heartbeat has gone or been skipped, is the slot heartbeat, the only one of that slot: it carries what the slot heartbeat would, and is the answer too |
 
 A sleepy node has no slots, and its heartbeats carry no timing, its
-burst's among them. A relay sends no heartbeat before its first slot: an
-answer or a heartbeat at a change due before it waits for it. At the first
-slot the slot heartbeat goes first, then a burst that begins there. A node
+burst's among them. A heartbeat of a relay before its first slot goes when
+it is due, its timing reckoned back from that slot: the first slot is at
+most T after the relay could first send, so the slot a timing names has a
+next on its channel at or after the first, which is kept. A node
 with no position to send
 ([position](#position)) gives up a heartbeat that answers another
 (answers, below) when it falls due.
@@ -464,10 +465,8 @@ been skipped, 13 deaf times, on a clear band 273 ms with their timing, a
 relay's, and 253.5 ms without, a sleepy node's. Until the last has
 gone the node sends nothing else but ACKs, answers to asks
 ([neighbour status](#neighbour-status)) and a heartbeat whose slot comes, and between the checks of one
-that waits it listens on its home channel. On a clear band a relay's next
-slot, at least 5 s after its first, comes after the burst that begins
-there has run; on a busy band a slot may come while a burst runs, and its
-heartbeat goes then.
+that waits it listens on its home channel. A slot may come while a burst
+goes, and its heartbeat goes then.
 
 **Answers.** A relay, neither carried nor leaving
 ([packet formats](#packet-formats)), answers a heartbeat with one of its
@@ -1428,9 +1427,10 @@ longer while nothing needs their place.
   first fix within a search's limit if that is far
   ([position](#position)); with no place it is a relay with no place and
   no address until a fix or a map point;
-- it heartbeats as a relay once it has a place, the first at its first
-  slot, within T ([heartbeat](#heartbeat)), on its home channel, which is
-  its anchor's until it moves.
+- it heartbeats as a relay once it has a place, on its home channel,
+  which is its anchor's until it moves: the first at once, the one at the
+  change, telling its timing, and its first slot within T
+  ([heartbeat](#heartbeat)); with no place, a burst it began sleepy ends.
 
 | | |
 |---|---|

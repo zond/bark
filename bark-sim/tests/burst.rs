@@ -4,22 +4,23 @@
 
 use bark_proto::node::{burst_tail, heartbeat_deaf, ANSWER_WINDOW, BURST_CLEAR};
 use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS};
-use bark_proto::wire::{HEARTBEAT_LEN, TIMING_LONG};
+use bark_proto::wire::HEARTBEAT_LEN;
 use bark_proto::{Config, Duration, Instant};
 use bark_sim::scenario::{RoleSpec, ScriptAction};
 use bark_sim::{Scenario, Sim};
 
-/// The turn's first slot heartbeat, which goes before the burst (spec
-/// "Heartbeat", first slot): 21 ms.
-fn first_slot() -> Duration {
-    heartbeat_deaf(HEARTBEAT_LEN + TIMING_LONG)
+/// A slot of the new relay's that falls in its burst: its heartbeat, on
+/// time and so with no timing, goes then (spec "Heartbeat", the burst):
+/// 19.5 ms.
+fn slot_in_burst() -> Duration {
+    heartbeat_deaf(HEARTBEAT_LEN)
 }
 
-/// From the turn to the last answer: the first slot's heartbeat, the burst
-/// on a clear band and the time it runs after its last heartbeat (spec
-/// "Heartbeat"): 4.06 s.
+/// From the turn to the last answer: the burst on a clear band, a slot
+/// heartbeat that may fall in it, and the time it runs after its last
+/// heartbeat (spec "Heartbeat"): 4.06 s.
 fn bound() -> Duration {
-    first_slot() + BURST_CLEAR + burst_tail(&Config::default())
+    slot_in_burst() + BURST_CLEAR + burst_tail(&Config::default())
 }
 
 fn at(s: f64) -> Instant {
@@ -117,7 +118,7 @@ fn the_button_wakes_a_node_that_knows_its_relays_within_the_bound() {
         assert!(!sim.relay(s).sleepy());
         let known: Vec<bool> = relays.iter().map(|&r| knows(&sim, s, r)).collect();
         sim.run();
-        let burst_ends = 1500.0 + (first_slot() + BURST_CLEAR).as_micros() as f64 / 1e6;
+        let burst_ends = 1500.0 + (slot_in_burst() + BURST_CLEAR).as_micros() as f64 / 1e6;
         for (k, &r) in relays.iter().enumerate() {
             let pinged = heard(&sim, &file, r, 1500.0, burst_ends);
             let answered = answers(&sim, &file, r, 1500.0);

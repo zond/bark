@@ -290,7 +290,7 @@ fn slots(mut mask: u64) -> impl Iterator<Item = usize> {
 }
 
 /// The frame of the owed reply.
-fn reply_frame(o: Owed) -> Frame {
+fn reply_frame(o: Owed) -> Option<Frame> {
     mac::frame(&Packet::Ack(o.reply()), o.channel, MIN_PREAMBLE_SYMBOLS)
 }
 
@@ -2914,8 +2914,8 @@ impl Node {
             return false;
         };
         let frame = reply_frame(o);
-        let airtime = mac::airtime(&frame);
-        if !self.can_reply(airtime, now) {
+        let airtime = frame.as_ref().map_or(Duration::ZERO, mac::airtime);
+        let Some(frame) = frame.filter(|_| self.can_reply(airtime, now)) else {
             emit(Action::Trace(Trace::Silent {
                 msg_id: o.msg,
                 owed: false,
@@ -2923,7 +2923,7 @@ impl Node {
             self.radio.replies.abandon();
             self.note_untaken(emit);
             return true;
-        }
+        };
         self.radio.send(Job::Reply, frame, now, emit);
         true
     }
@@ -3230,7 +3230,7 @@ mod tests {
                     short: p.short(),
                     section: None,
                 };
-                let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+                let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
                 let event = crate::event::Event::Received {
                     channel: r.home,
                     rssi_dbm: -80,

@@ -567,7 +567,7 @@ fn a_delivery_waits_for_the_bucket_within_the_window() {
         hops: 1,
         payload: b"later",
     };
-    let frame = mac::frame(&Packet::Data(data), r.home, MIN_PREAMBLE_SYMBOLS);
+    let frame = mac::frame(&Packet::Data(data), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let need = mac::airtime(&frame) + REPLY_RESERVE - short;
     let spend = r.radio.budget().available(now) - need;
     r.radio.budget_mut().record(spend, now);
@@ -657,7 +657,7 @@ fn a_delivery_goes_ahead_of_the_queue_in_the_bucket_too() {
             hops: 2,
             payload: &payload,
         };
-        let frame = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let frame = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         queued = queued + mac::airtime(&frame);
         let out = Outgoing {
             not_before: now + hour,
@@ -675,7 +675,7 @@ fn a_delivery_goes_ahead_of_the_queue_in_the_bucket_too() {
         hops: 0,
         payload: b"ahead",
     };
-    let frame = mac::frame(&Packet::Data(data), r.home, MIN_PREAMBLE_SYMBOLS);
+    let frame = mac::frame(&Packet::Data(data), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     // The bucket holds the delivery and the reply reserve, but not the
     // forwards as well.
     let need = mac::airtime(&frame) + REPLY_RESERVE + Duration::from_millis(1);
@@ -743,7 +743,7 @@ fn a_packet_that_cannot_be_answered_is_not_taken() {
     };
     let (a, b) = (packet(a_home, 1, b"first"), packet(b_home, 2, b"second"));
     let bytes = |d: &Data<'_>| {
-        let f = mac::frame(&Packet::Data(*d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Data(*d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         f.bytes[..f.len as usize].to_vec()
     };
     let (a_bytes, b_bytes) = (bytes(&a), bytes(&b));
@@ -1055,7 +1055,7 @@ fn a_packet_that_has_travelled_takes_a_hop_place() {
             hops,
             payload: &payload,
         };
-        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: r.home,
             rssi_dbm: -80,
@@ -1133,7 +1133,7 @@ fn a_waiting_message_keeps_its_record() {
             hops,
             payload: &payload,
         };
-        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: r.home,
             rssi_dbm: -80,
@@ -1216,7 +1216,7 @@ fn waiting_entries_keep_arrival_order_through_bans() {
     };
     let (home, b_home) = (r.home, Channel::new(5).unwrap());
     let hear = |r: &mut Node, now: Instant, p: &Packet<'_>| {
-        let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: home,
             rssi_dbm: -80,
@@ -1418,7 +1418,7 @@ fn a_message_that_waited_keeps_its_turn() {
     // D's ban ends while K is handed over.
     r.neighbours.refused(d, now + Duration::from_millis(1));
     let answer = |r: &mut Node, now: Instant, p: &Packet<'_>| {
-        let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: home,
             rssi_dbm: -80,
@@ -1598,7 +1598,7 @@ fn an_answer_to_another_sender_is_not_ours() {
     };
     let home = r.home;
     let hear = |r: &mut Node, now: Instant, p: &Packet<'_>| {
-        let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: home,
             rssi_dbm: -80,
@@ -1741,7 +1741,7 @@ fn a_neighbour_that_answers_stays_live() {
     };
     let home = r.home;
     let hear = |r: &mut Node, now: Instant, p: &Packet<'_>| {
-        let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: home,
             rssi_dbm: -80,
@@ -1921,7 +1921,7 @@ fn offer_dropped(
         hops,
         payload: &payload,
     };
-    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -2079,7 +2079,7 @@ fn a_hand_over_stamps_its_count_at_its_first_transmission() {
         wait: 0,
         seen: false,
     };
-    let f = mac::frame(&Packet::Ack(ack), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Ack(ack), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -2109,7 +2109,7 @@ fn a_retransmission_or_a_copy_while_holding_is_only_acked() {
             hops,
             payload: b"again",
         };
-        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: r.home,
             rssi_dbm: -80,
@@ -2187,7 +2187,7 @@ fn a_copy_after_the_addressed_relay_took_it_is_only_acked() {
         Ok(Packet::Data(d)) if d.dst_hop == id_of(addressed)
     )));
     let hear = |r: &mut Node, now: &mut Instant, p: &Packet<'_>| {
-        let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: r.home,
             rssi_dbm: -80,
@@ -2348,7 +2348,7 @@ fn hear_neighbour(r: &mut Node, now: &mut Instant, id: NodeId, alone: bool) {
 /// `r` hears `p` on its home channel at `now`, and runs until the
 /// actions that follow are done; the frames it sent.
 fn hear(r: &mut Node, now: &mut Instant, p: &Packet<'_>) -> Vec<(Instant, Frame)> {
-    let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -2408,7 +2408,7 @@ fn a_seen_ack_tries_the_neighbour_and_sends_on() {
         seen: true,
     };
     now += Duration::from_millis(5);
-    let f = mac::frame(&Packet::Ack(seen), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Ack(seen), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -2482,7 +2482,7 @@ fn a_return_answered_seen_is_dropped() {
         seen: true,
     };
     now += Duration::from_millis(5);
-    let f = mac::frame(&Packet::Ack(seen), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Ack(seen), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -2552,7 +2552,7 @@ fn a_return_from_the_node_handed_to_is_taken_without_a_slot() {
         hops: 4,
         ..back
     };
-    let f = mac::frame(&Packet::Data(offered), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Data(offered), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -2625,7 +2625,7 @@ fn a_message_for_this_node_is_taken_when_its_ack_has_gone_out() {
             hops: 1,
             payload: b"for me",
         };
-        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let mut pending = Vec::new();
         let mut early = false;
         r.handle(
@@ -2693,7 +2693,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
     let f = id_of(f_pos);
     let home = r.home;
     let hear = |r: &mut Node, now: &mut Instant, p: &Packet<'_>, rssi: i16| {
-        let frame = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS);
+        let frame = mac::frame(p, home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: home,
             rssi_dbm: rssi,
@@ -2759,7 +2759,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
         hops: 3,
         payload: &payload,
     });
-    let airtime = mac::airtime(&mac::frame(&other, home, MIN_PREAMBLE_SYMBOLS));
+    let airtime = mac::airtime(&mac::frame(&other, home, MIN_PREAMBLE_SYMBOLS).unwrap());
     now = from + airtime + Duration::from_millis(1);
     hear(&mut r, &mut now, &other, -90);
     drive(&mut r, &mut now, to + Duration::from_millis(1));
@@ -3148,7 +3148,7 @@ fn a_second_message_for_a_banned_neighbour_waits_at_its_sender() {
             hops,
             payload: &payload,
         };
-        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: r.home,
             rssi_dbm: -80,
@@ -3231,7 +3231,7 @@ fn refusals_at_the_gate_are_told_a_line() {
             hops: 2,
             payload: &payload,
         };
-        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: r.home,
             rssi_dbm: -80,
@@ -3422,7 +3422,7 @@ fn answered(r: &mut Node, now: &mut Instant, id: MsgId, from: NodeId, seen: bool
         seen,
     };
     *now += Duration::from_millis(5);
-    let f = mac::frame(&Packet::Ack(ack), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Ack(ack), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -3901,7 +3901,7 @@ fn the_inbox_keeps_messages_by_the_delivery_queue_s_rule() {
             hops: 1,
             payload: &payload,
         };
-        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: r.home,
             rssi_dbm: -80,
@@ -4449,7 +4449,7 @@ fn a_held_return_without_its_record_is_counted_as_any_return() {
             short: r.config.node.position.short(),
             section: None,
         };
-        let f = mac::frame(&Packet::Heartbeat(beat), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Heartbeat(beat), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: r.home,
             rssi_dbm: -80,
@@ -4529,7 +4529,7 @@ fn a_held_message_without_its_record_is_dropped_at_the_hop_cap() {
             short: r.config.node.position.short(),
             section: None,
         };
-        let f = mac::frame(&Packet::Heartbeat(beat), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Heartbeat(beat), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let event = Event::Received {
             channel: r.home,
             rssi_dbm: -80,
@@ -4861,7 +4861,7 @@ fn a_closing_node_may_reset_while_its_hand_over_waits_alone() {
         payload: &other,
         ..d
     };
-    let f = mac::frame(&Packet::Data(offered), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Data(offered), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -4965,7 +4965,7 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
         wait: 0,
         seen: false,
     };
-    let f = mac::frame(&Packet::Ack(ack), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Ack(ack), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -5381,7 +5381,8 @@ fn the_application_asks_and_hears_the_answer() {
             }),
             r.home,
             LONG_PREAMBLE_SYMBOLS,
-        );
+        )
+        .unwrap();
         let event = Event::Received {
             channel: r.home,
             rssi_dbm: -80,
@@ -5944,13 +5945,13 @@ fn forced_alone(seed: u64, now: &mut Instant) -> (Node, Vec<Action>) {
     (r, pending)
 }
 
-/// The button turns a sleepy node relay: its first slot is the turn, whose
-/// heartbeat goes first, then its burst at once, one heartbeat a channel
-/// from the one after home round to home, each telling its timing, and its
-/// last says the change, so no heartbeat at the change goes besides (spec
-/// "Heartbeat", first slot). With the bucket short of the burst and the
-/// reply reserve none begins, and the heartbeat at the change goes after
-/// the first slot, at once.
+/// The button turns a sleepy node relay: its burst goes at once, one
+/// heartbeat a channel from the one after home round to home, each telling
+/// its timing, and its last says the change, so no heartbeat at the change
+/// goes besides; its first slot comes within an interval (spec "Heartbeat",
+/// first slot). With the bucket short of the burst and the reply reserve
+/// none begins, and the heartbeat at the change goes at once, telling its
+/// timing.
 #[test]
 fn the_burst_says_the_turn_to_relay() {
     use crate::tables::budget::REPLY_RESERVE;
@@ -5985,16 +5986,15 @@ fn the_burst_says_the_turn_to_relay() {
             .filter(|(t, _, hb)| !hb.ping && !hb.on_time_slot() && *t < turned + interval)
             .count();
         let first_slot = hbs.iter().find(|(_, _, hb)| hb.on_time_slot()).unwrap();
-        assert!(
-            hbs[0].2.on_time_slot(),
-            "its first heartbeat is its first slot: {hbs:?}"
-        );
-        assert!(first_slot.0 - turned < Duration::from_millis(20), "{hbs:?}");
+        assert!(first_slot.0 - turned < interval, "{hbs:?}");
+        assert!(hbs[0].0 - turned < Duration::from_millis(20), "{hbs:?}");
+        assert!(hbs[0].2.timing.is_some(), "{hbs:?}");
         if short {
             assert!(pings.is_empty(), "short {short}: {hbs:?}");
             assert_eq!(changes, 1);
             continue;
         }
+        assert!(hbs[0].2.ping, "{hbs:?}");
         assert_eq!(pings.len(), usize::from(crate::radio::CHANNELS));
         assert_eq!(changes, 0, "{hbs:?}");
         for (k, (_, f, hb)) in pings.iter().enumerate() {
@@ -6007,14 +6007,6 @@ fn the_burst_says_the_turn_to_relay() {
         }
         let last = pings.last().unwrap().0;
         assert!(last - turned < Duration::from_millis(300), "{hbs:?}");
-        // The next slot an interval after the first.
-        let next = hbs
-            .iter()
-            .filter(|(_, _, hb)| hb.on_time_slot())
-            .nth(1)
-            .expect("its second slot");
-        assert!(next.0 >= first_slot.0 + interval, "{hbs:?}");
-        assert!(next.0 < first_slot.0 + interval + Duration::from_millis(20));
     }
 }
 
@@ -6281,7 +6273,7 @@ fn ping(r: &mut Node, asker: NodeId, now: Instant) -> Vec<Action> {
         short: r.config.node.position.short(),
         section: None,
     };
-    let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -6373,7 +6365,7 @@ fn an_earlier_release_s_burst_is_rejected() {
         short: r.config.node.position.short(),
         section: None,
     };
-    let mut f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
+    let mut f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     // Its timing taken off, the 13 bytes an earlier release sent.
     f.bytes[2] &= !0x40;
     let event = Event::Received {
@@ -6595,7 +6587,7 @@ fn a_message_whose_id_collides_with_one_delivered_is_not_lost() {
     drive(&mut r, &mut now, until);
     for (from, payload) in [(1, &pair[0]), (2, &pair[1])] {
         let d = data_for(&r, name(from), (pos, dst), payload);
-        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+        let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
         let mut pending = Vec::new();
         r.handle(
             Event::Received {
@@ -6761,7 +6753,7 @@ fn a_data_sharing_the_id_does_not_end_the_hand_over() {
 /// `r` hears `p` on its home channel at `now`, and runs until the
 /// actions that follow are done; its traces.
 fn hear_traces(r: &mut Node, now: &mut Instant, p: &Packet<'_>) -> Vec<Trace> {
-    let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(p, r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
         channel: r.home,
         rssi_dbm: -80,
@@ -7138,7 +7130,7 @@ fn a_bucket_spent_under_the_ack_does_not_end_the_message() {
         hops: 1,
         payload: b"for me",
     };
-    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS);
+    let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let mut pending = Vec::new();
     r.handle(
         Event::Received {

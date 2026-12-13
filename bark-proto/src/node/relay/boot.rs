@@ -27,7 +27,7 @@ impl Node {
         let at = now + self.rng.duration(Duration::ZERO, interval);
         // Its first heartbeat; a sleepy node beats once it has an anchor or
         // its first rotation has ended.
-        self.radio.beacon.first_at(at);
+        self.radio.beacon.next_at(at);
         self.boot_burst(at, now);
         // A sleepy node searches once it is anchorless (`relay/gps.rs`).
         if !self.sleepy() && !self.gps_tracks() {

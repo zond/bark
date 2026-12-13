@@ -10,15 +10,25 @@ use crate::wire::Packet;
 
 /// Encode `packet` as a frame. Only for packets whose payload the caller
 /// has bounded, which is every packet the MAC sends.
-pub(crate) fn frame(packet: &Packet<'_>, channel: Channel, preamble_symbols: u16) -> Frame {
+/// `packet` framed for the radio; none if it does not encode, which is a
+/// bug of the core's: nothing is then sent.
+pub(crate) fn frame(packet: &Packet<'_>, channel: Channel, preamble_symbols: u16) -> Option<Frame> {
     let mut f = Frame {
         channel,
         preamble_symbols,
         len: 0,
         bytes: [0; MAX_FRAME],
     };
-    f.len = packet.encode(&mut f.bytes).unwrap_or(0) as u8;
-    f
+    match packet.encode(&mut f.bytes) {
+        Ok(len) => {
+            f.len = len as u8;
+            Some(f)
+        }
+        Err(e) => {
+            debug_assert!(false, "a frame that does not encode: {e:?} {packet:?}");
+            None
+        }
+    }
 }
 
 pub(crate) fn airtime(f: &Frame) -> Duration {

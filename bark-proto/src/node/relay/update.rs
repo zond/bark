@@ -1402,7 +1402,7 @@ impl Spread {
             bytes: &[0; PIECE_BYTES],
         };
         Some((
-            mac::frame(&Packet::Update(packet), c, MIN_PREAMBLE_SYMBOLS),
+            mac::frame(&Packet::Update(packet), c, MIN_PREAMBLE_SYMBOLS)?,
             block,
         ))
     }

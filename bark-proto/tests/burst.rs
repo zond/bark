@@ -157,27 +157,6 @@ fn check_burst(hbs: &[Sent], home: Channel, clear: bool) -> Vec<Sent> {
     burst
 }
 
-/// The heartbeats of `hbs` about its burst: the one before its first is
-/// its first slot, on time, and its next slot is a heartbeat interval
-/// after that (spec "Heartbeat", first slot).
-fn check_first_slot(hbs: &[Sent], id: NodeId) {
-    let c = Config::default();
-    let ping = hbs.iter().position(|b| b.ping).unwrap();
-    assert!(ping > 0, "{hbs:?}");
-    let first = hbs[ping - 1];
-    assert!(
-        first.slot && !first.promoted && first.timing.is_none(),
-        "{first:?}"
-    );
-    let next = hbs[ping..].iter().find(|b| b.slot).unwrap();
-    let d = next.at.since(first.at);
-    let t = heartbeat_interval(id, &c);
-    assert!(
-        d >= t && d <= t + heartbeat_lag(&c),
-        "{d:?} to the next slot"
-    );
-}
-
 /// Relays A, B and C on channels 2, 5 and 9, a sleepy node S anchored
 /// to A that heard B and C last long enough ago to have forgotten them,
 /// and `extra` nodes in reach of all of them.
@@ -228,11 +207,11 @@ fn carry(h: &mut Harness<Node>, r: usize) {
     }
 }
 
-/// A sleepy node the button turns relay has its first slot at once, then
-/// sends its burst, its last heartbeat on its home channel the one that
-/// says the change, and every relay in reach answers it once on that
-/// channel, so that it knows them all when the burst has run (spec
-/// "Heartbeat").
+/// A sleepy node the button turns relay sends its burst at once, each
+/// heartbeat telling its timing, its last on its home channel the one that
+/// says the change; its first slot comes within an interval; and every
+/// relay in reach answers it once on that channel, so that it knows them
+/// all when the burst has run (spec "Heartbeat").
 #[test]
 fn the_button_turns_a_sleepy_node_relay_with_a_burst() {
     for seed in [1, 11, 21] {
@@ -248,19 +227,18 @@ fn the_button_turns_a_sleepy_node_relay_with_a_burst() {
         assert_eq!(h.nodes[s].core.relays_known(h.now), 3);
         h.run_until(t0 + secs(60), |_| false);
         let hbs = heartbeats(&h, s, t0);
-        assert!(hbs[0].slot && hbs[0].at < t0 + secs(1), "at once: {hbs:?}");
-        assert!(hbs[1].ping, "{hbs:?}");
+        assert!(hbs[0].ping && hbs[0].at < t0 + secs(1), "at once: {hbs:?}");
         let burst = check_burst(&hbs, home, true);
         assert!(burst.iter().all(|b| !b.sleepy), "the change in each");
-        let besides = hbs
-            .iter()
-            .skip(1)
-            .take_while(|b| !b.slot)
-            .filter(|b| !b.ping)
-            .count();
-        assert_eq!(besides, 0, "no heartbeat at the change");
+        let besides = hbs.iter().filter(|b| !b.ping && !b.slot).count();
+        assert_eq!(besides, 0, "no heartbeat at the change: {hbs:?}");
         let sid = h.nodes[s].core.id();
-        check_first_slot(&hbs, sid);
+        let first = hbs.iter().find(|b| b.slot).expect("its first slot");
+        let t = heartbeat_interval(sid, &Config::default());
+        assert!(
+            first.at < t0 + t + heartbeat_lag(&Config::default()),
+            "{hbs:?}"
+        );
         for r in [a, b, c] {
             assert_eq!(traced(&h, r, t0, Trace::Answer), 1, "relay {r}");
             let on_home: Vec<_> = heartbeats(&h, r, t0)
@@ -342,7 +320,7 @@ fn the_button_bursts_in_the_first_rotation() {
 
 /// A sleepy node's beat under way when the button turns it, held by a
 /// busy channel, goes as a heartbeat out of any slot, with its timing;
-/// then the first slot, set at the turn, and the burst whole after it.
+/// then the burst whole after it.
 #[test]
 fn a_beat_under_way_goes_out_of_the_slots() {
     let s = 3;
@@ -357,15 +335,12 @@ fn a_beat_under_way_goes_out_of_the_slots() {
     h.run_until(t0 + secs(60), |_| false);
     let hbs = heartbeats(&h, s, t0);
     let burst = check_burst(&hbs, home, false);
-    let (under_way, first) = (hbs[0], hbs[1]);
+    let under_way = hbs[0];
     assert!(
         !under_way.slot && !under_way.ping && under_way.timing.is_some(),
         "{hbs:?}"
     );
-    assert!(first.slot && first.at < burst[0].at, "{hbs:?}");
-    let last = burst[CHANNELS as usize - 1].at;
-    let slots = hbs.iter().filter(|b| b.at <= last && b.slot).count();
-    assert_eq!(slots, 1, "{hbs:?}");
+    assert_eq!(hbs[1].at, burst[0].at, "{hbs:?}");
 }
 
 /// A node that turns sleepy again in its burst ends it: no ping of it
@@ -1226,4 +1201,51 @@ fn the_button_on_a_node_with_no_place_begins_no_burst() {
     assert!(!hbs.is_empty() && hbs.iter().all(|b| !b.ping), "{hbs:?}");
     assert!(hbs.iter().any(|b| b.slot));
     assert_eq!(traced(&h, a, at(600), Trace::Answer), 0);
+}
+
+/// A sleepy node with no place, which bursts with its anchor's short
+/// position, plugged in while a heartbeat of its burst checks its channel
+/// is a relay with no position to send: the burst ends at the turn, the
+/// heartbeat under way is given up, and nothing goes until it has a place;
+/// every frame it hands the radio is whole (spec "Heartbeat", "Position").
+#[test]
+fn plugged_in_in_a_burst_with_no_place_sends_nothing() {
+    let (a, s) = (0, 1);
+    let lost = Config {
+        node: NodeFacts {
+            placed: false,
+            own_reboot: true,
+            ..config(20.0, None).node
+        },
+        ..config(20.0, None)
+    };
+    let mut h = Harness::powered(vec![
+        (Node::new(config(0.0, Some(2)), 121), true),
+        (Node::new(lost, 122), false),
+    ]);
+    h.link(a, s);
+    h.run_until(at(600), |_| false);
+    assert!(h.nodes[s].core.anchor().is_some());
+    let t0 = h.now;
+    h.command(s, AppCommand::Scan);
+    let pinged = |h: &Harness<Node>| heartbeats(h, s, t0).iter().any(|b| b.ping);
+    assert!(h.run_until(t0 + secs(5), pinged), "its burst");
+    // The next heartbeat of the burst checks its channel.
+    let checking = |h: &Harness<Node>| {
+        h.nodes[s]
+            .checks
+            .last()
+            .is_some_and(|(_, end, a, _)| matches!(a, bark_proto::Action::Lbt(_)) && *end > h.now)
+    };
+    assert!(h.run_until(h.now + secs(1), checking), "a check under way");
+    turn(&mut h, s, By::Power);
+    let turned = h.now;
+    h.run_until(turned + secs(60), |_| false);
+    assert!(
+        h.nodes[s].sent.iter().all(|(_, f)| f.len > 0),
+        "an empty frame"
+    );
+    let after = heartbeats(&h, s, turned);
+    assert!(after.is_empty(), "no place: {after:?}");
+    assert!(!h.nodes[s].core.burst_runs(h.now), "the burst ended");
 }
