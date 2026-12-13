@@ -28,8 +28,10 @@ pub(crate) struct Skips {
     last: Vec<[Option<Instant>; CHANNELS]>,
     /// The longest run on a home channel, and on another.
     longest: [u32; 2],
-    /// Relays that gave up any slot.
+    /// Nodes that gave up any slot, and nodes that had any, sent or not:
+    /// placed relays and nodes that turned relay.
     relays: Vec<bool>,
+    slotted: Vec<bool>,
     /// Watches for an anchor that missed: all, and those within
     /// `MISS_AFTER` of their anchor giving up its slot on the node's
     /// channel.
@@ -47,7 +49,8 @@ pub struct SkipSummary {
     pub given_up_pct: [f64; 2],
     /// The longest run given up in a row on one channel, home and the rest.
     pub longest: [u32; 2],
-    /// Relays that gave up any slot, of all relays.
+    /// Nodes that gave up any slot, of the nodes that had any after the
+    /// settle time.
     pub relays: [usize; 2],
     /// Watches for an anchor that missed, and of them those soon after
     /// the anchor gave up its slot on the node's channel.
@@ -60,6 +63,7 @@ impl Skips {
             run: vec![[0; CHANNELS]; n],
             last: vec![[None; CHANNELS]; n],
             relays: vec![false; n],
+            slotted: vec![false; n],
             ..Skips::default()
         }
     }
@@ -108,6 +112,7 @@ impl Sim {
         }
         let home = usize::from(channel != self.relays[n].home());
         let s = &mut self.skips;
+        s.slotted[n] = true;
         if sent {
             s.sent[home] += 1;
         } else {
@@ -130,7 +135,7 @@ impl Sim {
             longest: s.longest,
             relays: [
                 s.relays.iter().filter(|&&r| r).count(),
-                self.relays() as usize,
+                s.slotted.iter().filter(|&&r| r).count(),
             ],
             misses: s.misses,
         }
@@ -142,7 +147,7 @@ impl SkipSummary {
     pub fn write(&self, s: &mut String) {
         let _ = writeln!(
             s,
-            "slot heartbeats given up to listen-before-talk: home {} of {} ({:.3} %), other channels {} of {} ({:.3} %); longest run on one channel, home {}, other {}; relays that gave any up {} of {}; anchor watches missed {}, of them within 5 s of the anchor giving up its slot there {}",
+            "slot heartbeats given up to listen-before-talk: home {} of {} ({:.3} %), other channels {} of {} ({:.3} %); longest run on one channel, home {}, other {}; nodes that gave any up {} of {} that had slots; anchor watches missed {}, of them within 5 s of the anchor giving up its slot there {}",
             self.given_up[0],
             self.sent[0] + self.given_up[0],
             self.given_up_pct[0],
