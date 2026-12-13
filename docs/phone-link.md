@@ -247,9 +247,11 @@ earlier one it replaces unread stays, to its app, taken. A paired phone
 reads it when it next links. A reboot keeps it only when the node knows
 the longest it was away ([updates over the mesh](protocol.md#updates-over-the-mesh),
 the install, the time away); any other reboot empties it. A busy wait
-kept stays as it was, so that the phone waits at least what it was told
-and at most the time away more. After the reboot the node asked for,
-that is the time from the moment it took what it keeps, before it
+kept runs on by the time away's shorter end where it was measured, so
+that the phone waits at least what it was told and at most twice the
+measurement's error more, about 18 ms. With the time away bounded only,
+the wait stays as it was, and the phone waits at most the time away
+more. After the reboot the node asked for, that is the time from the moment it took what it keeps, before it
 writes it and ends its links, to the reset, and 2 s, or 66.6 s with a
 swap. After a swap without that reboot, it is the time from that moment
 to the tables' write, and 1 333.2 s. The

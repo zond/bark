@@ -391,8 +391,8 @@ one more block of five symbols, and nothing on 26
 | | |
 |---|---|
 | interval | fixed per node, from the last byte b of its ID: T = 5 s + 10 s × b / 256, mean 10 s (roadmap D47, D230) |
-| first slot | set before the node sends: at boot, a random time within T after it (roadmap D73), or its first position to send if that comes later ([position](#position)); at a turn to relay, the next of the slots it has told since its boot, as its hearers keep them, or with none a random time within T after it |
-| channel | `k ← (k + 1) mod 13` every slot, from a random start, whether the heartbeat went or not |
+| first slot | set before the node sends: at boot, a random time within T after it (roadmap D73), or its first position to send if that comes later ([position](#position)); for a relay back from a reboot into a new image with its slots kept, its next slot on the schedule it had, never early ([updates over the mesh](#updates-over-the-mesh), the install); at a turn to relay, the next of the slots it has told since its boot, as its hearers keep them, or with none a random time within T after it |
+| channel | `k ← (k + 1) mod 13` every slot, whether the heartbeat went or not, from a random start, or, with its slots kept, the channel its old rotation reaches at that slot |
 | **rotation** | 13 heartbeats: ≈130 s, at most 13 × 15 s = 195 s |
 | lateness | none early; at most 872.8 ms after it is due: a full frame with the long preamble, 372.8 ms, the ACK timeout, 100 ms, and two backoffs of 200 ms. A check held for a reception in progress waits at most that frame |
 | deaf time | 19.5 ms per heartbeat, 21 ms with its timing: the listen-before-talk and the transmission below, rounded up to the half millisecond |
@@ -765,8 +765,10 @@ Any interval L carries at most 6 s + 9.83% × L on air: any hour at most
 360 s, the 10% of ERC/REC 70-03 band g1 (proof in `tables/budget.rs`).
 The bound holds across a reset that keeps the RAM, the node's own among
 them: the node keeps the bucket's level there with a check, and after
-such a reset takes it back, filled for no time, as the reset's length has
-no lower bound the node can prove ([implementation notes](node.md#implementation-notes)).
+such a reset takes it back, filled for the shorter end of the time away
+the board's clock chip measured, if it measured one ([updates over the mesh](#updates-over-the-mesh),
+the install), and else for no time, as the reset's length has no other
+lower bound the node can prove ([implementation notes](node.md#implementation-notes)).
 A level that fails its check, or lies beyond the depth, is taken as a
 full bucket. A power-on or a brown-out keeps no RAM, and the bucket starts
 full: each may add up to 6 s to that hour. Power comes on by a person's
@@ -1585,7 +1587,17 @@ it has never heard such a heartbeat (Asleep, above).
 **After a reboot.** A sleepy node that boots with a stored anchor
 ([implementation notes](node.md#implementation-notes)) takes it at once, with no
 first rotation; it beats to it at once and once more within a heartbeat
-interval, and listens for it at once.
+interval, and listens for it at once. Back from a reboot into a new
+image with the time away measured and its anchor's slots timed in the
+kept table
+([updates over the mesh](#updates-over-the-mesh), the install), it keeps its
+watches by that timing instead of that listen. It counts its misses from
+one, so that its first watch is widened as after a miss, half a second
+on each side (above). When that watch misses, the first miss since the
+boot, a widened watch's rule holds: it takes the strongest relay heard
+since, unless it heard a frame of its anchor, and its next watch is
+wider still. A second miss since the boot ends the watches in the listen
+for the anchor.
 
 **Switching.** Whenever a node with an anchor hears a heartbeat of another
 relay that holds mail, in its first choice's listen, in a listen for the
@@ -2278,11 +2290,13 @@ the swap, about a minute, the node is silent (roadmap D182, D286).
 | the wait for a phone, step 1 | at most 30 s (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4) |
 | the wait for the mailbox, step 2 | at most 72 ms from the close, within the radio's wait: six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE) |
 | the radio's wait, step 2 | at most 498.5 ms: an attempt whose channel check has begun, the retune 0.39 ms, the check 3.1 ms, the longest frame, 372.8 ms with the long preamble, and its 2 ms of turns, the retune home 0.39 ms and the ACK timeout 100 ms ([heartbeat](#heartbeat), [hand-over](#hand-over)); then an ACK owed, 17.0 ms, its 2 ms of turns and two retunes, 0.78 ms ([the ACK](#the-ack)) |
-| from about to reboot to the reset | at most 30 s + 498.5 ms, each time the power allows the swap |
+| from about to reboot to the reset | at most 30 s + 498.5 ms, and the clock chip's poll at the taking, at most 1 s and a read, each time the power allows the swap |
 | what it holds at the reboot | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its counts, its age and the time away (roadmap D201), a return held for a sleepy parent with that parent. Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's, and its phone is told if it comes back for no way ([sending](phone-link.md#sending), Given back) |
-| kept across the reboot | the neighbour table, and the records, each with its long ID and its sender's tag, of the messages active within the delivery TTL except that of its application's own message ([heartbeat](#heartbeat); roadmap D180); for each paired phone, its tag and what it was given back and has not read ([sending](phone-link.md#sending), Given back). Every time in the tables is aged by the time away; a busy wait given back runs on from the boot, as the shorter bound. The bucket's level is kept as across any reset ([duty cycle cap](#duty-cycle-cap)) |
-| the time away | from the moment the node took what it keeps to its clock's start after the reboot, taken at its longest, so that nothing kept looks fresher than it is: the time to the reset, which the node leaves in the RAM with a mark just before it resets ([implementation notes](node.md#implementation-notes)); the board's bootloader's longest, 1 s, its half-second wait for a second press of the reset button and as much again for its start, provisional until the bench measures it; and the swap with every flash time at its datasheet's maximum, 58.2 s to 65.6 s by the image's length, and the clock's longest start, or with no swap the clock's start alone, 1 s. After a swap without the mark the reset was not the one the node asked for: a fault or the watchdog's after the tables' write, which the watchdog ends within its 600 s; or the new image took the mark and never confirmed, and the watchdog ended its trial within 600 s more, after which the loader swapped the old image back. Both periods and a swap at the slot's longest, 66.6 s with the bootloader, are added, 1 266.6 s, which outlasts the delivery TTL, so the node keeps its messages, stale, no record, and only the neighbours whose expiry is longer still |
-| the time away not known | without a swap and without the mark; at a power-on or a brown-out, which may have cut the swap, which the loader then finishes, or the reboot, and leaves nothing that counts the time without power; or after the reset button, whose second press holds the board's bootloader for as long as it is left; in each, mark or not: the tables are erased unused, and its messages are put back aged by the delivery TTL, stale, never fresher than they are. Its own message goes as one of no phone's, as the phones' tags were not kept |
+| kept across the reboot | the neighbour table, and the records, each with its long ID and its sender's tag, of the messages active within the delivery TTL except that of its application's own message ([heartbeat](#heartbeat); roadmap D180); for each paired phone, its tag and what it was given back and has not read ([sending](phone-link.md#sending), Given back); a relay's slots, its next slot and that slot's channel, used only where the time away is measured (below). Every time in the tables is aged by the time away; a busy wait given back is aged by it too, or with none measured runs on from the boot. The bucket's level is kept as across any reset ([duty cycle cap](#duty-cycle-cap)) |
+| the time away | from the moment the node took what it keeps to its clock's start after the reboot. It is measured on the board's clock chip, which counts through the reset and the swap, to within an error the node computes, about 9 ms after a reboot it asked for ([implementation notes](node.md#implementation-notes)): the truth lies within the measurement less and plus the error. Each use takes the end that errs safe: every age the longer, so that nothing kept looks fresher than it is; a relay's next slot, the bucket's fill and a busy wait given back the shorter, so that no heartbeat is early, the bucket holds no more than it did and a phone waits at least what it was told |
+| the time away bounded | without a measurement: the chip does not answer, says its time is not to be trusted, reads what is not a time or a time before the last, or the error passes the slots' allowance (below). The time away is then bounded: below by none, so the bucket is filled for no time and a busy wait given back runs on from the boot; above by its longest, which every age takes: the time to the reset, which the node leaves in the RAM with a mark just before it resets ([implementation notes](node.md#implementation-notes)); the board's bootloader's longest, 1 s, its half-second wait for a second press of the reset button and as much again for its start, provisional until the bench measures it; and the swap with every flash time at its datasheet's maximum, 58.2 s to 65.6 s by the image's length, and the clock's longest start, or with no swap the clock's start alone, 1 s. After a swap without the mark the reset was not the one the node asked for: a fault or the watchdog's after the tables' write, which the watchdog ends within its 600 s; or the new image took the mark and never confirmed, and the watchdog ended its trial within 600 s more, after which the loader swapped the old image back. Both periods and a swap at the slot's longest, 66.6 s with the bootloader, are added, 1 266.6 s, which outlasts the delivery TTL, so the node keeps its messages, stale, no record, and only the neighbours whose expiry is longer still. A relay draws its slots afresh |
+| the slots' allowance | the error at most 125 ms. A relay's first slot falls late by at most twice the error, and a sleepy node back from its own reboot expects it up to twice the error early; its first watch after the install reaches half a second further on each side ([relay choice](#relay-choice), After a reboot), which holds both. A relay neighbour's window holds the late slot unless that heartbeat is also near its greatest lateness, and then counts it missed, as any heartbeat lost ([heartbeat](#heartbeat), a heartbeat due and not heard) |
+| the time away not known | neither measured nor bounded: without a swap and without the mark; at a power-on or a brown-out, which may have cut the swap, which the loader then finishes, or the reboot, and leaves nothing that counts the time without power; or after the reset button, whose second press holds the board's bootloader for as long as it is left; in each, mark or not: the tables are erased unused, and its messages are put back aged by the delivery TTL, stale, never fresher than they are. Its own message goes as one of no phone's, as the phones' tags were not kept |
 
 At the reboot the loader swaps the image in and starts a watchdog of
 600 s, which the image feeds only once it has confirmed itself; a reset

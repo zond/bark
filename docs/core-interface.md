@@ -486,6 +486,26 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   least `remembered_within(config)`, the swap and the tables' write before the boot
   (`bark-fw/src/clock.rs`).
 
+  The time away is one fact the driver gives the core with what it kept: measured, as a
+  value with its error, or as bounds only, none below and the longest above (spec
+  "Updates over the mesh", the install, the time away). The core holds no clock chip; the
+  firmware measures it on the board's (`node.md`), and the simulator gives its own clock's
+  true value with no error. Each use takes the end that errs safe: `ago` for `remember` and
+  `put_back` is the longer end; the shorter end times the bucket and the slots. The bucket
+  is given as `set_bucket(level, at)`, `at` the taking's instant on the new clock by the
+  shorter end, no earlier than the clock's epoch, as a bucket away longer than its refill,
+  61 s, is full anyway: it fills from `at`; with bounds only, `at` is the first event's
+  time, which credits the bucket nothing, never too much. At the taking, `slots(now)` is a
+  relay's next slot and that slot's channel, none for a sleepy node or a relay in a burst;
+  after the reboot, with the time away measured, the driver gives them back with
+  `set_slots(next, channel)` before the first event, `next` on the new clock by the
+  shorter end, so that the slot is never early, and the core goes on along its rotation
+  from there. They hold only for the same heartbeat interval and channel plan, so the
+  stored layout changes with either. Whether the time away was measured is what spec
+  "Heartbeat", the first slot, and "Relay choice", After a reboot, depend on: the
+  driver says so with the kept entries, and a sleepy node with its anchor's slots then
+  keeps its watches.
+
 `bark-driver` asks its update's store's policy, `Updates::takes`, of each image
 `offered()` names after a call, and hands the actions to the store, `Updates::seek`,
 `Updates::gather`, `Updates::store_piece` and `Updates::serve`; the store's answers come

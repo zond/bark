@@ -146,16 +146,70 @@ high since, while carried.
 the RAM (nRF52840 Product Specification, POWER, Reset behaviour), and a
 few words in it below what the images use, beside the fault record:
 the duty bucket's level with its check, written as each frame is paid
-for and before it is sent ([duty cycle cap](protocol.md#duty-cycle-cap)), and, written last before
+for and before it is sent ([duty cycle cap](protocol.md#duty-cycle-cap)); written last before
 a reset the node asks for, a mark and the time since it took what it
 keeps, which the next boot reads and clears. A word that fails its check
 is taken as not there.
+
+**The board's clock chip**, a PCF8563 on the I2C bus, counts seconds on
+its own crystal. Its supply, as read from the board's schematic, comes
+through a diode from the nRF52840's regulated supply, with a place for a
+backup cell beside it, so that it counts through every reset of the
+MCU; two boards measured 2026-12-13 counted through a soft reset, the
+watchdog's, the reset button's on USB and on the cell alone, and a
+swap, and had counted since the factory (`docs/carry-all-2026-12-13.md`, "Clocks
+across the reset"). Its crystal runs far from nominal, 1 100 to 3 200
+ppm on those boards, so the node measures its rate before each reboot.
+The node reads the chip only around a reboot it asks for, to measure the
+time away ([updates over the mesh](protocol.md#updates-over-the-mesh), the install);
+its time of day means nothing to the node.
+
+It finds an edge of the chip's seconds by polling the seconds register,
+and takes the instants of its own clock at the last poll that read the
+old second and the first that read the new as that edge's window. At an
+edge it reads the seven time registers in one access (PCF8563
+datasheet, §8.5). Before a reboot, the first poll reads the voltage-low
+flag: if it is set, as after the chip's supply fell (PCF8563 datasheet §8.4.1.1), the node
+writes, in one access, Control_status_2 cleared and the time, any value,
+which clears the flag; and it writes CLKOUT_control off. Then:
+
+1. An edge `c0` as the node becomes about to reboot, or at a phone's
+   ask, at its own clock's `t0`.
+2. An edge `c1` as it takes what it keeps, at `t1`, `e1` after the
+   taking. The rate, its own seconds to the chip's, is
+   `k = (t1 − t0) / (c1 − c0)`. `c1`, `e1` and `k` go into the tables'
+   header.
+3. At the next boot, first thing, the node programs `c1`'s used mark in
+   the header, then polls for an edge `c2` within a second of its
+   clock's start, at the new clock's `e2`.
+4. The time away is `k × (c2 − c1) + e1 − e2`, and its error the windows
+   of `c0` and `c1` over `t1 − t0`, with the rate's wander, ±30 ppm,
+   over `c2 − c1`, and the windows of `c1` and `c2`: about 9 ms after a
+   reboot asked for with `t1 − t0` of 10 s, 56 ms with one second.
+
+It is not a measurement, and the node takes the bounds (spec "Updates
+over the mesh", the install), when the chip does not answer; the flag is
+set at any reading; a register holds what is not a time, a digit over 9
+once the bits the datasheet leaves unused are masked (its registers are
+undefined at power-up, Table 27); `c1` is marked used already, as when a
+boot was reset during its poll and the chip may have lost a second to
+its bus's watchdog (PCF8563 datasheet §9.6); `c2` is before `c1`; the node's clock ran on
+its RC oscillator on either side; or the error passes the slots'
+allowance, 125 ms. Otherwise it is a measurement whatever the reset, the
+reset button's and a power-on's that left the flag clear included, and
+however long, beyond the bounds too. The bus's pull-ups are on the
+board's switched supply, so the chip is read only with that supply up
+and settled, 10 ms: at the taking it is, and after a boot the node
+raises it before its first poll. A driver starting its bus first clocks
+SCL nine times and sends a stop, which releases both lines whatever SCL
+does, so that a read a reset cut leaves the bus free.
 
 A reboot the node asks for, into a new image gathered over the mesh or
 staged by a phone, or into the image it runs at a phone's ask, keeps
 more, in the external flash: what the node holds, a page for each
 message, and its tables, with each paired phone's tag and its give-back
-not yet read, behind a header of layout 2
+not yet read, a relay's slots, and the clock chip's reading as it took
+them with its rate, behind a header of layout 3
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). Any
 other reset, by the watchdog, a fault, the reset button or the power,
 comes unannounced and keeps only the store above, the mailbox and the
