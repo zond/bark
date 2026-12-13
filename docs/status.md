@@ -31,10 +31,12 @@ indented under it, so the way back is plain.
         four give nothing or cost deliveries (the own message's doubling hold, a
         draining relay's refusal, the flush at a first far fix, the watch three
         drifts early), three earn their place (long beats to anchorless neighbours,
-        the 600 s hold, the two-rotation boot), one cannot be told. Two are
-        removed (D285 the doubling hold, D287 the flush at a far fix,
-        `docs/three-removals-2026-12-13.md`); the drain's removal is being
-        specified; the three-drifts watch waits for a check on boards
+        the 600 s hold, the two-rotation boot), one cannot be told. Three are
+        removed (D285 the doubling hold, D287 the flush at a far fix, D286 the
+        drain: a node with an image staged reboots within half a second of
+        closing and carries what it holds, `docs/three-removals-2026-12-13.md`;
+        shown in the simulator, its bench scenario with a phone not yet run);
+        the three-drifts watch waits for a check on boards
   - [x] a board's own noise floor with today's build, 2026-12-13
         (`docs/radio-model-gaps-2026-12-13.md`, the last section): −114 dBm on its
         cell in a metal jar, 2.5 dB over the thermal floor; a quiet room 5 dB
