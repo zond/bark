@@ -1531,13 +1531,13 @@ mod tests {
         let o = ProtocolOverrides {
             ack_timeout_ms: Some(250),
             tx_power_dbm: Some(7),
-            wrong_hop_cap: Some(32),
+            wrong_hop_cap: Some(64),
             ..Default::default()
         };
         let c = o.config();
         assert_eq!(c.numbers.ack_timeout, Duration::from_millis(250));
         assert_eq!(c.node.tx_power_dbm, 7);
-        assert_eq!(c.numbers.wrong_hop_cap, 32);
+        assert_eq!(c.numbers.wrong_hop_cap, 64);
         assert_eq!(
             Config::default().numbers.wrong_hop_cap,
             bark_proto::node::WRONG_HOP_CAP

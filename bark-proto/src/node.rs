@@ -235,12 +235,11 @@ const _: () = {
 };
 
 /// The most wrong hops a search may take by default (spec "Hop count",
-/// roadmap D220). The lowest cap measured that delivers every text today's
-/// hop cap does in the simulated scenarios, with leeway over the most any
-/// text through a gap needed there (45 wrong hops; 48 left a margin of 3),
-/// at about today's air spent on lost texts in the simulated city. The
-/// byte allows 255: the cap is a node's setting, not a limit of the format.
-pub const WRONG_HOP_CAP: u8 = 64;
+/// roadmap D290). Measured, not derived: in the simulated cities of 2.8 to
+/// 28 km² it delivers as many texts as 64 did and cuts text airtime by a
+/// quarter to a half, the copies a lost ACK leaves searching on to the cap.
+/// A larger deployment may raise it by an update; the byte allows 255.
+pub const WRONG_HOP_CAP: u8 = 32;
 
 /// A relay within this distance of a destination, with no live, undemoted
 /// neighbour closer, owns it (spec "Owner"): what spec "Position" allows

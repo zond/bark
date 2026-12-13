@@ -5775,7 +5775,7 @@ fn the_largest_hop_count_ends_a_search() {
     );
 }
 
-/// The default cap is the setting roadmap D220 chose, below what the byte
+/// The default cap is the setting roadmap D290 chose, below what the byte
 /// holds.
 #[test]
 fn the_default_wrong_hop_cap() {
@@ -5783,7 +5783,7 @@ fn the_default_wrong_hop_cap() {
         Config::default().numbers.wrong_hop_cap,
         crate::node::WRONG_HOP_CAP
     );
-    assert_eq!(crate::node::WRONG_HOP_CAP, 64);
+    assert_eq!(crate::node::WRONG_HOP_CAP, 32);
 }
 
 mod anchor_wait;
