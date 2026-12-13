@@ -1941,8 +1941,9 @@ input is accepted, so transcript lines can be pasted back.
 
 `k` is a channel, 0 to 12 (`bark_proto::radio::Channel`, 433.170 MHz +
 k × 125 kHz). Durations are µs from TIMER1 at 1 MHz on the 32 MHz crystal;
-the embassy clock ticks at 30.5 µs from an RC oscillator, too coarse for
-retune times.
+the embassy clock ticks at 30.5 µs from the 32.768 kHz clock, started on
+its crystal as the node's is (`lfclk:` at boot), too coarse for retune
+times.
 
 | Command | Does | Prints |
 |---|---|---|
@@ -1971,10 +1972,10 @@ retune times.
 | `commit` | check it, record it for the loader and ask for the swap | `version`, `length`, or why it is refused |
 | `reboot` | reset, after the log has reached the host | |
 | `cut <swap\|back> <op\|none>` | a bench-only build's alone: where a bench loader stops the swap just committed, or its swap back, an operation's index or none (Updates) | the command, or why it is refused |
-| `clock` | read the board's clock chip, a PCF8563 on P0.26 and P0.27, its registers in one transfer (`docs/clock-probe-2026-12-13.md`) | `regs` (Control_status_1 to Years, hex), `vl`, `stop`, `time`, `c` (seconds since 2000), `node_us` and `read_us` on TIMER1, `bus_at_boot`, `mainreg`, `regout0`, `vout`, this boot's `reset` |
+| `clock` | read the board's clock chip, a PCF8563 on P0.26 and P0.27, its registers in one transfer (`docs/clock-probe-2026-12-13.md`) | `regs` (Control_status_1 to Years, hex), `vl`, `stop`, `time`, `c` (seconds since 2000), `node_us` (the node's clock, the embassy clock on the 32.768 kHz clock), `fine_us` and `read_us` on TIMER1, `bus_at_boot`, `mainreg`, `regout0`, `vout`, `lfclk` and `hfclk` (each `crystal` or `rc`), this boot's `reset` |
 | `clock set` | clear VL and start the chip's count from 2000-01-01 00:00:00 | as `clock` |
-| `clock edge [n]` | time n of the chip's seconds edges (default 10), each polled for after a sleep to just before it | per edge `c`, `vl`, `node_us`, `frac_us`, `off_us` (against the first edge and the chip's seconds), `window_us` (how precisely it is placed), `read_us`; then `span_us`, `off_us` and `node_vs_chip_ppm` |
-| `clock mark [reset\|watchdog]` | keep an edge for the next boot; then a soft reset, or a hang until the watchdog resets the chip, each after the log has reached the host; refused as `reboot` is | `c1`, `e1`, `vl`, `window_us`, `read_us`; the next boot logs `clock: away <ms> ms (chip c1→c2, node e1 left e2 window_us)` |
+| `clock edge [n]` | with the 32 MHz crystal started, time n of the chip's seconds edges (default 10), each polled for after a sleep to just before it | per edge `c`, `vl`, `node_us`, `frac_us`, `off_us` (against the first edge and the chip's seconds), `fine_us` and `fine_off_us` (the same on TIMER1), `window_us` (how precisely it is placed), `read_us`; then `span_us`, `off_us`, `node_vs_chip_ppm`, `fine_off_us`, `fine_vs_chip_ppm`, `lfclk`, `hfclk` |
+| `clock mark [reset\|watchdog]` | keep an edge for the next boot; then a soft reset, or a hang until the watchdog resets the chip, each after the log has reached the host; refused as `reboot` is | `c1`, `e1`, `vl`, `window_us`, `read_us`; the next boot logs `clock: away <ms> ms (chip c1→c2, node e1 left e2 window_us lfclk hfclk)`, on the node's clock |
 
 Between commands the radio listens on the home channel and prints every
 frame it hears, CRC failures included. A board that receives a ping on its

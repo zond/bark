@@ -42,8 +42,58 @@ const EDGE_LIMIT_US: u64 = 1_100_000;
 /// the two clocks' rates and the first edge's window.
 const SLEEP_US: u64 = 900_000;
 
+/// Wait at least `us`. `cortex_m::asm::delay` counts iterations of a loop
+/// that takes three cycles or more each on the Cortex-M4, as its own
+/// documentation says; given the cycles it would wait three times as long.
 fn wait_us(us: u32) {
-    cortex_m::asm::delay(us * (bark_board::CPU_HZ / 1_000_000) as u32);
+    const LOOP_CYCLES: u32 = 3;
+    cortex_m::asm::delay((us * (bark_board::CPU_HZ / 1_000_000) as u32).div_ceil(LOOP_CYCLES));
+}
+
+/// Now on the node's clock, µs: the embassy clock on RTC1 and the
+/// 32.768 kHz clock, which the node image's core reads
+/// (`bark-fw/src/clock.rs`, `core_now`), to 30.5 µs.
+fn node_us() -> u64 {
+    embassy_time::Instant::now().as_micros()
+}
+
+/// The sources of the chip's two clocks as they run now (nRF52840
+/// Product Specification, CLOCK, LFCLKSTAT and HFCLKSTAT): the node's
+/// clock counts the low-frequency one, the stopwatch the high.
+pub struct Sources;
+
+impl fmt::Display for Sources {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use embassy_nrf::pac::clock::vals::{HfclkstatSrc, Lfclksrc};
+        use embassy_nrf::pac::CLOCK;
+        let lf = CLOCK.lfclkstat().read();
+        let lf = match (lf.state(), lf.src()) {
+            (false, _) => "stopped",
+            (true, Lfclksrc::Xtal) => "crystal",
+            (true, Lfclksrc::Rc) => "rc",
+            (true, _) => "synthesized",
+        };
+        let hf = match CLOCK.hfclkstat().read().src() {
+            HfclkstatSrc::Xtal => "crystal",
+            HfclkstatSrc::Rc => "rc",
+        };
+        write!(f, "lfclk={lf} hfclk={hf}")
+    }
+}
+
+/// The 32 MHz crystal started for the stopwatch, if it does not run: a
+/// TIMER on the internal oscillator counts its tolerance, a crystal's
+/// many times over (Product Specification, HFINT and HFXO). Left
+/// running: the console holds it on USB.
+fn crystal() {
+    use embassy_nrf::pac::clock::vals::HfclkstatSrc;
+    use embassy_nrf::pac::CLOCK;
+    if CLOCK.hfclkstat().read().src() == HfclkstatSrc::Xtal {
+        return;
+    }
+    CLOCK.events_hfclkstarted().write_value(0);
+    CLOCK.tasks_hfclkstart().write_value(1);
+    while CLOCK.events_hfclkstarted().read() == 0 {}
 }
 
 /// What went wrong on the bus.
@@ -235,15 +285,19 @@ impl Bus {
     }
 }
 
-/// An edge of the chip's seconds as the node's clock saw it.
+/// An edge of the chip's seconds as the node's clock and the stopwatch
+/// saw it.
 #[derive(Clone, Copy)]
 pub struct Edge {
-    /// The node's clock, µs, at the start of the read that first saw the
-    /// new second. The chip's count stays still while it is read and
-    /// steps after (§8.5), so the edge lies within `window` before this.
+    /// The node's clock ([`node_us`]) at the start of the first read
+    /// that saw the new second.
     pub at: u64,
-    /// µs since the start of the read before: how precisely the edge is
-    /// placed.
+    /// The stopwatch at the same instant.
+    pub fine: u64,
+    /// On the stopwatch, from the start of the last read that saw the old
+    /// second to the start of the first that saw the new: the edge lies
+    /// in it, as a step due during a read waits for its end (§8.5). How
+    /// precisely the edge is placed.
     pub window: u32,
     /// The length of the read that saw it, µs.
     pub read: u32,
@@ -307,30 +361,32 @@ impl ClockChip {
         Ok(s[0])
     }
 
-    /// Poll the seconds until they change, each read right after the
-    /// last, the processor held: at most [`EDGE_LIMIT_US`].
+    /// Poll the seconds register alone until it changes, each read right
+    /// after the last, the processor held: at most [`EDGE_LIMIT_US`].
     fn edge(&mut self, clock: &Clock) -> Result<Edge, Error> {
         let begun = clock.now_us();
         let mut last = (begun, self.vl_seconds()?);
         loop {
-            let at = clock.now_us();
+            let fine = clock.now_us();
+            let at = node_us();
             let s = self.vl_seconds()?;
-            let read = clock.now_us() - at;
+            let read = clock.now_us() - fine;
             if chip::seconds(s) != chip::seconds(last.1) {
                 let registers = self.registers()?;
                 let t = registers.time().ok_or(Error::NoTime)?;
                 return Ok(Edge {
                     at,
-                    window: (at - last.0) as u32,
+                    fine,
+                    window: (fine - last.0) as u32,
                     read: read as u32,
                     registers,
                     c: t.since_2000(),
                 });
             }
-            if at - begun > EDGE_LIMIT_US {
+            if fine - begun > EDGE_LIMIT_US {
                 return Err(Error::NoEdge);
             }
-            last = (at, s);
+            last = (fine, s);
         }
     }
 
@@ -415,7 +471,7 @@ impl AtBoot {
                     false => "",
                 };
                 log::info!(
-                    "clock: away {} ms (chip {}→{}, node e1={} left={} e2={} window_us={}){}",
+                    "clock: away {} ms (chip {}→{}, node e1={} left={} e2={} window_us={} {}){}",
                     Fixed(mark.away_us(edge.c, edge.at), 1000),
                     mark.c1,
                     edge.c,
@@ -423,6 +479,7 @@ impl AtBoot {
                     mark.left,
                     edge.at,
                     edge.window,
+                    Sources,
                     vl
                 );
             }
@@ -507,6 +564,7 @@ fn registers_hex(r: &Registers) -> impl fmt::Display + '_ {
 /// `clock`: the registers, VL, the time, the node's clock at the read,
 /// the supply and this boot's reset; then what the boot found of a mark.
 pub fn report(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
+    let node = node_us();
     let at = clock.now_us();
     let r = chip.registers();
     let read = clock.now_us() - at;
@@ -529,15 +587,17 @@ pub fn report(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
                 }
             }
             log::info!(
-                "clock regs={} vl={} stop={} {} node_us={} read_us={} bus_at_boot={} {} reset={}",
+                "clock regs={} vl={} stop={} {} node_us={} fine_us={} read_us={} bus_at_boot={} {} {} reset={}",
                 registers_hex(&r),
                 u8::from(r.vl()),
                 u8::from(r.stopped()),
                 Time(r.time()),
+                node,
                 at,
                 read,
                 line(chip.found),
                 Supply,
+                Sources,
                 reset
             );
         }
@@ -553,9 +613,11 @@ pub fn set(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
     }
 }
 
-/// `clock edge n`: n edges, a second apart, each on the node's clock, and
-/// the two clocks' rate over them.
+/// `clock edge n`: n edges, a second apart, each on the node's clock and
+/// the stopwatch, the latter on the 32 MHz crystal, and each clock's rate
+/// against the chip's over them.
 pub async fn edges(chip: &mut ClockChip, clock: &Clock, n: u32) {
+    crystal();
     let mut first: Option<Edge> = None;
     let mut edge = chip.edge_soon(clock).await;
     for k in 0..n {
@@ -567,33 +629,39 @@ pub async fn edges(chip: &mut ClockChip, clock: &Clock, n: u32) {
             }
         };
         let f = *first.get_or_insert(e);
-        // The node's clock at this edge less the first's, less the
-        // chip's seconds between them.
-        let off = (e.at - f.at) as i64 - (i64::from(e.c) - i64::from(f.c)) * 1_000_000;
+        // A clock's time at this edge less at the first, less the chip's
+        // seconds between them.
+        let chip_us = (i64::from(e.c) - i64::from(f.c)) * 1_000_000;
+        let off = (e.at - f.at) as i64 - chip_us;
+        let fine_off = (e.fine - f.fine) as i64 - chip_us;
         log::info!(
-            "clock edge k={} c={} vl={} node_us={} frac_us={} off_us={} window_us={} read_us={}",
+            "clock edge k={} c={} vl={} node_us={} frac_us={} off_us={} fine_us={} fine_off_us={} window_us={} read_us={}",
             k,
             e.c,
             u8::from(e.registers.vl()),
             e.at,
             e.at % 1_000_000,
             off,
+            e.fine,
+            fine_off,
             e.window,
             e.read
         );
         if k + 1 < n {
-            chip.sleep_after(clock, e.at).await;
+            chip.sleep_after(clock, e.fine).await;
             edge = chip.edge(clock);
-        } else if let Some(f) = first.filter(|_| e.c > f.c) {
-            let span = e.at - f.at;
-            // ppm in hundredths, the node's clock against the chip's.
-            let rate = off * 100_000_000 / span as i64;
+        } else if e.c > f.c {
+            // ppm in hundredths, each clock against the chip's.
+            let ppm = |off: i64| Fixed(off * 100_000_000 / chip_us, 100);
             log::info!(
-                "clock edges n={} span_us={} off_us={} node_vs_chip_ppm={}",
+                "clock edges n={} span_us={} off_us={} node_vs_chip_ppm={} fine_off_us={} fine_vs_chip_ppm={} {}",
                 n,
-                span,
+                chip_us,
                 off,
-                Fixed(rate, 100)
+                ppm(off),
+                fine_off,
+                ppm(fine_off),
+                Sources
             );
         }
     }
@@ -618,12 +686,13 @@ pub async fn mark(chip: &mut ClockChip, clock: &Clock, then: Then) {
     };
     write_mark(mark.words());
     log::info!(
-        "clock mark c1={} e1={} vl={} window_us={} read_us={}",
+        "clock mark c1={} e1={} vl={} window_us={} read_us={} {}",
         mark.c1,
         mark.e1,
         u8::from(e.registers.vl()),
         e.window,
-        e.read
+        e.read,
+        Sources
     );
     let reset = match then {
         Then::Stay => return,
@@ -634,7 +703,7 @@ pub async fn mark(chip: &mut ClockChip, clock: &Clock, then: Then) {
         log::info!("clock mark: hanging until the watchdog resets the chip");
     }
     crate::LOGGER.drained().await;
-    mark.left = (clock.now_us() - e.at) as u32;
+    mark.left = (node_us() - e.at) as u32;
     write_mark(mark.words());
     if reset {
         cortex_m::peripheral::SCB::sys_reset()

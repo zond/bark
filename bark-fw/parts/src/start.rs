@@ -33,8 +33,8 @@ pub fn chip_config(hfclk: HfclkSource) -> Config {
     config.debug = embassy_nrf::config::Debug::NotConfigured;
     config.hfclk_source = hfclk;
     // The 32.768 kHz clock starts on the internal RC oscillator, which
-    // assumes nothing about a fitted crystal; the node then tries the
-    // crystal, and the console keeps the RC oscillator. But a watchdog the
+    // assumes nothing about a fitted crystal; the node and the console
+    // then try the crystal. But a watchdog the
     // loader started holds the clock running until a reset, and init
     // writes LFCLKSRC and starts the clock even while it runs, which moves
     // a held clock to the source written (`bark_image::lfclk`); given the

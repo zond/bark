@@ -121,6 +121,11 @@ async fn main(spawner: Spawner) {
     };
     let p = embassy_nrf::init(start::chip_config(hfclk));
     let board = bark_board::take_board!(p);
+    // The 32.768 kHz clock on the crystal if it starts, as the node's
+    // (`bark-fw/src/main.rs`), so that the embassy clock is the node's.
+    // It stands still while the crystal starts, so the wait counts the
+    // CPU's cycles.
+    let lf_found = bark_image::lfclk::probe(&mut bark_board::Cycles);
     // The stopwatch and the clock chip's probe first, so that a mark kept
     // across the reset is met as close to the boot's start as can be
     // (`clock_chip.rs`).
@@ -151,6 +156,7 @@ async fn main(spawner: Spawner) {
 
     start::banner(IMAGE, serial);
     start::causes(reset, previous_panic, previous_fault);
+    log_lfclk(lf_found);
     clock_chip.log_boot();
     spawner.spawn(touch_task().expect("spawned once"));
     let dog = bark_parts::update::watchdog(p.WDT);
@@ -232,6 +238,17 @@ impl Drop for Crystal {
         if console::SURVEY.is_some() {
             embassy_nrf::pac::CLOCK.tasks_hfclkstop().write_value(1);
         }
+    }
+}
+
+/// The 32.768 kHz clock's source, as the node logs it; with no radio
+/// stack to calibrate it, the RC oscillator runs uncalibrated here.
+fn log_lfclk(found: bark_image::lfclk::Found) {
+    use bark_image::lfclk::Source::{Crystal, Rc};
+    match (found.source, found.started_ms) {
+        (Crystal, Some(ms)) => log::info!("lfclk: crystal, started in {} ms", ms),
+        (Crystal, None) => log::info!("lfclk: crystal, already running under the watchdog"),
+        (Rc, _) => log::warn!("lfclk: no crystal started; RC oscillator, uncalibrated"),
     }
 }
 
