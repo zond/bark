@@ -1,7 +1,7 @@
 //! The phone link's decisions (spec "Phone link"): what a link may ask
 //! of the attribute table, when the node takes another link, which link
 //! is a guest's and when it ends, and what the links are doing for a
-//! reboot (`bark_node::install::quiet`).
+//! reboot (`bark_node::install::waits_for`).
 
 use bark_node::install::Links;
 

@@ -23,8 +23,8 @@
 name = "district-x64"
 seed = 1
 # An hour and a half: the settle time, the hour over which
-# district-x64-install.toml's nodes stage their images, the 600 s bound
-# of the last one's drain, its swap and a margin for what it kept.
+# district-x64-install.toml's nodes stage their images, the last one's
+# swap and a margin for what it kept.
 duration_s = 5400.0
 # The city's settle time after the last switch-on: a relay's first
 # channel moves come 795 s after it is switched on

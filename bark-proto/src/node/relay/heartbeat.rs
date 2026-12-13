@@ -766,13 +766,13 @@ impl Node {
         span.div_ceil(FADE_RETRY.as_micros().max(1)) as u8
     }
 
-    /// Whether the node answers: a relay neither carried nor leaving, for
-    /// either cause; a ping from its boot on, an anchorless beat past its
-    /// first rotation (spec "Heartbeat", answers). An answer offers the
-    /// node as a neighbour to rely on; a carried one moves, and a leaving
-    /// one is about to leave the air (spec "Packet formats").
+    /// Whether the node answers: a relay neither carried nor leaving; a
+    /// ping from its boot on, an anchorless beat past its first rotation
+    /// (spec "Heartbeat", answers). An answer offers the node as a
+    /// neighbour to rely on; a carried one moves, and a leaving one is
+    /// about to turn sleepy (spec "Packet formats").
     fn may_answer(&self) -> bool {
-        !self.sleepy() && !self.motion.carried() && !self.leaving_air()
+        !self.sleepy() && !self.motion.carried() && !self.leaving()
     }
 
     /// The next answer a relay owes a neighbour in anchorless mode: its
@@ -816,7 +816,7 @@ impl Node {
             home: self.home,
             format: crate::wire::FORMAT,
             map_point: self.motion.map_point(),
-            leaving: self.leaving_air(),
+            leaving: self.leaving(),
             ping: beat == Beat::Burst,
             timing: None,
             id: self.id,

@@ -1,15 +1,17 @@
-//! The drain before a reboot into a new image (spec "Send queue",
-//! "Updates over the mesh"), and what the driver keeps across the reboot
+//! The reboot into a new image (spec "Updates over the mesh", the
+//! install): how near the driver is to it, when the node may reset
+//! ([`Node::closed`]), what the driver keeps across the reboot
 //! ([`Node::held`]) and puts back ([`Node::put_back`]).
 
 use super::Node;
+use crate::event::Reboot;
 use crate::ids::{MsgId, NodeId};
 use crate::position::Position;
 use crate::radio::Channel;
 use crate::tables::delivery::{Holds, Pushed, Queued};
 use crate::tables::records::Record;
-use crate::tables::send_queue::{Message, SEND_QUEUE};
-use crate::time::{Duration, Instant, Mark};
+use crate::tables::send_queue::{Message, State, SEND_QUEUE};
+use crate::time::{Duration, Instant};
 use crate::wire::MAX_PAYLOAD;
 
 /// A message the node holds, as a driver keeps it across a reboot: what
@@ -53,7 +55,8 @@ pub enum HeldAt {
         /// while it is held.
         flushed: bool,
     },
-    /// In the delivery queue, waiting for a neighbour leaving the air.
+    /// In the delivery queue, waiting for a neighbour about to turn
+    /// sleepy.
     Waiting {
         /// The neighbour.
         waits_for: NodeId,
@@ -75,45 +78,30 @@ impl Held<'_> {
 }
 
 impl Node {
-    /// `UpdateStore::Drain`: take no message from now, or take them again.
-    pub(super) fn drain(&mut self, on: bool, now: Instant) {
-        let from = &mut self.forwarding.drain_from;
-        *from = match on {
-            true => Some(from.map_or(Mark::of(now), |f| f.min(Mark::of(now)))),
-            false => None,
-        };
+    /// `UpdateStore::Reboot`: how near the driver is to the reboot.
+    pub(super) fn set_reboot(&mut self, step: Reboot) {
+        self.forwarding.reboot = step;
     }
 
-    /// Whether it drains for a reboot: it takes no message.
-    pub fn draining(&self) -> bool {
-        self.forwarding.drain_from.is_some()
+    /// How near the driver is to rebooting into a staged image, as it
+    /// last said: from [`Reboot::Soon`] the node takes no message from its
+    /// application; closing, it begins no hand-over.
+    pub fn reboot(&self) -> Reboot {
+        self.forwarding.reboot
     }
 
-    /// Whether it is about to leave the air, for a reboot or to turn sleepy
-    /// (spec "Packet formats", "Next hop").
-    pub fn leaving_air(&self) -> bool {
-        self.draining() || self.leaving()
+    /// Whether an attempt of its own is on the radio, its channel checked
+    /// or its frame on the air, or awaits its ACK.
+    pub(super) fn attempting(&self) -> bool {
+        self.in_flight()
+            .is_some_and(|o| matches!(o.state, State::Radio | State::AwaitAck))
     }
 
-    /// Whether the node, draining, may reboot at `now`: it holds nothing a
-    /// reset would lose but returns, which a reboot drops, or it has
-    /// drained for the delivery TTL, by when every queued message has
-    /// waited that long for its node (spec "Delivery queue", "Send queue").
-    pub fn drained(&self, now: Instant) -> bool {
-        let Some(from) = self.forwarding.drain_from else {
-            return false;
-        };
-        let since = from.at();
-        // A return held for a sleepy parent is lost to the reboot whether
-        // or not it waits (`held_returns`).
-        let returns = |o: &crate::tables::send_queue::Outgoing| {
-            o.kind.delivers() && o.to != o.message.dst_id()
-        };
-        let empty = self.queue.iter().all(returns)
-            && self.delivery.iter().all(Queued::returns)
-            && self.inbox.is_empty()
-            && !self.radio.replies.taking();
-        empty || now.since(since) >= self.config.numbers.delivery_ttl
+    /// Whether the node, closing, may reset now: no attempt of its own is
+    /// on the air or awaiting its ACK and it owes no ACK. A hand-over left
+    /// off stays queued and is kept ([`Node::held`]).
+    pub fn closed(&self) -> bool {
+        self.reboot() == Reboot::Closing && !self.attempting() && !self.radio.replies.pending()
     }
 
     /// Every message the node holds at `now`, each once, in order: its send

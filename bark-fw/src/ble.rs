@@ -488,6 +488,9 @@ struct Peer {
     /// The place it reads the records from (spec "Phone link", Phones); 0
     /// at each connection.
     phones_from: u8,
+    /// The version its phone was last told the node is about to install,
+    /// for the log; 0 at each connection.
+    installing: u16,
 }
 
 impl Peer {
@@ -502,6 +505,7 @@ impl Peer {
         sending: false,
         neighbours_from: 0,
         phones_from: 0,
+        installing: 0,
     };
 }
 
@@ -698,7 +702,7 @@ const BATTERY_STEP_MV: u16 = (bark_node::battery::BATTERY_FULL_MV
 /// Receiving; "Mailbox"), after a step, the last counts standing while
 /// none are given, and
 /// notify the phones of a change of the flags, the relays, the neighbours
-/// heard, a count, the address or the version it drains to install, or of
+/// heard, a count, the address or the version it is about to install, or of
 /// the battery by a step (spec "Phone link", Status).
 pub fn publish(status: Status, counts: Option<[u8; RECORDS]>) {
     let counts = PUBLISHED.lock(|p| {
@@ -1362,7 +1366,7 @@ pub fn links() -> usize {
 }
 
 /// What the links are doing, for a reboot into an image gathered over
-/// the mesh (`bark_node::install::quiet`). Mid-way is what a reset would
+/// the mesh (`bark_node::install::waits_for`). Mid-way is what a reset would
 /// cut: a request written that the node has not answered, or whose reply
 /// is not yet sent, a notification not yet sent, such as a message given
 /// back, and a pairing. A link that is up and doing none of these is
@@ -1834,10 +1838,25 @@ impl Serving<'_, '_, '_> {
         }
         refresh(slot, self.server, conn, self.update);
         if n.status {
-            let _ = link
-                .status
-                .notify(conn, &status_now(slot).encode(), true)
-                .await;
+            let status = status_now(slot);
+            let told = link.status.notify(conn, &status.encode(), true).await;
+            // The bench checks that a phone hears of an install before
+            // the reset.
+            let new = LINK.lock(|l| {
+                let p = &mut l.borrow_mut().phones[slot];
+                let new = told.is_ok() && p.installing != status.installing;
+                if new {
+                    p.installing = status.installing;
+                }
+                new
+            });
+            if new && status.installing != 0 {
+                log::info!(
+                    "ble: the phone in slot {} told version {} is about to be installed",
+                    slot,
+                    status.installing
+                );
+            }
         }
         if n.given_back {
             let _ = link

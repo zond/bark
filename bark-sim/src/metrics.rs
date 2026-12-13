@@ -733,10 +733,6 @@ drop_counts! {
     /// out (spec "The ACK"); left out where none was.
     #[serde(skip_serializing_if = "is_zero")]
     unanswered,
-    /// Refused while the node drained for a reboot into a new image
-    /// (spec "Send queue"); left out where none was.
-    #[serde(skip_serializing_if = "is_zero")]
-    draining,
 }
 
 impl DropCounts {
@@ -774,7 +770,6 @@ impl DropCounts {
             Refused::Banned => &mut self.banned,
             Refused::SameHop => &mut self.same_hop,
             Refused::DeliveryFull => &mut self.delivery_full,
-            Refused::Draining => &mut self.draining,
             Refused::Unanswered => &mut self.unanswered,
         };
         *c += 1;

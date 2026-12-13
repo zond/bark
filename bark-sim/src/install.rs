@@ -1,26 +1,34 @@
 //! The reboot into an image gathered over the mesh, as the firmware's
 //! driver does it (spec "Updates over the mesh"; `bark-fw/src/node.rs`,
-//! `carry.rs`): a staged node drains as `bark_node::install` says, and at
-//! the quiet moment keeps what its core holds and its tables in the
-//! firmware's flash formats (`bark_node::carry`, `tables`), goes off
-//! the air for the swap, and boots a new core that takes them back.
+//! `carry.rs`): a staged node tells its core how near the reboot is as
+//! `bark_node::install` says, and once its core has closed keeps what the
+//! core holds and its tables in the firmware's flash formats
+//! (`bark_node::carry`, `tables`), goes off the air for the swap, and
+//! boots a new core that takes them back.
 //!
 //! The image becomes whole from the update's pieces (`update.rs`, with
 //! `[update]`) or at a time drawn per node (`scenario::Installs`). The
 //! simulator has no phone links and its mailboxes write at once, so the
-//! moment never waits on links or writing.
+//! node never waits on links or writing: it closes as it is staged.
 
 use crate::rng::{stream_seed, Purpose, Stream};
 use crate::sim::{secs, Ev, Sim};
 use bark_node::battery::BatteryLevels;
 use bark_node::carry::{decode, put_back, slots, Back, SLOT_LEN};
-use bark_node::install::{self as policy, Links, Moment};
+use bark_node::install::{Install, Links, Seen};
 use bark_node::tables::{self, Header, Writing};
 use bark_proto::node::NodeFacts;
 use bark_proto::update::Image;
-use bark_proto::{Config, Core, Duration, Event, HeldAt, Instant, MsgId, Node, UpdateStore};
+use bark_proto::{
+    Config, Core, Duration, Event, HeldAt, Instant, MsgId, Node, Reboot, UpdateStore,
+};
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
+
+/// The most from the close to the reset, with no phone or mailbox to
+/// wait for, 498.5 ms: the radio's wait (spec "Updates over the mesh",
+/// the install).
+pub const RADIO_WAIT: Duration = Duration::from_micros(498_500);
 
 /// The swap's time off the air, 59.0 s: the loader's figures for an image
 /// that fills the slot (`bark_image::boot::time`), as the simulator does
@@ -53,7 +61,8 @@ impl KeptAt {
 enum Phase {
     /// It runs; no image is staged.
     Running,
-    /// An image is staged: it drains, and reboots at the quiet moment.
+    /// An image is staged: it is about to reboot, and reboots once its
+    /// core has closed.
     Staged,
     /// Off the air for the swap.
     Swapping,
@@ -67,8 +76,8 @@ pub struct InstallRow {
     pub relay: bool,
     /// When its image became whole and was staged.
     pub staged: Instant,
-    /// When its core began to drain.
-    pub drained_from: Option<Instant>,
+    /// When its core was last asked to close.
+    pub closing_from: Option<Instant>,
     /// When it went off the air for the swap.
     pub rebooted: Option<Instant>,
     /// Messages its core held then, kept across the reboot.
@@ -77,8 +86,6 @@ pub struct InstallRow {
     pub kept_delivering: usize,
     /// When it was back.
     pub back: Option<Instant>,
-    /// Refusals for draining by its core, from its staging to its reboot.
-    pub refused: u64,
     /// Its neighbour entries and its message records kept across the
     /// reboot, and of them those its new core took back.
     pub tables: [usize; 4],
@@ -99,8 +106,8 @@ pub(crate) struct InstallModel {
     tables: Vec<Vec<u8>>,
     /// Per node, its row in `rows` while it installs.
     row: Vec<Option<usize>>,
-    /// Refusals for draining at the node before its staging.
-    refused_before: Vec<u64>,
+    /// Per node, the loop's state for its install.
+    policy: Vec<Install<Instant>>,
     pub(crate) rows: Vec<InstallRow>,
     /// Every message kept across a reboot, by its ID, and where it was
     /// the last time it was kept.
@@ -124,7 +131,7 @@ impl InstallModel {
             carry: vec![VecDeque::new(); n],
             tables: vec![Vec::new(); n],
             row: vec![None; n],
-            refused_before: vec![0; n],
+            policy: vec![Install::new(); n],
             rows: Vec::new(),
             kept: HashMap::new(),
             offered_again: [0; 2],
@@ -218,7 +225,6 @@ impl Sim {
     pub(crate) fn stage(&mut self, node: u32, image: Option<Image>) {
         let alive = self.nodes[node as usize].alive;
         let sleepy = self.relays[node as usize].sleepy();
-        let refused = self.metrics.nodes[node as usize].core.refused.draining;
         let Some(m) = self.install.as_mut() else {
             return;
         };
@@ -228,18 +234,17 @@ impl Sim {
         }
         m.phase[i] = Phase::Staged;
         m.image[i] = image;
-        m.refused_before[i] = refused;
+        m.policy[i] = Install::new();
         m.row[i] = Some(m.rows.len());
         m.rows.push(InstallRow {
             node,
             relay: !sleepy,
             staged: self.now,
-            drained_from: None,
+            closing_from: None,
             rebooted: None,
             kept: 0,
             kept_delivering: 0,
             back: None,
-            refused: 0,
             tables: [0; 4],
         });
         self.check_moment(node);
@@ -266,9 +271,9 @@ impl Sim {
         BatteryLevels::DESIGN.swap_allowed(self.external[node as usize], mv)
     }
 
-    /// The firmware's step for a staged image (`bark-fw/src/node.rs`): ask
-    /// the core to drain or to take messages again as the policy says,
-    /// and reboot at the quiet moment.
+    /// The firmware's step for a staged image (`bark-fw/src/node.rs`): tell
+    /// the core how near the reboot is as the policy says, and reboot once
+    /// it has closed.
     pub(crate) fn check_moment(&mut self, node: u32) {
         let i = node as usize;
         let Some(m) = self.install.as_mut() else {
@@ -278,28 +283,29 @@ impl Sim {
         if m.phase[i] != Phase::Staged || !self.nodes[i].alive {
             return;
         }
-        let local = self.clocks[i].local(self.now);
         let core = &self.relays[i];
-        let moment = Moment {
-            links: Links::None,
-            drained: core.drained(local),
-            writing: false,
-            phone_update: false,
-            swap_allowed: self.swap_allowed(node),
+        let seen = Seen {
             // No phone or mailbox to wait for.
-            waited_ms: 0,
+            links: Links::None,
+            writing: false,
+            swap_allowed: self.swap_allowed(node),
+            closed: core.closed(),
         };
-        let draining = core.draining();
-        let want = policy::drains(moment);
-        if want != draining {
-            let m = self.install.as_mut().expect("installs");
-            if want {
+        let now_step = core.reboot();
+        let m = self.install.as_mut().expect("installs");
+        let plan = m.policy[i].plan(Some(0), seen, self.now, |now, t| {
+            now.since(t).as_micros() / 1000
+        });
+        let want = plan.step.expect("staged");
+        // The core takes the ask at once: nothing is left asked.
+        if m.policy[i].ask(want, now_step).is_some() {
+            if want == Reboot::Closing {
                 let row = m.row[i].expect("staged");
-                m.rows[row].drained_from.get_or_insert(self.now);
+                m.rows[row].closing_from = Some(self.now);
             }
-            self.deliver(node, Event::UpdateStore(UpdateStore::Drain(want)));
+            self.deliver(node, Event::UpdateStore(UpdateStore::Reboot(want)));
         }
-        if policy::quiet(moment) {
+        if plan.reboot {
             self.install_reboot(node);
         }
     }
@@ -320,14 +326,12 @@ impl Sim {
         let core = &self.relays[i];
         let (written, counts) = written_tables(core, local);
         let delivering = core.delivery_queue().count() + core.inbox_len();
-        let refused = self.metrics.nodes[i].core.refused.draining;
         let m = self.install.as_mut().expect("installs");
         let row = m.row[i].expect("staged");
         let r = &mut m.rows[row];
         r.rebooted = Some(self.now);
         r.kept = slots.len() - usize::from(own.is_some());
         r.kept_delivering = delivering;
-        r.refused = refused - m.refused_before[i];
         r.tables[..2].copy_from_slice(&counts);
         m.tables[i] = written;
         for s in &slots {
@@ -442,16 +446,15 @@ impl Sim {
         }
     }
 
-    /// The installs' report: per node, the time from its staging to its
-    /// reboot against the bound, what it kept, and what became of the
-    /// messages kept.
+    /// The installs' report: per node, the time from its staging, or from
+    /// when its power next allowed the swap, to its reboot against the
+    /// radio's wait, what it kept, and what became of the messages kept.
     pub fn install_report(&self) -> Option<String> {
         let m = self.install.as_ref()?;
         let mut out = String::new();
         let staged = m.rows.len();
         let rebooted: Vec<&InstallRow> = m.rows.iter().filter(|r| r.rebooted.is_some()).collect();
         let back = m.rows.iter().filter(|r| r.back.is_some()).count();
-        let bound = self.relays.first().map(|r| r.config().numbers.delivery_ttl);
         let _ = writeln!(
             out,
             "installs: {staged} staged, {} rebooted, {back} back",
@@ -463,11 +466,17 @@ impl Sim {
                 .filter(|r| r.relay == relay)
                 .map(|r| r.rebooted.expect("rebooted").since(r.staged).as_micros() as f64 / 1e6)
                 .collect();
+            let mut closes: Vec<f64> = rebooted
+                .iter()
+                .filter(|r| r.relay == relay)
+                .filter_map(|r| Some(r.rebooted?.since(r.closing_from?).as_micros() as f64 / 1e3))
+                .collect();
+            closes.sort_by(f64::total_cmp);
             if waits.is_empty() {
                 continue;
             }
             waits.sort_by(f64::total_cmp);
-            let at_bound = rebooted
+            let keeping = rebooted
                 .iter()
                 .filter(|r| r.relay == relay && r.kept > 0)
                 .count();
@@ -476,19 +485,15 @@ impl Sim {
                 .filter(|r| r.relay == relay)
                 .map(|r| r.kept)
                 .sum();
-            let refused: u64 = rebooted
-                .iter()
-                .filter(|r| r.relay == relay)
-                .map(|r| r.refused)
-                .sum();
             let _ = writeln!(
                 out,
-                "  {what}: {} rebooted; staging to reboot min {:.1} s, median {:.1} s, max {:.1} s (bound {:.0} s); {at_bound} kept messages, {kept} in all; {refused} refused for draining",
+                "  {what}: {} rebooted; staging to reboot min {:.1} s, median {:.1} s, max {:.1} s; last close to reboot max {:.1} ms (radio's wait {:.1} ms); {keeping} kept messages, {kept} in all",
                 waits.len(),
                 waits[0],
                 waits[waits.len() / 2],
                 waits[waits.len() - 1],
-                bound.map_or(0.0, |b| b.as_micros() as f64 / 1e6),
+                closes.last().copied().unwrap_or(0.0),
+                RADIO_WAIT.as_micros() as f64 / 1e3,
             );
         }
         let sum = |k: usize| m.rows.iter().map(|r| r.tables[k]).sum::<usize>();
@@ -552,20 +557,19 @@ impl Sim {
                 format!("{:.3}", t.as_micros() as f64 / 1e6)
             })
         };
-        let mut out = String::from("node,relay,staged_s,drained_from_s,rebooted_s,back_s,kept,kept_delivering,refused_draining,neighbours_kept,records_kept,neighbours_back,records_back\n");
+        let mut out = String::from("node,relay,staged_s,closing_from_s,rebooted_s,back_s,kept,kept_delivering,neighbours_kept,records_kept,neighbours_back,records_back\n");
         for r in &m.rows {
             let _ = writeln!(
                 out,
-                "{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{},{}",
                 r.node,
                 u8::from(r.relay),
                 s(Some(r.staged)),
-                s(r.drained_from),
+                s(r.closing_from),
                 s(r.rebooted),
                 s(r.back),
                 r.kept,
                 r.kept_delivering,
-                r.refused,
                 r.tables[0],
                 r.tables[1],
                 r.tables[2],
@@ -573,5 +577,29 @@ impl Sim {
             );
         }
         Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scenario::RoleSpec;
+    use crate::Scenario;
+    use bark_proto::{Position, Why};
+
+    /// The application's own message kept across a reboot and given back
+    /// for no way is counted as a mailbox reply dropped as no way; one
+    /// given back to go again is counted as given back.
+    #[test]
+    fn a_kept_message_given_back_for_no_way_is_counted() {
+        let sc = Scenario::new("kept", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.install = Some(InstallModel::new(1));
+        let id = MsgId::of(Position::default(), bark_proto::NodeId([1; 6]), b"kept");
+        sim.kept_given_back(0, id, Why::NoWay, false);
+        assert_eq!(sim.metrics.app.replies_no_way, 1);
+        sim.kept_given_back(0, id, Why::Busy, true);
+        assert_eq!(sim.metrics.app.replies_no_way, 1);
+        assert_eq!(sim.install.as_ref().unwrap().offered_again, [0, 1]);
     }
 }

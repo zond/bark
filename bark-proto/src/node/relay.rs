@@ -7,7 +7,7 @@
 //! (spec "Heartbeat"), `anchor.rs` (spec "Sleepy nodes"), `forward.rs`
 //! (spec "Forwarding"), `delivery.rs`, `power.rs`, `battery.rs`,
 //! `motion.rs`, `gps.rs`, `radio.rs`, `status.rs` (spec "Neighbour status"),
-//! `update.rs`, `drain.rs` and `remember.rs` (spec "Updates over the mesh").
+//! `update.rs`, `reboot.rs` and `remember.rs` (spec "Updates over the mesh").
 //!
 //! Each use of the radio is a job, one excursion at a time (`mac::Excursion`,
 //! `docs/core-interface.md`, "Radio", rule 1). When the radio is free the
@@ -23,13 +23,13 @@ mod anchor;
 mod battery;
 mod boot;
 mod delivery;
-mod drain;
 mod forward;
 mod gps;
 mod heartbeat;
 mod motion;
 mod power;
 mod radio;
+mod reboot;
 mod remember;
 mod status;
 mod sweep;
@@ -48,8 +48,8 @@ pub struct AnchorView {
     pub position: Option<Position>,
 }
 use boot::random_channel;
-pub use drain::{Held, HeldAt};
 use radio::Radio;
+pub use reboot::{Held, HeldAt};
 pub use remember::{remembered_within, Kept};
 use update::Spread;
 
@@ -57,7 +57,7 @@ use battery::Battery;
 use forward::{Forwarding, OwnMessage};
 pub use power::Forced;
 
-use crate::event::{Action, AppCommand, AppEvent, Event, Platform, UpdateStore};
+use crate::event::{Action, AppCommand, AppEvent, Event, Platform, Reboot, UpdateStore};
 use crate::geo::LocalPlane;
 use crate::ids::{MsgId, NodeId};
 use crate::node::{Config, Core, Rng};
@@ -964,13 +964,21 @@ impl Node {
     /// node image's flash, and no measurable time.
     #[inline(never)]
     fn schedule(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        self.release_held(now, emit);
-        self.release(now, emit);
-        if self.forwarding.feed_due || self.forwarding.feed_at.is_some_and(|t| t <= now) {
-            self.feed(false, now);
+        // Closing for a reboot the node chooses nothing: it sends the ACKs
+        // it owes and ends the attempt under way (spec "Updates over the
+        // mesh", the install), and what it holds stays as it is, to be kept.
+        let closing = self.reboot() == Reboot::Closing;
+        if !closing {
+            self.release_held(now, emit);
+            self.release(now, emit);
+            if self.forwarding.feed_due || self.forwarding.feed_at.is_some_and(|t| t <= now) {
+                self.feed(false, now);
+            }
         }
         while self.radio.idle() {
-            self.prepare(now, emit);
+            if !closing {
+                self.prepare(now, emit);
+            }
             let jobs = if self.spread.first() {
                 JOBS_UPDATE_FIRST
             } else {
@@ -990,7 +998,8 @@ impl Node {
     /// meanwhile later than its lateness allows (spec "Channel moves"). A
     /// hand-over that awaits its ACK listens at home already and holds the
     /// heartbeats back until it ends. The status job takes no question
-    /// while a burst runs ([`Self::ask_after_burst`]).
+    /// while a burst runs ([`Self::ask_after_burst`]). Closing for a
+    /// reboot, nothing goes but its ACKs and the attempt under way.
     fn job_held(&self, job: Job) -> bool {
         let burst = self.burst_goes()
             && match job {
@@ -999,7 +1008,15 @@ impl Node {
                 Job::Sweep | Job::Update => true,
             };
         let tells = self.telling() && matches!(job, Job::HandOver | Job::Update);
-        burst || tells
+        // Closing for a reboot, an attempt on the air or awaiting its ACK
+        // still ends; no other begins (spec "Hand-over", step 6).
+        let closing = self.reboot() == Reboot::Closing
+            && match job {
+                Job::Reply => false,
+                Job::HandOver => !self.attempting(),
+                Job::Heartbeat | Job::Sweep | Job::Update | Job::Status => true,
+            };
+        burst || tells || closing
     }
 
     /// Start `job` if it is ready by `now` ([`Self::ready_at`]), but the
@@ -1215,7 +1232,7 @@ impl Node {
             UpdateStore::Block { image, index, ok } => self.spread.block_done(image, index, ok),
             UpdateStore::Rejected(version) => self.rejected(version, now),
             UpdateStore::Dropped(image) => self.dropped(image, now),
-            UpdateStore::Drain(on) => self.drain(on, now),
+            UpdateStore::Reboot(step) => self.set_reboot(step),
         }
     }
 }

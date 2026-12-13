@@ -14,7 +14,7 @@
 use bark_image::layout::external::{CARRY, SECTOR};
 use bark_image::layout::Region;
 use bark_node::app::App;
-use bark_node::carry::{decode, erased, put_back, slots, Back, HELD_MAX, SLOT_LEN};
+use bark_node::carry::{decode, erased, put_back, slots, Back, SLOTS as WRITTEN, SLOT_LEN};
 use bark_proto::{Duration, Held};
 use embedded_storage::nor_flash::ReadNorFlash;
 
@@ -22,7 +22,7 @@ use crate::ext_flash;
 use bark_proto::Node;
 
 const SLOTS: usize = (CARRY.len as usize) / SLOT_LEN;
-const _: () = assert!(SLOTS >= HELD_MAX);
+const _: () = assert!(SLOTS >= WRITTEN);
 const PER_SECTOR: usize = SECTOR as usize / SLOT_LEN;
 
 /// Where the region stands: the node's loop's own, from the boot's

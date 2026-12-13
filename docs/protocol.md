@@ -60,18 +60,17 @@ it measures of itself, independently, and publishes in its heartbeat
 
 A node with neither flag **holds mail**: only such a node holds messages
 for sleepy nodes, owns a destination by its position ([owner](#owner)),
-or is an anchor ([relay choice](#relay-choice)). A relay leaving the air
-([packet formats](#packet-formats)) still holds mail to its neighbours:
-its flag does not tell a drain before a reboot, after which it comes back
-with its mail, from a flush to turn sleepy, during which it takes no more
+or is an anchor ([relay choice](#relay-choice)). A relay about to turn
+sleepy, which sets the leaving flag ([packet formats](#packet-formats)),
+still holds mail to its neighbours, though it takes no more
 ([sleepy nodes](#sleepy-nodes); roadmap D284). A node that holds no mail
 owns only what is addressed to its ID.
 
 **A forced role.** Holding the button
 ([screen and buttons](node.md#screen-and-buttons)) flips the role: a relay turns
 sleepy, leaving as at its low battery ([sleepy nodes](#sleepy-nodes)); a
-sleepy node turns relay at once, and so does a relay still leaving,
-whatever began its leave; each hold flips again. The forced role
+sleepy node turns relay at once, and so does a relay still leaving to turn
+sleepy, whatever began its leave; each hold flips again. The forced role
 overrides the carried flag and the battery's high level until
 external power next changes; then the rules above decide again, at once.
 
@@ -787,8 +786,12 @@ seen the packet ([the ACK](#the-ack)).
    neighbour, and is routed again with three fresh attempts
    ([next hop](#next-hop)). A return: [return to parent](#return-to-parent).
    The delivery queue keeps a delivery whatever its hand-over does
-   ([delivery queue](#delivery-queue)). (Roadmap D34, D36, D89, D102,
-   D106.)
+   ([delivery queue](#delivery-queue)). A node closing for a reboot
+   ([updates over the mesh](#updates-over-the-mesh), the install) makes
+   no further check or attempt: the hand-over stays queued, and a late
+   ACK is not heard. Should the node open again before the reset, its
+   retry goes on with the attempts it has made. (Roadmap D34, D36, D89,
+   D102, D106, D286.)
 
 **An attempt is a transmission.** A busy channel never moves a message to
 another neighbour, nor ends a return: it holds the message until it
@@ -903,8 +906,7 @@ place, rounded up to a code, places at least a ban apart. The wait told:
   longer, how long the longest-waiting message queued for it has waited
   since the neighbour last took one, its refusals' waits aside.
 - *For want of anything else*, a place for the message's record or in the
-  delivery queue, or at a node about to reboot
-  ([send queue](#send-queue)): one ban, in the room's line.
+  delivery queue: one ban, in the room's line.
 - In every case, never less than the rest of the ban on the packet's next
   hop, rounded down and without a place in line.
 
@@ -1127,12 +1129,6 @@ a neighbour whose table slot a newcomer takes is forgotten. The gate
 routes nothing itself (roadmap D231). It refuses the rest, each with a
 place in that neighbour's line ([bans](#bans); roadmap D106).
 
-**Before a reboot.** A node about to reboot into a new image
-([updates over the mesh](#updates-over-the-mesh), the install) refuses
-every DATA that would give it work, to send on, to hold for a sleepy node
-or for its own application, as for want of anything else ([bans](#bans)), and takes
-none from its application. A take it answered before stands.
-
 **Choosing what to send.** Whenever no hand-over is under way and the
 radio is free, the relay considers the queued messages in this order:
 
@@ -1151,7 +1147,9 @@ over the first that may go: one whose next hop, or parent, is banned may
 not go until the ban ends, and has then waited. A message whose next hop
 as last routed is banned, and not gone round ([bans](#bans)), is routed
 then too, though the relay may not come to it, and has waited if its way
-is still banned. Each is routed so once a ban (roadmap D231).
+is still banned. Each is routed so once a ban (roadmap D231). A node
+closing for a reboot ([updates over the mesh](#updates-over-the-mesh),
+the install) chooses none.
 
 #### Receiving DATA
 
@@ -1173,8 +1171,8 @@ depends on what the packet gives it to do:
   search ends as in [return to parent](#return-to-parent).
   - From its own application a node takes one message at a time, until its
     first hop takes it; its phones take turns ([sending](phone-link.md#sending)). It
-    takes one while it holds none, is not draining
-    ([send queue](#send-queue), Before a reboot), has a live neighbour,
+    takes one while it holds none, is not about to reboot into a new
+    image ([updates over the mesh](#updates-over-the-mesh), the install), has a live neighbour,
     in its first rotation a relay among them
     ([channel at boot](#channel-at-boot)), has been in anchorless mode a delivery
     TTL if it is ([sleepy nodes alone](#sleepy-nodes-alone)), knows a
@@ -1706,10 +1704,11 @@ bucket will. One whose node has stopped listening by the time its
 hand-over would start waits for the next beat. A failed delivery counts no
 failure against anyone.
 
-**A neighbour leaving the air.** A message refused by a neighbour whose
-last heartbeat had the leaving flag, where the message may end (addressed
-to it or to a position it may own; [next hop](#next-hop)), waits in the
-queue for that neighbour, by the same rules of age and place. Once its
+**A neighbour about to turn sleepy.** A message refused by a neighbour
+whose last heartbeat had the leaving flag, where the message may end
+(addressed to it or to a position it may own; [next hop](#next-hop)),
+waits in the queue for that neighbour, by the same rules of age and
+place. Once its
 heartbeat comes without the flag, or its entry is gone, the message goes
 into the send queue as a forward received with its queued counts, and is routed as
 any. Where the queue has no place, at a sleepy node, and at a node about
@@ -2190,21 +2189,44 @@ again after each piece that ends within that time (roadmap D214).
 **The install.** A node that holds a gathered image whole checks it and
 stages it as the phone's update does
 ([updates from the phone](phone-link.md#updates-from-the-phone)), noting that it came
-over the mesh, and reboots into it once that loses nothing. From then on
-it **drains**: it takes no message ([send queue](#send-queue)), while it
-has the power a swap needs
-([implementation notes](node.md#implementation-notes)) and no phone's update
-holds the staged slot; otherwise it takes messages again. While it drains
-its heartbeats carry the leaving flag ([packet formats](#packet-formats)),
-and Status's `installing` tells its phones the version
-([the service](phone-link.md#the-service)), cleared when it takes messages again.
+over the mesh. From then, while it has the power a swap needs
+([implementation notes](node.md#implementation-notes)), it is **about to
+reboot** into it: it takes no message from its application
+([receiving DATA](#receiving-data)), and Status's `installing` tells its
+phones the version ([the service](phone-link.md#the-service)); without
+that power it is not, and `installing` is cleared. It reboots in two
+steps:
+
+1. It goes on as any node while an exchange with a phone is half done:
+   a write not yet answered, a notification not yet sent, the one that
+   tells `installing` among them, or a pairing. This is waited for once,
+   from the moment the node is about to reboot, and not begun again.
+2. Then it is **closing**: it sends nothing but the ACKs it owes and the
+   attempt under way, begins no hand-over and no further attempt of one
+   ([hand-over](#hand-over), step 6), and places no more messages in its
+   mailbox. It reboots once no attempt of its own is on the air or
+   awaiting its ACK, it owes no ACK, and its mailbox's write under way
+   has ended and its message is confirmed to the core, or the wait for
+   it is over (below). A message whose
+   write the reset cuts stays in the inbox and is placed again after the
+   reboot; one written and not yet confirmed would be placed twice. A
+   phone exchange begun meanwhile is cut by the reset, as by any link
+   lost. It ends a standing link before it resets.
+
+Until it reboots it answers DATA as at any time. A hand-over not finished
+is kept across the reboot with the rest of what it holds and begun again
+after it, with all its attempts. Offered again to the same neighbour, the
+copy is answered as a retransmission ([receiving DATA](#receiving-data),
+case 3), so no second copy arises unless it is routed elsewhere. During
+the swap, about a minute, the node is silent (roadmap D182, D286).
 
 | | |
 |---|---|
-| it reboots | at the first moment its send queue, delivery queue and inbox are empty, its mailbox has no write under way, and no exchange with a phone is half done: a write not yet answered, a notification not yet sent, or a pairing. It ends a standing link before it resets |
-| bound on the drain | the delivery TTL, 600 s |
-| waits after the drain or its bound | for its mailbox at most 72 ms, six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE); for a phone at most 30 s (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4) |
-| what it still holds at the bound | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its counts, its age and the time away (roadmap D201). Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's |
+| the wait for a phone, step 1 | at most 30 s (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4) |
+| the wait for the mailbox, step 2 | at most 72 ms from the close, within the radio's wait: six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE) |
+| the radio's wait, step 2 | at most 498.5 ms: an attempt whose channel check has begun, the retune 0.39 ms, the check 3.1 ms, the longest frame, 372.8 ms with the long preamble, and its 2 ms of turns, the retune home 0.39 ms and the ACK timeout 100 ms ([heartbeat](#heartbeat), [hand-over](#hand-over)); then an ACK owed, 17.0 ms, its 2 ms of turns and two retunes, 0.78 ms ([the ACK](#the-ack)) |
+| from about to reboot to the reset | at most 30 s + 498.5 ms, each time the power allows the swap |
+| what it holds at the reboot | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its counts, its age and the time away (roadmap D201). Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's |
 | kept across the swap | the neighbour table, and the records, each with its long ID, of the messages active within the delivery TTL except that of its application's own message, every time in them aged by the swap's length ([heartbeat](#heartbeat); roadmap D180) |
 
 At the reboot the loader swaps the image in and starts a watchdog of
@@ -2309,7 +2331,7 @@ A heartbeat's third byte is its **flags**, each set on its own:
 | 1 | anchorless | the sender knows no node that holds mail. Set by a sleepy node that has no anchor, in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) or not |
 | 2 | carried | the sender moves and holds mail for nobody ([nodes](#nodes)) |
 | 3 | map point | its position is a map point a person set in the app, not a GPS fix ([position](#position)); set while that is so, kept across a reboot. Shown to a person ([the neighbour map](phone-link.md#the-neighbour-map)); the check of GPS fixes is to use it, trusting such a neighbour's position as no receiver's, and no rule reads it yet (roadmap D74, D282) |
-| 4 | leaving | set while the node drains before a reboot into a new image ([updates over the mesh](#updates-over-the-mesh)) and while it flushes what it holds to turn sleepy ([sleepy nodes](#sleepy-nodes)); what a sender does of it: [next hop](#next-hop) (roadmap D181) |
+| 4 | leaving | the sender is about to turn sleepy: set while it flushes what it holds ([sleepy nodes](#sleepy-nodes)); what a sender does of it: [next hop](#next-hop) (roadmap D181) |
 | 5 | ping | a burst's heartbeat ([heartbeat](#heartbeat)) |
 | 6 | timing | the heartbeat's timing follows its 13 bytes and its section ([heartbeat](#heartbeat)) |
 | 7 | | zero; a later format may define it |

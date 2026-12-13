@@ -1284,19 +1284,19 @@ class FakeNode implements NodeLink {
   Future<void> hurry() => _answer(() {});
 
   /// The version of an image it gathered over the mesh and is about to
-  /// install, as a node says while it drains for the reboot (spec "Updates
-  /// over the mesh", the install).
+  /// install, as a node says until the reboot (spec "Updates over the
+  /// mesh", the install).
   int? installing;
 
-  /// For a test: it has gathered `version` over the mesh and drains to
+  /// For a test: it has gathered `version` over the mesh and is about to
   /// install it, and tells its phones.
   void gathered(int version) {
     installing = version;
     _notify();
   }
 
-  /// For a test: the drain is over and it reboots into the image it
-  /// gathered, ending its links as a node does.
+  /// For a test: it has closed and reboots into the image it gathered,
+  /// ending its links as a node does.
   void install() {
     final version = installing!;
     installing = null;

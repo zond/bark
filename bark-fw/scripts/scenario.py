@@ -69,6 +69,10 @@ without a package (tomllib):
                                 # not lines
     absent = false              # no such line instead
     last_boot = false           # in the log's last boot only
+    seen_at = { boards = ["B"], line = '...(?P<v>..)' }
+                                # each value of the line's (?P<v>...) also
+                                # in a line of one of those boards, to the
+                                # run's end
     # or: any = [{...}, {...}]  one of these
     # or: kept = { before = '...(?P<v>..)', after = '...(?P<v>..)', compare = "same" }
     #     at each reboot, the last `before` of the old boot against the
@@ -185,7 +189,7 @@ def take(d: dict, keys: set[str], what: str) -> None:
 # What the runner builds in from the board's own fields.
 RUNNER_SETS = ("BARK_IMAGE_VERSION", "BARK_IGNORE", "BARK_LAT", "BARK_LON", "BARK_BENCH_ONLY")
 CONDITION_KEYS = {"board", "boards", "line", "after", "from", "within_s", "count", "distinct", "absent", "last_boot", "any",
-                  "kept", "why"}
+                  "kept", "seen_at", "why"}
 
 
 def check_condition(c: dict, boards: set[str], actions: set[str], what: str) -> None:
@@ -217,6 +221,14 @@ def check_condition(c: dict, boards: set[str], actions: set[str], what: str) -> 
         raise Bad(f"{what}: from goes with line")
     if c.get("distinct") and ("(?P<v>" not in c.get("line", "") or c.get("absent")):
         raise Bad(f"{what}: distinct needs a line with a group (?P<v>...), not absent")
+    if "seen_at" in c:
+        take(c["seen_at"], {"boards", "line"}, f"{what}, seen_at")
+        if "(?P<v>" not in c.get("line", "") or "(?P<v>" not in c["seen_at"].get("line", "") or c.get("absent"):
+            raise Bad(f"{what}: seen_at needs a line with a group (?P<v>...), and its own, not absent")
+        for b in c["seen_at"].get("boards", []):
+            if b not in boards:
+                raise Bad(f"{what}: seen_at, no board {b}")
+        re.compile(VAR.sub("x", c["seen_at"]["line"]))
     for k in ("line", "from"):
         if k in c:
             re.compile(VAR.sub("x", c[k]))
@@ -432,11 +444,35 @@ def judge(c: dict, run: Run) -> tuple[str, str]:
             seen.append(f"{b}: none")
         elif n < c.get("count", 1):
             return checks.FAIL, f"{b}: {n} of /{c['line']}/" + (" distinct" if c.get("distinct") else "")
+        elif "seen_at" in c:
+            kind, what = seen_at(c["seen_at"], [r.search(x.text).group("v") for x in found], run, lo)
+            if kind != "pass":
+                return kind, f"{b}: {what}"
+            seen.append(f"{b}: {what}")
         else:
             first = found[0]
             when = f" after {first.host - b_lo:.1f} s" if b_lo is not None and first.host is not None else ""
             seen.append(f"{b}: {n}{when}")
     return "pass", ", ".join(seen)
+
+
+def seen_at(k: dict, values: list[str], run: Run, lo: float | None) -> tuple[str, str]:
+    pattern = fill(k["line"], run.vars, escape=True)
+    if pattern is None:
+        return checks.UNCHECKED, f"{k['line']}: a variable no run gave"
+    r = re.compile(pattern)
+    there = set()
+    for b in k["boards"]:
+        log = run.logs.get(b)
+        if log is None:
+            return checks.UNCHECKED, f"no log for {b}"
+        there |= {m.group("v") for x in lines_in(log, lo, run.end) if (m := r.search(x.text))}
+    want = set(values)
+    missing = sorted(want - there)
+    at = ", ".join(k["boards"])
+    if missing:
+        return checks.FAIL, f"{len(missing)} of {len(want)} not seen at {at}: {', '.join(missing[:5])}"
+    return "pass", f"{len(want)} seen at {at}"
 
 
 def kept(k: dict, log: checks.Log, lo: float | None, hi: float | None) -> tuple[str, str]:

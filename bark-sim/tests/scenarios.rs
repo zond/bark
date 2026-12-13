@@ -1096,6 +1096,25 @@ fn relays_on_battery_in_an_outage() {
     assert!(low["relay_charge_min"] > 0.15, "{low:?}");
 }
 
+/// The runs of nodes rebooting into a new image at the design rate are
+/// their baselines with the installs added and run longer, and nothing
+/// else (`docs/three-removals-2026-12-13.md`).
+#[test]
+fn the_install_runs_at_the_design_rate_are_their_baselines_with_installs() {
+    for (base, install) in [
+        ("district.toml", "district-install.toml"),
+        ("ring.toml", "ring-install.toml"),
+    ] {
+        let base = scenario(base);
+        let mut install = scenario(install);
+        assert!(install.install.is_some());
+        install.install = None;
+        install.name = base.name.clone();
+        install.duration_s = base.duration_s;
+        assert_eq!(base, install);
+    }
+}
+
 /// The run of nodes rebooting into a new image at 64 times the rate is
 /// the district at that rate with the installs added, and nothing else
 /// (`docs/update-under-load-2026-11-10.md`).
@@ -1130,14 +1149,12 @@ fn the_install_run_is_its_baseline_with_installs() {
 }
 
 /// Every node of a mesh reboots into a new image over its settled half
-/// hour (spec "Updates over the mesh"):
-/// each drains, reboots within the bound of its staging, comes back after
-/// the swap with its relays and records, and what it kept, if anything,
-/// is put back, none of it lost. With its tables back a node at this
-/// traffic seldom holds anything at the bound; the 64-fold district keeps
-/// thousands (`docs/update-under-load-2026-11-10.md`).
+/// hour (spec "Updates over the mesh", the install): each closes, with no
+/// phone or mailbox to wait for, and reboots within the radio's wait of
+/// its close, comes back after the swap with its relays and records, and
+/// what it kept, if anything, is put back, none of it lost.
 #[test]
-fn nodes_reboot_into_a_staged_image_within_the_bound() {
+fn nodes_reboot_into_a_staged_image_within_the_radio_s_wait() {
     for seed in 1..=4 {
         let mut sc = scenario("mesh-spread.toml");
         sc.seed = seed;
@@ -1153,8 +1170,13 @@ fn nodes_reboot_into_a_staged_image_within_the_bound() {
         let swap = bark_proto::Duration::from_micros(bark_sim::install::SWAP_US);
         for r in rows {
             let rebooted = r.rebooted.expect("rebooted");
-            // The bound counts from the whole second the drain began.
-            assert!(rebooted.since(r.staged).as_micros() <= 601_000_000, "{r:?}");
+            // No phone or mailbox to wait for: from the close, the radio's
+            // wait at most.
+            let closed = r.closing_from.expect("closed");
+            assert!(
+                rebooted.since(closed) <= bark_sim::install::RADIO_WAIT,
+                "{r:?}"
+            );
             assert_eq!(r.back, Some(rebooted + swap), "{r:?}");
             // What was kept comes back, but what expired in the swap.
             assert!(r.tables[2] <= r.tables[0] && r.tables[3] <= r.tables[1]);

@@ -1,8 +1,8 @@
 # district-x64.toml with every node rebooting into a new image during
 # the run, as roadmap D170 asks: each node's image, gathered over the
-# mesh, becomes whole at a time of its own, and the node drains, reboots
-# at the quiet moment or at the 600 s bound, keeps what it still holds
-# across the swap and offers it again after
+# mesh, becomes whole at a time of its own, and the node reboots into it
+# as the install says, keeps what it still holds across the swap and
+# offers it again after
 # (spec "Updates over the mesh", the install; bark-sim/src/install.rs;
 # docs/update-under-load-2026-11-10.md).
 #
@@ -24,8 +24,8 @@
 name = "district-x64-install"
 seed = 1
 # An hour and a half: the settle time, the hour over which
-# district-x64-install.toml's nodes stage their images, the 600 s bound
-# of the last one's drain, its swap and a margin for what it kept.
+# district-x64-install.toml's nodes stage their images, the last one's
+# swap and a margin for what it kept.
 duration_s = 5400.0
 # The city's settle time after the last switch-on: a relay's first
 # channel moves come 795 s after it is switched on

@@ -1213,17 +1213,19 @@ older version. A newer release, once there is one, can be sent as
 usual. The bar's × hides it until the next update.
 
 A node also installs an image it gathered over the mesh by itself
-(spec "Updates over the mesh", the install). From the moment it drains
-for the reboot its Status says the version, `installing`. The
+(spec "Updates over the mesh", the install). From the moment it is
+about to reboot its Status says the version, `installing`. The
 connection line then says
 "Connected to ID …, installing version N", and its help that the node
-passes on the texts it holds, at most ten minutes, then restarts for
-about a minute, and that the phone reconnects by itself. When the node ends the link to reboot, the line says "ID … is
+restarts shortly, for about a minute, and that the phone reconnects by
+itself. The restart comes once its phones' exchanges and the node's
+radio are done, 30 s and half a second at most each time its power
+allows the swap. When the node ends the link to reboot, the line says "ID … is
 installing version N, back in about a minute", and the search waits
 for it as for a node the phone updated (above), but only for 55 s
 (`swapAway`), from a reboot into an image of 227 pages
 to the node back on the bench, 2026-11-06, the loader's hash and swap
-of 51.6 to 59.0 s by the datasheets (`bark-fw/README.md`, "Updates") and
+of 51.6 to 59.0 s by the datasheets (`bark_image::boot::time::swap_us`) and
 the boot, and then the first of the two rounds that call a node out of
 reach, as a round with the screen off may miss it. Meanwhile it looks
 for that node alone: it connects to no other paired node and no public
@@ -1234,12 +1236,11 @@ the link ended. A node the person taps connects at once, and their
 link to another paired node ends the wait (`waitsForInstall`). A node
 that comes back on a version that it and the app do not serve ends the
 wait at once, and is passed over (Versions, above). A link
-the phone itself closes while the node drains, as when it moves to the
-home, is no reboot, and nothing is waited for. Back on version N, the
+the phone itself closes while the node is about to install, as when it
+moves to the home, is no reboot, and nothing is waited for. Back on version N, the
 line adds ", updated to version N" for a minute (`updatedShown`). A
-node whose drain opens again, for a low battery or a phone's update,
-clears `installing`, and the line goes back to what it was (roadmap
-D182, D202).
+node whose battery falls too low for the swap clears `installing`, and
+the line goes back to what it was (roadmap D182, D202, D286).
 
 ## Newer releases
 

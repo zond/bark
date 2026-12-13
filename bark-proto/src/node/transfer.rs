@@ -502,12 +502,6 @@ impl Replies {
         self.owed.is_some()
     }
 
-    /// Whether an owed reply takes a DATA, which the node acts on once it
-    /// has gone out.
-    pub(crate) fn taking(&self) -> bool {
-        self.owed.is_some_and(|o| o.takes.is_some())
-    }
-
     /// Give up the owed reply: no budget for it.
     pub(crate) fn abandon(&mut self) {
         self.renew = false;

@@ -1185,12 +1185,11 @@ fn an_own_message_with_a_silent_anchor_goes_to_a_relay_that_answered() {
     assert_eq!(handed(&seen).first(), Some(&name(81)));
 }
 
-/// A relay leaving the air still holds mail: most often it drains for a
-/// reboot and comes back with its mail, and its flag does not tell that
-/// from a turn to sleepy. A sleepy node in its first rotation or in
-/// anchorless mode takes it as its anchor (spec "Nodes"; roadmap D284).
+/// A relay about to turn sleepy still holds mail to its neighbours: a
+/// sleepy node in its first rotation or in anchorless mode takes it as
+/// its anchor (spec "Nodes"; roadmap D284).
 #[test]
-fn a_sleepy_node_takes_a_relay_leaving_the_air_as_its_anchor() {
+fn a_sleepy_node_takes_a_relay_about_to_turn_sleepy_as_its_anchor() {
     for (alone, seed) in [(10, 91), (1000, 93)] {
         let mut r = Node::new(Config::default(), seed);
         let pending = on_battery(&mut r);

@@ -22,7 +22,7 @@ The bench has measured the radio's timings, capture and a still link's
 fading (`docs/bench-*.md`), the swap under resets, pairing, and updates
 from the phone and over the mesh (`bark-fw/README.md`, "Verified and
 unverified"). What was built on 2026-11-10, eight phones at a node, the
-install's drain and the tables kept across it, and the phone link begun
+install's reboot and the tables kept across it, and the phone link begun
 again at version 1, is still to be shown on a board. Next is the
 protocol's routing and sleepy nodes on the boards together
 (`docs/roadmap.md`, Phases 2 and 3).

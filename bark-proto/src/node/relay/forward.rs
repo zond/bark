@@ -24,7 +24,9 @@
 //! in `relay/delivery.rs`.
 
 use super::{Job, Node};
-use crate::event::{Action, AppEvent, Delivery, DropReason, Frame, Refused, Trace, Why, MAX_FRAME};
+use crate::event::{
+    Action, AppEvent, Delivery, DropReason, Frame, Reboot, Refused, Trace, Why, MAX_FRAME,
+};
 use crate::geo::{LocalPlane, Point};
 use crate::ids::{MsgId, NodeId};
 use crate::node::transfer::{Check, Flight, HandOver, Missed, Owed, Take};
@@ -315,9 +317,8 @@ pub(super) struct Forwarding {
     /// The send queue may have room for the delivery queue: a hand-over
     /// ended or the delivery queue changed.
     pub(super) feed_due: bool,
-    /// The second it began to drain for a reboot: whole seconds fit
-    /// beside `feed_due` and suffice for a bound of minutes.
-    pub(super) drain_from: Option<Mark>,
+    /// How near the driver is to rebooting into a staged image.
+    pub(super) reboot: Reboot,
     /// When the send queue was last looked at with nothing to send: the
     /// earliest end of a wait or a ban that held an entry back.
     pub(super) wake: Option<Instant>,
@@ -335,7 +336,7 @@ impl Forwarding {
     pub(super) const IDLE: Forwarding = Forwarding {
         flight: Flight::NONE,
         feed_due: false,
-        drain_from: None,
+        reboot: Reboot::Off,
         wake: None,
         feed_at: None,
         delivery_retry_at: Instant::ZERO,
@@ -1099,8 +1100,6 @@ impl Node {
         let gate = heads.map(|(to, _)| self.gate(d.msg_id(), to, d.hops, now));
         let refusal = if !arrival.acts() {
             None
-        } else if self.draining() {
-            Some(Refused::Draining)
         } else {
             self.room(d, &arrival, heads, gate, Some(ACK_AIRTIME), completes, now)
                 .err()
@@ -1116,7 +1115,7 @@ impl Node {
 
     /// `d` checked again once its ACK has gone out (spec "The ACK"): things
     /// may have changed meanwhile. Only for a place to keep it: its sender
-    /// is done with it, so the gate, the drain, the bucket and a ban on the
+    /// is done with it, so the gate, the bucket and a ban on the
     /// way on, which only make it wait here, are not asked. `returned`: it came from
     /// the neighbour being handed the message, whose hand-over its arrival
     /// ended, so no state here shows it any more.
@@ -1668,7 +1667,7 @@ impl Node {
     pub(super) fn accepts_send(&self, now: Instant) -> bool {
         self.own.id.is_none()
             && (self.knows_position() || self.anchor().is_some())
-            && !self.draining()
+            && self.reboot() == Reboot::Off
             && now >= self.own.retry_at
             && self.neighbours.ways_on(now).next().is_some()
             && (!self.booting() || self.relays_known(now) > 0)
@@ -1688,7 +1687,7 @@ impl Node {
     /// relay heard, or the first rotation's end, which is a wakeup of its
     /// own.
     pub(super) fn send_ready_at(&self, now: Instant) -> Option<Instant> {
-        if self.own.id.is_some() || self.draining() || self.regular() >= SEND_QUEUE {
+        if self.own.id.is_some() || self.reboot() != Reboot::Off || self.regular() >= SEND_QUEUE {
             return None;
         }
         self.neighbours.ways_on(now).next()?;

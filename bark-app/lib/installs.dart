@@ -55,10 +55,10 @@ class Installs extends ChangeNotifier {
     session.addListener(_sessionChanged);
   }
 
-  /// The phone leaves a node that drains by its own choice: the link's end
-  /// is no reboot, and nothing is waited for.
+  /// The phone leaves a node about to install by its own choice: the
+  /// link's end is no reboot, and nothing is waited for.
   void leaving() {
-    if (!draining) return;
+    if (!aboutToInstall) return;
     _install = null;
     _installLater();
     notifyListeners();
@@ -142,7 +142,7 @@ class Installs extends ChangeNotifier {
           givenUp: false,
           back: null,
         );
-        session.note('$name drains to install version $version');
+        session.note('$name is about to install version $version');
         notifyListeners();
       }
     } else if (i?.node == name && i!.back == null) {
@@ -184,9 +184,9 @@ class Installs extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The node in use tells it drains to install the version [install]
+  /// The node in use tells it is about to install the version [install]
   /// names.
-  bool get draining {
+  bool get aboutToInstall {
     final i = install;
     final n = session.connected ? session.node : null;
     return i != null && i.gone == null && n != null && nodeName(n.id) == i.node;
@@ -241,7 +241,7 @@ class Installs extends ChangeNotifier {
   /// Why the node is or was away for an install, for the help; null when
   /// none is under way.
   String? get installHelp {
-    if (!draining && installingLine == null) return null;
+    if (!aboutToInstall && installingLine == null) return null;
     final i = install!;
     final node = shownName(i.node);
     return i.sent
@@ -255,7 +255,9 @@ class Installs extends ChangeNotifier {
   ({InstallNow now, int version})? get note {
     final i = install;
     if (i == null || !session.connected) return null;
-    if (draining) return (now: InstallNow.installing, version: i.version);
+    if (aboutToInstall) {
+      return (now: InstallNow.installing, version: i.version);
+    }
     final back = i.back;
     final n = session.node;
     if (back != null &&

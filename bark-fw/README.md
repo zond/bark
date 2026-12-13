@@ -214,7 +214,7 @@ Verified on the host:
   error and the probe below as the die warms, and the self-check of the
   reading inside a CAD (2026-10-30, roadmap D88).
 - The firmware's own decisions, functions of plain values in `logic/`
-  (`bark-fw-logic`): the install's moment, wait and drain, what a phone
+  (`bark-fw-logic`): what a phone
   link may ask of the attribute table, when the node takes another link,
   which link is a guest's, and what the links are doing for the reboot
   (`cargo test -p bark-fw-logic --target x86_64-unknown-linux-gnu`
@@ -410,7 +410,7 @@ On the external flash, in sectors of 4 KiB:
 | coded pieces | `0x0E4000` | 756 KiB, 189 sectors | a head of what has been gathered and a lane of four sectors, 64 pieces of 256 bytes, for each of an image's blocks but its table, 47 at most, for the update over the mesh (`bark-image` `pieces.rs`, roadmap D151); the table waits in RAM until it proves the image |
 | spare | `0x1A1000` | 16 KiB, 4 sectors | unused, a lane's room, so that the mailbox and the regions after it stay where nodes have written them |
 | mailbox ring | `0x1A5000` | 256 KiB, 64 sectors | 1024 items, 44 days at 23 a day (`docs/app-layer-2026-11-05.md`, section 5; Mailbox, below); sealed to the phone, so not secret |
-| carried | `0x1E5000` | 44 KiB, 11 sectors | what the node still holds when it reboots into an image gathered over the mesh, 167 messages at most, a page each, put back where it was after the reboot (Updates, below; roadmap D201) |
+| carried | `0x1E5000` | 44 KiB, 11 sectors | what the node still holds when it reboots into an image gathered over the mesh, 168 messages at most, the core's 167 and the application's own, a page each, put back where it was after the reboot (Updates, below; roadmap D201) |
 | discharge log | `0x1F0000` | 32 KiB, 8 sectors | a bench build's samples of the battery, 2048 at most, a sample an hour on battery (Discharge log, below) |
 | tables | `0x1F8000` | 32 KiB, 8 sectors | the neighbour table and message records the node keeps across a reboot into an image gathered over the mesh, 25 248 bytes at most, given back to the core after it, aged by the swap's length, then erased (Updates, below; roadmap D180) |
 
@@ -917,21 +917,26 @@ confirmed itself.
   staging that the flash or the node's state cut short is no verdict on
   the image: it stays whole in the store, `update: version N not staged
   (Flash); staged again in 60 s`, and the core is told nothing. Once
-  staged, the node drains (spec
-  "Send queue", "Updates over the mesh"; roadmap D170): while its power
-  allows a swap and no phone update is under way, it asks the core to
-  take no message, `update: draining for the reboot: the node takes no
-  message`, and takes them again, `update: taking messages again until
-  the reboot may come`, once either fails; while it drains, Status's
-  `installing` tells its phones the version (`node.rs`; roadmap D182). It reboots at the first quiet
-  moment (`bark_node::install::quiet`): the core drained
-  (`Node::drained`: nothing in its send queue, its delivery queue or
-  its inbox, or 600 s since it began), the mailbox's writes done, and
-  no exchange with a phone half done (`ble::doing`: a write not yet
-  answered or its reply not yet sent, a notification not yet sent, a
-  pairing); once the core has drained it waits for the mailbox at most
-  72 ms and for a phone at most 30 s (`policy::WRITE_WAIT_MS`,
-  `EXCHANGE_WAIT_MS`). What the core still holds then goes into the carried region
+  staged, and while its power allows a swap, the node is about to reboot
+  (spec "Updates over the mesh", the install; roadmap D286;
+  `bark_node::install`). Its core takes no message from its application,
+  `update: about to reboot: the node takes no message from its
+  application`, and goes on as any node; Status's `installing` tells
+  its phones the version, published before the links are looked at, so
+  that its notification is waited for (`node.rs`; roadmap D182). It
+  waits, counted once from then, for an exchange with a phone half done
+  at most 30 s (`install::EXCHANGE_WAIT_MS`; `ble::doing`: a write not
+  yet answered or its reply not yet sent, a notification not yet sent,
+  a pairing). Then it closes, `update: closing for the reboot: the node
+  sends nothing but its ACKs and the attempt under way`, places nothing
+  more in the mailbox, and reboots once the core has closed
+  (`Node::closed`: no attempt of its own on the air or awaiting its ACK,
+  and no ACK owed) and the mailbox's write under way is done and
+  confirmed, at most 72 ms from the close (`install::WRITE_WAIT_MS`: one
+  confirmed late would be placed twice), at most 498.5 ms in all; an exchange a phone begins
+  meanwhile is cut by the reset. Power that stops allowing the swap
+  opens it again, `update: the power allows no swap: open until it
+  does`. What the core still holds then goes into the carried region
   of the external flash, `carry: id=... kept across the reboot` for
   each, and after the reboot, once the tables are back, into the core
   where it was, with its count, its parent and its age, `carry: N
@@ -1017,8 +1022,9 @@ B: update: gathering version=8 blocks=31 (Started)
 B: update: block 1 of version 8 decoded and written, 2 of 31
 B: update: block 7 failed its check; gathered again
 B: update: version=8 length=471064 whole and checked: the loader swaps it in at the next boot
-B: update: draining for the reboot: the node takes no message
-B: update: rebooting into version 8 at a quiet moment
+B: update: about to reboot: the node takes no message from its application
+B: update: closing for the reboot: the node begins no hand-over
+B: update: rebooting into version 8: the core has closed
 B: reboot
 B: update: version 8 confirmed
 B: update: holds version=8 blocks=31 key=255 hash=[..]
