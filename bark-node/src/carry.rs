@@ -21,6 +21,11 @@ pub const SLOT_LEN: usize = 256;
 /// "Send queue", "Delivery queue").
 pub const HELD_MAX: usize = SEND_QUEUE + HOP_SLOTS + DELIVERY_QUEUE + INBOX;
 
+/// The most slots a node writes: what its core holds and its
+/// application's own message, which the core does not hold once the
+/// application has it back.
+pub const SLOTS: usize = HELD_MAX + 1;
+
 const LEN: usize = 0;
 /// Where it was, in the low two bits, and the flushed mark.
 const AT: usize = LEN + 1;
@@ -159,7 +164,7 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
     (m.msg_id().wire() == WireId(u32::from_be_bytes(id_bytes))).then_some(m)
 }
 
-/// The slots a node writes at its reboot, in order, [`HELD_MAX`] at most:
+/// The slots a node writes at its reboot, in order, [`SLOTS`] at most:
 /// the application's own message kept at the reboot before and not taken
 /// since, `own`, then what the core holds.
 pub fn slots<'a>(
@@ -167,8 +172,7 @@ pub fn slots<'a>(
     held: impl Iterator<Item = Held<'a>> + 'a,
 ) -> impl Iterator<Item = [u8; SLOT_LEN]> + 'a {
     own.into_iter()
-        .chain(held.filter_map(|m| encode(&m)))
-        .take(HELD_MAX)
+        .chain(held.filter_map(|m| encode(&m)).take(HELD_MAX))
 }
 
 /// What became of a kept slot at the boot after the swap.
@@ -302,9 +306,14 @@ mod tests {
                 },
             )
         });
-        let written: std::vec::Vec<_> = slots(Some(own), more).collect();
-        assert_eq!(written.len(), HELD_MAX);
+        let written: std::vec::Vec<_> = slots(Some(own), more.clone()).collect();
+        assert_eq!(
+            written.len(),
+            SLOTS,
+            "every place the core has, and the own"
+        );
         assert_eq!(written[0], own);
+        assert_eq!(slots(None, more).count(), HELD_MAX);
         assert_eq!(decode(&written[1]).unwrap().payload, b"held");
         assert_eq!(slots(None, core::iter::empty()).count(), 0);
     }

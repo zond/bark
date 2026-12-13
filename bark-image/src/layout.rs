@@ -155,9 +155,10 @@ pub mod external {
     /// items, 44 days at 23 a day (`docs/app-layer-2026-11-05.md`).
     const MAILBOX_SECTORS: u32 = 64;
 
-    /// Sectors for what a node carries across a reboot: 167 slots of 256
-    /// bytes, 16 to a sector, rounded up.
-    const CARRY_SECTORS: u32 = 167u32.div_ceil(16);
+    /// Sectors for what a node carries across a reboot: 168 slots of 256
+    /// bytes, the 167 its core holds at most and its application's own
+    /// message, 16 to a sector, rounded up.
+    const CARRY_SECTORS: u32 = 168u32.div_ceil(16);
 
     /// Sectors for the discharge log (`crate::discharge`): a sleepy node
     /// runs 54 days on its cell (node.md "The battery"), 1296 hourly samples,
@@ -182,8 +183,9 @@ pub mod external {
     /// reads the chip learns nothing from them.
     pub const MAILBOX: Region = Region::pages_from(SPARE.end(), MAILBOX_SECTORS);
     /// The messages a node still holds when it reboots into a new image
-    /// (`bark_node::carry`): a 256-byte slot for each of the 167 it
-    /// holds at most. Their payloads are sealed by their senders.
+    /// (`bark_node::carry`): a 256-byte slot for each of the 167 its
+    /// core holds at most and its application's own message. Their
+    /// payloads are sealed by their senders.
     pub const CARRY: Region = Region::pages_from(MAILBOX.end(), CARRY_SECTORS);
     /// The battery's discharge log (`crate::discharge`), kept across
     /// reboots and image swaps.
