@@ -2433,45 +2433,44 @@ impl Node {
     /// (spec "Hop count"): stamped at its first transmission, not when
     /// queued, so they are never older than counts this relay has since
     /// received or sent. The cap passed, if one is: the wrong-hop cap not
-    /// for a delivery, whose search has ended.
+    /// for an owner's delivery, whose search has ended (roadmap D256).
     fn count(&self, id: MsgId, out: &Outgoing) -> Result<(Hops, u8), DropReason> {
         if out.transmitted() {
             return Ok((out.hops, out.wrong));
         }
         // One held for delivery may have outlived its record, which only
-        // the send queue's messages keep (spec "Message records").
+        // the send queue's messages keep (spec "Message records"); it goes
+        // on from the delivery queue's counts, judged as with its record.
         debug_assert!(
             out.kind.delivers() || self.records.get(id).is_some(),
             "a message to send on keeps its record"
         );
-        match self.records.get(id) {
+        let (hops, wrong) = match self.records.get(id) {
             // A sleepy node hands its own message over as fresh work
             // (spec "Hop count").
             Some(r)
                 if self.anchored_sleepy() && self.own.id == Some(id) && r.parent().is_none() =>
             {
-                Ok((0, 0))
+                return Ok((0, 0));
             }
-            Some(r) if r.highest_hops() >= MAX_HOPS => Err(DropReason::HopCap),
-            // A return held for a sleepy parent is judged as any return.
-            Some(r) if out.kind.delivers() && out.to == out.message.dst_id() => {
-                Ok((r.highest_hops() + 1, r.highest_wrong()))
-            }
-            Some(r) => {
-                let wrong = u16::from(r.highest_wrong()) + u16::from(self.wrong_hop(out));
-                match wrong > u16::from(self.config.numbers.wrong_hop_cap) {
-                    true => Err(DropReason::WrongHopCap),
-                    false => Ok((r.highest_hops() + 1, wrong as u8)),
-                }
-            }
-            // The delivery queue's counts, as they stand now.
-            None => Ok(self
-                .delivery
-                .iter()
-                .find(|q| q.msg_id == id)
-                .map_or((out.hops, out.wrong), |q| {
-                    (super::delivery::onward(q.hops), q.wrong)
-                })),
+            Some(r) => (r.highest_hops(), r.highest_wrong()),
+            None => match self.delivery.iter().find(|q| q.msg_id == id) {
+                Some(q) => (q.hops, q.wrong),
+                None => return Ok((out.hops, out.wrong)),
+            },
+        };
+        if hops >= MAX_HOPS {
+            return Err(DropReason::HopCap);
+        }
+        // An owner's delivery to its node; a return held for a sleepy
+        // parent is judged as any return (spec "Return to parent").
+        if out.kind.delivers() && out.to == out.message.dst_id() {
+            return Ok((hops + 1, wrong));
+        }
+        let wrong = u16::from(wrong) + u16::from(self.wrong_hop(out));
+        match wrong > u16::from(self.config.numbers.wrong_hop_cap) {
+            true => Err(DropReason::WrongHopCap),
+            false => Ok((hops + 1, wrong as u8)),
         }
     }
 

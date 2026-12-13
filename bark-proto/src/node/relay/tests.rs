@@ -4334,6 +4334,77 @@ fn a_held_return_answered_seen_leaves_the_delivery_queue() {
     assert!(r.holding().next().is_none() && r.queue.is_empty());
 }
 
+/// A return held for a sleepy parent whose record has been replaced is
+/// counted as any return, from the delivery queue's counts: a wrong hop
+/// to a parent no nearer the destination, and dropped at the wrong-hop cap
+/// (spec "Return to parent", "Hop count"; roadmap D283).
+#[test]
+fn a_held_return_without_its_record_is_counted_as_any_return() {
+    use crate::event::DropReason;
+    for at_cap in [false, true] {
+        let (mut r, id, s, seen) = returning_to_sleepy(true, false);
+        let mut now = seen.last().map_or(Instant::ZERO, |(t, _)| *t) + Duration::from_secs(10);
+        r.records.forget(id);
+        let cap = r.config.numbers.wrong_hop_cap;
+        let q = r
+            .delivery
+            .iter_mut()
+            .find(|q| q.msg_id == id)
+            .expect("held");
+        q.wrong = if at_cap { cap } else { 3 };
+        let beat = Heartbeat {
+            sleepy: true,
+            anchorless: false,
+            carried: false,
+            home: r.home,
+            format: crate::wire::FORMAT,
+            map_point: false,
+            leaving: false,
+            ping: false,
+            timing: None,
+            id: s,
+            short: r.config.node.position.short(),
+            section: None,
+        };
+        let f = mac::frame(&Packet::Heartbeat(beat), r.home, MIN_PREAMBLE_SYMBOLS);
+        let event = Event::Received {
+            channel: r.home,
+            rssi_dbm: -80,
+            snr_db: 10,
+            bytes: &f.bytes[..f.len as usize],
+        };
+        let mut actions = Vec::new();
+        r.handle(event, now, &mut |a| actions.push(a));
+        let pending = actions.clone();
+        let until = now + Duration::from_secs(5);
+        let mut sent = Vec::new();
+        drive_all(&mut r, &mut now, until, pending, &mut |t, a| {
+            if let Action::Transmit(f) = a {
+                sent.push((t, f));
+            }
+            actions.push(a);
+        });
+        let wrongs: Vec<_> = sent
+            .iter()
+            .filter_map(|(_, f)| match Packet::decode(f.payload()) {
+                Ok(Packet::Data(d)) if d.dst_hop == s => Some(d.wrong),
+                _ => None,
+            })
+            .collect();
+        if at_cap {
+            assert!(wrongs.is_empty(), "{wrongs:?}");
+            assert!(actions.contains(&Action::Trace(Trace::Dropped {
+                msg_id: id,
+                reason: DropReason::WrongHopCap
+            })));
+            assert!(!r.delivery.iter().any(|q| q.msg_id == id), "gone");
+        } else {
+            // S beats the relay's own position: no nearer, a wrong hop.
+            assert_eq!(wrongs.first(), Some(&4), "{wrongs:?}");
+        }
+    }
+}
+
 /// A return to a sleepy parent that finds no place in the delivery queue
 /// is dropped, as is one whose node is no longer heard; nobody is told
 /// (spec "Return to parent").
