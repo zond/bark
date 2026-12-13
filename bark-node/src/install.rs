@@ -4,7 +4,8 @@
 //! near the reboot is. While power allows a swap the node is about to
 //! reboot; it waits once for its phones, then closes, and reboots once
 //! its core has closed and its mailbox's write under way is done. A
-//! reboot a phone asked for closes at once (spec "Phone link", Updates).
+//! reboot a phone asked for closes at once, and needs power only for a
+//! swap (spec "Phone link", Updates).
 //! The rule and the loop's own state for it.
 
 use bark_proto::Reboot;
@@ -44,9 +45,9 @@ pub struct Seen {
     /// Its mailbox has writes queued, or a message placed in it that is
     /// not yet confirmed to the core.
     pub writing: bool,
-    /// A swap may start on its power: on USB, or on a battery above the
-    /// low level.
-    pub swap_allowed: bool,
+    /// Its power allows the reboot: one that swaps an image in on USB or
+    /// on a battery above the low level, one into the image it runs on any.
+    pub power_allows: bool,
     /// Its core, closing, may reset (`bark_proto::Node::closed`).
     pub closed: bool,
     /// A phone asked for the reboot, and its link has ended: there is no
@@ -58,6 +59,13 @@ pub struct Seen {
 /// staged, while power allows the swap.
 pub fn installing(staged: Option<u32>, swap_allowed: bool) -> Option<u32> {
     staged.filter(|_| swap_allowed)
+}
+
+/// Whether the reboot a phone asked for is dropped: the power for its swap
+/// went after the answer, so that no ask outlives the step that cannot
+/// take it; the phone is told when it links again.
+pub fn drops_ask(seen: Seen) -> bool {
+    seen.asked && !seen.power_allows
 }
 
 /// Whether a phone holds the close back, `waited_ms` from the moment the
@@ -116,7 +124,7 @@ impl<T: Copy> Install<T> {
         now: T,
         elapsed_ms: impl Fn(T, T) -> u64,
     ) -> Plan {
-        if staged.is_none() || !seen.swap_allowed {
+        if staged.is_none() || !seen.power_allows {
             self.since = None;
             self.closing = None;
             return Plan {
@@ -166,7 +174,7 @@ mod tests {
         Seen {
             links: Links::None,
             writing: false,
-            swap_allowed: true,
+            power_allows: true,
             closed: true,
             asked: false,
         }
@@ -363,7 +371,7 @@ mod tests {
         };
         assert_eq!(step(&mut i, seen(), 0), Reboot::Closing);
         let low = Seen {
-            swap_allowed: false,
+            power_allows: false,
             ..seen()
         };
         assert_eq!(
@@ -377,6 +385,27 @@ mod tests {
         let end = 1000 + EXCHANGE_WAIT_MS;
         assert_eq!(step(&mut i, busy, end - 1), Reboot::Soon);
         assert_eq!(step(&mut i, busy, end), Reboot::Closing);
+    }
+
+    /// A phone's reboot whose swap the power no longer allows is dropped;
+    /// one into the image running needs no power for a swap, and the
+    /// mesh's waits for it.
+    #[test]
+    fn a_phones_reboot_the_power_cannot_take_is_dropped() {
+        let low = Seen {
+            power_allows: false,
+            asked: true,
+            ..seen()
+        };
+        assert!(drops_ask(low));
+        assert!(!drops_ask(Seen {
+            asked: false,
+            ..low
+        }));
+        assert!(!drops_ask(Seen {
+            power_allows: true,
+            ..low
+        }));
     }
 
     #[test]

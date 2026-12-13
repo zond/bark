@@ -649,7 +649,8 @@ static ASKING: Queue = Queue::new();
 /// message given back.
 static NOTIFY: [Signal<CriticalSectionRawMutex, Notify>; LINKS] = [const { Signal::new() }; LINKS];
 /// Raised when the advertisement is to change or may start again: the
-/// public setting changed, or a link ended.
+/// public setting changed, a link ended, or a phone's reboot was asked for
+/// or dropped.
 static ADVERTISE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Raised once the image's start has written the flash (`update::started`):
 /// the controller starts only then, since that writes the flash directly,
@@ -1297,7 +1298,10 @@ async fn serve(
             loop {
                 let public = public();
                 let paired = crate::phones::read(|p| p.paired());
-                if !link::takes_link(links(), paired, LINKS) {
+                // None while a phone's reboot goes ahead: the phone, back
+                // before the reset, would find the old image running.
+                let rebooting = crate::update::reboot_asked().is_some();
+                if rebooting || !link::takes_link(links(), paired, LINKS) {
                     ADVERTISE.wait().await;
                     continue;
                 }
@@ -1387,6 +1391,12 @@ pub fn doing() -> Links {
 
 /// Raised when a link has ended.
 static ENDED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// Stop or start the advertising again, as a phone's reboot is asked for
+/// or dropped (`update::reboot_now`).
+pub fn advertise_anew() {
+    ADVERTISE.signal(());
+}
 
 /// End every link before a reboot, so that each phone sees the node leave
 /// at once rather than after its link's supervision timeout; resolves
@@ -1776,9 +1786,8 @@ struct After {
     wrote_changes: bool,
     /// End the link.
     close: bool,
-    /// Reboot into this version, the image the phone staged or the one
-    /// running.
-    reboot: Option<u32>,
+    /// Reboot, into the image the phone staged or the one running.
+    reboot: Option<crate::update::Asked>,
 }
 
 impl Serving<'_, '_, '_> {
@@ -2064,7 +2073,7 @@ impl Serving<'_, '_, '_> {
         if after.close {
             conn.raw().disconnect();
         }
-        if let Some(version) = after.reboot {
+        if let Some(asked) = after.reboot {
             // Closed first, so that the phone has the answer and sees the
             // node leave, not lose it; then the node's loop closes, keeps
             // what it holds and reboots (spec "Phone link", Updates).
@@ -2078,7 +2087,7 @@ impl Serving<'_, '_, '_> {
                 }
             };
             let _ = embassy_time::with_timeout(SUPERVISION_MAX, closed).await;
-            crate::update::reboot_now(version);
+            crate::update::reboot_now(asked);
         }
     }
 
@@ -2543,7 +2552,7 @@ const REFUSED: AttErrorCode = AttErrorCode::new(bark_link::att::REFUSED);
 async fn write_update(
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
     staging: &mut Staging,
-) -> Result<Option<u32>, AttErrorCode> {
+) -> Result<Option<crate::update::Asked>, AttErrorCode> {
     enum Asked {
         Begin,
         Commit,
@@ -2564,7 +2573,7 @@ async fn write_update(
         }),
         _ => Err(AttErrorCode::INVALID_OFFSET),
     })?;
-    let done: Result<Option<u32>, Refusal> = match asked {
+    let done: Result<Option<crate::update::Asked>, Refusal> = match asked {
         Asked::Begin => update.begin(header).await.map(|()| None),
         Asked::Commit => update.commit().await.map(|()| None),
         Asked::Reboot => update.reboot().map(Some),

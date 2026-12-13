@@ -58,25 +58,49 @@ pub fn holds_slot() -> bool {
     TAKEN.lock(|t| t.get())
 }
 
-/// The version a phone asked the node to reboot into, its committed image
-/// or the one running, once its link has ended: the node's loop closes
-/// and reboots as for an image gathered over the mesh (`node.rs`, spec
-/// "Phone link", Updates).
-static ASKED: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<u32>>> =
+/// A reboot a phone asked for ([`Phone::reboot`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Asked {
+    /// The version it reboots into: its committed image, or the one running.
+    pub version: u32,
+    /// The loader swaps an image in at it, which needs the power for it.
+    pub swaps: bool,
+}
+
+/// The reboot a phone asked for, once its link has ended: the node's loop
+/// closes and reboots as for an image gathered over the mesh (`node.rs`,
+/// spec "Phone link", Updates).
+static ASKED: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<Asked>>> =
     Mutex::new(core::cell::Cell::new(None));
 
+/// A reboot a phone asked for was dropped, as the power for its swap was
+/// gone ([`reboot_dropped`]): Update reads it refused for the battery until
+/// the phone asks again.
+static DROPPED: Mutex<CriticalSectionRawMutex, core::cell::Cell<bool>> =
+    Mutex::new(core::cell::Cell::new(false));
+
 /// See [`ASKED`].
-pub fn reboot_asked() -> Option<u32> {
+pub fn reboot_asked() -> Option<Asked> {
     ASKED.lock(|a| a.get())
 }
 
-/// The phone's link has ended after its reboot into `version` was
-/// answered ([`Phone::reboot`]): the node's loop takes it from here. The
-/// close is asked of the core at once, which wakes the loop's step; the
-/// loop asks again if it did not go in (`node.rs`, `publish`).
-pub fn reboot_now(version: u32) {
-    ASKED.lock(|a| a.set(Some(version)));
+/// The phone's link has ended after its reboot was answered
+/// ([`Phone::reboot`]): the node's loop takes it from here. The close is
+/// asked of the core at once, which wakes the loop's step; the loop asks
+/// again if it did not go in (`node.rs`, `publish`).
+pub fn reboot_now(asked: Asked) {
+    ASKED.lock(|a| a.set(Some(asked)));
+    crate::ble::advertise_anew();
     super::mesh::ask_reboot(bark_proto::Reboot::Closing);
+}
+
+/// The power for the swap of the reboot a phone asked for went after the
+/// answer: the ask is dropped, and the phone told when it links again.
+pub fn reboot_dropped() {
+    log::warn!("update: the reboot a phone asked for dropped: no swap on battery at or below the low level");
+    ASKED.lock(|a| a.set(None));
+    DROPPED.lock(|d| d.set(true));
+    crate::ble::advertise_anew();
 }
 
 /// Whether an image is begun and not committed: what is dropped once no
@@ -139,9 +163,10 @@ impl Phone {
             (None, Some(s)) => (State::Receiving, s.next(), Some(*s.header())),
             (None, None) => (State::Idle, 0, None),
         };
+        let dropped = DROPPED.lock(|d| d.get()).then_some(Refusal::Battery);
         Progress {
             state,
-            refused: self.refused,
+            refused: dropped.or(self.refused),
             held,
             version: header.map_or(0, |h| h.version),
             hash: header.map_or([0; bark_image::HASH_LEN], |h| h.hash),
@@ -151,6 +176,7 @@ impl Phone {
     /// Begin staging the image `header` describes, forgetting any staged
     /// before.
     pub async fn begin(&mut self, header: &[u8; HEADER_LEN]) -> Result<(), Refusal> {
+        DROPPED.lock(|d| d.set(false));
         self.staging = None;
         self.publish();
         // A header refused costs the mesh's gather nothing.
@@ -233,6 +259,7 @@ impl Phone {
 
     /// Commit the image held ([`super::commit`]).
     pub async fn commit(&mut self) -> Result<(), Refusal> {
+        DROPPED.lock(|d| d.set(false));
         let power = power();
         crate::at("commit");
         match super::commit(&mut self.staging, power).await {
@@ -261,15 +288,19 @@ impl Phone {
         }
     }
 
-    /// Whether the phone's reboot may go ahead ([`super::reboot_allowed`]):
-    /// the version it reboots into, its committed image or the one running.
-    pub fn reboot(&mut self) -> Result<u32, Refusal> {
+    /// Whether the phone's reboot may go ahead ([`super::reboot_allowed`]),
+    /// and what it is.
+    pub fn reboot(&mut self) -> Result<Asked, Refusal> {
+        DROPPED.lock(|d| d.set(false));
         let power = power();
         if super::reboot_allowed(self.flash, power) {
             log::info!("update: reboot asked by the phone");
-            return Ok(self
-                .committed
-                .map_or(super::BARK_IMAGE_VERSION, |h| h.version));
+            return Ok(Asked {
+                version: self
+                    .committed
+                    .map_or(super::BARK_IMAGE_VERSION, |h| h.version),
+                swaps: swap_requested(self.flash) == Ok(true),
+            });
         }
         log::warn!(
             "update: reboot refused=BatteryLow battery_mv={}: no swap on battery at or below the low level",

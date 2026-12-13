@@ -881,10 +881,15 @@ fn publish(
     now: Instant,
 ) -> Option<u32> {
     let core = &driver.core().core;
-    // A phone's reboot goes as one into an image gathered over the mesh.
-    let staged = crate::update::reboot_asked().or(crate::update::mesh::staged());
+    // A phone's reboot goes as one into an image gathered over the mesh;
+    // one into the image running installs nothing and needs no power for
+    // a swap.
+    let asked = crate::update::reboot_asked();
+    let staged = asked.map(|a| a.version).or(crate::update::mesh::staged());
+    let swaps = asked.is_none_or(|a| a.swaps);
     let cell = &driver.core().cell;
-    let swap_allowed = publish_status(core, cell, now, driver.app().battery_mv, staged);
+    let battery_mv = driver.app().battery_mv;
+    let swap_allowed = publish_status(core, cell, now, battery_mv, staged.filter(|_| swaps));
     serve_reads(core, now);
     crate::display::publish(screen(core, cell, now));
     // A request the step was woken for and did not take is answered no: a
@@ -893,12 +898,13 @@ fn publish(
     crate::ble::answer(core::mem::take(&mut driver.app_mut().serving));
     let placing = driver.app().kept.app.placing();
     let core = &driver.core().core;
-    let plan = install.plan(
-        staged,
-        seen(core, placing, swap_allowed),
-        embassy_time::Instant::now(),
-        |now, t| (now - t).as_millis(),
-    );
+    let seen = seen(core, placing, swap_allowed || !swaps);
+    if bark_node::install::drops_ask(seen) {
+        crate::update::reboot_dropped();
+    }
+    let plan = install.plan(staged, seen, embassy_time::Instant::now(), |now, t| {
+        (now - t).as_millis()
+    });
     let (version, want) = staged.zip(plan.step)?;
     if let Some(want) = install.ask(want, core.reboot()) {
         if crate::update::mesh::ask_reboot(want) {
@@ -1033,11 +1039,11 @@ resets={} configured={} cold_starts={} tcxo_us={} tcxo_errors={} restarts={} res
 
 /// What the node is doing as a step ends, for the install
 /// (`bark_node::install`).
-fn seen(core: &Node, placing: bool, swap_allowed: bool) -> Seen {
+fn seen(core: &Node, placing: bool, power_allows: bool) -> Seen {
     Seen {
         links: crate::ble::doing(),
         writing: placing || !crate::mailbox::idle(),
-        swap_allowed,
+        power_allows,
         closed: core.closed(),
         asked: crate::update::reboot_asked().is_some(),
     }

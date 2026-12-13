@@ -302,7 +302,7 @@ impl Sim {
             // No phone or mailbox to wait for.
             links: Links::None,
             writing: false,
-            swap_allowed: self.swap_allowed(node),
+            power_allows: self.swap_allowed(node),
             closed: core.closed(),
             asked: false,
         };

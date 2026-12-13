@@ -771,7 +771,12 @@ reboot
 
 The reboot then goes as one into an image gathered over the mesh from
 its close: what the node holds and its tables are kept (Updates over
-the mesh, below).
+the mesh, below). The node takes no link from the answer to the reset.
+A reboot with no image committed goes the same way into the image the
+node runs, on any power. If the battery falls to the low level after
+the answer to a reboot into a swap, the node drops it, `update: the
+reboot a phone asked for dropped: no swap on battery at or below the
+low level`, and opens again; Update reads refused, battery.
 
 and a refusal as `update: begin refused=Version { running: 8, staged: 8 }`,
 `update: begin refused=Signature(Unsigned)`,

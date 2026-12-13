@@ -404,10 +404,19 @@ SHA-256, then its bytes.
 3. With every byte held, the app writes 1 to commit: the node checks the
    image against the header's hashes, and every other check its console's
    commit makes, and asks the loader for the swap.
-4. The app writes 2 to reboot: the node answers and closes as for an
-   image gathered over the mesh, keeps what it holds, ends the link and
-   resets, within 498.5 ms of the answer and the time the link takes to
-   end ([updates over the mesh](protocol.md#updates-over-the-mesh), the install).
+4. The app writes 2 to reboot, into the image committed, or with none
+   into the image the node runs, which needs no power for a swap. The
+   node answers and ends the link, which ends at once or within its
+   supervision timeout, at most 32 s (Bluetooth Core Vol 6 Part B
+   §4.5.2), and takes no link from then until it resets, so that a phone
+   back meanwhile does not find the old image. Then it closes as for an
+   image gathered over the mesh, within 498.5 ms, writes what it keeps,
+   ends any other phone's link within the same timeout, and resets
+   ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). If
+   the battery falls to the low level after the answer and before the
+   reset, a reboot into a swap is dropped: the node opens again, the
+   image stays committed, and Update reads refused, battery, until the
+   next begin, commit or reboot.
 
 Update's read: the state (0 idle, 1 receiving, 2 staged, 3 committed); why
 the last begin, commit or reboot was refused, 0 if it was not; the bytes
@@ -421,7 +430,7 @@ reboot the node refuses is answered with the ATT error 0x81, refused:
 | 3, busy | a swap is asked for already, or an image gathered over the mesh is being staged: reboot first |
 | 4, incomplete | not every byte is held |
 | 5, hash | the bytes do not hash to the header's hashes, of the image and of its block table, and are forgotten |
-| 6, battery | on battery at or below the low level ([implementation notes](node.md#implementation-notes)); the image stays staged |
+| 6, battery | on battery at or below the low level ([implementation notes](node.md#implementation-notes)); the image stays staged, or committed |
 | 7, flash | the flash failed, and the image is forgotten |
 | 8, signature | no signature in the header verifies under a key the node holds |
 

@@ -2225,9 +2225,13 @@ steps:
    phone exchange begun meanwhile is cut by the reset, as by any link
    lost. It ends a standing link before it resets.
 
-A reboot that a phone asks for, into an image the phone staged
-([updates from the phone](phone-link.md#updates-from-the-phone)), goes from step 2:
-the phone's own exchange is the one that asked.
+A reboot that a phone asks for
+([updates from the phone](phone-link.md#updates-from-the-phone)), into an image the
+phone staged or, with none, into the image the node runs, goes from step
+2: the phone's own exchange is the one that asked. One into the image the
+node runs makes no swap, needs no power for one, and installs nothing;
+one into a swap that the power no longer allows before the reset is
+dropped, and the node opens again.
 
 Until it reboots it answers DATA as at any time. A hand-over not finished
 is kept across the reboot with the rest of what it holds and begun again

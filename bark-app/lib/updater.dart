@@ -473,9 +473,27 @@ class Updater extends ChangeNotifier {
         session.note('Update: version ${n.image} runs');
         return;
       }
-      final running = n.image;
-      _set(Phase.failed, (w) => w.updateDidNotStart(want, running));
+      // Once: the node is back.
+      _down = false;
+      unawaited(_backOn(want, n.image));
     }
+  }
+
+  /// The node is back on `running`, not `want`: it dropped the reboot, as
+  /// its battery fell to the low level before the swap, and still holds
+  /// the image, which the person reboots into once it is charged or on
+  /// USB; else the new image did not start.
+  Future<void> _backOn(int want, int running) async {
+    UpdateProgress? p;
+    try {
+      p = await session.link?.readUpdate();
+    } catch (_) {}
+    if (p?.state == UpdateState.committed && p?.refused == Refusal.battery) {
+      session.note('Update: the reboot dropped, on a low battery');
+      _set(Phase.committed, (w) => w.updateRefused(Refusal.battery.why(w)));
+      return;
+    }
+    _set(Phase.failed, (w) => w.updateDidNotStart(want, running));
   }
 
   @override
