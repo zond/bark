@@ -34,16 +34,61 @@ A relay that bursts for the app already has slots; its burst went without for th
 rule's sake alone.
 
 Slots are defined backwards as forwards: a slot on channel c at time t puts one on c
-at every t + n × 13 × T, n any whole number ("Heartbeat", slots). Set the first slot
-before the burst and every burst heartbeat has a latest slot on its channel, up to
-13 × T before it, within the two bytes' 195 s.
+at every t + n × 13 × T, n any whole number ("Heartbeat", slots). Put the first slot
+at or before the burst's first heartbeat and every burst heartbeat has a latest slot
+on its channel, up to 13 × T before it, within the two bytes' 195 s.
+
+**Where the first slot goes.** The first draft set it a heartbeat interval after the
+burst was due. The review found that wrong: a booting relay answers a ping heard
+before its burst is due, and that answer's timing, reckoned back from the first slot,
+told a slot before the first, which no heartbeat fills; a hearer's window there closes
+empty and enters a reading at its floor into the relay's average. It shows whenever
+the burst is given up by the bucket, delayed by a busy band or moved by the app's scan.
+The rule taken instead, and checked in the code: the first slot is the relay's first
+heartbeat at boot, the random time within T after boot at which it would first send,
+burst or not (or its first position to send, if later); at a turn to relay while a
+burst is owed or goes, the button's turn among them, the turn itself, so the burst's
+remaining heartbeats have their slot; at any other turn to relay, a random time within
+T after it, as now. That is D73's first slot. No heartbeat of a relay then goes before
+its first slot; an answer or a heartbeat at a change due before it waits for it, as
+`heartbeat_candidates` holds them today while the slots are unknown, so a ping heard in
+the first T after boot is answered after the first slot, by then perhaps past its
+asker's run. At the first slot the slot heartbeat goes first, then the burst, as the
+candidates are ordered for a relay today (`role` before `burst`). A given-up or moved
+burst touches no slot.
+
+The next slot is T, at least 5 s, after the first; the boot's burst has run by then on
+a clear band: the slot heartbeat, 21 ms, the burst's 273 ms and its run of 3 767.9 ms,
+4.06 s. On a busy band each of the burst's heartbeats may wait up to three checks
+200 ms apart, and a slot may come while the burst runs; its heartbeat goes then, as it
+already may in a burst the app begins. The relay is then off its home channel for one
+deaf time and a retune, 20 to 25 ms, about 1 % of the 2 600 ms in which the answers
+come, and an answer that lands there is lost.
+
+**A node that turns relay during a burst.** A sleepy node plugged in while its burst
+is owed or goes turns relay at once ("Sleepy nodes"); its first slot is the turn, and
+the burst's remaining heartbeats are a relay's, with their timing. The bucket was asked
+for the burst as its first heartbeat went, at a sleepy node's 13 × 14.4 ms; the rest
+costs up to 12 × 1.28 = 15.4 ms more, which each heartbeat takes from the bucket as it
+goes, unasked: the reserve dips by that much at most.
+
+**Mixed images.** Before the first deployment every board is updated together (D208),
+but while an update spreads over the mesh, a node of an earlier release rejects a
+relay's burst heartbeat with its timing (the timing flag with the ping flag), and a
+node of this release rejects an earlier relay's burst heartbeat (the ping flag with
+neither the timing nor the sleepy flag): reading it as timing 0 would set false slots.
+So meanwhile a relay's burst is answered only by relays on its own image, and a node
+hears a relay of the other image only by its other heartbeats, within a rotation. A
+sleepy node's burst carries no timing in either release and is answered by all, and
+the answers, which are no pings, are read by all. The update's own spread, by slot
+heartbeats and pieces, is untouched.
 
 ## The change
 
 | | is | will be |
 |---|---|---|
-| a relay's first slot | a heartbeat interval after the last heartbeat of its boot's or its button's burst, gone, skipped or ended; with no burst, its first heartbeat at boot, or a random time within T after a turn to relay | set before it sends anything: a heartbeat interval after its boot's or its button's burst is due, whether the burst goes or is given up; with no burst, as it is |
-| a relay before its first slot | sends only its burst's heartbeats; an answer or a heartbeat at a change waits | no such time: its slots are set before its first heartbeat |
+| a relay's first slot | a heartbeat interval after the last heartbeat of its boot's or its button's burst, gone, skipped or ended; with no burst, its first heartbeat at boot, or a random time within T after a turn to relay | its first heartbeat at boot, burst or not, or its first position to send if later; at a turn to relay while a burst is owed or goes, the button's among them, the turn; at any other turn, a random time within T after it |
+| a relay before its first slot | sends only its burst's heartbeats; an answer or a heartbeat at a change waits | sends nothing; an answer or a heartbeat at a change waits. At the first slot the slot heartbeat goes first, then a burst that begins there |
 | a relay's burst heartbeat | no timing: 13 bytes, 14.4 ms | its timing, 0 written out, as any heartbeat of a relay but a slot heartbeat on time: 14 or 15 bytes, 15.68 ms (both forms take the same seven blocks of 20 bits) |
 | a burst heartbeat that starts in a slot's window on its channel | not the slot heartbeat | the same: a burst's heartbeat is never the slot heartbeat, and the slot's own goes as it does now |
 | a sleepy node's burst heartbeat | no timing | the same: a sleepy node has no slots |
@@ -51,7 +96,7 @@ before the burst and every burst heartbeat has a latest slot on its channel, up 
 | a hearer times a relay's slots by | its last heartbeat with neither the ping nor the sleepy flag | its last heartbeat without the sleepy flag |
 | a relay that hears a node's burst | forgets that node's slots until its next heartbeat that times them | forgets nothing: the burst's heartbeat times them, new slots after a boot included |
 | a sleepy node's watch and listen | set and ended by its anchor's heartbeats but a burst's | by every heartbeat of the anchor without the sleepy flag |
-| rejected heartbeats | the timing flag with the ping or the sleepy flag | the timing flag with the sleepy flag; the ping flag with neither the timing nor the sleepy flag, which no node sends |
+| rejected heartbeats | the timing flag with the ping or the sleepy flag | the timing flag with the sleepy flag; the ping flag with neither the timing nor the sleepy flag, which only a relay of an earlier release sends |
 | a relay's burst, 13 heartbeats, on a clear band | 13 deaf times of 19.5 ms, 253.5 ms | 13 of 21 ms, 273 ms; a sleepy node's 253.5 ms |
 | a ping's answer, after the ping | a random time from 253.5 ms to 2 853.5 ms | from 273 ms to 2 873 ms |
 | a burst runs, after its last heartbeat | 3 748.4 ms: 2 853.5 + 872.8 + 22.08 | 3 767.9 ms: 2 873 + 872.8 + 22.08 |
@@ -68,9 +113,10 @@ timing. The summary's "13 heartbeats in a quarter second" and "within 4 s" stay 
 to their rounding.
 
 Changed in the specification: "Heartbeat" (the first slot; who carries timing; the
-other heartbeats' row; the paragraph on a relay before its first slot, rewritten; how
-a neighbour times slots; the burst's length; the ping's answer window; how long a
-burst runs), "Neighbour table" (`last_beat`), "Capacity and sizing" (the burst's
+other heartbeats' row; the paragraph on a relay before its first slot; how a
+neighbour times slots; the burst's length; the ping's answer window; how long a burst
+runs; a slot in a burst's run), "Relay choice" (a listen for the anchor: 34 minutes, or
+585 s), "Neighbour table" (`last_beat`), "Capacity and sizing" (the burst's
 airtime), "Packet formats" (what is rejected). Roadmap: D288, and notes on D254 and
 D274.
 
@@ -216,11 +262,14 @@ stays only for that anchor (`Anchored::unheard`), and the fallback in
 today's reboot rule (ii) remains and the general sentence must stay, covering (ii)
 and (iv).
 
-Found in passing: "A listen for the anchor" ends "A node that hears its anchor's other
+Found in passing: "A listen for the anchor" ended "A node that hears its anchor's other
 frames and never the heartbeats that time its slots so keeps it, and listens a
 rotation in each 34 minutes". A node that never had the timing listens one rotation in
-each 585 s, by the rule above; the 34 minutes hold for one that had it once, whose
-watch widens. To correct in step 3.
+each 585 s, by the rule above (in the code: two `Expect::Rotation` misses, then
+`missed_again` listens, as `opened` is none); the 34 minutes hold for one that had it
+once, whose watch widens. Corrected in this change: the sentence now gives both, which
+is true under any of the boot rules, and loses its second half if the general rule with
+no timing goes.
 
 ## To decide
 
@@ -236,8 +285,6 @@ watch widens. To correct in step 3.
    but keeps (ii), and so the general rule with no timing.
 2. **The rule with no timing**, with the middle form or first startup: remove the
    general sentence, and give D276's case its own (above).
-3. **The 34-minute sentence** (found in passing): correct it in step 3 of this
-   change, or leave it to the change of the boot rule.
 
 Each of 1 and 2 changes the protocol's behaviour and waits for the owner's yes; the
 specification here carries D288 alone.
@@ -261,31 +308,45 @@ after a large correction.
   `DecodeError::Timing` and their tests follow. The size table in the header is
   unchanged.
 - `relay/heartbeat.rs`: `Marks::slots_wait` goes, with `Burst::slots_wait`, the
-  `role` filter in `heartbeat_candidates`, the `timed` filters on answers and
-  changes, the `next_at` set in `burst_sent` and `end_burst`, and `Beacon::sleepy`'s
-  clearing. `boot_burst` sets `next_at` to the burst's due time plus the interval
-  when it owes a relay's burst; `heartbeats_from` and the button's turn (`force`,
-  `burst_says_change`) do the same from their due time. `slots()` is known for every
-  relay that heartbeats. `heartbeat_plan` drops its `beat != Beat::Burst` filter; the
-  burst stays out of `may_be_slot`, so it always carries `since_latest`.
-  `heartbeat_frame` keeps the burst without a section. In `heard`, a ping without
-  the sleepy flag goes to `slot_heard`; `burst_heard` goes from there and from
-  `tables/neighbours.rs`; the anchor's watch takes `!hb.sleepy` in place of
-  `!hb.ping`.
+  `role` filter in `heartbeat_candidates`, the `next_at` set in `burst_sent` and
+  `end_burst`, and `Beacon::sleepy`'s clearing. The first slot is `next_at` as `start`
+  sets it at boot (the burst owed `from` the same time) and as `heartbeats_from` sets
+  it at a first position; `begin_slots` loses its `Owed`/`Going` branch for one that
+  sets `next_at` to the turn while a burst is owed or goes, and its `Running` branch
+  for a random time within the interval. `slots()` is known for every relay that
+  heartbeats; the `timed` filters on answers and changes become "its first slot has
+  come" (`next_at` reached or a slot heartbeat sent), so nothing goes before it.
+  `heartbeat_plan` drops its `beat != Beat::Burst` filter; the burst stays out of
+  `may_be_slot`, so it always carries `since_latest`. `heartbeat_frame` keeps the
+  burst without a section. In `heard`, a ping without the sleepy flag goes to
+  `slot_heard`; `burst_heard` goes from there and from `tables/neighbours.rs`; the
+  anchor's watch takes `!hb.sleepy` in place of `!hb.ping`. `BURST_AIRTIME`, a
+  constant of 13 heartbeats of 13 bytes, becomes a function of the role: 13 × 15.68 ms
+  for a relay, 13 × 14.4 ms for a sleepy node, as `burst_paid` asks it.
 - `node.rs`: `BURST_CLEAR` from the deaf time with the timing, 273 ms, and
-  `ANSWER_WINDOW`, `burst_tail` and their asserts after it; `burst_airtime` with
-  `HEARTBEAT_LEN + TIMING_LONG` for a relay's burst.
+  `ANSWER_WINDOW`, `burst_tail` and their asserts after it.
+- Figures outside `docs/` that cite the burst: `bark-cli/src/phone.rs:47`
+  (`PING_WAIT`'s comment, 253.5 + 3 748.4 ms); `bark-fw/bench/d246-wake.toml` lines
+  58, 69 and 70; `bark-fw/bench/d254-sleepy-boot.toml:75`; the test comments in
+  `bark-proto/tests/burst.rs` (lines 4, 546), `bark-proto/src/node/relay/tests.rs`
+  (5975, 5976), `bark-proto/src/node/relay/tests/timing.rs` (295) and
+  `bark-sim/tests/burst.rs` (65, 66), each checked against the role whose burst it
+  describes.
 - `relay/anchor.rs`: nothing for D288. If the middle form is approved: the reboot's
   listen lasts two worst-case rotations and keeps the anchor only by a heartbeat that
   times its slots (`listen_ended` with `ListenWhy::Reboot`); `expect_from_entry`'s
   fallback serves only the unheard anchor.
 - `core-interface.md` §6 sizes, if `Marks` shrinks.
 
-**Tests.** A relay's boot burst carries its timing and a neighbour's slots from it
-match the slot heartbeat that follows; a relay answers a ping and sends a heartbeat at
-a change after its boot's burst and before its first slot heartbeat; a sleepy node that first hears a relay by
-its burst has a watch at once; the wire's new rejections and round trips; the burst's
-airtime in the bucket's check.
+**Tests.** A relay's boot burst carries its timing, and a neighbour's slots from it
+match the slot heartbeats that follow; at the first slot the slot heartbeat goes before
+the burst; a booting relay sends no answer and no heartbeat at a change before its
+first slot, and answers a ping heard then after it; a burst given up by the bucket, or
+moved by the app's scan, leaves the slots as they were, and no hearer counts a missed
+heartbeat for it; a sleepy node plugged in during its burst sends the rest with timing
+from a first slot at the turn; a sleepy node that first hears a relay by its burst has
+a watch at once; the wire's new rejections and round trips; the burst's airtime in the
+bucket's check, by role.
 
 **Step 6, the simulator**, against `main` on the same seeds, within half the machine:
 `s4-capacity` (or `review-s4-small`) and `district`, four seeds each: delivered, the
