@@ -782,9 +782,9 @@ fn a_gatherer_that_hears_only_a_holder_elsewhere_is_served() {
 /// gatherer's home channel. They are the gatherer's own traffic and would
 /// follow it to any channel, so it does not count them as busy and stays
 /// (spec "Busy estimate"). The pieces take about 1 % of the air there, so
-/// counted they would hold the home's share near it. The one home reading
-/// that catches the holder's heartbeat counts, as it should: the share
-/// peaks at that reading's weight and fades.
+/// counted they would hold the home's share near it. A home reading that
+/// catches a heartbeat of the holder counts, as it should: the share peaks
+/// at most at those readings' weights and fades.
 #[test]
 fn a_gatherer_does_not_flee_the_pieces_sent_to_it() {
     use bark_proto::tables::busy::{percent, ONE};
@@ -845,17 +845,17 @@ fn a_gatherer_does_not_flee_the_pieces_sent_to_it() {
             (!piece).then_some((*read, heartbeat))
         })
         .collect();
-    assert_eq!(caught.len(), 1, "{caught:?}");
-    let (read, heartbeat) = caught[0];
-    assert!(heartbeat, "the one busy reading is the holder's heartbeat");
-    // Its weight in the running mean is one over the readings so far, and
-    // the pieces add nothing to it.
-    let n = reads.iter().filter(|&&r| r <= read).count() as u32;
     assert!(
-        most <= ONE / n + 1,
-        "at most {most}, one reading {}",
-        ONE / n
+        caught.iter().all(|&(_, heartbeat)| heartbeat),
+        "a busy reading other than the holder's heartbeat: {caught:?}"
     );
+    // Each one's weight in the running mean is one over the readings so
+    // far, and the pieces add nothing to it.
+    let weights: u32 = caught
+        .iter()
+        .map(|&(read, _)| ONE / reads.iter().filter(|&&r| r <= read).count() as u32 + 1)
+        .sum();
+    assert!(most <= weights, "at most {most}, the heartbeats' {weights}");
     let r = &h.nodes[1].core;
     let last = r.busy().fraction(r.home());
     assert!(last < percent(1) / 2, "the gatherer counts its own pieces");

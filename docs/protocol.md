@@ -390,8 +390,7 @@ bytes, one more block of five symbols, and nothing on 26
 | | |
 |---|---|
 | interval | fixed per node, from the last byte b of its ID: T = 5 s + 10 s × b / 256, mean 10 s (roadmap D47, D230) |
-| first heartbeat | at a random time within T after boot |
-| first slot | set before the node sends: at boot, its first heartbeat, or its first position to send if that comes later ([position](#position)); at a turn to relay, a random time within T after it |
+| first slot | set before the node sends: at boot, a random time within T after it (roadmap D73), or its first position to send if that comes later ([position](#position)); at a turn to relay, the next of the slots it has told since its boot, as its hearers keep them, or with none a random time within T after it |
 | channel | `k ← (k + 1) mod 13` every slot, from a random start, whether the heartbeat went or not |
 | **rotation** | 13 heartbeats: ≈130 s, at most 13 × 15 s = 195 s |
 | lateness | none early; at most 872.8 ms after it is due: a full frame with the long preamble, 372.8 ms, the ACK timeout, 100 ms, and two backoffs of 200 ms. A check held for a reception in progress waits at most that frame |
@@ -438,6 +437,15 @@ A neighbour times a relay's slots by the last of its heartbeats heard
 without the sleepy flag: started at time t on channel c with timing d, or
 with none, d = 0, its slot on c was at t − d × 12 ms or up to a unit
 before; the next is on c + j, j × T later, and on c again 13 × T later.
+
+A radio may decode a frame sent on the channel next door as if sent on
+its own: the channels are spaced by the bandwidth, so the frame's samples
+are those of one on its own channel, weaker by the filter's rejection,
+and neither the frame nor the radio tells the two apart. A heartbeat so
+taken names a slot on another channel. A relay's burst sends on every
+channel 21 ms apart: two of its heartbeats heard on one channel within
+its run, one of them sent next door, time no slots, and the neighbour
+forgets the relay's.
 
 **A radio that reads every channel busy.** A slot heartbeat (above) skipped on every
 channel with no clear check between, 39 busy checks in a row: the driver
@@ -491,7 +499,7 @@ what is held for it after its next beat.
 
 | a burst is begun by | |
 |---|---|
-| a node's boot by power-on or by its reset button, not a reboot of its own (into a new image, or after a fault or the watchdog) | a relay's at its first heartbeat; a sleepy node's at boot ([relay choice](#relay-choice)) |
+| a node's boot by power-on or by its reset button, not a reboot of its own (into a new image, or after a fault or the watchdog) | a relay's at its first slot, after that slot's heartbeat; a sleepy node's at boot ([relay choice](#relay-choice)) |
 | the button turning a node relay ([nodes](#nodes)) | at once, ending one that runs |
 | the app ([the neighbour map](phone-link.md#the-neighbour-map)) | at once, unless one runs; the node refuses the app when its bucket cannot pay for a burst (below) or it flushes to turn sleepy |
 | a sleepy node whose application gives it a message ([receiving DATA](#receiving-data)) while it has no anchor, has missed its anchor's last heartbeat, listened for it in vain, or listens for it ([relay choice](#relay-choice)) | at once, unless one runs; the bucket is asked only as its first heartbeat would go (below) |
@@ -1428,9 +1436,10 @@ longer while nothing needs their place.
   ([position](#position)); with no place it is a relay with no place and
   no address until a fix or a map point;
 - it heartbeats as a relay once it has a place, on its home channel,
-  which is its anchor's until it moves: the first at once, the one at the
-  change, telling its timing, and its first slot within T
-  ([heartbeat](#heartbeat)); with no place, a burst it began sleepy ends.
+  which is its anchor's until it moves: the one at the change, telling
+  its timing, at once or after a burst that goes, and its slots from its
+  first ([heartbeat](#heartbeat)); with no place, a burst it began sleepy
+  ends, and its first heartbeat is its first slot's, at its first place.
 
 | | |
 |---|---|

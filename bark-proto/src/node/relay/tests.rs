@@ -36,7 +36,8 @@ fn sizes() {
     // an image can have.
     let spread = core::mem::size_of::<update::Spread>();
     let reading = core::mem::size_of::<gps::Reading>();
-    // Its burst and the answer it owes another's.
+    // Its burst, the answer it owes another's, and the last relay's burst
+    // heartbeat it heard.
     let ping = core::mem::size_of::<heartbeat::Ping>();
     std::println!(
         "Relay {relay} B, tables {tables} B, kept {kept} B, spread {spread} B, \
@@ -44,7 +45,7 @@ fn sizes() {
     );
     assert!(spread <= 2048, "{spread}");
     assert!(reading <= 8, "{reading}");
-    assert!(ping <= 72, "{ping}");
+    assert!(ping <= 80, "{ping}");
     // Signed: a node smaller than its parts would show as a large margin
     // rather than wrap.
     let outside = relay as i64 - (tables + kept + spread + reading + ping) as i64;

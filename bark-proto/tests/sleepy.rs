@@ -2099,15 +2099,17 @@ fn answers_time_the_watch() {
     assert_eq!(h.nodes[s].core.anchor().map(|a| a.id), Some(rid));
     let t0 = h.now;
     // X asks every 5 s, as the app does while its map of who is in reach
-    // is open, for an hour; R answers one a heartbeat interval, on X's
-    // home, which is R's and S's.
+    // is open; R answers one a heartbeat interval, on X's home, which is
+    // R's and S's. S, asleep but in its watches and windows, hears few of
+    // them: X asks on until S has heard three, an hour at least.
     let mut t = t0;
-    while t < t0 + secs(3600) {
+    while t < t0 + secs(3600) || answers_heard(&h, s, h.nodes[r].core.id(), t0) < 3 {
+        assert!(t < t0 + secs(6 * 3600), "S heard too few answers");
         t += secs(5);
         h.run_until(t, |_| false);
         h.command(x, AppCommand::Scan);
     }
-    h.run_until(t0 + secs(3700), |_| false);
+    h.run_until(t + secs(100), |_| false);
     let answered = h.nodes[r]
         .traces
         .iter()
@@ -2115,7 +2117,7 @@ fn answers_time_the_watch() {
         .count();
     assert!(answered > 200, "{answered}");
     let heard = answers_heard(&h, s, rid, t0);
-    assert!(heard >= 2, "S heard {heard} answers");
+    assert!(heard >= 3, "S heard {heard} answers");
     let w = watches(&h, s, t0);
     assert!(w.len() >= 20, "{w:?}");
     assert!(w.iter().all(|&(heard, _)| heard), "missed a watch: {w:?}");

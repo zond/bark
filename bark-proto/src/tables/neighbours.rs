@@ -734,6 +734,14 @@ impl Neighbours {
         }
     }
 
+    /// The slots of `id` cannot be told from what was heard: forgotten.
+    pub fn slots_unknown(&mut self, id: NodeId) {
+        if let Some(n) = self.entry_mut(id) {
+            n.slotted = false;
+            n.slot_ahead = false;
+        }
+    }
+
     /// A beat of the sleepy node `id` was heard on channel `on`, starting
     /// at `now`: it times no slot.
     pub fn beat_heard(&mut self, id: NodeId, on: Channel, now: Instant) {

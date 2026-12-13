@@ -40,6 +40,10 @@ pub(super) struct Beacon {
     ping: Ping,
     /// The heartbeat under way is its slot's (`Node::heartbeat_plan`).
     sending: Option<SlotSent>,
+    /// A slot of the relay's, its pending one when it last sent a
+    /// heartbeat as a relay: the slots it has told, kept while it is
+    /// sleepy, as its beats use `next_at` and `rotation`.
+    pub(super) told: Option<(Instant, Channel)>,
 }
 
 /// A slot heartbeat handed to the radio.
@@ -141,6 +145,9 @@ pub(super) struct Ping {
     /// when. A relay owes one such answer at a time: of the pings it has
     /// heard, the one whose answer is due first.
     answer: Option<(NodeId, Channel, Instant)>,
+    /// The last heartbeat of a relay's burst heard: the relay, the
+    /// channel it was heard on, and when it started.
+    heard: Option<(NodeId, Channel, Instant)>,
 }
 
 /// A burst's course (spec "Heartbeat").
@@ -215,8 +222,10 @@ impl Beacon {
             ping: Ping {
                 burst: Burst::Idle,
                 answer: None,
+                heard: None,
             },
             sending: None,
+            told: None,
         }
     }
 
@@ -433,8 +442,7 @@ impl Node {
     }
 
     /// The boot, by power-on or the reset button, begins a burst, a
-    /// relay's at its first heartbeat, at `first`, its first slot, after
-    /// that slot's heartbeat, which the beacon serves first; a reboot of
+    /// relay's at `first`, its first slot, after that slot's heartbeat, which the beacon serves first; a reboot of
     /// the node's own begins none (spec "Heartbeat").
     pub(super) fn boot_burst(&mut self, first: Instant, now: Instant) {
         if self.config.node.own_reboot {
@@ -964,12 +972,22 @@ impl Node {
     /// A node that turns relay has no slots: its first is at a random
     /// phase of its interval, as at boot, so that nodes turned together do
     /// not heartbeat in step (spec "Heartbeat", first slot). What it sends
-    /// before tells its timing from it.
+    /// before tells its timing from it. One that has told slots since its
+    /// boot keeps them: its hearers time it by them.
     pub(super) fn begin_slots(&mut self, now: Instant) {
         let interval = heartbeat_interval(self.id, &self.config);
         let b = &mut self.radio.beacon;
         b.quick = 0;
-        b.next_at = now + self.rng.duration(Duration::ZERO, interval);
+        match b.told {
+            Some((at, on)) => {
+                let every = interval.as_micros().max(1);
+                let k = now.since(at).as_micros().div_ceil(every);
+                b.next_at = at + Duration::from_micros(k * every);
+                let i = (u64::from(on.index()) + k) % u64::from(CHANNELS);
+                b.rotation = Channel::new(i as u8).unwrap_or(on);
+            }
+            None => b.next_at = now + self.rng.duration(Duration::ZERO, interval),
+        }
         // What its neighbours sent while it slept it could not hear.
         self.listening_began(now);
     }
@@ -1137,6 +1155,9 @@ impl Node {
             return;
         }
         let channel = f.channel;
+        if let Some(s) = self.slots() {
+            self.radio.beacon.told = Some((s.next, s.channel));
+        }
         match beat {
             Beat::Change => emit(Action::Trace(Trace::Changed)),
             Beat::Answer(_) | Beat::PingAnswer(_) => emit(Action::Trace(Trace::Answer)),
@@ -1361,11 +1382,26 @@ impl Node {
             }
         } else {
             // Its slot on this channel was its timing before its start, or
-            // up to a unit more (spec "Heartbeat", slots).
-            let since = TIMING_UNIT.mul(u64::from(hb.timing.unwrap_or(0)));
-            let interval = heartbeat_interval(hb.id, &self.config);
-            self.neighbours
-                .slot_heard(hb.id, channel, started, since, interval);
+            // up to a unit more (spec "Heartbeat", slots). Two of one
+            // burst heard on one channel: one was sent next door, and the
+            // frame does not say which (spec "Heartbeat", the neighbour's
+            // reckoning).
+            let p = &mut self.radio.beacon.ping;
+            let twice = hb.ping
+                && p.heard.is_some_and(|(id, on, at)| {
+                    id == hb.id && on == channel && started.since(at) < burst_tail(&self.config)
+                });
+            if hb.ping {
+                p.heard = Some((hb.id, channel, started));
+            }
+            if twice {
+                self.neighbours.slots_unknown(hb.id);
+            } else {
+                let since = TIMING_UNIT.mul(u64::from(hb.timing.unwrap_or(0)));
+                let interval = heartbeat_interval(hb.id, &self.config);
+                self.neighbours
+                    .slot_heard(hb.id, channel, started, since, interval);
+            }
         }
         if let Some(slot) = heard.new_occupant() {
             self.records.slot_reoccupied(slot);

@@ -169,3 +169,92 @@ fn plugging_in_draws_no_answer() {
         }
     }
 }
+
+/// One of `r`'s slots and its channel, and its interval, by its slot
+/// heartbeats in the trace `file`.
+fn grid(sim: &Sim, file: &std::path::Path, r: u32) -> (i64, i64, i64) {
+    let line = format!("{}: SlotHeartbeat {{ channel: Channel(", sim.label(r));
+    let slots: Vec<(i64, i64)> = std::fs::read_to_string(file)
+        .unwrap()
+        .lines()
+        .filter_map(|l| {
+            let rest = &l[l.find(&line)? + line.len()..];
+            let c = rest[..rest.find(')')?].parse().ok()?;
+            let at = &rest[rest.find("slot: Instant(")? + 14..];
+            Some((c, at[..at.find(')')?].parse().ok()?))
+        })
+        .collect();
+    let (c0, t0) = slots[0];
+    let (c1, t1) = slots[1];
+    let steps = (c1 - c0).rem_euclid(13).max(1);
+    (c0, t0, (t1 - t0) / steps)
+}
+
+/// A relay's burst beside strong neighbours, whose radios take a frame
+/// from the channel next door 18 dB down, as measured on the desk
+/// (2026-12-09): a hearer may decode the burst's heartbeat on its own
+/// channel and one or two sent next door, whose timing names that
+/// channel's slot, an interval off. No hearer keeps slots that are not the
+/// relay's: two of one burst heard on one channel time none (spec
+/// "Heartbeat", the neighbour's reckoning).
+#[test]
+fn a_burst_heard_from_next_door_sets_no_false_slots() {
+    let (mut doubled, mut timed) = (0, 0);
+    for seed in 1..=6 {
+        let mut sc = Scenario::new("burst-leak", seed, 620.0).point("R", RoleSpec::Relay, 0.0, 0.0);
+        for k in 0..6 {
+            let name = format!("H{k}");
+            sc = sc
+                .point(&name, RoleSpec::Relay, 10.0, k as f64)
+                .link("R", &name, -40.0);
+        }
+        let mut sc = sc.script(600.0, "R", ScriptAction::Scan, None);
+        sc.radio.neighbour_lock = true;
+        sc.radio.acr1_db = 18.0;
+        sc.radio.acr2_db = 90.0;
+        sc.radio.neighbour_header_fail = 0.0;
+        sc.radio.neighbour_decode = 0.3;
+        let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("burst-leak-{seed}.trace"));
+        let mut sim = Sim::new(&sc).expect("builds");
+        sim.trace_to(Box::new(std::fs::File::create(&file).unwrap()));
+        let r = node(&sim, "R");
+        // The burst has gone, and no slot heartbeat of R's since.
+        sim.run_until(at(600.3));
+        let id = sim.node_id(r);
+        let trace = std::fs::read_to_string(&file).unwrap();
+        let (c0, t0, every) = grid(&sim, &file, r);
+        for k in 0..6 {
+            let h = node(&sim, &format!("H{k}"));
+            let rx = format!("{}: rx ", sim.label(h));
+            let heard: Vec<&str> = trace
+                .lines()
+                .filter(|l| l.split(' ').next().unwrap().parse::<f64>().unwrap() >= 600.0)
+                .filter(|l| l.contains(&rx) && l.contains("HEARTBEAT home"))
+                .collect();
+            // Another heartbeat of R's taken from next door, a slot's on
+            // time, would name that channel's slot as ever: not the burst's.
+            if heard.iter().any(|l| !l.contains(", ping")) {
+                continue;
+            }
+            doubled += usize::from(heard.len() > 1);
+            let n = sim.relay(h).neighbours().find(|n| n.id == id).unwrap();
+            if !n.slotted {
+                continue;
+            }
+            timed += 1;
+            let at = n.beat_at.as_micros() as i64;
+            let k = ((at - t0) as f64 / every as f64).round() as i64;
+            let on = (c0 + k).rem_euclid(13);
+            let label = sim.label(h);
+            assert_eq!(i64::from(n.beat_on.index()), on, "seed {seed}: {label}");
+            assert!(
+                (at - (t0 + k * every)).abs() < 500_000,
+                "seed {seed}: {label}"
+            );
+        }
+    }
+    println!("{doubled} hearers heard two of the burst, {timed} timed it");
+    assert!(doubled > 0, "no hearer took a frame from next door");
+    assert!(timed > 0, "no hearer kept the burst's slots");
+}
