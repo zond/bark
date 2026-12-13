@@ -22,6 +22,11 @@ indented under it, so the way back is plain.
         lose under 1 % of frames, as the simulator does, so nothing is added;
         the updates' difference was a larger image. The next channel's locks
         and the sweep's deaf time differ from the simulator's, to measure apart
+  - [x] needless rules removed, 2026-12-13 (`docs/five-removals-2026-12-13.md`, roadmap
+        D278 to D284): one node type, no 1 s limit on a transmission, the map
+        point's flag kept for a check of GPS fixes and sent with no heartbeat of
+        its own, a held return counted as any return, "holds mail" defined once.
+        The simulator's output is unchanged
   - [x] eight rules measured with and without (`docs/five-special-cases-2026-12-13.md`):
         four give nothing or cost deliveries (the own message's doubling hold, a
         draining relay's refusal, the flush at a first far fix, the watch three
