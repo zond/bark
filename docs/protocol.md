@@ -1826,20 +1826,70 @@ as any sleepy node does and leaves anchorless mode.
 ## Capacity and sizing
 
 The figures the sizes above derive from; orders of magnitude, the hearing
-radius and the hop count each uncertain by 2×.
+radius and the hop count each uncertain by 2×. Every frame is counted as
+taking its channel across the whole collision domain, as a rooftop
+relay's does; a frame from a node indoors or in the street is heard over
+less, so for those frames, sleepy nodes' beats and a text's first and
+last hops among them, the shares below are upper bounds.
 
 | | |
 |---|---|
 | city model (Kyiv) | ≈840 km², ≈400 km² built-up, ≈3 M people |
 | relays | indoor coverage ≈9.6 /km² (≈3,800); outdoor only ≈1.9 /km² (≈750) |
 | collision domain | ≈28 km² at a hearing radius of ≈3 km ([physical layer](#physical-layer)): ≈270 relays, ≈14 domains across the built-up city |
+| users | 300 000, each with a sleepy node: ≈20 000 in a domain, each anchored ([relay choice](#relay-choice)) |
 | one channel at SF5 | 1.95 kB/s raw; ≈680 B/s with listen-before-talk (≈35% usable) |
-| a 100-byte text over 8 hops | ≈0.73 s of channel time: per hop a 129-byte DATA (74.6 ms) and its ACK (17.0 ms) |
-| heartbeat load per channel | 270 × 14.4 ms / (10 s × 13) = 3.0% |
-| city-wide | 14 × 13 × 0.32 / 0.73 s ≈ 80 texts/s, ≈80 kB/s |
-| **design rate** | ≈23 texts a user a day at 300 000 users; with a share f of messages fetched from a [mailbox](phone-link.md#mailbox), 23 / (1 + f) |
 | a text in a 100-byte payload | 39 to 52 bytes: the app's encryption and header take 48 to 61 ([the payload](phone-link.md#the-payload)) |
-| sleepy nodes' beats | 230 ms an hour each ([beats](#beats)); over a domain's 20 000, 10 % of one channel's time over the 13 |
+
+**What every channel carries before any text.** Relays spread their slot
+heartbeats over the 13 channels ([heartbeat](#heartbeat)), and sleepy
+nodes beat on their anchors' home channels, spread over the 13 by the
+busy estimate ([beats](#beats)). A share is airtime per second over a
+domain, divided by 13:
+
+| load | per domain | share of each channel |
+|---|---|---|
+| relays' slot heartbeats | 270 × 14.4 ms every 10 s | 3.0 % |
+| their sections, one rotation an hour ([updates over the mesh](#updates-over-the-mesh)) | 270 × 13 × 7.68 ms an hour | 0.06 % |
+| sleepy nodes' beats, 16 an hour of 14.4 ms, 230 ms an hour each | 20 000 × 230.4 ms an hour | 9.8 % |
+| their sections, one beat an hour | 20 000 × 7.68 ms an hour | 0.3 % |
+| sleepy nodes' windows | nothing on air | 0 |
+| **in all** | | **13.2 %** |
+| left for texts and their ACKs | 35 % − 13.2 % | **21.8 %** |
+
+A home ([mailbox](phone-link.md#mailbox)) is a fixed relay; the 270 are
+the relays that cover the domain, and every 100 homes besides add 1.1 %
+of each channel in heartbeats.
+
+**What a text costs.** A 100-byte text over 8 hops: per hop a 129-byte
+DATA (74.6 ms) and its ACK (17.0 ms), 0.73 s of channel time. A text for
+a sleepy node goes its last hop with the long preamble, a DATA of
+308.8 ms ([next hop](#next-hop), [delivery](#delivery)), 0.97 s in all.
+
+| | |
+|---|---|
+| city-wide, every text to a sleepy node | 14 × 13 × 0.218 / 0.97 s ≈ 41 texts/s: ≈12 a user a day |
+| city-wide, every text to a relay | 14 × 13 × 0.218 / 0.73 s ≈ 54 texts/s: ≈16 a user a day |
+| **design rate** | 23 texts a user a day at 300 000 users, 80 texts/s; with a share f of messages fetched from a [mailbox](phone-link.md#mailbox), which cross the city twice, 23 / (1 + f) |
+
+By this count the channels carry half to two thirds of the design rate:
+the design rate is 1.5 to 2 times what they hold, and there is no margin.
+The count takes every frame to fill the domain; the simulator, in which a
+frame takes the channel only where it is heard, delivers the design rate
+in a patch of a domain at its density (`docs/capacity-2026-12-13.md`).
+The sizes above that derive from the design rate (the
+[delivery queue](#delivery-queue)) are sized for it, not for this count.
+
+**Loads that come with events**, counted in no figure above, each with
+its cost:
+
+| event | airtime |
+|---|---|
+| a burst ([heartbeat](#heartbeat)), begun by a person | 13 × 14.4 ms over the 13 channels, and a 15.68 ms answer from each relay that hears it, on the node's home channel |
+| a status ask and its answer ([neighbour status](#neighbour-status)): the app's, and a sleepy node's that knows no position, after each beat until answered | 15.68 + 28.48 ms; the frame to a sleepy node with the long preamble, 249.92 or 262.72 ms |
+| a node in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)) | 26 s an hour of beats over the 13 channels, and 4.0 s an hour on its channel from each sleepy neighbour that hears it ([beats](#beats)): with 9 such neighbours about 60 s an hour, about 250 times an anchored node's beats. It anchors at the first relay it hears, so it is a node out of the relays' reach, heard by few; how many there are the specification does not set |
+| a round of a mailbox fetch ([mailbox](phone-link.md#mailbox)) | the fetch and its summary each cross between the person and the home, two texts' cost, besides the items counted in 23 / (1 + f) |
+| an update spreading ([updates over the mesh](#updates-over-the-mesh)) | on a channel, the pieces of the relays at home there, about one a pace, 1.0 %, or one a gap, 3.3 %, from one alone; 1.0 % from each relay that streams there from elsewhere; and while sleepy nodes gather, a section in every beat, 4.9 % more than the beats above |
 
 ## Updates over the mesh
 
