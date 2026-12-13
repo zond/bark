@@ -120,7 +120,7 @@ async fn main(spawner: Spawner) {
         Some(_) => HfclkSource::Internal,
     };
     let p = embassy_nrf::init(start::chip_config(hfclk));
-    let board = bark_board::take_board!(p);
+    let mut board = bark_board::take_board!(p);
     // The 32.768 kHz clock on the crystal if it starts, as the node's
     // (`bark-fw/src/main.rs`), so that the embassy clock is the node's.
     // It stands still while the crystal starts, so the wait counts the
@@ -130,6 +130,7 @@ async fn main(spawner: Spawner) {
     // across the reset is met as close to the boot's start as can be
     // (`clock_chip.rs`).
     let clock = clock::Clock::new(console::SURVEY.is_none().then_some(p.TIMER1));
+    clock_chip::rail_up(&mut board.power);
     let clock_chip = clock_chip::ClockChip::new(board.i2c, &clock);
     // The GPS rests in standby, its WAKEUP line low, as a node's does while
     // its core wants no fix (`src/gps.rs`): left floating, the receiver

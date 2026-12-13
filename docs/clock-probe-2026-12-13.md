@@ -22,7 +22,24 @@ of the measurement console (`bark-fw/console/src/clock_chip.rs`,
   pull-ups of its own on SDA and SCL, so the pins' own are enabled,
   13 kΩ typical (nRF52840 Product Specification, GPIO). At boot the bus
   is freed with nine clocks and a stop, in case a reset cut a read
-  short with the chip holding SDA low. INT is not used.
+  short with the chip holding SDA low. A stop releases both lines even
+  when SCL cannot rise. INT is not used.
+- **The rail.** The bus works only with the switched rail up,
+  `PWR_EN AND (PWR_ON OR VBUS)` (`docs/external-flash-2026-11-06.md`,
+  "The supply"): on the cell alone, the rail down, both lines read low
+  at boot (Results). So the console raises the rail, both pins high, and
+  waits its 10 ms settling (`bark_image::ext_flash::RAIL_SETTLE_US`)
+  before the first read; the radio's start then takes the pins and
+  holds them as before. A boot whose first read finds the bus busy waits
+  the settling again, frees the bus and tries once more. Where the
+  board's pull-ups sit, on the rail or on the chip's side, no note in
+  the repository says; `clock pins` tells. The rail costs nothing more
+  than today: the node and the console hold it up from the radio's start
+  for as long as they run, on USB and on the cell; what it draws with
+  its loads asleep is not measured in the repository (its regulator,
+  an AP2112K, about 55 µA typical by its datasheet). The node's driver
+  must read the chip only with the rail up and settled: at the taking
+  it is, and after the boot only once the radio has raised it.
 - **The reads.** Control_status_1 to Years, nine registers from address
   0x00, in one transfer, so that the seven time registers agree: the
   chip holds its counters still while it is read (PCF8563 datasheet,
@@ -71,6 +88,7 @@ of the measurement console (`bark-fw/console/src/clock_chip.rs`,
 | | |
 |---|---|
 | `clock` | the nine registers in hex, `vl`, `stop`, the time and `c`, the node's clock and the stopwatch at the read (`node_us`, `fine_us`) and the read's length, the bus as the boot found it (`idle`, `sda-low`, ...), the supply (`mainreg`, `regout0`, `vout`), the clocks' sources and this boot's `reset`; then what the boot found of a mark, as a boot on the cell alone logs to no host |
+| `clock pins` | SDA and SCL read with the pins' pull-ups, pull-downs or neither, nothing driven: with the rail as it is, then cut for 100 ms, then up again; then the radio reset, as the rail's cut took its supply. A line high with a pull-down has a live pull-up of its own; one low with a pull-up is pulled low from outside |
 | `clock set` | VL cleared and the count started at 2000-01-01 00:00:00, the clock running and the alarm and timer off; then as `clock` |
 | `clock edge [n]` | the 32 MHz crystal started if it does not run; n edges, default 10, each polled for after a sleep to 100 ms before it; each with `c`, `vl`, `node_us`, `frac_us` (node_us mod 1 s), `off_us` (node_us less the first edge's, less the chip's seconds between), `fine_us` and `fine_off_us` (the same on the stopwatch), `window_us` and `read_us`; then `span_us` (the chip's), `off_us`, `node_vs_chip_ppm`, `fine_off_us`, `fine_vs_chip_ppm` and the sources |
 | `clock mark` | an edge kept as the mark, `left` 0 |
@@ -160,6 +178,7 @@ What the probe assumes, and so what each failure would point at:
 
 | failure | points at |
 |---|---|
+| `rail=down` in `clock`, or a line low in `clock pins` with the rail up | the bus's pull-ups not on the rail, or the rail not up |
 | `NoAnswer` on every board | the chip's address 0x51 (A2h, A3h) or the pins P0.26 and P0.27 wrong, or RTC3V3 below the bus's 1.8 V |
 | `ClockHeld` or `Busy`, or `bus_at_boot` not `idle` after a cold power-up | a pull-up missing or too weak on that line, or another part holding it |
 | answers after the radio's start but not at boot | the board's own pull-ups on the switched rail, which is down at boot |
@@ -172,15 +191,48 @@ What the probe assumes, and so what each failure would point at:
 
 ## Results
 
-| board | mainreg, vout | RTC3V3, V | BAT1 | (a) answers | (b) soft | (b) watchdog | (b) pin | (b) swap | (c) cell | (d) window, µs | (d) node vs chip, ppm | (d) away, soft, ms |
+| board | mainreg, vout | RTC3V3, V | BAT1 | (a) answers | (b) soft | (b) watchdog | (b) pin | (b) swap | (c) cell | (d) window, µs | (d) chip against the node's crystals and the host, ppm | (d) away, soft, ms |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 3112 (first build) | high, 3.3 V (REGOUT0 0xfffffffd) | | | yes, VL clear, counting since the factory | VL clear | | | | | 1 336 | (see below) | 505.5 |
-| | | | | | | | | | | | | |
+| 3112 | high, 3.3 V (REGOUT0 0xfffffffd) | | | yes, VL clear, counting since the factory | VL clear | yes: mark kept, away 566 482.721 ms, `reset=watchdog`, VL clear | | | | 1 336 (first build) | | 505.5 |
+| a89b | | | | yes | VL clear | | yes on USB: `reset=pin`, mark kept, away 43 002.472 ms (`left=0`, e2 997 528), VL clear | yes, to v2: away 46 006.836 ms (chip 998→1045, e2 862 976), `update: version 2 confirmed`, VL clear | counted (c 1 509 after, VL clear), but the boot's read failed: below | | +3 192 fast, residual ±1 ms over 60 edges | 507.2 |
 
-The first build on 3112 (2026-12-13): the bus at boot idle; the nine
+**3112, the first build (2026-12-13).** The bus at boot idle; the nine
 registers read in 3 706 µs and the edge poll's one byte in 1 332 µs,
 three times the design's, from the wait counted at one cycle a loop.
 `clock edge 10` gave −1 393 ppm, about −1 100 µs a second, on the
-stopwatch alone. The second build times the node's clock beside it,
-with the 32 MHz crystal asked for and the sources logged, to say which
-clock that was.
+stopwatch alone. The second build timed the node's clock beside it.
+
+**a89b, the second build (2026-12-13).** `clock edge 60`: the chip runs
+3 192 ppm fast against both of the node's crystals, 32.768 kHz and
+32 MHz, and against the host: the error is the chip's crystal, beyond
+its ±5 ppm average (§14.1), not the node's. Over the longest swap,
+66 s, that is 211 ms, near the 250 ms allowed each side; so the node's
+driver must take the chip's rate against its own crystal, measured
+over the edges it polls at the taking or kept from earlier ones, not
+the chip's nominal second. The times away above are counted in the chip's
+fast seconds, so read long by the same 0.32 %: the swap's 46 s by
+147 ms. To settle on more boards.
+
+**a89b on the cell alone.** `clock mark` on USB (c1 1 434), USB
+unplugged, the reset button pressed once on the cell, USB back about
+10 s later. The boot logged `clock: away not measured: Busy (chip
+c1=1434)`; at 28.758 s `clock` answered `clock: Busy bus_at_boot=both-low`;
+at 51.905 s it read the chip, VL clear, c 1 509: it had counted
+throughout. A boot on USB found the bus idle. Read from the repository:
+
+- At a pin reset the rail's pins float, and on the cell, with no VBUS,
+  the rail is down until the radio's start raises it (the switched
+  rail's logic, above; `bark-fw/parts/src/radio.rs`, `boot`). Both
+  lines read low with the pins' pull-ups on: they are pulled low from
+  outside, as by pull-ups to a rail that is down, its loads drawing it
+  to ground. On USB, VBUS turns the rail's switch on and a floating
+  `PWR_EN` leaves the rail half up (`bark-board`, `Power`), enough for
+  the lines to read high. So the bus's pull-ups are on the rail, or
+  something on the rail holds the lines: `clock pins` on the cell tells
+  which.
+- The read 28 s on failed with the rail long up because of the probe
+  itself: at boot its stop, finding SCL held low, returned before
+  releasing SDA, which it left driven low; the next transfer found the
+  bus busy, freed it, and the one after read. Mended: a stop releases
+  both lines whatever SCL does, and the rail is raised before the first
+  read.

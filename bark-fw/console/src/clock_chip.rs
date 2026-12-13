@@ -81,6 +81,68 @@ impl fmt::Display for Sources {
     }
 }
 
+/// PWR_EN and PWR_ON, P0.13 and P0.12 (`bark_board::Power`).
+const PWR_EN: usize = 13;
+const PWR_ON: usize = 12;
+
+/// Raise the switched rail, `PWR_EN AND (PWR_ON OR VBUS)`
+/// (`docs/external-flash-2026-11-06.md`, "The supply"), and wait for it
+/// to settle, before the clock chip's first read. On the cell alone, the
+/// rail down, SDA and SCL read low at boot (on a89b, 2026-12-13): the bus
+/// needs the rail. The pins stay driven high; the radio's boot takes them
+/// later and drives them the same, and holds them for as long as the
+/// console runs.
+pub fn rail_up(power: &mut bark_board::Power) {
+    use embassy_nrf::gpio::{Level, Output};
+    let en = Output::new(
+        power.radio_en.reborrow(),
+        Level::High,
+        OutputDrive::Standard,
+    );
+    let on = Output::new(power.rail_on.reborrow(), Level::High, OutputDrive::Standard);
+    // Dropping an Output disconnects its pin, which would cut the rail.
+    core::mem::forget((en, on));
+    wait_us(bark_image::ext_flash::RAIL_SETTLE_US);
+}
+
+/// Drive the rail's two pins, as `rail_up` left them configured.
+fn set_rail(up: bool) {
+    let p0 = embassy_nrf::pac::P0;
+    match up {
+        true => p0.outset().write(|w| {
+            w.set_pin(PWR_EN, true);
+            w.set_pin(PWR_ON, true);
+        }),
+        false => p0.outclr().write(|w| {
+            w.set_pin(PWR_EN, true);
+            w.set_pin(PWR_ON, true);
+        }),
+    }
+}
+
+/// The rail's state as its pins and VBUS say: `PWR_EN AND (PWR_ON OR
+/// VBUS)`, each pin driven high or not.
+struct Rail;
+
+impl fmt::Display for Rail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use embassy_nrf::pac::gpio::vals::Dir;
+        let p0 = embassy_nrf::pac::P0;
+        let (dir, out) = (p0.dir().read(), p0.out().read());
+        let high = |n| dir.pin(n) == Dir::Output && out.pin(n);
+        let (en, on) = (high(PWR_EN), high(PWR_ON));
+        let vbus = embassy_nrf::pac::POWER.usbregstatus().read().vbusdetect();
+        let up = if en && (on || vbus) { "up" } else { "down" };
+        write!(
+            f,
+            "rail={up} pwr_en={} pwr_on={} vbus={}",
+            u8::from(en),
+            u8::from(on),
+            u8::from(vbus)
+        )
+    }
+}
+
 /// The 32 MHz crystal started for the stopwatch, if it does not run: a
 /// TIMER on the internal oscillator counts its tolerance, a crystal's
 /// many times over (Product Specification, HFINT and HFXO). Left
@@ -191,14 +253,40 @@ impl Bus {
 
     /// A stop, from SCL low; the bus is then free for at least the half
     /// bit, above the standard mode's 4.7 µs between a stop and a start.
+    /// Both lines are released whatever SCL does: a stop that left SDA
+    /// driven low when SCL could not rise held the bus for good, until
+    /// the next transfer's recovery (on a89b, 2026-12-13).
     fn stop(&mut self) -> Result<(), Error> {
         self.sda.set_low();
         wait_us(HALF_US);
-        self.scl_high()?;
+        let up = self.scl_high();
         wait_us(HALF_US);
         self.sda.set_high();
         wait_us(HALF_US);
-        Ok(())
+        up
+    }
+
+    /// SDA and SCL as they read now, high or not, both released.
+    fn lines(&mut self) -> (bool, bool) {
+        self.sda.set_high();
+        self.scl.set_high();
+        wait_us(HALF_US);
+        (self.sda.is_high(), self.scl.is_high())
+    }
+
+    /// The lines read with the pins' pull-ups, pull-downs or neither,
+    /// nothing driven; the bus is set back as it was.
+    fn levels(&mut self, pull: Pull) -> (bool, bool) {
+        self.sda.set_as_input(pull);
+        self.scl.set_as_input(pull);
+        // 13 kΩ on a few hundred pF settles in a few µs.
+        wait_us(50);
+        let read = (self.sda.is_high(), self.scl.is_high());
+        for pin in [&mut self.sda, &mut self.scl] {
+            pin.set_high();
+            pin.set_as_input_output(Pull::Up, OutputDrive::Standard0Disconnect1);
+        }
+        read
     }
 
     /// One bit, from SCL low and back to it; what SDA read while SCL was
@@ -336,10 +424,22 @@ impl ClockChip {
         chip.boot = match kept {
             Kept::None => AtBoot::None,
             Kept::Spoiled => AtBoot::Spoiled,
-            Kept::Mark(mark) => match chip.edge(clock) {
-                Ok(edge) => AtBoot::Away { mark, edge },
-                Err(error) => AtBoot::Failed { mark, error },
-            },
+            Kept::Mark(mark) => {
+                // Once more if the bus was busy, after the rail's settling
+                // again and a recovery: the rail was raised just before.
+                let edge = match chip.edge(clock) {
+                    Err(Error::Busy) => {
+                        wait_us(bark_image::ext_flash::RAIL_SETTLE_US);
+                        chip.bus.recover();
+                        chip.edge(clock)
+                    }
+                    edge => edge,
+                };
+                match edge {
+                    Ok(edge) => AtBoot::Away { mark, edge },
+                    Err(error) => AtBoot::Failed { mark, error },
+                }
+            }
         };
         chip
     }
@@ -564,15 +664,18 @@ fn registers_hex(r: &Registers) -> impl fmt::Display + '_ {
 /// `clock`: the registers, VL, the time, the node's clock at the read,
 /// the supply and this boot's reset; then what the boot found of a mark.
 pub fn report(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
+    let now = chip.bus.lines();
     let node = node_us();
     let at = clock.now_us();
     let r = chip.registers();
     let read = clock.now_us() - at;
     match r {
         Err(e) => log::warn!(
-            "clock: {:?} bus_at_boot={} {} reset={}",
+            "clock: {:?} bus={} bus_at_boot={} {} {} reset={}",
             e,
+            line(now),
             line(chip.found),
+            Rail,
             Supply,
             reset
         ),
@@ -587,7 +690,7 @@ pub fn report(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
                 }
             }
             log::info!(
-                "clock regs={} vl={} stop={} {} node_us={} fine_us={} read_us={} bus_at_boot={} {} {} reset={}",
+                "clock regs={} vl={} stop={} {} node_us={} fine_us={} read_us={} bus_at_boot={} {} {} {} reset={}",
                 registers_hex(&r),
                 u8::from(r.vl()),
                 u8::from(r.stopped()),
@@ -596,6 +699,7 @@ pub fn report(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
                 at,
                 read,
                 line(chip.found),
+                Rail,
                 Supply,
                 Sources,
                 reset
@@ -603,6 +707,45 @@ pub fn report(chip: &mut ClockChip, clock: &Clock, reset: Cause) {
         }
     }
     chip.log_boot();
+}
+
+/// `clock pins`: SDA and SCL read with the pins' pull-ups, pull-downs or
+/// neither, nothing driven, with the rail as it is, then down, then up
+/// again: with a pull-down a line that reads high has a live pull-up of
+/// its own, and with a pull-up one that reads low is pulled low from
+/// outside. The rail's cut takes the radio's, the external flash's and
+/// the screen's supply; the console then resets the radio.
+pub async fn pins(chip: &mut ClockChip) {
+    /// How long the rail is left down: its loads, the radio, the GPS and
+    /// the flash, draw it down within it, a guess the reading checks.
+    const DOWN_MS: u64 = 100;
+    struct Lines((bool, bool));
+    impl fmt::Display for Lines {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            let hl = |b| if b { 'h' } else { 'l' };
+            write!(f, "sda={},scl={}", hl(self.0 .0), hl(self.0 .1))
+        }
+    }
+    for rail in [None, Some(false), Some(true)] {
+        if let Some(up) = rail {
+            set_rail(up);
+            let ms = match up {
+                true => u64::from(bark_image::ext_flash::RAIL_SETTLE_US) / 1000,
+                false => DOWN_MS,
+            };
+            Timer::after_millis(ms).await;
+        }
+        let up = chip.bus.levels(Pull::Up);
+        let down = chip.bus.levels(Pull::Down);
+        let none = chip.bus.levels(Pull::None);
+        log::info!(
+            "clock pins {} pull_up={} pull_down={} no_pull={}",
+            Rail,
+            Lines(up),
+            Lines(down),
+            Lines(none)
+        );
+    }
 }
 
 /// `clock set`: VL cleared and the count started from 2000-01-01.

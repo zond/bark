@@ -33,6 +33,7 @@
 //! cut <swap|back> <op|none>  where a bench loader stops the swap or the swap back
 //! clock                      the clock chip's registers, VL, time, the supply, this boot's reset
 //! clock set                  clear VL and start the chip's count from 2000-01-01 00:00:00
+//! clock pins                 SDA and SCL with each pull, the rail as is, down and up; then the radio reset
 //! clock edge [n]             n of the chip's seconds edges (default 10) on the stopwatch
 //! clock mark [reset|watchdog] keep an edge for the next boot, then reset or hang if asked
 //! ```
@@ -339,6 +340,7 @@ enum Command<'l> {
     /// So many edges.
     ClockEdge(u32),
     ClockMark(Then),
+    ClockPins,
 }
 
 /// Default `rx` wait, ms.
@@ -354,7 +356,7 @@ const ACK_TIMEOUT_US: u32 = bark_proto::Config::DEFAULT.numbers.ack_timeout.as_m
 const HELP: &str = "ch <k> | tx <k> <hex|len> | rx <k> [ms] | rxr <k> [ms] [on] [every_ms] | cad <k> | lbt <k> | tcxo | probe | rssi <k> [dwell_us] | sweep | \
 noise <k> <n> [gap_us] | power <dbm> | preamble <short|long|n> | beacon <k> <ms> [len] | stop | ping <k> | status [reset] | \
 survey [n] | discharge [erase] | stage <header hex> | chunk <offset> <hex> | commit | reboot | \
-clock [set | edge [n] | mark [reset|watchdog]]";
+clock [set | pins | edge [n] | mark [reset|watchdog]]";
 
 /// Default and most edges `clock edge` finds.
 const EDGES_DEFAULT: u32 = 10;
@@ -447,6 +449,7 @@ fn parse(line: &str) -> Result<Command<'_>, &'static str> {
         "clock" => match arg() {
             None => Command::Clock,
             Some("set") => Command::ClockSet,
+            Some("pins") => Command::ClockPins,
             Some("edge") => {
                 let n = optional(arg(), EDGES_DEFAULT)?;
                 if !(1..=EDGES_MAX).contains(&n) {
@@ -460,7 +463,7 @@ fn parse(line: &str) -> Result<Command<'_>, &'static str> {
                 Some("watchdog") => Then::Watchdog,
                 Some(_) => return Err("clock mark takes nothing, `reset` or `watchdog`"),
             }),
-            Some(_) => return Err("clock takes nothing, `set`, `edge [n]` or `mark`"),
+            Some(_) => return Err("clock takes nothing, `set`, `pins`, `edge [n]` or `mark`"),
         },
         "cut" if bark_parts::update::BENCH_ONLY => {
             let phase = match arg() {
@@ -1183,6 +1186,13 @@ restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
             }
             Command::Clock => clock_chip::report(&mut self.clock_chip, self.clock, self.reset),
             Command::ClockSet => clock_chip::set(&mut self.clock_chip, self.clock, self.reset),
+            Command::ClockPins => {
+                clock_chip::pins(&mut self.clock_chip).await;
+                // The rail was cut: the radio starts again, as `recover`.
+                self.listening = false;
+                self.radio.recover();
+                self.rest().await?;
+            }
             Command::ClockEdge(n) => clock_chip::edges(&mut self.clock_chip, self.clock, n).await,
             Command::ClockMark(then) => {
                 // A reset lets the loader swap, as `reboot` does.
