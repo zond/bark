@@ -750,9 +750,9 @@ impl Node {
         self.rng.duration(period.div(2), period)
     }
 
-    /// The node's flags or a relay's position changed: one heartbeat on its home
-    /// channel at once, for any number of changes before it goes
-    /// (spec "Heartbeat").
+    /// The node's sleepy or carried flag or a relay's position changed: one
+    /// heartbeat on its home channel at once, for any number of changes
+    /// before it goes (spec "Heartbeat").
     pub(super) fn changed(&mut self) {
         if self.stage == Stage::Running {
             self.radio.beacon.change.get_or_insert(self.home);
