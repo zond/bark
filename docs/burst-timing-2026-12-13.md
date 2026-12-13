@@ -633,3 +633,41 @@ sent on another channel and is no beat.
 
 **A run of pieces** follows only a slot heartbeat on time heard on the channel it was
 sent on: from another channel the pieces go there.
+
+**Built.** In the commit that names D292, as listed, with these the list did not
+name: the bits are stamped where a heartbeat is framed (`mac::frame`), which sets
+them from the frame's own channel, so that no sender can name another; a burst's
+heartbeat is a sleepy node's beat only if sent on its home; the wire's `Kind` error
+no longer covers a heartbeat. The core's test `a_heartbeat_from_another_channel_times_nothing`
+takes heartbeats sent one to four channels off a hearer's, of a relay and of a
+sleepy node: one to three time nothing and leave the reading as it was, four is
+taken as the hearer's own. The simulator's test
+`a_burst_heard_from_channels_nearby_sets_no_false_slots` covers one and two
+channels off, the reach of its model of the next channels, which takes no frame
+from three away: extending it would change every run's interference sums for a
+case the core's test covers. Without the hearer's rule it fails on its first seed.
+The timing audit checks that every heartbeat sent names its frame's channel.
+
+**Size.** The node 100 752 → 100 728 B on a 64-bit host, the state of the last
+burst heartbeat heard gone. The firmware's image 597 096 → 596 952 B of flash, 39
+blocks over the mesh as before; static RAM 214 640 → 214 616 B.
+
+**Measured**, release builds of the simulator with a scratch count of the heartbeats
+decoded from another channel and of the timings they changed (a hearer's slot or
+beat and its channel), D288 with (c) against D292:
+
+| | base | D292 |
+|---|---|---|
+| `review-s4-small` with the next channels' model (18 and 30 dB), 4 seeds: heartbeats decoded from another channel a run | 1 915 ± 133 | 1 921 ± 104 |
+| of them, timings they set wrong | 1 593 ± 97 | 0 |
+| delivered % | 96.27 ± 0.42 | 96.32 ± 0.45 |
+| sleepy radio, mA | 0.400 ± 0.044 | 0.396 ± 0.036 |
+| listens with the widest watch or no timing | 288 ± 43 | 284 ± 44 |
+
+The rest within the seeds' spread. `review-s4-small`, `district`, `herd-after-update`
+and the four sleepy-mass reboots without the model, two seeds each: every figure
+the same, as no frame comes from another channel there.
+
+**Mixed images.** A node of an earlier image rejects a heartbeat with bit 4 or 5 set:
+of a newer node's heartbeats it takes only those sent on channels 0, 4, 8 and 12.
+Before the first deployment every board is updated together (roadmap D208).
