@@ -2768,7 +2768,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String installMeshHelp(String node, int version) {
-    return '$node fick version $version från noderna runt omkring. Noden startar snart om, och det tar ungefär en minut. Telefonen ansluter igen av sig själv; inget går förlorat.';
+    return '$node fick version $version från noderna runt omkring. Noden startar snart om, och det tar ungefär en minut. Telefonen ansluter igen av sig själv.';
   }
 
   @override

@@ -1218,8 +1218,9 @@ about to reboot its Status says the version, `installing`. The
 connection line then says
 "Connected to ID …, installing version N", and its help that the node
 restarts shortly, for about a minute, and that the phone reconnects by
-itself. The restart comes once the node's mailbox and its phones'
-exchanges are done, 30 s and half a second at most. When the node ends the link to reboot, the line says "ID … is
+itself. The restart comes once its phones' exchanges and the node's
+radio are done, 30 s and half a second at most each time its power
+allows the swap. When the node ends the link to reboot, the line says "ID … is
 installing version N, back in about a minute", and the search waits
 for it as for a node the phone updated (above), but only for 55 s
 (`swapAway`), from a reboot into an image of 227 pages

@@ -4494,7 +4494,7 @@ abstract class AppLocalizations {
   /// The help on that line, for firmware the node got over the radio from other nodes. 'It' is the node.
   ///
   /// In en, this message translates to:
-  /// **'{node} got version {version} from the nodes around it. It restarts shortly, for about a minute. The phone reconnects by itself; nothing is lost.'**
+  /// **'{node} got version {version} from the nodes around it. It restarts shortly, for about a minute. The phone reconnects by itself.'**
   String installMeshHelp(String node, int version);
 
   /// The title of the screen that sends new firmware to the connected node.

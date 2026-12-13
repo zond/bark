@@ -766,7 +766,7 @@
   "installInstalling": "{node} installerar version {version} och är tillbaka om ungefär en minut",
   "installInstallingLate": "{node} installerar version {version} och är inte tillbaka än",
   "installSentHelp": "{node} startar om med version {version}, som den här telefonen skickade, och är borta ungefär en minut. Telefonen väntar på noden och ansluter igen av sig själv.",
-  "installMeshHelp": "{node} fick version {version} från noderna runt omkring. Noden startar snart om, och det tar ungefär en minut. Telefonen ansluter igen av sig själv; inget går förlorat.",
+  "installMeshHelp": "{node} fick version {version} från noderna runt omkring. Noden startar snart om, och det tar ungefär en minut. Telefonen ansluter igen av sig själv.",
 
   "updateTitle": "Uppdatera programvaran",
   "updateNotConnected": "Inte ansluten till en nod.",
