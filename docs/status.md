@@ -33,9 +33,13 @@ indented under it, so the way back is plain.
         drifts early), three earn their place (long beats to anchorless neighbours,
         the 600 s hold, the two-rotation boot), one cannot be told. Removals are
         the owner's to clear
-  - [ ] a board's own noise floor with today's build, and a wall, measured: the
-        simulator's indoor noise is 11 dB under what the boards read
-        (`docs/radio-model-gaps-2026-12-13.md`)
+  - [x] a board's own noise floor with today's build, 2026-12-13
+        (`docs/radio-model-gaps-2026-12-13.md`, the last section): −114 dBm on its
+        cell in a metal jar, 2.5 dB over the thermal floor; a quiet room 5 dB
+        over it, so the scenarios' indoor noise is not too quiet. Beside a
+        computer 12 dB over, and on the computer's USB 22 dB over
+  - [ ] a relay's noise on USB power from a charger or a power bank, away from a
+        computer; and a wall
   - [x] the bench scenario S2 run on the boards again, 2026-12-13, under today's
         anchor rules: both texts, the sleepy node's texts, its new anchor and the
         update pass. Its eighth check failed on the clean-up a node does after an

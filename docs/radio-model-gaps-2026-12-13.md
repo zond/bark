@@ -319,3 +319,34 @@ In the session's scratch directory, `radiogaps/`: `parse.py` puts every
 board's log on one clock, `windows.py` and `fit.py` give the counter fit,
 `pieces.py` and `fitp.py` the pieces, `compare.py` the time per block on
 boards and in twins, `simcats.py` the twins' classes from a trace.
+
+## Measured again, 2026-12-13: a board's own floor is near the thermal one
+
+A board with the quiet survey build of this day (it sends nothing, holds its
+GPS in standby, stops its 32 MHz crystal off USB and reads as a node's busy
+estimate does: `bark-fw/README.md`, Survey build) logged the median of 100
+readings on each of the 13 channels once a minute. The figure below is the
+median over the channels; the minutes in one place agree within 1 dB.
+
+| place | power | median | 10th percentile | over −116.5 dBm |
+|---|---|---|---|---|
+| on the desk beside the computer | USB from the computer | −92 to −95 dBm | −94 to −97 | 22 to 24 dB |
+| shut in a metal jar, 20 min | its cell | −114 dBm | −115 | 2.5 dB |
+| a living room, beside a window, 20 min | its cell | −111 to −112 dBm | −112 to −113 | 5 dB |
+| on the desk beside the computer, 17 min | its cell | −103 to −105 dBm | −104 to −106 | 12 to 13 dB |
+
+What follows:
+
+- A board's own floor is −114 dBm, 2.5 dB over the thermal floor, not the
+  −100 dBm read in the jar on 2026-10-31. That reading was taken with the
+  survey build of its day, which left the GPS's wake line floating and ran
+  the crystal and a fast timer all the time; which of them made the 14 dB is
+  not told apart.
+- The city scenarios' noise is not 11 dB too quiet, as this note said above:
+  a quiet room reads 5 dB over the thermal floor, where the scenarios give
+  indoors 10 dB. The scenarios stay as they are; a flat in a city is still
+  to measure.
+- Electronics near the board cost 8 dB (the desk, on its cell), and the
+  computer's USB another 9 to 10 dB. A relay is a node on USB power, so this
+  bears on every relay: what a relay reads on a charger or a power bank,
+  away from a computer, is the next measurement.
