@@ -31,7 +31,15 @@
 //! commit                     check it and ask the loader to swap it in
 //! reboot                     reset, to let the loader swap
 //! cut <swap|back> <op|none>  where a bench loader stops the swap or the swap back
+//! clock                      the clock chip's registers, VL, time, the supply, this boot's reset
+//! clock set                  clear VL and start the chip's count from 2000-01-01 00:00:00
+//! clock edge [n]             n of the chip's seconds edges (default 10) on the stopwatch
+//! clock mark [reset|watchdog] keep an edge for the next boot, then reset or hang if asked
 //! ```
+//!
+//! `clock` probes the board's clock chip (`clock_chip.rs`,
+//! `docs/clock-probe-2026-12-13.md`); a boot that finds a mark logs the
+//! time away from it, `clock: away <ms> ms (...)`.
 //!
 //! `scripts/image.py stage` sends an image through `stage` to `reboot`.
 //! `cut`, only in a bench-only build (`BARK_BENCH_ONLY=1`), writes the moment a bench
@@ -74,9 +82,11 @@ use embassy_sync::pipe::Pipe;
 use embassy_time::{Duration, Instant, Timer};
 
 use crate::clock::Clock;
+use crate::clock_chip::{self, ClockChip, Then};
 use crate::radio::Radio;
 use crate::update::{decimal, ConsoleStager, External, Flash, Power, Refused};
 use bark_fw_logic::line::{Line, LineError};
+use bark_fw_logic::reset::Cause;
 use bark_image::boot::cut::{choose, Phase};
 use bark_image::boot::{blocking, CHUNK};
 use bark_image::HEADER_LEN;
@@ -324,6 +334,11 @@ enum Command<'l> {
     Reboot,
     /// A phase of the swap, and the operation to stop it in, or none.
     Cut(Phase, Option<u32>),
+    Clock,
+    ClockSet,
+    /// So many edges.
+    ClockEdge(u32),
+    ClockMark(Then),
 }
 
 /// Default `rx` wait, ms.
@@ -338,7 +353,12 @@ const ACK_TIMEOUT_US: u32 = bark_proto::Config::DEFAULT.numbers.ack_timeout.as_m
 
 const HELP: &str = "ch <k> | tx <k> <hex|len> | rx <k> [ms] | rxr <k> [ms] [on] [every_ms] | cad <k> | lbt <k> | tcxo | probe | rssi <k> [dwell_us] | sweep | \
 noise <k> <n> [gap_us] | power <dbm> | preamble <short|long|n> | beacon <k> <ms> [len] | stop | ping <k> | status [reset] | \
-survey [n] | discharge [erase] | stage <header hex> | chunk <offset> <hex> | commit | reboot";
+survey [n] | discharge [erase] | stage <header hex> | chunk <offset> <hex> | commit | reboot | \
+clock [set | edge [n] | mark [reset|watchdog]]";
+
+/// Default and most edges `clock edge` finds.
+const EDGES_DEFAULT: u32 = 10;
+const EDGES_MAX: u32 = 3600;
 const HELP_BENCH_ONLY: &str = "cut <swap|back> <op|none>";
 
 fn parse(line: &str) -> Result<Command<'_>, &'static str> {
@@ -424,6 +444,24 @@ fn parse(line: &str) -> Result<Command<'_>, &'static str> {
         }
         "commit" => Command::Commit,
         "reboot" => Command::Reboot,
+        "clock" => match arg() {
+            None => Command::Clock,
+            Some("set") => Command::ClockSet,
+            Some("edge") => {
+                let n = optional(arg(), EDGES_DEFAULT)?;
+                if !(1..=EDGES_MAX).contains(&n) {
+                    return Err("clock edge: n must be 1..=3600");
+                }
+                Command::ClockEdge(n)
+            }
+            Some("mark") => Command::ClockMark(match arg() {
+                None => Then::Stay,
+                Some("reset") => Then::Reset,
+                Some("watchdog") => Then::Watchdog,
+                Some(_) => return Err("clock mark takes nothing, `reset` or `watchdog`"),
+            }),
+            Some(_) => return Err("clock takes nothing, `set`, `edge [n]` or `mark`"),
+        },
         "cut" if bark_parts::update::BENCH_ONLY => {
             let phase = match arg() {
                 Some("swap") => Phase::Swap,
@@ -587,6 +625,11 @@ pub struct Console<'a> {
     staging: Option<ConsoleStager>,
     /// The survey, in a survey build.
     survey: Option<Survey>,
+    /// The board's clock chip, for `clock`.
+    clock_chip: ClockChip,
+    /// The causes of the reset that started this boot, which `clock`
+    /// prints.
+    reset: Cause,
 }
 
 impl<'a> Console<'a> {
@@ -598,8 +641,12 @@ impl<'a> Console<'a> {
         battery: Battery<'a>,
         flash: &'static Flash,
         external: &'static External,
+        clock_chip: ClockChip,
+        reset: Cause,
     ) -> Console<'a> {
         Console {
+            clock_chip,
+            reset,
             flash,
             external,
             staging: None,
@@ -1133,6 +1180,20 @@ restarts_header={} restarts_crc={} restarts_unended={} restarts_timed={}",
                     return Ok(());
                 }
                 crate::update::reboot().await;
+            }
+            Command::Clock => clock_chip::report(&mut self.clock_chip, self.clock, self.reset),
+            Command::ClockSet => clock_chip::set(&mut self.clock_chip, self.clock, self.reset),
+            Command::ClockEdge(n) => clock_chip::edges(&mut self.clock_chip, self.clock, n).await,
+            Command::ClockMark(then) => {
+                // A reset lets the loader swap, as `reboot` does.
+                if !matches!(then, Then::Stay) {
+                    let power = self.power().await;
+                    if !crate::update::reboot_allowed(self.flash, power) {
+                        low_battery("clock mark", power);
+                        return Ok(());
+                    }
+                }
+                clock_chip::mark(&mut self.clock_chip, self.clock, then).await
             }
             Command::Cut(phase, op) => {
                 // The command as typed, which `scripts/image.py` waits for.
