@@ -635,3 +635,42 @@ read, which was then reported as heard on the new. The driver now clears them on
 a move, as it does before a check: a frame that ends during the step that moves the
 receiver is lost instead, where it was misplaced
 (`a_frame_ended_before_a_move_is_not_heard_on_the_new_channel`).
+
+## The layout redrawn
+
+The owner, 2026-12-13: as the heartbeat's form changes anyway, the board on the roof
+is flashed with the rest in one release, and the channel takes three bits, the
+heartbeat is laid out afresh, related bits together. Cleared as proposed.
+
+**The change, as a list.**
+
+- First byte: was `10ss cccc`, `ss` the low two bits of the channel sent on; is
+  `10rr cccc`, `rr` the sender's role: relay, leaving, sleepy with an anchor,
+  anchorless. The role was three flags, sleepy, anchorless and leaving, of whose
+  eight combinations four were sent; the other four had no meaning.
+- Flags byte, from the top: was bit 7 zero and ignored, 6 timing, 5 ping, 4 leaving,
+  3 map point, 2 carried, 1 anchorless, 0 sleepy; is 7 section, 6 timing, 5 ping,
+  4 map point, 3 carried, 2–0 the low three bits of the channel sent on. No bit is
+  held back: a later format appends after the timing, as it already did.
+- The section: was read by the frame's length, 26 bytes or more, 27 with the timing;
+  is read by its flag, and a frame shorter than its flags say is rejected.
+- The timing: was one or two bytes in 7-bit groups; is two bytes, big-endian, the
+  same range, 0 to 16 383 units of 12 ms, above it rejected as naming no slot. Every
+  length keeps its airtime: 13 bytes and 15 are 6 and 7 blocks of five symbols at
+  SF5, a 14-byte form was 7 as well, and 26 to 28 are 12.
+- The channel bits: was two, aliasing at four channels apart; is three, aliasing at
+  eight, only between channels 0 to 4 and 8 to 12. The limit, by the desk's 18, 30
+  and 45 dB at one to three channels and 12 to 15 dB more each, is an
+  extrapolation: 105 to 120 dB at eight, so a frame crosses only over a path loss of
+  9 to 24 dB, less than free space gives at 1 m. A node so near a relay takes its
+  slots eight slots off until its next on the node's own channel, up to 8 of 13.
+- The code: the wire's `HeartbeatRole`, one type of four values in the heartbeat and
+  in the neighbour's entry, whose `sleepy`, `anchorless` and `leaving` become
+  questions asked of it; a node's own role told from its mode
+  (`Node::told_role`). The stored neighbour table keeps its three bits as they were,
+  written from the role and read back into it, so the stored layout does not change.
+
+**Where booleans stay.** The carried and map point flags, which are independent of
+the role and of each other. The node's status frame to a neighbour and to the phone
+keeps its sleepy and anchored bits: that layout is the status's own, the phone link's
+table does not change, and neither is a heartbeat's.
