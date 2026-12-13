@@ -275,7 +275,8 @@ is withdrawn and the specification made true.
 ## The code
 
 - `bark-proto`: `Node` has no size parameters, its heard table and delivery
-  queue at `HEARD` and `DELIVERY_QUEUE`; `Relay` names it. `SleepyNode`,
+  queue at `HEARD` and `DELIVERY_QUEUE`. `Relay`, a second name for it, goes
+  too: the drivers, the simulator and the firmware name `Node`. `SleepyNode`,
   `can_relay` go, with the two tests that built one; the battery test
   keeps its half about a node without battery levels, and the size test its
   bound on the relay (item 1). `MAX_TRANSMISSION` goes;
