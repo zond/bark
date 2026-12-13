@@ -6,8 +6,9 @@ and without; the owner approved removing three of them. For each this
 note says what is and what will be, what changes on the air, the phone
 link and the stored layouts, what could go wrong and how it will be
 shown, and holds the plan. Rules 1 and 3 (roadmap D285, D287) are
-specified here and can land alone; rule 2 (D286), the drain, is measured
-and specified in its own section. The note also reports on a fourth rule,
+specified and built here; rule 2 (D286), the drain, was measured in five
+forms and specified apart, and waits for the owner's choice. The note
+also reports on a fourth rule,
 the watch of a sleepy node that knows no timing for its anchor, which
 stays.
 
@@ -185,19 +186,53 @@ exact in the next polish.
    2026-12-13 by two agents apart; their corrections are in (the
    sentence in "Bans", the flush's wording, the flushed mark, D71 and
    D201 marked revised).
-4. **The code's shape.**
-   - Rule 1: `relay/forward.rs` `refused`, the `GoesRound` arm loses the
-     own message's branch and the own message's `refusals` goes (its reset
-     in `forward.rs` too); `tables/budget.rs` `hold` stays, for the bans
-     after silence (`tables/neighbours.rs`).
+4. **The code's shape**, as built.
+   - Rule 1: `relay/forward.rs` `refused`: the `GoesRound` arm loses the
+     own message's branch; `OwnMessage::refusals`, `set_own` and
+     `goes_elsewhere`, which only that branch used, go;
+     `tables/budget.rs` `hold` stays, now said to be the ban after
+     silence (`tables/neighbours.rs`).
    - Rule 3: `relay/delivery.rs` `feed_direct` flushes only while
      `leaving()`; `relay/motion.rs` `far` keeps its use in `relay/gps.rs`;
-     `relay/power.rs` clears every flushed mark where a leave ends without
-     the turn; `relay/drain.rs` `Held` loses `flushed`, and
-     `bark-node/src/carry.rs` writes the bit 0 and reads nothing of it.
-5. **Build.** One agent for both rules in its own checkout, at most eight
-   cores, no version bumped. Review its work, then have another agent
-   review it adversarially.
-6. **Measure.** The simulations named above against `main` on the same
-   seeds, at most eight runs at once; then, when a car is to hand, a relay
-   on a power bank driven away from its sleepy nodes.
+     `relay/power.rs` `relay_on` clears every flushed mark where a leave
+     ends without the turn; `relay/drain.rs` `HeldAt::Delivery` loses
+     `flushed`, and `bark-node/src/carry.rs` writes the bit 0 and reads
+     nothing of it, the slot's layout otherwise unchanged, so nothing
+     counts up.
+   - Nothing in `core-interface.md`, `bark-fw/README.md` or the app spoke
+     of either rule; the simulator's comments on the far fix's flush are
+     corrected.
+5. **Build**, done 2026-12-13 in one checkout, no version bumped. Tests:
+   `routing.rs` `a_relay_origin_holds_its_message_for_a_banned_neighbour`,
+   which encoded the doubling, becomes
+   `a_relay_origin_alone_with_its_refuser_offers_once_a_told_wait`, each
+   offer within a second after the wait told, and fails on the old code;
+   `relay/tests.rs` `the_application_s_refused_message_alone_waits_for_the_refuser`
+   asserts the offer at the told wait, not later, for one and four bans.
+   `carried.rs` `the_first_far_fix_flushes_the_delivery_queue_once`
+   becomes `a_far_fix_and_the_turn_to_carried_on_external_power_flush_nothing`;
+   `power.rs` gains `a_leave_ended_and_begun_again_flushes_again`, and
+   `a_relay_unplugged_that_turns_carried_turns_sleepy_at_once` counts its
+   one flush as the leave's. The firmware image is 376 bytes smaller,
+   596 344 bytes; its static RAM is unchanged. Still to do: review, then
+   an adversarial review.
+6. **Measured**, `main` against the build, the same seeds:
+
+   | | before | after |
+   |---|---|---|
+   | `review-s4-small`, seeds 1 / 2: delivered | 2 527 / 2 526 | the same, every figure |
+   | district, seeds 1–4: delivered | 444 / 470 / 448 / 450 | 441 / 468 / 452 / 447 |
+   | district: lost in the network | 2 / 2 / 4 / 1 | 2 / 0 / 5 / 0 |
+   | corridor, ends every 1 s, seeds 1–3: delivered | 2 231 / 2 211 / 2 235 | 2 273 / 2 295 / 2 268 |
+   | the same: p50, s | 5.4 / 6.7 / 5.9 | 5.0 / 4.8 / 5.3 |
+   | corridor, ends every 0.25 s: delivered | 2 133 / 2 181 / 2 214 | 2 162 / 2 189 / 2 224 |
+   | district on power banks, seeds 1–12: delivered | 16 215 | 16 226 |
+   | the same: lost in the network, mean [range] | 22.2 [10..34] | 23.8 [13..47] |
+
+   The corridor reproduces the measurement of rule 1 to the text. The
+   power-bank losses rose in seeds 1 to 4 and fell in four of seeds 5 to
+   12: noise, with deliveries the same. No flush delivered a message held
+   at a first far fix in any run, before or after. The corridor
+   scenarios stay out of the repository: the routing test above now
+   holds what they showed. Then, when a car is to hand, a relay on a
+   power bank driven away from its sleepy nodes.
