@@ -1,12 +1,14 @@
 # Five removals, 2026-12-13
 
-**Status:** steps 1 and 2 of a protocol change (`AGENTS.md`, "Changing the
-protocol"), on `main` at `d66a75b3`. The owner approved starting the process to
-remove five rules found by the whole read of the specification
-(`docs/needless-rules-2026-12-13.md`, items 10, 16, 4, 6 and 19). Each was read
-against every section it reaches, the roadmap rows behind it and the code.
-Three go entirely, one goes in part, and one goes from the air but stays where
-a rule reads it. Two points are the owner's to decide (below).
+**Status:** steps 1 to 5 of a protocol change (`AGENTS.md`, "Changing the
+protocol"). The owner approved starting the process to remove five rules found
+by the whole read of the specification (`docs/needless-rules-2026-12-13.md`,
+items 10, 16, 4, 6 and 19). Each was read against every section it reaches,
+the roadmap rows behind it and the code; the specification's change was
+reviewed, and the owner decided what was open (below). Three go entirely, one
+goes in part, and the map-point flag stays, told and explained. Two
+corrections the reading found are built with them: a held return's count, and
+what "holds mail" means for a relay leaving the air.
 
 ## The change
 
@@ -104,72 +106,45 @@ a separate rule.
   `a_sleepy_node_s_own_message_starts_with_no_wrong_hop`). The simulator gives
   the same output.
 
-### 4. The map-point flag (item 6): removed from the air, kept where a rule reads it
+### 4. The map-point flag (item 6): kept, explained, and no heartbeat at clearing
 
 Where it lives, and what reads it:
 
 | place | what | read by |
 |---|---|---|
-| heartbeat flags, bit 3 (spec "Packet formats") | the sender's position is a map point | the hearer's neighbour table |
-| neighbour table's flags (spec "Neighbour table") | each neighbour's, from its last heartbeat | the phone link's Neighbours, bit 1, and nothing else |
+| heartbeat flags, bit 3 (spec "Packet formats") | the sender's position is a map point a person set | the hearer's neighbour table |
+| neighbour table's flags (spec "Neighbour table") | each neighbour's, from its last heartbeat | the phone link's Neighbours, bit 1 |
 | Neighbours, flags bit 1 (phone-link "The neighbour map") | each neighbour's | the app's neighbour sheet: its Place row says "place, set by a person" or "place, from GPS" (`map_screen.dart` `_position`) |
-| Status, flags bit 4 (phone-link "Status") | this node's own | the app: the node's own Place row, and Settings, which offers "Clear" only while a map point is set (`settings_screen.dart`) |
-| the stored record's `map_point` (node.md, "Implementation notes"; `store.rs`) | this node's own, across a reboot | the core: while it is set the node takes no fix, a relay's GPS rests and a sleepy node starts no search (spec "Position") |
-| "A heartbeat at a change": "or its map point is cleared" | a heartbeat sent only to update the flag; clearing moves nothing | — |
-| the neighbour status answer (spec "Neighbour status") | not carried | — |
-| the node's screen (`bark-screen`) | not shown | — |
+| Status, flags bit 4 (phone-link "Status") | this node's own | the app: the node's own Place row, and Settings, which offers "Clear" only while a map point is set |
+| the stored record's `map_point` (node.md; `store.rs`) | this node's own, across a reboot | the core: while it is set the node takes no fix, a relay's GPS rests and a sleepy node starts no search (spec "Position") |
+| "A heartbeat at a change": "or its map point is cleared" | a heartbeat sent only for the flag; clearing moves nothing | — |
 
-The specification is right that no protocol rule reads a neighbour's flag. But
-it is not unused. A person sees it on the neighbour sheet, which is a use. The
-node's own map point is read by rules and stays, in the store and in Status.
-The read's "a stored bit" removed with it is wrong.
+The specification said twice that no rule uses the flag. That is true of the
+protocol's rules, but a person reads it on a neighbour's sheet, and the owner
+kept it on 2026-11-29 and again on 2026-12-13 for the check of GPS fixes to
+come: a node checking its own fix against its neighbours' positions can trust
+a neighbour's map point as no GPS receiver's, which a spoofed signal cannot
+move (roadmap D74's checks).
 
-On 2026-11-29 the user kept the flag: "the plan is to judge a GPS fix by
-neighbours whose place a person set" (`docs/spec-size-2026-11-29.md`,
-candidate 12). No rule does so yet (the fix checks of D74 and D234 read no
-such flag). Under "Design", a flag kept for a plan is not needed until the plan
-is a rule, and the rule would bring its own flag. Adding it back then is a
-flag bit that a receiver ignores until it knows it ("Packet formats").
-
-| | is | will be |
+| | was | is |
 |---|---|---|
-| spec "Packet formats", heartbeat flag bit 3 | map point, "no rule uses it" | zero; a later format may define it |
-| spec "Neighbour table", flags | sleepy, anchorless, carried, leaving, map point; "map point is used by no rule" | sleepy, anchorless, carried, leaving |
-| spec "Heartbeat", A heartbeat at a change | "... or its map point is cleared" | the clause goes; a relay still heartbeats when a map point is set, as its place moves |
-| spec "Position", the map point | "Cleared: the node stays where it is, says so at once" | "Cleared: the node stays where it is" |
-| phone-link "Status", bits 2–4 | sleepy, carried, map point, "as its heartbeat says them" | bits 2 and 3 as its heartbeat says them; bit 4, its position is a map point, from the node's own state |
-| phone-link "The neighbour map", Neighbours bit 1 | map point | zero |
-| node.md, stored state | whether its place is a map point | the same |
-| the app | a neighbour's Place row: "set by a person" or "from GPS" | a neighbour's Place row says "place" and the position, with no source; the node's own row and Settings as before |
+| spec "Packet formats", bit 3 | "no rule uses it" | what it says, that it is shown to a person, and that the check of GPS fixes is to use it, no rule reading it yet |
+| spec "Neighbour table", flags | "map point is used by no rule" | the clause goes |
+| spec "Heartbeat", A heartbeat at a change | "... or its map point is cleared; a relay also when a map point is set or its place moves" | "...; a relay also when its position changes, to a map point set or to a fix it takes as its place" |
+| spec "Position", the map point | "Cleared: the node stays where it is, says so at once" | "Cleared: the node stays where it is"; a relay that sets one heartbeats at once, as its position moves; otherwise neighbours learn the flag's change from the next heartbeat, a relay's within a worst-case rotation, 195 s, a sleepy node's within a beat period, 300 s |
+| code | `clear_map_point` asked for a heartbeat | it does not; the flag's comments in `wire.rs` and `tables/neighbours.rs` say what it is for |
 
-The bits are left as holes, not renumbered. On the air this is required.
-During an update over the mesh, images of both kinds run side by side for days.
-An older node reads bit 3 of a new node as "no map point", and a new node
-ignores bit 3 from an older one. Renumbering bits 4 to 6 would make an older
-node read a timing heartbeat as a ping. On the link, renumbering would gain
-nothing and would let a mismatched app misread every flag after bit 1.
+A sleepy node that sets a map point sends a heartbeat only if its carried flag
+changes, as before; its position (its anchor's, or its own in anchorless mode)
+goes with its next beat, which the lag above covers.
 
-- **Air:** a heartbeat's bit 3 is always zero, and a cleared map point sends no
-  heartbeat. The format stays 1: no field moves, and a receiver of either image
-  reads the other correctly.
-- **Link:** the version stays 2. The table of characteristics does not change:
-  no characteristic is added, removed or resized, and Neighbours bit 1 falls
-  silent.
-- **Store:** unchanged; no layout counts up.
-- **What could go wrong:**
-  1. While images are mixed, an older node's app shows "from GPS" for a new
-     neighbour that stands on a map point, until that node is updated. This is
-     bench-only before the first deployment.
-  2. A person reading a neighbour's sheet can no longer tell a hand-set place
-     from a GPS one. The node's own sheet still tells it.
-  3. A sleepy node or relay whose map point is cleared no longer tells its
-     neighbours. Nothing they keep has changed, so there is nothing to tell.
-- **Shown by:** a core test that clearing a map point sends no heartbeat and
-  that setting one on a relay does; a wire test that bit 3 is written zero and
-  ignored when read; a link test that Neighbours bit 1 is zero; an app test of
-  the neighbour sheet's Place row. No scenario sets a map point (D84), so the
-  simulator's output must not change. On the bench: set and clear a map point
-  on a relay from the Pixel, and read the neighbour sheet on another node.
+- **Air:** no layout changes; a cleared map point sends no heartbeat.
+- **Link, store:** unchanged; nothing counts up.
+- **What could go wrong:** a neighbour's sheet says "set by a person" for up to
+  195 s, or 300 s from a sleepy node, after the map point was cleared. Stated.
+- **Shown by:** `a_map_point_fixes_any_node` (`tests/carried_sleepy.rs`): after
+  the clear no change heartbeat goes, and the next heartbeat, within 300 s, says
+  no map point.
 
 ### 5. "No transmission longer than 1 s" (item 19): removed
 
@@ -204,20 +179,66 @@ That is what the code will assert.
 - **Shown by:** the build, the budget's property tests and the simulator's
   output, which must not change.
 
-## To decide
+### 6. A return held for a sleepy parent, without its record: counted as any return
 
-1. **The map-point flag on the air (item 4).** Recommended: remove it as above.
-   The cost is that a neighbour's sheet no longer says whether a person set its
-   place. The plan of 2026-11-29 would bring a flag back with the rule that
-   reads it. The alternative is to keep the flag for the neighbour sheet, take
-   out "no rule uses it" twice, say that the app shows it, and drop only the
-   heartbeat at clearing. The flag then lags by up to one rotation, 195 s,
-   which the specification would state.
-2. **The wrong-hop exceptions (item 3).** Recommended: keep two, and drop the
-   redundant third, as above. The alternative
-   is to remove all three. That saves about three lines of code and one of
-   text, but the cap falls to 62 or 63 for nearly every text, and the tail
-   (0.04 % of delivered texts in `review-s4-small`) is dropped at the door.
+Found by the review of item 3. A return held for a sleepy parent waits in the
+delivery queue; only the send queue's messages keep their records, so its
+record may be replaced meanwhile. `count` then took the queue's counts with no
+wrong hop, no wrong-hop cap, and `hops` stopped at its largest instead of
+dropping. "Return to parent" and "Hop count" judge a return like any hand-over,
+and D256 drops at the hop count's cap. The code now follows them: from the
+record's counts or, without it, the queue's, a hop count at its largest drops
+the message; an owner's delivery to its node adds no wrong hop and meets no
+wrong-hop cap (D256); anything else, a held return among them, adds a wrong
+hop unless the receiver is strictly nearer and meets the cap. "Delivery" now
+says the node's ID is in `dst_id` for an owner's delivery only; a held return
+keeps its message's. Roadmap D283.
+
+- **Air, link, store:** the count such a return carries; nothing else.
+- **What could go wrong:** such a return at the cap is dropped where it went
+  before. It is a return the search was ending anyway, and at the wrong-hop cap.
+- **How often:** never in the runs below. A build that counted it found no
+  held return without its record in `review-s4-small` seeds 1 and 2 nor in
+  `district` seed 1: it needs the record table full while a return waits for
+  a sleepy parent's beat.
+- **Shown by:** `a_held_return_without_its_record_is_counted_as_any_return`
+  (`relay/tests.rs`), which fails on the code before: it goes with one wrong
+  hop more, and at the cap it is dropped.
+
+### 7. A relay leaving the air holds mail: the mend withdrawn, the specification made true
+
+A relay's heartbeat carries the leaving flag while it drains before a reboot
+into a new image and while it flushes what it holds to turn sleepy. A mend on
+another branch (`docs/leaving-holds-no-mail-2026-12-13.md` there) made such a
+relay hold no mail: refused as an anchor and given no table place by eviction
+steps 3 and 4. Review withdrew it:
+
+- A hearer cannot tell a drain from a turn to sleepy, and drains are nearly
+  all of them: in `district-x64-install.toml` 1 169 relays drained in a run,
+  against at most 7 turning sleepy at once.
+- A draining relay comes back after its reboot with its mail, kept across it.
+- Refusing it as an anchor leaves its sleepy nodes without one for 10 to 20
+  minutes during an update.
+
+So the code stays: `Neighbour::holds_mail` is neither sleepy nor carried. The
+specification now says so: "holds mail" is defined once, in "Nodes", as
+neither flag, a relay leaving the air included, and the uses agree with it
+("Neighbour table" step 4 and "An anchor that turns carried or sleepy" no
+longer repeat "fixed" or "not carried"). A relay that answers a burst is still
+never carried or leaving ("Heartbeat", Answers), which is what D277's reason
+meant. Nothing was taken from that branch's code: its comment changes followed
+its rename and are not true without it. Roadmap D284; D277 marked amended.
+
+- **Air, link, store, code behaviour:** nothing changes.
+- **Shown by:** `a_sleepy_node_takes_a_relay_leaving_the_air_as_its_anchor`
+  (`relay/tests/watch.rs`), in a first rotation and in anchorless mode.
+
+## Decided
+
+The owner decided on 2026-12-13: items 1, 2, 3 (two exceptions kept) and 5
+go as reviewed; the map-point flag stays, with the heartbeat at clearing gone
+and the lag stated; a held return is counted as any return; the leaving mend
+is withdrawn and the specification made true.
 
 ## Where the read was wrong
 
@@ -230,54 +251,43 @@ That is what the code will assert.
 - **Item 19** found no rule behind the second. The code does enforce it, in the
   bucket (`MAX_TRANSMISSION`); it never binds.
 
-## Step 2: the specification
+## The specification
 
-Changed, so that it reads as if written so from the start:
+- `protocol.md`: "Nodes" (items 1 and 7); "Regulatory limits" (5); "Position"
+  and "Heartbeat", A heartbeat at a change (4); "Neighbour table" (4, 7);
+  "Hop count" (3); "Delivery queue" (2); "Delivery" (6); "Relay choice" (7);
+  "Packet formats" (4).
+- `roadmap.md`: D278 (1), D279 (2), D280 (3, revising D220), D281 (5), D282
+  (4, revising D77 and D84), D283 (6), D284 (7, amending D277).
+- `core-interface.md`: `SleepyNode` gone from section 1 and "Memory".
+- `phone-link.md`, `node.md`, `usb.md`: no change. node.md does not describe
+  the flag; its stored state keeps the map point.
 
-- `protocol.md`: "Nodes" (item 1); "Regulatory limits" (item 5); "Hop count"
-  (item 3); "Delivery queue" (item 2); "Position", "Heartbeat" (A heartbeat at
-  a change), "Neighbour table" and "Packet formats" (item 4).
-- `phone-link.md`: "Status" and "The neighbour map" (item 4).
-- `roadmap.md`: D278 (item 1), D279 (item 2), D280 (item 3, revising D220),
-  D281 (item 5), D282 (item 4, revising D77 and D84).
-- `node.md` and `usb.md`: no change. node.md's stored state keeps the map
-  point, and its RAM budget already holds a relay's tables for every board.
-- `core-interface.md` describes the code, and changes with it in step 5:
-  `SleepyNode` (section 1 and "Memory") and `Neighbour::map_point`.
+## The code
 
-Item 4 is its own commit, so that it can be dropped if the owner keeps the
-flag.
+- `bark-proto`: `Node` has no size parameters, its heard table and delivery
+  queue at `HEARD` and `DELIVERY_QUEUE`; `Relay` names it. `SleepyNode`,
+  `can_relay` go, with the two tests that built one; the battery test
+  keeps its half about a node without battery levels, and the size test its
+  bound on the relay (item 1). `MAX_TRANSMISSION` goes;
+  `LONGEST_FRAME` and a compile-time assertion that it fits the bucket with the
+  reply reserve; two budget tests check a need past the depth instead of the
+  second (item 5). `clear_map_point` asks for no heartbeat (item 4). `count`
+  takes the record's or the queue's counts and judges both alike (item 6).
+- No other crate changed: the flag stays, so `bark-link`, `bark-fw`,
+  `bark-app` and `bark-sim` are as they were. No version counts up.
 
-## The plan
+## Measured
 
-3. **Review of the specification.** Two agents, apart from each other, set to
-   break it. One takes items 3 and 4: is a hand-over to the addressed node ever
-   not the last? Is any hearer's state left false by the missing heartbeat at
-   clearing? What does a node of each image read from the other? The other
-   reads every changed section whole, with the roadmap rows, for sense, stale
-   citations and anything that still assumes what went. Weigh, correct, and
-   review again after a large correction.
-4. **The code's shape,** from the tables above:
-   - `bark-proto`: `Node` without const parameters, `SleepyNode` and
-     `can_relay` gone (item 1); `MAX_TRANSMISSION` gone, and the assertion that
-     the longest frame with the reply reserve fits the depth (item 5); `Heartbeat::map_point`,
-     `MAP_POINT` and `Neighbour::map_point` gone, with bit 3 written zero and
-     not read, and the change heartbeat no longer sent at clearing; the stored
-     `map_point` and `on_map_point()` stay (item 4).
-   - `bark-link`, `bark-fw`: Neighbours bit 1 is not written (item 4).
-   - `bark-app`: `Neighbour.mapPoint` gone, and the neighbour's Place row
-     without a source in English, Swedish and Ukrainian; `Status.mapPoint`
-     stays (item 4).
-   - `bark-sim`: the trace no longer prints a heartbeat's map point (item 4).
-   - Docs: `core-interface.md`.
-   - Do not bump any version: the air format stays 1, the link version 2, and
-     the stored layouts are unchanged.
-5. **Build.** One agent in its own checkout for items 1 and 5, both in
-   `bark-proto`; item 3 changes no code. One agent for item 4, after the
-   owner's answer, across core, link, firmware and app. Review their work, then
-   have other agents review it adversarially. Run what CI runs.
-6. **Run.** Simulations before `main`: `review-s4-small` seeds 1 to 4 and
-   `district`, each before and after. The output should be the same byte for
-   byte, since no change alters what a node does in any scenario. Then the
-   boards: the bench suite, plus a map point set and cleared on a relay from
-   the Pixel, with a second node's neighbour sheet read.
+Release builds before (`main` with the specification only) and after, same
+seeds: `review-s4-small` seeds 1 and 2, `district` seed 1. The message tables
+(`--messages`) and the JSON reports are the same byte for byte; only the wall
+time differs. No scenario sets a map point, builds a sleepy-only node or sends
+a frame near a second. A counting build found no return held
+without its record in any of them (item 6), so none changed.
+
+## Not done
+
+- Boards and phones: the bench suite, and a map point cleared on a relay with
+  a second node's neighbour sheet read, wait for the bench.
+- Adversarial review of the code by other agents (step 5's second half).
