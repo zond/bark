@@ -52,7 +52,8 @@ image or after a fault or the watchdog, which it tells from the reset's cause; a
 power-on or the reset button begins a burst, and one of its own does not (spec
 "Heartbeat"). A new core's duty bucket is full; a driver that kept the bucket's level
 across the reset gives it with `set_bucket(level, now)` before the first `handle` call, `now`
-that call's. `bucket(now)` is the level. The core takes a frame's airtime from the bucket as
+the time it does so, no later than that call's: the bucket fills from `now`. `bucket(now)` is
+the level, in µs, signed, so that a level below empty would come back as it was. The core takes a frame's airtime from the bucket as
 it asks for the frame, and a driver sends the frame only once that `handle` call returns, so
 the firmware keeps the level after each call (spec "Duty cycle cap").
 

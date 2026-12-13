@@ -244,10 +244,14 @@ changes hands. A message whose pairing or guest's link has ended since
 it was taken is told to no one. The value is the last message given back
 and stays until the node takes another message from that phone; an
 earlier one it replaces unread stays, to its app, taken. A paired phone
-reads it when it next links, unless the node has rebooted since other
-than by a reboot it asked for whose time away it knows, which keeps it,
-and a busy wait in it as it was, so that the phone waits at least what it
-was told ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). The
+reads it when it next links. A reboot keeps it only when the node knows
+the longest it was away ([updates over the mesh](protocol.md#updates-over-the-mesh),
+the install, the time away); any other reboot empties it. A busy wait
+kept stays as it was, so that the phone waits at least what it was told
+and at most the time away more: after the reboot the node asked for, the
+time from its last writes to the reset and 2 s, or 66.6 s with a swap;
+after a swap without that reboot, the time since its tables were written
+and 666.6 s. The
 message a node keeps across such a reboot, its application's own not yet
 taken, it offers again itself when it is given back busy or for no
 neighbour, and tells the phone that sent it only of no way; no other
@@ -418,7 +422,10 @@ SHA-256, then its bytes.
    the battery falls to the low level after the answer and before the
    reset, a reboot into a swap is dropped: the node opens again, the
    image stays committed, and Update reads refused, battery, until the
-   next begin, commit or reboot.
+   next begin, commit or reboot, as for a reboot refused at once: refused
+   names the last ask's answer, not the present power, so that a phone
+   back after the power has come again still learns why the image did not
+   start.
 
 Update's read: the state (0 idle, 1 receiving, 2 staged, 3 committed); why
 the last begin, commit or reboot was refused, 0 if it was not; the bytes

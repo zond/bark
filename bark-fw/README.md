@@ -287,6 +287,10 @@ Unverified, in the order they will fail if wrong:
 - Whether a weak supply that browns out under a boot burst's 13
   heartbeats back to back boots, bursts and browns out again in a loop:
   a brown-out leaves no cause, as a power-on does, so each boot bursts.
+- The board's bootloader's longest from a reset to the loader, taken
+  at 1 s (`bark-image`, `boot::time`): a reset by `reboot` and by the
+  watchdog, timed from the last log line to the loader's first, so that
+  a time away taken at its longest is not shorter than true.
 - That the board's bootloader, waiting for a UF2, feeds a running
   watchdog, as its source does, so that a board kept there stays there.
 - That a clock the watchdog holds on the RC oscillator moves to the
@@ -763,9 +767,9 @@ update: link closed with 120960 bytes of version 8 held
 update: version 8 dropped with 120960 of 394112 bytes held: no paired phone linked for 600 s
 update: staged version=8, all 394112 bytes held; commit next
 update: committed version=8 length=394112: the loader swaps it in at the next boot
-update: reboot asked by the phone
-ble: disconnected 0x16
+update: reboot into version 8 asked by the phone
 update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way
+ble: disconnected 0x16
 reboot
 ```
 

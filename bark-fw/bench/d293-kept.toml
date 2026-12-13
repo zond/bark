@@ -52,16 +52,19 @@ expect = '^bench: send id=(?P<id>[0-9a-f]{8}) '
 every_s = [20.0, 60.0]
 until_s = 18600.0
 
-# Long texts, one each 2 s for 46 s, each about 0.3 s on air against the
-# bucket's 0.2 s of refill in 2 s; no expect, as a send the core turns
-# away is the point.
+# Long texts, two a second for 28 s: a 188-byte text's frame is about
+# 0.12 s on air at SF5 and 125 kHz, so B spends 0.24 s a second against
+# the bucket's refill of 0.098 s, about 4 s in all, until the core's
+# reserve stops its sends: the bucket comes back near 2 000 ms, below
+# 4 000 ms in any case. No expect, as a send the core turns away is the
+# point.
 [[actions]]
-at_s = 1150.0
+at_s = 1170.0
 board = "B"
 do = "say"
 command = "text ${C.id} ${C.lat} ${C.lon} spending B's bucket: a long text, so that each frame takes much of the air the bucket refills, before the reboot just after; this one is padded out to near the most a message holds........"
-every_s = [2.0, 2.0]
-until_s = 1196.0
+every_s = [0.5, 0.5]
+until_s = 1198.0
 
 [[actions]]
 at_s = 1200.0
@@ -80,15 +83,15 @@ command = "reboot"
 
 [[pass]]
 board = "B"
-line = '^radio: the duty bucket holds \d+ ms, as kept$'
+line = '^radio: the duty bucket holds -?\d+ ms, as kept$'
 why = "B's bucket comes back from RAM after a soft reset"
 
 [[pass]]
 board = "B"
-line = '^radio: the duty bucket holds ([0-5]\d{3}|\d{1,3}) ms, as kept$'
+line = '^radio: the duty bucket holds (-\d+|\d{1,3}|[0-3]\d{3}) ms, as kept$'
 after = "spent"
 within_s = 60.0
-why = "the level B spent before the reboot comes back, below the full 6 000 ms"
+why = "the level B spent before the reboot comes back, below 4 000 ms of the full 6 000"
 
 [[pass]]
 board = "A"
