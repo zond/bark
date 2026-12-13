@@ -56,7 +56,7 @@ impl Clock {
     }
 
     /// Now, in µs, without a wrap.
-    fn now_us(&self) -> u64 {
+    pub(crate) fn now_us(&self) -> u64 {
         if self.timer.is_none() {
             return embassy_time::Instant::now().as_micros();
         }

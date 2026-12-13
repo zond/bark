@@ -12,6 +12,7 @@ pub mod abandoned;
 pub mod ahead;
 pub mod ask;
 pub mod bench;
+pub mod clock_chip;
 pub mod given_back;
 pub mod kept;
 pub mod line;
