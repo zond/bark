@@ -1,8 +1,8 @@
 # A herd of sleepy nodes that know no position, rebooting together: 100
 # people's nodes indoors within 30 m of one relay, C, each built with no
 # place and given no fix indoors, so each has its address only from C's
-# answer (spec "Position", "Beats"). At 1800 s all reboot at once into a
-# new image, as after an update, each its own reboot, which begins no
+# answer (spec "Position", "Beats"). From 1800 s all reboot, over a
+# minute, into a new image, as after an update, each its own reboot, which begins no
 # burst (spec "Heartbeat"); each asks C again after its beat. The summary
 # tells the asks, the answers and how long each node was without an
 # address.
