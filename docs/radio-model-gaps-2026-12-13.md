@@ -350,3 +350,23 @@ What follows:
   computer's USB another 9 to 10 dB. A relay is a node on USB power, so this
   bears on every relay: what a relay reads on a charger or a power bank,
   away from a computer, is the next measurement.
+
+## Measured the same evening: a charger and a power bank cost little
+
+The same board and build, in the next room, one metre from a USB wall
+charger that fed it, 18:11 to 19:54; then on a power bank, 19:54 to 20:38.
+The floor is each minute's tenth percentile, the median over the 13
+channels, averaged over five minutes.
+
+| where | floor, dBm | median, dBm | over the thermal floor of −114 |
+|---|---|---|---|
+| on a wall charger, 1 m from it | −109 to −110 | −107 to −108 | 4 to 5 dB |
+| on a power bank | −111 | −110 | 3 dB |
+| back on the computer's USB | −89 | −88 | 25 dB |
+
+- A relay on a charger or a power bank reads within 2 dB of a node on its
+  cell in a quiet room (−111 to −112 dBm). The 9 to 10 dB the computer's
+  USB cost is the computer's, not USB power's.
+- The computer's USB read −89 dBm this time, against −92 to −95 in the
+  afternoon: it varies by a few dB with what the computer does.
+- Still to measure: a wall between two boards, and a flat in a city.

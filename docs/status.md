@@ -42,8 +42,10 @@ indented under it, so the way back is plain.
         cell in a metal jar, 2.5 dB over the thermal floor; a quiet room 5 dB
         over it, so the scenarios' indoor noise is not too quiet. Beside a
         computer 12 dB over, and on the computer's USB 22 dB over
-  - [ ] a relay's noise on USB power from a charger or a power bank, away from a
-        computer; and a wall
+  - [x] a relay's noise on USB power, 2026-12-13: on a wall charger 4 to 5 dB
+        over the thermal floor, on a power bank 3 dB, as a node on its cell in
+        a quiet room; the computer's USB is what costs 22 to 25 dB
+  - [ ] a wall between two boards
   - [x] the bench scenario S2 run on the boards again, 2026-12-13, under today's
         anchor rules: both texts, the sleepy node's texts, its new anchor and the
         update pass. Its eighth check failed on the clean-up a node does after an
