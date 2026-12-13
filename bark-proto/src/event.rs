@@ -870,6 +870,13 @@ pub enum Trace {
         /// Why.
         why: ListenWhy,
     },
+    /// A sleepy node with no watch for its anchor counted a worst-case
+    /// rotation without it as a miss (spec "Relay choice"): kept unheard,
+    /// with no place, if `unheard`, else with no timing for it.
+    AnchorRotationMissed {
+        /// Kept unheard.
+        unheard: bool,
+    },
     /// The listen for the anchor ended (spec "Relay choice").
     AnchorListened {
         /// What the node does.

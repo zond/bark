@@ -345,12 +345,19 @@ impl Node {
         let rotation = heartbeat_interval(a.id, &self.config).mul(CHANNELS as u64);
         while self.anchor_watch_at().is_some_and(|t| now >= t) {
             let opened = self.watch().map(|(from, _)| from);
-            if let Some((from, to)) = self.watch() {
-                emit(Action::Trace(Trace::AnchorWatch {
+            match self.watch() {
+                Some((from, to)) => emit(Action::Trace(Trace::AnchorWatch {
                     heard: false,
                     offset_us: 0,
                     listened: to.since(from),
-                }));
+                })),
+                None => {
+                    let unheard = self
+                        .sleep()
+                        .and_then(|s| s.anchor)
+                        .is_some_and(|a| a.unheard);
+                    emit(Action::Trace(Trace::AnchorRotationMissed { unheard }));
+                }
             }
             let again = match self.follow_mut() {
                 Some(Follow::Asleep { missed, since, .. }) => {
