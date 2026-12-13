@@ -150,8 +150,9 @@ a reset the node asks for, a mark and the time since it took what it
 keeps, which the next boot reads and clears. A word that fails its check
 is taken as not there.
 
-A reboot into a new image, gathered over the mesh or staged by a phone,
-keeps more, in the external flash: what the node holds, a page for each
+A reboot the node asks for, into a new image gathered over the mesh or
+staged by a phone, or into the image it runs at a phone's ask, keeps
+more, in the external flash: what the node holds, a page for each
 message, and its tables, with each paired phone's tag and its give-back
 not yet read, behind a header of layout 2
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). Any

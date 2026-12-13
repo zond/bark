@@ -14,31 +14,10 @@ use bark_proto::{Duration, Instant};
 use embassy_time::{Timer, TICK_HZ};
 
 /// How long before the boot the core's clock starts: the longest a kept
-/// entry counts for (`bark_proto::remembered_within`) and the longest time
-/// away (`bark_image::boot::time`): the longest write of the tables (each
-/// sector erased and each page programmed at the chip's maximum, ZD25WQ16B
-/// datasheet Table 4-3, and the bytes over the bus) and the watchdog's
-/// period, which the time away counts without the reset's mark, and the
-/// longest swap and the board's bootloader; so that every entry still
-/// alive after a swap has an instant on the new clock. 1 868.2 s.
-pub const EPOCH: Duration = Duration::from_micros(
-    bark_proto::remembered_within(&bark_proto::Config::DEFAULT).as_micros()
-        + bark_image::boot::time::to_reset_max_us(None, WRITE_MAX_US as u32)
-        + bark_image::boot::time::reset_to_clock_max_us(bark_image::layout::ACTIVE.len),
-);
-
-/// The longest write of the tables kept across a swap, µs: each sector
-/// erased and each page programmed at the chip's maximum, and the bytes
-/// over the bus. 0.7 s.
-const WRITE_MAX_US: u64 = {
-    use bark_image::ext_flash::{ERASE_MAX_US, PROGRAM_MAX_US, PROGRAM_PAGE};
-    use bark_image::layout::external::SECTOR;
-    use bark_node::tables::MAX_LEN;
-    let len = MAX_LEN as u64;
-    len.div_ceil(SECTOR as u64) * ERASE_MAX_US as u64
-        + len.div_ceil(PROGRAM_PAGE as u64) * PROGRAM_MAX_US as u64
-        + bark_image::boot::time::bus_us(len)
-};
+/// entry counts for (`bark_proto::remembered_within`), 1 200.9 s. An entry
+/// alive after the time away was renewed less than that before the boot,
+/// so it has an instant on the new clock, and one older has expired.
+pub const EPOCH: Duration = bark_proto::remembered_within(&bark_proto::Config::DEFAULT);
 
 /// The core's instant at `t` on the embassy clock.
 pub fn core(t: embassy_time::Instant) -> Instant {

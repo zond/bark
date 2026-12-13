@@ -8,8 +8,10 @@ description = "The firmware's decisions, as functions of plain values, tested on
 publish = false
 
 [dependencies]
-# The store's pages and the trial's length, without the flash code.
-bark-image = { path = "../../bark-image", default-features = false }
+# The store's pages, the trial's length, and the bounds on the time a
+# reboot takes (`bark_image::boot::time`), which the firmware's build
+# has with the flash code in any case.
+bark-image = { path = "../../bark-image" }
 # Who sent a message, and what a node's phone links are doing
 # (`bark_node::sender`, `install`).
 bark-node = { path = "../../bark-node" }

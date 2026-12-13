@@ -61,10 +61,15 @@ pub const fn swap_max_us(length: u32) -> u64 {
 /// until the bench measures it.
 pub const BOOTLOADER_MAX_US: u64 = 1_000_000;
 
-/// The longest time from the reset to the new image's clock, µs, for an
-/// image of `length` bytes.
-pub const fn reset_to_clock_max_us(length: u32) -> u64 {
-    BOOTLOADER_MAX_US + swap_max_us(length)
+/// The longest time from the reset to the image's clock, µs: with a swap
+/// of an image of `length` bytes, or with none, the board's bootloader
+/// and the clock's start alone.
+pub const fn reset_to_clock_max_us(swapped: Option<u32>) -> u64 {
+    BOOTLOADER_MAX_US
+        + match swapped {
+            Some(length) => swap_max_us(length),
+            None => CLOCK_START_US,
+        }
 }
 
 /// The longest time from taking what a reboot into a new image keeps to
@@ -95,6 +100,15 @@ mod tests {
         assert_eq!(PAGE_MAX_MORE_US, 2_000 + 16 * 1_700);
         assert_eq!(swap_max_us(0) / 100_000, 582);
         assert_eq!(swap_max_us(ACTIVE.len) / 100_000, 656);
+    }
+
+    #[test]
+    fn without_a_swap_the_bootloader_and_the_clock_alone() {
+        assert_eq!(reset_to_clock_max_us(None), 2_000_000);
+        assert_eq!(
+            reset_to_clock_max_us(Some(0)),
+            BOOTLOADER_MAX_US + swap_max_us(0)
+        );
     }
 
     #[test]

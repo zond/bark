@@ -96,6 +96,9 @@ pub struct App<S> {
     /// It has been offered and not given back: the next ask shows it was
     /// taken.
     offered: bool,
+    /// The phones' tags were kept with it, so its page's tag still names
+    /// its sender; else it goes as [`Sender::Unknown`]'s.
+    sender_kept: bool,
     placing: Option<Placing>,
 }
 
@@ -111,15 +114,18 @@ impl<S: Copy> App<S> {
         App {
             own: None,
             offered: false,
+            sender_kept: false,
             placing: None,
         }
     }
 
     /// At boot: the application's own message is kept in `slot`, to offer
-    /// before what is new.
-    pub fn keep(&mut self, slot: S) {
+    /// before what is new; `sender_kept` if the phones' tags came back with
+    /// the tables, so that its page's tag names the phone that sent it.
+    pub fn keep(&mut self, slot: S, sender_kept: bool) {
         self.own = Some(slot);
         self.offered = false;
+        self.sender_kept = sender_kept;
     }
 
     /// The slot of the application's own kept message, while the core
@@ -171,8 +177,8 @@ impl<S: Copy> App<S> {
                     payload[..m.payload.len()].copy_from_slice(m.payload);
                     parts.kept_offered(m.msg_id());
                     self.offered = true;
-                    let tag = match m.at {
-                        HeldAt::Own { tag } => tag,
+                    let tag = match (self.sender_kept, m.at) {
+                        (true, HeldAt::Own { tag }) => tag,
                         _ => Sender::Unknown.tag(),
                     };
                     return Some(Outgoing {
@@ -397,7 +403,7 @@ mod tests {
             ..Node::default()
         };
         let mut app = App::new();
-        app.keep(slot(b"kept"));
+        app.keep(slot(b"kept"), true);
         assert!(app.kept_waits());
         let mut payload = [0; MAX_PAYLOAD];
         let o = app.take(&mut node, &mut payload).expect("kept");
@@ -422,7 +428,7 @@ mod tests {
         let at = Instant::ZERO;
         let mut node = Node::default();
         let mut app = App::new();
-        app.keep(s);
+        app.keep(s, true);
         let mut payload = [0; MAX_PAYLOAD];
         // Given back before it was offered: not the one offered.
         app.given_back(&mut node, id_of(&s), at, Why::Busy, PHONE);
@@ -448,6 +454,22 @@ mod tests {
         );
     }
 
+    /// Kept while the phones' tags were not, the message goes as an
+    /// unknown sender's, and no phone is told of it (spec "Sending", Given
+    /// back).
+    #[test]
+    fn a_kept_message_whose_phones_were_not_kept_is_told_to_no_one() {
+        let s = slot(b"kept");
+        let mut node = Node::default();
+        let mut app = App::new();
+        app.keep(s, false);
+        let mut payload = [0; MAX_PAYLOAD];
+        let o = app.take(&mut node, &mut payload).expect("kept");
+        assert_eq!(o.tag, Sender::Unknown.tag());
+        app.given_back(&mut node, id_of(&s), Instant::ZERO, Why::NoWay, o.tag);
+        assert_eq!(node.said, ["kept offered", "kept let go"]);
+    }
+
     #[test]
     fn a_give_back_reaches_its_sender() {
         let mut node = Node::default();
@@ -471,11 +493,11 @@ mod tests {
         let s = slot(b"kept");
         let mut node = Node::default();
         let mut app = App::new();
-        app.keep(s);
+        app.keep(s, true);
         assert_eq!(app.reboot(), Some(s));
         assert_eq!(app.own(), None);
         // Offered and not given back, the core has it.
-        app.keep(s);
+        app.keep(s, true);
         let mut payload = [0; MAX_PAYLOAD];
         assert!(app.take(&mut node, &mut payload).is_some());
         assert_eq!(app.reboot(), None);

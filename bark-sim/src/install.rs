@@ -198,7 +198,7 @@ fn take_back(core: &mut Node, written: &[u8], now: Instant) -> ([usize; 2], Opti
     // The mark is left at the reset, which `written_us` times.
     let ago = Duration::from_micros(
         to_reset_max_us(Some(h.written_us), h.written_us)
-            + reset_to_clock_max_us(bark_image::layout::ACTIVE.len),
+            + reset_to_clock_max_us(Some(bark_image::layout::ACTIVE.len)),
     );
     if tables::whole(&h, read) != Some(true) {
         return ([0; 2], Some(ago));
@@ -393,13 +393,14 @@ impl Sim {
         let written = core::mem::take(&mut m.tables[i]);
         let (back, ago) = take_back(r, &written, local);
         m.rows[row].tables[2..].copy_from_slice(&back);
+        let tags_kept = ago.is_some();
         // Unknown, the time away is taken as the delivery TTL: a queued
         // message is then stale, never fresher than it is.
         let ago = ago.unwrap_or(r.config().numbers.delivery_ttl);
         let mut lost = Vec::new();
         for s in core::mem::take(&mut m.carry[i]) {
             match put_back(r, &s, ago, local) {
-                Back::Own => self.app.nodes[i].keep(s),
+                Back::Own(_) => self.app.nodes[i].keep(s, tags_kept),
                 Back::Core => {}
                 Back::NoRoom(id) => lost.push(id),
                 Back::Torn => unreachable!("a slot kept is whole"),

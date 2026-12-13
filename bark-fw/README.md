@@ -967,11 +967,14 @@ confirmed itself.
   mark as it resets (`bark_fw_logic::kept`), else, `tables: no mark of
   the reset`, the watchdog's 600 s; the swap at the external flash's
   maxima for the image's length; and the board's bootloader; with the
-  boot, which the clock measures. The core's clock counts from 1 868.2 s
-  before the boot, so that every entry still alive has an instant on it
-  (`src/clock.rs`). The duty bucket's level is kept in the same RAM
-  across every reset that keeps it, `radio: the duty bucket holds N ms,
-  as kept`; a power-on or a brown-out starts it full. A phone that stays linked does not hold the reboot
+  boot, which the clock measures. A boot by power-on or brown-out,
+  which may have cut the swap, knows no time away: the tables are erased
+  unused, `tables: kept, but the time away is not known`, and the
+  messages come back aged by the delivery TTL. The core's clock counts
+  from 1 200.9 s before the boot, the longest a kept entry counts for, so
+  that every entry still alive has an instant on it (`src/clock.rs`).
+  The duty bucket's level is kept in the same RAM across every reset
+  that keeps it, `radio: the duty bucket holds N ms, as kept`; a power-on or a brown-out starts it full. A phone that stays linked does not hold the reboot
   back: the node ends every link first, `ble: disconnected 0x16 slot N`
   for each, and waits for them to end, at most the longest supervision
   timeout, 32 s; the app looks for its node and connects again once it

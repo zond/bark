@@ -244,14 +244,16 @@ changes hands. A message whose pairing or guest's link has ended since
 it was taken is told to no one. The value is the last message given back
 and stays until the node takes another message from that phone; an
 earlier one it replaces unread stays, to its app, taken. A paired phone
-reads it when it next links, unless the node has rebooted since, other
-than into a new image, which keeps it
-([updates over the mesh](protocol.md#updates-over-the-mesh), the install). The
-message a node keeps across a reboot into a new image, its
-application's own not yet taken, it offers again itself when it is given
-back busy or for no neighbour, and tells the phone that sent it only of
-no way. A message whose give-back its app never reads stays with the app
-as taken.
+reads it when it next links, unless the node has rebooted since other
+than by a reboot it asked for whose time away it knows, which keeps it,
+and a busy wait in it as it was, so that the phone waits at least what it
+was told ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). The
+message a node keeps across such a reboot, its application's own not yet
+taken, it offers again itself when it is given back busy or for no
+neighbour, and tells the phone that sent it only of no way; no other
+phone takes its tag until the next reboot. Where the pairings' tags were
+not kept, it goes as no phone's, and no phone is told. A message whose
+give-back its app never reads stays with the app as taken.
 
 The app finds the message by its ID among those it sent, computing each
 one's as the node does, and tells the person why:

@@ -6,6 +6,7 @@
 //! that something else wrote, is taken as no word at all.
 
 use crate::reset::Cause;
+use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
 
 /// Words in the region: each of [`Word`]'s value and check.
 pub const WORDS: usize = 4;
@@ -69,9 +70,74 @@ pub const fn bucket(cause: Cause, words: [u32; 2]) -> Option<u32> {
     Word::Bucket.open(words)
 }
 
+/// The longest time away, µs, from taking what a reboot keeps to the
+/// image's clock's start, at a boot of `cause`, the first of an image of
+/// `swapped` bytes if a swap came before it, with `mark` and the tables'
+/// `written_us` (spec "Updates over the mesh", the install): `None` where
+/// it is not known.
+///
+/// - A power-on or a brown-out may have cut a swap, which the loader then
+///   finishes, or a reboot, and nothing counts the time without power.
+/// - Without a swap, only the reboot the node asked for, which left its
+///   mark: its bootloader and the clock's start follow.
+/// - With a swap, the mark or else the watchdog's period, and the swap at
+///   its longest.
+pub const fn away_us(
+    cause: Cause,
+    swapped: Option<u32>,
+    mark: Option<u32>,
+    written_us: u32,
+) -> Option<u64> {
+    if cause.0 == 0 || (swapped.is_none() && mark.is_none()) {
+        return None;
+    }
+    Some(to_reset_max_us(mark, written_us) + reset_to_clock_max_us(swapped))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bark_image::boot::time::{BOOTLOADER_MAX_US, CLOCK_START_US};
+
+    const SOFTWARE: Cause = Cause(1 << 2);
+    const WATCHDOG: Cause = Cause(1 << 1);
+
+    /// A swap after the reboot asked for: the mark and the swap at its
+    /// longest; after the watchdog's reset, no mark, its period added.
+    #[test]
+    fn the_time_away_after_a_swap() {
+        let swap = reset_to_clock_max_us(Some(100_000));
+        assert_eq!(
+            away_us(SOFTWARE, Some(100_000), Some(700_000), 500_000),
+            Some(700_000 + swap)
+        );
+        assert_eq!(
+            away_us(WATCHDOG, Some(100_000), None, 500_000),
+            Some(500_000 + 600_000_000 + swap)
+        );
+    }
+
+    /// A reboot the node asked for with no swap: the mark, the bootloader
+    /// and the clock's start; any other reset without a swap: not known.
+    #[test]
+    fn the_time_away_without_a_swap() {
+        assert_eq!(
+            away_us(SOFTWARE, None, Some(700_000), 500_000),
+            Some(700_000 + BOOTLOADER_MAX_US + CLOCK_START_US)
+        );
+        assert_eq!(away_us(WATCHDOG, None, None, 500_000), None);
+    }
+
+    /// A power-on or brown-out, as a power cut in the middle of a swap
+    /// that the loader then finishes, counts nothing, mark or not.
+    #[test]
+    fn a_power_on_knows_no_time_away() {
+        assert_eq!(
+            away_us(Cause(0), Some(100_000), Some(700_000), 500_000),
+            None
+        );
+        assert_eq!(away_us(Cause(0), None, Some(700_000), 500_000), None);
+    }
 
     #[test]
     fn a_word_is_read_back_as_written() {

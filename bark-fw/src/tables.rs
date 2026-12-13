@@ -79,13 +79,18 @@ fn read(at: usize, out: &mut [u8]) -> bool {
 }
 
 /// At boot, after `update::started`: give `core` the tables kept, and the
-/// phone link what its phones were given back, if the boot is the first of
-/// an image of `swapped` bytes just swapped in, and erase them; the time
-/// since they were taken, at its longest, if it is known. `mark` is the
-/// time from their taking to the reset, if this boot follows the reset the
-/// node asked for. Tables found at any other boot are from a reboot whose
-/// time away is not known, and are only erased.
-pub async fn restore(core: &mut Node, swapped: Option<u32>, mark: Option<u32>) -> Option<Duration> {
+/// phone link what its phones were given back, if the time away since they
+/// were taken is known, and erase them; that time, at its longest. It is
+/// known at a boot of `cause` that follows a swap of an image of `swapped`
+/// bytes, or the reboot the node asked for, which left `mark`, the time
+/// from their taking to the reset (`bark_fw_logic::kept::away_us`). Tables
+/// found at any other boot are only erased.
+pub async fn restore(
+    core: &mut Node,
+    cause: bark_fw_logic::reset::Cause,
+    swapped: Option<u32>,
+    mark: Option<u32>,
+) -> Option<Duration> {
     let mut buf = [0u8; PAGE];
     if ext_flash::with(|c| c.read(TABLES.start, &mut buf)) != Some(Ok(())) {
         return None;
@@ -97,36 +102,29 @@ pub async fn restore(core: &mut Node, swapped: Option<u32>, mark: Option<u32>) -
         }
         return None;
     };
-    let Some(length) = swapped else {
-        log::info!("tables: kept, but this boot follows no swap; erased unused");
+    let Some(away_us) = bark_fw_logic::kept::away_us(cause, swapped, mark, h.written_us) else {
+        log::info!(
+            "tables: kept, but the time away is not known (cause {}, swapped {}, mark {}); erased unused",
+            cause,
+            swapped.is_some(),
+            mark.is_some()
+        );
         erase().await;
         return None;
     };
     // A torn write fails the check and gives nothing back.
-    match whole(&h, read) {
-        Some(true) => {}
-        Some(false) => {
-            log::warn!("tables: the write was cut short; erased unused");
-            erase().await;
-            return None;
-        }
-        None => {
-            erase().await;
-            return None;
-        }
+    if whole(&h, read) != Some(true) {
+        log::warn!("tables: the write was cut short; erased unused");
+        erase().await;
+        return None;
     }
-    use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
     if mark.is_none() {
         log::warn!("tables: no mark of the reset; the watchdog's period added to the time away");
     }
     let now = crate::clock::core_now();
-    let ago = Duration::from_micros(
-        to_reset_max_us(mark, h.written_us)
-            + reset_to_clock_max_us(length)
-            + embassy_time::Instant::now().as_micros(),
-    );
+    let ago = Duration::from_micros(away_us + embassy_time::Instant::now().as_micros());
     let back = give_back(core, &h, read, ago, now);
-    crate::ble::given_backs_restore(&h.phones, ago, now);
+    crate::ble::given_backs_restore(&h.phones, now);
     log::info!(
         "tables: {} of {} neighbours and {} of {} records back, {} ms away at most",
         back[0],

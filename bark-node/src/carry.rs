@@ -211,9 +211,9 @@ pub fn slots<'a>(
 /// What became of a kept slot at the boot after the swap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Back {
-    /// The application's own message: its to offer again, as the core
-    /// keeps no message it did not take.
-    Own,
+    /// The application's own message, with its sender's tag: its to offer
+    /// again, as the core keeps no message it did not take.
+    Own(u8),
     /// Back in the core, where it was.
     Core,
     /// The core had no room for it.
@@ -228,9 +228,9 @@ pub fn put_back(core: &mut Node, s: &[u8; SLOT_LEN], ago: Duration, now: Instant
     match decode(s) {
         None => Back::Torn,
         Some(Held {
-            at: HeldAt::Own { .. },
+            at: HeldAt::Own { tag },
             ..
-        }) => Back::Own,
+        }) => Back::Own(tag),
         Some(m) if core.put_back(&m, ago, now) => Back::Core,
         Some(m) => Back::NoRoom(m.msg_id()),
     }

@@ -352,6 +352,7 @@ fn start_node(
             cell,
             core,
             config,
+            reset,
             mark,
             bucket,
         })
@@ -514,6 +515,8 @@ struct NodeRadio {
     cell: node::Cell,
     core: &'static mut bark_proto::Node,
     config: bark_proto::Config,
+    /// The causes of the reset that began this boot.
+    reset: bark_fw_logic::reset::Cause,
     /// The µs from taking what a reboot keeps to the reset, if this boot
     /// follows the reset the node asked for.
     mark: Option<u32>,
@@ -564,7 +567,10 @@ async fn node_radio(n: NodeRadio) {
                     level.as_millis()
                 );
             }
-            let ago = tables::restore(n.core, boot.swapped, n.mark).await;
+            let ago = tables::restore(n.core, n.reset, boot.swapped, n.mark).await;
+            // The phones' tags came back with the tables, so the carried
+            // message's tag still names its phone.
+            let tags_kept = ago.is_some();
             // Unknown, the time away is taken as the delivery TTL: a queued
             // message is then stale, never fresher than it is.
             let ago = ago.unwrap_or(n.core.config().numbers.delivery_ttl);
@@ -574,7 +580,9 @@ async fn node_radio(n: NodeRadio) {
                 carry: carry::Carry::new(),
                 app: bark_node::app::App::new(),
             };
-            kept.carry.put_back(n.core, ago, &mut kept.app).await;
+            kept.carry
+                .put_back(n.core, ago, tags_kept, &mut kept.app)
+                .await;
             ble::MAY_START.signal(());
             let node = node::Static {
                 core: n.core,
