@@ -864,9 +864,9 @@ impl Kept {
 /// what was not put back, its application's own message, for the test to
 /// offer again.
 pub fn swap(
-    h: &mut Harness<bark_proto::Relay>,
+    h: &mut Harness<bark_proto::Node>,
     m: usize,
-    mut fresh: bark_proto::Relay,
+    mut fresh: bark_proto::Node,
     away: Duration,
 ) -> Vec<Kept> {
     let taken = h.now;

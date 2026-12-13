@@ -11,7 +11,7 @@ use bark_proto::radio::Channel;
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::store::Role;
 use bark_proto::wire::{Heartbeat, Packet};
-use bark_proto::{AppCommand, Config, Instant, MsgId, Platform, Position, Relay, Stored, Trace};
+use bark_proto::{AppCommand, Config, Instant, MsgId, Node, Platform, Position, Stored, Trace};
 use common::{heartbeat_flags, secs, Harness, ANCHORLESS, CARRIED, RELAY, SLEEPY};
 
 /// A position `east` metres from a point in Kyiv.
@@ -26,7 +26,7 @@ fn pos(east: f64) -> Position {
 const STILL: u64 = 600;
 
 /// A node at `east`, and whether it is on external power at boot.
-fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
+fn node(east: f64, external: bool, seed: u64) -> (Node, bool) {
     let config = Config {
         node: NodeFacts {
             position: pos(east),
@@ -38,7 +38,7 @@ fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
         },
         ..Config::default()
     };
-    (Relay::new(config, seed), external)
+    (Node::new(config, seed), external)
 }
 
 /// A node at `east` on battery stored as carried, as one whose fixes
@@ -47,7 +47,7 @@ fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
 /// carried there (spec "Position"). A sleepy node with an anchor it hears
 /// takes no fix, so this is how a carried sleepy node comes to be in
 /// these tests.
-fn carried_node(east: f64, seed: u64) -> (Relay, bool) {
+fn carried_node(east: f64, seed: u64) -> (Node, bool) {
     let stored = Stored {
         home: Channel::all().next().expect("a channel"),
         place: pos(east),
@@ -69,7 +69,7 @@ fn carried_node(east: f64, seed: u64) -> (Relay, bool) {
         },
         ..Config::default()
     };
-    (Relay::new(config, seed), false)
+    (Node::new(config, seed), false)
 }
 
 fn at(s: u64) -> Instant {
@@ -79,13 +79,13 @@ fn at(s: u64) -> Instant {
 /// Node `i`, started at 10 s, takes its first fix just after its boot,
 /// before it hears an anchor, which would have it take none (spec
 /// "Beats").
-fn first_fix(h: &mut Harness<Relay>, i: usize, east: f64) {
+fn first_fix(h: &mut Harness<Node>, i: usize, east: f64) {
     h.run_until(at(10), |_| false);
     assert!(h.nodes[i].core.anchor().is_none());
     fix(h, i, east);
 }
 
-fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
+fn fix(h: &mut Harness<Node>, i: usize, east: f64) {
     h.command(
         i,
         Platform::Fix {
@@ -96,7 +96,7 @@ fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
 
 /// Node `i` walks east from `from` at 1.4 m/s, a fix every 10 s, until it
 /// is carried, and a second more. Returns where it is then.
-fn walk_until_carried(h: &mut Harness<Relay>, i: usize, from: f64) -> f64 {
+fn walk_until_carried(h: &mut Harness<Node>, i: usize, from: f64) -> f64 {
     let mut east = from;
     for _ in 0..40 {
         fix(h, i, east);
@@ -111,24 +111,24 @@ fn walk_until_carried(h: &mut Harness<Relay>, i: usize, from: f64) -> f64 {
 }
 
 /// Node `i` stands at `east`, a fix every minute, for `s` seconds.
-fn stand(h: &mut Harness<Relay>, i: usize, east: f64, s: u64) {
+fn stand(h: &mut Harness<Node>, i: usize, east: f64, s: u64) {
     for _ in 0..s / 60 {
         fix(h, i, east);
         h.run_for(secs(60));
     }
 }
 
-fn traced(h: &Harness<Relay>, i: usize, want: Trace) -> usize {
+fn traced(h: &Harness<Node>, i: usize, want: Trace) -> usize {
     h.nodes[i].traces.iter().filter(|(_, t)| *t == want).count()
 }
 
-fn power(h: &mut Harness<Relay>, i: usize, external: bool) {
+fn power(h: &mut Harness<Node>, i: usize, external: bool) {
     h.command(i, Platform::Power { external });
 }
 
 /// The types of the heartbeats node `i` sent after `from`, with the
 /// channel and preamble of each.
-fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(u8, u8, u16)> {
+fn heartbeats(h: &Harness<Node>, i: usize, from: Instant) -> Vec<(u8, u8, u16)> {
     h.nodes[i]
         .sent
         .iter()
@@ -146,7 +146,7 @@ fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(u8, u8, u16)>
 }
 
 /// The type of node `i`'s last heartbeat.
-fn last_type(h: &Harness<Relay>, i: usize) -> u8 {
+fn last_type(h: &Harness<Node>, i: usize) -> u8 {
     heartbeats(h, i, Instant::ZERO)
         .last()
         .expect("a heartbeat")
@@ -483,7 +483,7 @@ fn a_map_point_fixes_any_node() {
         // neighbour that heard it keeps that (spec "Packet formats").
         assert!(last_heartbeat(&h, n).map_point);
         let id = h.nodes[n].core.id();
-        let pinned = |h: &Harness<Relay>| {
+        let pinned = |h: &Harness<Node>| {
             h.nodes[r]
                 .core
                 .neighbours()
@@ -496,11 +496,21 @@ fn a_map_point_fixes_any_node() {
         // clears it, and the next accepted fix is the place.
         fix(&mut h, n, 900.0);
         assert_eq!(h.nodes[n].core.config().node.position, pos(700.0));
+        // Cleared, it sends no heartbeat for it: nothing it sends moves,
+        // and the neighbour learns it with its next heartbeat, on a clear
+        // band within a worst-case rotation, 195 s, from a relay and a
+        // beat period, 300 s, from a sleepy node (spec "Position").
+        let changes = traced(&h, n, Trace::Changed);
         h.command(n, AppCommand::ClearMapPoint);
-        let since = h.now;
-        h.run_until(at(5000), |h| last_heartbeat_since(h, n, since).is_some());
-        let after = last_heartbeat_since(&h, n, since).expect("a heartbeat");
-        assert!(!after.map_point, "external: {external}");
+        let bound = secs(if external { 195 } else { 300 });
+        let until = h.now + bound;
+        h.run_until(until, |h| !pinned(h));
+        assert!(!pinned(&h), "external: {external}");
+        assert_eq!(
+            traced(&h, n, Trace::Changed),
+            changes,
+            "external: {external}"
+        );
         fix(&mut h, n, 900.0);
         assert_eq!(h.nodes[n].core.config().node.position, pos(900.0));
         assert!(!h.nodes[n].core.carried(), "external: {external}");
@@ -508,12 +518,12 @@ fn a_map_point_fixes_any_node() {
 }
 
 /// Node `i`'s last heartbeat.
-fn last_heartbeat(h: &Harness<Relay>, i: usize) -> Heartbeat {
+fn last_heartbeat(h: &Harness<Node>, i: usize) -> Heartbeat {
     last_heartbeat_since(h, i, Instant::ZERO).expect("a heartbeat")
 }
 
 /// Node `i`'s last heartbeat sent after `from`, if any.
-fn last_heartbeat_since(h: &Harness<Relay>, i: usize, from: Instant) -> Option<Heartbeat> {
+fn last_heartbeat_since(h: &Harness<Node>, i: usize, from: Instant) -> Option<Heartbeat> {
     h.nodes[i]
         .sent
         .iter()

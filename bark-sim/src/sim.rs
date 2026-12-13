@@ -48,8 +48,8 @@ use bark_proto::node::{NodeFacts, Switches};
 use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::sniff::{DETECT_SYMBOLS, LONG_PREAMBLE_SYMBOLS};
 use bark_proto::{
-    Action, Channel, Config, Core, Duration, Event, Frame, Instant, NodeId, Platform, Position,
-    Relay, Stored, Trace, UpdateStore, MAX_FRAME,
+    Action, Channel, Config, Core, Duration, Event, Frame, Instant, Node, NodeId, Platform,
+    Position, Stored, Trace, UpdateStore, MAX_FRAME,
 };
 use std::collections::HashMap;
 
@@ -386,7 +386,7 @@ pub struct Sim {
     /// (`install.rs`).
     pub(crate) install: Option<crate::install::InstallModel>,
     /// Every node's core.
-    pub(crate) relays: Vec<Relay>,
+    pub(crate) relays: Vec<Node>,
     pub(crate) nodes: Vec<NodeState>,
     pub(crate) now: Instant,
     heap: Events<Ev>,
@@ -650,8 +650,8 @@ impl Sim {
             },
             ..base
         };
-        let relays: Vec<Relay> = (0..n)
-            .map(|i| Relay::new(config_for(i), core_seed(i)))
+        let relays: Vec<Node> = (0..n)
+            .map(|i| Node::new(config_for(i), core_seed(i)))
             .collect();
 
         let nodes: Vec<NodeState> = (0..n)
@@ -1080,7 +1080,7 @@ impl Sim {
     }
 
     /// A node's core.
-    pub fn relay(&self, i: u32) -> &Relay {
+    pub fn relay(&self, i: u32) -> &Node {
         &self.relays[i as usize]
     }
 
@@ -2174,7 +2174,7 @@ impl Sim {
             },
             ..*r.config()
         };
-        *r = Relay::new(config, seed);
+        *r = Node::new(config, seed);
         self.battery_boots(node);
         self.power_on(node);
         // The flash keeps the image and the gather, as it keeps the stored

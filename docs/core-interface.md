@@ -15,10 +15,8 @@ fn accepts_send(&self, now: Instant) -> bool;
 ```
 
 One struct, `Node`, for every node; its power makes it a relay or a sleepy node
-(`Platform::Power`, §4; spec "Nodes", "Sleepy nodes"). `Relay` is the node with its
-heard table and delivery queue, and `SleepyNode` the node without them, which a sleepy
-node does not keep: it is sleepy whatever its power, for a driver whose node never
-switches, and a `Relay` on battery keeps them empty and behaves the same (§6). `Node::sleepy()` says which it is now. A sleepy node's radio receives
+(`Platform::Power`, §4; spec "Nodes", "Sleepy nodes"). Every node is built with a
+relay's heard table and delivery queue, which a sleepy node does not fill (§6). `Node::sleepy()` says which it is now. A sleepy node's radio receives
 duty-cycled whenever the node is not in a window or listening for its anchor's heartbeat;
 when and until when, the core says with `Action::Sniff` (§3 rule 10). `Node::in_anchorless_mode()`
 says whether it is a sleepy node without an anchor (spec "Sleepy nodes alone").
@@ -47,7 +45,7 @@ harness fails a core that does it (`bark-proto/tests/common`).
 Boot: the first `handle` call a core receives is `Event::Wakeup`, delivered at start
 whatever `next_wakeup()` says. The core's first rotation (spec "Channel at boot") starts
 there. The driver then reports the power at once, at the same instant (§4); until it does,
-a `Relay` takes itself to be on external power. The driver builds the core with what it
+a `Node` takes itself to be on external power. The driver builds the core with what it
 kept of the core's state before the reboot, if anything, in `NodeFacts::stored` (§4), and
 with `NodeFacts::own_reboot` true when the boot is a reboot of the node's own, into a new
 image or after a fault or the watchdog, which it tells from the reset's cause; a boot by
@@ -556,7 +554,7 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 
 ## 6. Memory
 
-`Relay` holds its tables inline (node.md "Implementation notes"). Their sizes, checked by the
+`Node` holds its tables inline (node.md "Implementation notes"). Their sizes, checked by the
 test in `tables/mod.rs`:
 
 | Table | Entries × size | Total |
@@ -577,7 +575,7 @@ numbered in a byte and taken at min(count, 254), keep overload from dropping mes
 hold the 546 messages a relay can handle in the 162.9 s a full send queue takes to drain at one
 ban per place, plus the 103 the send queue
 holds, whose records are never given up (spec "Message records"). The delivery queue's 41 places hold what
-arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Relay` is
+arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Node` is
 100 688 B (98.3 KiB) on a 64-bit host: the tables and, in under 1 KiB around them, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
@@ -590,10 +588,8 @@ of the update, 2 024 B, most of it a bit for each piece of each block of a gathe
 table and of the table sought, with 18 B of each neighbour's entry for its heartbeats' section,
 when it was heard and how long it had told the same, 2 B that fit the entry's padding
 (roadmap D247), and the four images the sections name kept once in the table, 48 B (spec
-"Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"). A
-`SleepyNode` is 83 064 B (81.1 KiB), without the heard table and the delivery
-queue, 17.2 KiB (roadmap D58), for a driver whose node never switches, as the simulator's
-tests can have. There is no fixed target;
+"Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"; roadmap D278).
+There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
 (`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 53 192 B,
 `bark-fw/scripts/uf2.py --stack` on the release build of 2026-11-21,
@@ -601,20 +597,20 @@ against a floor of 24 576 B (`bark-fw/README.md`, "Tasks and the stack").
 Checked by the tests in `tables/mod.rs` and `node/relay/tests.rs`, whose `sizes`
 prints the figures (2026-12-04).
 
-That holds only if the relay is not built on the stack. `Relay::new` returns a relay by
+That holds only if the relay is not built on the stack. `Node::new` returns a relay by
 value, and on the board's target building one took 174 KiB of stack in the
 firmware's release build, more than the 88 KiB left beside a
-relay in static memory. So `Relay::reset(config, seed)` sets up a relay in place, as
-`Relay::new` would have, whatever it held before; it empties its large tables where they
+relay in static memory. So `Node::reset(config, seed)` sets up a relay in place, as
+`Node::new` would have, whatever it held before; it empties its large tables where they
 lie, since a table built and assigned passes through the stack, and the four largest
 together made a 28 KiB frame in the firmware's boot. A driver can keep the relay in a static
-holding `Relay::UNSET`, a relay with empty tables built at compile time, or holding zero
+holding `Node::UNSET`, a relay with empty tables built at compile time, or holding zero
 bytes, which are a valid relay. The firmware does the second: a static of zero bytes is in
-`.bss`, which takes no flash, where `Relay::UNSET`, whose empty tables are not all zeros,
+`.bss`, which takes no flash, where `Node::UNSET`, whose empty tables are not all zeros,
 would put the whole relay in flash, to be copied to RAM at boot. A constant in
 `bark-fw/src/node.rs` stops the firmware building if zero bytes stop being a valid relay,
 and a test in `bark-driver` checks that a relay reset in zeroed memory runs as a new one.
-The simulator, on the host, uses `Relay::new`.
+The simulator, on the host, uses `Node::new`.
 
 `Action::Transmit` carries a 255-byte frame by value: drivers hold one
 action at a time, and the core never allocates.

@@ -47,8 +47,8 @@ pub struct Neighbour {
     /// The newest wire format it speaks; shown to a person, used by no
     /// rule while format 1 is the only one.
     pub format: u8,
-    /// Whether its position is a map point a person set; shown, used by no
-    /// rule.
+    /// Whether its position is a map point a person set: shown to a person;
+    /// the check of GPS fixes is to trust it, and no rule reads it yet.
     pub map_point: bool,
     /// Whether its last heartbeat said it is about to leave the air: a
     /// next hop only where no other is (spec "Next hop").

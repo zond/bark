@@ -330,7 +330,7 @@ fn channel_bit(c: Channel) -> u16 {
 pub(super) const BURST_AIRTIME: Duration =
     time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS).mul(CHANNELS as u64);
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// Whether a burst is owed, goes or runs (spec "Heartbeat").
     #[cfg(test)]
     pub(super) fn bursting(&self) -> bool {
@@ -750,9 +750,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.rng.duration(period.div(2), period)
     }
 
-    /// The node's flags or its map point changed: one heartbeat on its home
-    /// channel at once, for any number of changes before it goes
-    /// (spec "Heartbeat").
+    /// The node's sleepy or carried flag or a relay's position changed: one
+    /// heartbeat on its home channel at once, for any number of changes
+    /// before it goes (spec "Heartbeat").
     pub(super) fn changed(&mut self) {
         if self.stage == Stage::Running {
             self.radio.beacon.change.get_or_insert(self.home);
@@ -768,8 +768,9 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// Whether the node answers: a relay neither carried nor leaving, for
     /// either cause; a ping from its boot on, an anchorless beat past its
-    /// first rotation (spec "Heartbeat", answers). Nobody anchors to a
-    /// node that holds no mail.
+    /// first rotation (spec "Heartbeat", answers). An answer offers the
+    /// node as a neighbour to rely on; a carried one moves, and a leaving
+    /// one is about to leave the air (spec "Packet formats").
     fn may_answer(&self) -> bool {
         !self.sleepy() && !self.motion.carried() && !self.leaving_air()
     }

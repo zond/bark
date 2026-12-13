@@ -12,7 +12,7 @@ use bark_proto::radio::{CHANNELS, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::wire::Packet;
 use bark_proto::{
-    AppCommand, AppEvent, Config, Duration, Instant, MsgId, Platform, Position, Relay, Trace,
+    AppCommand, AppEvent, Config, Duration, Instant, MsgId, Node, Platform, Position, Trace,
 };
 use common::{at, heartbeat_flags, secs, Harness, ANCHORLESS, RELAY, SLEEPY};
 
@@ -34,13 +34,13 @@ fn config(east: f64) -> Config {
 }
 
 /// A node at `east`, and whether it is on external power.
-fn node(east: f64, external: bool, seed: u64) -> (Relay, bool) {
-    (Relay::new(config(east), seed), external)
+fn node(east: f64, external: bool, seed: u64) -> (Node, bool) {
+    (Node::new(config(east), seed), external)
 }
 
 /// Node `i`'s heartbeats from `from` on: when, the type, the channel and
 /// the preamble.
-fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(Instant, u8, u8, u16)> {
+fn heartbeats(h: &Harness<Node>, i: usize, from: Instant) -> Vec<(Instant, u8, u8, u16)> {
     heartbeats_of(h, i, from)
         .into_iter()
         .map(|(t, kind, c, p, _)| (t, kind, c, p))
@@ -48,7 +48,7 @@ fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(Instant, u8, 
 }
 
 /// The same, with whether each had the ping flag.
-fn heartbeats_of(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(Instant, u8, u8, u16, bool)> {
+fn heartbeats_of(h: &Harness<Node>, i: usize, from: Instant) -> Vec<(Instant, u8, u8, u16, bool)> {
     h.nodes[i]
         .sent
         .iter()
@@ -67,7 +67,7 @@ fn heartbeats_of(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(Instant, u
 
 /// When node `i`'s burst from `from` on has run: its last ping and the
 /// time its answers take (spec "Heartbeat").
-fn burst_ran(h: &Harness<Relay>, i: usize, from: Instant) -> Instant {
+fn burst_ran(h: &Harness<Node>, i: usize, from: Instant) -> Instant {
     let pings: Vec<_> = heartbeats_of(h, i, from)
         .into_iter()
         .filter(|b| b.4)
@@ -76,19 +76,19 @@ fn burst_ran(h: &Harness<Relay>, i: usize, from: Instant) -> Instant {
     pings[CHANNELS as usize - 1].0 + burst_tail(&Config::default())
 }
 
-fn knows(h: &Harness<Relay>, a: usize, b: usize) -> bool {
+fn knows(h: &Harness<Node>, a: usize, b: usize) -> bool {
     let id = h.nodes[b].core.id();
     h.nodes[a].core.neighbours().any(|n| n.id == id)
 }
 
-fn delivered(h: &Harness<Relay>, i: usize, id: MsgId) -> bool {
+fn delivered(h: &Harness<Node>, i: usize, id: MsgId) -> bool {
     h.nodes[i]
         .app
         .iter()
         .any(|(_, e)| matches!(e, AppEvent::Message { msg_id, .. } if *msg_id == id))
 }
 
-fn send(h: &mut Harness<Relay>, from: usize, to: usize, text: &[u8]) -> MsgId {
+fn send(h: &mut Harness<Node>, from: usize, to: usize, text: &[u8]) -> MsgId {
     let dst_pos = h.nodes[to].core.config().node.position;
     let dst_id = h.nodes[to].core.id();
     h.command(
@@ -178,7 +178,7 @@ fn a_relay_s_reboot_of_its_own_begins_no_burst() {
         },
         ..config(300.0)
     };
-    let mut h = Harness::powered(vec![node(0.0, true, 1), (Relay::new(restarted, 2), true)]);
+    let mut h = Harness::powered(vec![node(0.0, true, 1), (Node::new(restarted, 2), true)]);
     h.link(a, b);
     let planted = at(400);
     h.start_at(b, planted);
@@ -229,7 +229,7 @@ fn alone_ends(since: Instant) -> Instant {
 }
 
 /// Run until node `i` turns anchorless; when it did.
-fn turns_anchorless(h: &mut Harness<Relay>, i: usize, within: Instant) -> Instant {
+fn turns_anchorless(h: &mut Harness<Node>, i: usize, within: Instant) -> Instant {
     assert!(
         h.run_until(within, |h| h.nodes[i].core.in_anchorless_mode()),
         "node {i} never anchorless"
@@ -251,13 +251,13 @@ fn a_node_newly_anchorless_takes_no_text_for_a_delivery_ttl() {
     h.start_at(b, planted);
     h.run_until(planted, |_| false);
     assert!(h.nodes[a].core.in_anchorless_mode());
-    let heard = |h: &Harness<Relay>| h.nodes[b].core.neighbours().next().is_some();
+    let heard = |h: &Harness<Node>| h.nodes[b].core.neighbours().next().is_some();
     assert!(h.run_until(planted + secs(120), heard), "B never heard A");
     assert!(h.nodes[b].core.booting());
     assert!(!h.accepts(b), "it knows no relay");
     let since = turns_anchorless(&mut h, b, planted + secs(900));
     let ends = alone_ends(since);
-    let ready = |h: &Harness<Relay>| h.accepts(b);
+    let ready = |h: &Harness<Node>| h.accepts(b);
     assert!(h.run_until(ends + secs(60), ready));
     assert_eq!(h.now, ends, "ready at the end, woken for it");
 }
@@ -310,7 +310,7 @@ fn a_node_newly_anchorless_forwards_for_others() {
     h.link(b, c);
     h.start_at(b, at(1500));
     let since = turns_anchorless(&mut h, b, at(2500));
-    let ready = |h: &Harness<Relay>| h.accepts(a) && h.nodes[b].core.neighbours().count() == 2;
+    let ready = |h: &Harness<Node>| h.accepts(a) && h.nodes[b].core.neighbours().count() == 2;
     assert!(h.run_until(alone_ends(since) - secs(200), ready));
     assert!(!h.accepts(b), "B is held");
     let text = send(&mut h, a, c, b"through B");
@@ -408,13 +408,13 @@ fn a_sleepy_node_beside_a_relay_in_its_first_rotation() {
         ..config(0.0)
     };
     let mut h = Harness::powered(vec![
-        (Relay::new(restarted, 25), true),
+        (Node::new(restarted, 25), true),
         node(20.0, false, 26),
     ]);
     h.link(r, s);
     h.start_at(s, at(10));
     let rid = h.nodes[r].core.id();
-    let anchored = |h: &Harness<Relay>| h.nodes[s].core.anchor().is_some_and(|a| a.id == rid);
+    let anchored = |h: &Harness<Node>| h.nodes[s].core.anchor().is_some_and(|a| a.id == rid);
     assert!(h.run_until(at(30), anchored));
     assert!(h.nodes[r].core.booting());
     let ran = burst_ran(&h, s, at(10));
@@ -450,7 +450,7 @@ fn a_sleepy_node_beside_only_a_carried_relay_is_anchorless() {
     h.link(d, s);
     let t0 = h.now;
     h.start_at(s, t0);
-    let heard = |h: &Harness<Relay>| h.nodes[s].core.neighbours().count() == 1;
+    let heard = |h: &Harness<Node>| h.nodes[s].core.neighbours().count() == 1;
     assert!(
         h.run_until(t0 + Config::default().numbers.boot_listen, heard),
         "it hears it"
@@ -479,7 +479,7 @@ fn a_sleepy_node_s_reboot_of_its_own_or_with_no_place_begins_no_burst() {
             },
             ..config(20.0)
         };
-        let mut h = Harness::powered(vec![node(0.0, true, 29), (Relay::new(sleepy, 30), false)]);
+        let mut h = Harness::powered(vec![node(0.0, true, 29), (Node::new(sleepy, 30), false)]);
         h.link(r, s);
         h.start_at(s, at(400));
         h.run_until(
@@ -527,7 +527,7 @@ fn sleepy_burst_in(home: u8, noise: impl Fn(u8) -> i16) -> usize {
         },
         ..config(0.0)
     };
-    let mut h = Harness::powered(vec![(Relay::new(sleepy, 31), false)]);
+    let mut h = Harness::powered(vec![(Node::new(sleepy, 31), false)]);
     for c in bark_proto::Channel::all() {
         h.channel_noise.insert((0, c), noise(c.index()));
     }
@@ -562,7 +562,7 @@ fn a_relay_booting_in_noise_may_choose_the_channel_it_read_first() {
     let mut h = Harness::powered(vec![node(0.0, true, 32)]);
     h.noise.insert(0, DESK_DBM);
     h.start_at(0, at(10));
-    let ran = |h: &Harness<Relay>| h.now > at(10) && !h.nodes[0].core.booting();
+    let ran = |h: &Harness<Node>| h.now > at(10) && !h.nodes[0].core.booting();
     assert!(h.run_until(at(10) + Config::default().numbers.boot_listen.mul(2), ran));
     let busy = h.nodes[0].core.busy();
     for c in bark_proto::Channel::all() {
@@ -583,7 +583,7 @@ fn a_restarted_relay_comes_back_on_its_stored_home() {
     let home = h.nodes[b].core.home();
     assert_eq!(stored.home, home);
     assert_eq!(stored.place, h.nodes[b].core.config().node.position);
-    let core = Relay::new(
+    let core = Node::new(
         Config {
             node: NodeFacts {
                 node_id: h.nodes[b].core.id(),
@@ -632,7 +632,7 @@ fn a_sleepy_node_resumes_its_stored_anchor() {
         let back = h.now;
         h.reboot(
             s,
-            Relay::new(
+            Node::new(
                 Config {
                     node: NodeFacts {
                         node_id: h.nodes[s].core.id(),

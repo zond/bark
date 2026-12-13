@@ -186,7 +186,7 @@ async fn forget() {
 /// Erases the store's pages, then reboots, so that the node boots with
 /// nothing stored, as a board never run: a scenario's board built with no
 /// place would otherwise boot fixed at the place an earlier run stored
-/// (`bark_proto::Relay::reset`). The store's task may write between the
+/// (`bark_proto::Node::reset`). The store's task may write between the
 /// erase and the reboot: a slot so written lands on a page whose head is
 /// erased, which the next boot reads as nothing (`bark_fw_logic::store`);
 /// only a turn, at a full page, would write a head.

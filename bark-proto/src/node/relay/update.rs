@@ -1613,7 +1613,7 @@ fn affordable(radio: &Radio, airtime: Duration, now: Instant) -> bool {
         .would_allow_keeping(airtime, REPLY_RESERVE, now)
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// The image this node holds whole, as its driver last said.
     pub fn image(&self) -> Option<Image> {
         self.spread.image()
@@ -1777,7 +1777,7 @@ mod tests {
     /// gap; with a frame queued or another sender heard, it keeps the pace.
     #[test]
     fn the_pace_is_a_floor() {
-        let mut r = crate::Relay::new(Config::default(), 1);
+        let mut r = crate::Node::new(Config::default(), 1);
         let c = r.home;
         let x = Instant::ZERO + Duration::from_secs(100);
         r.spread.sent[0] = Some((c, x));
@@ -1818,7 +1818,7 @@ mod tests {
     /// mesh"). That a run follows one on time: `tests/update.rs`.
     #[test]
     fn a_late_slot_heartbeat_begins_no_run_but_counts_as_a_slot() {
-        let mut r = crate::Relay::new(Config::default(), 1);
+        let mut r = crate::Node::new(Config::default(), 1);
         let heard = Instant::ZERO + Duration::from_secs(100);
         let late = heard + Duration::from_secs(1);
         r.spread.others[0] = heard;
@@ -1861,7 +1861,7 @@ mod tests {
 
     /// A relay at home on channel 3 that holds version 2 whole, with the
     /// boot listen short.
-    fn holder_of_2() -> crate::Relay {
+    fn holder_of_2() -> crate::Node {
         let config = Config {
             numbers: Numbers {
                 boot_listen: Duration::from_secs(1),
@@ -1873,7 +1873,7 @@ mod tests {
             },
             ..Config::default()
         };
-        let mut r = crate::Relay::new(config, 1);
+        let mut r = crate::Node::new(config, 1);
         r.holds_image(image(2, 0), Instant::ZERO + Duration::from_secs(2));
         r
     }
@@ -1889,7 +1889,7 @@ mod tests {
     }
 
     /// A relay `n` at home on `home`, `lat` north of `r`.
-    fn neighbour(r: &crate::Relay, n: u64, home: u8, lat: i32) -> (Heartbeat, Position) {
+    fn neighbour(r: &crate::Node, n: u64, home: u8, lat: i32) -> (Heartbeat, Position) {
         let me = r.config.node.position;
         let at = Position {
             lat: me.lat + lat,
@@ -1915,7 +1915,7 @@ mod tests {
     /// `r` hears `n`'s heartbeat with `section` at `t`, and its driver
     /// takes every image offered: the image offered, if one.
     fn hear(
-        r: &mut crate::Relay,
+        r: &mut crate::Node,
         (hb, at): (Heartbeat, Position),
         section: Section,
         t: Instant,
@@ -1941,7 +1941,7 @@ mod tests {
     }
 
     /// The seek `r` begins at `t`, if one.
-    fn step(r: &mut crate::Relay, t: Instant) -> Option<Image> {
+    fn step(r: &mut crate::Node, t: Instant) -> Option<Image> {
         let mut sought = None;
         r.seek_step(t, &mut |a| {
             if let Action::Seek(i) = a {
@@ -1953,7 +1953,7 @@ mod tests {
 
     /// `r` hears piece `index` of `block` of `version`: whether it went to
     /// the driver.
-    fn piece(r: &mut crate::Relay, version: u32, block: u8, index: u8, t: Instant) -> bool {
+    fn piece(r: &mut crate::Node, version: u32, block: u8, index: u8, t: Instant) -> bool {
         let v = view!(r);
         let bytes = [0; PIECE_BYTES];
         let piece = Update::Piece {
@@ -1969,7 +1969,7 @@ mod tests {
         stored
     }
 
-    fn own_lease(r: &crate::Relay) -> Duration {
+    fn own_lease(r: &crate::Node) -> Duration {
         lease(&r.config, r.id, false)
     }
 
@@ -1987,7 +1987,7 @@ mod tests {
             (neighbour(&r, 8, 6, 5_000), image(5, 1)),
             (neighbour(&r, 9, 7, 5_000), image(5, 2)),
         ];
-        let tell = |r: &mut crate::Relay, t| {
+        let tell = |r: &mut crate::Node, t| {
             for (n, i) in holders {
                 hear(r, n, holding(i), t);
             }
@@ -2056,7 +2056,7 @@ mod tests {
 
     /// The driver's answer to the table of `image`: the actions the core
     /// takes.
-    fn proof(r: &mut crate::Relay, image: Image, ok: bool, t: Instant) -> std::vec::Vec<Action> {
+    fn proof(r: &mut crate::Node, image: Image, ok: bool, t: Instant) -> std::vec::Vec<Action> {
         let mut out = std::vec::Vec::new();
         r.proof(image, ok, t, &mut |a| out.push(a));
         out
@@ -2068,7 +2068,7 @@ mod tests {
     }
 
     /// The actions `r` takes at `t` as its seek ends or begins.
-    fn steps(r: &mut crate::Relay, t: Instant) -> std::vec::Vec<Action> {
+    fn steps(r: &mut crate::Node, t: Instant) -> std::vec::Vec<Action> {
         let mut out = std::vec::Vec::new();
         r.seek_step(t, &mut |a| out.push(a));
         out
@@ -2290,7 +2290,7 @@ mod tests {
     #[test]
     fn a_seek_ends_early_only_by_the_node_s_own_state() {
         let t0 = Instant::ZERO + Duration::from_secs(100);
-        let seeking = |r: &mut crate::Relay| {
+        let seeking = |r: &mut crate::Node| {
             let holder = neighbour(r, 7, 5, 5_000);
             hear(r, holder, holding(image(5, 0)), t0);
             assert_eq!(step(r, t0), Some(image(5, 0)));
@@ -2348,7 +2348,7 @@ mod tests {
         assert_eq!(step(&mut r, t0), Some(big));
         assert!(piece(&mut r, 5, 0, 10, t0));
         assert!(piece(&mut r, 5, 0, 11, t0));
-        let have = |r: &crate::Relay, t| {
+        let have = |r: &crate::Node, t| {
             r.heartbeat_section(t, Channel::new(9).unwrap())
                 .map(|s| s.have)
         };
@@ -2441,7 +2441,7 @@ mod tests {
             ..holding(image(2, 0))
         };
         hear(&mut r, better, told(4), t0);
-        let served = |r: &crate::Relay| {
+        let served = |r: &crate::Node| {
             let v = view!(r);
             let (j, _) = v.neighbours.by_id(gatherer.0.id).unwrap();
             r.spread.served(&v, Some(Channel::new(5).unwrap()), t0) & 1 << j != 0
@@ -2506,7 +2506,7 @@ mod tests {
             },
             ..Config::default()
         };
-        let mut r = crate::Relay::new(config, 1);
+        let mut r = crate::Node::new(config, 1);
         let now = Instant::ZERO + Duration::from_secs(100);
         let image = Image {
             version: 2,
@@ -2579,7 +2579,7 @@ mod tests {
             },
             ..Config::default()
         };
-        let mut r = crate::Relay::new(config, 1);
+        let mut r = crate::Node::new(config, 1);
         let now = Instant::ZERO + Duration::from_secs(2);
         let image = Image {
             version: 2,
@@ -2614,12 +2614,12 @@ mod tests {
             have: 0,
         };
         let plane = r.plane;
-        let beat = |r: &mut crate::Relay, t: Instant| {
+        let beat = |r: &mut crate::Node, t: Instant| {
             r.neighbours.heard(&hb, at, -80, &plane, t, r.hearer());
         };
         beat(&mut r, now);
         r.neighbours.section_heard(hb.id, section, now);
-        let lacking = |r: &crate::Relay, t: Instant| r.spread.needs(&view!(r), t)[5].count;
+        let lacking = |r: &crate::Node, t: Instant| r.spread.needs(&view!(r), t)[5].count;
         let lease = crate::node::heartbeat_interval(hb.id, &r.config)
             .mul(2 * u64::from(crate::radio::CHANNELS))
             + crate::node::heartbeat_lag(&r.config);
@@ -2658,7 +2658,7 @@ mod tests {
             },
             ..Config::default()
         };
-        let mut r = crate::Relay::new(config, 1);
+        let mut r = crate::Node::new(config, 1);
         let t0 = Instant::ZERO + Duration::from_secs(2);
         let image = Image {
             version: 2,
@@ -2700,11 +2700,11 @@ mod tests {
             have,
         };
         let plane = r.plane;
-        let hear = |r: &mut crate::Relay, (hb, at): (Heartbeat, Position), s: Section, t| {
+        let hear = |r: &mut crate::Node, (hb, at): (Heartbeat, Position), s: Section, t| {
             r.neighbours.heard(&hb, at, -80, &plane, t, r.hearer());
             r.neighbours.section_heard(hb.id, s, t);
         };
-        let served = |r: &crate::Relay, t: Instant| {
+        let served = |r: &crate::Node, t: Instant| {
             let v = view!(r);
             let (j, _) = v.neighbours.by_id(gatherer.0.id).unwrap();
             r.spread.served(&v, Some(Channel::new(5).unwrap()), t) & 1 << j != 0
@@ -2789,7 +2789,7 @@ mod tests {
                 },
                 ..Config::default()
             };
-            let mut r = crate::Relay::new(config, round);
+            let mut r = crate::Node::new(config, round);
             let now = Instant::ZERO + Duration::from_secs(2);
             let blocks = rng.range(3, 12) as u8;
             let image = Image {

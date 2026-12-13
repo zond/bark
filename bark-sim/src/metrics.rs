@@ -572,7 +572,7 @@ pub struct LoadStats {
     pub at_cap: u64,
     /// Samples below the reply reserve: only heartbeats and replies go.
     pub below_reserve: u64,
-    /// Samples with a hand-over under way (`Relay::handing_over`).
+    /// Samples with a hand-over under way (`Node::handing_over`).
     pub handing_over: u64,
     /// Runs of consecutive samples at the cap.
     pub cap_episodes: u64,

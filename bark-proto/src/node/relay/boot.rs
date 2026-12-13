@@ -14,7 +14,7 @@ pub(super) fn random_channel(rng: &mut Rng) -> Channel {
     Channel::new(rng.range(0, CHANNELS as u64 - 1) as u8).unwrap_or(fallback)
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// Boot: the first rotation begins (spec "Channel at boot").
     pub(super) fn start(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let ends = self.boot_end(now);

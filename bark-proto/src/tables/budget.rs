@@ -1,7 +1,6 @@
 //! The duty-cycle budget (spec "Regulatory limits", "Duty cycle cap"): a
 //! token bucket that keeps a node within [`DUTY_CYCLE_PERCENT`] of every
-//! [`DUTY_CYCLE_WINDOW`], and no single transmission longer than
-//! [`MAX_TRANSMISSION`]; its reserves; and the bans and told waits that
+//! [`DUTY_CYCLE_WINDOW`]; its reserves; and the bans and told waits that
 //! follow from its refill (spec "Bans").
 //!
 //! **Legality.** The bucket holds at most [`DEPTH`] and fills at
@@ -22,6 +21,7 @@
 
 use crate::event::MAX_FRAME;
 use crate::radio::{time_on_air, DUTY_CYCLE_PERCENT, DUTY_CYCLE_WINDOW, MIN_PREAMBLE_SYMBOLS};
+use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::{retrying_span, ACK_TIMEOUT, HOP_ATTEMPTS, RETRY_BACKOFF};
 use crate::time::{Duration, Instant};
 use crate::wire::{ACK_LEN, AUX_MASK, HEARTBEAT_LEN, TIMING_LONG};
@@ -34,9 +34,9 @@ pub const BUDGET: Duration =
 /// "Duty cycle cap").
 pub const DEPTH: Duration = Duration::from_micros(BUDGET.as_micros() / 60);
 
-/// Longest single transmission (spec "Regulatory limits": 1 s; SF5 frames are
-/// ≤140 ms).
-pub const MAX_TRANSMISSION: Duration = Duration::from_secs(1);
+/// The longest frame: a full packet with the long preamble, 372.8 ms
+/// (spec "Physical layer").
+pub const LONGEST_FRAME: Duration = time_on_air(MAX_FRAME as u8, LONG_PREAMBLE_SYMBOLS);
 
 const fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 {
@@ -58,7 +58,11 @@ const RATE_NUM: u64 = (BUDGET.as_micros() - DEPTH.as_micros()) / G;
 const RATE_DEN: u64 = DUTY_CYCLE_WINDOW.as_micros() / G;
 
 const _: () = assert!(RATE_NUM == 59 && RATE_DEN == 600);
-const _: () = assert!(MAX_TRANSMISSION.as_micros() <= DEPTH.as_micros());
+// Any frame fits the bucket with the reply reserve after it, so
+// [`Budget::allowed_at`] gives a time to every send that leaves no more,
+// and none waits for ever. A sleepy node's hand-on leaves its send queue's
+// airtime too, and is given no time while that is more than the bucket holds.
+const _: () = assert!(LONGEST_FRAME.as_micros() + REPLY_RESERVE.as_micros() <= DEPTH.as_micros());
 
 /// Airtime everything but a heartbeat leaves in the bucket: one
 /// heartbeat's with its timing, 15.68 ms (spec "Duty cycle cap").
@@ -236,7 +240,7 @@ impl Budget {
     /// `reserve` in the bucket, as everything but a heartbeat must leave
     /// [`HEARTBEAT_RESERVE`].
     pub fn would_allow_keeping(&self, airtime: Duration, reserve: Duration, now: Instant) -> bool {
-        airtime <= MAX_TRANSMISSION && self.content(now) >= units(airtime + reserve)
+        self.content(now) >= units(airtime + reserve)
     }
 
     /// The first instant at or after `now` when a transmission of
@@ -250,7 +254,7 @@ impl Budget {
         now: Instant,
     ) -> Option<Instant> {
         let need = airtime + reserve;
-        if airtime > MAX_TRANSMISSION || need > DEPTH {
+        if need > DEPTH {
             return None;
         }
         let now = now.max(self.at);
@@ -280,7 +284,7 @@ impl Budget {
     }
 
     /// Airtime in the bucket at `now`. Any transmission no longer than
-    /// this, and than [`MAX_TRANSMISSION`], is allowed.
+    /// this is allowed.
     pub fn available(&self, now: Instant) -> Duration {
         Duration::from_micros(self.content(now).max(0) as u64 / RATE_DEN)
     }
@@ -473,7 +477,8 @@ mod tests {
             let before = Instant::from_micros(at.as_micros() - 1);
             assert!(!b.would_allow_keeping(a, reserve, before));
         }
-        assert_eq!(b.allowed_at(ms(1001), Duration::ZERO, t), None);
+        let past = DEPTH + Duration::from_micros(1);
+        assert_eq!(b.allowed_at(past, Duration::ZERO, t), None);
         assert_eq!(b.allowed_at(ms(1000), DEPTH, t), None);
         assert_eq!(b.allowed_at(ms(0), Duration::ZERO, t), Some(t));
         // Asked of a time before the last transmission, it fills from that
@@ -488,7 +493,10 @@ mod tests {
         let mut b = Budget::new();
         let t0 = Instant::from_micros(10 * 3_600_000_000);
         assert_eq!(b.available(t0), DEPTH);
-        assert!(!b.would_allow(ms(1001), t0), "single transmission cap");
+        assert!(
+            !b.would_allow(DEPTH + Duration::from_micros(1), t0),
+            "past the depth"
+        );
         // A burst of the whole bucket, and what flows in meanwhile, back to
         // back.
         let mut t = t0;
@@ -556,7 +564,7 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(64))]
 
         #[test]
-        fn never_exceeds_the_cap(steps in proptest::collection::vec((gap(), 1u64..=1_000_000), 1..10_000)) {
+        fn never_exceeds_the_cap(steps in proptest::collection::vec((gap(), 1u64..=LONGEST_FRAME.as_micros()), 1..10_000)) {
             // Demand well above the cap with occasional long silences: no
             // hour holds more than 10 %, no interval more than the bound.
             let mut b = Budget::new();
@@ -579,7 +587,7 @@ mod tests {
         }
 
         #[test]
-        fn available_is_allowed(spent in proptest::collection::vec((0u64..5_000_000, 1u64..=1_000_000), 0..500), probe in 1u64..=1_000_000) {
+        fn available_is_allowed(spent in proptest::collection::vec((0u64..5_000_000, 1u64..=LONGEST_FRAME.as_micros()), 0..500), probe in 1u64..=LONGEST_FRAME.as_micros()) {
             let mut b = Budget::new();
             let mut t = 0;
             for (gap, airtime) in spent {

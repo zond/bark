@@ -18,7 +18,7 @@ fn s(n: u64) -> Duration {
 /// A sleepy node anchored at A, past its choice. Its worst-case rotation
 /// is then an hour, so that it does not listen for a silent anchor, and
 /// leave it, within a test.
-fn anchored(seed: u64) -> (Relay, Instant) {
+fn anchored(seed: u64) -> (Node, Instant) {
     let config = Config {
         numbers: Numbers {
             boot_listen: s(1),
@@ -26,7 +26,7 @@ fn anchored(seed: u64) -> (Relay, Instant) {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, seed);
+    let mut r = Node::new(config, seed);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     drive_from(&mut r, &mut now, Instant::ZERO + s(2), pending);
@@ -39,13 +39,13 @@ fn anchored(seed: u64) -> (Relay, Instant) {
 }
 
 /// The queued entry of `id`.
-fn entry(r: &Relay, id: MsgId) -> Outgoing {
+fn entry(r: &Node, id: MsgId) -> Outgoing {
     *r.queue.iter().find(|o| o.msg_id() == id).expect("queued")
 }
 
 /// The node's own message, given by its application at `now`: its ID and
 /// the actions the node asked for.
-fn send_own(r: &mut Relay, now: Instant) -> (MsgId, Vec<Action>) {
+fn send_own(r: &mut Node, now: Instant) -> (MsgId, Vec<Action>) {
     let far = Position {
         lat: r.config.node.position.lat + 100_000,
         ..r.config.node.position
@@ -64,7 +64,7 @@ fn send_own(r: &mut Relay, now: Instant) -> (MsgId, Vec<Action>) {
 
 /// The node's own message, handed to A, which does not answer, until it
 /// waits for A; its ID.
-fn silenced(r: &mut Relay, now: &mut Instant) -> MsgId {
+fn silenced(r: &mut Node, now: &mut Instant) -> MsgId {
     let (id, pending) = send_own(r, *now);
     let start = *now;
     let mut sent = drive_from(r, now, start, pending);
@@ -93,7 +93,7 @@ fn datas(sent: &[(Instant, Frame)], to: NodeId) -> Vec<Instant> {
 
 /// `r` has heard the relay `id` at `now`, into its table only: the node
 /// does not weigh it as an anchor of its own accord.
-fn know(r: &mut Relay, id: NodeId, now: Instant) {
+fn know(r: &mut Node, id: NodeId, now: Instant) {
     let me = r.config.node.position;
     let at = Position {
         lat: me.lat + 10_000,
@@ -118,7 +118,7 @@ fn know(r: &mut Relay, id: NodeId, now: Instant) {
 
 /// `r` takes the relay `id`, known, as its anchor at `now`; the
 /// actions it asked for, woken after, as the core is after any event.
-fn take(r: &mut Relay, id: NodeId, now: Instant) -> Vec<Action> {
+fn take(r: &mut Node, id: NodeId, now: Instant) -> Vec<Action> {
     let to = *r.neighbours.get(id).expect("heard");
     let mut pending = Vec::new();
     r.take_anchor(&to, now, &mut |a| pending.push(a));

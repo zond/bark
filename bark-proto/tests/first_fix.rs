@@ -7,7 +7,7 @@ mod common;
 use bark_proto::node::NodeFacts;
 use bark_proto::store::Role;
 use bark_proto::wire::Packet;
-use bark_proto::{AppCommand, Channel, Config, Instant, Platform, Position, Relay, Stored};
+use bark_proto::{AppCommand, Channel, Config, Instant, Node, Platform, Position, Stored};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -22,7 +22,7 @@ fn at(s: u64) -> Instant {
 }
 
 /// A relay at 0 m, placed, and node 1 with no place, on USB or not.
-fn pair(external: bool) -> Harness<Relay> {
+fn pair(external: bool) -> Harness<Node> {
     let placed = Config {
         node: NodeFacts {
             position: pos(0.0),
@@ -38,8 +38,8 @@ fn pair(external: bool) -> Harness<Relay> {
         ..Config::default()
     };
     let mut h = Harness::powered(vec![
-        (Relay::new(placed, 1), true),
-        (Relay::new(unplaced, 2), external),
+        (Node::new(placed, 1), true),
+        (Node::new(unplaced, 2), external),
     ]);
     h.link(0, 1);
     h
@@ -47,7 +47,7 @@ fn pair(external: bool) -> Harness<Relay> {
 
 /// The heartbeats node `i` sent from `from` on, with their short positions
 /// rebuilt near `near`.
-fn heartbeats(h: &Harness<Relay>, i: usize, from: Instant, near: Position) -> Vec<Position> {
+fn heartbeats(h: &Harness<Node>, i: usize, from: Instant, near: Position) -> Vec<Position> {
     h.nodes[i]
         .sent
         .iter()
@@ -163,7 +163,7 @@ fn a_sleepy_node_with_no_place_takes_a_fix_while_its_anchor_is_not_heard() {
     assert_eq!(h.nodes[1].core.address(), Some(pos(0.0)));
     let searches = h.nodes[1].located.len();
     h.kill(0);
-    let quiet = |h: &Harness<Relay>| h.nodes[1].located.len() > searches;
+    let quiet = |h: &Harness<Node>| h.nodes[1].located.len() > searches;
     assert!(h.run_until(at(40_000), quiet), "a search");
     h.command(
         1,
@@ -233,8 +233,8 @@ fn a_node_stored_as_carried_has_no_place() {
         ..Config::default()
     };
     let mut h = Harness::powered(vec![
-        (Relay::new(placed, 1), true),
-        (Relay::new(unplaced, 2), true),
+        (Node::new(placed, 1), true),
+        (Node::new(unplaced, 2), true),
     ]);
     h.link(0, 1);
     h.run_until(at(600), |_| false);

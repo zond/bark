@@ -125,7 +125,7 @@ impl MsgId {
 /// Two unique payloads to one destination that share the ID and not the
 /// long ID (spec "Packet formats"), found by a search: four bytes that
 /// differ share an ID far more seldom than random bits. The destination
-/// is `Relay::new(Config::default(), 1)` at the default position.
+/// is `Node::new(Config::default(), 1)` at the default position.
 #[cfg(test)]
 pub(crate) fn sharing_an_id() -> (Position, NodeId, [[u8; 4]; 2]) {
     let (pos, dst) = (Position::default(), NodeId([45, 236, 137, 2, 92, 193]));

@@ -198,7 +198,7 @@ fn searches_unplaced(s: &Situation) -> bool {
     !s.placed && !s.anchor_heard
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     fn searches(&self) -> Option<&Searches> {
         self.sleep().map(|s| &s.searches)
     }

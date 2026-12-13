@@ -505,7 +505,7 @@ struct NodeRadio {
     shared: &'static update::Flash,
     battery: bark_parts::battery::Battery<'static>,
     cell: node::Cell,
-    core: &'static mut node::Role,
+    core: &'static mut bark_proto::Node,
     config: bark_proto::Config,
 }
 

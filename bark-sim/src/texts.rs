@@ -935,7 +935,7 @@ mod tests {
     use crate::scenario::RoleSpec;
     use crate::sim::secs;
     use crate::Scenario;
-    use bark_proto::{Config, NodeId, Relay};
+    use bark_proto::{Config, Node, NodeId};
 
     /// A text from `src` to `dst` written at `t`, of which nothing is known
     /// yet.
@@ -1049,7 +1049,7 @@ mod tests {
     fn pairs_of_messages_with_one_id() {
         let (pos, dst) = (
             Config::default().node.position,
-            Relay::new(Config::default(), 1).id(),
+            Node::new(Config::default(), 1).id(),
         );
         let [a, b] = [61_134_650u32, 67_108_870].map(|n| MsgId::of(pos, dst, &n.to_le_bytes()));
         assert!(a.wire() == b.wire() && a != b);

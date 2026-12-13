@@ -9,7 +9,7 @@ use bark_proto::node::NodeFacts;
 use bark_proto::radio::Channel;
 use bark_proto::store::Role;
 use bark_proto::wire::Packet;
-use bark_proto::{AppCommand, AppEvent, Config, Instant, MsgId, Position, Relay, Stored, Trace};
+use bark_proto::{AppCommand, AppEvent, Config, Instant, MsgId, Node, Position, Stored, Trace};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -24,7 +24,7 @@ fn at(s: u64) -> Instant {
 }
 
 /// A fixed relay at `east`.
-fn relay(east: f64, seed: u64) -> (Relay, bool) {
+fn relay(east: f64, seed: u64) -> (Node, bool) {
     let config = Config {
         node: NodeFacts {
             position: pos(east),
@@ -32,12 +32,12 @@ fn relay(east: f64, seed: u64) -> (Relay, bool) {
         },
         ..Config::default()
     };
-    (Relay::new(config, seed), true)
+    (Node::new(config, seed), true)
 }
 
 /// A sleepy node on battery rebooted after it was carried: its record
 /// holds the place it stood when last fixed, far from here, and no anchor.
-fn carried_rebooted(seed: u64) -> (Relay, bool) {
+fn carried_rebooted(seed: u64) -> (Node, bool) {
     let stood = Position::from_degrees(59.33, 18.07);
     let stored = Stored {
         home: Channel::all().next().expect("a channel"),
@@ -56,15 +56,15 @@ fn carried_rebooted(seed: u64) -> (Relay, bool) {
         },
         ..Config::default()
     };
-    (Relay::new(config, seed), false)
+    (Node::new(config, seed), false)
 }
 
-fn traced(h: &Harness<Relay>, i: usize, want: Trace) -> usize {
+fn traced(h: &Harness<Node>, i: usize, want: Trace) -> usize {
     h.nodes[i].traces.iter().filter(|(_, t)| *t == want).count()
 }
 
 /// The heartbeats node `i` sent.
-fn heartbeats(h: &Harness<Relay>, i: usize) -> usize {
+fn heartbeats(h: &Harness<Node>, i: usize) -> usize {
     h.nodes[i]
         .sent
         .iter()
@@ -104,7 +104,7 @@ fn a_carried_node_rebooted_with_no_place_has_its_anchor_s_address() {
         },
     );
     let id = MsgId::of(dst_pos, dst_id, text);
-    let got = |h: &Harness<Relay>| {
+    let got = |h: &Harness<Node>| {
         h.nodes[s]
             .app
             .iter()
@@ -151,7 +151,7 @@ fn a_node_stored_as_carried_made_fixed_reboots_fixed() {
     h.run_until(at(20), |_| false);
     assert!(!h.nodes[s].core.sleepy() && !h.nodes[s].core.placed());
     let here = pos(30.0);
-    let fix = |h: &mut Harness<Relay>| {
+    let fix = |h: &mut Harness<Node>| {
         h.command(s, bark_proto::Platform::Fix { position: here });
         h.run_for(secs(60));
     };
@@ -173,7 +173,7 @@ fn a_node_stored_as_carried_made_fixed_reboots_fixed() {
         },
         ..Config::default()
     };
-    h.reboot(s, Relay::new(config, 22));
+    h.reboot(s, Node::new(config, 22));
     h.run_for(secs(5));
     let node = &h.nodes[s].core;
     assert!(node.placed() && !node.carried());

@@ -113,7 +113,7 @@ pub(super) enum Expect {
     Rotation { ends: Instant },
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// How often a sleepy node without an anchor beats, at most (spec
     /// "Sleepy nodes alone").
     pub(super) fn anchorless_period(&self) -> Duration {

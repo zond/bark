@@ -73,7 +73,7 @@ impl Held<'_> {
     }
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// `UpdateStore::Drain`: take no message from now, or take them again.
     pub(super) fn drain(&mut self, on: bool, now: Instant) {
         let from = &mut self.forwarding.drain_from;
@@ -270,7 +270,7 @@ mod tests {
     extern crate std;
     use super::*;
     use crate::node::Config;
-    use crate::Relay;
+    use crate::Node;
 
     fn at(s: u64) -> Instant {
         Instant::ZERO + Duration::from_secs(s)
@@ -283,7 +283,7 @@ mod tests {
     fn a_queued_message_put_back_expires_on_time() {
         let config = Config::default();
         let ttl = config.numbers.delivery_ttl;
-        let mut r = Relay::new(config, 1);
+        let mut r = Node::new(config, 1);
         let node = NodeId([9; 6]);
         let dst_pos = Position::default();
         let id = |i: u32| MsgId::of(dst_pos, node, &i.to_be_bytes());
@@ -295,7 +295,7 @@ mod tests {
             panic!("not in the delivery queue");
         };
         assert_eq!(age, Duration::from_secs(100));
-        let mut back = Relay::new(config, 2);
+        let mut back = Node::new(config, 2);
         let away = Duration::from_secs(59);
         assert!(back.put_back(&held[0], away, at(5_000)));
         let stale = at(5_000) + ttl - Duration::from_secs(159);

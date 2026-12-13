@@ -1,6 +1,6 @@
 //! Discrete-event simulator for the bark mesh.
 //!
-//! The simulator drives the real protocol core (`bark_proto::Relay`)
+//! The simulator drives the real protocol core (`bark_proto::Node`)
 //! through the contract in `docs/core-interface.md`, with
 //! a radio model built from SX1262 datasheet numbers (`phy`), a sparse
 //! time-varying link table (`links`), and per-reason accounting of every

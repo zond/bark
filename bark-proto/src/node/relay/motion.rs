@@ -332,7 +332,7 @@ impl Motion {
     }
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// Whether this node has a place (spec "Position"): until it has, its
     /// driver does not check fixes against its neighbours, whose positions
     /// it cannot rebuild.
@@ -362,11 +362,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// The map point was cleared: the node stays where it is until its
-    /// next accepted fix, which is its place.
+    /// next accepted fix, which is its place. Nothing it sends moves, so
+    /// its neighbours learn of it from its next heartbeat (spec
+    /// "Position").
     pub(super) fn clear_map_point(&mut self) {
-        if self.motion.clear_map_point() {
-            self.changed();
-        }
+        self.motion.clear_map_point();
     }
 
     /// A GPS fix that passed the driver's checks (spec "Position").

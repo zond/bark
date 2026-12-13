@@ -294,8 +294,9 @@ pub struct Heartbeat {
     pub home: Channel,
     /// The newest wire format the sender speaks: its capability.
     pub format: u8,
-    /// The sender's position is a map point, not a GPS fix (spec
-    /// "Position").
+    /// The sender's position is a map point a person set, not a GPS fix:
+    /// shown to a person; the check of GPS fixes is to trust it as no
+    /// receiver's, and no rule reads it yet (spec "Packet formats").
     pub map_point: bool,
     /// Leaving: the sender is about to leave the air.
     pub leaving: bool,

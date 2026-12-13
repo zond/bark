@@ -9,7 +9,7 @@ use bark_proto::node::NodeFacts;
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::store::Role;
 use bark_proto::wire::Packet;
-use bark_proto::{Channel, Config, Instant, Platform, Position, Relay, Stored};
+use bark_proto::{Channel, Config, Instant, Node, Platform, Position, Stored};
 use common::{secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
@@ -24,7 +24,7 @@ fn at(s: u64) -> Instant {
 }
 
 /// A relay at 0 m and a sleepy node at 50 m.
-fn pair() -> Harness<Relay> {
+fn pair() -> Harness<Node> {
     let node = |east, seed| {
         let config = Config {
             node: NodeFacts {
@@ -33,7 +33,7 @@ fn pair() -> Harness<Relay> {
             },
             ..Config::default()
         };
-        Relay::new(config, seed)
+        Node::new(config, seed)
     };
     let mut h = Harness::powered(vec![(node(0.0, 1), true), (node(50.0, 2), false)]);
     h.link(0, 1);
@@ -41,7 +41,7 @@ fn pair() -> Harness<Relay> {
 }
 
 /// The beats node `i` sent from `from` on.
-fn beats(h: &Harness<Relay>, i: usize, from: Instant) -> usize {
+fn beats(h: &Harness<Node>, i: usize, from: Instant) -> usize {
     h.nodes[i]
         .sent
         .iter()
@@ -51,7 +51,7 @@ fn beats(h: &Harness<Relay>, i: usize, from: Instant) -> usize {
         .count()
 }
 
-fn searches(h: &Harness<Relay>, i: usize, from: Instant) -> Vec<(Instant, Instant)> {
+fn searches(h: &Harness<Node>, i: usize, from: Instant) -> Vec<(Instant, Instant)> {
     h.nodes[i]
         .located
         .iter()
@@ -155,7 +155,7 @@ fn a_search_under_way_ends_at_an_anchor() {
 /// battery levels, as the bench's board was (2026-11-28): a build on
 /// battery hands the core a record that says sleepy (`bark-fw-logic`
 /// `store::as_built`).
-fn alone_at_a_map_point(seed: u64) -> Harness<Relay> {
+fn alone_at_a_map_point(seed: u64) -> Harness<Node> {
     let stored = Stored {
         home: Channel::new(8).expect("in the plan"),
         place: pos(0.0),
@@ -174,7 +174,7 @@ fn alone_at_a_map_point(seed: u64) -> Harness<Relay> {
         },
         ..Config::default()
     };
-    Harness::powered(vec![(Relay::new(config, seed), false)])
+    Harness::powered(vec![(Node::new(config, seed), false)])
 }
 
 /// At a map point a sleepy node without an anchor starts no search, and

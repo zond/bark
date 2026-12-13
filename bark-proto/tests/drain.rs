@@ -10,8 +10,8 @@ use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::tables::delivery::DELIVERY_QUEUE;
 use bark_proto::tables::neighbours::NeighbourParams;
 use bark_proto::{
-    AppCommand, AppEvent, Config, DropReason, HeldAt, Instant, MsgId, NodeId, Position, Refused,
-    Relay, Trace, UpdateStore,
+    AppCommand, AppEvent, Config, DropReason, HeldAt, Instant, MsgId, Node, NodeId, Position,
+    Refused, Trace, UpdateStore,
 };
 use common::{secs, swap, Harness};
 use std::collections::HashSet;
@@ -26,8 +26,8 @@ fn pos(east: f64, north: f64) -> Position {
     )
 }
 
-fn relay(east: f64, north: f64, seed: u64) -> Relay {
-    Relay::new(
+fn relay(east: f64, north: f64, seed: u64) -> Node {
+    Node::new(
         Config {
             node: NodeFacts {
                 position: pos(east, north),
@@ -43,12 +43,12 @@ fn relay(east: f64, north: f64, seed: u64) -> Relay {
     )
 }
 
-fn knows(h: &Harness<Relay>, a: usize, b: usize) -> bool {
+fn knows(h: &Harness<Node>, a: usize, b: usize) -> bool {
     let target = h.nodes[b].core.config().node.position;
     h.nodes[a].core.neighbours().any(|n| n.position == target)
 }
 
-fn build(nodes: Vec<Relay>, links: &[(usize, usize)]) -> Harness<Relay> {
+fn build(nodes: Vec<Node>, links: &[(usize, usize)]) -> Harness<Node> {
     let mut h = Harness::new(nodes);
     for &(a, b) in links {
         h.link(a, b);
@@ -60,7 +60,7 @@ fn build(nodes: Vec<Relay>, links: &[(usize, usize)]) -> Harness<Relay> {
     h
 }
 
-fn delivered(h: &Harness<Relay>, i: usize) -> HashSet<MsgId> {
+fn delivered(h: &Harness<Node>, i: usize) -> HashSet<MsgId> {
     h.nodes[i]
         .app
         .iter()
@@ -77,7 +77,7 @@ fn delivered(h: &Harness<Relay>, i: usize) -> HashSet<MsgId> {
 /// ends once it has drained. Returns the IDs the sources' nodes took and
 /// when M began to drain.
 fn load(
-    h: &mut Harness<Relay>,
+    h: &mut Harness<Node>,
     (sources, m, d): (&[usize], usize, usize),
     k: &mut u32,
     close: Option<Instant>,
@@ -145,7 +145,7 @@ fn a_draining_relay_under_load_takes_nothing_and_empties_within_the_bound() {
     let at = h.now;
     assert!(h.nodes[m].core.drained(at), "not drained within the bound");
     assert!(h.nodes[m].core.held(at).next().is_none(), "held at the end");
-    let refused = |h: &Harness<Relay>, why: Option<Refused>| {
+    let refused = |h: &Harness<Node>, why: Option<Refused>| {
         h.nodes[m].traces.iter().filter(|(t, _)| *t >= close).any(
             |(_, t)| matches!(t, Trace::Refused { reason, .. } if why.is_none_or(|w| w == *reason)),
         )
@@ -212,7 +212,7 @@ fn a_message_held_past_the_bound_is_put_back_after_the_reboot() {
         },
     );
     let id = MsgId::of(dst_pos, dark, payload);
-    let queued = |h: &Harness<Relay>| h.nodes[m].core.delivery_queue().any(|(x, _)| x == id);
+    let queued = |h: &Harness<Node>| h.nodes[m].core.delivery_queue().any(|(x, _)| x == id);
     assert!(
         h.run_until(h.now + secs(30), queued),
         "not queued at its owner"
@@ -252,7 +252,7 @@ fn a_neighbour_hears_a_draining_relay_leaving() {
     let (s, m) = (0, 1);
     let mut h = build(vec![relay(0.0, 0.0, 1), relay(300.0, 0.0, 2)], &[(s, m)]);
     let id = h.nodes[m].core.id();
-    let leaving = |h: &Harness<Relay>| {
+    let leaving = |h: &Harness<Node>| {
         h.nodes[s]
             .core
             .neighbours()
@@ -273,7 +273,7 @@ fn a_neighbour_hears_a_draining_relay_leaving() {
 }
 
 /// Whether `node`'s traces have message `id` wait for `by`.
-fn waits(h: &Harness<Relay>, node: usize, id: MsgId, by: NodeId) -> bool {
+fn waits(h: &Harness<Node>, node: usize, id: MsgId, by: NodeId) -> bool {
     h.nodes[node].traces.iter().any(|(_, t)| {
         *t == Trace::Waits {
             msg_id: id,
@@ -283,7 +283,7 @@ fn waits(h: &Harness<Relay>, node: usize, id: MsgId, by: NodeId) -> bool {
 }
 
 /// Whether any node dropped message `id` at the hop cap.
-fn at_cap(h: &Harness<Relay>, id: MsgId) -> bool {
+fn at_cap(h: &Harness<Node>, id: MsgId) -> bool {
     h.nodes.iter().any(|n| {
         n.traces.iter().any(|(_, t)| {
             *t == Trace::Dropped {
@@ -299,7 +299,7 @@ fn at_cap(h: &Harness<Relay>, id: MsgId) -> bool {
 /// holds mail for. M is a neighbour of N and L that the message could
 /// be passed round to. Returns the harness, the message, and the nodes
 /// S, N, M and L.
-fn for_a_draining_node(dark: bool) -> (Harness<Relay>, MsgId, [usize; 4]) {
+fn for_a_draining_node(dark: bool) -> (Harness<Node>, MsgId, [usize; 4]) {
     let (s, n, m, l) = (0, 1, 2, 3);
     let mut h = build(
         vec![
@@ -313,7 +313,7 @@ fn for_a_draining_node(dark: bool) -> (Harness<Relay>, MsgId, [usize; 4]) {
     let lid = h.nodes[l].core.id();
     h.command(l, UpdateStore::Drain(true));
     let rotation = Config::default().numbers.boot_listen;
-    let leaving = |h: &Harness<Relay>| {
+    let leaving = |h: &Harness<Node>| {
         [n, m].iter().all(|&i| {
             h.nodes[i]
                 .core
@@ -360,7 +360,7 @@ fn a_message_for_a_draining_node_waits_at_its_neighbour_until_it_is_back() {
         h.run_until(h.now + secs(59), |_| false);
         // The same node, so the same ID.
         h.reboot(l, relay(600.0, 0.0, 4));
-        let arrived = |h: &Harness<Relay>| {
+        let arrived = |h: &Harness<Node>| {
             if dark {
                 h.nodes[l].core.delivery_queue().any(|(x, _)| x == id)
             } else {
@@ -386,7 +386,7 @@ fn a_message_waits_no_longer_once_its_node_expires() {
     let (mut h, id, [_, n, _, l]) = for_a_draining_node(false);
     let lid = h.nodes[l].core.id();
     h.kill(l);
-    let last_heard = |h: &Harness<Relay>| {
+    let last_heard = |h: &Harness<Node>| {
         h.nodes[n]
             .core
             .neighbours()
@@ -395,7 +395,7 @@ fn a_message_waits_no_longer_once_its_node_expires() {
     };
     let heard = last_heard(&h).expect("L in N's table");
     let expiry = heard + NeighbourParams::from_config(&Config::default()).expire_after;
-    let released = |h: &Harness<Relay>| {
+    let released = |h: &Harness<Node>| {
         h.nodes[n]
             .traces
             .iter()
@@ -422,7 +422,7 @@ fn a_message_that_waits_past_the_ttl_goes_as_a_stale_one() {
     assert!(h.nodes[n].core.holding().any(|x| x == id), "gone early");
     // Messages for nodes N holds mail for fill its delivery queue.
     let dst_pos = h.nodes[n].core.config().node.position;
-    let expired = |h: &Harness<Relay>| {
+    let expired = |h: &Harness<Node>| {
         h.nodes[n].traces.iter().any(|(_, t)| {
             *t == Trace::Dropped {
                 msg_id: id,

@@ -23,8 +23,8 @@ use bark_proto::wire::{
     Ack, Data, Heartbeat, Packet, Update, MAX_PAYLOAD, PIECE_BYTES, PIECE_HEADER_LEN,
 };
 use bark_proto::{
-    Action, AppEvent, Config, Core, Duration, Event, Frame, Instant, MsgId, NodeId, Position,
-    Relay, Stored, Trace, UpdateStore, MAX_FRAME,
+    Action, AppEvent, Config, Core, Duration, Event, Frame, Instant, MsgId, Node, NodeId, Position,
+    Stored, Trace, UpdateStore, MAX_FRAME,
 };
 use embassy_futures::poll_once;
 
@@ -1449,7 +1449,7 @@ fn relay_config(position: Position) -> Config {
 fn a_relay_runs_through_the_loop() {
     let world = World::default();
     let me = Position::from_degrees(50.45, 30.52);
-    let relay = Boxed(Box::new(Relay::new(relay_config(me), 7)));
+    let relay = Boxed(Box::new(Node::new(relay_config(me), 7)));
     let my_id = relay.id();
     let mut d = driver(relay, &world, Duration::ZERO);
     d.app_mut().outgoing = Some((
@@ -1540,7 +1540,7 @@ fn a_relay_runs_through_the_loop() {
 fn a_heartbeat_skipped_on_every_channel_brings_the_radio_back() {
     let world = World::default();
     let me = Position::from_degrees(50.45, 30.52);
-    let relay = Boxed(Box::new(Relay::new(relay_config(me), 7)));
+    let relay = Boxed(Box::new(Node::new(relay_config(me), 7)));
     let mut d = Driver::new(
         relay,
         FakeRadio {
@@ -1883,12 +1883,12 @@ fn the_battery_reaches_the_core_once_a_minute_on_battery() {
 }
 
 /// A relay behind a box, as the firmware keeps one behind a static.
-struct Boxed(Box<Relay>);
+struct Boxed(Box<Node>);
 
 impl core::ops::Deref for Boxed {
-    type Target = Relay;
+    type Target = Node;
 
-    fn deref(&self) -> &Relay {
+    fn deref(&self) -> &Node {
         &self.0
     }
 }
@@ -1941,13 +1941,13 @@ impl Core for Boxed {
 }
 
 /// A relay set up as the firmware sets one up, in zeroed memory with
-/// `Relay::reset` (`bark-fw/src/node.rs`), does what a new one does.
+/// `Node::reset` (`bark-fw/src/node.rs`), does what a new one does.
 #[test]
 fn a_relay_reset_in_zeroed_memory_is_a_new_one() {
     let config = relay_config(Position::from_degrees(50.45, 30.52));
-    // SAFETY: all zero bytes are a valid `Relay`; `bark-fw/src/node.rs`
+    // SAFETY: all zero bytes are a valid `Node`; `bark-fw/src/node.rs`
     // checks it when it is built.
-    let mut zeroed = unsafe { Box::<Relay>::new_zeroed().assume_init() };
+    let mut zeroed = unsafe { Box::<Node>::new_zeroed().assume_init() };
     zeroed.reset(config, 7);
     let until = Instant::ZERO + Duration::from_secs(60);
     let run = |core: Boxed| {
@@ -1957,7 +1957,7 @@ fn a_relay_reset_in_zeroed_memory_is_a_new_one() {
         world.ops()
     };
     let from_zeros = run(Boxed(zeroed));
-    let fresh = run(Boxed(Box::new(Relay::new(config, 7))));
+    let fresh = run(Boxed(Box::new(Node::new(config, 7))));
     assert!(fresh.iter().any(|(_, op)| matches!(op, Op::Transmit(_))));
     assert_eq!(from_zeros, fresh);
 }
@@ -2027,7 +2027,7 @@ fn a_placed_relay_on_usb_tracks() {
     let world = World::default();
     let me = Position::from_degrees(50.45, 30.52);
     let mut d = driver(
-        Boxed(Box::new(Relay::new(relay_config(me), 7))),
+        Boxed(Box::new(Node::new(relay_config(me), 7))),
         &world,
         Duration::ZERO,
     );

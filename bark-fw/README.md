@@ -925,7 +925,7 @@ confirmed itself.
   the reboot may come`, once either fails; while it drains, Status's
   `installing` tells its phones the version (`node.rs`; roadmap D182). It reboots at the first quiet
   moment (`bark_node::install::quiet`): the core drained
-  (`Relay::drained`: nothing in its send queue, its delivery queue or
+  (`Node::drained`: nothing in its send queue, its delivery queue or
   its inbox, or 600 s since it began), the mailbox's writes done, and
   no exchange with a phone half done (`ble::doing`: a write not yet
   answered or its reply not yet sent, a notification not yet sent, a
@@ -1274,7 +1274,7 @@ a hold would give, `SLEEP (3s)` or `WAKE (3s)`; a relay that flushes
 what it holds before it turns sleepy shows as sleepy, with `WAKE (3s)`,
 as a hold then turns it relay again (roadmap D252); and nothing where a
 hold would not be taken, on battery at the low level. The core says
-which (`Relay::hold`), as it decides what a hold does, so that the label
+which (`Node::hold`), as it decides what a hold does, so that the label
 and the hold cannot disagree. A hold flips the role
 from the code too, which the code does not say. The screen says nothing
 of a forced role. The board's touch pad is
@@ -1665,7 +1665,7 @@ its radio, LED and picture joined in the main task, which holds no
 relay; its USB device, log, touch and watchdog are tasks as in the node.
 
 The relay, 102 176 B, is built in place in its static
-(`Relay::reset`, `docs/core-interface.md` §6), so that no task's frame
+(`Node::reset`, `docs/core-interface.md` §6), so that no task's frame
 holds it. So are the phone link's host and attribute table: the host
 writes its nine connections' storage, 10 KB, where it lies, and the
 attribute server is built in its static (`vendor/README.md`). What the

@@ -10,8 +10,8 @@ use bark_proto::node::{NodeFacts, Numbers};
 use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
 use bark_proto::wire::Packet;
 use bark_proto::{
-    AppCommand, AppEvent, Config, Delivery, Duration, Instant, MsgId, NodeId, Platform, Position,
-    Relay, Trace,
+    AppCommand, AppEvent, Config, Delivery, Duration, Instant, MsgId, Node, NodeId, Platform,
+    Position, Trace,
 };
 use common::{secs, Harness};
 
@@ -24,7 +24,7 @@ fn pos(east: f64) -> Position {
 
 /// A node at `east`, and whether it is on external power, with the short
 /// first rotation of `tests/sleepy.rs` for one that is not sleepy.
-fn node(east: f64, sleepy: bool, seed: u64) -> (Relay, bool) {
+fn node(east: f64, sleepy: bool, seed: u64) -> (Node, bool) {
     let config = Config {
         numbers: Numbers {
             fixed_after: secs(600),
@@ -48,7 +48,7 @@ fn node(east: f64, sleepy: bool, seed: u64) -> (Relay, bool) {
         },
         ..config
     };
-    (Relay::new(config, seed), !sleepy)
+    (Node::new(config, seed), !sleepy)
 }
 
 /// A position `east` and `north` metres from the point of [`pos`].
@@ -65,7 +65,7 @@ fn at(s: u64) -> Instant {
     Instant::ZERO + secs(s)
 }
 
-fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
+fn fix(h: &mut Harness<Node>, i: usize, east: f64) {
     h.command(
         i,
         Platform::Fix {
@@ -74,11 +74,11 @@ fn fix(h: &mut Harness<Relay>, i: usize, east: f64) {
     );
 }
 
-fn traced(h: &Harness<Relay>, i: usize, want: Trace) -> usize {
+fn traced(h: &Harness<Node>, i: usize, want: Trace) -> usize {
     h.nodes[i].traces.iter().filter(|(_, t)| *t == want).count()
 }
 
-fn delivered_at(h: &Harness<Relay>, i: usize, id: MsgId) -> Option<Instant> {
+fn delivered_at(h: &Harness<Node>, i: usize, id: MsgId) -> Option<Instant> {
     h.nodes[i].app.iter().find_map(|(t, e)| match e {
         AppEvent::Message { msg_id, .. } if *msg_id == id => Some(*t),
         _ => None,
@@ -87,7 +87,7 @@ fn delivered_at(h: &Harness<Relay>, i: usize, id: MsgId) -> Option<Instant> {
 
 /// Node `from`'s application sends `text` to `(dst_pos, dst_id)`.
 fn send(
-    h: &mut Harness<Relay>,
+    h: &mut Harness<Node>,
     from: usize,
     dst_pos: Position,
     dst_id: NodeId,
@@ -106,7 +106,7 @@ fn send(
 }
 
 /// Whether the last heartbeat node `i` sent had the carried flag.
-fn flagged(h: &Harness<Relay>, i: usize) -> bool {
+fn flagged(h: &Harness<Node>, i: usize) -> bool {
     h.nodes[i]
         .sent
         .iter()
@@ -333,14 +333,14 @@ fn the_first_far_fix_flushes_the_delivery_queue_once() {
         h.unlink(r, s);
         let dst = h.nodes[s].core.address().expect("an address");
         let id = send(&mut h, o, dst, sid, b"for the walker's node");
-        let waits = |h: &Harness<Relay>| {
+        let waits = |h: &Harness<Node>| {
             h.nodes[r]
                 .traces
                 .iter()
                 .any(|(_, t)| matches!(t, Trace::DeliveryWaits { msg_id, tried: true, .. } if *msg_id == id))
         };
         assert!(h.run_until(h.now + secs(60), waits));
-        let to_s = |h: &Harness<Relay>| {
+        let to_s = |h: &Harness<Node>| {
             h.nodes[r]
                 .sent
                 .iter()
@@ -423,7 +423,7 @@ fn a_sleepy_node_leaves_an_anchor_that_turns_carried() {
         }
         h.start_at(s, at(10));
         h.run_until(at(1000), |_| false);
-        let id_of = |h: &Harness<Relay>, i: usize| h.nodes[i].core.id();
+        let id_of = |h: &Harness<Node>, i: usize| h.nodes[i].core.id();
         assert_eq!(
             h.nodes[s].core.anchor().map(|a| a.id),
             Some(id_of(&h, first))
@@ -435,7 +435,7 @@ fn a_sleepy_node_leaves_an_anchor_that_turns_carried() {
         }
         assert!(h.nodes[first].core.carried());
         let left =
-            |h: &Harness<Relay>| h.nodes[s].core.anchor().map(|a| a.id) != Some(id_of(h, first));
+            |h: &Harness<Node>| h.nodes[s].core.anchor().map(|a| a.id) != Some(id_of(h, first));
         assert!(
             h.run_until(h.now + secs(1500), left),
             "other relay: {other}"

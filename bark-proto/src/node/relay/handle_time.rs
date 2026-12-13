@@ -55,7 +55,7 @@ fn ch(k: u8) -> Channel {
 /// A relay at the centre of `n` neighbours on a 2 km square, and what
 /// feeds it.
 struct Bench {
-    relay: std::boxed::Box<Relay>,
+    relay: std::boxed::Box<Node>,
     now: Instant,
     neighbours: Vec<(Position, Channel)>,
     far: Vec<Position>,
@@ -97,7 +97,7 @@ impl Bench {
             })
             .collect();
         Bench {
-            relay: std::boxed::Box::new(Relay::new(config, 1)),
+            relay: std::boxed::Box::new(Node::new(config, 1)),
             now: Instant::ZERO,
             neighbours,
             far,

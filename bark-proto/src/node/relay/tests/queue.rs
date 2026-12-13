@@ -10,7 +10,7 @@ use crate::tables::records::Record;
 use crate::tables::send_queue::{Message, State};
 
 /// A running relay that sends no heartbeat of its own for an hour.
-fn quiet_relay() -> (Relay, Instant) {
+fn quiet_relay() -> (Node, Instant) {
     let hour = Duration::from_secs(3600);
     let config = Config {
         numbers: Numbers {
@@ -26,14 +26,14 @@ fn quiet_relay() -> (Relay, Instant) {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 1);
+    let mut r = Node::new(config, 1);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     (r, now)
 }
 
 /// `r` hears the neighbour `id` at `at`.
-fn heard_at(r: &mut Relay, id: NodeId, at: Position, now: Instant) {
+fn heard_at(r: &mut Node, id: NodeId, at: Position, now: Instant) {
     let hb = Heartbeat {
         sleepy: false,
         anchorless: false,
@@ -52,7 +52,7 @@ fn heard_at(r: &mut Relay, id: NodeId, at: Position, now: Instant) {
 }
 
 /// `r`'s position moved by `lat` and `lon`.
-fn off(r: &Relay, lat: i32, lon: i32) -> Position {
+fn off(r: &Node, lat: i32, lon: i32) -> Position {
     let me = r.config.node.position;
     Position {
         lat: me.lat + lat,
@@ -62,12 +62,12 @@ fn off(r: &Relay, lat: i32, lon: i32) -> Position {
 
 /// Queue a forward to `dst` received with `hops`, as an arrival queues
 /// it: its record, then its entry, routed now. Its message's ID.
-fn queue(r: &mut Relay, now: Instant, dst: Position, tag: u8, hops: u32) -> MsgId {
+fn queue(r: &mut Node, now: Instant, dst: Position, tag: u8, hops: u32) -> MsgId {
     queue_payload(r, now, dst, &[tag], hops)
 }
 
 /// [`queue`], carrying `payload`.
-fn queue_payload(r: &mut Relay, now: Instant, dst: Position, payload: &[u8], hops: u32) -> MsgId {
+fn queue_payload(r: &mut Node, now: Instant, dst: Position, payload: &[u8], hops: u32) -> MsgId {
     let m = Message::new(dst, NOBODY, payload);
     let parent = Some((NodeId::from_u64(7), Channel::new(6).unwrap()));
     let at = r.record_place().expect("a record's place");
@@ -79,7 +79,7 @@ fn queue_payload(r: &mut Relay, now: Instant, dst: Position, payload: &[u8], hop
 }
 
 /// Where entry `i` was last routed.
-fn toward(r: &Relay, i: usize) -> Option<NodeId> {
+fn toward(r: &Node, i: usize) -> Option<NodeId> {
     let o = r.queue.get(i)?;
     let slot = usize::from(o.toward.checked_sub(1)?);
     r.neighbours.slot(slot).map(|n| n.id)
@@ -88,7 +88,7 @@ fn toward(r: &Relay, i: usize) -> Option<NodeId> {
 /// Neighbours B, north, and C, north-east and less far north, a
 /// destination far north, so that B is every message's way on, and a
 /// service time of a ban each.
-fn two_ways() -> (Relay, Instant, NodeId, NodeId, Position) {
+fn two_ways() -> (Node, Instant, NodeId, NodeId, Position) {
     let (mut r, now) = quiet_relay();
     let (b, c) = (NodeId::from_u64(11), NodeId::from_u64(12));
     let (at_b, at_c) = (off(&r, 10_000, 0), off(&r, 4_000, 4_000));
@@ -102,7 +102,7 @@ fn two_ways() -> (Relay, Instant, NodeId, NodeId, Position) {
 }
 
 /// How many entries the gate counts for `to`, of a service time each.
-fn ahead(r: &Relay, to: NodeId, now: Instant) -> u64 {
+fn ahead(r: &Node, to: NodeId, now: Instant) -> u64 {
     ahead_of(r.gate_for(MsgId::test(0), to, 1, now).0)
 }
 
@@ -247,7 +247,7 @@ fn with_everything_banned_the_wakeup_is_the_first_end() {
 }
 
 /// The message chosen at `now`.
-fn chosen(r: &mut Relay, now: Instant) -> Option<MsgId> {
+fn chosen(r: &mut Node, now: Instant) -> Option<MsgId> {
     let i = r.pick(now)?;
     r.queue.get(i).map(|o| o.msg_id())
 }
@@ -317,7 +317,7 @@ fn a_stale_way_that_is_banned_marks_nothing() {
 
 /// Spend `r`'s bucket down to room for replies, not for a full frame on
 /// top of the reserve.
-fn drain(r: &mut Relay, now: Instant) {
+fn drain(r: &mut Node, now: Instant) {
     let spend = r.radio.budget().available(now) - Duration::from_millis(300);
     r.radio.budget_mut().record(spend, now);
 }
@@ -326,7 +326,7 @@ fn drain(r: &mut Relay, now: Instant) {
 /// hops out at `now`, and `r` sends its reply: why it refused, if it did,
 /// and the wait its ACK told.
 fn offer_full(
-    r: &mut Relay,
+    r: &mut Node,
     now: &mut Instant,
     from: u32,
     dst: Position,

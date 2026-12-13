@@ -30,7 +30,7 @@ fn heartbeat(id: NodeId, at: Position, home: u8, sleepy: bool) -> Heartbeat {
 }
 
 /// `r` hears `hb` at `now`: the traces of what followed.
-fn hear_traced(r: &mut Relay, now: &mut Instant, hb: Heartbeat) -> Vec<Trace> {
+fn hear_traced(r: &mut Node, now: &mut Instant, hb: Heartbeat) -> Vec<Trace> {
     let f = mac::frame(&Packet::Heartbeat(hb), r.home, MIN_PREAMBLE_SYMBOLS);
     let event = Event::Received {
         channel: r.home,
@@ -76,7 +76,7 @@ fn a_sleepy_node_at_boot_takes_the_relay_heard_after_a_full_table() {
         ..Config::default()
     };
     config.node.placed = false;
-    let mut r = Relay::new(config, 19);
+    let mut r = Node::new(config, 19);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     // Past the burst of its boot, before the end of its first rotation.
@@ -107,7 +107,7 @@ fn at_a_relay_a_full_table_of_sleepy_nodes_turns_a_relay_away() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 3);
+    let mut r = Node::new(config, 3);
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + s(2));
     assert!(!r.sleepy());
@@ -140,7 +140,7 @@ fn a_hand_over_to_the_entry_that_gave_way_is_a_wrong_hop_and_routed_again() {
         },
         ..Config::default()
     };
-    let mut r = Relay::new(config, 7);
+    let mut r = Node::new(config, 7);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     drive_from(&mut r, &mut now, Instant::ZERO + s(120), pending);

@@ -6,7 +6,7 @@ use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::radio::{time_on_air, CHANNELS, DUTY_CYCLE_WINDOW, MIN_PREAMBLE_SYMBOLS};
 use bark_proto::tables::budget::{BUDGET, DEPTH};
 use bark_proto::wire::{Packet, HEARTBEAT_LEN};
-use bark_proto::{Action, Channel, Config, Duration, Instant, Position, Relay, Trace};
+use bark_proto::{Action, Channel, Config, Duration, Instant, Node, Position, Trace};
 use common::{at, ch, secs, Harness};
 
 /// A position `east`, `north` metres from a point in Kyiv.
@@ -19,8 +19,8 @@ fn pos(east: f64, north: f64) -> Position {
     )
 }
 
-fn relay(east: f64, seed: u64) -> Relay {
-    Relay::new(
+fn relay(east: f64, seed: u64) -> Node {
+    Node::new(
         Config {
             node: NodeFacts {
                 position: pos(east, 0.0),
@@ -32,7 +32,7 @@ fn relay(east: f64, seed: u64) -> Relay {
     )
 }
 
-fn knows(h: &Harness<Relay>, a: usize, b: usize) -> bool {
+fn knows(h: &Harness<Node>, a: usize, b: usize) -> bool {
     let (id, position) = (h.nodes[b].core.id(), h.nodes[b].core.config().node.position);
     h.nodes[a]
         .core
@@ -112,7 +112,7 @@ fn sweep_reads_one_channel_at_a_time_spread_over_the_interval() {
         },
         ..Config::default()
     };
-    let mut h = Harness::new(vec![Relay::new(c, 5)]);
+    let mut h = Harness::new(vec![Node::new(c, 5)]);
     let (from, to) = (at(200), at(260));
     h.run_until(to, |_| false);
     let checks = &h.nodes[0].checks;
@@ -269,7 +269,7 @@ fn home_override_skips_the_choice() {
         },
         ..Config::default()
     };
-    let mut h = Harness::new(vec![Relay::new(c, 1)]);
+    let mut h = Harness::new(vec![Node::new(c, 1)]);
     for c in Channel::all().filter(|c| c.index() != 9) {
         h.jam(0, c);
     }
@@ -292,7 +292,7 @@ fn a_busy_home_moves_and_is_told_on_every_channel() {
     let old = h.nodes[0].core.home();
     let mut h = Harness::new(vec![
         relay(0.0, 3),
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(400.0, 0.0),
@@ -325,7 +325,7 @@ fn a_busy_home_moves_and_is_told_on_every_channel() {
         Duration::from_millis(32),
         Duration::from_millis(107),
     );
-    let moved = |h: &Harness<Relay>| {
+    let moved = |h: &Harness<Node>| {
         h.nodes[0].traces.iter().any(|(_, t)| {
             matches!(t, Trace::HomeChannelMoved { .. }) && h.nodes[0].core.home() != old
         })
@@ -343,7 +343,7 @@ fn a_busy_home_moves_and_is_told_on_every_channel() {
     assert_eq!(h.resting(0), Some(new));
     // The first, on the old channel, carries the new home; B learns it
     // within a heartbeat's listen-before-talk, not a rotation.
-    let learnt = |h: &Harness<Relay>| h.nodes[1].core.neighbours().any(|n| n.home == new);
+    let learnt = |h: &Harness<Node>| h.nodes[1].core.neighbours().any(|n| n.home == new);
     assert!(
         h.run_until(moved_at + secs(1), learnt),
         "B did not hear the move"
@@ -388,7 +388,7 @@ fn two_relays_at_one_position_are_two_nodes() {
     let c = Config::default();
     let p = pos(0.0, 0.0);
     let mut h = Harness::new(vec![
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: p,
@@ -405,7 +405,7 @@ fn two_relays_at_one_position_are_two_nodes() {
             },
             1,
         ),
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: p,
@@ -453,7 +453,7 @@ fn duty_budget_defers_heartbeats_and_never_drops_them() {
         ..Config::default()
     };
     let mut h = Harness::new(vec![
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(0.0, 0.0),
@@ -463,7 +463,7 @@ fn duty_budget_defers_heartbeats_and_never_drops_them() {
             },
             1,
         ),
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(300.0, 0.0),

@@ -1,5 +1,5 @@
 //! The node and its loop: one event applied, the deadlines fired, the
-//! radio's jobs scheduled. Every node is a `Relay`, sleepy or not by its
+//! radio's jobs scheduled. Every node is a `Node`, sleepy or not by its
 //! power (spec "Nodes", "Sleepy nodes").
 //!
 //! The parts live in `relay/`: `boot.rs` (spec "Home channel selection"),
@@ -190,7 +190,7 @@ const TIMERS: [Timer; 16] = [
     Timer::Seek,
 ];
 
-/// What a node finds due at an instant (`Relay::left_due`): the first
+/// What a node finds due at an instant (`Node::left_due`): the first
 /// timer, the first job ready, and the times of the steps every event
 /// takes that are past. For a driver's report; read through `Debug`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,7 +295,7 @@ impl Stage {
     }
 }
 
-/// A snapshot of a relay's tables and budget ([`Relay::load`]).
+/// A snapshot of a relay's tables and budget ([`Node::load`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Load {
     /// Airtime in the duty-cycle bucket (spec "Duty cycle cap").
@@ -322,10 +322,6 @@ pub struct Load {
     pub banned: usize,
 }
 
-/// A node that is not sleepy: its heard table and delivery queue at the
-/// design's sizes (spec "Heard table", "Delivery queue").
-pub type Relay = Node<HEARD, DELIVERY_QUEUE>;
-
 /// A node's live neighbours by what it knows of each
 /// ([`Node::neighbour_counts`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -340,19 +336,15 @@ pub struct NeighbourCounts {
     pub both_ways: u8,
 }
 
-/// A node built only to be sleepy, without the memory of a heard table and
-/// delivery queue; it stays sleepy whatever its power. A [`Relay`] on
-/// battery behaves the same and keeps them empty.
-pub type SleepyNode = Node<0, 0>;
-
-/// The node, with room for `H` sleepy nodes heard and `Q` messages for
-/// them (`docs/core-interface.md`, "Memory").
+/// The node, with room for [`HEARD`] sleepy nodes heard and
+/// [`DELIVERY_QUEUE`] messages for them, which a sleepy node does not fill
+/// (`docs/core-interface.md`, "Memory").
 ///
 /// Laid out as declared, what an event reads first and the tables after,
 /// so an event touches few memory pages: in a city-sized simulation the
 /// pages touched, not the instructions, set the speed.
 #[repr(C)]
-pub struct Node<const H: usize, const Q: usize> {
+pub struct Node {
     stage: Stage,
     /// The minutes this relay has stood still, up to `still_counted`, a
     /// whole second as the GPS keeps its times (`relay/gps.rs`).
@@ -381,8 +373,8 @@ pub struct Node<const H: usize, const Q: usize> {
     plane: LocalPlane,
     rng: Rng,
     delivered: Delivered,
-    heard: Heard<H>,
-    delivery: DeliveryQueue<Q>,
+    heard: Heard<HEARD>,
+    delivery: DeliveryQueue<DELIVERY_QUEUE>,
     /// The messages for its own application, until the application
     /// confirms each (spec "Receiving DATA", "Phone link").
     inbox: DeliveryQueue<INBOX>,
@@ -391,20 +383,15 @@ pub struct Node<const H: usize, const Q: usize> {
     records: Records,
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
-    /// A relay until its power says otherwise, unless it has no room for
-    /// a relay's mail (`relay/power.rs`): then sleepy, with no anchor yet.
+impl Node {
+    /// A relay until its power says otherwise (`relay/power.rs`).
     const fn mode_at_boot() -> Mode {
-        if Self::can_relay() {
-            Mode::Relay(Power::External, gps::Watch::NONE)
-        } else {
-            Mode::Sleepy(Sleep::new(false))
-        }
+        Mode::Relay(Power::External, gps::Watch::NONE)
     }
 
     /// A relay with empty tables, not set up, built at compile time so a
     /// driver can keep it in a static and set it up in place with
-    /// [`Relay::reset`]: a relay is 150 KiB, and [`Relay::new`] needs as much
+    /// [`Node::reset`]: a relay is 150 KiB, and [`Node::new`] needs as much
     /// again on the stack (`docs/core-interface.md`, "Memory").
     pub const UNSET: Self = {
         let config = Config::DEFAULT;
@@ -450,7 +437,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         relay
     }
 
-    /// Make this relay, in place, what [`Relay::new`] would build from
+    /// Make this relay, in place, what [`Node::new`] would build from
     /// `config` and `seed`: everything it held is gone.
     pub fn reset(&mut self, config: Config, seed: u64) {
         let mut rng = Rng::new(seed);
@@ -693,7 +680,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     /// The heard table.
-    pub fn heard_nodes(&self) -> &Heard<H> {
+    pub fn heard_nodes(&self) -> &Heard<HEARD> {
         &self.heard
     }
 
@@ -1233,7 +1220,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 }
 
-impl<const H: usize, const Q: usize> Core for Node<H, Q> {
+impl Core for Node {
     fn handle(&mut self, event: Event<'_>, now: Instant, emit: &mut dyn FnMut(Action)) {
         // Any use of the radio ends a sniff (`docs/core-interface.md`,
         // "Radio", rule 10), and an excursion takes it away from listening.

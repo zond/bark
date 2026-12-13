@@ -3,8 +3,7 @@
 //! levels relays on; a carried one turns sleepy at once
 //! (spec "Nodes", "Sleepy nodes"). Here too are the flush of a relay that
 //! leaves and a role a person forced. The battery's readings are
-//! `relay/battery.rs`'s. A [`SleepyNode`](super::SleepyNode) has no room
-//! for the mail a relay holds, and stays sleepy whatever its power.
+//! `relay/battery.rs`'s.
 
 use super::{gps, Config, Mode, Node, Power, Sleep, Stage};
 use crate::event::{Action, AnchorlessWhy, AppEvent, Trace};
@@ -36,7 +35,7 @@ enum Turn {
     Unplaced,
 }
 
-impl<const H: usize, const Q: usize> Node<H, Q> {
+impl Node {
     /// Whether this node is sleepy now.
     pub fn sleepy(&self) -> bool {
         matches!(self.mode, Mode::Sleepy(_))
@@ -47,8 +46,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         self.battery.forced()
     }
 
-    /// Whether this relay on battery is to turn sleepy: it holds no mail,
-    /// and flushes what it holds first.
+    /// Whether this relay on battery is to turn sleepy: it takes no more
+    /// mail, and flushes what it holds first (spec "Sleepy nodes").
     pub fn leaving(&self) -> bool {
         matches!(self.mode, Mode::Relay(Power::Leaving(_), _))
     }
@@ -60,11 +59,6 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             Mode::Relay(Power::Battery(t) | Power::Leaving(t), _) => Some(t),
             Mode::Relay(Power::External, _) | Mode::Sleepy(_) => None,
         }
-    }
-
-    /// Whether this node has room for the mail a relay holds.
-    pub(super) const fn can_relay() -> bool {
-        H > 0 && Q > 0
     }
 
     /// Whether the node boots with its battery low: its battery had turned
@@ -118,7 +112,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
     }
 
     pub(super) fn power(&mut self, external: bool, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let sleepy = !external || !Self::can_relay();
+        let sleepy = !external;
         self.battery.power(external);
         if self.battery.forced().is_some() {
             return;
@@ -126,12 +120,11 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
         if self.stage.booting() {
             // A fixed relay rebooted on battery relays on, its GPS's hour
             // counted from the boot.
-            let kept = Self::can_relay()
-                && self
-                    .config
-                    .node
-                    .stored
-                    .is_some_and(|s| s.role == Role::Relay && !s.carried);
+            let kept = self
+                .config
+                .node
+                .stored
+                .is_some_and(|s| s.role == Role::Relay && !s.carried);
             let turns = sleepy && !kept;
             let was = self.sleepy();
             // Nobody depends on a node that boots, so its mode follows
@@ -177,8 +170,8 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
 
     /// The role a hold of the button gives now, if one would be taken
     /// (spec "Nodes"; node.md "Screen and buttons"): sleepy for a relay that is not
-    /// leaving, else relay, but not for a node built only to be sleepy nor
-    /// on battery at its low level (roadmap D252).
+    /// leaving, else relay, but not on battery at its low level (roadmap
+    /// D252).
     pub fn hold(&self) -> Option<Forced> {
         if self.stage == Stage::Off {
             return None;
@@ -187,7 +180,7 @@ impl<const H: usize, const Q: usize> Node<H, Q> {
             return Some(Forced::Sleepy);
         }
         let low = !self.battery.on_usb() && self.battery.low();
-        (Self::can_relay() && !low).then_some(Forced::Relay)
+        (!low).then_some(Forced::Relay)
     }
 
     /// A person holds the button: the node takes the role [`Self::hold`]

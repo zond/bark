@@ -10,8 +10,8 @@ use bark_proto::tables::budget::{hold, BAN};
 use bark_proto::tables::neighbours::{Neighbour, Neighbours};
 use bark_proto::wire::{Packet, ACK_LEN};
 use bark_proto::{
-    AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, NodeId, Position, Refused,
-    Relay, Trace, Why,
+    AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, Node, NodeId, Position,
+    Refused, Trace, Why,
 };
 use common::{ch, secs, Harness};
 
@@ -28,8 +28,8 @@ fn pos(east: f64, north: f64) -> Position {
 /// The first rotation is a full rotation in the design
 /// (spec "Channel at boot"); a short one keeps the tests quick and changes
 /// nothing after it.
-fn relay(east: f64, north: f64, seed: u64) -> Relay {
-    Relay::new(
+fn relay(east: f64, north: f64, seed: u64) -> Node {
+    Node::new(
         Config {
             node: NodeFacts {
                 position: pos(east, north),
@@ -45,15 +45,15 @@ fn relay(east: f64, north: f64, seed: u64) -> Relay {
     )
 }
 
-fn core(h: &Harness<Relay>, i: usize) -> &Relay {
+fn core(h: &Harness<Node>, i: usize) -> &Node {
     &h.nodes[i].core
 }
 
-fn position(h: &Harness<Relay>, i: usize) -> Position {
+fn position(h: &Harness<Node>, i: usize) -> Position {
     core(h, i).config().node.position
 }
 
-fn knows(h: &Harness<Relay>, a: usize, b: usize) -> bool {
+fn knows(h: &Harness<Node>, a: usize, b: usize) -> bool {
     let target = position(h, b);
     core(h, a).neighbours().any(|n| n.position == target)
 }
@@ -61,7 +61,7 @@ fn knows(h: &Harness<Relay>, a: usize, b: usize) -> bool {
 /// Run until every linked pair knows each other (spec "Heartbeat": within
 /// a node's first rotation), and the first rotations' quick heartbeats
 /// are over, so that the tests see the network as it runs.
-fn discover(h: &mut Harness<Relay>, pairs: &[(usize, usize)]) {
+fn discover(h: &mut Harness<Node>, pairs: &[(usize, usize)]) {
     let pairs = pairs.to_vec();
     let found = h.run_until(Instant::ZERO + secs(600), |h| {
         pairs.iter().all(|&(a, b)| knows(h, a, b) && knows(h, b, a))
@@ -75,7 +75,7 @@ fn discover(h: &mut Harness<Relay>, pairs: &[(usize, usize)]) {
     h.run_until(quiet, |_| false);
 }
 
-fn build(nodes: Vec<Relay>, links: &[(usize, usize)]) -> Harness<Relay> {
+fn build(nodes: Vec<Node>, links: &[(usize, usize)]) -> Harness<Node> {
     let mut h = Harness::new(nodes);
     for &(a, b) in links {
         h.link(a, b);
@@ -85,7 +85,7 @@ fn build(nodes: Vec<Relay>, links: &[(usize, usize)]) -> Harness<Relay> {
 }
 
 /// Relay `from`'s application sends `text` to relay `to` itself.
-fn send(h: &mut Harness<Relay>, from: usize, to: usize, text: &[u8]) -> MsgId {
+fn send(h: &mut Harness<Node>, from: usize, to: usize, text: &[u8]) -> MsgId {
     let (dst_pos, dst_id) = (position(h, to), core(h, to).id());
     h.command(
         from,
@@ -101,7 +101,7 @@ fn send(h: &mut Harness<Relay>, from: usize, to: usize, text: &[u8]) -> MsgId {
 
 /// What relay `i`'s application was given back of message `id`: why,
 /// and the tag it was sent with.
-fn given_back(h: &Harness<Relay>, i: usize, id: MsgId) -> Vec<(Why, u8)> {
+fn given_back(h: &Harness<Node>, i: usize, id: MsgId) -> Vec<(Why, u8)> {
     h.nodes[i]
         .app
         .iter()
@@ -117,7 +117,7 @@ fn given_back(h: &Harness<Relay>, i: usize, id: MsgId) -> Vec<(Why, u8)> {
 /// The ID of a node no test builds.
 const NOBODY: NodeId = NodeId([9; 6]);
 
-fn messages(h: &Harness<Relay>, i: usize, id: MsgId) -> usize {
+fn messages(h: &Harness<Node>, i: usize, id: MsgId) -> usize {
     h.nodes[i]
         .app
         .iter()
@@ -125,16 +125,16 @@ fn messages(h: &Harness<Relay>, i: usize, id: MsgId) -> usize {
         .count()
 }
 
-fn traces(h: &Harness<Relay>, i: usize) -> Vec<Trace> {
+fn traces(h: &Harness<Node>, i: usize) -> Vec<Trace> {
     h.nodes[i].traces.iter().map(|(_, t)| *t).collect()
 }
 
-fn delivered(h: &Harness<Relay>, i: usize, id: MsgId) -> bool {
+fn delivered(h: &Harness<Node>, i: usize, id: MsgId) -> bool {
     messages(h, i, id) > 0
 }
 
 /// How many returns of `id` node `at` made to its parent `to`.
-fn returns_to(h: &Harness<Relay>, at: usize, id: MsgId, to: NodeId) -> usize {
+fn returns_to(h: &Harness<Node>, at: usize, id: MsgId, to: NodeId) -> usize {
     traces(h, at)
         .iter()
         .filter(|t| matches!(t, Trace::ReturnedToParent { msg_id, to: p, .. } if *msg_id == id && *p == to))
@@ -142,7 +142,7 @@ fn returns_to(h: &Harness<Relay>, at: usize, id: MsgId, to: NodeId) -> usize {
 }
 
 /// Whether node `at` returned `id` to its parent `to`.
-fn returned_to(h: &Harness<Relay>, at: usize, id: MsgId, to: NodeId) -> bool {
+fn returned_to(h: &Harness<Node>, at: usize, id: MsgId, to: NodeId) -> bool {
     returns_to(h, at, id, to) > 0
 }
 
@@ -150,8 +150,8 @@ fn returned_to(h: &Harness<Relay>, at: usize, id: MsgId, to: NodeId) -> bool {
 /// each as soon as `x` takes it, until relay `f`, `x`'s only neighbour,
 /// refuses one (spec "Receiving DATA"): `f`'s send queue is then full, as
 /// long as `f`'s own frames are lost.
-fn fill(h: &mut Harness<Relay>, x: usize, f: usize, d: usize) {
-    let refused = |h: &Harness<Relay>| {
+fn fill(h: &mut Harness<Node>, x: usize, f: usize, d: usize) {
+    let refused = |h: &Harness<Node>| {
         traces(h, f)
             .iter()
             .any(|t| matches!(t, Trace::Refused { .. }))
@@ -262,13 +262,13 @@ fn a_relay_that_had_the_message_answers_seen_and_the_sender_goes_on() {
 }
 
 /// Relay `i` was answered seen by relay `by` for message `id`.
-fn seen(h: &Harness<Relay>, i: usize, id: MsgId, by: usize) -> bool {
+fn seen(h: &Harness<Node>, i: usize, id: MsgId, by: usize) -> bool {
     let by = core(h, by).id();
     traces(h, i).contains(&Trace::Seen { msg_id: id, by })
 }
 
 /// Relay `i` answered seen to a copy of message `id`.
-fn seen_at(h: &Harness<Relay>, i: usize, id: MsgId) -> bool {
+fn seen_at(h: &Harness<Node>, i: usize, id: MsgId) -> bool {
     traces(h, i).contains(&Trace::Copy {
         msg_id: id,
         returned: false,
@@ -278,7 +278,7 @@ fn seen_at(h: &Harness<Relay>, i: usize, id: MsgId) -> bool {
 }
 
 /// The drops of message `id` at relay `i`, by reason.
-fn drops(h: &Harness<Relay>, i: usize, id: MsgId) -> Vec<DropReason> {
+fn drops(h: &Harness<Node>, i: usize, id: MsgId) -> Vec<DropReason> {
     traces(h, i)
         .into_iter()
         .filter_map(|t| match t {
@@ -290,7 +290,7 @@ fn drops(h: &Harness<Relay>, i: usize, id: MsgId) -> Vec<DropReason> {
 
 /// Relay `i` dropped message `id` once, for `reason`, and nothing else
 /// was dropped anywhere.
-fn only_dropped_at(h: &Harness<Relay>, i: usize, id: MsgId, reason: DropReason) {
+fn only_dropped_at(h: &Harness<Node>, i: usize, id: MsgId, reason: DropReason) {
     for j in 0..h.nodes.len() {
         let expected = if j == i { vec![reason] } else { vec![] };
         assert_eq!(drops(h, j, id), expected, "relay {j}: {:?}", traces(h, j));
@@ -298,7 +298,7 @@ fn only_dropped_at(h: &Harness<Relay>, i: usize, id: MsgId, reason: DropReason) 
 }
 
 /// The forwards of message `id` at relay `i`, in order.
-fn forwards(h: &Harness<Relay>, i: usize, id: MsgId) -> Vec<NodeId> {
+fn forwards(h: &Harness<Node>, i: usize, id: MsgId) -> Vec<NodeId> {
     traces(h, i)
         .into_iter()
         .filter_map(|t| match t {
@@ -308,7 +308,7 @@ fn forwards(h: &Harness<Relay>, i: usize, id: MsgId) -> Vec<NodeId> {
         .collect()
 }
 
-fn no_drops(h: &Harness<Relay>) {
+fn no_drops(h: &Harness<Node>) {
     for i in 0..h.nodes.len() {
         assert!(
             !traces(h, i)
@@ -439,7 +439,7 @@ fn a_split_heals_at_a_sender_that_waits() {
     use bark_proto::wire::MAX_PAYLOAD;
     let (x, y, p, z, d) = (0, 1, 2, 3, 4);
     let relay_with = |east, north, seed, config: Config, home| {
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(east, north),
@@ -498,14 +498,14 @@ fn a_split_heals_at_a_sender_that_waits() {
     // Start just as P sends a heartbeat: its next is at least 5 s off
     // (spec "Heartbeat"), so P is home for all of Y's frames.
     let beats = h.nodes[p].sent.len();
-    let beat = |h: &Harness<Relay>| {
+    let beat = |h: &Harness<Node>| {
         h.nodes[p].sent[beats..]
             .iter()
             .any(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Heartbeat(_))))
     };
     assert!(h.run_until(h.now + secs(20), beat));
     let id = send(&mut h, x, d, &[b's'; MAX_PAYLOAD]);
-    let name = |h: &Harness<Relay>, i| core(h, i).id();
+    let name = |h: &Harness<Node>, i| core(h, i).id();
     let nx = name(&h, x);
     assert!(h.run_until(h.now + secs(20), |h| {
         delivered(h, d, id) && returned_to(h, y, id, nx)
@@ -746,8 +746,8 @@ fn brief(config: Config) -> Config {
 }
 
 /// A relay at `east`, `north` with `config`, its position aside.
-fn relay_with(east: f64, north: f64, seed: u64, config: Config) -> Relay {
-    Relay::new(
+fn relay_with(east: f64, north: f64, seed: u64, config: Config) -> Node {
+    Node::new(
         Config {
             node: NodeFacts {
                 position: pos(east, north),
@@ -780,7 +780,7 @@ fn ack_names(bytes: &[u8]) -> Option<(NodeId, NodeId)> {
 }
 
 /// How often relay `i` returned message `id` to its parent.
-fn returns(h: &Harness<Relay>, i: usize, id: MsgId) -> usize {
+fn returns(h: &Harness<Node>, i: usize, id: MsgId) -> usize {
     traces(h, i)
         .iter()
         .filter(|t| matches!(t, Trace::ReturnedToParent { msg_id, .. } if *msg_id == id))
@@ -846,7 +846,7 @@ fn a_return_to_a_parent_that_gave_up_on_the_child_ends_there() {
         ack_names(bytes) == Some((nc, np)) && !p_moved
     }));
     let id = send(&mut h, p, d, b"gave up");
-    let ended = |h: &Harness<Relay>| drops(h, c, id) == [DropReason::ReturnSeen];
+    let ended = |h: &Harness<Node>| drops(h, c, id) == [DropReason::ReturnSeen];
     assert!(
         h.run_until(h.now + secs(30), ended),
         "the return did not end at C: P {:?} C {:?}",
@@ -913,7 +913,7 @@ fn a_child_offered_the_message_again_by_a_parent_it_forgot_answers_seen() {
         losing.get() && (from, to) == (p, q) && matches!(Packet::decode(bytes), Ok(Packet::Data(_)))
     }));
     let (pq, l) = (position(&h, q), NodeId([7; 6]));
-    let to_l = |h: &mut Harness<Relay>, from: usize, text: &[u8]| {
+    let to_l = |h: &mut Harness<Node>, from: usize, text: &[u8]| {
         h.command(
             from,
             AppCommand::Send {
@@ -929,14 +929,14 @@ fn a_child_offered_the_message_again_by_a_parent_it_forgot_answers_seen() {
         to_l(&mut h, q, &[b'q', k]);
     }
     let id = to_l(&mut h, p, b"forgotten");
-    let name = |h: &Harness<Relay>, i| core(h, i).id();
-    let back = |h: &Harness<Relay>| returns(h, c, id) == 1;
+    let name = |h: &Harness<Node>, i| core(h, i).id();
+    let back = |h: &Harness<Node>| returns(h, c, id) == 1;
     assert!(h.run_until(h.now + secs(10), back), "C did not return it");
     let returned_at = h.now;
     lost.set(false);
     h.unlink(p, c);
     let nq = name(&h, q);
-    let refused = |h: &Harness<Relay>| {
+    let refused = |h: &Harness<Node>| {
         traces(h, p)
             .iter()
             .any(|t| matches!(t, Trace::TurnedAway { msg_id, by } if *msg_id == id && *by == nq))
@@ -954,17 +954,17 @@ fn a_child_offered_the_message_again_by_a_parent_it_forgot_answers_seen() {
     );
     assert!(core(&h, p).holding().any(|m| m == id), "P waits for Q");
     h.link(p, c);
-    let back_in = |h: &Harness<Relay>| core(h, p).neighbours().any(|n| n.id == nc);
+    let back_in = |h: &Harness<Node>| core(h, p).neighbours().any(|n| n.id == nc);
     assert!(h.run_until(h.now + secs(60), back_in), "C not heard again");
     lost.set(true);
-    let offered_again = |h: &Harness<Relay>| seen(h, p, id, c);
+    let offered_again = |h: &Harness<Node>| seen(h, p, id, c);
     assert!(
         h.run_until(h.now + secs(300), offered_again),
         "P did not offer C again, or C did not answer seen: P {:?}",
         traces(&h, p)
     );
     assert!(h.now > returned_at + expiry);
-    let dropped = |h: &Harness<Relay>| !drops(h, p, id).is_empty();
+    let dropped = |h: &Harness<Node>| !drops(h, p, id).is_empty();
     assert!(
         h.run_until(h.now + secs(30), dropped),
         "P did not give it back"
@@ -1180,7 +1180,7 @@ fn a_split_met_again_merges() {
     .map(|(e, n, seed, config)| relay_with(e, n, seed, config));
     let mut h = build(nodes.collect(), &[(x, y), (x, z), (y, p)]);
     let (pp, l) = (position(&h, p), NodeId([7; 6]));
-    let to_l = |h: &mut Harness<Relay>, from: usize, text: &[u8]| {
+    let to_l = |h: &mut Harness<Node>, from: usize, text: &[u8]| {
         h.command(
             from,
             AppCommand::Send {
@@ -1202,8 +1202,8 @@ fn a_split_met_again_merges() {
         ack_names(bytes) == Some((ny, nx)) && !x_moved
     }));
     let id = to_l(&mut h, x, b"merged");
-    let name = |h: &Harness<Relay>, i| core(h, i).id();
-    let again = |h: &Harness<Relay>| forwards(h, x, id).len() == 2;
+    let name = |h: &Harness<Node>, i| core(h, i).id();
+    let again = |h: &Harness<Node>| forwards(h, x, id).len() == 2;
     assert!(
         h.run_until(h.now + secs(20), again),
         "X {:?} Y {:?}",
@@ -1223,7 +1223,7 @@ fn a_split_met_again_merges() {
         .any(|t| matches!(t, Trace::TurnedAway { msg_id, .. } if *msg_id == id)));
     assert!(core(&h, x).holding().next().is_none());
     assert_eq!(core(&h, y).holding().filter(|m| *m == id).count(), 1);
-    let queued = |h: &Harness<Relay>| {
+    let queued = |h: &Harness<Node>| {
         h.nodes[p]
             .traces
             .iter()
@@ -1293,7 +1293,7 @@ fn a_message_given_back_for_no_way_is_searched_again_only_as_a_new_one() {
         &[(o, p)],
     );
     let first = send(&mut h, o, 2, b"nowhere");
-    let back = |id| move |h: &Harness<Relay>| !given_back(h, o, id).is_empty();
+    let back = |id| move |h: &Harness<Node>| !given_back(h, o, id).is_empty();
     assert!(h.run_until(h.now + secs(10), back(first)));
     assert!(core(&h, p).knows(first), "P keeps its record");
     assert!(h.run_until(h.now + secs(10), |h| h.accepts(o)));
@@ -1349,7 +1349,7 @@ fn a_copy_returned_after_a_no_way_ends_at_the_origin() {
         "N still holds its copy"
     );
     let given = h.now;
-    let back = |h: &Harness<Relay>| {
+    let back = |h: &Harness<Node>| {
         h.nodes[n].traces.iter().any(|(t, x)| {
             *t > given && matches!(x, Trace::ReturnedToParent { msg_id, to, .. } if *msg_id == id && *to == to_o)
         })
@@ -1396,7 +1396,7 @@ fn a_retransmission_is_acked_and_not_delivered_twice() {
         ack
     }));
     let id = send(&mut h, a, d, b"once");
-    let sent = |h: &Harness<Relay>| {
+    let sent = |h: &Harness<Node>| {
         traces(h, a)
             .iter()
             .any(|t| matches!(t, Trace::Forwarded { msg_id, .. } if *msg_id == id))
@@ -1454,7 +1454,7 @@ fn a_demoted_neighbour_is_the_last_resort() {
         losing.get() && (from, to) == (o, m) && matches!(Packet::decode(bytes), Ok(Packet::Data(_)))
     }));
     let id = send(&mut h, o, d, b"through anyway");
-    let dropped = |h: &Harness<Relay>| {
+    let dropped = |h: &Harness<Node>| {
         traces(h, o)
             .iter()
             .any(|t| matches!(t, Trace::Dropped { msg_id, reason: DropReason::GivenBack } if *msg_id == id))
@@ -1479,7 +1479,7 @@ fn a_demoted_neighbour_is_the_last_resort() {
 const FAINT_DBM: i16 = -119;
 
 /// The DATA frames relay `from` sent to relay `to`.
-fn data_sent(h: &Harness<Relay>, from: usize, to: usize) -> usize {
+fn data_sent(h: &Harness<Node>, from: usize, to: usize) -> usize {
     let (a, b) = (core(h, from).id(), core(h, to).id());
     h.nodes[from]
         .sent
@@ -1542,13 +1542,13 @@ fn a_faint_neighbour_is_the_last_resort_and_its_ack_counts() {
     h.set_rssi(o, f, FAINT_DBM);
     discover(&mut h, &links);
     let target = position(&h, f);
-    let margin = |h: &Harness<Relay>| {
+    let margin = |h: &Harness<Node>| {
         let r = core(h, o);
         let n = r.neighbours().find(|n| n.position == target).unwrap();
         Neighbours::has_margin(n, r.busy().noise_floor_dbm(r.home()))
     };
     assert!(!margin(&h));
-    let heartbeats = |h: &Harness<Relay>| {
+    let heartbeats = |h: &Harness<Node>| {
         h.nodes[o]
             .received
             .iter()
@@ -1698,15 +1698,15 @@ fn a_refused_message_goes_round_and_the_ban_expires() {
         losing.get() && from == f1 && matches!(Packet::decode(bytes), Ok(Packet::Data(_)))
     }));
     fill(&mut h, x, f1, d);
-    let name = |h: &Harness<Relay>, i| core(h, i).id();
+    let name = |h: &Harness<Node>, i| core(h, i).id();
     let (n1, n2) = (name(&h, f1), name(&h, f2));
-    let forwarded = |h: &Harness<Relay>, id: MsgId| {
+    let forwarded = |h: &Harness<Node>, id: MsgId| {
         h.nodes[o].traces.iter().find_map(|(t, tr)| match tr {
             Trace::Forwarded { msg_id, to, .. } if *msg_id == id => Some((*t, *to)),
             _ => None,
         })
     };
-    let refusal = |h: &Harness<Relay>, id: MsgId| {
+    let refusal = |h: &Harness<Node>, id: MsgId| {
         h.nodes[o].traces.iter().find_map(|(t, tr)| match tr {
             Trace::TurnedAway { msg_id, by } if *msg_id == id && *by == n1 => Some(*t),
             _ => None,
@@ -1759,7 +1759,7 @@ fn a_relay_with_only_banned_neighbours_waits_for_the_ban() {
         &[(p, o), (o, f)],
     );
     let (pf, l) = (position(&h, f), NodeId([7; 6]));
-    let to_l = |h: &mut Harness<Relay>, from: usize, text: &[u8]| {
+    let to_l = |h: &mut Harness<Node>, from: usize, text: &[u8]| {
         h.command(
             from,
             AppCommand::Send {
@@ -1775,7 +1775,7 @@ fn a_relay_with_only_banned_neighbours_waits_for_the_ban() {
         to_l(&mut h, f, &[b'f', k]);
     }
     let nf = core(&h, f).id();
-    let offers_to_f = |h: &Harness<Relay>, id: MsgId| {
+    let offers_to_f = |h: &Harness<Node>, id: MsgId| {
         h.nodes[o]
             .sent
             .iter()
@@ -1785,7 +1785,7 @@ fn a_relay_with_only_banned_neighbours_waits_for_the_ban() {
             .map(|(t, _)| *t)
             .collect::<Vec<_>>()
     };
-    let ended = |h: &Harness<Relay>, id: MsgId| {
+    let ended = |h: &Harness<Node>, id: MsgId| {
         h.nodes.iter().any(|n| {
             n.traces.iter().any(|(_, tr)| {
                 matches!(tr, Trace::Dropped { msg_id, .. } | Trace::ReturnedToParent { msg_id, .. } if *msg_id == id)
@@ -1794,7 +1794,7 @@ fn a_relay_with_only_banned_neighbours_waits_for_the_ban() {
     };
 
     let first = to_l(&mut h, p, b"first");
-    let refusals = |h: &Harness<Relay>| {
+    let refusals = |h: &Harness<Node>| {
         h.nodes[o]
             .traces
             .iter()
@@ -1827,7 +1827,7 @@ fn a_relay_with_only_banned_neighbours_waits_for_the_ban() {
     assert!(!ended(&h, first), "returned or dropped for a ban");
 
     // Once F's own messages expire, it takes the message.
-    let queued = |h: &Harness<Relay>| {
+    let queued = |h: &Harness<Node>| {
         h.nodes[f]
             .traces
             .iter()
@@ -1859,7 +1859,7 @@ fn a_relay_origin_holds_its_message_for_a_banned_neighbour() {
         &[(o, f)],
     );
     let (pf, l) = (position(&h, f), NodeId([7; 6]));
-    let to_l = |h: &mut Harness<Relay>, from: usize, text: &[u8]| {
+    let to_l = |h: &mut Harness<Node>, from: usize, text: &[u8]| {
         h.command(
             from,
             AppCommand::Send {
@@ -1873,13 +1873,13 @@ fn a_relay_origin_holds_its_message_for_a_banned_neighbour() {
     };
     // Payloads are unique (spec "Phone link"): F remembers the messages of
     // each fill.
-    let fill = |h: &mut Harness<Relay>, round: u8, n: usize| {
+    let fill = |h: &mut Harness<Node>, round: u8, n: usize| {
         for k in 0..n as u8 {
             to_l(h, f, &[b'f', round, k]);
         }
     };
     let nf = core(&h, f).id();
-    let refusals = |h: &Harness<Relay>, id: MsgId| {
+    let refusals = |h: &Harness<Node>, id: MsgId| {
         h.nodes[o]
             .traces
             .iter()
@@ -1889,7 +1889,7 @@ fn a_relay_origin_holds_its_message_for_a_banned_neighbour() {
             })
             .collect::<Vec<_>>()
     };
-    let offers = |h: &Harness<Relay>, id: MsgId| {
+    let offers = |h: &Harness<Node>, id: MsgId| {
         h.nodes[o]
             .sent
             .iter()
@@ -1898,7 +1898,7 @@ fn a_relay_origin_holds_its_message_for_a_banned_neighbour() {
             .collect::<Vec<_>>()
     };
     // The wait from each refusal to the offer after it.
-    let waits = |h: &Harness<Relay>, id: MsgId| {
+    let waits = |h: &Harness<Node>, id: MsgId| {
         let sent = offers(h, id);
         refusals(h, id)
             .into_iter()
@@ -1924,7 +1924,7 @@ fn a_relay_origin_holds_its_message_for_a_banned_neighbour() {
             j + 1
         );
     }
-    let queued = |h: &Harness<Relay>, id: MsgId| {
+    let queued = |h: &Harness<Node>, id: MsgId| {
         h.nodes[f]
             .traces
             .iter()
@@ -1973,7 +1973,7 @@ fn a_relay_origin_whose_neighbour_is_gone_gives_back_at_its_demotion() {
         msg_id: id,
         reason: DropReason::GivenBack,
     };
-    let offers = |h: &Harness<Relay>| {
+    let offers = |h: &Harness<Node>| {
         h.nodes[o]
             .sent
             .iter()
@@ -2039,7 +2039,7 @@ fn a_relay_whose_candidates_are_gone_returns_to_the_parent() {
     );
     h.kill(c);
     let id = send(&mut h, p, d, b"no way on");
-    let gone = |h: &Harness<Relay>| {
+    let gone = |h: &Harness<Node>| {
         traces(h, p)
             .iter()
             .any(|t| matches!(t, Trace::Dropped { msg_id, .. } if *msg_id == id))
@@ -2088,7 +2088,7 @@ fn a_one_way_link_left_as_the_only_candidate_ends_the_search_there() {
     for text in [&b"one way"[..], &b"one way again"[..]] {
         assert!(h.run_until(h.now + secs(70), |h| h.accepts(p)));
         let id = send(&mut h, p, d, text);
-        let dropped = |h: &Harness<Relay>| {
+        let dropped = |h: &Harness<Node>| {
             traces(h, p).contains(&Trace::Dropped {
                 msg_id: id,
                 reason: DropReason::GivenBack,
@@ -2139,7 +2139,7 @@ fn a_message_outlives_the_delivery_ttl_on_its_way() {
     h.kill(c);
     let start = h.now;
     let id = send(&mut h, p, d, b"timed");
-    let returned = |h: &Harness<Relay>| {
+    let returned = |h: &Harness<Node>| {
         traces(h, r)
             .iter()
             .any(|t| matches!(t, Trace::ReturnedToParent { msg_id, .. } if *msg_id == id))
@@ -2191,7 +2191,7 @@ fn a_return_goes_to_the_parent_s_home_as_it_is_now() {
     // off C's (spec "Channel at boot").
     let old = ch(0);
     let fixed = |east: f64, north: f64, home: u8, seed: u64| {
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(east, north),
@@ -2210,7 +2210,7 @@ fn a_return_goes_to_the_parent_s_home_as_it_is_now() {
         )
     };
     let mut nodes = vec![
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(0.0, 0.0),
@@ -2263,7 +2263,7 @@ fn a_return_goes_to_the_parent_s_home_as_it_is_now() {
     // reading of the last channel (`relay.rs`); P moves `dwell` after the
     // first round that ends with its home too busy.
     let last = Action::Rssi(Channel::new(CHANNELS - 1).unwrap());
-    let round_ends_busy = |h: &Harness<Relay>| {
+    let round_ends_busy = |h: &Harness<Node>| {
         let b = core(h, p).busy();
         let min = Channel::all().map(|c| b.fraction(c)).min().unwrap();
         let busy = b.fraction(old).saturating_sub(min) > percent(5);
@@ -2340,7 +2340,7 @@ fn replies_stay_within_the_reserve() {
     let (f, d) = (0, 1);
     let senders: Vec<usize> = (2..28).collect();
     let fixed = |east: f64, north: f64, home: u8, seed: u64| {
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(east, north),
@@ -2500,7 +2500,7 @@ fn home_and_away_are_measured_alike() {
     use bark_proto::wire::MAX_PAYLOAD;
     let (d, p, q, r, s) = (0, 1, 2, 3, 4);
     let fixed = |east: f64, north: f64, home: u8, seed: u64| {
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(east, north),
@@ -2605,7 +2605,7 @@ fn duty_budget_defers_forwarding_and_never_drops() {
     const LOST: u32 = 2;
     let (o, f, d) = (0, 1, 2);
     let fixed = |east: f64, home: u8, hop_attempts: u8, seed: u64| {
-        Relay::new(
+        Node::new(
             Config {
                 node: NodeFacts {
                     position: pos(east, 0.0),
@@ -2866,7 +2866,7 @@ fn duty_budget_defers_forwarding_and_never_drops() {
 // --- Silence is pushback (spec "Bans") ---
 
 /// When relay `from` sent a DATA of `id` to relay `to`.
-fn data_times(h: &Harness<Relay>, from: usize, to: usize, id: MsgId) -> Vec<Instant> {
+fn data_times(h: &Harness<Node>, from: usize, to: usize, id: MsgId) -> Vec<Instant> {
     let to = core(h, to).id();
     h.nodes[from]
         .sent
@@ -2892,7 +2892,7 @@ fn handovers(times: &[Instant]) -> Vec<Vec<Instant>> {
     out
 }
 
-fn entry(h: &Harness<Relay>, at: usize, of: usize) -> Neighbour {
+fn entry(h: &Harness<Node>, at: usize, of: usize) -> Neighbour {
     let p = position(h, of);
     *core(h, at).neighbours().find(|n| n.position == p).unwrap()
 }
@@ -2929,9 +2929,9 @@ fn an_unanswered_hand_over_bans_the_neighbour_for_every_message() {
     h.lose = Some(Box::new(move |_, from, to, bytes| {
         (from, to) == (o, f1) && matches!(Packet::decode(bytes), Ok(Packet::Data(_)))
     }));
-    let name = |h: &Harness<Relay>, i| core(h, i).id();
+    let name = |h: &Harness<Node>, i| core(h, i).id();
     let first = send(&mut h, o, d, b"first");
-    let failed = |h: &Harness<Relay>| {
+    let failed = |h: &Harness<Node>| {
         data_times(h, o, f1, first).len() == 3 && entry(h, o, f1).fail_count == 1
     };
     assert!(h.run_until(h.now + secs(5), failed));
@@ -3026,7 +3026,7 @@ fn the_ban_after_failures_in_a_row_doubles_up_to_the_bucket_s_refill() {
             format!("backing off {}", ids.len()).as_bytes(),
         );
         ids.push(id);
-        let ended = |h: &Harness<Relay>| {
+        let ended = |h: &Harness<Node>| {
             traces(h, p)
                 .iter()
                 .any(|t| matches!(t, Trace::Dropped { msg_id, .. } if *msg_id == id))
@@ -3273,7 +3273,7 @@ fn busy_channel(
     seeds: u64,
     o_config: Config,
     with_x: bool,
-) -> (Harness<Relay>, bark_proto::Channel) {
+) -> (Harness<Node>, bark_proto::Channel) {
     let pinned = |c: u8, config: Config| Config {
         switches: Switches {
             home_override: bark_proto::Channel::new(c),
@@ -3301,7 +3301,7 @@ fn busy_channel(
 
 /// Listen-before-talk give-ups at relay `i` for message `id`: the
 /// receiver of each.
-fn gave_up(h: &Harness<Relay>, i: usize, id: MsgId) -> Vec<NodeId> {
+fn gave_up(h: &Harness<Node>, i: usize, id: MsgId) -> Vec<NodeId> {
     traces(h, i)
         .into_iter()
         .filter_map(|t| match t {
@@ -3434,7 +3434,7 @@ fn a_refusal_after_a_busy_channel_sends_the_message_round() {
     assert_eq!(data_sent(&h, o, c), 0, "offered to C");
     h.unjam(o, b_home);
     let nb = core(&h, b).id();
-    let refused = |h: &Harness<Relay>| {
+    let refused = |h: &Harness<Node>| {
         traces(h, o)
             .iter()
             .any(|t| matches!(t, Trace::TurnedAway { msg_id, by } if *msg_id == id && *by == nb))
