@@ -27,9 +27,9 @@ pub enum Kept {
 /// The longest a kept entry counts for after it was last renewed: the
 /// longest neighbour expiry (an anchorless sleepy one's, 1 200.9 s by
 /// default, spec "Neighbour table") or the delivery TTL. A driver whose
-/// clock starts at its reset puts the core's epoch at least this plus the
-/// time away and the time to write the tables before it, so every entry
-/// still alive has an instant.
+/// clock starts at its reset puts the core's epoch at least this before
+/// it: an entry still alive after the time away was renewed less than this
+/// before, so it has an instant, and an older one has expired.
 pub const fn remembered_within(config: &Config) -> Duration {
     let p = NeighbourParams::from_config(config);
     let mut d = config.numbers.delivery_ttl.as_micros();

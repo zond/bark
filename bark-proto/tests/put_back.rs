@@ -117,9 +117,9 @@ fn a_forward_carried_across_a_reboot_keeps_its_count_and_its_parent() {
 }
 
 /// The application's own message, not yet taken by a first hop when the
-/// node reboots, is not put back: the application offers it again, and
-/// it is its own, the node taking no other until it has gone, and it
-/// arrives.
+/// node reboots, is not put back: the application offers it again, with
+/// its sender's tag, and it is its own, the node taking no other until it
+/// has gone, and it arrives.
 #[test]
 fn the_applications_own_message_stays_its_own() {
     let mut h = line();
@@ -132,13 +132,13 @@ fn the_applications_own_message_stays_its_own() {
             dst_pos: dst.0,
             dst_id: dst.1,
             payload,
-            tag: 0,
+            tag: 5,
         },
     );
     let id = MsgId::of(dst.0, dst.1, payload);
     let own = swap(&mut h, s, relay(300.0, 2), secs(59));
     assert_eq!(own.len(), 1);
-    assert_eq!((own[0].msg_id, own[0].at), (id, HeldAt::Own));
+    assert_eq!((own[0].msg_id, own[0].at), (id, HeldAt::Own { tag: 5 }));
     assert!(!h.nodes[s].core.knows(id), "its record was kept");
     assert!(h.run_until(h.now + secs(30), |h| h.accepts(s)));
     h.command(
@@ -147,7 +147,7 @@ fn the_applications_own_message_stays_its_own() {
             dst_pos: own[0].dst_pos,
             dst_id: own[0].dst_id,
             payload: &own[0].payload,
-            tag: 0,
+            tag: 5,
         },
     );
     assert!(h.nodes[s].core.knows(id));

@@ -1,9 +1,9 @@
 //! How long the loader's swap of a staged image keeps a node off the air:
-//! the time a node back from it tells its core it was away, and the
-//! simulator's swap (spec "Updates over the mesh").
+//! the simulator's swap, and the longest time a node back from it tells
+//! its core it was away (spec "Updates over the mesh", the install).
 
 use super::cut::{INTERNAL_ERASE_US, INTERNAL_WORD_US};
-use crate::ext_flash::{ERASE_TYP_US, PROGRAM_PAGE, PROGRAM_TYP_US};
+use crate::ext_flash::{ERASE_MAX_US, ERASE_TYP_US, PROGRAM_MAX_US, PROGRAM_PAGE, PROGRAM_TYP_US};
 use crate::layout::{ACTIVE, PAGE};
 
 /// The external flash's bus as measured on two boards: 256 KiB read in
@@ -43,6 +43,53 @@ pub const fn swap_us(length: u32) -> u64 {
     (ACTIVE.len / PAGE) as u64 * PAGE_US + bus_us(length as u64) + CLOCK_START_US
 }
 
+/// What one page of the swap adds at the external flash's maxima, 29.2 ms:
+/// the erase and the page programs of a sector (ZD25WQ16B datasheet,
+/// Table 4-3, maximum against typical).
+const PAGE_MAX_MORE_US: u64 = (ERASE_MAX_US - ERASE_TYP_US) as u64
+    + (PAGE / PROGRAM_PAGE * (PROGRAM_MAX_US - PROGRAM_TYP_US)) as u64;
+
+/// [`swap_us`] with every external flash time at its maximum, 58.2 s to
+/// 65.6 s.
+pub const fn swap_max_us(length: u32) -> u64 {
+    swap_us(length) + (ACTIVE.len / PAGE) as u64 * PAGE_MAX_MORE_US
+}
+
+/// The longest the board's bootloader takes from a reset to the loader,
+/// µs: its wait for a second press of the reset button, half a second
+/// (`docs/bench-2026-10-30.md`), and its start, taken at as much again
+/// until the bench measures it.
+pub const BOOTLOADER_MAX_US: u64 = 1_000_000;
+
+/// The longest time from the reset to the image's clock, µs: with a swap
+/// of an image of `length` bytes, or with none, the board's bootloader
+/// and the clock's start alone.
+pub const fn reset_to_clock_max_us(swapped: Option<u32>) -> u64 {
+    BOOTLOADER_MAX_US
+        + match swapped {
+            Some(length) => swap_max_us(length),
+            None => CLOCK_START_US,
+        }
+}
+
+/// The longest time from taking what a reboot into a new image keeps to
+/// the reset that began the boot, µs: the mark the node left; or without
+/// it, as when the watchdog or a fault reset the node after it wrote its
+/// tables, `written_us` and the watchdog's period, which ends any wait
+/// (`crate::TRIAL_SECONDS`); and as the new image may have taken the
+/// mark, never confirmed and been swapped back, a swap at the slot's
+/// longest and the trial's period, which the watchdog ends too.
+pub const fn to_reset_max_us(mark: Option<u32>, written_us: u32) -> u64 {
+    match mark {
+        Some(us) => us as u64,
+        None => {
+            written_us as u64
+                + 2 * crate::TRIAL_SECONDS as u64 * 1_000_000
+                + reset_to_clock_max_us(Some(ACTIVE.len))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,5 +99,30 @@ mod tests {
         assert_eq!(PAGE_US, 85_000 + 41_984 + 10_000 + 20_800 + 65_250);
         assert_eq!(swap_us(0) / 100_000, 516);
         assert_eq!(swap_us(ACTIVE.len) / 100_000, 590);
+    }
+
+    #[test]
+    fn the_longest_swap_at_the_flash_maxima() {
+        assert_eq!(PAGE_MAX_MORE_US, 2_000 + 16 * 1_700);
+        assert_eq!(swap_max_us(0) / 100_000, 582);
+        assert_eq!(swap_max_us(ACTIVE.len) / 100_000, 656);
+    }
+
+    #[test]
+    fn without_a_swap_the_bootloader_and_the_clock_alone() {
+        assert_eq!(reset_to_clock_max_us(None), 2_000_000);
+        assert_eq!(
+            reset_to_clock_max_us(Some(0)),
+            BOOTLOADER_MAX_US + swap_max_us(0)
+        );
+    }
+
+    #[test]
+    fn without_the_mark_a_swap_and_the_watchdogs_period_are_added() {
+        assert_eq!(to_reset_max_us(Some(700_000), 500_000), 700_000);
+        assert_eq!(
+            to_reset_max_us(None, 500_000),
+            500_000 + 2 * 600_000_000 + BOOTLOADER_MAX_US + swap_max_us(ACTIVE.len)
+        );
     }
 }

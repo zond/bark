@@ -46,14 +46,24 @@ impl Carry {
 
     /// At boot, after the tables (`tables::restore`): put back into `core`
     /// what the region keeps, taken `ago` before now, and give `app` the
-    /// application's own message to offer.
-    pub async fn put_back(&mut self, core: &mut Node, ago: Duration, app: &mut App<usize>) {
+    /// application's own message to offer, under its phone's tag if
+    /// `tags_kept`; no phone draws that tag until the next reboot.
+    pub async fn put_back(
+        &mut self,
+        core: &mut Node,
+        ago: Duration,
+        tags_kept: bool,
+        app: &mut App<usize>,
+    ) {
         let now = crate::clock::core_now();
         let mut s = [0; SLOT_LEN];
         let (mut back, mut lost) = (0, 0);
         while self.written < SLOTS && read(self.written, &mut s) && !erased(&s) {
             match put_back(core, &s, ago, now) {
-                Back::Own => app.keep(self.written),
+                Back::Own(tag) => {
+                    app.keep(self.written, tags_kept);
+                    crate::ble::given_backs_hold(tag);
+                }
                 Back::Core => back += 1,
                 Back::NoRoom(id) => {
                     log::error!("carry: id={:08x} not put back", id.wire().0);
@@ -68,7 +78,7 @@ impl Carry {
         }
         if self.written > 0 {
             log::info!(
-                "carry: {} messages put back, {} not, {} ms away assumed, own to offer: {}",
+                "carry: {} messages put back, {} not, {} ms away at most, own to offer: {}",
                 back,
                 lost,
                 ago.as_millis(),

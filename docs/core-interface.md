@@ -50,7 +50,12 @@ kept of the core's state before the reboot, if anything, in `NodeFacts::stored` 
 with `NodeFacts::own_reboot` true when the boot is a reboot of the node's own, into a new
 image or after a fault or the watchdog, which it tells from the reset's cause; a boot by
 power-on or the reset button begins a burst, and one of its own does not (spec
-"Heartbeat").
+"Heartbeat"). A new core's duty bucket is full; a driver that kept the bucket's level
+across the reset gives it with `set_bucket(level, now)` before the first `handle` call, `now`
+the time it does so, no later than that call's: the bucket fills from `now`. `bucket(now)` is
+the level, in µs, signed, so that a level below empty would come back as it was. The core takes a frame's airtime from the bucket as
+it asks for the frame, and a driver sends the frame only once that `handle` call returns, so
+the firmware keeps the level after each call (spec "Duty cycle cap").
 
 ## 3. Radio
 
@@ -218,8 +223,8 @@ for it keep their records too (spec "Message records").
 
 Tags across a reboot. The records kept across a reboot into a new image (`remembered`)
 carry the tag, so a give-back after the reboot still names it; whether the tag names the
-same sender then is the driver's business. The firmware forgets the give-backs its phones
-had not read at a reboot. One whose hand-over goes unanswered waits in the node as
+same sender then is the driver's business: the firmware gives each pairing a tag of its own
+and keeps them, and the give-backs its phones had not read, with the tables. One whose hand-over goes unanswered waits in the node as
 spec "A sleepy node's own message" says.
 
 A `Send` while `accepts_send` is false, or with a longer payload, breaks the contract like
@@ -467,9 +472,8 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   payload, hops, wrong, at }`: the same message after the reboot, as its long ID,
   `Held::msg_id()`, is `MsgId::of` the three, the counts it goes on from, and in `at` where it was, the application's own,
   a forward with its parent and its place in the send queue, or a message in the delivery
-  queue or the inbox with its age. A return held for a sleepy parent is not in `held`: the
-  reboot drops it (spec "Return to parent"), and `held_returns()` names those, for a log
-  (`DropReason::ReturnRebooted`). `remembered(now)` is the neighbour table and the
+  queue or the inbox with its age, a return held for a sleepy parent with that parent
+  (spec "Return to parent"). `remembered(now)` is the neighbour table and the
   message records as `Kept` entries in the core's own encoding. The driver keeps both;
   after the reboot, before the first event, it hands each entry back with
   `remember(&kept, ago, now)` and then each message with `put_back(&held, ago, now)`,

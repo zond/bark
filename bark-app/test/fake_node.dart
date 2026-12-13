@@ -1168,6 +1168,11 @@ class FakeNode implements NodeLink {
   /// bench.
   bool rebootAnswerLost = false;
 
+  /// For a test: the battery falls to the low level after the reboot's
+  /// answer, before the swap: the node drops the reboot, ends the link,
+  /// and still holds the image committed, refused for the battery.
+  bool rebootDropped = false;
+
   /// Pieces the app has written, those lost among them.
   int get piecesWritten => _pieces;
 
@@ -1251,6 +1256,11 @@ class FakeNode implements NodeLink {
         _refused = null;
       case 2 when value.length == 1:
         if (_committed && lowBattery) _refuse(Refusal.battery);
+        if (rebootDropped) {
+          _refused = Refusal.battery;
+          scheduleMicrotask(close);
+          return;
+        }
         _reboot();
         if (rebootAnswerLost) throw const AttException(0x85);
       case 0 || 1 || 2:

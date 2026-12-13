@@ -484,6 +484,30 @@ void main() {
       });
     });
 
+    test('a reboot the node dropped on a low battery waits, the image '
+        'kept', () {
+      run((async, s, node, u) {
+        u.choose(parseImage(imageFile(2, 5000)), 'file');
+        u.send();
+        async.flushMicrotasks();
+        node.rebootDropped = true;
+        u.reboot();
+        async.flushMicrotasks();
+        expect(u.phase, Phase.rebooting, reason: u.message);
+        s.attach(node.connect());
+        async.flushMicrotasks();
+        expect(u.phase, Phase.committed, reason: u.message);
+        expect(u.message, contains(Refusal.battery.why()));
+        node.rebootDropped = false;
+        u.reboot();
+        async.flushMicrotasks();
+        async.elapse(FakeNode.swapTime);
+        s.attach(node.connect());
+        async.flushMicrotasks();
+        expect(u.phase, Phase.done, reason: u.message);
+      });
+    });
+
     test('on a low battery the commit waits, the image kept', () {
       run((async, s, node, u) {
         node.lowBattery = true;

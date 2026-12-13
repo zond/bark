@@ -763,6 +763,16 @@ its airtime, which it takes out.
 
 Any interval L carries at most 6 s + 9.83% × L on air: any hour at most
 360 s, the 10% of ERC/REC 70-03 band g1 (proof in `tables/budget.rs`).
+The bound holds across a reset that keeps the RAM, the node's own among
+them: the node keeps the bucket's level there with a check, and after
+such a reset takes it back, filled for no time, as the reset's length has
+no lower bound the node can prove ([implementation notes](node.md#implementation-notes)).
+A level that fails its check, or lies beyond the depth, is taken as a
+full bucket. A power-on or a brown-out keeps no RAM, and the bucket starts
+full: each may add up to 6 s to that hour. Power comes on by a person's
+act or by a cell's return; a supply too weak for the node's own sends may
+brown it out again and again, which the bench is to show
+(`bark-fw/README.md`, "Verified and unverified").
 
 **Out of budget.** A hand-over the bucket cannot fit waits; it is not
 dropped. Two reserves stay in the bucket:
@@ -1284,8 +1294,10 @@ to a message for a node that arrives when the queue is full
 ([delivery queue](#delivery-queue)); it keeps no newer message of its
 node waiting outside the window ([delivery](#delivery)). With no place it
 is dropped, as is one whose node the relay does not hear or holds no mail
-for, being carried or sleepy, and one the relay holds when it reboots
-into a new image; nobody is told (roadmap D244).
+for, being carried or sleepy; nobody is told (roadmap D244). One the
+relay holds when it reboots into a new image is kept, with the rest of
+what it holds ([updates over the mesh](#updates-over-the-mesh), the
+install).
 
 **The origin** has no parent: with no candidate left it gives the message
 back to its application ([addresses](#addresses); [sending](phone-link.md#sending),
@@ -2243,6 +2255,17 @@ steps:
    phone exchange begun meanwhile is cut by the reset, as by any link
    lost. It ends a standing link before it resets.
 
+A reboot that a phone asks for
+([updates from the phone](phone-link.md#updates-from-the-phone)), into an image the
+phone staged or, with none, into the image the node runs, goes from step
+2: the phone's own exchange is the one that asked. One into the image the
+node runs makes no swap, needs no power for one, and installs nothing;
+one into a swap that the power no longer allows before the reset is
+dropped, and the node opens again. The power is last read before the
+node writes what it keeps: a fall to the low level during those writes
+does not stop the swap, as the loader reads no power, and a swap a power
+cut stops is finished at the next start.
+
 Until it reboots it answers DATA as at any time. A hand-over not finished
 is kept across the reboot with the rest of what it holds and begun again
 after it, with all its attempts. Offered again to the same neighbour, the
@@ -2256,8 +2279,10 @@ the swap, about a minute, the node is silent (roadmap D182, D286).
 | the wait for the mailbox, step 2 | at most 72 ms from the close, within the radio's wait: six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE) |
 | the radio's wait, step 2 | at most 498.5 ms: an attempt whose channel check has begun, the retune 0.39 ms, the check 3.1 ms, the longest frame, 372.8 ms with the long preamble, and its 2 ms of turns, the retune home 0.39 ms and the ACK timeout 100 ms ([heartbeat](#heartbeat), [hand-over](#hand-over)); then an ACK owed, 17.0 ms, its 2 ms of turns and two retunes, 0.78 ms ([the ACK](#the-ack)) |
 | from about to reboot to the reset | at most 30 s + 498.5 ms, each time the power allows the swap |
-| what it holds at the reboot | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its counts, its age and the time away (roadmap D201). Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's |
-| kept across the swap | the neighbour table, and the records, each with its long ID, of the messages active within the delivery TTL except that of its application's own message, every time in them aged by the swap's length ([heartbeat](#heartbeat); roadmap D180) |
+| what it holds at the reboot | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its counts, its age and the time away (roadmap D201), a return held for a sleepy parent with that parent. Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's, and its phone is told if it comes back for no way ([sending](phone-link.md#sending), Given back) |
+| kept across the reboot | the neighbour table, and the records, each with its long ID and its sender's tag, of the messages active within the delivery TTL except that of its application's own message ([heartbeat](#heartbeat); roadmap D180); for each paired phone, its tag and what it was given back and has not read ([sending](phone-link.md#sending), Given back). Every time in the tables is aged by the time away; a busy wait given back runs on from the boot, as the shorter bound. The bucket's level is kept as across any reset ([duty cycle cap](#duty-cycle-cap)) |
+| the time away | from the moment the node took what it keeps to its clock's start after the reboot, taken at its longest, so that nothing kept looks fresher than it is: the time to the reset, which the node leaves in the RAM with a mark just before it resets ([implementation notes](node.md#implementation-notes)); the board's bootloader's longest, 1 s, its half-second wait for a second press of the reset button and as much again for its start, provisional until the bench measures it; and the swap with every flash time at its datasheet's maximum, 58.2 s to 65.6 s by the image's length, and the clock's longest start, or with no swap the clock's start alone, 1 s. After a swap without the mark the reset was not the one the node asked for: a fault or the watchdog's after the tables' write, which the watchdog ends within its 600 s; or the new image took the mark and never confirmed, and the watchdog ended its trial within 600 s more, after which the loader swapped the old image back. Both periods and a swap at the slot's longest, 66.6 s with the bootloader, are added, 1 266.6 s, which outlasts the delivery TTL, so the node keeps its messages, stale, no record, and only the neighbours whose expiry is longer still |
+| the time away not known | without a swap and without the mark; at a power-on or a brown-out, which may have cut the swap, which the loader then finishes, or the reboot, and leaves nothing that counts the time without power; or after the reset button, whose second press holds the board's bootloader for as long as it is left; in each, mark or not: the tables are erased unused, and its messages are put back aged by the delivery TTL, stale, never fresher than they are. Its own message goes as one of no phone's, as the phones' tags were not kept |
 
 At the reboot the loader swaps the image in and starts a watchdog of
 600 s, which the image feeds only once it has confirmed itself; a reset

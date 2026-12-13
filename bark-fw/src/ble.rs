@@ -649,7 +649,8 @@ static ASKING: Queue = Queue::new();
 /// message given back.
 static NOTIFY: [Signal<CriticalSectionRawMutex, Notify>; LINKS] = [const { Signal::new() }; LINKS];
 /// Raised when the advertisement is to change or may start again: the
-/// public setting changed, or a link ended.
+/// public setting changed, a link ended, or a phone's reboot was asked for
+/// or dropped.
 static ADVERTISE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Raised once the image's start has written the flash (`update::started`):
 /// the controller starts only then, since that writes the flash directly,
@@ -889,7 +890,7 @@ pub fn waiting<R>(f: impl FnOnce(From, &Request) -> R) -> Option<R> {
 /// it to the core with the tag of its sender (`bark_fw_logic::given_back`).
 pub fn take_send<R>(f: impl FnOnce(Position, NodeId, &[u8], u8) -> R) -> Option<R> {
     let from = waiting(|from, _| from)?;
-    let tag = LINK.lock(|l| l.borrow().given_back.tag(from.slot, from.record))?;
+    let tag = LINK.lock(|l| l.borrow_mut().given_back.tag(from.slot, from.record))?;
     take_request(|_, r| match r {
         Request::Send {
             dst_pos,
@@ -1297,7 +1298,8 @@ async fn serve(
             loop {
                 let public = public();
                 let paired = crate::phones::read(|p| p.paired());
-                if !link::takes_link(links(), paired, LINKS) {
+                let rebooting = crate::update::reboot_asked().is_some();
+                if !link::takes_link(links(), paired, LINKS, rebooting) {
                     ADVERTISE.wait().await;
                     continue;
                 }
@@ -1388,6 +1390,12 @@ pub fn doing() -> Links {
 /// Raised when a link has ended.
 static ENDED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
+/// Stop or start the advertising again, as a phone's reboot is asked for
+/// or dropped (`update::reboot_now`).
+pub fn advertise_anew() {
+    ADVERTISE.signal(());
+}
+
 /// End every link before a reboot, so that each phone sees the node leave
 /// at once rather than after its link's supervision timeout; resolves
 /// once they have ended, or after the longest such timeout.
@@ -1407,6 +1415,34 @@ pub async fn close_all() {
 /// The records changed: the links, the advertising, the node's loop and
 /// the phones follow what they say now (the mailbox and the screen follow
 /// in `phones.rs`).
+/// What the phones were given back and their pairings' tags, to keep
+/// across a reboot into a new image, at `now` (`tables.rs`).
+pub fn given_backs_kept(now: bark_proto::Instant) -> [u8; bark_node::tables::PHONES_LEN] {
+    LINK.lock(|l| {
+        let l = l.borrow();
+        l.given_back.keep(l.numbers, now)
+    })
+}
+
+/// At boot, before the links start: what [`given_backs_kept`] kept, read
+/// at `now` against the records as they are now.
+pub fn given_backs_restore(kept: &[u8; bark_node::tables::PHONES_LEN], now: bark_proto::Instant) {
+    let numbers = crate::phones::read(|p| p.records.map(|r| r.map(|r| r.number)));
+    LINK.lock(|l| {
+        let mut l = l.borrow_mut();
+        let held = l.given_back.held();
+        l.given_back = GivenBacks::kept(kept, numbers, now);
+        l.given_back.hold(held);
+        l.numbers = numbers;
+    });
+}
+
+/// At boot: the tag of the message of its own the node kept, which no
+/// phone takes while the node may give it back (`given_back::GivenBacks::hold`).
+pub fn given_backs_hold(tag: u8) {
+    LINK.lock(|l| l.borrow_mut().given_back.hold(Some(tag)));
+}
+
 pub fn records_changed() {
     let (public, numbers) =
         crate::phones::read(|p| (p.public(), p.records.map(|r| r.map(|r| r.number))));
@@ -1752,8 +1788,8 @@ struct After {
     wrote_changes: bool,
     /// End the link.
     close: bool,
-    /// Reboot into the image the phone staged.
-    reboot: bool,
+    /// Reboot, into the image the phone staged or the one running.
+    reboot: Option<crate::update::Asked>,
 }
 
 impl Serving<'_, '_, '_> {
@@ -2039,9 +2075,12 @@ impl Serving<'_, '_, '_> {
         if after.close {
             conn.raw().disconnect();
         }
-        if after.reboot {
-            // Closed first, so that the phone has the answer and sees the
-            // node leave, not lose it.
+        if let Some(asked) = after.reboot {
+            // Asked once the answer is sent and before the link ends, so
+            // that no link is taken from then on; the node's loop closes,
+            // keeps what it holds and ends every link before it resets
+            // (spec "Phone link", Updates).
+            crate::update::reboot_now(asked);
             conn.raw().disconnect();
             let closed = async {
                 loop {
@@ -2052,7 +2091,6 @@ impl Serving<'_, '_, '_> {
                 }
             };
             let _ = embassy_time::with_timeout(SUPERVISION_MAX, closed).await;
-            crate::update::reboot().await;
         }
     }
 
@@ -2079,7 +2117,7 @@ impl Serving<'_, '_, '_> {
         } else if h == link.update.handle {
             let mut u = update.take().await;
             let answer = write_update(w, &mut u).await;
-            after.reboot = answer == Ok(true);
+            after.reboot = answer.ok().flatten();
             let _ = self.conn.set(&link.update, &progress(&u.phone));
             answer.map(|_| ())
         } else if h == link.send.handle {
@@ -2512,12 +2550,12 @@ const NOT_READY: AttErrorCode = AttErrorCode::new(bark_link::att::NOT_READY);
 const REFUSED: AttErrorCode = AttErrorCode::new(bark_link::att::REFUSED);
 
 /// Update, written: begin, commit or reboot (spec "Phone link", Updates);
-/// whether a reboot was asked for and may go ahead, or the refusal, which
-/// Update's read then says.
+/// the version a reboot asked for goes into, if it may go ahead, or the
+/// refusal, which Update's read then says.
 async fn write_update(
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
     staging: &mut Staging,
-) -> Result<bool, AttErrorCode> {
+) -> Result<Option<crate::update::Asked>, AttErrorCode> {
     enum Asked {
         Begin,
         Commit,
@@ -2538,10 +2576,10 @@ async fn write_update(
         }),
         _ => Err(AttErrorCode::INVALID_OFFSET),
     })?;
-    let done: Result<bool, Refusal> = match asked {
-        Asked::Begin => update.begin(header).await.map(|()| false),
-        Asked::Commit => update.commit().await.map(|()| false),
-        Asked::Reboot => update.reboot().map(|()| true),
+    let done: Result<Option<crate::update::Asked>, Refusal> = match asked {
+        Asked::Begin => update.begin(header).await.map(|()| None),
+        Asked::Commit => update.commit().await.map(|()| None),
+        Asked::Reboot => update.reboot().map(Some),
     };
     done.map_err(|_| REFUSED)
 }

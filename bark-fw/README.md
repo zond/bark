@@ -287,6 +287,10 @@ Unverified, in the order they will fail if wrong:
 - Whether a weak supply that browns out under a boot burst's 13
   heartbeats back to back boots, bursts and browns out again in a loop:
   a brown-out leaves no cause, as a power-on does, so each boot bursts.
+- The board's bootloader's longest from a reset to the loader, taken
+  at 1 s (`bark-image`, `boot::time`): a reset by `reboot` and by the
+  watchdog, timed from the last log line to the loader's first, so that
+  a time away taken at its longest is not shorter than true.
 - That the board's bootloader, waiting for a UF2, feeds a running
   watchdog, as its source does, so that a board kept there stays there.
 - That a clock the watchdog holds on the RC oscillator moves to the
@@ -763,10 +767,20 @@ update: link closed with 120960 bytes of version 8 held
 update: version 8 dropped with 120960 of 394112 bytes held: no paired phone linked for 600 s
 update: staged version=8, all 394112 bytes held; commit next
 update: committed version=8 length=394112: the loader swaps it in at the next boot
-update: reboot asked by the phone
+update: reboot into version 8 asked by the phone
+update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way
 ble: disconnected 0x16
 reboot
 ```
+
+The reboot then goes as one into an image gathered over the mesh from
+its close: what the node holds and its tables are kept (Updates over
+the mesh, below). The node takes no link from the answer to the reset.
+A reboot with no image committed goes the same way into the image the
+node runs, on any power. If the battery falls to the low level after
+the answer to a reboot into a swap, the node drops it, `update: the
+reboot a phone asked for dropped: no swap on battery at or below the
+low level`, and opens again; Update reads refused, battery.
 
 and a refusal as `update: begin refused=Version { running: 8, staged: 8 }`,
 `update: begin refused=Signature(Unsigned)`,
@@ -948,13 +962,24 @@ confirmed itself.
   into the tables region, `tables: N neighbours and M records kept
   across the reboot`, and at the first boot of the new image back to the
   core, aged by the time away, `tables: N of N neighbours and M of M
-  records back, T ms away assumed`, then the region is erased
-  (`src/tables.rs`, roadmap D180). The board has no driver for its
-  real-time clock, so the time away is the swap's from the loader's
-  figures for the image's length (step 4 above), with the write and the
-  boot, which the clock measures; and the core's clock counts from
-  1 260.6 s before the boot, so that every entry still alive has an
-  instant on it (`src/clock.rs`). A phone that stays linked does not hold the reboot
+  records back, T ms away at most`, then the region is erased
+  (`src/tables.rs`, roadmap D180). The tables' header also keeps each
+  paired phone's tag and what it was given back and has not read
+  (roadmap D293). The board has no driver for its real-time clock, so
+  the time away is taken at its longest (`bark_image::boot::time`): the
+  time from the taking to the reset, which the node leaves in RAM with a
+  mark as it resets (`bark_fw_logic::kept`), else, `tables: no mark of
+  the reset`, the watchdog's 600 s; the swap at the external flash's
+  maxima for the image's length; and the board's bootloader; with the
+  boot, which the clock measures. A boot by power-on or brown-out,
+  which may have cut the swap, knows no time away: the tables are erased
+  unused, `tables: kept, but the time away is not known`, and the
+  messages come back aged by the delivery TTL. The core's clock counts
+  from 1 200.9 s before the boot, the longest a kept entry counts for, so
+  that every entry still alive has an instant on it (`src/clock.rs`).
+  The duty bucket's level is kept in the same RAM across every reset
+  that keeps it, written before each frame is sent, `radio: the duty
+  bucket holds N ms, as kept`; a power-on or a brown-out starts it full. A phone that stays linked does not hold the reboot
   back: the node ends every link first, `ble: disconnected 0x16 slot N`
   for each, and waits for them to end, at most the longest supervision
   timeout, 32 s; the app looks for its node and connects again once it
@@ -1023,7 +1048,7 @@ B: update: block 1 of version 8 decoded and written, 2 of 31
 B: update: block 7 failed its check; gathered again
 B: update: version=8 length=471064 whole and checked: the loader swaps it in at the next boot
 B: update: about to reboot: the node takes no message from its application
-B: update: closing for the reboot: the node begins no hand-over
+B: update: closing for the reboot: the node sends nothing but its ACKs and the attempt under way
 B: update: rebooting into version 8: the core has closed
 B: reboot
 B: update: version 8 confirmed

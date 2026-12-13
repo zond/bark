@@ -237,17 +237,28 @@ seconds left of a wait, rounded up, and why, and notifies it:
 | 1 | no neighbour | 0; ready is set again once the node has a live neighbour |
 | 2 | no way | 0 |
 
-The value is that phone's own: the node's record of a message says which
-phone sent it ([message records](protocol.md#message-records)). It is the last message given
-back and stays until the node takes another message from that phone; an
+The value is that phone's own. Each pairing and each guest's link has a
+tag of its own, which the node's record of a message keeps
+([message records](protocol.md#message-records)); a pairing's lasts until its record
+changes hands. A message whose pairing or guest's link has ended since
+it was taken is told to no one. The value is the last message given back
+and stays until the node takes another message from that phone; an
 earlier one it replaces unread stays, to its app, taken. A paired phone
-reads it when it next links, unless the node has rebooted since, which
-forgets it. No phone is told of a message given back to a guest whose
-link has ended, nor of one the node kept across a reboot into a new image
-([updates over the mesh](protocol.md#updates-over-the-mesh)), whose sender it does
-not keep: that one the node offers again itself, unless it came back for
-no way. A message whose give-back its app never reads stays with the app
-as taken.
+reads it when it next links. A reboot keeps it only when the node knows
+the longest it was away ([updates over the mesh](protocol.md#updates-over-the-mesh),
+the install, the time away); any other reboot empties it. A busy wait
+kept stays as it was, so that the phone waits at least what it was told
+and at most the time away more. After the reboot the node asked for,
+that is the time from the moment it took what it keeps, before it
+writes it and ends its links, to the reset, and 2 s, or 66.6 s with a
+swap. After a swap without that reboot, it is the time from that moment
+to the tables' write, and 1 333.2 s. The
+message a node keeps across such a reboot, its application's own not yet
+taken, it offers again itself when it is given back busy or for no
+neighbour, and tells the phone that sent it only of no way; no other
+phone takes its tag until the next reboot. Where the pairings' tags were
+not kept, it goes as no phone's, and no phone is told. A message whose
+give-back its app never reads stays with the app as taken.
 
 The app finds the message by its ID among those it sent, computing each
 one's as the node does, and tells the person why:
@@ -400,7 +411,22 @@ SHA-256, then its bytes.
 3. With every byte held, the app writes 1 to commit: the node checks the
    image against the header's hashes, and every other check its console's
    commit makes, and asks the loader for the swap.
-4. The app writes 2 to reboot: the node answers, ends the link and resets.
+4. The app writes 2 to reboot, into the image committed, or with none
+   into the image the node runs, which needs no power for a swap. The
+   node answers and ends the link, which ends at once or within its
+   supervision timeout, at most 32 s (Bluetooth Core Vol 6 Part B
+   §4.5.2), and takes no link from then until it resets, so that a phone
+   back meanwhile does not find the old image. Then it closes as for an
+   image gathered over the mesh, within 498.5 ms, writes what it keeps,
+   ends any other phone's link within the same timeout, and resets
+   ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). If
+   the battery falls to the low level after the answer and before the
+   reset, a reboot into a swap is dropped: the node opens again, the
+   image stays committed, and Update reads refused, battery, until the
+   next begin, commit or reboot, as for a reboot refused at once: refused
+   names the last ask's answer, not the present power, so that a phone
+   back after the power has come again still learns why the image did not
+   start.
 
 Update's read: the state (0 idle, 1 receiving, 2 staged, 3 committed); why
 the last begin, commit or reboot was refused, 0 if it was not; the bytes
@@ -414,7 +440,7 @@ reboot the node refuses is answered with the ATT error 0x81, refused:
 | 3, busy | a swap is asked for already, or an image gathered over the mesh is being staged: reboot first |
 | 4, incomplete | not every byte is held |
 | 5, hash | the bytes do not hash to the header's hashes, of the image and of its block table, and are forgotten |
-| 6, battery | on battery at or below the low level ([implementation notes](node.md#implementation-notes)); the image stays staged |
+| 6, battery | on battery at or below the low level ([implementation notes](node.md#implementation-notes)); the image stays staged, or committed |
 | 7, flash | the flash failed, and the image is forgotten |
 | 8, signature | no signature in the header verifies under a key the node holds |
 

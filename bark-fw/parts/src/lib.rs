@@ -10,6 +10,7 @@ pub mod display;
 pub mod ext_flash;
 pub mod fault;
 pub mod id;
+pub mod kept;
 pub mod power;
 pub mod protect;
 pub mod radio;

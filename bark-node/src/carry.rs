@@ -12,6 +12,8 @@ use bark_proto::tables::send_queue::{HOP_SLOTS, SEND_QUEUE};
 use bark_proto::wire::MAX_PAYLOAD;
 use bark_proto::{Channel, Duration, Held, HeldAt, Instant, MsgId, Node, NodeId, Position, WireId};
 
+use crate::sender::Sender;
+
 /// Bytes of a slot: a program page of the external flash (ZD25WQ16B
 /// datasheet, "Page Program"), so that each is one write.
 pub const SLOT_LEN: usize = 256;
@@ -27,7 +29,8 @@ pub const HELD_MAX: usize = SEND_QUEUE + HOP_SLOTS + DELIVERY_QUEUE + INBOX;
 pub const SLOTS: usize = HELD_MAX + 1;
 
 const LEN: usize = 0;
-/// Where it was, in the low two bits, and the flushed mark.
+/// Where it was, in the low two bits, the flushed and return marks, and the
+/// page's layout in the high four.
 const AT: usize = LEN + 1;
 const ID: usize = AT + 1;
 const POS: usize = ID + 4;
@@ -36,9 +39,11 @@ const HOPS: usize = DST + NodeId::LEN;
 /// The count in three bytes, big-endian: the most it can be
 /// ([`bark_proto::wire::MAX_HOPS`]) takes 21 bits.
 const WRONG: usize = HOPS + 3;
-/// A forward's parent or the neighbour a delivery waits for; never both.
+/// A forward's parent, the neighbour a delivery waits for, or the sleepy
+/// parent a return is for; never two.
 const NODE: usize = WRONG + 1;
-/// A forward's place and its parent's home, or a queued message's age.
+/// A forward's place and its parent's home, a queued message's age, or the
+/// own message's sender's tag.
 const MORE: usize = NODE + NodeId::LEN;
 const PAYLOAD: usize = MORE + 2;
 const CHECK: usize = PAYLOAD + MAX_PAYLOAD;
@@ -50,6 +55,14 @@ const FORWARD: u8 = 1;
 const DELIVERY: u8 = 2;
 const INBOX_AT: u8 = 3;
 const FLUSHED: u8 = 4;
+/// A delivery that returns to the sleepy parent in `NODE`.
+const RETURN: u8 = 8;
+
+/// The page's layout, in `AT`'s high four bits: 0 for pages written before
+/// they had one, which kept no return and no sender; a page of another
+/// layout is not taken. Raised by a change to the page.
+const LAYOUT: u8 = 1;
+const LAYOUT_SHIFT: u32 = 4;
 
 /// An age in whole seconds, rounded up so that nothing kept is taken as
 /// fresher than it is. A queued message's age matters only against the
@@ -89,7 +102,7 @@ pub fn encode(m: &Held<'_>) -> Option<[u8; SLOT_LEN]> {
     s[HOPS..WRONG].copy_from_slice(&m.hops.to_be_bytes()[1..]);
     s[WRONG] = m.wrong;
     let (at, node, more) = match m.at {
-        HeldAt::Own => (OWN, NodeId::NONE, [0; 2]),
+        HeldAt::Own { tag } => (OWN, NodeId::NONE, [tag, 0]),
         HeldAt::Forward { parent, place } => {
             let (p, home) = parent.map_or((NodeId::NONE, 0), |(p, h)| (p, h.index()));
             (FORWARD, p, [place, home])
@@ -102,9 +115,18 @@ pub fn encode(m: &Held<'_>) -> Option<[u8; SLOT_LEN]> {
             age_bytes(age),
         ),
         HeldAt::Waiting { waits_for, age } => (DELIVERY, waits_for, age_bytes(age)),
+        HeldAt::Return {
+            parent,
+            age,
+            flushed,
+        } => (
+            DELIVERY | RETURN | if flushed { FLUSHED } else { 0 },
+            parent,
+            age_bytes(age),
+        ),
         HeldAt::Inbox { age } => (INBOX_AT, NodeId::NONE, age_bytes(age)),
     };
-    s[AT] = at;
+    s[AT] = at | LAYOUT << LAYOUT_SHIFT;
     s[NODE..MORE].copy_from_slice(&node.0);
     s[MORE..PAYLOAD].copy_from_slice(&more);
     s[PAYLOAD..PAYLOAD + m.payload.len()].copy_from_slice(m.payload);
@@ -123,7 +145,8 @@ pub fn erased(s: &[u8; SLOT_LEN]) -> bool {
 /// its check.
 pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
     let len = usize::from(s[LEN]);
-    if len > MAX_PAYLOAD || s[CHECK] != check(s) {
+    let layout = s[AT] >> LAYOUT_SHIFT;
+    if len > MAX_PAYLOAD || s[CHECK] != check(s) || layout > LAYOUT {
         return None;
     }
     let pos: [u8; Position::WIRE_LEN] = s[POS..DST].try_into().ok()?;
@@ -132,13 +155,23 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
     let id_bytes: [u8; 4] = s[ID..POS].try_into().ok()?;
     let more = &s[MORE..PAYLOAD];
     let at = match s[AT] & 3 {
-        OWN => HeldAt::Own,
+        OWN => HeldAt::Own {
+            tag: match layout {
+                0 => Sender::Unknown.tag(),
+                _ => more[0],
+            },
+        },
         FORWARD => HeldAt::Forward {
             parent: match node {
                 NodeId::NONE => None,
                 p => Some((p, Channel::new(more[1])?)),
             },
             place: more[0],
+        },
+        DELIVERY if s[AT] & RETURN != 0 => HeldAt::Return {
+            parent: node,
+            age: age_of(more),
+            flushed: s[AT] & FLUSHED != 0,
         },
         DELIVERY => match node {
             NodeId::NONE => HeldAt::Delivery {
@@ -178,9 +211,9 @@ pub fn slots<'a>(
 /// What became of a kept slot at the boot after the swap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Back {
-    /// The application's own message: its to offer again, as the core
-    /// keeps no message it did not take.
-    Own,
+    /// The application's own message, with its sender's tag: its to offer
+    /// again, as the core keeps no message it did not take.
+    Own(u8),
     /// Back in the core, where it was.
     Core,
     /// The core had no room for it.
@@ -194,7 +227,10 @@ pub enum Back {
 pub fn put_back(core: &mut Node, s: &[u8; SLOT_LEN], ago: Duration, now: Instant) -> Back {
     match decode(s) {
         None => Back::Torn,
-        Some(m) if m.at == HeldAt::Own => Back::Own,
+        Some(Held {
+            at: HeldAt::Own { tag },
+            ..
+        }) => Back::Own(tag),
         Some(m) if core.put_back(&m, ago, now) => Back::Core,
         Some(m) => Back::NoRoom(m.msg_id()),
     }
@@ -221,7 +257,17 @@ mod tests {
     fn a_slot_keeps_the_same_message_and_where_it_was() {
         let parent = (NodeId([7; 6]), Channel::new(12).unwrap());
         let ats = [
-            HeldAt::Own,
+            HeldAt::Own { tag: 200 },
+            HeldAt::Return {
+                parent: NodeId([6; 6]),
+                age: Duration::from_secs(30),
+                flushed: true,
+            },
+            HeldAt::Return {
+                parent: NodeId([6; 6]),
+                age: Duration::from_secs(30),
+                flushed: false,
+            },
             HeldAt::Forward {
                 parent: Some(parent),
                 place: 200,
@@ -263,7 +309,7 @@ mod tests {
                 assert_eq!(decode(&s), Some(back));
             }
         }
-        assert!(encode(&held(&[0; MAX_PAYLOAD + 1], HeldAt::Own)).is_none());
+        assert!(encode(&held(&[0; MAX_PAYLOAD + 1], HeldAt::Own { tag: 3 })).is_none());
     }
 
     #[test]
@@ -277,7 +323,7 @@ mod tests {
     #[test]
     fn an_erased_or_torn_slot_keeps_nothing() {
         assert_eq!(decode(&[0xFF; SLOT_LEN]), None);
-        let m = held(b"a text", HeldAt::Own);
+        let m = held(b"a text", HeldAt::Own { tag: 3 });
         // A power cut in the write leaves the end erased.
         let mut torn = encode(&m).unwrap();
         torn[PAYLOAD + 3..].fill(0xFF);
@@ -289,6 +335,24 @@ mod tests {
         assert!(!erased(&torn), "a torn slot does not end the slots");
     }
 
+    /// A page written before pages had a layout reads as it was, its own
+    /// message's sender unknown; one of a later layout is not taken.
+    #[test]
+    fn a_pages_layout_is_read() {
+        let m = held(b"a text", HeldAt::Own { tag: 9 });
+        let mut s = encode(&m).unwrap();
+        assert_eq!(s[AT] >> LAYOUT_SHIFT, LAYOUT);
+        s[AT] = OWN;
+        s[CHECK] = check(&s);
+        let unknown = HeldAt::Own {
+            tag: Sender::Unknown.tag(),
+        };
+        assert_eq!(decode(&s).map(|m| m.at), Some(unknown));
+        s[AT] = OWN | (LAYOUT + 1) << LAYOUT_SHIFT;
+        s[CHECK] = check(&s);
+        assert_eq!(decode(&s), None);
+    }
+
     #[test]
     fn the_most_a_node_holds() {
         assert_eq!(HELD_MAX, 39 + 64 + 41 + 23);
@@ -297,7 +361,7 @@ mod tests {
 
     #[test]
     fn the_own_message_kept_before_is_written_first_and_the_slots_are_bounded() {
-        let own = encode(&held(b"own", HeldAt::Own)).unwrap();
+        let own = encode(&held(b"own", HeldAt::Own { tag: 3 })).unwrap();
         let more = (0..HELD_MAX + 3).map(|_| {
             held(
                 b"held",

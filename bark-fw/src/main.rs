@@ -116,7 +116,13 @@ async fn main(spawner: Spawner) {
     // Read before anything else can panic or fault and overwrite them.
     let previous_panic = panic_persist::get_panic_message_utf8();
     let previous_fault = bark_parts::fault::previous();
-    let reset = bark_parts::fault::read_cause();
+    let cause = bark_parts::fault::read_cause();
+    // What the RAM kept across the reset, taken as the cause is, before
+    // this boot can hang or panic (`bark_fw_logic::kept::at_boot`).
+    let reset = Reset {
+        cause,
+        kept: bark_parts::kept::at_boot(cause),
+    };
     stack::paint();
     let mut p = embassy_nrf::init(chip_config());
     build::start();
@@ -139,8 +145,8 @@ async fn main(spawner: Spawner) {
     );
     boot::note(|f| f.protection = Some(protection));
     log_lfclk(clocks.lf_found);
-    bark_parts::start::causes(reset, previous_panic, previous_fault);
-    boot::note(|f| f.reset = Some(reset));
+    bark_parts::start::causes(cause, previous_panic, previous_fault);
+    boot::note(|f| f.reset = Some(cause));
     spawner.spawn(touch_task().expect("spawned once"));
     // After the 32.768 kHz clock's probe, as the watchdog holds the clock.
     let dog = update::watchdog(p.WDT);
@@ -178,6 +184,14 @@ async fn main(spawner: Spawner) {
         user: board.buttons.user,
     };
     start_node(spawner, clocks, chip, parts, battery, hex, reset);
+}
+
+/// What the reset that began this boot left, taken first thing at boot.
+struct Reset {
+    /// Its causes.
+    cause: bark_fw_logic::reset::Cause,
+    /// What the RAM kept across it.
+    kept: bark_fw_logic::kept::Kept,
 }
 
 /// The chip's configuration (`bark_parts::start::chip_config`), with every
@@ -313,7 +327,7 @@ fn start_node(
     board: NodeBoard,
     battery: bark_parts::battery::Battery<'static>,
     hex: &'static [u8; 2 * NodeId::LEN],
-    reset: bark_fw_logic::reset::Cause,
+    reset: Reset,
 ) {
     let mpsl = clocks.mpsl;
     spawner.spawn(blink(board.green, mpsl).expect("spawned once"));
@@ -328,7 +342,7 @@ fn start_node(
     // radio has raised the rail its ring's flash is on (`node_radio`).
     spawner.spawn(mailbox::run().expect("spawned once"));
     utc::init(utc::ppm(clocks.lf_found.source), offset_min);
-    let config = node::config(stored.map(|s| s.core), reset);
+    let config = node::config(stored.map(|s| s.core), reset.cause);
     let cell = node::cell(stored);
     let core = node::core(config, clocks.seed);
     // Its flash writes in a task of their own (`store.rs`).
@@ -347,6 +361,9 @@ fn start_node(
             cell,
             core,
             config,
+            reset: reset.cause,
+            mark: reset.kept.mark,
+            bucket: reset.kept.bucket,
         })
         .expect("spawned once"),
     );
@@ -507,6 +524,14 @@ struct NodeRadio {
     cell: node::Cell,
     core: &'static mut bark_proto::Node,
     config: bark_proto::Config,
+    /// The causes of the reset that began this boot.
+    reset: bark_fw_logic::reset::Cause,
+    /// The µs from taking what a reboot keeps to the reset, if this boot
+    /// follows the reset the node asked for.
+    mark: Option<u32>,
+    /// The duty bucket's level kept, µs, negative for a debt, if the
+    /// reset kept it.
+    bucket: Option<i32>,
 }
 
 /// The radio and the core on it: the radio up, the external flash found
@@ -543,7 +568,15 @@ async fn node_radio(n: NodeRadio) {
             ext_flash::init(n.flash);
             mailbox::open();
             let boot = update::started(n.shared);
-            let ago = tables::restore(n.core, boot.swapped).await;
+            // Full unless kept (spec "Duty cycle cap").
+            if let Some(us) = n.bucket {
+                n.core.set_bucket(i64::from(us), clock::core_now());
+                log::info!("radio: the duty bucket holds {} ms, as kept", us / 1000);
+            }
+            let ago = tables::restore(n.core, n.reset, boot.swapped, n.mark).await;
+            // The phones' tags came back with the tables, so the carried
+            // message's tag still names its phone.
+            let tags_kept = ago.is_some();
             // Unknown, the time away is taken as the delivery TTL: a queued
             // message is then stale, never fresher than it is.
             let ago = ago.unwrap_or(n.core.config().numbers.delivery_ttl);
@@ -553,7 +586,9 @@ async fn node_radio(n: NodeRadio) {
                 carry: carry::Carry::new(),
                 app: bark_node::app::App::new(),
             };
-            kept.carry.put_back(n.core, ago, &mut kept.app).await;
+            kept.carry
+                .put_back(n.core, ago, tags_kept, &mut kept.app)
+                .await;
             ble::MAY_START.signal(());
             let node = node::Static {
                 core: n.core,

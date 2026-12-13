@@ -223,6 +223,16 @@ impl Budget {
         }
     }
 
+    /// A bucket that holds `level_us` µs at `at`, at most its depth, and
+    /// below empty for a debt: one kept across a reset (spec "Duty cycle
+    /// cap").
+    pub fn holding(level_us: i64, at: Instant) -> Self {
+        Budget {
+            units: level_us.saturating_mul(RATE_DEN as i64).min(FULL),
+            at,
+        }
+    }
+
     /// Content at `now`, in bucket units.
     fn content(&self, now: Instant) -> i64 {
         let elapsed = now.as_micros().saturating_sub(self.at.as_micros()) as u128;
@@ -287,6 +297,13 @@ impl Budget {
     /// this is allowed.
     pub fn available(&self, now: Instant) -> Duration {
         Duration::from_micros(self.content(now).max(0) as u64 / RATE_DEN)
+    }
+
+    /// The bucket's level at `now`, µs, negative for a debt, as after a
+    /// transmission it did not allow; rounded down, so that a level kept
+    /// is never more than it was.
+    pub fn level(&self, now: Instant) -> i64 {
+        self.content(now).div_euclid(RATE_DEN as i64)
     }
 }
 

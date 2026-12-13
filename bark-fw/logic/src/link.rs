@@ -68,9 +68,11 @@ pub fn reads(handle: u16, access: Access<'_>, of_its_type: bool) -> bool {
 }
 
 /// Whether the node takes another link with `links` up: one for each of
-/// its `paired` phones and one more, `most` at all.
-pub fn takes_link(links: usize, paired: usize, most: usize) -> bool {
-    links < (paired + 1).min(most)
+/// its `paired` phones and one more, `most` at all; none while a reboot a
+/// phone asked for goes ahead (`rebooting`), from its answer to the
+/// reset, so that a phone back meanwhile does not find the old image.
+pub fn takes_link(links: usize, paired: usize, most: usize, rebooting: bool) -> bool {
+    !rebooting && links < (paired + 1).min(most)
 }
 
 /// Whether a link is a guest's: on a public node, neither a paired
@@ -278,7 +280,13 @@ mod tests {
             (9, 9, false),
             (9, 12, false),
         ] {
-            assert_eq!(takes_link(links, paired, 9), takes, "{links} {paired}");
+            assert_eq!(
+                takes_link(links, paired, 9, false),
+                takes,
+                "{links} {paired}"
+            );
+            // From a phone's reboot's answer to the reset, none.
+            assert!(!takes_link(links, paired, 9, true));
         }
     }
 
