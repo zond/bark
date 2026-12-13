@@ -7540,7 +7540,7 @@ fn a_move_s_heartbeat_on_a_busy_channel_is_skipped_once() {
         &|c| c == busy,
         &mut |t, a| match a {
             Action::Transmit(f) => sent.push((t, f)),
-            Action::Trace(Trace::HeartbeatSkipped { channel, slot }) => {
+            Action::Trace(Trace::HeartbeatSkipped { channel, slot, .. }) => {
                 assert_eq!((channel, slot), (busy, false));
                 skips += 1;
             }

@@ -1,10 +1,12 @@
 //! A relay's slot heartbeats that listen-before-talk gave up (spec
 //! "Heartbeat"), counted after the settle time: on its home channel and on
 //! the rest of its rotation, the longest run given up in a row on one
-//! channel, and the watches for an anchor that missed soon after their
-//! anchor gave up its slot on the node's channel.
+//! channel, why each was given up, how many went late and how late, and
+//! the watches for an anchor that missed soon after their anchor gave up
+//! its slot on the node's channel.
 
 use crate::sim::Sim;
+use bark_proto::node::heartbeat_lag;
 use bark_proto::{Duration, Instant, Trace};
 use serde::Serialize;
 use std::fmt::Write;
@@ -36,6 +38,13 @@ pub(crate) struct Skips {
     /// `MISS_AFTER` of their anchor giving up its slot on the node's
     /// channel.
     misses: [u64; 2],
+    /// Given up with the last check busy, and for another cause: the
+    /// bucket, the relay's own sends, a check that cleared too late.
+    causes: [u64; 2],
+    /// Sent late, with a timing; of them past the lateness, which none
+    /// may be; and the latest start after its slot.
+    late: [u64; 2],
+    latest: Duration,
 }
 
 /// What the summary prints of them.
@@ -55,6 +64,13 @@ pub struct SkipSummary {
     /// Watches for an anchor that missed, and of them those soon after
     /// the anchor gave up its slot on the node's channel.
     pub misses: [u64; 2],
+    /// Slot heartbeats given up with their last check busy, and for
+    /// another cause.
+    pub causes: [u64; 2],
+    /// Slot heartbeats sent late, and of them past the lateness.
+    pub late: [u64; 2],
+    /// The latest a slot heartbeat started after its slot, ms.
+    pub latest_ms: f64,
 }
 
 impl Skips {
@@ -96,9 +112,29 @@ impl Sim {
             Trace::HeartbeatSkipped {
                 channel,
                 slot: true,
+                ..
             } => (channel, false),
             _ => return,
         };
+        if self.now >= self.settle {
+            let lag = heartbeat_lag(self.relays[n].config());
+            let s = &mut self.skips;
+            match *t {
+                Trace::SlotHeartbeat {
+                    slot,
+                    start,
+                    timing: Some(_),
+                    ..
+                } => {
+                    let late = start.since(slot);
+                    s.late[0] += 1;
+                    s.late[1] += u64::from(late > lag);
+                    s.latest = s.latest.max(late);
+                }
+                Trace::HeartbeatSkipped { busy, .. } => s.causes[usize::from(!busy)] += 1,
+                _ => {}
+            }
+        }
         let c = channel.index() as usize;
         let s = &mut self.skips;
         if sent {
@@ -138,6 +174,9 @@ impl Sim {
                 s.slotted.iter().filter(|&&r| r).count(),
             ],
             misses: s.misses,
+            causes: s.causes,
+            late: s.late,
+            latest_ms: s.latest.as_micros() as f64 / 1000.0,
         }
     }
 }
@@ -147,17 +186,22 @@ impl SkipSummary {
     pub fn write(&self, s: &mut String) {
         let _ = writeln!(
             s,
-            "slot heartbeats given up to listen-before-talk: home {} of {} ({:.3} %), other channels {} of {} ({:.3} %); longest run on one channel, home {}, other {}; nodes that gave any up {} of {} that had slots; anchor watches missed {}, of them within 5 s of the anchor giving up its slot there {}",
+            "slot heartbeats given up: home {} of {} ({:.3} %), other channels {} of {} ({:.3} %), {} with the last check busy and {} for the bucket, the relay's own sends or a check cleared too late; longest run on one channel, home {}, other {}; nodes that gave any up {} of {} that had slots; sent late {}, past the lateness {}, the latest {:.1} ms after its slot; anchor watches missed {}, of them within 5 s of the anchor giving up its slot there {}",
             self.given_up[0],
             self.sent[0] + self.given_up[0],
             self.given_up_pct[0],
             self.given_up[1],
             self.sent[1] + self.given_up[1],
             self.given_up_pct[1],
+            self.causes[0],
+            self.causes[1],
             self.longest[0],
             self.longest[1],
             self.relays[0],
             self.relays[1],
+            self.late[0],
+            self.late[1],
+            self.latest_ms,
             self.misses[0],
             self.misses[1],
         );

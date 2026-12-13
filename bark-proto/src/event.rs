@@ -597,13 +597,19 @@ pub enum Trace {
         /// New home.
         to: Channel,
     },
-    /// A heartbeat found its channel busy and was skipped (spec "Heartbeat").
+    /// A heartbeat was skipped: it found its channel busy, or a relay's
+    /// slot heartbeat could not start within its lateness (spec
+    /// "Heartbeat").
     HeartbeatSkipped {
         /// The channel it was for.
         channel: Channel,
-        /// It was a relay's slot heartbeat: only such skips count toward the
-        /// reset of a radio that reads every channel busy (spec "Heartbeat").
+        /// It was a relay's slot heartbeat.
         slot: bool,
+        /// Its last check found the channel busy: a slot heartbeat so
+        /// skipped counts toward the reset of a radio that reads every
+        /// channel busy, one skipped for the bucket, the relay's own sends
+        /// or a check that cleared too late does not (spec "Heartbeat").
+        busy: bool,
     },
     /// A relay's slot heartbeat goes to the radio (spec "Heartbeat",
     /// slots), its instants on this node's clock. A bench pairs `start`

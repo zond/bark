@@ -46,9 +46,20 @@ pub(crate) fn airtime(f: &Frame) -> Duration {
 /// A check found its channel busy for a frame a node sends of its own
 /// accord: a heartbeat, a status frame or a piece of an update (spec
 /// "Heartbeat"). When it checks again, a random backoff from `now`; `None`
-/// once `checks` busy ones give the frame up.
-pub(crate) fn check_again(checks: u8, rng: &mut Rng, now: Instant) -> Option<Instant> {
-    (checks < LBT_ATTEMPTS).then(|| now + rng.duration(Duration::ZERO, LBT_BACKOFF_MAX))
+/// once `checks` busy ones give the frame up, or, for one that checks
+/// until a deadline, a relay's slot heartbeat, once the next check would
+/// begin after `until`.
+pub(crate) fn check_again(
+    checks: u8,
+    until: Option<Instant>,
+    rng: &mut Rng,
+    now: Instant,
+) -> Option<Instant> {
+    let at = now + rng.duration(Duration::ZERO, LBT_BACKOFF_MAX);
+    match until {
+        Some(until) => (at <= until).then_some(at),
+        None => (checks < LBT_ATTEMPTS).then_some(at),
+    }
 }
 
 /// What the outstanding excursion is.
