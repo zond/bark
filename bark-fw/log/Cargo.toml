@@ -1,0 +1,14 @@
+[package]
+name = "bark-fw-log"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+repository = "https://github.com/zond/bark"
+description = "The log crate, with lines that carry no file, line or module."
+publish = false
+
+[dependencies]
+# Debug and trace lines are left out of every build: the USB log's
+# filter is info (`bark-fw/src/main.rs`), and the BLE host's would cost
+# flash.
+log = { version = "=0.4.34", features = ["max_level_info", "release_max_level_info"] }
