@@ -1971,6 +1971,10 @@ retune times.
 | `commit` | check it, record it for the loader and ask for the swap | `version`, `length`, or why it is refused |
 | `reboot` | reset, after the log has reached the host | |
 | `cut <swap\|back> <op\|none>` | a bench-only build's alone: where a bench loader stops the swap just committed, or its swap back, an operation's index or none (Updates) | the command, or why it is refused |
+| `clock` | read the board's clock chip, a PCF8563 on P0.26 and P0.27, its registers in one transfer (`docs/clock-probe-2026-12-13.md`) | `regs` (Control_status_1 to Years, hex), `vl`, `stop`, `time`, `c` (seconds since 2000), `node_us` and `read_us` on TIMER1, `bus_at_boot`, `mainreg`, `regout0`, `vout`, this boot's `reset` |
+| `clock set` | clear VL and start the chip's count from 2000-01-01 00:00:00 | as `clock` |
+| `clock edge [n]` | time n of the chip's seconds edges (default 10), each polled for after a sleep to just before it | per edge `c`, `vl`, `node_us`, `frac_us`, `off_us` (against the first edge and the chip's seconds), `window_us` (how precisely it is placed), `read_us`; then `span_us`, `off_us` and `node_vs_chip_ppm` |
+| `clock mark [reset\|watchdog]` | keep an edge for the next boot; then a soft reset, or a hang until the watchdog resets the chip, each after the log has reached the host; refused as `reboot` is | `c1`, `e1`, `vl`, `window_us`, `read_us`; the next boot logs `clock: away <ms> ms (chip c1→c2, node e1 left e2 window_us)` |
 
 Between commands the radio listens on the home channel and prints every
 frame it hears, CRC failures included. A board that receives a ping on its
