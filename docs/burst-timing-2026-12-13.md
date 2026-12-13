@@ -359,10 +359,9 @@ no timing goes.
    the frame, and the air's format stays 1 (D208): every node is updated together.
    The rule that rejects a heartbeat with bit 4 or 5 set goes.
 
-Each of 1 to 3 changes the protocol's behaviour and waits for the owner's yes; the
-specification here carries D288 alone. The owner chose 3 (d) on 2026-12-13, with no
-rule to use a heartbeat from another channel: roadmap D292, under "Channel bits"
-below.
+The owner chose the middle form and the removal of the general rule the same day:
+D289, `docs/reboot-anchor-2026-12-13.md`; and 3 (d), with no rule to use a heartbeat
+from another channel: roadmap D292, under "Channel bits" below.
 
 ## The plan
 
