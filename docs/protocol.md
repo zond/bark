@@ -543,7 +543,7 @@ node that begins its flush to turn sleepy ([sleepy nodes](#sleepy-nodes))
 ends its burst, and refuses the app's while it flushes.
 
 **A heartbeat at a change.** A node, sleepy or not, heartbeats once when
-it turns sleepy or relay or its carried flag changes; a relay also when its position
+it turns sleepy, or from sleepy to relay, or its carried flag changes; a relay also when its position
 changes, to a map point set or to a fix it takes as its place
 ([position](#position); roadmap D71, D72, D282). That heartbeat:
 
@@ -2349,8 +2349,7 @@ bytes, its section and its timing are the same in every format; a later
 format appends after them. A node reads them in every heartbeat whatever
 its second byte says, ignores what follows that it does not know, and
 keeps the sender's newest format in its neighbour table
-([neighbour table](#neighbour-table)). A heartbeat shorter than 13 bytes
-is rejected. Which format a DATA and its
+([neighbour table](#neighbour-table)). Which format a DATA and its
 ACK take: [hand-over](#hand-over). Any change to what a field of DATA or
 the ACK means, not only to where it is, takes a new format.
 
@@ -2405,7 +2404,7 @@ the seen flag and a wait, or not of its 18 bytes; a DATA whose
 `aux` is a reserved kind; a DATA, ACK or frame from node to node in a
 format the node does not speak; a DATA count in more bytes than it needs,
 its first group 0, or with a third byte whose top bit is set; a
-heartbeat shorter than its flags say; one with the timing flag and a
+heartbeat shorter than 13 bytes or than its flags say; one with the timing flag and a
 sleepy role, or with the ping flag, a relay's role and no timing. A heartbeat
 byte with channel 15 starts the bench frames of the firmware's measurement
 console (`bark-fw/README.md`).
