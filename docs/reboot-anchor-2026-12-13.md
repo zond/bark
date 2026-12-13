@@ -268,3 +268,58 @@ When C restarts with its nodes, the listens wait for its first heartbeat, about
 100 s, and keep it. The person's reboot varies widely between seeds before and
 after. The own reboot delivers 1.0 point less, ± 0.23 over four seeds; in its second
 seed the origins gave back 180 messages as busy against 67, a cause not yet traced.
+
+## The lost point, traced
+
+Traced in `sleepy-mass-own-reboot` seed 2 and `sleepy-mass-reboot` seed 1 by each
+message's fate and the trace, before and after. No fault of the build was found.
+
+**The own reboot, 1.0 point.** The simulator's application offers a text as soon as
+its node hears another after a boot, so all 400 nodes offer one within about a second
+of the reboot. A message while the node listens for its anchor begins a burst
+("Heartbeat"). Before, a listen ended at the first frame of C, at 1.2 s for most
+nodes; now it ends at C's first heartbeat that times its slots, at 2.4 s for most,
+nearly always the answer to someone's burst. So 366 of the 400 texts came during the
+listen, against 177, and 352 nodes burst in the first 30 s, against 166. Of the texts
+handed to C, 151 were refused at their origin and given back as busy, against 61: C
+turned them away for the queue to their next hop (`SameHop`) and for its budget. The
+texts were not lost in the network; they were refused and offered again later. The
+listen itself is not the cause: its nodes still receive, its own messages go to C,
+and its beats are as before.
+
+A check of the obvious mend, no burst in a listen once a frame of the anchor has
+been heard in it, made it far worse: 73.5 % delivered against 91.2, 330 of 400 nodes
+anchorless after their listen. Without the bursts nobody draws C's answers, which are
+what end the listens; C's slot heartbeat on its home channel, the channel all 400
+nodes and their texts share, was given up by listen-before-talk at 1 827 s and
+2 064 s, and the one sent at 1 945 s was heard by 79 nodes. A node whose anchor's
+heartbeats are lost this way is the fault the rule now has (below).
+
+**The person's reboot.** In each build one seed of four falls into a mode where C
+decodes none of the 5 200 pings: all 400 bursts begin at the same microsecond, which
+no real reboot does. Before, its nodes kept C on its other frames (253 kept, 118 took
+another, 29 anchorless); now they need its heartbeat, which listen-before-talk gives
+up on the shared channel as above (79 kept, 172 took another, 149 anchorless). In
+the other seeds the answer to the burst ends the listen within a second, its timing
+taken, as specified. The difference in delivered, −0.36 ± 0.48 point, is within the
+seeds' spread.
+
+**Which it is.** The price of the rule in a scenario that synchronises 400 nodes to
+the microsecond, plus a fault the rule exposes: the listen after a reboot ends in
+time only where the anchor's heartbeat that times its slots gets through, and on a
+loaded home channel the relay gives up exactly that heartbeat.
+
+## To decide
+
+1. Whether a relay gives up its slot heartbeat when listen-before-talk finds the
+   channel busy, or sends it late with its lateness, as it may already. Measured
+   first: how often relays give up a slot heartbeat on their home channel under
+   load, in `review-s4-small` and the mass scenarios.
+2. Whether any frame of the anchor in the listen after a reboot, not only a frame
+   to the node, keeps the listen going a worst-case rotation after it. It keeps a
+   node from leaving an anchor that is plainly there; its cost is a listen that can
+   last while the anchor's frames are heard and none of its heartbeats is, at
+   5.8 mA.
+3. Whether the simulator's boot text, offered at once by every rebooting node, and
+   its reboot groups, synchronised to the microsecond, should spread over the
+   seconds a real group's boots would.
