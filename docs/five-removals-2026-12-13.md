@@ -152,7 +152,7 @@ goes with its next beat, which the lag above covers.
 | | is | will be |
 |---|---|---|
 | spec "Regulatory limits", Kept by | the bucket; "no transmission longer than 1 s: an SF5 packet is at most 139 ms, 373 ms with the long preamble"; the power | the bucket; the power |
-| code | `tables/budget.rs` `MAX_TRANSMISSION` = 1 s: the bucket refuses a longer frame, and asserts that the 1 s fits its depth; `sniff.rs`'s test asserts that the longest frame is under "the second the regulations allow" | `MAX_TRANSMISSION` and its checks go; a compile-time assertion that the longest frame, 255 bytes with the long preamble, 372.8 ms, with the largest reserve, the reply reserve of 864 ms, fits the bucket's depth of 6 s (`Budget::allowed_at` gives no time for a need past the depth); the property tests draw airtimes up to that frame, not up to 1 s |
+| code | `tables/budget.rs` `MAX_TRANSMISSION` = 1 s: the bucket refuses a longer frame, and asserts that the 1 s fits its depth; `sniff.rs`'s test asserts that the longest frame is under "the second the regulations allow" | `MAX_TRANSMISSION` and its checks go; a compile-time assertion that the longest frame, 255 bytes with the long preamble, 372.8 ms, with the reply reserve of 864 ms after it, fits the bucket's depth of 6 s (`Budget::allowed_at` gives no time for a need past the depth); the property tests draw airtimes up to that frame, not up to 1 s |
 
 Neither row of the table sets a limit on a transmission's length. ERC/REC 70-03
 band g1 sets 10 mW e.r.p. and a 10 % duty cycle. The Ukrainian row РІ 50-3-1
@@ -166,10 +166,12 @@ the design (commit `1b754d7a`). Nothing else reads it:
 - Listen-before-talk's 500 ms, the ACK timeout, the reserves and the long
   preamble are not derived from it.
 
-What the bucket does need is that every frame with its reserve fits its depth:
-`allowed_at` gives no time for a need past the depth, and the frame would wait
-for ever. The longest frame with the reply reserve is 1 236.8 ms against 6 s.
-That is what the code will assert.
+What the bucket does need is that a frame with the reserve it leaves fits its
+depth: `allowed_at` gives no time for a need past the depth, and the frame
+would wait for ever. Every send leaves the reply reserve or less, and the
+longest frame with it is 1 236.8 ms against 6 s; that is what the code
+asserts. A sleepy node's hand-on leaves its send queue's airtime as well, can
+pass the depth, and already waits, given no time, while it does.
 
 - **Air, link, store:** nothing changes.
 - **What could go wrong:** a later change that lengthens frames. If the receive

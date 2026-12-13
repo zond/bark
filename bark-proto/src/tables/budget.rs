@@ -58,8 +58,10 @@ const RATE_NUM: u64 = (BUDGET.as_micros() - DEPTH.as_micros()) / G;
 const RATE_DEN: u64 = DUTY_CYCLE_WINDOW.as_micros() / G;
 
 const _: () = assert!(RATE_NUM == 59 && RATE_DEN == 600);
-// Every frame with the largest reserve it leaves fits the bucket, or
-// [`Budget::allowed_at`] would give it no time and it would wait for ever.
+// Any frame fits the bucket with the reply reserve after it, so
+// [`Budget::allowed_at`] gives a time to every send that leaves no more,
+// and none waits for ever. A sleepy node's hand-on leaves its send queue's
+// airtime too, and is given no time while that is more than the bucket holds.
 const _: () = assert!(LONGEST_FRAME.as_micros() + REPLY_RESERVE.as_micros() <= DEPTH.as_micros());
 
 /// Airtime everything but a heartbeat leaves in the bucket: one
