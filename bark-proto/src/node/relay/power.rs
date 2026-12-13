@@ -46,8 +46,8 @@ impl Node {
         self.battery.forced()
     }
 
-    /// Whether this relay on battery is to turn sleepy: it holds no mail,
-    /// and flushes what it holds first.
+    /// Whether this relay on battery is to turn sleepy: it takes no more
+    /// mail, and flushes what it holds first (spec "Sleepy nodes").
     pub fn leaving(&self) -> bool {
         matches!(self.mode, Mode::Relay(Power::Leaving(_), _))
     }

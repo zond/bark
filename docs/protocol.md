@@ -61,10 +61,11 @@ it measures of itself, independently, and publishes in its heartbeat
 A node with neither flag **holds mail**: only such a node holds messages
 for sleepy nodes, owns a destination by its position ([owner](#owner)),
 or is an anchor ([relay choice](#relay-choice)). A relay leaving the air
-([packet formats](#packet-formats)) still holds mail: its flag does not
-tell a drain before a reboot, after which it comes back with its mail,
-from a flush to turn sleepy (roadmap D284). A node that holds no mail owns
-only what is addressed to its ID.
+([packet formats](#packet-formats)) still holds mail to its neighbours:
+its flag does not tell a drain before a reboot, after which it comes back
+with its mail, from a flush to turn sleepy, during which it takes no more
+([sleepy nodes](#sleepy-nodes); roadmap D284). A node that holds no mail
+owns only what is addressed to its ID.
 
 **A forced role.** Holding the button
 ([screen and buttons](node.md#screen-and-buttons)) flips the role: a relay turns
@@ -1703,9 +1704,9 @@ to it or to a position it may own; [next hop](#next-hop)), waits in the
 queue for that neighbour, by the same rules of age and place. Once its
 heartbeat comes without the flag, or its entry is gone, the message goes
 into the send queue as a forward received with its queued counts, and is routed as
-any. Where the queue has no place, and at a node that is sleepy or
-leaving to turn sleepy, which holds none, it goes round as any refused
-message (roadmap D186).
+any. Where the queue has no place, at a sleepy node, and at a node about
+to turn sleepy, which takes no more mail ([sleepy nodes](#sleepy-nodes)),
+it goes round as any refused message (roadmap D186).
 
 **Delivered messages.** The owner remembers the long IDs of 41 delivered
 messages ([packet formats](#packet-formats)) and ACKs a repeat without delivering
