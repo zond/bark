@@ -49,7 +49,8 @@ pub enum HeldAt {
     Delivery {
         /// How long it had been queued.
         age: Duration,
-        /// It went once with the long preamble after a far fix.
+        /// It went once in a flush to turn sleepy, which it does not again
+        /// while it is held.
         flushed: bool,
     },
     /// In the delivery queue, waiting for a neighbour leaving the air.

@@ -442,8 +442,8 @@ pub enum Delivery {
     Window,
     /// Outside its window, with the long preamble (spec "Delivery").
     Long,
-    /// Once, with the long preamble, from a node that has had a far fix
-    /// (spec "Delivery").
+    /// Once, with the long preamble, from a relay that leaves to turn
+    /// sleepy (spec "Delivery").
     Flush,
     /// To the node itself heard as a node that is not sleepy, with the
     /// ordinary preamble (spec "Delivery").

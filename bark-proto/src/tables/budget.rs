@@ -129,12 +129,12 @@ pub const BAN: Duration = refill_time(Duration::from_micros(
 
 const _: () = assert!(REPLIES == 50 && RETRY_REPLIES == 13);
 
-/// How long a sender holds a message after the `refusals`-th refusal in a
-/// row before offering it again: one [`BAN`], doubling up to
-/// [`LONGEST_BAN`] (spec "Bans").
-pub const fn hold(refusals: u8) -> Duration {
+/// The ban on a neighbour after its `fails`-th failed hand-over in a row:
+/// one [`BAN`], doubling up to [`LONGEST_BAN`] (spec "Bans", silence
+/// doubles the ban).
+pub const fn hold(fails: u8) -> Duration {
     let cap = LONGEST_BAN.as_micros();
-    let doublings = refusals.saturating_sub(1);
+    let doublings = fails.saturating_sub(1);
     let mut wait = BAN.as_micros();
     let mut k = 0;
     while k < doublings && wait < cap {

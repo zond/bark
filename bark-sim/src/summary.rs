@@ -1690,7 +1690,7 @@ impl Summary {
             for (k, h) in c.held.iter().enumerate() {
                 let _ = writeln!(
                     s,
-                    "held at a first far fix{}: by the flush {}, at a beat {}, to the node as a relay {}, not by the holder {} (reached otherwise {})",
+                    "held at a first far fix{}: by a flush as the holder left to turn sleepy {}, at a beat {}, to the node as a relay {}, not by the holder {} (reached otherwise {})",
                     if k == 0 { "" } else { " after a turn to fixed" },
                     h[0],
                     h[1],

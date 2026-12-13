@@ -99,8 +99,9 @@ its queues are never empty; refused, a message waits at its sender and
 goes round the node, so the queues empty and nothing is dropped (D170,
 D186 "Why it refuses"). **Without it** the node takes DATA while it
 drains, reboots at the 600 s bound with full queues, and carries what it
-holds across the reboot on its external flash (D170), offering it again
-as its own from count 0 with no parent.
+holds across the reboot on its external flash (D170), putting each
+message back where it was, with its counts, its parent and its place
+(D201).
 
 **Fires.** Never in S4 or the district at the design rate, where no
 node installs. In `district-x64-install` (64 times the rate, every node

@@ -48,8 +48,9 @@ const _: () = assert!(INBOX == 23);
 pub enum Holds {
     /// Delivered from here to its node.
     Here {
-        /// It went once with the long preamble after a far fix (spec
-        /// "Delivery"): it does not again.
+        /// It went once with the long preamble in a flush to turn sleepy
+        /// (spec "Delivery"): it does not again while it is held, through
+        /// a later leave or a reboot.
         flushed: bool,
         /// The home channel its node named in a heartbeat as a node that
         /// is not sleepy, since a delivery to it went unanswered: it goes

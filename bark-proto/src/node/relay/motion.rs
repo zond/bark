@@ -165,8 +165,7 @@ impl Motion {
         )
     }
 
-    /// Whether its last fix was far, or it is carried: it flushes what
-    /// it holds for its sleepy nodes.
+    /// Whether its last fix was far, or it is carried: its GPS follows it.
     pub(super) fn far(&self) -> bool {
         match self {
             Motion::Carried { .. } => true,
@@ -345,8 +344,7 @@ impl Node {
         self.motion.carried()
     }
 
-    /// Whether its last fix was far, or it is carried: it flushes what
-    /// it holds for its sleepy nodes.
+    /// Whether its last fix was far, or it is carried: its GPS follows it.
     pub(super) fn far(&self) -> bool {
         self.motion.far()
     }
