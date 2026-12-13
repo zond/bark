@@ -159,7 +159,7 @@ MCU but a loss of power; two boards measured 2026-12-13 counted through
 a soft reset, the watchdog's, the reset button's on USB and on the cell
 alone, and a swap, and had counted since the factory
 (`docs/carry-all-2026-12-13.md`, "Clocks across the reset"). The node
-reads it to measure the time away across a reboot it asks for
+reads it to measure the time away across a reboot it closed for
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the install);
 its time of day means nothing to the node.
 
@@ -168,45 +168,58 @@ seconds register: the edge lies between the start of the last poll that
 read the old second and the end of the first that read the new, a window
 of about 0.52 ms on the bench. The chip holds an increment due during a
 read until the read ends (PCF8563 datasheet §8.5), so a pause inside a
-read only widens the window. The node's bus moves a byte between two
-awaits (roadmap D218), and the node takes each edge at its window's
-middle, to within half the window, as it found it. At the edge it reads
-the seven time registers in one access. The chip's seconds last at most
-998.5 ms on the node's clock (measured, below), so a wait of 1 s holds
-an edge; a chip that shows none, as with its STOP bit set, gives no
+read moves no edge out of the window. The bus yields after each byte
+(roadmap D218), so whatever runs meanwhile widens a poll's window; the
+node places the edge at the window's middle and counts half the window
+as its error. Then it reads the seven time registers in one access, and
+takes the edge only if their seconds are the ones the poll saw arrive; a
+pause between the poll and the read would put the edge's second one off,
+so it takes the next edge, and with none no reading. The wait for an edge
+is the chip's longest plausible second and a poll, 1 005 ms: 1 s at the
+nominal rate, slower by both crystals' tolerance and their temperature
+(below), and longer by the most one second strays, doubled as `W` is; a
+chip that shows no edge within it, as with its STOP bit set, gives no
 reading.
 
-*The rate.* The chip's crystal runs far from nominal, 3 168 and 3 192
-ppm fast on the two boards, so the node measures its rate, `k`, its own
-seconds per second of the chip. At every boot it finds an edge `c0`, at
-its clock's `t0`; at a reboot it asks for, the first edge `c1` after it
-becomes about to reboot, at `t1`, most often before it takes what it
-keeps. Then `k = (t1 − t0) / (c1 − c0)`, over the whole time the image
-ran, with the error `δk = (W + h0 + h1) / (c1 − c0)`, `h0` and `h1` the
-half-windows. Where that error passes the board family's spread, the
-node takes the family's rate instead: the chip 3 180 ppm fast, the two
-boards' mean, with an error of 1 000 ppm, provisional until more boards
-are measured. A measured rate outside the family's range, 2 180 to 4 180
-ppm fast, is no reading.
+*The rate.* The chip's crystal may run far from nominal, 3 178 and 3 202
+ppm fast on the two boards measured, so the node measures its rate, `k`,
+its own seconds per second of the chip, over as long a span as it has.
+At every boot it finds an edge `c0`, at its clock's `t0`; when it closes
+for a reboot, the first edge `c1` after it becomes about to reboot, at
+`t1`, most often before it takes what it keeps. Then
+`k = (t1 − t0) / (c1 − c0)`, over the whole time the image ran, with
+the error `δk = (W + h0 + h1) / (c1 − c0)`, `h0` and `h1` the
+half-windows. Without `c0`, or with `c1` the same second, there is no
+reading. A short span gives a large error, which the slots' allowance
+then refuses; no rate is assumed.
 
 *The time away.* The tables' header ([updates over the
 mesh](protocol.md#updates-over-the-mesh), the install) keeps `c1`, `e1`,
 the time from the taking to `c1`, negative where `c1` came first, `h1`,
 `k` and `δk`. At the next boot the node first programs `c1`'s used mark
 in the header, then finds the edge `c2`, at its new clock's `e2`, which
-is also this boot's `c0`. The
-time away, from the taking to the new clock's start, is
-`m = k × (c2 − c1) + e1 − e2`, and its error
+is also this boot's `c0`. With `H = c2 − c1`, the time away, from the
+taking to the new clock's start, is `m = k × H + e1 − e2`, and its error
 
-`e = W + h1 + h2 + δk × (c2 − c1)`,
+`e = W + h1 + h2 + (δk + D) × H`.
 
-`W` being the most two of the chip's edges stray apart from its rate,
-13 ms (measured 2026-12-13, board 3112, 1 196 edges over 20 minutes at
-room temperature: 12.4 ms; provisional until more boards and
-temperatures are measured). The truth lies within `m ± e`. A reboot the
-phone asks for, away about half a second, gives about 14 ms; an install,
-away about a minute, about 15 ms after an image that ran ten minutes and
-about 74 ms with the family's rate.
+`W` is the widest spread of the chip's edges about one straight line
+through them: 12.4 ms over 1 196 edges in 20 minutes on board 3112, and
+13.1 ms over the run's second half alone (measured 2026-12-13, room
+temperature), taken twice, 26 ms, until more boards are measured cold
+and warm. It already holds the poll's windows on the bench, so adding
+`h1` and `h2` errs safe. `D` is how far the rate over the time away may
+differ from the rate over the run, as both crystals, the node's and the
+chip's, are 32.768 kHz tuning forks whose rate falls with the square of
+their distance from a turnover: at most −0.04 ppm/°C², a turnover of 20
+to 30 °C (NX2012SE datasheet, MU01260; the boards' own parts are not
+named). From the turnover's far end to −20 °C, a roof in winter, one
+crystal slows by up to 0.04 × 50² = 100 ppm while the other may not, so
+`D` is 100 ppm, provisional until measured cold and warm. The truth lies
+within `m ± e`. A reboot asked for by a phone, away about half a second,
+gives about 27 ms; an install, away about a minute after an image that
+ran ten minutes, about 35 ms. Rounded so as to err safe: the shorter end
+down, the longer end and `e` up, to the microsecond.
 
 *No reading.* There is none, and the time away is bounded or not known
 as if there were no chip ([updates over the mesh](protocol.md#updates-over-the-mesh),
@@ -218,8 +231,9 @@ the install), when:
   takes the nRF52840 below its brown-out level first; and its
   voltage-low flag, which trips between 0.9 V and 1.0 V, need not tell
   of it;
-- the chip does not answer, shows no edge within 1 s, or has its
-  voltage-low flag set (PCF8563 datasheet §8.4.1.1) at any of its reads;
+- the chip does not answer, shows no edge within the wait, has its
+  voltage-low flag set (PCF8563 datasheet §8.4.1.1) at any of its reads,
+  or reads seconds other than those its poll saw arrive at both tries;
 - a register holds what is not a time, a digit over 9 once the bits the
   datasheet leaves unused are masked;
 - the header holds no rate, `c1` is marked used already, as when a boot
@@ -231,6 +245,13 @@ Otherwise it is a reading whatever the reset that came between, the
 reset button's included, and whatever its error: every age takes
 `m + e`. Only the slots and the watches ask that `e` be within the
 slots' allowance.
+
+*Where it runs.* The polls run in a task of their own, not the radio's,
+so that the radio is never held for the wait. A boot whose tables'
+header holds an unused `c1` begins as any other, but its kept state, the
+tables, the messages and a relay's slots, is given back when the reading
+ends, at most the wait and a read after the rail is up; a relay draws
+no first slot until then ([heartbeat](protocol.md#heartbeat), first slot).
 
 *The chip's own state.* A boot that finds the voltage-low flag or the
 STOP bit set writes, in one access from Control_status_1, that register
