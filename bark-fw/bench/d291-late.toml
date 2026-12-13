@@ -76,7 +76,7 @@ why = "no slot heartbeat started past the lateness"
 # Busy past the lateness: skipped for a busy channel.
 [[pass]]
 board = "B"
-line = '^HeartbeatSkipped \{ channel: Channel\(6\), slot: true, busy: true \}'
+line = '^HeartbeatSkipped \{ channel: Channel\(6\), slot: true, cause: Busy \}'
 after = "long"
 within_s = 2400.0
 count = 1

@@ -7,7 +7,7 @@
 
 use crate::sim::Sim;
 use bark_proto::node::heartbeat_lag;
-use bark_proto::{Duration, Instant, Trace};
+use bark_proto::{Duration, Instant, SkipCause, Trace};
 use serde::Serialize;
 use std::fmt::Write;
 
@@ -17,6 +17,9 @@ use std::fmt::Write;
 const MISS_AFTER: Duration = Duration::from_secs(5);
 
 const CHANNELS: usize = bark_proto::radio::CHANNELS as usize;
+
+/// The kinds of [`SkipCause`].
+const CAUSES: usize = 5;
 
 /// The counts, and each relay's run under way and last slot given up.
 #[derive(Clone, Debug, Default)]
@@ -38,9 +41,8 @@ pub(crate) struct Skips {
     /// `MISS_AFTER` of their anchor giving up its slot on the node's
     /// channel.
     misses: [u64; 2],
-    /// Given up with the last check busy, and for another cause: the
-    /// bucket, the relay's own sends, a check that cleared too late.
-    causes: [u64; 2],
+    /// Given up, by [`SkipCause`] as numbered.
+    causes: [u64; CAUSES],
     /// Sent late, with a timing; of them past the lateness, which none
     /// may be; and the latest start after its slot.
     late: [u64; 2],
@@ -64,9 +66,10 @@ pub struct SkipSummary {
     /// Watches for an anchor that missed, and of them those soon after
     /// the anchor gave up its slot on the node's channel.
     pub misses: [u64; 2],
-    /// Slot heartbeats given up with their last check busy, and for
-    /// another cause.
-    pub causes: [u64; 2],
+    /// Slot heartbeats given up by cause: a busy channel, a check held for
+    /// a reception that cleared too late, the bucket, another heartbeat,
+    /// the relay's own other sends ([`SkipCause`]).
+    pub causes: [u64; CAUSES],
     /// Slot heartbeats sent late, and of them past the lateness.
     pub late: [u64; 2],
     /// The latest a slot heartbeat started after its slot, ms.
@@ -131,7 +134,7 @@ impl Sim {
                     s.late[1] += u64::from(late > lag);
                     s.latest = s.latest.max(late);
                 }
-                Trace::HeartbeatSkipped { busy, .. } => s.causes[usize::from(!busy)] += 1,
+                Trace::HeartbeatSkipped { cause, .. } => s.causes[cause as usize] += 1,
                 _ => {}
             }
         }
@@ -186,15 +189,18 @@ impl SkipSummary {
     pub fn write(&self, s: &mut String) {
         let _ = writeln!(
             s,
-            "slot heartbeats given up: home {} of {} ({:.3} %), other channels {} of {} ({:.3} %), {} with the last check busy and {} for the bucket, the relay's own sends or a check cleared too late; longest run on one channel, home {}, other {}; nodes that gave any up {} of {} that had slots; sent late {}, past the lateness {}, the latest {:.1} ms after its slot; anchor watches missed {}, of them within 5 s of the anchor giving up its slot there {}",
+            "slot heartbeats given up: home {} of {} ({:.3} %), other channels {} of {} ({:.3} %), given up for a busy channel {}, a reception {}, the bucket {}, another heartbeat {}, the relay's own sends {}; longest run on one channel, home {}, other {}; nodes that gave any up {} of {} that had slots; sent late {}, past the lateness {}, the latest {:.1} ms after its slot; anchor watches missed {}, of them within 5 s of the anchor giving up its slot there {}",
             self.given_up[0],
             self.sent[0] + self.given_up[0],
             self.given_up_pct[0],
             self.given_up[1],
             self.sent[1] + self.given_up[1],
             self.given_up_pct[1],
-            self.causes[0],
-            self.causes[1],
+            self.causes[SkipCause::Busy as usize],
+            self.causes[SkipCause::Reception as usize],
+            self.causes[SkipCause::Bucket as usize],
+            self.causes[SkipCause::Heartbeat as usize],
+            self.causes[SkipCause::Sending as usize],
             self.longest[0],
             self.longest[1],
             self.relays[0],

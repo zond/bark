@@ -232,10 +232,10 @@ class Polls(unittest.TestCase):
 
 
 class Heartbeats(unittest.TestCase):
-    def two(self, tx: str | None, offset: float, slot: bool = True) -> list[checks.Log]:
+    def two(self, tx: str | None, offset: float, slot: bool = True, cause: str = "Busy") -> list[checks.Log]:
         """A skips at 1025 s on the host's clock, its uptime 25 s; B, up
         for 500 s more, sends `offset` from then, the line read late."""
-        skip = (1025.1, 25.0, f"HeartbeatSkipped {{ channel: Channel(3), slot: {str(slot).lower()} }}")
+        skip = (1025.1, 25.0, f"HeartbeatSkipped {{ channel: Channel(3), slot: {str(slot).lower()}, cause: {cause} }}")
         a = board_log("a", sorted(uptimes(1010.0, 10.0, 3) + [skip], key=lambda x: x[1]))
         b_lines = uptimes(1010.0, 510.0, 3)
         if tx is not None:
@@ -252,6 +252,10 @@ class Heartbeats(unittest.TestCase):
         got = checks.heartbeats(self.two("tx ch=4 airtime_us=14400", -0.2, False))
         self.assertEqual([f.kind for f in got], [checks.FAIL])
 
+    def test_a_skip_for_another_cause_is_not_judged(self):
+        for cause in ["Reception", "Bucket", "Heartbeat", "Sending"]:
+            self.assertEqual(checks.heartbeats(self.two("tx ch=4 airtime_us=14400", -0.2, True, cause)), [], cause)
+
     def test_a_frame_elsewhere_or_long_before_explains_nothing(self):
         for tx, offset in [("tx ch=4 airtime_us=14400", -0.2), ("tx ch=3 airtime_us=14400", -1.0)]:
             got = checks.heartbeats(self.two(tx, offset))
@@ -261,7 +265,7 @@ class Heartbeats(unittest.TestCase):
         """As `two`, B sending elsewhere, with A's own lines 0.1 s before
         its skip."""
         a, b = self.two("tx ch=4 airtime_us=14400", -0.2)
-        skip = (1025.1, 25.0, "HeartbeatSkipped { channel: Channel(3), slot: true }")
+        skip = (1025.1, 25.0, "HeartbeatSkipped { channel: Channel(3), slot: true, cause: Busy }")
         own = [(1025.0, 24.9, x) for x in lines]
         a = board_log("a", sorted(uptimes(1010.0, 10.0, 3) + own + [skip], key=lambda x: x[1]))
         return [a, b]

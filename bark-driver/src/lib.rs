@@ -29,7 +29,7 @@ pub use sx1262::TxTiming;
 
 use bark_proto::{
     Action, AppCommand, AppEvent, Core, Duration, Event, Frame, Instant, MsgId, NodeId, Platform,
-    Position, Stored, Trace, UpdateStore, MAX_FRAME,
+    Position, SkipCause, Stored, Trace, UpdateStore, MAX_FRAME,
 };
 use core::fmt::Display;
 use core::future::pending;
@@ -1174,7 +1174,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 if let Trace::HeartbeatSkipped {
                     channel,
                     slot: true,
-                    busy: true,
+                    cause: SkipCause::Busy,
                 } = t
                 {
                     skipped |= 1 << channel.index();

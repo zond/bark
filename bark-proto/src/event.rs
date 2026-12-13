@@ -584,6 +584,27 @@ pub enum AnchorlessWhy {
     TurnedSleepy,
 }
 
+/// Why a heartbeat was skipped ([`Trace::HeartbeatSkipped`]). A relay's
+/// slot heartbeat is skipped once it cannot start within the lateness
+/// after its slot (spec "Heartbeat", slots), for the first of these that
+/// held it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkipCause {
+    /// Its last check found the channel busy, and the next would begin
+    /// too late.
+    Busy,
+    /// Its last check was held for a reception in progress and cleared
+    /// too late.
+    Reception,
+    /// The bucket deferred it past the lateness.
+    Bucket,
+    /// Another heartbeat held the radio past the lateness.
+    Heartbeat,
+    /// The node's own other sends held the radio past the lateness: a
+    /// hand-over awaiting its ACK, an ACK, a piece or a status ask.
+    Sending,
+}
+
 /// A protocol event worth recording, emitted where it happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trace {
@@ -605,11 +626,11 @@ pub enum Trace {
         channel: Channel,
         /// It was a relay's slot heartbeat.
         slot: bool,
-        /// Its last check found the channel busy: a slot heartbeat so
-        /// skipped counts toward the reset of a radio that reads every
-        /// channel busy, one skipped for the bucket, the relay's own sends
-        /// or a check that cleared too late does not (spec "Heartbeat").
-        busy: bool,
+        /// Why: only a slot heartbeat skipped for a busy channel counts
+        /// toward the reset of a radio that reads every channel busy
+        /// (spec "Heartbeat"). Any other heartbeat is skipped for a busy
+        /// channel only.
+        cause: SkipCause,
     },
     /// A relay's slot heartbeat goes to the radio (spec "Heartbeat",
     /// slots), its instants on this node's clock. A bench pairs `start`

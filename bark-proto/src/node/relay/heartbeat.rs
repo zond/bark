@@ -4,7 +4,7 @@
 
 use super::anchor::drift;
 use super::{Job, Node, Stage, Timer};
-use crate::event::{Action, AppEvent, Frame, NoScan, Trace};
+use crate::event::{Action, AppEvent, Frame, NoScan, SkipCause, Trace};
 use crate::ids::NodeId;
 use crate::node::{
     burst_tail, heartbeat_interval, heartbeat_lag, mac, ANSWER_WINDOW, FADE_RETRY, LBT_BACKOFF_MAX,
@@ -44,8 +44,11 @@ pub(super) struct Beacon {
     /// then; meanwhile it is not `current`, so that what else is due may
     /// go (spec "Heartbeat", slots).
     retry: Option<Instant>,
-    /// The slot heartbeat's last check found its channel busy.
-    last_busy: bool,
+    /// What last held the pending slot heartbeat back when due, and
+    /// until when: the bucket's deferral, or another heartbeat taken
+    /// while it was due, ended. A skip found when it is taken is for it
+    /// if it held past the deadline, else for the relay's own other sends.
+    held: Option<(Instant, SkipCause)>,
     /// A slot of the relay's, its pending one when it last sent a
     /// heartbeat as a relay: the slots it has told, kept while it is
     /// sleepy, as its beats use `next_at` and `rotation`.
@@ -228,7 +231,7 @@ impl Beacon {
             },
             sending: None,
             retry: None,
-            last_busy: false,
+            held: None,
             told: None,
         }
     }
@@ -339,6 +342,21 @@ impl Node {
     #[cfg(test)]
     pub(super) fn bursting(&self) -> bool {
         self.radio.beacon.ping.burst != Burst::Idle
+    }
+
+    /// The pending slot heartbeat found its channel busy and checks again
+    /// at `at`, as after a busy check.
+    #[cfg(test)]
+    pub(super) fn slot_checks_again_at(&mut self, at: Instant) {
+        let b = &mut self.radio.beacon;
+        b.retry = Some(at);
+        b.current = None;
+    }
+
+    /// The heartbeat the beacon takes at `now`, if any is due.
+    #[cfg(test)]
+    pub(super) fn heartbeat_taken(&mut self, now: Instant) -> Option<Beat> {
+        self.take_heartbeat(now).map(|(_, beat)| beat)
     }
 
     /// Whether a burst's heartbeats go (spec "Heartbeat").
@@ -690,12 +708,13 @@ impl Node {
             .answer
             .filter(|_| timed || !on)
             .map(|(id, c, at)| (at, c, Beat::PingAnswer(id)));
-        // A sleepy node has none of a move's (`Beacon::sleepy`). A slot
-        // heartbeat's later checks hold nothing else back.
+        // A sleepy node has none of a move's (`Beacon::sleepy`). Another
+        // heartbeat due goes between a slot heartbeat's checks, but a
+        // burst, which has no deadline, waits for them.
         if self.sleepy() {
             [burst, role, tell, change, alone, ping_answer]
-        } else if b.retry.is_some() {
-            [burst, tell, change, alone, ping_answer, role]
+        } else if b.retry.is_some() && burst.is_none() {
+            [tell, change, alone, ping_answer, role, burst]
         } else {
             [role, burst, tell, change, alone, ping_answer]
         }
@@ -990,7 +1009,7 @@ impl Node {
         let b = &mut self.radio.beacon;
         b.quick = 0;
         b.retry = None;
-        b.last_busy = false;
+        b.held = None;
         match b.told {
             Some((at, on)) => {
                 let every = interval.as_micros().max(1);
@@ -1044,9 +1063,14 @@ impl Node {
         }
         // Held by the bucket or the radio's own sends past the lateness,
         // or come due too late for a check: skipped, not sent later.
-        if self.slot_deadline().is_some_and(|d| now > d) {
-            let busy = self.radio.beacon.last_busy;
-            self.slot_skipped(busy, now, emit);
+        if let Some(d) = self.slot_deadline().filter(|&d| now > d) {
+            // Its own checks never leave it past the deadline: a busy one
+            // gives it up when the next would begin too late.
+            let cause = match self.radio.beacon.held {
+                Some((until, cause)) if until > d => cause,
+                _ => SkipCause::Sending,
+            };
+            self.slot_skipped(cause, now, emit);
             return false;
         }
         // Asked before the channel as the heartbeat would go if the check
@@ -1099,10 +1123,13 @@ impl Node {
                 .budget()
                 .allowed_at(airtime, Duration::ZERO, now)
                 .unwrap_or(now + self.config.numbers.heartbeat_max);
+            let slot = matches!(self.radio.beacon.current, Some((_, Beat::Slot)));
             let b = &mut self.radio.beacon;
             b.ready_at = until;
             b.busy_checks = 0;
-            b.last_busy = false;
+            if slot {
+                b.held = Some((until, SkipCause::Bucket));
+            }
             emit(Action::Trace(Trace::HeartbeatDeferred { until }));
             return false;
         }
@@ -1155,7 +1182,6 @@ impl Node {
         if busy {
             let b = &mut self.radio.beacon;
             b.busy_checks = b.busy_checks.saturating_add(1);
-            b.last_busy = true;
             let checks = b.busy_checks;
             match (mac::check_again(checks, slot, &mut self.rng, now), slot) {
                 // It gives the beacon up to what else is due meanwhile.
@@ -1166,19 +1192,18 @@ impl Node {
                     b.busy_checks = 0;
                 }
                 (Some(at), None) => self.radio.beacon.ready_at = at,
-                (None, Some(_)) => self.slot_skipped(true, now, emit),
+                (None, Some(_)) => self.slot_skipped(SkipCause::Busy, now, emit),
                 (None, None) => {
                     emit(Action::Trace(Trace::HeartbeatSkipped {
                         channel,
                         slot: false,
-                        busy: true,
+                        cause: SkipCause::Busy,
                     }));
                     self.heartbeat_done(now, false);
                 }
             }
             return;
         }
-        self.radio.beacon.last_busy = false;
         if !hb.sleepy() && self.slots().is_none() {
             // A relay whose slots ceased to be known while it waited, as
             // when it lost its place: it could not tell them.
@@ -1191,7 +1216,7 @@ impl Node {
         };
         if slot.is_some() && self.slot_late(start) {
             // A check that cleared too late, held for a reception.
-            self.slot_skipped(false, now, emit);
+            self.slot_skipped(SkipCause::Reception, now, emit);
             return;
         }
         if !self.heartbeat_paid(mac::airtime(&f), now, emit) {
@@ -1245,6 +1270,13 @@ impl Node {
         Some(start - TX_START - long - LBT_TIME)
     }
 
+    /// Whether a relay's pending slot heartbeat is due by `now`: its slot
+    /// or, after a busy check, its next check.
+    fn slot_due(&self, now: Instant) -> bool {
+        let b = &self.radio.beacon;
+        !self.sleepy() && self.slots().is_some() && b.retry.unwrap_or(b.next_at) <= now
+    }
+
     /// Whether the slot heartbeat in progress, starting at `start` with
     /// the ordinary preamble's reckoning, would start past the lateness
     /// after its slot. False for any other heartbeat.
@@ -1255,14 +1287,13 @@ impl Node {
                 .is_some_and(|s| start > s.next + heartbeat_lag(&self.config))
     }
 
-    /// The slot heartbeat in progress is skipped: its last check found the
-    /// channel `busy`, or it could not start in time for another cause.
-    fn slot_skipped(&mut self, busy: bool, now: Instant, emit: &mut dyn FnMut(Action)) {
+    /// The slot heartbeat in progress is skipped, for `cause`.
+    fn slot_skipped(&mut self, cause: SkipCause, now: Instant, emit: &mut dyn FnMut(Action)) {
         let (_, channel, _) = self.heartbeat();
         emit(Action::Trace(Trace::HeartbeatSkipped {
             channel,
             slot: true,
-            busy,
+            cause,
         }));
         self.heartbeat_done(now, false);
     }
@@ -1276,6 +1307,9 @@ impl Node {
         let Some((channel, beat)) = self.radio.beacon.current.take() else {
             return;
         };
+        if beat != Beat::Slot && self.slot_due(now) {
+            self.radio.beacon.held = Some((now, SkipCause::Heartbeat));
+        }
         match beat {
             Beat::Tell => self.radio.beacon.tell.done(channel),
             Beat::PingAnswer(_) => {
@@ -1336,7 +1370,7 @@ impl Node {
         let interval = heartbeat_interval(self.id, &self.config);
         let b = &mut self.radio.beacon;
         b.retry = None;
-        b.last_busy = false;
+        b.held = None;
         let mut next = b.next_at + interval;
         b.rotation = b.rotation.next();
         while next <= now {

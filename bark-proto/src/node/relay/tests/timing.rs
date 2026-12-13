@@ -4,6 +4,7 @@
 
 use super::super::heartbeat::{Beat, Plan};
 use super::*;
+use crate::event::SkipCause;
 use crate::node::{heartbeat_lag, NodeFacts, Numbers, ANSWER_WINDOW};
 use crate::radio::TX_START;
 use crate::wire::HeartbeatRole;
@@ -1013,7 +1014,19 @@ fn drive_checks(
     held: &dyn Fn(Instant) -> Duration,
     seen: &mut dyn FnMut(Instant, Action),
 ) {
-    let mut pending: Vec<Action> = Vec::new();
+    drive_checks_from(r, now, until, Vec::new(), busy, held, seen);
+}
+
+/// [`drive_checks`] from the actions `pending` the node has asked for.
+fn drive_checks_from(
+    r: &mut Node,
+    now: &mut Instant,
+    until: Instant,
+    mut pending: Vec<Action>,
+    busy: &dyn Fn(Channel, Instant) -> bool,
+    held: &dyn Fn(Instant) -> Duration,
+    seen: &mut dyn FnMut(Instant, Action),
+) {
     loop {
         let event = match pending.pop() {
             Some(Action::Lbt(channel)) => {
@@ -1049,8 +1062,8 @@ fn drive_checks(
 }
 
 /// The heartbeats a relay sent on a slot's channel, and when, and its
-/// slot heartbeats skipped, when and whether their last check was busy.
-type Outcome = (Vec<(Instant, Frame, Heartbeat)>, Vec<(Instant, bool)>);
+/// slot heartbeats skipped, when and why.
+type Outcome = (Vec<(Instant, Frame, Heartbeat)>, Vec<(Instant, SkipCause)>);
 
 /// What became of the pending slot by `until` ([`Outcome`]).
 fn slot_outcome(
@@ -1066,8 +1079,8 @@ fn slot_outcome(
     drive_checks(r, now, until, busy, held, &mut |t, a| match a {
         Action::Transmit(f) => frames.push((t, f)),
         Action::Trace(Trace::HeartbeatSkipped {
-            slot: true, busy, ..
-        }) => skips.push((t, busy)),
+            slot: true, cause, ..
+        }) => skips.push((t, cause)),
         _ => {}
     });
     let sent = heartbeats_in(&frames)
@@ -1104,12 +1117,15 @@ fn a_slot_heartbeat_checks_until_its_lateness() {
             } else {
                 assert!(sent.is_empty(), "{case}");
                 assert_eq!(skips.len(), 1, "{case}");
-                let (t, busy) = skips[0];
-                assert!(busy, "{case}");
+                let (t, cause) = skips[0];
+                assert_eq!(cause, SkipCause::Busy, "{case}");
                 assert!(t <= s.next + lag, "{case}");
             }
             // The slot passed either way.
             assert_eq!(r.slots().unwrap().channel, s.channel.next(), "{case}");
+            // Its last check's backoff passed with the slot.
+            let next = r.slots().unwrap().next;
+            assert!(r.heartbeat_ready_at().is_some_and(|t| t >= next), "{case}");
         }
     }
 }
@@ -1129,7 +1145,7 @@ fn a_slot_heartbeat_the_bucket_holds_past_its_lateness_is_skipped() {
             slot_outcome(&mut r, &mut now, until, &|_, _| false, &|_| Duration::ZERO);
         assert!(sent.is_empty(), "seed {seed}: {sent:?}");
         assert_eq!(skips.len(), 1, "seed {seed}");
-        assert!(!skips[0].1, "seed {seed}: not for a busy channel");
+        assert_eq!(skips[0].1, SkipCause::Bucket, "seed {seed}");
     }
 }
 
@@ -1152,10 +1168,12 @@ fn a_check_that_clears_too_late_skips_the_slot_heartbeat() {
         let (sent, skips) = slot_outcome(&mut r, &mut now, s.next + ms(2000), &busy, &held);
         assert!(sent.is_empty(), "seed {seed}: {sent:?}");
         assert_eq!(skips.len(), 1, "seed {seed}");
-        let (t, busy) = skips[0];
-        if !busy {
+        let (t, cause) = skips[0];
+        if cause == SkipCause::Reception {
             assert!(t > s.next + lag, "seed {seed}");
             cleared += 1;
+        } else {
+            assert_eq!(cause, SkipCause::Busy, "seed {seed}");
         }
     }
     assert!(cleared > 0, "no check cleared too late");
@@ -1201,4 +1219,137 @@ fn an_answer_goes_between_the_slot_heartbeat_s_checks() {
         between += usize::from(t > s.next && t < skipped);
     }
     assert!(between > 0, "no answer fell between the checks");
+}
+
+/// The slot heartbeat's skips that came of `push`, run from `at` after its
+/// slot to 2 s after it with the slot's channel, and `also`'s, busy
+/// throughout: `push` makes something else of the node's take the radio.
+fn skips_after(
+    seed: u64,
+    at: Duration,
+    also: Option<Channel>,
+    push: &dyn Fn(&mut Node, Instant) -> Vec<Action>,
+) -> Option<Vec<SkipCause>> {
+    let (mut r, mut now) = before_a_slot(seed, ms(2000));
+    let s = r.slots().unwrap();
+    if r.home == s.channel {
+        return None;
+    }
+    hear_neighbour(&mut r, &mut now, name(9), false);
+    let busy = |c: Channel, t: Instant| {
+        (c == s.channel || Some(c) == also) && t >= s.next && t < s.next + ms(2000)
+    };
+    let mut skips = Vec::new();
+    let mut seen = |_: Instant, a: Action| {
+        if let Action::Trace(Trace::HeartbeatSkipped {
+            slot: true, cause, ..
+        }) = a
+        {
+            skips.push(cause);
+        }
+    };
+    drive_checks(
+        &mut r,
+        &mut now,
+        s.next + at,
+        &busy,
+        &|_| Duration::ZERO,
+        &mut seen,
+    );
+    now = now.max(s.next + at);
+    if r.slots().unwrap().next != s.next {
+        // Skipped before `at`.
+        return None;
+    }
+    let pending = push(&mut r, now);
+    let until = s.next + ms(2000);
+    drive_checks_from(
+        &mut r,
+        &mut now,
+        until,
+        pending,
+        &busy,
+        &|_| Duration::ZERO,
+        &mut seen,
+    );
+    Some(skips)
+}
+
+/// A slot heartbeat that checked busy and was then held past its lateness
+/// by the relay's own hand-over awaiting its ACK is skipped for the relay's
+/// own sends, not for a busy channel; held so by another heartbeat, for
+/// that heartbeat (spec "Heartbeat", slots).
+#[test]
+fn a_skip_after_a_busy_check_is_for_what_held_it() {
+    let me = Config::default().node.position;
+    let far = Position {
+        lat: me.lat + 100_000,
+        ..me
+    };
+    let send = |r: &mut Node, now: Instant| {
+        let mut pending = Vec::new();
+        let send = AppCommand::Send {
+            dst_pos: far,
+            dst_id: name(70),
+            payload: b"held",
+            tag: 0,
+        };
+        r.handle(Event::App(send), now, &mut |a| pending.push(a));
+        pending
+    };
+    let (mut sending, mut beat) = (0, 0);
+    for seed in 1..=24 {
+        if let Some(skips) = skips_after(seed, ms(780), None, &send) {
+            assert_eq!(skips.len(), 1, "seed {seed}: {skips:?}");
+            assert!(
+                matches!(skips[0], SkipCause::Sending | SkipCause::Busy),
+                "seed {seed}: {skips:?}"
+            );
+            sending += usize::from(skips[0] == SkipCause::Sending);
+        }
+        let home = before_a_slot(seed, ms(2000)).0.home;
+        let change = |r: &mut Node, _: Instant| {
+            r.changed();
+            Vec::new()
+        };
+        if let Some(skips) = skips_after(seed, ms(650), Some(home), &change) {
+            assert_eq!(skips.len(), 1, "seed {seed}: {skips:?}");
+            assert!(
+                matches!(skips[0], SkipCause::Heartbeat | SkipCause::Busy),
+                "seed {seed}: {skips:?}"
+            );
+            beat += usize::from(skips[0] == SkipCause::Heartbeat);
+        }
+    }
+    assert!(sending > 0, "no skip for the relay's own sends");
+    assert!(beat > 0, "no skip for another heartbeat");
+}
+
+/// While the slot heartbeat waits for its next check, another heartbeat
+/// due goes first, but a burst, begun or owed, waits for the slot
+/// heartbeat: it has no deadline, the slot heartbeat has its lateness
+/// (spec "Heartbeat", slots).
+#[test]
+fn between_a_slot_heartbeat_s_checks_others_go_but_not_a_burst() {
+    let (mut r, mut now) = before_a_slot(1, ms(50));
+    let s = r.slots().unwrap();
+    now = now.max(s.next + ms(100));
+    r.slot_checks_again_at(now);
+    r.changed();
+    assert_eq!(r.heartbeat_taken(now), Some(Beat::Change));
+
+    let (mut r, mut now) = before_a_slot(1, ms(50));
+    now = now.max(s.next + ms(100));
+    r.slot_checks_again_at(now);
+    r.begin_burst(now);
+    assert_eq!(r.heartbeat_taken(now), Some(Beat::Slot), "an owed burst");
+
+    let (mut r, mut now) = before_a_slot(1, ms(50));
+    now = now.max(s.next + ms(100));
+    r.slot_checks_again_at(now + ms(50));
+    r.begin_burst(now);
+    assert_eq!(r.heartbeat_taken(now), Some(Beat::Burst));
+    assert!(r.burst_goes());
+    r.slot_checks_again_at(now);
+    assert_eq!(r.heartbeat_taken(now), Some(Beat::Slot), "a burst going");
 }
