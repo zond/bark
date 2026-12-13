@@ -1331,7 +1331,21 @@ the message is addressed to, an owner's delivery among them
 `wrong` is set and repeated with `hops`, and only grows. A relay that
 would have to send a `wrong` above its cap drops the message, but for an
 owner's delivery to its node, which the cap does not bind (roadmap D256).
-The cap is 64, a node's setting; the byte holds 255 (roadmap D220).
+
+The cap is a node's setting, 32 by default; the byte holds 255 (roadmap
+D220). 32 is measured, not derived. Nearly every text arrives within a
+few wrong hops, while each copy a split leaves searching
+([why the search finds a path](#why-the-search-finds-a-path)) and each
+search for a node no relay reaches spends the whole cap. In the
+simulated cities of 2.8, 4 and 28 km² a cap of 32 delivers as many texts
+as one of 64 and spends a quarter to a half less airtime on texts. What
+it costs is the rare search that needs more: in a sparse mesh of 25
+relays, texts to a node no chain of steady links reaches arrived after
+41 to 48 wrong hops at 64 and are lost at 32. A search round a gap wider
+than those networks hold may need more, and a larger deployment may
+raise the cap by an update (roadmap D290). Nodes with different caps
+work together: a relay drops a message by its own cap, so a search ends
+at the first relay whose cap it would pass.
 
 #### Overload waits
 
@@ -1386,7 +1400,7 @@ Outside those conditions:
 | a neighbour that does not answer | at most 11 failed hand-overs, 33 frames, at a relay: until it leaves the table 390 s after its last heartbeat or answer, with bans of 1.58, 3.16, 6.3, 12.7, 25.3 and 50.6 s, 100 s, then 61 s |
 | a message held on one neighbour that does not answer | at most 14.2 s: two bans, 1.58 and 3.16 s, and three hand-overs; then the neighbour is demoted. One that answers this relay between failures holds it while its bans last ([bans](#bans)) |
 | life | no bound by time on its way ([overload waits](#overload-waits)); then in its owner's delivery queue until its node takes it or, once stale, its place is needed ([delivery queue](#delivery-queue)) |
-| cost of a search | each link between two relays at most two hand-overs that succeed from each end, a send and a return, or one frame and its seen answer; a split adds a round trip; the wrong-hop cap ends a search after 64 hand-overs away from its destination (roadmap D36, D220) |
+| cost of a search | each link between two relays at most two hand-overs that succeed from each end, a send and a return, or one frame and its seen answer; a split adds a round trip; the wrong-hop cap ends a search after 32 hand-overs away from its destination, by default (roadmap D36, D220, D290) |
 | message records | at most 649 per relay, below |
 | state per relay | the RAM budget of [implementation notes](node.md#implementation-notes) |
 
@@ -1907,7 +1921,12 @@ patch of 4 km² and 16 s·km² over 28 km² at three times the design rate,
 as paths lengthen with the area: as much as 15 hops between roofs. This
 model takes 16. That is the mean. Half of all texts take at most 3 hops
 and 0.72 s of airtime; the 1 % whose search goes round longest carry
-about two thirds of all texts' airtime, and so of their cost.
+half or more of all texts' airtime, and so of their cost. These costs
+were measured with a wrong-hop cap of 64. The default of 32
+([hop count](#hop-count)) takes a third off the texts' airtime in the
+4 km² patch and half over 28 km² at the design rate, and that 1 %'s share
+to under half (roadmap D290); the model is not measured again at 32, so
+its capacity below is on the safe side.
 
 **The capacity.** A roof's channel reaches 35 % busy when the texts take
 G = 0.43 − 0.026 for heartbeats and beats − 0.08 for fetch rounds = 0.32
