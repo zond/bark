@@ -449,14 +449,20 @@ channel whose low two bits differ was sent on another: it times no slots
 and no beat, and its reading is not averaged into its sender's entry
 ([neighbour table](#neighbour-table)); else it is used as any heartbeat.
 Channels one, two and three apart differ in those bits. Four apart they
-do not, and there the filter is the guard: four channels are 500 kHz off,
-past the 1.5 bandwidths at which the datasheet gives a rejection of 60 dB
-at SF7, and the boards measured 45 dB already at three channels
-(`docs/simulator-realism-2026-12-09.md`). A frame 60 dB down is taken
-only from a sender 60 dB above sensitivity, within about 16 m at full
-power by the path loss of [capacity and sizing](#capacity-and-sizing),
-and one so taken misplaces its sender's slots or beat until its next
-heartbeat heard.
+do not, and there the filter is the guard. The boards measured a frame
+18, 30 and 45 dB down one, two and three channels away
+(`docs/simulator-realism-2026-12-09.md`), 12 to 15 dB more each channel:
+57 to 60 dB at four, by the same steps. A frame so far down reaches the
+sensitivity only over a path loss of the 129 dB budget less that, 69 to
+72 dB: within 16.5 to 20 m of a sender at full power, by the path loss of
+[capacity and sizing](#capacity-and-sizing). A node that near a relay
+takes the relay's slots four slots off from its slot heartbeat four
+channels from the node's own, until it hears the relay's next sent on
+its own channel: for up to 9 of every 13 slots, the slot four channels
+above coming 9 slots before that one. A relay, which listens all the
+time, hears that next one before it expects it, and the error costs
+nothing. A sleepy node so near its anchor sleeps through it, watches four
+slots off and misses its anchor there ([relay choice](#relay-choice)).
 
 **A radio that reads every channel busy.** A slot heartbeat (above) skipped on every
 channel with no clear check between, 39 busy checks in a row: the driver
@@ -587,7 +593,7 @@ Per node, up to 64 entries, by node ID:
 | service, last take, told | service time, below |
 | line end | when the line of senders refused for want of it as the way on ends ([bans](#bans)) |
 | update | the section of its last heartbeat that carried one, and when heard ([updates over the mesh](#updates-over-the-mesh)) |
-| last_beat | one of its slots and that slot's channel: from its last heartbeat heard without the sleepy flag and sent on the channel it was heard on, or its last slot on this channel that passed unheard ([heartbeat](#heartbeat)); of a sleepy node, its last beat so heard and that beat's channel |
+| last_beat | one of its slots and that slot's channel: from its last heartbeat heard without the sleepy flag and sent on the channel it was heard on, or its last slot on this channel that passed unheard ([heartbeat](#heartbeat)); of a sleepy node, its last beat so heard, a burst's heartbeat not counted, as it keeps no rotation of beats ([sleepy nodes alone](#sleepy-nodes-alone)), and that beat's channel |
 
 **Expiry.** After a time without a heartbeat or an answer (demotion,
 below):
@@ -2183,7 +2189,7 @@ naming none.
 alone and serves nothing; one without an anchor takes no part. Its beats
 carry its section, and it takes the pieces it hears in its windows
 ([delivery](#delivery)) and after its anchor's slot heartbeats on time
-([heartbeat](#heartbeat)).
+sent on the channel heard ([heartbeat](#heartbeat)).
 
 While one of its sleepy nodes lacks a block the anchor holds, the anchor's
 slot heartbeat on its home channel ([relay choice](#relay-choice)) carries
@@ -2203,7 +2209,8 @@ it seeks, which the relays at home there then do not hear of; a
   slot;
 - a run goes before the send queue.
 
-The node listens after its anchor's slot heartbeat on time while it seeks or gathers and
+The node listens after its anchor's slot heartbeat on time, sent on the
+channel heard, while it seeks or gathers and
 the section in that heartbeat, or the last it heard, says the anchor holds
 a block it lacks: 163.6 ms, a full frame and 25 ms of turnaround, and
 again after each piece that ends within that time (roadmap D214).

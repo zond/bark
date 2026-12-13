@@ -286,10 +286,13 @@ no timing goes.
 2. **The rule with no timing**, with the middle form or first startup: remove the
    general sentence, and give D276's case its own (above).
 
-3. **A heartbeat decoded from the channel next door.** The second review (below)
-   weighs (a) a timing that does not depend on the channel, (b) the radio's
-   frequency error and (c) two of one burst on one channel, and builds (c). The
-   owner proposed (d): the heartbeat names the channel it is sent on.
+3. **A heartbeat decoded from the channel next door** ("Second review", below).
+   The ways out: (a) a timing counted from the sender's home channel, the same
+   wherever the frame is decoded; (b) the driver rejects the frame by its frequency
+   error, which the SX1262 does not report for a LoRa packet, and which would not
+   tell an offset of a whole channel, as it folds onto the receiver's; (c) two of
+   one burst heard on one channel time none, which the second review built for the
+   burst alone; and (d), the owner's: the heartbeat names the channel it is sent on.
 
    *Room.* A heartbeat's first byte is `1000 cccc`: bits 4 and 5 are zero and a
    heartbeat with either set is rejected; the flags' bit 7 is zero. Three bits are
@@ -308,10 +311,11 @@ no timing goes.
    and the reply reserve counts a heartbeat 1.28 ms longer. Two bits cost none of
    this.
 
-   *How far a frame reaches.* On the desk the next channel was about 18 dB down and
-   took the receiver's lock. The simulator's scenarios take the one after as 30 dB
-   down; the datasheet gives no figure between that and its 60 dB at 1.5 × the
-   bandwidth. A neighbour heard at −40 dBm, a few metres away, still decodes at
+   *How far a frame reaches.* On the desk a frame read 18, 30 and 45 dB down one,
+   two and three channels away, and the next channel's took the receiver's lock
+   (`docs/simulator-realism-2026-12-09.md`). The datasheet's 60 dB at 1.5 × the
+   bandwidth is for an offset that does not fall on a channel, and so not for these,
+   which fold onto the receiver's. A neighbour heard at −40 dBm, a few metres away, still decodes at
    −70 dBm two channels off, far above the sensitivity. So ±2 is in reach of strong
    neighbours, and ±3 is not ruled out. One parity bit tells ±1 apart but takes a
    heartbeat from ±2 for one on the hearer's own channel, so it would still set false
@@ -479,15 +483,10 @@ needs no rule.
 | a node plugged in | its first heartbeat at its first slot | its first at once, the one at the change, telling its timing |
 | a sleepy node with no place plugged in while it bursts | the burst stayed under way forever with no heartbeat able to go, and the one in its check went to the radio as an empty frame | the burst ends at the turn; a relay with no slots sends no heartbeat, a burst's among them; a frame that does not encode is a bug, asserted in tests and not sent |
 | a hearer whose clock has run less than T | kept the first slot after its zero and expected that channel's next a rotation later | keeps that slot as still to come and expects it |
-| the channel a heartbeat was heard on | the home | the one the radio reports, which differs only for a frame taken on the old home just before a move |
+| the channel a heartbeat was heard on | the home | the one the radio reports: the old home for a frame taken there just before a move |
 
-A frame is taken only while the radio listens on the home channel: a check is a
-channel activity detection, a transmission receives nothing, and a reading's dwell is
-four symbols, under the 14.4 ms of the shortest frame. The one way a frame on another
-channel reaches the core is the radio decoding a strong frame from the channel next
-door, which the driver and the simulator report on the channel the radio rests on; it
-names its sender's slots on that channel, one interval off. The second review, below,
-takes it up for a burst.
+A frame from a channel nearby can also be decoded as the receiver's own: "Second
+review", below, and "Channel bits".
 
 Tests that fail on the commit and pass now: a relay rebooted by itself answers a ping
 before its first slot, within the answer window, on 20 seeds; a scan before the first
@@ -500,69 +499,16 @@ range of a timing a rotation long have their own tests.
 
 ## Second review
 
-**A burst's heartbeat decoded from the channel next door.** A relay's burst sends on
-home + 1, ..., home + 12, then home, 20.8 ms apart. The channels are spaced by their
+**A heartbeat decoded from the channel next door.** The channels are spaced by their
 bandwidth, 125 kHz, so a frame one channel away, sampled at the bandwidth, has the
 same samples as one on the receiver's channel: a chirp moved by the whole bandwidth
 folds onto itself. The receiver's filter takes about 18 dB off it, as measured on the
 desk on 2026-12-09, where the frame next door also took the receiver's lock; nothing
-else marks it. The driver reports such a frame on the receiver's channel, and so does
-the simulator, whose model of it (`RadioParams::neighbour_lock`) is off by default;
-the section above said wrongly that the simulator hands a node only frames on its own
-channel. A hearer near a bursting relay may decode the heartbeat sent on its channel
-and one sent next door, 20.8 ms before or after; the latter's timing names the slot on
-the other channel, which, taken as on its own, is one interval off, and the last
-decoded wins.
-
-Three ways out:
-
-- **(a) A timing that does not depend on the channel.** The timing counts from the
-  sender's latest slot on its home channel, which the frame carries, in place of the
-  heartbeat's own channel: the same two bytes, the same range of 13T. Every heartbeat
-  with timing then names the same slots wherever it was decoded. A slot heartbeat on
-  time carries none, and its hearer takes its slot on the channel heard: leaked, it is
-  one interval off, as it is today. To mend that too, every relay heartbeat carries
-  its timing: two bytes more on a slot heartbeat on time, 1.28 ms of airtime, the deaf
-  time 19.5 to 21 ms. It changes what a field on the air means, and waits for the
-  owner ("To decide", above).
-- **(b) The driver rejects the frame by its frequency error.** The SX1262 datasheet
-  gives for a LoRa packet only `GetPacketStatus`'s RssiPkt, SnrPkt and SignalRssiPkt,
-  and no frequency error. A reading would not tell either: an offset of exactly the
-  bandwidth folds onto the receiver's channel, and what is left is the two crystals'
-  offset, as on the receiver's own channel. Out.
-- **(c) Two of one burst heard on one channel time none.** A hearer that hears two
-  heartbeats of one relay's burst on one channel within the burst's run, 3 767.9 ms,
-  knows that one came from next door and cannot tell which: on a channel other than
-  the relay's home the frame from the channel below comes 20.8 ms before its own and
-  the one from above 20.8 ms after; on the home, the burst's last, the one from below
-  comes first and the one from above, the burst's first, 250 ms before. It takes no
-  slots from the second and forgets those the first set: the state before this
-  change for every burst. Left over is one heartbeat taken from next door whose own
-  was lost; the own is about 18 dB stronger, so this needs the own to fail while the
-  weaker decodes.
-
-Built: (c), with no change on the air; (a) is under "To decide". (c) was
-replaced by the channel bits ("Channel bits", below). The class is older
-than this change: a relay's slot heartbeat on time decoded next door has named its
-sender's slots one channel and one interval off since hearers took a heartbeat's slot
-on the channel heard, and a heartbeat with timing since timing came (roadmap D274).
-Counted in `review-s4-small` on four seeds with the simulator's model of it on (the
-next channel 18 dB down, as the scenario has it; a tenth of such locks pass the
-header and one in twenty of those decodes, the model's assumptions until measured): a
-run takes 652 778 locks and decodes 3 209 frames from next door, of them 1 511 relay slot heartbeats on time, 428
-relay heartbeats with timing and 20 of a relay's burst. No hearer heard two of one
-burst on one channel, so the rule did not fire, and the runs with and without it are
-the same. With the model on, sleepy nodes listened 288 times a run with the widest
-watch or no timing, against 284 with it off, and their radio drew 0.400 mA against
-0.397: within the seeds' spread. The class is real on the desk and costs nothing
-measurable here; (a) waits for a figure from the boards that says otherwise.
-
-Tests: `two_of_one_burst_heard_on_one_channel_time_no_slots`, in the core, and
-`a_burst_heard_from_next_door_sets_no_false_slots` in the simulator: a relay scans
-beside six relays 40 dB above its noise, with the model on, the next channel 18 dB
-down and three in ten of those locks decoded, over six seeds; 20 hearers heard two of
-the burst and 16 kept the burst's slots, every one true. Without the rule the
-simulator's test fails on its first seed, a hearer keeping slots one channel off.
+else marks it, and the driver and the simulator report it on the receiver's channel.
+A heartbeat so taken names its sender's slots, or a sleepy node's beat, on the wrong
+channel. The class is older than D288: a relay's slot heartbeat on time has so
+misnamed a slot since hearers took a heartbeat's slot on the channel heard. The ways
+out are under "To decide", 3; the one chosen is under "Channel bits".
 
 **The roadmap's row** said what the code no longer does: no heartbeat before the
 first slot, and the first slot at the turn when a burst is owed. It now says what the
@@ -595,8 +541,6 @@ turned before their first slot after answering a ping.
 - The gatherer test required exactly one busy reading, the holder's heartbeat; it now
   requires that every busy reading is a heartbeat and bounds the peak by their
   weights, whatever the seed.
-- The node's size: its burst's state holds the last relay's burst heartbeat heard, 24
-  B more (`docs/core-interface.md`).
 
 ## Channel bits
 
@@ -617,10 +561,13 @@ completion.
 - "Neighbour table": `rssi_ema` takes no reading from a heartbeat sent on another
   channel but as the first of a new entry; `last_beat` comes from heartbeats sent on
   the channel heard, and so does a sleepy node's beat time.
-- The code: the wire's field `sent` and its encoding; the one place a heartbeat is
-  built, `heartbeat()`, sets it from the channel it returns, which `mac::frame`
-  checks against the frame's channel; the hearer's rule in `heard()`; the state of
-  the last burst heartbeat heard and `Neighbours::slots_unknown` go, 24 B.
+- "Updates over the mesh": a sleepy node listens after its anchor's slot heartbeat
+  on time sent on the channel heard. `docs/node.md`, a relay's GPS: a heartbeat from
+  another channel is no surprise.
+- The code: the wire's field `sent` and its encoding; `mac::frame`, through which
+  every heartbeat goes to the radio, stamps it from the frame's channel, so that no
+  sender can name another; the hearer's rule in `heard()`; the state of the last
+  burst heartbeat heard and `Neighbours::slots_unknown` go, 24 B.
 
 **Why a new entry takes the reading.** It has no other: the alternative, no entry
 from such a heartbeat, adds a rule. The reading is low by the filter's rejection, so
@@ -635,9 +582,7 @@ sent on another channel and is no beat.
 sent on: from another channel the pieces go there.
 
 **Built.** In the commit that names D292, as listed, with these the list did not
-name: the bits are stamped where a heartbeat is framed (`mac::frame`), which sets
-them from the frame's own channel, so that no sender can name another; a burst's
-heartbeat is a sleepy node's beat only if sent on its home; the wire's `Kind` error
+name: a burst's heartbeat is a sleepy node's beat only if sent on its home; the wire's `Kind` error
 no longer covers a heartbeat. The core's test `a_heartbeat_from_another_channel_times_nothing`
 takes heartbeats sent one to four channels off a hearer's, of a relay and of a
 sleepy node: one to three time nothing and leave the reading as it was, four is
@@ -671,3 +616,22 @@ the same, as no frame comes from another channel there.
 **Mixed images.** A node of an earlier image rejects a heartbeat with bit 4 or 5 set:
 of a newer node's heartbeats it takes only those sent on channels 0, 4, 8 and 12.
 Before the first deployment every board is updated together (roadmap D208).
+
+**After review.** The four channels' figure was the datasheet's 60 dB at 1.5
+bandwidths, which is for an offset that does not fall on a channel; it is now the
+desk's roll-off, as in "Heartbeat", slots, with what a frame taken there does and for
+how long. The specification said a sleepy node's beat time came from its last beat
+heard on its channel, where the code takes none from a burst's heartbeat: the code is
+right, as a burst keeps no rotation of beats, which the beat time times ("Sleepy nodes
+alone"; "Beats" counts a burst's heartbeats among the beats only for the window they
+open), and the row says so. Tests fail on each of the hearer's filters reverted alone:
+`a_heartbeat_from_another_channel_is_no_surprise`,
+`a_burst_heartbeat_from_another_channel_is_no_beat` and
+`only_the_anchor_s_slot_heartbeat_sent_here_is_followed`.
+
+The review found an older fault of the driver: a receive moved straight to another
+channel kept the flags of a frame the receiver had ended on the old one and nobody
+read, which was then reported as heard on the new. The driver now clears them on such
+a move, as it does before a check: a frame that ends during the step that moves the
+receiver is lost instead, where it was misplaced
+(`a_frame_ended_before_a_move_is_not_heard_on_the_new_channel`).
