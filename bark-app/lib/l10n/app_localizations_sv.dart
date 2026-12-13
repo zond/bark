@@ -1583,6 +1583,9 @@ class AppLocalizationsSv extends AppLocalizations {
   String get mapNoAnswer => 'Den svarade inte.';
 
   @override
+  String get mapNoLongerHeard => 'Inte längre bland den här nodens grannar.';
+
+  @override
   String mapNodesHere(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

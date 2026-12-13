@@ -1560,6 +1560,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mapNoAnswer => 'It did not answer.';
 
   @override
+  String get mapNoLongerHeard => 'No longer among this node\'s neighbours.';
+
+  @override
   String mapNodesHere(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

@@ -137,7 +137,7 @@ mod tests {
         };
         let plane = r.plane;
         r.neighbours
-            .heard(&hb, position, -90 + i as i16 % 20, &plane, now);
+            .heard(&hb, position, -90 + i as i16 % 20, &plane, now, r.hearer());
     }
 
     fn record(r: &mut Relay, id: u32, now: Instant) {

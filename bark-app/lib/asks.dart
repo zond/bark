@@ -121,6 +121,10 @@ class Asks {
     return (again: again, gaveUp: gaveUp);
   }
 
+  /// The node's table holds only `ids`: the asks of any other end, as
+  /// the node drops an ask for a node it does not keep.
+  void keep(Set<String> ids) => _of.removeWhere((id, _) => !ids.contains(id));
+
   /// The map is shut: no series goes on, and the next look starts anew.
   void stop() => _of.removeWhere((_, a) => a.state == AskState.asking);
 

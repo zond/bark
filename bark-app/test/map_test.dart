@@ -1041,6 +1041,56 @@ void main() {
     debugPrint = print;
   });
 
+  testWidgets('a neighbour the node no longer keeps: its open sheet says so, '
+      'its asks stop, and it reads as before once it is back', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    t.view.physicalSize = const Size(1200, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final app = await openMap(t);
+    final fake = app.fakeNode!;
+    final MapEntry(key: slot, value: silent) = fake.neighbours.entries
+        .singleWhere((e) => !fake.statuses.containsKey(hex(e.value.id)));
+    final key = hex(silent.id);
+    const gone = 'No longer among this node\'s neighbours.';
+    await t.pump(FakeNode.answerAfter);
+    await t.tap(marker(silent));
+    await t.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    Finder line(String text) =>
+        find.descendant(of: sheet, matching: find.text(text));
+    expect(line(asking), findsOneWidget);
+    // It expires, or gives its place to another, and the table is read
+    // again at the node's next status.
+    fake.neighbours.remove(slot);
+    fake.changed();
+    await t.pump();
+    await t.pump();
+    expect(line(gone), findsOneWidget);
+    expect(line(asking), findsNothing);
+    // Its series ends: no ask goes out for it, and the sheet still says why.
+    final asked = fake.asked.where((a) => a == key).length;
+    await t.pump(Asks.wait * Asks.rounds);
+    expect(fake.asked.where((a) => a == key).length, asked);
+    expect(line(gone), findsOneWidget);
+    expect(line('It did not answer.'), findsNothing);
+    expect(find.text('Ask again'), findsNothing);
+    // It is kept again: the line clears and the sheet reads as for any
+    // neighbour not yet asked.
+    fake.neighbours[slot] = silent;
+    fake.changed();
+    await t.pump();
+    await t.pump();
+    expect(line(gone), findsNothing);
+    expect(line(asking), findsNothing);
+    expect(line('It did not answer.'), findsNothing);
+    expect(app.session.around.askState(silent.id), AskState.never);
+    await closeSheet(t);
+    await shut(t, app);
+    debugPrint = print;
+  });
+
   test('every fact has its help, two to four sentences', () {
     for (final k in FactKind.values) {
       final sentences = RegExp(r'[.!?](\s|$)').allMatches(factHelp(k)).length;

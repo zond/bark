@@ -2,6 +2,7 @@
 //! (`metrics::CoreCounts`) and for the sleepy nodes (`metrics::SleepMetrics`).
 
 use crate::ids::key;
+use crate::metrics::FullTables;
 use crate::sim::Sim;
 use bark_proto::Trace;
 
@@ -34,6 +35,15 @@ impl Sim {
                     s.addressed[0] += 1;
                     s.addressed[1] += since_boot;
                     s.addressed[2] = s.addressed[2].max(since_boot);
+                }
+            }
+            Trace::GaveWay { to, step, .. } => {
+                let core = &self.relays[node as usize];
+                let at = usize::from(core.sleepy());
+                if let Some(n) = core.neighbours().find(|n| n.id == to) {
+                    let kind = FullTables::kind(n.sleepy, n.anchorless, n.carried);
+                    self.metrics.full_tables.heard[at][kind][FullTables::step(step)] += 1;
+                    self.metrics.nodes[node as usize].core.full_table[0] += 1;
                 }
             }
             Trace::ReturnHeld { msg_id, .. } => {

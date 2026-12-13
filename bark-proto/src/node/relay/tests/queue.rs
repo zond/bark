@@ -48,7 +48,7 @@ fn heard_at(r: &mut Relay, id: NodeId, at: Position, now: Instant) {
         short: at.short(),
         section: None,
     };
-    r.neighbours.heard(&hb, at, -80, &r.plane, now);
+    r.neighbours.heard(&hb, at, -80, &r.plane, now, r.hearer());
 }
 
 /// `r`'s position moved by `lat` and `lon`.

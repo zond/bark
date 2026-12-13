@@ -440,6 +440,9 @@ pub struct Summary {
     pub homes: Option<crate::homes::HomesSummary>,
     /// The relays' GPS, if any node was a relay after the settle time.
     pub relay_gps: Option<RelayGpsSummary>,
+    /// Heartbeats at full neighbour tables, if a sleepy node's filled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub full_tables: Option<FullTablesSummary>,
     /// Heartbeats at their receivers, after the settle time.
     pub heartbeats: crate::metrics::HeartbeatFates,
     /// The same in the run's first minute (`metrics::BOOT_MINUTE`).
@@ -688,6 +691,7 @@ impl Sim {
             checks: self.check_summary(),
             homes: self.homes_summary(),
             relay_gps: self.relay_gps_summary(),
+            full_tables: self.full_tables_summary(),
             heartbeats: m.heartbeats,
             boot_heartbeats: m.boot_heartbeats,
             boots: self.boot_rows(),
@@ -770,6 +774,18 @@ impl Sim {
             }
         }
         (pairs, same)
+    }
+
+    /// Heartbeats at full neighbour tables, if a sleepy node's filled:
+    /// where none did, the run reads as before the count.
+    fn full_tables_summary(&self) -> Option<FullTablesSummary> {
+        let m = &self.metrics;
+        let sleepy = m.full_tables.heard[1].iter().flatten().any(|&n| n > 0);
+        let nodes = |k: usize| m.nodes.iter().filter(|n| n.core.full_table[k] > 0).count();
+        sleepy.then(|| FullTablesSummary {
+            heard: m.full_tables,
+            nodes: [nodes(0), nodes(1)],
+        })
     }
 
     /// The relays' GPS and radio after the settle time.
@@ -1002,6 +1018,47 @@ impl Sim {
                 p
             })
             .collect()
+    }
+}
+
+/// Heartbeats from nodes not in a full neighbour table
+/// ([`crate::metrics::FullTables`]), and the nodes where they were heard.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FullTablesSummary {
+    pub heard: crate::metrics::FullTables,
+    /// Nodes that gave any place, and that turned any newcomer away.
+    pub nodes: [usize; 2],
+}
+
+impl FullTablesSummary {
+    /// One line for nodes not sleepy and one for sleepy nodes.
+    fn lines(&self) -> String {
+        use crate::metrics::FullTables;
+        let mut s = String::new();
+        for (at, name) in ["nodes not sleepy", "sleepy nodes"].iter().enumerate() {
+            let by: Vec<String> = FullTables::KINDS
+                .iter()
+                .zip(self.heard.heard[at])
+                .enumerate()
+                .filter(|(_, (_, k))| k.iter().any(|&n| n > 0))
+                .map(|(k, (kind, [d, q, z, f, away]))| match k {
+                    // A sleepy node with an anchor takes only a free place.
+                    FullTables::ANCHORED => format!("{kind}: turned away {away}"),
+                    _ => format!(
+                        "{kind}: places by step 1 / 2 / 3 / 4 {d} / {q} / {z} / {f}, turned away {away}"
+                    ),
+                })
+                .collect();
+            if !by.is_empty() {
+                let _ = writeln!(s, "full neighbour tables at {name}: {}", by.join("; "));
+            }
+        }
+        let _ = writeln!(
+            s,
+            "full neighbour tables: {} nodes gave a place, {} turned a newcomer away",
+            self.nodes[0], self.nodes[1]
+        );
+        s
     }
 }
 
@@ -1431,6 +1488,9 @@ impl Summary {
         }
         for r in &self.boots {
             s.push_str(&r.lines());
+        }
+        if let Some(f) = &self.full_tables {
+            s.push_str(&f.lines());
         }
         let t = &self.slot_timing;
         let sent: u64 = t.sent.iter().sum();

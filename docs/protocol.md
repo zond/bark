@@ -605,19 +605,32 @@ waits the neighbour's refusals told. Before the first take: one ban.
 Never more than 89 min ([bans](#bans)). Kept in 32 bits, in 1/1024 of a
 ban.
 
-**Eviction.** Table full and a relay not in it heard: the newcomer
-replaces, in this order,
+**Eviction.** Table full and a node not in it heard: the newcomer takes
+the place of the least recently heard entry of the first of these that
+has one, this node's own anchor never among them
+([relay choice](#relay-choice)):
 
-1. the least recently heard demoted entry;
-2. the least recently heard entry, if it has missed a worst-case rotation;
-3. if the newcomer is a fixed relay that holds mail, within 50 m, the
-   owner radius ([owner](#owner)): the least recently heard entry beyond
-   50 m (roadmap D68, D70).
+1. a demoted entry: it does not answer;
+2. an entry that has missed a worst-case rotation: it has fallen silent;
+3. at a sleepy node, if the newcomer is a relay that holds mail: a sleepy
+   node with an anchor. A sleepy node takes its anchor among such relays
+   and hands its own messages to them
+   ([a sleepy node's own message](#a-sleepy-nodes-own-message)); a sleepy
+   neighbour with an anchor serves it only as a last resort
+   ([next hop](#next-hop)). A relay turned away at boot leaves it with no
+   anchor, and one with no place out of reach (roadmap D277);
+4. if the newcomer is a fixed relay that holds mail, within 50 m, the
+   owner radius ([owner](#owner)): an entry beyond 50 m, as a relay turned
+   away would have its messages claimed by this node (roadmap D68, D70).
 
-Failing all three it is not added (roadmap D12, D69). A sleepy node with
-an anchor replaces no entry. A node that knows no position reads no
-distance, and takes no step 3
-([positions on the wire](#positions-on-the-wire)).
+Failing all four it is not added: entries that work are kept (roadmap
+D12, D69). A relay keeps a sleepy node with an anchor until it falls
+silent: it is most often one of the relay's own, which the relay hears
+beat on its channel, and its entry tells what update it gathers
+([updates over the mesh](#updates-over-the-mesh); roadmap D69, D277). A
+sleepy node with an anchor takes no place: it is added only into a free
+one. A node that knows no position reads no distance, and takes no
+step 4 ([positions on the wire](#positions-on-the-wire)).
 
 A beat fills the neighbour table as any heartbeat, the entry marked
 sleepy. A sleepy node's heartbeat with the ping flag adds no entry; it

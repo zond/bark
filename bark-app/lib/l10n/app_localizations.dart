@@ -2529,6 +2529,12 @@ abstract class AppLocalizations {
   /// **'It did not answer.'**
   String get mapNoAnswer;
 
+  /// On a neighbour's sheet, once the connected node's list of neighbours no longer holds it: it went silent, or gave its place to another while still heard.
+  ///
+  /// In en, this message translates to:
+  /// **'No longer among this node\'s neighbours.'**
+  String get mapNoLongerHeard;
+
   /// The title of the list of nodes that share one place on the map; count is two or more.
   ///
   /// In en, this message translates to:
