@@ -152,14 +152,19 @@ entry, so no timing. The node then misses a rotation twice and listens again: 19
 in each 585 s, about 2.1 mA of radio against 0.56 mA, until one listen hears the
 heartbeat.
 
-- How often: the share of the anchor's heartbeats on that channel the node loses, p,
-  to the power 1.65, times the chance of another frame heard. At p = 5 %, about
-  0.7 % of such reboots; at p = 15 %, about 4 %. At a boot by a person the node's
+- How often: the chance that the listen holds none of the anchor's heartbeats on
+  that channel, times the chance of another frame heard. With p the share of them
+  the node loses, T uniform from 5 to 15 s and the listen at a random phase of the
+  rotation, the first is the mean of p^N over the N slots in the listen, which is
+  larger than p to the mean N: 2.4 % at p = 5 %, 7.9 % at p = 15 % (corrected after
+  review from 0.7 and 4 %). Losses are not independent: a slot heartbeat skipped on
+  a busy channel is not sent later, and in a herd every node loses the same one. At
+  a boot by a person the node's
   burst is answered by the anchor within 2.9 s, a heartbeat with timing, which ends
   the listen: (ii) needs that answer lost too.
-- How long: each next listen hears the heartbeat with 1 − p^1.65; the state lasts
-  585 s with that chance, two rounds with its square, so a few hundred seconds, each
-  round 0.31 mAh. The address and the held mail are not touched.
+- How long: each later listen misses the heartbeat with the first chance above;
+  the state lasts 585 s with its complement, two rounds with the chance once more,
+  so a few hundred seconds, each round 0.31 mAh. The address and the held mail are not touched.
 
 **(iv)**: by D276, until the node has a place or a listen hears the anchor's
 heartbeat or takes another relay; a listen in each 585 s for as long as that lasts.
@@ -206,8 +211,8 @@ another relay is near the anchor's level, which in a city of roof relays 250 m a
 is common and with a home relay in the same building rare, the node changes anchor at
 a reboot, and with it its address. Senders that have its old address (from a card or
 an earlier message; the network has no lookup, "Addresses") send to the old anchor's
-position; the old anchor queues those messages and "does not forward mail to a node's
-new anchor" ("Delivery queue"), so they wait for a beat that does not come until the
+position; the old anchor queues those messages, and held mail is not moved
+("Delivery queue"; D279), so they wait for a beat that does not come until the
 sender learns the new address. The same holds for what the old anchor held at the
 reboot. Today's rule changes the address only when the listen hears nothing of the
 anchor. How often first startup would change it is not measured, and the simulator
@@ -225,7 +230,7 @@ relay heard that holds mail, else anchorless mode.
 | listening, common case | 0.10 mAh mean, 0.31 at most | 0.31 to 0.63 mAh | as today |
 | listening, heartbeat lost | 195 s each 585 s until heard | as above | up to 390 s once, 0.63 mAh |
 | an anchor it can watch | 65 s mean, 195 s at most | from the first relay, final after 195 s more | as today |
-| address | kept unless nothing of the anchor is heard in 195 s | may change at each reboot | kept unless the anchor's heartbeat is not heard in 390 s: p^3.3, 5e-5 at p = 5 %, 0.2 % at 15 % |
+| address | kept unless nothing of the anchor is heard in 195 s | may change at each reboot | kept unless the anchor's heartbeat is not heard in 390 s: 0.075 % at p = 5 %, 0.76 % at 15 % (corrected after review) |
 | held mail | delivered after the first beat, at once | after the first beat, only if the same relay is taken | as today |
 | (ii) | remains | gone | gone |
 | stored anchor and its special cases | kept | gone | kept |
@@ -278,8 +283,8 @@ no timing goes.
    beat, and removes (ii) with no new rule: the reboot's listen becomes a first
    rotation that ends early at the anchor's heartbeat, and keeps the anchor only by
    that heartbeat. A lost heartbeat costs a second rotation, 0.31 mAh, where today it
-   costs a spell with no timing; the address changes only when 3.3 heartbeats in a row
-   are lost. First startup is simpler, and would be as good where a home relay in the
+   costs a spell with no timing; the address changes only when every heartbeat of
+   the anchor in 390 s is lost, 0.075 % at p = 5 %. First startup is simpler, and would be as good where a home relay in the
    same building is the clear choice; elsewhere it changes addresses at reboots, which
    loses mail the simulator cannot see. Today's rule is cheap and keeps the address,
    but keeps (ii), and so the general rule with no timing.
