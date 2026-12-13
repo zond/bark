@@ -1188,3 +1188,34 @@ fn an_own_message_with_a_silent_anchor_goes_to_a_relay_that_answered() {
     seen.extend(run(&mut r, &mut now, t, Vec::new()));
     assert_eq!(handed(&seen).first(), Some(&name(81)));
 }
+
+/// A relay leaving the air still holds mail: most often it drains for a
+/// reboot and comes back with its mail, and its flag does not tell that
+/// from a turn to sleepy. A sleepy node in its first rotation or in
+/// anchorless mode takes it as its anchor (spec "Nodes"; roadmap D284).
+#[test]
+fn a_sleepy_node_takes_a_relay_leaving_the_air_as_its_anchor() {
+    for (alone, seed) in [(10, 91), (1000, 93)] {
+        let mut r = Relay::new(Config::default(), seed);
+        let pending = on_battery(&mut r);
+        let mut now = Instant::ZERO;
+        run(&mut r, &mut now, Instant::ZERO + secs(alone), pending);
+        assert!(r.booting() || r.in_anchorless_mode(), "alone {alone}");
+        let hb = Heartbeat {
+            sleepy: false,
+            anchorless: false,
+            carried: false,
+            home: r.home,
+            format: crate::wire::FORMAT,
+            map_point: false,
+            leaving: true,
+            ping: false,
+            timing: None,
+            id: name(80),
+            short: r.config.node.position.short(),
+            section: None,
+        };
+        hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+        assert_eq!(r.anchor().map(|a| a.id), Some(name(80)), "alone {alone}");
+    }
+}
