@@ -628,8 +628,8 @@ pub enum DecodeError {
     /// A DATA hop count in a longer form than it needs, or longer than the
     /// longest: each count has one form.
     Hops,
-    /// A heartbeat with the timing flag from a sleepy node, or with the
-    /// ping flag and neither.
+    /// A heartbeat with the timing flag and a sleepy role, or with the
+    /// ping flag, a relay's role and no timing.
     Timing,
     /// A frame from node to node of a kind reserved for later, DATA `aux`
     /// 13, 14 or 18 to 63.
@@ -644,8 +644,9 @@ pub enum EncodeError {
     PayloadTooLong,
     /// A DATA count above [`MAX_HOPS`].
     Hops,
-    /// A heartbeat's timing from a sleepy node, or the ping flag with
-    /// neither, which every hearer rejects (spec "Packet formats").
+    /// A heartbeat's timing with a sleepy role, or the ping flag with a
+    /// relay's role and no timing, which every hearer rejects (spec
+    /// "Packet formats").
     Timing,
     /// A heartbeat's channel bits above [`SENT_BITS`]: the field is a
     /// byte, as its packet's fields are open to every builder of one, and
@@ -1361,13 +1362,15 @@ mod tests {
             Packet::decode(&hb[..HEARTBEAT_LEN]),
             Err(ChannelOutOfRange(13))
         );
-        for first in [0x9d, 0xae, 0xbf] {
-            hb[FIRST] = first;
-            assert_eq!(
-                Packet::decode(&hb[..HEARTBEAT_LEN]),
-                Err(ChannelOutOfRange(first & 0x0f)),
-                "a home off the plan, whatever the channel bits"
-            );
+        for role in 0..4u8 {
+            for home in 13..=15u8 {
+                hb[FIRST] = HEARTBEAT_BIT | role << ROLE_SHIFT | home;
+                assert_eq!(
+                    Packet::decode(&hb[..HEARTBEAT_LEN]),
+                    Err(ChannelOutOfRange(home)),
+                    "a home off the plan, whatever the role: {role} {home}"
+                );
+            }
         }
         for first in [0xcc, 0xff] {
             hb[FIRST] = first;

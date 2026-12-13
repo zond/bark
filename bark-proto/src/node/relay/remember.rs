@@ -123,10 +123,11 @@ mod tests {
         };
         let hb = Heartbeat {
             sent: 0,
-            role: match (i % 5 == 1, i % 4 == 3) {
-                (true, _) => crate::wire::HeartbeatRole::Sleepy,
-                (false, true) => crate::wire::HeartbeatRole::Leaving,
-                (false, false) => crate::wire::HeartbeatRole::Relay,
+            role: match (i % 10, i % 4 == 3) {
+                (1, _) => crate::wire::HeartbeatRole::Sleepy,
+                (6, _) => crate::wire::HeartbeatRole::Anchorless,
+                (_, true) => crate::wire::HeartbeatRole::Leaving,
+                (_, false) => crate::wire::HeartbeatRole::Relay,
             },
             carried: i % 7 == 2,
             ping: false,

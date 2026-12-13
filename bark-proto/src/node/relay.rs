@@ -647,8 +647,8 @@ impl Node {
     }
 
     /// Whether this node is in anchorless mode: a sleepy node without an
-    /// anchor, past its boot listen (spec "Sleepy nodes alone"). The flag
-    /// its heartbeats carry is set before that too.
+    /// anchor, past its boot listen (spec "Sleepy nodes alone"). Its
+    /// heartbeats tell the role anchorless before that too.
     pub fn in_anchorless_mode(&self) -> bool {
         self.sleep().is_some_and(|s| s.anchor.is_none()) && self.stage == Stage::Running
     }

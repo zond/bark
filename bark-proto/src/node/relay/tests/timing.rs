@@ -727,21 +727,22 @@ fn a_heartbeat_heard_on_another_channel_times_that_channel() {
     assert_eq!(n.beat_at, now - mac::airtime(&f));
 }
 
-/// A heartbeat sent one to seven channels from its hearer's and taken by
-/// the radio as on its own names that it came from there: it times no
+/// A heartbeat sent one to seven channels either way from its hearer's
+/// and taken by the radio as on its own names that it came from there: it times no
 /// slots of a relay and no beat of a sleepy node, and its reading, low by
 /// the filter's rejection, is not averaged in; eight apart it reads alike
 /// (spec "Heartbeat", slots; "Neighbour table").
 #[test]
 fn a_heartbeat_from_another_channel_times_nothing() {
-    let mut alikes = 0;
     for sleepy in [false, true] {
-        for d in [-8i8, -7, -4, -1, 1, 4, 7, 8] {
+        for d in (-8i8..=8).filter(|&d| d != 0) {
             let (mut r, mut now) = before_a_slot(3, Duration::from_secs(3));
+            // The hearer at home in the middle of the plan, or as near it as
+            // the offset allows.
+            let middle = 6i8.clamp(-d.min(0), 12 - d.max(0));
+            r.home = Channel::new(middle as u8).unwrap();
             let on = r.home;
-            let Some(sent_on) = Channel::new((on.index() as i8 + d) as u8) else {
-                continue;
-            };
+            let sent_on = Channel::new((middle + d) as u8).unwrap();
             let short = r.config.node.position.short();
             let hb = |timing: u16| Heartbeat {
                 sent: 0,
@@ -792,11 +793,9 @@ fn a_heartbeat_from_another_channel_times_nothing() {
             assert_eq!(n.last_heard, now, "heard all the same");
             if alike {
                 assert_ne!(n.beat_at, own.beat_at, "eight apart is taken as its own");
-                alikes += 1;
             }
         }
     }
-    assert!(alikes > 0, "a channel eight apart was tried");
 }
 
 /// A heartbeat of `id` sent on `sent_on`, as `hb` makes it, heard by `r`

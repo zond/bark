@@ -740,7 +740,8 @@ impl Node {
         self.rng.duration(period.div(2), period)
     }
 
-    /// The node's sleepy or carried flag or a relay's position changed: one
+    /// The node turned sleepy or relay, its carried flag or a relay's
+    /// position changed: one
     /// heartbeat on its home channel at once, for any number of changes
     /// before it goes (spec "Heartbeat").
     pub(super) fn changed(&mut self) {
