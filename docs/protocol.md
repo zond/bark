@@ -866,9 +866,8 @@ message keeps its place in the send queue and is routed again with three
 fresh attempts, round the refuser ([next hop](#next-hop), Refusers;
 roadmap D110). A sleepy node's own message goes back to its application
 instead ([a sleepy node's own message](#a-sleepy-nodes-own-message)). A
-refused return
-goes on as a forward. A refused delivery waits the told wait and keeps the
-transmissions it has made.
+refused return goes on as a forward. A refused delivery waits the told
+wait and keeps the transmissions it has made.
 
 **The told wait.** Unit: a **ban**, 1.58 s = 155.5 ms / 9.83 %, the time
 the bucket takes to refill a full frame and its ACK
@@ -1138,10 +1137,13 @@ none from its application. A take it answered before stands.
 radio is free, the relay considers the queued messages in this order:
 
 1. a delivery ([delivery](#delivery));
-2. a packet that has waited since it was queued, for a ban of its next
-   hop: the most travelled first, of equals the one that arrived first. It goes so for
-   as long as it is queued, after its offer too and whatever next hop it
-   is routed to later (roadmap D114);
+2. a packet that has waited since it was queued: for a ban of its next
+   hop or parent, where its search began with no neighbour to take it
+   ([sleepy nodes alone](#sleepy-nodes-alone)), or for an anchor that did
+   not answer ([a sleepy node's own message](#a-sleepy-nodes-own-message)):
+   the most travelled first, of equals the one that arrived first. It goes
+   so for as long as it is queued, after its offer too and whatever next
+   hop it is routed to later (roadmap D114);
 3. the rest in the order they arrived.
 
 It routes each message as it comes to it ([next hop](#next-hop)) and hands
@@ -1434,12 +1436,14 @@ longer while nothing needs their place.
 How a reading is calibrated and the cell's curve: [the battery](node.md#the-battery).
 
 **Turning sleepy.** A node about to turn sleepy takes no more mail, owns
-nothing by position, and flushes its delivery queue
-([delivery](#delivery)), listening all the time until each message has had
-its attempt, or for a delivery TTL at most. A hold of the button
+nothing by position, and flushes every message in its delivery queue it
+has not flushed before ([delivery](#delivery)), listening all the time
+until each has had its attempt, or for a delivery TTL at most: a message
+is flushed at most once while it is held. A hold of the button
 ([nodes](#nodes)) or external power ends the flush: the node relays
-again, and what it flushed stays queued, to be flushed again if it
-leaves again. Then it is sleepy, carried or fixed as it was. It takes the strongest relay it knows that holds mail as its anchor
+again, and what it flushed stays queued, delivered at its node's beats.
+Then it is sleepy, carried or fixed as it was. It takes the strongest
+relay it knows that holds mail as its anchor
 ([relay choice](#relay-choice)), or is in anchorless mode with none.
 
 What the flush did not deliver it **hands on**: each message goes into its
@@ -1753,12 +1757,13 @@ not counted (roadmap D47, D48, D50, D58, D92). How long a cell lasts:
 
 - **The flush.** Once it is to turn sleepy
   ([sleepy nodes](#sleepy-nodes), roadmap D71), a relay sends each message
-  in its delivery queue once, as DATA with the long preamble on the
-  channel its node listens on, from the heard table, else the neighbour
-  table, else its own home channel: one attempt, through the bucket as
-  any send. A message whose ACK comes is done; the rest go at their
-  nodes' beats until the relay turns sleepy and hands them on
-  ([sleepy nodes](#sleepy-nodes)). A full queue is 41 × 372.8 ms =
+  in its delivery queue it has not flushed before once, as DATA with the
+  long preamble on the channel its node listens on, from the heard table,
+  else the neighbour table, else its own home channel: one attempt,
+  through the bucket as any send. A message whose ACK comes is done; the
+  rest go at their nodes' beats until the relay turns sleepy and hands
+  them on, or stay queued if the leave ends without the turn
+  ([sleepy nodes](#sleepy-nodes), Turning sleepy). A full queue is 41 × 372.8 ms =
   15.3 s of airtime.
 - **A node heard as a relay.** A holder that hears a heartbeat without the
   sleepy or the leaving flag from a node it holds messages for, carried or

@@ -38,15 +38,24 @@ of `pushback-2026-11-03.md`). That is what any forward refused by the
 same node already does, and the refuser chose the wait. Measured: refusals
 0 to 5 % more on the corridor, the air per delivered text unchanged.
 
-**How it will be shown.** Tests: `the_application_s_refused_message_alone_waits_for_the_refuser`
-(`relay/tests.rs`) asserts the offer at the told wait, not later; a new
-test refuses the same message twice in a row with a one-ban wait and finds
-the second offer one ban after the second refusal, not two.
-Simulations: the corridor with its end relays writing to each other at 1 s
-and 0.25 s (the measurement's scratch scenarios `corridor-ends-1s.toml`,
-`corridor-ends-025s.toml`, added as scenarios), seeds 1 to 3, expecting
-the measured gain; S4 and the district, where the hold never acts,
-unchanged to the message; `district-x64` for relay origins under overload.
+With several refusers left the origin offers to each once its own told
+wait has passed: k refusers, k offers a wait, where the old count of
+refusals ran across them on purpose. A forward does the same, and each
+refuser chose its wait. Under the old rule the hold acted only where the
+refuser was the one way left, so with two refusers both forms offer
+alike.
+
+A refuser that has no place in the neighbour table, evicted between the
+offer and its ACK, gets no ban, and the message is routed again at once,
+perhaps to it. A forward already could be; nothing is added for it.
+
+**How it will be shown.** Tests: an origin alone with its refuser,
+refused three times in a row with a one-ban wait, offers one ban after
+each refusal; one refused by two neighbours offers to each at its own
+ban's end. Simulations: the corridor with its end relays writing to each
+other at 1 s and 0.25 s (the measurement's scratch scenarios, kept out of
+the repository), seeds 1 to 3, expecting the measured gain; S4 and the
+district, where the hold never acts, unchanged to the message.
 
 ## 3. The flush at a first far fix (D287)
 
@@ -54,20 +63,28 @@ unchanged to the message; `district-x64` for relay origins under overload.
 |---|---|---|
 | a relay that holds mail, at its first far fix | sends each message in its delivery queue once with the long preamble, one attempt, and marks it flushed (spec "Position", "Delivery") | nothing |
 | a relay carried on external power, flagged so after 72 s of far fixes | its unmarked messages flushed the same way (`motion.rs` `far` is true while carried) | nothing |
-| a relay that turns sleepy | flushes the messages not marked, then hands on what is left | flushes every message, then hands on what is left |
-| a leave ended without the turn, by the button or by external power | the marks stay, so a later leave skips those messages | the marks go with the leave: a later leave flushes them again |
-| the carried slot's flushed mark (D201) | kept across a reboot into a new image | not kept: a reboot ends the leave; the slot's bit is written 0 and not read, the slot otherwise as it was |
+| a relay that turns sleepy | flushes the messages not marked, then hands on what is left | the same: a message is flushed at most once while it is held, so a leave flushes what no earlier leave flushed |
+| a leave ended without the turn, by the button or by external power | the marks stay, so a later leave skips those messages | the same |
+| the carried slot's flushed mark (D201) | kept across a reboot into a new image | the same |
+
+The mark stays where a leave ends without the turn. Cleared, every leave
+of a relay whose power flaps, or under repeated holds of the button,
+would flush the whole queue again, up to 15.3 s of long frames bounded
+only by the bucket. Kept, nothing waits on it: a flushed message still
+goes at its node's beats, or to its node heard as a relay, and is handed
+on at the turn.
 
 **What the general rules do with mail held by a relay that moves away.**
 
 - *On battery*, as most relays a person picks up are: after 72 s of far
   fixes it is carried, and a relay on battery that turns carried turns
   sleepy at once (D152). It takes no more mail, owns nothing by position,
-  flushes every message it holds once, listening until each has had its
-  attempt or for a delivery TTL, and hands on what is left as forwards
-  from here toward their addresses (spec "Sleepy nodes", Turning sleepy).
-  The only change is that the flush comes 72 s later and covers every
-  message.
+  flushes every message it holds that no earlier leave flushed, once,
+  listening until each has had its attempt or for a delivery TTL, and
+  hands on what is left as forwards from here toward their addresses
+  (spec "Sleepy nodes", Turning sleepy). The only change is that the
+  flush comes 72 s later, and covers what the far fix's flush would have
+  marked.
 - *On external power*, in a car or on a power bank: after 72 s it is a
   carried relay. It keeps the mail it holds and takes no new mail, owns
   nothing by position (spec "Nodes", "Sleepy nodes"), and its sleepy nodes
@@ -84,11 +101,8 @@ unchanged to the message; `district-x64` for relay origins under overload.
   today a flush of its whole queue, up to 15.3 s of air, with every
   message marked so that a later leave skips it; now nothing.
 
-**On the air.** Fewer frames with the long preamble. **The link.**
-Nothing changes. **The store.** The carried slot's flushed bit is written
-0 and not read; the slot's length and every other field stay. The slots
-carry no version of their own: each lives for one reboot, and an older
-image's bit, read by a newer one, is ignored.
+**On the air.** Fewer frames with the long preamble. **The link, the
+store.** Nothing changes; nothing counts up.
 
 **What could go wrong.** Nothing new: with the flush, too, a relay
 carried on external power kept its sleepy nodes' mail beyond their reach,
@@ -105,15 +119,13 @@ position any more. A hand-on at the turn to carried, as at a turn to
 sleepy, would mend it. It is not proposed now: the measured runs show no
 loss that asks for it, and it is a change to the protocol of its own.
 
-**How it will be shown.** Tests: `tests/carried.rs`
-`the_first_far_fix_flushes_the_delivery_queue_once` becomes a test that a
-far fix, and the turn to carried on external power, send nothing, and
-that a relay carried on battery flushes every message at its leave and
-hands on the rest; a leave ended by the button and begun again flushes
-every message again; a message carried across a reboot comes back
-unmarked. Simulations: the district and `district-powerbank.toml` (the
-measurement's scratch scenario, added as a scenario), seeds 1 to 4,
-expecting no difference beyond noise; S4 unchanged where no relay walks.
+**How it will be shown.** Tests: a far fix, and the turn to carried on
+external power, send nothing; a relay carried on battery flushes once, at
+its leave, and hands on the rest; a leave ended by the button and begun
+again does not flush again what the first flushed. Simulations: the
+district and the district whose walking relays stay on a power bank (the
+measurement's scratch scenario, kept out of the repository), expecting
+no difference beyond noise; S4 unchanged where no relay walks.
 
 ## The watch of a sleepy node that knows no timing for its anchor
 
@@ -184,8 +196,9 @@ exact in the next polish.
 
 3. **Review** of this change to `protocol.md` and the roadmap: done
    2026-12-13 by two agents apart; their corrections are in (the
-   sentence in "Bans", the flush's wording, the flushed mark, D71 and
-   D201 marked revised).
+   sentence in "Bans", the flush's wording, the flushed mark, D71
+   marked revised); the code's review then kept the flushed mark as it
+   was (rule 3, above).
 4. **The code's shape**, as built.
    - Rule 1: `relay/forward.rs` `refused`: the `GoesRound` arm loses the
      own message's branch; `OwnMessage::refusals`, `set_own` and
@@ -194,11 +207,7 @@ exact in the next polish.
      silence (`tables/neighbours.rs`).
    - Rule 3: `relay/delivery.rs` `feed_direct` flushes only while
      `leaving()`; `relay/motion.rs` `far` keeps its use in `relay/gps.rs`;
-     `relay/power.rs` `relay_on` clears every flushed mark where a leave
-     ends without the turn; `relay/drain.rs` `HeldAt::Delivery` loses
-     `flushed`, and `bark-node/src/carry.rs` writes the bit 0 and reads
-     nothing of it, the slot's layout otherwise unchanged, so nothing
-     counts up.
+     the flushed mark and the carry are as they were.
    - Nothing in `core-interface.md`, `bark-fw/README.md` or the app spoke
      of either rule; the simulator's comments on the far fix's flush are
      corrected.
@@ -208,12 +217,13 @@ exact in the next polish.
    `a_relay_origin_alone_with_its_refuser_offers_once_a_told_wait`, each
    offer within a second after the wait told, and fails on the old code;
    `relay/tests.rs` `the_application_s_refused_message_alone_waits_for_the_refuser`
-   asserts the offer at the told wait, not later, for one and four bans.
-   `carried.rs` `the_first_far_fix_flushes_the_delivery_queue_once`
+   refuses three times in a row and fails on the old code too;
+   `the_application_s_message_refused_by_two_waits_for_each_ban_alone` is
+   new. `carried.rs` `the_first_far_fix_flushes_the_delivery_queue_once`
    becomes `a_far_fix_and_the_turn_to_carried_on_external_power_flush_nothing`;
-   `power.rs` gains `a_leave_ended_and_begun_again_flushes_again`, and
-   `a_relay_unplugged_that_turns_carried_turns_sleepy_at_once` counts its
-   one flush as the leave's. The firmware image is 376 bytes smaller,
+   `power.rs` gains `a_second_leave_does_not_flush_again`, and
+   `a_relay_unplugged_that_turns_carried_turns_sleepy_at_once` asserts
+   exactly one flush, the leave's. The firmware image is 376 bytes smaller,
    596 344 bytes; its static RAM is unchanged. Still to do: review, then
    an adversarial review.
 6. **Measured**, `main` against the build, the same seeds:
