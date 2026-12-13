@@ -486,25 +486,30 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   least `remembered_within(config)`, the swap and the tables' write before the boot
   (`bark-fw/src/clock.rs`).
 
-  The time away is one fact the driver gives the core with what it kept: measured, as a
-  value with its error, or as bounds only, none below and the longest above (spec
-  "Updates over the mesh", the install, the time away). The core holds no clock chip; the
-  firmware measures it on the board's (`node.md`), and the simulator gives its own clock's
-  true value with no error. Each use takes the end that errs safe: `ago` for `remember` and
-  `put_back` is the longer end; the shorter end times the bucket and the slots. The bucket
-  is given as `set_bucket(level, at)`, `at` the taking's instant on the new clock by the
-  shorter end, no earlier than the clock's epoch, as a bucket away longer than its refill,
-  61 s, is full anyway: it fills from `at`; with bounds only, `at` is the first event's
-  time, which credits the bucket nothing, never too much. At the taking, `slots(now)` is a
-  relay's next slot and that slot's channel, none for a sleepy node or a relay in a burst;
-  after the reboot, with the time away measured, the driver gives them back with
-  `set_slots(next, channel)` before the first event, `next` on the new clock by the
-  shorter end, so that the slot is never early, and the core goes on along its rotation
-  from there. They hold only for the same heartbeat interval and channel plan, so the
-  stored layout changes with either. Whether the time away was measured is what spec
-  "Heartbeat", the first slot, and "Relay choice", After a reboot, depend on: the
-  driver says so with the kept entries, and a sleepy node with its anchor's slots then
-  keeps its watches.
+  The time away is one fact the driver gives the core with what it kept, by
+  `rebooted(away, slot, now)` before `remember`, `put_back` and the first event:
+  `Away::Measured` with its shorter and longer ends, `Away::Bounded` with its longest
+  only, or `Away::Unknown` (spec "Updates over the mesh", the install, the time away).
+  The core holds no clock chip; the firmware measures on the board's (`node.md`). The
+  simulator gives each of the three, chosen by the scenario: measured, its error drawn
+  within a stated `e` on each side of the true value; bounded, as the firmware's
+  bounds; or not known. Each use takes the end that errs safe: `ago` for `remember` and
+  `put_back` is the longer end, whatever the error. With the ends no more than twice
+  the slots' allowance apart, the core keeps a relay's slots and a sleepy node's
+  watches by its anchor's kept timing; else a relay draws its slots afresh and a
+  sleepy node listens for its anchor. At the taking `slots(now)` gives a relay's next
+  slot as the time from `now`, with that slot's channel; a burst moves no slot, so a
+  relay in one gives it too; a sleepy node has none. `rebooted` takes it back as
+  that time after the taking, which lay the shorter end and the time since the clock's
+  start before `now`: the core steps it on by whole heartbeat intervals, the channel
+  along its rotation with each, to the first after `now`. Only durations cross the
+  reboot, so no instant falls before the clock's epoch. The slots hold only for the
+  same heartbeat interval and channel plan, so the stored layout changes with either.
+  The bucket is given as `set_bucket(level, at)`, `at` the reset's instant on the new
+  clock by the shorter end, as the level was last written when the last frame was
+  paid, before the reset; no earlier than the clock's epoch, as a bucket away longer
+  than its refill, 61 s, is full anyway; with no reading, or no mark of the reset,
+  `at` is the first event's time, which credits the bucket nothing, never too much.
 
 `bark-driver` asks its update's store's policy, `Updates::takes`, of each image
 `offered()` names after a call, and hands the actions to the store, `Updates::seek`,
