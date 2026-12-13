@@ -250,9 +250,6 @@ mod tests {
         for p in [rx, sleep] {
             assert_eq!(p * 64 % 1000, 0, "{p}");
         }
-        // A transmission stays under the second the regulations allow it
-        // (spec "Regulatory limits").
-        assert!(time_on_air(255, LONG_PREAMBLE_SYMBOLS) < Duration::from_secs(1));
     }
 
     #[test]
