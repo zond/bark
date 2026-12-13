@@ -316,10 +316,11 @@ pub enum Reboot {
     Off,
     /// About to: the node takes no message from its application, and
     /// otherwise goes on as any node while the driver waits for its
-    /// mailbox and its phones.
+    /// phones.
     Soon,
-    /// Closing: it also begins no hand-over and no further attempt of one
-    /// (spec "Hand-over", step 6), so that it may reset once
+    /// Closing: it sends nothing but its ACKs and the attempt under way,
+    /// and begins no hand-over and no further attempt of one (spec
+    /// "Hand-over", step 6), so that it may reset once
     /// [`crate::Node::closed`].
     Closing,
 }

@@ -1115,7 +1115,7 @@ impl Node {
 
     /// `d` checked again once its ACK has gone out (spec "The ACK"): things
     /// may have changed meanwhile. Only for a place to keep it: its sender
-    /// is done with it, so the gate, the drain, the bucket and a ban on the
+    /// is done with it, so the gate, the bucket and a ban on the
     /// way on, which only make it wait here, are not asked. `returned`: it came from
     /// the neighbour being handed the message, whose hand-over its arrival
     /// ended, so no state here shows it any more.

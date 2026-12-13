@@ -7,7 +7,7 @@
 //! (spec "Heartbeat"), `anchor.rs` (spec "Sleepy nodes"), `forward.rs`
 //! (spec "Forwarding"), `delivery.rs`, `power.rs`, `battery.rs`,
 //! `motion.rs`, `gps.rs`, `radio.rs`, `status.rs` (spec "Neighbour status"),
-//! `update.rs`, `drain.rs` and `remember.rs` (spec "Updates over the mesh").
+//! `update.rs`, `reboot.rs` and `remember.rs` (spec "Updates over the mesh").
 //!
 //! Each use of the radio is a job, one excursion at a time (`mac::Excursion`,
 //! `docs/core-interface.md`, "Radio", rule 1). When the radio is free the
@@ -964,13 +964,21 @@ impl Node {
     /// node image's flash, and no measurable time.
     #[inline(never)]
     fn schedule(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        self.release_held(now, emit);
-        self.release(now, emit);
-        if self.forwarding.feed_due || self.forwarding.feed_at.is_some_and(|t| t <= now) {
-            self.feed(false, now);
+        // Closing for a reboot the node chooses nothing: it sends the ACKs
+        // it owes and ends the attempt under way (spec "Updates over the
+        // mesh", the install), and what it holds stays as it is, to be kept.
+        let closing = self.reboot() == Reboot::Closing;
+        if !closing {
+            self.release_held(now, emit);
+            self.release(now, emit);
+            if self.forwarding.feed_due || self.forwarding.feed_at.is_some_and(|t| t <= now) {
+                self.feed(false, now);
+            }
         }
         while self.radio.idle() {
-            self.prepare(now, emit);
+            if !closing {
+                self.prepare(now, emit);
+            }
             let jobs = if self.spread.first() {
                 JOBS_UPDATE_FIRST
             } else {
@@ -991,7 +999,7 @@ impl Node {
     /// hand-over that awaits its ACK listens at home already and holds the
     /// heartbeats back until it ends. The status job takes no question
     /// while a burst runs ([`Self::ask_after_burst`]). Closing for a
-    /// reboot, no hand-over goes on but the attempt under way.
+    /// reboot, nothing goes but its ACKs and the attempt under way.
     fn job_held(&self, job: Job) -> bool {
         let burst = self.burst_goes()
             && match job {
@@ -1002,8 +1010,12 @@ impl Node {
         let tells = self.telling() && matches!(job, Job::HandOver | Job::Update);
         // Closing for a reboot, an attempt on the air or awaiting its ACK
         // still ends; no other begins (spec "Hand-over", step 6).
-        let closing =
-            job == Job::HandOver && self.reboot() == Reboot::Closing && !self.attempting();
+        let closing = self.reboot() == Reboot::Closing
+            && match job {
+                Job::Reply => false,
+                Job::HandOver => !self.attempting(),
+                Job::Heartbeat | Job::Sweep | Job::Update | Job::Status => true,
+            };
         burst || tells || closing
     }
 

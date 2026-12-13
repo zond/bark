@@ -4695,7 +4695,42 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
 /// (spec "Return to parent").
 #[test]
 fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
-    use crate::event::Why;
+    let (id, seen) = own_message_returned(false);
+    let back: Vec<_> = seen
+        .iter()
+        .filter_map(|(_, a)| match *a {
+            Action::App(crate::AppEvent::GivenBack {
+                msg_id, why, tag, ..
+            }) if msg_id == id => Some((why, tag)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(back, [(crate::event::Why::NoWay, 9)]);
+    assert!(
+        data_frames(&seen).is_empty(),
+        "not handed to its new anchor"
+    );
+}
+
+/// A node closing for a reboot chooses nothing: the same message is not
+/// routed, and so not given back, but kept (spec "Updates over the mesh",
+/// the install).
+#[test]
+fn a_node_closing_routes_nothing() {
+    let (_, seen) = own_message_returned(true);
+    assert!(
+        !seen.iter().any(|(_, a)| matches!(
+            a,
+            Action::App(crate::AppEvent::GivenBack { .. }) | Action::Trace(Trace::Dropped { .. })
+        )),
+        "routed while closing"
+    );
+    assert!(data_frames(&seen).is_empty());
+}
+
+/// The sleepy node of the two tests above with its own message returned
+/// to it; its actions at the next step, closing for a reboot or not.
+fn own_message_returned(closing: bool) -> (crate::ids::MsgId, Vec<(Instant, Action)>) {
     use crate::ids::MsgId;
     use crate::tables::records::Record;
     use crate::tables::send_queue::{Kind, Message, Outgoing};
@@ -4747,22 +4782,12 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
         )
     };
     r.queue.push(out).unwrap();
+    if closing {
+        r.set_reboot(Reboot::Closing);
+    }
     let mut seen = Vec::new();
     r.handle(Event::Wakeup, now, &mut |a| seen.push((now, a)));
-    let back: Vec<_> = seen
-        .iter()
-        .filter_map(|(_, a)| match *a {
-            Action::App(crate::AppEvent::GivenBack {
-                msg_id, why, tag, ..
-            }) if msg_id == id => Some((why, tag)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(back, [(Why::NoWay, 9)]);
-    assert!(
-        data_frames(&seen).is_empty(),
-        "not handed to its new anchor"
-    );
+    (id, seen)
 }
 
 /// A return held for a sleepy parent is not kept across a reboot into a
@@ -4817,8 +4842,12 @@ fn a_closing_node_may_reset_while_its_hand_over_waits_alone() {
     ];
     for (state, closed) in states {
         r.queue.current_mut().unwrap().state = state;
-        r.set_reboot(Reboot::Soon);
-        assert!(!r.closed(), "{state:?}, not closing");
+        // Not before the close is asked: the step that first tells the
+        // phones cannot reboot.
+        for step in [Reboot::Off, Reboot::Soon] {
+            r.set_reboot(step);
+            assert!(!r.closed(), "{state:?}, {step:?}");
+        }
         r.set_reboot(Reboot::Closing);
         assert_eq!(r.closed(), closed, "{state:?}");
     }
@@ -4847,6 +4876,30 @@ fn a_closing_node_may_reset_while_its_hand_over_waits_alone() {
     drive_traces(&mut r, &mut now, until, pending);
     assert!(!r.radio.replies.pending());
     assert!(r.closed(), "the ACK gone out");
+}
+
+/// A node about to reboot takes nothing from its application and so
+/// sets no time for it to send again: the application is not woken to a
+/// refusal (spec "Updates over the mesh", the install).
+#[test]
+fn a_node_about_to_reboot_wakes_no_application() {
+    let mut r = Node::new(Config::default(), 1);
+    let mut now = Instant::ZERO + Duration::from_secs(10);
+    hear_neighbour(&mut r, &mut now, name(2), false);
+    // The bucket spent: the application may send once it refills.
+    let spend = r.radio.budget().available(now) - Duration::from_millis(300);
+    r.radio.budget_mut().record(spend, now);
+    assert!(
+        r.send_ready_at(now).is_some_and(|t| t > now),
+        "waits for the bucket"
+    );
+    for step in [Reboot::Soon, Reboot::Closing] {
+        r.set_reboot(step);
+        assert_eq!(r.send_ready_at(now), None, "{step:?}");
+        assert!(!r.accepts_send(now), "{step:?}");
+    }
+    r.set_reboot(Reboot::Off);
+    assert!(r.send_ready_at(now).is_some());
 }
 
 /// The application's message whose hand-over's frame has gone out is not
@@ -6328,14 +6381,14 @@ fn a_relay_answers_each_ping_heard_after_its_last_answer() {
 }
 
 /// A relay that flushes to turn sleepy answers no ping; one about to
-/// reboot into a new image answers as any relay (spec "Heartbeat",
-/// answers: neither carried nor leaving).
+/// reboot into a new image answers as any relay until it closes (spec
+/// "Heartbeat", answers: neither carried nor leaving).
 #[test]
 fn a_leaving_relay_answers_no_ping() {
     use crate::tables::budget::REPLY_RESERVE;
     let (mut r, mut now, _) = ping_heard(23, name(5), 400);
     r.handle(
-        Event::UpdateStore(UpdateStore::Reboot(Reboot::Closing)),
+        Event::UpdateStore(UpdateStore::Reboot(Reboot::Soon)),
         now,
         &mut |_| {},
     );

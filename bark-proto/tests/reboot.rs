@@ -161,10 +161,18 @@ fn a_relay_about_to_reboot_goes_on_then_closes_within_the_radio_s_wait() {
         h.run_until(close + RADIO_WAIT, |h| h.nodes[m].core.closed()),
         "not closed within the radio's wait"
     );
-    let at = h.now;
-    std::println!("closed {:?} after the close", at.since(close));
-    // Closing, it began no hand-over: at most the attempt under way at the
-    // close goes on the air, and none after it.
+    let first = h.now;
+    std::println!("closed {:?} after the close", first.since(close));
+    // Held closing past that, under the load: it chooses nothing. At most
+    // the attempt under way at the close goes on the air, no DATA after
+    // it, and after the first moment it may reset nothing but ACKs.
+    sent.extend(load(
+        &mut h,
+        (&sources, d),
+        &mut k,
+        first + secs(30),
+        |_| false,
+    ));
     let mid = h.nodes[m].core.id();
     let data_after = h.nodes[m]
         .sent
@@ -175,6 +183,21 @@ fn a_relay_about_to_reboot_goes_on_then_closes_within_the_radio_s_wait() {
         })
         .count();
     assert!(data_after <= 1, "{data_after} DATA frames after the close");
+    let others = h.nodes[m]
+        .sent
+        .iter()
+        .filter(|(t, f)| *t >= first && !matches!(Packet::decode(f.payload()), Ok(Packet::Ack(_))));
+    assert_eq!(others.count(), 0, "a frame other than an ACK while closed");
+    // Nor does it route: nothing is dropped or given back meanwhile.
+    let routed = h.nodes[m].traces.iter().any(|(t, x)| {
+        *t >= first && matches!(x, Trace::Dropped { .. } | Trace::DeliveryWaits { .. })
+    });
+    assert!(!routed, "routed while closed");
+    assert!(
+        h.run_until(h.now + RADIO_WAIT, |h| h.nodes[m].core.closed()),
+        "not closed again"
+    );
+    let at = h.now;
     let held: Vec<MsgId> = h.nodes[m].core.held(at).map(|x| x.msg_id()).collect();
     assert!(!held.is_empty(), "nothing held: the test shows no carry");
     // The reboot, M the same node with the same ID, its tables and what it
@@ -373,9 +396,12 @@ fn power_that_stops_allowing_the_swap_resumes_the_retry() {
     assert_eq!(offers(&h, m, id, nid, close), 0, "an attempt while closed");
     h.command(m, UpdateStore::Reboot(Reboot::Off));
     let open = h.now;
-    assert!(h.run_until(h.now + secs(60), |h| arrived(h, d, id) == 1));
-    assert!(offers(&h, m, id, nid, open) >= 1);
+    assert!(
+        h.run_until(h.now + secs(60), |h| offers(h, m, id, nid, open) >= 1),
+        "the retry not resumed"
+    );
     h.run_until(h.now + secs(60), |_| false);
+    assert!(!h.nodes[m].core.holding().any(|x| x == id), "still at M");
     assert_eq!(arrived(&h, d, id), 1);
 }
 
