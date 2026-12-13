@@ -397,6 +397,7 @@ fn a_heartbeat_before_new_slots_passes_none() {
 /// `r` hears a ping of `asker` at `now` that names `home`.
 fn ping_on(r: &mut Node, asker: NodeId, home: Channel, now: Instant) -> Vec<Action> {
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -701,6 +702,7 @@ fn a_heartbeat_heard_on_another_channel_times_that_channel() {
     let (mut r, now) = before_a_slot(3, Duration::from_secs(3));
     let other = r.home.next();
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -728,49 +730,70 @@ fn a_heartbeat_heard_on_another_channel_times_that_channel() {
     assert_eq!(n.beat_at, now - mac::airtime(&f));
 }
 
-/// Two heartbeats of one relay's burst heard on the hearer's channel 21 ms
-/// apart: the radio took one from the channel next door, whose timing
-/// names that channel's slot, an interval off, and the frame does not say
-/// which it is. The hearer keeps no slots from them; one alone times them
-/// (spec "Heartbeat", the neighbour's reckoning).
+/// A heartbeat sent one, two or three channels from its hearer's and taken
+/// by the radio as on its own names that it came from there: it times no
+/// slots of a relay and no beat of a sleepy node, and its reading, low by
+/// the filter's rejection, is not averaged in; four apart it reads alike
+/// (spec "Heartbeat", slots; "Neighbour table").
 #[test]
-fn two_of_one_burst_heard_on_one_channel_time_no_slots() {
-    for twice in [false, true] {
-        let (mut r, mut now) = before_a_slot(3, Duration::from_secs(3));
-        let on = r.home;
-        let short = r.config.node.position.short();
-        let ping = |timing: u16| Heartbeat {
-            sleepy: false,
-            anchorless: false,
-            carried: false,
-            home: on.next(),
-            format: crate::wire::FORMAT,
-            map_point: false,
-            leaving: false,
-            ping: true,
-            timing: Some(timing),
-            id: name(9),
-            short,
-            section: None,
-        };
-        // Its own, then the one sent next door, which names a slot an
-        // interval earlier there.
-        for (k, timing) in [(0, 40u16), (1, 40 + 650)]
-            .into_iter()
-            .take(1 + usize::from(twice))
-        {
-            let f = mac::frame(&Packet::Heartbeat(ping(timing)), on, MIN_PREAMBLE_SYMBOLS).unwrap();
-            let event = Event::Received {
-                channel: on,
-                rssi_dbm: -60 - 18 * k,
-                snr_db: 10,
-                bytes: &f.bytes[..f.len as usize],
+fn a_heartbeat_from_another_channel_times_nothing() {
+    for sleepy in [false, true] {
+        for d in [-4i8, -3, -2, -1, 1, 2, 3, 4] {
+            let (mut r, mut now) = before_a_slot(3, Duration::from_secs(3));
+            let on = r.home;
+            let Some(sent_on) = Channel::new((on.index() as i8 + d) as u8) else {
+                continue;
             };
-            r.handle(event, now, &mut |_| {});
-            now += ms(21);
+            let short = r.config.node.position.short();
+            let hb = |timing: u16| Heartbeat {
+                sent: 0,
+                sleepy,
+                anchorless: false,
+                carried: false,
+                home: on,
+                format: crate::wire::FORMAT,
+                map_point: false,
+                leaving: false,
+                ping: false,
+                timing: (!sleepy).then_some(timing),
+                id: name(9),
+                short,
+                section: None,
+            };
+            let hear = |r: &mut Node, now: Instant, sent_on: Channel, timing, rssi_dbm| {
+                let f = mac::frame(
+                    &Packet::Heartbeat(hb(timing)),
+                    sent_on,
+                    MIN_PREAMBLE_SYMBOLS,
+                )
+                .unwrap();
+                let event = Event::Received {
+                    channel: on,
+                    rssi_dbm,
+                    snr_db: 10,
+                    bytes: &f.bytes[..f.len as usize],
+                };
+                r.handle(event, now, &mut |_| {});
+            };
+            hear(&mut r, now, on, 40, -60);
+            let own = *r.neighbours.get(name(9)).expect("an entry");
+            now += Duration::from_secs(1);
+            hear(&mut r, now, sent_on, 40 + 650, -78);
+            let n = *r.neighbours.get(name(9)).unwrap();
+            let alike = d.unsigned_abs() == 4;
+            assert_eq!(
+                (n.beat_at, n.beat_on, n.rssi == own.rssi),
+                match alike {
+                    false => (own.beat_at, own.beat_on, true),
+                    true => (n.beat_at, n.beat_on, false),
+                },
+                "sleepy {sleepy}, {d} channels off"
+            );
+            assert_eq!(n.last_heard, now, "heard all the same");
+            if alike {
+                assert_ne!(n.beat_at, own.beat_at, "four apart is taken as its own");
+            }
         }
-        let n = r.neighbours.get(name(9)).expect("an entry");
-        assert_eq!(n.slotted, !twice);
     }
 }
 
@@ -903,6 +926,7 @@ fn a_timing_a_rotation_long_fits_two_bytes() {
     assert_eq!(plan.timing.map(u64::from), Some(whole));
     assert!(whole < u64::from(crate::wire::MAX_TIMING), "{whole}");
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,

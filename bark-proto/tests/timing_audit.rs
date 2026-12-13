@@ -241,6 +241,14 @@ fn audit(seed: u64, jam: bool, toggle: bool) -> Found {
             let Ok(Packet::Heartbeat(hb)) = Packet::decode(f.payload()) else {
                 continue;
             };
+            // Every heartbeat names the channel it goes on, a sleepy
+            // node's too (spec "Packet formats").
+            if !hb.sent_on(f.channel) {
+                found.faults.push(format!(
+                    "relay {i}: bits {} at {t:?} on {:?}",
+                    hb.sent, f.channel
+                ));
+            }
             if hb.sleepy {
                 continue;
             }
@@ -327,8 +335,9 @@ fn audit(seed: u64, jam: bool, toggle: bool) -> Found {
     found
 }
 
-/// Every relay heartbeat without a timing is a slot heartbeat that starts
-/// less than a unit after its slot; every timing, a burst's among them,
+/// Every heartbeat names the channel it is sent on; every relay heartbeat
+/// without a timing is a slot heartbeat that starts less than a unit after
+/// its slot; every timing, a burst's among them,
 /// names the slot within a unit; every hearer that holds a relay's slots
 /// expects the next where it is, within a unit; and some answers became
 /// their slot's heartbeat.

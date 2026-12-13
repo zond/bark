@@ -36,8 +36,7 @@ fn sizes() {
     // an image can have.
     let spread = core::mem::size_of::<update::Spread>();
     let reading = core::mem::size_of::<gps::Reading>();
-    // Its burst, the answer it owes another's, and the last relay's burst
-    // heartbeat it heard.
+    // Its burst and the answer it owes another's.
     let ping = core::mem::size_of::<heartbeat::Ping>();
     std::println!(
         "Relay {relay} B, tables {tables} B, kept {kept} B, spread {spread} B, \
@@ -45,7 +44,7 @@ fn sizes() {
     );
     assert!(spread <= 2048, "{spread}");
     assert!(reading <= 8, "{reading}");
-    assert!(ping <= 80, "{ping}");
+    assert!(ping <= 72, "{ping}");
     // Signed: a node smaller than its parts would show as a large margin
     // rather than wrap.
     let outside = relay as i64 - (tables + kept + spread + reading + ping) as i64;
@@ -84,6 +83,7 @@ fn a_sleepy_node_keeps_no_heard_table() {
     );
     let other = name(77);
     let beat = Heartbeat {
+        sent: 0,
         sleepy: true,
         anchorless: false,
         carried: false,
@@ -149,6 +149,7 @@ fn the_first_frame_heard_is_told_once() {
     assert_eq!(heard(&mut r, now, &[0x8f, 1, 0, 0]), 0);
     let (home, own) = (r.home(), r.id);
     let beat = |id| Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -413,6 +414,7 @@ fn the_first_choice_ends_without_the_anchor() {
     let anchor = name(77);
     let beat = || {
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -980,6 +982,7 @@ fn a_neighbour_s_burst_is_no_way_on() {
     assert!(r.accepts_send(now));
     let me = r.config.node.position;
     let ping = Heartbeat {
+        sent: 0,
         sleepy: true,
         anchorless: true,
         carried: false,
@@ -1229,6 +1232,7 @@ fn waiting_entries_keep_arrival_order_through_bans() {
         pending
     };
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -1368,6 +1372,7 @@ fn a_message_that_waited_keeps_its_turn() {
     };
     for (p, home) in [(d_pos, 5), (e_pos, 7)] {
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -1510,6 +1515,7 @@ fn the_offer_keeps_the_mark() {
         ..me
     };
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -1611,6 +1617,7 @@ fn an_answer_to_another_sender_is_not_ours() {
         actions
     };
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -1758,6 +1765,7 @@ fn a_neighbour_that_answers_stays_live() {
         &mut r,
         now,
         &Packet::Heartbeat(Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -1860,6 +1868,7 @@ fn with_every_neighbour_banned() -> (Node, Instant, Position) {
             ..me
         };
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -1873,7 +1882,8 @@ fn with_every_neighbour_banned() -> (Node, Instant, Position) {
             short: at.short(),
             section: None,
         };
-        r.neighbours.heard(&hb, at, -80, &r.plane, now, r.hearer());
+        r.neighbours
+            .heard(&hb, at, -80, true, &r.plane, now, r.hearer());
         r.neighbours.refused(hb.id, now + BAN);
     }
     let far = Position {
@@ -2278,6 +2288,7 @@ fn handing_to_the_nearer(text: &[u8]) -> (Node, Instant, MsgId, Position, Positi
     };
     for (p, home) in [(d_pos, 5), (e_pos, 7)] {
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -2330,6 +2341,7 @@ fn hear_neighbour(r: &mut Node, now: &mut Instant, id: NodeId, alone: bool) {
         ..me
     };
     let hb = Heartbeat {
+        sent: 0,
         sleepy: alone,
         anchorless: alone,
         carried: false,
@@ -2707,6 +2719,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
         drive_from(r, now, until, pending);
     };
     let heartbeat = Packet::Heartbeat(Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -2814,6 +2827,7 @@ fn a_heartbeat_s_section_does_not_move_its_start() {
         let started = Instant::ZERO + Duration::from_secs(5);
         drive_from(&mut r, &mut now, started, pending);
         let hb = Heartbeat {
+            sent: crate::wire::sent_bits(r.home()),
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -2879,6 +2893,7 @@ fn a_burst_or_a_change_waits_for_the_watch() {
             pending,
         );
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -2983,6 +2998,7 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
         "a DATA to another node says nothing of us"
     );
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -3053,6 +3069,7 @@ fn a_message_waiting_for_a_ban_goes_to_a_better_newcomer_at_once() {
         ..far
     };
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -3352,6 +3369,7 @@ fn handing_between_with(
     let (d_pos, e_pos) = (at(1_000, 900), at(1_000, -1_000));
     let beat = |p: Position, home: u8, peer: Peer| {
         Packet::Heartbeat(Heartbeat {
+            sent: 0,
             sleepy: matches!(peer, Peer::Sleepy),
             anchorless: false,
             carried: matches!(peer, Peer::Carried { .. }),
@@ -3599,6 +3617,7 @@ fn owner_with(c_live: bool) -> (Option<NodeId>, bool) {
     let c = id_of(c_pos);
     if c_live {
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -3703,6 +3722,7 @@ fn own_refused(lats: &[i32], bans: u8) -> (Node, Instant, Vec<(Instant, Frame)>)
     };
     for (i, &k) in lats.iter().enumerate() {
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -3981,6 +4001,7 @@ fn neighbour_counts_tell_heard_strong_and_proven() {
             ..me
         };
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -3994,7 +4015,8 @@ fn neighbour_counts_tell_heard_strong_and_proven() {
             short: at.short(),
             section: None,
         };
-        r.neighbours.heard(&hb, at, rssi, &r.plane, now, r.hearer());
+        r.neighbours
+            .heard(&hb, at, rssi, true, &r.plane, now, r.hearer());
         ids.push(hb.id);
     }
     let counts = r.neighbour_counts(now);
@@ -4210,6 +4232,7 @@ fn a_held_message_without_its_record_is_delivered_from_its_highest_count() {
     hear(&mut r, &mut now, &Packet::Data(copy));
     assert!(r.records.get(id).is_none(), "only ACKed");
     let beat = Heartbeat {
+        sent: 0,
         sleepy: true,
         anchorless: false,
         carried: false,
@@ -4282,6 +4305,7 @@ fn returning_to(
     r.motion.set_carried(carried);
     if heard {
         let beat = Heartbeat {
+            sent: 0,
             sleepy: true,
             anchorless: false,
             carried: false,
@@ -4385,6 +4409,7 @@ fn a_held_return_answered_seen_leaves_the_delivery_queue() {
     let (mut r, id, s, seen) = returning_to_sleepy(true, false);
     let mut now = seen.last().map_or(Instant::ZERO, |(t, _)| *t) + Duration::from_secs(10);
     let beat = Heartbeat {
+        sent: 0,
         sleepy: true,
         anchorless: false,
         carried: false,
@@ -4437,6 +4462,7 @@ fn a_held_return_without_its_record_is_counted_as_any_return() {
             .expect("held");
         q.wrong = if at_cap { cap } else { 3 };
         let beat = Heartbeat {
+            sent: 0,
             sleepy: true,
             anchorless: false,
             carried: false,
@@ -4517,6 +4543,7 @@ fn a_held_message_without_its_record_is_dropped_at_the_hop_cap() {
             .expect("held")
             .hops = MAX_HOPS;
         let beat = Heartbeat {
+            sent: 0,
             sleepy: true,
             anchorless: false,
             carried: false,
@@ -4659,6 +4686,7 @@ fn a_held_return_keeps_no_newer_message_from_going_early() {
     // again, and its window gone, it listens no longer.
     let mut now = Instant::ZERO + Duration::from_secs(20);
     let beat = Heartbeat {
+        sent: 0,
         sleepy: true,
         anchorless: false,
         carried: false,
@@ -5224,6 +5252,7 @@ fn with_two_neighbours() -> (Node, Instant, NodeId, NodeId) {
             ..me
         };
         let hb = Heartbeat {
+            sent: 0,
             sleepy,
             anchorless: false,
             carried: false,
@@ -5584,6 +5613,7 @@ fn first_hop_among(
     };
     for (i, &(k, leaving)) in lats.iter().enumerate() {
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -5737,6 +5767,7 @@ fn first_hand_over_from(
     };
     for &k in lats {
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -5751,7 +5782,7 @@ fn first_hand_over_from(
             section: None,
         };
         r.neighbours
-            .heard(&hb, at(k), -80, &r.plane, now, r.hearer());
+            .heard(&hb, at(k), -80, true, &r.plane, now, r.hearer());
     }
     let data = Data {
         wrong,
@@ -6043,6 +6074,7 @@ fn leaving_with_mail(seed: u64, now: &mut Instant) -> (Node, crate::ids::MsgId) 
     let node = NodeId([7; 6]);
     let me = r.config.node.position;
     let hb = Heartbeat {
+        sent: 0,
         sleepy: true,
         anchorless: false,
         carried: false,
@@ -6261,6 +6293,7 @@ fn ping_heard(seed: u64, asker: NodeId, at_s: u64) -> (Node, Instant, Vec<Action
 /// home.
 fn ping(r: &mut Node, asker: NodeId, now: Instant) -> Vec<Action> {
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -6353,6 +6386,7 @@ fn an_earlier_release_s_burst_is_rejected() {
     drive(&mut r, &mut now, t);
     now = now.max(t);
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -6651,6 +6685,7 @@ fn handing_the_first(next: NodeId, next_pos: Position) -> (Node, Instant, [[u8; 
     let mut now = Instant::ZERO;
     drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -7192,6 +7227,7 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
         if pending.is_empty() && beat.is_some_and(|b| now >= Instant::ZERO + b) {
             let me = r.config.node.position;
             let hb = Heartbeat {
+                sent: 0,
                 sleepy: false,
                 anchorless: false,
                 carried: false,
@@ -7276,6 +7312,7 @@ fn a_node_turned_relay_counts_no_slot_it_slept_through() {
     assert!(r.sleepy() && r.stage == Stage::Running);
     let me = r.config.node.position;
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -7369,6 +7406,7 @@ fn queue_forward(r: &mut Node, now: &mut Instant, home: Channel) -> NodeId {
         ..me
     };
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -7994,6 +8032,7 @@ fn an_anchor_with_a_full_neighbour_table_answers_from_its_heard_table() {
     let home = Channel::new(7).unwrap();
     // S beats to it: a sleepy node's heartbeat on S's home channel.
     let hb = Heartbeat {
+        sent: 0,
         sleepy: true,
         anchorless: false,
         carried: false,

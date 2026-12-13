@@ -1609,6 +1609,7 @@ fn a_carried_neighbour_is_a_next_hop_only_while_fresh() {
             && matches!(Packet::decode(bytes), Ok(Packet::Heartbeat(hb)) if !hb.carried)
     }));
     let carried = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: true,

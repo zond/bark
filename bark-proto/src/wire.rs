@@ -61,11 +61,14 @@ const SEEN_BIT: u8 = HEARTBEAT_BIT;
 /// The bits of `aux`, below the kind bits: the code of the longest wait
 /// an ACK asks for.
 pub const AUX_MASK: u8 = 0x3f;
-// A heartbeat's channel, below two bits that are zero.
+// A heartbeat's home channel, below the low bits of the channel it is
+// sent on.
 const CHANNEL_MASK: u8 = 0x0f;
-const HEARTBEAT_ZERO: u8 = 0x30;
+const SENT_SHIFT: u32 = 4;
+const SENT_MASK: u8 = 0x30;
 const _: () = assert!(
-    HEARTBEAT_BIT | ANSWER_BIT | HEARTBEAT_ZERO | CHANNEL_MASK == 0xff
+    HEARTBEAT_BIT | ANSWER_BIT | SENT_MASK | CHANNEL_MASK == 0xff
+        && SENT_MASK >> SENT_SHIFT == SENT_BITS
         && SEEN_BIT | ANSWER_BIT | AUX_MASK == 0xff,
     "spec \"Packet formats\": each bit of the first byte has one meaning"
 );
@@ -283,6 +286,10 @@ const _: () = assert!(HEARTBEAT_MAX == 28 && MAX_TIMING == 16_383);
 /// HEARTBEAT (spec "Heartbeat").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heartbeat {
+    /// The low two bits of the channel it is sent on, [`sent_bits`]: a
+    /// hearer on another channel tells by them that it came from there
+    /// (spec "Heartbeat", slots).
+    pub sent: u8,
     /// Sleepy (spec "Nodes").
     pub sleepy: bool,
     /// Anchorless: the sender is a sleepy node with no anchor, in
@@ -318,7 +325,24 @@ pub struct Heartbeat {
     pub section: Option<Section>,
 }
 
+/// The bits of a channel that a heartbeat sent on it carries.
+pub const SENT_BITS: u8 = 0x03;
+
+/// The low two bits of `channel`, which a heartbeat sent on it carries:
+/// channels one, two and three apart differ in them (spec "Heartbeat",
+/// slots).
+pub const fn sent_bits(channel: Channel) -> u8 {
+    channel.index() & SENT_BITS
+}
+
 impl Heartbeat {
+    /// Whether it was sent on `channel`, as far as its bits tell: a
+    /// channel four or more apart reads alike, and the filter's rejection
+    /// keeps those out (spec "Heartbeat", slots).
+    pub fn sent_on(&self, channel: Channel) -> bool {
+        self.sent == sent_bits(channel)
+    }
+
     /// Whether it is a relay's slot heartbeat on time: a heartbeat with
     /// neither the ping nor the sleepy flag and no timing (spec
     /// "Heartbeat").
@@ -558,8 +582,7 @@ pub enum DecodeError {
     ChannelOutOfRange(u8),
     /// A payload longer than [`MAX_PAYLOAD`].
     PayloadTooLong,
-    /// A first byte of no kind: a heartbeat's with a bit between its kind
-    /// and its channel set, or an ACK's with the seen flag and a wait.
+    /// A first byte of no kind: an ACK's with the seen flag and a wait.
     Kind(u8),
     /// A DATA or ACK in a format this code does not speak.
     Format(u8),
@@ -587,6 +610,8 @@ pub enum EncodeError {
     /// or the ping flag with neither, which every hearer rejects (spec
     /// "Packet formats").
     Timing,
+    /// A heartbeat's channel bits above [`SENT_BITS`].
+    Sent,
 }
 
 fn put(buf: &mut [u8], at: usize, bytes: &[u8]) {
@@ -656,7 +681,10 @@ impl Packet<'_> {
         match self {
             Packet::Heartbeat(h) => {
                 let flag = |set: bool, bit: u8| if set { bit } else { 0 };
-                buf[FIRST] = HEARTBEAT_BIT | h.home.index();
+                if h.sent > SENT_BITS {
+                    return Err(EncodeError::Sent);
+                }
+                buf[FIRST] = HEARTBEAT_BIT | h.sent << SENT_SHIFT | h.home.index();
                 buf[VERSION] = h.format;
                 buf[HEARTBEAT_FLAGS] = flag(h.sleepy, SLEEPY)
                     | flag(h.anchorless, ANCHORLESS)
@@ -804,9 +832,6 @@ impl<'a> Packet<'a> {
             }));
         }
         if first & HEARTBEAT_BIT != 0 {
-            if first & HEARTBEAT_ZERO != 0 {
-                return Err(DecodeError::Kind(first));
-            }
             if b.len() < HEARTBEAT_LEN {
                 return Err(DecodeError::Short);
             }
@@ -835,6 +860,7 @@ impl<'a> Packet<'a> {
                 }
             };
             return Ok(Packet::Heartbeat(Heartbeat {
+                sent: (first & SENT_MASK) >> SENT_SHIFT,
                 sleepy: flags & SLEEPY != 0,
                 anchorless: flags & ANCHORLESS != 0,
                 carried: flags & CARRIED != 0,
@@ -950,6 +976,7 @@ mod tests {
     /// A relay's heartbeat with no flags and no section.
     fn heartbeat() -> Heartbeat {
         Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -1113,6 +1140,7 @@ mod tests {
             anchorless: bool,
             carried: bool,
             home in chan(),
+            sent in 0..=SENT_BITS,
             format: u8,
             map_point: bool,
             leaving: bool,
@@ -1131,7 +1159,7 @@ mod tests {
                 (false, true) => Some(timing.unwrap_or(0)),
                 (false, false) => timing,
             };
-            let hb = Heartbeat { sleepy, anchorless, carried, home, format, map_point, leaving, ping, timing, id, short: position.short(), section };
+            let hb = Heartbeat { sent, sleepy, anchorless, carried, home, format, map_point, leaving, ping, timing, id, short: position.short(), section };
             round_trip(&Packet::Heartbeat(hb));
             prop_assert_eq!(Packet::Heartbeat(hb).sender(), Some(id));
             prop_assert_eq!(hb.position(position), position);
@@ -1300,7 +1328,15 @@ mod tests {
             Packet::decode(&hb[..HEARTBEAT_LEN]),
             Err(ChannelOutOfRange(13))
         );
-        for first in [0x90, 0xa3, 0xcc, 0xff] {
+        for first in [0x9d, 0xae, 0xbf] {
+            hb[FIRST] = first;
+            assert_eq!(
+                Packet::decode(&hb[..HEARTBEAT_LEN]),
+                Err(ChannelOutOfRange(first & 0x0f)),
+                "a home off the plan, whatever the channel bits"
+            );
+        }
+        for first in [0xcc, 0xff] {
             hb[FIRST] = first;
             assert_eq!(Packet::decode(&hb[..HEARTBEAT_LEN]), Err(Kind(first)));
         }
@@ -1624,6 +1660,7 @@ mod tests {
         let mut buf = [0; MAX_FRAME];
         let position = Position::from_degrees(50.45, 30.52);
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -1740,10 +1777,22 @@ mod tests {
             Duration::from_micros(16_960),
             "a seen ACK costs what any ACK costs"
         );
+        for (first, sent, home) in [(0x80, 0, 0), (0x9c, 1, 12), (0xa5, 2, 5), (0xb3, 3, 3)] {
+            let Ok(Packet::Heartbeat(hb)) =
+                Packet::decode(&[first, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+            else {
+                panic!("{first:#x} is a heartbeat");
+            };
+            assert_eq!((hb.sent, hb.home.index()), (sent, home), "{first:#x}");
+        }
         assert_eq!(
-            Packet::decode(&[0xb0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-            Err(DecodeError::Kind(0xb0)),
-            "a heartbeat with bits 4 or 5 set"
+            Packet::Heartbeat(Heartbeat {
+                sent: 4,
+                ..heartbeat()
+            })
+            .encode(&mut buf),
+            Err(EncodeError::Sent),
+            "two bits"
         );
 
         let d = Data {

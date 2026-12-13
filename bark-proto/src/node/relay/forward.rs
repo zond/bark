@@ -3217,6 +3217,7 @@ mod tests {
             // The far relay has the lower ID, which breaks a tie.
             for (id, p) in [(5, at(-2000)), (9, at(2000))] {
                 let hb = Heartbeat {
+                    sent: 0,
                     sleepy: false,
                     anchorless: false,
                     carried: false,

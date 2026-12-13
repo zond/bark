@@ -191,15 +191,18 @@ fn grid(sim: &Sim, file: &std::path::Path, r: u32) -> (i64, i64, i64) {
 }
 
 /// A relay's burst beside strong neighbours, whose radios take a frame
-/// from the channel next door 18 dB down, as measured on the desk
-/// (2026-12-09): a hearer may decode the burst's heartbeat on its own
-/// channel and one or two sent next door, whose timing names that
-/// channel's slot, an interval off. No hearer keeps slots that are not the
-/// relay's: two of one burst heard on one channel time none (spec
-/// "Heartbeat", the neighbour's reckoning).
+/// from a channel nearby as their own, 18 dB down from the next channel
+/// and 30 dB from the one after, as measured on the desk (2026-12-09): a
+/// hearer may decode the burst's heartbeat on its own channel and others
+/// sent one or two channels off, whose timing names those channels' slots.
+/// Each names the channel it was sent on, and one from another channel
+/// times nothing, so no hearer keeps slots that are not the relay's (spec
+/// "Heartbeat", slots). The simulator takes frames from at most two
+/// channels away; three and four apart are the core's test
+/// (`a_heartbeat_from_another_channel_times_nothing`).
 #[test]
-fn a_burst_heard_from_next_door_sets_no_false_slots() {
-    let (mut doubled, mut timed) = (0, 0);
+fn a_burst_heard_from_channels_nearby_sets_no_false_slots() {
+    let (mut leaks, mut timed) = ([0; 3], 0);
     for seed in 1..=6 {
         let mut sc = Scenario::new("burst-leak", seed, 620.0).point("R", RoleSpec::Relay, 0.0, 0.0);
         for k in 0..6 {
@@ -211,7 +214,7 @@ fn a_burst_heard_from_next_door_sets_no_false_slots() {
         let mut sc = sc.script(600.0, "R", ScriptAction::Scan, None);
         sc.radio.neighbour_lock = true;
         sc.radio.acr1_db = 18.0;
-        sc.radio.acr2_db = 90.0;
+        sc.radio.acr2_db = 30.0;
         sc.radio.neighbour_header_fail = 0.0;
         sc.radio.neighbour_decode = 0.3;
         let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -224,20 +227,23 @@ fn a_burst_heard_from_next_door_sets_no_false_slots() {
         let id = sim.node_id(r);
         let trace = std::fs::read_to_string(&file).unwrap();
         let (c0, t0, every) = grid(&sim, &file, r);
+        let home = format!(" home {} sent bits ", sim.relay(r).home().index());
         for k in 0..6 {
             let h = node(&sim, &format!("H{k}"));
-            let rx = format!("{}: rx ", sim.label(h));
-            let heard: Vec<&str> = trace
+            let rx = format!("{}: rx ch ", sim.label(h));
+            for l in trace
                 .lines()
                 .filter(|l| l.split(' ').next().unwrap().parse::<f64>().unwrap() >= 600.0)
-                .filter(|l| l.contains(&rx) && l.contains("HEARTBEAT home"))
-                .collect();
-            // Another heartbeat of R's taken from next door, a slot's on
-            // time, would name that channel's slot as ever: not the burst's.
-            if heard.iter().any(|l| !l.contains(", ping")) {
-                continue;
+                .filter(|l| l.contains(&rx) && l.contains(&home))
+            {
+                let field = |after: &str| -> u8 {
+                    let rest = &l[l.find(after).unwrap() + after.len()..];
+                    rest.split(' ').next().unwrap().parse().unwrap()
+                };
+                // Two bits tell 0, 1 and 2 channels off, the model's reach.
+                let off = (field(&rx) + 4 - field("sent bits ")) % 4;
+                leaks[usize::from(off.min(4 - off))] += 1;
             }
-            doubled += usize::from(heard.len() > 1);
             let n = sim.relay(h).neighbours().find(|n| n.id == id).unwrap();
             if !n.slotted {
                 continue;
@@ -254,7 +260,10 @@ fn a_burst_heard_from_next_door_sets_no_false_slots() {
             );
         }
     }
-    println!("{doubled} hearers heard two of the burst, {timed} timed it");
-    assert!(doubled > 0, "no hearer took a frame from next door");
+    println!("heard {leaks:?} of R's heartbeats sent 0, 1 and 2 channels off; {timed} timed it");
+    assert!(
+        leaks[1] > 0 && leaks[2] > 0,
+        "taken from one and two channels off: {leaks:?}"
+    );
     assert!(timed > 0, "no hearer kept the burst's slots");
 }

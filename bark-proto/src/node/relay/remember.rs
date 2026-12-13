@@ -122,6 +122,7 @@ mod tests {
             lon: -700 * i as i32,
         };
         let hb = Heartbeat {
+            sent: 0,
             sleepy: i % 5 == 1,
             anchorless: false,
             carried: i % 7 == 2,
@@ -136,8 +137,15 @@ mod tests {
             section: None,
         };
         let plane = r.plane;
-        r.neighbours
-            .heard(&hb, position, -90 + i as i16 % 20, &plane, now, r.hearer());
+        r.neighbours.heard(
+            &hb,
+            position,
+            -90 + i as i16 % 20,
+            true,
+            &plane,
+            now,
+            r.hearer(),
+        );
     }
 
     fn record(r: &mut Node, id: u32, now: Instant) {

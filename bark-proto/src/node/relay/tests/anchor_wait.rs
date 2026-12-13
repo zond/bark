@@ -100,6 +100,7 @@ fn know(r: &mut Node, id: NodeId, now: Instant) {
         ..me
     };
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -113,7 +114,8 @@ fn know(r: &mut Node, id: NodeId, now: Instant) {
         short: at.short(),
         section: None,
     };
-    r.neighbours.heard(&hb, at, -80, &r.plane, now, r.hearer());
+    r.neighbours
+        .heard(&hb, at, -80, true, &r.plane, now, r.hearer());
 }
 
 /// `r` takes the relay `id`, known, as its anchor at `now`; the

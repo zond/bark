@@ -125,6 +125,7 @@ fn run(neighbours: usize) -> (Vec<Call>, u64) {
                 have: 0,
             };
             let hb = Packet::Heartbeat(Heartbeat {
+                sent: bark_proto::wire::sent_bits(home),
                 sleepy: false,
                 anchorless: false,
                 carried: false,

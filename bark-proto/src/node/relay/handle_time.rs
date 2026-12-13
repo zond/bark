@@ -119,6 +119,7 @@ impl Bench {
         let id = NodeId::from_u64(pos.short().0 as u64);
         let packet = match beat {
             true => Packet::Heartbeat(Heartbeat {
+                sent: crate::wire::sent_bits(ch(3)),
                 sleepy: false,
                 anchorless: false,
                 carried: false,

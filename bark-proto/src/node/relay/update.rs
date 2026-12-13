@@ -1896,6 +1896,7 @@ mod tests {
             ..me
         };
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -1921,7 +1922,8 @@ mod tests {
         t: Instant,
     ) -> Option<Image> {
         let plane = r.plane;
-        r.neighbours.heard(&hb, at, -80, &plane, t, r.hearer());
+        r.neighbours
+            .heard(&hb, at, -80, true, &plane, t, r.hearer());
         r.section_heard(hb.id, hb.sleepy, section, t);
         let offered = r.spread.offered();
         if let Some(i) = offered {
@@ -2418,7 +2420,7 @@ mod tests {
         };
         let plane = r.plane;
         r.neighbours
-            .heard(&hb, Position { ..me }, -80, &plane, t0, r.hearer());
+            .heard(&hb, Position { ..me }, -80, true, &plane, t0, r.hearer());
         r.neighbours.section_heard(hb.id, lacking, t0);
         let named = |c| r.heartbeat_section(t0, c).and_then(|s| s.image);
         assert_eq!(named(home), Some(image(2, 0)), "what it streams");
@@ -2521,6 +2523,7 @@ mod tests {
             ..me
         };
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -2535,7 +2538,8 @@ mod tests {
             section: None,
         };
         let plane = r.plane;
-        r.neighbours.heard(&hb, at, -80, &plane, now, r.hearer());
+        r.neighbours
+            .heard(&hb, at, -80, true, &plane, now, r.hearer());
         let five = Channel::new(5).unwrap();
         let seeking = |have: u8| Section {
             runs: 1,
@@ -2594,6 +2598,7 @@ mod tests {
             ..me
         };
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -2615,7 +2620,8 @@ mod tests {
         };
         let plane = r.plane;
         let beat = |r: &mut crate::Node, t: Instant| {
-            r.neighbours.heard(&hb, at, -80, &plane, t, r.hearer());
+            r.neighbours
+                .heard(&hb, at, -80, true, &plane, t, r.hearer());
         };
         beat(&mut r, now);
         r.neighbours.section_heard(hb.id, section, now);
@@ -2676,6 +2682,7 @@ mod tests {
                 ..me
             };
             let hb = Heartbeat {
+                sent: 0,
                 sleepy: false,
                 anchorless: false,
                 carried: false,
@@ -2701,7 +2708,8 @@ mod tests {
         };
         let plane = r.plane;
         let hear = |r: &mut crate::Node, (hb, at): (Heartbeat, Position), s: Section, t| {
-            r.neighbours.heard(&hb, at, -80, &plane, t, r.hearer());
+            r.neighbours
+                .heard(&hb, at, -80, true, &plane, t, r.hearer());
             r.neighbours.section_heard(hb.id, s, t);
         };
         let served = |r: &crate::Node, t: Instant| {
@@ -2814,6 +2822,7 @@ mod tests {
                     },
                 };
                 let hb = Heartbeat {
+                    sent: 0,
                     sleepy,
                     anchorless: false,
                     carried: false,
@@ -2827,7 +2836,8 @@ mod tests {
                     short: at.short(),
                     section: None,
                 };
-                r.neighbours.heard(&hb, at, -80, &plane, now, r.hearer());
+                r.neighbours
+                    .heard(&hb, at, -80, true, &plane, now, r.hearer());
                 let version = match rng.range(0, 3) {
                     0 => continue,
                     1 => 3,

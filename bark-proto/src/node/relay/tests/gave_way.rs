@@ -14,6 +14,7 @@ fn s(n: u64) -> Duration {
 /// heartbeat of a relay, home on `home`.
 fn heartbeat(id: NodeId, at: Position, home: u8, sleepy: bool) -> Heartbeat {
     Heartbeat {
+        sent: 0,
         sleepy,
         anchorless: false,
         carried: false,

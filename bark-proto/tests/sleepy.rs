@@ -1120,6 +1120,7 @@ fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
     let home = h.resting(s).unwrap();
     let relay = &h.nodes[r].core;
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,

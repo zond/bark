@@ -934,6 +934,7 @@ fn a_deaf_radio_drops_every_frame_of_its_node() {
     };
     let heartbeat = |id| {
         encode(Packet::Heartbeat(Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,
@@ -1471,6 +1472,7 @@ fn a_relay_runs_through_the_loop() {
 
     let other = Position::from_degrees(50.46, 30.52);
     let hb = Packet::Heartbeat(Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,

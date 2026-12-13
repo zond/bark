@@ -84,6 +84,7 @@ fn hear_from(
     home: Option<Channel>,
 ) {
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried,
@@ -1007,6 +1008,7 @@ fn positions_heard_before_the_answer_are_rebuilt_right_after_it() {
     let (mut r, mut now) = anchored_by_its_burst(false, 79);
     // The anchor and a relay beside it, as heard by their shorts.
     let hb = |id: u32, short| Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -1169,6 +1171,7 @@ fn an_answered_node_plugged_in_reads_near_its_old_anchor_and_sends() {
         lon: AWAY.lon - 2000,
     };
     let hb = Heartbeat {
+        sent: 0,
         sleepy: false,
         anchorless: false,
         carried: false,
@@ -1222,6 +1225,7 @@ fn a_sleepy_node_takes_a_relay_about_to_turn_sleepy_as_its_anchor() {
         run(&mut r, &mut now, Instant::ZERO + secs(alone), pending);
         assert!(r.booting() || r.in_anchorless_mode(), "alone {alone}");
         let hb = Heartbeat {
+            sent: 0,
             sleepy: false,
             anchorless: false,
             carried: false,

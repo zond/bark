@@ -580,12 +580,12 @@ hold the 546 messages a relay can handle in the 162.9 s a full send queue takes 
 ban per place, plus the 103 the send queue
 holds, whose records are never given up (spec "Message records"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Node` is
-100 752 B (98.4 KiB) on a 64-bit host: the tables and, in under 1 KiB around them, the
+100 728 B (98.4 KiB) on a 64-bit host: the tables and, in under 1 KiB around them, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
 its padding (roadmap D157),
-and its stored state as handed back and as last kept, 72 B, its burst, the answer it
-owes another's and the last relay's burst heartbeat it heard, 80 B (spec "Heartbeat"), what it learns of its
+and its stored state as handed back and as last kept, 72 B, its burst and the answer it
+owes another's, 56 B (spec "Heartbeat"), what it learns of its
 battery's drain, 16 B (spec "Sleepy nodes"), its GPS's latest reading and when it came,
 8 B (spec "Neighbour status"), and beside them what it keeps
 of the update, 2 024 B, most of it a bit for each piece of each block of a gather but its
