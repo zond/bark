@@ -1840,15 +1840,14 @@ fn a_relay_with_only_banned_neighbours_waits_for_the_ban() {
 /// F, O's only neighbour, has its delivery queue full of its own
 /// application's messages for its leaf L, which is not there, and so
 /// refuses O's message for L (spec "Receiving DATA", "Delivery queue"). O
-/// holds the message rather than drop it, says it takes no other, and offers it
-/// again one ban after the first refusal, two after the second, four
-/// after the third, and so on up to the bucket's refill (spec "Bans",
-/// `budget::hold`). Once F's messages expire F takes it, and O's
-/// application may send again; its next message starts from one ban
-/// (spec "Return to parent").
+/// holds the message rather than drop it, says it takes no other, and
+/// offers it again once each refusal's told wait has passed, as a forward
+/// waits for its refuser's ban, and no later: refusals in a row do not
+/// lengthen it (spec "Bans", "Next hop"; roadmap D285). Once F's messages
+/// expire F takes it, and O's application may send again.
 #[test]
-fn a_relay_origin_holds_its_message_for_a_banned_neighbour() {
-    use bark_proto::tables::budget::{hold, BAN};
+fn a_relay_origin_alone_with_its_refuser_offers_once_a_told_wait() {
+    use bark_proto::tables::budget::told;
     use bark_proto::tables::delivery::DELIVERY_QUEUE;
     let (o, f) = (0, 1);
     let mut h = build(
@@ -1871,20 +1870,19 @@ fn a_relay_origin_holds_its_message_for_a_banned_neighbour() {
         );
         MsgId::of(pf, l, text)
     };
-    // Payloads are unique (spec "Phone link"): F remembers the messages of
-    // each fill.
-    let fill = |h: &mut Harness<Node>, round: u8, n: usize| {
-        for k in 0..n as u8 {
-            to_l(h, f, &[b'f', round, k]);
-        }
-    };
-    let nf = core(&h, f).id();
+    for k in 0..DELIVERY_QUEUE as u8 {
+        to_l(&mut h, f, &[b'f', k]);
+    }
+    let no = core(&h, o).id();
+    // F's refusals of the message: when each was sent, and the wait it told.
     let refusals = |h: &Harness<Node>, id: MsgId| {
-        h.nodes[o]
-            .traces
+        h.nodes[f]
+            .sent
             .iter()
-            .filter_map(|(t, tr)| match tr {
-                Trace::TurnedAway { msg_id, by } if *msg_id == id && *by == nf => Some(*t),
+            .filter_map(|(t, fr)| match Packet::decode(fr.payload()) {
+                Ok(Packet::Ack(a)) if a.refused && a.to == no && a.msg_id == id.wire() => {
+                    Some((*t, told(a.wait)))
+                }
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -1897,30 +1895,30 @@ fn a_relay_origin_holds_its_message_for_a_banned_neighbour() {
             .map(|(t, _)| *t)
             .collect::<Vec<_>>()
     };
-    // The wait from each refusal to the offer after it.
-    let waits = |h: &Harness<Node>, id: MsgId| {
-        let sent = offers(h, id);
-        refusals(h, id)
-            .into_iter()
-            .filter_map(|r| sent.iter().find(|t| **t > r).map(|t| t.since(r)))
-            .collect::<Vec<_>>()
-    };
 
-    fill(&mut h, 0, DELIVERY_QUEUE);
     let id = to_l(&mut h, o, b"held");
     assert!(h.run_until(h.now + secs(1), |h| !refusals(h, id).is_empty()));
     h.run_for(Duration::from_millis(100));
     assert!(core(&h, o).holding().any(|m| m == id), "O let it go");
     assert!(!h.accepts(o), "O takes a second message while it holds one");
     h.run_for(secs(300));
-    let w = waits(&h, id);
-    println!("waits after each refusal {w:?}");
-    assert!(w.len() >= 8, "{w:?}");
-    for (j, wait) in w.iter().enumerate() {
-        let due = hold(j as u8 + 1);
+    let sent = offers(&h, id);
+    let refused = refusals(&h, id);
+    assert!(refused.len() >= 8, "{refused:?}");
+    for (j, (at, wait)) in refused.iter().enumerate() {
+        let Some(next) = sent.iter().find(|t| **t > *at) else {
+            continue;
+        };
         assert!(
-            *wait >= due && *wait < due + secs(1),
-            "refusal {}: offered again after {wait:?}, not {due:?}",
+            *next >= *at + *wait,
+            "refusal {}: offered within its told wait",
+            j + 1
+        );
+        // A listen before talk and the frame's air past the wait.
+        let late = next.since(*at + *wait);
+        assert!(
+            late < secs(1),
+            "refusal {}: offered again {late:?} after its told wait {wait:?}",
             j + 1
         );
     }
@@ -1939,13 +1937,6 @@ fn a_relay_origin_holds_its_message_for_a_banned_neighbour() {
     assert!(!traces(&h, o)
         .iter()
         .any(|t| matches!(t, Trace::Dropped { msg_id, .. } if *msg_id == id)));
-
-    // Taken, the hold starts again from one ban.
-    fill(&mut h, 1, DELIVERY_QUEUE - 1);
-    let next = to_l(&mut h, o, b"next");
-    assert!(h.run_until(h.now + secs(5), |h| !waits(h, next).is_empty()));
-    let w = waits(&h, next)[0];
-    assert!(w >= BAN && w < hold(2), "offered again after {w:?}");
 }
 
 /// O's only neighbour C is gone. O's own message fails its three

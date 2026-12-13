@@ -3777,18 +3777,25 @@ fn the_application_s_refused_message_goes_round_the_refuser() {
 }
 
 /// With no other neighbour the application's refused message waits for
-/// the refuser, on its hold (spec "Bans").
+/// the refuser's ban, the wait it told, and no longer (spec "Bans", "Next
+/// hop"; roadmap D285).
 #[test]
 fn the_application_s_refused_message_alone_waits_for_the_refuser() {
     use crate::tables::budget::told;
-    let bans = 4;
-    let (r, refused_at, sent) = own_refused(&[10_000], bans);
-    let d = Position {
-        lat: r.config.node.position.lat + 10_000,
-        ..r.config.node.position
-    };
-    assert_eq!(data_to(&sent), [(id_of(d), 1)], "D again");
-    assert!(first_data(&sent) >= refused_at + told(bans));
+    for bans in [1, 4] {
+        let (r, refused_at, sent) = own_refused(&[10_000], bans);
+        let d = Position {
+            lat: r.config.node.position.lat + 10_000,
+            ..r.config.node.position
+        };
+        assert_eq!(data_to(&sent), [(id_of(d), 1)], "D again");
+        let due = refused_at + told(bans);
+        assert!(first_data(&sent) >= due, "within the wait, {bans}");
+        assert!(
+            first_data(&sent) < due + Duration::from_secs(1),
+            "after the wait, {bans}"
+        );
+    }
 }
 
 /// The inbox follows the delivery queue's rule (spec "Delivery queue",

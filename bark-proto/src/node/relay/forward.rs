@@ -35,8 +35,7 @@ use crate::position::Position;
 use crate::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS};
 use crate::sniff::LONG_PREAMBLE_SYMBOLS;
 use crate::tables::budget::{
-    hold, told, told_up, wait_units, ACK_AIRTIME, BAN, HEARTBEAT_RESERVE, LONGEST_TOLD,
-    REPLY_RESERVE,
+    told, told_up, wait_units, ACK_AIRTIME, BAN, HEARTBEAT_RESERVE, LONGEST_TOLD, REPLY_RESERVE,
 };
 use crate::tables::delivery::{Holds, Pushed, Queued};
 use crate::tables::neighbours::{Neighbour, Neighbours};
@@ -349,11 +348,7 @@ impl Forwarding {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct OwnMessage {
     pub(super) id: Option<MsgId>,
-    /// Refusals in a row by banned neighbours: each doubles the hold
-    /// before it is offered again (`budget::hold`).
-    pub(super) refusals: u8,
-    /// While the node is anchorless, the whole second it turned so. Whole
-    /// seconds fit beside `refusals`.
+    /// While the node is anchorless, the whole second it turned so.
     pub(super) alone_from: Option<Mark>,
     /// Before this the application is not offered a send
     /// (spec "A sleepy node's own message").
@@ -367,7 +362,6 @@ pub(super) struct OwnMessage {
 impl OwnMessage {
     pub(super) const NONE: OwnMessage = OwnMessage {
         id: None,
-        refusals: 0,
         alone_from: None,
         retry_at: Instant::ZERO,
         app_ready_at: None,
@@ -736,7 +730,7 @@ impl Node {
 
     fn drop_msg(&mut self, msg_id: MsgId, reason: DropReason, emit: &mut dyn FnMut(Action)) {
         if self.own.id == Some(msg_id) {
-            self.set_own(None);
+            self.own.id = None;
         }
         emit(Action::Trace(Trace::Dropped { msg_id, reason }));
     }
@@ -1417,7 +1411,7 @@ impl Node {
     fn arrive(&mut self, id: MsgId, d: &Data<'_>, now: Instant, emit: &mut dyn FnMut(Action)) {
         let (node, payload) = (d.dst_id, d.payload);
         if self.own.id == Some(id) {
-            self.set_own(None);
+            self.own.id = None;
         }
         let Some(mut q) = Queued::new(id, d.dst_pos, node, payload, now) else {
             self.drop_msg(id, DropReason::PayloadTooLong, emit);
@@ -1569,7 +1563,7 @@ impl Node {
         self.forwarding.feed_due = true;
         if self.own.id == Some(id) {
             // The node keeps it now, as a first hop would.
-            self.set_own(None);
+            self.own.id = None;
         }
         emit(Action::Trace(Trace::Waits {
             msg_id: id,
@@ -1785,13 +1779,6 @@ impl Node {
         Some(self.own.alone_from?.at() + self.config.numbers.delivery_ttl)
     }
 
-    /// The application's message is now `own`; a new one, or none, has
-    /// been refused no time yet.
-    fn set_own(&mut self, own: Option<MsgId>) {
-        self.own.id = own;
-        self.own.refusals = 0;
-    }
-
     /// Deliver the message set aside once the delivery queue has a place.
     pub(super) fn release_held(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let Some(i) = self.queue.iter().position(Outgoing::held) else {
@@ -1849,7 +1836,7 @@ impl Node {
         let Some(at) = self.record_place() else {
             return;
         };
-        self.set_own(Some(id));
+        self.own.id = Some(id);
         let d = Data {
             sender_home: self.home,
             dst_hop: NodeId::NONE,
@@ -2665,20 +2652,6 @@ impl Node {
             // beside it.
             Refusal::GoesRound => {
                 self.go_round(by);
-                if own {
-                    // Every refusal in a row counts, gone round or not, so
-                    // the origin offers no faster for having more
-                    // neighbours to be refused by.
-                    self.own.refusals = self.own.refusals.saturating_add(1);
-                    if !self.goes_elsewhere(by, now) {
-                        // Each offer costs the refuser a reply and hides its
-                        // ACKs.
-                        let until = now + wait.max(hold(self.own.refusals));
-                        if let Some(current) = self.queue.current_mut() {
-                            current.wait(until);
-                        }
-                    }
-                }
                 self.cancel_handover();
                 if let Some(current) = self.queue.current_mut() {
                     current.kind = Kind::Forward;
@@ -2729,7 +2702,7 @@ impl Node {
         let trace = match out.kind {
             Kind::Forward => {
                 if self.own.id == Some(id) {
-                    self.set_own(None);
+                    self.own.id = None;
                 }
                 Trace::Forwarded {
                     msg_id: id,
@@ -2899,16 +2872,6 @@ impl Node {
         if let Some(o) = self.queue.current_mut() {
             o.passed |= 1u64 << slot;
         }
-    }
-
-    /// Whether the current forward, refused by `by`, would go elsewhere
-    /// if routed now.
-    fn goes_elsewhere(&self, by: NodeId, now: Instant) -> bool {
-        let Some(o) = self.queue.current() else {
-            return false;
-        };
-        self.goes_to(&o.message, o.passed, o.avoid, now)
-            .is_some_and(|to| to != by)
     }
 
     /// The current forward goes round `to` while `to` is banned.
