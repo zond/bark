@@ -362,9 +362,6 @@ D219). Which fixes become its position:
 | map point | fixed at once; cleared, the next accepted fix is the place |
 | power | a carried node plugged in is a carried relay until it has stayed four hours (roadmap D72); a fixed one stands at its position, and takes its first accepted fix within a search's limit, 60 s ([beats](#beats)), as its place if that fix is far (roadmap D85, D219) |
 
-At its first far fix a relay that holds mail flushes its delivery queue
-([delivery](#delivery)).
-
 When a relay's GPS runs and when it rests: [a relay's GPS](node.md#a-relays-gps).
 
 **Time.** No network time: every timer is local and monotonic. A node
@@ -867,8 +864,9 @@ the outstanding hand-over: no failure is counted, the neighbour is not
 tried, and its ban becomes the wait asked, in place of any ban it had. The
 message keeps its place in the send queue and is routed again with three
 fresh attempts, round the refuser ([next hop](#next-hop), Refusers;
-roadmap D110). A node's own application's message does the same, waiting
-longer where no other is left, as below (roadmap D115). A refused return
+roadmap D110). A sleepy node's own message goes back to its application
+instead ([a sleepy node's own message](#a-sleepy-nodes-own-message)). A
+refused return
 goes on as a forward. A refused delivery waits the told wait and keeps the
 transmissions it has made.
 
@@ -916,13 +914,6 @@ failed hand-over in a row is 1.58 s doubled k − 1 times, up to 61 s; a
 longer ban the neighbour already has stands. An answer from the neighbour
 resets its failure count ([neighbour table](#neighbour-table); roadmap
 D42, D106).
-
-**A node's own message doubles its wait too.** Where no other candidate is
-left, a node's own application's message waits after its k-th refusal in a
-row the k-th ban after silence, or the told wait if longer, and starts
-again from one ban once it is taken or dropped. Every refusal in a row
-counts, gone round or not. A sleepy node's own message:
-[a sleepy node's own message](#a-sleepy-nodes-own-message).
 
 ### Routing
 
@@ -1148,8 +1139,7 @@ radio is free, the relay considers the queued messages in this order:
 
 1. a delivery ([delivery](#delivery));
 2. a packet that has waited since it was queued, for a ban of its next
-   hop or a wait of its own (the node's own message, refused): the most
-   travelled first, of equals the one that arrived first. It goes so for
+   hop: the most travelled first, of equals the one that arrived first. It goes so for
    as long as it is queued, after its offer too and whatever next hop it
    is routed to later (roadmap D114);
 3. the rest in the order they arrived.
@@ -1446,11 +1436,10 @@ How a reading is calibrated and the cell's curve: [the battery](node.md#the-batt
 **Turning sleepy.** A node about to turn sleepy takes no more mail, owns
 nothing by position, and flushes its delivery queue
 ([delivery](#delivery)), listening all the time until each message has had
-its attempt, or for a delivery TTL at most; a carried relay has flushed
-already, at its first far fix. A hold of the button ends the flush
-([nodes](#nodes)): the node relays again, and what it flushed stays
-queued. Then it is sleepy, carried or fixed as it
-was. It takes the strongest relay it knows that holds mail as its anchor
+its attempt, or for a delivery TTL at most. A hold of the button
+([nodes](#nodes)) or external power ends the flush: the node relays
+again, and what it flushed stays queued, to be flushed again if it
+leaves again. Then it is sleepy, carried or fixed as it was. It takes the strongest relay it knows that holds mail as its anchor
 ([relay choice](#relay-choice)), or is in anchorless mode with none.
 
 What the flush did not deliver it **hands on**: each message goes into its
@@ -1762,14 +1751,15 @@ not counted (roadmap D47, D48, D50, D58, D92). How long a cell lasts:
 
 **Outside the windows.** After the deliveries above, one at a time:
 
-- **The flush.** From its first far fix ([position](#position)), or once
-  it is to turn sleepy ([sleepy nodes](#sleepy-nodes), roadmap D71), a
-  node sends each message in its delivery queue once, as DATA with the
-  long preamble on the channel its node listens on, from the heard table,
-  else the neighbour table, else its own home channel: one attempt,
-  through the bucket as any send. A message whose ACK comes is done; the
-  rest stay and go at beats until their place is needed. A full queue is
-  41 × 372.8 ms = 15.3 s of airtime.
+- **The flush.** Once it is to turn sleepy
+  ([sleepy nodes](#sleepy-nodes), roadmap D71), a relay sends each message
+  in its delivery queue once, as DATA with the long preamble on the
+  channel its node listens on, from the heard table, else the neighbour
+  table, else its own home channel: one attempt, through the bucket as
+  any send. A message whose ACK comes is done; the rest go at their
+  nodes' beats until the relay turns sleepy and hands them on
+  ([sleepy nodes](#sleepy-nodes)). A full queue is 41 × 372.8 ms =
+  15.3 s of airtime.
 - **A node heard as a relay.** A holder that hears a heartbeat without the
   sleepy or the leaving flag from a node it holds messages for, carried or
   not, sends them at once, one after the other, ordinary preamble, on the
