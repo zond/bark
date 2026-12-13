@@ -1,6 +1,6 @@
 //! Encoding and decoding of every packet in spec "Packet formats". The
 //! choices the spec leaves open are listed in `docs/core-interface.md`,
-//! "Wire-format choices made here".
+//! "The wire formats".
 //!
 //! This code speaks format [`FORMAT`] only: it rejects a DATA or ACK of any
 //! other, and reads every heartbeat, whose first [`HEARTBEAT_LEN`] bytes,
@@ -105,12 +105,11 @@ const HEARTBEAT_SECTION: usize = HEARTBEAT_LEN;
 pub const TIMING_LEN: usize = 2;
 /// HEARTBEAT's longest: with the update's section and the timing, 28.
 pub const HEARTBEAT_MAX: usize = HEARTBEAT_LEN + SECTION_LEN + TIMING_LEN;
-/// The largest timing, 16 383 units: its two top bits are zero.
-pub const MAX_TIMING: u16 = (1 << 14) - 1;
-/// The timing's unit (spec "Heartbeat"): the fewest whole milliseconds
-/// with which [`MAX_TIMING`] units reach the longest rotation, 13 × 15 s:
-/// 195 000 / 16 383 = 11.90, so 12 ms (`node.rs` asserts it against the
-/// configuration).
+/// The largest timing, 65 535 units, 786 s: past the longest rotation,
+/// 13 × 15 s (`node.rs` asserts it against the configuration).
+pub const MAX_TIMING: u16 = u16::MAX;
+/// The timing's unit (spec "Heartbeat"): longer than a slot heartbeat on
+/// a clear channel takes to start, so that one on time carries none.
 pub const TIMING_UNIT: Duration = Duration::from_millis(12);
 
 // ACK.
@@ -280,7 +279,7 @@ const _: () = assert!(
     free(HEARTBEAT_LEN + TIMING_LEN, 1) && free(HEARTBEAT_MAX, TIMING_LEN),
     "spec \"Packet formats\": the timing's second byte costs nothing, and the timing nothing after the section"
 );
-const _: () = assert!(HEARTBEAT_MAX == 28 && MAX_TIMING == 16_383);
+const _: () = assert!(HEARTBEAT_MAX == 28);
 
 /// What the sender of a heartbeat is (spec "Packet formats").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,7 +336,7 @@ pub struct Heartbeat {
     /// on the channel it names (spec "Heartbeat").
     pub ping: bool,
     /// The timing, in [`TIMING_UNIT`]s from the sender's latest slot on
-    /// this heartbeat's channel to its start, at most [`MAX_TIMING`]; the
+    /// this heartbeat's channel to its start; the
     /// timing flag says whether it follows (spec "Heartbeat"). A relay's
     /// heartbeat has one but a burst's and a slot heartbeat on time.
     pub timing: Option<u16>,
@@ -629,8 +628,8 @@ pub enum DecodeError {
     /// A DATA hop count in a longer form than it needs, or longer than the
     /// longest: each count has one form.
     Hops,
-    /// A heartbeat with the timing flag from a sleepy node, with the ping
-    /// flag and neither, or with a timing above [`MAX_TIMING`].
+    /// A heartbeat with the timing flag from a sleepy node, or with the
+    /// ping flag and neither.
     Timing,
     /// A frame from node to node of a kind reserved for later, DATA `aux`
     /// 13, 14 or 18 to 63.
@@ -645,9 +644,8 @@ pub enum EncodeError {
     PayloadTooLong,
     /// A DATA count above [`MAX_HOPS`].
     Hops,
-    /// A heartbeat's timing above [`MAX_TIMING`] or from a sleepy node, or
-    /// the ping flag with neither, which every hearer rejects (spec
-    /// "Packet formats").
+    /// A heartbeat's timing from a sleepy node, or the ping flag with
+    /// neither, which every hearer rejects (spec "Packet formats").
     Timing,
     /// A heartbeat's channel bits above [`SENT_BITS`]: the field is a
     /// byte, as its packet's fields are open to every builder of one, and
@@ -744,7 +742,7 @@ impl Packet<'_> {
                     return Err(EncodeError::Timing);
                 }
                 if let Some(timing) = h.timing {
-                    if timing > MAX_TIMING || h.sleepy() {
+                    if h.sleepy() {
                         return Err(EncodeError::Timing);
                     }
                     put(buf, len, &timing.to_be_bytes());
@@ -898,11 +896,7 @@ impl<'a> Packet<'a> {
                 false => None,
                 true => {
                     let t = b.get(at..at + TIMING_LEN).ok_or(DecodeError::Short)?;
-                    let units = u16::from_be_bytes([t[0], t[1]]);
-                    if units > MAX_TIMING {
-                        return Err(DecodeError::Timing);
-                    }
-                    Some(units)
+                    Some(u16::from_be_bytes([t[0], t[1]]))
                 }
             };
             return Ok(Packet::Heartbeat(Heartbeat {
@@ -1561,7 +1555,7 @@ mod tests {
             (0, [0x00, 0x00]),
             (127, [0x00, 0x7f]),
             (128, [0x00, 0x80]),
-            (MAX_TIMING, [0x3f, 0xff]),
+            (MAX_TIMING, [0xff, 0xff]),
         ] {
             for section in [None, Some(section)] {
                 let hb = Heartbeat {
@@ -1582,14 +1576,6 @@ mod tests {
                 assert_eq!(Packet::decode(&buf[..len]), Ok(Packet::Heartbeat(hb)));
             }
         }
-        let over = Heartbeat {
-            timing: Some(MAX_TIMING + 1),
-            ..heartbeat()
-        };
-        assert_eq!(
-            Packet::Heartbeat(over).encode(&mut buf),
-            Err(EncodeError::Timing)
-        );
         // A sleepy node's heartbeat carries none, and a relay's burst
         // always carries it.
         for (ping, role, timing) in [
@@ -1655,16 +1641,6 @@ mod tests {
         );
         b[FIRST] |= (HeartbeatRole::Sleepy as u8) << ROLE_SHIFT;
         assert!(Packet::decode(&b).is_ok(), "a sleepy node's burst");
-        // Above the largest, in the two top bits.
-        for top in [0x40, 0x80, 0xc0] {
-            let mut b = buf;
-            b[HEARTBEAT_LEN] |= top;
-            assert_eq!(
-                Packet::decode(&b[..len]),
-                Err(DecodeError::Timing),
-                "{top:#x}"
-            );
-        }
     }
 
     /// The version byte's cost in DATA (spec "Hand-over"): a block of

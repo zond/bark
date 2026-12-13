@@ -655,7 +655,8 @@ heartbeat is laid out afresh, related bits together. Cleared as proposed.
 - The section: was read by the frame's length, 26 bytes or more, 27 with the timing;
   is read by its flag, and a frame shorter than its flags say is rejected.
 - The timing: was one or two bytes in 7-bit groups; is two bytes, big-endian, the
-  same range, 0 to 16 383 units of 12 ms, above it rejected as naming no slot. Every
+  whole 16 bits, 0 to 65 535 units of 12 ms, every value taken, as a slot puts one
+  on its channel every rotation before it (below, "The unit"). Every
   length keeps its airtime: 13 bytes and 15 are 6 and 7 blocks of five symbols at
   SF5, a 14-byte form was 7 as well, and 26 to 28 are 12.
 - The channel bits: was two, aliasing at four channels apart; is three, aliasing at
@@ -675,7 +676,7 @@ the role and of each other. The node's status frame to a neighbour and to the ph
 keeps its sleepy and anchored bits: that layout is the status's own, the phone link's
 table does not change, and neither is a heartbeat's.
 
-**Built and measured.** The firmware's image 597 256 → 597 040 B of flash, 39 blocks
+**Built and measured.** The firmware's image 597 256 → 597 024 B of flash, 39 blocks
 over the mesh as before; static RAM 214 616 B and the stack 46 504 B, as before.
 Release builds of the simulator with the scratch count of timings set wrong, the
 two-bit form against the layout: `review-s4-small` with the next channels' model, 4
@@ -685,3 +686,23 @@ sleepy-mass reboots without it, two to four seeds: every run byte for byte the
 same, but the simulator's own count of relay heartbeats by the timing's length,
 whose one-byte and two-byte classes are now one, with the same total and the same
 airtime added by the timing.
+
+**The unit.** With 16 bits the old rule for the unit, the fewest whole milliseconds
+with which the largest value reaches the longest rotation, 195 s, gives 3 ms, and the
+coordinator asked whether to take it. The unit is tied to one other thing: a slot
+heartbeat that starts less than a unit after its slot carries no timing. On a clear
+channel one starts 4.7 ms after its slot (5.6 to 7 ms on four boards), so with 3 ms
+none would be on time: in `review-s4-small`, 4 seeds, 97 % of slot heartbeats are on
+time, every one of them 3 ms or more after its slot, and two bytes more on each, a
+block of 1.28 ms, are 367 to 378 s a run, 0.8 to 1.1 % of all airtime. Kept apart, on
+time at its own 12 ms, the finer unit leaves a hearer's slot known to 12 ms after
+every heartbeat on time, which is nearly all, so a watch's early side, the unit and
+three drifts, could narrow by 9 ms only after a late heartbeat: at a watch of the
+anchor's slot a rotation, 27.7 an hour, 9 ms at 5.8 mA is 0.4 µA, 0.1 % of a sleepy
+node's 0.36 mA radio, even if every heartbeat were late. A unit cannot usefully go
+below what a sender knows of its start before it goes, the turn to transmit's spread,
+1.4 ms on the boards. So the unit stays 12 ms, the specification says why in its
+row, and the two bytes' whole range is used: 65 535 units reach 786 s, and as a slot
+puts one on its channel every rotation, any value names a slot of the sender, so no
+value is rejected.
+

@@ -418,8 +418,8 @@ Every heartbeat of a relay tells where its slots are, by its
 
 | | |
 |---|---|
-| the timing | the time from the sender's latest slot on the heartbeat's channel to the heartbeat's start, in units of 12 ms, rounded down; a time from 0 to 13 × T |
-| the unit | 12 ms: the fewest whole milliseconds with which the timing's 14 bits, 16 383 units, reach the longest rotation, 195 s; longer than a slot heartbeat on a clear channel takes to start (below) |
+| the timing | the time from the sender's latest slot on the heartbeat's channel to the heartbeat's start, in units of 12 ms, rounded down; a time from 0 to 13 × T. Its two bytes reach 65 535 units, 786 s, past the longest rotation, 195 s; a hearer takes any value, as a slot puts one on its channel every rotation before it |
+| the unit | 12 ms: longer than a slot heartbeat on a clear channel takes to start (below), so that one on time carries none. A finer unit, down to the start's spread of 1.4 ms on the boards, would put two bytes, a block, on each slot heartbeat on time, 97 % of them and 1 % of all airtime in `review-s4-small`, or need on time set by a figure of its own, and would narrow only the early side of a watch after a late heartbeat |
 | the start | when the frame would have begun with an ordinary preamble: its end less the airtime it has with one, so that a hearer need not know its preamble |
 | a slot heartbeat **on time** | one that starts less than 12 ms after its slot: it carries no timing, and no other heartbeat of a relay goes without. On a clear channel it starts 4.7 ms after its slot by these figures: the listen-before-talk, 3.1 ms, and the turn to transmit, 1.6 ms (roadmap D88); four boards measured 5.6 to 7 ms, 6.6 ms at the median (2026-12-08) |
 | a slot heartbeat late | carries its lateness |
@@ -2397,7 +2397,7 @@ own.
 **The heartbeat's section and timing.** In format 1 a heartbeat is 13
 bytes; then, with the section flag, an update's section, 13 more
 ([updates over the mesh](#updates-over-the-mesh)); then, with the timing
-flag, its timing, two bytes, 0 to 16 383 ([heartbeat](#heartbeat)). A
+flag, its timing, two bytes, 0 to 65 535 ([heartbeat](#heartbeat)). A
 later format that appends more puts it after these.
 
 **Rejected:** a heartbeat whose home channel is 13 to 15; an ACK with
@@ -2406,8 +2406,7 @@ the seen flag and a wait, or not of its 18 bytes; a DATA whose
 format the node does not speak; a DATA count in more bytes than it needs,
 its first group 0, or with a third byte whose top bit is set; a
 heartbeat shorter than its flags say; one with the timing flag and a
-sleepy role, or with the ping flag, a relay's role and no timing; one
-whose timing is above 16 383, which names no slot. A heartbeat
+sleepy role, or with the ping flag, a relay's role and no timing. A heartbeat
 byte with channel 15 starts the bench frames of the firmware's measurement
 console (`bark-fw/README.md`).
 
@@ -2430,7 +2429,7 @@ HEARTBEAT first(1) format(1) flags(1) id(6) short_pos(4)                    = 13
           optional timing, after these, with the timing flag:
           timing(2)                                                         = 15, 28
           timing = the units of 12 ms from the sender's latest slot on
-          this channel to this heartbeat's start, 0 to 16 383
+          this channel to this heartbeat's start, 0 to 65 535
 ACK       first(1) format(1) id(4) from(6) to(6)                            = 18
           the answer to a DATA, taken, refused or seen; sent on the channel
           in the answered packet's aux

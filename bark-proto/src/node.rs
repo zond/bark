@@ -228,15 +228,12 @@ pub const fn timing_reaches(config: &Config) -> bool {
     rotation <= MAX_TIMING as u64 * TIMING_UNIT.as_micros()
 }
 
-// spec "Heartbeat": the timing's unit is the fewest whole milliseconds with
-// which its largest reaches the longest rotation, and longer than a slot
-// heartbeat on a clear channel takes to start, so that one on time carries
-// none.
+// spec "Heartbeat": the timing reaches the longest rotation, and its unit is
+// longer than a slot heartbeat on a clear channel takes to start, so that
+// one on time carries none.
 const _: () = {
-    let rotation = Config::DEFAULT.numbers.heartbeat_max.as_micros() * CHANNELS as u64;
     let unit = TIMING_UNIT.as_micros();
-    assert!(unit.is_multiple_of(1000));
-    assert!(timing_reaches(&Config::DEFAULT) && rotation > MAX_TIMING as u64 * (unit - 1000));
+    assert!(timing_reaches(&Config::DEFAULT));
     assert!(unit > crate::radio::LBT_TIME.as_micros() + crate::radio::TX_START.as_micros());
 };
 
