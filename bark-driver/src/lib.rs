@@ -441,7 +441,8 @@ pub struct Stats {
 /// followed by its transmission ends it, so 13 slots of busy checks and
 /// none clear means the radio reads wrong, and it is reset
 /// (`docs/radio-recovery-2026-11-10.md`). A skip for another cause says
-/// nothing of the radio. A burst's heartbeats go on every channel within a
+/// nothing of the radio: it neither counts nor ends the run, so it puts
+/// the reset off until its channel comes round again, 13 slots on. A burst's heartbeats go on every channel within a
 /// second, where one passing signal could fill the mask, and a sleepy node
 /// has no slots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

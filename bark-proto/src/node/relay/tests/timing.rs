@@ -1330,7 +1330,7 @@ fn a_skip_after_a_busy_check_is_for_what_held_it() {
 /// heartbeat: it has no deadline, the slot heartbeat has its lateness
 /// (spec "Heartbeat", slots).
 #[test]
-fn between_a_slot_heartbeat_s_checks_others_go_but_not_a_burst() {
+fn between_a_slot_heartbeat_s_checks_others_go_and_its_check_goes_before_a_burst_due_with_it() {
     let (mut r, mut now) = before_a_slot(1, ms(50));
     let s = r.slots().unwrap();
     now = now.max(s.next + ms(100));
@@ -1352,6 +1352,33 @@ fn between_a_slot_heartbeat_s_checks_others_go_but_not_a_burst() {
     assert!(r.burst_goes());
     r.slot_checks_again_at(now);
     assert_eq!(r.heartbeat_taken(now), Some(Beat::Slot), "a burst going");
+}
+
+/// A heartbeat given up or sent back for the bucket leaves a change due
+/// at once to go in the same step, not left for a wakeup: a move's
+/// heartbeat, which must leave the reply reserve, and an answer to a ping.
+#[test]
+fn a_heartbeat_the_bucket_turns_back_lets_a_change_go_at_once() {
+    use crate::tables::budget::REPLY_RESERVE;
+    for beat in [Beat::Tell, Beat::PingAnswer(name(5))] {
+        let (mut r, now) = before_a_slot(1, ms(2000));
+        let other = Channel::new((r.home.index() + 1) % crate::CHANNELS).unwrap();
+        if beat == Beat::Tell {
+            r.telling_from(other);
+        }
+        r.heartbeat_under_way(other, beat);
+        r.changed();
+        let spend = r.radio.budget().available(now) - REPLY_RESERVE;
+        r.radio.budget_mut().record(spend, now);
+        let home = r.home;
+        let mut checked = Vec::new();
+        r.handle(Event::Wakeup, now, &mut |a| {
+            if let Action::Lbt(c) = a {
+                checked.push(c);
+            }
+        });
+        assert_eq!(checked, [home], "{beat:?}");
+    }
 }
 
 /// A slot heartbeat skipped when taken leaves the burst's next heartbeat

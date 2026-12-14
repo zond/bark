@@ -353,6 +353,18 @@ impl Node {
         b.current = None;
     }
 
+    /// `beat` on `c` is the heartbeat under way, as once taken.
+    #[cfg(test)]
+    pub(super) fn heartbeat_under_way(&mut self, c: Channel, beat: Beat) {
+        self.radio.beacon.current = Some((c, beat));
+    }
+
+    /// A move from `old` has its heartbeats to send.
+    #[cfg(test)]
+    pub(super) fn telling_from(&mut self, old: Channel) {
+        self.radio.beacon.moved_from(old);
+    }
+
     /// The heartbeat the beacon takes at `now`, if any is due.
     #[cfg(test)]
     pub(super) fn heartbeat_taken(&mut self, now: Instant) -> Option<Beat> {
@@ -709,8 +721,9 @@ impl Node {
             .filter(|_| timed || !on)
             .map(|(id, c, at)| (at, c, Beat::PingAnswer(id)));
         // A sleepy node has none of a move's (`Beacon::sleepy`). Another
-        // heartbeat due goes between a slot heartbeat's checks, but a
-        // burst, which has no deadline, waits for them.
+        // heartbeat due goes between a slot heartbeat's checks; when its
+        // next check and a burst's heartbeat are due together, the check
+        // goes first, as a burst has no deadline.
         if self.sleepy() {
             [burst, role, tell, change, alone, ping_answer]
         } else if b.retry.is_some() && burst.is_none() {
@@ -1078,13 +1091,23 @@ impl Node {
         // Asked before the channel as the heartbeat would go if the check
         // found it clear now; asked again at the check, which may find it
         // longer: a section fallen due, or a slot come meanwhile.
+        // None only for a heartbeat too long to frame, a bug
+        // ([`mac::frame`]): no test can reach it.
         let Some((_, _, _, f)) = self.heartbeat_going(now) else {
             self.heartbeat_done(now, false);
             return true;
         };
-        let answer = matches!(self.radio.beacon.current, Some((_, Beat::PingAnswer(_))));
+        let taken = self.radio.beacon.current;
         if !self.heartbeat_paid(mac::airtime(&f), now, emit) {
-            return answer && self.radio.beacon.current.is_none();
+            // An answer given up, or a move's heartbeat sent back to wait
+            // for the bucket, which is not due again before it keeps the
+            // reserve, leaves what else is due to go now.
+            return self.radio.beacon.current.is_none()
+                && match taken {
+                    Some((_, Beat::PingAnswer(_))) => true,
+                    Some((c, Beat::Tell)) => self.tell_paid_at(c) > now,
+                    _ => false,
+                };
         }
         self.radio.check(Job::Heartbeat, f.channel, emit);
         true

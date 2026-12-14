@@ -586,8 +586,7 @@ pub enum AnchorlessWhy {
 
 /// Why a heartbeat was skipped ([`Trace::HeartbeatSkipped`]). A relay's
 /// slot heartbeat is skipped once it cannot start within the lateness
-/// after its slot (spec "Heartbeat", slots), for the first of these that
-/// held it.
+/// after its slot (spec "Heartbeat", slots), for what held it last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkipCause {
     /// Its last check found the channel busy, and the next would begin

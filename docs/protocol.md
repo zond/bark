@@ -416,8 +416,10 @@ Each slot has at most one heartbeat, its **slot heartbeat**, sent by the
 procedure above from the slot's time. It is skipped, and not sent later,
 once it cannot start within the lateness after its slot: for a busy
 channel, a reception its last check waited out, the bucket, another
-heartbeat or the relay's own sends. Another heartbeat due goes between
-its checks; a burst, which has no deadline, after them (roadmap D291).
+heartbeat, a burst's among them, whose own busy checks can hold it past
+the lateness, or the relay's own sends. Another heartbeat due goes
+between its checks; when its next check and a burst's heartbeat are due
+together, the check goes first (roadmap D291).
 
 Every heartbeat of a relay tells where its slots are, by its
 **timing** ([packet formats](#packet-formats)):
@@ -477,8 +479,11 @@ busy channel on every channel, with no check found clear and followed by
 its transmission between: the driver resets the radio, measures its
 oscillator's start and the offset above again, and logs it. A receiver
 that reads every channel busy is so reset 13 slots after its fault,
-13 × T and the lateness, at most 195.9 s. A skip for any other cause does
-not count. Each skip counted follows a busy check, five or more where
+13 × T and the lateness, at most 195.9 s, where each of them is skipped
+for a busy channel. A skip for any other cause does not count, nor ends
+the run: a slot heartbeat held past its lateness by an answer, a change
+or the relay's own sends puts the reset off until its channel comes
+round again, 13 slots later, and the reset still comes. Each skip counted follows a busy check, five or more where
 nothing held its checks; a working radio reads 13 slots so only where
 each slot's channel was busy to its lateness, or a reception or the
 node's own sending held each slot's checks until near it. Not applied to a sleepy node
