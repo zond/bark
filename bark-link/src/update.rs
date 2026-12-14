@@ -140,7 +140,8 @@ pub enum Refusal {
     Header = 1,
     /// The image's version is not above the running image's.
     Version = 2,
-    /// A swap is asked for already: reboot first.
+    /// A swap is asked for already, or an image gathered over the mesh is
+    /// being staged: reboot first.
     Busy = 3,
     /// Not every byte of the image is held.
     Incomplete = 4,

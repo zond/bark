@@ -360,6 +360,9 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String get commonFetchToGo => 'Запит на пошту чекає надсилання';
+
+  @override
   String get commonFetch => 'Забрати мою пошту';
 
   @override
@@ -964,24 +967,13 @@ class AppLocalizationsUk extends AppLocalizations {
       'Ваш дім більше не зберігає вашу пошту. Задайте його знову в Налаштуваннях.';
 
   @override
-  String sessionGivenBackUnknown(String id) {
-    return 'Вузол повернув повідомлення $id, якого застосунок не надсилав.';
-  }
-
-  @override
   String sendFailed(String error) {
     return 'Не вдалося надіслати: $error';
   }
 
   @override
-  String sessionConfirmLate(String error) {
-    return 'Вузол не підтвердив повідомлення вчасно: $error';
-  }
-
-  @override
-  String sessionConfirmRefused(String error) {
-    return 'Вузол відхилив підтвердження вхідних: $error';
-  }
+  String get sessionConfirmFailed =>
+      'Не вдалося позначити вашу пошту на вузлі як прочитану.';
 
   @override
   String sessionInboxFailed(String error) {
@@ -1902,11 +1894,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get settingsPlaceHere => 'Використати місцезнаходження телефону';
 
   @override
-  String settingsPlaceSet(String place) {
-    return 'Місце задано: $place.';
-  }
-
-  @override
   String get settingsDegreesPlease => 'Введіть широту й довготу в градусах';
 
   @override
@@ -2406,7 +2393,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get linkRefusedBusy =>
-      'вузол уже має нову перевірену прошивку: спершу перезапустіть його';
+      'на вузлі вже чекає нова прошивка: спершу перезапустіть його';
 
   @override
   String get linkRefusedIncomplete => 'вузол отримав не всі байти прошивки';
@@ -2423,9 +2410,8 @@ class AppLocalizationsUk extends AppLocalizations {
   String get linkRefusedFlash => 'збій флешпам\'яті вузла';
 
   @override
-  String linkRefusedSignature(String command) {
-    return 'цю прошивку не підписано для цього вузла; візьміть прошивку з випуску або підпишіть власну збірку командою `$command`';
-  }
+  String get linkRefusedSignature =>
+      'цю прошивку не підписано для цього вузла; візьміть прошивку з випуску';
 
   @override
   String get linkAttError => 'вузол цього не прийняв; спробуйте ще раз';
@@ -2860,8 +2846,13 @@ class AppLocalizationsUk extends AppLocalizations {
   String get updateHearsNoOne => 'Вузол нікого не чує';
 
   @override
-  String updateHearsNoOneWarning(int version, String file) {
-    return 'Після оновлення до версії $version вузол не чує нікого іншого: нова прошивка могла вивести з ладу радіо. Щоб повернутися, двічі натисніть на вузлі кнопку скидання й скопіюйте на нього через USB файл $file з того випуску; телефон не може надіслати старішу версію.';
+  String updateHearsNoOneWarning(int version) {
+    return 'Після оновлення до версії $version вузол не чує нікого іншого.';
+  }
+
+  @override
+  String updateHearsNoOneHelp(String file) {
+    return 'Нова прошивка могла вивести з ладу радіо. Щоб повернутися, двічі натисніть на вузлі кнопку скидання, а тоді скопіюйте на нього через USB файл $file з випуску, на якому він працював раніше. Телефон не може надіслати старішу версію.';
   }
 
   @override

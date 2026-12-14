@@ -151,16 +151,19 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   The pen button starts a conversation from the contacts. With a home
   node, away from it, the inbox button in the bar, **Fetch my mail**, sends a fetch to
   it, which the app does only when asked, and says "Fetching your
-  mail". The button is then off, an hourglass that says it waits for
-  the home's answer and how long at most (32 minutes, the spec's
-  bounds on the way there and back), until a reply comes, "No new mail"
-  if the home has nothing new, or the network finds no way to the
-  home, which says "No way found to your home", or the wait ends with
-  no answer, "Your home did not answer"; a fetch given back busy or with no neighbour goes again by
-  itself and the button goes on waiting. With
-  no node connected the fetch waits, the button saying "Fetch waits for
-  a node", and goes from the next node the phone links to, addressed to
-  it. On the home it sends nothing and says "At your home, your mail
+  mail". The button is then off: until the node has taken the fetch,
+  "Your fetch waits to be sent", as when the link ends first or the
+  fetch is given back busy or with no neighbour, which goes again by
+  itself; then an hourglass that says it waits for the home's answer
+  and how long at most (32 minutes from the take, the spec's bounds on
+  the way there and back; after a restart of the app, from the
+  restart, as the time of the take is not kept), until a reply comes,
+  "No new mail" if the home has nothing new, or the network finds no
+  way to the home, which says "No way found to your home", or the wait
+  ends with no answer, "Your home did not answer". With no node
+  connected the fetch is not made yet, the button saying "Fetch waits
+  for a node", and goes from the next node the phone links to,
+  addressed to it. On the home it sends nothing and says "At your home, your mail
   comes by itself", through Inbox: paired there, or as a guest there, as
   after a restore or an unpairing, at each errand, as a node gives a
   guest every item of its ring with the guest's tag, those its own
@@ -1221,11 +1224,11 @@ whatever the node hears, since the node may stand alone
 (spec "Phone link", Updates). So if the node still hears no other node,
 sleepy ones counted, 585.9 s after it came back, as long as an image
 from the mesh would listen, the update screen and a bar at the top of
-the conversations say that the node hears no one and that the new
-firmware may have broken its radio; the update screen says how to go
-back: a double tap of its reset button and the release it ran before,
-`bark-fw-<M>.uf2`, copied to it over USB, as the phone cannot send an
-older version. A newer release, once there is one, can be sent as
+the conversations say that the node hears no one since the new
+version; on the update screen its help says that the new firmware may
+have broken its radio and how to go back: two presses of its reset
+button and the release it ran before, `bark-fw-<M>.uf2`, copied to it
+over USB, as the phone cannot send an older version. A newer release, once there is one, can be sent as
 usual. The bar's × hides it until the next update.
 
 A node also installs an image it gathered over the mesh by itself

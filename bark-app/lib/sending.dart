@@ -50,8 +50,14 @@ class Sending {
     return left.isNegative ? 0 : (left.inMilliseconds + 999) ~/ 1000;
   }
 
-  /// The queue was read from the file or moved in: its waits run again.
+  /// The queue was read from the file or moved in: its waits run again,
+  /// a taken fetch's from now, as when the node took it is not kept: a
+  /// restart may so lengthen its wait, by at most [fetchAnswerWait].
   void queueRead() {
+    final t = session.now();
+    for (final o in file.outbox.whereType<OutFetch>()) {
+      if (o.state == OutState.taken && !o.answered) _takenAt[o] ??= t;
+    }
     _retryWhenDue();
     _fetchOverWhenDue();
   }
@@ -101,13 +107,15 @@ class Sending {
     final id = msgIdHex(g.msgId);
     final o = file.outbox.where((o) => o.id == g.msgId).firstOrNull;
     if (o == null) {
-      if (file.outbox.any(
-        (o) => o is OutText && o.replaced.contains(g.msgId),
-      )) {
-        session.note('Given back: $id was sent again already');
-      } else {
-        session.tellIn((w) => w.sessionGivenBackUnknown(id));
-      }
+      // Sent again as a new text, cancelled, or never this phone's: in no
+      // case is anything left for the person to do.
+      session.note('Given back: $id is not in the queue');
+      return null;
+    }
+    if (o.state == OutState.writing) {
+      // Notified before the write's answer: acted on once it comes.
+      _heldBack = g;
+      session.note('Given back: $id held until its write is answered');
       return null;
     }
     if (o.state != OutState.taken && o.state != OutState.queued) {
@@ -128,6 +136,10 @@ class Sending {
     }
     return o;
   }
+
+  /// A give-back for the message being written, notified before the
+  /// write's answer, which [_pump] acts on once the answer comes.
+  GivenBack? _heldBack;
 
   /// Status `s` came: a message given back for no neighbour may go again,
   /// and Ready may be this phone's turn.
@@ -220,16 +232,31 @@ class Sending {
     milliseconds: 2 * 256 * 3150 + 300000,
   );
 
+  /// When the node took each fetch in this run of the app ([queueRead]).
+  final _takenAt = Expando<DateTime>();
+
+  /// When the wait for `o`'s answer ends: [fetchAnswerWait] after the
+  /// node took it; null while it has not.
+  DateTime? fetchWaitEnd(OutFetch o) =>
+      o.state == OutState.taken ? _takenAt[o]?.add(fetchAnswerWait) : null;
+
+  /// The wait for `o`'s answer is over with none.
+  bool fetchWaitOver(OutFetch o) {
+    final end = fetchWaitEnd(o);
+    return !o.answered && end != null && !session.now().isBefore(end);
+  }
+
   /// The newest fetch while it waits for its answer: the node has not
   /// refused it or given it back for no way, no reply of its round has
-  /// come, and [fetchAnswerWait] has not passed since it was queued; one
-  /// given back busy or with no neighbour goes again by itself. Stored
-  /// with the queue, so it is still waited for after a restart.
+  /// come, and it is yet to go, given back busy or with no neighbour or
+  /// waiting for a node, or [fetchAnswerWait] has not passed since the
+  /// node took it. Stored with the queue, so it is still waited for after
+  /// a restart.
   OutFetch? get fetchWaiting {
     final o = file.outbox.whereType<OutFetch>().lastOrNull;
     if (o == null || o.answered) return null;
     if (o.noWay || o.state == OutState.refused) return null;
-    return session.now().difference(o.at) < fetchAnswerWait ? o : null;
+    return fetchWaitOver(o) ? null : o;
   }
 
   /// Wakes the listeners as a fetch's wait for its answer ends, when it is
@@ -242,7 +269,8 @@ class Sending {
     DateTime? first;
     for (final o in file.outbox.whereType<OutFetch>()) {
       if (o.answered) continue;
-      final end = o.at.add(fetchAnswerWait);
+      final end = fetchWaitEnd(o);
+      if (end == null) continue;
       if (end.isAfter(t) && (first == null || end.isBefore(first))) {
         first = end;
       }
@@ -254,9 +282,12 @@ class Sending {
     });
   }
 
-  /// Seconds left of the wait for [fetchWaiting]'s answer.
-  int fetchWaitLeftS(Outgoing o) {
-    final left = fetchAnswerWait - session.now().difference(o.at);
+  /// Seconds left of the wait for [fetchWaiting]'s answer; null while
+  /// the node has not taken it.
+  int? fetchWaitLeftS(OutFetch o) {
+    final end = fetchWaitEnd(o);
+    if (end == null) return null;
+    final left = end.difference(session.now());
     return left.isNegative ? 0 : (left.inMilliseconds + 999) ~/ 1000;
   }
 
@@ -266,7 +297,7 @@ class Sending {
   /// A reply of the fetch of `round` came: the fetch is answered. Its
   /// summary, which may come after an item, tells the person what
   /// `remaining` the home holds beyond its batch, so that they can fetch
-  /// again.
+  /// again. Of a round no fetch in the queue has, nothing is said.
   Future<void> fetchAnswered(
     int round, {
     required bool nothingNew,
@@ -276,14 +307,18 @@ class Sending {
         .whereType<OutFetch>()
         .where((o) => o.sent == round)
         .firstOrNull;
+    if (o == null) {
+      session.note('Fetch $round: answered, a round not in the queue');
+      return;
+    }
     if (nothingNew) {
       session.note('Fetch $round: no new mail');
       fetchNews = tr.sessionNoNewMail;
-    } else if (remaining > 0 && o != null) {
+    } else if (remaining > 0) {
       session.note('Fetch $round: $remaining more at home');
       fetchNews = tr.sessionMoreAtHome(remaining);
     }
-    if (o == null || o.answered) {
+    if (o.answered) {
       session.changed();
       return;
     }
@@ -368,6 +403,10 @@ class Sending {
       await link.send(encodeSend(o.dst, o.payload));
       _askedAt = null;
       o.state = OutState.taken;
+      if (o is OutFetch) {
+        _takenAt[o] = session.now();
+        _fetchOverWhenDue();
+      }
       session.note('Send ${msgIdHex(o.id)}: taken');
       // The node's Given back for this phone is empty from this take on.
       final r = file.nodes.of(nodeName(n.id));
@@ -402,8 +441,14 @@ class Sending {
     } finally {
       _writing = false;
     }
+    final held = _heldBack;
+    _heldBack = null;
+    if (held != null) {
+      file.nodes.of(nodeName(n.id)).givenBackSeen = held.msgId;
+      _givenBack(held);
+    }
     session.changed();
-    await file.save(out: [o], state: seenCleared);
+    await file.save(out: [o], state: seenCleared || held != null);
     if (again) _pump();
   }
 

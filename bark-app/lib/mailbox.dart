@@ -325,9 +325,7 @@ class Mailbox extends ChangeNotifier {
         .lastOrNull;
     return o != null &&
         !o.answered &&
-        (o.noWay ||
-            o.state == OutState.taken &&
-                now().difference(o.at) >= Sending.fetchAnswerWait);
+        (o.noWay || session.sending.fetchWaitOver(o));
   }
 
   /// Leaves the person's home, which is about to change: the app fetches

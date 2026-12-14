@@ -664,6 +664,12 @@ abstract class AppLocalizations {
   /// **'Waiting for your home node to answer, {wait} at most'**
   String commonFetchWaiting(String wait);
 
+  /// The fetch button's tooltip while a fetch is queued and the node has not taken it yet: no node is connected, or the network gave it back to go again.
+  ///
+  /// In en, this message translates to:
+  /// **'Your fetch waits to be sent'**
+  String get commonFetchToGo;
+
   /// No description provided for @commonFetch.
   ///
   /// In en, this message translates to:
@@ -1534,29 +1540,17 @@ abstract class AppLocalizations {
   /// **'Your home no longer keeps your mail. Set it again in Settings.'**
   String get sessionHomeTaken;
 
-  /// {id} is a message ID in hex.
-  ///
-  /// In en, this message translates to:
-  /// **'The node gave back message {id}, which this app did not send.'**
-  String sessionGivenBackUnknown(String id);
-
   /// A text, or a command to the home node, could not be sent.
   ///
   /// In en, this message translates to:
   /// **'Sending failed: {error}'**
   String sendFailed(String error);
 
-  /// No description provided for @sessionConfirmLate.
+  /// The node did not take the confirmation of a message read from its inbox, which it then gives again; the app shows each message once.
   ///
   /// In en, this message translates to:
-  /// **'The node did not confirm a message in time: {error}'**
-  String sessionConfirmLate(String error);
-
-  /// No description provided for @sessionConfirmRefused.
-  ///
-  /// In en, this message translates to:
-  /// **'The node refused the inbox confirmation: {error}'**
-  String sessionConfirmRefused(String error);
+  /// **'Your mail could not be marked as read on the node.'**
+  String get sessionConfirmFailed;
 
   /// No description provided for @sessionInboxFailed.
   ///
@@ -3057,12 +3051,6 @@ abstract class AppLocalizations {
   /// **'Use this phone\'s location'**
   String get settingsPlaceHere;
 
-  /// Under settingsPlaceHere, once it has set the node's place.
-  ///
-  /// In en, this message translates to:
-  /// **'Place set to {place}.'**
-  String settingsPlaceSet(String place);
-
   /// The place typed is not two numbers in degrees.
   ///
   /// In en, this message translates to:
@@ -3900,7 +3888,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkRefusedBusy.
   ///
   /// In en, this message translates to:
-  /// **'the node holds checked new firmware already: reboot it first'**
+  /// **'the node already has new firmware waiting: reboot it first'**
   String get linkRefusedBusy;
 
   /// No description provided for @linkRefusedIncomplete.
@@ -3930,8 +3918,8 @@ abstract class AppLocalizations {
   /// No description provided for @linkRefusedSignature.
   ///
   /// In en, this message translates to:
-  /// **'this firmware is not signed for this node; use a release\'s, or sign your own build with `{command}`'**
-  String linkRefusedSignature(String command);
+  /// **'this firmware is not signed for this node; use a release\'s firmware'**
+  String get linkRefusedSignature;
 
   /// The node answered a request with an error the app does not expect; lower case, as it follows other words, such as sendFailed's.
   ///
@@ -4617,11 +4605,17 @@ abstract class AppLocalizations {
   /// **'The node hears no one'**
   String get updateHearsNoOne;
 
-  /// Under updateHearsNoOne. 'It' is the node; 'that release' is the release of the version the node ran before, whose file {file} is.
+  /// Under updateHearsNoOne. 'It' is the node.
   ///
   /// In en, this message translates to:
-  /// **'Since version {version} it hears no other node: the new firmware may have broken its radio. To go back, double-tap its reset button and copy {file} from that release to it over USB; the phone cannot send an older version.'**
-  String updateHearsNoOneWarning(int version, String file);
+  /// **'Since version {version} it hears no other node.'**
+  String updateHearsNoOneWarning(int version);
+
+  /// The help behind updateHearsNoOne: the way back to the firmware the node ran before. {file} is that version's firmware file.
+  ///
+  /// In en, this message translates to:
+  /// **'The new firmware may have broken its radio. To go back, press the node\'s reset button twice, then copy {file}, from the release it ran before, to it over USB. The phone cannot send an older version.'**
+  String updateHearsNoOneHelp(String file);
 
   /// Why the button updateLatest is off: the app has not yet learnt of any release.
   ///

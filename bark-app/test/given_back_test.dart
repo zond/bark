@@ -459,15 +459,39 @@ void main() {
     });
   });
 
-  test('a message this app did not send is told once', () {
+  test('a give-back notified before its write\'s answer is acted on once '
+      'the answer comes', () {
     run((async, p, node, now) {
       final s = p.session;
+      node.giveBackBeforeAnswer = Why.noWay;
+      p.messenger.sendText(friendOf(p, node), 'early');
+      async.elapse(const Duration(seconds: 1));
+      final o = texts(s).single;
+      expect(o.noWay, isTrue);
+      expect(s.notice!.text, 'Your text to Fake friend found no way there.');
+      expect(node.writesOf[o.id], 1);
+    });
+  });
+
+  test('a message not in the queue given back, cancelled or never sent '
+      'here, is only logged: nothing false is said', () {
+    run((async, p, node, now) {
+      final s = p.session;
+      p.messenger.sendText(friendOf(p, node), 'a');
+      async.elapse(const Duration(seconds: 1));
+      final a = texts(s).single;
+      expect(a.state, OutState.taken);
+      s.sending.drop(a);
+      async.flushMicrotasks();
+      node.giveBack(a.id, Why.noWay);
+      async.flushMicrotasks();
       node.giveBack(0x12345678, Why.noWay);
       async.flushMicrotasks();
-      expect(s.notice!.text, contains('12345678'));
-      s.dismissNotice();
-      reconnect(async, s, node);
       expect(s.notice, isNull);
+      expect(
+        s.log.map((l) => l.text),
+        contains('Given back: ${msgIdHex(a.id)} is not in the queue'),
+      );
     });
   });
 

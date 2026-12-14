@@ -104,11 +104,7 @@ class MessageFile {
   /// Reads the file; whether there was one to read. [compact] then
   /// writes it whole, if it is due.
   Future<bool> load() async {
-    final r = await store.loadLog(
-      version,
-      _replay,
-      olderLogs: {4, 5},
-    );
+    final r = await store.loadLog(version, _replay, olderLogs: {4, 5});
     if (r == null) return false;
     final (:messages, :state) = r.value;
     outbox.addAll(messages.outbox);

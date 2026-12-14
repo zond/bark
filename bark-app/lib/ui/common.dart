@@ -702,10 +702,11 @@ class _FetchButtonState extends State<FetchButton> {
     }
     final waiting = s.sending.fetchWaiting;
     if (waiting != null) {
+      final left = s.sending.fetchWaitLeftS(waiting);
       return IconButton(
-        tooltip: tr.commonFetchWaiting(
-          clock(s.sending.fetchWaitLeftS(waiting)),
-        ),
+        tooltip: left == null
+            ? tr.commonFetchToGo
+            : tr.commonFetchWaiting(clock(left)),
         icon: const Icon(Icons.hourglass_top),
         onPressed: null,
       );

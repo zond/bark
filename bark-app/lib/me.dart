@@ -64,8 +64,8 @@ class MeState {
 
   /// For each of [rounds], the places of the items whose check held under
   /// it and which the app has taken, place p in bit p − 1: what the next
-  /// fetch to that home confirms (spec "Mailbox", What came). An optional
-  /// field, as `me.json` before it has none.
+  /// fetch to that home confirms (spec "Mailbox", What came). Optional,
+  /// as the last release's `me.json` has none.
   final List<int> places;
 
   /// The node ID, in hex, of the home [rounds] went to; a fetch to
@@ -124,11 +124,10 @@ class MeState {
        ],
        left = [...left];
 
-  /// A file without the home's key, the owner's mark, what the home reads,
-  /// a home being left or the homes left has the person's own home, if
-  /// any, of which they are not known as the owner, and leaves and has
-  /// left none. One without places has none of its rounds' taken, and its
-  /// rounds went to its home.
+  /// A file without the home's key, what the home reads, a home being
+  /// left or the homes left has the person's own home, if any, and leaves
+  /// and has left none. One without places, as the last release wrote,
+  /// has none of its rounds' taken, and its rounds went to its home.
   static MeState fromJson(Map<String, dynamic> j) => MeState(
     parseHex(j['seed'] as String)!,
     name: j['name'] as String,
@@ -155,7 +154,7 @@ class MeState {
       null => null,
       final k => parseHex(k as String)!,
     },
-    owner: j['owner'] as bool? ?? false,
+    owner: j['owner'] as bool,
     homeReads: j['homeReads'] as int?,
     leaving: switch (j['leaving']) {
       null => null,

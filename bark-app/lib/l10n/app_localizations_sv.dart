@@ -363,6 +363,9 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
+  String get commonFetchToGo => 'Hämtningen väntar på att skickas';
+
+  @override
   String get commonFetch => 'Hämta min post';
 
   @override
@@ -956,24 +959,13 @@ class AppLocalizationsSv extends AppLocalizations {
       'Ditt hem sparar inte längre din post. Välj det igen i Inställningar.';
 
   @override
-  String sessionGivenBackUnknown(String id) {
-    return 'Noden gav tillbaka meddelande $id, som appen inte har skickat.';
-  }
-
-  @override
   String sendFailed(String error) {
     return 'Det gick inte att skicka: $error';
   }
 
   @override
-  String sessionConfirmLate(String error) {
-    return 'Noden bekräftade inte ett meddelande i tid: $error';
-  }
-
-  @override
-  String sessionConfirmRefused(String error) {
-    return 'Noden avvisade bekräftelsen av inkorgen: $error';
-  }
+  String get sessionConfirmFailed =>
+      'Din post kunde inte markeras som läst på noden.';
 
   @override
   String sessionInboxFailed(String error) {
@@ -1891,11 +1883,6 @@ class AppLocalizationsSv extends AppLocalizations {
   String get settingsPlaceHere => 'Använd telefonens plats';
 
   @override
-  String settingsPlaceSet(String place) {
-    return 'Platsen är nu $place.';
-  }
-
-  @override
   String get settingsDegreesPlease => 'Ange latitud och longitud i grader';
 
   @override
@@ -2391,7 +2378,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get linkRefusedBusy =>
-      'noden har redan ny kontrollerad programvara: starta om den först';
+      'noden har redan ny programvara som väntar: starta om den först';
 
   @override
   String get linkRefusedIncomplete =>
@@ -2409,9 +2396,8 @@ class AppLocalizationsSv extends AppLocalizations {
   String get linkRefusedFlash => 'fel i nodens flashminne';
 
   @override
-  String linkRefusedSignature(String command) {
-    return 'programvaran är inte signerad för den här noden; använd en från en utgåva, eller signera ditt eget bygge med `$command`';
-  }
+  String get linkRefusedSignature =>
+      'programvaran är inte signerad för den här noden; använd programvaran från en utgåva';
 
   @override
   String get linkAttError => 'noden tog inte emot det; försök igen';
@@ -2839,8 +2825,13 @@ class AppLocalizationsSv extends AppLocalizations {
   String get updateHearsNoOne => 'Noden hör ingen';
 
   @override
-  String updateHearsNoOneWarning(int version, String file) {
-    return 'Sedan version $version hör noden ingen annan nod: den nya programvaran kan ha slagit ut radion. För att gå tillbaka dubbeltrycker du på nodens återställningsknapp och kopierar $file från den utgåvan till noden via USB; telefonen kan inte skicka en äldre version.';
+  String updateHearsNoOneWarning(int version) {
+    return 'Sedan version $version hör noden ingen annan nod.';
+  }
+
+  @override
+  String updateHearsNoOneHelp(String file) {
+    return 'Den nya programvaran kan ha slagit ut radion. För att gå tillbaka trycker du två gånger på nodens återställningsknapp och kopierar sedan $file, från utgåvan den körde innan, till noden via USB. Telefonen kan inte skicka en äldre version.';
   }
 
   @override

@@ -340,7 +340,9 @@ void main() {
         expect(fresh.session.file.taken, taken);
         final before = fresh.session.file.received.length;
         // The home sends again what the old phone took and did not confirm.
-        for (final r in [...old.session.file.received.where((r) => !r.mailbox)]) {
+        for (final r in [
+          ...old.session.file.received.where((r) => !r.mailbox),
+        ]) {
           done(async, fresh.messenger.receive(InboxMessage(r.id, r.payload)));
         }
         expect(fresh.session.file.received, hasLength(before));

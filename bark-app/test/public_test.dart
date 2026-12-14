@@ -494,13 +494,16 @@ void main() {
       expect(guest.session.notice, isNull);
       expect(
         logOf(guest),
-        contains(startsWith('The node refused the inbox confirmation')),
+        contains('Your mail could not be marked as read on the node.'),
       );
 
       node.nextConfirmFault = const AttException(AttError.valueNotAllowed);
       node.deliver(payloadFor(tagOf(paired), 3));
       async.flushMicrotasks();
-      expect(paired.session.notice?.text, contains('refused the inbox'));
+      expect(
+        paired.session.notice?.text,
+        'Your mail could not be marked as read on the node.',
+      );
     });
   });
 
@@ -578,7 +581,7 @@ void main() {
       expect(guest.session.notice, isNull);
       expect(
         logOf(guest),
-        contains(startsWith('The node did not confirm a message in time')),
+        contains('Your mail could not be marked as read on the node.'),
       );
 
       node.deliver(payloadFor(tagOf(paired), 2));
@@ -586,7 +589,7 @@ void main() {
       expect(paired.session.file.received.last.payload[2], 2);
       expect(
         paired.session.notice?.text,
-        startsWith('The node did not confirm a message in time'),
+        'Your mail could not be marked as read on the node.',
       );
     });
   });

@@ -227,12 +227,14 @@ class Messenger {
   /// Sends the person's reaction, one emoji, to the text of `r`, naming
   /// it by its first part's `sent`; one replaces the one before, and goes
   /// again even if the same, as the person asked. Throws [BadPayload] if
-  /// `emoji` is not one character.
+  /// `emoji` is not one character, or the contact has no address now.
   Future<void> react(Received r, String emoji) async {
     final c = contacts.byKey(r.from);
-    final t = c?.unasked(now());
     final first = r.first;
-    if (c == null || t == null || first == null) return;
+    // A thread offers reactions only on a contact's texts.
+    if (c == null || first == null) return;
+    final t = c.unasked(now());
+    if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [ReactionRecord(first, emoji)]);
     final parts = session.receiving.partsOf(r).nonNulls.toList();

@@ -75,14 +75,11 @@ class LinkService : Service() {
                 i.getStringExtra(ABOUT) ?: return null,
             )
 
-            // A build before this one kept no channel words; its English
-            // ones, so that such a phone still starts the service at boot.
             fun kept(p: SharedPreferences): Words? = Words(
                 p.getString(TITLE, null) ?: return null,
                 p.getString(BODY, null) ?: return null,
-                p.getString(CHANNEL_NAME, null) ?: "Connection to the node",
-                p.getString(ABOUT, null)
-                    ?: "Shown while the app keeps the link to a node or looks for it",
+                p.getString(CHANNEL_NAME, null) ?: return null,
+                p.getString(ABOUT, null) ?: return null,
             )
         }
     }

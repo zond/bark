@@ -61,10 +61,10 @@ class Receiving {
   /// the guest writes the ID of the last it kept from the node, so that it
   /// reads on from there. Not found, as when the ring has wrapped past it
   /// or begun again, it reads from the oldest, and those it kept already
-  /// are passed over by their IDs ([_keep]); nothing is amiss (spec "Phone
-  /// link", Public nodes). A write that fails otherwise leaves the guest's
-  /// place unknown, and the inbox is not read: the next errand tries
-  /// again. Whether the inbox is to be read.
+  /// are taken once, by a hash of each payload ([reader]); nothing is
+  /// amiss (spec "Phone link", Public nodes). A write that fails otherwise
+  /// leaves the guest's place unknown, and the inbox is not read: the next
+  /// errand tries again. Whether the inbox is to be read.
   Future<bool> _resume(NodeLink link, NodeInfo n) async {
     final id = file.nodes.of(nodeName(n.id)).lastKept;
     if (id == null) return true;
@@ -115,7 +115,8 @@ class Receiving {
         // A 0x13 changes nothing, so the node that gives the same message
         // again is at fault; stop rather than read it in a loop.
         if (refused case (:final id, :final e) when id == m.msgId) {
-          fault((w) => w.sessionConfirmRefused(said(e, w)));
+          session.note('Inbox: ${msgIdHex(id)} given again after 0x13: $e');
+          fault((w) => w.sessionConfirmFailed);
           return false;
         }
         refused = null;
@@ -141,11 +142,7 @@ class Receiving {
             // confirm again (spec "Phone link", Receiving).
             slow = m.msgId;
           } else {
-            fault(
-              (w) => e.code == AttError.unlikelyError
-                  ? w.sessionConfirmLate(said(e, w))
-                  : w.sessionConfirmRefused(said(e, w)),
-            );
+            fault((w) => w.sessionConfirmFailed);
             return false;
           }
         }

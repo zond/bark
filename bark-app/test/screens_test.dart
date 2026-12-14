@@ -2552,12 +2552,20 @@ void main() {
     final fetches = app.session.file.outbox.whereType<OutFetch>();
     expect(fetches.last.state, OutState.givenBack);
     expect(fetches.last.why, Why.busy);
-    expect(waiting, findsOneWidget);
+    // Its wait for an answer counts from the take that is to come.
+    expect(find.byTooltip('Your fetch waits to be sent'), findsOneWidget);
 
     // Given back for no way, it waits no more, and the news says why.
-    app.fakeNode!.noWayFor = (dst, _) => hex(dst.id) == hex(app.me.home!.id);
+    // Taken again once its wait is over: its wait for an answer starts.
+    for (var i = 0; i < 60 && fetches.last.state != OutState.taken; i++) {
+      clock = clock.add(const Duration(seconds: 1));
+      await t.pump(const Duration(seconds: 1));
+    }
+    expect(fetches.last.state, OutState.taken);
+    expect(waiting, findsOneWidget);
     clock = clock.add(Sending.fetchAnswerWait);
-    await t.pump(FakeNode.givenBackWait);
+    await t.pump(const Duration(seconds: 1));
+    app.fakeNode!.noWayFor = (dst, _) => hex(dst.id) == hex(app.me.home!.id);
     await t.tap(idle);
     final news = find.text('No way found to your home');
     // Within the turn waits of the writes the fake answers not ready.

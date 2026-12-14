@@ -140,6 +140,12 @@ class _UpdateScreenState extends State<UpdateScreen> {
                   subtitle: u.sharesNone != null
                       ? null
                       : Text(u.hearsNoOneWarning(updated)),
+                  trailing: u.sharesNone != null
+                      ? null
+                      : HelpButton(
+                          tr.updateHearsNoOne,
+                          u.hearsNoOneHelp(updated),
+                        ),
                 ),
               ),
             if (noLatest != null)

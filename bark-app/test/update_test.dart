@@ -256,9 +256,13 @@ void main() {
         async.elapse(const Duration(seconds: 1));
         expect(told, greaterThan(0));
         expect(u.hearsNoOne, isTrue);
-        final warning = u.hearsNoOneWarning(u.updated!);
-        expect(warning, contains('bark-fw-1.uf2'));
-        expect(warning, contains('over USB'));
+        expect(
+          u.hearsNoOneWarning(u.updated!),
+          'Since version 2 it hears no other node.',
+        );
+        final help = u.hearsNoOneHelp(u.updated!);
+        expect(help, contains('bark-fw-1.uf2'));
+        expect(help, contains('over USB'));
         u.dismissHearsNoOne();
         expect(u.hearsNoOne, isFalse);
       });
@@ -658,6 +662,13 @@ void main() {
     clock = clock.add(hearsNoOneAfter);
     await t.pump(hearsNoOneAfter);
     expect(find.text('The node hears no one'), findsOneWidget);
+    expect(
+      find.text('Since version 2 it hears no other node.'),
+      findsOneWidget,
+    );
+    // The way back is behind its help.
+    await t.tap(find.byTooltip('About The node hears no one'));
+    await t.pumpAndSettle();
     expect(find.textContaining('bark-fw-1.uf2'), findsOneWidget);
 
     await t.pumpWidget(const SizedBox());

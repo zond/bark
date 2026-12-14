@@ -201,11 +201,13 @@ class Updater extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// What [hearsNoOne] tells the person, and the way back: the node
-  /// stages no image below its own version, so the one it ran before goes
-  /// on by USB.
-  String hearsNoOneWarning(Updated u) =>
-      tr.updateHearsNoOneWarning(u.to, 'bark-fw-${u.from}.uf2');
+  /// What [hearsNoOne] tells the person.
+  String hearsNoOneWarning(Updated u) => tr.updateHearsNoOneWarning(u.to);
+
+  /// The way back, behind the warning's help: the node stages no image
+  /// below its own version, so the one it ran before goes on by USB.
+  String hearsNoOneHelp(Updated u) =>
+      tr.updateHearsNoOneHelp('bark-fw-${u.from}.uf2');
 
   /// The app is in an exchange with the node that runs without the
   /// person: sending the image, or waiting for its check. Closing the link
