@@ -769,7 +769,7 @@ impl Core for Scripted {
         self.tracks_from.is_some_and(|t| now >= Some(t))
     }
 
-    fn fix_in_reach(&self, position: Position) -> bool {
+    fn fix_in_reach(&self, position: Position, _: Instant) -> bool {
         !self.beyond.contains(&position)
     }
 
@@ -1927,8 +1927,8 @@ impl Core for Boxed {
         self.0.gps_tracks()
     }
 
-    fn fix_in_reach(&self, position: Position) -> bool {
-        self.0.fix_in_reach(position)
+    fn fix_in_reach(&self, position: Position, now: Instant) -> bool {
+        self.0.fix_in_reach(position, now)
     }
 
     fn offered(&self) -> Option<Image> {

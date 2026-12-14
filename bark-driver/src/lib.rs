@@ -1030,7 +1030,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     /// (spec "Position"); the first such fix ends a search
     /// (`docs/core-interface.md`, "Application").
     async fn fix(&mut self, position: Position) -> Result<(), R::Error> {
-        let in_reach = self.core.fix_in_reach(position);
+        let in_reach = self.core.fix_in_reach(position, self.clock.now());
         if !in_reach && !self.fix_dropped {
             log::warn!("gps: fix {} beyond every known relay; dropped", position);
         }

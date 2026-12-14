@@ -318,11 +318,14 @@ nor told by the anchor ([beats](#beats)). It then reads none of the short
 positions it hears ([positions on the wire](#positions-on-the-wire)).
 
 **The map point.** The app sets and clears it ([settings](phone-link.md#settings)).
-While set: the node takes no fix, its driver hands none, a relay's GPS
-rests ([a relay's GPS](node.md#a-relays-gps)), a sleepy node starts no search ([beats](#beats)). Cleared:
+While set: the node takes no fix, a relay's GPS
+rests ([a relay's GPS](node.md#a-relays-gps)), a sleepy node starts no search ([beats](#beats)); a
+search under way when it is set runs on, and the fix it finds is not
+taken. Cleared:
 the node stays where it is, and its next accepted fix is its place
-(roadmap D84). A relay that sets one heartbeats at once, as its position
-moves ([heartbeat](#heartbeat)); otherwise its neighbours learn that the
+(roadmap D84). A relay that sets one heartbeats at once, and a sleepy
+node does if that changes its carried flag
+([heartbeat](#heartbeat), A heartbeat at a change); otherwise its neighbours learn that the
 map point is set or cleared with its next heartbeat they hear: on a clear
 band a relay's within a worst-case rotation, 195 s, and a sleepy node's
 within a beat period, 300 s ([beats](#beats)), later where a busy channel
@@ -331,17 +334,25 @@ or the bucket holds a heartbeat back (roadmap D282).
 **Checks.** A fix is dropped when:
 
 - it is farther than the hearing radius, 3 km
-  ([physical layer](#physical-layer)), from every relay the node knows; a
-  node that knows none takes it;
+  ([physical layer](#physical-layer)), from every relay that holds mail
+  ([nodes](#nodes)) in the node's neighbour table and not expired
+  ([neighbour table](#neighbour-table)); a node that knows none takes it.
+  Only such a relay's position says where the node can be heard from: a
+  sleepy node's is its anchor's, up to a hearing radius away, and a
+  carried relay's is its own last fix, which a false signal may have
+  moved as it moves this node's;
 - the mean carrier-to-noise density (C/N0) of the satellites used in it is
   under 22 dB-Hz (provisional: O18, roadmap D234).
 
 With no fix the node keeps its position. No bound applies to the distance
 from the last fix (roadmap D63, D74).
 
-**Allowance and carried radius.** Allowance: 50 m, the most two fixes of a
-still node differ; used by the [owner](#owner) rule. Carried radius:
-250 m, five allowances (roadmap D136).
+**Allowance and carried radius.** Allowance: 50 m, how near a destination
+a relay must stand to own it ([owner](#owner)), and the unit of the
+carried radius and of the time to turn carried (below). It is no bound on
+a still node's fixes: a still board's lay up to 218 m apart. Carried
+radius: 250 m, the fewest whole allowances beyond that, five (roadmap
+D136).
 
 **Fixed and carried.** Every node measures from its fixes whether it moves,
 except a sleepy node with an anchor ([beats](#beats)). A node keeps its
@@ -359,18 +370,21 @@ D219). Which fixes become its position:
 |---|---|
 | the place it stands | its first accepted fix, unless it was stored as carried ([position](#position), A node's place), its map point, or the place it took when last made fixed |
 | far fix | an accepted fix more than the carried radius from that place |
-| carried | after 72 s of far fixes with none near between, counting only time in which the GPS gave fixes (72 s: 2 × 50 m at 1.4 m/s). A sleepy node without an anchor, which fixes once a delivery TTL ([beats](#beats)): two far fixes at least 72 s apart |
-| time without fixes | while the GPS runs and gives no fix that passes the checks, the driver says so, and the time until the next fix does not count; a sleepy node's time between searches counts |
+| carried | after 72 s of far fixes with none near between, less the time without fixes (below) (72 s: 2 × 50 m at 1.4 m/s). A sleepy node without an anchor, which fixes once a delivery TTL ([beats](#beats)): two far fixes at least 72 s apart |
+| time without fixes | when the running GPS stops giving fixes that pass the checks, the driver says so, and the time from the last fix to the next does not count towards the 72 s. Everything else counts straight through: the time between searches, a sleepy node's and a resting relay's, and the four hours below |
 | fixed again | after four hours of fixes within the carried radius of one place: it takes the place it stood as a fixed node if its fix then lies within the carried radius of it, else that fix. That place is kept in RAM only: a node booted carried has none (roadmap D70) |
 | map point | fixed at once; cleared, the next accepted fix is the place |
-| power | a carried node plugged in is a carried relay until it has stayed four hours (roadmap D72); a fixed one stands at its position, and takes its first accepted fix within a search's limit, 60 s ([beats](#beats)), as its place if that fix is far (roadmap D85, D219) |
+| turning relay | at each turn from sleepy to relay, plugged in, its battery high again or by the button ([sleepy nodes](#sleepy-nodes)): a carried node is a carried relay until it has stayed four hours (roadmap D72); a fixed one stands at its position, and takes its first accepted fix within a search's limit, 60 s ([beats](#beats)), as its place if that fix is far (roadmap D85, D219) |
 
 When a relay's GPS runs and when it rests: [a relay's GPS](node.md#a-relays-gps).
 
 **Time.** No network time: every timer is local and monotonic. A node
 keeps the time of day for its display and the phone: UTC from a fix, or
 from the phone while it has none ([settings](phone-link.md#settings)), carried on by its
-own clock while the error can be under a minute (2.7 days at ±250 ppm),
+own clock while its error, up to a second when the time is taken plus
+the clock's drift since, can be under a minute: 59 s at ±250 ppm, 2.7
+days, on the 32.768 kHz crystal; 59 s at ±500 ppm, 1.4 days, on the
+calibrated RC oscillator a board runs on when its crystal does not start;
 and the phone's UTC offset (roadmap D129, D130). Past that it shows no
 time.
 
@@ -2223,6 +2237,9 @@ first 80 bytes are what its signatures cover (`bark-image`, `lib.rs`,
 | 80–209 | two slots of 65 bytes: a byte naming the key, 1 to 255, then an Ed25519 signature (RFC 8032) of bytes 0–79; a slot whose first byte is 0 is empty |
 | 210–255 | zero |
 
+A reader does not check that bytes 5–7 and 210–255 are zero; over the mesh
+the header in block 1 must match the proof's whole (below).
+
 The blocks:
 
 | block | content |
@@ -2295,7 +2312,8 @@ on each channel, at its next slot heartbeat that goes there. A rotation of
 sections starts:
 
 - at boot;
-- when the version it runs, the image its section names or its blocks held changes;
+- when the version it runs, the version of the image its section names
+  or its blocks held changes;
 - an hour after the last;
 - in answer to a neighbour that **lags**, one whose section names neither
   an image nor a version run as new as the image the relay streams: at the
@@ -2307,7 +2325,8 @@ section, so that a heartbeat lost or held back costs the seek one
 holder's channel for a rotation and no more. While it gathers, every
 slot heartbeat it sends on the home channel of its **helper** carries
 it too (roadmap D158). The helper is the relay it last took a piece from; before
-its first piece, the best holder it hears. A piece does not name its
+its first piece, or once that relay has left its neighbour table, the best
+holder it hears. A piece does not name its
 sender: the node takes for it a relay it hears that holds that block, one
 at home on its own channel, else the one that holds the most blocks from
 the first, then the lowest ID. A sleepy node's beats, but a burst's,
@@ -2316,8 +2335,9 @@ seeks or gathers, and in one an hour.
 
 A node keeps each neighbour's last section in its neighbour table
 ([neighbour table](#neighbour-table)), and the images the sections name,
-at most four. A fifth takes the place of the lowest version, and the
-sections that named that one name none; one older than the four is kept as
+at most four. A fifth takes the place of one that no section names any
+more, else of the lowest version if the fifth is newer, and the sections
+that named that one name none; one no newer than the four is kept as
 naming none.
 
 **Who sends what.**
@@ -2326,8 +2346,9 @@ naming none.
    that holds the image's proof, and to a sleepy node only if the sender
    is its anchor. An offer **counts** for a node while its version is
    above those of the image it runs, the one it holds whole and the one it
-   gathers, and its firmware, asked once for that image, takes it by its
-   policy.
+   gathers, the image has a shape the node takes, 2 to 48 blocks and a
+   last block of 1 to 64 pieces (the image, above), and its firmware,
+   asked once for that image, takes it by its policy.
 
    | | |
    |---|---|
@@ -2357,7 +2378,10 @@ naming none.
      lateness ([heartbeat](#heartbeat)), 2 × 13 × T + 872.8 ms, 391 s at
      the longest; for a sleepy gatherer two beat periods and the lateness,
      601 s ([beats](#beats)).
-   - To a sleepy gatherer only as its anchor (roadmap D215).
+   - To a sleepy gatherer only as its anchor (roadmap D215), which the
+     relay knows by the position in the gatherer's heartbeat, its anchor's
+     ([beats](#beats)): a relay at exactly the same position streams to it
+     too.
    - To another gatherer on another channel only if it is the best holder
      it hears for it: no relay it hears that is not at home there, holds
      more than the gatherer and is no farther from it has more blocks from
@@ -2388,16 +2412,17 @@ naming none.
 
 | | |
 |---|---|
-| **gap** | 4.16 s, 30 full frames of 138.6 ms: a node's next piece on a channel comes a gap after its last there if the bucket allows it with the reply reserve kept, its send queue holds nothing else and it has heard no other node's piece on that channel since its own last |
+| **gap** | 4.16 s, 30 full frames of 138.6 ms: a node's next piece on a channel comes a gap after its last there if its send queue is empty, it has heard no other node's piece on that channel since its own last (rule 5) and it streams no block's tail there (rule 4) |
 | **pace** | otherwise: at most one piece on a channel in 13.86 s, 100 full frames (roadmap D156) |
 | channels | pieces on at most two channels in any one pace |
 | behind the send queue | pieces wait behind the frames of the send queue ([send queue](#send-queue)) and go after the sweep's readings, but at most 9 frames of the send queue go before a piece that is due |
-| paying | each piece is paid from the bucket as a forward is, leaving the reply reserve ([duty cycle cap](#duty-cycle-cap)) |
+| paying | each piece is paid from the bucket as a forward is, leaving the reply reserve ([duty cycle cap](#duty-cycle-cap)); a piece due that the bucket cannot pay waits until the bucket can, and the jitter |
 | listen-before-talk | as a heartbeat's ([heartbeat](#heartbeat)): up to three checks; if every one is busy the piece waits its pace |
 | jitter | each pace, and a wait for the bucket, ends a random time within two frames, 277 ms, later |
 
-**Sleepy nodes.** A sleepy node with an anchor gathers from its anchor
-alone and serves nothing; one without an anchor takes no part. Its beats
+**Sleepy nodes.** A sleepy node serves nothing, and only its anchor
+offers it an image (rule 1): one without an anchor begins no seek, though
+a seek under way runs to its lease and what it gathers goes on. Its beats
 carry its section, and it takes the pieces it hears in its windows
 ([delivery](#delivery)) and after its anchor's slot heartbeats on time
 ([heartbeat](#heartbeat)).

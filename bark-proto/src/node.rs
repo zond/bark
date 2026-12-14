@@ -245,8 +245,8 @@ const _: () = {
 pub const WRONG_HOP_CAP: u8 = 32;
 
 /// A relay within this distance of a destination, with no live, undemoted
-/// neighbour closer, owns it (spec "Owner"): what spec "Position" allows
-/// between two fixes of a relay that has not moved.
+/// neighbour closer, owns it (spec "Owner"): the allowance of spec
+/// "Position", also the unit of [`CARRY_RADIUS_M`] and [`CARRY_AFTER`].
 pub const OWNER_RADIUS_M: f32 = 50.0;
 
 /// A common walking speed, metres a second: the comfortable gait of
@@ -394,10 +394,10 @@ pub trait Core {
     /// after each call (`docs/core-interface.md`, "Application").
     fn gps_tracks(&self) -> bool;
 
-    /// Whether a fix at `position` passes the check against the relays
-    /// the node knows; the driver hands only such a fix
+    /// Whether a fix at `position` passes the check at `now` against the
+    /// fixed relays the node knows; the driver hands only such a fix
     /// (`docs/core-interface.md`, "Application").
-    fn fix_in_reach(&self, position: Position) -> bool;
+    fn fix_in_reach(&self, position: Position, now: Instant) -> bool;
 
     /// An image a neighbour offers, newer than what the node runs, holds
     /// and gathers, whose policy the driver has not yet given; the driver

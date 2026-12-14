@@ -181,13 +181,17 @@ fn a_sleepy_node_with_no_place_takes_a_fix_while_its_anchor_is_not_heard() {
 }
 
 /// The check a driver makes before it hands a fix (spec "Position"):
-/// within the hearing radius of a relay the node knows, or
+/// within the hearing radius of a fixed relay the node knows, or
 /// any fix while it knows none or has no place.
 #[test]
 fn a_fix_is_in_reach_near_a_known_relay() {
     let mut h = pair(true);
-    assert!(h.nodes[0].core.fix_in_reach(pos(10_000.0)), "knows none");
-    assert!(h.nodes[1].core.fix_in_reach(pos(10_000.0)), "no place");
+    let now = h.now;
+    assert!(
+        h.nodes[0].core.fix_in_reach(pos(10_000.0), now),
+        "knows none"
+    );
+    assert!(h.nodes[1].core.fix_in_reach(pos(10_000.0), now), "no place");
     h.run_until(at(600), |_| false);
     assert!(h.nodes[0].core.neighbours().next().is_none());
     h.command(
@@ -197,11 +201,11 @@ fn a_fix_is_in_reach_near_a_known_relay() {
         },
     );
     h.run_until(at(700), |_| false);
-    let relay = &h.nodes[0].core;
+    let (relay, now) = (&h.nodes[0].core, h.now);
     assert!(relay.neighbours().next().is_some());
-    assert!(relay.fix_in_reach(pos(3_200.0)));
-    assert!(!relay.fix_in_reach(pos(3_400.0)));
-    assert!(!relay.fix_in_reach(pos(-2_800.0)));
+    assert!(relay.fix_in_reach(pos(3_200.0), now));
+    assert!(!relay.fix_in_reach(pos(3_400.0), now));
+    assert!(!relay.fix_in_reach(pos(-2_800.0), now));
 }
 
 /// A board whose stored state says it was carried has no place, since a
@@ -245,18 +249,18 @@ fn a_node_stored_as_carried_has_no_place() {
     assert!(!h.nodes[1].core.placed());
     assert!(h.nodes[1].core.neighbours().next().is_some());
     assert!(heartbeats(&h, 1, Instant::ZERO, pos(0.0)).is_empty());
-    assert!(h.nodes[1].core.fix_in_reach(pos(300.0)));
+    assert!(h.nodes[1].core.fix_in_reach(pos(300.0), h.now));
     h.command(
         1,
         Platform::Fix {
             position: pos(300.0),
         },
     );
-    let node = &h.nodes[1].core;
+    let (node, now) = (&h.nodes[1].core, h.now);
     assert!(node.placed() && node.carried());
     assert_eq!(node.config().node.position, pos(300.0));
     assert_eq!(node.neighbours().next().map(|n| n.position), Some(pos(0.0)));
-    assert!(node.fix_in_reach(pos(350.0)));
+    assert!(node.fix_in_reach(pos(350.0), now));
     h.run_until(at(620), |_| false);
     let sent = heartbeats(&h, 1, at(600), pos(0.0));
     assert!(!sent.is_empty() && sent.iter().all(|&p| p == pos(300.0)));
