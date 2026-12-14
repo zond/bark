@@ -196,10 +196,10 @@ fn grid(sim: &Sim, file: &std::path::Path, r: u32) -> (i64, i64, i64) {
 /// hearer may decode the burst's heartbeat on its own channel and others
 /// sent one or two channels off, whose timing names those channels' slots.
 /// Each names the channel it was sent on, and one from another channel
-/// times nothing, so no hearer keeps slots that are not the relay's (spec
+/// is rejected, so no hearer keeps slots that are not the relay's (spec
 /// "Heartbeat", slots). The simulator takes frames from at most two
 /// channels away; up to eight apart is the core's test
-/// (`a_heartbeat_from_another_channel_times_nothing`).
+/// (`a_heartbeat_one_to_seven_channels_off_is_rejected_eight_off_taken`).
 #[test]
 fn a_burst_heard_from_channels_nearby_sets_no_false_slots() {
     let (mut leaks, mut timed) = ([0; 3], 0);

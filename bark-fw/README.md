@@ -2609,6 +2609,7 @@ whose fields are, in order:
 | `resets`, `configured` | radio resets after the one at boot, and times the whole configuration was sent |
 | `cold_starts`, `tcxo_us`, `tcxo_errors` | starts of the oscillator from cold, their delay now and the starts that failed |
 | `restarts`, `restart_us`, `restart_errors` | the same of its restarts within a millisecond of stopping |
+| `lost_move`, `lost_check`, `lost_tx`, `lost_sniff` | frames the receiver had ended and the driver had not read when it left the receive, lost: for another channel or a fresh start, for a check, for a transmission, and at a duty cycle's end |
 | `stack_used` | the stack's high-water mark, bytes |
 | `unserved` | pieces of an image the node could not read to send |
 | `update` | the update over the mesh (Updates, above) |

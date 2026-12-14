@@ -99,6 +99,8 @@ pub enum Heard {
         /// after its interrupt status showed it done, after its end and
         /// before its bytes are read.
         ended: Instant,
+        /// The channel the radio was tuned to as it received it.
+        channel: Channel,
     },
     /// A packet has begun (preamble or header seen) and is still arriving.
     Started,
@@ -886,7 +888,6 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             return Ok(());
         }
         self.receiving = None;
-        let listening = self.listening;
         if self.sniffing {
             // A packet, or a failed one, ends duty-cycled receive, and
             // after anything else the radio may have been woken out of
@@ -911,6 +912,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 rssi_dbm,
                 snr_db,
                 ended,
+                channel,
             } => {
                 if let Some(id) = R::DEAF_TO {
                     let bytes = &self.rx[..len as usize];
@@ -919,18 +921,16 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                     }
                 }
                 self.stats.frames += 1;
-                if let Some(channel) = listening {
-                    // A copy, so the core can borrow it while the driver
-                    // is borrowed mutably.
-                    let bytes = self.rx;
-                    let event = Event::Received {
-                        channel,
-                        rssi_dbm,
-                        snr_db,
-                        bytes: &bytes[..len as usize],
-                    };
-                    return self.deliver_at(event, ended).await;
-                }
+                // A copy, so the core can borrow it while the driver is
+                // borrowed mutably.
+                let bytes = self.rx;
+                let event = Event::Received {
+                    channel,
+                    rssi_dbm,
+                    snr_db,
+                    bytes: &bytes[..len as usize],
+                };
+                return self.deliver_at(event, ended).await;
             }
         }
         Ok(())

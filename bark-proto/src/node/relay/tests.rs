@@ -86,7 +86,7 @@ fn a_sleepy_node_keeps_no_heard_table() {
     );
     let other = name(77);
     let beat = Heartbeat {
-        sent: 0,
+        sent: crate::wire::sent_bits(r.home()),
         role: HeartbeatRole::Sleepy,
         carried: false,
         home: r.home(),
@@ -1779,8 +1779,7 @@ fn with_every_neighbour_banned() -> (Node, Instant, Position) {
             short: at.short(),
             section: None,
         };
-        r.neighbours
-            .heard(&hb, at, -80, true, &r.plane, now, r.hearer());
+        r.neighbours.heard(&hb, at, -80, &r.plane, now, r.hearer());
         r.neighbours.refused(hb.id, now + BAN);
     }
     let far = Position {
@@ -3898,8 +3897,7 @@ fn neighbour_counts_tell_heard_strong_and_proven() {
             short: at.short(),
             section: None,
         };
-        r.neighbours
-            .heard(&hb, at, rssi, true, &r.plane, now, r.hearer());
+        r.neighbours.heard(&hb, at, rssi, &r.plane, now, r.hearer());
         ids.push(hb.id);
     }
     let counts = r.neighbour_counts(now);
@@ -5768,7 +5766,7 @@ fn first_hand_over_from(
             section: None,
         };
         r.neighbours
-            .heard(&hb, at(k), -80, true, &r.plane, now, r.hearer());
+            .heard(&hb, at(k), -80, &r.plane, now, r.hearer());
     }
     let data = Data {
         wrong,

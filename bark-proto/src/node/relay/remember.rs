@@ -144,15 +144,8 @@ mod tests {
             section: None,
         };
         let plane = r.plane;
-        r.neighbours.heard(
-            &hb,
-            position,
-            -90 + i as i16 % 20,
-            true,
-            &plane,
-            now,
-            r.hearer(),
-        );
+        r.neighbours
+            .heard(&hb, position, -90 + i as i16 % 20, &plane, now, r.hearer());
     }
 
     fn record(r: &mut Node, id: u32, now: Instant) {

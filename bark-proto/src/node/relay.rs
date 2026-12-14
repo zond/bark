@@ -1114,6 +1114,18 @@ impl Node {
         emit: &mut dyn FnMut(Action),
     ) {
         let decoded = Packet::decode(bytes);
+        // A heartbeat sent on another channel and taken on this one by the
+        // radio was not meant for it: nothing of it is used (spec
+        // "Heartbeat").
+        if let Ok(Packet::Heartbeat(hb)) = decoded {
+            if !hb.sent_on(channel) {
+                emit(Action::Trace(crate::event::Trace::OffChannel {
+                    id: hb.id,
+                    channel,
+                }));
+                return;
+            }
+        }
         self.set_aside_own(decoded.ok(), bytes.len(), now);
         // A decoded frame proves this image works with another node's
         // (spec "Updates over the mesh"); a piece names no sender, but no
