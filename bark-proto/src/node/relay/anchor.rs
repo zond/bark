@@ -421,13 +421,14 @@ impl Node {
         }
     }
 
-    /// A second miss in a row or a later one, of the watch that opened at
-    /// `opened`, or of a rotation of an anchor kept unheard or not watched
-    /// (spec "Relay choice"): the strongest relay that holds mail heard
-    /// since the first of these misses' watches opened is taken, unless a
-    /// frame of the anchor was heard since then; else the node listens for
-    /// the anchor if it has no watch to widen or the next would be a
-    /// rotation wide. Returns whether the watch is over.
+    /// A second miss in a row or a later one (spec "Relay choice"). Of the
+    /// watch that opened at `opened`: the strongest relay that holds mail
+    /// heard since the first of these missed watches opened is taken,
+    /// unless a frame of the anchor was heard since then; else the node
+    /// listens for the anchor if the next watch would be a rotation wide.
+    /// Of a rotation of an anchor kept unheard or not watched, `opened`
+    /// none: the node listens for the anchor. Returns whether the watch is
+    /// over.
     fn missed_again(
         &mut self,
         opened: Option<Instant>,
