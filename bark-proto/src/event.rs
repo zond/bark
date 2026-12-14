@@ -162,8 +162,8 @@ pub enum Platform {
     },
     /// The receiver's latest reading, about once a second while it runs:
     /// the mean C/N0, dB-Hz, of the satellites it used, whether or not
-    /// its fix is handed, 0 when it used none; 0 too when it comes to rest
-    /// (spec "Neighbour status").
+    /// its fix is handed, 0 when it used none. None comes while it rests:
+    /// the core keeps the last, with its age (spec "Neighbour status").
     Signal {
         /// The mean C/N0, dB-Hz.
         cn0: u8,

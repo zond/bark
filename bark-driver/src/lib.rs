@@ -275,8 +275,9 @@ pub enum Report {
     /// sent at the change.
     NoFix,
     /// The receiver's latest reading, the mean C/N0 of the satellites it
-    /// used, the fix kept or dropped; 0 as it comes to rest
-    /// (`Platform::Signal`, [`gnss::Fix::signal`]).
+    /// used, the fix kept or dropped; none while it rests, as the core
+    /// keeps the last with its age (`Platform::Signal`,
+    /// [`gnss::Fix::signal`]).
     Signal(u8),
     /// A person at the node forces the other role
     /// (`Platform::ForceRole`).
