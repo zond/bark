@@ -12,11 +12,11 @@ same day after an adversarial review (below, "After review").
 A sleepy node that boots with a stored anchor takes it at once, with its address, and
 beats to it at once and again within 5 to 15 s, as now. It listens for it, with no
 watch, 390 s; a heartbeat of the anchor that times its slots ends the listen and
-keeps the anchor. A frame the anchor sends to the node in the listen, a DATA to it or
-the ACK of its hand-over, makes the listen last at least a worst-case rotation after
-it. The anchor's other frames keep nothing: at the listen's end the node takes the
-strongest other relay that holds mail heard by a heartbeat in the listen, or is in
-anchorless mode. A sleepy node's own anchor, heard when its table is full, takes the
+keeps the anchor. A DATA the anchor addresses to the node in the listen makes the
+listen last at least a worst-case rotation after it (after the second review,
+below). The anchor's other frames keep nothing: at the listen's end the node takes
+the strongest other relay that holds mail heard in the listen by a heartbeat that
+times its slots, or is in anchorless mode. A sleepy node's own anchor, heard when its table is full, takes the
 place of the entry heard longest ago.
 
 ## The change
@@ -27,7 +27,7 @@ place of the entry heard longest ago.
 | ended at once by | a heartbeat of the anchor that times its slots | the same; with D288 every heartbeat of a relay does, its burst's and its answers' among them |
 | a frame of the anchor to this node (a DATA to it, the ACK of its hand-over) | keeps the anchor at the end | lengthens the listen; keeps nothing by itself |
 | the anchor's other frames (a delivery to another node, an ACK to another, a status answer, a piece) | keep the anchor at the end, with no timing | keep nothing |
-| at its end, the anchor's heartbeat not heard | the strongest relay heard that holds mail (by any frame, the anchor among them), without the margin, else anchorless mode | the strongest other relay that holds mail heard by a heartbeat in the listen, without the margin, else anchorless mode |
+| at its end, the anchor's heartbeat not heard | the strongest relay heard that holds mail (by any frame, the anchor among them), without the margin, else anchorless mode | the strongest other relay that holds mail heard in the listen by a heartbeat that times its slots, without the margin, else anchorless mode |
 | switching during the listen | none, "an anchor with no neighbour entry, as after a reboot" | the same after a reboot that kept no table; after the reboot into a new image, which keeps the table, the anchor has its entry and the 8 dB margin applies, as at any time |
 | a boot by a person | the burst; the anchor's answer, a heartbeat with timing, ends the listen in about 3 s | the same; if that answer is lost, the listen goes on |
 | the anchor heard when the table is full | turned away by the eviction steps if none gives way | takes the place of the entry heard longest ago |
@@ -432,7 +432,7 @@ Three faults mended, each with a test in `relay/tests/watch.rs`:
 - **The listen's extension.** Each ACK of the node's own hand-over from its anchor
   extended the listen by a worst-case rotation: a person sending more often than
   that kept the receiver on, at 5.8 mA, however the anchor's heartbeats fared. Only
-  a DATA the anchor addresses to the node extends it now, so the listen ends at most
-  195 s after the last; the ACKs answer the node's own sending and keep nothing.
+  a DATA the anchor addresses to the node extends it now, so the listen ends at the
+  later of 390 s and 195 s after the last; the ACKs answer the node's own sending and keep nothing.
 - **Wording.** An anchor with no entry is one "as after any reboot but one into a new
   image, which keeps the table".

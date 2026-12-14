@@ -1613,14 +1613,15 @@ T more, so its heartbeat there comes within 13 × 15 s and the lateness,
 restarts up to 194 s after the node, as in an update over the mesh. A
 DATA the anchor addresses to this node in the listen shows the anchor
 there and handing it mail: the listen then lasts at least a worst-case
-rotation after it, so it ends at most 195 s after the last such DATA. The
+rotation after it, so it ends at the later of 390 s and 195 s after the
+last such DATA. The
 anchor's other frames, the ACKs of the node's own hand-overs among them,
 keep nothing: they answer the node's own sending, which would otherwise
 keep its receiver on.
 
 At the listen's end the node takes the strongest other relay that holds
-mail of those it heard by a heartbeat in the listen, without the margin
-below; with none, it is in anchorless mode.
+mail of those it heard in the listen by a heartbeat that times its
+slots, without the margin below; with none, it is in anchorless mode.
 
 **Switching.** Whenever a node with an anchor hears a heartbeat of another
 relay that holds mail, in its first choice's listen, in a listen for the

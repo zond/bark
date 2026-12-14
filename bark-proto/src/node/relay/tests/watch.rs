@@ -1572,3 +1572,20 @@ fn a_reboot_s_listen_takes_no_relay_heard_only_from_another_channel() {
     assert_eq!(r.anchor().map(|a| a.id), None);
     assert!(r.in_anchorless_mode());
 }
+
+/// As above, for a relay whose entry already stands when its heartbeat
+/// from another channel is heard again in the listen.
+#[test]
+fn a_reboot_s_listen_takes_no_known_relay_heard_again_only_from_another_channel() {
+    let mut r = stored(true, 133);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    let mut seen = run(&mut r, &mut now, Instant::ZERO + secs(60), pending);
+    seen.extend(hear_from_next_channel(&mut r, &mut now, name(81)));
+    seen.extend(run(&mut r, &mut now, Instant::ZERO + secs(70), Vec::new()));
+    assert!(r.neighbours.get(name(81)).is_some(), "an entry");
+    seen.extend(hear_from_next_channel(&mut r, &mut now, name(81)));
+    seen.extend(run(&mut r, &mut now, Instant::ZERO + secs(400), Vec::new()));
+    assert_eq!(listens(&seen).1, [Listened::Anchorless]);
+    assert_eq!(r.anchor().map(|a| a.id), None);
+}
