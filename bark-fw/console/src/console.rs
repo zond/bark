@@ -1741,8 +1741,9 @@ impl fmt::Display for CutOp {
 }
 
 /// Whether the node is public, as the phones the node keeps say (spec
-/// "Phone link", Public; `store.rs`): its pages read where they lie in the
-/// chip's address space, as the console writes no flash of the node's.
+/// "Phone link", Public nodes; `store.rs`): its pages read where they lie
+/// in the chip's address space, as the console writes no flash of the
+/// node's.
 fn public() -> bool {
     kept().phones.phones().public()
 }

@@ -21,7 +21,7 @@
 //! encrypted with an authenticated key, the node shows the passkey of a
 //! pairing on its screen, and it keeps a record for each phone paired,
 //! up to eight, in flash (`phones.rs`, `store.rs`), all alike.
-//! On a public node guests use it too (spec "Phone link", Public; roadmap
+//! On a public node guests use it too (spec "Phone link", Public nodes; roadmap
 //! D150): a link for each paired phone and one more, [`LINKS`] at most,
 //! each served by a slot of its own ([`slot`]), the characteristics a
 //! guest needs open on any of them ([`allowed`]), every phone's inbox read
@@ -35,7 +35,7 @@
 //!
 //! A paired phone stages a new image through Update and Image, which this
 //! task serves itself, across its connections (`update::Phone`; spec
-//! "Phone link", Updates).
+//! "Phone link", Updates from the phone).
 
 use core::cell::{Cell, RefCell};
 use core::mem::MaybeUninit;
@@ -466,7 +466,7 @@ struct Peer {
     /// The record whose bond the link is encrypted with: a paired
     /// phone's.
     record: Option<usize>,
-    /// The recipient tag it wrote (spec "Phone link", Public).
+    /// The recipient tag it wrote (spec "Phone link", Public nodes).
     tag: Option<u8>,
     /// A guest's place on this link: the last of its messages it
     /// confirmed, 0 before the oldest the ring holds (spec "Public
@@ -785,7 +785,7 @@ pub fn status() -> Status {
     PUBLISHED.lock(|p| p.borrow().status)
 }
 
-/// Whether the node is public (spec "Phone link", Public).
+/// Whether the node is public (spec "Phone link", Public nodes).
 pub fn public() -> bool {
     crate::phones::read(|p| p.public())
 }
@@ -815,7 +815,7 @@ pub fn booting(ends: Option<Instant>) {
 
 /// The node's side: a phone's message was given back, to the phone its
 /// `tag` names: a guest's while its link lasts, a paired phone's kept with
-/// its record for its next (spec "Phone link", Given back, Public).
+/// its record for its next (spec "Phone link", Given back, Public nodes).
 pub fn given_back(tag: u8, given: Given) {
     let to = LINK.lock(|l| {
         let mut l = l.borrow_mut();
@@ -1578,7 +1578,7 @@ fn hold_records(stack: &Stack) {
     }
 }
 
-/// The phone of record `i` unpairs (spec "Phone link", Public): its bond
+/// The phone of record `i` unpairs (spec "Phone link", Public nodes): its bond
 /// goes, in the host and in flash, and its home stays; with the last bond
 /// gone the node is public, as one nobody has paired with is, and its
 /// screen says `PHONE UNPAIRED`.
@@ -1641,7 +1641,7 @@ fn address() -> Address {
 const ADV_RETRY: embassy_time::Duration = embassy_time::Duration::from_secs(1);
 
 /// Advertise until a phone connects (roadmap D120): the service's UUID,
-/// or on a public node the public node's (spec "Phone link", Public).
+/// or on a public node the public node's (spec "Phone link", Public nodes).
 async fn advertise<'v, 's>(
     peripheral: &mut Peripheral<'v, SoftdeviceController<'static>, DefaultPacketPool>,
     server: &'s Server<'v>,
@@ -1739,7 +1739,7 @@ fn identity(conn: &GattConnection<'_, '_, DefaultPacketPool>) -> (u8, [u8; 6]) {
 
 /// The handles a guest may use on a public node: the values of Node,
 /// Status, Send, Inbox, Given back and Recipient, and the subscriptions
-/// to Status and Given back (spec "Phone link", Public).
+/// to Status and Given back (spec "Phone link", Public nodes).
 fn open_handles(link: &Link) -> [u16; 8] {
     let cccd = |h: Option<u16>| h.expect("it notifies");
     [
@@ -2107,8 +2107,8 @@ impl Serving<'_, '_, '_> {
             // Asked once the answer is sent and before the link ends, so
             // that no link is taken from then on; the node's loop closes,
             // keeps what it holds and ends every link before it resets
-            // (spec "Phone link", Updates). Its end comes to [`serve`] as
-            // any link's does, which the host tells once.
+            // (spec "Phone link", Updates from the phone). Its end comes
+            // to [`serve`] as any link's does, which the host tells once.
             crate::update::reboot_now(asked);
             conn.raw().disconnect();
         }
@@ -2180,7 +2180,7 @@ impl Serving<'_, '_, '_> {
 /// How long a guest's link lasts at most, the ATT transaction's timeout
 /// (Vol 3 Part F §3.3.3): longer than a guest's errand, a tag, a message
 /// and a few reads, so that a guest that stays holds the one guest link
-/// no longer (spec "Phone link", Public).
+/// no longer (spec "Phone link", Public nodes).
 const GUEST_LINK: embassy_time::Duration = embassy_time::Duration::from_secs(30);
 
 /// The longest supervision timeout a link has, 32 s (Bluetooth Core
@@ -2568,9 +2568,9 @@ fn value<T>(
 const NOT_READY: AttErrorCode = AttErrorCode::new(bark_link::att::NOT_READY);
 const REFUSED: AttErrorCode = AttErrorCode::new(bark_link::att::REFUSED);
 
-/// Update, written: begin, commit or reboot (spec "Phone link", Updates);
-/// the version a reboot asked for goes into, if it may go ahead, or the
-/// refusal, which Update's read then says.
+/// Update, written: begin, commit or reboot (spec "Phone link", Updates
+/// from the phone); the version a reboot asked for goes into, if it may go
+/// ahead, or the refusal, which Update's read then says.
 async fn write_update(
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
     staging: &mut Staging,
@@ -2610,8 +2610,8 @@ async fn write_image(
     update: &mut crate::update::Phone,
 ) -> Result<(), AttErrorCode> {
     // A piece is one PDU, by request or command, never a long write
-    // (spec "Phone link", Updates), so its bytes are read where the event
-    // holds them, with no copy in the link's task.
+    // (spec "Phone link", Updates from the phone), so its bytes are read
+    // where the event holds them, with no copy in the link's task.
     let data = match w.payload().incoming() {
         AttClient::Request(AttReq::Write { data, .. })
         | AttClient::Command(AttCmd::Write { data, .. }) => data,
@@ -2790,7 +2790,7 @@ this node speaks {} and serves apps from {}: they do not serve each other, close
 /// paired phones' alone, and 1 public again, as it is by default, at once and
 /// across reboots, the node's one setting for all its phones; made
 /// private, its guests' links close; 2 unpairs the writing phone, for the
-/// caller to [`unpair`]. Whether it unpairs (spec "Phone link", Public).
+/// caller to [`unpair`]. Whether it unpairs (spec "Phone link", Public nodes).
 fn write_public(
     from: From,
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
