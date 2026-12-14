@@ -1050,8 +1050,7 @@ fn slot_address(lane: usize, slot: usize) -> u32 {
 }
 
 impl Store {
-    /// A store holding nothing, for a static the firmware opens in place
-    /// ([`Store::reopen`]): at about 4 KB it is never built on the stack.
+    /// A store holding nothing.
     pub const EMPTY: Store = Store {
         image: None,
         mode: Mode::Empty,
@@ -1063,6 +1062,15 @@ impl Store {
         decode: None,
         slot_read: SlotRead::START,
     };
+
+    /// Make it [`Store::EMPTY`] in place, from any value, every field
+    /// written: for a static the firmware keeps in zeroed memory and clears
+    /// at boot, so that its flash holds no copy of the empty store.
+    pub fn clear(&mut self) {
+        self.drop_all();
+        self.op = None;
+        self.table = Table::NONE;
+    }
 
     /// The store as the flash holds it after a reset: the image and what
     /// is done from the head; its slots are read by the steps that follow.

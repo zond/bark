@@ -1,7 +1,8 @@
 # The node image's size (2026-12-14)
 
 **Status:** measured on the node image of `e6101269`; two changes made
-(What was done), the rest listed with their estimates for later.
+(What was done), then six more on `dc3556b5` (The second part); what
+remains is listed with its estimates (How much more there is).
 
 ## The question
 
@@ -114,7 +115,7 @@ Change in the image, in bytes, measured where a number is given without
 | Option | Δ | Cost | Take now? |
 |---|---|---|---|
 | `log` through `bark-fw/log`: its macros without file, line and module | −9 792 | none seen: the lines read as before; one small crate | taken |
-| the same for `bark-parts` and `bark-driver` | about −1 900 | a dependency from the host workspace's driver into the firmware's, or a crate of its own | no: `parts/` is being changed |
+| the same for `bark-parts` and `bark-driver` | about −1 900 | a dependency from the host workspace's driver into the firmware's, or a crate of its own | `bark-parts` since; the driver in the second part |
 | lld `--icf=all` | −2 520 | folds identical read-only data, so two constants can share an address; the executor tells its own wakers by their vtable's address | no, as in `docs/flash-2026-11-06.md` |
 | LLVM's machine outliner always | −264 | an internal LLVM flag | no |
 | nightly `-Zlocation-detail=none`, `-Zfmt-debug=none`, `immediate-abort` | about −28 000, −16 000, −53 000 (2026-11-06) | a dated nightly, and a panic from the field names no place | no |
@@ -124,8 +125,8 @@ Change in the image, in bytes, measured where a number is given without
 | Change | Δ | Cost | Take now? |
 |---|---|---|---|
 | the held IDs kept in order as they are gathered, not sorted (`record_place`) | −2 736 | up to about 5 000 moves of an ID when the queue is full, against a sort's few hundred comparisons | taken |
-| `STORE`, `RUNNING` and `LINK` built at boot into zeroed statics, out of `.data` | about −6 000 | a `StaticCell` or `Option` and its init in `update/mesh.rs` and `ble.rs` | no: both are being changed |
-| `PHONES` the same | about −1 000 | an `Option` or a once-cell, and a panic if read before `init` | not alone: worth it with the others |
+| `STORE`, `RUNNING` and `LINK` built at boot into zeroed statics, out of `.data` | about −6 000 | a `StaticCell` or `Option` and its init in `update/mesh.rs` and `ble.rs` | in the second part |
+| `PHONES` the same | about −1 000 | an `Option` or a once-cell, and a panic if read before `init` | in the second part |
 | the GF(256) tables computed at boot | about −1 500 | 1.5 KB of RAM | no: RAM is the scarcer |
 | `ble.rs`'s `HostError` and `AttLine`, and the BLE host's `Debug` they reach, as codes | about −1 000 to −2 000 | the log reads numbers for names | no: `ble.rs` is being changed |
 
@@ -136,7 +137,7 @@ Change in the image, in bytes, measured where a number is given without
 | the info lines out of the release image (`max_level_warn`) | about −30 000 | the release node's log says only what went wrong; the bench reads info lines |
 | the info lines of one file shortened or left out | `ble.rs` about −8 400, `node.rs` about −7 700, `update/mesh.rs` about −4 800, the rest under 2 000 each | what the file's lines tell; the bench's scenarios match some |
 | the trace line written in a short form of its own | up to −5 056 | the bench's `line` patterns match its `Debug` form (`bark-fw/bench/a2-line.toml`) |
-| trouble-host's `unwrap!` without the expression | −1 344 | the panic names its file and line, not the expression; a change to the vendored copy |
+| trouble-host's `unwrap!` without the expression | −1 344 | the panic names its file and line, not the expression; a change to the vendored copy; taken in the second part |
 | `powf(x, 3.0)` as `x * x * x`, `LocalPlane::new` in `f32` | about −1 500 to −4 000 | numbers that differ in the last bits |
 | the bench loader's cut report out of the node image | about −600 | the bench reads it after a swap |
 
@@ -154,9 +155,63 @@ Static RAM stays 214 720 B and the stack 46 400 B, above its floor of
 24 576 B. The image has 11 720 B before a 40th block and needs 4 088 B
 less for 38.
 
+## The second part
+
+On branch `size-pass-2` from `dc3556b5`, whose image was 599 896 B, 39
+blocks (the clock chip's code and the confirmed fetch had come since),
+static RAM 215 688 B and the stack 45 432 B. Each its own commit:
+
+| Change | Image | Δ |
+|---|---|---|
+| the update's store (`STORE`) starts as zero bytes; `Store::clear` empties it at boot | 595 800 B | −4 096 |
+| the running image's table (`RUNNING`) built into a `StaticCell` once, as the mailbox's is | 594 808 B | −992 |
+| the phones' records (`PHONES`) start as zero bytes; `phones::init` sets them | 593 768 B | −1 040 |
+| trouble-host's `unwrap!` without the expression's text | 592 528 B | −1 240 |
+| the phone links' state (`LINK`) starts as zero bytes; `ble::init` sets it | 591 992 B | −536 |
+| the lean `log` crate moved to the top as `bark-log` | 592 008 B | +16 |
+| `bark-driver` on `bark-log` | 591 136 B | −872 |
+
+In all −8 760 B: 591 136 B, 39 blocks, 9 312 B before a 40th and 6 496 B
+over 38. Static RAM is 215 696 B, the stack 45 424 B; `.data` is down
+from 8 336 B to 1 256 B.
+
+A static whose first value has a byte that is not zero is kept whole in
+flash and copied to RAM at boot. Built at run time from a constant, as
+a once-cell's `get_or_init` would, the same value goes to `.rodata`
+instead: measured, `STORE` so grew by 160 B. So the statics start as
+zero bytes, which rustc checks are a valid value of their type when it
+builds a static, and `start_node` sets them before any task runs, the
+code writing only the bytes that are not zero. `RUNNING` is filled once
+a boot from what the flash holds, so it takes a cell as the mailbox
+does. `LINK`'s setting saves 536 B of its 824 (the code that sets it is 288 B).
+
+`bark-driver` is a member of the host workspace, so a path from it into
+`bark-fw/log` made the host's `cargo fmt --all` walk into the firmware's
+workspace and check its vendored crates, which fails. The crate moved to
+the top beside `bark-proto`; the firmware's format check leaves it to
+the host's, and `scripts/release-changed.sh` counts it as the
+firmware's.
+
+Tried and dropped: nothing else of the candidates is both large and
+free of a change in what the node says or computes. No generic is
+instantiated twice for more than 1.6 KB, as before. The clock chip's
+code is about 4 KB, its task's poll 1.5 KB, the edge 1.2 KB and the bus
+1.4 KB, with three log lines; the mailbox's task 1.9 KB and its opening
+1.0 KB: nothing in them is repeated. `u64` division (0.9 KB) and `i64`
+`Display` (0.3 KB) have many callers. The panics' `expect` texts are
+about 1 KB, each naming the invariant it checks. The 368 "`async fn`
+resumed after completion" panics and the path of `core`'s compiled
+`fmt` code have no stable remedy. The statics still in `.data` are each
+under 300 B: `REQUEST`, `SERVE` and `FORGET` (`turn::Ask`, a `None` in a
+niche) together 372 B.
+
 ## How much more there is
 
-Without changing behaviour: the `.data` statics (about 7 KB) and the
-two other crates on the lean `log` (about 2 KB), once their files are
-free, bring the image to about 580 KB, 38 blocks with 5 KB to spare.
-Past that every saving changes what the log or a panic says.
+Without changing what the node says or computes, little: the small
+statics above, about 0.5 KB with a representation of `ask::Held` whose
+empty value is zero. 38 blocks need 6 496 B more, which only the options
+of (c) reach: the info lines of one file, the trace line in a short
+form (which the bench's patterns match), `LocalPlane::new` in `f32` and
+`powf(x, 3.0)` as a product (about 1.5 to 4 KB, the last bits of the
+numbers), or `ble.rs`'s `HostError` and `AttLine` as codes (1 to 2 KB,
+the log reading numbers for names).

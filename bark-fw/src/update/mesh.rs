@@ -22,6 +22,7 @@
 //! blocks of the gathered image on the external one.
 
 use core::cell::{Cell, RefCell};
+use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use bark_fw_logic::ahead::{self, Ahead, Named};
@@ -54,11 +55,23 @@ use bark_parts::update::BARK_SIGNING_KEYS;
 const _: () = assert!(PIECE == PIECE_BYTES);
 
 /// The pieces of the image gathered: the radio's task offers, this one
-/// steps. At about 4 KB it is built in place, never on the stack.
-static STORE: Mutex<ThreadModeRawMutex, RefCell<Store>> = Mutex::new(RefCell::new(Store::EMPTY));
+/// steps. At about 4 KB it is never built on the stack, and it starts as
+/// zero bytes, so that the flash holds no copy of it to load at boot;
+/// [`init`] empties it before any task runs.
+// SAFETY: all zero bytes are a valid `Store`: rustc checks the value of a
+// static when it is built.
+static STORE: Mutex<ThreadModeRawMutex, RefCell<Store>> =
+    Mutex::new(RefCell::new(unsafe { MaybeUninit::zeroed().assume_init() }));
 
-/// The image the node runs, as it serves it, once checked at boot.
-static RUNNING: Mutex<ThreadModeRawMutex, RefCell<Option<Running>>> =
+/// Make the store empty, once at boot, before any task runs.
+pub fn init() {
+    STORE.lock(|s| s.borrow_mut().clear());
+}
+
+/// The image the node runs, as it serves it, once checked at boot. It is
+/// built into a cell of zeroed memory ([`running`]): as a static's value,
+/// its empty form would be copied from the flash at boot.
+static RUNNING: Mutex<ThreadModeRawMutex, RefCell<Option<&'static mut Running>>> =
     Mutex::new(RefCell::new(None));
 
 struct Running {
@@ -632,14 +645,15 @@ async fn running(flash: &super::Flash) -> Option<(Image, [u8; 4])> {
                 }
             },
         };
-        RUNNING.lock(|r| {
-            *r.borrow_mut() = Some(Running {
-                header: table.header(),
-                length: h.length,
-                table,
-                checked: false,
-            })
+        // Once a boot, as `run` calls this once.
+        static CELL: static_cell::StaticCell<Running> = static_cell::StaticCell::new();
+        let running = CELL.init(Running {
+            header: table.header(),
+            length: h.length,
+            table,
+            checked: false,
         });
+        RUNNING.lock(|r| *r.borrow_mut() = Some(running));
         h
     };
     let mut tabling = Tabling::new();

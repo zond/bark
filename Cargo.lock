@@ -250,10 +250,10 @@ dependencies = [
 name = "bark-driver"
 version = "0.1.0"
 dependencies = [
+ "bark-log",
  "bark-node",
  "bark-proto",
  "embassy-futures",
- "log",
 ]
 
 [[package]]
@@ -279,6 +279,13 @@ dependencies = [
  "bark-proto",
  "libm",
  "proptest",
+]
+
+[[package]]
+name = "bark-log"
+version = "0.1.0"
+dependencies = [
+ "log",
 ]
 
 [[package]]
