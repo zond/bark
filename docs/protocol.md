@@ -1631,14 +1631,17 @@ heartbeat interval. Then one of two things:
 - Back from a reboot it closed for, with the time away measured within
   the slots' allowance and its anchor's slots timed in the kept table
   ([updates over the mesh](#updates-over-the-mesh), the install), it
-  keeps its watches by that timing and begins no listen. It counts its
-  misses from one, so that its first watch is widened as after a miss,
-  half a second on each side (above). When that watch misses, the first
-  miss since the boot, a widened watch's rule holds: it takes the
-  strongest relay heard since, unless it heard a frame of its anchor,
-  and its next watch is wider still. A second miss since the boot ends
-  the watches in the listen below, which then decides in place of that
-  rule. Where the anchor came back from a reboot of its own with its
+  keeps its watches by that timing and begins no listen. It has missed
+  no heartbeat, so its anchor is not in doubt; but its first watch is
+  widened as after a miss, half a second on each side (above), for the
+  error of the time away. When that watch misses, the first miss since
+  the boot, a widened watch's rule holds as if it were the second, and
+  the boot stands for the first missed watch's opening, here and in each
+  rule that reckons from it: it takes the
+  strongest relay heard since the boot, unless it heard a frame of its
+  anchor since then, and its next watch is wider still. A second miss
+  since the boot ends the watches in the listen below, which then
+  decides in place of that rule. Where the anchor came back from a reboot of its own with its
   slots drawn afresh, both watches miss: the node receives in them 3 s more
   than in two ordinary watches, 1 s in the first and 2 s in the second,
   and begins the listen up
