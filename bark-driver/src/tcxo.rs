@@ -134,6 +134,9 @@ impl Search {
                 if lo < hi {
                     Phase::Between(lo, hi)
                 } else if lo > max {
+                    // Only from `Between(1, 1)`, a search over one step
+                    // whose probe failed: from `lo < hi` the midpoint is
+                    // below `hi`, so `lo` stays at or under it.
                     Phase::Done(None)
                 } else {
                     Phase::Confirm(lo, CONFIRM)
@@ -420,6 +423,9 @@ mod tests {
     fn a_board_that_never_passes_gets_the_ceiling() {
         let (lowest, _) = run(cold().search(MAX), ms(10), us(150));
         assert_eq!(lowest, None);
+        // So does a search over one step.
+        let (lowest, probes) = run(cold().search(STEP), ms(10), us(150));
+        assert_eq!((lowest, probes), (None, std::vec![STEP]));
         let mut d = cold();
         d.settle(lowest, MAX, Instant::ZERO, None);
         assert_eq!(d.delay, MAX);
