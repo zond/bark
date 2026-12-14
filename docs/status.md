@@ -203,6 +203,7 @@ Each is now in the specification, the code or the scenarios.
 | A sleepy node back from an update that kept its watches took its relay for missed until it heard it again, up to 195 s: its own message began a burst and went to another relay, and its status left the relay out of the heard count. 14 to 18 of 44 to 52 own messages a seed began a burst in a simulated district where every node installs. | built 2026-12-14 (roadmap D297, `docs/kept-watch-trust-2026-12-14.md`): the first watch is widened as before but counts no miss; 1 to 5 bursts a seed, deliveries within the noise. Not yet on boards |
 | The simulator built for speed does not notice a wakeup that changes nothing: it runs for ever. | simulator: a guard |
 | An owner cannot see whether a node reaches the greater mesh or only a neighbour that reaches nothing. | the app and the screen, later |
+| A second phone's begin of an update that the node refused wiped the first phone's upload, and the first phone said another phone had begun updating. | fixed 2026-12-14 on `begin-checked-first` (roadmap D299): the node checks a begin before it forgets the image staged before |
 
 ## Branches
 

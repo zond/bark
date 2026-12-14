@@ -415,6 +415,32 @@ fn a_power_cut_at_every_operation_loses_nothing() {
     assert_eq!(tested, clean.ops);
 }
 
+/// A store cleared is the empty one, whatever it held: one that gathered
+/// an image opens and gathers it again as a store built empty does.
+#[test]
+fn a_store_cleared_is_an_empty_one() {
+    let built = small();
+    let (fresh, events) = gathered(&built, 2);
+    let mut used_flash = Ram::new();
+    let mut store = Store::open(&mut used_flash).unwrap();
+    store.begin(&sought(&built, 2));
+    Feeder::new(&built, 2)
+        .gather(&built, &mut store, &mut used_flash)
+        .unwrap();
+    assert!(store.whole());
+    store.clear();
+    let mut flash = Ram::new();
+    store.reopen();
+    while !store.opened() {
+        store.poll(&mut flash).unwrap();
+    }
+    assert_eq!(store.begin(&sought(&built, 2)), Begin::Started);
+    let mut feeder = Feeder::new(&built, 2);
+    feeder.gather(&built, &mut store, &mut flash).unwrap();
+    check(&built, &store, &mut flash);
+    assert_eq!((flash.ops, feeder.events), (fresh.ops, events.events));
+}
+
 #[test]
 fn a_block_that_fails_its_hash_is_gathered_again() {
     let built = small();
