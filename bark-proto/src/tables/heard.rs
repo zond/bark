@@ -9,8 +9,9 @@ use crate::tables::fixed::FixedVec;
 use crate::tables::{attempt_span, retry_waits};
 use crate::time::{Duration, Instant};
 
-/// Table capacity: a figure chosen, not derived; the delivery queue is
-/// sized from it (spec "Heard table").
+/// Table capacity: the sleepy nodes whose beats a relay on a roof can
+/// decode at the design density, about 246; the delivery queue is
+/// sized from it (spec "Heard table", "Capacity and sizing").
 pub const HEARD: usize = 256;
 
 /// The longest interval between two heartbeats of a sleepy node: half the

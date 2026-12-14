@@ -1057,6 +1057,18 @@ message while it is in its send queue ([send queue](#send-queue)), the
 hand-over included, or set aside for a full delivery queue. The table
 holds 649 records ([bounds](#bounds); roadmap D31).
 
+A message waiting in the delivery queue for a refuser about to turn
+sleepy ([delivery queue](#delivery-queue)) is not held: its record may go
+once 546 newer records have come during the wait, the most a full send
+queue's drain carries ([bounds](#bounds), Records). Released, it then
+starts with a record made afresh, with no parent and no tried set, and is
+dropped here, unknown to its origin, if its search runs out. A wait
+lasts the refuser's flush, at most a delivery TTL, 600 s, and until a heartbeat of it or the
+end of its entry, 390 s later, tells the waiter: 990 s at most. The record
+would go only where new records come faster than 546 / 990 s = 0.55 a
+second; the busiest relay measured made at most 88 in ten minutes at the
+design rate and 319, 0.53 a second, at 64 times it (roadmap D300).
+
 #### Owner
 
 A node **owns** a message's destination when:
@@ -1076,6 +1088,8 @@ Exceptions:
   does not keep a node from owning it.
 - A node in its first rotation owns no position but its own
   ([channel at boot](#channel-at-boot)).
+- A node about to turn sleepy owns no position, and its place has no
+  owner while it flushes ([sleepy nodes](#sleepy-nodes), Turning sleepy).
 
 A message whose destination is the sending node's own address is delivered
 there without entering the search (roadmap D21).
@@ -1494,7 +1508,8 @@ most 6 s + 9.83% × 162.9 s = 22.0 s of airtime
 ([duty cycle cap](#duty-cycle-cap)); a message costs at least an ACK
 (18 bytes, 17.0 ms) and an empty DATA (29 bytes, 23.4 ms), 40.3 ms: at
 most 546 messages. With the 103 held, whose records are never evicted:
-649 (roadmap D42).
+649 (roadmap D42). A message waiting for a refuser is not among the held
+([message records](#message-records)).
 
 ## Sleepy nodes
 
@@ -1553,6 +1568,32 @@ again, and what it flushed stays queued, delivered at its node's beats.
 Then it is sleepy, carried or fixed as it was. It takes the strongest
 relay it knows that holds mail as its anchor
 ([relay choice](#relay-choice)), or is in anchorless mode with none.
+
+**Its place during the flush** has no owner. The node owns nothing by
+position, and its neighbours, whether or not a heartbeat has told them it
+is leaving, still count it as a relay that holds mail and is nearer the
+place than they are, so none of them owns it either ([owner](#owner)). A
+message addressed there is taken as any message to send on and its search
+goes on: to the addressed node if it is a neighbour (a sleepy one with an
+anchor with the long preamble, while the node spares the long frame;
+[next hop](#next-hop)), else to the neighbour nearest the place, which
+sends it on in turn, or back to the node, its parent, when it has no other
+candidate. The search ends as any search does: at an owner, which the
+place has again once a relay within the allowance hears the node sleepy,
+dropped at the wrong-hop cap ([hop count](#hop-count)), or back at its
+origin as no way ([return to parent](#return-to-parent)). The flush is short. At the
+design rate a relay holds mail for 714 / (16 + 7.7 + 167) = 3.7 users
+([capacity and sizing](#capacity-and-sizing)), each sent 23 texts a day
+that wait at most a beat period, 300 s, for their node: 3.7 × 23 × 300 /
+86 400 = 0.3 messages. So the flush is mostly one attempt or none, under
+a second: 500 ms of listen-before-talk, a 372.8 ms frame and the 100 ms
+ACK timeout. A full delivery queue is 15.3 s of airtime
+([delivery](#delivery)), which a bucket spent on forwarding refills in
+15.3 s / 9.83 % = 156 s ([duty cycle cap](#duty-cycle-cap)); whatever
+holds it, the flush ends at the delivery TTL, 600 s. This is stated, not
+mended: measured, a message whose place it was reached a leaving node
+about once in 54 000 texts at 64 times the design rate, and never at the
+design rate (roadmap D300).
 
 What the flush did not deliver it **hands on**: each message goes into its
 send queue, oldest first, as a forward from here toward its address
@@ -1849,10 +1890,10 @@ beat in its **heard table**:
 
 | | |
 |---|---|
-| size | 256 entries, by ID: a figure chosen, not derived; the delivery queue is sized from it ([delivery queue](#delivery-queue)) |
+| size | 256 entries, by ID: the sleepy nodes whose beats a relay on a roof can decode at the design density ([capacity and sizing](#capacity-and-sizing)). A roof's 2 dB of noise leaves 127 dB of the budget; a beat sent indoors loses a wall, 14.4 dB, and 25.2 dB in its first metre, and the 87.4 dB left reach 10^(87.4 / 36) = 268 m. The spread of 7.2 dB widens the mean area by e^(2 (7.2 ln 10 / 36)²) = 1.53, to 1.53 × π × 0.268² = 0.35 km², where 714 users a km² have 246 nodes. 256 holds them all even when every one beats on the relay's own channel, as beside one building of 400 people, where a relay held 225; spread over the 13 channels, about one in 13 of them would (roadmap D300). The delivery queue is sized from it ([delivery queue](#delivery-queue)) |
 | each entry | the node's home channel; until when it listens ([delivery](#delivery)); whether a delivery to it went unanswered since its last beat |
 | kept | two beat periods, the delivery TTL, after the last frame heard from the node: a beat, its own DATA, whose `aux` also names its home channel ([packet sender](#packet-sender)), or its ACK of a delivery (roadmap D53) |
-| when full | a newcomer takes the place of an expired entry, else of the one heard longest ago (roadmap D61) |
+| when full | a newcomer takes the place of an expired entry, else of the one heard longest ago (roadmap D61). That node's messages then wait for its next beat, at most a beat period, 300 s, which takes a place again: a delay, no loss |
 
 ### Delivery queue
 
