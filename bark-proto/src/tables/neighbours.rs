@@ -1261,6 +1261,13 @@ impl Neighbours {
             beat_on: Channel::new(b[AT_BEAT_ON])?,
             // Its slots are timed from a heartbeat the clock still holds.
             slotted: flag(SLOTTED) && at(BEAT_AT).is_some(),
+            // Not kept, as it never holds where tables are: it is set only
+            // on a clock that has run less than an interval, at most 15 s,
+            // and a driver that keeps tables starts its clock 1 200.9 s
+            // before the boot (`remembered_within`). The simulator's clocks
+            // start at zero, but its swap, at least 51.6 s, outlasts the
+            // interval, so a slot still ahead at the taking has passed by
+            // the boot, and `Node::remember` steps it on as it would have.
             slot_ahead: false,
             away_base: None,
             answered: b[AT_ANSWERED],
