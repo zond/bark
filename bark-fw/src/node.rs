@@ -82,9 +82,10 @@ impl Wake {
 
     /// The mailbox's queued writes are done, the records were kept, or a
     /// phone's home, the records or the links changed: the loop confirms
-    /// what was kept and publishes the change. A reply due needs no wake
-    /// but after the records were kept (`store::phones_kept`): the driver
-    /// offers before every wait.
+    /// what was kept and publishes the change. A reply that falls due
+    /// needs no wake of its own, as the driver offers before every wait;
+    /// only one held until the records were kept does
+    /// (`store::phones_kept`).
     pub fn mailbox_changed(&self) {
         self.mailbox.signal(());
     }
@@ -530,6 +531,7 @@ fn status(core: &Node, now: Instant, battery_mv: u16, installing: Option<u32>) -
         booting: core.booting(),
         anchorless: core.in_anchorless_mode(),
         relays: core.relays_known(now),
+        // The phone link's, as its phone reads it (`ble.rs`).
         boot_left_s: 0,
         address: core.address(),
         battery_mv: if external_power { 0 } else { battery_mv },
@@ -546,8 +548,8 @@ fn status(core: &Node, now: Instant, battery_mv: u16, installing: Option<u32>) -
 
 /// The page of the neighbour table of `core` from slot `from`, as the
 /// phone reads it, into `b`: the neighbours not expired from that slot
-/// on, live or not, as many as fit, and the slot to ask for next, 0 at the table's end (spec
-/// "Phone link", Neighbours); its length.
+/// on, live or not, as many as fit, and the slot to ask for next, 0 at
+/// the table's end (spec "Phone link", Neighbours); its length.
 fn neighbours_page(
     core: &Node,
     now: Instant,
@@ -694,22 +696,28 @@ const PERSON_BOOT: bool = match option_env!("BARK_PERSON_BOOT") {
     }
 };
 
+/// What the core stored before its last reboot, as this build takes it
+/// ([`bark_fw_logic::store::as_built`]).
+pub fn as_built(stored: Option<Stored>) -> Option<Stored> {
+    log::info!("stored {:?}", stored);
+    bark_fw_logic::store::as_built(stored, BUILT, crate::power::ON_BATTERY)
+}
+
 /// The protocol configuration for this board, with what it stored before
-/// its last reboot and the causes of the reset that began this boot.
+/// its last reboot, [`as_built`], and the causes of the reset that began
+/// this boot.
 pub fn config(stored: Option<Stored>, reset: bark_fw_logic::reset::Cause) -> Config {
     let built = BUILT;
     if built.is_none() {
         log::warn!("no BARK_LAT/BARK_LON at build time: no place until a fix");
     }
     let position = built.unwrap_or_default();
-    log::info!("stored {:?}", stored);
     let own_reboot = reset.own() && !PERSON_BOOT;
     match (own_reboot, PERSON_BOOT) {
         (true, _) => log::info!("booted by a reboot of its own"),
         (false, false) => log::info!("booted by power-on or the reset button"),
         (false, true) => log::warn!("bench build: boot taken for a person's (BARK_PERSON_BOOT)"),
     }
-    let stored = bark_fw_logic::store::as_built(stored, built, crate::power::ON_BATTERY);
     Config {
         node: NodeFacts {
             position,
@@ -741,13 +749,10 @@ fn levels() -> Option<BatteryLevels> {
     }
 }
 
-/// The node's battery at boot, with what the flash kept of it.
-pub fn cell(stored: Option<bark_node::store::Stored>) -> Cell {
-    let kept = stored.map(|s| s.battery).unwrap_or_default();
-    let role =
-        bark_fw_logic::store::as_built(stored.map(|s| s.core), BUILT, crate::power::ON_BATTERY)
-            .map(|s| s.role);
-    Cell::at_boot(kept, levels(), role)
+/// The node's battery at boot, with what the flash kept of it and the
+/// role the core's stored state, [`as_built`], boots in.
+pub fn cell(kept: Option<bark_node::battery::Kept>, role: Option<bark_proto::store::Role>) -> Cell {
+    Cell::at_boot(kept.unwrap_or_default(), levels(), role)
 }
 
 /// All zero bytes are a node, though not a set-up one. rustc checks that
@@ -798,10 +803,10 @@ const _: () = assert!(bark_fw_logic::watchdog::fed_in_time(
 ));
 
 /// Run the core forever: after each step of the driver, the node's loop
-/// feeds the watchdog, places the core's inbox's head in the ring, publishes what the phones
-/// and the screen show, serves the phone's read, reboots into an image
-/// gathered over the mesh, keeps its flash tidy and logs its
-/// counters every [`REPORT_EVERY`].
+/// feeds the watchdog, places the core's inbox's head in the ring,
+/// publishes what the phones and the screen show, serves the phone's
+/// read, reboots into an image gathered over the mesh, keeps its flash
+/// tidy and logs its counters every [`REPORT_EVERY`].
 pub async fn run<'a>(
     node: Static,
     radio: Radio<'a>,
@@ -931,10 +936,10 @@ fn publish(
     });
     // Asked until the core takes it, `Off` too with nothing staged, so
     // that a close whose reboot was dropped opens again.
-    let now = core.reboot();
-    if let Some(want) = install.ask(plan.step, now) {
+    let state = core.reboot();
+    if let Some(want) = install.ask(plan.step, state) {
         if crate::update::mesh::ask_reboot(want) {
-            install.asked(want, now);
+            install.asked(want, state);
         }
     }
     staged.filter(|_| plan.reboot)

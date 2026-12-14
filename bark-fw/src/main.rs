@@ -352,8 +352,9 @@ fn start_node(
     // radio has raised the rail its ring's flash is on (`node_radio`).
     spawner.spawn(mailbox::run().expect("spawned once"));
     utc::init(utc::ppm(clocks.lf_found.source), offset_min);
-    let config = node::config(stored.map(|s| s.core), reset.cause);
-    let cell = node::cell(stored);
+    let core_stored = node::as_built(stored.map(|s| s.core));
+    let config = node::config(core_stored, reset.cause);
+    let cell = node::cell(stored.map(|s| s.battery), core_stored.map(|s| s.role));
     let core = node::core(config, clocks.seed);
     // Its flash writes in a task of their own (`store.rs`).
     spawner.spawn(store::run(store).expect("spawned once"));
@@ -494,9 +495,7 @@ async fn phone(
 ) {
     ble::MAY_START.wait().await;
     match ble::controller(parts, rng, mpsl) {
-        Ok(c) => {
-            build::timed(Task::Phone, ble::run(spawner, c, internal, flash)).await
-        }
+        Ok(c) => build::timed(Task::Phone, ble::run(spawner, c, internal, flash)).await,
         // An nRF errno, negated (`nrf_mpsl::Error`).
         Err(e) => log::error!("ble: controller {}", i32::from(e)),
     }
