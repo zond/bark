@@ -4,6 +4,9 @@
 // the mailbox's replies; and the node paired with, and whether the person
 // stopped looking for it, kept across a restart.
 
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bark_app/app_layer.dart';
@@ -37,6 +40,33 @@ class LateRefusal extends FakeNode {
   LateRefusal({required super.now, required super.sodium, required super.app});
   @override
   Future<NodeInfo> readNode() async => NodeInfo(FakeNode.id, 1, room: 7);
+}
+
+/// A store whose writes wait while [gate] is set, throw while [fail] is,
+/// and are shown to [onWrite] first.
+class GateStore extends MemoryStore {
+  Completer<void>? gate;
+  bool fail = false;
+  void Function(String)? onWrite;
+
+  Future<void> _wait(String t) async {
+    onWrite?.call(t);
+    if (fail) throw const FileSystemException('full');
+    final g = gate;
+    if (g != null) await g.future;
+  }
+
+  @override
+  Future<void> write(String t) async {
+    await _wait(t);
+    await super.write(t);
+  }
+
+  @override
+  Future<void> append(String t) async {
+    await _wait(t);
+    await super.append(t);
+  }
 }
 
 /// One phone: its person, contacts, session and messenger, with stores
@@ -88,10 +118,19 @@ void main() {
     6,
   ]);
 
-  void run(void Function(FakeAsync, Phone, FakeNode) body) {
+  void run(
+    void Function(FakeAsync, Phone, FakeNode) body, {
+    MemoryStore? meStore,
+    MemoryStore? contactStore,
+  }) {
     fakeAsync((async) {
       DateTime now() => start.add(async.elapsed);
-      final p = Phone(sodium, now);
+      final p = Phone(
+        sodium,
+        now,
+        meStore: meStore,
+        contactStore: contactStore,
+      );
       async.flushMicrotasks();
       final node = FakeNode(now: now, sodium: sodium, app: p.me.identity);
       p.session.attach(node.connect());
@@ -927,6 +966,114 @@ void main() {
       expect(again.session.file.taken, p.session.file.taken);
       again.session.dispose();
     });
+  });
+
+  /// A first message from someone new, with their card and `text`.
+  Uint8List fromStranger(Phone p, String text) {
+    final k = Keys.fromSeed(sodium, List.filled(16, 6));
+    return sealIntro(
+      sodium,
+      p.me.identity,
+      0,
+      writePlain(Header(greater(k.identity, p.me.identity), 77), [
+        CardRecord(PersonCard(k.identity, null, 0, 'Stranger').encode()),
+        TextRecord(text),
+      ]),
+    );
+  }
+
+  bool hasText(Phone p, String text) =>
+      p.session.file.received.any((r) => r.body == text);
+
+  test('a payload whose keeping fails is not taken: its next copy is kept', () {
+    final contacts = GateStore()..fail = true;
+    run((async, p, node) {
+      final intro = fromStranger(p, 'hi');
+      final h = takenHash(sodium, intro);
+      Object? failed;
+      p.messenger
+          .receive(InboxMessage(1, intro))
+          .catchError((Object e) => failed = e);
+      async.flushMicrotasks();
+      expect(failed, isA<FileSystemException>());
+      expect(p.session.file.taken, isNot(contains(h)));
+      expect(p.sessionStore.text, isNot(contains(h)));
+      contacts.fail = false;
+      p.messenger.receive(InboxMessage(2, intro));
+      async.flushMicrotasks();
+      expect(hasText(p, 'hi'), isTrue);
+      expect(p.sessionStore.text, contains(h));
+    }, contactStore: contacts);
+  });
+
+  test('a payload\'s hash reaches the disk after it, not with a save made '
+      'while it is kept: killed then, its next copy is kept', () {
+    final contacts = GateStore()..gate = Completer();
+    run((async, p, node) {
+      final intro = fromStranger(p, 'hi');
+      final h = takenHash(sodium, intro);
+      unawaited(p.messenger.receive(InboxMessage(1, intro)));
+      async.flushMicrotasks();
+      // Its contact waits on the disk; another change is saved meanwhile.
+      unawaited(p.session.file.save(state: true));
+      async.flushMicrotasks();
+      expect(hasText(p, 'hi'), isFalse);
+      expect(p.sessionStore.text, isNot(contains(h)));
+      // Killed here: the restarted app keeps the copy that comes again.
+      final again = Phone(
+        sodium,
+        () => start,
+        meStore: p.meStore,
+        sessionStore: p.sessionStore,
+      );
+      async.flushMicrotasks();
+      again.messenger.receive(InboxMessage(1, intro));
+      async.flushMicrotasks();
+      expect(hasText(again, 'hi'), isTrue);
+      again.session.dispose();
+      contacts.gate!.complete();
+      async.flushMicrotasks();
+    }, contactStore: contacts);
+  });
+
+  test('an item\'s place is kept after the item and its hash are on disk', () {
+    final meStore = GateStore();
+    final seen = <String?>[];
+    late MemoryStore sessionStore;
+    meStore.onWrite = (t) {
+      final j = jsonDecode(t) as Map<String, dynamic>;
+      final places = (j['places'] as List? ?? const []).cast<int>();
+      if (places.any((x) => x != 0)) seen.add(sessionStore.text);
+    };
+    run((async, p, node) {
+      sessionStore = p.sessionStore;
+      final home = Address(Position.fromDegrees(50.5, 30.5), [
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+      ]);
+      p.me.setHome(home);
+      async.flushMicrotasks();
+      p.messenger.fetch(elsewhere);
+      async.flushMicrotasks();
+      final o = p.session.file.outbox.last as OutFetch;
+      final f = Fetch.open(sodium, p.me.keys.mailbox, home.id, o.payload);
+      final item = fromFriend(node, p, 1009, [const TextRecord('t9')]);
+      p.messenger.receive(
+        InboxMessage(
+          9,
+          sealItem(sodium, p.me.keys.mailbox, f.recipient, f.sent, 1, item),
+        ),
+      );
+      async.flushMicrotasks();
+      expect(hasText(p, 't9'), isTrue);
+      expect(seen, isNotEmpty);
+      expect(seen.first, contains('t9'));
+      expect(seen.first, contains(takenHash(sodium, item)));
+    }, meStore: meStore);
   });
 
   test('what does not open is kept, the newest 1 024', () {

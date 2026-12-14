@@ -401,21 +401,22 @@ class Messenger {
 
   /// Takes a boxed payload or an introduction, once: one taken already is
   /// dropped; one that opens for nobody here is kept to try again when a
-  /// card comes ([_tryUnopened]). Its hash is saved with the first change
-  /// it makes, or after. True: it is taken.
+  /// card comes ([_tryUnopened]). Its hash is kept only once what it
+  /// changed is saved ([MessageFile.take]). True: it is taken.
   Future<bool> _take(
     InboxMessage m,
     List<int> p, {
     required bool mailbox,
   }) async {
     final file = session.file;
-    if (!file.take(takenHash(sodium, p))) return true;
+    final h = takenHash(sodium, p);
+    if (file.taken.contains(h)) return true;
     if (!await _open(m, p, mailbox: mailbox)) {
       await session.receiving.keepUnopened(
         Received(m.msgId, p, now(), mailbox: mailbox),
       );
     }
-    await file.save();
+    await file.take(h);
     return true;
   }
 

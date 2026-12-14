@@ -37,16 +37,12 @@ class MessageFile {
   /// The payload, Records).
   final Set<String> taken = {};
 
-  /// Hashes added to [taken] since the file last saved: the next save
-  /// carries them, with the change their payload made if it makes one.
-  final List<String> _takenUnsaved = [];
-
-  /// Takes the payload of hash `h` ([takenHash]): false if it was taken
-  /// already. Saved with the next change.
-  bool take(String h) {
-    if (!taken.add(h)) return false;
-    _takenUnsaved.add(h);
-    return true;
+  /// Keeps the hash `h` ([takenHash]) of a payload taken, called once
+  /// what the payload changed is saved: a hash on disk before its message
+  /// would drop the message's next copy, which the app then confirms, and
+  /// the message would be lost. A kill between the two costs a duplicate.
+  Future<void> take(String h) async {
+    if (taken.add(h)) await save(taken: [h]);
   }
 
   /// How many times the person has reacted with each emoji, the one used
@@ -235,14 +231,15 @@ class MessageFile {
 
   /// Saves what changed: the sent messages `dropped` from the queue, the
   /// received ones `forgotten`, the messages `out` and `received`, each in
-  /// the queue or kept, the hashes [take] added since the last save, and
-  /// with `state` the nodes, [stopped] and [reactionsUsed]. One line of the
+  /// the queue or kept, the hashes `taken` ([take]), and with `state` the
+  /// nodes, [stopped] and [reactionsUsed]. One line of the
   /// file, which a kill at any moment keeps whole or loses whole.
   Future<void> save({
     Iterable<Outgoing> dropped = const [],
     Iterable<Received> forgotten = const [],
     Iterable<Outgoing> out = const [],
     Iterable<Received> received = const [],
+    Iterable<String> taken = const [],
     bool state = false,
   }) async {
     final changes = [
@@ -250,14 +247,13 @@ class MessageFile {
       for (final r in forgotten) {'in': _key(r)},
       for (final o in out) _outChange(o),
       for (final r in received) _inChange(r),
-      if (_takenUnsaved.isNotEmpty)
+      if (taken.isNotEmpty)
         {
-          'taken': [..._takenUnsaved],
+          'taken': [...taken],
         },
       if (state) _stateChange(),
     ];
     if (changes.isEmpty) return;
-    _takenUnsaved.clear();
     _inFile += changes.length;
     // Written whole once the changes in the file outnumber those that
     // rewriting it would write, so that it stays within about twice its
@@ -273,7 +269,6 @@ class MessageFile {
 
   /// Writes the file whole, in place of the old one at once.
   Future<void> rewrite() async {
-    _takenUnsaved.clear();
     final text = Store.logText(version, [
       for (final o in outbox) [_outChange(o)],
       for (final r in received) [_inChange(r)],
