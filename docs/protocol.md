@@ -1380,9 +1380,12 @@ bytes hold ([packet formats](#packet-formats)), drops the message.
 
 `wrong`: the sender of a hand-over adds one to its highest
 `wrong` when the receiver's position, as the sender's neighbour table has
-it, is not strictly nearer to `dst_pos` than the sender's own, or the
-sender does not know it (a return to a parent no longer in its table).
-Both distances are measured in the plane centred on `dst_pos`
+it, is not strictly nearer to `dst_pos` than the sender's place
+([position](#position), A node's place), or the sender does not know it
+(a return to a parent no longer in its table). A sender with no place
+measures from the position it reads near
+([positions on the wire](#positions-on-the-wire)), and one that knows no
+position counts every hop wrong. Both distances are measured in the plane centred on `dst_pos`
 ([positions on the wire](#positions-on-the-wire)). A return is judged by
 the same rule. Two hand-overs add nothing: the own message of a sleepy
 node with an anchor, sent with `wrong` 0, and any hand-over to the node
