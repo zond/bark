@@ -163,8 +163,9 @@ with 0x13, value not allowed (Vol 3 Part F §3.4.1.1).
 **Node.** The link version and `oldest`, the oldest link version whose
 apps the node serves ([versions](#versions)); the node's ID; the version
 of its firmware image; `room`, how many more phones may pair: the records
-free, 0 when it would refuse a pairing, and 1 on a node nobody is paired
-with that has none free ([pairing](#pairing)).
+a pairing takes, free or holding only a removed key, or 1 on a node
+nobody is paired with that has none of these; 0 when it would refuse a
+pairing ([pairing](#pairing), Taking a record).
 
 **Recipient.** The app writes it as it connects, after reading Node: the
 person's recipient tag at this node ([the payload](#the-payload)); the
