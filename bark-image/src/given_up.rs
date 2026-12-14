@@ -68,7 +68,9 @@ pub fn contains<F: NorFlash>(flash: &Shared<F>, version: u32) -> Result<bool, Fl
 }
 
 /// Give up the image of `version`. Appends it only if absent, as a boot
-/// cut short before it confirmed its image writes it again.
+/// cut short before it confirmed its image writes it again. The boot's
+/// own ([`crate::boot::start`]), which writes before anything else runs;
+/// the node's firmware writes by [`add_after`].
 pub fn add<F: NorFlash>(flash: &Shared<F>, version: u32) -> Result<(), FlashError> {
     let mut page = part(flash, GIVEN_UP);
     let at = match place(flash, version)? {
