@@ -1172,6 +1172,8 @@ impl Store {
         self.drop_all();
         self.image = Some(image);
         // Field by field, so that no whole table passes through the stack.
+        // The bytes whole, past the table's length too, which hold zeros
+        // in a table that proved ([`check_proof`]).
         self.table.image = image;
         self.table.bytes = table.bytes;
         self.table.decoded = true;
