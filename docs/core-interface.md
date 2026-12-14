@@ -607,7 +607,9 @@ numbered in a byte and taken at min(count, 254), keep overload from dropping mes
 (spec "Send queue", roadmap D31); 64 of them can be held at once (roadmap D155). The records
 hold the 546 messages a relay can handle in the 162.9 s a full send queue takes to drain at one
 ban per place, plus the 103 the send queue
-holds, whose records are never given up (spec "Message records"). The delivery queue's 41 places hold what
+holds, whose records are never given up (spec "Message records"); a message waiting for a
+refuser about to turn sleepy is not among them. The heard table's 256 are the sleepy nodes whose
+beats a relay on a roof can decode at the design density (spec "Heard table"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Node` is
 100 832 B (98.5 KiB) on a 64-bit host: the tables; in under 1 KiB around them, 1 016 B, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
