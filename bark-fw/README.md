@@ -36,11 +36,12 @@ battery is low (spec "Sleepy nodes"; roadmap D152). A person at the
 board may force the other role by holding the user button 3 s, until
 USB is next plugged in or pulled (`Platform::ForceRole`; Display,
 below). For bench work,
-`BARK_ON_BATTERY=1` at build time reports battery whatever USB says,
-hands the core its stored record as a sleepy node's and leaves the
-battery levels off, since the readings are the charger's, so that a
-board on the bench's USB boots sleepy, stays so and still logs
-(`scripts/measure.md` step 5).
+`BARK_ON_BATTERY=1` at build time, in a bench-only image (below),
+reports battery whatever USB says, hands the core its stored record as
+a sleepy node's and leaves the battery levels off, since the readings
+are the charger's, so that a board on the bench's USB boots sleepy,
+stays so and still logs (`scripts/measure.md` step 5). Any other value
+fails the build.
 
 `BARK_IGNORE=<id>` at build time, twelve hex digits as the banner prints a
 node ID, makes a bench build deaf to that node: the driver drops each of
@@ -57,7 +58,8 @@ a board that leaves the bench; off, each costs nothing (`size`).
 it takes images signed by the bench key as well as the project's
 (Updates, below), writes the codes its screen shows for a pairing or a
 removal to its log (Phone link, below), and is the one build that takes
-`BARK_DISCHARGE_BENCH` and `BARK_PERSON_BOOT` (below), a bench loader
+`BARK_ON_BATTERY` (above), `BARK_DISCHARGE_BENCH` and `BARK_PERSON_BOOT`
+(below), a bench loader
 (Updates, below) and the console's `cut`. Without it none of these is there, so that no image
 leaves the bench with them by mistake; any other value fails the
 build. `scripts/bench.py` sets it, and the

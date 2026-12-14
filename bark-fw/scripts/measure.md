@@ -225,7 +225,7 @@ Also needs the core. What the console measures for step 3:
 ## Step 5: a sleepy node, duty-cycled receive and current (roadmap Phase 2, step 5)
 
 Board S runs the node built to report battery on the bench's USB
-(`BARK_ON_BATTERY=1 cargo build --release`), so that it is sleepy and logs;
+(`BARK_BENCH_ONLY=1 BARK_ON_BATTERY=1 cargo build --release`), so that it is sleepy and logs;
 board A the console. With no node of the protocol near it, S hears no
 relay and stays without an anchor (spec "Sleepy nodes alone"): after its
 boot listen it receives duty-cycled at all times but its own beats. S's
