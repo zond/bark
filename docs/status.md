@@ -203,6 +203,7 @@ Each is now in the specification, the code or the scenarios.
 | The simulator built for speed does not notice a wakeup that changes nothing: it runs for ever. | simulator: a guard |
 | An owner cannot see whether a node reaches the greater mesh or only a neighbour that reaches nothing. | the app and the screen, later |
 | A second phone's begin of an update that the node refused wiped the first phone's upload, and the first phone said another phone had begun updating. | fixed 2026-12-14 on `begin-checked-first` (roadmap D299): the node checks a begin before it forgets the image staged before |
+| A heartbeat taken from the next channel started an entry for its sender with a level 18 to 45 dB too low, 121 to 356 a run in the district scenarios with the next channel's model on, and needed a flag through the anchor's listen, its watches and the update's run. | fixed 2026-12-14 on `off-channel-dropped` (roadmap D298, `docs/off-channel-dropped-2026-12-14.md`): such a heartbeat is rejected whole; not yet on boards |
 
 ## Branches
 

@@ -455,13 +455,15 @@ A radio may decode a frame sent on a channel nearby as if sent on its
 own: the channels are spaced by the bandwidth, so the frame's samples are
 those of one on its own channel, weaker by the filter's rejection, and the
 radio does not tell the two apart. A heartbeat so taken would name a slot
-on another channel. So every heartbeat, a sleepy node's beat among them,
-carries the low three bits of the channel it is sent on. One heard on a
-channel whose low three bits differ was sent on another: it times no slots
-and no beat, and its reading is not averaged into its sender's entry
-([neighbour table](#neighbour-table)); else it is used as any heartbeat.
-Channels one to seven apart differ in those bits. Eight apart they do
-not, channels 0 to 4 against 8 to 12, and there the filter is the guard.
+on another channel and read its sender weaker by the rejection. So every
+heartbeat, a sleepy node's beat among them, carries the low three bits of
+the channel it is sent on, and one heard on a channel whose low three
+bits differ was not sent for this channel and is rejected whole
+([packet formats](#packet-formats)): its sender is heard on its own
+channels too, so nothing is lost but the time to the next of them (roadmap
+D298). Channels one to seven apart differ in those bits. Eight apart they
+do not, channels 0 to 4 against 8 to 12, and there the filter is the
+guard.
 The boards measured a frame 18, 30 and 45 dB down one, two and three
 channels away (`docs/simulator-realism-2026-12-09.md`), 12 to 15 dB more
 each channel. Carried on by those steps, an extrapolation that no
@@ -476,7 +478,10 @@ for up to 8 of every 13 slots, the slot eight channels below coming 8
 slots before that one. A relay, which listens all the time, hears that
 next one before it expects it, and the error costs nothing. A sleepy
 node so near its anchor sleeps through it, watches eight slots off and
-misses its anchor there ([relay choice](#relay-choice)).
+misses its anchor there ([relay choice](#relay-choice)). A DATA or an ACK
+carries no channel and is not so told apart: one taken from a channel
+nearby counts as heard, its reading low by the rejection ([neighbour
+table](#neighbour-table)).
 
 **A radio that reads every channel busy.** A slot heartbeat (above) skipped for a
 busy channel on every channel, with no check found clear and followed by
@@ -611,13 +616,13 @@ Per node, up to 64 entries, by node ID:
 | format | the newest format it speaks, from its heartbeat |
 | channel | where to transmit to it: from its heartbeat or from `aux` of a DATA it sent ([packet sender](#packet-sender)), whichever came last |
 | last_heard | local monotonic time |
-| rssi_ema | averaged RSSI, each new reading counting half: every frame heard from it but a heartbeat sent on another channel, which only starts a new entry ([heartbeat](#heartbeat)), and each heartbeat due on this channel and not heard, as a reading at the floor weighted by the share of its window the radio listened ([heartbeat](#heartbeat)) |
+| rssi_ema | averaged RSSI, each new reading counting half: every frame heard from it, and each heartbeat due on this channel and not heard, as a reading at the floor weighted by the share of its window the radio listened ([heartbeat](#heartbeat)) |
 | fail_count | failed hand-overs to it in a row with no answer between (demotion, below) |
 | banned_until | when its ban ends ([bans](#bans)) |
 | service, last take, told | service time, below |
 | line end | when the line of senders refused for want of it as the way on ends ([bans](#bans)) |
 | update | the section of its last heartbeat that carried one, and when heard ([updates over the mesh](#updates-over-the-mesh)) |
-| last_beat | one of its slots and that slot's channel: from its last heartbeat heard that tells it a relay or leaving and sent on the channel it was heard on, or its last slot on this channel that passed unheard ([heartbeat](#heartbeat)); of a sleepy node, its last beat so heard, a burst's heartbeat not counted, as it keeps no rotation of beats ([sleepy nodes alone](#sleepy-nodes-alone)), and that beat's channel |
+| last_beat | one of its slots and that slot's channel: from its last heartbeat heard that tells it a relay or leaving, or its last slot on this channel that passed unheard ([heartbeat](#heartbeat)); of a sleepy node, its last beat so heard, a burst's heartbeat not counted, as it keeps no rotation of beats ([sleepy nodes alone](#sleepy-nodes-alone)), and that beat's channel |
 
 **Expiry.** After a time without a heartbeat or an answer (demotion,
 below):
@@ -2294,7 +2299,7 @@ naming none.
 alone and serves nothing; one without an anchor takes no part. Its beats
 carry its section, and it takes the pieces it hears in its windows
 ([delivery](#delivery)) and after its anchor's slot heartbeats on time
-sent on the channel heard ([heartbeat](#heartbeat)).
+([heartbeat](#heartbeat)).
 
 While one of its sleepy nodes lacks a block the anchor holds, the anchor's
 slot heartbeat on its home channel ([relay choice](#relay-choice)) carries
@@ -2314,8 +2319,8 @@ it seeks, which the relays at home there then do not hear of; a
   slot;
 - a run goes before the send queue.
 
-The node listens after its anchor's slot heartbeat on time, sent on the
-channel heard, while it seeks or gathers and
+The node listens after its anchor's slot heartbeat on time while it
+seeks or gathers and
 the section in that heartbeat, or the last it heard, says the anchor holds
 a block it lacks: 163.6 ms, a full frame and 25 ms of turnaround, and
 again after each piece that ends within that time (roadmap D214).
@@ -2519,7 +2524,9 @@ bytes; then, with the section flag, an update's section, 13 more
 flag, its timing, two bytes, 0 to 65 535 ([heartbeat](#heartbeat)). A
 later format that appends more puts it after these.
 
-**Rejected:** a heartbeat whose home channel is 13 to 15; an ACK with
+**Rejected:** a heartbeat whose home channel is 13 to 15, or whose
+channel bits differ from those of the channel it is heard on
+([heartbeat](#heartbeat)); an ACK with
 the seen flag and a wait, or not of its 18 bytes; a DATA whose
 `aux` is a reserved kind; a DATA, ACK or frame from node to node in a
 format the node does not speak; a DATA count in more bytes than it needs,
