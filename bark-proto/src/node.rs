@@ -434,14 +434,35 @@ impl Rng {
         z ^ (z >> 31)
     }
 
-    /// Uniform in `[lo, hi]` (inclusive), via the high bits.
+    /// Uniform in `[lo, hi]` (inclusive), via the high bits; `lo` if
+    /// `hi < lo`. The span is counted in 128 bits, as the whole range of
+    /// `u64` has one more value than `u64` holds.
     pub fn range(&mut self, lo: u64, hi: u64) -> u64 {
-        let span = hi - lo + 1;
-        lo + ((self.next_u64() as u128 * span as u128) >> 64) as u64
+        let span = u128::from(hi.saturating_sub(lo)) + 1;
+        lo + ((u128::from(self.next_u64()) * span) >> 64) as u64
     }
 
     /// A duration uniform in `[lo, hi]`; `lo` if `hi < lo`.
     pub fn duration(&mut self, lo: Duration, hi: Duration) -> Duration {
-        Duration::from_micros(self.range(lo.as_micros(), hi.as_micros().max(lo.as_micros())))
+        Duration::from_micros(self.range(lo.as_micros(), hi.as_micros()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rng;
+
+    #[test]
+    fn a_range_is_total() {
+        let mut rng = Rng::new(1);
+        for _ in 0..100 {
+            let x = rng.range(10, 12);
+            assert!((10..=12).contains(&x));
+        }
+        assert_eq!(rng.range(5, 3), 5);
+        assert_eq!(rng.range(7, 7), 7);
+        rng.range(0, u64::MAX);
+        let top = rng.range(u64::MAX - 1, u64::MAX);
+        assert!(top >= u64::MAX - 1);
     }
 }
