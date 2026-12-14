@@ -234,6 +234,23 @@ missing. The candidates, and what tells them apart:
   The 10 s line counts these in `recoveries`.
 - The console's `recover` does the same reset by hand.
 
+Why a heartbeat skipped on all 13 channels, over 13 slots with no check
+found clear between, means the radio reads wrong (moved here from the
+driver's `BusyRun` on 2026-12-14). Each skip followed every check its
+slot had time for, a random 0–200 ms apart until the lateness: five or
+more where nothing held them, but as few as one where a reception held
+checks, or another heartbeat or the node's own sends held the first,
+until near the lateness. At the 35 % airtime a channel carries (spec
+"Capacity and sizing") a working radio so reads one slot busy by chance
+at most 0.35^5, about 1/200, and 13 in a row at most 0.35^65, about
+10^-30; only where every slot's checks were so held, 13 slots running,
+could it be 0.35^13, about 10^-6. A skip for another cause says nothing
+of the radio: it neither counts nor ends the run, so it puts the reset
+off until its channel comes round again, 13 slots on. A burst's
+heartbeats go on every channel within a second, where one passing
+signal could fill the mask, so they do not count, and a sleepy node has
+no slots.
+
 Revised the same day by roadmap D193: the restart's delay is probed as
 the cold one is, the error word is read after every start, and a failed
 restart steps the restart's delay up one step, with a line giving the
