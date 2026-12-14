@@ -99,8 +99,7 @@ pub enum Heard {
         /// after its interrupt status showed it done, after its end and
         /// before its bytes are read.
         ended: Instant,
-        /// The channel it was heard on: the radio may have left it since,
-        /// a frame it ended as it left being reported after.
+        /// The channel the radio was tuned to as it received it.
         channel: Channel,
     },
     /// A packet has begun (preamble or header seen) and is still arriving.
@@ -597,9 +596,6 @@ pub struct Driver<C, R, K, A> {
     kept: Option<Reading>,
     /// The excursion the core asked for and is waiting on.
     excursion: Option<Action>,
-    /// The last instant the core was told, which it takes as no later
-    /// than the next.
-    told_at: Instant,
     /// The `now` at which the core asked for it.
     asked: Instant,
     /// When the outstanding check began waiting for a reception to end.
@@ -643,7 +639,6 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             keep_at: None,
             kept: None,
             excursion: None,
-            told_at: Instant::ZERO,
             asked: Instant::ZERO,
             held_since: None,
             busy: BusyRun::default(),
@@ -935,9 +930,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                     snr_db,
                     bytes: &bytes[..len as usize],
                 };
-                // One ended before an excursion and reported after its
-                // completion is told after that.
-                return self.deliver_at(event, ended.max(self.told_at)).await;
+                return self.deliver_at(event, ended).await;
             }
         }
         Ok(())
@@ -1155,7 +1148,6 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     /// for. The step's [`Later`] are done at its end, unless it asked for
     /// a transmission: then after that.
     fn told(&mut self, lbt: bool, now: Instant, told: &mut Told<'_, C>) {
-        self.told_at = now;
         // From here, so that the time the radio took to read a frame
         // before is not counted as the core's.
         let began = self.clock.now();

@@ -81,7 +81,7 @@ review; `district-install` on three:
 | anchor changes a 1 000 h | +18.5 ± 11.8, not told apart | 847 → 837, −10 ± 12 |
 
 `review-s4-small`, seeds 1 to 3, the model off: every event count the same as main's,
-and none rejected. The firmware's image on main 8648fbe1 against the branch: flash 591 768 → 592 304 B, 39 blocks as before; static memory 215 696 → 216 528 B, the stack 44 592 B over its floor of 24 576. The rejection saves some 80 B; the rest is the driver's mend below, its frame kept until reported.
+and none rejected. The firmware's image on main 8648fbe1 against the branch: flash 591 768 → 592 304 B, 39 blocks as before; static memory 215 696 → 216 528 B, the stack 44 592 B over its floor of 24 576. The rejection saves some 80 B; the rest is the driver's mend below, one more command at each way out of a receive and the counters.
 
 ## Review
 
@@ -94,11 +94,18 @@ The review found nothing blocking, and these, mended:
   read after the move, it was reported as heard on the new channel. A DATA or an
   ACK so reported was used as any, as neither carries a channel; a heartbeat lost
   its timing before this change and was rejected after it. Now every way out of a
-  receive, a standby from it or the end of a duty cycle, reads and clears the
-  receiver's flags in one place, and keeps a frame it had ended, reported at the next
-  step on the channel it was heard on (`Heard::Frame::channel`), after the
-  completion of a check or a transmission it left for. Such a frame was lost before,
-  at every check and transmission too.
+  receive, from a continuous one or a duty cycle, goes through one place
+  (`leave_receive`), which reads and clears the receiver's flags in the standby; a
+  frame found done there is lost, as one ended at a check or a transmission always
+  was, and counted in the `driver` line by why the receive was left (`lost_move`,
+  `lost_check`, `lost_tx`, `lost_sniff`). The radio names the channel it was tuned to
+  as it read a frame (`Heard::Frame::channel`), which the loop passes to the core in
+  place of the channel it took the radio to be listening on: the chip's own setting
+  at the read, not the loop's account of it. Keeping such a frame, timed by its true
+  end, is not built: the counter says how often it would matter. A first attempt
+  kept the frame and told it at the next step, but `Received`'s time is taken as the
+  frame's end (core interface, "Radio", rule 11), and one told after a check or a
+  transmission would time a slot falsely where the loss is honest.
 - `a_long_preamble_answer_keeps_the_watch_on_the_slot` injected answers with the
   wrong bits, so they were rejected and it tested nothing; it now sends them with the
   right bits and checks each is taken. With the rejection made to panic, every test
