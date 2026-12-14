@@ -285,10 +285,6 @@ enum Stage {
 }
 
 impl Stage {
-    fn booting(self) -> bool {
-        matches!(self, Stage::Booting { .. })
-    }
-
     /// When the first rotation ends, while it runs.
     fn boot_ends(self) -> Option<Instant> {
         match self {
@@ -692,7 +688,9 @@ impl Node {
         &self.heard
     }
 
-    /// Whether the first rotation (spec "Channel at boot") is still running.
+    /// Whether its first rotation (spec "Channel at boot") has not ended:
+    /// it runs, or the node has not started, which the driver's first
+    /// event does. Within an event, it runs.
     pub fn booting(&self) -> bool {
         !matches!(self.stage, Stage::Running)
     }

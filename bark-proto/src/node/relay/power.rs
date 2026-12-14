@@ -130,7 +130,7 @@ impl Node {
         if self.battery.forced().is_some() {
             return;
         }
-        if self.stage.booting() {
+        if self.booting() {
             // A fixed relay rebooted on battery relays on, its GPS's hour
             // counted from the boot.
             let kept = self
@@ -222,7 +222,7 @@ impl Node {
         let Some(role) = self.hold() else {
             return;
         };
-        let booting = self.stage.booting();
+        let booting = self.booting();
         match role {
             // Nobody depends on a node that boots (`power`).
             Forced::Sleepy if booting => {
