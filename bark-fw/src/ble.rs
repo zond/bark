@@ -620,18 +620,31 @@ static TOLD: Mutex<CriticalSectionRawMutex, RefCell<Told>> = Mutex::new(RefCell:
     flags: None,
 }));
 
-static LINK: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCell::new(State {
-    given_back: GivenBacks::new(),
-    numbers: [None; RECORDS],
-    node: None,
-    phones: [Peer::NONE; LINKS],
-    turn: Turn::new(),
-    public: true,
-    confirm: None,
-    listed: (0, 0),
-    phones_told: 0,
-    abandoned: Abandoned::new(),
-}));
+/// What the links keep of their phones. Zero bytes until [`init`] sets
+/// it, before any task runs: as the static's value, its first form would
+/// be copied from the flash at boot.
+// SAFETY: all zero bytes are a valid `State`: rustc checks the value of a
+// static when it is built.
+static LINK: Mutex<CriticalSectionRawMutex, RefCell<State>> =
+    Mutex::new(RefCell::new(unsafe { MaybeUninit::zeroed().assume_init() }));
+
+/// What the links keep, set up once at boot, before any task runs.
+pub fn init() {
+    LINK.lock(|l| {
+        *l.borrow_mut() = State {
+            given_back: GivenBacks::new(),
+            numbers: [None; RECORDS],
+            node: None,
+            phones: [Peer::NONE; LINKS],
+            turn: Turn::new(),
+            public: true,
+            confirm: None,
+            listed: (0, 0),
+            phones_told: 0,
+            abandoned: Abandoned::new(),
+        }
+    });
+}
 
 /// The phone's request of the node, and the node's answer: taken, or
 /// not.

@@ -334,7 +334,9 @@ fn start_node(
     reset: Reset,
 ) {
     let mpsl = clocks.mpsl;
+    // Statics that start as zero bytes, set before any task reads them.
     update::mesh::init();
+    ble::init();
     spawner.spawn(blink(board.green, mpsl).expect("spawned once"));
     spawner.spawn(mpsl_task(mpsl).expect("spawned once"));
     let (internal, shared) = flashes(mpsl, chip.nvmc);
