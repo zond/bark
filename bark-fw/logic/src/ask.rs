@@ -193,5 +193,10 @@ mod tests {
         h.ask(2);
         assert!(!h.answer(old, 9));
         assert!(h.waits());
+        // Nor is the waiting request's own mark answered before it is taken.
+        let (now, _) = h.waiting().unwrap();
+        assert!(!h.answer(now, 9));
+        assert!(h.waits());
+        assert_eq!(h.reply(), None);
     }
 }
