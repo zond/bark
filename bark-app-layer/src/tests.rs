@@ -3011,7 +3011,8 @@ mod flash_ring {
             }
         }
         assert!(m.confirm_read(c));
-        assert_eq!(done, 7);
+        // The five items' marks and item 17's erase and write.
+        assert_eq!(done, 5 + crate::mailbox::ARRIVAL_OPS);
         assert_eq!(m.next(&mut out), None, "the round is forgotten");
         assert_eq!(m.ring().lost(), 0);
     }
