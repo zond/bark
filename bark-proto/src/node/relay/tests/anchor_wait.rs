@@ -326,10 +326,19 @@ fn a_wait_ended_while_a_burst_is_due_waits_for_it() {
     assert!(!entry(&r, id).for_anchor);
     let wake = r.next_wakeup();
     assert!(wake.is_some_and(|t| t > now), "{wake:?} at {now:?}");
+    // Driven a millisecond at a time while the burst is due, which begins
+    // no hand-over.
     let taken = now;
-    let sent = drive_from(&mut r, &mut now, taken + s(30), pending);
-    assert!(heartbeats_in(&sent).iter().all(|(_, _, hb)| !hb.ping));
+    let mut sent = drive_from(&mut r, &mut now, taken, pending);
+    let mut step = taken;
+    while r.bursting() && step < taken + s(30) {
+        assert!(r.handover_idle(), "no hand-over begun at {now:?}");
+        step += Duration::from_millis(1);
+        sent.extend(drive_from(&mut r, &mut now, step, Vec::new()));
+    }
     assert!(!r.bursting(), "given up for the bucket");
+    sent.extend(drive_from(&mut r, &mut now, taken + s(30), Vec::new()));
+    assert!(heartbeats_in(&sent).iter().all(|(_, _, hb)| !hb.ping));
     assert!(!datas(&sent, name(B)).is_empty(), "handed to B");
 }
 
