@@ -1140,7 +1140,7 @@ impl Node {
                 }
                 // After the section, which says what the anchor holds.
                 if self.spread.take_slot_heard() {
-                    self.anchor_slot_heard(now);
+                    self.anchor_slot_heard(now, emit);
                 }
             }
             Ok(Packet::Ack(ack)) => {

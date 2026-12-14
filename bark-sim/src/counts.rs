@@ -64,9 +64,10 @@ impl Sim {
                 promoted,
             } if self.now >= self.settle => {
                 let home = channel == self.relays[node as usize].home();
+                let lag = bark_proto::node::heartbeat_lag(self.relays[node as usize].config());
                 self.metrics
                     .slot_timing
-                    .slot(start.since(slot), timing, promoted, home);
+                    .slot(start.since(slot), timing, promoted, home, lag);
                 if home && timing.is_some() {
                     self.late_home_beat(node);
                 }
@@ -95,7 +96,6 @@ impl Sim {
             }
             Trace::Demoted { .. } => c.demoted += 1,
             Trace::AnchorListen { .. } => {
-                self.anchors.listen_at[node as usize] = Some(self.now);
                 let c = &mut self.metrics.nodes[node as usize].core;
                 c.anchor_listens += 1;
                 if self.fixing && self.now >= self.settle {

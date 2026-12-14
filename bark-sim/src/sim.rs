@@ -186,6 +186,9 @@ pub(crate) struct NodeState {
     /// Out of reach, the group whose members it still reaches: when it is
     /// dark by that group alone.
     pub with: Option<u32>,
+    /// When it last went out of reach, and last came back into it.
+    pub dark_at: Option<Instant>,
+    pub back_at: Option<Instant>,
     pub resting: Option<Channel>,
     /// After a `Listen` retune, the radio listens from here.
     pub listen_from: Instant,
@@ -372,7 +375,7 @@ pub struct Sim {
     pub(crate) positions: Vec<Position>,
     /// Nodes `0..n_relays` are not sleepy at boot; the rest, placed as
     /// leaves, are.
-    pub(crate) n_relays: u32,
+    n_relays: u32,
     /// Per node, whether it is on USB now (`power.rs`): at first the
     /// relays.
     pub(crate) external: Vec<bool>,
@@ -636,8 +639,15 @@ impl Sim {
                     && Stream::new(sc.seed, Purpose::Places, i as u64).chance(sc.places.none)
             })
             .collect();
+        // A node above every release runs a version above them, as a
+        // board built from a later image does.
+        let mut versions = vec![base.node.version; n];
+        for name in sc.update.iter().flat_map(|u| &u.above) {
+            versions[resolve(&placed, name)? as usize] = crate::update::ABOVE;
+        }
         let config_for = |i: usize| Config {
             node: NodeFacts {
+                version: versions[i],
                 position: match unplaced[i] {
                     true => Position::default(),
                     false => positions[i],
@@ -665,6 +675,8 @@ impl Sim {
                 group_dark: 0,
                 group_together: None,
                 with: None,
+                dark_at: None,
+                back_at: None,
                 resting: None,
                 listen_from: Instant::ZERO,
                 ex: None,
@@ -825,7 +837,7 @@ impl Sim {
         // Switch-on: every node is off until its boot.
         for i in 0..n {
             // A person switches a relay on as a sleepy node.
-            let window = if (i as u32) < self.n_relays && self.person_of[i] == u32::MAX {
+            let window = if (i as u32) < self.relays() && self.person_of[i] == u32::MAX {
                 sc.boot.relays_s
             } else {
                 sc.boot.sleepy_s
@@ -841,7 +853,7 @@ impl Sim {
             self.push(at, Ev::Boot(i as u32));
         }
         // The relays placed as such: those placed as people may be many.
-        let all_relays: Vec<String> = (0..self.n_relays)
+        let all_relays: Vec<String> = (0..self.relays())
             .filter(|&i| self.person_of[i as usize] == u32::MAX)
             .map(|i| format!("relay:{i}"))
             .collect();
@@ -922,7 +934,7 @@ impl Sim {
             self.availability = Some((a.mean_available_s, a.mean_dark_s));
             // Each sleepy node's process starts at its switch-on.
             let mut leaves = Vec::new();
-            for i in self.n_relays..n as u32 {
+            for i in self.relays()..n as u32 {
                 let r = Stream::new(sc.seed, Purpose::Availability, i as u64);
                 self.avail_rng.push(r);
                 leaves.push((self.node_id(i), i));
@@ -950,11 +962,11 @@ impl Sim {
             let mut r = Stream::new(sc.seed, Purpose::Gps, k as u64);
             let walks = self.walks.as_ref();
             let pool: Vec<u32> = if f.sleepy {
-                (self.n_relays..n as u32)
+                (self.relays()..n as u32)
                     .filter(|&i| !walks.is_some_and(|w| w.walks(i)))
                     .collect()
             } else {
-                (0..self.n_relays)
+                (0..self.relays())
                     .filter(|&i| !walks.is_some_and(|w| w.walks(i)))
                     .collect()
             };
@@ -985,7 +997,7 @@ impl Sim {
             }
         }
         if sc.gps.error_m > 0.0 {
-            self.gps_error = (0..self.n_relays)
+            self.gps_error = (0..self.relays())
                 .map(|i| {
                     let mut r = Stream::new(sc.seed, Purpose::GpsError, i as u64);
                     let e = Xy {
@@ -997,7 +1009,7 @@ impl Sim {
                 .collect();
         }
         if sc.gps.relays_every_s > 0.0 {
-            for i in 0..self.n_relays {
+            for i in 0..self.relays() {
                 if self.gps_fault[i as usize].is_none() {
                     let at = self.boot_at[i as usize] + secs(sc.gps.relays_every_s);
                     self.push(at, Ev::Gps(i));
@@ -1009,6 +1021,22 @@ impl Sim {
             let c = self
                 .nearest_still_sleepy(near, g.count, n as u32)
                 .ok_or(format!("dark group {k}: too few sleepy nodes"))?;
+            // A node keeps one group it stays together with
+            // (`NodeState::group_together`).
+            let (from, to) = (g.at_s, g.at_s + g.for_s);
+            let groups = &self.metrics.research.groups;
+            for (j, h) in groups.iter().enumerate() {
+                let at_once = h.from_s < to && from < h.to_s;
+                let shared = c.iter().find(|m| h.members.contains(m));
+                if let (true, true, true, Some(&m)) =
+                    (g.together, self.groups_together[j], at_once, shared)
+                {
+                    return Err(format!(
+                        "dark groups {j} and {k} both stay together and hold node {} at once; a node can be in one such group at a time",
+                        self.label(m)
+                    ));
+                }
+            }
             self.groups_together.push(g.together);
             self.metrics.research.groups.push(crate::metrics::Group {
                 near,
@@ -1081,7 +1109,7 @@ impl Sim {
 
     /// Whether node `i` was placed as a relay, not as one of the people.
     pub(crate) fn placed_relay(&self, i: u32) -> bool {
-        i < self.n_relays && self.person_of[i as usize] == u32::MAX
+        i < self.relays() && self.person_of[i as usize] == u32::MAX
     }
 
     /// The link table.
@@ -1101,7 +1129,7 @@ impl Sim {
 
     /// Human label for a node, for messages.
     pub fn label(&self, node: u32) -> String {
-        let role = if node < self.n_relays {
+        let role = if node < self.relays() {
             "relay"
         } else {
             "leaf"
@@ -1201,7 +1229,7 @@ impl Sim {
         match ev {
             Ev::Boot(n) => {
                 if std::mem::take(&mut self.pending_boot[n as usize]) {
-                    self.start(n, BootKind::Initial);
+                    self.start(n, BootKind::Initial, false);
                 }
             }
             Ev::AirStart(slot, g) => self.air_start(slot, g),
@@ -1375,6 +1403,7 @@ impl Sim {
                 relays[n as usize].home()
             });
         self.handover_after(node);
+        let relays = self.relays();
         let c = &mut self.relays[node as usize];
         let wake = c.next_wakeup().map(|t| clock.true_time(t));
         // A core stuck at the instant it was woken at, for the guard's test.
@@ -1384,7 +1413,7 @@ impl Sim {
         } else {
             wake
         };
-        if node >= self.n_relays || c.sleepy() {
+        if node >= relays || c.sleepy() {
             self.anchors_after(node);
             self.checks_after(node);
             self.power_after(node);
@@ -1594,6 +1623,7 @@ impl Sim {
         self.handover_trace(node, &t);
         self.holders_trace(node, &t);
         self.sleepy_data_trace(node, &t);
+        self.update_trace(node, &t);
         if let Trace::Role { sleepy } = t {
             self.battery_turn(sleepy);
         }
@@ -1646,7 +1676,7 @@ impl Sim {
             };
         }
         let position = self.origin.position(at);
-        let k = usize::from(n >= self.n_relays);
+        let k = usize::from(n >= self.relays());
         // The check of spec "Position" the core answers, unchecked while
         // the node has no place.
         if self.gps.checks && !self.relays[n as usize].fix_in_reach(position, self.now) {
@@ -1673,7 +1703,7 @@ impl Sim {
     /// from the searches its core asks for (`gps.rs`).
     fn note_beat_fix(&mut self, node: u32, f: &Frame, scripted: bool) {
         let walks = self.walks.as_ref().is_some_and(|w| w.walks(node));
-        let own_fixes = node < self.n_relays && self.gps.relays_every_s > 0.0;
+        let own_fixes = node < self.relays() && self.gps.relays_every_s > 0.0;
         if scripted || !walks || own_fixes || !self.relays[node as usize].gps_tracks() {
             return;
         }
@@ -2011,16 +2041,17 @@ impl Sim {
         self.power_off(node, "removed");
     }
 
-    /// Power on a node that has been off since the start: it boots.
-    pub fn start(&mut self, node: u32, kind: BootKind) {
+    /// Power on a node that has been off since the start: it boots, and
+    /// its application offers a text at once if `text` ([`Sim::boot_text`]).
+    pub fn start(&mut self, node: u32, kind: BootKind, text: bool) {
         if self.nodes[node as usize].alive {
             return;
         }
         self.nodes[node as usize].alive = true;
         self.boot_at[node as usize] = self.now;
         if let Some(mean_up) = self.availability.map(|a| a.0) {
-            if node >= self.n_relays {
-                let li = (node - self.n_relays) as usize;
+            if node >= self.relays() {
+                let li = (node - self.relays()) as usize;
                 let first = secs(self.avail_rng[li].exponential(mean_up));
                 self.push(self.now + first, Ev::Availability(node));
             }
@@ -2030,7 +2061,7 @@ impl Sim {
         if let Some(image) = self.update.as_ref().and_then(|u| u.held(node)) {
             self.deliver(node, Event::UpdateStore(UpdateStore::Holds(image)));
         }
-        self.watch_boot(node, kind, true);
+        self.watch_boot(node, kind, text);
     }
 
     /// Watch the boot of `node` (`boots.rs`). A scripted boot's application
@@ -2074,7 +2105,7 @@ impl Sim {
             let mean = w.iter().sum::<f64>() / w.len().max(1) as f64;
             (mean, w.iter().cloned().fold(0.0, f64::max))
         };
-        let n = self.n_relays as usize;
+        let n = self.relays() as usize;
         crate::summary::StoreWrites {
             relays_per_day: per_day(0..n),
             sleepy_per_day: per_day(n..self.node_count()),
@@ -2142,7 +2173,7 @@ impl Sim {
     /// to the node `near`, nearest first; `None` if there are fewer.
     fn nearest_still_sleepy(&self, near: u32, count: u32, n: u32) -> Option<Vec<u32>> {
         let at = self.xy[near as usize];
-        let mut c: Vec<u32> = (self.n_relays..n)
+        let mut c: Vec<u32> = (self.relays()..n)
             .filter(|&i| !self.walks.as_ref().is_some_and(|w| w.walks(i)))
             .collect();
         c.sort_by(|&a, &b| {
@@ -2353,7 +2384,7 @@ impl Sim {
 
     fn availability_toggle(&mut self, n: u32) {
         let (mean_up, mean_dark) = self.availability.expect("availability configured");
-        let li = (n - self.n_relays) as usize;
+        let li = (n - self.relays()) as usize;
         // A node in its swap goes on: it comes back as it would be.
         let swapping = self.install.as_ref().is_some_and(|m| m.swapping(n));
         if !self.nodes[n as usize].alive && !swapping {
@@ -2370,6 +2401,17 @@ impl Sim {
         self.push(self.now + secs(next), Ev::Availability(n));
     }
 
+    /// Since when `n` has been out of reach, if it is.
+    pub(crate) fn dark_since(&self, n: u32) -> Option<Instant> {
+        let st = &self.nodes[n as usize];
+        st.dark_at.filter(|_| !st.present)
+    }
+
+    /// When `n` last came back into reach, if it ever went out of it.
+    pub(crate) fn back_since(&self, n: u32) -> Option<Instant> {
+        self.nodes[n as usize].back_at
+    }
+
     /// `n` is in reach unless its availability process or a group has it
     /// dark: bring its radio in or out of reach to match. Dark by a group
     /// alone that stays together, it reaches that group's members.
@@ -2379,13 +2421,28 @@ impl Sim {
         let dark = st.avail_dark && !self.external[n as usize];
         let present = !dark && st.group_dark == 0;
         let with = st.group_together.filter(|_| !dark && st.group_dark == 1);
-        if (present, with) == (st.present, st.with) || !st.alive {
+        if !st.alive {
+            return;
+        }
+        if present == st.present {
+            if with != st.with {
+                // Still out of reach of the network, it comes into or goes
+                // out of reach of its group: what it was hearing is gone.
+                self.abort_lock(n, Deaf::Absent);
+                self.clear_arrivals(n);
+                self.nodes[n as usize].with = with;
+            }
             return;
         }
         if let Some(t) = &mut self.tracer {
             t.note(self.now, n, if present { "back" } else { "dark" });
         }
-        self.nodes[n as usize].with = with;
+        let st = &mut self.nodes[n as usize];
+        st.with = with;
+        match present {
+            true => st.back_at = Some(self.now),
+            false => st.dark_at = Some(self.now),
+        }
         self.anchors_presence(n, present);
         if present {
             // Back in reach. Signals already on the air are not added: the
@@ -2466,7 +2523,7 @@ mod tests {
             .iter()
             .map(|&i| sim.xy(i).dist(at))
             .fold(0.0, f64::max);
-        let nearer = (sim.n_relays..sim.node_count() as u32)
+        let nearer = (sim.relays()..sim.node_count() as u32)
             .filter(|i| !g.members.contains(i))
             .filter(|&i| sim.xy(i).dist(at) < far)
             .count();
@@ -2478,6 +2535,59 @@ mod tests {
             let st = &sim.nodes[i as usize];
             assert_eq!(st.present, !st.avail_dark, "node {i}");
         }
+    }
+
+    /// A member of a group that stays together that goes dark by its own
+    /// availability as well leaves its group's reach, but it was out of
+    /// reach of the network already: it does not go dark a second time.
+    #[test]
+    fn a_together_member_dark_by_itself_too_goes_dark_once() {
+        let mut sim = Sim::new(&block(4, 400.0)).unwrap();
+        let n = sim.relays();
+        sim.run_until(Instant::ZERO + secs(100.0));
+        let st = &mut sim.nodes[n as usize];
+        (st.group_dark, st.group_together) = (1, Some(0));
+        sim.set_presence(n);
+        let st = &sim.nodes[n as usize];
+        assert_eq!((st.present, st.with), (false, Some(0)));
+        let dark = sim.dark_since(n);
+        assert!(dark.is_some());
+        sim.run_until(Instant::ZERO + secs(200.0));
+        sim.nodes[n as usize].avail_dark = true;
+        sim.set_presence(n);
+        let st = &sim.nodes[n as usize];
+        assert_eq!((st.present, st.with), (false, None));
+        assert_eq!(sim.dark_since(n), dark);
+        sim.nodes[n as usize].avail_dark = false;
+        sim.set_presence(n);
+        assert_eq!(sim.nodes[n as usize].with, Some(0));
+        assert_eq!(sim.dark_since(n), dark);
+    }
+
+    /// Two sleepy nodes out of reach together put their heartbeats on
+    /// the air to each other alone: the relay that hears them both in
+    /// reach meets none of them while they are out, anchorless or not.
+    #[test]
+    fn a_group_out_of_reach_together_is_not_met_by_others() {
+        let mut sc = Scenario::new("walk-out", 1, 2000.0)
+            .point("R", crate::scenario::RoleSpec::Relay, 0.0, 0.0)
+            .point("S1", crate::scenario::RoleSpec::Leaf, 50.0, 0.0)
+            .point("S2", crate::scenario::RoleSpec::Leaf, 60.0, 0.0)
+            .link("R", "S1", -90.0)
+            .link("R", "S2", -90.0)
+            .link("S1", "S2", -80.0);
+        sc.dark_groups.push(crate::scenario::DarkGroup {
+            near: "S1".into(),
+            count: 2,
+            at_s: 600.0,
+            for_s: 1800.0,
+            together: true,
+        });
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run_until(Instant::ZERO + secs(2000.0));
+        let met = sim.nodes[0].beats.beats.iter();
+        let late = met.filter(|b| b.0 > Instant::ZERO + secs(600.0));
+        assert_eq!(late.count(), 0);
     }
 
     /// A relay whose GPS jumps beyond the hearing radius is handed the fix
@@ -2605,7 +2715,7 @@ mod tests {
         for t in 1..40 {
             sim.run_until(Instant::ZERO + secs(t as f64 * 100.0));
             let i = &sim.interferers[0];
-            assert!(i.reach.iter().all(|&(n, _)| n < sim.n_relays));
+            assert!(i.reach.iter().all(|&(n, _)| n < sim.relays()));
             let now: Vec<u32> = i.moving.iter().map(|m| m.0).collect();
             for &(n, dbm) in &i.moving {
                 let w = sim.walks.as_ref().unwrap().walker(n).unwrap();
@@ -2635,7 +2745,7 @@ mod tests {
         let settled = secs(600.0).as_micros();
         for i in 0..sim.node_count() {
             let m = &sim.metrics.nodes[i];
-            match (i as u32) < sim.n_relays {
+            match (i as u32) < sim.relays() {
                 true => assert_eq!(m.sleepy_us, 0, "relay {i}"),
                 false => assert_eq!(m.sleepy_us, settled, "sleepy node {i}"),
             }
@@ -2652,7 +2762,7 @@ mod tests {
         sc.movement.fraction = 0.5;
         sc.movement.stop_s = 300.0;
         let mut sim = Sim::new(&sc).unwrap();
-        let leaves = sim.node_count() as u32 - sim.n_relays;
+        let leaves = sim.node_count() as u32 - sim.relays();
         let unplaced = sim.unplaced.clone();
         let share = unplaced.len() as f64 / leaves as f64;
         assert!((share - 0.5).abs() < 0.1, "{share}");

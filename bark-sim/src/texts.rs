@@ -48,6 +48,12 @@ pub enum Fate {
         /// Where.
         node: u32,
     },
+    /// Kept across a reboot into a new image, and with no room to be put
+    /// back in the new core (`bark_node::carry::Back::NoRoom`).
+    LostAtReboot {
+        /// Where.
+        node: u32,
+    },
 }
 
 /// A text the traffic made, and what became of it.
@@ -511,6 +517,13 @@ impl Sim {
         }
     }
 
+    /// `node` kept `msg_id` across a reboot into a new image and had no
+    /// room to put it back.
+    pub(crate) fn lost_at_reboot(&mut self, node: u32, msg_id: MsgId) {
+        self.handover_dropped(node, msg_id);
+        self.mark_ended(msg_id, Fate::LostAtReboot { node });
+    }
+
     /// The tag of the message with the ID `msg_id`, if it is a text the
     /// traffic made.
     pub(crate) fn msg_tag(&self, msg_id: MsgId) -> Option<u32> {
@@ -595,20 +608,22 @@ impl Sim {
     }
 
     /// What became of the messages kept across a reboot into a new image
-    /// (`install.rs`): delivered, dropped, in flight and unaccounted.
-    pub fn kept_fates(&self) -> [u64; 4] {
+    /// (`install.rs`): delivered, dropped, lost at the reboot, in flight
+    /// and unaccounted.
+    pub fn kept_fates(&self) -> [u64; 5] {
         self.kept_fates_of(|_| true)
     }
 
     /// [`Sim::kept_fates`] of the messages kept from where `at` says.
-    pub(crate) fn kept_fates_of(&self, at: impl Fn(crate::install::KeptAt) -> bool) -> [u64; 4] {
-        let mut out = [0; 4];
+    pub(crate) fn kept_fates_of(&self, at: impl Fn(crate::install::KeptAt) -> bool) -> [u64; 5] {
+        let mut out = [0; 5];
         for f in self.kept_messages(at) {
             out[match f {
                 Fate::Delivered => 0,
                 Fate::Dropped { .. } | Fate::GivenBack { .. } | Fate::Died { .. } => 1,
-                Fate::InFlight => 2,
-                Fate::Unaccounted => 3,
+                Fate::LostAtReboot { .. } => 2,
+                Fate::InFlight => 3,
+                Fate::Unaccounted => 4,
             }] += 1;
         }
         out
@@ -666,7 +681,10 @@ impl Sim {
                 Fate::Delivered => {
                     late += u64::from(o.delivered_at.is_some_and(|d| d.since(o.t) > ttl));
                 }
-                Fate::Dropped { .. } | Fate::GivenBack { .. } | Fate::Died { .. } => lost += 1,
+                Fate::Dropped { .. }
+                | Fate::GivenBack { .. }
+                | Fate::Died { .. }
+                | Fate::LostAtReboot { .. } => lost += 1,
                 _ => {
                     if let Some(&k) = held.get(&(tag as u32)) {
                         where_[k] += 1;

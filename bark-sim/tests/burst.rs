@@ -227,7 +227,11 @@ fn a_burst_heard_from_channels_nearby_sets_no_false_slots() {
         let id = sim.node_id(r);
         let trace = std::fs::read_to_string(&file).unwrap();
         let (c0, t0, every) = grid(&sim, &file, r);
-        let home = format!(" home {} sent bits ", sim.relay(r).home().index());
+        let home = format!(
+            " from {} home {} sent bits ",
+            sim.label(r),
+            sim.relay(r).home().index()
+        );
         for k in 0..6 {
             let h = node(&sim, &format!("H{k}"));
             let rx = format!("{}: rx ch ", sim.label(h));

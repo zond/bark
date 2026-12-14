@@ -2,10 +2,12 @@
 # people's nodes indoors within 30 m of one relay, C, each built with no
 # place and given no fix indoors, so each has its address only from C's
 # answer (spec "Position", "Beats"). From 1800 s all reboot, over a
-# minute, into a new image, as after an update, each its own reboot, which begins no
-# burst (spec "Heartbeat"); each asks C again after its beat. The summary
-# tells the asks, the answers and how long each node was without an
-# address.
+# minute, each its own reboot, which begins no burst (spec "Heartbeat"),
+# as after an update; each asks C again after its beat. The reboot keeps
+# only what each node stored, as one after a fault does: an install's
+# reboot keeps its tables and messages too (`bark-sim/src/install.rs`),
+# which this run leaves out. The summary tells the asks, the answers and
+# how long each node was without an address.
 name = "herd-after-update"
 seed = 1
 duration_s = 3600.0

@@ -114,10 +114,14 @@ impl Script {
             if e.action == ScriptAction::Loud && e.dbm.is_none() {
                 return Err(format!("event {k}: loud needs dbm"));
             }
-            let removed_before = sc
-                .events
-                .iter()
-                .any(|r| r.action == ScriptAction::Remove && r.node == e.node && r.at_s < e.at_s);
+            // However the two name it: a remove of a sleepy node's anchor
+            // is resolved only as it runs, and is no remove of this node.
+            let removed_before = sc.events.iter().any(|r| {
+                r.action == ScriptAction::Remove
+                    && r.at_s < e.at_s
+                    && !r.node.starts_with("anchor:")
+                    && resolve(placed, &r.node).is_ok_and(|r| r == node)
+            });
             if e.action == ScriptAction::Start && !removed_before && !anchor_of {
                 // Off until then, whatever its switch-on time; one removed
                 // before is on until the remove.
@@ -225,7 +229,7 @@ impl Sim {
             ScriptAction::Start if self.nodes[node as usize].off => {
                 self.boot_stored(node, boot, text)
             }
-            ScriptAction::Start => self.start(node, BootKind::Start),
+            ScriptAction::Start => self.start(node, BootKind::Start, text),
             ScriptAction::Loud => {
                 let c = channel.unwrap_or_else(|| self.relays[node as usize].home());
                 self.nodes[node as usize].loud = Some((c, dbm.expect("validated")));
@@ -271,5 +275,44 @@ impl Sim {
         let a = (0..self.node_count() as u32).find(|&i| self.node_id(i) == id)?;
         self.script.anchors_named.insert(sleepy, a);
         Some(a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scenario::RoleSpec;
+
+    fn two() -> Scenario {
+        Scenario::new("start", 1, 200.0)
+            .point("A", RoleSpec::Relay, 0.0, 0.0)
+            .point("B", RoleSpec::Relay, 100.0, 0.0)
+            .link("A", "B", -80.0)
+    }
+
+    /// A node off from the start and started by the script offers its
+    /// text at the boot only when the event says so.
+    #[test]
+    fn a_start_offers_its_text_as_its_event_says() {
+        for text in [true, false] {
+            let mut sc = two().script(100.0, "B", ScriptAction::Start, None);
+            sc.events[0].boot_text = text;
+            let mut sim = Sim::new(&sc).unwrap();
+            sim.run();
+            let from_b = sim.message_rows().iter().filter(|m| m.src == 1).count();
+            assert_eq!(from_b, usize::from(text), "boot text {text}");
+        }
+    }
+
+    /// A remove and a start that name one node differently are of the one
+    /// node: it is on from its switch-on until the remove.
+    #[test]
+    fn a_remove_and_a_start_named_differently_are_one_node() {
+        let sc = two()
+            .script(50.0, "relay:1", ScriptAction::Remove, None)
+            .script(100.0, "B", ScriptAction::Start, None);
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run_until(Instant::ZERO + secs(30.0));
+        assert!(sim.switched_on(1).is_some(), "B is on before the remove");
     }
 }

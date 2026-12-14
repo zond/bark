@@ -18,10 +18,6 @@ pub(crate) struct Anchors {
     first: Vec<Option<Instant>>,
     /// Each sleepy node's anchor, by ID, as last followed.
     anchor: Vec<Option<NodeId>>,
-    /// Per node, when its core last checked its anchor
-    /// (`Trace::AnchorListen`), and when it last came back into reach.
-    pub(crate) listen_at: Vec<Option<Instant>>,
-    back_since: Vec<Option<Instant>>,
     /// Per node, when it last changed anchor, and how often.
     pub(crate) switch: Vec<(Option<Instant>, u32)>,
     /// Since when each sleepy node has been without an anchor, past its
@@ -33,9 +29,9 @@ pub(crate) struct Anchors {
     /// anchorless entries in a relay's neighbour table, and the sleepy
     /// nodes without an anchor.
     anchorless: Vec<(u64, f64, u32, u32)>,
-    /// Per sleepy node that goes dark by itself, when it came back into
-    /// reach, until a relay hears it; and the nodes by ID.
-    back_at: Vec<Option<Instant>>,
+    /// Per sleepy node that goes dark by itself, whether it came back into
+    /// reach and no relay has heard it since; and the nodes by ID.
+    back_unheard: Vec<bool>,
     leaf_nodes: HashMap<[u8; NodeId::LEN], u32>,
     /// Sleepy nodes whose anchor the scenario removed or restarted, and
     /// when; and, once an anchor hears them again, when that was.
@@ -48,13 +44,11 @@ impl Anchors {
         Anchors {
             first: vec![None; n],
             anchor: vec![None; n],
-            listen_at: vec![None; n],
-            back_since: vec![None; n],
             switch: vec![(None, 0); n],
             anchorless_since: vec![None; n],
             spells: Vec::new(),
             anchorless: Vec::new(),
-            back_at: Vec::new(),
+            back_unheard: Vec::new(),
             leaf_nodes: HashMap::new(),
             orphans: HashMap::new(),
         }
@@ -66,7 +60,7 @@ impl Anchors {
         for &(id, i) in leaves {
             self.leaf_nodes.insert(id.0, i);
         }
-        self.back_at = vec![None; leaves.len()];
+        self.back_unheard = vec![false; leaves.len()];
     }
 }
 impl Sim {
@@ -97,16 +91,12 @@ impl Sim {
 
     /// `n` came back into reach, `present`, or went out of it.
     pub(crate) fn anchors_presence(&mut self, n: u32, present: bool) {
-        let back = (n >= self.n_relays)
-            .then(|| self.anchors.back_at.get_mut((n - self.n_relays) as usize))
+        let relays = self.relays();
+        let back = (n >= relays)
+            .then(|| self.anchors.back_unheard.get_mut((n - relays) as usize))
             .flatten();
-        if present {
-            if let Some(b) = back {
-                *b = Some(self.now);
-            }
-            self.anchors.back_since[n as usize] = Some(self.now);
-        } else if let Some(b) = back {
-            *b = None;
+        if let Some(b) = back {
+            *b = present;
         }
     }
 
@@ -114,7 +104,7 @@ impl Sim {
     /// anchored to it are followed until an anchor hears them again.
     pub(crate) fn anchor_taken(&mut self, relay: u32) {
         let id = self.relays[relay as usize].id();
-        for n in self.n_relays..self.node_count() as u32 {
+        for n in self.relays()..self.node_count() as u32 {
             if self.relays[n as usize].anchor().is_some_and(|a| a.id == id) {
                 self.anchors.orphans.entry(n).or_insert((self.now, None));
             }
@@ -145,7 +135,7 @@ impl Sim {
             self.anchors.anchor[i] = Some(a.id);
         }
         if let Some(p) = a.position {
-            self.traffic.address[i] = Some(p);
+            self.address_learnt(node, p);
         }
     }
 
@@ -182,9 +172,9 @@ impl Sim {
             3
         } else if within(self.anchors.first[i], listen + second) {
             4
-        } else if within(self.anchors.back_since[i], listen.mul(2) + ttl) {
+        } else if within(self.back_since(node), listen.mul(2) + ttl) {
             5
-        } else if within(self.anchors.listen_at[i], listen + second) {
+        } else if within(self.checks.listen_began(node), listen + second) {
             6
         } else {
             7
@@ -195,7 +185,7 @@ impl Sim {
     /// switch-on: those that never did, and the median, 90th percentile
     /// and latest of the others.
     pub fn first_anchors(&self) -> (u64, Option<f64>, Option<f64>, Option<f64>) {
-        let n = self.n_relays as usize;
+        let n = self.relays() as usize;
         let mut at: Vec<u64> = self.anchors.first[n..]
             .iter()
             .zip(&self.boot_at[n..])
@@ -244,7 +234,7 @@ impl Sim {
     /// Once a minute: anchorless entries in the relays' neighbour tables,
     /// and the sleepy nodes without an anchor.
     pub(crate) fn sample_anchorless(&mut self) {
-        let n = self.n_relays as usize;
+        let n = self.relays() as usize;
         if n == 0 {
             return;
         }
@@ -266,14 +256,12 @@ impl Sim {
     /// Once a minute after the settle time: sleepy nodes whose anchor would
     /// not hear their beat, on another channel or not in its heard table.
     pub(crate) fn sample_anchors(&mut self) {
-        if self.now < self.settle || self.n_relays == 0 {
+        if self.now < self.settle || self.relays() == 0 {
             return;
         }
+        let relays = self.relays() as usize;
         let homes = &mut self.metrics.research.homes;
-        homes.resize(
-            self.n_relays as usize,
-            [0; bark_proto::radio::CHANNELS as usize],
-        );
+        homes.resize(relays, [0; bark_proto::radio::CHANNELS as usize]);
         for (i, h) in homes.iter_mut().enumerate() {
             let r = &self.relays[i];
             if self.nodes[i].alive && !r.booting() {
@@ -282,7 +270,7 @@ impl Sim {
         }
         let s = &mut self.metrics.sleep;
         s.samples += 1;
-        for n in self.n_relays as usize..self.relays.len() {
+        for n in relays..self.relays.len() {
             let (leaf, st) = (&self.relays[n], &self.nodes[n]);
             let Some(a) = leaf.anchor() else { continue };
             if !st.alive {
@@ -340,8 +328,9 @@ impl Sim {
         if anchor.is_some_and(|a| a != self.relays[receiver as usize].id()) {
             return;
         }
-        let li = (leaf - self.n_relays) as usize;
-        if let Some(t) = self.anchors.back_at[li].take() {
+        let li = (leaf - self.relays()) as usize;
+        if std::mem::take(&mut self.anchors.back_unheard[li]) {
+            let t = self.back_since(leaf).expect("came back");
             let r = &mut self.metrics.returns;
             r.known += 1;
             r.latencies_us.push(self.now.since(t).as_micros());

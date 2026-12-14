@@ -71,13 +71,14 @@ impl Tracer {
         let n = &self.names;
         match Packet::decode(bytes) {
             Ok(Packet::Heartbeat(h)) => format!(
-                "HEARTBEAT {} home {} sent bits {} formats {:#04x}{}{}{}{}",
+                "HEARTBEAT {} from {} home {} sent bits {} formats {:#04x}{}{}{}{}",
                 match h.role {
                     HeartbeatRole::Relay => "relay",
                     HeartbeatRole::Leaving => "leaving",
                     HeartbeatRole::Sleepy => "sleepy",
                     HeartbeatRole::Anchorless => "anchorless",
                 },
+                n.node(h.id),
                 h.home.index(),
                 h.sent,
                 h.formats.0,

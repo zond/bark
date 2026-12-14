@@ -239,7 +239,8 @@ All three cost under a thousandth of the 767 mAh cell per reboot (node.md "The
 battery"): the listening is no reason to choose.
 
 **The herd.** After an update over the mesh, the nodes of an area restart together,
-each its own reboot, with no burst. `herd-after-update.toml` has 100 sleepy nodes with
+each its own reboot, with no burst. `herd-after-update.toml` (whose reboots keep only
+what each node stored, as after a fault, not what an install keeps) has 100 sleepy nodes with
 no place under one relay: those store no anchor and do a first startup today, and
 after D277 all 100 anchored, with an address by the anchor's answer 127 s after the
 reboot on the mean and 411 s at most (`docs/relays-before-sleepers-2026-12-12.md`,

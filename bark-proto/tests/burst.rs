@@ -233,6 +233,8 @@ fn the_button_turns_a_sleepy_node_relay_with_a_burst() {
         assert!(hbs[0].ping && hbs[0].at < t0 + secs(1), "at once: {hbs:?}");
         let burst = check_burst(&hbs, home, true);
         assert!(burst.iter().all(|b| !b.sleepy), "the change in each");
+        assert_eq!(traced(&h, s, t0, Trace::BurstBegins), 1, "one burst begun");
+        assert_eq!(traced(&h, s, t0, Trace::Burst), burst.len());
         let besides = hbs.iter().filter(|b| !b.ping && !b.slot).count();
         assert_eq!(besides, 0, "no heartbeat at the change: {hbs:?}");
         let sid = h.nodes[s].core.id();
@@ -274,6 +276,7 @@ fn plugging_in_sends_no_burst() {
     for r in 0..4 {
         assert_eq!(traced(&h, r, t0, Trace::Answer), 0, "node {r}");
         assert_eq!(traced(&h, r, t0, Trace::Burst), 0, "node {r}");
+        assert_eq!(traced(&h, r, t0, Trace::BurstBegins), 0, "node {r}");
     }
 }
 

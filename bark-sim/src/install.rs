@@ -19,28 +19,60 @@ use bark_node::carry::{decode, put_back, slots, Back, SLOT_LEN};
 use bark_node::install::{Install, Links, Seen};
 use bark_node::tables::{self, Header, Writing};
 use bark_proto::node::NodeFacts;
+use bark_proto::radio::{time_on_air, LBT_TIME, TX_RETURN, TX_START};
+use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
+use bark_proto::tables::budget::ACK_AIRTIME;
+use bark_proto::tables::ACK_TIMEOUT;
 use bark_proto::update::Image;
 use bark_proto::{
     Away, Config, Core, Duration, Event, HeldAt, Instant, KeptSlot, MsgId, Node, Reboot,
-    UpdateStore,
+    UpdateStore, MAX_FRAME,
 };
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
 
+/// A retune of the radio to another channel, 0.39 ms (spec "Busy
+/// estimate").
+const RETUNE_US: u64 = 390;
+
+/// A frame's turns: from the core's send to its first symbol on the air,
+/// and from its end to listening again.
+const TURNS_US: u64 = TX_START.as_micros() + TX_RETURN.as_micros();
+
 /// The most from the close to the reset, with no phone or mailbox to
-/// wait for, 498.5 ms: the radio's wait (spec "Updates over the mesh",
-/// the install).
-pub const RADIO_WAIT: Duration = Duration::from_micros(498_500);
+/// wait for, 498.4 ms: the radio's wait (spec "Updates over the mesh",
+/// the install). An attempt whose channel check has begun: the retune,
+/// the check, the longest frame with the long preamble and its turns, the
+/// retune home and the ACK timeout; then an ACK owed, its turns and two
+/// retunes.
+pub const RADIO_WAIT: Duration = Duration::from_micros(
+    RETUNE_US
+        + LBT_TIME.as_micros()
+        + time_on_air(MAX_FRAME as u8, LONG_PREAMBLE_SYMBOLS).as_micros()
+        + TURNS_US
+        + RETUNE_US
+        + ACK_TIMEOUT.as_micros()
+        + ACK_AIRTIME.as_micros()
+        + TURNS_US
+        + 2 * RETUNE_US,
+);
 
-/// The swap's time off the air, 59.0 s: the loader's figures for an image
-/// that fills the slot (`bark_image::boot::time`), as the simulator does
-/// not model the image's length.
-pub const SWAP_US: u64 = bark_image::boot::time::swap_us(bark_image::layout::ACTIVE.len);
+/// The length of the image an install swaps: one that fills the slot, the
+/// longest swap, as the simulator does not carry an image's length to its
+/// install.
+pub const IMAGE_LEN: u32 = bark_image::layout::ACTIVE.len;
 
-/// The most from the boot to the clock chip's reading, 1 005 ms: the wait
-/// for an edge, which comes before the core's first event (`docs/node.md`,
-/// "The board's clock chip"). The model leaves out the rare second try
-/// after an edge's reads fail their checks.
+/// The swap's time off the air, 59.0 s: the loader's figures for an
+/// image of [`IMAGE_LEN`] (`bark_image::boot::time`).
+pub const SWAP_US: u64 = bark_image::boot::time::swap_us(IMAGE_LEN);
+
+/// The most from the boot to the clock chip's reading, 1 005 ms: the
+/// firmware's wait for an edge (`bark_fw_logic::clock_chip::WAIT_US`,
+/// which a test here pins), which comes before the core's first event
+/// (`docs/node.md`, "The board's clock chip"). The model leaves out the
+/// rare second try after an edge's reads fail their checks. The
+/// firmware's crate is not a dependency: it would bring the firmware's
+/// workspace and the crates it vendors under `cargo fmt --all`.
 pub const READING_WAIT_US: u64 = 1_005_000;
 
 /// Where a kept message was, for the report.
@@ -210,22 +242,21 @@ fn written_tables(core: &Node, now: Instant) -> (Vec<u8>, [usize; 2]) {
     (out, counts)
 }
 
-/// The firmware's bound on the time away with no reading, at its boot:
-/// the time away at its longest (`bark_image::boot::time`) where the swap
-/// took [`SWAP_US`].
+/// The firmware's bound on the time away with no reading, at its boot,
+/// as `bark_fw_logic::kept::away_us` gives it after its own soft reset
+/// with its mark left and an image of [`IMAGE_LEN`] swapped.
 fn bounded(written: &[u8]) -> Option<Away> {
     let h = written
         .get(..tables::HEADER_LEN)
         .and_then(|b| Header::decode(b.try_into().ok()?))?;
     use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
-    // The mark is left at the reset, which `written_us` times.
-    let longer = Duration::from_micros(
-        to_reset_max_us(Some(h.written_us), h.written_us)
-            + reset_to_clock_max_us(Some(bark_image::layout::ACTIVE.len)),
-    );
+    // The mark is left at the reset, which `written_us` times; the reset
+    // is a soft one, which bounds the time.
+    let longer =
+        to_reset_max_us(Some(h.written_us), h.written_us) + reset_to_clock_max_us(Some(IMAGE_LEN));
     Some(Away {
         shorter: Duration::ZERO,
-        longer: Some(longer),
+        longer: Some(Duration::from_micros(longer)),
     })
 }
 
@@ -361,9 +392,10 @@ impl Sim {
         let plan = m.policy[i].plan(Some(0), seen, self.now, |now, t| {
             now.since(t).as_micros() / 1000
         });
-        let want = plan.step;
-        // The core takes the ask at once.
-        if m.policy[i].ask(want, now_step).is_some() {
+        // Asked as the firmware asks, until the core takes it; the ask
+        // always finds room in the core's requests here.
+        if let Some(want) = m.policy[i].ask(plan.step, now_step) {
+            m.policy[i].asked(want, now_step);
             if want == Reboot::Closing {
                 let row = m.row[i].expect("staged");
                 m.rows[row].closing_from = Some(self.now);
@@ -529,7 +561,7 @@ impl Sim {
             if self.texts.returns_held.remove(&(node, id)) {
                 self.metrics.app.returns.rebooted += 1;
             }
-            self.message_dropped(node, id, bark_proto::DropReason::SendQueueFull);
+            self.lost_at_reboot(node, id);
         }
     }
 
@@ -669,7 +701,7 @@ impl Sim {
         let fates = self.kept_fates();
         let _ = writeln!(
             out,
-            "  kept across a reboot: {} messages; offered again {} times, given back {}; delivered {}, dropped {}, in flight {}, unaccounted {}",
+            "  kept across a reboot: {} messages; offered again {} times, given back {}; delivered {}, dropped {}, lost at the reboot {}, in flight {}, unaccounted {}",
             m.kept.len(),
             m.offered_again[0],
             m.offered_again[1],
@@ -677,6 +709,7 @@ impl Sim {
             fates[1],
             fates[2],
             fates[3],
+            fates[4],
         );
         for (what, at) in [
             ("own", KeptAt::Own),
@@ -685,8 +718,8 @@ impl Sim {
             ("returns to a sleepy parent", KeptAt::Return),
             ("in the inbox", KeptAt::Inbox),
         ] {
-            let [d, x, f, u] = self.kept_fates_of(|k| k == at);
-            if d + x + f + u > 0 {
+            let [d, x, r, f, u] = self.kept_fates_of(|k| k == at);
+            if d + x + r + f + u > 0 {
                 let mut why = std::collections::BTreeMap::new();
                 for f in self.kept_messages(|k| k == at) {
                     if let crate::texts::Fate::Dropped { reason, .. } = f {
@@ -695,7 +728,7 @@ impl Sim {
                 }
                 let _ = writeln!(
                     out,
-                    "    {what}: delivered {d}, dropped {x} {why:?}, in flight {f}, unaccounted {u}"
+                    "    {what}: delivered {d}, dropped {x} {why:?}, lost at the reboot {r}, in flight {f}, unaccounted {u}"
                 );
             }
         }
@@ -748,24 +781,90 @@ mod tests {
     use crate::scenario::RoleSpec;
     use crate::Scenario;
 
-    /// The application's own message kept across a reboot and given back
-    /// to go again is counted as given back; one given back for no way is
-    /// its sender's to count.
+    /// The radio's wait is the spec's 498.5 ms, short of no more than the
+    /// spec's rounding of its nine parts adds, 0.05 ms each.
+    #[test]
+    fn the_radio_s_wait_is_the_spec_s() {
+        let wait = RADIO_WAIT.as_micros();
+        assert!((498_500 - 9 * 50..=498_500).contains(&wait), "{wait}");
+    }
+
+    /// The wait for the clock chip's reading is the firmware's own.
+    #[test]
+    fn the_reading_s_wait_is_the_firmware_s() {
+        let source = include_str!("../../bark-fw/logic/src/clock_chip.rs");
+        let value = source
+            .lines()
+            .find_map(|l| l.strip_prefix("pub const WAIT_US: u64 = "))
+            .and_then(|v| v.strip_suffix(';'))
+            .expect("the firmware's WAIT_US");
+        assert_eq!(value.replace('_', "").parse(), Ok(READING_WAIT_US));
+    }
+
+    /// The application's own message kept across a reboot, offered to its
+    /// core and given back, is counted as given back and kept to offer
+    /// again when it may go again; given back for no way, it is not, and
+    /// is left to its sender, the application keeping it no more.
     #[test]
     fn a_kept_message_given_back_to_go_again_is_counted() {
-        let sc = Scenario::new("kept", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
+        use bark_proto::{AppEvent, Held, NodeId, Why};
+        let held = Held {
+            dst_pos: bark_proto::Position::default(),
+            dst_id: NodeId([1; NodeId::LEN]),
+            payload: b"kept",
+            hops: 0,
+            wrong: 0,
+            at: HeldAt::Own { tag: 0 },
+        };
+        let slot = bark_node::carry::encode(&held).expect("a slot");
+        let given_back = |why| {
+            let sc = Scenario::new("kept", 1, 600.0)
+                .point("A", RoleSpec::Relay, 0.0, 0.0)
+                .point("B", RoleSpec::Relay, 100.0, 0.0)
+                .link("A", "B", -80.0);
+            let mut sim = Sim::new(&sc).unwrap();
+            sim.install = Some(InstallModel::new(2, (AwayForm::Bounded, Duration::ZERO)));
+            // Past its first rotation, with a way on, its core takes it.
+            sim.run_until(Instant::ZERO + secs(300.0));
+            sim.app.nodes[0].keep(slot, false);
+            sim.offer(0);
+            let e = AppEvent::GivenBack {
+                msg_id: held.msg_id(),
+                retry_at: Instant::ZERO,
+                why,
+                tag: 0,
+            };
+            sim.app_event(0, e);
+            let offered = sim.install.as_ref().unwrap().offered_again;
+            (offered, sim.app.nodes[0].own())
+        };
+        assert_eq!(given_back(Why::Busy), ([1, 1], Some(slot)));
+        assert_eq!(given_back(Why::NoWay), ([1, 0], None));
+    }
+
+    /// The ask of the reboot's step is recorded as made, as the firmware
+    /// records it, so that it is not asked again while the core is where
+    /// it was.
+    #[test]
+    fn the_reboot_s_ask_is_recorded_as_made() {
+        let sc = Scenario::new("ask", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
         let mut sim = Sim::new(&sc).unwrap();
         sim.install = Some(InstallModel::new(1, (AwayForm::Bounded, Duration::ZERO)));
-        sim.kept_given_back(false);
-        sim.kept_given_back(true);
-        assert_eq!(sim.install.as_ref().unwrap().offered_again, [0, 1]);
+        sim.nodes[0].alive = true;
+        let before = sim.relays[0].reboot();
+        sim.stage(0, None);
+        let taken = sim.relays[0].reboot();
+        assert_ne!(taken, before, "the core took the ask");
+        let m = sim.install.as_mut().unwrap();
+        assert_eq!(m.policy[0].ask(taken, before), None);
     }
 
     /// A node that spent part of its bucket before the reboot comes back
-    /// with that level, filled for no time, as the firmware's RAM keeps it.
+    /// with that level, filled for none of the swap's time, as the
+    /// firmware's RAM keeps it.
     #[test]
     fn the_bucket_is_kept_across_the_reboot() {
-        let sc = Scenario::new("bucket", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
+        let sc = Scenario::new("bucket", 1, 600.0).point("A", RoleSpec::Relay, 0.0, 0.0);
         let mut sim = Sim::new(&sc).unwrap();
         sim.install = Some(InstallModel::new(1, (AwayForm::Bounded, Duration::ZERO)));
         // Switched on, as at its first event.
@@ -775,6 +874,7 @@ mod tests {
         let spent = bark_proto::tables::budget::DEPTH.as_micros() as i64 / 3;
         sim.relays[0].set_bucket(spent, local);
         sim.install_reboot(0);
+        sim.now += Duration::from_micros(SWAP_US);
         sim.swapped(0);
         let local = sim.clocks[0].local(sim.now);
         assert_eq!(sim.relays[0].bucket(local), spent);

@@ -523,11 +523,13 @@ pub struct DarkGroup {
 }
 
 /// Sleepy nodes that reboot together, as after a power cut to a building's
-/// chargers or an update over the mesh: the `count` that do not walk
-/// nearest to the node `near`, from `at_s`, with what they keep across a
-/// reboot. By their power or reset button, each boot begins a burst (spec
-/// "Heartbeat"); with `own_reboot`, as into a new image or after a fault,
-/// none does.
+/// chargers: the `count` that do not walk nearest to the node `near`,
+/// from `at_s`, each with what it stored (`bark_proto::store`). By their
+/// power or reset button, each boot begins a burst (spec "Heartbeat");
+/// with `own_reboot`, as after a fault, none does. Nothing of what an
+/// install keeps comes back, the time away, the tables, the kept slot
+/// and messages: a reboot into a new image is the install's
+/// (`install.rs`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RebootGroup {
@@ -543,8 +545,8 @@ pub struct RebootGroup {
     /// Over how many seconds after `at_s` the members reboot, each at a
     /// time drawn uniformly; 0 reboots them all at the same instant, the
     /// worst case. By default ([`RebootGroup::spread_s`]) a power cut's
-    /// boards come back within a second of each other, and an update's
-    /// nodes reboot as each finishes gathering, a minute apart.
+    /// boards come back within a second of each other, and the reboots of
+    /// their own within a minute.
     #[serde(default)]
     pub over_s: Option<f64>,
     /// Whether each member's application offers a text the moment its
@@ -557,10 +559,10 @@ pub struct RebootGroup {
 impl RebootGroup {
     /// The spread of the members' reboots, s. A board's start after its
     /// power returns varies by its regulator and its crystal's start, a
-    /// fraction of a second; a node's reboot into a gathered image waits
-    /// for its own gather to end and for a quiet moment (`install.rs`), so
-    /// a group's are seconds to minutes apart. Neither figure is measured:
-    /// 1 s and 60 s are the defaults chosen, and 0 gives the worst case.
+    /// fraction of a second; faults that a group's nodes meet are each
+    /// their own, met as each node's traffic and state lead to them.
+    /// Neither figure is measured: 1 s and 60 s are the defaults chosen,
+    /// and 0 gives the worst case.
     pub fn spread_s(&self) -> f64 {
         self.over_s.unwrap_or(match self.own_reboot {
             true => 60.0,
@@ -933,7 +935,9 @@ pub struct UpdateSpec {
     /// When the relay is given a second release, one version up, seconds;
     /// `None` for none.
     pub next_at_s: Option<f64>,
-    /// Nodes that run a version above every release, and so take none.
+    /// Nodes that run a version above every release (`update::ABOVE`),
+    /// and so take none: their cores seek no image their version is not
+    /// below.
     pub above: Vec<String>,
 }
 

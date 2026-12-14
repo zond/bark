@@ -37,8 +37,9 @@ pub(crate) struct Traffic {
     /// When each text the application skipped was due.
     skipped_at: Vec<Instant>,
     /// Each node's address as a sender last learned it: a relay's
-    /// position, or the relay a leaf was last attached to.
-    pub(crate) address: Vec<Option<Position>>,
+    /// position, or the relay a leaf was last attached to
+    /// ([`Sim::address_learnt`]).
+    address: Vec<Option<Position>>,
     /// The destinations of the texts offered at scripted boots.
     boot_rng: Stream,
 }
@@ -388,12 +389,12 @@ impl Sim {
         let dst_pos = address.position;
         let tag = self.texts.records.len() as u32;
         let reachable = self.reachable(src, dst_pos);
-        let src_pos = if src < self.n_relays && !self.switches(src) {
+        let src_pos = if src < self.relays() && !self.switches(src) {
             Some(self.relay_position(src))
         } else {
             self.relays[src as usize].address()
         };
-        let relay_at = |p: Position| (0..self.n_relays).find(|&r| self.positions[r as usize] == p);
+        let relay_at = |p: Position| (0..self.relays()).find(|&r| self.positions[r as usize] == p);
         let (src_relay, dst_relay) = (src_pos.and_then(relay_at), relay_at(dst_pos));
         self.texts.records.push(OriginRecord {
             src,
@@ -427,7 +428,7 @@ impl Sim {
                 .as_ref()
                 .and_then(|w| w.walker(src))
                 .is_some_and(|k| k.walking),
-            dst_anchor: (dst >= self.n_relays)
+            dst_anchor: (dst >= self.relays())
                 .then(|| self.attached_relay(dst))
                 .flatten(),
             dst_sleepy: self.relays[dst as usize].sleepy(),
@@ -596,21 +597,28 @@ impl Sim {
     /// have its address.
     fn address_of(&mut self, node: u32) -> Option<Position> {
         let switches = self.switches(node);
-        if node < self.n_relays && !switches {
+        if node < self.relays() && !switches {
             return Some(self.relay_position(node));
         }
         let leaf = &self.relays[node as usize];
         let own = leaf.address();
-        let alone = self.n_relays == 0 || leaf.in_anchorless_mode();
+        let alone = self.relays() == 0 || leaf.in_anchorless_mode();
         if own.is_some() && ((switches && !leaf.sleepy()) || alone) {
             // Its own position: on USB, which its core holds; or with no
             // node that is not sleepy, or none heard.
             return own;
         }
-        if own.is_some() && leaf.anchor().is_some() {
-            self.traffic.address[node as usize] = own;
+        let learnt = own.filter(|_| leaf.anchor().is_some());
+        if let Some(p) = learnt {
+            self.address_learnt(node, p);
         }
         self.traffic.address[node as usize]
+    }
+
+    /// A sender learns `p` as the address of leaf `node`, from the node
+    /// once it knows its anchor's position.
+    pub(crate) fn address_learnt(&mut self, node: u32, p: Position) {
+        self.traffic.address[node as usize] = Some(p);
     }
 
     /// Where a relay says it is: where it was placed, or for one that
@@ -648,7 +656,7 @@ mod tests {
             destination: Destination::Uniform,
         });
         let mut sim = Sim::new(&sc).unwrap();
-        let people: Vec<u32> = (0..sim.n_relays)
+        let people: Vec<u32> = (0..sim.relays())
             .filter(|&i| sim.person_of[i as usize] != u32::MAX)
             .collect();
         assert!(
@@ -657,7 +665,7 @@ mod tests {
             people.len()
         );
         assert!(people.iter().all(|&i| sim.walks.as_ref().unwrap().walks(i)));
-        assert!((0..sim.n_relays)
+        assert!((0..sim.relays())
             .filter(|&i| sim.person_of[i as usize] == u32::MAX)
             .all(|i| !sim.walks.as_ref().unwrap().walks(i)));
         sim.run();

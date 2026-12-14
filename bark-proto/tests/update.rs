@@ -7,7 +7,7 @@ mod common;
 use bark_proto::node::{NodeFacts, Numbers, Switches};
 use bark_proto::update::{sweep_pieces, Image, FASTEST, GAP, PACE, SERVED_CHANNELS};
 use bark_proto::wire::{Packet, Update};
-use bark_proto::{AppCommand, Config, Instant, Node, Position, UpdateStore};
+use bark_proto::{AppCommand, Config, Instant, Node, Position, Trace, UpdateStore};
 use common::{at, secs, Harness, Updates};
 
 fn pos(east: f64) -> Position {
@@ -457,6 +457,18 @@ fn a_sleepy_node_gathers_after_its_anchor_s_slot_heartbeats() {
         .filter(|(t, _)| beats.iter().any(|b| *t > *b && t.since(*b) < secs(3)))
         .count();
     assert_eq!(after_slot, NEEDS.iter().sum::<usize>());
+    // It traced each listen for a piece, just after one of those
+    // heartbeats.
+    let listens: Vec<Instant> = h.nodes[1]
+        .traces
+        .iter()
+        .filter(|(_, t)| *t == Trace::PieceListen)
+        .map(|(t, _)| *t)
+        .collect();
+    assert!(!listens.is_empty(), "no listen traced");
+    assert!(listens
+        .iter()
+        .all(|l| beats.iter().any(|b| *l > *b && l.since(*b) < secs(1))));
 }
 
 /// A sleepy node wakes for its anchor's slot heartbeats only, so a second

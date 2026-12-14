@@ -859,6 +859,15 @@ pub enum Trace {
     /// The `Action::Transmit` that follows is a relay's answer to a ping
     /// or to a node in anchorless mode (spec "Heartbeat").
     Answer,
+    /// A sleepy node heard its anchor's slot heartbeat on time and listens
+    /// for the piece after it: it seeks or gathers the image the anchor's
+    /// section names, which holds a block it lacks (spec "Updates over
+    /// the mesh").
+    PieceListen,
+    /// A burst begins: the bucket pays for its heartbeats, which go one
+    /// after another from now, each traced [`Trace::Burst`] as it is sent
+    /// (spec "Heartbeat").
+    BurstBegins,
     /// The `Action::Transmit` that follows is a heartbeat of a burst
     /// (spec "Heartbeat").
     Burst,
