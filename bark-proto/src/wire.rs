@@ -321,22 +321,23 @@ const _: () = assert!(MAX_HOPS == 2_097_151);
 const _: () = assert!(MAX_PAYLOAD == 224);
 
 /// Whether a frame of `len` bytes takes as long on air as one `less`
-/// bytes shorter.
+/// bytes shorter: the bytes fill a block of symbols already begun. The
+/// version and flags bytes were placed so (roadmap D77).
 const fn free(len: usize, less: usize) -> bool {
     time_on_air(len as u8, MIN_PREAMBLE_SYMBOLS).as_micros()
         == time_on_air((len - less) as u8, MIN_PREAMBLE_SYMBOLS).as_micros()
 }
 const _: () = assert!(
     free(HEARTBEAT_LEN, FORMAT_LEN + FLAGS_LEN) && free(ACK_LEN, FORMAT_LEN),
-    "spec \"Packet formats\": the version and flags bytes cost no airtime"
+    "the version and flags bytes cost no airtime"
 );
 const _: () = assert!(
     !free(HEARTBEAT_LEN + 1, 1),
-    "spec \"Packet formats\": a byte appended to the heartbeat costs a block"
+    "the heartbeat's 13 bytes fill their blocks: a byte appended costs one"
 );
 const _: () = assert!(
     free(HEARTBEAT_LEN + TIMING_LEN, 1) && free(HEARTBEAT_MAX, TIMING_LEN),
-    "spec \"Packet formats\": the timing's second byte costs nothing, and the timing nothing after the section"
+    "the timing's second byte costs nothing, and the timing nothing after the section"
 );
 const _: () = assert!(HEARTBEAT_MAX == 28);
 
