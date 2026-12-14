@@ -222,6 +222,9 @@ pub struct FakeRadio {
     pub failing: usize,
     /// Connects that find the device forgotten, before one goes through.
     pub lost: usize,
+    /// Links that end before their first read, for no failed
+    /// authentication, before one stays up.
+    pub ending: usize,
     /// The last scan stopped before its time.
     pub scan_ended_early: bool,
     /// The addresses whose devices the radio holds, heard or linked.
@@ -247,6 +250,7 @@ impl FakeRadio {
             scans: 0,
             failing: 0,
             lost: 0,
+            ending: 0,
             scan_ended_early: false,
             held: HashSet::new(),
             others: false,
@@ -327,15 +331,20 @@ impl Transport for FakeRadio {
         let address = Self::address(i);
         let bonded = self.bonds.borrow().contains(&address);
         let held = node.borrow().mine().is_some();
+        // A node that no longer holds this computer's bond fails the
+        // link's encryption, and the stack says so (spec "Phone link", The
+        // removed phone).
+        if bonded && !held {
+            return Err(Error::Authentication);
+        }
+        let ending = self.ending > 0;
+        self.ending = self.ending.saturating_sub(1);
         Ok(FakeLink {
             node,
             bonds: self.bonds.clone(),
             address,
-            paired: bonded && held,
-            // A node that no longer holds this computer's bond ends the
-            // link as soon as it is encrypted (spec "Phone link", The
-            // removed phone).
-            ended: bonded && !held,
+            paired: bonded,
+            ended: ending,
             subscribed: HashSet::new(),
             queue: VecDeque::new(),
             neighbours_from: 0,

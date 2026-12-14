@@ -153,6 +153,9 @@ pub enum Error {
     Att(u8),
     /// The link ended.
     Ended,
+    /// The link failed its authentication: the node holds no key for this
+    /// computer's bond, or another (spec "Phone link", The removed phone).
+    Authentication,
     /// A step took longer than the tool waits for it.
     TimedOut(String),
     /// The transport no longer holds the device to connect to: it is to
@@ -169,6 +172,7 @@ impl fmt::Display for Error {
         match self {
             Error::Att(code) => write!(f, "the node answered ATT error 0x{code:02x}"),
             Error::Ended => f.write_str("the link ended"),
+            Error::Authentication => f.write_str("the link failed its authentication"),
             Error::NoDevice => f.write_str("Bluetooth no longer knows the node"),
             Error::TimedOut(s) | Error::Transport(s) | Error::Other(s) => f.write_str(s),
         }

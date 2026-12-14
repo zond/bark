@@ -335,6 +335,18 @@ fn no_longer(id: NodeId) -> Error {
     ))
 }
 
+/// A bonded link that ended as it came up, each try: a stack that does
+/// not tell why, as BlueZ before its Disconnected signal, leaves the
+/// person to tell a node that removed this computer from one that
+/// failed.
+fn ended_as_it_came_up(id: NodeId) -> Error {
+    let id = id_text(id);
+    Error::Other(format!(
+        "{id} ended the link as it came up, {CONNECT_TRIES} times: try again; \
+         if it removed this computer, pair again (bark pair {id})"
+    ))
+}
+
 /// A paired phone's link to the node `sel` names, as the app makes one:
 /// over the bond, without a scan, as BlueZ finds a bonded device itself;
 /// Node read first, which shows whether the node still holds the bond
@@ -362,23 +374,24 @@ pub fn paired_link<T: Transport>(
     };
     let busy = others_scanning(t);
     let mut tries = 1;
-    let mut l = loop {
-        match t.connect(&found) {
-            Ok(l) => break l,
-            // A link the node ends before the first read is the node no
-            // longer holding the bond.
-            Err(Error::Ended) => return Err(no_longer(p.id)),
+    // Only an authentication failure says the node no longer holds the
+    // bond; a link lost for any other reason is a failed connect, tried
+    // again, as the node still holds the bond.
+    let (mut l, n) = loop {
+        match t
+            .connect(&found)
+            .and_then(|mut l| node(&mut l).map(|n| (l, n)))
+        {
+            Ok(up) => break up,
+            Err(
+                Error::Authentication
+                | Error::Att(att::INSUFFICIENT_AUTHENTICATION | att::INSUFFICIENT_ENCRYPTION),
+            ) => return Err(no_longer(p.id)),
             Err(e) if retried(&e) && tries < CONNECT_TRIES => tries += 1,
+            Err(Error::Ended) => return Err(ended_as_it_came_up(p.id)),
             Err(e) if retried(&e) => return Err(gave_up(p.id, &e, busy)),
             Err(e) => return Err(e),
         }
-    };
-    let n = match node(&mut l) {
-        Err(
-            Error::Ended
-            | Error::Att(att::INSUFFICIENT_AUTHENTICATION | att::INSUFFICIENT_ENCRYPTION),
-        ) => return Err(no_longer(p.id)),
-        n => n?,
     };
     attach_paired(&mut l, state, &n, p.id, clock)?;
     // The person's home tells whether it still keeps their mail; a phone
@@ -843,28 +856,39 @@ fn home_of<L: Link>(l: &mut L) -> Result<bark_link::home::Home> {
         .map_err(|_| Error::Other("the node's Home value is malformed".into()))
 }
 
-/// Makes the node this person's home with their mailbox `key`, or, with
-/// none, forgets it there (spec "Settings", Home); `sent` is this
+/// Makes the node `n` this person's home with their mailbox `key`, or,
+/// with none, forgets it there (spec "Settings", Home); `sent` is this
 /// person's next, from which the node takes their fetches. A home is a
 /// fixed relay, neither sleepy nor carried, so that its address stays
-/// (spec "Mailbox").
-pub fn home<L: Link>(l: &mut L, key: Option<[u8; 32]>, sent: u32) -> Result<bark_link::home::Home> {
-    if key.is_some() {
-        let s = status(l)?;
-        if s.sleepy || s.carried {
-            return Err(Error::Other(
-                "a home is a node that stays put on power: this one is sleepy or carried".into(),
-            ));
+/// (spec "Mailbox"), and one with no place yet has no address to put on
+/// a card: either is refused before the key is written. What Home reads
+/// after, and the home's address when set.
+pub fn home<L: Link>(
+    l: &mut L,
+    n: &Node,
+    key: Option<[u8; 32]>,
+    sent: u32,
+) -> Result<(bark_link::home::Home, Option<Address>)> {
+    let (set, at) = match key {
+        Some(key) => {
+            let s = status(l)?;
+            if s.sleepy || s.carried {
+                return Err(Error::Other(
+                    "a home is a node that stays put on power: this one is sleepy or carried"
+                        .into(),
+                ));
+            }
+            let at = here(n, &s).ok_or_else(|| {
+                Error::Other("the node has no place yet, so it cannot be a home on a card".into())
+            })?;
+            (bark_link::home::SetHome::Set { key, sent }, Some(at))
         }
-    }
-    let set = match key {
-        Some(key) => bark_link::home::SetHome::Set { key, sent },
-        None => bark_link::home::SetHome::Clear,
+        None => (bark_link::home::SetHome::Clear, None),
     };
     let mut b = [0; bark_link::home::SetHome::MAX_LEN];
     let len = set.encode(&mut b);
     l.write(Char::Home, &b[..len])?;
-    home_of(l)
+    Ok((home_of(l)?, at))
 }
 
 #[cfg(test)]
@@ -1160,6 +1184,24 @@ mod tests {
         assert!(e.to_string().contains("no longer knows"), "{e}");
     }
 
+    /// A link that ends before its first read for no failed
+    /// authentication is a failed connect, tried again, and the bond
+    /// stays; ended every try, it is reported as that.
+    #[test]
+    fn a_link_lost_as_it_comes_up_is_tried_again() {
+        let (mut radio, mut state) = paired();
+        radio.ending = 1;
+        paired_link(&mut radio, &mut state, &sel("f4f5"), CLOCK).unwrap();
+        radio.ending = CONNECT_TRIES;
+        let e = paired_link(&mut radio, &mut state, &sel("f4f5"), CLOCK)
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("ended the link"), "{e}");
+        assert!(!e.to_string().contains("no longer knows"), "{e}");
+        assert_eq!(state.paired.len(), 1);
+        assert_eq!(radio.bonds.borrow().len(), 1);
+    }
+
     #[test]
     fn unpairing_forgets_both_sides() {
         let (mut radio, mut state) = paired();
@@ -1218,8 +1260,8 @@ mod tests {
             CLOCK,
         )
         .unwrap();
-        let (_, mut l) = paired_link(&mut radio, &mut state, &sel("1"), CLOCK).unwrap();
-        home(&mut l, Some([7; 32]), CLOCK.utc_s).unwrap();
+        let (n, mut l) = paired_link(&mut radio, &mut state, &sel("1"), CLOCK).unwrap();
+        home(&mut l, &n, Some([7; 32]), CLOCK.utc_s).unwrap();
         let mine = |l: &mut _| phones(l).unwrap().into_iter().find(|r| r.mine).unwrap();
         let me = mine(&mut l);
         assert!(me.home);
@@ -1234,7 +1276,7 @@ mod tests {
         assert!(e.to_string().contains("no record 999"), "{e}");
         change(&mut l, me.number, part, || Ok(123_456)).unwrap();
         assert!(!mine(&mut l).home);
-        home(&mut l, Some([7; 32]), CLOCK.utc_s + 1).unwrap();
+        home(&mut l, &n, Some([7; 32]), CLOCK.utc_s + 1).unwrap();
         let other = phones(&mut l)
             .unwrap()
             .into_iter()

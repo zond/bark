@@ -114,6 +114,11 @@ fn told(state: &State, id: WireId, o: &Opened) -> String {
             name(*from),
             crate::link::id_text(*node)
         ),
+        Opened::Unchanged { from } => format!(
+            "unchanged {} from {}: an introduction with no text, from a contact already verified",
+            msg(id),
+            name(*from)
+        ),
         Opened::Mailbox => format!(
             "mailbox {}: a reply from a home's mailbox, which this tool does not read",
             msg(id)
@@ -254,18 +259,12 @@ pub fn home<T: Transport>(
     });
     // One `sent` for the write and the card: when the home was set.
     let time = state.me()?.next_sent(u64::from(clock.utc_s));
-    let h = phone::home(&mut l, key, time)?;
-    let s = phone::status(&mut l)?;
+    let (h, at) = phone::home(&mut l, &n, key, time)?;
     let me = state.me()?;
-    match (on, phone::here(&n, &s)) {
-        (true, Some(a)) => me.home = Some(a),
-        (true, None) => {
-            return Err(Error::Other(
-                "the node has no place yet, so it cannot be a home on a card".into(),
-            ))
-        }
-        (false, _) => me.home = me.home.filter(|h| h.node != n.id),
-    }
+    me.home = match at {
+        Some(a) => Some(a),
+        None => me.home.filter(|h| h.node != n.id),
+    };
     me.home_time = time;
     state.save()?;
     Ok(vec![
@@ -566,5 +565,26 @@ mod tests {
         let c = Card::decode(&card).unwrap();
         assert_eq!(c.home.unwrap().node, NodeId::from_u64(0xfa4e_0000_0001));
         assert!(c.now.is_none(), "the home is not named twice");
+    }
+
+    /// A node with no place is refused as a home before the key is
+    /// written: it would keep mail that no card can name.
+    #[test]
+    fn a_node_with_no_place_is_refused_as_a_home() {
+        let (mut radio, mut state) = at_node();
+        crate::phone::pair(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            SCAN_TIME,
+            Some(123_456),
+            CLOCK,
+        )
+        .unwrap();
+        radio.nodes[0].borrow_mut().status.address = None;
+        let e = home(&mut radio, &mut state, &sel("01"), true, CLOCK).unwrap_err();
+        assert!(e.to_string().contains("no place"), "{e}");
+        assert_eq!(radio.nodes[0].borrow().home, None);
+        assert_eq!(state.me.as_ref().unwrap().home, None);
     }
 }
