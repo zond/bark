@@ -197,6 +197,9 @@ def take(d: dict, keys: set[str], what: str) -> None:
 
 # What the runner builds in from the board's own fields.
 RUNNER_SETS = ("BARK_IMAGE_VERSION", "BARK_IGNORE", "BARK_LAT", "BARK_LON", "BARK_BENCH_ONLY")
+# How long after a command is typed a reboot under way shows its first
+# line, at most: the bootloader's and the loader's time, about 3 s.
+ECHO_S = 5.0
 CONDITION_KEYS = {"board", "boards", "line", "after", "from", "within_s", "count", "distinct", "absent", "last_boot", "any",
                   "kept", "seen_at", "why"}
 
@@ -795,8 +798,19 @@ class Live:
         e = {"t": t, "board": board, "do": a.do, "name": a.name}
         got = None
         if a.do == "say":
+            resets = command in ("reboot", "forget")
             bench.say(self.ids[board], command)
-            e.update(command=command, resets=command in ("reboot", "forget"))
+            # A board that is rebooting loses what is typed into it: one
+            # that boots without having repeated the command is told again.
+            seen = re.compile("^(?:bench> " + re.escape(command) + "|(?P<boot>booted by .*))$")
+            since = t
+            while a.expect is not None and not resets:
+                got_line = self.cap.wait(self.ids[board], seen, since, ECHO_S)
+                if got_line is None or got_line[1].group("boot") is None:
+                    break
+                since = time.time()
+                bench.say(self.ids[board], command)
+            e.update(command=command, resets=resets)
             if a.expect is None:
                 return self.note(**e)
         else:

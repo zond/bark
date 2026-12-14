@@ -143,8 +143,8 @@ why = "A's reset was the one it asked for, and left its mark"
 
 [[pass]]
 board = "A"
-line = '^tables: \d+ of \d+ neighbours and \d+ of \d+ records back, \d+ ms away at most$'
-why = "the tables come back aged by the longest time away"
+line = '^tables: \d+ of \d+ neighbours and \d+ of \d+ records back, away \d+ to \d+ ms measured$'
+why = "the tables come back aged by the time away the clock chip measured"
 
 [[pass]]
 board = "A"
