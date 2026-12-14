@@ -560,7 +560,7 @@ impl Node {
     /// `NodeFacts::position` stays its own position, for when it relays
     /// again.
     pub fn address(&self) -> Option<Position> {
-        match self.sleep().and_then(|s| s.anchor) {
+        match self.followed() {
             Some(a) => a.known.then_some(a.anchor.position),
             None => self.motion.placed().then_some(self.config.node.position),
         }
@@ -571,7 +571,7 @@ impl Node {
     /// anchor's while it has one and knows it; else its own place; else,
     /// with no place, the last anchor's it knew.
     pub fn reads_near(&self) -> Option<Position> {
-        if let Some(a) = self.sleep().and_then(|s| s.anchor).filter(|a| a.known) {
+        if let Some(a) = self.followed().filter(|a| a.known) {
             return Some(a.anchor.position);
         }
         if self.motion.placed() {
@@ -617,7 +617,7 @@ impl Node {
     /// A sleepy node's anchor, if it has chosen one, with its position
     /// where the node knows it (spec "Beats").
     pub fn anchor(&self) -> Option<AnchorView> {
-        let a = self.sleep()?.anchor?;
+        let a = self.followed()?;
         Some(AnchorView {
             id: a.anchor.id,
             position: a.known.then_some(a.anchor.position),
@@ -627,7 +627,7 @@ impl Node {
     /// The anchor as the node holds it: a position it does not know is the
     /// short position heard, kept unread (spec "Positions on the wire").
     pub(super) fn anchor_held(&self) -> Option<Anchor> {
-        Some(self.sleep()?.anchor?.anchor)
+        Some(self.followed()?.anchor)
     }
 
     /// What the node keeps as a sleepy node, if it is one.
@@ -643,6 +643,16 @@ impl Node {
             Mode::Sleepy(s) => Some(s),
             Mode::Relay(..) => None,
         }
+    }
+
+    /// A sleepy node's anchor, and how it follows it, if it has one.
+    fn followed(&self) -> Option<Anchored> {
+        self.sleep()?.anchor
+    }
+
+    /// See [`Node::followed`].
+    fn followed_mut(&mut self) -> Option<&mut Anchored> {
+        self.sleep_mut()?.anchor.as_mut()
     }
 
     /// Whether this is a sleepy node with an anchor: it beats on its

@@ -163,7 +163,7 @@ fn until_unheard(r: &mut Node, now: &mut Instant) -> Vec<(Instant, Action)> {
     let rotation = r.config.numbers.boot_listen;
     let mut seen = Vec::new();
     for _ in 0..20 {
-        if r.sleep().and_then(|s| s.anchor).is_some_and(|a| a.unheard) {
+        if r.followed().is_some_and(|a| a.unheard) {
             return seen;
         }
         let t = *now + rotation;

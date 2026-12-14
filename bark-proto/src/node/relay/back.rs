@@ -149,7 +149,7 @@ impl Node {
         if keeps && timed && !self.config.switches.sleepy_listens {
             // Followed afresh from now, `since` the boot.
             self.anchored(now);
-            if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
+            if let Some(a) = self.followed_mut() {
                 a.rebooted = true;
             }
         } else {

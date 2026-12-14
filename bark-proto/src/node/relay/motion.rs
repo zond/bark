@@ -453,7 +453,7 @@ impl Node {
     fn first_place(&mut self, at: Position, now: Instant) {
         let sent = self.sends_position();
         self.neighbours.rebuild(at);
-        if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
+        if let Some(a) = self.followed_mut() {
             a.anchor.position = Position::from_short(a.anchor.position.short(), at);
             a.known = true;
             // An answer still to come is no longer asked for (spec "Beats").

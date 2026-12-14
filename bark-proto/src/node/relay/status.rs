@@ -73,7 +73,7 @@ impl Node {
     /// "Beats"). Its anchor's entry is kept whatever its age, so it is a
     /// live neighbour.
     pub(super) fn ask_anchor(&mut self, now: Instant) {
-        let Some(a) = self.sleep().and_then(|s| s.anchor).filter(|a| !a.known) else {
+        let Some(a) = self.followed().filter(|a| !a.known) else {
             return;
         };
         if self.neighbours.status_due(a.anchor.id, false, now) {
