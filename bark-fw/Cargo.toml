@@ -51,9 +51,9 @@ embassy-time = "=0.5.1"
 embassy-usb = "=0.6.0"
 embassy-futures = "=0.1.2"
 embassy-sync = "=0.8.0"
-# Debug and trace lines are left out of every build: the USB log's
-# filter is info (`main.rs`), and the BLE host's would cost flash.
-log = { version = "=0.4.34", features = ["max_level_info", "release_max_level_info"] }
+# The `log` crate, its lines without the file, line and module that the
+# log never prints and that cost 9.8 KB of flash (`log/`).
+log = { package = "bark-fw-log", path = "log" }
 # No critical-section feature: nrf-mpsl provides the implementation (below).
 cortex-m = "=0.7.9"
 # `set-vtor`: point VTOR at our vector table in the reset handler, so

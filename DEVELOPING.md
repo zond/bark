@@ -80,8 +80,9 @@ bark-fw/      T-Echo firmware: embassy-nrf and a vendored lora-phy around
               `board/` is the board's pins and its external flash on
               them, which the loader uses too; `parts/` what the
               node and the console both run, the radio first;
-              `console/` the measurement console, a program of its
-              own.
+              `log/` the `log` crate as the node calls it, its lines
+              without the file and line; `console/` the measurement
+              console, a program of its own.
 bark-loader/  the loader the board's bootloader starts: swaps in a staged
               firmware image and swaps it back if it does not confirm
               itself. Its own Cargo workspace, cross-compiled.

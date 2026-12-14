@@ -113,6 +113,7 @@ dependencies = [
  "bark-app-layer",
  "bark-board",
  "bark-driver",
+ "bark-fw-log",
  "bark-fw-logic",
  "bark-image",
  "bark-link",
@@ -132,12 +133,18 @@ dependencies = [
  "embedded-storage",
  "embedded-storage-async",
  "heapless 0.9.3",
- "log",
  "nrf-mpsl",
  "nrf-sdc",
  "panic-persist",
  "static_cell",
  "trouble-host",
+]
+
+[[package]]
+name = "bark-fw-log"
+version = "0.1.0"
+dependencies = [
+ "log",
 ]
 
 [[package]]
