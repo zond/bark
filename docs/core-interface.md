@@ -185,7 +185,8 @@ acknowledgement (spec "Addresses"), so whether the message arrived is for the ap
 out inside its payload. A message the node drops is reported only as `Trace::Dropped`
 (§3 rule 9).
 
-A node holds one message of its application's at a time, until its first hop takes it.
+A node holds one message of its application's at a time, until its first hop takes it or it
+goes to wait for a refuser about to turn sleepy (spec "Delivery queue").
 It accepts a message while it has a live neighbour that is a way on, which a sleepy node
 heard without an anchor only in its burst is not (spec "Neighbour table"), in its first
 rotation a relay among them (spec "Channel at boot"), for a delivery TTL after it turns anchorless none (spec

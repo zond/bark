@@ -1235,7 +1235,9 @@ depends on what the packet gives it to do:
   only live neighbour is the sleepy node that offers it takes it, and the
   search ends as in [return to parent](#return-to-parent).
   - From its own application a node takes one message at a time, until its
-    first hop takes it; its phones take turns ([sending](phone-link.md#sending)). It
+    first hop takes it or it goes to wait in the delivery queue for a
+    refuser about to turn sleepy
+    ([delivery queue](#delivery-queue)); its phones take turns ([sending](phone-link.md#sending)). It
     takes one while it holds none, is not about to reboot into a new
     image ([updates over the mesh](#updates-over-the-mesh), the install), has a live neighbour,
     in its first rotation a relay among them
