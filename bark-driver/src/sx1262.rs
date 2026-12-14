@@ -226,7 +226,7 @@ pub trait Chip {
 
     /// The received frame: its bytes into `buf`, its length, packet RSSI
     /// in dBm and SNR in dB (`GetRxBufferStatus`, `ReadBuffer`,
-    /// `GetPacketStatus`, DS §13.5.2, §13.2.2, §13.5.3).
+    /// `GetPacketStatus`, DS §13.5.2, §13.2.4, §13.5.3).
     async fn read_frame(&mut self, buf: &mut [u8; MAX_FRAME])
         -> Result<(u8, i16, i8), Self::Error>;
 
