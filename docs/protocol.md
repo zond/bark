@@ -1018,7 +1018,7 @@ originated:
 | Field | Content |
 |---|---|
 | long ID | the message's long ID ([packet formats](#packet-formats)) |
-| parent | `src_hop` and `aux` of the packet that created the record. The channel is used only if that node is no longer in the neighbour table ([return to parent](#return-to-parent)). None at the origin, whose record keeps which of its phones sent the message ([sending](phone-link.md#sending), Given back) |
+| parent | `src_hop` and `aux` of the packet that created the record. The channel is used only if that node is in neither the neighbour table nor the heard table ([return to parent](#return-to-parent)). None at the origin, whose record keeps which of its phones sent the message ([sending](phone-link.md#sending), Given back) |
 | handed | one bit per neighbour-table slot: the neighbours that took a hand-over of it, forward or return, by ACKing it ([hand-over](#hand-over)), those that answered seen, and those whose copy this relay answered seen ([the ACK](#the-ack)) |
 | last packet | `src_hop` and `hops` of the last DATA of the message received, and whether it was answered seen: the same pair again is a retransmission, answered as the first was ([receiving DATA](#receiving-data)) |
 | highest counts | the largest `hops` and the largest `wrong` ([hop count](#hop-count)) received for the message, or sent in a hand-over of it that was taken or answered seen |
@@ -1302,9 +1302,11 @@ D90).
 When [next hop](#next-hop) finds no candidate, the relay sends the message
 back to its parent: DATA with `dst_hop` the parent's ID from the record,
 on the parent's home channel as the neighbour table has it at the moment
-of sending ([channel moves](#channel-moves)); only a parent no longer in
-the table is sent to on the channel in the record, with the long preamble
-if the relay is in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)).
+of sending ([channel moves](#channel-moves)); a parent no longer in
+the table, on the home channel the heard table has for it
+([heard table](#heard-table)), and one in neither on the channel in the
+record; a parent not in the table with the long preamble if the relay is
+in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)).
 The return is routed
 like any message, the parent its only candidate: it waits while the parent
 is banned, and a neighbour that arrives meanwhile, untried, takes it
