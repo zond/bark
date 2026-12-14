@@ -97,6 +97,12 @@ impl Checks {
             ..Checks::default()
         }
     }
+
+    /// Since when `n` has been out of reach, if it is.
+    #[cfg(test)]
+    pub(crate) fn dark_since(&self, n: u32) -> Option<Instant> {
+        self.dark_since[n as usize]
+    }
 }
 
 fn spread(v: &[u64], unit: f64) -> (usize, Option<f64>, Option<f64>) {

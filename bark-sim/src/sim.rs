@@ -2379,7 +2379,17 @@ impl Sim {
         let dark = st.avail_dark && !self.external[n as usize];
         let present = !dark && st.group_dark == 0;
         let with = st.group_together.filter(|_| !dark && st.group_dark == 1);
-        if (present, with) == (st.present, st.with) || !st.alive {
+        if !st.alive {
+            return;
+        }
+        if present == st.present {
+            if with != st.with {
+                // Still out of reach of the network, it comes into or goes
+                // out of reach of its group: what it was hearing is gone.
+                self.abort_lock(n, Deaf::Absent);
+                self.clear_arrivals(n);
+                self.nodes[n as usize].with = with;
+            }
             return;
         }
         if let Some(t) = &mut self.tracer {
@@ -2478,6 +2488,33 @@ mod tests {
             let st = &sim.nodes[i as usize];
             assert_eq!(st.present, !st.avail_dark, "node {i}");
         }
+    }
+
+    /// A member of a group that stays together that goes dark by its own
+    /// availability as well leaves its group's reach, but it was out of
+    /// reach of the network already: it does not go dark a second time.
+    #[test]
+    fn a_together_member_dark_by_itself_too_goes_dark_once() {
+        let mut sim = Sim::new(&block(4, 400.0)).unwrap();
+        let n = sim.n_relays;
+        sim.run_until(Instant::ZERO + secs(100.0));
+        let st = &mut sim.nodes[n as usize];
+        (st.group_dark, st.group_together) = (1, Some(0));
+        sim.set_presence(n);
+        let st = &sim.nodes[n as usize];
+        assert_eq!((st.present, st.with), (false, Some(0)));
+        let dark = sim.checks.dark_since(n);
+        assert!(dark.is_some());
+        sim.run_until(Instant::ZERO + secs(200.0));
+        sim.nodes[n as usize].avail_dark = true;
+        sim.set_presence(n);
+        let st = &sim.nodes[n as usize];
+        assert_eq!((st.present, st.with), (false, None));
+        assert_eq!(sim.checks.dark_since(n), dark);
+        sim.nodes[n as usize].avail_dark = false;
+        sim.set_presence(n);
+        assert_eq!(sim.nodes[n as usize].with, Some(0));
+        assert_eq!(sim.checks.dark_since(n), dark);
     }
 
     /// A relay whose GPS jumps beyond the hearing radius is handed the fix
