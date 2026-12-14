@@ -859,6 +859,29 @@ fn a_burst_heartbeat_from_another_channel_is_no_beat() {
     }
 }
 
+/// A sleepy node's heartbeat sent on another node's channel, as one that
+/// reaches an anchorless neighbour with the long preamble, is no beat to
+/// the relays that hear it there: a beat is on its sender's home channel
+/// (spec "Beats").
+#[test]
+fn a_sleepy_heartbeat_off_its_home_is_no_beat() {
+    for d in [0u8, 1, 5] {
+        let (mut r, now) = before_a_slot(3, Duration::from_secs(3));
+        let here = r.home;
+        let home = Channel::new((here.index() + d) % crate::radio::CHANNELS).unwrap();
+        let hb = Heartbeat {
+            ping: false,
+            ..plain(&r, name(9), home, true)
+        };
+        heard_from(&mut r, hb, here, -60, now);
+        assert_eq!(
+            r.heard.get(name(9)).is_some(),
+            d == 0,
+            "home {d} channels off"
+        );
+    }
+}
+
 /// A relay that told its slots, turned sleepy by its power and back keeps
 /// them: its next slot is one of those it told, not a fresh phase, which
 /// its hearers would take for the old (spec "Heartbeat", first slot).
