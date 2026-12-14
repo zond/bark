@@ -254,7 +254,7 @@ simpler.
    not at a round that brings nothing new; a payload tried again at a new
    card skips the test of one taken already; identical bytes from two
    phones of one identity, one copy dropped, harmless.
-4. [x] The code's plan, 2026-12-14, as built on `d296-code`:
+4. [x] The code's plan, 2026-12-14, as built:
    - `bark-app-layer` `seal.rs`: `Came` (round, places), 8 bytes after the
      fetch's recipient tag; the item reply as place, check, then the item
      under `crypto_secretbox_detached`, whose tag's first 4 bytes are the
@@ -325,5 +325,5 @@ simpler.
      ACK 6.6 % (65 to 73 bytes, SF5), a reply 1.1 to 1.8 % (4 bytes);
      the items sent again 0.7 %; the rest of the reply airtime is the
      4.8 % more items that came.
-5. [ ] Agents build, each in its own checkout; reviews.
-6. [ ] Simulations, then the boards and a phone.
+5. [x] Agents build, each in its own checkout; reviews: built and reviewed 2026-12-14, the review's mends above.
+6. [ ] Simulations, then the boards and a phone: the district run above; the boards and a phone not yet.
