@@ -70,6 +70,13 @@ const ALL_CHANNELS: u16 = (1 << CHANNELS) - 1;
 /// gave (spec "Sleepy nodes") and below a reading's noise.
 pub const BATTERY_EVERY: Duration = Duration::from_secs(60);
 
+/// The longest a step waits with nothing to do, so that a board's loop
+/// that feeds its watchdog after each step feeds it at least this often
+/// (`bark-fw/README.md`, "Hangs and faults"). As long as
+/// [`BATTERY_EVERY`]: a node on battery, which reads its cell as often,
+/// wakes no more for it.
+pub const MAX_WAIT: Duration = BATTERY_EVERY;
+
 /// How often a fault of the core or the application that can recur at
 /// every event is logged, an empty readiness or a stuck wakeup: once a
 /// minute shows it without filling the log.
@@ -735,7 +742,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         let hold_end = self.held_since.map(|t| t + MAX_AIRTIME);
         let deadline = earlier(
             earlier(earlier(wake_at, hold_end), self.radio_due()),
-            earlier(self.battery_at, self.keep_at),
+            earlier(earlier(self.battery_at, self.keep_at), Some(now + MAX_WAIT)),
         );
         let clock = &self.clock;
         let timer = async {

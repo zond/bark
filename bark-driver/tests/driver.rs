@@ -18,7 +18,7 @@ use bark_driver::gnss::Checked;
 use bark_driver::utc::FixTime;
 use bark_driver::{
     App, Board, Clock, Driver, Failure, Gps, Heard, Host, Kept, Outgoing, Radio, Ready, Report,
-    Request, TxTiming, Updates, KEPT_FOR, MAX_AIRTIME, RSSI_DWELL, STUCK_WAKEUP_HOLD,
+    Request, TxTiming, Updates, KEPT_FOR, MAX_AIRTIME, MAX_WAIT, RSSI_DWELL, STUCK_WAKEUP_HOLD,
 };
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::update::{Image, Piece};
@@ -831,6 +831,28 @@ fn wakeups_fire_when_due() {
             ]
         );
     }
+}
+
+/// With nothing to do for minutes, a step still ends at least every
+/// [`MAX_WAIT`], so that the board's loop feeds its watchdog; the core is
+/// woken only when it asked.
+#[test]
+fn a_step_ends_at_least_every_max_wait() {
+    let world = World::default();
+    let core = Scripted::new(ch(3), &[at_ms(200_000)]);
+    let mut d = driver(core, &world, Duration::ZERO);
+    let mut ends = Vec::new();
+    while world.now() < at_ms(200_000) {
+        step(&mut d, &world);
+        ends.push(world.now().as_micros() / 1_000_000);
+    }
+    assert_eq!(MAX_WAIT, Duration::from_secs(60));
+    // The boot's steps end within its first second.
+    assert_eq!(
+        ends.iter().filter(|&&s| s > 0).collect::<Vec<_>>(),
+        [&60, &120, &180, &200]
+    );
+    assert_eq!(seen(&d), [(0, "boot"), (200_000_000, "wakeup")]);
 }
 
 /// A wakeup the core still asks for once it has handled it is delivered
