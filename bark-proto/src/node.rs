@@ -318,7 +318,8 @@ impl Config {
 }
 
 impl NodeFacts {
-    /// A node at no place of its own, with nothing stored.
+    /// A node placed at its `position`, as the simulator and the tests
+    /// set one, with nothing stored.
     pub const DEFAULT: NodeFacts = NodeFacts {
         position: Position { lat: 0, lon: 0 },
         placed: true,
