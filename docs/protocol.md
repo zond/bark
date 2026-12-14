@@ -851,9 +851,10 @@ seen the packet ([the ACK](#the-ack)).
    ([next hop](#next-hop)). A return: [return to parent](#return-to-parent).
    The delivery queue keeps a delivery whatever its hand-over does
    ([delivery queue](#delivery-queue)). A node closing for a reboot
-   ([updates over the mesh](#updates-over-the-mesh), the install) makes
-   no further check or attempt: the hand-over stays queued, and a late
-   ACK is not heard. Should the node open again before the reset, its
+   ([updates over the mesh](#updates-over-the-mesh), the install) begins
+   no further check: a check under way that finds the channel clear still
+   sends its frame, and an attempt awaits its ACK to the end; then the
+   hand-over stays queued, and a late ACK is not heard. Should the node open again before the reset, its
    retry goes on with the attempts it has made. (Roadmap D34, D36, D89,
    D102, D106, D286.)
 
@@ -2334,8 +2335,8 @@ steps:
 2. Then it is **closing**: it sends nothing but the ACKs it owes and the
    attempt under way, begins no hand-over and no further attempt of one
    ([hand-over](#hand-over), step 6), and places no more messages in its
-   mailbox. It reboots once no attempt of its own is on the air or
-   awaiting its ACK, it owes no ACK, and its mailbox's write under way
+   mailbox. It reboots once no attempt of its own is checking its
+   channel, on the air or awaiting its ACK, it owes no ACK, and its mailbox's write under way
    has ended and its message is confirmed to the core, or the wait for
    it is over (below). A message whose
    write the reset cuts stays in the inbox and is placed again after the
