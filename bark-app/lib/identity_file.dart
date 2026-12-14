@@ -24,14 +24,8 @@ import 'nodes.dart';
 
 /// The layout's version, the header's byte after [magic]; a stored layout,
 /// so it counts up at every change (AGENTS.md, "Versions before the first
-/// deployment").
+/// deployment"). A file of another version is refused ([OtherLayout]).
 const int identityFileVersion = 3;
-
-/// The versions this app opens: 1 differs in a node's entry, whose item
-/// number in the node's ring [fromJson] passes over, as no message ID can
-/// be found from it; 1 and 2 keep no hashes of the payloads taken with
-/// the messages, read as none taken.
-const Set<int> identityFilesRead = {1, 2, identityFileVersion};
 
 /// What a file starts with, so that another file is told apart from a
 /// damaged one.
@@ -169,8 +163,7 @@ class IdentityFile {
   /// The contents. The contacts and the messages are in the forms of their
   /// own files, each with that file's version: a change to either form is
   /// then a file this app refuses, not one it misreads. The messages'
-  /// version is `bark.json`'s, whose layout may change while their forms
-  /// stay ([MessageFile.messagesRead]).
+  /// version is `bark.json`'s ([MessageFile.version]).
   Map<String, dynamic> toJson() => {
     'seed': hex(seed),
     'name': name,
@@ -201,17 +194,14 @@ class IdentityFile {
     },
   };
 
-  /// Reads the contents of a file of `version`; throws [OtherLayout] for a
-  /// form this app does not write, and a [TypeError] or [FormatException]
-  /// for a field that does not read.
-  static IdentityFile fromJson(
-    Map<String, dynamic> j, {
-    int version = identityFileVersion,
-  }) {
+  /// Reads the contents; throws [OtherLayout] for a form this app does
+  /// not write, and a [TypeError] or [FormatException] for a field that
+  /// does not read.
+  static IdentityFile fromJson(Map<String, dynamic> j) {
     final c = j['contacts'] as Map<String, dynamic>;
     if (c['version'] != Contacts.version) throw const OtherLayout();
     final m = j['messages'] as Map<String, dynamic>?;
-    if (m != null && !MessageFile.messagesRead.contains(m['version'])) {
+    if (m != null && m['version'] != MessageFile.version) {
       throw const OtherLayout();
     }
     final h = j['home'] as Map<String, dynamic>?;
@@ -242,9 +232,7 @@ class IdentityFile {
             lastKept: e['lastKept'] as int?,
           ),
       ],
-      messages: m == null
-          ? null
-          : MessageFile.messagesOf(m, taken: version >= 3),
+      messages: m == null ? null : MessageFile.messagesOf(m),
     );
   }
 
@@ -293,8 +281,7 @@ class IdentityFile {
         !listEquals(file.sublist(0, magic.length), magic)) {
       throw const NotAnIdentityFile();
     }
-    final version = file[magic.length];
-    if (!identityFilesRead.contains(version)) throw const OtherLayout();
+    if (file[magic.length] != identityFileVersion) throw const OtherLayout();
     if (file.length < headerLen + s.crypto.aeadXChaCha20Poly1305IETF.aBytes) {
       throw const WrongPassword();
     }
@@ -318,7 +305,6 @@ class IdentityFile {
     try {
       final f = fromJson(
         jsonDecode(utf8.decode(plain)) as Map<String, dynamic>,
-        version: version,
       );
       if (f.home?.key.length case final n? when n != keyLen) {
         throw FormatException('a mailbox key of $n bytes');
