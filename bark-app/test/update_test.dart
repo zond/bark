@@ -2,7 +2,8 @@
 // `bark-link`'s tests give them; an image file's checks and the name a
 // picked one is shown by; where a transfer goes on from; and the whole
 // update against the fake node, with lost pieces, a lost link, a low
-// battery and the reboot, its answer lost to the link's end or not, and
+// battery and the reboot, its answer lost to the link's end or not,
+// another phone's begin taken or refused in between, and
 // another node linked meanwhile, which is neither sent the image nor
 // judged; a node not back in the time its firmware takes; what
 // the finished update shows, whether the node hears anyone after it, and
@@ -534,9 +535,25 @@ void main() {
         u.send();
         async.flushMicrotasks();
         expect(u.phase, Phase.failed);
+        expect(node.otherRefused, isNull);
         expect(u.message, english.updateDisplaced);
         // The other phone's image stays the node's.
         expect(node.piecesWritten, lessThan(10 + window + 1));
+      });
+    });
+
+    test('a begin of another phone\'s that the node refuses leaves the '
+        'upload, which goes on and commits', () {
+      run((async, s, node, u) {
+        // Not above the version the node runs: refused.
+        final other = parseImage(imageFile(1, 5000, seed: 7));
+        node.otherHeader = Uint8List.fromList(other.header);
+        node.otherBeginsAfterPieces = 10;
+        u.choose(parseImage(imageFile(2, 20001)), 'file');
+        u.send();
+        async.flushMicrotasks();
+        expect(node.otherRefused, Refusal.version);
+        expect(u.phase, Phase.committed, reason: u.message);
       });
     });
 

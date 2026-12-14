@@ -175,11 +175,11 @@ impl Phone {
     }
 
     /// Begin staging the image `header` describes, forgetting any staged
-    /// before.
+    /// before only once the begin is taken: a begin refused changes
+    /// nothing but the refusal, so that one phone's refused begin leaves
+    /// another's upload as it was.
     pub async fn begin(&mut self, header: &[u8; HEADER_LEN]) -> Result<(), Refusal> {
         DROPPED.lock(|d| d.set(false));
-        self.staging = None;
-        self.publish();
         // A header refused costs the mesh's gather nothing.
         crate::at("verify");
         let admitted = match super::admit(header) {
@@ -199,12 +199,15 @@ impl Phone {
         }
         // The slot is the phone's from the mesh's forget until the staging
         // has begun or failed, so that no gather begins in it meanwhile.
+        // While an image from a phone is staged the mesh gathers nothing,
+        // so its forget leaves that image alone.
         TAKEN.lock(|t| t.set(true));
         if !super::mesh::yield_to_phone().await {
             self.publish();
             log::warn!("update: begin refused=Busy: an image from the mesh is being staged");
             return Err(self.refuse(Refusal::Busy));
         }
+        self.staging = None;
         let internal = self.internal;
         let part = |r| internal.part(r);
         crate::at("stage");
