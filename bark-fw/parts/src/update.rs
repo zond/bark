@@ -525,21 +525,24 @@ where
     S: AsyncNorFlash,
     D: AsyncNorFlash,
 {
-    let Some(s) = staging.take() else {
+    let Some(s) = staging.as_ref() else {
         return Err(Refused::Nothing);
     };
-    let refused = if s.next() != s.header().length {
-        Some(Refused::Stage(StageError::Incomplete { got: s.next() }))
-    } else if !swap_allowed(power) {
-        Some(Refused::BatteryLow)
-    } else {
-        None
-    };
-    if let Some(r) = refused {
-        *staging = Some(s);
-        return Err(r);
+    if s.next() != s.header().length {
+        return Err(Refused::Stage(StageError::Incomplete { got: s.next() }));
     }
-    s.finish().await.map_err(Refused::Stage)
+    if !swap_allowed(power) {
+        return Err(Refused::BatteryLow);
+    }
+    // Taken only now, and moved straight into `finish`: taken first and
+    // put back on a refusal, the stager took its room twice in the phone
+    // link's tasks, 3 KiB of static RAM.
+    staging
+        .take()
+        .ok_or(Refused::Nothing)?
+        .finish()
+        .await
+        .map_err(Refused::Stage)
 }
 
 /// Whether a reboot may go ahead on `power`: refused only when it would
