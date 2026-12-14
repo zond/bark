@@ -1534,7 +1534,11 @@ as any other; one that finds no room waits in the
 delivery queue until a hand-over ends. Its search starts here, with no
 parent: with no neighbour at all it waits for one, routed again every
 60 s, and with no candidate left it is dropped
-([overload waits](#overload-waits); roadmap D31).
+([overload waits](#overload-waits); roadmap D31). A message from its own
+application kept aside for a full delivery queue
+([receiving DATA](#receiving-data)) goes back into its send queue in the
+place it kept, and is searched for from here as a sleepy node's own
+([a sleepy node's own message](#a-sleepy-nodes-own-message)).
 
 ### Relay choice
 

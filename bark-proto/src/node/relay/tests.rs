@@ -4612,6 +4612,89 @@ fn a_sleepy_node_s_own_message_returned_goes_back_whoever_returned_it() {
     );
 }
 
+/// A relay's own message set aside for a full delivery queue is, once the
+/// relay has turned sleepy, searched for as its application's: returned by
+/// the anchor, it goes back to the application, no way, and is not taken
+/// for arrived (spec "Sleepy nodes", Turning sleepy).
+#[test]
+fn a_message_set_aside_and_returned_after_turning_sleepy_goes_back() {
+    use crate::ids::MsgId;
+    use crate::tables::records::Record;
+    use crate::tables::send_queue::{Kind, Message, Outgoing, State};
+    use crate::wire::Data;
+    let config = Config {
+        numbers: Numbers {
+            boot_listen: Duration::from_secs(1),
+            ..Numbers::DEFAULT
+        },
+        ..Config::default()
+    };
+    let mut r = Node::new(config, 7);
+    let mut now = Instant::ZERO;
+    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
+    hear_neighbour(&mut r, &mut now, name(61), false);
+    let me = r.config.node.position;
+    let id = MsgId::of(me, NOBODY, b"mine");
+    // Set aside as the application's send leaves it for a full delivery
+    // queue: arrived, and held in the send queue.
+    r.own.id = Some(id);
+    let mut record = Record::own(id, 9, now);
+    record.set_arrived();
+    let at = r.record_place().unwrap();
+    r.records.put(at, record);
+    let out = Outgoing {
+        since: now,
+        state: State::Held,
+        ..Outgoing::new(
+            Message::new(me, NOBODY, b"mine"),
+            0,
+            NodeId::NONE,
+            r.home,
+            MIN_PREAMBLE_SYMBOLS,
+            Kind::Forward,
+        )
+    };
+    r.queue.push(out).unwrap();
+    r.turn_sleepy(now, &mut |_| {});
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(61)));
+    let sent = until_sent(&mut r, &mut now, Vec::new());
+    assert_eq!(data_to(&sent), [(name(61), 0)], "to its anchor");
+    let taken = answered(&mut r, &mut now, id, name(61), false);
+    let until = now + Duration::from_millis(100);
+    drive_from(&mut r, &mut now, until, taken);
+    // The anchor's search found no way: it returns the message.
+    let back = Data {
+        wrong: 0,
+        sender_home: r.home,
+        dst_hop: r.id(),
+        src_hop: name(61),
+        dst_pos: me,
+        dst_id: NOBODY,
+        hops: 1,
+        payload: b"mine",
+    };
+    let f = mac::frame(&Packet::Data(back), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
+    let event = Event::Received {
+        channel: r.home,
+        rssi_dbm: -80,
+        snr_db: 10,
+        bytes: &f.bytes[..f.len as usize],
+    };
+    let mut pending = Vec::new();
+    r.handle(event, now, &mut |a| pending.push(a));
+    let mut given = Vec::new();
+    let until = now + Duration::from_secs(1);
+    drive_all(&mut r, &mut now, until, pending, &mut |_, a| {
+        if let Action::App(crate::AppEvent::GivenBack {
+            msg_id, why, tag, ..
+        }) = a
+        {
+            given.push((msg_id, why, tag));
+        }
+    });
+    assert_eq!(given, [(id, crate::event::Why::NoWay, 9)]);
+}
+
 /// A node closing for a reboot chooses nothing: the same message is not
 /// routed, and so not given back, but kept (spec "Updates over the mesh",
 /// the install).
