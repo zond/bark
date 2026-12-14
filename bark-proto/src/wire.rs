@@ -511,20 +511,18 @@ impl Data<'_> {
     }
 }
 
-/// An update frame (spec "Updates over the mesh").
+/// An update frame, one coded piece of a block of an image (spec "Updates
+/// over the mesh").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Update<'a> {
-    /// One coded piece of a block of an image.
-    Piece {
-        /// The image's version.
-        version: u32,
-        /// The block.
-        block: u8,
-        /// Which of the block's pieces, 0 to 254.
-        index: u8,
-        /// Its [`PIECE_BYTES`] bytes.
-        bytes: &'a [u8],
-    },
+pub struct Update<'a> {
+    /// The image's version.
+    pub version: u32,
+    /// The block.
+    pub block: u8,
+    /// Which of the block's pieces, 0 to 254.
+    pub index: u8,
+    /// Its [`PIECE_BYTES`] bytes.
+    pub bytes: &'a [u8],
 }
 
 /// A neighbour's status asked or told (spec "Neighbour status").
@@ -850,25 +848,16 @@ impl Packet<'_> {
                 Ok(header + d.payload.len())
             }
             Packet::Update(u) => {
-                buf[VERSION] = Formats::OURS.0;
-                match u {
-                    Update::Piece {
-                        version,
-                        block,
-                        index,
-                        bytes,
-                    } => {
-                        if bytes.len() != PIECE_BYTES {
-                            return Err(EncodeError::PayloadTooLong);
-                        }
-                        buf[FIRST] = PIECE_AUX;
-                        put(buf, PIECE_VERSION, &version.to_be_bytes());
-                        buf[PIECE_BLOCK] = *block;
-                        buf[PIECE_INDEX] = *index;
-                        put(buf, PIECE_HEADER_LEN, bytes);
-                        Ok(MAX_FRAME)
-                    }
+                if u.bytes.len() != PIECE_BYTES {
+                    return Err(EncodeError::PayloadTooLong);
                 }
+                buf[FIRST] = PIECE_AUX;
+                buf[VERSION] = Formats::OURS.0;
+                put(buf, PIECE_VERSION, &u.version.to_be_bytes());
+                buf[PIECE_BLOCK] = u.block;
+                buf[PIECE_INDEX] = u.index;
+                put(buf, PIECE_HEADER_LEN, u.bytes);
+                Ok(MAX_FRAME)
             }
             Packet::Status(f) => {
                 buf[VERSION] = FORMAT;
@@ -1033,7 +1022,7 @@ impl<'a> Packet<'a> {
         // (spec "Packet formats").
         exact(b, MAX_FRAME)?;
         let v = PIECE_VERSION;
-        Ok(Update::Piece {
+        Ok(Update {
             version: u32::from_be_bytes([b[v], b[v + 1], b[v + 2], b[v + 3]]),
             block: b[PIECE_BLOCK],
             index: b[PIECE_INDEX],
@@ -1100,7 +1089,7 @@ mod tests {
             Packet::Data(d) => {
                 29 + usize::from(d.hops >= 128) + usize::from(d.hops >= 16_384) + d.payload.len()
             }
-            Packet::Update(Update::Piece { .. }) => 255,
+            Packet::Update(Update { .. }) => 255,
             Packet::Status(StatusFrame::Ask { .. }) => 14,
             Packet::Status(StatusFrame::Tell { .. }) => 39,
         };
@@ -1161,7 +1150,7 @@ mod tests {
             index: u8,
             bytes in proptest::collection::vec(any::<u8>(), PIECE_BYTES),
         ) {
-            let piece = Packet::Update(Update::Piece { version: piece_version, block, index, bytes: &bytes });
+            let piece = Packet::Update(Update { version: piece_version, block, index, bytes: &bytes });
             round_trip(&piece);
             prop_assert_eq!(piece.sender(), None);
             let image = Image { version, blocks, last, key };

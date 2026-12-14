@@ -941,7 +941,7 @@ impl Sim {
             return;
         };
         match Packet::decode(bytes) {
-            Ok(Packet::Update(Update::Piece {
+            Ok(Packet::Update(Update {
                 version,
                 block,
                 index,
@@ -1023,7 +1023,7 @@ impl Sim {
                 u.aired(Some(0), air - bare);
                 u.aired(None, bare);
             }
-            Ok(Packet::Update(Update::Piece { block, index, .. })) => {
+            Ok(Packet::Update(Update { block, index, .. })) => {
                 u.aired(Some(2), air);
                 let image = u.image;
                 let table = self.relays[node as usize].neighbour_table();

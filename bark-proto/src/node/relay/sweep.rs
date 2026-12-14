@@ -250,7 +250,7 @@ impl Node {
             Some(Packet::Ack(a)) => self.in_flight().is_some_and(|o| o.answered_by(a, me)),
             // A piece names no node: its holder sends it where a gatherer
             // listens.
-            Some(Packet::Update(Update::Piece { version, .. })) => self
+            Some(Packet::Update(Update { version, .. })) => self
                 .gathering()
                 .is_some_and(|(image, _)| image.version == version),
             _ => false,

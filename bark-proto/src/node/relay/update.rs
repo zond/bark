@@ -1012,7 +1012,7 @@ impl Spread {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> bool {
-        let Update::Piece {
+        let Update {
             version,
             block,
             index,
@@ -1398,7 +1398,7 @@ impl Spread {
             .find(|(d, _)| *d == c)?;
         let block = self.stream_block(v, c, now)?;
         let image = self.streams()?;
-        let packet = Update::Piece {
+        let packet = Update {
             version: image.version,
             block,
             index: self.index[usize::from(block)],
@@ -2002,7 +2002,7 @@ mod tests {
     fn piece(r: &mut crate::Node, version: u32, block: u8, index: u8, t: Instant) -> bool {
         let v = view!(r);
         let bytes = [0; PIECE_BYTES];
-        let piece = Update::Piece {
+        let piece = Update {
             version,
             block,
             index,

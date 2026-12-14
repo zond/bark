@@ -2412,7 +2412,7 @@ fn a_piece_goes_filled_or_not_at_all() {
     let world = World::default();
     let mut core = Scripted::new(ch(3), &[at_ms(10), at_ms(500), at_ms(1000)]);
     let mut buf = [0u8; MAX_FRAME];
-    let piece = Packet::Update(Update::Piece {
+    let piece = Packet::Update(Update {
         version: 2,
         block: 1,
         index: 9,
