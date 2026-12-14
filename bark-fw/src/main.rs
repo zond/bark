@@ -114,6 +114,10 @@ pub use bark_parts::id::node_id;
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
+    // No `.await` from here until `start_node` has set the statics that
+    // start as zero bytes (the update's store, the phones, the link): a task
+    // spawned before then, the log's with its console among them, would
+    // otherwise read them unset.
     bark_parts::start::cache();
     // Read before anything else can panic or fault and overwrite them.
     let previous_panic = panic_persist::get_panic_message_utf8();
