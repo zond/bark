@@ -8,15 +8,22 @@ use bark_image::layout::KEPT;
 
 const _: () = assert!(WORDS * 4 == KEPT.len as usize);
 
-fn at(word: Word) -> *mut u32 {
+/// The region's word `i`.
+fn word_at(i: usize) -> *mut u32 {
+    debug_assert!(i < WORDS);
     // SAFETY: KEPT is RAM outside every section of the image
-    // (`bark_image::layout`), word-aligned, and `at` is within it.
-    unsafe { (KEPT.start as *mut u32).add(word.at()) }
+    // (`bark_image::layout`), word-aligned, and `i` is within it.
+    unsafe { (KEPT.start as *mut u32).add(i) }
+}
+
+fn at(word: Word) -> *mut u32 {
+    word_at(word.at())
 }
 
 /// The two words of `word` as they are.
 pub fn read(word: Word) -> [u32; 2] {
-    // SAFETY: as in `at`; nothing else holds a reference to the region.
+    // SAFETY: within the region (`word_at`); nothing else holds a
+    // reference to it.
     unsafe { [at(word).read_volatile(), at(word).add(1).read_volatile()] }
 }
 
@@ -32,13 +39,13 @@ pub fn write(word: Word, value: u32) {
 pub fn at_boot(cause: Cause) -> Kept {
     let mut region = [0; WORDS];
     for (i, w) in region.iter_mut().enumerate() {
-        // SAFETY: as in `at`.
-        *w = unsafe { (KEPT.start as *const u32).add(i).read_volatile() };
+        // SAFETY: as in `read`.
+        *w = unsafe { word_at(i).read_volatile() };
     }
     let kept = bark_fw_logic::kept::at_boot(cause, &mut region);
     for (i, w) in region.into_iter().enumerate() {
-        // SAFETY: as in `at`.
-        unsafe { (KEPT.start as *mut u32).add(i).write_volatile(w) };
+        // SAFETY: as in `read`.
+        unsafe { word_at(i).write_volatile(w) };
     }
     kept
 }
