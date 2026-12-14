@@ -3,13 +3,10 @@
 //! "Neighbour table", eviction step 3): at boot, and under a hand-over in
 //! flight to the entry that gave way.
 
+use super::watch::secs;
 use super::*;
 use crate::tables::neighbours::{GaveWay, NEIGHBOURS};
 use crate::wire::HeartbeatRole;
-
-fn s(n: u64) -> Duration {
-    Duration::from_secs(n)
-}
 
 /// The beat of a sleepy node `id` with an anchor at `at`, or the slot
 /// heartbeat of a relay, home on `home`.
@@ -74,7 +71,7 @@ fn gave_way(traces: &[Trace], to: NodeId) -> Option<(NodeId, GaveWay)> {
 fn a_sleepy_node_at_boot_takes_the_relay_heard_after_a_full_table() {
     let mut config = Config {
         numbers: Numbers {
-            boot_listen: s(10),
+            boot_listen: secs(10),
             ..Numbers::DEFAULT
         },
         ..Config::default()
@@ -84,7 +81,7 @@ fn a_sleepy_node_at_boot_takes_the_relay_heard_after_a_full_table() {
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
     // Past the burst of its boot, before the end of its first rotation.
-    drive_from(&mut r, &mut now, Instant::ZERO + s(5), pending);
+    drive_from(&mut r, &mut now, Instant::ZERO + secs(5), pending);
     assert!(r.booting() && !r.knows_position());
     let here = r.config.node.position;
     for k in 0..NEIGHBOURS as u32 {
@@ -106,14 +103,14 @@ fn a_sleepy_node_at_boot_takes_the_relay_heard_after_a_full_table() {
 fn at_a_relay_a_full_table_of_sleepy_nodes_turns_a_relay_away() {
     let config = Config {
         numbers: Numbers {
-            boot_listen: s(1),
+            boot_listen: secs(1),
             ..Numbers::DEFAULT
         },
         ..Config::default()
     };
     let mut r = Node::new(config, 3);
     let mut now = Instant::ZERO;
-    drive(&mut r, &mut now, Instant::ZERO + s(2));
+    drive(&mut r, &mut now, Instant::ZERO + secs(2));
     assert!(!r.sleepy());
     let here = r.config.node.position;
     for k in 0..NEIGHBOURS as u32 {
@@ -139,7 +136,7 @@ fn a_hand_over_to_the_entry_that_gave_way_is_a_wrong_hop_and_routed_again() {
     use crate::wire::Data;
     let config = Config {
         numbers: Numbers {
-            boot_listen: s(1),
+            boot_listen: secs(1),
             ..Numbers::DEFAULT
         },
         ..Config::default()
@@ -147,7 +144,7 @@ fn a_hand_over_to_the_entry_that_gave_way_is_a_wrong_hop_and_routed_again() {
     let mut r = Node::new(config, 7);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
-    drive_from(&mut r, &mut now, Instant::ZERO + s(120), pending);
+    drive_from(&mut r, &mut now, Instant::ZERO + secs(120), pending);
     assert!(!r.booting() && r.anchor().is_none(), "in anchorless mode");
     let me = r.config.node.position;
     let north = |k: i32| Position {
@@ -188,7 +185,7 @@ fn a_hand_over_to_the_entry_that_gave_way_is_a_wrong_hop_and_routed_again() {
     r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
     let mut traces = Vec::new();
     let mut sent = Vec::new();
-    let until = now + s(2);
+    let until = now + secs(2);
     drive_band(
         &mut r,
         &mut now,
@@ -214,7 +211,7 @@ fn a_hand_over_to_the_entry_that_gave_way_is_a_wrong_hop_and_routed_again() {
     assert_eq!(gave_way(&traces, relay), Some((x, GaveWay::Sleepy)));
     let mut sent = Vec::new();
     let mut traces = Vec::new();
-    let until = now + s(60);
+    let until = now + secs(60);
     drive_all(&mut r, &mut now, until, Vec::new(), &mut |t, a| match a {
         Action::Trace(tr) => traces.push(tr),
         Action::Transmit(f) => sent.push((t, f)),

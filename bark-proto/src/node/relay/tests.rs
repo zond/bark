@@ -6566,33 +6566,9 @@ fn takes(sent: &[(Instant, Frame)]) -> Vec<crate::wire::Ack> {
 #[test]
 fn a_message_whose_id_collides_with_one_delivered_is_not_lost() {
     use crate::event::AppEvent;
-    let hour = Duration::from_secs(3600);
-    let config = Config {
-        numbers: Numbers {
-            boot_listen: Duration::from_secs(1),
-            sweep_interval: hour,
-            heartbeat_min: hour,
-            heartbeat_max: hour,
-            ..Numbers::DEFAULT
-        },
-        switches: Switches {
-            home_override: Channel::new(3),
-            ..Switches::DEFAULT
-        },
-        ..Config::default()
-    };
     let (pos, dst, pair) = sharing_an_id();
-    let mut r = Node::new(config, 1);
+    let (mut r, mut now) = alone_at_the_pair(1);
     assert_eq!((r.config.node.position, r.id()), (pos, dst));
-    let mut now = Instant::ZERO;
-    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    r.handle(
-        Event::Platform(Platform::Power { external: true }),
-        now,
-        &mut |_| {},
-    );
-    let until = now + Duration::from_secs(2);
-    drive(&mut r, &mut now, until);
     for (from, payload) in [(1, &pair[0]), (2, &pair[1])] {
         let d = data_for(&r, name(from), (pos, dst), payload);
         let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
