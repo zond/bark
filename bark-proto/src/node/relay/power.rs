@@ -227,6 +227,7 @@ impl Node {
             // Nobody depends on a node that boots (`power`).
             Forced::Sleepy if booting => {
                 self.mode = Mode::Sleepy(Sleep::new(false));
+                self.booted_sleepy();
                 self.boot_burst_sleepy(now);
             }
             Forced::Sleepy => self.leave(now),
