@@ -222,8 +222,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       if (updated != null && app.updater.hearsNoOne && node != null)
         _bar(
           context,
-          title: tr.barHearsNoOne(nodeName(node.id)),
-          subtitle: tr.barHearsNoOneWhy,
+          title: app.updater.sharesNone ?? tr.barHearsNoOne(nodeName(node.id)),
+          subtitle: app.updater.sharesNone == null ? tr.barHearsNoOneWhy : null,
           onTap: () => _open(context, UpdateScreen(app)),
           dismiss: app.updater.dismissHearsNoOne,
           warning: true,
@@ -260,7 +260,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   Widget _bar(
     BuildContext context, {
     required String title,
-    required String subtitle,
+    required String? subtitle,
     required VoidCallback? onTap,
     required VoidCallback dismiss,
     bool warning = false,
@@ -271,7 +271,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     child: ListTile(
       leading: Icon(warning ? Icons.portable_wifi_off : Icons.system_update),
       title: Text(title),
-      subtitle: Text(subtitle),
+      subtitle: subtitle == null ? null : Text(subtitle),
       onTap: onTap,
       trailing: IconButton(
         tooltip: tr.barNotThisVersion,

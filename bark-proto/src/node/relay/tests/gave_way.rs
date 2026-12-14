@@ -23,7 +23,7 @@ fn heartbeat(id: NodeId, at: Position, home: u8, sleepy: bool) -> Heartbeat {
         },
         carried: false,
         home: Channel::new(home).unwrap(),
-        format: crate::wire::FORMAT,
+        formats: crate::wire::Formats::OURS,
         map_point: false,
         ping: false,
         timing: (!sleepy).then_some(0),

@@ -1125,7 +1125,7 @@ fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
         role: HeartbeatRole::Relay,
         carried: false,
         home: relay.home(),
-        format: bark_proto::wire::FORMAT,
+        formats: bark_proto::wire::Formats::OURS,
         map_point: false,
         ping: false,
         timing: None,

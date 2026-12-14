@@ -103,6 +103,10 @@ class FakeNode implements NodeLink {
   /// The fake's noise floor, the spec's figure (spec "Physical layer").
   static const floorDbm = -118;
 
+  /// The packet formats the fake speaks, as its Neighbours page says
+  /// them; a test may change them.
+  Formats formats = const Formats(1);
+
   /// The neighbour table by slot, as the node keeps it, each with its
   /// age at the fake's start; a test may add more. The slots leave gaps,
   /// as a table does once some have left.
@@ -1152,6 +1156,7 @@ class FakeNode implements NodeLink {
             at: knows ? null : const Position(0, 0),
           ),
       ],
+      formats: formats,
     );
   });
 

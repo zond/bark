@@ -449,11 +449,11 @@ impl Node {
     }
 
     /// The strongest relay that holds mail heard since `since`, but
-    /// `except`.
+    /// `except`, of those it shares a format with.
     fn heard_since(&self, since: Instant, except: NodeId) -> Option<Neighbour> {
         self.neighbours
             .iter()
-            .filter(|n| n.id != except && n.holds_mail() && n.last_heard >= since)
+            .filter(|n| n.id != except && n.may_anchor() && n.last_heard >= since)
             .max_by(|a, b| a.rssi.total_cmp(&b.rssi))
             .copied()
     }
@@ -553,13 +553,13 @@ impl Node {
         }
     }
 
-    /// Whether the anchor's last heartbeat told neither a sleepy role nor
-    /// the carried flag; a listen keeps it only then (spec "Relay
-    /// choice").
+    /// Whether the anchor's last heartbeat told neither a sleepy role, nor
+    /// the carried flag, nor formats it shares none of; a listen keeps it
+    /// only then (spec "Relay choice").
     pub(super) fn anchor_holds_mail(&self) -> bool {
         self.anchor()
             .and_then(|a| self.neighbours.get(a.id))
-            .is_none_or(|n| n.holds_mail())
+            .is_none_or(|n| n.may_anchor())
     }
 
     /// A heartbeat of the anchor that times its slots was heard, and its
@@ -656,7 +656,7 @@ impl Node {
         let Some(current) = self.neighbours.get(a.id).copied() else {
             return false;
         };
-        if !current.holds_mail() {
+        if !current.may_anchor() {
             return self.anchor_left(&current, now, emit);
         }
         let to = match chosen {
@@ -689,7 +689,8 @@ impl Node {
 
     /// The strongest relay live at `now` that holds mail, but `except`,
     /// heard over at least `beats` heartbeats. Any node that is neither
-    /// sleepy nor carried can hold a sleepy node's messages.
+    /// sleepy nor carried, and shares a format, can hold a sleepy node's
+    /// messages.
     fn strongest_relay(
         &self,
         except: Option<NodeId>,
@@ -731,7 +732,8 @@ impl Node {
         true
     }
 
-    /// The anchor `current` holds mail no more, carried or sleepy: another
+    /// The anchor `current` holds mail no more, carried or sleepy, or
+    /// shares no format: another
     /// at once if one is live, else a listen, which keeps no such anchor. A
     /// node in its first choice or a listen goes on, and its end decides
     /// (spec "Relay choice").
@@ -1060,7 +1062,7 @@ impl Node {
         let best = self
             .neighbours
             .iter()
-            .filter(|n| n.holds_mail() && Some(n.id) != kept)
+            .filter(|n| n.may_anchor() && Some(n.id) != kept)
             .filter(|n| match reboot {
                 true => n.beat_in_listen,
                 false => n.last_heard >= since,

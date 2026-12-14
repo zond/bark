@@ -136,8 +136,10 @@ class _UpdateScreenState extends State<UpdateScreen> {
                 color: Theme.of(context).colorScheme.errorContainer,
                 child: ListTile(
                   leading: const Icon(Icons.portable_wifi_off),
-                  title: Text(tr.updateHearsNoOne),
-                  subtitle: Text(u.hearsNoOneWarning(updated)),
+                  title: Text(u.sharesNone ?? tr.updateHearsNoOne),
+                  subtitle: u.sharesNone != null
+                      ? null
+                      : Text(u.hearsNoOneWarning(updated)),
                 ),
               ),
             if (noLatest != null)

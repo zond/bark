@@ -91,6 +91,16 @@ Three things to settle with it:
    for messages; the section and the piece frame stay as they are, or
    change only by two releases with a window much longer than N.
 
+*2026-12-14, decided (roadmap D295, `docs/format-byte-2026-12-14.md`):*
+an explicit window in the byte the heartbeat already sends, the newest
+format in its low five bits and how many older in its high three; a
+neighbour that shares no format is no next hop and no anchor. Every
+format keeps the heartbeat's first 13 bytes, its section and timing, the
+piece and the channel plan. What happens to a message whose next hop,
+owner, parent or addressed node shares no format with the relay holding
+it is not settled: open item O28,
+before any release stops speaking a format.
+
 **Firmware over the mesh has one form.** The new image must be one the
 old firmware takes: the same header format, a signature by a key it
 holds, the same blocks and code. Any change to those is a two-release
@@ -124,7 +134,9 @@ When a change is planned, say which kind it is:
    change-over.
 3. **A new form on the air or the link that an older side cannot
    follow:** two releases. The first reads the new form and does not
-   send it; the second sends it once the first has spread.
+   send it; the second sends it once the first has spread. A release
+   that stops speaking a radio format waits on open item O28 (spec
+   "Open items").
 4. **A changed rule:** as 3, and the node carries both rules for the
    window. The expensive kind; avoid it where a new field would do.
 

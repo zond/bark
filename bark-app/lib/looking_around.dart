@@ -6,18 +6,39 @@
 import 'dart:async';
 
 import 'asks.dart';
+import 'l10n.dart';
 import 'link.dart';
 import 'node_link.dart';
 import 'on_link.dart';
 
 /// The node's neighbour table: its noise floor, its own position, zero
-/// while it has none, its neighbours, and when it was read.
+/// while it has none, the formats it speaks, its neighbours, and when it
+/// was read.
 typedef NeighbourTable = ({
   int floorDbm,
   Position own,
+  Formats formats,
   List<Neighbour> list,
   DateTime at,
 });
+
+/// Whether `n` shares a packet format with the node of `t`: one that
+/// shares none is no live neighbour, asked nothing and not counted (spec
+/// "The neighbour map").
+bool shares(NeighbourTable t, Neighbour n) => t.formats.shares(n.formats);
+
+/// Which side needs an update for `n`, which shares no format with the
+/// node of `t`: the node if true, else the neighbour.
+bool nodeBehind(NeighbourTable t, Neighbour n) => t.formats.behind(n.formats);
+
+/// The neighbours of `t` that share a format with its node.
+Iterable<Neighbour> sharing(NeighbourTable t) =>
+    t.list.where((n) => shares(t, n));
+
+/// The line that says which side needs an update, for a neighbour of `t`
+/// that shares no format with its node.
+String updateLine(NeighbourTable t, Neighbour n) =>
+    nodeBehind(t, n) ? tr.nodeNeedsUpdate : tr.neighbourNeedsUpdate;
 
 class LookingAround {
   final OnLink session;
@@ -42,6 +63,60 @@ class LookingAround {
 
   /// The asks being written, one after another.
   Future<void> _asking = Future.value();
+
+  /// The relays Status counted when the table was last read for a Status
+  /// that counted no neighbour heard; null while one is heard.
+  int? _readAtRelays;
+
+  /// The neighbours heard, as Status last counted them.
+  int _heard = 0;
+
+  /// Where the node hears no neighbour it shares a format with, and the
+  /// table read last on this link holds some it shares none with: whether
+  /// the node is behind any of them, so that it needs the update, else
+  /// they do; null otherwise. Its count of neighbours is then 0, and
+  /// "hears no other" would be false (spec "The neighbour map").
+  bool? get _nodeBehind {
+    final t = neighbours;
+    if (_heard > 0 || t == null || t.list.isEmpty) return null;
+    if (sharing(t).isNotEmpty) return null;
+    return t.list.any((n) => nodeBehind(t, n));
+  }
+
+  /// In place of "hears no other" ([_nodeBehind]): which side needs an
+  /// update, as a sentence.
+  String? get updateInstead => switch (_nodeBehind) {
+    null => null,
+    true => tr.nodeNeedsUpdate,
+    false => tr.neighboursNeedUpdate,
+  };
+
+  /// In place of [AppLocalizations.sentNoNeighbour] ([_nodeBehind]): which
+  /// side needs an update, as a sent text's state.
+  String? get sentInstead => switch (_nodeBehind) {
+    null => null,
+    true => tr.sentNodeNeedsUpdate,
+    false => tr.sentNeighboursNeedUpdate,
+  };
+
+  /// Status said what the node hears: while it counts no neighbour heard,
+  /// the table is read at its first such Status and again whenever its
+  /// count of relays moves, to tell whether the node hears only
+  /// neighbours that share no format with it ([updateInstead]).
+  void statusChanged(Status s) {
+    _heard = s.heard;
+    if (s.heard > 0) {
+      _readAtRelays = null;
+      return;
+    }
+    if (s.relays == _readAtRelays) return;
+    if (session.guest || session.link == null) return;
+    _readAtRelays = s.relays;
+    readNeighbours().catchError((Object e) {
+      session.note('Neighbours: $e');
+      return neighbours!;
+    }, test: (_) => neighbours != null).ignore();
+  }
 
   /// Reads the node's neighbour table, page by page (spec "Phone link",
   /// Neighbours). A read asked for while one runs gets one more read after
@@ -79,6 +154,7 @@ class LookingAround {
     final t = (
       floorDbm: page.floorDbm,
       own: page.own,
+      formats: page.formats,
       list: list,
       at: session.now(),
     );
@@ -125,9 +201,12 @@ class LookingAround {
   /// asks ([Asks]). An ask and its answer are single frames on a shared
   /// channel and are lost under load, so the one who looks asks again,
   /// not the node. An older answer stays until a new one replaces it.
+  /// One that shares no format is not asked: it could not read the ask.
   Future<void> askNeighbours(Iterable<Neighbour> list) {
     final link = session.owned('Ask');
-    final ids = _asks.look(list.map((n) => hex(n.id)), session.now());
+    final t = neighbours;
+    final asked = t == null ? list : list.where((n) => shares(t, n));
+    final ids = _asks.look(asked.map((n) => hex(n.id)), session.now());
     session.changed();
     return _send(link, ids);
   }
@@ -246,6 +325,8 @@ class LookingAround {
   /// The link ended: what was known of the node's neighbours was its.
   void detached() {
     neighbours = null;
+    _readAtRelays = null;
+    _heard = 0;
     answers.clear();
     stopAsking();
     _asks.clear();

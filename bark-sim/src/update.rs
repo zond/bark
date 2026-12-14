@@ -1034,7 +1034,7 @@ impl Sim {
                 // after the anchor's slot heartbeat.
                 let slot = u.after_home_beat(node, self.now);
                 let targets = table
-                    .live(self.clocks[node as usize].local(self.now))
+                    .unexpired(self.clocks[node as usize].local(self.now))
                     .map(|(_, n)| n)
                     .filter(|n| n.home == f.channel)
                     .filter(|n| {
@@ -1073,7 +1073,7 @@ impl Sim {
                             let local = self.clocks[s as usize].local(self.now);
                             let t = c.neighbour_table();
                             let anchor_says = t
-                                .live(local)
+                                .unexpired(local)
                                 .find(|(_, n)| n.id == me)
                                 .and_then(|(_, n)| t.section(n))
                                 .filter(|x| x.image.is_some_and(|i| i.version == g.version))
@@ -1148,7 +1148,7 @@ impl Sim {
         let local = self.clocks[a as usize].local(self.now);
         let table = r.neighbour_table();
         let table_says = table
-            .live(local)
+            .unexpired(local)
             .map(|(_, n)| n)
             .filter(|n| n.sleepy() && n.home == r.home())
             .filter_map(|n| table.section(n))

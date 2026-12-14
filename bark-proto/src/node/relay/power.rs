@@ -165,8 +165,18 @@ impl Node {
             }
             let told = self.stage.boot_ends();
             let ends = self.boot_ends_again();
-            let anchor = self.config.node.stored.and_then(|s| s.anchor);
-            if let Some(a) = anchor.filter(|_| sleepy && self.anchor().is_none()) {
+            let anchor = (self.config.node.stored)
+                .and_then(|s| s.anchor)
+                .filter(|_| sleepy && self.anchor().is_none());
+            // A stored anchor whose kept entry shares no format is not
+            // taken, nor its entry kept: the node chooses as at its first
+            // choice (spec "Relay choice", after a reboot).
+            let shares =
+                anchor.is_some_and(|a| self.neighbours.get(a.id).is_none_or(|n| n.shares()));
+            if anchor.is_some() && !shares {
+                self.neighbours.pin(None);
+            }
+            if let Some(a) = anchor.filter(|_| shares) {
                 self.resume_anchor(a, now, emit);
             } else if told != Some(ends) {
                 // Told again only when its end moved: the boot told the

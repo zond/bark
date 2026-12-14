@@ -42,10 +42,14 @@ impl Node {
         }));
     }
 
-    /// The relays this node knows: live neighbours that are not sleepy
-    /// (spec "Phone link", Status).
+    /// The relays this node knows: neighbours not expired that are not
+    /// sleepy, live or not (spec "Phone link", Status).
     pub fn relays_known(&self, now: Instant) -> u8 {
-        let n = self.neighbours.live(now).filter(|(_, n)| n.relay()).count();
+        let n = self
+            .neighbours
+            .unexpired(now)
+            .filter(|(_, n)| n.relay())
+            .count();
         n.min(u8::MAX as usize) as u8
     }
 

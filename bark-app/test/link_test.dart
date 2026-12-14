@@ -375,8 +375,8 @@ void main() {
   // bark-link/src/neighbours.rs, tests `vectors`, `a_page_fills_one_pdu`,
   // `reads_ignore_what_a_later_version_appends`, `quality_follows_the_margin`.
   test('neighbours', () {
-    expect(NeighbourPage.perPage, 13);
-    expect(NeighbourPage.header + 13 * Neighbour.len, 244);
+    expect(NeighbourPage.perPage, 12);
+    expect(NeighbourPage.header + 12 * Neighbour.len, 239);
     expect(encodeNeighboursFrom(7), [7]);
     final n = Neighbour(
       to,
@@ -386,35 +386,77 @@ void main() {
       sleepy: true,
       anchor: true,
       proven: true,
+      formats: const Formats(0x22),
     );
     final b = NeighbourPage(-118, 20, kyiv, [n]).encode();
     expect(b, [
-      20, 0x8a, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 18, //
+      20, 0x8a, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 0x01, 19, //
       1, 2, 3, 4, 5, 6, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, //
-      0xfb, 0xaf, 0x01, 0x2c, 0x91,
+      0xfb, 0xaf, 0x01, 0x2c, 0x91, 0x22,
     ]);
     final p = NeighbourPage.decode(b);
     expect((p.floorDbm, p.next, p.own), (-118, 20, kyiv));
+    expect(p.formats, const Formats(1));
     final d = p.neighbours.single;
     expect(d.id, to);
     expect((d.position, d.rssiDdbm, d.ageS), (kyiv, -1105, 300));
     expect((d.sleepy, d.anchor, d.proven, d.banned), (true, true, true, false));
+    expect(d.formats, const Formats(0x22));
     // A later version's neighbour, three bytes longer, read the same.
-    final longer = [...b.sublist(0, 9), 21, ...b.sublist(10), 0xaa, 0xaa, 0xaa];
+    final longer = [
+      ...b.sublist(0, 10),
+      22,
+      ...b.sublist(11),
+      0xaa,
+      0xaa,
+      0xaa,
+    ];
     expect(NeighbourPage.decode(longer).neighbours.single.rssiDdbm, -1105);
     expect(
-      () => NeighbourPage.decode(b.sublist(0, 27)),
+      () => NeighbourPage.decode(b.sublist(0, 29)),
       throwsA(isA<Malformed>()),
     );
     expect(
-      () => NeighbourPage.decode(b.sublist(0, 9)),
+      () => NeighbourPage.decode(b.sublist(0, 10)),
       throwsA(isA<Malformed>()),
     );
+    // A full page is one read.
+    final full = NeighbourPage(-118, 12, kyiv, [
+      for (var i = 0; i < 12; i++) n,
+    ]).encode();
+    expect(full.length, 239);
+    expect(NeighbourPage.decode(full).neighbours.length, 12);
     Quality q(int r) => Neighbour(to, kyiv, rssiDdbm: r, ageS: 0).quality(-118);
     expect(q(-1140), Quality.fragile);
     expect(q(-1139), Quality.fair);
     expect(q(-1112), Quality.fair);
     expect(q(-1110), Quality.good);
+  });
+
+  // bark-proto/src/wire.rs, tests `every_formats_byte_reads_as_the_rule_says`
+  // and `the_format_shared_is_the_newest_both_speak`.
+  test('formats', () {
+    const f = Formats.new;
+    for (final (a, b, shares) in [
+      (0x01, 0x01, true),
+      (0x22, 0x01, true),
+      (0x02, 0x01, false),
+      (0x02, 0x22, true),
+      (0x00, 0x01, false),
+      (0xe0, 0xe0, false),
+      (0x45, 0x23, true),
+      (0x45, 0x02, false),
+    ]) {
+      expect(f(a).shares(f(b)), shares, reason: '$a $b');
+      expect(f(b).shares(f(a)), shares, reason: '$b $a');
+    }
+    expect((f(0xe3).newest, f(0xe3).oldest), (3, 1));
+    expect((f(0xff).newest, f(0xff).oldest), (31, 24));
+    // Which side needs an update: the lower newest, 0 above any.
+    expect(f(1).behind(f(2)), isTrue);
+    expect(f(2).behind(f(1)), isFalse);
+    expect(f(1).behind(f(0)), isTrue);
+    expect(f(0).behind(f(1)), isFalse);
   });
 
   test('ask and its answer', () {
