@@ -81,7 +81,7 @@ review; `district-install` on three:
 | anchor changes a 1 000 h | +18.5 ± 11.8, not told apart | 847 → 837, −10 ± 12 |
 
 `review-s4-small`, seeds 1 to 3, the model off: every event count the same as main's,
-and none rejected. The firmware's image: IMAGE_SIZES.
+and none rejected. The firmware's image on main 8648fbe1 against the branch: flash 591 768 → 592 304 B, 39 blocks as before; static memory 215 696 → 216 528 B, the stack 44 592 B over its floor of 24 576. The rejection saves some 80 B; the rest is the driver's mend below, its frame kept until reported.
 
 ## Review
 
