@@ -68,8 +68,10 @@ pub fn init() {
     STORE.lock(|s| s.borrow_mut().clear());
 }
 
-/// The image the node runs, as it serves it, once checked at boot.
-static RUNNING: Mutex<ThreadModeRawMutex, RefCell<Option<Running>>> =
+/// The image the node runs, as it serves it, once checked at boot. It is
+/// built into a cell of zeroed memory ([`running`]): as a static's value,
+/// its empty form would be copied from the flash at boot.
+static RUNNING: Mutex<ThreadModeRawMutex, RefCell<Option<&'static mut Running>>> =
     Mutex::new(RefCell::new(None));
 
 struct Running {
@@ -643,14 +645,15 @@ async fn running(flash: &super::Flash) -> Option<(Image, [u8; 4])> {
                 }
             },
         };
-        RUNNING.lock(|r| {
-            *r.borrow_mut() = Some(Running {
-                header: table.header(),
-                length: h.length,
-                table,
-                checked: false,
-            })
+        // Once a boot, as `run` calls this once.
+        static CELL: static_cell::StaticCell<Running> = static_cell::StaticCell::new();
+        let running = CELL.init(Running {
+            header: table.header(),
+            length: h.length,
+            table,
+            checked: false,
         });
+        RUNNING.lock(|r| *r.borrow_mut() = Some(running));
         h
     };
     let mut tabling = Tabling::new();
