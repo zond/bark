@@ -428,14 +428,18 @@ impl Node {
         self.radio.beacon.sleepy();
         emit(Action::Trace(Trace::Role { sleepy: true }));
         let old = self.home;
-        // Said on the channel its neighbours and sleepy nodes know it by.
+        // The turn is said by a change heartbeat on the home its neighbours
+        // and sleepy nodes know it by, the one before the anchor taken
+        // below may move it: any change owed is dropped and owed afresh
+        // there. Where the home stays and an anchor is taken, its first
+        // beat, at once on the same channel, says it instead, and the
+        // change is dropped again.
         self.radio.beacon.no_change();
         self.changed();
         if !self.anchor_turned_sleepy(now, emit) {
             self.leave_anchor(AnchorlessWhy::TurnedSleepy, now, emit);
         }
         if self.home == old && self.anchor().is_some() {
-            // Its first beat, at once on the same channel, says it.
             self.radio.beacon.no_change();
         }
         // A turn is no end of a message (spec "Overload waits").
