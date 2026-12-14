@@ -389,7 +389,6 @@ fn a_power_cut_at_every_operation_loses_nothing() {
     let built = small();
     let table = sought(&built, 7);
     let (clean, _) = gathered(&built, 7);
-    let mut tested = 0;
     for budget in 0..clean.ops {
         let mut flash = Ram::new();
         flash.budget = Some(budget);
@@ -409,10 +408,8 @@ fn a_power_cut_at_every_operation_loses_nothing() {
             assert_ne!(store.begin(&table), Begin::Unfit);
         }
         assert_eq!(cuts, 1, "cut at operation {budget}");
-        tested += 1;
         check(&built, &store, &mut flash);
     }
-    assert_eq!(tested, clean.ops);
 }
 
 /// A store cleared is the empty one, whatever it held: one that gathered
@@ -911,7 +908,7 @@ fn an_image_is_gathered_through_the_driver() {
 }
 
 #[test]
-fn the_store_and_a_table_sought_take_under_5_kb() {
+fn the_store_and_a_table_sought_take_under_5_kib() {
     // On this 64-bit host; the decode's factors take half as many bytes on
     // the chip. The lanes' sets of pieces held are 47 × 32 B of the store,
     // the table it began with 741 B.
