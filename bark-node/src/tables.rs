@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 pub const HEADER_LEN: usize = crate::carry::SLOT_LEN;
 
 /// The most the tables take: the header, a full neighbour table and every
-/// record. 29 215 bytes.
+/// record. 29 279 bytes.
 pub const MAX_LEN: usize = HEADER_LEN + NEIGHBOURS * NEIGHBOUR_LEN + RECORDS * RECORD_LEN;
 
 const MAGIC: [u8; 4] = *b"tabl";
@@ -459,8 +459,8 @@ mod tests {
 
     #[test]
     fn the_most_it_takes() {
-        assert_eq!(MAX_LEN, 256 + 64 * 57 + 649 * 39);
-        assert_eq!(MAX_LEN, 29_215);
+        assert_eq!(MAX_LEN, 256 + 64 * 58 + 649 * 39);
+        assert_eq!(MAX_LEN, 29_279);
     }
 
     fn bytes_at(written: &[u8]) -> impl FnMut(usize, &mut [u8]) -> bool + '_ {

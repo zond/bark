@@ -70,11 +70,13 @@ pub struct Neighbour {
     pub fail_count: u8,
     /// The heartbeat's carried flag ([`Neighbour::holds_mail`]).
     pub carried: bool,
-    /// Heartbeats heard from it, up to [`BEATS`]; of an anchorless one,
-    /// the consecutive rotations of its beats in which one was heard here,
-    /// up to [`BEATS`] ([`Neighbour::stays_anchorless`]), 0 while none has
-    /// been, as when its burst said it anchorless.
+    /// Heartbeats heard from it, up to [`BEATS`].
     pub beats: u8,
+    /// Of an anchorless one, the consecutive rotations of its beats in
+    /// which one was heard here, up to [`BEATS`]
+    /// ([`Neighbour::stays_anchorless`]): 0 while none has been, as when
+    /// its burst said it anchorless, and for any other.
+    pub rotations: u8,
     /// When its last heartbeat or beat heard started, or one of its slots,
     /// as `beat` says, and on which channel ([`Neighbours::next_beat`]).
     pub beat_at: Instant,
@@ -169,7 +171,7 @@ impl Neighbour {
     /// next hop like any other, answered and sent beats with the long
     /// preamble (spec "Neighbour table", "Sleepy nodes alone").
     pub fn in_anchorless_mode(&self) -> bool {
-        self.anchorless() && self.beats > 0
+        self.anchorless() && self.rotations > 0
     }
 
     /// Whether it is a way on: a relay, a sleepy node with an anchor or one
@@ -212,7 +214,7 @@ impl Neighbour {
     /// rotations of its beats: not switching on, about to anchor, but in a
     /// pocket with no relay (spec "Beats").
     pub fn stays_anchorless(&self) -> bool {
-        self.in_anchorless_mode() && self.beats >= BEATS
+        self.in_anchorless_mode() && self.rotations >= BEATS
     }
 }
 
@@ -680,15 +682,17 @@ impl Neighbours {
                 // anchorless node it is no beat, counted for its rotations
                 // or answered with the long preamble, and it does not put
                 // the node in anchorless mode (spec "Heartbeat", "Beats").
-                n.beats = match (anchorless, hb.ping) {
-                    (true, true) if !alone => 0,
-                    (true, true) => n.beats,
+                n.beats = (n.beats + 1).min(BEATS);
+                n.rotations = match (anchorless, hb.ping) {
+                    (false, _) => 0,
+                    // As it was: 0 unless it is in anchorless mode.
+                    (true, true) => n.rotations,
                     (true, false) if !alone => 1,
                     // On this channel twice in one rotation: no new one.
-                    (true, false) if gap < min => n.beats,
+                    (true, false) if gap < min => n.rotations,
                     // A rotation missed: not consecutive.
                     (true, false) if gap > max => 1,
-                    _ => (n.beats + 1).min(BEATS),
+                    _ => (n.rotations + 1).min(BEATS),
                 };
                 n.role = hb.role;
                 n.carried = hb.carried;
@@ -723,6 +727,7 @@ impl Neighbours {
             fail_count: 0,
             carried: hb.carried,
             beats: 1,
+            rotations: u8::from(hb.anchorless()),
             beat_at: now,
             beat_on: hb.home,
             beat: Beat::Heard,
@@ -1152,7 +1157,8 @@ const AT_TIMES: usize = AT_FLAGS + 1;
 const AT_RSSI: usize = AT_TIMES + KEPT_TIMES * super::kept::LEN;
 const AT_FAIL_COUNT: usize = AT_RSSI + 4;
 const AT_BEATS: usize = AT_FAIL_COUNT + 1;
-const AT_BEAT_ON: usize = AT_BEATS + 1;
+const AT_ROTATIONS: usize = AT_BEATS + 1;
+const AT_BEAT_ON: usize = AT_ROTATIONS + 1;
 const AT_ANSWERED: usize = AT_BEAT_ON + 1;
 const AT_SERVICE: usize = AT_ANSWERED + 1;
 const AT_TOLD: usize = AT_SERVICE + 4;
@@ -1170,7 +1176,7 @@ const LINE_END: usize = 5;
 /// Bytes of a neighbour entry kept across a reset ([`Neighbours::kept`]).
 pub const KEPT_LEN: usize = AT_TOLD + 4;
 
-const _: () = assert!(KEPT_LEN == 57);
+const _: () = assert!(KEPT_LEN == 58);
 
 const MAP_POINT: u8 = 1;
 const SLEEPY: u8 = 2;
@@ -1222,6 +1228,7 @@ impl Neighbours {
             b[AT_RSSI..AT_FAIL_COUNT].copy_from_slice(&n.rssi.to_bits().to_be_bytes());
             b[AT_FAIL_COUNT] = n.fail_count;
             b[AT_BEATS] = n.beats;
+            b[AT_ROTATIONS] = n.rotations;
             b[AT_BEAT_ON] = n.beat_on.index();
             b[AT_ANSWERED] = n.answered;
             b[AT_SERVICE..AT_TOLD].copy_from_slice(&n.service.to_be_bytes());
@@ -1272,6 +1279,7 @@ impl Neighbours {
             },
             carried: flag(CARRIED),
             beats: b[AT_BEATS],
+            rotations: b[AT_ROTATIONS],
             beat_at: at(BEAT_AT).unwrap_or(Instant::ZERO),
             beat_on: Channel::new(b[AT_BEAT_ON])?,
             // Its slots are timed from a heartbeat the clock still holds. A
@@ -1679,9 +1687,9 @@ mod tests {
         ping(&mut t, 0, 30);
         ping(&mut t, 0, 400);
         assert_eq!(t.answer_due(every, 20), due, "the answers to its beat");
-        assert_eq!(t.get(id(0)).unwrap().beats, 1, "no rotation counted");
+        assert_eq!(t.get(id(0)).unwrap().rotations, 1, "no rotation counted");
         hear_anchorless(&mut t, 0, -80, at(450));
-        assert_eq!(t.get(id(0)).unwrap().beats, 2, "its beat counts");
+        assert_eq!(t.get(id(0)).unwrap().rotations, 2, "its beat counts");
         // A sleepy node with an anchor, heard to burst without one; node 0
         // owes no more.
         t.answer_sent(id(0), at(3000), every);
@@ -1690,11 +1698,11 @@ mod tests {
         t.beat_heard(id(1), ch0, at(200));
         ping(&mut t, 1, 300);
         let n = *t.get(id(1)).unwrap();
-        assert!(n.anchorless() && !n.in_anchorless_mode() && n.beats == 0);
+        assert!(n.anchorless() && !n.in_anchorless_mode() && n.rotations == 0);
         assert_eq!(t.answer_due(every, 20), None);
         hear_anchorless(&mut t, 1, -80, at(320));
         t.beat_heard(id(1), ch0, at(320));
-        assert_eq!(t.get(id(1)).unwrap().beats, 1, "its first beat");
+        assert_eq!(t.get(id(1)).unwrap().rotations, 1, "its first beat");
         assert_eq!(t.answer_due(every, 20), Some((id(1), ch0, at(320))));
     }
 
