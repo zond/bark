@@ -155,6 +155,11 @@ static USABLE: AtomicBool = AtomicBool::new(true);
 
 fn unusable() {
     USABLE.store(false, Ordering::Relaxed);
+    // An ask made before is answered as one after would be: the task may
+    // never take it.
+    if let Some((mark, ())) = FORGET.take() {
+        FORGET.answer(mark, Some(false));
+    }
 }
 
 /// The task will not run this boot: the radio did not start, or a bench
@@ -451,6 +456,7 @@ pub async fn forget() -> Option<bool> {
 
 /// Run the mesh's update for ever, once the running image is kept.
 pub async fn run(flash: &'static super::Flash, internal: &'static SharedFlash) -> ! {
+    crate::build::update_flashes(flash, internal);
     super::kept_for_mesh().await;
     if crate::ext_flash::with(|_| ()).is_none() {
         log::error!("update: no external flash; nothing gathered or served");
@@ -923,7 +929,6 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
         })
         .await;
     }
-    crate::build::update_opened(flash, internal);
     // The gather the core asked for last, not yet begun.
     let mut asked: Option<Image> = None;
     // An ask to forget the image gathered, taken and not yet answered,
