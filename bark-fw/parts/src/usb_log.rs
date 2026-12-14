@@ -120,7 +120,7 @@ impl<F: Format, const N: usize> Logger<F, N> {
     /// Waits as long as a full ring takes to reach a host that reads it:
     /// the ring in full packets and the empty one that ends their
     /// transfer, taken at one a 1 ms frame (USB 2.0 full speed, bulk).
-    pub async fn drained(&self) {
+    pub async fn flushed_wait(&self) {
         embassy_time::Timer::after(Duration::from_millis((N / PIECE + 1) as u64)).await
     }
 

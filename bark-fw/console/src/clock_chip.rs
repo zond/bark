@@ -592,7 +592,7 @@ pub async fn mark(chip: &mut ClockChip, clock: &Clock, then: Then) {
         Then::Watchdog => {
             // Its line, which `scripts/checks.py` takes as a reset asked for.
             log::info!("clock mark: hanging until the watchdog resets the chip");
-            crate::LOGGER.drained().await;
+            crate::LOGGER.flushed_wait().await;
             mark.left = (node_us() - e.at) as u32;
             write_mark(mark.words());
             // The executor held, the watchdog's feeding starves.

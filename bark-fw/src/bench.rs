@@ -321,7 +321,7 @@ pub fn update_stepped(
 /// reached the host: the watchdog's to end (README, "Hangs and faults").
 async fn spin() -> ! {
     log::warn!("bench: spinning, every task stopped, until the watchdog resets the node");
-    crate::LOGGER.drained().await;
+    crate::LOGGER.flushed_wait().await;
     loop {
         cortex_m::asm::nop();
     }
@@ -340,7 +340,7 @@ async fn stall() -> ! {
 /// next boot logs the handler's record (`fault.rs`).
 async fn fault() -> ! {
     log::warn!("bench: faulting");
-    crate::LOGGER.drained().await;
+    crate::LOGGER.flushed_wait().await;
     // SAFETY: none; the read is meant to fault.
     unsafe { core::ptr::read_volatile(bark_image::layout::RAM.end() as *const u32) };
     cortex_m::asm::udf()
