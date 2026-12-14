@@ -154,7 +154,8 @@ pub const W_US: u64 = 26_000;
 pub const D_NS: u64 = 100_000;
 
 /// The longest wait for an edge, µs: a nominal second, slower by both
-/// crystals' tolerance, 2 × 20 ppm, and by [`D_NS`], 0.14 ms; longer by
+/// crystals' tolerance, 2 × 20 ppm (`crate::lfclk::CRYSTAL_PPM` for
+/// both), and by [`D_NS`], 0.14 ms; longer by
 /// the most one second strays from the mean taken twice, 3.8 ms; and a
 /// poll, 0.52 ms: 1 004.5 ms, rounded up.
 pub const WAIT_US: u64 = 1_005_000;
@@ -202,7 +203,8 @@ impl Edge {
 /// to be taken: 2 %. A check that the edges were read right, not a bound
 /// of the parts: the boards' chips ran 0.32 % fast (`docs/node.md`, "The
 /// board's clock chip"), six times less, and the node's crystal is within
-/// 20 ppm; an edge a minute off over a run under fifty minutes fails it.
+/// some 20 ppm (`crate::lfclk`); an edge a minute off over a run under
+/// fifty minutes fails it.
 pub const RATE_SANE_NS: u64 = 20_000_000;
 
 /// The RC oscillator's tolerance, ppm: ±2 % before calibration (nRF52840

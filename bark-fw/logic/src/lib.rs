@@ -15,6 +15,7 @@ pub mod bench;
 pub mod clock_chip;
 pub mod given_back;
 pub mod kept;
+pub mod lfclk;
 pub mod line;
 pub mod link;
 pub mod mesh;

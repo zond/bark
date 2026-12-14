@@ -12,13 +12,13 @@ use bark_proto::Instant;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 
-/// The 32.768 kHz clock's tolerance, ppm: the crystal's, as the MPSL is
-/// told it, ±250 ppm, since the fitted one's is not known; the RC
-/// oscillator's, calibrated, ±500 ppm (`ble.rs`, `mpsl`).
+/// The 32.768 kHz clock's tolerance, ppm, as the MPSL is told it
+/// (`bark_fw_logic::lfclk`; `ble.rs`, `mpsl`).
 pub fn ppm(source: bark_image::lfclk::Source) -> u32 {
+    use bark_fw_logic::lfclk::{CRYSTAL_BOUND_PPM, RC_CALIBRATED_PPM};
     match source {
-        bark_image::lfclk::Source::Crystal => 250,
-        bark_image::lfclk::Source::Rc => 500,
+        bark_image::lfclk::Source::Crystal => CRYSTAL_BOUND_PPM,
+        bark_image::lfclk::Source::Rc => RC_CALIBRATED_PPM,
     }
 }
 
