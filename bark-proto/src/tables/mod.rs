@@ -96,8 +96,7 @@ pub const fn retrying_span(
     )
 }
 
-// A heard sleepy node's entry, as the heard table's size in node.md
-// "Implementation notes" counts it.
+// A heard sleepy node's entry, as `core-interface.md`, "Memory", counts it.
 const _: () = assert!(core::mem::size_of::<heard::HeardNode>() == 24);
 
 /// Table sizes against the RAM budget of node.md "Implementation notes".
@@ -143,7 +142,7 @@ pub(crate) mod sizes {
                 size_of::<neighbours::Neighbours>(),
                 neighbours::NEIGHBOURS * 128 + neighbours::IMAGES * 12,
             ),
-            ("heard", size_of::<heard::Heard>(), heard::HEARD * 32),
+            ("heard", size_of::<heard::Heard>(), heard::HEARD * 24),
             (
                 "delivery",
                 size_of::<delivery::DeliveryQueue>(),
