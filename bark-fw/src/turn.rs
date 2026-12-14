@@ -145,9 +145,19 @@ impl<Q, R> Ask<Q, R> {
     }
 
     /// The task's: what `f` makes of the request that waits, which is
-    /// taken if `f` gives a value and waits on if not.
-    pub fn take_if<T>(&self, f: impl FnOnce(&Q) -> Option<T>) -> Option<(Mark, T)> {
-        self.held.lock(|h| h.borrow_mut().take_if(f))
+    /// taken if `f` gives a value and waits on if not. `f` runs on a copy,
+    /// outside the lock, so that it may take its time and other locks;
+    /// nothing between runs meanwhile, as it does not wait, so the request
+    /// it looked at is the one taken.
+    pub fn take_if<T>(&self, f: impl FnOnce(&Q) -> Option<T>) -> Option<(Mark, T)>
+    where
+        Q: Copy,
+    {
+        let (mark, request) = self.held.lock(|h| h.borrow().waiting())?;
+        let taken = f(&request)?;
+        let took = self.held.lock(|h| h.borrow_mut().take_marked(mark));
+        debug_assert!(took, "the request changed while it was looked at");
+        took.then_some((mark, taken))
     }
 
     /// The task's: `reply` to the request taken under `mark`, dropped if
