@@ -283,46 +283,60 @@ fn an_answer_on_the_slot_s_channel_after_it_is_the_slot_heartbeat() {
 /// (spec "Heartbeat", slots).
 #[test]
 fn an_answer_after_the_slot_heartbeat_is_no_slot_heartbeat() {
-    let (mut r, mut now) = before_a_slot(4, ms(50));
-    let s = r.slots().unwrap();
-    let after = s.next + ms(10);
-    let traces = drive_traces(&mut r, &mut now, after, Vec::new());
-    now = now.max(after);
-    assert!(
-        traces.iter().any(
-            |x| matches!(x, Trace::SlotHeartbeat { slot, promoted: false, .. } if *slot == s.next)
-        ),
-        "the slot heartbeat went: {traces:?}"
-    );
-    // Its answer comes 273 ms or more later.
-    let pending = ping_on(&mut r, name(5), s.channel, now);
-    let mut frames = Vec::new();
-    let mut slots = 0;
-    let until = now + Duration::from_secs(4);
-    drive_band(
-        &mut r,
-        &mut now,
-        until,
-        pending,
-        &|_| false,
-        &mut |t, a| match a {
-            Action::Transmit(f) => frames.push((t, f)),
-            Action::Trace(Trace::SlotHeartbeat { .. }) => slots += 1,
-            _ => {}
-        },
-    );
-    assert_eq!(
-        slots, 0,
-        "none in 4 s, the slot's gone and the next is later"
-    );
-    let answers: Vec<_> = heartbeats_in(&frames)
-        .into_iter()
-        .filter(|(_, f, hb)| f.channel == s.channel && !hb.ping)
-        .collect();
-    assert_eq!(answers.len(), 1, "{answers:?}");
-    let (t, _, hb) = answers[0];
-    assert_eq!(hb.timing, units((t + TX_START).since(s.next)));
-    assert!(hb.section.is_none());
+    let mut found = 0;
+    for seed in 1..=100 {
+        let (mut r, mut now) = before_a_slot(seed, ms(50));
+        let s = r.slots().unwrap();
+        let lag = heartbeat_lag(&r.config);
+        let after = s.next + ms(10);
+        let traces = drive_traces(&mut r, &mut now, after, Vec::new());
+        now = now.max(after);
+        assert!(
+            traces.iter().any(
+                |x| matches!(x, Trace::SlotHeartbeat { slot, promoted: false, .. } if *slot == s.next)
+            ),
+            "seed {seed}: the slot heartbeat went: {traces:?}"
+        );
+        // Its answer comes 273 ms or more later.
+        let pending = ping_on(&mut r, name(5), s.channel, now);
+        let mut frames = Vec::new();
+        let mut slots = 0;
+        let until = now + Duration::from_secs(4);
+        drive_band(
+            &mut r,
+            &mut now,
+            until,
+            pending,
+            &|_| false,
+            &mut |t, a| match a {
+                Action::Transmit(f) => frames.push((t, f)),
+                Action::Trace(Trace::SlotHeartbeat { .. }) => slots += 1,
+                _ => {}
+            },
+        );
+        assert_eq!(
+            slots, 0,
+            "seed {seed}: none in 4 s, the slot's gone and the next is later"
+        );
+        let answers: Vec<_> = heartbeats_in(&frames)
+            .into_iter()
+            .filter(|(_, f, hb)| f.channel == s.channel && !hb.ping)
+            .collect();
+        assert_eq!(answers.len(), 1, "seed {seed}: {answers:?}");
+        let (t, _, hb) = answers[0];
+        // Only an answer within the lateness could have been the slot's.
+        if t + TX_START > s.next + lag {
+            continue;
+        }
+        found += 1;
+        assert_eq!(
+            hb.timing,
+            units((t + TX_START).since(s.next)),
+            "seed {seed}"
+        );
+        assert!(hb.section.is_none(), "seed {seed}");
+    }
+    assert!(found >= 2, "{found}");
 }
 
 /// A relay whose slots were set anew while its slot heartbeat waited out a
