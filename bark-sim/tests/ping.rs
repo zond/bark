@@ -259,6 +259,12 @@ fn a_crowd_reloads_its_maps() {
                     t += 60.0;
                 }
             }
+            // At least one relay a burst, of the 8 that answer from their
+            // buckets: about 5 are heard.
+            assert!(
+                learned >= bursts,
+                "{learned} answers heard in {bursts} bursts"
+            );
         }
         println!(
             "crowd, reloads {scans}: delivered {}/{} ({:.3}), latency p90 {} ms, airtime {:.1} s, \
