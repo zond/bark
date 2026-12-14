@@ -1881,8 +1881,10 @@ impl Serving<'_, '_, '_> {
     async fn notified(&self, n: Notify) {
         let (slot, conn, link) = (self.slot, self.conn, &self.server.link);
         LINK.lock(|l| l.borrow_mut().phones[slot].sending = true);
-        // A guest's link ends with the public setting.
-        if n.close_guests && record_of(conn).is_none() {
+        // A guest's link ends with the public setting: a link that was a
+        // guest's on the node public until now, not one that pairs.
+        let pairing = LINK.lock(|l| l.borrow().phones[slot].pairing);
+        if n.close_guests && link::guest(true, pairing, record_of(conn).is_some()) {
             log::info!("ble: no longer public; the guest in slot {} closed", slot);
             conn.raw().disconnect();
         }
