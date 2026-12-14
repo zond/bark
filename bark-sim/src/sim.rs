@@ -1208,7 +1208,7 @@ impl Sim {
         match ev {
             Ev::Boot(n) => {
                 if std::mem::take(&mut self.pending_boot[n as usize]) {
-                    self.start(n, BootKind::Initial);
+                    self.start(n, BootKind::Initial, false);
                 }
             }
             Ev::AirStart(slot, g) => self.air_start(slot, g),
@@ -2018,8 +2018,9 @@ impl Sim {
         self.power_off(node, "removed");
     }
 
-    /// Power on a node that has been off since the start: it boots.
-    pub fn start(&mut self, node: u32, kind: BootKind) {
+    /// Power on a node that has been off since the start: it boots, and
+    /// its application offers a text at once if `text` ([`Sim::boot_text`]).
+    pub fn start(&mut self, node: u32, kind: BootKind, text: bool) {
         if self.nodes[node as usize].alive {
             return;
         }
@@ -2037,7 +2038,7 @@ impl Sim {
         if let Some(image) = self.update.as_ref().and_then(|u| u.held(node)) {
             self.deliver(node, Event::UpdateStore(UpdateStore::Holds(image)));
         }
-        self.watch_boot(node, kind, true);
+        self.watch_boot(node, kind, text);
     }
 
     /// Watch the boot of `node` (`boots.rs`). A scripted boot's application
