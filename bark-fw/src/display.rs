@@ -2,15 +2,18 @@
 //! (`bark-screen`) at boot and again when it changes, seldom ([`run`]), on
 //! the panel's driver (`bark_parts::display`).
 
+use core::cell::Cell;
+
 use bark_parts::display::{Screen, OUTCOME};
-use bark_screen::Picture;
+use bark_screen::{Picture, State};
 use embassy_nrf::interrupt::typelevel::{Binding, TWISPI1};
 use embassy_nrf::peripherals;
 use embassy_nrf::spim;
 use embassy_nrf::Peri;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::signal::Signal;
 use embassy_time::{with_timeout, Duration, Instant, Timer};
-
-use bark_screen::State;
 
 /// What the screen is told: the node's state, as its loop last
 /// published it ([`publish`]), but for the phone's line, which the phone
@@ -23,10 +26,7 @@ struct Told {
     over: Over,
 }
 
-static TOLD: embassy_sync::blocking_mutex::Mutex<
-    embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
-    core::cell::Cell<Told>,
-> = embassy_sync::blocking_mutex::Mutex::new(core::cell::Cell::new(Told {
+static TOLD: Mutex<CriticalSectionRawMutex, Cell<Told>> = Mutex::new(Cell::new(Told {
     state: State {
         starting: true,
         placed: false,
@@ -60,17 +60,11 @@ fn told<R>(f: impl FnOnce(&mut Told) -> R) -> R {
     })
 }
 
-static CHANGED: embassy_sync::signal::Signal<
-    embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
-    (),
-> = embassy_sync::signal::Signal::new();
+static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// A person at the node: true asks for the lines, false is a brief
 /// press of the button, which flips the picture.
-static PERSON: embassy_sync::signal::Signal<
-    embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
-    bool,
-> = embassy_sync::signal::Signal::new();
+static PERSON: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 
 /// The button's side (`button.rs`): a brief press.
 pub fn pressed() {
@@ -82,9 +76,10 @@ pub fn lines() {
     PERSON.signal(true);
 }
 
-/// What the phone link shows over its line for a while (node.md "Screen and buttons"):
-/// a pairing's code until the pairing ends, the code of a change to the
-/// phones and a pairing refused for want of room each for [`SHOWN`] at most.
+/// What the phone link shows over its line for a while (node.md "Screen
+/// and buttons"): a pairing's code until the pairing ends, the code of a
+/// change to the phones and a pairing refused for want of room each for
+/// [`SHOWN`] at most.
 #[derive(Clone, Copy)]
 struct Over {
     pairing: Option<u32>,
@@ -92,8 +87,9 @@ struct Over {
     full: Option<Instant>,
 }
 
-/// How long the code of a change to the phones and `PHONES FULL` show: the time a pairing
-/// gives its person to type a code (`bark_link::phones::CODE_MS`).
+/// How long the code of a change to the phones and `PHONES FULL` show:
+/// the time a pairing gives its person to type a code
+/// (`bark_link::phones::CODE_MS`).
 const SHOWN: Duration = Duration::from_millis(bark_link::phones::CODE_MS);
 
 fn over(f: impl FnOnce(&mut Over)) {
@@ -104,7 +100,7 @@ fn over(f: impl FnOnce(&mut Over)) {
 /// The phone line as shown at `now`, and when what shows over it ends.
 fn phone_shown(now: Instant) -> (bark_screen::Phone, Option<Instant>) {
     use bark_screen::Phone;
-    let Told { over: o, phone, .. } = TOLD.lock(core::cell::Cell::get);
+    let Told { over: o, phone, .. } = TOLD.lock(Cell::get);
     let confirm = o.confirm.filter(|&(_, until)| now < until);
     let full = o.full.filter(|&until| now < until);
     let ends = confirm.map(|(_, u)| u).into_iter().chain(full).min();
@@ -188,7 +184,7 @@ pub async fn run(
         let (phone, ends) = phone_shown(now);
         let state = State {
             phone,
-            ..TOLD.lock(core::cell::Cell::get).state
+            ..TOLD.lock(Cell::get).state
         };
         let ms = now.as_millis();
         let due = schedule.due(&state, ms);
