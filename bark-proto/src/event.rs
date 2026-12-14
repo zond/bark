@@ -69,8 +69,10 @@ pub enum Event<'a> {
         channel: Channel,
         /// Whether the channel activity detection saw a LoRa preamble.
         busy: bool,
-        /// The instantaneous RSSI in dBm read while it sampled, put on the
-        /// footing of a reading taken while listening.
+        /// The instantaneous RSSI in dBm read while it sampled, as read; on
+        /// a radio whose reading there does not agree with one taken while
+        /// listening, read in receive after it (`docs/core-interface.md`,
+        /// "Radio", rule 5).
         dbm: i16,
     },
     /// Completion of [`Action::Rssi`].
