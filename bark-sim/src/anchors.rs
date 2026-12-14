@@ -91,12 +91,9 @@ impl Sim {
 
     /// `n` came back into reach, `present`, or went out of it.
     pub(crate) fn anchors_presence(&mut self, n: u32, present: bool) {
-        let back = (n >= self.n_relays)
-            .then(|| {
-                self.anchors
-                    .back_unheard
-                    .get_mut((n - self.n_relays) as usize)
-            })
+        let relays = self.relays();
+        let back = (n >= relays)
+            .then(|| self.anchors.back_unheard.get_mut((n - relays) as usize))
             .flatten();
         if let Some(b) = back {
             *b = present;
@@ -107,7 +104,7 @@ impl Sim {
     /// anchored to it are followed until an anchor hears them again.
     pub(crate) fn anchor_taken(&mut self, relay: u32) {
         let id = self.relays[relay as usize].id();
-        for n in self.n_relays..self.node_count() as u32 {
+        for n in self.relays()..self.node_count() as u32 {
             if self.relays[n as usize].anchor().is_some_and(|a| a.id == id) {
                 self.anchors.orphans.entry(n).or_insert((self.now, None));
             }
@@ -188,7 +185,7 @@ impl Sim {
     /// switch-on: those that never did, and the median, 90th percentile
     /// and latest of the others.
     pub fn first_anchors(&self) -> (u64, Option<f64>, Option<f64>, Option<f64>) {
-        let n = self.n_relays as usize;
+        let n = self.relays() as usize;
         let mut at: Vec<u64> = self.anchors.first[n..]
             .iter()
             .zip(&self.boot_at[n..])
@@ -237,7 +234,7 @@ impl Sim {
     /// Once a minute: anchorless entries in the relays' neighbour tables,
     /// and the sleepy nodes without an anchor.
     pub(crate) fn sample_anchorless(&mut self) {
-        let n = self.n_relays as usize;
+        let n = self.relays() as usize;
         if n == 0 {
             return;
         }
@@ -259,14 +256,12 @@ impl Sim {
     /// Once a minute after the settle time: sleepy nodes whose anchor would
     /// not hear their beat, on another channel or not in its heard table.
     pub(crate) fn sample_anchors(&mut self) {
-        if self.now < self.settle || self.n_relays == 0 {
+        if self.now < self.settle || self.relays() == 0 {
             return;
         }
+        let relays = self.relays() as usize;
         let homes = &mut self.metrics.research.homes;
-        homes.resize(
-            self.n_relays as usize,
-            [0; bark_proto::radio::CHANNELS as usize],
-        );
+        homes.resize(relays, [0; bark_proto::radio::CHANNELS as usize]);
         for (i, h) in homes.iter_mut().enumerate() {
             let r = &self.relays[i];
             if self.nodes[i].alive && !r.booting() {
@@ -275,7 +270,7 @@ impl Sim {
         }
         let s = &mut self.metrics.sleep;
         s.samples += 1;
-        for n in self.n_relays as usize..self.relays.len() {
+        for n in relays..self.relays.len() {
             let (leaf, st) = (&self.relays[n], &self.nodes[n]);
             let Some(a) = leaf.anchor() else { continue };
             if !st.alive {
@@ -333,7 +328,7 @@ impl Sim {
         if anchor.is_some_and(|a| a != self.relays[receiver as usize].id()) {
             return;
         }
-        let li = (leaf - self.n_relays) as usize;
+        let li = (leaf - self.relays()) as usize;
         if std::mem::take(&mut self.anchors.back_unheard[li]) {
             let t = self.back_since(leaf).expect("came back");
             let r = &mut self.metrics.returns;

@@ -1011,10 +1011,12 @@ impl BootAirtime {
 pub struct SlotTiming {
     /// Relays' heartbeats but a burst's, without a timing and with.
     pub sent: [u64; 2],
-    /// Of them, slot heartbeats (`Trace::SlotHeartbeat`): on time, late,
-    /// and other heartbeats that became the slot's; each without a timing
-    /// and with.
-    pub slots: [[u64; 3]; 2],
+    /// Of them, slot heartbeats (`Trace::SlotHeartbeat`): on time, which
+    /// carry no timing; late, which carry one; and other heartbeats that
+    /// became the slot's, without a timing and with.
+    pub on_time: u64,
+    pub late: u64,
+    pub promoted: [u64; 2],
     /// The airtime the timing added to them, µs.
     pub added_us: u64,
     /// Slot heartbeats by how late they started after their slot, in
@@ -1030,8 +1032,9 @@ pub struct SlotTiming {
     pub latest_timed_us: u64,
 }
 
-/// `SlotTiming::lateness_ms`: past the lateness, 872.8 ms, and a
-/// heartbeat held behind another.
+/// `SlotTiming::lateness_ms`'s bins: past the lateness
+/// (`bark_proto::node::heartbeat_lag`), with room for a heartbeat held
+/// behind another.
 pub const LATENESS_MS: usize = 2000;
 
 impl SlotTiming {
@@ -1046,12 +1049,11 @@ impl SlotTiming {
         home: bool,
         lag: bark_proto::Duration,
     ) {
-        let kind = match (promoted, timing) {
-            (true, _) => 2,
-            (false, None) => 0,
-            (false, Some(_)) => 1,
-        };
-        self.slots[usize::from(timing.is_some())][kind] += 1;
+        match (promoted, timing) {
+            (true, _) => self.promoted[usize::from(timing.is_some())] += 1,
+            (false, None) => self.on_time += 1,
+            (false, Some(_)) => self.late += 1,
+        }
         if self.lateness_ms.is_empty() {
             self.lateness_ms = vec![0; LATENESS_MS];
         }
@@ -1069,7 +1071,7 @@ impl SlotTiming {
 
     /// Slot heartbeats sent with a timing, late or become the slot's.
     pub fn timed(&self) -> u64 {
-        self.slots[1].iter().sum()
+        self.late + self.promoted[1]
     }
 
     /// The lateness in ms below which a share `p` of slot heartbeats
@@ -1938,12 +1940,19 @@ mod tests {
         t.slot(ms(30), Some(2), false, true, lag);
         t.slot(ms(400), Some(33), true, false, lag);
         t.slot(ms(5000), Some(416), false, false, lag);
-        assert_eq!(t.slots, [[1, 0, 0], [0, 2, 1]]);
+        assert_eq!((t.on_time, t.late, t.promoted), (1, 2, [0, 1]));
         assert_eq!(t.home, [2, 1]);
         assert_eq!(t.lateness_at(0.5), Some(30));
         assert_eq!(t.lateness_at(1.0), Some(LATENESS_MS - 1));
         assert_eq!((t.timed(), t.past_lateness), (3, 1));
         assert_eq!(t.latest_timed_us, 5_000_000);
+    }
+
+    /// The lateness's bins reach past the design's lateness.
+    #[test]
+    fn the_lateness_bins_reach_past_the_lateness() {
+        let lag = bark_proto::node::heartbeat_lag(&bark_proto::Config::default());
+        assert!(lag.as_micros() < LATENESS_MS as u64 * 1000, "{lag:?}");
     }
 
     #[test]

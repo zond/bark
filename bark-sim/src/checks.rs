@@ -246,7 +246,7 @@ mod tests {
         sc.settle_s = 0.0;
         let mut sim = Sim::new(&sc).unwrap();
         sim.run();
-        let sleepy = sim.node_count() as u64 - u64::from(sim.n_relays);
+        let sleepy = sim.node_count() as u64 - u64::from(sim.relays());
         assert_eq!(sim.checks.sleepy_bursts, sleepy);
         let c = sim.check_summary().expect("sleepy nodes");
         let hours = sleepy as f64 * 900.0 / 3600.0;

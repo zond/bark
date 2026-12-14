@@ -80,7 +80,7 @@ impl Sim {
         use bark_proto::tables::budget::REPLY_RESERVE;
         use bark_proto::tables::neighbours::NEIGHBOURS;
         let full_frame = time_on_air(MAX_FRAME as u8, MIN_PREAMBLE_SYMBOLS);
-        for (i, r) in self.relays[..self.n_relays as usize].iter().enumerate() {
+        for (i, r) in self.relays[..self.relays() as usize].iter().enumerate() {
             if !self.nodes[i].alive || r.booting() {
                 continue;
             }
@@ -144,7 +144,7 @@ impl Sim {
     /// metrics cadence to divide a minute.
     pub fn series_on(&mut self) {
         let mut s = String::new();
-        for i in 0..self.n_relays {
+        for i in 0..self.relays() {
             let xy = self.xy(i);
             s.push_str(&format!(
                 "{{\"relay\":{i},\"x\":{:.0},\"y\":{:.0},\"site\":\"{:?}\"}}\n",
@@ -168,7 +168,7 @@ impl Sim {
             return;
         };
         let t = self.now.as_micros() / 1_000_000;
-        for (i, r) in self.relays[..self.n_relays as usize].iter().enumerate() {
+        for (i, r) in self.relays[..self.relays() as usize].iter().enumerate() {
             let l = r.load(self.clocks[i].local(self.now));
             let rec = r.records(self.clocks[i].local(self.now));
             let m = serde_json::to_string(&self.metrics.nodes[i]).expect("serialisable");
@@ -199,8 +199,8 @@ impl Sim {
         }
         self.addressed_unanswered();
         let mut a = crate::metrics::LeafSums::default();
-        for (k, leaf) in self.relays[self.n_relays as usize..].iter().enumerate() {
-            let n = self.n_relays as usize + k;
+        for (k, leaf) in self.relays[self.relays() as usize..].iter().enumerate() {
+            let n = self.relays() as usize + k;
             a.add(
                 &self.metrics.nodes[n],
                 leaf.anchor().is_some(),
@@ -249,9 +249,9 @@ impl Sim {
     /// when `a` transmits at the configured power, before fading.
     pub fn relay_links_csv(&self) -> String {
         let mut s = String::from("a,b,dbm\n");
-        for a in 0..self.n_relays {
+        for a in 0..self.relays() {
             for l in self.links.row(a) {
-                if l.rx < self.n_relays {
+                if l.rx < self.relays() {
                     s.push_str(&format!("{},{},{:.2}\n", a, l.rx, l.base_dbm));
                 }
             }

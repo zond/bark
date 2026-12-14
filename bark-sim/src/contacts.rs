@@ -901,7 +901,7 @@ mod tests {
         });
         let mut sim = Sim::new(&sc).unwrap();
         sim.run();
-        let relays: Vec<Position> = (0..sim.n_relays)
+        let relays: Vec<Position> = (0..sim.relays())
             .map(|r| sim.relay(r).config().node.position)
             .collect();
         let c = sim.traffic.contacts.as_ref().unwrap();

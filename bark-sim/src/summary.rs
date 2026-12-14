@@ -1513,15 +1513,15 @@ impl Summary {
         let t = &self.slot_timing;
         let sent: u64 = t.sent.iter().sum();
         if sent > 0 {
-            let [on_time, late, promoted]: [u64; 3] =
-                core::array::from_fn(|k| t.slots.iter().map(|w| w[k]).sum());
-            let others: [u64; 2] =
-                core::array::from_fn(|w| t.sent[w].saturating_sub(t.slots[w].iter().sum::<u64>()));
+            let (on_time, late) = (t.on_time, t.late);
+            let promoted: u64 = t.promoted.iter().sum();
+            let slots = [on_time + t.promoted[0], late + t.promoted[1]];
+            let others: [u64; 2] = core::array::from_fn(|w| t.sent[w].saturating_sub(slots[w]));
             let at = |p: f64| t.lateness_at(p).map_or("-".into(), |ms| ms.to_string());
             let _ = writeln!(
                 s,
                 "relays' heartbeats {sent}, without a timing / with {} / {}: slot heartbeats on time {on_time}, late {late}, become the slot's {promoted} ({} without a timing); others {} ({} with a timing); the timing {:.1} ms a relay an hour; lateness p50 / p90 / p99 / max {} / {} / {} / {} ms; on the home channel {}, late {}",
-                t.sent[0], t.sent[1], t.slots[0][2],
+                t.sent[0], t.sent[1], t.promoted[0],
                 others.iter().sum::<u64>(), others[1],
                 t.added_us as f64 / 1e3 / self.relay_hours.max(1e-9),
                 at(0.5), at(0.9), at(0.99), at(1.0), t.home[0], t.home[1]
