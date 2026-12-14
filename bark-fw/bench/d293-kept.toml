@@ -34,12 +34,20 @@ name = "C"
 place_m = 150.0
 deaf_to = "B"
 
+# Each way a text every 20 to 60 s, through A or D, until the run's end,
+# each made unique by its count (scripts/scenario.py). A text counts as
+# sent once the core has taken it and not given it back. After B's
+# reboot it is taken only once B has heard a relay, within its first
+# rotation, 195 s, and the one before it may have to wait out the
+# bucket's longest wait, 61 s (spec "Channel at boot", "Duty cycle
+# cap"): 260 s.
 [[actions]]
 at_s = 240.0
 board = "B"
 do = "say"
 command = "text ${C.id} ${C.lat} ${C.lon} from B ${n}"
-expect = '^bench: send id=(?P<id>[0-9a-f]{8}) '
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
+expect_s = 260.0
 every_s = [20.0, 60.0]
 until_s = 18600.0
 
@@ -48,31 +56,48 @@ at_s = 250.0
 board = "C"
 do = "say"
 command = "text ${B.id} ${B.lat} ${B.lon} from C ${n}"
-expect = '^bench: send id=(?P<id>[0-9a-f]{8}) '
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
+expect_s = 260.0
 every_s = [20.0, 60.0]
 until_s = 18600.0
 
 # Long texts to D, B's neighbour, so that no one forwards them and only
-# B's bucket drains: each as soon as the core has taken the last, as it
-# holds one of its own at a time. A 188-byte text's frame is about 0.12 s
-# on air at SF5 and 125 kHz; at four a second against the bucket's
-# refill of 0.098 s a second the 6 s bucket falls to the reply reserve,
-# 864 ms, after about 55, and the other 25 go at the refill's pace, the
-# bench waiting for each to be taken, about 30 s more. The reboot
-# follows the last: the level comes back near 1 000 ms, below 2 000 ms
-# in any case.
+# B's bucket drains (spec "Duty cycle cap", "Send queue"):
+#
+# - Each holds 223 or 224 bytes, its count behind 221, in a frame of 252
+#   or 253 bytes: 137.28 ms on air at SF5 and 125 kHz behind the
+#   shortest preamble (spec "Physical layer"). Its ACK is D's airtime.
+# - B takes a text of its own while its bucket holds the reply reserve,
+#   863.68 ms, on top of a full frame, 138.56 ms, and what it has queued
+#   (bark-proto `relay/forward.rs`, `accepts_send`): 1 002 ms with
+#   nothing queued. It holds one at a time, until D has it; the
+#   bench says the next once B has taken the last, and 0.5 s after the
+#   one before at the soonest.
+# - The bucket refills 9.83 % of the time, 49 ms in 0.5 s, so each text
+#   costs it 88 ms: from 6 000 ms it is under 2 000 ms after the 46th
+#   text, 23 s in, and at its floor, 1 002 ms less a frame, 865 ms, after
+#   the 58th; the other 12 then go one every 1.4 s, the refill of a
+#   frame. 70 texts, about 46 s, leave about 900 ms. A hand-over slower
+#   than 0.5 s leaves more: at 0.8 s a text the 70 still end under
+#   2 000 ms, after the 67th.
+# - Each is for D, which takes it into its inbox, 23 places, emptied as
+#   its mailbox writes each (spec "Delivery queue"): at two a second D
+#   answers none busy.
+#
+# The reboot follows the last: B keeps the level it wrote as it paid for
+# its last frame.
 [[actions]]
-at_s = 1175.0
+at_s = 1150.0
 board = "B"
 do = "say"
-command = "text ${D.id} ${D.lat} ${D.lon} spending B's bucket: a long text, so that each frame takes much of the air the bucket refills, before the reboot just after; this one is padded out to near the most a message holds..... ${n}"
-expect = '^bench: send id=(?P<id>[0-9a-f]{8}) .*taken'
+command = "text ${D.id} ${D.lat} ${D.lon} spending B's bucket: a long text, so that each frame takes much of the air the bucket refills, before the reboot just after; padded out to the most a message holds, less the count behind it................................ ${n}"
+expect = '^bench: send id=(?P<id>[0-9a-f]{8}) len=\d+ taken$'
 expect_s = 30.0
-every_s = [0.25, 0.25]
-until_s = 1195.0
+every_s = [0.5, 0.5]
+until_s = 1184.5
 
 [[actions]]
-at_s = 1200.0
+at_s = 1185.0
 board = "B"
 do = "say"
 command = "reboot"
@@ -96,7 +121,14 @@ board = "B"
 line = '^radio: the duty bucket holds (-\d+|\d{1,3}|1\d{3}) ms, as kept$'
 after = "spent"
 within_s = 60.0
-why = "the level B spent down to the reply reserve before the reboot comes back, below 2 000 ms of the full 6 000"
+why = "the level B spent down to its floor before the reboot comes back, below 2 000 ms of the full 6 000"
+
+[[pass]]
+board = "D"
+line = '^message id=(?P<v>[0-9a-f]{8})$'
+count = 70
+distinct = true
+why = "every text of the spending step reached D, B's neighbour"
 
 [[pass]]
 board = "A"
@@ -126,6 +158,13 @@ boards = ["B", "C"]
 line = '^bench: message id=[0-9a-f]{8} given back'
 absent = true
 why = "no text given back"
+
+# As in D286: hundreds each way at a text every 20 to 60 s.
+[[pass]]
+boards = ["B", "C"]
+line = '^message id=[0-9a-f]{8}$'
+count = 100
+why = "the texts arrive each way"
 
 [checks]
 skip = { gap = "A is silent while it swaps images" }

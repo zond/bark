@@ -25,6 +25,10 @@ serves = true
 name = "D"
 silent = true
 
+# Each text made unique by its count (scripts/scenario.py). No action
+# waits for its text to be taken: a text the bench holds while its board
+# closes for the install is lost at the reset, and the run goes on; the
+# count below allows that one.
 [[actions]]
 at_s = 300.0
 every_s = [300.0, 900.0]
@@ -81,3 +85,12 @@ why = "the gather resumed"
 boards = ["A", "B"]
 line = '^update: version ${C.version} confirmed'
 why = "the update completes"
+
+# The seed's draws say 24 texts from A and 25 from B, 300 s apart at the
+# least, so that none is said while the one before is held: all are
+# taken, but one each the install's reset may lose.
+[[pass]]
+boards = ["A", "B"]
+line = '^bench: send id=[0-9a-f]{8} len=\d+ taken$'
+count = 23
+why = "the texts taken, so that there is mail to keep"
