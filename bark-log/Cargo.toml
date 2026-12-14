@@ -1,9 +1,9 @@
 [package]
-name = "bark-fw-log"
+name = "bark-log"
 version = "0.1.0"
-edition = "2021"
-license = "GPL-3.0-only"
-repository = "https://github.com/zond/bark"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "The log crate, with lines that carry no file, line or module."
 publish = false
 

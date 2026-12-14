@@ -113,10 +113,10 @@ dependencies = [
  "bark-app-layer",
  "bark-board",
  "bark-driver",
- "bark-fw-log",
  "bark-fw-logic",
  "bark-image",
  "bark-link",
+ "bark-log",
  "bark-node",
  "bark-parts",
  "bark-proto",
@@ -138,13 +138,6 @@ dependencies = [
  "panic-persist",
  "static_cell",
  "trouble-host",
-]
-
-[[package]]
-name = "bark-fw-log"
-version = "0.1.0"
-dependencies = [
- "log",
 ]
 
 [[package]]
@@ -184,6 +177,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bark-log"
+version = "0.1.0"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "bark-node"
 version = "0.1.0"
 dependencies = [
@@ -199,9 +199,9 @@ version = "0.1.0"
 dependencies = [
  "bark-board",
  "bark-driver",
- "bark-fw-log",
  "bark-fw-logic",
  "bark-image",
+ "bark-log",
  "bark-node",
  "bark-proto",
  "bark-screen",

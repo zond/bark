@@ -282,6 +282,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bark-log"
+version = "0.1.0"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "bark-node"
 version = "0.1.0"
 dependencies = [
