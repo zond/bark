@@ -59,4 +59,25 @@ messages of sleepy nodes written within 195 s of the node's install:
 
 ## Measured
 
-Filled in when built.
+Built 2026-12-14. `district-install` with the time away measured, before (`main` at
+dc3556b5) and after, seeds 1 to 3. Own messages of sleepy nodes written within 195 s
+of the node's install, as messages / began a burst / anchor a last resort / delivered:
+
+| seed | before | after |
+|---|---|---|
+| 1 | 52 / 18 / 16 / 52 | 48 / 5 / 4 / 48 |
+| 2 | 44 / 15 / 13 / 42 | 43 / 1 / 1 / 40 |
+| 3 | 44 / 14 / 11 / 44 | 43 / 2 / 2 / 43 |
+
+The bursts left after the change follow a watch that missed. Over the whole run:
+
+| | before | after |
+|---|---|---|
+| delivered, % | 93.5 / 93.9 / 93.5 | 94.0 / 92.8 / 93.2 |
+| listens after a reboot | 72 / 71 / 80 | 74 / 73 / 80 |
+| anchor changes per 1 000 sleepy node-hours | 882 / 837 / 789 | 895 / 836 / 825 |
+| sleepy nodes' radio, mA | 0.343 / 0.348 / 0.356 | 0.346 / 0.350 / 0.355 |
+| first slots kept, none early, late or off channel | 1 059 / 1 052 / 1 059 | the same |
+
+The delivered share moves within the spread between seeds. The listen after two misses
+still comes as often.
