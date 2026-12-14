@@ -96,8 +96,9 @@ an explicit window in the byte the heartbeat already sends, the newest
 format in its low five bits and how many older in its high three; a
 neighbour that shares no format is no next hop and no anchor. Every
 format keeps the heartbeat's first 13 bytes, its section and timing, the
-piece and the channel plan. What happens to a message for a node that
-shares no format with the relay holding it is not settled: open item O28,
+piece and the channel plan. What happens to a message whose next hop,
+owner, parent or addressed node shares no format with the relay holding
+it is not settled: open item O28,
 before any release stops speaking a format.
 
 **Firmware over the mesh has one form.** The new image must be one the

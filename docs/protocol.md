@@ -619,15 +619,19 @@ Per node, up to 64 entries, by node ID:
 | update | the section of its last heartbeat that carried one, and when heard ([updates over the mesh](#updates-over-the-mesh)) |
 | last_beat | one of its slots and that slot's channel: from its last heartbeat heard that tells it a relay or leaving and sent on the channel it was heard on, or its last slot on this channel that passed unheard ([heartbeat](#heartbeat)); of a sleepy node, its last beat so heard, a burst's heartbeat not counted, as it keeps no rotation of beats ([sleepy nodes alone](#sleepy-nodes-alone)), and that beat's channel |
 
-**Live.** Two nodes **share** a format when each speaks it
-([packet formats](#packet-formats)). An entry is **live** while it has
-not expired (below) and its node shares a format with this one: nothing
-is handed to a node that shares none, nor asked of it, and it is no
-anchor. Its heartbeats count as any other's, and its entry stays
-(roadmap D295). Not handled: a message addressed to a node that shares no
-format with the relay that holds or owns it may wait there and go stale,
-and nobody is told. That cannot happen while every node speaks format 1
-(open item O28).
+**Live.** An entry is **live** while it has not expired (below) and its
+node shares a format with this one ([packet formats](#packet-formats)).
+Where a rule says live, as next hop, owner, relay choice, a node's own
+message, asks and answers to anchorless beats do, a node that shares none
+is left out: nothing is handed to it, nor asked of it, and it is no
+anchor. Its heartbeats are read and timed as any other's, and where a
+rule asks only that an entry has not expired, as updates over the mesh
+and the phone link's Neighbours do, it counts (roadmap D295).
+
+Not handled: a message whose next hop, owner, parent or addressed node
+shares no format with the relay that holds it, or whose formats that
+relay does not know, may wait there and go stale, and nobody is told.
+That cannot happen while every node speaks format 1 (open item O28).
 
 **Expiry.** After a time without a heartbeat or an answer (demotion,
 below):
@@ -1667,6 +1671,10 @@ heartbeat interval. Then one of two things:
   boot, as they are then kept and the time away measured; pressed at any
   other time it keeps no table.
 
+A stored anchor whose kept entry shares no format with the node is not
+taken: the node listens as at its first choice. One with no kept entry is
+taken, and the listen above decides by its heartbeats (roadmap D295).
+
 A heartbeat of the anchor that times its slots ends the listen and keeps
 the anchor; at a boot by a person the anchor's answer to the burst is
 one.
@@ -1981,7 +1989,7 @@ home channel (roadmap D244).
 
 A node in anchorless mode is a next hop like any other
 ([next hop](#next-hop)), and a relay that hears an anchorless beat answers
-it ([heartbeat](#heartbeat)). At the first relay it may take
+it if the two share a format ([heartbeat](#heartbeat)). At the first relay it may take
 ([relay choice](#relay-choice)) the node anchors
 as any sleepy node does and leaves anchorless mode.
 
@@ -2494,10 +2502,12 @@ The second byte is the **format version**. This specification is format 1.
 | DATA, ACK, ask, status | the format of this frame |
 
 A node speaks its newest format and the older ones its byte counts. Two
-nodes share a format when what they speak meets; the one they use is the
+nodes **share** a format when each speaks it; the one they use is the
 newest both speak. A format after 31 is told in a field appended to the
 heartbeat by the format that brings it. A node of this specification
-speaks format 1 alone, so the byte it sends is 1. Which format a DATA and
+speaks format 1 alone, so the byte it sends is 1; a bench build that
+tests the rule (roadmap D208) sends 0x22, formats 2 and 1, not 0x02, so
+that it still shares format 1 with every node. Which format a DATA and
 its ACK take: [hand-over](#hand-over); an ask: the newest shared, and a
 status its ask's. Any change to what a field of DATA, the ACK, the ask or
 the status means, not only to where it is, takes a new format.
@@ -2506,13 +2516,20 @@ the status means, not only to where it is, takes a new format.
 whatever its second byte says, ignores what follows that it does not
 know, and keeps the sender's formats in its neighbour table
 ([neighbour table](#neighbour-table)). So every format lays out, and
-means, as this one does: a heartbeat's first 13 bytes, each role and flag
+means, as this one does: the second byte, the format, in every frame;
+the first byte's kind bits, so that no later frame reads as a heartbeat
+or a piece; a heartbeat's first 13 bytes, each role and flag
 among them, its section and its timing, in units of 12 ms; the piece; and
 the channel plan ([channel plan](#channel-plan)) with the three bits of
 the channel a heartbeat is sent on. A later format appends to a heartbeat
-only after the last of these it carries. So a node behind its neighbours
-still gathers an update by them, as far as the image's own form allows
-([updates over the mesh](#updates-over-the-mesh); roadmap D295).
+only after the last of these it carries. So a relay behind its
+neighbours still gathers an update by them, as far as the image's own
+form allows; a sleepy node behind them takes no anchor and no part, and
+catches up once it is a relay again or from a phone
+([updates over the mesh](#updates-over-the-mesh); roadmap D295). Such a
+sleepy node's beats go unanswered, so its table empties; a burst's pings
+are answered, so a phone then shows its neighbours and which side needs
+an update ([the neighbour map](phone-link.md#the-neighbour-map)).
 
 A heartbeat's **role**, the two bits `rr` of its first byte, says what
 its sender is:
@@ -2679,7 +2696,7 @@ those of the bring-up order, `roadmap.md` Phase 2.
 | O24 | The cell's curve in the cold: a discharge bench run at 0 °C or below, and one at a relay's current, against the curve at room temperature ([the battery](node.md#the-battery)); one cell, one run so far | bench, roadmap D210 |
 | O26 | The duty-cycled receive's cycle is derived for a beat every 60 s, which no node has ([duty-cycled receive and the long preamble](#duty-cycled-receive-and-the-long-preamble)): the cycle of least current for the beats nodes send, and what a longer long preamble costs the senders | a protocol change, to be measured |
 | O27 | Whether node IDs' low bits spread as random bits, which [node identity](#node-identity) and the heartbeat interval take them to | `roadmap.md` Phase 2 |
-| O28 | A message addressed to a node that shares no format with the relay that holds or owns it ([neighbour table](#neighbour-table), Live): to be settled, with the constraints then real, before any release stops speaking a format (`docs/compatibility-2026-11-22.md`, "What a change is, by cost", 3) | before a format is dropped |
+| O28 | A message whose next hop, owner, parent or addressed node shares no format with the relay that holds it, or whose formats it does not know, the heard table keeping none ([neighbour table](#neighbour-table), Live; `docs/format-byte-2026-12-14.md`): to be settled, with the constraints then real, before any release stops speaking a format (`docs/compatibility-2026-11-22.md`, "What a change is, by cost", 3) | before a format is dropped |
 
 ## Sources
 

@@ -376,12 +376,13 @@ heartbeat:
 | bit 7 | it has taken a message from this node |
 
 A neighbour that shares no format with the node the app marks on the
-map, asks no status of (Ask, below), and says which of the two needs an
-update, the one whose newest format is lower, a newest of 0 above any:
-"This node needs an update." or "That node needs an update."; where both
-are 0, "Different software." The line is in that neighbour's details,
-and on the map while any neighbour is so, once for each that holds
-(roadmap D295).
+map, asks no status of (Ask, below), leaves out of its count of the
+node's neighbours, as Status's `heard` does, and says which of the two
+needs an update, the one whose newest format is lower, a newest of 0
+above any: "The node needs an update." or "This neighbour needs an
+update." The line is in that neighbour's details, and on the map while
+any neighbour shares no format: each of the two lines that holds for
+one of them, once (roadmap D295).
 
 While the map is open the app reads Neighbours again at each notification
 of Status.
