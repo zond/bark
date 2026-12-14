@@ -1317,12 +1317,9 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         // Back to the resting channel before the core hears of it; a
         // failure here is retried by the next step.
         let _ = self.listen_resting().await;
-        // A bench build logs when the core asked, when the driver began
-        // the transmission, when the chip was told to send, when it was
-        // done and the airtime, all on the core's clock: the frame's
-        // start is the end less the airtime, which against when it was
-        // asked measures `radio::TX_START`. Once the radio listens again,
-        // so that the line does not keep it deaf.
+        // A bench build logs the send's times, which measure
+        // `radio::TX_START`, after the listen, so that the line keeps no
+        // receiver deaf.
         if let (Some(((called, t), frame)), true) = (sent, cfg!(feature = "bench")) {
             let settx = called + t.prepare;
             log::info!(
