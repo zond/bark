@@ -836,7 +836,9 @@ impl std::io::Write for Shared {
 
 #[test]
 fn a_frame_next_door_takes_an_idle_receiver_only_with_the_model_on_and_above_detection() {
-    // Off by default.
+    // Off by default, and with it off nothing locks.
+    assert!(!RadioParams::default().neighbour_lock);
+    assert!(!Scenario::new("default", 1, 1.0).radio.neighbour_lock);
     let mut sc = neighbour(4, -80.0, None, 1.0, 0.0);
     sc.radio.neighbour_lock = false;
     assert_eq!(locks(&run(&sc)), Default::default());
