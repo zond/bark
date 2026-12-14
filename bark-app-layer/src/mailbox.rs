@@ -453,10 +453,11 @@ pub struct Mailbox<R: Ring> {
     node: NodeId,
     people: [Option<Person>; PEOPLE],
     replies: [Option<Reply>; PEOPLE],
-    /// For each person's last fetch, the newest item its round carries;
-    /// 0 when it carries none or is forgotten. In RAM alone: a reboot
-    /// forgets every round (spec "Mailbox", What came).
-    rounds: [u32; PEOPLE],
+    /// For each person's last fetch, the newest and the oldest item its
+    /// round carries; the newest 0 when it carries none or is forgotten.
+    /// In RAM alone: a reboot forgets every round (spec "Mailbox", What
+    /// came).
+    rounds: [(u32, u32); PEOPLE],
     /// The slots whose marks the index has cleared and the flash not yet
     /// been asked to, for want of room in the ring's queue
     /// ([`Mailbox::write_marks`]).
@@ -494,7 +495,7 @@ impl<R: Ring> Mailbox<R> {
             node,
             people: [None; PEOPLE],
             replies: [None; PEOPLE],
-            rounds: [0; PEOPLE],
+            rounds: [(0, 0); PEOPLE],
             unwritten: [0; MAX_SLOTS / 32],
             turn: PEOPLE - 1,
             in_flight: None,
@@ -598,7 +599,7 @@ impl<R: Ring> Mailbox<R> {
     /// owner's removal of their own home, still sends its summary, under
     /// the key it was taken with, and no item.
     fn forget(&mut self, i: usize) {
-        self.rounds[i] = 0;
+        self.rounds[i] = (0, 0);
         match self.replies[i].as_mut() {
             Some(r) if r.command != Commanded::No && !r.answered => r.summary_alone(),
             _ => self.replies[i] = None,
@@ -867,18 +868,17 @@ impl<R: Ring> Mailbox<R> {
     /// flash as its queue has room ([`Mailbox::write_marks`]); a reboot
     /// before then leaves the bits set, and their items go again.
     fn confirm(&mut self, i: usize, came: Came) {
-        let (Some(p), top) = (self.people[i], self.rounds[i]) else {
+        let (Some(p), (top, bottom)) = (self.people[i], self.rounds[i]) else {
             return;
         };
         if came.round == 0 || came.round != p.last_fetch || top == 0 {
             return;
         }
-        let from = (p.from + 1).max(self.lowest());
+        // The round's items stand where they stood at the take: nothing
+        // that moves them leaves the round unforgotten.
+        let from = bottom.max(self.lowest());
         let mut place = 0u8;
         for n in (from..=top.min(self.newest)).rev() {
-            if place == MAX_REPLIES {
-                break;
-            }
             if !self.is_marked(i, n) {
                 continue;
             }
@@ -1073,7 +1073,7 @@ impl<R: Ring> Mailbox<R> {
         if let Some(p) = self.people[i].as_mut() {
             p.last_fetch = f.sent;
         }
-        self.rounds[i] = top;
+        self.rounds[i] = (top, bottom);
         self.replies[i] = Some(Reply {
             key,
             round: f.sent,
