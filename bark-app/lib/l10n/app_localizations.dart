@@ -4677,11 +4677,11 @@ abstract class AppLocalizations {
   /// **'The node holds version {version}'**
   String updateHolds(int version);
 
-  /// No description provided for @updateLost.
+  /// While this phone sent firmware, another phone paired with the node began sending its own, which took its place.
   ///
   /// In en, this message translates to:
-  /// **'The node lost the firmware'**
-  String get updateLost;
+  /// **'Another phone began updating the node, so this update stopped. Try again later.'**
+  String get updateDisplaced;
 
   /// No description provided for @updateChecked.
   ///

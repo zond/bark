@@ -2855,7 +2855,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get updateLost => 'The node lost the firmware';
+  String get updateDisplaced =>
+      'Another phone began updating the node, so this update stopped. Try again later.';
 
   @override
   String updateChecked(int version) {

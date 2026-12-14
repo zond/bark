@@ -2888,7 +2888,8 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String get updateLost => 'Noden har förlorat programvaran';
+  String get updateDisplaced =>
+      'En annan telefon började uppdatera noden, så den här uppdateringen avbröts. Försök igen senare.';
 
   @override
   String updateChecked(int version) {

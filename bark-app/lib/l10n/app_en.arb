@@ -2408,7 +2408,10 @@
     "description": "The node has every byte of the firmware and has checked it; what is left is to restart it.",
     "placeholders": {"version": {"type": "int"}}
   },
-  "updateLost": "The node lost the firmware",
+  "updateDisplaced": "Another phone began updating the node, so this update stopped. Try again later.",
+  "@updateDisplaced": {
+    "description": "While this phone sent firmware, another phone paired with the node began sending its own, which took its place."
+  },
   "updateChecked": "The node checked version {version}",
   "@updateChecked": {
     "placeholders": {"version": {"type": "int"}}

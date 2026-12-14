@@ -798,7 +798,7 @@
   "updateStalled": "Noden tar inte emot några delar",
   "updatePaused": "Anslutningen bröts; uppdateringen fortsätter när noden är tillbaka",
   "updateHolds": "Noden har tagit emot version {version}",
-  "updateLost": "Noden har förlorat programvaran",
+  "updateDisplaced": "En annan telefon började uppdatera noden, så den här uppdateringen avbröts. Försök igen senare.",
   "updateChecked": "Noden har kontrollerat version {version}",
   "updateCommitFailed": "Det gick inte att starta kontrollen av programvaran: {error}",
   "updateAnswered": "Noden svarade med {error}",

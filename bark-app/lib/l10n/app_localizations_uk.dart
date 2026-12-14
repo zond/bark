@@ -2909,7 +2909,8 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get updateLost => 'Вузол утратив прошивку';
+  String get updateDisplaced =>
+      'Інший телефон почав оновлювати вузол, тож це оновлення зупинилося. Спробуйте пізніше.';
 
   @override
   String updateChecked(int version) {

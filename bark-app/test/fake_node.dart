@@ -1174,6 +1174,15 @@ class FakeNode implements NodeLink {
   /// For a test: the link is lost once this many pieces are written.
   int? closeAfterPieces;
 
+  /// For a test: once this many pieces are written, another phone begins
+  /// an image of this header in place of the one sent.
+  int? otherBeginsAfterPieces;
+  Uint8List? otherHeader;
+
+  /// For a test: the flash fails under the piece of this count, and the
+  /// node forgets the image, refused for the flash.
+  int? flashFailsAtPiece;
+
   /// For a test: the link's end at a reboot overtakes the answer, and
   /// the write fails with Android's catch-all GATT error 133, as on the
   /// bench.
@@ -1290,6 +1299,18 @@ class FakeNode implements NodeLink {
     if (_pieces == closeAfterPieces) scheduleMicrotask(close);
     final drop = dropEvery;
     if (drop != null && _pieces % drop == 0) return;
+    if (_pieces == otherBeginsAfterPieces) {
+      _staging = otherHeader;
+      _held.clear();
+      _refused = null;
+      return;
+    }
+    if (_pieces == flashFailsAtPiece) {
+      _staging = null;
+      _held.clear();
+      _refused = Refusal.flash;
+      return;
+    }
     final at = (value[0] << 24) | (value[1] << 16) | (value[2] << 8) | value[3];
     final bytes = value.sublist(pieceHeader);
     if (_staging == null ||

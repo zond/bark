@@ -413,9 +413,13 @@ SHA-256, then its bytes.
    image and as many bytes as one write carries, 240 at the MTU of 247,
    without a response; the node writes each into its external flash, and
    takes a piece only at the offset where the bytes it holds end. The app
-   reads Update after every seven pieces (the node's host queues 8 ATT
-   PDUs for a link) and goes on from the bytes held; a hash not its
-   image's is another image being staged, which it begins again.
+   reads Update before the first piece, and begins (step 1) unless Update
+   holds its image, by its hash, and after every seven pieces (the node's
+   host queues 8 ATT PDUs for a link), and goes on from the bytes held.
+   Found idle or with another hash after a piece, Update tells of a
+   flash that failed (below) or of another phone's begin in its place: the
+   app stops and tells the person, and does not begin again, so that two
+   phones do not take the node from each other in turn.
 3. With every byte held, the app writes 1 to commit: the node checks the
    image against the header's hashes, and every other check its console's
    commit makes, and asks the loader for the swap.

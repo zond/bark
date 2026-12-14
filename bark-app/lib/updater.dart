@@ -351,9 +351,15 @@ class Updater extends ChangeNotifier {
       case Step.reboot:
         _set(Phase.committed, (w) => w.updateHolds(img.version));
       case Step.begin || Step.send:
-        // The node forgot the image: a flash that failed.
-        final why = p.refused;
-        _set(Phase.failed, (w) => why?.why(w) ?? w.updateLost);
+        // The node no longer holds the image: the flash failed under a
+        // piece, or another phone began an image in its place. The app
+        // does not begin again, so that two phones do not take the node
+        // from each other in turn (spec "Phone link", Updates).
+        final flash = p.refused == Refusal.flash;
+        _set(
+          Phase.failed,
+          (w) => flash ? Refusal.flash.why(w) : w.updateDisplaced,
+        );
     }
   }
 
