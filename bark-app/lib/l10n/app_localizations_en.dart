@@ -2329,9 +2329,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String linkMalformed(String what) {
-    return 'malformed $what';
-  }
+  String get linkMalformed =>
+      'the app and the node do not understand each other; update both';
 
   @override
   String get linkRefusedHeader => 'the file is not firmware this node reads';
@@ -2361,13 +2360,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String linkRefusedSignature(String command) {
-    return 'the firmware is not signed by a key the node holds: a file built here is signed with `$command`, a release\'s is signed already';
+    return 'this firmware is not signed for this node; use a release\'s, or sign your own build with `$command`';
   }
 
   @override
-  String linkAttError(String code) {
-    return 'ATT error 0x$code';
-  }
+  String get linkAttError => 'the node did not take it; try again';
 
   @override
   String linkNotOurs(String node) {
@@ -2869,8 +2866,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String updateAnswered(String error) {
-    return 'The node answered $error';
+  String updateStopped(String error) {
+    return 'The update stopped: $error';
   }
 
   @override

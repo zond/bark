@@ -358,7 +358,8 @@ class Updater extends ChangeNotifier {
         final flash = p.refused == Refusal.flash;
         _set(
           Phase.failed,
-          (w) => flash ? Refusal.flash.why(w) : w.updateDisplaced,
+          (w) =>
+              flash ? w.updateStopped(Refusal.flash.why(w)) : w.updateDisplaced,
         );
     }
   }
@@ -392,7 +393,7 @@ class Updater extends ChangeNotifier {
   /// on USB or charged.
   Future<void> _refused(AttException e, Phase kept) async {
     if (e.code != AttError.refused) {
-      _set(Phase.failed, (w) => w.updateAnswered(said(e, w)));
+      _set(Phase.failed, (w) => w.updateStopped(said(e, w)));
       return;
     }
     Refusal? why;

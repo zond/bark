@@ -14,14 +14,15 @@ import 'link.dart';
 /// "Updates"), before the firmware boots.
 const Duration swapAway = Duration(seconds: 55);
 
-/// The node answered a write with this ATT error.
+/// The node answered a write with this ATT error, whose code goes to the
+/// log alone: the person can do nothing with it.
 class AttException implements Exception, Spoken {
   final int code;
   const AttException(this.code);
   @override
-  String words(AppLocalizations w) => w.linkAttError(code.toRadixString(16));
+  String words(AppLocalizations w) => w.linkAttError;
   @override
-  String toString() => words(english);
+  String toString() => 'ATT error 0x${code.toRadixString(16)}';
 }
 
 /// The phone's bond no longer opens the node `node`: a phone paired with

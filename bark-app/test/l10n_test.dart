@@ -83,7 +83,8 @@ void main() {
     'an error says itself in the language asked, and stays English in the log',
     () {
       final sv = lookupAppLocalizations(const Locale('sv'));
-      expect(said(const AttException(0x13), sv), 'ATT-fel 0x13');
+      expect(said(const AttException(0x13), sv), sv.linkAttError);
+      expect(said(const AttException(0x13), sv), isNot(contains('ATT')));
       expect('${const AttException(0x13)}', 'ATT error 0x13');
       expect(said(const NotPaired(), sv), startsWith('Inte parkopplad'));
       expect('${const NotPaired()}', startsWith('Not paired: cancelled'));

@@ -2357,9 +2357,8 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String linkMalformed(String what) {
-    return '$what har fel format';
-  }
+  String get linkMalformed =>
+      'appen och noden förstår inte varandra; uppdatera båda';
 
   @override
   String get linkRefusedHeader =>
@@ -2390,13 +2389,11 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String linkRefusedSignature(String command) {
-    return 'programvaran är inte signerad med en nyckel som noden har: en fil som byggts här signeras med `$command`, en från en utgåva är redan signerad';
+    return 'programvaran är inte signerad för den här noden; använd en från en utgåva, eller signera ditt eget bygge med `$command`';
   }
 
   @override
-  String linkAttError(String code) {
-    return 'ATT-fel 0x$code';
-  }
+  String get linkAttError => 'noden tog inte emot det; försök igen';
 
   @override
   String linkNotOurs(String node) {
@@ -2902,8 +2899,8 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String updateAnswered(String error) {
-    return 'Noden svarade med $error';
+  String updateStopped(String error) {
+    return 'Uppdateringen avbröts: $error';
   }
 
   @override
