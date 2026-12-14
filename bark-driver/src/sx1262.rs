@@ -1122,7 +1122,9 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
             (LbtRead::Inside, None) => crate::FAILED_RSSI_DBM,
             (LbtRead::After, _) => {
                 let t = self.clock.now();
-                self.listen(channel).await?;
+                // Not `listen`, whose probe of the oscillator, if due,
+                // would take milliseconds inside the check.
+                self.start_rx(channel).await?;
                 self.clock.at(self.clock.now() + RSSI_SETTLE).await;
                 let dbm = self.rssi().await?;
                 after = self.clock.now().since(t);
@@ -2940,7 +2942,9 @@ mod tests {
         let mut b = board();
         // The chip answers nothing inside a CAD.
         b.inside_dbm = NO_READING_DBM;
-        let (mut radio, cmds, _) = booted(b);
+        // A delay above the floor, which a probe can lower.
+        b.osc_start = Duration::from_micros(400);
+        let (mut radio, cmds, clock) = booted(b);
         assert_eq!(radio.lbt_read(), LbtRead::After);
         take(&cmds);
         let t = run(radio.lbt(ch(5))).unwrap();
@@ -2948,6 +2952,16 @@ mod tests {
         assert!(t.after > RSSI_SETTLE);
         assert_eq!(radio.held().mode, Mode::Rx);
         assert_eq!(radio.held().freq, Some(ch(5)));
+        // A probe of the oscillator that is due waits for the next
+        // listen, not inside the check.
+        radio.chip().board.borrow_mut().temp = Some(100 + tcxo::REPROBE_TEMP_QUARTERS);
+        let later = clock.now() + tcxo::REPROBE_FLOOR + tcxo::TEMP_EVERY;
+        run(clock.at(later));
+        let probes = radio.cold().probes;
+        run(radio.lbt(ch(5))).unwrap();
+        assert_eq!(radio.cold().probes, probes);
+        run(radio.listen(ch(3))).unwrap();
+        assert!(radio.cold().probes > probes);
         // A difference beyond the limit fails it too.
         let mut b = board();
         b.inside_dbm = -50;
