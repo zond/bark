@@ -170,12 +170,30 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Att(code) => write!(f, "the node answered ATT error 0x{code:02x}"),
+            Error::Att(code) => write!(f, "{} (ATT error 0x{code:02x})", att_reason(*code)),
             Error::Ended => f.write_str("the link ended"),
             Error::Authentication => f.write_str("the link failed its authentication"),
             Error::NoDevice => f.write_str("Bluetooth no longer knows the node"),
             Error::TimedOut(s) | Error::Transport(s) | Error::Other(s) => f.write_str(s),
         }
+    }
+}
+
+/// An ATT error as `bark_link::att` names it, in plain words.
+fn att_reason(code: u8) -> &'static str {
+    use bark_link::att;
+    match code {
+        att::INSUFFICIENT_AUTHENTICATION | att::INSUFFICIENT_ENCRYPTION => {
+            "the node takes that only from a paired phone"
+        }
+        att::INVALID_LENGTH => "the node does not take a value of that length",
+        att::VALUE_NOT_ALLOWED => "the node does not take that value",
+        att::UNLIKELY => "the node did not get to it in time; try again",
+        att::NOT_READY => "the node cannot do that now",
+        att::REFUSED => "the node refused",
+        att::INCOMPATIBLE => "the node and this tool do not serve each other's link versions",
+        att::NO_AIRTIME => "the node has no airtime for it now; it refills within a minute",
+        _ => "the node answered with an error",
     }
 }
 

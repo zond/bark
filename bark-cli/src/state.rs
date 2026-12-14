@@ -89,8 +89,10 @@ fn read(dir: &Path, name: &str) -> Result<Vec<String>> {
     Ok(lines.filter(|l| !l.is_empty()).map(String::from).collect())
 }
 
-/// Writes `body` as the file `name`, aside and renamed, so a crash leaves
-/// the old file whole; `private` ones readable by their owner alone.
+/// Writes `body` as the file `name`, aside, on the disk, and renamed, the
+/// rename on the disk too, so that a crash or a power cut leaves the old
+/// file or the new whole, never an empty one; `private` ones readable by
+/// their owner alone.
 fn write(dir: &Path, name: &str, body: &str, private: bool) -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -105,12 +107,17 @@ fn write(dir: &Path, name: &str, body: &str, private: bool) -> Result<()> {
         .open(&new)
         .map_err(|e| fail("writing", &new, e))?;
     f.write_all(format!("{name} {}\n{body}", layout(name)).as_bytes())
+        .and_then(|()| f.sync_all())
         .map_err(|e| fail("writing", &new, e))?;
-    std::fs::rename(&new, &path).map_err(|e| fail("writing", &path, e))
+    std::fs::rename(&new, &path).map_err(|e| fail("writing", &path, e))?;
+    std::fs::File::open(dir)
+        .and_then(|d| d.sync_all())
+        .map_err(|e| fail("writing", dir, e))
 }
 
 impl State {
-    pub fn in_memory() -> State {
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> State {
         State::default()
     }
 

@@ -8,7 +8,7 @@ use std::time::Duration;
 use bark_link::neighbours::{self, Header, Neighbour};
 use bark_link::phones::{self, Parts, PhonesWrite, RECORDS};
 use bark_link::{att, Answer, Ask, Clock, MapPoint, Node, NodeTime, Public, PublicWrite, Status};
-use bark_proto::{NodeId, Position};
+use bark_proto::{NodeId, Position, Why};
 
 use crate::link::{id_text, Char, Error, Found, Link, Reach, Result, Transport};
 use crate::person::{self, Me};
@@ -393,7 +393,7 @@ pub fn paired_link<T: Transport>(
             Err(e) => return Err(e),
         }
     };
-    attach_paired(&mut l, state, &n, p.id, clock)?;
+    attach_paired(t, &mut l, state, &n, p.id, clock)?;
     // The person's home tells whether it still keeps their mail; a phone
     // paired with it may have removed it (spec "Phones"), which the person
     // is told rather than overruled, as the app does.
@@ -413,8 +413,9 @@ pub fn paired_link<T: Transport>(
 
 /// A paired phone's link as the app sets it up: Node read, then Recipient with
 /// the person's tag and name, the computer's time, and Status.
-fn attach_paired<L: Link>(
-    l: &mut L,
+fn attach_paired<T: Transport>(
+    t: &mut T,
+    l: &mut T::Link,
     state: &mut State,
     n: &Node,
     id: NodeId,
@@ -430,9 +431,16 @@ fn attach_paired<L: Link>(
     }
     let name = state.me()?.name.clone();
     recipient(l, state.me()?, n, &name)?;
-    // As the app, the node only shows no time without it.
-    if let Err(Error::Ended) = l.write(Char::Clock, &clock.encode()) {
-        return Err(Error::Ended);
+    // As the app, the node only shows no time without it: told, and the
+    // command goes on.
+    match l.write(Char::Clock, &clock.encode()) {
+        Err(Error::Ended) => return Err(Error::Ended),
+        Err(Error::Att(att::VALUE_NOT_ALLOWED)) => t.warn(&format!(
+            "the node did not take this computer's time: its UTC offset, {} min, is none in use",
+            clock.offset_min
+        )),
+        Err(e) => t.warn(&format!("the node did not take this computer's time: {e}")),
+        Ok(()) => {}
     }
     let s = status(l)?;
     linked(state, n, &s, u64::from(clock.utc_s))
@@ -465,7 +473,7 @@ pub fn pair<T: Transport>(
         )));
     }
     let n = node(&mut l)?;
-    attach_paired(&mut l, state, &n, found.id, clock)?;
+    attach_paired(t, &mut l, state, &n, found.id, clock)?;
     state.add(Paired {
         id: found.id,
         address: found.address,
@@ -559,7 +567,14 @@ pub fn neighbour<L: Link>(l: &mut L, sel: &Select) -> Result<NodeId> {
 /// bursts, and the relays in reach answer it; the neighbour table `wait`
 /// after the write.
 pub fn ping<L: Link>(l: &mut L, wait: Duration) -> Result<(Header, Vec<Neighbour>)> {
-    l.write(Char::Ask, Ask::Scan.encode())?;
+    l.write(Char::Ask, Ask::Scan.encode())
+        .map_err(|e| match e {
+            Error::Att(att::NOT_READY) => Error::Other(
+                "the node began no burst: it has no position to send, or it is turning sleepy"
+                    .into(),
+            ),
+            e => e,
+        })?;
     std::thread::sleep(wait);
     neighbours(l)
 }
@@ -773,9 +788,25 @@ pub fn send<L: Link>(l: &mut L, dst: Address, payload: &[u8]) -> Result<WireId> 
             }
         }
     }
-    Err(Error::Other(
-        "the node took no message: other phones hold its turn; try again".into(),
-    ))
+    Err(not_taken(l))
+}
+
+/// Why the node took no message in [`SEND_ASKS`] asks, as Status and Given
+/// back tell it (spec "Sending"): no place and no anchor, a busy wait, no
+/// neighbour; else other phones held its turn.
+fn not_taken<L: Link>(l: &mut L) -> Error {
+    let s = status(l).ok();
+    let g = given_back(l).ok().flatten();
+    let why = if s.is_some_and(|s| s.address.is_none() && (!s.sleepy || s.anchorless)) {
+        "it has no place yet, and takes none until it has one".to_string()
+    } else if let Some(g) = g.filter(|g| g.why == Why::Busy && g.wait_s > 0) {
+        format!("it waits out a busy channel, {} s more", g.wait_s)
+    } else if g.is_some_and(|g| g.why == Why::NoNeighbour) && s.is_some_and(|s| s.heard == 0) {
+        "it hears no neighbour".to_string()
+    } else {
+        "other phones hold its turn".to_string()
+    };
+    Error::Other(format!("the node took no message: {why}; try again"))
 }
 
 /// The message the node gave back to this phone, if any (spec "Sending",
@@ -832,23 +863,20 @@ pub fn inbox<L: Link>(
 /// did not finish in time, 0x0E, moved nothing, and the message is still
 /// the oldest: it is confirmed again, [`CONFIRM_TRIES`] times at most.
 fn confirm<L: Link>(l: &mut L, id: WireId) -> Result<bool> {
-    for _ in 1..CONFIRM_TRIES {
+    let mut tries = 1;
+    loop {
         match l.write(Char::Inbox, &bark_link::Confirm(id).encode()) {
-            Err(Error::Att(bark_link::att::UNLIKELY)) => continue,
             Ok(()) => return Ok(true),
             Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED)) => return Ok(false),
+            Err(Error::Att(bark_link::att::UNLIKELY)) if tries < CONFIRM_TRIES => tries += 1,
             Err(e) => return Err(e),
         }
     }
-    match l.write(Char::Inbox, &bark_link::Confirm(id).encode()) {
-        Ok(()) => Ok(true),
-        Err(Error::Att(bark_link::att::VALUE_NOT_ALLOWED)) => Ok(false),
-        Err(e) => Err(e),
-    }
 }
 
-/// Writes of one confirmation at most: a node's loop that misses its 15 s
-/// three times running is not answering, and the tool says so.
+/// Writes of one confirmation at most: a node that misses the time it has
+/// for one (spec "Receiving") three times running is not answering, and
+/// the tool says so.
 const CONFIRM_TRIES: usize = 3;
 
 fn home_of<L: Link>(l: &mut L) -> Result<bark_link::home::Home> {
@@ -1285,6 +1313,32 @@ mod tests {
         assert!(mine(&mut l).owner && !other.home);
         let e = change(&mut l, other.number, Change::Owner, || Ok(123_456)).unwrap_err();
         assert!(e.to_string().contains("holds that"), "{e}");
+    }
+
+    /// An ATT error is told in plain words, its code beside them.
+    #[test]
+    fn an_att_error_says_what_it_means() {
+        assert_eq!(
+            Error::Att(att::NO_AIRTIME).to_string(),
+            "the node has no airtime for it now; it refills within a minute (ATT error 0x83)"
+        );
+        assert!(Error::Att(att::UNLIKELY).to_string().contains("in time"));
+    }
+
+    /// A time the node does not take is told, and the command goes on.
+    #[test]
+    fn a_time_not_taken_is_told() {
+        let (mut radio, mut state) = paired();
+        let odd = Clock {
+            offset_min: 15 * 60,
+            ..CLOCK
+        };
+        paired_link(&mut radio, &mut state, &sel("f4f5"), odd).unwrap();
+        assert!(
+            radio.warnings.iter().any(|w| w.contains("did not take")),
+            "{:?}",
+            radio.warnings
+        );
     }
 
     #[test]

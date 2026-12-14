@@ -65,6 +65,9 @@ pub struct FakeNode {
     pub sent: Vec<Vec<u8>>,
     /// Sends it answers not ready before it takes one.
     pub busy: usize,
+    /// Sends it takes before it answers every later one not ready, its
+    /// turn never coming.
+    pub takes: Option<usize>,
     /// The message it gave back, if any, until it takes another.
     pub given_back: Option<GivenBack>,
     pub home: Option<[u8; 32]>,
@@ -112,6 +115,7 @@ impl FakeNode {
             late: 0,
             sent: Vec::new(),
             busy: 0,
+            takes: None,
             given_back: None,
             home: None,
             update: Progress::IDLE,
@@ -641,6 +645,9 @@ impl Link for FakeLink {
                         self.queue
                             .push_back((Char::Status, ready.encode().to_vec()));
                     }
+                    return Err(Error::Att(bark_link::att::NOT_READY));
+                }
+                if n.takes.is_some_and(|t| n.sent.len() >= t) {
                     return Err(Error::Att(bark_link::att::NOT_READY));
                 }
                 n.sent.push(v.to_vec());

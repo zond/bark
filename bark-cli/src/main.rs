@@ -86,7 +86,7 @@ enum Command {
     Pair {
         node: Select,
         /// The six-digit code; else it is asked for when the node shows it.
-        #[arg(long)]
+        #[arg(long, value_parser = code)]
         code: Option<u32>,
     },
     /// Have the node forget this computer, and forget it here.
@@ -231,7 +231,20 @@ fn run(args: Args) -> Result<Vec<String>> {
             node,
             contact,
             text,
-        } => messages::send(&mut radio()?, state, &node, &contact, &text, time, now())?,
+        } => {
+            let mut say = |l| println!("{l}");
+            messages::send(
+                &mut radio()?,
+                state,
+                &node,
+                &contact,
+                &text,
+                time,
+                now(),
+                &mut say,
+            )?;
+            Vec::new()
+        }
         Command::Inbox { node } => messages::inbox(&mut radio()?, state, &node, time, now())?,
         Command::Update { node, image } => {
             let file = std::fs::read(&image)
@@ -322,6 +335,15 @@ fn paired<T: Transport>(
     lines
 }
 
+/// A code as the node's screen shows it: six digits.
+fn code(s: &str) -> std::result::Result<u32, String> {
+    s.trim()
+        .parse()
+        .ok()
+        .filter(|&c| c < bark_link::phones::CODES)
+        .ok_or_else(|| "a code is six digits".into())
+}
+
 /// The code the person reads on the node's screen, typed here.
 fn typed_code() -> Result<u32> {
     eprint!("The code on the node's screen: ");
@@ -329,11 +351,7 @@ fn typed_code() -> Result<u32> {
     std::io::stdin()
         .read_line(&mut line)
         .map_err(|e| Error::Other(format!("reading the code: {e}")))?;
-    line.trim()
-        .parse()
-        .ok()
-        .filter(|&c| c < bark_link::phones::CODES)
-        .ok_or_else(|| Error::Other("a code is six digits".into()))
+    code(&line).map_err(Error::Other)
 }
 
 fn main() -> ExitCode {
@@ -348,5 +366,18 @@ fn main() -> ExitCode {
             eprintln!("bark: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_code_is_six_digits() {
+        assert_eq!(code("012345"), Ok(12_345));
+        assert!(code("1234567").is_err());
+        assert!(code("abc").is_err());
+        assert!(Args::try_parse_from(["bark", "pair", "f4f5", "--code", "1000000"]).is_err());
     }
 }
