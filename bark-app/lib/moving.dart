@@ -56,6 +56,7 @@ class Moving {
               outbox: [...session.file.outbox],
               received: [...session.file.received],
               reactionsUsed: {...session.file.reactionsUsed},
+              taken: {...session.file.taken},
             )
           : null,
     );
@@ -77,12 +78,7 @@ class Moving {
     await Future.wait([
       me.moveIn(f),
       contacts.moveIn(f.contacts, f.archived),
-      session.moveIn(
-        f.nodes,
-        outbox: m?.outbox ?? const [],
-        received: m?.received ?? const [],
-        reactionsUsed: m?.reactionsUsed ?? const {},
-      ),
+      session.moveIn(f.nodes, m),
     ]);
     session.note(
       'Identity restored from a file, ${f.contacts.length} contacts, '

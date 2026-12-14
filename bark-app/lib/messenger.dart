@@ -478,9 +478,15 @@ class Messenger {
     }
   }
 
-  /// A round's summary: the fetch is answered, and the latest round's
-  /// count of what stays at home is what the inbox button shows.
+  /// A round's summary, taken once as any payload is ([_take]), as one
+  /// read again after its confirmation was lost would act again, such as
+  /// sending a contact a home a second time: the fetch is answered, and
+  /// the latest round's count of what stays at home is what the inbox
+  /// button shows.
   Future<bool> _summary(List<int> p) async {
+    final file = session.file;
+    final h = takenHash(sodium, p);
+    if (file.taken.contains(h)) return true;
     for (final (round, key) in [..._rounds]) {
       final o = openSummary(sodium, key, round, p);
       if (o == null) continue;
@@ -492,6 +498,7 @@ class Messenger {
       );
       await me.gotSummary(round, o);
       await summarised?.call(round, o);
+      await file.take(h);
       return true;
     }
     return false;

@@ -119,6 +119,28 @@ void main() {
     });
   });
 
+  test('a summary read again after its confirmation was lost is taken once: '
+      'the contact is sent the home once', () {
+    run((async, app) {
+      final f = app.fakeNode!;
+      said(async, app.mailbox.makeHome(app.session.address!));
+      final friend = app.contacts.list.single;
+      said(async, app.mailbox.shareHome(friend));
+      // The summary is kept, and the link fails before its confirmation.
+      f.nextConfirmFault = StateError('the link ended');
+      async.elapse(answered);
+      final gifts = app.session.file.outbox.whereType<OutHome>();
+      expect(gifts.length, 1);
+      expect(news(app), 'Fake friend has a home at yours now. They are told');
+      app.session.disconnect();
+      async.flushMicrotasks();
+      app.connectFake();
+      async.elapse(answered);
+      expect(gifts.length, 1);
+      expect(news(app), isNull);
+    });
+  });
+
   test('away, the owner lists the people, removes one, hands the mark on, '
       'and is then refused', () {
     run((async, app) {

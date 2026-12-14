@@ -156,18 +156,8 @@ class Session extends ChangeNotifier implements OnLink {
   /// Takes the nodes and the messages of an identity file, or no
   /// messages: those of another identity are no one's here now. Applied at
   /// once, saved after.
-  Future<void> moveIn(
-    Iterable<MovedNode> ns, {
-    List<Outgoing> outbox = const [],
-    List<Received> received = const [],
-    Map<String, int> reactionsUsed = const {},
-  }) {
-    file.moveIn(
-      ns,
-      outbox: outbox,
-      received: received,
-      reactionsUsed: reactionsUsed,
-    );
+  Future<void> moveIn(Iterable<MovedNode> ns, Messages? messages) {
+    file.moveIn(ns, messages);
     sending.fetchNews = null;
     sending.queueRead();
     notifyListeners();

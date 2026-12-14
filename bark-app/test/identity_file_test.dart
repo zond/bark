@@ -183,8 +183,9 @@ void main() {
       ]);
     });
 
-    test('messages saved while bark.json was of version 3 read; those of a '
-        'version this app does not know are refused', () {
+    test('messages saved while bark.json was of version 4 read, of a file '
+        'of layout 2 with none taken; those of a version this app does not '
+        'know are refused', () {
       final f = small();
       final j = IdentityFile(
         seed: f.seed,
@@ -207,16 +208,26 @@ void main() {
             Received(1, [1, 2], start, from: 'ab', sent: 3, body: 'hi'),
           ],
           reactionsUsed: const {'👍': 1},
+          taken: const {'00ff'},
         ),
       ).toJson();
       final m = j['messages'] as Map<String, dynamic>;
       expect(m['version'], MessageFile.version);
-      m['version'] = 3;
+      final now = IdentityFile.fromJson(
+        jsonDecode(jsonEncode(j)) as Map<String, dynamic>,
+      );
+      expect(now.messages!.taken, {'00ff'});
+      m['version'] = 4;
+      m.remove('taken');
       final old = IdentityFile.fromJson(
         jsonDecode(jsonEncode(j)) as Map<String, dynamic>,
+        version: 2,
       );
       expect(old.messages!.received.single.body, 'hi');
       expect(old.messages!.reactionsUsed, {'👍': 1});
+      expect(old.messages!.taken, isEmpty);
+      m['version'] = 3;
+      expect(() => IdentityFile.fromJson(j), throwsA(isA<OtherLayout>()));
       m['version'] = MessageFile.version + 1;
       expect(() => IdentityFile.fromJson(j), throwsA(isA<OtherLayout>()));
     });
@@ -316,6 +327,29 @@ void main() {
         );
         // Kept in the new phone's own files.
         expect((fresh.me.store as MemoryStore).state!['name'], 'Ann');
+      });
+    });
+
+    test('with the messages, the payloads taken: one that comes again is '
+        'not shown twice', () {
+      run((async, old, fresh) {
+        final taken = {...old.session.file.taken};
+        expect(taken, isNotEmpty);
+        final file = done(async, old.moving.identityFile('pw', messages: true));
+        done(async, fresh.moving.restoreFile(file, 'pw'));
+        expect(fresh.session.file.taken, taken);
+        final before = fresh.session.file.received.length;
+        // The home sends again what the old phone took and did not confirm.
+        for (final r in [...old.session.file.received.where((r) => !r.mailbox)]) {
+          done(async, fresh.messenger.receive(InboxMessage(r.id, r.payload)));
+        }
+        expect(fresh.session.file.received, hasLength(before));
+        // Kept in the new phone's file.
+        final again = Session(store: fresh.session.file.store, now: fresh.now);
+        again.load();
+        async.flushMicrotasks();
+        expect(again.file.taken, taken);
+        again.dispose();
       });
     });
 

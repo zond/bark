@@ -9,12 +9,14 @@ import 'outgoing.dart';
 import 'received.dart';
 import 'store.dart';
 
-/// The messages: the queue, what was received, and the reactions the
-/// person used most.
+/// The messages: the queue, what was received, the reactions the person
+/// used most, and the hashes of the payloads taken ([MessageFile.taken]),
+/// without which a payload that comes again would show twice.
 typedef Messages = ({
   List<Outgoing> outbox,
   List<Received> received,
   Map<String, int> reactionsUsed,
+  Set<String> taken,
 });
 
 /// What the file keeps besides the messages: the nodes, and whether the
@@ -33,8 +35,9 @@ class MessageFile {
   final List<Received> received = [];
 
   /// The payloads taken, each by its hash ([takenHash]), kept for good: a
-  /// mailbox item may come again at any later fetch (spec "Phone link",
-  /// The payload, Records).
+  /// mailbox item may come again at any later fetch, and any message,
+  /// a summary too, again after its confirmation was lost (spec "Phone
+  /// link", The payload, Records).
   final Set<String> taken = {};
 
   /// Keeps the hash `h` ([takenHash]) of a payload taken, called once
@@ -60,9 +63,7 @@ class MessageFile {
   bool stopped = false;
 
   /// The version of `bark.json`'s layout: since 4 a log ([Store.loadLog])
-  /// of the changes below, so that a change costs what changed; 3 held
-  /// the whole state as one object, rewritten at every change, which
-  /// [load] still reads.
+  /// of the changes below, so that a change costs what changed.
   ///
   /// Each line is a list of changes, kept whole or not at all:
   /// `{"out": k, "o": {…}}` a sent message `k`, new or changed, and
@@ -80,10 +81,9 @@ class MessageFile {
   /// neither, and [load] reads it as having taken none.
   static const version = 6;
 
-  /// The versions whose messages are in this app's forms: a file of 3
-  /// differs only in how it is laid out, one of 4 in a node's record, one
-  /// of 5 in what a log may say.
-  static const messagesRead = {3, 4, 5, version};
+  /// The versions whose messages are in this app's forms: a file of 4
+  /// differs in a node's record, one of 5 in what a log may say.
+  static const messagesRead = {4, 5, version};
 
   /// Each message's number in the file.
   final _keys = Expando<int>();
@@ -107,15 +107,13 @@ class MessageFile {
     final r = await store.loadLog(
       version,
       _replay,
-      older: {3: (j) => (messages: messagesOf(j), state: _stateOf(j))},
       olderLogs: {4, 5},
     );
     if (r == null) return false;
     final (:messages, :state) = r.value;
     outbox.addAll(messages.outbox);
     received.addAll(messages.received);
-    taken.addAll(_takenRead);
-    _takenRead.clear();
+    taken.addAll(messages.taken);
     reactionsUsed.addAll(messages.reactionsUsed);
     nodes.load(state.nodes);
     stopped = state.stopped;
@@ -129,16 +127,12 @@ class MessageFile {
     if (_rewriteNext || _inFile > 2 * _live) await rewrite();
   }
 
-  /// The hashes [_replay] read, which [load] takes once the file is read
-  /// whole.
-  final Set<String> _takenRead = {};
-
   /// The messages and the state the changes of a log make, in order;
   /// throws for a change it cannot read.
   ({Messages messages, _State state}) _replay(List<Object?> lines) {
     final out = <int, Outgoing>{};
     final ins = <int, Received>{};
-    _takenRead.clear();
+    final taken = <String>{};
     Map<String, dynamic>? state;
     var n = 0;
     for (final line in lines) {
@@ -154,7 +148,7 @@ class MessageFile {
           case {'in': final int k}:
             ins.remove(k);
           case {'taken': final List<dynamic> t}:
-            _takenRead.addAll(t.cast<String>());
+            taken.addAll(t.cast<String>());
           case {'state': final Map<String, dynamic> s}:
             state = s;
           default:
@@ -173,6 +167,7 @@ class MessageFile {
         outbox: [...out.values],
         received: [...ins.values],
         reactionsUsed: kept == null ? {} : _reactionsOf(kept),
+        taken: taken,
       ),
       state: kept == null ? (nodes: [], stopped: false) : _stateOf(kept),
     );
@@ -191,9 +186,9 @@ class MessageFile {
       e.key: e.value as int,
   };
 
-  /// The messages of `j`, a file of a version of [messagesRead] or an
-  /// identity file's messages.
-  static Messages messagesOf(Map<String, dynamic> j) => (
+  /// An identity file's messages, of a version of [messagesRead]; with
+  /// `taken` false, of a file that kept no hashes, none taken.
+  static Messages messagesOf(Map<String, dynamic> j, {bool taken = true}) => (
     outbox: [
       for (final e in j['outbox'] as List)
         Outgoing.fromJson(e as Map<String, dynamic>),
@@ -203,6 +198,7 @@ class MessageFile {
         Received.fromJson(e as Map<String, dynamic>),
     ],
     reactionsUsed: _reactionsOf(j),
+    taken: taken ? {...(j['taken'] as List).cast<String>()} : {},
   );
 
   /// `m` as [messagesOf] reads it, with this version.
@@ -211,6 +207,7 @@ class MessageFile {
     'outbox': [for (final o in m.outbox) o.toJson()],
     'received': [for (final r in m.received) r.toJson()],
     'reactionsUsed': m.reactionsUsed,
+    'taken': [...m.taken],
   };
 
   Map<String, dynamic> _outChange(Outgoing o) => {
@@ -293,21 +290,19 @@ class MessageFile {
   /// Takes the nodes and the messages of an identity file, or no
   /// messages: those of another identity are no one's here now. Applied
   /// at once; [rewrite] saves them.
-  void moveIn(
-    Iterable<MovedNode> ns, {
-    List<Outgoing> outbox = const [],
-    List<Received> received = const [],
-    Map<String, int> reactionsUsed = const {},
-  }) {
-    this.outbox
+  void moveIn(Iterable<MovedNode> ns, Messages? m) {
+    outbox
       ..clear()
-      ..addAll(outbox);
-    this.received
+      ..addAll(m?.outbox ?? const []);
+    received
       ..clear()
-      ..addAll(received);
-    this.reactionsUsed
+      ..addAll(m?.received ?? const []);
+    reactionsUsed
       ..clear()
-      ..addAll(reactionsUsed);
+      ..addAll(m?.reactionsUsed ?? const {});
+    taken
+      ..clear()
+      ..addAll(m?.taken ?? const {});
     nodes.moveIn(ns);
   }
 
