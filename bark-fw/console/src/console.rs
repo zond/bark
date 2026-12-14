@@ -1647,8 +1647,6 @@ radio_errors={} resets={} configured={} cold_starts={} tcxo_us={} public={} drai
     }
 }
 
-/// A frame heard. A survey frame is one short line, since a host logs
-/// thousands: its sender's power in place of the bytes.
 /// `what` refused on a low battery (node.md "Implementation notes").
 fn low_battery(what: &str, power: Power) {
     log::warn!(
@@ -1659,6 +1657,8 @@ fn low_battery(what: &str, power: Power) {
     );
 }
 
+/// A frame heard. A survey frame is one short line, since a host logs
+/// thousands: its sender's power in place of the bytes.
 fn report_frame(
     ch: Channel,
     frame: &[u8],

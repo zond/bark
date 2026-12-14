@@ -134,9 +134,6 @@ const ADV_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_ticks(
 );
 const _: () = assert!(ADV_INTERVAL.as_micros() / 625 == ADV_UNITS);
 
-/// A write's values are not kept: the node takes each as a request
-/// (`Request`), so Send and Map point have no storage.
-///
 /// The GATT server: the GAP and GATT services, which [`server`] builds,
 /// and the link's.
 #[gatt_server(attribute_table_size = GAP_GATT_ATTRIBUTES + Link::ATTRIBUTE_COUNT, connections_max = LINKS)]
@@ -254,6 +251,10 @@ unsafe fn place<T>(p: *mut T) -> &'static mut MaybeUninit<T> {
 /// §3.4.1.1), the phone's cue to pair. Those a guest needs open on a
 /// public node, which the host cannot tell: they are open here, and
 /// [`allowed`] answers for them.
+///
+/// A write's values are not kept: the node takes each as a request
+/// ([`Request`]), so Send, Map point, Image and Recipient have no
+/// storage.
 #[gatt_service(uuid = le_bytes(uuid::SERVICE))]
 pub struct Link {
     #[characteristic(uuid = le_bytes(uuid::NODE), read)]
@@ -1424,9 +1425,6 @@ pub async fn close_all() {
     let _ = embassy_time::with_timeout(SUPERVISION_MAX, ended).await;
 }
 
-/// The records changed: the links, the advertising, the node's loop and
-/// the phones follow what they say now (the mailbox and the screen follow
-/// in `phones.rs`).
 /// What the phones were given back and their pairings' tags, to keep
 /// across a reboot into a new image, at `now` (`tables.rs`).
 pub fn given_backs_kept(now: bark_proto::Instant) -> [u8; bark_node::tables::PHONES_LEN] {
@@ -1459,6 +1457,10 @@ pub fn given_backs_hold(tag: u8) {
     LINK.lock(|l| l.borrow_mut().given_back.hold(Some(tag)));
 }
 
+/// The records changed (`phones::with`): if their numbers, the public
+/// setting or the phones paired did, the links, the advertising, the
+/// node's loop and the phones follow what they say now (the mailbox and
+/// the screen follow in `phones.rs`).
 pub fn records_changed() {
     let (followed, numbers) = crate::phones::read(|p| {
         let followed = Followed {
@@ -2200,7 +2202,6 @@ fn written(att: &AttClient<'_>) -> Option<u16> {
     }
 }
 
-/// The handle an ATT read reads, whole or in part.
 /// Whether `att` is a read request, of any kind.
 fn is_read(att: &AttClient<'_>) -> bool {
     matches!(
@@ -2223,6 +2224,7 @@ fn of_type(att: &AttClient<'_>, u: u128) -> bool {
     )
 }
 
+/// The handle an ATT read reads, whole or in part.
 fn read_of(att: &AttClient<'_>) -> Option<u16> {
     match att {
         AttClient::Request(AttReq::Read { handle } | AttReq::ReadBlob { handle, .. }) => {
