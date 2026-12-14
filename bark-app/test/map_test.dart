@@ -673,6 +673,9 @@ void main() {
       await t.tap(find.byTooltip('Looking for nearby nodes\u2026'));
       await t.pump();
       expect(fake.pings, 1);
+      // Nor does the app ask for another within 5 s of its own accord.
+      expect(await app.session.around.ping(), isFalse);
+      expect(fake.pings, 1);
 
       // Each answer moves the node's counts, and the map reads the table.
       await t.pump(const Duration(seconds: 1));
@@ -723,7 +726,7 @@ void main() {
     final reads = fake.tableReads;
     await t.tap(find.byTooltip('Look for nearby nodes'));
     await t.pump();
-    expect(fake.pings, 0);
+    expect(fake.pingWrites, 0);
     expect(find.byTooltip('Looking for nearby nodes\u2026'), findsNothing);
     expect(fake.tableReads, reads + 1);
     expect(

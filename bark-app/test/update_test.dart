@@ -541,7 +541,10 @@ void main() {
         expect(u.phase, Phase.failed);
         expect(node.otherRefused, isNull);
         expect(u.message, english.updateDisplaced);
-        // The other phone's image stays the node's.
+        // The other phone's image stays the node's: this phone began
+        // once, and writes no piece past the window it had sent.
+        expect(node.begins, 2);
+        expect(node.staged, other.header);
         expect(node.piecesWritten, lessThan(10 + window + 1));
       });
     });
