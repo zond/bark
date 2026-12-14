@@ -1044,11 +1044,11 @@ impl FullTablesSummary {
                 .zip(self.heard.heard[at])
                 .enumerate()
                 .filter(|(_, (_, k))| k.iter().any(|&n| n > 0))
-                .map(|(k, (kind, [d, q, z, f, away]))| match k {
+                .map(|(k, (kind, [d, q, z, f, anchor, away]))| match k {
                     // A sleepy node with an anchor takes only a free place.
                     FullTables::ANCHORED => format!("{kind}: turned away {away}"),
                     _ => format!(
-                        "{kind}: places by step 1 / 2 / 3 / 4 {d} / {q} / {z} / {f}, turned away {away}"
+                        "{kind}: places by step 1 / 2 / 3 / 4 {d} / {q} / {z} / {f}, as an anchor {anchor}, turned away {away}"
                     ),
                 })
                 .collect();

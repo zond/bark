@@ -653,10 +653,12 @@ waits the neighbour's refusals told. Before the first take: one ban.
 Never more than 89 min ([bans](#bans)). Kept in 32 bits, in 1/1024 of a
 ban.
 
-**Eviction.** Table full and a node not in it heard: the newcomer takes
-the place of the least recently heard entry of the first of these that
-has one, this node's own anchor never among them
-([relay choice](#relay-choice)):
+**Eviction.** Table full and a node not in it heard: a sleepy node's own
+anchor, whose entry it keeps whatever its age
+([relay choice](#relay-choice)), takes the place of the least recently
+heard entry, as after a reboot that kept no table. Any other newcomer
+takes the place of the least recently heard entry of the first of these
+that has one, this node's own anchor never among them:
 
 1. a demoted entry: it does not answer;
 2. an entry that has missed a worst-case rotation: it has fallen silent;
@@ -1552,11 +1554,8 @@ again as soon as it hears it:
 
 A watch that ends without a heartbeat of the anchor that times its slots
 is a **miss**. A heartbeat of the anchor that times its slots, heard in a
-watch or out of it, ends the count of misses in a row. A node that has
-heard no heartbeat of its anchor that times its slots has no watch: it
-counts a miss each worst-case rotation from when it took the anchor or
-from its last listen, and at the second listens for the anchor (below). A **frame of the anchor**,
-below, is any frame the node decodes whose sender is the anchor.
+watch or out of it, ends the count of misses in a row. A **frame of the
+anchor**, below, is any frame the node decodes whose sender is the anchor.
 
 **A watch that widens.** After a miss the node's next watch is 1 s wider
 than the watch above, half before it and half after, and after each
@@ -1597,13 +1596,32 @@ by the timing it has; else it takes the strongest relay it heard that
 holds mail; with none, it is in anchorless mode
 ([sleepy nodes alone](#sleepy-nodes-alone)). A node that hears its
 anchor's other frames and not the heartbeats that time its slots so
-keeps it, and listens a rotation in each 34 minutes, or in each 585 s if
-it has never heard such a heartbeat (Asleep, above).
+keeps it, and listens a rotation in each 34 minutes.
 
 **After a reboot.** A sleepy node that boots with a stored anchor
-([implementation notes](node.md#implementation-notes)) takes it at once, with no
-first rotation; it beats to it at once and once more within a heartbeat
-interval, and listens for it at once.
+([implementation notes](node.md#implementation-notes)) takes it at once,
+with no first rotation; it beats to it at once and once more within a
+heartbeat interval, and listens for it at once, with no watch. A
+heartbeat of the anchor that times its slots ends the listen and keeps
+the anchor; at a boot by a person the anchor's answer to the burst is
+one.
+
+The listen lasts 390 s, two worst-case rotations: an anchor's first slot
+comes within T of its boot and its slot on the node's channel within 12 ×
+T more, so its heartbeat there comes within 13 × 15 s and the lateness,
+195.9 s, of its boot, and the listen hears it from an anchor that
+restarts up to 194 s after the node, as in an update over the mesh. A
+DATA the anchor addresses to this node in the listen shows the anchor
+there and handing it mail: the listen then lasts at least a worst-case
+rotation after it, so it ends at the later of 390 s and 195 s after the
+last such DATA. The
+anchor's other frames, the ACKs of the node's own hand-overs among them,
+keep nothing: they answer the node's own sending, which would otherwise
+keep its receiver on.
+
+At the listen's end the node takes the strongest other relay that holds
+mail of those it heard in the listen by a heartbeat that times its
+slots, without the margin below; with none, it is in anchorless mode.
 
 **Switching.** Whenever a node with an anchor hears a heartbeat of another
 relay that holds mail, in its first choice's listen, in a listen for the
@@ -1612,8 +1630,10 @@ the relay has been heard over at least two heartbeats and its averaged
 RSSI is at least 8 dB above the anchor's: 2σ of the difference at
 σ = 4 dB. The ends above that take the strongest relay heard, of the
 first choice's listen, of a widened watch that misses and of a listen for
-the anchor, do so without this margin. An anchor with no neighbour entry, as after a reboot, has no
-level to compare: the node moves from it only as a listen decides.
+the anchor, do so without this margin. An anchor with no neighbour entry,
+as after any reboot but one into a new image, which keeps the table
+([updates over the mesh](#updates-over-the-mesh)), has no level to
+compare: the node moves from it only as a listen decides.
 
 **An anchor that turns carried or sleepy.** A node that hears its anchor's
 heartbeat with the carried flag or a sleepy role (roadmap D71) leaves it: at
@@ -1630,10 +1650,8 @@ the anchor was last heard carried or sleepy: in anchorless mode a node
 hears relays only through their answers to its beats, and with no place
 it sends none. The anchor stays not heard
 ([neighbour status](#neighbour-status)), and the node keeps no watch for
-it: as a node that has heard no heartbeat of its anchor that times its
-slots (Asleep, above), it counts a miss each worst-case rotation from the
-listen and at the second listens for the anchor again, and it goes on
-beating to it. This ends when a listen hears a heartbeat of the anchor
+it: it sleeps two worst-case rotations from the listen's end and then
+listens for the anchor again, and it goes on beating to it. This ends when a listen hears a heartbeat of the anchor
 that times its slots or takes another relay that holds mail, or when the
 node has a place. Meanwhile the node finds an anchor that comes back
 within 585 s, about 10 minutes, and receives 195 s of each 585 at
