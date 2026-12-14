@@ -781,8 +781,8 @@ impl Node {
 
     /// The send queue's entries in its regular room and in hop places.
     pub fn queue_use(&self) -> (usize, usize) {
-        let places = self.queue.iter().filter(|o| o.place > 0).count();
-        (self.queue.len() - places, places)
+        let regular = self.queue.regular();
+        (regular, self.queue.len() - regular)
     }
 
     /// How loaded the relay is at `now`.
@@ -793,7 +793,7 @@ impl Node {
             delivery_queue: self.delivery.len(),
             heard: self.heard.len(),
             neighbours: self.neighbours.len(),
-            hop_places: self.queue.iter().filter(|o| o.place > 0).count(),
+            hop_places: self.queue_use().1,
             waiting: self.queue.iter().filter(|o| o.not_before > now).count(),
             returns: self
                 .queue
