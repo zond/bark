@@ -1199,7 +1199,7 @@ radio is free, the relay considers the queued messages in this order:
 1. a delivery ([delivery](#delivery));
 2. a packet that has waited since it was queued: for a ban of its next
    hop or parent, where its search began with no neighbour to take it
-   ([sleepy nodes alone](#sleepy-nodes-alone)), or for an anchor that did
+   ([sleepy nodes](#sleepy-nodes), Turning sleepy), or for an anchor that did
    not answer ([a sleepy node's own message](#a-sleepy-nodes-own-message)):
    the most travelled first, of equals the one that arrived first. It goes
    so for as long as it is queued, after its offer too and whatever next
