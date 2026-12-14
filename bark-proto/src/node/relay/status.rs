@@ -217,6 +217,8 @@ impl Node {
         };
         let airtime = mac::airtime(&f);
         if !self.affordable(airtime, now) {
+            // Never none: any frame fits the bucket with the reserve
+            // after it (`tables/budget.rs`).
             self.radio.asking.ready_at = self
                 .radio
                 .budget()
