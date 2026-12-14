@@ -299,7 +299,7 @@ const HEARTBEAT_MAX: Duration = Duration::from_secs(15);
 
 /// One channel read a second, so each channel every 13 s: a reading of
 /// another channel deafens the node for 1.9 ms (spec "Busy estimate").
-const SWEEP_INTERVAL: Duration = Duration::from_secs(CHANNELS as u64);
+pub const SWEEP_INTERVAL: Duration = Duration::from_secs(CHANNELS as u64);
 
 /// The busy estimate's window (spec "Busy estimate": 30 minutes), as the
 /// samples a channel gets in it.
