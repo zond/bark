@@ -5,7 +5,7 @@ use super::{Anchor, NeighbourCounts, Node, Stage};
 use crate::event::{Action, AppEvent, Trace};
 use crate::node::{heartbeat_interval, Rng};
 use crate::radio::{Channel, CHANNELS};
-use crate::tables::busy::{percent, ONE};
+use crate::tables::busy::percent;
 use crate::tables::neighbours::Neighbours;
 use crate::time::{Duration, Instant};
 
@@ -119,11 +119,8 @@ impl Node {
     /// (spec "Channel at boot"): a move costs the neighbours that know the
     /// old channel a rotation.
     pub(super) fn home_is_quietest(&self) -> bool {
-        let min = Channel::all()
-            .map(|c| self.radio.busy().fraction(c))
-            .min()
-            .unwrap_or(ONE);
-        self.radio.busy().fraction(self.home) <= min.saturating_add(percent(1))
+        let busy = self.radio.busy();
+        busy.fraction(self.home) <= busy.quietest().saturating_add(percent(1))
     }
 
     /// A sleepy node takes back its stored anchor at boot and listens for it
@@ -160,11 +157,8 @@ impl Node {
     /// `argmin busy[c]`, ties within 0.01 broken at random (spec "Channel at boot"),
     /// so nodes that hear nothing do not all pick channel 0.
     pub(super) fn quietest(&mut self) -> Channel {
-        let min = Channel::all()
-            .map(|c| self.radio.busy().fraction(c))
-            .min()
-            .unwrap_or(ONE);
         let busy = self.radio.busy();
+        let min = busy.quietest();
         let near = |c: &Channel| busy.fraction(*c) <= min.saturating_add(percent(1));
         let count = Channel::all().filter(near).count() as u64;
         let pick = self.rng.range(0, count.saturating_sub(1)) as usize;

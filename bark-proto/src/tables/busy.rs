@@ -248,6 +248,12 @@ impl BusyEstimator {
         self.busy[c.index() as usize]
     }
 
+    /// Busy fraction of the quietest channel, in units of [`ONE`], which
+    /// no fraction exceeds.
+    pub fn quietest(&self) -> u32 {
+        self.busy.iter().fold(ONE, |min, &b| min.min(b))
+    }
+
     /// The noise floor of `c` in dBm: of its own readings, or of all
     /// channels' while it has none.
     pub fn noise_floor_dbm(&self, c: Channel) -> i16 {
