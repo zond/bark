@@ -7207,7 +7207,7 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
                 section: None,
             };
             hear(&mut r, &mut now, &Packet::Heartbeat(hb));
-            before.push(hb.id);
+            before.push((hb.id, now));
             beat = beats.next();
             continue;
         }
@@ -7238,6 +7238,21 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
         if r.home != old {
             assert_eq!(r.home, quiet);
             assert!(r.neighbours.iter().all(|n| n.slotted()));
+            // Each neighbour's latest slot on the new home came after it
+            // was heard and before the move.
+            for (id, heard) in &before {
+                let n = r.neighbours.iter().find(|n| n.id == *id).unwrap();
+                let interval = crate::node::heartbeat_interval(n.id, &r.config);
+                let rotation = interval.mul(u64::from(crate::radio::CHANNELS));
+                let mut slot = crate::tables::neighbours::Neighbours::next_beat(n, interval, quiet);
+                while slot >= now {
+                    slot = slot - rotation;
+                }
+                assert!(
+                    slot > *heard,
+                    "{id:?}: no slot on {quiet:?} since {heard:?}"
+                );
+            }
             // The next event, which counts the slots missed.
             let event = match pending.pop() {
                 Some(Action::Rssi(channel)) => Event::RssiSample { channel, dbm: -130 },
