@@ -6,7 +6,8 @@
 //! its core has closed and its mailbox's write under way is done. A
 //! reboot a phone asked for closes at once, and needs power only for a
 //! swap (spec "Phone link", Updates).
-//! The rule and the loop's own state for it.
+//!
+//! This module holds the rule and the state the loop keeps for it.
 
 use bark_proto::Reboot;
 
