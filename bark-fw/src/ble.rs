@@ -823,7 +823,7 @@ pub fn given_back(tag: u8, given: Given) {
             Some(To::Guest(slot)) => Some(slot),
             None => {
                 log::info!(
-                    "ble: given back id={:08x} tag={}: its guest's link has ended; dropped",
+                    "ble: given back id={:08x} tag={}: no pairing or guest's link holds the tag; dropped",
                     given.msg_id.0,
                     tag
                 );
