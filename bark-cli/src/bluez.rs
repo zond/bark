@@ -181,6 +181,12 @@ fn error_of(e: &zbus::Error) -> Error {
             if name.as_str() == "org.bluez.Error.NotConnected" || text == "Not connected" {
                 return Error::Ended;
             }
+            if matches!(
+                name.as_str(),
+                "org.bluez.Error.AuthenticationFailed" | "org.bluez.Error.AuthenticationRejected"
+            ) {
+                return Error::Authentication;
+            }
             Error::Transport(verbatim(e))
         }
         zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut => {
@@ -804,16 +810,12 @@ impl BluezLink {
 
     /// WriteValue of `kind`: `request`, which the node answers, or
     /// `command`, a write without response. BlueZ writes a value longer
-    /// than one PDU as a long write. A command is logged by its length
-    /// alone, as an image's pieces would fill the log.
+    /// than one PDU as a long write.
     fn write_as(&mut self, c: Char, value: &[u8], kind: &str) -> Result<()> {
         let path = self.path(c)?;
         let mut options: HashMap<&str, Value> = HashMap::new();
         options.insert("type", Value::from(kind));
-        let shown = match kind {
-            "command" => format!("{c:?} {} bytes, type={kind}", value.len()),
-            _ => format!("{c:?} {}, type={kind}", hex(value)),
-        };
+        let shown = shown_write(c, value, kind);
         self.bus.call(
             path,
             CHARACTERISTIC,
@@ -822,6 +824,16 @@ impl BluezLink {
             &shown,
         )?;
         Ok(())
+    }
+}
+
+/// A write as the log shows it. A command is shown by its length alone,
+/// as an image's pieces would fill the log, and a Home write too, as it
+/// holds the mailbox key.
+fn shown_write(c: Char, value: &[u8], kind: &str) -> String {
+    match (c, kind) {
+        (Char::Home, _) | (_, "command") => format!("{c:?} {} bytes, type={kind}", value.len()),
+        _ => format!("{c:?} {}, type={kind}", hex(value)),
     }
 }
 
@@ -1128,6 +1140,21 @@ mod tests {
             ),
         ]));
         assert_eq!(d.found().unwrap().public, Reach::Private);
+    }
+
+    /// The log never shows the mailbox key a Home write holds.
+    #[test]
+    fn a_home_write_is_logged_by_its_length() {
+        let key = [0xab; 32];
+        let mut v = vec![1];
+        v.extend_from_slice(&key);
+        v.extend_from_slice(&[0, 0, 0, 9]);
+        let shown = shown_write(Char::Home, &v, "request");
+        assert_eq!(shown, "Home 37 bytes, type=request");
+        assert_eq!(
+            shown_write(Char::Clock, &[1, 2], "request"),
+            "Clock 0102, type=request"
+        );
     }
 
     /// While a discovery runs, BlueZ holds the RSSI of a device heard in

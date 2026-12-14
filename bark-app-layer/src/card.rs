@@ -99,6 +99,9 @@ impl<'a> Card<'a> {
         if b.first() != Some(&CARD_VERSION)
             || b.len() < FIXED_LEN
             || b[1] & !(FLAG_HOME | FLAG_NOW) & ((1 << READS_SHIFT) - 1) != 0
+            // A newest version of 15 says the number follows elsewhere,
+            // which no card holds (spec "The payload", Forms).
+            || b[1] >> READS_SHIFT == crate::EXTENDED
         {
             return Err(Error::Malformed);
         }

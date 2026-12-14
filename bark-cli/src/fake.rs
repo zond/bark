@@ -65,6 +65,9 @@ pub struct FakeNode {
     pub sent: Vec<Vec<u8>>,
     /// Sends it answers not ready before it takes one.
     pub busy: usize,
+    /// Sends it takes before it answers every later one not ready, its
+    /// turn never coming.
+    pub takes: Option<usize>,
     /// The message it gave back, if any, until it takes another.
     pub given_back: Option<GivenBack>,
     pub home: Option<[u8; 32]>,
@@ -112,6 +115,7 @@ impl FakeNode {
             late: 0,
             sent: Vec::new(),
             busy: 0,
+            takes: None,
             given_back: None,
             home: None,
             update: Progress::IDLE,
@@ -222,6 +226,9 @@ pub struct FakeRadio {
     pub failing: usize,
     /// Connects that find the device forgotten, before one goes through.
     pub lost: usize,
+    /// Links that end before their first read, for no failed
+    /// authentication, before one stays up.
+    pub ending: usize,
     /// The last scan stopped before its time.
     pub scan_ended_early: bool,
     /// The addresses whose devices the radio holds, heard or linked.
@@ -247,6 +254,7 @@ impl FakeRadio {
             scans: 0,
             failing: 0,
             lost: 0,
+            ending: 0,
             scan_ended_early: false,
             held: HashSet::new(),
             others: false,
@@ -327,15 +335,20 @@ impl Transport for FakeRadio {
         let address = Self::address(i);
         let bonded = self.bonds.borrow().contains(&address);
         let held = node.borrow().mine().is_some();
+        // A node that no longer holds this computer's bond fails the
+        // link's encryption, and the stack says so (spec "Phone link", The
+        // removed phone).
+        if bonded && !held {
+            return Err(Error::Authentication);
+        }
+        let ending = self.ending > 0;
+        self.ending = self.ending.saturating_sub(1);
         Ok(FakeLink {
             node,
             bonds: self.bonds.clone(),
             address,
-            paired: bonded && held,
-            // A node that no longer holds this computer's bond ends the
-            // link as soon as it is encrypted (spec "Phone link", The
-            // removed phone).
-            ended: bonded && !held,
+            paired: bonded,
+            ended: ending,
             subscribed: HashSet::new(),
             queue: VecDeque::new(),
             neighbours_from: 0,
@@ -632,6 +645,9 @@ impl Link for FakeLink {
                         self.queue
                             .push_back((Char::Status, ready.encode().to_vec()));
                     }
+                    return Err(Error::Att(bark_link::att::NOT_READY));
+                }
+                if n.takes.is_some_and(|t| n.sent.len() >= t) {
                     return Err(Error::Att(bark_link::att::NOT_READY));
                 }
                 n.sent.push(v.to_vec());

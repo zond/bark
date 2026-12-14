@@ -277,9 +277,6 @@ struct Reply {
     answered: bool,
     /// The fetch's command, as far as the summary needs it.
     command: Commanded,
-    /// The person no longer holds the key as a home, as their command
-    /// took it or it was removed before: the round is its summary alone.
-    orphan: bool,
 }
 
 /// A round's command, as its summary needs it. Kept in place, as
@@ -328,7 +325,6 @@ impl Reply {
         self.bottom = 1;
         self.next = 0;
         self.again = None;
-        self.orphan = true;
     }
 }
 
@@ -594,17 +590,21 @@ impl<R: Ring> Mailbox<R> {
 
     /// Person `i`'s round ends and is forgotten: nothing of it is
     /// confirmed, and what it carried keeps its marks and goes again
-    /// (spec "Mailbox", What came). A command's round whose summary has
-    /// not gone, as when the command took the key itself, a leave or the
-    /// owner's removal of their own home, still sends its summary, under
-    /// the key it was taken with, and no item.
+    /// (spec "Mailbox", What came). A round whose summary has not gone,
+    /// or was handed over and may be given back, still sends it, under
+    /// the key it was taken with, and no item, as the node answers each
+    /// fetch it takes: so when its command took the key itself, a leave
+    /// or the owner's removal of their own home.
     fn forget(&mut self, i: usize) {
         self.rounds[i] = (0, 0);
+        let summary_out = self
+            .in_flight
+            .is_some_and(|f| f.person == i && f.number == 0);
         match self.replies[i].as_mut() {
-            Some(r) if r.command != Commanded::No && !r.answered => r.summary_alone(),
+            Some(r) if !r.answered || summary_out => r.summary_alone(),
             _ => self.replies[i] = None,
         }
-        if self.in_flight.is_some_and(|f| f.person == i) {
+        if self.in_flight.is_some_and(|f| f.person == i) && !summary_out {
             self.in_flight = None;
         }
     }
@@ -1091,7 +1091,6 @@ impl<R: Ring> Mailbox<R> {
                 (false, Some(_)) => Commanded::Awaited,
                 (false, None) => Commanded::No,
             },
-            orphan: removed,
         });
         if self.in_flight.is_some_and(|f| f.person == i) {
             self.in_flight = None;
@@ -1139,10 +1138,11 @@ impl<R: Ring> Mailbox<R> {
         (0..PEOPLE).any(|i| self.due(i))
     }
 
+    /// Whether person `i`'s round has a reply due. One whose key the
+    /// record no longer holds as a home has its summary alone: it was
+    /// taken under a removed key, or forgotten as the key changed.
     fn due(&self, i: usize) -> bool {
-        // A removed home's round is an orphan's: its summary alone.
-        let keyed = self.people[i].is_some_and(|p| p.key.home().is_some());
-        self.replies[i].is_some_and(|r| r.due() && (keyed || r.orphan))
+        self.replies[i].is_some_and(|r| r.due())
     }
 
     /// The next reply to hand the core, sealed into `out`, if one is due;
@@ -1174,7 +1174,7 @@ impl<R: Ring> Mailbox<R> {
             let summary = Summary {
                 items: r.items,
                 remaining: r.remaining,
-                owner: !r.orphan && self.people[i].is_some_and(|p| p.owner),
+                owner: self.people[i].is_some_and(|p| p.owner && p.key.home() == Some(key)),
                 newest: crate::VERSION,
                 outcome: r.command.outcome(),
             };

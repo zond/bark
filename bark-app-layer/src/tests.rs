@@ -49,6 +49,36 @@ fn the_sizes_are_the_notes() {
     assert_eq!(16 * (seal::MAX_BOX_PLAIN - plain::HEADER_LEN - 2), 3_104);
 }
 
+/// A card's or a summary's newest version of 15 says the number follows
+/// elsewhere, and each is dropped; 14 is a version yet to come, and read.
+#[test]
+fn a_newest_version_of_15_is_dropped() {
+    let f = fixture();
+    for (reads, ok) in [(14, true), (15, false)] {
+        let c = Card {
+            reads,
+            identity: f.bob.identity,
+            home: None,
+            now: None,
+            time: 0,
+            name: "Bob",
+        };
+        let mut b = [0u8; card::MAX_LEN];
+        let n = c.encode(&mut b).unwrap();
+        assert_eq!(Card::decode(&b[..n]).is_ok(), ok, "card {reads}");
+        let s = Summary {
+            newest: reads,
+            items: 0,
+            remaining: 0,
+            owner: false,
+            outcome: None,
+        };
+        let mut b = [0u8; crate::command::SUMMARY_PLAIN_LEN + crate::command::Outcome::MAX_LEN];
+        let n = s.encode(&mut b);
+        assert_eq!(Summary::decode(&b[..n]).is_ok(), ok, "summary {reads}");
+    }
+}
+
 #[test]
 fn the_word_list_is_sorted_and_whole() {
     let w: Vec<&str> = keys::words().collect();
@@ -550,6 +580,39 @@ fn a_payload_is_known_by_the_same_hash_on_both_routes() {
     assert_eq!(seal::taken_hash(&item), full[..seal::TAKEN_LEN]);
 }
 
+/// An introduction from or to a key of small order is refused, as
+/// libsodium refuses it: its shared key is the zero point's, known to all.
+#[test]
+fn an_introduction_with_a_small_order_key_is_refused() {
+    use blake2::Digest;
+    let f = fixture();
+    let me = f.bob.secret_key();
+    let small = PublicKey::from([0u8; 32]);
+    let mut out = [0u8; MAX_PAYLOAD];
+    assert_eq!(
+        seal::seal_intro(&small, 7, &me, b"hi", &mut out),
+        Err(Error::Malformed)
+    );
+    // Sealed as an ephemeral key of small order would: any secret with it
+    // makes the zero point.
+    let mut h = blake2::Blake2b::<blake2::digest::consts::U24>::new();
+    h.update(small.as_bytes());
+    h.update(me.public_key().as_bytes());
+    let nonce: [u8; 24] = h.finalize().into();
+    let mut sealed = std::vec![Form::Introduction.format(), 7];
+    sealed.extend_from_slice(small.as_bytes());
+    let mut body = *b"hi";
+    let tag = crypto_box::SalsaBox::new(&small, &f.alice.secret_key())
+        .encrypt_in_place_detached((&nonce).into(), &[], &mut body)
+        .unwrap();
+    sealed.extend_from_slice(&tag);
+    sealed.extend_from_slice(&body);
+    assert_eq!(
+        seal::open_intro(&me, &sealed, &mut out),
+        Err(Error::Malformed)
+    );
+}
+
 #[test]
 fn a_card_reads_back_as_bytes_and_as_text() {
     let f = fixture();
@@ -567,11 +630,11 @@ fn a_card_reads_back_as_bytes_and_as_text() {
     // The flags' high four bits: the newest payload version Alice reads.
     assert_eq!(&b[..2], &[3, 0x21]);
     assert_eq!(Card::decode(&b[..n]), Ok(c));
-    let later = Card { reads: 15, ..c };
+    let later = Card { reads: 14, ..c };
     let m = later.encode(&mut b).unwrap();
     assert_eq!(
         (b[1], Card::decode(&b[..m]).map(|c| c.reads)),
-        (0xf1, Ok(15))
+        (0xe1, Ok(14))
     );
     assert_eq!(
         Card { reads: 16, ..c }.encode(&mut b),
@@ -2128,6 +2191,44 @@ mod mailbox {
         assert_eq!(fetch_all(&mut m, 102), [Got::Summary(0, 0)]);
     }
 
+    /// A round forgotten before its summary went still sends it, as the
+    /// node answers each fetch it takes: no item, and as remaining every
+    /// item the round would have carried, as the fetch was taken.
+    #[test]
+    fn a_round_forgotten_before_its_summary_still_sends_it() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(WireId(i), &item(i));
+        }
+        let k = fixture().alice.mailbox;
+        assert!(matches!(
+            m.arrive(WireId(0), &fetch(&k, 100)),
+            Arrival::Fetch { .. }
+        ));
+        assert!(confirm(&mut m, 0, 1));
+        assert_eq!(drain(&mut m, 100), [Got::Summary(0, 3)]);
+        assert_eq!(numbers(&fetch_all(&mut m, 101)), [3, 2]);
+    }
+
+    /// A summary handed over and then given back goes again though its
+    /// round was forgotten meanwhile.
+    #[test]
+    fn a_forgotten_round_s_summary_given_back_goes_again() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(WireId(i), &item(i));
+        }
+        let k = fixture().alice.mailbox;
+        m.arrive(WireId(0), &fetch(&k, 100));
+        let mut out = [0u8; MAX_PAYLOAD];
+        let o = m.next(&mut out).unwrap();
+        assert_eq!(o.number, 0);
+        assert!(confirm(&mut m, 0, 1));
+        assert!(!m.reply_due());
+        m.given_back(o.msg_id);
+        assert_eq!(drain(&mut m, 100), [Got::Summary(0, 3)]);
+    }
+
     /// A change to the record's tag, or to its last fetch but by a fetch,
     /// forgets its round; a change to what the mailbox does not read of
     /// the record does not.
@@ -2195,7 +2296,8 @@ mod mailbox {
         assert_eq!(remaining(&got), 0);
     }
 
-    /// A key changed ends the round under the old one.
+    /// A key changed ends the round under the old one: its summary alone
+    /// goes, under the old key.
     #[test]
     fn a_new_key_ends_the_round() {
         let mut m = home();
@@ -2209,9 +2311,7 @@ mod mailbox {
                 ..alice()
             }),
         );
-        assert!(!m.reply_due());
-        let mut out = [0u8; MAX_PAYLOAD];
-        assert_eq!(m.next(&mut out), None);
+        assert_eq!(drain(&mut m, 100), [Got::Summary(0, 1)]);
     }
 
     /// A reply lost on the way is still in the ring: the phone reads it at
@@ -3387,6 +3487,32 @@ mod commands {
         assert_eq!(p.owner(), None);
         p.set_home(1, Some(f.bob.mailbox), 0);
         assert_eq!(p.owner(), Some(f.bob.mailbox));
+    }
+
+    /// An owner's round forgotten before its summary went, as their tag
+    /// changed, still says they are the owner: they hold the key.
+    #[test]
+    fn a_forgotten_round_says_the_owner_as_the_record_does() {
+        let f = fixture();
+        let (mut m, mut p) = node();
+        let key = f.alice.mailbox;
+        let Arrival::Fetch {
+            person, command, ..
+        } = m.arrive(WireId(10), &fetch(&key, 10, Some(Command::List)))
+        else {
+            panic!("the fetch is taken")
+        };
+        let a = m.person(person).unwrap();
+        m.set_person(
+            person,
+            Some(Person {
+                tag: Some(0x33),
+                ..a
+            }),
+        );
+        command::obey(&mut m, &mut p, person, command, 300, 0);
+        let (s, items) = drain(&mut m, &key, 10);
+        assert_eq!((s.owner, s.outcome.is_some(), items), (true, true, 0));
     }
 
     /// A summary given back goes again; an orphan's too.

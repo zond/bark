@@ -33,7 +33,10 @@ fn given_back(g: &bark_link::GivenBack) -> String {
 
 /// Sends `text` to the contact `to` through the node `sel` names: to where
 /// the app would send it with nobody asked ([`Contact::destination`]), in
-/// as many messages as it takes. A line for each message the node took.
+/// as many messages as it takes. A line to `say` for each message as the
+/// node takes it, so that the parts that went are told when a later one
+/// fails.
+#[allow(clippy::too_many_arguments)]
 pub fn send<T: Transport>(
     t: &mut T,
     state: &mut State,
@@ -42,7 +45,8 @@ pub fn send<T: Transport>(
     text: &str,
     time: Duration,
     clock: Clock,
-) -> Result<Vec<String>> {
+    say: &mut dyn FnMut(String),
+) -> Result<()> {
     let i = state.contact(to)?;
     let (_, mut l) = phone::connect(t, state, sel, time, clock)?;
     let now_s = u64::from(clock.utc_s);
@@ -60,10 +64,16 @@ pub fn send<T: Transport>(
     // What the sealing moved on, the `sent` and the address told, is kept
     // before the node takes a message, so that no `sent` is used twice.
     state.save()?;
-    let mut lines = Vec::new();
-    for (payload, sent) in &sealed {
-        let id = phone::send(&mut l, dst, payload)?;
-        lines.push(format!(
+    for (k, (payload, sent)) in sealed.iter().enumerate() {
+        let id = phone::send(&mut l, dst, payload).map_err(|e| match k {
+            0 => e,
+            _ => Error::Other(format!(
+                "part {} of {} not sent ({e}); those above went, and sending the text again sends them again",
+                k + 1,
+                sealed.len()
+            )),
+        })?;
+        say(format!(
             "sent {} to {:?} at {} sent {}",
             msg(id),
             state.contacts[i].name,
@@ -71,7 +81,7 @@ pub fn send<T: Transport>(
             utc(person::unix_of(*sent) as u32)
         ));
     }
-    Ok(lines)
+    Ok(())
 }
 
 /// The line that tells what a message said.
@@ -113,6 +123,11 @@ fn told(state: &State, id: WireId, o: &Opened) -> String {
             msg(id),
             name(*from),
             crate::link::id_text(*node)
+        ),
+        Opened::Unchanged { from } => format!(
+            "unchanged {} from {}: an introduction with no text, from a contact already verified",
+            msg(id),
+            name(*from)
         ),
         Opened::Mailbox => format!(
             "mailbox {}: a reply from a home's mailbox, which this tool does not read",
@@ -172,7 +187,7 @@ pub fn me(state: &mut State, name: Option<String>) -> Result<Vec<String>> {
                 card::MAX_NAME
             )));
         }
-        state.me()?.name = n;
+        state.me()?.name = one_line(n)?;
         state.save()?;
     }
     let me = state.me()?;
@@ -187,9 +202,22 @@ pub fn me(state: &mut State, name: Option<String>) -> Result<Vec<String>> {
     ])
 }
 
+/// A name as a person types it: one line, as the app's field takes, with
+/// no control character, which a card shown or a state file kept would
+/// break on.
+fn one_line(name: String) -> Result<String> {
+    match name.chars().any(char::is_control) {
+        true => Err(Error::Other(
+            "a name is one line, with no tab or other control character".into(),
+        )),
+        false => Ok(name),
+    }
+}
+
 /// Adds a contact from the text of their card, or takes a newer card of a
 /// contact already kept.
 pub fn add_contact(state: &mut State, text: &str, name: Option<String>) -> Result<Vec<String>> {
+    let name = name.map(one_line).transpose()?;
     let mut buf = [0u8; card::MAX_LEN];
     let c = Card::parse(text, &mut buf).map_err(|_| Error::Other("not a card: BARK:…".into()))?;
     let mut bytes = [0u8; card::MAX_LEN];
@@ -254,18 +282,12 @@ pub fn home<T: Transport>(
     });
     // One `sent` for the write and the card: when the home was set.
     let time = state.me()?.next_sent(u64::from(clock.utc_s));
-    let h = phone::home(&mut l, key, time)?;
-    let s = phone::status(&mut l)?;
+    let (h, at) = phone::home(&mut l, &n, key, time)?;
     let me = state.me()?;
-    match (on, phone::here(&n, &s)) {
-        (true, Some(a)) => me.home = Some(a),
-        (true, None) => {
-            return Err(Error::Other(
-                "the node has no place yet, so it cannot be a home on a card".into(),
-            ))
-        }
-        (false, _) => me.home = me.home.filter(|h| h.node != n.id),
-    }
+    me.home = match at {
+        Some(a) => Some(a),
+        None => me.home.filter(|h| h.node != n.id),
+    };
     me.home_time = time;
     state.save()?;
     Ok(vec![
@@ -307,6 +329,23 @@ mod tests {
         f
     }
 
+    /// [`send`], its lines gathered.
+    fn sent_lines(
+        radio: &mut FakeRadio,
+        state: &mut State,
+        sel: &Select,
+        to: &str,
+        text: &str,
+        time: Duration,
+        clock: Clock,
+    ) -> Result<Vec<String>> {
+        let mut lines = Vec::new();
+        send(radio, state, sel, to, text, time, clock, &mut |l| {
+            lines.push(l)
+        })?;
+        Ok(lines)
+    }
+
     fn at_node() -> (FakeRadio, State) {
         let node = FakeNode::new(NodeId::from_u64(0xfa4e_0000_0001));
         let radio = FakeRadio::new(vec![node]);
@@ -319,7 +358,7 @@ mod tests {
     #[test]
     fn a_guest_sends_a_first_message_with_its_card() {
         let (mut radio, mut state) = at_node();
-        let lines = send(
+        let lines = sent_lines(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -357,7 +396,7 @@ mod tests {
     fn a_send_waits_for_ready_when_the_turn_is_another_phones() {
         let (mut radio, mut state) = at_node();
         radio.nodes[0].borrow_mut().busy = 1;
-        send(
+        sent_lines(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -368,6 +407,53 @@ mod tests {
         )
         .unwrap();
         assert_eq!(radio.nodes[0].borrow().sent.len(), 1);
+    }
+
+    /// A part the node does not take is told, and the parts before it,
+    /// which it took, have their lines.
+    #[test]
+    fn a_part_not_taken_leaves_the_lines_of_those_before() {
+        let (mut radio, mut state) = at_node();
+        state.contacts[0].has_mine = true;
+        radio.nodes[0].borrow_mut().takes = Some(1);
+        let mut lines = Vec::new();
+        let e = send(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            "friend",
+            &"a".repeat(300),
+            SCAN_TIME,
+            CLOCK,
+            &mut |l| lines.push(l),
+        )
+        .unwrap_err();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].starts_with("sent "), "{lines:?}");
+        assert!(e.to_string().contains("part 2 of 2 not sent"), "{e}");
+    }
+
+    /// A node with no place takes no message, and the tool says so rather
+    /// than blame other phones.
+    #[test]
+    fn a_send_to_a_node_with_no_place_says_so() {
+        let (mut radio, mut state) = at_node();
+        {
+            let mut n = radio.nodes[0].borrow_mut();
+            n.status.address = None;
+            n.takes = Some(0);
+        }
+        let e = sent_lines(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            "friend",
+            "hej",
+            SCAN_TIME,
+            CLOCK,
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("no place"), "{e}");
     }
 
     /// A message from the friend, sealed to the person at `node`.
@@ -494,7 +580,7 @@ mod tests {
             assert!(radio.nodes[0].borrow().sent.is_empty());
         }
         // A message the node takes ends it.
-        send(
+        sent_lines(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -527,7 +613,7 @@ mod tests {
         assert!(lines[0].starts_with("message 00000077"), "{lines:?}");
         assert_eq!(radio.nodes[0].borrow().confirmed, 7);
         // The friend's message showed they hold the person's card.
-        send(
+        sent_lines(
             &mut radio,
             &mut state,
             &sel("01"),
@@ -566,5 +652,41 @@ mod tests {
         let c = Card::decode(&card).unwrap();
         assert_eq!(c.home.unwrap().node, NodeId::from_u64(0xfa4e_0000_0001));
         assert!(c.now.is_none(), "the home is not named twice");
+    }
+
+    /// A name with a control character is refused: it would break the
+    /// state file's lines.
+    #[test]
+    fn a_name_of_two_lines_is_refused() {
+        let mut state = State::in_memory();
+        state.me().unwrap();
+        assert!(me(&mut state, Some("a\nb".into())).is_err());
+        assert!(me(&mut state, Some("a\tb".into())).is_err());
+        assert_eq!(state.me.as_ref().map(|m| m.name.as_str()), Some(""));
+        me(&mut state, Some("Åsa".into())).unwrap();
+        let card = state.me().unwrap().card_text();
+        assert!(add_contact(&mut state, &card, Some("x\ny".into())).is_err());
+        assert!(state.contacts.is_empty());
+    }
+
+    /// A node with no place is refused as a home before the key is
+    /// written: it would keep mail that no card can name.
+    #[test]
+    fn a_node_with_no_place_is_refused_as_a_home() {
+        let (mut radio, mut state) = at_node();
+        crate::phone::pair(
+            &mut radio,
+            &mut state,
+            &sel("01"),
+            SCAN_TIME,
+            Some(123_456),
+            CLOCK,
+        )
+        .unwrap();
+        radio.nodes[0].borrow_mut().status.address = None;
+        let e = home(&mut radio, &mut state, &sel("01"), true, CLOCK).unwrap_err();
+        assert!(e.to_string().contains("no place"), "{e}");
+        assert_eq!(radio.nodes[0].borrow().home, None);
+        assert_eq!(state.me.as_ref().unwrap().home, None);
     }
 }

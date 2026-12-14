@@ -293,9 +293,11 @@ confirmed, with the message ID it arrived with, as stored. The app writes
 the ID of one of those messages, and the node, which looks for it among
 them from the oldest on, confirms it and every one of the phone's before
 it. An ID not among them is answered 0x13 and changes nothing. A
-confirmation the node cannot finish in time is answered 0x0E, unlikely
-error (Vol 3 Part F §3.4.1.1), the phone's place not moved: the phone
-reads and confirms again ([mailbox](#mailbox); roadmap D168).
+confirmation the node cannot finish in time, 15 s, half the 30 s of an
+ATT transaction so that the phone has the answer before it gives up
+(Vol 3 Part F §3.3.3), is answered 0x0E, unlikely error (Vol 3 Part F
+§3.4.1.1), the phone's place not moved: the phone reads and confirms
+again ([mailbox](#mailbox); roadmap D168).
 
 The node keeps a paired phone's place, the last message it confirmed, in
 its record ([pairing](#pairing)), and a guest's for its link only
@@ -870,7 +872,10 @@ nothing of it is confirmed and what it carried goes again: at a reboot;
 at a confirmation through Inbox that clears one of the record's bits
 ([receiving](#receiving)); at a change to the record's key, its removal
 among them ([pairing](#pairing)), to its tag, or to its last fetch but
-by a fetch. The ring's erasing of its oldest
+by a fetch. A round forgotten before its summary went still sends it,
+under the key the fetch opened under: no item, and as remaining every item
+the round would have carried and the others counted, as the fetch was
+taken. The ring's erasing of its oldest
 page forgets nothing: it takes a round's items from the oldest, and
 places count from the newest. Two phones of one person fetch under one
 record ([pairing](#pairing)): fetching in turn, each names a round the
@@ -926,10 +931,9 @@ bytes at which all do.
   takes their phone's bond ([settings](#settings)).
 - The rest of the round is an ordinary fetch's.
 - A command that takes the sender's own key, a leave or the owner's
-  removal of the home of their own record, is answered: the round keeps
-  the key it was taken under and sends its summary alone, under that key's
-  reply key, counting no item and, as remaining, every item of the
-  record's whose bit is set.
+  removal of the home of their own record, forgets its round before the
+  summary goes, which then goes alone (What came, above), its owner's bit
+  clear.
 
 ## The phone link's sources
 

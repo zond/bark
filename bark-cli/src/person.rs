@@ -415,6 +415,9 @@ pub enum Opened {
     /// mailbox key for this person. The key is not kept here: the tool
     /// sets no home it was given.
     Home { from: usize, node: NodeId },
+    /// An introduction from a contact verified here with no text, which
+    /// changes nothing.
+    Unchanged { from: usize },
     /// From the person's mailbox: the tool reads none yet.
     Mailbox,
     /// For nobody here, or not well formed.
@@ -424,11 +427,12 @@ pub enum Opened {
 /// Opens `payload`, which arrived for this person, and keeps what it says
 /// of its sender in `contacts`: a box under each contact's keys in turn,
 /// an introduction under this person's key, its card a contact
-/// (spec "The payload").
+/// (spec "The payload"). Nothing is kept of a message dropped by a rule
+/// of the payload.
 pub fn open(me: &Me, contacts: &mut Vec<Contact>, payload: &[u8]) -> Opened {
     let keys = me.keys();
     let mut plain = [0u8; MAX_PAYLOAD];
-    let (from, n, verified) = match Form::of(payload) {
+    let (boxed_from, n) = match Form::of(payload) {
         Ok(Form::Boxed) => {
             let opened = contacts.iter().enumerate().find_map(|(i, c)| {
                 let pair = seal::pair(&PublicKey::from(c.identity().0), &keys.secret_key()).ok()?;
@@ -437,12 +441,12 @@ pub fn open(me: &Me, contacts: &mut Vec<Contact>, payload: &[u8]) -> Opened {
                     .map(|n| (i, n))
             });
             match opened {
-                Some((i, n)) => (Some(i), n, true),
+                Some((i, n)) => (Some(i), n),
                 None => return Opened::Nobody,
             }
         }
         Ok(Form::Introduction) => match seal::open_intro(&keys.secret_key(), payload, &mut plain) {
-            Ok(n) => (None, n, false),
+            Ok(n) => (None, n),
             Err(_) => return Opened::Nobody,
         },
         Ok(f) if f.is_reply() => return Opened::Mailbox,
@@ -451,7 +455,8 @@ pub fn open(me: &Me, contacts: &mut Vec<Contact>, payload: &[u8]) -> Opened {
     let Ok((header, records)) = plain::read(&plain[..n]) else {
         return Opened::Nobody;
     };
-    let mut from = from;
+    // Every record read before any is kept: a malformed one drops it all.
+    let mut cards: Vec<(Identity, Vec<u8>)> = Vec::new();
     let mut said = None;
     let mut home = None;
     for r in records {
@@ -462,30 +467,7 @@ pub fn open(me: &Me, contacts: &mut Vec<Contact>, payload: &[u8]) -> Opened {
                 let Ok(len) = card.encode(&mut b) else {
                     return Opened::Nobody;
                 };
-                // An introduction's card is its sender's.
-                if from.is_none() {
-                    // An introduction naming an identity verified here is
-                    // dropped: a box would have come.
-                    match contacts.iter().position(|c| c.identity() == card.identity) {
-                        Some(i) if contacts[i].verified => return Opened::Nobody,
-                        Some(i) => {
-                            let _ = contacts[i].take_card(&b[..len]);
-                            from = Some(i);
-                        }
-                        None => match Contact::of_card("", &b[..len]) {
-                            Ok(c) => {
-                                contacts.push(c);
-                                from = Some(contacts.len() - 1);
-                            }
-                            Err(_) => return Opened::Nobody,
-                        },
-                    }
-                } else if let Some(i) = contacts.iter().position(|c| c.identity() == card.identity)
-                {
-                    let _ = contacts[i].take_card(&b[..len]);
-                } else if let Ok(c) = Contact::of_card("", &b[..len]) {
-                    contacts.push(c);
-                }
+                cards.push((card.identity, b[..len].to_vec()));
             }
             Record::Text {
                 encoding,
@@ -507,13 +489,61 @@ pub fn open(me: &Me, contacts: &mut Vec<Contact>, payload: &[u8]) -> Opened {
             Record::Home { address, .. } => home = Some(address.node),
         }
     }
-    let Some(i) = from else { return Opened::Nobody };
-    let c = &mut contacts[i];
+    // An introduction's sender is the identity of the card it carries.
+    let sender = match (boxed_from, cards.first()) {
+        (Some(i), _) => contacts[i].identity(),
+        (None, Some((id, _))) => *id,
+        (None, None) => return Opened::Nobody,
+    };
     // The direction bit says who wrote it: one this person sent, come
     // back, is dropped.
-    if header.greater != plain::greater(&c.identity(), &keys.identity) {
+    if header.greater != plain::greater(&sender, &keys.identity) {
         return Opened::Nobody;
     }
+    let known = contacts.iter().position(|c| c.identity() == sender);
+    let i = match (boxed_from, known) {
+        (Some(i), _) => i,
+        // An introduction naming an identity verified here adds only its
+        // texts, shown as an introduction's: as anyone holding both cards
+        // can make one, its card and its address change nothing.
+        (None, Some(i)) if contacts[i].verified => {
+            return match said {
+                Some((Some(text), part, _)) => Opened::Text {
+                    from: i,
+                    sent: header.sent,
+                    part,
+                    text,
+                    verified: false,
+                },
+                _ => Opened::Unchanged { from: i },
+            };
+        }
+        (None, Some(i)) => i,
+        (None, None) => match Contact::of_card("", &cards[0].1) {
+            Ok(c) => {
+                contacts.push(c);
+                contacts.len() - 1
+            }
+            Err(_) => return Opened::Nobody,
+        },
+    };
+    // A card replaces its contact's unless older; another's is a new
+    // contact, unless it is this person's.
+    for (id, bytes) in &cards {
+        match contacts.iter().position(|c| c.identity() == *id) {
+            Some(k) => {
+                let _ = contacts[k].take_card(bytes);
+            }
+            None if *id != keys.identity => {
+                if let Ok(c) = Contact::of_card("", bytes) {
+                    contacts.push(c);
+                }
+            }
+            None => {}
+        }
+    }
+    let verified = boxed_from.is_some();
+    let c = &mut contacts[i];
     c.has_mine = true;
     c.verified |= verified;
     c.knows_mine = c.sent_mine.or(c.knows_mine);
@@ -651,6 +681,105 @@ mod tests {
         assert_eq!(c.destination(at.1 + 10), Some(at.0));
         assert_eq!(c.destination(at.1 + 120), Some(home));
     }
+    /// `records` from `from` to `to` under `header`, boxed or as an
+    /// introduction.
+    fn sealed(from: &Me, to: &Me, boxed: bool, header: &Header, records: &[Record]) -> Vec<u8> {
+        let mut buf = [0u8; MAX_PAYLOAD];
+        let mut w = Writer::new(&mut buf, header).unwrap();
+        for r in records {
+            w.push(r).unwrap();
+        }
+        let n = w.finish();
+        let theirs = PublicKey::from(to.keys().identity.0);
+        let mut out = [0u8; MAX_PAYLOAD];
+        let len = match boxed {
+            true => {
+                let pair = seal::pair(&theirs, &from.keys().secret_key()).unwrap();
+                seal::seal_box(&pair, 0, &buf[..n], &mut out)
+            }
+            false => seal::seal_intro(
+                &theirs,
+                0,
+                &SecretKey::from([9; KEY_LEN]),
+                &buf[..n],
+                &mut out,
+            ),
+        }
+        .unwrap();
+        out[..len].to_vec()
+    }
+
+    /// An introduction from an identity verified here adds only its text,
+    /// shown as an introduction's: its card and its address change
+    /// nothing (spec "The payload").
+    #[test]
+    fn an_introduction_from_a_verified_contact_adds_its_text_alone() {
+        let me = person(1, "Me");
+        let mut friend = person(2, "Friend");
+        let mut contacts = vec![Contact::of_card("", &friend.card()).unwrap()];
+        contacts[0].verified = true;
+        contacts[0].has_mine = true;
+        let before = contacts.clone();
+        friend.home_time = 99;
+        friend.name = "Forged".into();
+        let card = friend.card();
+        let header = Header {
+            greater: plain::greater(&friend.keys().identity, &me.keys().identity),
+            sent: 50,
+            address: Some(Address {
+                position: Position::from_degrees(1.0, 1.0),
+                node: NodeId::from_u64(0xdead),
+            }),
+        };
+        let p = sealed(
+            &friend,
+            &me,
+            false,
+            &header,
+            &[
+                Record::Card(Card::decode(&card).unwrap()),
+                Record::Text {
+                    encoding: Encoding::Utf8,
+                    part: None,
+                    bytes: b"hi",
+                },
+            ],
+        );
+        let opened = open(&me, &mut contacts, &p);
+        assert!(
+            matches!(&opened, Opened::Text { from: 0, verified: false, text, .. } if text == "hi"),
+            "{opened:?}"
+        );
+        assert_eq!(contacts, before);
+    }
+
+    /// A message the direction check drops keeps nothing: not a card it
+    /// carries.
+    #[test]
+    fn a_message_of_the_wrong_direction_keeps_no_card() {
+        let me = person(1, "Me");
+        let friend = person(2, "Friend");
+        let other = person(3, "Other");
+        let mut contacts = vec![Contact::of_card("", &friend.card()).unwrap()];
+        let before = contacts.clone();
+        // As if this person wrote it: their own, come back.
+        let header = Header {
+            greater: plain::greater(&me.keys().identity, &friend.keys().identity),
+            sent: 50,
+            address: None,
+        };
+        let card = other.card();
+        let p = sealed(
+            &friend,
+            &me,
+            true,
+            &header,
+            &[Record::Card(Card::decode(&card).unwrap())],
+        );
+        assert_eq!(open(&me, &mut contacts, &p), Opened::Nobody);
+        assert_eq!(contacts, before);
+    }
+
     /// A home given opens as one line's worth: who gave it and the node,
     /// never the key.
     #[test]
