@@ -21,3 +21,4 @@ pub mod mesh;
 pub mod reset;
 pub mod store;
 pub mod watchdog;
+pub mod widen;
