@@ -28,8 +28,8 @@ pub(crate) struct Checks {
     /// Turns to anchorless mode: by a listen, by the anchor's leaving, by
     /// turning sleepy.
     anchorless: [u64; 3],
-    /// Heartbeats of bursts that sleepy nodes sent.
-    sleepy_burst_heartbeats: u64,
+    /// Bursts that sleepy nodes began.
+    sleepy_bursts: u64,
     /// From going out of reach to anchorless mode, and from back in reach
     /// without an anchor to anchored, µs.
     to_anchorless: Vec<u64>,
@@ -54,7 +54,8 @@ pub struct CheckSummary {
     /// timing for it, and kept unheard with no place.
     pub untimed: [u64; 2],
     pub anchorless: [u64; 3],
-    /// Bursts per sleepy node and hour after the settle time.
+    /// Bursts sleepy nodes began per hour a node was on and sleepy, after
+    /// the settle time.
     pub bursts_per_node_hour: f64,
     /// Out of reach to anchorless, back in reach to anchored: how many,
     /// p50, p90, s.
@@ -119,8 +120,8 @@ impl Sim {
         let counted = self.now >= self.settle;
         let now = self.now;
         match *t {
-            Trace::Burst if self.relays[n].sleepy() && counted => {
-                self.checks.sleepy_burst_heartbeats += 1;
+            Trace::BurstBegins if self.relays[n].sleepy() && counted => {
+                self.checks.sleepy_bursts += 1;
             }
             Trace::AnchorListen { why: w } => {
                 self.checks.listening[n] = Some((w, now));
@@ -183,10 +184,11 @@ impl Sim {
 
     pub(crate) fn check_summary(&self) -> Option<CheckSummary> {
         let c = &self.checks;
-        let sleepy = (self.node_count() as u32 - self.relays()) as f64;
-        let hours = self.end().since(self.settle).as_micros() as f64 / 3.6e9;
-        let per = c.sleepy_burst_heartbeats as f64 / 13.0 / (sleepy * hours).max(1e-9);
-        (sleepy > 0.0).then(|| CheckSummary {
+        // Over the time nodes were on and sleepy after the settle time,
+        // as the bursts are counted.
+        let sleepy_us: u64 = self.metrics.nodes.iter().map(|m| m.sleepy_us).sum();
+        let per = c.sleepy_bursts as f64 / (sleepy_us as f64 / 3.6e9).max(1e-9);
+        (self.node_count() as u32 > self.relays()).then(|| CheckSummary {
             listens: c.listens,
             listened: c.listened,
             reboot_listened: c.reboot_listened,
@@ -213,7 +215,7 @@ impl CheckSummary {
         let (nb, b50, b90) = self.to_anchored_s;
         let _ = writeln!(
             s,
-            "listens for the anchor: {} (the watch at its widest or no timing, anchor left, reboot: {}); ended heard, took, anchorless, unheard, left: {}, of them after a reboot {}, lasting p50 {} s, p90 {} s, at most {:.0} s; rotations missed with no watch, no timing / kept unheard: {}; anchorless by a listen {}, by the anchor leaving {}, by turning sleepy {}; sleepy nodes' bursts {:.3} a node-hour; out of reach to anchorless {na}, p50 {} s, p90 {} s; back in reach to anchored {nb}, p50 {} s, p90 {} s",
+            "listens for the anchor: {} (the watch at its widest or no timing, anchor left, reboot: {}); ended heard, took, anchorless, unheard, left: {}, of them after a reboot {}, lasting p50 {} s, p90 {} s, at most {:.0} s; rotations missed with no watch, no timing / kept unheard: {}; anchorless by a listen {}, by the anchor leaving {}, by turning sleepy {}; sleepy nodes' bursts {:.3} a sleepy node-hour; out of reach to anchorless {na}, p50 {} s, p90 {} s; back in reach to anchored {nb}, p50 {} s, p90 {} s",
             self.listens.iter().sum::<u64>(),
             self.listens.map(|x| x.to_string()).join(" "),
             self.listened.map(|x| x.to_string()).join(" "),
@@ -231,5 +233,27 @@ impl CheckSummary {
             f(b50),
             f(b90)
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::sim::Sim;
+    use crate::testing::block;
+
+    /// Each sleepy node bursts once as it boots: the bursts are counted
+    /// by their beginning, whatever of their heartbeats went, over the
+    /// hours the nodes were on and sleepy.
+    #[test]
+    fn a_sleepy_node_bursts_once_at_its_boot() {
+        let mut sc = block(4, 900.0);
+        sc.settle_s = 0.0;
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.run();
+        let sleepy = sim.node_count() as u64 - u64::from(sim.n_relays);
+        assert_eq!(sim.checks.sleepy_bursts, sleepy);
+        let c = sim.check_summary().expect("sleepy nodes");
+        let hours = sleepy as f64 * 900.0 / 3600.0;
+        assert!((c.bursts_per_node_hour - sleepy as f64 / hours).abs() < 1e-9);
     }
 }

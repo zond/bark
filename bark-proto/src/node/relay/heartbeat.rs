@@ -362,7 +362,7 @@ impl Node {
     /// The heartbeat the beacon takes at `now`, if any is due.
     #[cfg(test)]
     pub(super) fn heartbeat_taken(&mut self, now: Instant) -> Option<Beat> {
-        self.take_heartbeat(now).map(|(_, beat)| beat)
+        self.take_heartbeat(now, &mut |_| {}).map(|(_, beat)| beat)
     }
 
     /// Whether a burst's heartbeats go (spec "Heartbeat").
@@ -955,7 +955,11 @@ impl Node {
     /// burst begins only if the bucket keeps the reply reserve after its
     /// heartbeats, else is dropped; an answer to a ping that may not go is given
     /// up.
-    fn take_heartbeat(&mut self, now: Instant) -> Option<(Channel, Beat)> {
+    fn take_heartbeat(
+        &mut self,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) -> Option<(Channel, Beat)> {
         loop {
             let (_, channel, beat) = self
                 .heartbeat_candidates()
@@ -973,6 +977,7 @@ impl Node {
                             left: CHANNELS,
                             marks,
                         };
+                        emit(Action::Trace(Trace::BurstBegins));
                         self.ask_after_burst();
                     }
                 }
@@ -1072,7 +1077,7 @@ impl Node {
             return false;
         }
         if self.radio.beacon.current.is_none() {
-            let Some(next) = self.take_heartbeat(now) else {
+            let Some(next) = self.take_heartbeat(now, emit) else {
                 return false;
             };
             self.radio.beacon.current = Some(next);
