@@ -801,17 +801,45 @@ mod tests {
         assert_eq!(value.replace('_', "").parse(), Ok(READING_WAIT_US));
     }
 
-    /// The application's own message kept across a reboot and given back
-    /// to go again is counted as given back; one given back for no way is
-    /// its sender's to count.
+    /// The application's own message kept across a reboot, offered to its
+    /// core and given back, is counted as given back and kept to offer
+    /// again when it may go again; given back for no way, it is not, and
+    /// is left to its sender, the application keeping it no more.
     #[test]
     fn a_kept_message_given_back_to_go_again_is_counted() {
-        let sc = Scenario::new("kept", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
-        let mut sim = Sim::new(&sc).unwrap();
-        sim.install = Some(InstallModel::new(1, (AwayForm::Bounded, Duration::ZERO)));
-        sim.kept_given_back(false);
-        sim.kept_given_back(true);
-        assert_eq!(sim.install.as_ref().unwrap().offered_again, [0, 1]);
+        use bark_proto::{AppEvent, Held, NodeId, Why};
+        let held = Held {
+            dst_pos: bark_proto::Position::default(),
+            dst_id: NodeId([1; NodeId::LEN]),
+            payload: b"kept",
+            hops: 0,
+            wrong: 0,
+            at: HeldAt::Own { tag: 0 },
+        };
+        let slot = bark_node::carry::encode(&held).expect("a slot");
+        let given_back = |why| {
+            let sc = Scenario::new("kept", 1, 600.0)
+                .point("A", RoleSpec::Relay, 0.0, 0.0)
+                .point("B", RoleSpec::Relay, 100.0, 0.0)
+                .link("A", "B", -80.0);
+            let mut sim = Sim::new(&sc).unwrap();
+            sim.install = Some(InstallModel::new(2, (AwayForm::Bounded, Duration::ZERO)));
+            // Past its first rotation, with a way on, its core takes it.
+            sim.run_until(Instant::ZERO + secs(300.0));
+            sim.app.nodes[0].keep(slot, false);
+            sim.offer(0);
+            let e = AppEvent::GivenBack {
+                msg_id: held.msg_id(),
+                retry_at: Instant::ZERO,
+                why,
+                tag: 0,
+            };
+            sim.app_event(0, e);
+            let offered = sim.install.as_ref().unwrap().offered_again;
+            (offered, sim.app.nodes[0].own())
+        };
+        assert_eq!(given_back(Why::Busy), ([1, 1], Some(slot)));
+        assert_eq!(given_back(Why::NoWay), ([1, 0], None));
     }
 
     /// The ask of the reboot's step is recorded as made, as the firmware
@@ -832,10 +860,11 @@ mod tests {
     }
 
     /// A node that spent part of its bucket before the reboot comes back
-    /// with that level, filled for no time, as the firmware's RAM keeps it.
+    /// with that level, filled for none of the swap's time, as the
+    /// firmware's RAM keeps it.
     #[test]
     fn the_bucket_is_kept_across_the_reboot() {
-        let sc = Scenario::new("bucket", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
+        let sc = Scenario::new("bucket", 1, 600.0).point("A", RoleSpec::Relay, 0.0, 0.0);
         let mut sim = Sim::new(&sc).unwrap();
         sim.install = Some(InstallModel::new(1, (AwayForm::Bounded, Duration::ZERO)));
         // Switched on, as at its first event.
@@ -845,6 +874,7 @@ mod tests {
         let spent = bark_proto::tables::budget::DEPTH.as_micros() as i64 / 3;
         sim.relays[0].set_bucket(spent, local);
         sim.install_reboot(0);
+        sim.now = sim.now + Duration::from_micros(SWAP_US);
         sim.swapped(0);
         let local = sim.clocks[0].local(sim.now);
         assert_eq!(sim.relays[0].bucket(local), spent);
