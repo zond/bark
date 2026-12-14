@@ -71,10 +71,12 @@ pub struct Radio {
 /// The switched peripheral rail is up when `PWR_EN AND (PWR_ON OR VBUS)`.
 /// `radio::boot` drives both high and holds them.
 pub struct Power {
-    /// `PWR_EN`, P0.13, active high: radio (and switched-rail) power enable.
-    /// Left floating it leaves the rail half up; whoever brings up the radio
-    /// must drive it explicitly. Some published pin lists call this a red LED;
-    /// it is not.
+    /// `PWR_EN`, P0.13, active high: radio (and switched-rail) power enable,
+    /// the 3.3 V regulator's EN through 10 kΩ, with a 100 kΩ pull-down (R37)
+    /// that keeps the regulator off while the pin floats
+    /// (`docs/external-flash-2026-11-06.md`, "The supply"); whoever brings
+    /// up the radio must drive it. Some published pin lists call this a red
+    /// LED; it is not.
     pub radio_en: Peri<'static, P0_13>,
     /// `PWR_ON`, P0.12, active high: peripheral rail enable when not on USB.
     pub rail_on: Peri<'static, P0_12>,
