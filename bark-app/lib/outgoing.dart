@@ -103,7 +103,7 @@ sealed class Outgoing {
         _ => null,
       },
       'toward': switch (this) {
-        ToContact(:final toward) => toward?.name,
+        ToContact(:final toward) => toward.name,
         OutFetch() => null,
       },
       'part': t?.part ?? 1,
@@ -128,16 +128,12 @@ sealed class Outgoing {
     final at = DateTime.parse(j['at'] as String);
     final sent = j['sent'] as int;
     final state = OutState.values.byName(j['state'] as String);
-    // Before the node said why, every message came back busy.
     final why = state != OutState.givenBack
         ? null
-        : Why.values.byName(j['why'] as String? ?? Why.busy.name);
+        : Why.values.byName(j['why'] as String);
     final to = j['to'] as String?;
-    // Absent from a message queued before the app kept where it went.
-    final toward = switch (j['toward']) {
-      null => null,
-      final t => Toward.values.byName(t as String),
-    };
+    // Where a message to a contact went; a fetch has none.
+    Toward toward() => Toward.values.byName(j['toward'] as String);
     final Outgoing o = switch (j['kind']) {
       'text' => OutText(
         dst,
@@ -145,12 +141,13 @@ sealed class Outgoing {
         at: at,
         sent: sent,
         to: to!,
-        toward: toward,
+        toward: toward(),
         body: j['body'] as String,
         part: j['part'] as int,
         of: j['of'] as int,
         reaction: j['reaction'] as String?,
         reactionSent: j['reactionSent'] as int,
+        // Written only when it replaced any.
         replaced: [for (final i in j['replaced'] as List? ?? []) i as int],
         state: state,
         why: why,
@@ -161,7 +158,7 @@ sealed class Outgoing {
         at: at,
         sent: sent,
         to: to!,
-        toward: toward,
+        toward: toward(),
         emoji: j['body'] as String,
         state: state,
         why: why,
@@ -172,7 +169,7 @@ sealed class Outgoing {
         at: at,
         sent: sent,
         to: to!,
-        toward: toward,
+        toward: toward(),
         state: state,
         why: why,
       ),
@@ -182,7 +179,7 @@ sealed class Outgoing {
         at: at,
         sent: sent,
         to: to!,
-        toward: toward,
+        toward: toward(),
         state: state,
         why: why,
       ),
@@ -217,7 +214,7 @@ sealed class ToContact extends Outgoing {
   final String to;
 
   /// Which of the contact's addresses it went to.
-  final Toward? toward;
+  final Toward toward;
 
   ToContact(
     super.dst,

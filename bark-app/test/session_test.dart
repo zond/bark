@@ -574,16 +574,29 @@ void main() {
     });
   });
 
-  test('me.json reads the last release\'s form, without places, and not '
-      'an older one without the owner\'s mark', () {
-    final j = MeState(Uint8List(32), rounds: const [7]).toJson()
-      ..remove('places')
-      ..remove('roundsAt');
+  test('me.json without the rounds\' home reads, as it is written only '
+      'once there is one; one without places does not', () {
+    final j = MeState(Uint8List(32), rounds: const [7]).toJson();
+    expect(j.containsKey('roundsAt'), isFalse);
     expect(MeState.fromJson(j).places, [0]);
     expect(
-      () => MeState.fromJson(j..remove('owner')),
+      () => MeState.fromJson(j..remove('places')),
       throwsA(isA<TypeError>()),
     );
+  });
+
+  test('a me.json of another version is set aside, and a new identity '
+      'made', () async {
+    final store = MemoryStore('me.json');
+    final first = Me(store, sodium, () => start);
+    await first.load();
+    final j = store.state!..['version'] = Me.version + 1;
+    final old = jsonEncode(j);
+    store.text = old;
+    final again = Me(store, sodium, () => start);
+    await again.load();
+    expect(store.aside, {'me.json.old-${Me.version + 1}': old});
+    expect(again.key, isNot(first.key));
   });
 
   test('the screens\' second ticks only while shown and in front', () {

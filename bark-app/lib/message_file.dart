@@ -62,8 +62,8 @@ class MessageFile {
   /// app started with the phone does not look either.
   bool stopped = false;
 
-  /// The version of `bark.json`'s layout: since 4 a log ([Store.loadLog])
-  /// of the changes below, so that a change costs what changed.
+  /// The version of `bark.json`'s layout: a log ([Store.loadLog]) of the
+  /// changes below, so that a change costs what changed.
   ///
   /// Each line is a list of changes, kept whole or not at all:
   /// `{"out": k, "o": {…}}` a sent message `k`, new or changed, and
@@ -73,17 +73,7 @@ class MessageFile {
   /// and [reactionsUsed]. The messages' own forms are [Outgoing.toJson]
   /// and [Received.toJson], which an identity file carries too
   /// ([Messages]).
-  ///
-  /// A node's record keeps since 5 the ID of the last message kept from
-  /// it as a guest; 4 kept an item number in the node's ring, which [load]
-  /// reads as no ID ([NodeRecord.lastKept]). Since 6 a received message
-  /// may be dropped and the payloads taken are kept; a file of 5 has
-  /// neither, and [load] reads it as having taken none.
   static const version = 6;
-
-  /// The versions whose messages are in this app's forms: a file of 4
-  /// differs in a node's record, one of 5 in what a log may say.
-  static const messagesRead = {4, 5, version};
 
   /// Each message's number in the file.
   final _keys = Expando<int>();
@@ -104,7 +94,7 @@ class MessageFile {
   /// Reads the file; whether there was one to read. [compact] then
   /// writes it whole, if it is due.
   Future<bool> load() async {
-    final r = await store.loadLog(version, _replay, olderLogs: {4, 5});
+    final r = await store.loadLog(version, _replay);
     if (r == null) return false;
     final (:messages, :state) = r.value;
     outbox.addAll(messages.outbox);
@@ -117,7 +107,7 @@ class MessageFile {
     return true;
   }
 
-  /// Writes the file whole if it is due: it is of an older version, or
+  /// Writes the file whole if it is due: its last line was cut off, or
   /// its changes outnumber twice what it holds.
   Future<void> compact() async {
     if (_rewriteNext || _inFile > 2 * _live) await rewrite();
@@ -182,9 +172,8 @@ class MessageFile {
       e.key: e.value as int,
   };
 
-  /// An identity file's messages, of a version of [messagesRead]; with
-  /// `taken` false, of a file that kept no hashes, none taken.
-  static Messages messagesOf(Map<String, dynamic> j, {bool taken = true}) => (
+  /// An identity file's messages, of this [version].
+  static Messages messagesOf(Map<String, dynamic> j) => (
     outbox: [
       for (final e in j['outbox'] as List)
         Outgoing.fromJson(e as Map<String, dynamic>),
@@ -194,7 +183,7 @@ class MessageFile {
         Received.fromJson(e as Map<String, dynamic>),
     ],
     reactionsUsed: _reactionsOf(j),
-    taken: taken ? {...(j['taken'] as List).cast<String>()} : {},
+    taken: {...(j['taken'] as List).cast<String>()},
   );
 
   /// `m` as [messagesOf] reads it, with this version.

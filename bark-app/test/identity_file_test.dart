@@ -145,48 +145,21 @@ void main() {
       }
     });
 
-    test('a file of another layout version is refused as such', () async {
+    test('a file of another layout version, earlier or later, is refused '
+        'as such', () async {
       final f = await small().seal(sodium, quickKey, 'pw');
-      final later = Uint8List.fromList(f)
-        ..[magic.length] = identityFileVersion + 1;
-      await expectLater(
-        IdentityFile.open(sodium, quickKey, 'pw', later),
-        throwsA(isA<OtherLayout>()),
-      );
+      for (final v in [identityFileVersion - 1, identityFileVersion + 1]) {
+        final other = Uint8List.fromList(f)..[magic.length] = v;
+        await expectLater(
+          IdentityFile.open(sodium, quickKey, 'pw', other),
+          throwsA(isA<OtherLayout>()),
+        );
+      }
       expect('${const OtherLayout()}', contains('another version'));
     });
 
-    test('a file of version 1, whose nodes held an item number in the '
-        'ring, opens with its nodes and no message ID kept', () async {
-      final j = small().toJson();
-      j['nodes'] = [
-        {'name': 'bark-fa4e00000001', 'paired': true, 'ringAfter': 7},
-        {'name': 'bark-fa4e00000002', 'paired': false, 'ringAfter': 9},
-      ];
-      final salt = sodium.randombytes.buf(saltLen);
-      final nonce = sodium.randombytes.buf(fileNonceLen);
-      final header = Uint8List.fromList([...magic, 1, ...salt, ...nonce]);
-      final k = SecureKey.fromList(sodium, await quickKey('pw', salt));
-      final file = Uint8List.fromList([
-        ...header,
-        ...sodium.crypto.aeadXChaCha20Poly1305IETF.encrypt(
-          message: utf8.encode(jsonEncode(j)),
-          additionalData: header,
-          nonce: nonce,
-          key: k,
-        ),
-      ]);
-      k.dispose();
-      final o = await IdentityFile.open(sodium, quickKey, 'pw', file);
-      expect(o.nodes, [
-        (name: 'bark-fa4e00000001', paired: true, lastKept: null),
-        (name: 'bark-fa4e00000002', paired: false, lastKept: null),
-      ]);
-    });
-
-    test('messages saved while bark.json was of version 4 read, of a file '
-        'of layout 2 with none taken; those of a version this app does not '
-        'know are refused', () {
+    test('messages of this bark.json version read, with the payloads taken; '
+        'those of another version are refused', () {
       final f = small();
       final j = IdentityFile(
         seed: f.seed,
@@ -217,17 +190,10 @@ void main() {
       final now = IdentityFile.fromJson(
         jsonDecode(jsonEncode(j)) as Map<String, dynamic>,
       );
+      expect(now.messages!.received.single.body, 'hi');
+      expect(now.messages!.reactionsUsed, {'👍': 1});
       expect(now.messages!.taken, {'00ff'});
-      m['version'] = 4;
-      m.remove('taken');
-      final old = IdentityFile.fromJson(
-        jsonDecode(jsonEncode(j)) as Map<String, dynamic>,
-        version: 2,
-      );
-      expect(old.messages!.received.single.body, 'hi');
-      expect(old.messages!.reactionsUsed, {'👍': 1});
-      expect(old.messages!.taken, isEmpty);
-      m['version'] = 3;
+      m['version'] = MessageFile.version - 1;
       expect(() => IdentityFile.fromJson(j), throwsA(isA<OtherLayout>()));
       m['version'] = MessageFile.version + 1;
       expect(() => IdentityFile.fromJson(j), throwsA(isA<OtherLayout>()));

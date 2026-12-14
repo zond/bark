@@ -24,9 +24,8 @@ pub struct Stored {
 /// Bytes in a [`Stored::record`].
 pub const RECORD_LEN: usize = 32;
 
-/// The layout's version: a record of another is not taken. A field added
-/// in bytes older records leave zero, behind its own flag or with zero
-/// for none, keeps it.
+/// The layout's version: a record of another is not taken, so a change to
+/// the record raises it.
 const VERSION: u8 = 1;
 
 const FLAG_CARRIED: u8 = 0x1;
@@ -73,7 +72,6 @@ impl Stored {
         if let Some(drain) = self.battery.drain {
             r[AT_DRAIN..AT_DRAIN + 2].copy_from_slice(&drain.map(|k| k as u8));
         }
-        // Zero, as an older record leaves it, is no still time.
         r[AT_STILL] = self.core.still_hours.min(STILL_KEPT_H);
         r[AT_PLACE..AT_ANCHOR_ID].copy_from_slice(&self.core.place.encode());
         if let Some(a) = self.core.anchor {

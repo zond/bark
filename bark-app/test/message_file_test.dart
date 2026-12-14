@@ -1,5 +1,6 @@
 // The message file, `bark.json`: its log of changes, kept whole or lost
-// whole, written whole once it has grown, and the older layouts it reads.
+// whole, written whole once it has grown, and a file of another version
+// set aside.
 
 import 'dart:convert';
 import 'dart:typed_data';
@@ -33,7 +34,7 @@ void main() {
     at: at,
     sent: sent,
     to: 'ab',
-    toward: null,
+    toward: Toward.home,
     body: body,
   );
 
@@ -116,72 +117,22 @@ void main() {
     expect(third.outbox.map((o) => o.text), ['kept', 'after']);
   });
 
-  test('a bark.json of version 3, older than any release still holds, is '
-      'set aside', () async {
-    final old = jsonEncode({
-      'version': 3,
-      'outbox': [text(7, 'hello').toJson()],
-      'received': [],
-      'nodes': [],
-      'stopped': true,
-      'reactionsUsed': {},
-    });
+  test('a bark.json of the version before is set aside', () async {
+    final old = [
+      jsonEncode({'version': MessageFile.version - 1}),
+      jsonEncode([
+        {'out': 1, 'o': text(7, 'hello').toJson()},
+      ]),
+      '',
+    ].join('\n');
     final store = MemoryStore('bark.json')..text = old;
     final s = await opened(store);
-    expect(store.aside, {'bark.json.old-3': old});
+    expect(store.aside, {'bark.json.old-${MessageFile.version - 1}': old});
+    expect(store.fault, contains('version ${MessageFile.version - 1}'));
     expect(s.outbox, isEmpty);
+    await s.setStopped(true);
+    expect(lines(store).first, '{"version":${MessageFile.version}}');
   });
-
-  test(
-    'a bark.json of version 4, whose nodes held an item number in the '
-    'ring, keeps its nodes with no message ID, and is written afresh',
-    () async {
-      final old = [
-        jsonEncode({'version': 4}),
-        jsonEncode([
-          {'out': 1, 'o': text(7, 'hello').toJson()},
-        ]),
-        jsonEncode([
-          {
-            'state': {
-              'nodes': [
-                {
-                  'name': 'bark-fa4e00000001',
-                  'paired': true,
-                  'lost': false,
-                  'ringAfter': 0,
-                },
-                {
-                  'name': 'bark-fa4e00000002',
-                  'paired': false,
-                  'lost': false,
-                  'ringAfter': 12,
-                },
-              ],
-              'stopped': false,
-              'reactionsUsed': <String, int>{},
-            },
-          },
-        ]),
-        '',
-      ].join('\n');
-      final store = MemoryStore('bark.json')..text = old;
-      final s = await opened(store);
-      expect(store.fault, isNull);
-      expect(store.aside, isEmpty);
-      expect(s.outbox.single.text, 'hello');
-      expect(s.nodes.paired, {'bark-fa4e00000001'});
-      expect(s.nodes['bark-fa4e00000002']!.lastKept, isNull);
-      expect(lines(store).first, '{"version":${MessageFile.version}}');
-      expect(store.text, isNot(contains('ringAfter')));
-      // The guest's node, with no ID, is not kept.
-      expect(store.text, isNot(contains('bark-fa4e00000002')));
-      s.nodes.of('bark-fa4e00000002').lastKept = 0x01020304;
-      await s.save(state: true);
-      final again = await opened(store);
-      expect(again.nodes['bark-fa4e00000002']!.lastKept, 0x01020304);
-    },
-  );
 
   test('a file of a future version is set aside', () async {
     final future = '{"version":${MessageFile.version + 1}}\n';

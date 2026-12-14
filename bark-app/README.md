@@ -1017,7 +1017,7 @@ renamed to `<name>.old-<version>` or `<name>.old-bad`, with
 `-2`, `-3` and on added if that name is taken, so no file set aside is
 ever overwritten; the debug screen's log says so, and the app starts that
 file empty (for the person, with a new identity). The app reads only
-the forms it writes, and `bark.json` of the versions before.
+the forms it writes.
 `me.json`, `contacts.json` and `release.json` are each one JSON object, written whole
 to a file beside it and renamed over it, so that a kill leaves the old
 or the new. `bark.json`, which grows with every text, is a log: a first
@@ -1027,18 +1027,13 @@ nodes and the reactions used, so that saving costs what changed. A line is writt
 a kill mid-line loses that change alone, and the next start writes the
 file afresh without it. Once the lines outnumber twice what the file
 holds, it is written whole again, a line a message, the same way as the
-others. Version 3 held everything as one object; the app reads it and
-writes it afresh as a log. Versions 4 and 5 differ only in a node's
-record and in what a line may say, and read as they are. A field added to a form that every file before
-lacks, such as a home's given key, the owner's mark, the home's newest
-payload version, a home being left or the places of a round taken
-in `me.json`, a share and a home given in `contacts.json`, a fetch's
-command, why a message was given back, the IDs a text sent again
-replaced, or the last Given back read from a node in `bark.json`, is
-optional and its absence means none, or for why, busy, the only reason
-there was: such a
-file reads in full, and the version stays, as a raised one would set
-every phone's file aside, its identity with it.
+others. A field the app writes only when there is one is absent for
+none: in `me.json` a home's given key, the home's newest payload
+version, the home the rounds went to, a home being left and the homes
+left; in `contacts.json` a share and a home given; in `bark.json` a
+fetch's command, the IDs a text sent again replaced, and of a node
+whether it came from an identity file, the last message kept from it
+as a guest and the last Given back read from it.
 The person can also save it all to an identity
 file, and restore it on another phone (The identity file, below).
 
@@ -1534,7 +1529,7 @@ to a new device (`android:allowBackup="false"` and
 mailbox key: the words and this file are the only ways to move.
 
 The file is a header of 54 bytes, the ASCII `bark-identity`, the
-layout's version, 1, a salt of 16 random bytes and a nonce of 24, then
+layout's version, 3, a salt of 16 random bytes and a nonce of 24, then
 the contents as JSON, encrypted and authenticated with
 XChaCha20-Poly1305 (`crypto_aead_xchacha20poly1305_ietf`), the header as
 its additional data, so that a byte changed anywhere fails the open. The
@@ -1546,9 +1541,8 @@ option's four, so it takes longer, in an isolate of its own, under a
 spinner; the memory, which is what each guess at the password costs, is the
 same. The contacts and the messages are in the forms of
 `contacts.json` and `bark.json`, each with that file's version, and the
-app reads only a file whose versions are its own, the messages also of
-`bark.json`'s versions 3 to 5, as their messages had the same forms: another is
-"from another version of the app". The cipher cannot tell a wrong password
+app reads only a file whose versions are its own: another is "from
+another version of the app". The cipher cannot tell a wrong password
 from a damaged file, and says both. The home carries its key as a
 field of its own, the one the identity makes or one given with the home
 (A home given, above), which the new phone keeps as given unless it is

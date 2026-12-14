@@ -24,7 +24,6 @@ use crate::phone::Select;
 /// The layout of file `name`; a later one counts on.
 fn layout(name: &str) -> u32 {
     match name {
-        // 2: a message ID, not an item's number.
         "rings" => 2,
         _ => 1,
     }
@@ -76,14 +75,7 @@ fn read(dir: &Path, name: &str) -> Result<Vec<String>> {
         Err(e) => return Err(fail("reading", &path, e)),
     };
     let mut lines = text.lines();
-    let first = lines.next();
-    // Layout 1 of `rings` kept items' numbers, which name nothing now: as
-    // none kept, a guest reads from the oldest and loses nothing, and the
-    // next save writes layout 2.
-    if name == "rings" && first == Some("rings 1") {
-        return Ok(Vec::new());
-    }
-    if first != Some(&format!("{name} {}", layout(name))) {
+    if lines.next() != Some(&format!("{name} {}", layout(name))) {
         return Err(fail("reading", &path, "not a layout this tool reads"));
     }
     Ok(lines.filter(|l| !l.is_empty()).map(String::from).collect())
@@ -257,22 +249,17 @@ impl State {
 mod tests {
     use super::*;
 
-    /// A `rings` file of layout 1, items' numbers, reads as no ID kept,
-    /// and is written again in layout 2.
+    /// A file of another layout is not read: the tool says so and loads
+    /// nothing.
     #[test]
-    fn an_old_rings_file_reads_as_none_kept() {
+    fn a_file_of_another_layout_is_refused() {
         let dir = std::env::temp_dir().join(format!("bark-cli-rings-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("rings"), "rings 1\nfa4e00000001 12\n").unwrap();
-        let mut s = State::load(&dir).unwrap();
-        assert!(s.rings.is_empty());
-        s.set_ring(NodeId::from_u64(7), WireId(0x22));
-        s.save().unwrap();
-        let text = std::fs::read_to_string(dir.join("rings")).unwrap();
-        assert!(text.starts_with("rings 2\n"), "{text}");
-        assert_eq!(
-            State::load(&dir).unwrap().ring(NodeId::from_u64(7)),
-            Some(WireId(0x22))
+        let e = State::load(&dir).unwrap_err();
+        assert!(
+            e.to_string().contains("not a layout this tool reads"),
+            "{e}"
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }

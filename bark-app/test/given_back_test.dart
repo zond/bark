@@ -523,8 +523,8 @@ void main() {
     });
   });
 
-  test('the stored outbox keeps why; one given back before the node said '
-      'why is read as busy', () {
+  test('the stored outbox keeps why, which a message given back cannot '
+      'lack, and what a text replaced, written only when any', () {
     final o = OutText(
       theirHome,
       Uint8List.fromList([0x20, 1, 2, 3]),
@@ -548,12 +548,11 @@ void main() {
         [5, 6],
       ],
     );
-    final old = Map<String, dynamic>.of(j)
-      ..remove('why')
-      ..remove('replaced');
-    final read = Outgoing.fromJson(old) as OutText;
-    expect([read.why, read.replaced], [Why.busy, isEmpty]);
-    expect(Outgoing.fromJson({...old, 'state': 'taken'}).why, isNull);
+    final none = Map<String, dynamic>.of(j)..remove('replaced');
+    expect((Outgoing.fromJson(none) as OutText).replaced, isEmpty);
+    final noWhy = Map<String, dynamic>.of(j)..remove('why');
+    expect(() => Outgoing.fromJson(noWhy), throwsA(isA<TypeError>()));
+    expect(Outgoing.fromJson({...noWhy, 'state': 'taken'}).why, isNull);
   });
 
   test('why, and what the node gave back, are kept across a restart', () {

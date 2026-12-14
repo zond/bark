@@ -103,9 +103,8 @@ class NodeRecord {
       NodeRecord(j['name'] as String)
         ..paired = j['paired'] as bool
         ..lost = j['lost'] as bool
+        // These three are written only when set.
         ..moved = j['moved'] as bool? ?? false
-        // A record of layout 4 or before holds an item number in place
-        // of the ID, which no ID can be found from (`MessageFile.version`).
         ..lastKept = j['lastKept'] as int?
         ..givenBackSeen = j['givenBackSeen'] as int?;
 }
