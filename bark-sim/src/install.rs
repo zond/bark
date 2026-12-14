@@ -786,7 +786,7 @@ mod tests {
     #[test]
     fn the_radio_s_wait_is_the_spec_s() {
         let wait = RADIO_WAIT.as_micros();
-        assert!(wait <= 498_500 && wait >= 498_500 - 9 * 50, "{wait}");
+        assert!((498_500 - 9 * 50..=498_500).contains(&wait), "{wait}");
     }
 
     /// The wait for the clock chip's reading is the firmware's own.
@@ -874,7 +874,7 @@ mod tests {
         let spent = bark_proto::tables::budget::DEPTH.as_micros() as i64 / 3;
         sim.relays[0].set_bucket(spent, local);
         sim.install_reboot(0);
-        sim.now = sim.now + Duration::from_micros(SWAP_US);
+        sim.now += Duration::from_micros(SWAP_US);
         sim.swapped(0);
         let local = sim.clocks[0].local(sim.now);
         assert_eq!(sim.relays[0].bucket(local), spent);
