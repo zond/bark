@@ -301,22 +301,24 @@ pub const HEARD_WITHIN: Duration = Duration::from_micros(
 const _: () = assert!(HEARD_WITHIN.as_micros() < bark_image::TRIAL_SECONDS as u64 * 1_000_000);
 
 /// The watchdog's configuration, the loader's for a trial
-/// (`bark-loader/src/main.rs`), so that a loader that finds this one
-/// running after a soft reset takes it as its own: embassy-boot's
-/// `WatchdogFlash` waits for a running watchdog of any other configuration
-/// to run out. Its timeout, [`bark_image::TRIAL_SECONDS`], is the one every
-/// boot after an update runs with in any case, as nothing stops a watchdog
-/// but a reset (Product Specification, WDT). It counts while the processor
-/// sleeps, so that its timeout is the time a person waits; and pauses
-/// while a debugger halts it, so that a person stepping through the code
-/// is not reset.
+/// (`bark_image::lfclk::TRIAL_WATCHDOG`). Its timeout,
+/// [`bark_image::TRIAL_SECONDS`], is the one every boot after an update
+/// runs with in any case, as nothing stops a watchdog but a reset
+/// (Product Specification, WDT).
 fn config() -> wdt::Config {
+    let w = bark_image::lfclk::TRIAL_WATCHDOG;
     let mut c = wdt::Config::default();
-    c.timeout_ticks = bark_fw_logic::watchdog::crv(bark_image::TRIAL_SECONDS);
-    c.action_during_sleep = wdt::SleepConfig::Run;
-    c.action_during_debug_halt = wdt::HaltConfig::Pause;
+    c.timeout_ticks = w.crv;
+    c.action_during_sleep = w.sleep;
+    c.action_during_debug_halt = w.halt;
     c
 }
+
+// The trial's timeout, as the firmware's watchdog logic counts it.
+const _: () = assert!(
+    bark_image::lfclk::TRIAL_WATCHDOG.crv
+        == bark_fw_logic::watchdog::crv(bark_image::TRIAL_SECONDS)
+);
 
 // The longest the feeding task can wait for the processor is the
 // console's `commit` (`bark-console`), which hashes a staged image in one call: 7.4 s over
