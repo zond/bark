@@ -120,5 +120,50 @@ changes, so the link's version counts one past main's, 3 (phone-link
      answered, still counted for updates and streamed to (a relay
      sending 0x02 has its offer counted), left out of `heard`; the link
      codec at 12 entries; the app's line, no ask, the count.
+   - **The shape** (read 2026-12-14 against `main` at `dc3556b5`):
+     - `wire.rs`: a type `Formats`, the byte as heard, with its newest,
+       its oldest and `shares`; `Formats::OURS`, format 1 alone, the
+       node's own. `Heartbeat::formats` in place of `format`. A piece is
+       sent with `OURS` and decoded whatever its second byte; DATA, ACK,
+       ask and status keep `format()`, which rejects any byte but 1. The
+       DATA, the ask and the status are encoded in format 1, the newest
+       shared with any neighbour this node shares one with, as it speaks
+       no other.
+     - `tables/neighbours.rs`: `Neighbour::formats`, kept in its byte
+       as before; `Neighbour::shares`. `Neighbours::live` renamed
+       `unexpired`; a new `live` is `unexpired` and `shares`;
+       `ways_on` and `candidates` build on the new `live`;
+       `last_way_expiry` counts only entries that share; `answer_due`
+       only entries that share; `status_due` and `next_status` ask and
+       answer only a live entry.
+     - Call sites on `unexpired`: `relay/update.rs` throughout and the
+       simulator's `update.rs`; `forward.rs` `waited`; `boot.rs`
+       `relays_known`; the firmware's Neighbours page.
+     - Call sites on `live`: `ways_on` (next hop, owner and its
+       addressed node, `accepts_send`, `send_ready_at`, `bans_end`,
+       `waits_alone`, `Load`), `first_hop` (the node's own message),
+       `last_way_expiry` (the own message given back), `strongest_relay`,
+       `burst_over`, `reach_channels` (long beats to an anchorless
+       neighbour), `neighbour_counts` (Status's `heard`),
+       `highest_count_for`, `answer_due`, `status_due`.
+     - Relay choice: `Neighbour::may_anchor`, holds mail and shares a
+       format, in place of `holds_mail` wherever `anchor.rs` chooses,
+       keeps or leaves (`heard_since`, `anchor_holds_mail`,
+       `reconsider_anchor`, `strongest_relay`, `listen_ended`); the
+       first fixed relay that ends a sleepy node's first rotation
+       (`heartbeat.rs` `heard`) is one that shares; `power.rs` takes a
+       stored anchor only if its kept entry, if any, shares, and else
+       unpins it and boots as at a first choice.
+     - `bark-link` Neighbours: `Header::formats`, `Neighbour::formats`,
+       the raw byte; `HEADER` 11, `ENTRY` 19, `PER_PAGE` 12, `MAX_LEN`
+       239; `VERSION` 3. The firmware fills both bytes; the CLI prints
+       them and which side needs an update; its fake node sends them.
+     - The app: `linkVersion` 3; `Formats` as in `wire.rs`; the page's
+       and each neighbour's byte; `Neighbour.sharesWith`; the map marks
+       a neighbour that shares none, its sheet says the update line and
+       asks nothing, the map's banner says each line that holds once;
+       `askNeighbours` skips them; the count of neighbours leaves them
+       out; with neighbours heard and none sharing, `sentNoNeighbour`'s
+       help, the status line and `hearsNoOne` say the update line.
 5. [ ] Agents build, each in its own checkout; reviews.
 6. [ ] Simulations, then the boards and a phone.
