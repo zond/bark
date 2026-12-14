@@ -99,6 +99,9 @@ pub enum Heard {
         /// after its interrupt status showed it done, after its end and
         /// before its bytes are read.
         ended: Instant,
+        /// The channel it was heard on: the radio may have left it since,
+        /// a frame it ended as it left being reported after.
+        channel: Channel,
     },
     /// A packet has begun (preamble or header seen) and is still arriving.
     Started,
@@ -594,6 +597,9 @@ pub struct Driver<C, R, K, A> {
     kept: Option<Reading>,
     /// The excursion the core asked for and is waiting on.
     excursion: Option<Action>,
+    /// The last instant the core was told, which it takes as no later
+    /// than the next.
+    told_at: Instant,
     /// The `now` at which the core asked for it.
     asked: Instant,
     /// When the outstanding check began waiting for a reception to end.
@@ -637,6 +643,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             keep_at: None,
             kept: None,
             excursion: None,
+            told_at: Instant::ZERO,
             asked: Instant::ZERO,
             held_since: None,
             busy: BusyRun::default(),
@@ -886,7 +893,6 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
             return Ok(());
         }
         self.receiving = None;
-        let listening = self.listening;
         if self.sniffing {
             // A packet, or a failed one, ends duty-cycled receive, and
             // after anything else the radio may have been woken out of
@@ -911,6 +917,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 rssi_dbm,
                 snr_db,
                 ended,
+                channel,
             } => {
                 if let Some(id) = R::DEAF_TO {
                     let bytes = &self.rx[..len as usize];
@@ -919,18 +926,18 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                     }
                 }
                 self.stats.frames += 1;
-                if let Some(channel) = listening {
-                    // A copy, so the core can borrow it while the driver
-                    // is borrowed mutably.
-                    let bytes = self.rx;
-                    let event = Event::Received {
-                        channel,
-                        rssi_dbm,
-                        snr_db,
-                        bytes: &bytes[..len as usize],
-                    };
-                    return self.deliver_at(event, ended).await;
-                }
+                // A copy, so the core can borrow it while the driver is
+                // borrowed mutably.
+                let bytes = self.rx;
+                let event = Event::Received {
+                    channel,
+                    rssi_dbm,
+                    snr_db,
+                    bytes: &bytes[..len as usize],
+                };
+                // One ended before an excursion and reported after its
+                // completion is told after that.
+                return self.deliver_at(event, ended.max(self.told_at)).await;
             }
         }
         Ok(())
@@ -1148,6 +1155,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
     /// for. The step's [`Later`] are done at its end, unless it asked for
     /// a transmission: then after that.
     fn told(&mut self, lbt: bool, now: Instant, told: &mut Told<'_, C>) {
+        self.told_at = now;
         // From here, so that the time the radio took to read a frame
         // before is not counted as the core's.
         let began = self.clock.now();

@@ -318,7 +318,7 @@ impl Radio for FakeRadio {
 
     async fn service(&mut self, buf: &mut [u8; MAX_FRAME]) -> Result<Heard, Infallible> {
         let mut w = self.world.0.borrow_mut();
-        if let Some((_, bytes)) = w.ready.take() {
+        if let Some((channel, bytes)) = w.ready.take() {
             let ended = w.now;
             let takes = w.read_takes;
             w.now += takes;
@@ -328,6 +328,7 @@ impl Radio for FakeRadio {
                 rssi_dbm: -90,
                 snr_db: 8,
                 ended,
+                channel,
             });
         }
         if std::mem::take(&mut w.failed) {
