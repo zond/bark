@@ -442,7 +442,7 @@ impl Neighbours {
 
     /// The slot of `id`.
     pub fn slot_of(&self, id: NodeId) -> Option<usize> {
-        self.slots().find(|(_, n)| n.id == id).map(|(i, _)| i)
+        self.by_id(id).map(|(i, _)| i)
     }
 
     /// A heartbeat of `id` carried `section`, at `now`.
@@ -549,7 +549,7 @@ impl Neighbours {
 
     /// The entry for `id`.
     pub fn get(&self, id: NodeId) -> Option<&Neighbour> {
-        self.slot(self.slot_of(id)?)
+        self.by_id(id).map(|(_, n)| n)
     }
 
     /// The slot and entry of `id`.
@@ -801,8 +801,8 @@ impl Neighbours {
         }
     }
 
-    /// The slot of `id`'s heartbeat on this node's channel, due at `at`,
-    /// has passed: its next comes a rotation of its `interval` later.
+    /// The slot of `id`'s heartbeat on channel `on`, due at `at`, has
+    /// passed: its next there comes a rotation later.
     pub fn slot_passed(&mut self, id: NodeId, at: Instant, on: Channel) {
         if let Some(n) = self.entry_mut(id) {
             n.beat_at = at;
