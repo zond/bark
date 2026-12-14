@@ -11,7 +11,7 @@ use super::Node;
 use crate::ids::MsgId;
 use crate::node::{heartbeat_interval, Config};
 use crate::tables::kept::Then;
-use crate::tables::neighbours::{NeighbourParams, KEPT_LEN as NEIGHBOUR_LEN};
+use crate::tables::neighbours::{NeighbourParams, Neighbours, KEPT_LEN as NEIGHBOUR_LEN};
 use crate::tables::records::KEPT_LEN as RECORD_LEN;
 use crate::time::{Duration, Instant};
 
@@ -87,8 +87,7 @@ impl Node {
                 };
                 let interval = heartbeat_interval(n.id, &self.config);
                 while self.slot_window(&n).is_some_and(|(from, _)| from <= now) {
-                    let next =
-                        crate::tables::neighbours::Neighbours::next_beat(&n, interval, self.home);
+                    let next = Neighbours::next_beat(&n, interval, self.home);
                     self.neighbours.slot_passed(n.id, next, self.home);
                     n = *self.neighbours.get(n.id).expect("just put back");
                 }
