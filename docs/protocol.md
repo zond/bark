@@ -1541,10 +1541,13 @@ What the flush did not deliver it **hands on**: each message goes into its
 send queue, oldest first, as a forward from here toward its address
 received with its queued counts ([delivery queue](#delivery-queue)),
 admitted ([send queue](#send-queue)) and routed ([next hop](#next-hop))
-as any other; one that finds no room waits in the
-delivery queue until a hand-over ends. Its search starts here, with no
-parent: with no neighbour at all it waits for one, routed again every
-60 s, and with no candidate left it is dropped
+as any other, but that the node's anchor, while the node would hand its
+own message there, is its one candidate
+([a sleepy node's own message](#a-sleepy-nodes-own-message)); one that
+finds no room waits in the delivery queue until a hand-over ends. Its
+search starts here, with no parent: with no neighbour at all it waits for
+one, routed again every 60 s, and with no candidate left, as when the
+anchor returns it, it is dropped
 ([overload waits](#overload-waits); roadmap D31). A message from its own
 application kept aside for a full delivery queue
 ([receiving DATA](#receiving-data)) goes back into its send queue in the
