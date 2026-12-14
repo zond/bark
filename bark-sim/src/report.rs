@@ -281,6 +281,7 @@ impl Sim {
                     ("given_back", node.to_string(), format!("{why:?}"))
                 }
                 Fate::Died { node } => ("died", node.to_string(), String::new()),
+                Fate::LostAtReboot { node } => ("lost_at_reboot", node.to_string(), String::new()),
             };
             let latency = r.latency_s.map(|l| format!("{l:.6}")).unwrap_or_default();
             let taken = r.taken_s.map(|l| format!("{l:.6}")).unwrap_or_default();

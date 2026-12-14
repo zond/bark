@@ -55,6 +55,9 @@ pub struct AppSummary {
     pub lost_given_back: WhyCounts,
     /// Messages held by a node that was restarted or removed.
     pub lost_died: u64,
+    /// Messages kept across a reboot into a new image with no room to be
+    /// put back.
+    pub lost_at_reboot: u64,
     /// Messages given back to their applications, by why (events).
     pub given_back: WhyCounts,
     /// What became of the returns to sleepy parents
@@ -527,7 +530,7 @@ impl Sim {
         });
         let (mut lost_dropped, mut unaccounted) = (DropCounts::default(), 0);
         let mut lost_given_back = WhyCounts::default();
-        let mut lost_died = 0;
+        let (mut lost_died, mut lost_at_reboot) = (0, 0);
         let (mut in_flight, mut unreachable) = (0, 0);
         let mut lost_at = BTreeMap::new();
         for (_, f, reachable) in self.messages() {
@@ -536,6 +539,7 @@ impl Sim {
                 Fate::Dropped { reason, .. } => lost_dropped.add(reason),
                 Fate::GivenBack { why, .. } => lost_given_back.add(why),
                 Fate::Died { .. } => lost_died += 1,
+                Fate::LostAtReboot { .. } => lost_at_reboot += 1,
                 Fate::Unaccounted => unaccounted += 1,
                 Fate::InFlight => in_flight += 1,
                 Fate::Delivered => {}
@@ -643,6 +647,7 @@ impl Sim {
                 lost_dropped,
                 lost_given_back,
                 lost_died,
+                lost_at_reboot,
                 given_back: m.app.given_back,
                 returns: {
                     let (at_end, lost) = self.returns_at_end();
@@ -967,6 +972,9 @@ impl Sim {
                 Some(format!("{}: given back {why:?}", self.label(node)))
             }
             Fate::Died { node } => Some(format!("{}: died with it", self.label(node))),
+            Fate::LostAtReboot { node } => {
+                Some(format!("{}: lost at the reboot", self.label(node)))
+            }
             Fate::Delivered | Fate::Unaccounted | Fate::InFlight => None,
         }
     }
@@ -1104,7 +1112,7 @@ impl Summary {
         let _ = writeln!(
             s,
             "messages: {} originated, {} delivered ({:.1}%{}), {} dropped, {} given back, \
-             {} died with their node, {} in flight, {} unaccounted, {} skipped; {lat}; \
+             {} died with their node, {} lost at a reboot, {} in flight, {} unaccounted, {} skipped; {lat}; \
              of the {} a delivery TTL before the end, {:.1}% delivered, within 60 / 300 / \
              600 s {:.1} / {:.1} / {:.1}%",
             a.originated,
@@ -1120,6 +1128,7 @@ impl Summary {
             a.lost_dropped.total(),
             a.lost_given_back.total(),
             a.lost_died,
+            a.lost_at_reboot,
             a.in_flight,
             a.unaccounted,
             a.offers.skipped,

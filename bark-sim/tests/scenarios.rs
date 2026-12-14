@@ -1197,8 +1197,8 @@ fn nodes_reboot_into_a_staged_image_within_the_radio_s_wait() {
         // A relay hears its neighbours all the time, so most of its table
         // outlasts the swap; a sleepy node's entries are older.
         assert!(back(2) * 4 >= back(0) * 3, "{} of {}", back(2), back(0));
-        let [_, dropped, _, unaccounted] = sim.kept_fates();
-        assert_eq!((dropped, unaccounted), (0, 0), "seed {seed}");
+        let [_, dropped, lost, _, unaccounted] = sim.kept_fates();
+        assert_eq!((dropped, lost, unaccounted), (0, 0, 0), "seed {seed}");
         // A relay's kept slot is never early nor off its channel.
         let [kept, early, _, off] = sim.first_slots_kept();
         assert!(kept > 0, "seed {seed}");

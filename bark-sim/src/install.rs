@@ -561,7 +561,7 @@ impl Sim {
             if self.texts.returns_held.remove(&(node, id)) {
                 self.metrics.app.returns.rebooted += 1;
             }
-            self.message_dropped(node, id, bark_proto::DropReason::SendQueueFull);
+            self.lost_at_reboot(node, id);
         }
     }
 
@@ -701,7 +701,7 @@ impl Sim {
         let fates = self.kept_fates();
         let _ = writeln!(
             out,
-            "  kept across a reboot: {} messages; offered again {} times, given back {}; delivered {}, dropped {}, in flight {}, unaccounted {}",
+            "  kept across a reboot: {} messages; offered again {} times, given back {}; delivered {}, dropped {}, lost at the reboot {}, in flight {}, unaccounted {}",
             m.kept.len(),
             m.offered_again[0],
             m.offered_again[1],
@@ -709,6 +709,7 @@ impl Sim {
             fates[1],
             fates[2],
             fates[3],
+            fates[4],
         );
         for (what, at) in [
             ("own", KeptAt::Own),
@@ -717,8 +718,8 @@ impl Sim {
             ("returns to a sleepy parent", KeptAt::Return),
             ("in the inbox", KeptAt::Inbox),
         ] {
-            let [d, x, f, u] = self.kept_fates_of(|k| k == at);
-            if d + x + f + u > 0 {
+            let [d, x, r, f, u] = self.kept_fates_of(|k| k == at);
+            if d + x + r + f + u > 0 {
                 let mut why = std::collections::BTreeMap::new();
                 for f in self.kept_messages(|k| k == at) {
                     if let crate::texts::Fate::Dropped { reason, .. } = f {
@@ -727,7 +728,7 @@ impl Sim {
                 }
                 let _ = writeln!(
                     out,
-                    "    {what}: delivered {d}, dropped {x} {why:?}, in flight {f}, unaccounted {u}"
+                    "    {what}: delivered {d}, dropped {x} {why:?}, lost at the reboot {r}, in flight {f}, unaccounted {u}"
                 );
             }
         }
