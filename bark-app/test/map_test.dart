@@ -1301,21 +1301,25 @@ void main() {
     debugPrint = (_, {wrapWidth}) {};
     final tiles = _SwitchedTiles();
     final app = await openMap(t, tiles: () => tiles);
-    Future<void> settle() async {
-      for (var i = 0; i < 4; i++) {
+    // A tile decodes on the real clock: pumped until the line shows as
+    // wanted, however long a loaded machine takes, within a bound.
+    final line = find.textContaining('No street map');
+    Future<void> settle(bool shown) async {
+      for (var i = 0; i < 200; i++) {
         await t.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
         await t.pump(const Duration(milliseconds: 300));
+        if (line.evaluate().isNotEmpty == shown) return;
       }
     }
 
-    await settle();
-    expect(find.textContaining('No street map'), findsOneWidget);
+    await settle(true);
+    expect(line, findsOneWidget);
     tiles.ok = true;
     await t.drag(find.byType(FlutterMap), const Offset(-400, -300));
-    await settle();
-    expect(find.textContaining('No street map'), findsNothing);
+    await settle(false);
+    expect(line, findsNothing);
     await shut(t, app);
     debugPrint = print;
   });
