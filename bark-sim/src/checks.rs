@@ -17,6 +17,14 @@ pub(crate) struct Checks {
     listens: [u64; 3],
     /// Listens by how they ended: heard, took, anchorless, unheard, left.
     listened: [u64; 5],
+    /// Of them, the listens after a reboot, and how long each lasted, µs.
+    reboot_listened: [u64; 5],
+    reboot_listen_us: Vec<u64>,
+    /// Per node, why and since when it listens.
+    listening: Vec<Option<(ListenWhy, Instant)>>,
+    /// Rotations counted as misses of an anchor with no watch: with no
+    /// timing for it, and kept unheard with no place.
+    untimed: [u64; 2],
     /// Turns to anchorless mode: by a listen, by the anchor's leaving, by
     /// turning sleepy.
     anchorless: [u64; 3],
@@ -37,6 +45,14 @@ pub(crate) struct Checks {
 pub struct CheckSummary {
     pub listens: [u64; 3],
     pub listened: [u64; 5],
+    /// Of them, the listens after a reboot; and how long those lasted:
+    /// how many, p50, p90, s, and the longest, s.
+    pub reboot_listened: [u64; 5],
+    pub reboot_listen_s: (usize, Option<f64>, Option<f64>),
+    pub reboot_listen_max_s: f64,
+    /// Rotations counted as misses of an anchor with no watch: with no
+    /// timing for it, and kept unheard with no place.
+    pub untimed: [u64; 2],
     pub anchorless: [u64; 3],
     /// Bursts per sleepy node and hour after the settle time.
     pub bursts_per_node_hour: f64,
@@ -77,6 +93,7 @@ impl Checks {
         Checks {
             dark_since: vec![None; n],
             back_alone: vec![None; n],
+            listening: vec![None; n],
             ..Checks::default()
         }
     }
@@ -99,9 +116,24 @@ impl Sim {
             Trace::Burst if self.relays[n].sleepy() && counted => {
                 self.checks.sleepy_burst_heartbeats += 1;
             }
-            Trace::AnchorListen { why: w } if counted => self.checks.listens[listen(w)] += 1,
-            Trace::AnchorListened { outcome } if counted => {
-                self.checks.listened[listened(outcome)] += 1
+            Trace::AnchorListen { why: w } => {
+                self.checks.listening[n] = Some((w, now));
+                if counted {
+                    self.checks.listens[listen(w)] += 1
+                }
+            }
+            Trace::AnchorListened { outcome } => {
+                let began = self.checks.listening[n].take();
+                if counted {
+                    self.checks.listened[listened(outcome)] += 1;
+                    if let Some((ListenWhy::Reboot, t)) = began {
+                        self.checks.reboot_listened[listened(outcome)] += 1;
+                        self.checks.reboot_listen_us.push(now.since(t).as_micros());
+                    }
+                }
+            }
+            Trace::AnchorRotationMissed { unheard } if counted => {
+                self.checks.untimed[usize::from(unheard)] += 1
             }
             Trace::Anchorless { why: w } => {
                 if let Some(t) = self.checks.dark_since[n] {
@@ -151,6 +183,14 @@ impl Sim {
         (sleepy > 0.0).then(|| CheckSummary {
             listens: c.listens,
             listened: c.listened,
+            reboot_listened: c.reboot_listened,
+            reboot_listen_s: spread(&c.reboot_listen_us, 1e6),
+            reboot_listen_max_s: c
+                .reboot_listen_us
+                .iter()
+                .max()
+                .map_or(0.0, |&m| m as f64 / 1e6),
+            untimed: c.untimed,
             anchorless: c.anchorless,
             bursts_per_node_hour: per,
             to_anchorless_s: spread(&c.to_anchorless, 1e6),
@@ -167,10 +207,15 @@ impl CheckSummary {
         let (nb, b50, b90) = self.to_anchored_s;
         let _ = writeln!(
             s,
-            "listens for the anchor: {} (the watch at its widest or no timing, anchor left, reboot: {}); ended heard, took, anchorless, unheard, left: {}; anchorless by a listen {}, by the anchor leaving {}, by turning sleepy {}; sleepy nodes' bursts {:.3} a node-hour; out of reach to anchorless {na}, p50 {} s, p90 {} s; back in reach to anchored {nb}, p50 {} s, p90 {} s",
+            "listens for the anchor: {} (the watch at its widest or no timing, anchor left, reboot: {}); ended heard, took, anchorless, unheard, left: {}, of them after a reboot {}, lasting p50 {} s, p90 {} s, at most {:.0} s; rotations missed with no watch, no timing / kept unheard: {}; anchorless by a listen {}, by the anchor leaving {}, by turning sleepy {}; sleepy nodes' bursts {:.3} a node-hour; out of reach to anchorless {na}, p50 {} s, p90 {} s; back in reach to anchored {nb}, p50 {} s, p90 {} s",
             self.listens.iter().sum::<u64>(),
             self.listens.map(|x| x.to_string()).join(" "),
             self.listened.map(|x| x.to_string()).join(" "),
+            self.reboot_listened.map(|x| x.to_string()).join(" "),
+            f(self.reboot_listen_s.1),
+            f(self.reboot_listen_s.2),
+            self.reboot_listen_max_s,
+            self.untimed.map(|x| x.to_string()).join(" / "),
             self.anchorless[0],
             self.anchorless[1],
             self.anchorless[2],

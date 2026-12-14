@@ -391,92 +391,6 @@ fn new_run() {
     SLOT_HEARTBEATS.with(|s| s.borrow_mut().clear());
 }
 
-/// A sleepy node whose anchor is not in its table when the rotation of
-/// its first choice ends makes the choice at its time and does not wake
-/// at once again. The entry is pinned, so the test forgets it by hand.
-#[test]
-fn the_first_choice_ends_without_the_anchor() {
-    use crate::wire::Heartbeat;
-    let config = Config {
-        numbers: Numbers {
-            boot_listen: Duration::from_secs(10),
-            ..Numbers::DEFAULT
-        },
-        ..Config::default()
-    };
-    let mut s = Node::new(config, 5);
-    let at = |ms: u64| Instant::ZERO + Duration::from_millis(ms);
-    // Past the burst of its boot, at whose end it chooses (spec "Relay choice").
-    let pending = on_battery(&mut s);
-    let mut t = Instant::ZERO;
-    drive_from(&mut s, &mut t, at(5000), pending);
-    let anchor = name(77);
-    let beat = || {
-        let hb = Heartbeat {
-            sent: 0,
-            role: HeartbeatRole::Relay,
-            carried: false,
-            home: Channel::new(4).unwrap(),
-            format: crate::wire::FORMAT,
-            map_point: false,
-            ping: false,
-            timing: None,
-            id: anchor,
-            short: config.node.position.short(),
-            section: None,
-        };
-        let mut bytes = [0u8; crate::event::MAX_FRAME];
-        let n = Packet::Heartbeat(hb).encode(&mut bytes).unwrap();
-        (bytes, n)
-    };
-    let (bytes, n) = beat();
-    let ev = Event::Received {
-        channel: Channel::new(4).unwrap(),
-        rssi_dbm: -90,
-        snr_db: 0,
-        bytes: &bytes[..n],
-    };
-    let mut pending: Vec<Action> = Vec::new();
-    s.handle(ev, at(6000), &mut |a| pending.push(a));
-    assert_eq!(s.anchor().map(|a| a.id), Some(anchor));
-    s.neighbours.pin(None);
-    s.neighbours.forget(anchor);
-    assert!(s.neighbours().all(|n| n.id != anchor));
-    // As many events as a minute takes; stuck, it would spend them all
-    // at the end of the choice.
-    let mut now = at(6000);
-    for _ in 0..10_000 {
-        let event = match pending.pop() {
-            Some(Action::Lbt(channel)) => Event::LbtDone {
-                channel,
-                busy: false,
-                dbm: -130,
-            },
-            Some(Action::Rssi(channel)) => Event::RssiSample { channel, dbm: -130 },
-            Some(Action::Transmit(f)) => {
-                now += mac::airtime(&f);
-                Event::TxDone
-            }
-            Some(_) => continue,
-            None => match s.next_wakeup() {
-                Some(t) => {
-                    now = now.max(t);
-                    Event::Wakeup
-                }
-                None => break,
-            },
-        };
-        if now > at(60_000) {
-            break;
-        }
-        s.handle(event, now, &mut |a| match a {
-            Action::Lbt(_) | Action::Rssi(_) | Action::Transmit(_) => pending.push(a),
-            _ => {}
-        });
-    }
-    assert!(now > at(60_000), "stuck at {now:?}");
-}
-
 /// A relay reset in place, after it has run and holds messages, does
 /// what a new one does.
 #[test]
@@ -7547,7 +7461,7 @@ fn a_move_s_heartbeat_on_a_busy_channel_is_skipped_once() {
         &|c| c == busy,
         &mut |t, a| match a {
             Action::Transmit(f) => sent.push((t, f)),
-            Action::Trace(Trace::HeartbeatSkipped { channel, slot }) => {
+            Action::Trace(Trace::HeartbeatSkipped { channel, slot, .. }) => {
                 assert_eq!((channel, slot), (busy, false));
                 skips += 1;
             }

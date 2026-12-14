@@ -112,8 +112,9 @@ pub(crate) enum Ev {
     Fix(u32),
     /// A group of sleepy nodes goes dark, or comes back (group, dark).
     Group(u32, bool),
-    /// A group of sleepy nodes reboots (`scenario::RebootGroup`).
-    Reboots(u32),
+    /// A member of a group of sleepy nodes reboots (group, node;
+    /// `scenario::RebootGroup`).
+    Reboots(u32, u32),
     /// A relay with a GPS fault takes a fix (node).
     Gps(u32),
     /// A sleepy node's search finds its fix (node, search; `gps.rs`).
@@ -441,11 +442,13 @@ pub struct Sim {
     pub(crate) beat_losses: HashMap<u64, Vec<(u32, crate::metrics::Outcome)>>,
     /// The sleepy nodes' checks of their anchors (`checks.rs`).
     pub(crate) checks: crate::checks::Checks,
+    /// The relays' slot heartbeats given up to listen-before-talk (`skips.rs`).
+    pub(crate) skips: crate::skips::Skips,
     /// Per dark group, whether its members stay in reach of each other.
     groups_together: Vec<bool>,
-    /// Per reboot group, its members and whether their reboots are their
-    /// own.
-    reboot_groups: Vec<(Vec<u32>, bool)>,
+    /// Per reboot group, whether its members' reboots are their own, and
+    /// whether their applications offer a text at once.
+    reboot_groups: Vec<(bool, bool)>,
     /// What became of each text (`texts.rs`).
     pub(crate) texts: Texts,
     /// Each node's application above its core (`app.rs`).
@@ -716,6 +719,7 @@ impl Sim {
             beat_losses: HashMap::new(),
             groups_together: Vec::new(),
             checks: crate::checks::Checks::new(n),
+            skips: crate::skips::Skips::new(n),
             reboot_groups: Vec::new(),
             ids,
             pairs,
@@ -1023,8 +1027,19 @@ impl Sim {
             let c = self
                 .nearest_still_sleepy(near, g.count, n as u32)
                 .ok_or(format!("reboot group {k}: too few sleepy nodes"))?;
-            self.reboot_groups.push((c, g.own_reboot));
-            self.push(Instant::ZERO + secs(g.at_s), Ev::Reboots(k as u32));
+            let over = g.spread_s();
+            if over.is_nan() || over < 0.0 {
+                return Err(format!("reboot group {k}: over_s must be at least 0"));
+            }
+            for &m in &c {
+                let index = (k as u64) << 32 | u64::from(m);
+                let u = Stream::new(sc.seed, Purpose::RebootSpread, index).uniform();
+                self.push(
+                    Instant::ZERO + secs(g.at_s + u * over),
+                    Ev::Reboots(k as u32, m),
+                );
+            }
+            self.reboot_groups.push((g.own_reboot, g.boot_text));
         }
         if let Some(c) = self.cadence {
             self.push(Instant::ZERO + c, Ev::Sample);
@@ -1275,16 +1290,14 @@ impl Sim {
                     self.set_presence(n);
                 }
             }
-            Ev::Reboots(k) => {
-                let (members, own) = self.reboot_groups[k as usize].clone();
+            Ev::Reboots(k, n) => {
+                let (own, text) = self.reboot_groups[k as usize];
                 let kind = if own {
                     BootKind::Own
                 } else {
                     BootKind::Restart
                 };
-                for n in members {
-                    self.reboot(n, kind, true);
-                }
+                self.reboot(n, kind, text);
             }
             Ev::Fix(n) => self.fix(n),
             Ev::GpsFix(n, run) => self.gps_fix(n, run),

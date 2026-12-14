@@ -398,13 +398,15 @@ one more block of five symbols, and nothing on 26
 | first slot | set before the node sends: at boot, a random time within T after it (roadmap D73), or its first position to send if that comes later ([position](#position)); for a relay back from a reboot it closed for, with the time away measured within the slots' allowance, its next slot on the schedule it had, never early ([updates over the mesh](#updates-over-the-mesh), the install); at a turn to relay, the next of the slots it has told since its boot, as its hearers keep them, or with none a random time within T after it |
 | channel | `k ← (k + 1) mod 13` every slot, whether the heartbeat went or not, from a random start, or, with its slots kept, the channel its old rotation reaches at that slot |
 | **rotation** | 13 heartbeats: ≈130 s, at most 13 × 15 s = 195 s |
-| lateness | none early; at most 872.8 ms after it is due: a full frame with the long preamble, 372.8 ms, the ACK timeout, 100 ms, and two backoffs of 200 ms. A check held for a reception in progress waits at most that frame |
+| lateness | none early; at most 872.8 ms after it is due: the longest three checks of the procedure below take, two backoffs of 200 ms, after an attempt of the node's own under way at the slot, a full frame with the long preamble, 372.8 ms, and the ACK timeout, 100 ms. A check held for a reception in progress waits at most that frame. Hearers wait this long for a slot heartbeat, which checks on until it could no longer start within it (slots, below) |
 | deaf time | 19.5 ms per heartbeat, 21 ms with its timing: the listen-before-talk and the transmission below, rounded up to the half millisecond |
 | clocks | each node's within ±100 ppm of a rate all share: two part by up to 200 ppm (roadmap D230) |
 
-**Procedure.** Retune to channel k; listen-before-talk, up to three checks
-a random 0–200 ms apart; if every check is busy, skip; else send; retune
-home.
+**Procedure.** Retune to channel k; listen-before-talk, and after a busy
+check check again a random 0–200 ms later: up to three checks, but a
+relay's slot heartbeat checks on until it could no longer start within
+the lateness (slots, below); if the last check is busy, skip; else send;
+retune home.
 
 | | |
 |---|---|
@@ -415,7 +417,13 @@ home.
 on at each (the table above); a slot on channel c at time t puts one on c
 at every t + n × 13 × T, n any whole number, before the first as after.
 Each slot has at most one heartbeat, its **slot heartbeat**, sent by the
-procedure above from the slot's time; a skipped one is not sent later.
+procedure above from the slot's time. It is skipped, and not sent later,
+once it cannot start within the lateness after its slot: for a busy
+channel, a reception its last check waited out, the bucket, another
+heartbeat, a burst's among them, whose own busy checks can hold it past
+the lateness, or the relay's own sends. Another heartbeat due goes
+between its checks; when its next check and a burst's heartbeat are due
+together, the check goes first (roadmap D291).
 
 Every heartbeat of a relay tells where its slots are, by its
 **timing** ([packet formats](#packet-formats)):
@@ -470,10 +478,20 @@ next one before it expects it, and the error costs nothing. A sleepy
 node so near its anchor sleeps through it, watches eight slots off and
 misses its anchor there ([relay choice](#relay-choice)).
 
-**A radio that reads every channel busy.** A slot heartbeat (above) skipped on every
-channel with no clear check between, 39 busy checks in a row: the driver
-resets the radio, measures its oscillator's start and the offset above
-again, and logs it. Not applied to a sleepy node (roadmap D192).
+**A radio that reads every channel busy.** A slot heartbeat (above) skipped for a
+busy channel on every channel, with no check found clear and followed by
+its transmission between: the driver resets the radio, measures its
+oscillator's start and the offset above again, and logs it. A receiver
+that reads every channel busy is so reset 13 slots after its fault,
+13 × T and the lateness, at most 195.9 s, where each of them is skipped
+for a busy channel. A skip for any other cause does not count, nor ends
+the run: a slot heartbeat held past its lateness by an answer, a change
+or the relay's own sends puts the reset off until its channel comes
+round again, 13 slots later, and the reset still comes. Each skip counted follows a busy check, five or more where
+nothing held its checks; a working radio reads 13 slots so only where
+each slot's channel was busy to its lateness, or a reception or the
+node's own sending held each slot's checks until near it. Not applied to a sleepy node
+(roadmap D192, D291).
 
 **A heartbeat due and not heard.** A relay expects each neighbour's
 heartbeat on its own channel once a rotation, in a window: from the slot,
@@ -639,10 +657,12 @@ waits the neighbour's refusals told. Before the first take: one ban.
 Never more than 89 min ([bans](#bans)). Kept in 32 bits, in 1/1024 of a
 ban.
 
-**Eviction.** Table full and a node not in it heard: the newcomer takes
-the place of the least recently heard entry of the first of these that
-has one, this node's own anchor never among them
-([relay choice](#relay-choice)):
+**Eviction.** Table full and a node not in it heard: a sleepy node's own
+anchor, whose entry it keeps whatever its age
+([relay choice](#relay-choice)), takes the place of the least recently
+heard entry, as after a reboot that kept no table. Any other newcomer
+takes the place of the least recently heard entry of the first of these
+that has one, this node's own anchor never among them:
 
 1. a demoted entry: it does not answer;
 2. an entry that has missed a worst-case rotation: it has fallen silent;
@@ -1541,11 +1561,8 @@ again as soon as it hears it:
 
 A watch that ends without a heartbeat of the anchor that times its slots
 is a **miss**. A heartbeat of the anchor that times its slots, heard in a
-watch or out of it, ends the count of misses in a row. A node that has
-heard no heartbeat of its anchor that times its slots has no watch: it
-counts a miss each worst-case rotation from when it took the anchor or
-from its last listen, and at the second listens for the anchor (below). A **frame of the anchor**,
-below, is any frame the node decodes whose sender is the anchor.
+watch or out of it, ends the count of misses in a row. A **frame of the
+anchor**, below, is any frame the node decodes whose sender is the anchor.
 
 **A watch that widens.** After a miss the node's next watch is 1 s wider
 than the watch above, half before it and half after, and after each
@@ -1586,27 +1603,56 @@ by the timing it has; else it takes the strongest relay it heard that
 holds mail; with none, it is in anchorless mode
 ([sleepy nodes alone](#sleepy-nodes-alone)). A node that hears its
 anchor's other frames and not the heartbeats that time its slots so
-keeps it, and listens a rotation in each 34 minutes, or in each 585 s if
-it has never heard such a heartbeat (Asleep, above).
+keeps it, and listens a rotation in each 34 minutes.
 
 **After a reboot.** A sleepy node that boots with a stored anchor
-([implementation notes](node.md#implementation-notes)) takes it at once, with no
-first rotation; it beats to it at once and once more within a heartbeat
-interval, and listens for it at once. Back from a reboot it closed for,
-with the time away measured within the slots' allowance and its anchor's
-slots timed in the kept table
-([updates over the mesh](#updates-over-the-mesh), the install), it keeps its
-watches by that timing instead of that listen. It counts its misses from
-one, so that its first watch is widened as after a miss, half a second
-on each side (above). When that watch misses, the first miss since the
-boot, a widened watch's rule holds: it takes the strongest relay heard
-since, unless it heard a frame of its anchor, and its next watch is
-wider still. A second miss since the boot ends the watches in the listen
-for the anchor, which then decides in place of that rule. Where the
-anchor came back from a reboot of its own with its slots drawn afresh,
-both watches miss: the node receives in them about 1 s and 3 s more
-than by listening at once, and begins the listen up to two rotations
-later, unless it took a relay heard in its first watch.
+([implementation notes](node.md#implementation-notes)) takes it at once,
+with no first rotation, and beats to it at once and once more within a
+heartbeat interval. Then one of two things:
+
+- Back from a reboot it closed for, with the time away measured within
+  the slots' allowance and its anchor's slots timed in the kept table
+  ([updates over the mesh](#updates-over-the-mesh), the install), it
+  keeps its watches by that timing and begins no listen. It counts its
+  misses from one, so that its first watch is widened as after a miss,
+  half a second on each side (above). When that watch misses, the first
+  miss since the boot, a widened watch's rule holds: it takes the
+  strongest relay heard since, unless it heard a frame of its anchor,
+  and its next watch is wider still. A second miss since the boot ends
+  the watches in the listen below, which then decides in place of that
+  rule. Where the anchor came back from a reboot of its own with its
+  slots drawn afresh, both watches miss: the node receives in them about
+  1 s and 3 s more than by listening at once, and begins the listen up
+  to two rotations later, unless it took a relay heard in its first
+  watch.
+- After any other reboot it listens for the anchor at once, with no
+  watch: a power-on, a brown-out, the watchdog's, a fault's, one it
+  closed for whose time away is bounded only or errs beyond the
+  allowance, and the reset button's. The reset button's keeps the
+  watches only when pressed between the close and the boot, as the
+  tables are then kept and the time away measured; pressed at any other
+  time it keeps no table.
+
+A heartbeat of the anchor that times its slots ends the listen and keeps
+the anchor; at a boot by a person the anchor's answer to the burst is
+one.
+
+The listen lasts 390 s, two worst-case rotations: an anchor's first slot
+comes within T of its boot and its slot on the node's channel within 12 ×
+T more, so its heartbeat there comes within 13 × 15 s and the lateness,
+195.9 s, of its boot, and the listen hears it from an anchor that
+restarts up to 194 s after the node, as in an update over the mesh. A
+DATA the anchor addresses to this node in the listen shows the anchor
+there and handing it mail: the listen then lasts at least a worst-case
+rotation after it, so it ends at the later of 390 s and 195 s after the
+last such DATA. The
+anchor's other frames, the ACKs of the node's own hand-overs among them,
+keep nothing: they answer the node's own sending, which would otherwise
+keep its receiver on.
+
+At the listen's end the node takes the strongest other relay that holds
+mail of those it heard in the listen by a heartbeat that times its
+slots, without the margin below; with none, it is in anchorless mode.
 
 **Switching.** Whenever a node with an anchor hears a heartbeat of another
 relay that holds mail, in its first choice's listen, in a listen for the
@@ -1615,8 +1661,11 @@ the relay has been heard over at least two heartbeats and its averaged
 RSSI is at least 8 dB above the anchor's: 2σ of the difference at
 σ = 4 dB. The ends above that take the strongest relay heard, of the
 first choice's listen, of a widened watch that misses and of a listen for
-the anchor, do so without this margin. An anchor with no neighbour entry, as after a reboot, has no
-level to compare: the node moves from it only as a listen decides.
+the anchor, do so without this margin. An anchor with no neighbour entry,
+as after any reboot but one the node closed for with the time away
+known, which keeps the table
+([updates over the mesh](#updates-over-the-mesh), the install), has no level to
+compare: the node moves from it only as a listen decides.
 
 **An anchor that turns carried or sleepy.** A node that hears its anchor's
 heartbeat with the carried flag or a sleepy role (roadmap D71) leaves it: at
@@ -1633,10 +1682,8 @@ the anchor was last heard carried or sleepy: in anchorless mode a node
 hears relays only through their answers to its beats, and with no place
 it sends none. The anchor stays not heard
 ([neighbour status](#neighbour-status)), and the node keeps no watch for
-it: as a node that has heard no heartbeat of its anchor that times its
-slots (Asleep, above), it counts a miss each worst-case rotation from the
-listen and at the second listens for the anchor again, and it goes on
-beating to it. This ends when a listen hears a heartbeat of the anchor
+it: it sleeps two worst-case rotations from the listen's end and then
+listens for the anchor again, and it goes on beating to it. This ends when a listen hears a heartbeat of the anchor
 that times its slots or takes another relay that holds mail, or when the
 node has a place. Meanwhile the node finds an anchor that comes back
 within 585 s, about 10 minutes, and receives 195 s of each 585 at

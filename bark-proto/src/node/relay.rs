@@ -894,8 +894,8 @@ impl Node {
             Timer::BurstEnd => self.burst_over(now, emit),
             Timer::BootEnd => self.finish_boot(now, emit),
             Timer::AnchorListen => {
-                if let Some(since) = self.listen_since() {
-                    self.listen_ended(since, now, emit);
+                if let Some(anchor::Follow::Listen { since, why, .. }) = self.follow() {
+                    self.listen_ended(since, why, now, emit);
                 }
             }
             Timer::AnchorChoice => {
@@ -1124,6 +1124,13 @@ impl Node {
         // A node's DATA says where it listens now (spec "Packet sender"),
         // a sleepy node's that it is still in reach (spec "Heard table"). Its
         // DATA and ACKs show how well it is heard (spec "Neighbour table").
+        // A DATA addressed here: its sender hands this node its mail
+        // (spec "Relay choice", after a reboot).
+        if let Ok(Packet::Data(d)) = decoded {
+            if d.dst_hop == self.id {
+                self.anchor_sent_here(d.src_hop, now);
+            }
+        }
         match decoded {
             Ok(Packet::Data(d)) => {
                 self.neighbours.home_heard(d.src_hop, d.sender_home);

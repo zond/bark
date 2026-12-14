@@ -1,6 +1,6 @@
-# Many sleepy nodes that reboot at once, by their power: the 400 people
-# in the building around dark-groups' centre relay C, at 1800 s, as when
-# the power to their chargers comes back. Each boot begins a burst, 13
+# Many sleepy nodes that reboot together, by their power: the 400 people
+# in the building around dark-groups' centre relay C, within a second of
+# 1800 s, as when the power to their chargers comes back. Each boot begins a burst, 13
 # heartbeats with the ping flag, which every relay in reach answers (spec
 # "Heartbeat"). Everything else is `dark-groups.toml`, whose comments say
 # where its numbers come from; `sleepy-mass-own-reboot.toml` is the same

@@ -123,6 +123,11 @@ pub struct Neighbour {
     /// time, it needs no aging; it stops at 18 h, far past any lease; it
     /// fits the entry's padding.
     pub(crate) still_s: u16,
+    /// A heartbeat of it sent on the channel heard was heard since this
+    /// node's last listen for its anchor began
+    /// ([`Neighbours::listen_begins`]): a reboot's listen takes only a
+    /// relay heard so (spec "Relay choice", after a reboot).
+    pub(crate) beat_in_listen: bool,
 }
 
 impl Neighbour {
@@ -333,6 +338,9 @@ impl Heard {
 /// newcomer, in their order (spec "Neighbour table").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GaveWay {
+    /// Before the steps: the newcomer is this node's own anchor, which
+    /// takes the place of the least recently heard entry.
+    Anchor,
     /// Step 1: it was demoted, and does not answer.
     Demoted,
     /// Step 2: it had missed a worst-case rotation, and has fallen silent.
@@ -658,6 +666,7 @@ impl Neighbours {
                 n.unanswered = false;
                 n.last_heard = now;
                 if here {
+                    n.beat_in_listen = true;
                     n.rssi = average(n.rssi, rssi);
                 }
             }
@@ -698,10 +707,24 @@ impl Neighbours {
             ask: false,
             still_s: 0,
             tell: false,
+            beat_in_listen: here,
         };
         if let Some(i) = self.slots.iter().position(Option::is_none) {
             self.slots[i] = Some(new);
             return Heard::Added(i);
+        }
+        if self.pinned == Some(new.id) {
+            // This node's own anchor, heard back after a reboot that kept
+            // no entry of it (spec "Neighbour table", eviction).
+            let oldest = self
+                .slots()
+                .min_by_key(|(_, n)| n.last_heard)
+                .map(|(i, _)| i);
+            if let Some(i) = oldest {
+                if let Some(old) = self.slots[i].replace(new) {
+                    return Heard::Replaced(i, old, GaveWay::Anchor);
+                }
+            }
         }
         if new.last_resort() {
             return Heard::Rejected;
@@ -956,6 +979,14 @@ impl Neighbours {
     pub fn unanswered(&mut self, id: NodeId) {
         if let Some(n) = self.entry_mut(id) {
             n.unanswered = true;
+        }
+    }
+
+    /// This node's listen for its anchor begins: no heartbeat is heard in
+    /// it yet.
+    pub fn listen_begins(&mut self) {
+        for n in self.slots.iter_mut().flatten() {
+            n.beat_in_listen = false;
         }
     }
 
@@ -1223,6 +1254,7 @@ impl Neighbours {
             ask: false,
             still_s: 0,
             tell: false,
+            beat_in_listen: false,
         };
         if self.slot_of(n.id).is_some() || self.is_expired(&n, now) {
             return None;
@@ -1251,6 +1283,8 @@ impl Neighbours {
             GaveWay::Sleepy => by.sleepy && new.holds_mail() && n.last_resort(),
             // A node that reads no positions knows no distance.
             GaveWay::Far => by.reads && new.holds_mail() && near(new) && !near(n),
+            // Not a step: the anchor takes its place before them (`heard`).
+            GaveWay::Anchor => false,
         };
         [
             GaveWay::Demoted,

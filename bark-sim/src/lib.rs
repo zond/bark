@@ -42,6 +42,7 @@ pub mod scenario;
 pub mod script;
 pub mod sim;
 pub mod siting;
+pub mod skips;
 mod sleepy_data;
 pub mod summary;
 mod tables;

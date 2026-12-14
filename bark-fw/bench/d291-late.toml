@@ -1,0 +1,83 @@
+# A relay's slot heartbeat checks until its lateness (spec "Heartbeat",
+# slots; roadmap D291, docs/late-heartbeat-2026-12-13.md): two relays on
+# one desk; A sends carriers on channel 6, and B's slot heartbeats on that
+# channel meet them.
+#
+# The console's carrier lasts whole seconds and the scenario cannot time
+# one to B's slot, so the carriers come one after another at random, and a
+# slot of B's on channel 6, once each rotation of B's, at most 195 s
+# (spec "Heartbeat"), falls in one about half the time, at a random point
+# of it. With carriers of 1 s, the channel is busy for 0 to 1 s after
+# such a slot: within the lateness, 872.8 ms, the heartbeat goes late and
+# tells how late, a timing of up to 72 units of 12 ms; three checks a
+# random 0-200 ms apart would cover no more than about 0.4 s. With
+# carriers of 2 s it is busy past the lateness for most such slots, and
+# the heartbeat is skipped for a busy channel; none goes later than the
+# lateness.
+#
+# Places 100 m apart, within the carried radius of the desk's
+# fixes, so that none waits for a fix or turns carried.
+
+about = "a slot heartbeat on a busy channel goes late within its lateness, or is skipped"
+# 300 s for the first rotations, 2 400 s of 1 s carriers, a pause, 2 400 s
+# of 2 s carriers, and room.
+duration_s = 5700.0
+seed = 1
+
+[[boards]]
+name = "A"
+place_m = -100.0
+
+[[boards]]
+name = "B"
+place_m = 0.0
+
+# Carriers of 1 s, one after another.
+[[actions]]
+at_s = 300.0
+board = "A"
+do = "say"
+command = "carrier 6 1"
+name = "short"
+expect = '^bench: carrier ch=6 for 1 s'
+expect_s = 10.0
+every_s = [1.5, 2.5]
+until_s = 2700.0
+
+# Carriers of 2 s, one after another.
+[[actions]]
+at_s = 3000.0
+board = "A"
+do = "say"
+command = "carrier 6 2"
+name = "long"
+expect = '^bench: carrier ch=6 for 2 s'
+expect_s = 10.0
+every_s = [2.5, 3.5]
+until_s = 5400.0
+
+# Late past what three checks reach: some slot heartbeat on channel 6
+# started 0.5 s or more after its slot, a timing of 42 units or more.
+[[pass]]
+board = "B"
+line = '^SlotHeartbeat \{ channel: Channel\(6\), .*timing: Some\((4[2-9]|[5-6]\d|7[0-2])\)'
+after = "short"
+within_s = 2400.0
+count = 1
+why = "a slot heartbeat on a busy channel checked on and went late, within the lateness"
+
+# None past the lateness: no timing above 72 units on a slot heartbeat.
+[[pass]]
+board = "B"
+line = '^SlotHeartbeat \{ .*timing: Some\((7[3-9]|[89]\d|\d{3,})\)'
+absent = true
+why = "no slot heartbeat started past the lateness"
+
+# Busy past the lateness: skipped for a busy channel.
+[[pass]]
+board = "B"
+line = '^HeartbeatSkipped \{ channel: Channel\(6\), slot: true, cause: Busy \}'
+after = "long"
+within_s = 2400.0
+count = 1
+why = "a slot heartbeat whose channel stayed busy past the lateness was skipped"

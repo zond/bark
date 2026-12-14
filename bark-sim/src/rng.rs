@@ -89,9 +89,12 @@ pub enum Purpose {
     /// A fixed relay's next place when it does not reach the mesh
     /// (`scenario::Siting`), per round.
     Siting = 31,
+    /// When each member of a reboot group reboots
+    /// (`scenario::RebootGroup::over_s`), per group and member.
+    RebootSpread = 32,
     /// When a node's clock chip's reading arrives after its boot, and its
     /// error (`scenario::Installs::away`).
-    Away = 32,
+    Away = 33,
 }
 
 /// SplitMix64 output function: a bijective 64-bit mixer.

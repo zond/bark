@@ -309,11 +309,11 @@ pub struct CoreCounts {
 /// counted, over the whole run (spec "Neighbour table", eviction): by
 /// where heard, at a node not sleepy then at a sleepy one; by the
 /// newcomer's kind ([`FullTables::kind`]); places given by each step, in
-/// the order of `bark_proto::tables::neighbours::GaveWay`, then turned
-/// away.
+/// the order of `bark_proto::tables::neighbours::GaveWay`'s steps, then to
+/// a sleepy node's own anchor, then turned away.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct FullTables {
-    pub heard: [[[u64; 5]; 4]; 2],
+    pub heard: [[[u64; 6]; 4]; 2],
 }
 
 impl FullTables {
@@ -343,11 +343,12 @@ impl FullTables {
             GaveWay::Silent => 1,
             GaveWay::Sleepy => 2,
             GaveWay::Far => 3,
+            GaveWay::Anchor => 4,
         }
     }
 
     /// The column of a newcomer turned away.
-    pub const TURNED_AWAY: usize = 4;
+    pub const TURNED_AWAY: usize = 5;
 
     /// The kind of a sleepy node with an anchor, which takes only a free
     /// place: its places by step stay 0.

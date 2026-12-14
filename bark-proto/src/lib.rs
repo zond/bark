@@ -30,7 +30,7 @@ pub mod wire;
 
 pub use event::{
     Action, AppCommand, AppEvent, Delivery, DropReason, Event, Frame, NoScan, Platform, Reboot,
-    Refused, SlotPiece, Trace, UpdateStore, Why, MAX_FRAME,
+    Refused, SkipCause, SlotPiece, Trace, UpdateStore, Why, MAX_FRAME,
 };
 pub use ids::{MsgId, NodeId, WireId};
 pub use node::{

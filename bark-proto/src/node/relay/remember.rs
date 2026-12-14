@@ -206,8 +206,15 @@ mod tests {
         let mut back = Node::new(config, 2);
         assert_eq!(put_back(&mut back, &kept, Duration::ZERO, now), kept.len());
         for slot in 0..NEIGHBOURS {
-            let (a, b) = (r.neighbours.slot(slot), back.neighbours.slot(slot));
-            assert_eq!(a, b, "slot {slot}");
+            // A heartbeat heard before the reboot is in no listen after it.
+            let a = r
+                .neighbours
+                .slot(slot)
+                .map(|&n| crate::tables::neighbours::Neighbour {
+                    beat_in_listen: false,
+                    ..n
+                });
+            assert_eq!(a.as_ref(), back.neighbours.slot(slot), "slot {slot}");
         }
         for k in 0..RECORDS as u32 {
             assert_eq!(

@@ -115,6 +115,10 @@ fn know(r: &mut Node, id: NodeId, now: Instant) {
     };
     r.neighbours
         .heard(&hb, at, -80, true, &r.plane, now, r.hearer());
+    // Its slot heartbeat, on time: every relay's heartbeat times its slots.
+    let interval = crate::node::heartbeat_interval(id, &r.config);
+    r.neighbours
+        .slot_heard(id, r.home, now, Duration::ZERO, interval);
 }
 
 /// `r` takes the relay `id`, known, as its anchor at `now`; the

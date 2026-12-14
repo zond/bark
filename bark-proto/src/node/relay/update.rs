@@ -1539,7 +1539,7 @@ impl Spread {
             if slot {
                 self.current = None;
                 self.busy_checks = 0;
-            } else if let Some(at) = mac::check_again(self.busy_checks, rng, now) {
+            } else if let Some(at) = mac::check_again(self.busy_checks, None, rng, now) {
                 self.ready_at = at;
             } else {
                 // As a heartbeat is skipped: the piece waits its pace.

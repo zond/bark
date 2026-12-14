@@ -522,11 +522,12 @@ pub struct DarkGroup {
     pub together: bool,
 }
 
-/// Sleepy nodes that reboot at once, as after a power cut to a building's
-/// chargers: the `count` that do not walk nearest to the node `near`, at
-/// `at_s`, with what they keep across a reboot. By their power or reset
-/// button, each boot begins a burst (spec "Heartbeat"); with
-/// `own_reboot`, as into a new image or after a fault, none does.
+/// Sleepy nodes that reboot together, as after a power cut to a building's
+/// chargers or an update over the mesh: the `count` that do not walk
+/// nearest to the node `near`, from `at_s`, with what they keep across a
+/// reboot. By their power or reset button, each boot begins a burst (spec
+/// "Heartbeat"); with `own_reboot`, as into a new image or after a fault,
+/// none does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RebootGroup {
@@ -539,6 +540,33 @@ pub struct RebootGroup {
     /// Whether each reboot is the node's own, which begins no burst.
     #[serde(default)]
     pub own_reboot: bool,
+    /// Over how many seconds after `at_s` the members reboot, each at a
+    /// time drawn uniformly; 0 reboots them all at the same instant, the
+    /// worst case. By default ([`RebootGroup::spread_s`]) a power cut's
+    /// boards come back within a second of each other, and an update's
+    /// nodes reboot as each finishes gathering, a minute apart.
+    #[serde(default)]
+    pub over_s: Option<f64>,
+    /// Whether each member's application offers a text the moment its
+    /// node hears another after the reboot (`Sim::boot_text`); by default
+    /// it does not, and its person writes when the traffic says.
+    #[serde(default)]
+    pub boot_text: bool,
+}
+
+impl RebootGroup {
+    /// The spread of the members' reboots, s. A board's start after its
+    /// power returns varies by its regulator and its crystal's start, a
+    /// fraction of a second; a node's reboot into a gathered image waits
+    /// for its own gather to end and for a quiet moment (`install.rs`), so
+    /// a group's are seconds to minutes apart. Neither figure is measured:
+    /// 1 s and 60 s are the defaults chosen, and 0 gives the worst case.
+    pub fn spread_s(&self) -> f64 {
+        self.over_s.unwrap_or(match self.own_reboot {
+            true => 60.0,
+            false => 1.0,
+        })
+    }
 }
 
 /// Node clocks. Each node's clock runs at its own rate, drawn uniformly

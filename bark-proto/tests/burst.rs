@@ -964,7 +964,7 @@ fn sixty_four_relays_answer_a_burst() {
                 .traces
                 .iter()
                 .filter(|(t, x)| {
-                    *t > t0 && matches!(x, Trace::HeartbeatSkipped { channel, slot: false } if *channel == home)
+                    *t > t0 && matches!(x, Trace::HeartbeatSkipped { channel, slot: false, .. } if *channel == home)
                 })
                 .count()
         })
