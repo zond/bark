@@ -59,9 +59,40 @@ class Files(unittest.TestCase):
                         filled = scenario.fill(c[k], vars, escape=True)
                         self.assertIsNotNone(filled, f"{path.name}: {c[k]}")
                         re.compile(filled)
-            for _, a, board in scenario.timeline(s):
+            for _, a, board, n in scenario.timeline(s):
                 if a.command:
-                    self.assertIsNotNone(scenario.fill(a.command, vars, escape=False), f"{path.name}: {a.command}")
+                    self.assertIsNotNone(scenario.fill(a.command, {**vars, "n": str(n)}, escape=False), f"{path.name}: {a.command}")
+
+    def test_every_text_fits_a_payload(self):
+        # The words of a `text` are its payload, which the bench build
+        # refuses past the largest the network carries.
+        wire = (HERE.parents[1] / "bark-proto/src/wire.rs").read_text()
+        most = int(re.search(r"assert!\(MAX_PAYLOAD == (\d+)\)", wire).group(1))
+        for path in SCENARIOS:
+            s = scenario.load(path)
+            # IDs and places at their longest.
+            vars = {f"{b.name}.{k}": v for b in s.boards for k, v in (("id", "f" * 12), ("lat", "-90.000000"), ("lon", "-180.000000"))}
+            vars.update({"nowhere.lat": "-90.000000", "nowhere.lon": "-180.000000"})
+            for _, a, _, n in scenario.timeline(s):
+                if a.command and a.command.startswith("text "):
+                    words = scenario.fill(a.command, {**vars, "n": str(n)}, escape=False).split(" ", 4)[4]
+                    self.assertLessEqual(len(words.encode()), most, f"{path.name}: {a.command}")
+
+    def test_a_repeated_text_is_made_unique(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = scenario.load(write(Path(d) / "s.toml", f"""duration_s = 100.0
+{BOARDS}
+[[actions]]
+at_s = 10.0
+every_s = [20.0, 20.0]
+until_s = 60.0
+board = "A"
+do = "say"
+command = "text ${{C.id}} ${{C.lat}} ${{C.lon}} hello ${{n}}"
+"""))
+        vars = {"C.id": C, "C.lat": "1", "C.lon": "2"}
+        said = [scenario.fill(a.command, {**vars, "n": str(n)}, escape=False) for _, a, _, n in scenario.timeline(s)]
+        self.assertEqual(said, [f"text {C} 1 2 hello {n}" for n in (1, 2, 3)])
 
     def test_mistakes_are_named(self):
         self.assertIn("unknown colour", bad('duration_s = 1\ncolour = 1\n' + BOARDS))
@@ -70,6 +101,7 @@ class Files(unittest.TestCase):
         self.assertIn("no board Q", bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "Q"\nline = "x"\n'))
         self.assertIn("after names no action", bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nline = "x"\nafter = "z"\n'))
         self.assertIn("a command goes with say", bad(f'duration_s = 1\n{BOARDS}[[actions]]\nat_s = 1\nboard = "A"\ndo = "say"\n'))
+        self.assertIn("carries ${n}", bad(f'duration_s = 1\n{BOARDS}[[actions]]\nat_s = 1\nevery_s = [1.0, 1.0]\nuntil_s = 5\nboard = "A"\ndo = "say"\ncommand = "text x 1 2 hi"\n'))
         self.assertIn("needs a group", bad(f'duration_s = 1\n{BOARDS}[[pass]]\nboard = "A"\nkept = {{ before = "x", after = "y" }}\n'))
         for board in ('serves = true\nforged = "body"\n', 'forged = "signature"\n'):
             self.assertIn("on a board that serves", bad(f'duration_s = 1\n[[boards]]\nname = "A"\n{board}'))
@@ -295,6 +327,9 @@ class Kept(unittest.TestCase):
         ]
         log = scenario.checks.parse(text[:3], "x")
         self.assertEqual(scenario.kept(rule, log, None, None), ("pass", "1 reboots"))
+        # A boot alone shows nothing kept.
+        log = scenario.checks.parse(text[:2], "x")
+        self.assertEqual(scenario.kept(rule, log, None, None)[0], "fail")
         log = scenario.checks.parse(text, "x")
         kind, what = scenario.kept(rule, log, None, None)
         self.assertEqual((kind, what), ("fail", "line 5: 5 before the reboot, 6 after"))

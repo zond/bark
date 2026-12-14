@@ -52,7 +52,8 @@ without a package (tomllib):
     command = "text ${C.id} ${C.lat} ${C.lon} hello"
     name = "ac"                 # its time and its captures: ${ac.id}
     expect = '^bench: send id=(?P<id>[0-9a-f]{8}) .*taken'
-    expect_s = 10.0             # a line not seen in time fails the run
+    expect_s = 10.0             # a line not seen in time fails the run;
+                                # the next action waits for it
     every_s = [600.0, 1800.0]   # again after a wait drawn from this range
     until_s = 14400.0           # until then
     boards = ["A", "B"]         # instead of board: one drawn each time
@@ -77,7 +78,8 @@ without a package (tomllib):
     # or: kept = { before = '...(?P<v>..)', after = '...(?P<v>..)', compare = "same" }
     #     at each reboot, the last `before` of the old boot against the
     #     first `after` of the new one, "same" or "not_less"; with
-    #     unless = '...', not at a reboot whose old boot logged that
+    #     unless = '...', not at a reboot whose old boot logged that;
+    #     it fails if no reboot is so compared
 
     [checks]
     skip = { heartbeat = "why" }  # a standing check the scenario defeats by design
@@ -91,7 +93,14 @@ board <label>.id (twelve hex digits), <label>.id_dec (as the firmware's
 NodeId prints, `186, 230, ...`), <label>.version, and <label>.lat and
 <label>.lon in degrees, the desk's where no place is built in; nowhere.lat
 and nowhere.lon, a place 2 km east of the desk where no board stands; for each named action
-its expect's groups, <name>.<group>. In a line they match literally.
+its expect's groups, <name>.<group>; and in an action ${n}, how many
+times it has been done, this time too, from 1. In a line they match
+literally.
+
+The core takes a message once: its ID is its address's and its payload's
+(spec "Packet formats"), and the same words to the same node a second
+time are given back for no way. A repeated `text` therefore carries
+${n} in its words, and a file whose repeated text lacks it is refused.
 """
 
 from __future__ import annotations
@@ -280,6 +289,8 @@ def load(path: str | Path) -> Scenario:
                 raise Bad(f"{what}: no board {b}")
         if act.expect is not None:
             re.compile(VAR.sub("x", act.expect))
+        if act.every_s is not None and act.command and act.command.startswith("text ") and "${n}" not in act.command:
+            raise Bad(f"{what}: a repeated text carries ${{n}}: the same words to the same node are one message")
         actions.append(act)
     named = {a.name for a in actions if a.name}
     passes = d.get("pass", [])
@@ -304,16 +315,19 @@ def load(path: str | Path) -> Scenario:
     )
 
 
-def timeline(s: Scenario) -> list[tuple[float, Action, str]]:
-    """Every action as (time from the start, action, board), in order, the
-    repeated ones at their drawn times."""
+def timeline(s: Scenario) -> list[tuple[float, Action, str, int]]:
+    """Every action as (time from the start, action, board, how many times
+    it has been done then, from 1), in order, the repeated ones at their
+    drawn times."""
     rng = random.Random(s.seed)
     out = []
     for a in s.actions:
         t = a.at_s
+        n = 0
         while True:
             board = a.board if a.board is not None else rng.choice(a.boards)
-            out.append((t, a, board))
+            n += 1
+            out.append((t, a, board, n))
             if a.every_s is None:
                 break
             t += rng.uniform(*a.every_s)
@@ -496,6 +510,9 @@ def kept(k: dict, log: checks.Log, lo: float | None, hi: float | None) -> tuple[
         if not ok:
             return checks.FAIL, f"line {boot.lines[0].n}: {old[-1]} before the reboot, {new} after"
         checked += 1
+    if not checked:
+        # Kept across no reboot is not shown kept.
+        return checks.FAIL, f"no reboot after /{k['before']}/"
     return "pass", f"{checked} reboots"
 
 
@@ -753,24 +770,25 @@ class Live:
         # The old boot's last lines reach the host within the log's drain.
         self.runs(b, rebooted[0] + checks.LOG_DRAIN_S)
 
-    def act(self, a: Action, label: str) -> None:
-        """One action; one that cannot be done is a failure of the run,
-        which goes on so that its logs say what followed."""
+    def act(self, a: Action, label: str, n: int) -> None:
+        """One action, its `n`th; one that cannot be done is a failure of
+        the run, which goes on so that its logs say what followed."""
         try:
-            self._act(a, label)
+            self._act(a, label, n)
         except (OSError, KeyError, subprocess.CalledProcessError, SystemExit) as e:
             self.fail(f"{a.name or a.command or a.do} on {label}: {e!r}", board=label, do=a.do)
 
-    def _act(self, a: Action, label: str) -> None:
+    def _act(self, a: Action, label: str, n: int) -> None:
         what = a.name or a.command or a.do
-        target = fill(label, self.vars, escape=False)
+        vars = {**self.vars, "n": str(n)}
+        target = fill(label, vars, escape=False)
         board = self.resolve(target) if target is not None else None
         if board is None:
             return self.fail(f"{what}: no board {label}", board=label, do=a.do)
         if a.do in ("off", "on"):
             return self.reset(board, a.do, a.name)
-        command = fill(a.command, self.vars, escape=False) if a.command is not None else ""
-        pattern = fill(a.expect, self.vars, escape=True) if a.expect is not None else ""
+        command = fill(a.command, vars, escape=False) if a.command is not None else ""
+        pattern = fill(a.expect, vars, escape=True) if a.expect is not None else ""
         if command is None or pattern is None:
             return self.fail(f"{what}: a variable no action gave", board=board, do=a.do)
         t = time.time()
@@ -858,13 +876,13 @@ def run_cmd(a: argparse.Namespace) -> None:
         meta["start"] = start
         live.note(do="start", t=start)
         print(f"{s.name}: started; {s.duration_s:.0f} s; logs in {out}", flush=True)
-        for at, action, board in timeline(s):
+        for at, action, board, n in timeline(s):
             while time.time() < start + min(at, s.duration_s):
                 live.on_boot()
                 time.sleep(0.2)
             if at > s.duration_s:
                 break
-            live.act(action, board)
+            live.act(action, board, n)
         while time.time() < start + s.duration_s:
             live.on_boot()
             time.sleep(0.2)
