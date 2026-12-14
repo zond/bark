@@ -93,8 +93,8 @@ impl<I: Interrupt> Handler<I> for Leave {
     unsafe fn on_interrupt() {}
 }
 
-/// The update over the mesh opened its store.
-pub fn update_opened(
+/// The flashes of the update over the mesh, as its task starts.
+pub fn update_flashes(
     _flash: &'static crate::update::Flash,
     _internal: &'static crate::store::SharedFlash,
 ) {

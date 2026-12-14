@@ -34,7 +34,7 @@ const CLKOUT_OFF: u8 = 0x00;
 /// Wait at least `us`. `cortex_m::asm::delay` counts iterations of a loop
 /// that takes three cycles or more each on the Cortex-M4, as its own
 /// documentation says; given the cycles it would wait three times as long.
-fn wait_us(us: u32) {
+pub fn wait_us(us: u32) {
     const LOOP_CYCLES: u32 = 3;
     cortex_m::asm::delay((us * (bark_board::CPU_HZ / 1_000_000) as u32).div_ceil(LOOP_CYCLES));
 }

@@ -59,8 +59,9 @@ struct News {
     fix: Option<Checked>,
     /// The receiver lost its fix since the node last took one.
     lost: bool,
-    /// The latest reading's signal not yet taken (`Fix::signal`), 0 as
-    /// the receiver comes to rest.
+    /// The latest reading's signal not yet taken (`Fix::signal`). None
+    /// is handed as the receiver comes to rest: the core keeps the last
+    /// reading, with its age (spec "Neighbour status").
     signal: Option<u8>,
 }
 

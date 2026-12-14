@@ -66,12 +66,24 @@ impl<Q, R> Held<Q, R> {
         Some((Mark(self.mark), request))
     }
 
-    /// The task's: what `f` makes of the request that waits, which is
-    /// taken if `f` gives a value and waits on if not.
-    pub fn take_if<T>(&mut self, f: impl FnOnce(&Q) -> Option<T>) -> Option<(Mark, T)> {
-        let taken = f(self.request.as_ref()?)?;
-        self.request = None;
-        Some((Mark(self.mark), taken))
+    /// The task's: a copy of the request that waits, which waits on, and
+    /// its mark, to take it by ([`Held::take_marked`]) once the task has
+    /// looked at it with nothing held.
+    pub fn waiting(&self) -> Option<(Mark, Q)>
+    where
+        Q: Copy,
+    {
+        Some((Mark(self.mark), self.request?))
+    }
+
+    /// The task's: take the request that waits if it is the one `mark`
+    /// names, not given up or asked anew since; whether it was.
+    pub fn take_marked(&mut self, mark: Mark) -> bool {
+        let same = mark.0 == self.mark && self.request.is_some();
+        if same {
+            self.request = None;
+        }
+        same
     }
 
     /// The task's: `reply` to the request taken under `mark`; whether its
@@ -142,15 +154,32 @@ mod tests {
     }
 
     #[test]
-    fn a_request_is_taken_only_if_wanted() {
+    fn a_request_looked_at_waits_on_until_taken_by_its_mark() {
         let mut h: Held<u8, u8> = Held::new();
         h.ask(4);
-        assert!(h.take_if(|&q| (q == 5).then_some(())).is_none());
+        let (mark, q) = h.waiting().unwrap();
+        assert_eq!(q, 4);
         assert!(h.waits());
-        let (mark, doubled) = h.take_if(|&q| (q == 4).then_some(q * 2)).unwrap();
-        assert_eq!(doubled, 8);
+        assert!(h.take_marked(mark));
         assert!(!h.waits());
+        assert!(!h.take_marked(mark));
         assert!(h.answer(mark, 0));
+        assert_eq!(h.reply(), Some(0));
+    }
+
+    #[test]
+    fn a_request_given_up_or_asked_anew_after_a_look_is_not_taken_by_it() {
+        let mut h: Held<u8, u8> = Held::new();
+        h.ask(1);
+        let (looked, _) = h.waiting().unwrap();
+        h.give_up();
+        assert!(!h.take_marked(looked));
+        h.ask(2);
+        assert!(!h.take_marked(looked));
+        assert!(h.waits());
+        let (mark, q) = h.waiting().unwrap();
+        assert_eq!(q, 2);
+        assert!(h.take_marked(mark));
     }
 
     #[test]

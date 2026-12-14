@@ -44,6 +44,32 @@ pub struct Found {
 /// (Product Specification, 32.768 kHz crystal oscillator, tSTART,LFXO).
 pub const START_MS: u32 = 1000;
 
+/// How the watchdog runs on the clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Watchdog {
+    /// CRV: the timeout is (CRV + 1) / 32 768 s (Product Specification,
+    /// WDT).
+    pub crv: u32,
+    /// Whether it counts while the processor sleeps.
+    pub sleep: nrf_pac::wdt::vals::Sleep,
+    /// Whether it counts while a debugger halts the processor.
+    pub halt: nrf_pac::wdt::vals::Halt,
+}
+
+/// The watchdog the loader starts for an image on trial, and the one the
+/// firmware takes for its own, so that a loader that finds it running
+/// after a soft reset takes it as its own: embassy-boot's `WatchdogFlash`
+/// waits for a running watchdog of any other settings to run out. It
+/// times out after [`crate::TRIAL_SECONDS`]; counts while the processor
+/// sleeps, as a sleepy node sleeps nearly all the time and its trial must
+/// end all the same; and pauses while a debugger halts it, so that a
+/// person stepping through the code is not reset.
+pub const TRIAL_WATCHDOG: Watchdog = Watchdog {
+    crv: crate::TRIAL_SECONDS * 32_768 - 1,
+    sleep: nrf_pac::wdt::vals::Sleep::Run,
+    halt: nrf_pac::wdt::vals::Halt::Pause,
+};
+
 /// The source a running watchdog holds the clock on, or `None` when no
 /// watchdog runs and the clock may be stopped.
 pub fn held() -> Option<Source> {

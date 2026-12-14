@@ -52,7 +52,7 @@ pub fn started(flash: &Flash) -> Boot {
     match boot.standing {
         Standing::Kept => kept(),
         Standing::OnTrial => TRIAL.on_trial.signal(()),
-        Standing::Unconfirmed => {}
+        Standing::Unconfirmed => mesh::never_runs(),
     }
     let deaf = boot.first && base::DEAF;
     if deaf {

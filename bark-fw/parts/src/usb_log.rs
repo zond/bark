@@ -118,10 +118,10 @@ impl<F: Format, const N: usize> Logger<F, N> {
     }
 
     /// Waits as long as a full ring takes to reach a host that reads it:
-    /// the ring at one packet and the empty one that ends its transfer, a
-    /// 1 ms frame each (USB 2.0 full speed, bulk).
+    /// the ring in full packets and the empty one that ends their
+    /// transfer, taken at one a 1 ms frame (USB 2.0 full speed, bulk).
     pub async fn drained(&self) {
-        embassy_time::Timer::after(Duration::from_millis((2 * N / PIECE) as u64)).await
+        embassy_time::Timer::after(Duration::from_millis((N / PIECE + 1) as u64)).await
     }
 
     /// Formats `record` and puts it in the ring whole; false if it was
@@ -181,10 +181,14 @@ impl<F: Format, const N: usize> Logger<F, N> {
             loop {
                 let len = self.ring.read(&mut packet).await;
                 self.drained.signal(());
-                // A full packet is followed by an empty one, so the host
-                // sees the transfer end (USB 2.0 §5.8.3).
+                // A transfer ends at a packet shorter than the endpoint's
+                // size (USB 2.0 §5.8.3): a full packet with nothing after
+                // it is followed by an empty one, so that the host sees
+                // the end; one with more after it goes on into the next.
                 let sent = match sender.write_packet(&packet[..len]).await {
-                    Ok(()) if len == PIECE => sender.write_packet(&[]).await,
+                    Ok(()) if len == PIECE && self.ring.is_empty() => {
+                        sender.write_packet(&[]).await
+                    }
                     r => r,
                 };
                 if sent == Err(EndpointError::Disabled) {

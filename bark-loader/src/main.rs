@@ -36,7 +36,7 @@ use bark_image::boot::cut::{
 use bark_image::boot::{prepare, swap_requested, Boot, FlashError, Shared};
 use bark_image::ext_flash::RAIL_SETTLE_US;
 use bark_image::layout::{Region, ACTIVE, PAGE, PROTECT_HIGH, PROTECT_LOW};
-use bark_image::{lfclk, TRIAL_SECONDS};
+use bark_image::lfclk;
 use cortex_m::peripheral::SCB;
 use cortex_m_rt::entry;
 use embassy_boot_nrf::WatchdogFlash;
@@ -48,10 +48,6 @@ use embassy_nrf::wdt;
 use embassy_sync::blocking_mutex::Mutex;
 use embedded_hal::delay::DelayNs;
 use embedded_storage::nor_flash::NorFlash;
-
-/// The watchdog's clock, the 32.768 kHz low-frequency clock (nRF52840
-/// Product Specification, WDT).
-const WDT_HZ: u32 = 32_768;
 
 /// Whether this loader stops each swap and swap back once, from
 /// `BARK_LOADER_BENCH=reset` at build time. Only a bench-only build takes
@@ -100,13 +96,12 @@ fn main() -> ! {
             // The watchdog's clock: once the watchdog runs, the image can
             // no longer change its source.
             lfclk::probe(&mut Cycles);
-            // The timeout is (CRV + 1) / 32 768 s (Product Specification,
-            // WDT). Counting on while the CPU sleeps: a sleepy node sleeps
-            // nearly all the time, and its trial must end all the same.
+            // The firmware takes the same for its own.
+            let w = lfclk::TRIAL_WATCHDOG;
             let mut trial = wdt::Config::default();
-            trial.timeout_ticks = TRIAL_SECONDS * WDT_HZ - 1;
-            trial.action_during_sleep = wdt::SleepConfig::Run;
-            trial.action_during_debug_halt = wdt::HaltConfig::Pause;
+            trial.timeout_ticks = w.crv;
+            trial.action_during_sleep = w.sleep;
+            trial.action_during_debug_halt = w.halt;
             let nvmc = flash.into_inner().into_inner();
             let watched = WatchdogFlash::start(nvmc, p.WDT, trial);
             let board = bark_board::take_board!(p);

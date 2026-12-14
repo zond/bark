@@ -27,7 +27,7 @@ pub enum Access<'a> {
 /// Whether a link may make a request touching `access`: a paired phone's
 /// may make any the host allows; on a public node any link may; on a
 /// private one, any link may but for the `open` handles, those the host
-/// leaves open for a guest (spec "Phone link", Public). A read by type
+/// leaves open for a guest (spec "Phone link", Public nodes). A read by type
 /// reads an open value only by the type of one (Vol 3 Part F §3.4.4.1).
 pub fn allowed(paired: bool, public: bool, open: &[u16], access: Access<'_>) -> bool {
     if paired || public {

@@ -23,7 +23,7 @@
 //! writes the loader's record and state through it too
 //! (`update/phone.rs`), each op a timeslot of its own.
 
-use bark_fw_logic::store::{Kept, Latest, Store, SLOT_LEN};
+use bark_fw_logic::store::{Kept, Latest, Store, Written, SLOT_LEN};
 use bark_image::layout::STORE;
 use bark_link::phones;
 use bark_node::store::Stored;
@@ -116,26 +116,24 @@ pub fn run(flash: Flash) -> impl core::future::Future<Output = ()> {
 async fn work(mut flash: Flash) {
     loop {
         let w = &TO_WRITE;
-        let written = match select3(w.stored.wait(), w.offset.wait(), w.phones.wait()).await {
-            Either3::First(stored) => flash.0.keep(stored, &Held).await,
-            Either3::Second(offset_min) => flash.0.keep_offset(offset_min, &Held).await,
-            Either3::Third(()) => {
-                // Read before the write takes what changed: a change
-                // after it is not counted as kept until the next write.
-                let asked = PHONES_ASKED.load(Relaxed);
-                let written = flash.keep_phones().await;
-                // Not kept after a failed write: a reply waits for the
-                // next write, which turns the page and writes every
-                // record again.
-                if written.is_ok() {
-                    PHONES_KEPT.store(asked, Relaxed);
-                }
-                crate::node::WAKE.mailbox_changed();
-                written
-            }
+        let next = select3(w.stored.wait(), w.offset.wait(), w.phones.wait()).await;
+        // Read before the write reads the records: a change after it is
+        // not counted as kept until the next write.
+        let asked = PHONES_ASKED.load(Relaxed);
+        let (phones, written) = match next {
+            Either3::First(stored) => (false, flash.0.keep(stored, &Held).await),
+            Either3::Second(offset_min) => (false, flash.0.keep_offset(offset_min, &Held).await),
+            Either3::Third(()) => (true, flash.keep_phones().await),
         };
-        if let Err(e) = written {
-            log::error!("store: write failed: {}", Failed(e));
+        match written {
+            // A turn writes every record as it stands. After a failed
+            // write a reply waits for the next write, which turns.
+            Ok(how) if phones || how == Written::Turned => {
+                PHONES_KEPT.store(asked, Relaxed);
+                crate::node::WAKE.mailbox_changed();
+            }
+            Ok(_) => {}
+            Err(e) => log::error!("store: write failed: {}", Failed(e)),
         }
     }
 }
@@ -282,22 +280,30 @@ impl Flash {
     }
 
     /// Keep what changed in the phones' records: a record whole, or its
-    /// progress alone, and the settings.
-    async fn keep_phones(&mut self) -> Result<(), Error> {
+    /// progress alone, and the settings. As the last write went: one
+    /// after a write that failed turns, and writes every record again.
+    async fn keep_phones(&mut self) -> Result<Written, Error> {
         let dirty = crate::phones::take_dirty();
-        let mut written = Ok(());
+        let mut written = Ok(Written::Appended);
+        let mut write = async |entry: &[u8]| {
+            let last = core::mem::replace(&mut written, self.0.write(entry, &Held).await);
+            if let Err(e) = last {
+                log::error!("store: write failed: {}", Failed(e));
+            }
+        };
         if dirty.settings {
-            let s = Held.settings();
-            written = written.and(self.0.write(&s, &Held).await);
+            write(&Held.settings()).await;
         }
         for i in 0..phones::RECORDS {
             let bit = 1 << i;
             if dirty.records & bit != 0 {
-                let r = crate::phones::read(|p| phones::Record::encode(i, p.get(i)));
-                written = written.and(self.0.write(&r, &Held).await);
+                write(&crate::phones::read(|p| {
+                    phones::Record::encode(i, p.get(i))
+                }))
+                .await;
             } else if dirty.progress & bit != 0 {
                 if let Some(e) = crate::phones::read(|p| p.progress_of(i)) {
-                    written = written.and(self.0.write(&e.encode(), &Held).await);
+                    write(&e.encode()).await;
                 }
             }
         }

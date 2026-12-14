@@ -502,12 +502,7 @@ async fn phone(
     ble::MAY_START.wait().await;
     match ble::controller(parts, rng, mpsl) {
         Ok(c) => {
-            let image = update::BARK_IMAGE_VERSION;
-            crate::build::timed(
-                crate::Task::Phone,
-                ble::run(spawner, c, node_id(), image, internal, flash),
-            )
-            .await
+            crate::build::timed(crate::Task::Phone, ble::run(spawner, c, internal, flash)).await
         }
         // An nRF errno, negated (`nrf_mpsl::Error`).
         Err(e) => log::error!("ble: controller {}", i32::from(e)),
@@ -627,6 +622,8 @@ async fn node_radio(n: NodeRadio) {
         // with the phones' records but without the ring.
         Err(e) => {
             log::error!("radio init failed: {}", e);
+            // The image is never kept, which the mesh's update waits for.
+            update::mesh::never_runs();
             mailbox::open();
             ble::MAY_START.signal(());
         }

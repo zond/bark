@@ -21,7 +21,7 @@
 //! encrypted with an authenticated key, the node shows the passkey of a
 //! pairing on its screen, and it keeps a record for each phone paired,
 //! up to eight, in flash (`phones.rs`, `store.rs`), all alike.
-//! On a public node guests use it too (spec "Phone link", Public; roadmap
+//! On a public node guests use it too (spec "Phone link", Public nodes; roadmap
 //! D150): a link for each paired phone and one more, [`LINKS`] at most,
 //! each served by a slot of its own ([`slot`]), the characteristics a
 //! guest needs open on any of them ([`allowed`]), every phone's inbox read
@@ -35,7 +35,7 @@
 //!
 //! A paired phone stages a new image through Update and Image, which this
 //! task serves itself, across its connections (`update::Phone`; spec
-//! "Phone link", Updates).
+//! "Phone link", Updates from the phone).
 
 use core::cell::{Cell, RefCell};
 use core::mem::MaybeUninit;
@@ -134,9 +134,6 @@ const ADV_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_ticks(
 );
 const _: () = assert!(ADV_INTERVAL.as_micros() / 625 == ADV_UNITS);
 
-/// A write's values are not kept: the node takes each as a request
-/// (`Request`), so Send and Map point have no storage.
-///
 /// The GATT server: the GAP and GATT services, which [`server`] builds,
 /// and the link's.
 #[gatt_server(attribute_table_size = GAP_GATT_ATTRIBUTES + Link::ATTRIBUTE_COUNT, connections_max = LINKS)]
@@ -254,6 +251,10 @@ unsafe fn place<T>(p: *mut T) -> &'static mut MaybeUninit<T> {
 /// §3.4.1.1), the phone's cue to pair. Those a guest needs open on a
 /// public node, which the host cannot tell: they are open here, and
 /// [`allowed`] answers for them.
+///
+/// A write's values are not kept: the node takes each as a request
+/// ([`Request`]), so Send, Map point, Image and Recipient have no
+/// storage.
 #[gatt_service(uuid = le_bytes(uuid::SERVICE))]
 pub struct Link {
     #[characteristic(uuid = le_bytes(uuid::NODE), read)]
@@ -300,15 +301,12 @@ pub struct MpslParts {
 
 /// Start the MPSL, once, on the 32.768 kHz clock's source found at boot
 /// (`bark_image::lfclk`): it starts the clock again on any other source,
-/// which a running watchdog's hold on the clock does not allow. On the
-/// crystal, its accuracy is taken as ±250 ppm, the tolerance the Product
-/// Specification requires of a crystal for a BLE stack (32.768 kHz
-/// crystal oscillator, fTOL,LFXO,BLE): the fitted crystal's own is not
-/// known, and a figure too small would narrow the windows in which the
-/// controller listens for the phone. On the RC
-/// oscillator, it is calibrated as often as the MPSL recommends, every 4 s
-/// and at least every 8 s, which holds it to ±500 ppm (Product
-/// Specification, LFRC).
+/// which a running watchdog's hold on the clock does not allow. The
+/// accuracy it is told is the bound that holds whatever crystal is fitted
+/// (`bark_fw_logic::lfclk`): a figure too small would narrow the windows
+/// in which the controller listens for the phone. The RC oscillator is
+/// calibrated as often as the MPSL recommends, which holds it to its own
+/// bound.
 pub fn mpsl(
     p: MpslParts,
     source: bark_image::lfclk::Source,
@@ -319,14 +317,14 @@ pub fn mpsl(
             source: mpsl_raw::MPSL_CLOCK_LF_SRC_XTAL as u8,
             rc_ctiv: 0,
             rc_temp_ctiv: 0,
-            accuracy_ppm: mpsl_raw::MPSL_DEFAULT_CLOCK_ACCURACY_PPM as u16,
+            accuracy_ppm: bark_fw_logic::lfclk::CRYSTAL_BOUND_PPM as u16,
             skip_wait_lfclk_started: mpsl_raw::MPSL_DEFAULT_SKIP_WAIT_LFCLK_STARTED != 0,
         },
         bark_image::lfclk::Source::Rc => mpsl_raw::mpsl_clock_lfclk_cfg_t {
             source: mpsl_raw::MPSL_CLOCK_LF_SRC_RC as u8,
             rc_ctiv: mpsl_raw::MPSL_RECOMMENDED_RC_CTIV as u8,
             rc_temp_ctiv: mpsl_raw::MPSL_RECOMMENDED_RC_TEMP_CTIV as u8,
-            accuracy_ppm: mpsl_raw::MPSL_WORST_CLOCK_ACCURACY_PPM as u16,
+            accuracy_ppm: bark_fw_logic::lfclk::RC_CALIBRATED_PPM as u16,
             skip_wait_lfclk_started: mpsl_raw::MPSL_DEFAULT_SKIP_WAIT_LFCLK_STARTED != 0,
         },
     };
@@ -468,7 +466,7 @@ struct Peer {
     /// The record whose bond the link is encrypted with: a paired
     /// phone's.
     record: Option<usize>,
-    /// The recipient tag it wrote (spec "Phone link", Public).
+    /// The recipient tag it wrote (spec "Phone link", Public nodes).
     tag: Option<u8>,
     /// A guest's place on this link: the last of its messages it
     /// confirmed, 0 before the oldest the ring holds (spec "Public
@@ -545,16 +543,13 @@ struct State {
     given_back: GivenBacks<LINKS>,
     /// The records' numbers as last followed ([`records_changed`]).
     numbers: [Option<u16>; RECORDS],
-    /// The node's Node value but for `room`, which [`refresh`] reads from
-    /// the records.
-    node: Option<Node>,
+    /// What else of the records was last followed.
+    followed: Followed,
     /// The phones, by their links' slots.
     phones: [Peer; LINKS],
     /// Whose turn it is at the one message the node holds for its phones,
     /// and so whose Ready is set (spec "Phone link", Sending).
     turn: Turn<LINKS>,
-    /// The node is public, as it is unless its records say private.
-    public: bool,
     /// The code of a change to the phones on the screen, if one is (spec "Phone link",
     /// Phones).
     confirm: Option<bark_link::phones::Code>,
@@ -568,11 +563,21 @@ struct State {
     abandoned: Abandoned,
 }
 
+/// What the links follow of the records besides their numbers
+/// ([`records_changed`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Followed {
+    /// Whether the node is public.
+    public: bool,
+    /// Phones paired, which the advertising follows.
+    paired: usize,
+}
+
 impl State {
     /// Whether `slot` is a guest's link: the node is public and the link
     /// is not a paired phone's.
     fn guest(&self, slot: usize) -> bool {
-        self.public && self.phones[slot].record.is_none()
+        public() && self.phones[slot].record.is_none()
     }
 
     /// The live links of record `i`'s phone: one, as a link is known by
@@ -634,10 +639,13 @@ pub fn init() {
         *l.borrow_mut() = State {
             given_back: GivenBacks::new(),
             numbers: [None; RECORDS],
-            node: None,
+            // As no records say.
+            followed: Followed {
+                public: true,
+                paired: 0,
+            },
             phones: [Peer::NONE; LINKS],
             turn: Turn::new(),
-            public: true,
             confirm: None,
             listed: (0, 0),
             phones_told: 0,
@@ -777,9 +785,9 @@ pub fn status() -> Status {
     PUBLISHED.lock(|p| p.borrow().status)
 }
 
-/// Whether the node is public (spec "Phone link", Public).
+/// Whether the node is public (spec "Phone link", Public nodes).
 pub fn public() -> bool {
-    LINK.lock(|l| l.borrow().public)
+    crate::phones::read(|p| p.public())
 }
 
 /// The node's side: the value a phone reads now, if one asks
@@ -807,7 +815,7 @@ pub fn booting(ends: Option<Instant>) {
 
 /// The node's side: a phone's message was given back, to the phone its
 /// `tag` names: a guest's while its link lasts, a paired phone's kept with
-/// its record for its next (spec "Phone link", Given back, Public).
+/// its record for its next (spec "Phone link", Given back, Public nodes).
 pub fn given_back(tag: u8, given: Given) {
     let to = LINK.lock(|l| {
         let mut l = l.borrow_mut();
@@ -816,7 +824,7 @@ pub fn given_back(tag: u8, given: Given) {
             Some(To::Guest(slot)) => Some(slot),
             None => {
                 log::info!(
-                    "ble: given back id={:08x} tag={}: its guest's link has ended; dropped",
+                    "ble: given back id={:08x} tag={}: no pairing or guest's link holds the tag; dropped",
                     given.msg_id.0,
                     tag
                 );
@@ -1144,12 +1152,10 @@ type Advertising = crate::turn::Shared<
 pub async fn run(
     spawner: embassy_executor::Spawner,
     controller: SoftdeviceController<'static>,
-    id: NodeId,
-    image: u32,
     internal: &'static crate::store::SharedFlash,
     flash: &'static crate::update::Flash,
 ) {
-    let stack = start(spawner, controller, id, image, internal, flash);
+    let stack = start(spawner, controller, internal, flash);
     let mut runner = stack.runner();
     loop {
         if let Err(e) = runner.run().await {
@@ -1166,8 +1172,6 @@ pub async fn run(
 fn start(
     spawner: embassy_executor::Spawner,
     controller: SoftdeviceController<'static>,
-    id: NodeId,
-    image: u32,
     internal: &'static crate::store::SharedFlash,
     flash: &'static crate::update::Flash,
 ) -> &'static Stack {
@@ -1201,16 +1205,9 @@ fn start(
     }
     records_changed();
     static NAME: StaticCell<[u8; bark_link::NAME_LEN]> = StaticCell::new();
-    let name = core::str::from_utf8(NAME.init(bark_link::name(id))).expect("the name is ASCII");
+    let name = core::str::from_utf8(NAME.init(bark_link::name(crate::node_id())))
+        .expect("the name is ASCII");
     let (server, gatt) = server(name);
-    let node = Node {
-        version: bark_link::VERSION,
-        oldest: bark_link::OLDEST,
-        id,
-        image,
-        room: 0,
-    };
-    LINK.lock(|l| l.borrow_mut().node = Some(node));
     static ADVERTISING: StaticCell<Advertising> = StaticCell::new();
     let advertising = ADVERTISING.init(Advertising::new(stack.peripheral()));
     static UPDATE: StaticCell<Update> = StaticCell::new();
@@ -1428,9 +1425,6 @@ pub async fn close_all() {
     let _ = embassy_time::with_timeout(SUPERVISION_MAX, ended).await;
 }
 
-/// The records changed: the links, the advertising, the node's loop and
-/// the phones follow what they say now (the mailbox and the screen follow
-/// in `phones.rs`).
 /// What the phones were given back and their pairings' tags, to keep
 /// across a reboot into a new image, at `now` (`tables.rs`).
 pub fn given_backs_kept(now: bark_proto::Instant) -> [u8; bark_node::tables::PHONES_LEN] {
@@ -1463,26 +1457,40 @@ pub fn given_backs_hold(tag: u8) {
     LINK.lock(|l| l.borrow_mut().given_back.hold(Some(tag)));
 }
 
+/// The records changed (`phones::with`): if their numbers, the public
+/// setting or the phones paired did, the links, the advertising, the
+/// node's loop and the phones follow what they say now (the mailbox and
+/// the screen follow in `phones.rs`).
 pub fn records_changed() {
-    let (public, numbers) =
-        crate::phones::read(|p| (p.public(), p.records.map(|r| r.map(|r| r.number))));
-    let was = LINK.lock(|l| {
+    let (followed, numbers) = crate::phones::read(|p| {
+        let followed = Followed {
+            public: p.public(),
+            paired: p.paired(),
+        };
+        (followed, p.records.map(|r| r.map(|r| r.number)))
+    });
+    let (was, renumbered) = LINK.lock(|l| {
         let mut l = l.borrow_mut();
         // A message given back to a record's phone is not a new record's.
         let l = &mut *l;
+        let mut renumbered = false;
         for (i, (was, now)) in l.numbers.iter().zip(numbers).enumerate() {
             if *was != now {
                 l.given_back.record_changed(i);
+                renumbered = true;
             }
         }
         l.numbers = numbers;
-        core::mem::replace(&mut l.public, public)
+        (core::mem::replace(&mut l.followed, followed), renumbered)
     });
+    if was == followed && !renumbered {
+        return;
+    }
     ADVERTISE.signal(());
     crate::node::WAKE.mailbox_changed();
     notify(Notify {
         status: true,
-        close_guests: was && !public,
+        close_guests: was.public && !followed.public,
         ..Notify::default()
     });
 }
@@ -1570,7 +1578,7 @@ fn hold_records(stack: &Stack) {
     }
 }
 
-/// The phone of record `i` unpairs (spec "Phone link", Public): its bond
+/// The phone of record `i` unpairs (spec "Phone link", Public nodes): its bond
 /// goes, in the host and in flash, and its home stays; with the last bond
 /// gone the node is public, as one nobody has paired with is, and its
 /// screen says `PHONE UNPAIRED`.
@@ -1578,7 +1586,6 @@ fn unpair(stack: &Stack, i: usize) {
     crate::phones::with(|p| p.unpair(i));
     hold_records(stack);
     log::info!("ble: record {} unpaired by its phone; its home stays", i);
-    records_changed();
 }
 
 /// The controller's resolving list, which holds each bonded phone's
@@ -1634,7 +1641,7 @@ fn address() -> Address {
 const ADV_RETRY: embassy_time::Duration = embassy_time::Duration::from_secs(1);
 
 /// Advertise until a phone connects (roadmap D120): the service's UUID,
-/// or on a public node the public node's (spec "Phone link", Public).
+/// or on a public node the public node's (spec "Phone link", Public nodes).
 async fn advertise<'v, 's>(
     peripheral: &mut Peripheral<'v, SoftdeviceController<'static>, DefaultPacketPool>,
     server: &'s Server<'v>,
@@ -1732,7 +1739,7 @@ fn identity(conn: &GattConnection<'_, '_, DefaultPacketPool>) -> (u8, [u8; 6]) {
 
 /// The handles a guest may use on a public node: the values of Node,
 /// Status, Send, Inbox, Given back and Recipient, and the subscriptions
-/// to Status and Given back (spec "Phone link", Public).
+/// to Status and Given back (spec "Phone link", Public nodes).
 fn open_handles(link: &Link) -> [u16; 8] {
     let cccd = |h: Option<u16>| h.expect("it notifies");
     [
@@ -1839,8 +1846,7 @@ impl Serving<'_, '_, '_> {
                 closing = true;
             }
             let turn_ends = LINK.lock(|l| l.borrow().turn.ends());
-            let waits = guest && !closing;
-            let next = link::wake_at(turn_ends.map(crate::clock::embassy), waits.then_some(ends));
+            let next = link::wake_at(turn_ends.map(crate::clock::embassy), guest.then_some(ends));
             let turn = async {
                 match next {
                     Some(t) => embassy_time::Timer::at(t).await,
@@ -1881,8 +1887,10 @@ impl Serving<'_, '_, '_> {
     async fn notified(&self, n: Notify) {
         let (slot, conn, link) = (self.slot, self.conn, &self.server.link);
         LINK.lock(|l| l.borrow_mut().phones[slot].sending = true);
-        // A guest's link ends with the public setting.
-        if n.close_guests && record_of(conn).is_none() {
+        // A guest's link ends with the public setting: a link that was a
+        // guest's on the node public until now, not one that pairs.
+        let pairing = LINK.lock(|l| l.borrow().phones[slot].pairing);
+        if n.close_guests && link::guest(true, pairing, record_of(conn).is_some()) {
             log::info!("ble: no longer public; the guest in slot {} closed", slot);
             conn.raw().disconnect();
         }
@@ -2099,18 +2107,10 @@ impl Serving<'_, '_, '_> {
             // Asked once the answer is sent and before the link ends, so
             // that no link is taken from then on; the node's loop closes,
             // keeps what it holds and ends every link before it resets
-            // (spec "Phone link", Updates).
+            // (spec "Phone link", Updates from the phone). Its end comes
+            // to [`serve`] as any link's does, which the host tells once.
             crate::update::reboot_now(asked);
             conn.raw().disconnect();
-            let closed = async {
-                loop {
-                    if let GattConnectionEvent::Disconnected { reason } = conn.next().await {
-                        log::info!("ble: disconnected 0x{:02x}", u8::from(reason));
-                        break;
-                    }
-                }
-            };
-            let _ = embassy_time::with_timeout(SUPERVISION_MAX, closed).await;
         }
     }
 
@@ -2180,7 +2180,7 @@ impl Serving<'_, '_, '_> {
 /// How long a guest's link lasts at most, the ATT transaction's timeout
 /// (Vol 3 Part F §3.3.3): longer than a guest's errand, a tag, a message
 /// and a few reads, so that a guest that stays holds the one guest link
-/// no longer (spec "Phone link", Public).
+/// no longer (spec "Phone link", Public nodes).
 const GUEST_LINK: embassy_time::Duration = embassy_time::Duration::from_secs(30);
 
 /// The longest supervision timeout a link has, 32 s (Bluetooth Core
@@ -2202,7 +2202,6 @@ fn written(att: &AttClient<'_>) -> Option<u16> {
     }
 }
 
-/// The handle an ATT read reads, whole or in part.
 /// Whether `att` is a read request, of any kind.
 fn is_read(att: &AttClient<'_>) -> bool {
     matches!(
@@ -2225,6 +2224,7 @@ fn of_type(att: &AttClient<'_>, u: u128) -> bool {
     )
 }
 
+/// The handle an ATT read reads, whole or in part.
 fn read_of(att: &AttClient<'_>) -> Option<u16> {
     match att {
         AttClient::Request(AttReq::Read { handle } | AttReq::ReadBlob { handle, .. }) => {
@@ -2330,7 +2330,6 @@ fn settle(
             match crate::phones::with(|p| p.pair(keys, newest)) {
                 Ok(how) => {
                     log::info!("ble: paired, {:?}, {}", how, Whose(&keys));
-                    records_changed();
                 }
                 Err(bark_link::phones::Full) => {
                     log::warn!("ble: paired, but every record is in use; refused and closed");
@@ -2569,9 +2568,9 @@ fn value<T>(
 const NOT_READY: AttErrorCode = AttErrorCode::new(bark_link::att::NOT_READY);
 const REFUSED: AttErrorCode = AttErrorCode::new(bark_link::att::REFUSED);
 
-/// Update, written: begin, commit or reboot (spec "Phone link", Updates);
-/// the version a reboot asked for goes into, if it may go ahead, or the
-/// refusal, which Update's read then says.
+/// Update, written: begin, commit or reboot (spec "Phone link", Updates
+/// from the phone); the version a reboot asked for goes into, if it may go
+/// ahead, or the refusal, which Update's read then says.
 async fn write_update(
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
     staging: &mut Staging,
@@ -2611,8 +2610,8 @@ async fn write_image(
     update: &mut crate::update::Phone,
 ) -> Result<(), AttErrorCode> {
     // A piece is one PDU, by request or command, never a long write
-    // (spec "Phone link", Updates), so its bytes are read where the event
-    // holds them, with no copy in the link's task.
+    // (spec "Phone link", Updates from the phone), so its bytes are read
+    // where the event holds them, with no copy in the link's task.
     let data = match w.payload().incoming() {
         AttClient::Request(AttReq::Write { data, .. })
         | AttClient::Command(AttCmd::Write { data, .. }) => data,
@@ -2791,7 +2790,7 @@ this node speaks {} and serves apps from {}: they do not serve each other, close
 /// paired phones' alone, and 1 public again, as it is by default, at once and
 /// across reboots, the node's one setting for all its phones; made
 /// private, its guests' links close; 2 unpairs the writing phone, for the
-/// caller to [`unpair`]. Whether it unpairs (spec "Phone link", Public).
+/// caller to [`unpair`]. Whether it unpairs (spec "Phone link", Public nodes).
 fn write_public(
     from: From,
     w: &WriteEvent<'_, '_, DefaultPacketPool>,
@@ -2808,7 +2807,6 @@ fn write_public(
     if crate::phones::read(|p| p.public()) != set.0 {
         crate::phones::with(|p| p.set_private(!set.0));
         log::info!("ble: public {}", set.0);
-        records_changed();
     }
     Ok(false)
 }
@@ -2816,9 +2814,14 @@ fn write_public(
 /// Node as the phone reads it: what the node is, and how many more
 /// phones may pair with it.
 fn node_now() -> [u8; Node::LEN] {
-    let node = LINK.lock(|l| l.borrow().node);
-    let room = crate::phones::read(|p| p.room());
-    node.map_or([0; Node::LEN], |n| Node { room, ..n }.encode())
+    Node {
+        version: bark_link::VERSION,
+        oldest: bark_link::OLDEST,
+        id: crate::node_id(),
+        image: crate::update::BARK_IMAGE_VERSION,
+        room: crate::phones::read(|p| p.room()),
+    }
+    .encode()
 }
 
 /// Home as the phone of record `record` reads it: whether the node is
@@ -2873,9 +2876,6 @@ fn write_home(from: From, w: &WriteEvent<'_, '_, DefaultPacketPool>) -> Result<(
             now
         );
         LINK.lock(|l| l.borrow_mut().phones[from.slot].record = Some(now));
-        // A record freed and the phone's mail now another's: the phones
-        // are told, this one of its person's count.
-        records_changed();
     }
     crate::node::WAKE.mailbox_changed();
     log::info!(
@@ -2962,7 +2962,6 @@ fn write_phones(
                     );
                 }
             }
-            records_changed();
             Ok(())
         }
         PhonesWrite::Owner { number, code } => {

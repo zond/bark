@@ -136,7 +136,8 @@ pub fn encode(m: &Held<'_>) -> Option<[u8; SLOT_LEN]> {
 
 /// Whether a slot was never written. The slots are written in order, so
 /// the first such ends them; one that fails its check does not, since a
-/// failed write leaves its slot and the next message takes the one after.
+/// failed write leaves its slot and the next message takes the one after,
+/// or takes the slot again if it is still erased ([`after`]).
 pub fn erased(s: &[u8; SLOT_LEN]) -> bool {
     s.iter().all(|&b| b == 0xFF)
 }
@@ -206,6 +207,19 @@ pub fn slots<'a>(
 ) -> impl Iterator<Item = [u8; SLOT_LEN]> + 'a {
     own.into_iter()
         .chain(held.filter_map(|m| encode(&m)).take(HELD_MAX))
+}
+
+/// The slot the message after one written to `slot` takes: the next,
+/// unless the write failed and left the slot erased, which would end the
+/// slots at the boot ([`erased`]) and lose every one after it, so the
+/// next takes it again. `read` gives the slot as the flash holds it, or
+/// `None` if the flash does not.
+pub fn after(slot: usize, wrote: bool, read: impl FnOnce() -> Option<[u8; SLOT_LEN]>) -> usize {
+    if !wrote && read().is_some_and(|s| erased(&s)) {
+        slot
+    } else {
+        slot + 1
+    }
 }
 
 /// What became of a kept slot at the boot after the swap.
@@ -380,5 +394,32 @@ mod tests {
         assert_eq!(slots(None, more).count(), HELD_MAX);
         assert_eq!(decode(&written[1]).unwrap().payload, b"held");
         assert_eq!(slots(None, core::iter::empty()).count(), 0);
+    }
+
+    /// A program that fails may write all, part or none of its slot; the
+    /// boot, reading the slots in order to the first erased, finds every
+    /// message written after it.
+    #[test]
+    fn a_failed_write_never_hides_the_slots_after_it() {
+        let ok = encode(&held(b"kept", HeldAt::Own { tag: 1 })).unwrap();
+        let mut part = ok;
+        part[PAYLOAD..].fill(0xFF);
+        for (left, retaken) in [([0xFF; SLOT_LEN], true), (part, false), (ok, false)] {
+            let mut region = [[0xFF; SLOT_LEN]; 3];
+            // The first message's program fails and leaves `left`.
+            region[0] = left;
+            let slot = after(0, false, || Some(region[0]));
+            assert_eq!(slot == 0, retaken);
+            region[slot] = ok;
+            assert_eq!(after(slot, true, || unreachable!()), slot + 1);
+            let read: std::vec::Vec<_> = region.iter().take_while(|s| !erased(s)).collect();
+            assert_eq!(
+                read.last(),
+                Some(&&ok),
+                "the message after the failure is read"
+            );
+        }
+        // A slot the flash cannot read is left.
+        assert_eq!(after(4, false, || None), 5);
     }
 }
