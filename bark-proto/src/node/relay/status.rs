@@ -219,11 +219,9 @@ impl Node {
         if !self.affordable(airtime, now) {
             // Never none: any frame fits the bucket with the reserve
             // after it (`tables/budget.rs`).
-            self.radio.asking.ready_at = self
-                .radio
-                .budget()
-                .allowed_at(airtime, REPLY_RESERVE, now)
-                .unwrap_or(Instant::MAX);
+            let until = self.radio.budget().allowed_at(airtime, REPLY_RESERVE, now);
+            debug_assert!(until.is_some(), "a frame the bucket never allows");
+            self.radio.asking.ready_at = until.unwrap_or(Instant::MAX);
             return false;
         }
         self.radio.check(Job::Status, f.channel, emit);

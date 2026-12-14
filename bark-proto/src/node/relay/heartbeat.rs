@@ -1159,11 +1159,9 @@ impl Node {
         }
         if !self.radio.budget().would_allow(airtime, now) {
             // Never none: any frame fits the bucket (`tables/budget.rs`).
-            let until = self
-                .radio
-                .budget()
-                .allowed_at(airtime, Duration::ZERO, now)
-                .unwrap_or(Instant::MAX);
+            let until = self.radio.budget().allowed_at(airtime, Duration::ZERO, now);
+            debug_assert!(until.is_some(), "a frame the bucket never allows");
+            let until = until.unwrap_or(Instant::MAX);
             let slot = taken.1 == Beat::Slot;
             let b = &mut self.radio.beacon;
             b.ready_at = until;
