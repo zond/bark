@@ -169,10 +169,9 @@ static TRIAL: Longest = Longest::new("trial");
 static LED: Longest = Longest::new("led");
 static BUTTON: Longest = Longest::new("button");
 static TOUCH: Longest = Longest::new("touch");
-static WATCHDOG: Longest = Longest::new("watchdog");
 static CLOCK_CHIP: Longest = Longest::new("clock_chip");
 
-static TASKS: [&Longest; 16] = [
+static TASKS: [&Longest; 15] = [
     &UPDATE,
     &PHONE,
     &LINK,
@@ -187,7 +186,6 @@ static TASKS: [&Longest; 16] = [
     &LED,
     &BUTTON,
     &TOUCH,
-    &WATCHDOG,
     &CLOCK_CHIP,
 ];
 
@@ -290,7 +288,6 @@ pub fn timed<F: Future>(task: Task, run: F) -> Timed<F> {
         Task::Led => &LED,
         Task::Button => &BUTTON,
         Task::Touch => &TOUCH,
-        Task::Watchdog => &WATCHDOG,
         Task::ClockChip => &CLOCK_CHIP,
     };
     Timed { task, run }

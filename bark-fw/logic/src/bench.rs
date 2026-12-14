@@ -84,6 +84,9 @@ pub enum Command<'a> {
     /// Keep the processor in thread mode for ever, so that no task runs,
     /// for the watchdog to end.
     Spin,
+    /// Stop the node's loop at its next step, the other tasks running on,
+    /// for the watchdog to end.
+    Stall,
     /// Fault, for the fault handler to record and reset.
     Fault,
 }
@@ -115,7 +118,7 @@ impl Payload<'_> {
 
 /// The commands, for a line that is none of them.
 pub const HELP: &str = "commands: text <id> <lat> <lon> <words> | payload <address> <hex> | \
-power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | loud <k> <dbm> | loud off | flip | scan | reboot | status | forget | forget store | spin | fault";
+power <usb|battery|real> | txpower <dbm> | tcxo <us> | carrier <k> <seconds> | loud <k> <dbm> | loud off | flip | scan | reboot | status | forget | forget store | spin | stall | fault";
 
 pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
     let line = line.trim();
@@ -178,6 +181,7 @@ pub fn parse(line: &str) -> Result<Command<'_>, &'static str> {
             Some(_) => return Err("forget: nothing, or store"),
         },
         "spin" => Command::Spin,
+        "stall" => Command::Stall,
         "fault" => Command::Fault,
         _ => return Err(HELP),
     };
@@ -447,6 +451,7 @@ mod tests {
         assert_eq!(parse("flip"), Ok(Command::Flip));
         assert_eq!(parse("scan"), Ok(Command::Scan));
         assert_eq!(parse("spin"), Ok(Command::Spin));
+        assert_eq!(parse("stall"), Ok(Command::Stall));
         assert_eq!(parse("fault"), Ok(Command::Fault));
         for line in [
             "power",
@@ -473,6 +478,7 @@ mod tests {
             "forget all",
             "forget store now",
             "spin 10",
+            "stall 10",
             "scan 3",
             "home 3",
             "",

@@ -98,6 +98,20 @@ changes nothing, and the node closes its link.
 a link for each paired phone and one more: nine at most (roadmap D150,
 D168; their memory: `bark-fw/README.md`, "Tasks and the stack").
 
+Any other link the node ends in its time, on a public node and a private
+one alike (roadmap D305):
+
+- *A link neither paired nor pairing*, not encrypted with a bond the node
+  holds and with no pairing under way, ends 30 s after it began, the ATT
+  transaction's timeout (Vol 3 Part F §3.3.3).
+- *A link pairing*, from its code shown, ends if it has not paired 60 s
+  after: 30 s for the person to type the code, the Security Manager's
+  timeout (Vol 3 Part H §3.4), and as long again for the exchange after.
+  That timeout starts again at each message of the pairing, so it bounds
+  a pause, not a pairing.
+- A pairing that fails leaves its link neither paired nor pairing, so the
+  link ends once its 30 s have passed.
+
 **The removed phone.** A phone whose bond the node no longer holds
 ([phones](#phones)) encrypts the link with its old key as it connects, and
 the node ends the link with authentication failure (error code 0x05, Vol 1
@@ -339,6 +353,10 @@ A read says whether the node is anyone's home, whether it is this phone's
 person's, and the numbers of the oldest and the newest item its ring
 holds, 0 when none.
 
+A node whose external flash did not answer at boot has no ring, and so
+no mailbox, until it boots with one: it is nobody's home, as a read says,
+and a write of 1 is answered 0x80, not ready.
+
 ### The neighbour map
 
 **Neighbours.** The node's neighbour table
@@ -417,9 +435,10 @@ The image is a header of 256 bytes, holding its version, length and
 SHA-256, then its bytes.
 
 1. The app writes 0 and the header to Update to begin: the node takes the
-   header if its version is above the node's own, a signature in it
-   verifies under a key the node holds (roadmap D144), and no swap is
-   asked for already, and only then forgets any image staged before. A
+   header if it has its external flash this boot, the header's version
+   is above the node's own, a signature in it verifies under a key the
+   node holds (roadmap D144), and no swap is asked for already, and only
+   then forgets any image staged before. A
    begin it refuses changes nothing but refused; an image staged before
    stays until it is committed, a begin is taken in its place, or it is
    left (below).
@@ -467,7 +486,7 @@ refused:
 | 4, incomplete | not every byte is held |
 | 5, hash | the bytes do not hash to the header's hashes, of the image and of its block table, and are forgotten |
 | 6, battery | on battery at or below the low level ([implementation notes](node.md#implementation-notes)); the image stays staged, or committed |
-| 7, flash | the flash failed, and the image is forgotten |
+| 7, flash | the flash failed, and the image is forgotten; or, at a begin, the node has no external flash this boot |
 | 8, signature | no signature in the header verifies under a key the node holds |
 
 An image begun and not committed lasts across connections, so that a phone
@@ -540,10 +559,10 @@ On a public node:
 - *Its one link more is a guest's* ([pairing](#pairing)); the node keeps
   no state for a guest beyond its link. A guest connects, writes its
   recipient tag at the node to Recipient, sends what it has, reads what
-  waits for it, and leaves. The node ends a guest's link 30 s after it
-  began (the ATT transaction's timeout, Vol 3 Part F §3.3.3); a phone that
-  is not paired and writes Recipient while another guest's link is up is
-  closed at once. Made private, the node closes the guest's link.
+  waits for it, and leaves. Its link ends 30 s after it began, as any
+  link not paired ([pairing](#pairing), Links); a phone that is not
+  paired and writes Recipient while another guest's link is up is closed
+  at once. Made private, the node closes the guest's link.
 - *A guest's messages* are those in the ring with its tag, whatever their
   marks say ([mailbox](#mailbox), The ring), a record's tag or not. It
   reads and confirms them as a paired phone does

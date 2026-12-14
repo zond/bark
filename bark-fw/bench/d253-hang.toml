@@ -1,16 +1,20 @@
-# A hung node and a faulted one come back by themselves (roadmap D253;
-# bark-fw/README.md, "Hangs and faults"):
+# A hung node and a faulted one come back by themselves (roadmap D253,
+# D304; bark-fw/README.md, "Hangs and faults"):
 #
 # - `spin` keeps the processor from every task, as a task that never
-#   yields does; the watchdog, fed every 300 s, resets the board within
-#   its 600 s, and the next boot logs the watchdog as the reset's cause;
+#   yields does; the watchdog, fed after each step of the node's loop,
+#   resets the board within its 600 s, and the next boot logs the
+#   watchdog as the reset's cause;
 # - `fault` reads past the end of RAM; the fault handler records the fault
-#   and resets at once, and the next boot logs the record.
+#   and resets at once, and the next boot logs the record;
+# - `stall` stops the node's loop while every other task runs on; the
+#   watchdog, no longer fed, resets the board within its 600 s.
 
-about = "a hung board is reset by the watchdog, a faulted one by its handler"
+about = "a hung board or a stalled loop is reset by the watchdog, a faulted board by its handler"
 # The spin at 60 s, the watchdog's reset by 660 s, the boot by 720 s; the
-# fault at 780 s and its boot within a minute.
-duration_s = 900.0
+# fault at 780 s and its boot within a minute; the stall at 900 s, the
+# watchdog's reset by 1 500 s, the boot by 1 560 s.
+duration_s = 1620.0
 
 [[boards]]
 name = "A"
@@ -33,8 +37,17 @@ name = "fault"
 expect = '^bench: faulting'
 expect_s = 10.0
 
+[[actions]]
+at_s = 900.0
+board = "A"
+do = "say"
+command = "stall"
+name = "stall"
+expect = '^bench: the node.s loop stalled'
+expect_s = 10.0
+
 [checks]
-skip = { reset = "the scenario resets the board on purpose, by its watchdog and by its fault handler; the conditions below check both", gap = "a spinning board logs nothing until its watchdog resets it" }
+skip = { reset = "the scenario resets the board on purpose, by its watchdog and by its fault handler; the conditions below check both", gap = "a spinning board, or one whose loop stalled, logs nothing until its watchdog resets it" }
 
 [[pass]]
 board = "A"
@@ -58,6 +71,13 @@ line = '^(reset: software$|boot: .* reset=software\b)'
 after = "fault"
 within_s = 120.0
 why = "the handler reset the board"
+
+[[pass]]
+board = "A"
+line = '^(reset: watchdog$|boot: .* reset=watchdog\b)'
+after = "stall"
+within_s = 720.0
+why = "the watchdog reset the board whose loop stalled"
 
 [[pass]]
 board = "A"

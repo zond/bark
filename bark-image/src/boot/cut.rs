@@ -25,7 +25,9 @@ use embedded_storage::nor_flash::{
     ErrorType, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash,
 };
 
-use super::{part, prepare_with, state, Boot, FlashError, Shared};
+use super::{
+    part, prepare_with, progress_done, state, state_word, Boot, FlashError, Shared, ERASED,
+};
 use crate::ext_flash::{Bus, Chip, ERASE_TYP_US, PROGRAM_PAGE, PROGRAM_TYP_US};
 use crate::layout::{ACTIVE, PAGE, RECORD, STATE};
 use crate::record::{CUTS_AT, CUTS_LEN};
@@ -44,9 +46,6 @@ const WORD: u32 = 4;
 /// The pages each slot holds; the swap copies every one, whatever the
 /// image's length.
 const PAGES: u32 = ACTIVE.len / PAGE;
-
-/// A word of the record before anything is written to it.
-const ERASED: u32 = u32::MAX;
 
 /// Which half of an update the copy is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -440,24 +439,6 @@ pub fn phase<F: NorFlash>(internal: &Shared<F>) -> Result<Option<Phase>, FlashEr
         false => Phase::Swap,
         true => Phase::Back,
     }))
-}
-
-/// The state page's `n`th word. Its words are the internal flash's.
-fn state_word<F: NorFlash>(internal: &Shared<F>, n: u32) -> Result<u32, FlashError> {
-    const { assert!(F::WRITE_SIZE == WORD as usize) };
-    let mut word = [0u8; WORD as usize];
-    part(internal, STATE)
-        .read(n * WORD, &mut word)
-        .map_err(super::flash_error)?;
-    Ok(u32::from_le_bytes(word))
-}
-
-/// Whether progress word `index` is written, as embassy-boot reads it:
-/// no byte of it erased.
-fn progress_done<F: NorFlash>(internal: &Shared<F>, index: u32) -> Result<bool, FlashError> {
-    Ok(!state_word(internal, 2 + index)?
-        .to_le_bytes()
-        .contains(&0xff))
 }
 
 /// Whether nothing of `phase` has been done yet, so that this boot's

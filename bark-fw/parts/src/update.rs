@@ -283,6 +283,13 @@ pub fn recorded(flash: &Flash) -> Option<Header> {
 /// The image is kept: the watchdog is fed from now on.
 pub fn kept() {
     KEPT.signal(());
+    LOOP.lock(|l| {
+        let mut l = l.borrow_mut();
+        *l = match core::mem::replace(&mut *l, Fed::Not) {
+            Fed::Waiting(dog, running) => handle(dog, running).map_or(Fed::Not, Fed::Feeding),
+            other => other,
+        };
+    });
 }
 
 /// Whether this is a bench image whose node is deaf on the boot that
@@ -354,11 +361,71 @@ pub fn watchdog(dog: Peri<'static, peripherals::WDT>) -> Watchdog {
     }
 }
 
+/// The watchdog as the node's loop feeds it ([`fed`]).
+enum Fed {
+    /// Not fed: none runs, or one runs with handles this image does not
+    /// know, which is logged.
+    Not,
+    /// Found running, the loader's for a trial or one from before a soft
+    /// reset: fed only once the image is kept, as the loader's watchdog is
+    /// what ends a trial whose image hangs.
+    Waiting(Peri<'static, peripherals::WDT>, wdt::Config),
+    /// Fed at each step.
+    Feeding(wdt::WatchdogHandle),
+}
+
+static LOOP: Mutex<CriticalSectionRawMutex, RefCell<Fed>> = Mutex::new(RefCell::new(Fed::Not));
+
+/// A handle on the running watchdog of configuration `running`, read back
+/// from it, so this cannot fail but for handles this image does not know.
+fn handle(
+    dog: Peri<'static, peripherals::WDT>,
+    running: wdt::Config,
+) -> Option<wdt::WatchdogHandle> {
+    match wdt::Watchdog::try_new::<_, 1>(dog, running) {
+        Ok((_, [handle])) => Some(handle),
+        Err(_) => {
+            log::error!("watchdog: runs with handles this image does not know");
+            None
+        }
+    }
+}
+
+/// Hand the watchdog to the node's loop, which feeds it after each step
+/// ([`fed`]), so that it resets a node whose loop has stopped as well as
+/// one whose executor has; once, at boot.
+pub fn fed_by_loop(dog: Watchdog) {
+    let (fed, from) = match dog {
+        Watchdog::Started(handle) => (Fed::Feeding(handle), ""),
+        Watchdog::Running(dog, running) => (Fed::Waiting(dog, running), ", once the image is kept"),
+        Watchdog::None => {
+            log::error!("watchdog: refused to start");
+            return;
+        }
+    };
+    log::info!(
+        "watchdog: {} s, fed at each step of the node's loop{}",
+        bark_image::TRIAL_SECONDS,
+        from
+    );
+    LOOP.lock(|l| *l.borrow_mut() = fed);
+}
+
+/// Feed the watchdog, from the node's loop after a step: nothing before the
+/// image is kept, if the boot found the watchdog running.
+pub fn fed() {
+    LOOP.lock(|l| {
+        if let Fed::Feeding(h) = &mut *l.borrow_mut() {
+            h.pet();
+        }
+    });
+}
+
 /// Feed the watchdog twice in each timeout from a task of the executor every
 /// other task runs on, so that a task that never yields starves it too
-/// and the watchdog resets the node. One the boot found running is fed
-/// only once the image is kept: the loader's watchdog is what ends a trial
-/// whose image hangs.
+/// and the watchdog resets the board: the console's, which runs no node's
+/// loop. One the boot found running is fed only once the image is kept:
+/// the loader's watchdog is what ends a trial whose image hangs.
 pub async fn feed(dog: Watchdog) {
     use bark_fw_logic::watchdog::{feed, feed_every_us, Feed};
     if feed(matches!(dog, Watchdog::Running(..))) == Feed::OnceKept {
@@ -370,12 +437,9 @@ pub async fn feed(dog: Watchdog) {
         // fail but for handles this image does not know.
         Watchdog::Running(dog, running) => {
             let crv = running.timeout_ticks;
-            match wdt::Watchdog::try_new::<_, 1>(dog, running) {
-                Ok((_, [handle])) => (handle, crv),
-                Err(_) => {
-                    log::error!("watchdog: runs with handles this image does not know");
-                    return;
-                }
+            match handle(dog, running) {
+                Some(handle) => (handle, crv),
+                None => return,
             }
         }
         Watchdog::None => {

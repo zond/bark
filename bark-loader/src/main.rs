@@ -15,7 +15,10 @@
 //! Only on the boots with a swap to do does it power the external flash:
 //! it raises the switched rail, finds the chip, and lets the rail fall
 //! again before the jump, so that the firmware starts from the board's
-//! state at reset.
+//! state at reset. A chip that does not answer, asked three times
+//! (`bark_image::ext_flash::TRIES`), swaps nothing: the image the internal
+//! flash holds whole boots, and only a swap stopped half way, which leaves
+//! none whole, resets to try again (`bark_image::boot`, `without_chip`).
 //!
 //! Built with `BARK_LOADER_BENCH=reset`, it resets the chip once in each
 //! swap and once in each swap back, at a moment drawn from the RNG at the
@@ -133,9 +136,10 @@ fn main() -> ! {
         Ok(false) => Ok(()),
         Err(e) => Err(e),
     };
-    // A flash that fails half way through a swap leaves no image to run;
-    // the swap goes on from where it stopped at the next boot. A bench
-    // loader's cut returns here too.
+    // A flash that fails half way through a swap, or an external flash
+    // gone before it ends, leaves no image to run; the swap goes on from
+    // where it stopped at the next boot. A bench loader's cut returns here
+    // too.
     if done.is_err() {
         SCB::sys_reset();
     }
@@ -179,7 +183,7 @@ fn swap<I: NorFlash, X: NorFlash>(
     );
     Cycles.delay_us(RAIL_SETTLE_US);
     let (mut chip, _held) = bark_board::flash::on(pins.flash);
-    let found = chip.init().is_ok();
+    let found = chip.find().is_ok();
     let external = Mutex::new(RefCell::new(wrap(chip)));
     run(internal, found.then_some(&external), page)
 }

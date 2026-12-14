@@ -86,6 +86,9 @@ async fn stepped<K: Clock, A: bark_driver::Host>(
     if let Some((id, len)) = driver.app_mut().handed.take() {
         log::info!("bench: send id={:08x} len={} taken", id.wire().0, len);
     }
+    if ASKED.lock(|a| a.borrow().stall) {
+        stall().await;
+    }
     serve(driver).await;
     let sleepy = driver.core().core.sleepy();
     driver.app_mut().discharge.note(sleepy).await;
@@ -105,6 +108,8 @@ struct Asked {
     loud: Option<(Channel, i16)>,
     /// A burst asked for, which the driver passes on as a phone's.
     scan: bool,
+    /// The node's loop to stop at its next step.
+    stall: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -123,6 +128,7 @@ static ASKED: Mutex<ThreadModeRawMutex, RefCell<Asked>> = Mutex::new(RefCell::ne
     carrier: None,
     loud: None,
     scan: false,
+    stall: false,
 }));
 
 /// A command changed [`ASKED`].
@@ -321,6 +327,14 @@ async fn spin() -> ! {
     }
 }
 
+/// Stop the node's loop for ever, the other tasks running on, as a step
+/// that waits for what never comes: the watchdog's to end (README, "Hangs
+/// and faults").
+async fn stall() -> ! {
+    log::warn!("bench: the node's loop stalled, the other tasks running, until the watchdog resets the node");
+    core::future::pending().await
+}
+
 /// Fault once the log has reached the host: a read past the end of RAM,
 /// a bus fault, and should that read pass, an undefined instruction. The
 /// next boot logs the handler's record (`fault.rs`).
@@ -388,6 +402,7 @@ fn execute(line: &str) -> Then {
                 log::info!("bench: asking who is in reach");
                 a.scan = true;
             }
+            Command::Stall => a.stall = true,
             Command::Reboot
             | Command::Status
             | Command::Forget

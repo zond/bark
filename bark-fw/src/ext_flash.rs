@@ -7,7 +7,7 @@
 //! ([`free`]), and move at most [`CHUNK`] bytes between two awaits
 //! (`README.md`, "Work beside the radio").
 
-pub use bark_parts::ext_flash::{init, with, CHUNK};
+pub use bark_parts::ext_flash::{init, present, with, CHUNK};
 
 pub use stepped::{erase, erase_region, free, program, read};
 

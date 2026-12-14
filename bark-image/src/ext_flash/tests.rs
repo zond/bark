@@ -23,6 +23,38 @@ fn no_chip_fails_the_presence_check() {
 }
 
 #[test]
+fn a_chip_finishing_an_erase_through_a_reset_is_found_on_the_second_try() {
+    let mut c = chip();
+    c.start_erase(SECTOR).unwrap();
+    // The processor reset, the chip's supply up and its erase running on.
+    let fake = core::mem::replace(c.fake(), Fake::new());
+    let mut again = Chip::new(fake);
+    let started = again.fake().now;
+    assert_eq!(again.find(), Ok(0));
+    assert!(again.fake().now - started >= u64::from(ERASE_MAX_US));
+    assert!(again.fake().now - started < u64::from(2 * ERASE_MAX_US));
+}
+
+#[test]
+fn no_chip_is_tried_three_times_then_taken_absent() {
+    let mut f = Fake::new();
+    f.absent = true;
+    let mut c = Chip::new(f);
+    assert_eq!(c.find(), Err(Error::Absent([0; 3])));
+    // Two waits between the three tries, and the tries' own time.
+    let waited = c.fake().now;
+    assert!(waited >= u64::from((TRIES - 1) * ERASE_MAX_US));
+    assert!(waited < u64::from(TRIES * ERASE_MAX_US));
+}
+
+#[test]
+fn a_chip_that_answers_at_once_is_tried_once() {
+    let mut c = Chip::new(Fake::new());
+    assert_eq!(c.find(), Ok(0));
+    assert!(c.fake().now < u64::from(ERASE_MAX_US));
+}
+
+#[test]
 fn a_chip_left_asleep_by_a_reset_is_woken() {
     let mut c = chip();
     // The processor reset, the chip's supply up throughout.

@@ -72,8 +72,14 @@ static WRITE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Open the mailbox as it was before the reboot, once at boot, after
 /// `ext_flash::init`, with its people from their records: every slot of
 /// the ring is read, and the time it takes is logged, the external
-/// flash's bus speed on the board.
+/// flash's bus speed on the board. Without the external flash there is
+/// no mailbox this boot: nothing is placed in it (`node.rs`), and no
+/// phone makes the node its home (`ble.rs`).
 pub fn open() {
+    if !ext_flash::present() {
+        log::warn!("mailbox: none this boot, the external flash is absent");
+        return;
+    }
     let t0 = Instant::now();
     let m = Mailbox::new(FlashRing::open(Ring), crate::node_id());
     let ms = t0.elapsed().as_millis();
@@ -113,8 +119,8 @@ pub fn idle() -> bool {
 
 /// A payload the core delivered, into the mailbox; a fetch taken moves
 /// its person's last fetch, which their record keeps, and its command
-/// runs on the records (`phones::fetched`). What it was, none before the
-/// mailbox opens.
+/// runs on the records (`phones::fetched`). What it was, none with no
+/// mailbox.
 pub fn arrive(msg_id: WireId, payload: &[u8]) -> Option<Arrival> {
     let a = with(|m| m.arrive(msg_id, payload));
     match a {

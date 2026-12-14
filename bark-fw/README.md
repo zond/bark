@@ -264,8 +264,8 @@ Unverified, in the order they will fail if wrong:
 - The watchdog: started by the loader for a trial, it resets a firmware
   that never confirms, or hangs, after 600 s.
 - The watchdog of a boot without a trial, and the fault handler: a
-  board told `spin` is reset by the watchdog within 600 s and logs
-  `reset: watchdog`; told `fault`, it resets at once and logs `previous
+  board told `spin`, or `stall`, is reset by the watchdog within 600 s
+  and logs `reset: watchdog`; told `fault`, it resets at once and logs `previous
   boot faulted: ...` (Hangs and faults, below; `bench/d253-hang.toml`).
   That a loader takes the firmware's running watchdog as its own, so
   that an update's swap starts without a wait.
@@ -411,6 +411,20 @@ On the external flash, in sectors of 4 KiB:
 | carried | `0x1E5000` | 44 KiB, 11 sectors | what the node still holds when it reboots into an image gathered over the mesh, 168 messages at most, the core's 167 and the application's own, a page each, put back where it was after the reboot (Updates, below; roadmap D201) |
 | discharge log | `0x1F0000` | 32 KiB, 8 sectors | a bench build's samples of the battery, 2048 at most, a sample an hour on battery (Discharge log, below) |
 | tables | `0x1F8000` | 32 KiB, 8 sectors | the neighbour table and message records the node keeps across a reboot into an image gathered over the mesh, 25 248 bytes at most, given back to the core after it, aged by the swap's length, then erased (Updates, below; roadmap D180) |
+
+**Without the external flash.** A chip that does not answer its ID at
+boot, asked three times as the loader asks it (Updates, below), is not
+used until the next boot, which logs `ext flash: absent`. The node runs
+on: it relays, sends and pairs as any node, and refuses honestly what
+needs the chip.
+
+| What | Without the chip |
+|---|---|
+| an image over the mesh | none taken, `no store this boot` (Updates, below) |
+| an image from a phone | a begin refused, 7, flash (spec "Updates from the phone") |
+| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready; what arrives for the node stays in the core's inbox, and once that is full the core refuses what else comes for it (spec "Receiving DATA"); what the inbox holds is lost if the node reboots |
+| carried and tables | at a reboot what the core holds and its tables are lost, each message logged by its ID |
+| the discharge log | no samples kept |
 
 RAM, 256 KiB: `0x20000000..0x20000008` is left to the MBR;
 `0x20000008..0x200003D8` holds a panic message for the next boot
@@ -614,9 +628,20 @@ A bench build, version 0, takes any signed version.
    flash unpowered.
 2. With one asked for, it raises the switched rail, waits 10 ms for it
    and 70 µs for the chip (tVSL), and reads the chip's ID
-   (`bark-image/src/ext_flash.rs`). A chip that does not answer `BA 60 15`
-   cancels a swap not yet started; one under way waits for a boot that
-   finds the chip.
+   (`bark-image/src/ext_flash.rs`), three times at most, 12 ms apart: a
+   chip whose supply stayed up through a reset may be finishing an erase,
+   up to 12 ms (ZD25WQ16B datasheet, Table 4-3, tSE), during which it
+   gives no ID, and the third try keeps one misread on the bus, which has
+   no check, from passing for a dead chip (`ext_flash::TRIES`). A chip
+   that does not answer `BA 60 15` swaps nothing, and the image the
+   internal flash holds whole boots: the running one, the swap cancelled,
+   while the copy has not yet reached the running slot, its record's
+   magic cleared if the loader had checked it; the new one, again on
+   trial, once the swap is whole and before the swap back has reached
+   the slot, which waits for a boot that finds the chip. A swap stopped
+   between, whose slot holds part of each image, waits for a boot that
+   finds the chip, resetting until then: there is no image to run
+   (`bark_image::boot`, `without_chip`).
 3. It checks the staged slot's first `length` bytes against the record's
    SHA-256. If they differ, or the record holds no header, it cancels the
    swap and the running firmware boots, which logs `update: the staged
@@ -999,7 +1024,8 @@ confirmed itself.
   the node finds no gather at its next boot.
 - *Without a store.* A node with no external flash, or whose store's head
   cannot be read at boot, takes no image offered, `update: offered
-  version=N: not taken, no store this boot`, so that it seeks none.
+  version=N: not taken, no store this boot`, so that it seeks none
+  (Flash layout, "Without the external flash").
 - *A staging cut short.* It is tried again after a minute, then after
   twice as long each time (`bark_fw_logic::mesh::staging_again_s`): each
   try hashes the image, and one cut short after the hash may have erased
@@ -1482,8 +1508,10 @@ and serves nodes from version 3; this node speaks 2 and serves apps from
 roadmap D177). Each link is
 served by a task of its own (`slot`), so that its future lies in static
 storage and the stack holds one poll at a time; one slot advertises at a
-time. A guest's link ends 30 s after it began, and a second guest's as
-soon as it writes Recipient while one is up. Node, Status, Send, Inbox,
+time. A link neither paired nor pairing, a guest's or a stranger's on a
+private node, ends 30 s after it began, one pairing 60 s after its code
+was shown (`bark_fw_logic::link::ends_at`), and a second guest's as soon
+as it writes Recipient while one is up. Node, Status, Send, Inbox,
 Given back and Recipient have no permission in the attribute
 table, as the host cannot tell a public node from another, and
 `allowed` refuses them on a link that is no record's while the node is
@@ -1560,7 +1588,8 @@ public false`, `ble: record 1 unpaired by its phone; its home stays`,
 `ble: home of record 1 set`, `ble: removal, the code shown`, `ble:
 record 2 number 7 removed: bond true, home false`, `ring: id=...
 tag=Some(5a) kept` for each message kept, `ble: a second guest in slot
-1, closed`, and `ble: the guest in slot 1 closed after its time`.
+1, closed`, and `ble: the link in slot 1 ended after its time, not
+paired` or `still pairing`.
 
 Ask asks a neighbour for
 its status (spec "Neighbour status", "The neighbour map", Ask; roadmap
@@ -1676,15 +1705,16 @@ one and keeps the AND of the two (Verified and unverified, above).
 In the node image every long-lived part of the firmware is an embassy
 task of its own, spawned by the main task, which sets up the chip, the
 board, USB and the log, spawns, and ends: the USB device, the log, the
-bootloader touch, the watchdog, the LED and crystal, the MPSL, the
-phone link, the radio and the core on it, the store, the mailbox's
+bootloader touch, the LED and crystal, the MPSL, the
+phone link, the radio and the core on it, whose loop feeds the watchdog, the store, the mailbox's
 flash writes, the update over the mesh, the GPS, the screen and the user button. A task's future lies in its own static storage, and the
 executor polls one task at a time, so the stack needs only the deepest
 task's poll and the interrupts above it, not the sum of everything
 joined into one future. Futures stay what a task waits on for a while,
 a read raced against a timer. The console keeps its one-shot structure,
 its radio, LED and picture joined in the main task, which holds no
-relay; its USB device, log, touch and watchdog are tasks as in the node.
+relay; its USB device, log and touch are tasks as in the node, and its
+watchdog is fed by a task of its own (Hangs and faults, below).
 
 The relay, 102 176 B, is built in place in its static
 (`Node::reset`, `docs/core-interface.md` §6), so that no task's frame
@@ -1820,8 +1850,9 @@ minute and over each check without a reading (Bench build, below).
 ## Hangs and faults
 
 A node that stops comes back by itself, with no one to press its reset
-button: a watchdog resets it once every task has stopped, and a fault
-resets it at once. Each boot logs why the last one ended (roadmap D253).
+button: a watchdog resets it once its loop has stopped, and a fault
+resets it at once. Each boot logs why the last one ended (roadmap D253,
+D304).
 
 **The watchdog** runs in every boot. The loader starts it for a trial
 (Updates, above); a boot that finds none running starts its own, with
@@ -1834,42 +1865,44 @@ loader that finds it running takes it as its own: embassy-boot's
 
 | | |
 |---|---|
-| timeout | 600 s, `bark_image::TRIAL_SECONDS`, which a trial needs (Updates) and which every boot after an update runs with in any case, as nothing changes a running watchdog |
+| timeout | 600 s, `bark_image::TRIAL_SECONDS`, which a trial needs: an image gathered over the mesh waits up to 585.9 s to hear a node (Updates), and the loader's watchdog is what ends a trial whose image hangs. Every boot after an update runs with it in any case, as nothing changes a running watchdog |
 | counting | on while the processor sleeps, so that the timeout is real time; paused while a debugger halts the processor |
-| fed | every 300 s, half the timeout, so that a feed a whole period late still holds, by a task of its own on the executor every task runs on (Tasks and the stack) |
+| fed | by the node's loop after each step of the driver (`node::run`), so that the feed says the loop runs. A step waits at most a minute for something to do, `bark_driver::MAX_WAIT`, so two feeds are at most that and the loop's longest stretch apart, its reboot into a new image: what the core holds and its tables written at the external flash's maximum times, 8.7 s and 5.1 s, and the phones' links ended within their 32 s supervision timeout, 45.8 s (`bark_fw_logic::watchdog::reboot_us`). 106 s in all is within half the timeout, so a gap as long again still holds; `node.rs` checks it at build time. A wait of up to 254 s would hold too: the minute is the period at which the driver reads the battery |
 | from | at once, if this boot started it; else once the image is kept, as before, so that a trial still ends 600 s after the loader's last feed |
-| cost | a feed wakes the processor for some tens of µs; at 100 µs and the 6.3 mA it draws running from flash on the LDO (Product Specification, CPU, I<sub>CPU1</sub>), 0.63 µC each 300 s, 2 nA, a 300 000th of a sleepy node's 0.59 mA (spec "Sleepy nodes"). The watchdog counts the 32.768 kHz clock the embassy clock runs on anyway; the Product Specification gives it no current of its own |
+| cost | on battery the driver reads the cell every minute (`bark_driver::BATTERY_EVERY`), so the minute's wait wakes it no more often; on USB it adds a step a minute, paid by USB. Were it paid on battery, a step that finds nothing to do, under a millisecond at the 6.3 mA the processor draws running from flash on the LDO (Product Specification, CPU, I<sub>CPU1</sub>), is 6.3 µC a minute, 0.1 µA, a 5 600th of a sleepy node's 0.59 mA (spec "Sleepy nodes"). The feed is a register written within the step. The watchdog counts the 32.768 kHz clock the embassy clock runs on anyway; the Product Specification gives it no current of its own |
 
-A boot whose radio does not start never keeps its image (`node_radio`),
-so a watchdog it found running is never fed: it resets the node after
-600 s, its reset stops it, and the next boot starts its own and feeds it
-at once.
+A boot whose radio does not start has no loop (`node_radio`), so it never
+feeds the watchdog: it resets the node 600 s after the boot started it,
+or after the loader's last feed, and the next boot tries the radio again.
+Between, USB and the log run, so the error can be read, and the phone
+link comes up.
 
-It catches the executor kept from its tasks, since the feeding task then
-starves with the others: a task whose poll never returns, as one that
-loops for ever, and an interrupt that never returns or comes again
-without end. It does not catch a task that waits for ever while the
-executor sleeps, or tasks that wake each other without end while each
-poll returns: the feeding task still runs then, and so do the button and
-the phone link.
+It catches the node's loop stopped: a step or the loop's own work that
+waits for ever, a task whose poll never returns, as one that loops for
+ever, and an interrupt that never returns or comes again without end,
+since the loop then starves with the other tasks. It does not catch
+another task that waits for ever while the loop runs, as the phone
+link's, the store's or the screen's, or tasks that wake each other
+without end while each poll returns and the loop still gets its turns.
 
-Nothing legitimate keeps the feeding task waiting anywhere near the
-300 s left after its period. In the node the longest stretch without an
-await is the phone link's key pair, 286 ms, once a boot (Work beside the
-radio, above), and at boot the mailbox's read of its ring, about 2 s;
-the console's `commit` hashes a staged image in one call, 7.4 s over
-the external flash's bus at the 1 Mbit/s measured
+Nothing legitimate keeps the loop from its next step anywhere near the
+194 s left beyond its 106 s. The longest stretch without an await is the
+phone link's key pair, 286 ms, once a boot (Work beside the radio,
+above), and at boot the mailbox's read of its ring, about 2 s, before
+the loop's first step. The waits that keep the processor on purpose are
+milliseconds: `Clock::hold` and the wait for the radio's BUSY under
+`Chip::hold`, which `radio::BUSY_TIMEOUT` bounds; the internal flash's
+erases through the MPSL, in parts of 10 ms; a page erase through the
+NVMC at boot, 85 ms (Product Specification, NVMC). The e-paper's refresh
+is awaited. The 32.768 kHz clock's probe, up to 1 s, comes before the
+watchdog starts, or within a trial. The console, which runs no node's
+loop, feeds the watchdog from a task of its own every 300 s, half the
+timeout; its `commit` hashes a staged image in one call, 7.4 s over the
+external flash's bus at the 1 Mbit/s measured
 (`bark_image::boot::time::bus_us`) and the SHA-256 beside it, the bus's
-part of which `update.rs` checks against the timeout. The waits that
-keep the processor on purpose are milliseconds: `Clock::hold` and the
-wait for the radio's BUSY under `Chip::hold`, which
-`radio::BUSY_TIMEOUT` bounds; the internal flash's erases through
-the MPSL, in parts of 10 ms; a page erase through the NVMC at boot,
-85 ms (Product Specification, NVMC). The e-paper's refresh is awaited.
-The 32.768 kHz clock's probe, up to 1 s, comes before the watchdog
-starts, or within a trial. In the swap the loader feeds the watchdog at
-each flash operation; its longest stretch without one is the image's
-hash, 7.4 s.
+part of which `parts/src/update.rs` checks against the timeout. In the
+swap the loader feeds the watchdog at each flash operation; its longest
+stretch without one is the image's hash, 7.4 s.
 
 The board's bootloader feeds a running watchdog while it waits for a
 UF2 (its `bootloader.c`, read in its source of 2026-11, not checked
@@ -2102,6 +2135,7 @@ command is echoed as `bench> <line>`, and what it does is logged in
 | `reboot` | reset, once the log has reached the host |
 | `status` | `reset`, the causes of the reset that started this boot, as the boot read them (Hangs and faults, above); the `power` told; `tx_dbm`; `tcxo_floor_us`; `loud`, the channel and level, or `None`; `stack_used` of the stack's size |
 | `spin` | keep the processor in a loop, so that no task runs, as a task that never yields does, once `bench: spinning, every task stopped, until the watchdog resets the node` has reached the host; the watchdog resets the node within 600 s (Hangs and faults, above) |
+| `stall` | stop the node's loop at its next step, every other task running on, as a step that waits for what never comes; it logs `bench: the node's loop stalled, the other tasks running, until the watchdog resets the node`, and the watchdog, no longer fed, resets the node within 600 s (Hangs and faults, above) |
 | `fault` | log `bench: faulting`, then read past the end of RAM, a bus fault, and should that read pass, run an undefined instruction; the fault handler records the fault and resets the node at once |
 | `forget` | drop what the node keeps of images other than its own, the image it gathers over the mesh and the versions it gave up (Updates), so that a bench run can use the versions an earlier run used; logged `bench: forgot the image gathered and the versions given up`, then a reboot, after which neither the core nor the store names the image. It waits for the update over the mesh to open its store after a boot. Refused, `bench: forget refused: <why>`, while an image gathered over the mesh is being staged or is staged, a swap is asked for, or the phone's update holds the staged slot |
 | `forget store` | erase the store's two pages, then reboot: the node boots with nothing stored, no record, no UTC offset and no phones, as a board never run. Logged `bench: forgot the store: the record, the offset and the phones`, or `bench: forget store refused: the store was not erased`. A board built with no place otherwise boots fixed at the place an earlier run stored; the scenario runner says it in its setup to a board with `fresh = true` (`scripts/scenario.py`). A write of the store's between the erase and the reboot lands on a page with no head, read as nothing; only a turn at a full page would write one. It waits, as `forget` does, for the update over the mesh to open its store |

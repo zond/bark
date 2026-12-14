@@ -180,6 +180,11 @@ impl Phone {
     /// another's upload as it was.
     pub async fn begin(&mut self, header: &[u8; HEADER_LEN]) -> Result<(), Refusal> {
         DROPPED.lock(|d| d.set(false));
+        // The staged slot is on the external flash.
+        if !crate::ext_flash::present() {
+            log::warn!("update: begin refused=Flash: the external flash is absent");
+            return Err(self.refuse(Refusal::Flash));
+        }
         // A header refused costs the mesh's gather nothing.
         crate::at("verify");
         let admitted = match super::admit(header) {
