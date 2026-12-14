@@ -1551,12 +1551,11 @@ mod mailbox {
             assert_eq!(m.search(&mut s, &mut out), Step::Going);
         }
         assert_eq!(m.search(&mut s, &mut out), Step::Done(None));
-        // Found as the ring stands at each step: an item kept meanwhile
-        // is looked at too.
-        let mut s = Search::new(ITEM_TAG, 8, Some(WireId(5)));
-        assert_eq!(m.search(&mut s, &mut out), Step::Done(None));
+        // Found as the ring stands at each step: an item kept while a
+        // search goes on is looked at too.
+        let mut s = Search::new(ITEM_TAG, 6, Some(WireId(5)));
+        assert_eq!(m.search(&mut s, &mut out), Step::Going, "item 7, not it");
         m.arrive(WireId(5), &item(5));
-        let mut s = Search::new(ITEM_TAG, 8, Some(WireId(5)));
         assert!(matches!(m.search(&mut s, &mut out), Step::Done(Some(f)) if f.number == 9));
     }
 
@@ -1583,8 +1582,8 @@ mod mailbox {
     }
 
     /// A guest's search hands back the item it found with its payload,
-    /// read in the same step: an arrival after it that erases the item's
-    /// page takes nothing from what the guest reads.
+    /// read in the same step: a read after it could miss the item, as an
+    /// arrival that erases its page shows.
     #[test]
     fn a_guest_s_read_hands_back_the_item_it_found() {
         let mut m = Mailbox::new(RamRing::<32>::new(), fixture().home.node);
@@ -1593,8 +1592,8 @@ mod mailbox {
         }
         let (f, payload) = found(&m, Search::new(7, 0, None)).unwrap();
         assert_eq!((f.number, f.msg_id), (1, WireId(1)));
-        m.arrive(WireId(33), &tagged(7, 33));
         assert_eq!(payload, tagged(7, 1));
+        m.arrive(WireId(33), &tagged(7, 33));
         let mut out = [0u8; MAX_PAYLOAD];
         assert_eq!(m.message(1, &mut out), None, "the page is gone");
     }
