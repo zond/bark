@@ -1374,13 +1374,16 @@ impl Node {
         let mut held = [MsgId::UNUSED; HELD + 1];
         let mut n = 0;
         if self.records.is_full() {
+            // Each put in order as it comes, for the search below: a sort's
+            // code would cost 2.7 KB of the node's flash.
             for id in self.queue.iter().map(Outgoing::msg_id) {
-                held[n] = id;
+                let at = held[..n].partition_point(|h| *h < id);
+                held.copy_within(at..n, at + 1);
+                held[at] = id;
                 n += 1;
             }
             // Admission keeps the held message within the send queue's places.
             debug_assert!(n <= HELD, "{n} messages held");
-            held[..n].sort_unstable();
         }
         let held = &held[..n];
         self.records.place(|id| held.binary_search(&id).is_ok())
