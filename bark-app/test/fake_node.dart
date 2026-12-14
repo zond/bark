@@ -1753,8 +1753,8 @@ class FakeNode implements NodeLink {
   /// 30 s (spec "Phone link", Public).
   static const guestLinkTime = Duration(seconds: 30);
 
-  /// The guests' items of its ring, oldest first, as the node keeps them
-  /// in flash: on a public node every message not the paired phone's.
+  /// Every message for its phones, oldest first, as the node keeps them
+  /// in flash; each phone reads those with its tag.
   final List<RingItem> ring = [];
 
   /// The items its ring holds, as a home's (spec "Mailbox", The ring);

@@ -1,8 +1,8 @@
 // A public node (spec "Phone link", Public), against the fake: the paired
 // phone writes its recipient tag and sets Public; a guest's link takes nothing
-// that needs the bond, and the app's guest touches nothing of it; the
-// paired phone's messages go to its inbox and the rest to the ring, which a
-// guest reads by its tag on from the last message it kept from the node,
+// that needs the bond, and the app's guest touches nothing of it; every
+// message goes to the ring, which each phone reads by its tag, a guest on
+// from the last message it kept from the node,
 // across links and restarts, reading taking nothing; one guest's link at a time,
 // ended after 30 s; and the paired phone and a guest take turns at the one
 // message it holds, the turn being Ready, which goes only to a phone

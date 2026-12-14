@@ -1040,7 +1040,7 @@ fn a_wrong_image_is_a_verdict_and_a_flash_error_is_not() {
 }
 
 /// An image staged over USB forgets the mesh store's gather: the store's
-/// head is erased, and the store opens with no image.
+/// head is erased, and the sector after it left alone.
 #[test]
 fn a_staging_over_usb_forgets_the_gather() {
     use crate::layout::external::{PIECES, SECTOR};

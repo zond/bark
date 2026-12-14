@@ -200,8 +200,8 @@ fn a_power_cut_anywhere_in_staging_keeps_the_running_header_but_in_one_window() 
                 matches!(started, Started::Normal | Started::Refused),
                 "cut at {k}: {started:?}"
             );
-            // A header torn by the cut is found by its version, and its
-            // signature, which the node checks before it serves, fails.
+            // A cut may leave the running header torn, not the one
+            // written: counted here.
             if own_header(f, RUNNING) != Some(header_for(&a, RUNNING)) {
                 lost.borrow_mut().push(k);
             }

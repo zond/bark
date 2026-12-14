@@ -701,8 +701,8 @@ fn a_hand_over_under_way_goes_on_through_a_burst() {
 /// The app asks: a relay bursts at once and keeps its slots, and the
 /// relays in reach answer, its sleepy node not; a sleepy node bursts in its
 /// role, told sleepy, and listens until the answers are in; one
-/// whose burst goes or runs does not burst again; one with no place does
-/// not (spec "Heartbeat", "The neighbour map").
+/// whose burst goes or runs does not burst again; a relay with no place
+/// does not (spec "Heartbeat", "The neighbour map").
 #[test]
 fn the_app_begins_a_burst() {
     let (a, b, c, s) = (0, 1, 2, 3);

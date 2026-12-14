@@ -568,8 +568,8 @@ fn sleepy_nodes_with_no_relay_deliver_among_themselves() {
 /// four sleepy nodes in anchorless mode whose only way to a mesh of two
 /// relays is a sleepy node anchored there, known to them by its long
 /// beats on their channels (spec "Beats"). Texts cross both ways and
-/// within the pocket: seeds 1 to 5 deliver 59 or 60 of 60 in the settled
-/// phase.
+/// within the pocket: seeds 1 to 3 each deliver 0.9 or more of the 55 or
+/// more texts of the settled phase.
 #[test]
 fn a_pocket_of_lone_nodes_reaches_the_mesh_through_a_sleepy_one() {
     let sc = scenario("pocket.toml");
