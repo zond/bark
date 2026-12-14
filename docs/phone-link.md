@@ -419,8 +419,10 @@ SHA-256, then its bytes.
 3. With every byte held, the app writes 1 to commit: the node checks the
    image against the header's hashes, and every other check its console's
    commit makes, and asks the loader for the swap.
-4. The app writes 2 to reboot, into the image committed, or with none
-   into the image the node runs, which needs no power for a swap. The
+4. The app writes 2 to reboot, into the image committed; with none, into
+   an image gathered over the mesh and staged, whose version Status's
+   `installing` tells, as any reset swaps it in; else into the image the
+   node runs, which needs no power for a swap. The
    node answers and ends the link, which ends at once or within its
    supervision timeout, at most 32 s (Bluetooth Core Vol 6 Part B
    §4.5.2), and takes no link from then until it resets, so that a phone
