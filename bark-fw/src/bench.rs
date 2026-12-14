@@ -82,6 +82,10 @@ async fn stepped<K: Clock, A: bark_driver::Host>(
 ) {
     let core = &driver.core().core;
     log_busy(core.busy(), core.home());
+    // Handed over in this step and not given back in it: the core holds it.
+    if let Some((id, len)) = driver.app_mut().handed.take() {
+        log::info!("bench: send id={:08x} len={} taken", id.wire().0, len);
+    }
     serve(driver).await;
     let sleepy = driver.core().core.sleepy();
     driver.app_mut().discharge.note(sleepy).await;
@@ -339,10 +343,13 @@ fn execute(line: &str) -> Then {
         let mut a = a.borrow_mut();
         match command {
             Command::Send { to, at, payload } => {
+                // Held in RAM, so lost to a reset before the core takes
+                // it: said, so that no command goes unanswered.
                 if a.message.is_some() {
-                    log::warn!("bench: message refused, the last one waits");
+                    log::warn!("bench: message refused: the one before is still held");
                     return;
                 }
+                log::info!("bench: message held until the core takes it");
                 let mut bytes = [0; MAX_PAYLOAD];
                 let len = payload.write(&mut bytes);
                 a.message = Some(Message {
@@ -462,6 +469,9 @@ pub struct App<A> {
     /// The battery's discharge log, which only this build writes
     /// (`bench/discharge.rs`).
     discharge: discharge::Log,
+    /// The bench's message handed to the core in this step, its long ID
+    /// and length, until the step's end says whether the core kept it.
+    handed: Option<(MsgId, usize)>,
 }
 
 impl<A> From<A> for App<A> {
@@ -474,6 +484,7 @@ impl<A> From<A> for App<A> {
             inner,
             reported: None,
             discharge: discharge::Log::open(),
+            handed: None,
         }
     }
 }
@@ -537,10 +548,10 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
         self.inner.take(payload).or_else(|| {
             let t = ASKED.lock(|a| a.borrow_mut().message.take())?;
             payload[..t.len].copy_from_slice(&t.payload[..t.len]);
-            let id = MsgId::of(t.dst_pos, t.dst_id, &t.payload[..t.len]);
-            // As a phone's message is logged (`node.rs`), for
-            // `scripts/bench.py texts`.
-            log::info!("bench: send id={:08x} len={} taken", id.wire().0, t.len);
+            // Logged as taken at the step's end (`stepped`), as a phone's
+            // is (`node.rs`), for `scripts/bench.py texts`, unless the
+            // core gives it back at once: one it has had, for no way.
+            self.handed = Some((MsgId::of(t.dst_pos, t.dst_id, &t.payload[..t.len]), t.len));
             Some(Outgoing {
                 dst_pos: t.dst_pos,
                 dst_id: t.dst_id,
@@ -559,6 +570,9 @@ impl<A: bark_driver::App> bark_driver::App for App<A> {
                 why,
                 tag,
             } if Sender::of(*tag) == Sender::Bench => {
+                if self.handed.is_some_and(|(id, _)| id == *msg_id) {
+                    self.handed = None;
+                }
                 let wait = retry_at.since(crate::clock::core_now());
                 log::warn!(
                     "bench: message id={:08x} given back why={} retry_in_ms={}",

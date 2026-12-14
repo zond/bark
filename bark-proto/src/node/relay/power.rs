@@ -155,11 +155,14 @@ impl Node {
             } else if was {
                 self.begin_slots(now);
             }
+            let told = self.stage.boot_ends();
             let ends = self.boot_ends_again();
             let anchor = self.config.node.stored.and_then(|s| s.anchor);
             if let Some(a) = anchor.filter(|_| sleepy && self.anchor().is_none()) {
                 self.resume_anchor(a, now, emit);
-            } else {
+            } else if told != Some(ends) {
+                // Told again only when its end moved: the boot told the
+                // rest.
                 emit(Action::App(AppEvent::Boot {
                     relays: self.relays_known(now),
                     ends: Some(ends),
