@@ -1632,8 +1632,9 @@ sends meanwhile asks by a burst ([heartbeat](#heartbeat)), and within 4 s
 hands the message to a relay that answers
 ([a sleepy node's own message](#a-sleepy-nodes-own-message)). A burst
 changes the anchor of no node that has one: with no frame of the anchor
-heard, the relay that answered is taken when the next watch misses, and
-a listen for the anchor goes on through a burst.
+heard, the relay that answered is taken when the next watch misses,
+unless that miss begins a listen, as the second miss after a reboot
+does (below), and a listen for the anchor goes on through a burst.
 
 **A listen for the anchor.** The node listens a worst-case rotation, as at
 its first choice, and keeps no watch meanwhile. A heartbeat of the anchor
@@ -1653,19 +1654,38 @@ heartbeat interval. Then one of two things:
 - Back from a reboot it closed for, with the time away measured within
   the slots' allowance and its anchor's slots timed in the kept table
   ([updates over the mesh](#updates-over-the-mesh), the install), it
-  keeps its watches by that timing and begins no listen. It counts its
-  misses from one, so that its first watch is widened as after a miss,
-  half a second on each side (above). When that watch misses, the first
-  miss since the boot, a widened watch's rule holds: it takes the
-  strongest relay heard since, unless it heard a frame of its anchor,
-  and its next watch is wider still. A second miss since the boot ends
-  the watches in the listen below, which then decides in place of that
-  rule. Where the anchor came back from a reboot of its own with its
-  slots drawn afresh, both watches miss: the node receives in them 3 s more
+  keeps its watches by that timing and begins no listen. It has missed
+  no heartbeat, so its anchor is not in doubt. Its first watch is
+  widened as after a miss all the same, half a second on each side
+  (above), for the error of the time away.
+
+  When that watch misses, the first miss since the boot, the rule of a
+  widened watch that misses holds as at a second miss in a row. The boot
+  stands for the first missed watch's opening, here and in each rule
+  that reckons from it. So the node takes the strongest relay heard
+  since the boot, unless it heard a frame of its anchor since then, and
+  its next watch is wider still. The second miss since the boot ends the
+  watches in the listen below, which then decides in place of that
+  rule.
+
+  Where the anchor came back from a reboot of its own with its slots
+  drawn afresh, both watches miss: the node receives in them 3 s more
   than in two ordinary watches, 1 s in the first and 2 s in the second,
-  and begins the listen up
-  to two rotations later, unless it took a relay heard in its first
-  watch.
+  and begins the listen up to two rotations later, unless it took a
+  relay heard in its first watch.
+
+  Where the anchor is gone at the boot, a message of the node's own
+  written then waits for it at most about 430 s, as no burst asks for
+  another relay before a watch misses. Its hand-overs to the anchor
+  fail, each within 3.15 s: the first at once, the second 60 s after it
+  and the third 120 s after that, by 189.5 s after the boot ([a sleepy node's own
+  message](#a-sleepy-nodes-own-message)). The first watch closes up to a
+  rotation and its late side after the boot, about 196 s. Where it
+  closes after the third failure, the next try is 240 s later, by
+  429.5 s; the second miss, a rotation after the first, has by then
+  begun the listen, and the
+  message goes to its next hop as any node's, the anchor its last
+  resort.
 - After any other reboot it listens for the anchor at once, with no
   watch: a power-on, a brown-out, the watchdog's, a fault's, one it
   closed for whose time away is bounded only or errs beyond the
