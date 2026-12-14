@@ -258,9 +258,11 @@ pub enum Request {
 /// (`docs/core-interface.md`, "Application").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Report {
-    /// A GPS fix that passed the receiver's checks; handed to the core as
-    /// `Platform::Fix` if it passes [`Core::fix_in_reach`] too.
-    Fix(Position),
+    /// A GPS fix that passed the receiver's check; accepted if it passes
+    /// [`Core::fix_in_reach`] too: its time is then kept
+    /// ([`Board::fix_time`]) and it is handed to the core as
+    /// `Platform::Fix`.
+    Fix(gnss::Checked),
     /// The GPS runs and its fixes stopped passing (`Platform::NoFix`);
     /// sent at the change.
     NoFix,
@@ -333,6 +335,9 @@ pub trait Board {
     /// Run the GPS as `gps` says until told otherwise; fixes come back as
     /// [`Report::Fix`].
     fn gps(&mut self, gps: Gps);
+
+    /// Keep the time of day an accepted fix gave (spec "Position", Time).
+    fn fix_time(&mut self, time: utc::FixTime);
 }
 
 /// The store of the update's images and its policy
@@ -991,7 +996,7 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         loop {
             if let Some(report) = self.app.report() {
                 match report {
-                    Report::Fix(position) => self.fix(position).await?,
+                    Report::Fix(fix) => self.fix(fix).await?,
                     Report::NoFix => self.deliver(Event::Platform(Platform::NoFix)).await?,
                     Report::Signal(cn0) => {
                         self.deliver(Event::Platform(Platform::Signal { cn0 }))
@@ -1026,10 +1031,11 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
         }
     }
 
-    /// Hand the core a fix if it is in reach of the relays the core knows
-    /// (spec "Position"); the first such fix ends a search
-    /// (`docs/core-interface.md`, "Application").
-    async fn fix(&mut self, position: Position) -> Result<(), R::Error> {
+    /// Accept a fix if it is in reach of the relays the core knows (spec
+    /// "Position"): keep its time and hand it to the core. The first such
+    /// fix ends a search (`docs/core-interface.md`, "Application").
+    async fn fix(&mut self, fix: gnss::Checked) -> Result<(), R::Error> {
+        let position = fix.position;
         let in_reach = self.core.fix_in_reach(position, self.clock.now());
         if !in_reach && !self.fix_dropped {
             log::warn!("gps: fix {} beyond every known relay; dropped", position);
@@ -1042,6 +1048,9 @@ impl<C: WithBattery, R: Radio, K: Clock, A: Host> Driver<C, R, K, A> {
                 self.deliver(Event::Platform(Platform::NoFix)).await?;
             }
             return Ok(());
+        }
+        if let Some(time) = fix.time {
+            self.app.fix_time(time);
         }
         self.search_until = None;
         self.deliver(Event::Platform(Platform::Fix { position }))

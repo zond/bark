@@ -14,6 +14,8 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::task::Poll;
 
+use bark_driver::gnss::Checked;
+use bark_driver::utc::FixTime;
 use bark_driver::{
     App, Board, Clock, Driver, Failure, Gps, Heard, Host, Kept, Outgoing, Radio, Ready, Report,
     Request, TxTiming, Updates, KEPT_FOR, MAX_AIRTIME, RSSI_DWELL, STUCK_WAKEUP_HOLD,
@@ -421,6 +423,8 @@ struct TestApp {
     reports: VecDeque<Report>,
     told: VecDeque<UpdateStore>,
     gps: Vec<Gps>,
+    /// The times of the fixes the driver accepted, in order.
+    times: Vec<FixTime>,
     /// A signal raised and not yet seen by `ready`.
     signalled: bool,
     /// `ready` resolves at once whether anything waits or not, against its
@@ -512,6 +516,10 @@ impl Board for TestApp {
 
     fn gps(&mut self, gps: Gps) {
         self.gps.push(gps);
+    }
+
+    fn fix_time(&mut self, time: FixTime) {
+        self.times.push(time);
     }
 }
 
@@ -1996,15 +2004,15 @@ fn the_gps_follows_the_core() {
     };
     run_until(&mut d, &world, at_ms(1));
     assert_eq!(d.app().gps, [Gps::Rest, Gps::Search(at_ms(500))]);
-    d.app_mut().push_report(Report::Fix(far));
+    d.app_mut().push_report(fix(far, None));
     step(&mut d, &world);
     assert_eq!(fixes(&d), 0, "beyond reach");
     assert_eq!(none(&d), 1, "no fix");
-    d.app_mut().push_report(Report::Fix(far));
+    d.app_mut().push_report(fix(far, None));
     step(&mut d, &world);
     assert_eq!(none(&d), 1, "once, at the change");
     assert_eq!(d.app().gps.last(), Some(&Gps::Search(at_ms(500))));
-    d.app_mut().push_report(Report::Fix(here));
+    d.app_mut().push_report(fix(here, None));
     step(&mut d, &world);
     assert_eq!(fixes(&d), 1);
     assert_eq!(d.app().gps.last(), Some(&Gps::Rest), "the fix ends it");
@@ -2014,10 +2022,73 @@ fn the_gps_follows_the_core() {
     assert_eq!(d.app().gps.last(), Some(&Gps::Rest), "ended at once");
     run_until(&mut d, &world, at_ms(40));
     assert_eq!(d.app().gps.last(), Some(&Gps::Track));
-    d.app_mut().push_report(Report::Fix(here));
+    d.app_mut().push_report(fix(here, None));
     step(&mut d, &world);
     assert_eq!(fixes(&d), 2);
     assert_eq!(d.app().gps.last(), Some(&Gps::Track), "tracking goes on");
+}
+
+/// A fix as the board reports it once its satellites passed the C/N0
+/// check.
+fn fix(position: Position, time: Option<FixTime>) -> Report {
+    Report::Fix(Checked { position, time })
+}
+
+/// The time of a fix is kept only once the fix is accepted, and as of the
+/// instant its sentences were read, however much later that is (spec
+/// "Position", Time).
+#[test]
+fn only_an_accepted_fix_gives_the_time() {
+    let world = World::default();
+    let mut core = Scripted::new(ch(3), &[at_ms(1), at_ms(10)]);
+    let here = Position::from_degrees(50.45, 30.52);
+    let far = Position::from_degrees(51.45, 30.52);
+    core.beyond.push(far);
+    let mut d = driver(core, &world, Duration::ZERO);
+    run_until(&mut d, &world, at_ms(5));
+    let read = |utc_s| FixTime {
+        utc_s,
+        at: at_ms(2),
+    };
+    d.app_mut().push_report(fix(far, Some(read(1_000))));
+    step(&mut d, &world);
+    assert_eq!(d.app().times, [], "a fix beyond every known relay");
+    d.app_mut().push_report(fix(here, Some(read(2_000))));
+    step(&mut d, &world);
+    assert!(world.now() > at_ms(2));
+    assert_eq!(d.app().times, [read(2_000)], "stamped at its read");
+    d.app_mut().push_report(fix(here, None));
+    step(&mut d, &world);
+    assert_eq!(d.app().times.len(), 1, "a fix with no date gives none");
+}
+
+/// A node with no place accepts its first fix wherever it is, and its
+/// time with it: it has no place to rebuild where its relays are from
+/// (spec "Position", A node's place).
+#[test]
+fn a_node_with_no_place_takes_its_first_fix_s_time() {
+    let world = World::default();
+    let config = Config {
+        node: NodeFacts {
+            placed: false,
+            ..relay_config(Position::from_degrees(50.45, 30.52)).node
+        },
+        ..relay_config(Position::from_degrees(50.45, 30.52))
+    };
+    let mut d = driver(
+        Boxed(Box::new(Node::new(config, 7))),
+        &world,
+        Duration::ZERO,
+    );
+    run_until(&mut d, &world, Instant::ZERO + Duration::from_secs(2));
+    let time = FixTime {
+        utc_s: 1_800_000_000,
+        at: world.now(),
+    };
+    d.app_mut()
+        .push_report(fix(Position::from_degrees(-33.9, 151.2), Some(time)));
+    run_until(&mut d, &world, Instant::ZERO + Duration::from_secs(3));
+    assert_eq!(d.app().times, [time]);
 }
 
 /// A relay built with a place runs its GPS on external power: the place

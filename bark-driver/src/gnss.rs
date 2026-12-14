@@ -7,7 +7,9 @@
 //! together, so a fix's GSA, GSV and GGA are the last group of each before
 //! it, of this second or the one before. Nothing is allocated.
 
-use bark_proto::Position;
+use bark_proto::{Instant, Position};
+
+use crate::utc::FixTime;
 
 /// The longest sentence: 82 characters from `$` to the line end (NMEA
 /// 0183, §5.3); a longer line is not one.
@@ -93,7 +95,28 @@ impl Cn0 {
     }
 }
 
+/// A fix whose satellites passed the C/N0 check, as the board reports it
+/// for the driver's check against the relays the node knows (spec
+/// "Position", Checks).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Checked {
+    /// The fix's position.
+    pub position: Position,
+    /// Its time, kept only if the driver accepts the fix.
+    pub time: Option<FixTime>,
+}
+
 impl Fix {
+    /// This second's fix, its sentences read at `at`, if it has a position
+    /// and its satellites pass [`Cn0::real`].
+    pub fn checked(&self, at: Instant) -> Option<Checked> {
+        let position = self.position.filter(|_| self.cn0.real())?;
+        Some(Checked {
+            position,
+            time: self.utc_s.map(|utc_s| FixTime { utc_s, at }),
+        })
+    }
+
     /// What the node's status says of this second's reading: the mean
     /// C/N0 of the satellites used, whether or not the fix passes
     /// [`Cn0::real`], since it tells most where the sky is poor and is
@@ -951,5 +974,37 @@ $GPTXT,01,01,01,ANTENNA OPEN*25\r\n";
             ..f
         };
         assert_eq!(none.signal(), 0, "no satellite used");
+    }
+
+    /// Only a fix whose satellites pass the C/N0 check goes on to the
+    /// driver, and with it its time, stamped when read.
+    #[test]
+    fn a_fix_under_the_floor_gives_no_time() {
+        let read = Instant::ZERO + bark_proto::Duration::from_secs(7);
+        let f = fixes(&mut Nmea::default(), L76K_SECOND)[0];
+        let checked = f.checked(read).expect("a real sky's");
+        assert_eq!(checked.position, f.position.unwrap());
+        assert_eq!(
+            checked.time,
+            Some(FixTime {
+                utc_s: 1_587_798_956,
+                at: read
+            })
+        );
+        let weak = Fix {
+            cn0: Cn0 {
+                count: 5,
+                mean: CN0_FLOOR - 1,
+                ..Cn0::default()
+            },
+            ..f
+        };
+        assert_eq!(weak.checked(read), None);
+        let none = Fix {
+            position: None,
+            utc_s: None,
+            ..f
+        };
+        assert_eq!(none.checked(read), None);
     }
 }

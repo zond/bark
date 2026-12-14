@@ -327,8 +327,8 @@ impl Board for LinkApp<'_> {
         if crate::gps::take_lost() {
             return Some(Report::NoFix);
         }
-        if let Some(position) = crate::gps::take_fix() {
-            return Some(Report::Fix(position));
+        if let Some(fix) = crate::gps::take_fix() {
+            return Some(Report::Fix(fix));
         }
         crate::gps::take_signal().map(Report::Signal)
     }
@@ -340,6 +340,10 @@ impl Board for LinkApp<'_> {
 
     fn gps(&mut self, gps: bark_driver::Gps) {
         crate::gps::want(gps);
+    }
+
+    fn fix_time(&mut self, time: bark_driver::utc::FixTime) {
+        crate::utc::gps(time);
     }
 }
 
@@ -1006,9 +1010,10 @@ impl Report {
         let r = driver.radio().stats();
         let t = driver.radio().cold();
         let restart = driver.radio().restart();
+        let (fixes, fixes_no_cn0) = crate::gps::fixes();
         log::info!(
             "driver events={} frames={} failed={} failed_header={} failed_crc={} failed_timeout={} held={} radio_errors={} recoveries={} sniffs={} longest_handle_us={} longest_away_us={} empty_readies={} own_readies={} stuck_wakeups={} \
-resets={} configured={} cold_starts={} tcxo_us={} tcxo_errors={} restarts={} restart_us={} restart_errors={} lost_move={} lost_check={} lost_tx={} lost_sniff={} stack_used={} unserved={} pieces_taken={} update={}{}{}",
+resets={} configured={} cold_starts={} tcxo_us={} tcxo_errors={} restarts={} restart_us={} restart_errors={} lost_move={} lost_check={} lost_tx={} lost_sniff={} stack_used={} unserved={} fixes={} fixes_no_cn0={} pieces_taken={} update={}{}{}",
             s.events,
             s.frames,
             s.failed,
@@ -1038,6 +1043,8 @@ resets={} configured={} cold_starts={} tcxo_us={} tcxo_errors={} restarts={} res
             r.lost_sniff_end,
             crate::stack::used(),
             s.unserved,
+            fixes,
+            fixes_no_cn0,
             crate::update::mesh::taken(),
             crate::update::mesh::phase(),
             Time(crate::utc::time()),

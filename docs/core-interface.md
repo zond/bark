@@ -258,7 +258,9 @@ D84). `Platform::Fix` hands the core a GPS fix that passed the checks of spec
 and the distance to the relays that hold mail in the node's neighbour table and have not
 expired, which it asks of the core with `fix_in_reach(position, now)`: within the
 hearing radius, 3 km (`gps::HEARING_RADIUS_M`), of one of them, or any fix while the node
-knows none or has no place. The driver hands each fix that passes; while a map point is
+knows none or has no place. The driver hands each fix that passes, and
+gives the board its time to keep (`Board::fix_time`, stamped when the fix's sentences
+were read), so that a fix dropped gives no time either (spec "Position", Time); while a map point is
 set the GPS runs only to end a search begun before, and the core takes no fix. A node decides from the fixes whether it is carried; a carried node takes each fix, a
 fixed sleepy one without an anchor each far fix and its place at a near one, a fixed relay
 keeps its position, and a sleepy node with an anchor takes none and keeps the flag it had: its position is its

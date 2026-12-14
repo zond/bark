@@ -81,19 +81,11 @@ fails without `BARK_BENCH_ONLY=1`, with the console, or for any other
 value; the node logs `bench build: boot taken for a person's
 (BARK_PERSON_BOOT)` after its `stored` line.
 
-`BARK_NO_FIX=1` at build time, in a bench-only node image, keeps the
-board from having a fix: the receiver searches as the node asks and logs
-each fix (`gps: fix at ..`), but hands the node none, so a board on a
-desk where the receiver finds the sky stays with no place (bench
-scenario `d276-no-place`). The build fails without `BARK_BENCH_ONLY=1`
-or for any other value; the node logs `bench build: no fix handed to the
-node (BARK_NO_FIX)` after its `node id=` line.
-
 `BARK_NO_FIX=1` at build time, in a bench build (Bench build, below),
 keeps the board from having a fix: the receiver searches as the node
 asks and logs each fix (`gps: fix at ..`), but hands the node none, so a
 board on a desk where the receiver finds the sky stays with no place
-(bench scenario `d276-no-place`). The build fails without
+(bench scenario `d276-no-place`) and takes no time from the GPS. The build fails without
 `BARK_BENCH_ONLY=1`, without `--features bench`, or for any other value;
 the node logs `bench build: no fix handed to the node (BARK_NO_FIX)`
 after `bench build: commands on the serial port`.
@@ -127,8 +119,8 @@ only a map point the phone sets keeps it at rest (spec "Position"; the
 within 3 km of a relay the node knows (spec "Position"), and a board
 built with a place it does not stand at, beside others built the same,
 knows only relays at that place: its every true fix is dropped
-(`gps: fix … beyond every known relay; dropped`, once), though it still
-keeps the time from them. To bench the GPS, build without a place or
+(`gps: fix … beyond every known relay; dropped`, once), and with them
+their time. To bench the GPS, build without a place or
 with the place the board stands at. Every protocol event (`Trace`), every message for the node, and
 a message given back, with why and the time left to wait
 (`given back ... why=busy retry_in_ms=`; `mailbox:` and `carry:` lines
@@ -149,7 +141,7 @@ spec "Phone link"), whose bench procedure in nRF Connect is in
 link needs a pairing first, with the code the screen shows (Phone
 link, below). Its GPS runs as the
 core says, in its own task (`src/gps.rs`; `docs/gps-time-2026-11-05.md`;
-node.md "A relay's GPS"). Once a fix or the phone has given the time, the 10 s line ends
+node.md "A relay's GPS"). Once an accepted fix or the phone has given the time, the 10 s line ends
 in `utc_s=`, `offset_min=` and its source.
 
 ## Verified and unverified
@@ -2492,8 +2484,9 @@ current. The curve's shape needs neither, so a discharge bench build
   refuses an image's swap for a low battery.
 - Its GPS tracks from boot on, whatever the core asks, as a steady
   load, and hands the core no fix, so that a still board's fixes
-  wandering never make it carried, which on battery is sleepy. The
-  time from the GPS is still kept.
+  wandering never make it carried, which on battery is sleepy. A fix
+  not handed gives no time either: a sample's UTC comes from a phone,
+  if one gave it.
 - A relay's 6.41 mA (roadmap D169) and the receiver's 29 mA while it
   tracks (L76K Hardware Design, Table 2; `docs/gps-schedule-2026-10-25.md`)
   are 35.4 mA, and 850 mAh would last 24.0 h; the first run lasted 21.7 h.
@@ -2612,6 +2605,7 @@ whose fields are, in order:
 | `lost_move`, `lost_check`, `lost_tx`, `lost_sniff` | frames the receiver had ended and the driver had not read when it left the receive, lost: for another channel or a fresh start, for a check, for a transmission, and at a duty cycle's end |
 | `stack_used` | the stack's high-water mark, bytes |
 | `unserved` | pieces of an image the node could not read to send |
+| `fixes`, `fixes_no_cn0` | GPS fixes since boot that passed the C/N0 check, and of them those whose satellites used reported no C/N0, which the check cannot judge and so passes (spec "Position") |
 | `update` | the update over the mesh (Updates, above) |
 
 then, once the node knows the time, `utc_s`, `offset_min` and `from`,
