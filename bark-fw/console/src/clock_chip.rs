@@ -12,6 +12,7 @@ use core::fmt;
 use bark_fw_logic::clock_chip::{self as chip, Kept, Mark, Registers, MARK_WORDS};
 use bark_fw_logic::reset::Cause;
 use bark_image::layout::PANIC_DUMP;
+use bark_parts::clock_chip::wait_us;
 pub use bark_parts::clock_chip::Error;
 use embassy_nrf::gpio::{OutputDrive, Pull};
 use embassy_time::Timer;
@@ -26,14 +27,6 @@ const EDGE_LIMIT_US: u64 = 1_100_000;
 /// the next is a second on, and this leaves 100 ms of polling, beyond
 /// the two clocks' rates and the first edge's window.
 const SLEEP_US: u64 = 900_000;
-
-/// Wait at least `us`. `cortex_m::asm::delay` counts iterations of a loop
-/// that takes three cycles or more each on the Cortex-M4, as its own
-/// documentation says; given the cycles it would wait three times as long.
-fn wait_us(us: u32) {
-    const LOOP_CYCLES: u32 = 3;
-    cortex_m::asm::delay((us * (bark_board::CPU_HZ / 1_000_000) as u32).div_ceil(LOOP_CYCLES));
-}
 
 /// Now on the node's clock, µs: the embassy clock on RTC1 and the
 /// 32.768 kHz clock, which the node image's core reads
@@ -220,21 +213,33 @@ impl ClockChip {
     }
 
     /// Poll the seconds register alone until it changes, each read right
-    /// after the last, the processor held: at most [`EDGE_LIMIT_US`].
+    /// after the last, the processor held: at most [`EDGE_LIMIT_US`]. An
+    /// edge is taken as the node takes one, by [`chip::Edge::found`], and
+    /// with a second refused none (`bark_parts::clock_chip::ClockChip::edge`).
     fn edge(&mut self, clock: &Clock) -> Result<Edge, Error> {
-        let p = embassy_futures::block_on(self.chip.poll(|| clock.now_us(), EDGE_LIMIT_US))?;
-        // The node's clock at the poll's start, back from now by the
-        // stopwatch's time since.
-        let at = node_us() - (clock.now_us() - p.new_us);
-        let t = p.registers.time().ok_or(Error::NoTime)?;
-        Ok(Edge {
-            at,
-            fine: p.new_us,
-            window: (p.new_us - p.old_us) as u32,
-            read: (p.end_us - p.new_us) as u32,
-            registers: p.registers,
-            c: t.since_2000(),
-        })
+        for _ in 0..2 {
+            let p = embassy_futures::block_on(self.chip.poll(|| clock.now_us(), EDGE_LIMIT_US))?;
+            // The node's clock at the poll's start, back from now by the
+            // stopwatch's time since.
+            let at = node_us() - (clock.now_us() - p.new_us);
+            let found = chip::Edge::found(
+                (p.old_us, p.old),
+                (p.end_us, p.polled),
+                &p.registers,
+                &p.again,
+            );
+            if let Some(found) = found {
+                return Ok(Edge {
+                    at,
+                    fine: p.new_us,
+                    window: (p.new_us - p.old_us) as u32,
+                    read: (p.end_us - p.new_us) as u32,
+                    registers: p.registers,
+                    c: found.c,
+                });
+            }
+        }
+        Err(Error::NoTime)
     }
 
     /// An edge found precisely without holding the processor for a
