@@ -112,6 +112,8 @@ pub(super) struct Watch {
     /// [`SURPRISE_VAR_DB2`], in thousandths.
     sum_milli: u32,
     surprises: u8,
+    /// Four marks as bits of a byte, below: four bools would take four,
+    /// and the watch is kept as small as [`Gps`] says.
     flags: u8,
 }
 
