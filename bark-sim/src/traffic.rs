@@ -37,8 +37,9 @@ pub(crate) struct Traffic {
     /// When each text the application skipped was due.
     skipped_at: Vec<Instant>,
     /// Each node's address as a sender last learned it: a relay's
-    /// position, or the relay a leaf was last attached to.
-    pub(crate) address: Vec<Option<Position>>,
+    /// position, or the relay a leaf was last attached to
+    /// ([`Sim::address_learnt`]).
+    address: Vec<Option<Position>>,
     /// The destinations of the texts offered at scripted boots.
     boot_rng: Stream,
 }
@@ -607,10 +608,17 @@ impl Sim {
             // node that is not sleepy, or none heard.
             return own;
         }
-        if own.is_some() && leaf.anchor().is_some() {
-            self.traffic.address[node as usize] = own;
+        let learnt = own.filter(|_| leaf.anchor().is_some());
+        if let Some(p) = learnt {
+            self.address_learnt(node, p);
         }
         self.traffic.address[node as usize]
+    }
+
+    /// A sender learns `p` as the address of leaf `node`, from the node
+    /// once it knows its anchor's position.
+    pub(crate) fn address_learnt(&mut self, node: u32, p: Position) {
+        self.traffic.address[node as usize] = Some(p);
     }
 
     /// Where a relay says it is: where it was placed, or for one that

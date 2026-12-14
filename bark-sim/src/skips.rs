@@ -6,7 +6,6 @@
 //! its slot on the node's channel.
 
 use crate::sim::Sim;
-use bark_proto::node::heartbeat_lag;
 use bark_proto::{Duration, Instant, SkipCause, Trace};
 use serde::Serialize;
 use std::fmt::Write;
@@ -43,10 +42,6 @@ pub(crate) struct Skips {
     misses: [u64; 2],
     /// Given up, by [`SkipCause`] as numbered.
     causes: [u64; CAUSES],
-    /// Sent late, with a timing; of them past the lateness, which none
-    /// may be; and the latest start after its slot.
-    late: [u64; 2],
-    latest: Duration,
 }
 
 /// What the summary prints of them.
@@ -119,24 +114,8 @@ impl Sim {
             } => (channel, false),
             _ => return,
         };
-        if self.now >= self.settle {
-            let lag = heartbeat_lag(self.relays[n].config());
-            let s = &mut self.skips;
-            match *t {
-                Trace::SlotHeartbeat {
-                    slot,
-                    start,
-                    timing: Some(_),
-                    ..
-                } => {
-                    let late = start.since(slot);
-                    s.late[0] += 1;
-                    s.late[1] += u64::from(late > lag);
-                    s.latest = s.latest.max(late);
-                }
-                Trace::HeartbeatSkipped { cause, .. } => s.causes[cause as usize] += 1,
-                _ => {}
-            }
+        if let (Trace::HeartbeatSkipped { cause, .. }, true) = (t, self.now >= self.settle) {
+            self.skips.causes[*cause as usize] += 1;
         }
         let c = channel.index() as usize;
         let s = &mut self.skips;
@@ -163,6 +142,7 @@ impl Sim {
 
     pub(crate) fn skip_summary(&self) -> SkipSummary {
         let s = &self.skips;
+        let t = &self.metrics.slot_timing;
         let pct = |k: usize| {
             let all = s.sent[k] + s.given_up[k];
             100.0 * s.given_up[k] as f64 / (all as f64).max(1.0)
@@ -178,8 +158,8 @@ impl Sim {
             ],
             misses: s.misses,
             causes: s.causes,
-            late: s.late,
-            latest_ms: s.latest.as_micros() as f64 / 1000.0,
+            late: [t.timed(), t.past_lateness],
+            latest_ms: t.latest_timed_us as f64 / 1000.0,
         }
     }
 }

@@ -1023,6 +1023,11 @@ pub struct SlotTiming {
     /// Slot heartbeats on their sender's home channel: all, and late, after
     /// which no run of pieces follows (spec "Updates over the mesh").
     pub home: [u64; 2],
+    /// Slot heartbeats with a timing past the lateness, which none may be
+    /// (`bark_proto::node::heartbeat_lag`), and the latest start after its
+    /// slot of any with a timing, µs.
+    pub past_lateness: u64,
+    pub latest_timed_us: u64,
 }
 
 /// `SlotTiming::lateness_ms`: past the lateness, 872.8 ms, and a
@@ -1032,13 +1037,14 @@ pub const LATENESS_MS: usize = 2000;
 impl SlotTiming {
     /// A slot heartbeat `late` after its slot, with `timing`, another
     /// heartbeat become the slot's if `promoted`, on its sender's home if
-    /// `home`.
+    /// `home`, from a sender whose lateness is `lag`.
     pub fn slot(
         &mut self,
         late: bark_proto::Duration,
         timing: Option<u16>,
         promoted: bool,
         home: bool,
+        lag: bark_proto::Duration,
     ) {
         let kind = match (promoted, timing) {
             (true, _) => 2,
@@ -1055,6 +1061,15 @@ impl SlotTiming {
             self.home[0] += 1;
             self.home[1] += u64::from(timing.is_some());
         }
+        if timing.is_some() {
+            self.past_lateness += u64::from(late > lag);
+            self.latest_timed_us = self.latest_timed_us.max(late.as_micros());
+        }
+    }
+
+    /// Slot heartbeats sent with a timing, late or become the slot's.
+    pub fn timed(&self) -> u64 {
+        self.slots[1].iter().sum()
     }
 
     /// The lateness in ms below which a share `p` of slot heartbeats
@@ -1912,19 +1927,23 @@ mod tests {
     use super::*;
 
     /// A slot heartbeat is counted by its kind and its timing's length,
-    /// its lateness to the ms, and on its home channel late or not.
+    /// its lateness to the ms, on its home channel late or not, and with a
+    /// timing past the lateness or not.
     #[test]
     fn slot_heartbeats_are_counted_by_kind_and_lateness() {
         let ms = bark_proto::Duration::from_millis;
+        let lag = ms(873);
         let mut t = SlotTiming::default();
-        t.slot(ms(3), None, false, true);
-        t.slot(ms(30), Some(2), false, true);
-        t.slot(ms(400), Some(33), true, false);
-        t.slot(ms(5000), Some(416), false, false);
+        t.slot(ms(3), None, false, true, lag);
+        t.slot(ms(30), Some(2), false, true, lag);
+        t.slot(ms(400), Some(33), true, false, lag);
+        t.slot(ms(5000), Some(416), false, false, lag);
         assert_eq!(t.slots, [[1, 0, 0], [0, 2, 1]]);
         assert_eq!(t.home, [2, 1]);
         assert_eq!(t.lateness_at(0.5), Some(30));
         assert_eq!(t.lateness_at(1.0), Some(LATENESS_MS - 1));
+        assert_eq!((t.timed(), t.past_lateness), (3, 1));
+        assert_eq!(t.latest_timed_us, 5_000_000);
     }
 
     #[test]

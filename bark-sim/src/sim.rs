@@ -186,6 +186,9 @@ pub(crate) struct NodeState {
     /// Out of reach, the group whose members it still reaches: when it is
     /// dark by that group alone.
     pub with: Option<u32>,
+    /// When it last went out of reach, and last came back into it.
+    pub dark_at: Option<Instant>,
+    pub back_at: Option<Instant>,
     pub resting: Option<Channel>,
     /// After a `Listen` retune, the radio listens from here.
     pub listen_from: Instant,
@@ -672,6 +675,8 @@ impl Sim {
                 group_dark: 0,
                 group_together: None,
                 with: None,
+                dark_at: None,
+                back_at: None,
                 resting: None,
                 listen_from: Instant::ZERO,
                 ex: None,
@@ -2379,6 +2384,17 @@ impl Sim {
         self.push(self.now + secs(next), Ev::Availability(n));
     }
 
+    /// Since when `n` has been out of reach, if it is.
+    pub(crate) fn dark_since(&self, n: u32) -> Option<Instant> {
+        let st = &self.nodes[n as usize];
+        st.dark_at.filter(|_| !st.present)
+    }
+
+    /// When `n` last came back into reach, if it ever went out of it.
+    pub(crate) fn back_since(&self, n: u32) -> Option<Instant> {
+        self.nodes[n as usize].back_at
+    }
+
     /// `n` is in reach unless its availability process or a group has it
     /// dark: bring its radio in or out of reach to match. Dark by a group
     /// alone that stays together, it reaches that group's members.
@@ -2404,7 +2420,12 @@ impl Sim {
         if let Some(t) = &mut self.tracer {
             t.note(self.now, n, if present { "back" } else { "dark" });
         }
-        self.nodes[n as usize].with = with;
+        let st = &mut self.nodes[n as usize];
+        st.with = with;
+        match present {
+            true => st.back_at = Some(self.now),
+            false => st.dark_at = Some(self.now),
+        }
         self.anchors_presence(n, present);
         if present {
             // Back in reach. Signals already on the air are not added: the
@@ -2512,18 +2533,18 @@ mod tests {
         sim.set_presence(n);
         let st = &sim.nodes[n as usize];
         assert_eq!((st.present, st.with), (false, Some(0)));
-        let dark = sim.checks.dark_since(n);
+        let dark = sim.dark_since(n);
         assert!(dark.is_some());
         sim.run_until(Instant::ZERO + secs(200.0));
         sim.nodes[n as usize].avail_dark = true;
         sim.set_presence(n);
         let st = &sim.nodes[n as usize];
         assert_eq!((st.present, st.with), (false, None));
-        assert_eq!(sim.checks.dark_since(n), dark);
+        assert_eq!(sim.dark_since(n), dark);
         sim.nodes[n as usize].avail_dark = false;
         sim.set_presence(n);
         assert_eq!(sim.nodes[n as usize].with, Some(0));
-        assert_eq!(sim.checks.dark_since(n), dark);
+        assert_eq!(sim.dark_since(n), dark);
     }
 
     /// Two sleepy nodes out of reach together put their heartbeats on

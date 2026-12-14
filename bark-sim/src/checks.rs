@@ -20,8 +20,10 @@ pub(crate) struct Checks {
     /// Of them, the listens after a reboot, and how long each lasted, µs.
     reboot_listened: [u64; 5],
     reboot_listen_us: Vec<u64>,
-    /// Per node, why and since when it listens.
-    listening: Vec<Option<(ListenWhy, Instant)>>,
+    /// Per node, why and when its last listen began, and whether it is
+    /// in it still.
+    listen: Vec<Option<(ListenWhy, Instant)>>,
+    listening: Vec<bool>,
     /// Rotations counted as misses of an anchor with no watch: with no
     /// timing for it, and kept unheard with no place.
     untimed: [u64; 2],
@@ -34,10 +36,9 @@ pub(crate) struct Checks {
     /// without an anchor to anchored, µs.
     to_anchorless: Vec<u64>,
     to_anchored: Vec<u64>,
-    /// Per node, when it went out of reach, and when it came back without
-    /// an anchor.
-    dark_since: Vec<Option<Instant>>,
-    back_alone: Vec<Option<Instant>>,
+    /// Per node, whether it came back into reach without an anchor and
+    /// has taken none since.
+    back_alone: Vec<bool>,
 }
 
 /// What the summary prints of them.
@@ -92,17 +93,16 @@ fn anchorless(w: AnchorlessWhy) -> usize {
 impl Checks {
     pub(crate) fn new(n: usize) -> Checks {
         Checks {
-            dark_since: vec![None; n],
-            back_alone: vec![None; n],
-            listening: vec![None; n],
+            back_alone: vec![false; n],
+            listen: vec![None; n],
+            listening: vec![false; n],
             ..Checks::default()
         }
     }
 
-    /// Since when `n` has been out of reach, if it is.
-    #[cfg(test)]
-    pub(crate) fn dark_since(&self, n: u32) -> Option<Instant> {
-        self.dark_since[n as usize]
+    /// When `n`'s last listen for its anchor began (`Trace::AnchorListen`).
+    pub(crate) fn listen_began(&self, n: u32) -> Option<Instant> {
+        self.listen[n as usize].map(|(_, t)| t)
     }
 }
 
@@ -124,13 +124,16 @@ impl Sim {
                 self.checks.sleepy_bursts += 1;
             }
             Trace::AnchorListen { why: w } => {
-                self.checks.listening[n] = Some((w, now));
+                self.checks.listen[n] = Some((w, now));
+                self.checks.listening[n] = true;
                 if counted {
                     self.checks.listens[listen(w)] += 1
                 }
             }
             Trace::AnchorListened { outcome } => {
-                let began = self.checks.listening[n].take();
+                let began = std::mem::take(&mut self.checks.listening[n])
+                    .then_some(self.checks.listen[n])
+                    .flatten();
                 if counted {
                     self.checks.listened[listened(outcome)] += 1;
                     if let Some((ListenWhy::Reboot, t)) = began {
@@ -143,7 +146,7 @@ impl Sim {
                 self.checks.untimed[usize::from(unheard)] += 1
             }
             Trace::Anchorless { why: w } => {
-                if let Some(t) = self.checks.dark_since[n] {
+                if let Some(t) = self.dark_since(node) {
                     if counted {
                         self.checks.to_anchorless.push(now.since(t).as_micros());
                     }
@@ -159,25 +162,18 @@ impl Sim {
     /// `node` went out of reach, or came back.
     pub(crate) fn checks_presence(&mut self, node: u32, present: bool) {
         let n = node as usize;
-        if present {
-            self.checks.dark_since[n] = None;
-            let alone = self.relays[n].sleepy() && self.relays[n].anchor().is_none();
-            self.checks.back_alone[n] = alone.then_some(self.now);
-        } else {
-            self.checks.dark_since[n] = Some(self.now);
-            self.checks.back_alone[n] = None;
-        }
+        let r = &self.relays[n];
+        self.checks.back_alone[n] = present && r.sleepy() && r.anchor().is_none();
     }
 
     /// After an event at `node`: back in reach without an anchor, it may
     /// have taken one.
     pub(crate) fn checks_after(&mut self, node: u32) {
         let n = node as usize;
-        if self.relays[n].anchor().is_some() {
-            if let Some(t) = self.checks.back_alone[n].take() {
-                if self.now >= self.settle {
-                    self.checks.to_anchored.push(self.now.since(t).as_micros());
-                }
+        if self.relays[n].anchor().is_some() && std::mem::take(&mut self.checks.back_alone[n]) {
+            let t = self.back_since(node).expect("came back");
+            if self.now >= self.settle {
+                self.checks.to_anchored.push(self.now.since(t).as_micros());
             }
         }
     }
