@@ -203,6 +203,7 @@ Each is now in the specification, the code or the scenarios.
 | Nothing on the air said which formats a node no longer speaks, so no packet format could ever be dropped. | built 2026-12-14 (roadmap D295, `docs/format-byte-2026-12-14.md`): a heartbeat's second byte says the newest format and how many older; a neighbour that shares none is in the table but not live, no next hop or anchor and asked nothing; Neighbours shows each side's byte, link version 3, and the app says which side needs an update. Every node still sends 1, and the simulator's runs are unchanged. In the core, the link, the firmware, the CLI and the app, with tests; not yet on boards or a phone. Messages for a node that shares no format: open item O28 |
 | The simulator built for speed does not notice a wakeup that changes nothing: it runs for ever. | simulator: a guard |
 | An owner cannot see whether a node reaches the greater mesh or only a neighbour that reaches nothing. | the app and the screen, later |
+| A second phone's begin of an update that the node refused wiped the first phone's upload, and the first phone said another phone had begun updating. | fixed 2026-12-14 on `begin-checked-first` (roadmap D299): the node checks a begin before it forgets the image staged before |
 
 ## Branches
 

@@ -70,6 +70,9 @@ bark-app-layer/
               records and card, and the home node's mailbox; its
               vectors.json is what the app's tests check (protocol.md,
               "Phone link", "Mailbox").
+bark-log/     no_std: the `log` crate as the firmware and bark-driver call
+              it, its lines without the file and line the node's log
+              never prints.
 bark-sim/     discrete-event simulator and scenario runner (std, host): an
               engine and the parts around it (simulator-design.md,
               "Architecture").
@@ -80,9 +83,7 @@ bark-fw/      T-Echo firmware: embassy-nrf and a vendored lora-phy around
               `board/` is the board's pins and its external flash on
               them, which the loader uses too; `parts/` what the
               node and the console both run, the radio first;
-              `log/` the `log` crate as the node calls it, its lines
-              without the file and line; `console/` the measurement
-              console, a program of its own.
+              `console/` the measurement console, a program of its own.
 bark-loader/  the loader the board's bootloader starts: swaps in a staged
               firmware image and swaps it back if it does not confirm
               itself. Its own Cargo workspace, cross-compiled.

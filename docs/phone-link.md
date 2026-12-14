@@ -420,10 +420,14 @@ swaps in at its next boot (roadmap D79; `bark-fw/README.md`, "Updates").
 The image is a header of 256 bytes, holding its version, length and
 SHA-256, then its bytes.
 
-1. The app writes 0 and the header to Update to begin: the node forgets
-   any image staged before, and takes the header if its version is above
-   the node's own, a signature in it verifies under a key the node holds
-   (roadmap D144), and no swap is asked for already.
+1. The app writes 0 and the header to Update to begin: the node takes the
+   header if its version is above the node's own, a signature in it
+   verifies under a key the node holds (roadmap D144), and no swap is
+   asked for already, and only then forgets any image staged before. A
+   begin it refuses changes nothing but refused, so that one phone's
+   refused begin leaves another's upload as it was; an image staged before
+   stays until it is committed, a begin is taken in its place, or it is
+   left (below).
 2. The app writes the image to Image in pieces, each its offset in the
    image and as many bytes as one write carries, 240 at the MTU of 247,
    without a response; the node writes each into its external flash, and
@@ -432,9 +436,9 @@ SHA-256, then its bytes.
    holds its image, by its hash, and after every seven pieces (the node's
    host queues 8 ATT PDUs for a link), and goes on from the bytes held.
    Found idle or with another hash after a piece, Update tells of a
-   flash that failed (below) or of another phone's begin in its place: the
-   app stops and tells the person, and does not begin again, so that two
-   phones do not take the node from each other in turn.
+   flash that failed (below) or of another phone's begin taken in its
+   place: the app stops and tells the person, and does not begin again, so
+   that two phones do not take the node from each other in turn.
 3. With every byte held, the app writes 1 to commit: the node checks the
    image against the header's hashes, and every other check its console's
    commit makes, and asks the loader for the swap.

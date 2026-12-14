@@ -52,8 +52,8 @@ embassy-usb = "=0.6.0"
 embassy-futures = "=0.1.2"
 embassy-sync = "=0.8.0"
 # The `log` crate, its lines without the file, line and module that the
-# log never prints and that cost 9.8 KB of flash (`log/`).
-log = { package = "bark-fw-log", path = "log" }
+# log never prints and that cost 9.8 KB of flash (`bark-log`).
+log = { package = "bark-log", path = "../bark-log" }
 # No critical-section feature: nrf-mpsl provides the implementation (below).
 cortex-m = "=0.7.9"
 # `set-vtor`: point VTOR at our vector table in the reset handler, so

@@ -203,7 +203,7 @@ macro_rules! unwrap {
         match $crate::fmt::Try::into_result($arg) {
             ::core::result::Result::Ok(t) => t,
             ::core::result::Result::Err(_) => {
-                ::core::panic!("unwrap of `{}` failed", ::core::stringify!($arg));
+                ::core::panic!("unwrap failed");
             }
         }
     };
@@ -211,7 +211,7 @@ macro_rules! unwrap {
         match $crate::fmt::Try::into_result($arg) {
             ::core::result::Result::Ok(t) => t,
             ::core::result::Result::Err(_) => {
-                ::core::panic!("unwrap of `{}` failed: {}", ::core::stringify!($arg), ::core::format_args!($($msg,)*));
+                ::core::panic!("unwrap failed: {}", ::core::format_args!($($msg,)*));
             }
         }
     }

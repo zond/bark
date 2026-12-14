@@ -10,17 +10,22 @@
 //! none disagrees for longer than the call.
 
 use core::cell::RefCell;
+use core::mem::MaybeUninit;
 
 use bark_app_layer::mailbox::Person;
 use bark_link::phones::Phones;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 
+/// Zero bytes until [`init`] sets the records, before any task runs: as
+/// the value `Phones::EMPTY`, the flash would hold a copy to load at boot.
+// SAFETY: all zero bytes are a valid `Phones`: rustc checks the value of a
+// static when it is built.
 static PHONES: Mutex<CriticalSectionRawMutex, RefCell<Phones>> =
-    Mutex::new(RefCell::new(Phones::EMPTY));
+    Mutex::new(RefCell::new(unsafe { MaybeUninit::zeroed().assume_init() }));
 
-/// The records as the store's page held them at boot, once, before the
-/// phone link and the mailbox start.
+/// The records as the store's page held them at boot, once, before any
+/// task runs.
 pub fn init(phones: Phones) {
     PHONES.lock(|p| *p.borrow_mut() = phones);
     log::info!(

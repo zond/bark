@@ -11,7 +11,8 @@ bark-proto = { path = "../bark-proto" }
 # A message the application sends (`bark_node::app::Outgoing`).
 bark-node = { path = "../bark-node" }
 embassy-futures = "=0.1.2"
-log = "=0.4.34"
+# Its lines without the file and line the node's log never prints.
+log = { package = "bark-log", path = "../bark-log" }
 
 [features]
 # The bench build's lines in the log (`bark-fw/README.md`, "Bench build").
