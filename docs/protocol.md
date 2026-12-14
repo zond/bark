@@ -1629,9 +1629,9 @@ heartbeat interval. Then one of two things:
   watch: a power-on, a brown-out, the watchdog's, a fault's, one it
   closed for whose time away is bounded only or errs beyond the
   allowance, and the reset button's. The reset button's keeps the
-  watches only when pressed between the close and the boot, as the
-  tables are then kept and the time away measured; pressed at any other
-  time it keeps no table.
+  watches only when pressed between the keeping of the tables and the
+  boot, as they are then kept and the time away measured; pressed at any
+  other time it keeps no table.
 
 A heartbeat of the anchor that times its slots ends the listen and keeps
 the anchor; at a boot by a person the anchor's answer to the burst is

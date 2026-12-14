@@ -446,7 +446,7 @@ allowance and its anchor's slots timed in the kept table, it keeps its
 watches and begins no listen, and a second miss since the boot begins
 this listen; after every other reboot, a bounded or wider time away, no
 table kept, the watchdog's, a power-on, and the reset button's but
-between a close and its boot, it begins this listen at once. The
+between the keeping of the tables and the boot, it begins this listen at once. The
 switching rule's "an anchor with no neighbour entry" now names the
 reboots that keep no table: all but one the node closed for with the
 time away known.

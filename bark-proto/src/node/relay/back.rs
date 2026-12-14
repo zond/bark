@@ -114,10 +114,6 @@ impl Node {
         let Some((at, channel)) = self.back.first.take() else {
             return;
         };
-        // A node that boots sleepy keeps no relay's slots.
-        if self.sleepy() {
-            return;
-        }
         let interval = heartbeat_interval(self.id, &self.config);
         let ahead = at.as_micros() as i64 - now.as_micros() as i64;
         let (d, c) = step(ahead, channel, interval);

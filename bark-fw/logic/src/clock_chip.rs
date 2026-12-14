@@ -370,14 +370,15 @@ impl Taken {
     /// at least 0, the longer `m + e` rounded up. None where `c2` is before
     /// `c1`, or the longer end is below 0, which only a wrong reading gives.
     pub fn away(&self, c2: Edge, clock_us: u64) -> Option<(u64, u64)> {
-        // In i64 ns: `H` below 3.2e9 s (a count to 2099), `k` at most
-        // 1.02e9 (`RATE_SANE_NS`) and `δk + D` held to 1.0001e9, so that
-        // `k × H` and `(δk + D) × H` are each below 3.3e18 and their sum
-        // with the µs terms below i64's 9.2e18. A `δk` of a second per
-        // second already makes `e` longer than the time away.
+        // In i64 ns: `H` below 3.2e9 s (a count to 2099), `k` within
+        // `RATE_SANE_NS` of a second, at most 1.02e9, and `δk + D` at most
+        // 1.0001e9, so that `k × H` and `(δk + D) × H` are each below
+        // 3.3e18 and their sum with the µs terms below i64's 9.2e18. A rate
+        // beyond them, which no node keeps, gives no reading.
         let h = i64::from(c2.c.checked_sub(self.c1)?);
-        let k = i64::from(self.rate.k_ns).min(1_000_000_000 + RATE_SANE_NS as i64);
-        let dk = i64::from(self.rate.dk_ns).min(1_000_000_000);
+        let sane = |ns: u32, most: u64| (u64::from(ns) <= most).then_some(i64::from(ns));
+        let k = sane(self.rate.k_ns, 1_000_000_000 + RATE_SANE_NS)?;
+        let dk = sane(self.rate.dk_ns, 1_000_000_000)?;
         let e2_ns = i64::try_from(c2.at_us).ok()?.checked_mul(1_000)?;
         let m_ns = k * h + i64::from(self.e1_us) * 1_000 - e2_ns;
         let fixed_us = W_US + u64::from(self.h1_us) + u64::from(c2.half_us) + clock_us;
@@ -629,7 +630,7 @@ mod tests {
         let (s3, l3) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
         let (s4, l4) = t.away(edge(1_060, 300_000, 200), 20_000).unwrap();
         assert_eq!((s3 - s4, l4 - l3), (20_000, 20_000));
-        // The largest values a header can hold neither overflow nor wrap.
+        // The largest values the bounds allow neither overflow nor wrap.
         let worst = Taken {
             c1: 0,
             e1_us: i32::MIN,
@@ -640,7 +641,15 @@ mod tests {
             },
         };
         let end = edge(3_200_000_000, u64::from(u32::MAX), u32::MAX);
-        let (s5, l5) = worst.away(end, 20_000).unwrap();
+        assert_eq!(worst.away(end, 20_000), None, "a rate beyond the bounds");
+        let bounded = Taken {
+            rate: Rate {
+                k_ns: 1_000_000_000 + RATE_SANE_NS as u32,
+                dk_ns: 1_000_000_000,
+            },
+            ..worst
+        };
+        let (s5, l5) = bounded.away(end, 20_000).unwrap();
         assert!(s5 < l5);
     }
 

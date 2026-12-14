@@ -144,7 +144,8 @@ async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Edge>, bool) {
 /// ones, which hold no rate, where there is none. The reset waits for a
 /// running poll at most [`WAIT_US`] after the taking, so that it cuts no
 /// transfer: the poll began at the close, before the taking, so its first
-/// try has ended by then; a second, after reads that failed the edge's
+/// try has ended by then unless the taking came within its reads, about
+/// 4 ms, of the close; a second, after reads that failed the edge's
 /// checks, has what is left of that wait, and past it the node keeps no
 /// reading, which a cut transfer cannot then spoil.
 pub async fn taken(taken: embassy_time::Instant) -> [u8; TAKEN_LEN] {

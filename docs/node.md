@@ -292,9 +292,11 @@ again polls afresh, as an older `c1` would lengthen `H`, and `e` with it
 by some 9 ms a minute after a ten-minute run. The reset waits for a
 running poll, so that it never cuts a transfer, which may cost the chip
 up to a second (PCF8563 datasheet §9.6): at most the wait after the
-taking, by which the poll begun at the close has had its first try
-whole, and a second try after reads that failed the checks what is left
-of it; past that the node keeps no reading.
+taking. A poll begun at the close finds its edge within the wait and
+reads it in about 4 ms more, so its first try has ended by then unless
+the node took what it keeps within about 4 ms of the close; a second
+try, after reads that failed the checks, has what is left of the wait.
+Past it the node keeps no reading.
 
 *What it costs.* The bus is driven in software, and a poll yields to
 other tasks between bytes but never sleeps, so the processor stays awake
