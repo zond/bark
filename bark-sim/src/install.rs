@@ -19,28 +19,60 @@ use bark_node::carry::{decode, put_back, slots, Back, SLOT_LEN};
 use bark_node::install::{Install, Links, Seen};
 use bark_node::tables::{self, Header, Writing};
 use bark_proto::node::NodeFacts;
+use bark_proto::radio::{time_on_air, LBT_TIME, TX_RETURN, TX_START};
+use bark_proto::sniff::LONG_PREAMBLE_SYMBOLS;
+use bark_proto::tables::budget::ACK_AIRTIME;
+use bark_proto::tables::ACK_TIMEOUT;
 use bark_proto::update::Image;
 use bark_proto::{
     Away, Config, Core, Duration, Event, HeldAt, Instant, KeptSlot, MsgId, Node, Reboot,
-    UpdateStore,
+    UpdateStore, MAX_FRAME,
 };
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
 
+/// A retune of the radio to another channel, 0.39 ms (spec "Busy
+/// estimate").
+const RETUNE_US: u64 = 390;
+
+/// A frame's turns: from the core's send to its first symbol on the air,
+/// and from its end to listening again.
+const TURNS_US: u64 = TX_START.as_micros() + TX_RETURN.as_micros();
+
 /// The most from the close to the reset, with no phone or mailbox to
-/// wait for, 498.5 ms: the radio's wait (spec "Updates over the mesh",
-/// the install).
-pub const RADIO_WAIT: Duration = Duration::from_micros(498_500);
+/// wait for, 498.4 ms: the radio's wait (spec "Updates over the mesh",
+/// the install). An attempt whose channel check has begun: the retune,
+/// the check, the longest frame with the long preamble and its turns, the
+/// retune home and the ACK timeout; then an ACK owed, its turns and two
+/// retunes.
+pub const RADIO_WAIT: Duration = Duration::from_micros(
+    RETUNE_US
+        + LBT_TIME.as_micros()
+        + time_on_air(MAX_FRAME as u8, LONG_PREAMBLE_SYMBOLS).as_micros()
+        + TURNS_US
+        + RETUNE_US
+        + ACK_TIMEOUT.as_micros()
+        + ACK_AIRTIME.as_micros()
+        + TURNS_US
+        + 2 * RETUNE_US,
+);
 
-/// The swap's time off the air, 59.0 s: the loader's figures for an image
-/// that fills the slot (`bark_image::boot::time`), as the simulator does
-/// not model the image's length.
-pub const SWAP_US: u64 = bark_image::boot::time::swap_us(bark_image::layout::ACTIVE.len);
+/// The length of the image an install swaps: one that fills the slot, the
+/// longest swap, as the simulator does not carry an image's length to its
+/// install.
+pub const IMAGE_LEN: u32 = bark_image::layout::ACTIVE.len;
 
-/// The most from the boot to the clock chip's reading, 1 005 ms: the wait
-/// for an edge, which comes before the core's first event (`docs/node.md`,
-/// "The board's clock chip"). The model leaves out the rare second try
-/// after an edge's reads fail their checks.
+/// The swap's time off the air, 59.0 s: the loader's figures for an
+/// image of [`IMAGE_LEN`] (`bark_image::boot::time`).
+pub const SWAP_US: u64 = bark_image::boot::time::swap_us(IMAGE_LEN);
+
+/// The most from the boot to the clock chip's reading, 1 005 ms: the
+/// firmware's wait for an edge (`bark_fw_logic::clock_chip::WAIT_US`,
+/// which a test here pins), which comes before the core's first event
+/// (`docs/node.md`, "The board's clock chip"). The model leaves out the
+/// rare second try after an edge's reads fail their checks. The
+/// firmware's crate is not a dependency: it would bring the firmware's
+/// workspace and the crates it vendors under `cargo fmt --all`.
 pub const READING_WAIT_US: u64 = 1_005_000;
 
 /// Where a kept message was, for the report.
@@ -210,22 +242,21 @@ fn written_tables(core: &Node, now: Instant) -> (Vec<u8>, [usize; 2]) {
     (out, counts)
 }
 
-/// The firmware's bound on the time away with no reading, at its boot:
-/// the time away at its longest (`bark_image::boot::time`) where the swap
-/// took [`SWAP_US`].
+/// The firmware's bound on the time away with no reading, at its boot,
+/// as `bark_fw_logic::kept::away_us` gives it after its own soft reset
+/// with its mark left and an image of [`IMAGE_LEN`] swapped.
 fn bounded(written: &[u8]) -> Option<Away> {
     let h = written
         .get(..tables::HEADER_LEN)
         .and_then(|b| Header::decode(b.try_into().ok()?))?;
     use bark_image::boot::time::{reset_to_clock_max_us, to_reset_max_us};
-    // The mark is left at the reset, which `written_us` times.
-    let longer = Duration::from_micros(
-        to_reset_max_us(Some(h.written_us), h.written_us)
-            + reset_to_clock_max_us(Some(bark_image::layout::ACTIVE.len)),
-    );
+    // The mark is left at the reset, which `written_us` times; the reset
+    // is a soft one, which bounds the time.
+    let longer =
+        to_reset_max_us(Some(h.written_us), h.written_us) + reset_to_clock_max_us(Some(IMAGE_LEN));
     Some(Away {
         shorter: Duration::ZERO,
-        longer: Some(longer),
+        longer: Some(Duration::from_micros(longer)),
     })
 }
 
@@ -747,6 +778,26 @@ mod tests {
     use super::*;
     use crate::scenario::RoleSpec;
     use crate::Scenario;
+
+    /// The radio's wait is the spec's 498.5 ms, short of no more than the
+    /// spec's rounding of its nine parts adds, 0.05 ms each.
+    #[test]
+    fn the_radio_s_wait_is_the_spec_s() {
+        let wait = RADIO_WAIT.as_micros();
+        assert!(wait <= 498_500 && wait >= 498_500 - 9 * 50, "{wait}");
+    }
+
+    /// The wait for the clock chip's reading is the firmware's own.
+    #[test]
+    fn the_reading_s_wait_is_the_firmware_s() {
+        let source = include_str!("../../bark-fw/logic/src/clock_chip.rs");
+        let value = source
+            .lines()
+            .find_map(|l| l.strip_prefix("pub const WAIT_US: u64 = "))
+            .and_then(|v| v.strip_suffix(';'))
+            .expect("the firmware's WAIT_US");
+        assert_eq!(value.replace('_', "").parse(), Ok(READING_WAIT_US));
+    }
 
     /// The application's own message kept across a reboot and given back
     /// to go again is counted as given back; one given back for no way is
