@@ -404,6 +404,7 @@ impl Node {
     /// first rotation.
     pub(super) fn turn_sleepy(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.mode = self.sleepy_by_power();
+        self.motion.turned_sleepy();
         self.heard.clear();
         let held = self.queue.iter().position(Outgoing::held);
         if let Some(h) = held.and_then(|i| self.queue.remove(i)) {
