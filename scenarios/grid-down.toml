@@ -179,7 +179,7 @@ per_node = true
 [battery]
 on = true
 # The T-Echo's cell, 850 mAh nominal, as the core counts its charge: 767
-# mAh in the modelled currents (`bark_proto::drain::CELL_MAH`,
+# mAh in the modelled currents (`bark_node::drain::CELL_MAH`,
 # docs/discharge-2026-11-11.md); the charger's 500 mA (LILYGO T-Echo
 # README).
 capacity_mah = 767.0
