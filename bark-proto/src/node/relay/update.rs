@@ -52,19 +52,25 @@ fn bit(c: Channel) -> u16 {
 }
 
 /// A set of piece indices, a bit each.
-type Seen = [u8; PIECES.div_ceil(8)];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Seen([u8; PIECES.div_ceil(8)]);
 
-/// Marks piece `index` in `seen`: whether it was new.
-fn mark(seen: &mut Seen, index: u8) -> bool {
-    let (byte, bit) = (usize::from(index / 8), 1 << (index % 8));
-    let new = seen[byte] & bit == 0;
-    seen[byte] |= bit;
-    new
-}
+impl Seen {
+    const EMPTY: Seen = Seen([0; PIECES.div_ceil(8)]);
 
-fn count(seen: &Seen) -> u8 {
-    let n: u32 = seen.iter().map(|x| x.count_ones()).sum();
-    n.min(255) as u8
+    /// Marks piece `index`: whether it was new.
+    fn mark(&mut self, index: u8) -> bool {
+        let (byte, bit) = (usize::from(index / 8), 1 << (index % 8));
+        let new = self.0[byte] & bit == 0;
+        self.0[byte] |= bit;
+        new
+    }
+
+    /// The pieces marked.
+    fn count(&self) -> u8 {
+        let n: u32 = self.0.iter().map(|x| x.count_ones()).sum();
+        n.min(255) as u8
+    }
 }
 
 /// The order of the images that count, newest first: by version, then
@@ -104,7 +110,7 @@ impl Gather {
         let mut g = Gather {
             image,
             block: 0,
-            seen: [[0; PIECES.div_ceil(8)]; MAX_BLOCKS - 1],
+            seen: [Seen::EMPTY; MAX_BLOCKS - 1],
             done: 1,
             fed: now,
         };
@@ -140,7 +146,7 @@ impl Gather {
     /// Whether piece `index` of block `b` is new for a block it lacks; it
     /// marks it.
     fn take(&mut self, b: u8, index: u8) -> bool {
-        self.seen(b).is_some_and(|seen| mark(seen, index))
+        self.seen(b).is_some_and(|seen| seen.mark(index))
     }
 
     /// Block `b` decoded, or failed its check (`!ok`) and its pieces are
@@ -150,7 +156,7 @@ impl Gather {
             return false;
         };
         if !ok {
-            *seen = [0; PIECES.div_ceil(8)];
+            *seen = Seen::EMPTY;
             return false;
         }
         self.done |= 1 << b;
@@ -180,7 +186,7 @@ impl Seek {
     fn new(image: Image) -> Seek {
         Seek {
             image,
-            seen: [0; PIECES.div_ceil(8)],
+            seen: Seen::EMPTY,
             ends: None,
             proven: false,
         }
@@ -189,7 +195,7 @@ impl Seek {
     /// Whether the driver checks a table decoded from the pieces handed:
     /// it answers at once, and a seek ends at its lease only once it has.
     fn checking(&self) -> bool {
-        !self.proven && count(&self.seen) >= self.image.pieces(0)
+        !self.proven && self.seen.count() >= self.image.pieces(0)
     }
 
     /// Whether a piece of its table goes to the driver: not once they are
@@ -406,7 +412,7 @@ impl Spread {
         };
         let (image, complete, have) = match (self.active().filter(|_| seek), self.gather, self.own)
         {
-            (Some(s), _, _) => (Some(s.image), 0, count(&s.seen)),
+            (Some(s), _, _) => (Some(s.image), 0, s.seen.count()),
             (None, Some(g), _) => (Some(g.image), g.block, Self::have(&g)),
             (None, None, Some(o)) => (Some(o), o.blocks, 0),
             (None, None, None) if runs == 0 => return None,
@@ -422,7 +428,7 @@ impl Spread {
 
     fn have(g: &Gather) -> u8 {
         let at = usize::from(g.block).checked_sub(1);
-        at.and_then(|b| g.seen.get(b)).map_or(0, count)
+        at.and_then(|b| g.seen.get(b)).map_or(0, Seen::count)
     }
 
     pub(super) fn gathering_status(&self) -> Gathering {
@@ -649,7 +655,7 @@ impl Spread {
             // The driver dropped the table with its pieces, and the seek
             // ends, so that pieces not of the image cost one signature's
             // check a seek (spec "Updates over the mesh", the proof).
-            s.seen = [0; PIECES.div_ceil(8)];
+            s.seen = Seen::EMPTY;
             self.end_seek(now);
             return;
         }
@@ -1035,7 +1041,7 @@ impl Spread {
             .filter(|s| s.takes() && s.image.version == version && block == 0);
         let gathered = self.gather.as_mut().filter(|g| g.image.version == version);
         let new = match (sought, gathered) {
-            (Some(s), _) => mark(&mut s.seen, index),
+            (Some(s), _) => s.seen.mark(index),
             (None, Some(g)) => {
                 let new = g.take(block, index);
                 if new {
