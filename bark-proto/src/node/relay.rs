@@ -795,11 +795,7 @@ impl Node {
             neighbours: self.neighbours.len(),
             hop_places: self.queue_use().1,
             waiting: self.queue.iter().filter(|o| o.not_before > now).count(),
-            returns: self
-                .queue
-                .iter()
-                .filter(|o| o.kind == crate::tables::send_queue::Kind::Return)
-                .count(),
+            returns: self.queue.iter().filter(|o| o.kind == Kind::Return).count(),
             candidates: self
                 .neighbours
                 .ways_on(now)
