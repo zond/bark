@@ -91,6 +91,9 @@ pub enum Boot {
     Reverted,
     /// Refused the staged image and boots the running one.
     Refused(Refusal),
+    /// Boots the image a swap put in place, again on trial: the swap back
+    /// needs the external flash, which did not answer.
+    NotBack,
 }
 
 /// Why the loader refused a staged image.
@@ -107,9 +110,8 @@ pub enum Refusal {
 
 /// The loader's work at a boot: check a staged image against its record,
 /// then swap, go on with a swap a power cut stopped, or swap back.
-/// `external` is `None` if the external flash failed its presence check: a
-/// swap not yet started is then cancelled, one under way fails, to go on at
-/// a boot that finds the chip. `page` is the copy buffer.
+/// `external` is `None` if the external flash failed its presence check
+/// ([`without_chip`]). `page` is the copy buffer.
 pub fn prepare<I: NorFlash, E: NorFlash>(
     internal: &Shared<I>,
     external: Option<&Shared<E>>,
@@ -132,8 +134,7 @@ fn prepare_with<I: NorFlash, E: NorFlash>(
     }
     let external = match external {
         Some(external) => external,
-        None if was_checked(internal)? => return Err(FlashError(NorFlashErrorKind::Other)),
-        None => return refuse(internal, Refusal::Chip),
+        None => return without_chip(internal),
     };
     if let Err(why) = check(internal, external, page)? {
         return refuse(internal, why);
@@ -149,6 +150,73 @@ fn prepare_with<I: NorFlash, E: NorFlash>(
         State::Swap => Boot::Trial,
         _ => Boot::Reverted,
     })
+}
+
+/// A swap asked for, with no external flash to swap with: whatever
+/// [`ACTIVE`] holds whole boots. Before the copy has touched it, the
+/// running image does, the swap cancelled; once the swap is whole and
+/// before its swap back has touched it, the new image does, again on
+/// trial, and the swap back waits for a boot that finds the chip. Between,
+/// [`ACTIVE`] holds part of each image and nothing can boot: the copy goes
+/// on at a boot that finds the chip.
+fn without_chip<I: NorFlash>(internal: &Shared<I>) -> Result<Boot, FlashError> {
+    if !was_checked(internal)? {
+        return refuse(internal, Refusal::Chip);
+    }
+    // The swap's first copy is a page of ACTIVE out to the external flash,
+    // its second the first write into ACTIVE; the swap back's the same
+    // (embassy-boot's `swap` and `revert`).
+    if !progress_done(internal, 0)? {
+        strike(internal)?;
+        return refuse(internal, Refusal::Chip);
+    }
+    let swapped = progress_done(internal, 2 * COPIES - 1)?;
+    let back_begun = state_word(internal, 1)? != ERASED || progress_done(internal, 2 * COPIES)?;
+    match swapped && !back_begun {
+        true => Ok(Boot::NotBack),
+        false => Err(FlashError(NorFlashErrorKind::Other)),
+    }
+}
+
+/// The pages each slot holds; the swap copies every one, out and in.
+const COPIES: u32 = ACTIVE.len / PAGE;
+
+/// A word of the internal flash before anything is written to it.
+pub(crate) const ERASED: u32 = u32::MAX;
+
+/// The internal flash's word, bytes.
+const WORD: u32 = 4;
+
+/// The state page's `n`th word, as embassy-boot lays it out: the state, a
+/// mark that the progress is invalid, then a progress word for each copy
+/// of the swap and each of the swap back.
+pub(crate) fn state_word<F: NorFlash>(internal: &Shared<F>, n: u32) -> Result<u32, FlashError> {
+    const { assert!(F::WRITE_SIZE == WORD as usize) };
+    let mut word = [0u8; WORD as usize];
+    part(internal, STATE)
+        .read(n * WORD, &mut word)
+        .map_err(flash_error)?;
+    Ok(u32::from_le_bytes(word))
+}
+
+/// Whether progress word `index` is written, as embassy-boot reads it:
+/// no byte of it erased.
+pub(crate) fn progress_done<F: NorFlash>(
+    internal: &Shared<F>,
+    index: u32,
+) -> Result<bool, FlashError> {
+    Ok(!state_word(internal, 2 + index)?
+        .to_le_bytes()
+        .contains(&0xff))
+}
+
+/// Strike the staged header's magic, as [`start`] strikes a refused one,
+/// so that the image it names, checked and never swapped in, is taken
+/// for nobody's.
+fn strike<I: NorFlash>(internal: &Shared<I>) -> Result<(), FlashError> {
+    part(internal, RECORD)
+        .write(HEADER_AT, &[0; MAGIC.len()])
+        .map_err(flash_error)
 }
 
 /// Cancel the swap: the running image boots, and finds the record it

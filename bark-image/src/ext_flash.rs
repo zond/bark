@@ -74,6 +74,18 @@ pub const ERASE_TYP_US: u32 = 10_000;
 /// See [`ERASE_TYP_US`].
 pub const ERASE_MAX_US: u32 = 12_000;
 
+/// How many times [`Chip::find`] asks the chip for its ID before it takes
+/// the chip to be absent. A chip whose supply stayed up through a reset of
+/// the processor may be finishing a program or an erase begun before it,
+/// which it lets no command interrupt and during which it gives no ID: a
+/// second try, [`ERASE_MAX_US`] later, finds it idle, and comes when the
+/// rail has had more than twice its [`RAIL_SETTLE_US`]. The software bus has no
+/// check, so a third, as long after, keeps one misread from passing for a
+/// dead chip: two wrong answers from a chip that must be idle are a chip
+/// that does not answer. The tries cost 24 ms more only on a board whose
+/// chip does not answer.
+pub const TRIES: u32 = 3;
+
 /// How often a write in progress is polled: a twenty-sixth of a page
 /// program, so the wait overshoots its end by at most 4 %.
 pub const POLL_US: u32 = PROGRAM_TYP_US / 26;
@@ -228,6 +240,20 @@ impl<B: Bus> Chip<B> {
             true => Ok(status),
             false => Err(Error::Absent(id)),
         }
+    }
+
+    /// [`Chip::init`], tried [`TRIES`] times, [`ERASE_MAX_US`] apart, as a
+    /// chip that does answer may miss one: the answer of the last try.
+    pub fn find(&mut self) -> Result<u8, Error> {
+        let mut found = self.init();
+        for _ in 1..TRIES {
+            if found.is_ok() {
+                break;
+            }
+            self.bus.delay_us(ERASE_MAX_US);
+            found = self.init();
+        }
+        found
     }
 
     /// Start programming `data` at `address`, within one page of

@@ -408,6 +408,110 @@ fn a_swap_under_way_waits_for_the_external_flash() {
 }
 
 #[test]
+fn a_cut_swap_with_no_external_flash_boots_only_a_whole_image() {
+    let (a, b) = (a(), b());
+    let setup = || {
+        let board = board(&a);
+        stage(&board, &b).unwrap();
+        board
+    };
+    let (cancelled, waited) = (core::cell::Cell::new(0), core::cell::Cell::new(0));
+    cut_everywhere(
+        setup,
+        |f| {
+            let _ = boot(f);
+        },
+        |f, k| {
+            let before = active(f, ACTIVE.len as usize);
+            match boot_without_chip(f) {
+                // Nothing of the copy had reached ACTIVE: the swap is
+                // cancelled, and its record struck.
+                Ok(Boot::Refused(Refusal::Chip)) => {
+                    cancelled.set(cancelled.get() + 1);
+                    assert_eq!(active(f, a.len()), a, "cut at {k}");
+                    // Struck by the loader, or, unchecked, at the start.
+                    let s = start(&f.internal);
+                    assert!(
+                        matches!(s, Ok(Started::Normal | Started::Refused)),
+                        "cut at {k}: {s:?}"
+                    );
+                    assert_eq!(start(&f.internal), Ok(Started::Normal), "cut at {k}");
+                    assert_eq!(boot(f), Ok(Boot::Normal), "cut at {k}");
+                }
+                // ACTIVE holds part of each: nothing is touched, and a boot
+                // that finds the chip goes on.
+                Err(_) => {
+                    waited.set(waited.get() + 1);
+                    assert_eq!(active(f, ACTIVE.len as usize), before, "cut at {k}");
+                    assert_eq!(boot(f), Ok(Boot::Trial), "cut at {k}");
+                    assert_eq!(active(f, b.len()), b, "cut at {k}");
+                }
+                other => panic!("cut at {k}: {other:?}"),
+            }
+        },
+    );
+    assert!(cancelled.get() > 0 && waited.get() > 0);
+}
+
+#[test]
+fn a_cut_swap_back_with_no_external_flash_boots_only_a_whole_image() {
+    let (a, b) = (a(), b());
+    let setup = || {
+        let board = board(&a);
+        stage(&board, &b).unwrap();
+        assert_eq!(boot(&board), Ok(Boot::Trial));
+        board
+    };
+    let (again, waited) = (core::cell::Cell::new(0), core::cell::Cell::new(0));
+    cut_everywhere(
+        setup,
+        |f| {
+            let _ = boot(f);
+        },
+        |f, k| {
+            let before = active(f, ACTIVE.len as usize);
+            match boot_without_chip(f) {
+                // The swap back had not reached ACTIVE: the new image boots
+                // again, and goes back at a boot that finds the chip.
+                Ok(Boot::NotBack) => {
+                    again.set(again.get() + 1);
+                    assert_eq!(active(f, b.len()), b, "cut at {k}");
+                }
+                Err(_) => {
+                    waited.set(waited.get() + 1);
+                    assert_eq!(active(f, ACTIVE.len as usize), before, "cut at {k}");
+                }
+                // Whole: the state page was rewritten.
+                Ok(Boot::Normal) => assert_eq!(active(f, a.len()), a, "cut at {k}"),
+                other => panic!("cut at {k}: {other:?}"),
+            }
+            let found = boot(f).unwrap();
+            assert!(
+                matches!(found, Boot::Reverted | Boot::Normal),
+                "cut at {k}: {found:?}"
+            );
+            assert_eq!(active(f, a.len()), a, "cut at {k}");
+        },
+    );
+    assert!(again.get() > 0 && waited.get() > 0);
+}
+
+#[test]
+fn an_image_on_trial_boots_again_while_the_external_flash_is_gone() {
+    let (a, b) = (a(), b());
+    let board = board(&a);
+    stage(&board, &b).unwrap();
+    assert_eq!(boot(&board), Ok(Boot::Trial));
+    // It did not confirm itself, and the chip is gone.
+    assert_eq!(boot_without_chip(&board), Ok(Boot::NotBack));
+    assert_eq!(active(&board, b.len()), b);
+    assert_eq!(boot_without_chip(&board), Ok(Boot::NotBack));
+    // The chip back: the swap back.
+    assert_eq!(boot(&board), Ok(Boot::Reverted));
+    assert_eq!(active(&board, a.len()), a);
+}
+
+#[test]
 fn a_swap_and_its_swap_back_through_the_driver() {
     let (a, b) = (a(), b());
     let board = board(&a);
