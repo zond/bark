@@ -1090,6 +1090,21 @@ fn the_record_keeps_the_image_and_the_head_its_table() {
     assert_eq!(again.lacks(), Some(1));
 }
 
+/// A record whose check holds but whose image has too few blocks, as a
+/// corrupt write can leave, is no image, and nothing underflows.
+#[test]
+fn a_record_of_too_few_blocks_is_no_image() {
+    for blocks in [0, 1] {
+        let image = Image {
+            blocks,
+            last: 1,
+            version: 1,
+            key: 0,
+        };
+        assert_eq!(from_record(&record(&image)), None);
+    }
+}
+
 /// A proof that comes while the store still reads what a reset left
 /// begins nothing, so that the gather it kept is resumed, not cleared.
 #[test]

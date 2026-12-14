@@ -51,7 +51,7 @@ pub const fn percent(percent: u8) -> u32 {
 pub const NOMINAL_NOISE_FLOOR_DBM: i16 = -118;
 
 /// Lowest RSSI the SX1262 reports: `−RssiInst / 2` with an 8-bit register,
-/// so −127.5 dBm (datasheet §13.5.2, GetRssiInst). The bottom bin.
+/// so −127.5 dBm (datasheet §13.5.4, GetRssiInst). The bottom bin.
 const HIST_LOW_DBM: i16 = -128;
 
 /// Histogram bins, 1 dB each, −128 to −65 dBm. Anything louder is not

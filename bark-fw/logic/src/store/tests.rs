@@ -16,7 +16,9 @@ use embedded_storage_async::nor_flash::{
 
 use super::*;
 
-/// The power went: every later operation fails until the next boot.
+/// An operation failed: the power went, and every later one fails until
+/// the next boot; or this one alone was refused, as the radio's timeslots
+/// may refuse one.
 #[derive(Debug)]
 struct Cut;
 
@@ -57,6 +59,9 @@ struct Chip {
     /// Operations, each word written and each page erased, before the one
     /// the power is cut in; none for a supply that holds.
     budget: Option<usize>,
+    /// Operations before the one refused, with the power on; none for a
+    /// flash that refuses nothing.
+    refuse: Option<usize>,
     leaves: Leaves,
     dead: bool,
     /// Operations done.
@@ -73,6 +78,7 @@ impl Ram {
         Ram(Rc::new(RefCell::new(Chip {
             bytes: vec![0xff; STORE.len as usize],
             budget: None,
+            refuse: None,
             leaves,
             dead: false,
             ops: 0,
@@ -87,6 +93,14 @@ impl Ram {
             return Err(Cut);
         }
         c.ops += 1;
+        match &mut c.refuse {
+            Some(0) => {
+                c.refuse = None;
+                return Err(Cut);
+            }
+            Some(n) => *n -= 1,
+            None => {}
+        }
         match &mut c.budget {
             Some(0) => {
                 c.dead = true;
@@ -104,6 +118,11 @@ impl Ram {
         let mut c = self.0.borrow_mut();
         c.budget = budget;
         c.dead = false;
+    }
+
+    /// Refuse the operation after `before` more.
+    fn refuse(&self, before: usize) {
+        self.0.borrow_mut().refuse = Some(before);
     }
 
     fn dead(&self) -> bool {
@@ -303,11 +322,11 @@ fn take(store: &mut Store<Ram>, node: &mut Node, step: Step) -> Result<(), Cut> 
     match step {
         Step::Stored(n) => {
             node.stored = Some(stored(n));
-            return now(store.keep(stored(n), &node.phones));
+            return now(store.keep(stored(n), &node.phones)).map(|_| ());
         }
         Step::Offset(o) => {
             node.offset_min = Some(o);
-            return now(store.keep_offset(o, &node.phones));
+            return now(store.keep_offset(o, &node.phones)).map(|_| ());
         }
         Step::Progress(i, n) => node.phones.progress(i, n, n + 1),
         Step::Seen(i, day) => node.phones.seen(i, day),
@@ -328,7 +347,7 @@ fn take(store: &mut Store<Ram>, node: &mut Node, step: Step) -> Result<(), Cut> 
         (0, 0, true) => Latest::settings(p).to_vec(),
         _ => panic!("a step writes one entry"),
     };
-    now(store.write(&entry, p))
+    now(store.write(&entry, p)).map(|_| ())
 }
 
 /// Run `steps` from the first, each written, until the power is cut:
@@ -405,6 +424,58 @@ fn a_power_cut_at_any_word_or_erase_loses_nothing_kept_before_it() {
     for leaves in LEAVES {
         assert_eq!(cut_everywhere(leaves), ops, "{leaves:?}");
     }
+}
+
+/// A write refused with the power on, at any operation of the steps, is
+/// written again by the next write, which turns: the next boot reads what
+/// the node holds once a write after it has succeeded.
+#[test]
+fn a_refused_write_is_written_again_by_the_next() {
+    let steps = &steps()[..150];
+    let ram = Ram::new(LEAVES[0]);
+    let (mut store, _) = ram.boot();
+    assert_eq!(run(&mut store, &mut node(), steps), None);
+    let ops = ram.0.borrow().ops;
+    for k in 0..ops {
+        let ram = Ram::new(LEAVES[0]);
+        ram.refuse(k);
+        let (mut store, _) = ram.boot();
+        let mut node = node();
+        let refused: Vec<usize> = steps
+            .iter()
+            .enumerate()
+            .filter(|&(_, &s)| take(&mut store, &mut node, s).is_err())
+            .map(|(j, _)| j)
+            .collect();
+        assert_eq!(refused.len(), 1, "refused at {k}");
+        take(&mut store, &mut node, Step::Stored(1000)).unwrap();
+        assert!(!ram.dead());
+        assert_eq!(read_back(&ram.boot().1), node.held(), "refused at {k}");
+    }
+}
+
+/// A record's write refused, and the next a write of another record's: the
+/// first record's change is on flash too, and the write says it turned.
+#[test]
+fn a_record_refused_is_kept_by_the_next_record_written() {
+    let ram = Ram::new(LEAVES[0]);
+    let (mut store, _) = ram.boot();
+    let mut node = node();
+    take(&mut store, &mut node, Step::Stored(1)).unwrap();
+    ram.refuse(0);
+    assert!(take(&mut store, &mut node, Step::Seen(0, 77)).is_err());
+    node.phones.seen(1, 78);
+    let d = node.phones.take_dirty();
+    assert_eq!(d.records, 1 << 1, "the first record's change is not dirty");
+    let entry = Latest::record(&node.phones, 1).unwrap();
+    let written = now(store.write(&entry, &node.phones)).unwrap();
+    assert_eq!(written, Written::Turned);
+    assert_eq!(read_back(&ram.boot().1), node.held());
+    // And the write after appends again.
+    assert_eq!(
+        now(store.keep(stored(2), &node.phones)).unwrap(),
+        Written::Appended
+    );
 }
 
 #[test]

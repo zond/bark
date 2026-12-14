@@ -7,7 +7,7 @@
 use crate::{role, Battery, Face, Phone, State};
 
 /// A full refresh as the board's label gives it, 2 s (`bark-fw`,
-/// `board::Eink`); changes within one are drawn together.
+/// `bark_board::Eink`); changes within one are drawn together.
 pub const REFRESH_MS: u64 = 2_000;
 
 /// How long a press shows the lines: a choice, long enough to read ten

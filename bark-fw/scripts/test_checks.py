@@ -63,6 +63,12 @@ class Parse(unittest.TestCase):
         self.assertEqual(log.boots[-1].kind, "node")
         self.assertEqual(log.boots[-1].version, 9)
 
+    def test_a_survey_build_is_a_console(self):
+        for name in ("survey", "quiet survey", "console"):
+            banner = f"bark-fw 0.1.0 on LILYGO T-Echo, {name} image version 3, id=0123456789ab"
+            log = board_log("x", [(1000.0, 1.0, banner)])
+            self.assertEqual((log.boots[-1].kind, log.boots[-1].version), ("console", 3), name)
+
     def test_a_boot_starts_at_a_banner_or_where_the_uptime_goes_back(self):
         log = fixture("stack-high.log")
         self.assertEqual(len(log.boots), 3)
@@ -130,6 +136,10 @@ class Resets(unittest.TestCase):
 
     def test_after_the_firmwares_own_reboot(self):
         self.assertEqual(checks.resets(self.boots("reboot"), []), [])
+
+    def test_after_a_hang_for_the_watchdog(self):
+        log = self.boots("clock mark: hanging until the watchdog resets the chip")
+        self.assertEqual(checks.resets(log, []), [])
 
     def test_a_line_logged_after_the_reboot(self):
         def log(at: float) -> checks.Log:
@@ -352,7 +362,7 @@ class Clock(unittest.TestCase):
 
     def test_the_mark_is_twice_the_cores_bound(self):
         self.assertEqual(checks.clocks([self.boot(-95, 2, name="a"), self.boot(95, 2, name="b")]), [])
-        # Over 8 h: a line may wait 64 ms in the board's ring, which over 2 h
+        # Over 8 h: a line may wait 65 ms in the board's ring, which over 2 h
         # leaves each rate 18 ppm unsure, and 220 apart not surely past 200.
         self.assertEqual(len(checks.clocks([self.boot(-110, 8, name="a"), self.boot(110, 8, name="b")])), 2)
 

@@ -207,10 +207,10 @@ async fn forget_store() {
     }
 }
 
-/// The update over the mesh's flashes, once its task has opened the store:
-/// a forget before then would be undone as it opens. Held in thread mode,
-/// where every task runs, as the MPSL's flash is no `Sync`.
-static OPENED: embassy_sync::blocking_mutex::ThreadModeMutex<Cell<Option<Flashes>>> =
+/// The update over the mesh's flashes, from its task's start at boot.
+/// Held in thread mode, where every task runs, as the MPSL's flash is no
+/// `Sync`.
+static FLASHES: embassy_sync::blocking_mutex::ThreadModeMutex<Cell<Option<Flashes>>> =
     embassy_sync::blocking_mutex::ThreadModeMutex::new(Cell::new(None));
 
 type Flashes = (
@@ -218,25 +218,25 @@ type Flashes = (
     &'static crate::store::SharedFlash,
 );
 
-/// [`OPENED`] was set.
-static OPENED_NOW: Signal<ThreadModeRawMutex, ()> = Signal::new();
+/// [`FLASHES`] was set.
+static FLASHES_SET: Signal<ThreadModeRawMutex, ()> = Signal::new();
 
-/// The update over the mesh opened its store.
-pub fn update_opened(
+/// The flashes of the update over the mesh, as its task starts.
+pub fn update_flashes(
     flash: &'static crate::update::Flash,
     internal: &'static crate::store::SharedFlash,
 ) {
-    OPENED.lock(|o| o.set(Some((flash, internal))));
-    OPENED_NOW.signal(());
+    FLASHES.lock(|o| o.set(Some((flash, internal))));
+    FLASHES_SET.signal(());
 }
 
-/// The flashes, once the update over the mesh has opened its store.
+/// The flashes, once the update over the mesh's task has started.
 async fn flashes() -> Flashes {
     loop {
-        if let Some(f) = OPENED.lock(Cell::get) {
+        if let Some(f) = FLASHES.lock(Cell::get) {
             break f;
         }
-        OPENED_NOW.wait().await;
+        FLASHES_SET.wait().await;
     }
 }
 
@@ -245,9 +245,12 @@ async fn flashes() -> Flashes {
 async fn forget_gathered() -> Result<(), &'static str> {
     use crate::update::mesh;
     let (flash, internal) = flashes().await;
+    // An image on trial reads as a swap asked for, and is refused here.
     if let Some(busy) = mesh::busy(flash) {
         return Err(busy.text());
     }
+    // Taken once the task has opened its store, which so cannot undo it;
+    // answered at once if it has none.
     if mesh::forget().await.is_none() {
         return Err("the staged slot is taken");
     }

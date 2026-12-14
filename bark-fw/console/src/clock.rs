@@ -10,6 +10,7 @@
 //! the noise a node would read, keeps the node's clock instead: the
 //! embassy clock, to 30.5 µs.
 
+use bark_fw_logic::widen::Widened;
 use bark_proto::Instant;
 use embassy_time::{Timer, TICK_HZ};
 
@@ -17,10 +18,10 @@ use embassy_time::{Timer, TICK_HZ};
 pub struct Clock {
     /// TIMER1, or none for the embassy clock.
     timer: Option<embassy_nrf::timer::Timer<'static>>,
-    /// TIMER1's 32-bit counter extended to 64 bits: the last reading and
-    /// the wraps seen. It wraps after 71 minutes, so it is read at least
-    /// that often, which the console's loop does.
-    extended: core::cell::Cell<(u32, u64)>,
+    /// TIMER1's 32-bit counter widened to 64 bits, its wraps counted by
+    /// the embassy clock, which never wraps: it wraps every 71.6 min, and
+    /// an idle console reads it less often (`bark_fw_logic::widen`).
+    widened: core::cell::Cell<Widened>,
 }
 
 impl Clock {
@@ -36,9 +37,10 @@ impl Clock {
             timer.start();
             timer
         });
+        let started = embassy_time::Instant::now().as_micros();
         Clock {
             timer,
-            extended: core::cell::Cell::new((0, 0)),
+            widened: core::cell::Cell::new(Widened::start(started)),
         }
     }
 
@@ -60,11 +62,10 @@ impl Clock {
         if self.timer.is_none() {
             return embassy_time::Instant::now().as_micros();
         }
-        let (last, high) = self.extended.get();
-        let now = self.now();
-        let high = if now < last { high + (1 << 32) } else { high };
-        self.extended.set((now, high));
-        high | u64::from(now)
+        let coarse = embassy_time::Instant::now().as_micros();
+        let w = self.widened.get().next(self.now(), coarse);
+        self.widened.set(w);
+        w.us
     }
 }
 

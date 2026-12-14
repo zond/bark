@@ -226,7 +226,7 @@ pub trait Chip {
 
     /// The received frame: its bytes into `buf`, its length, packet RSSI
     /// in dBm and SNR in dB (`GetRxBufferStatus`, `ReadBuffer`,
-    /// `GetPacketStatus`, DS §13.5.2, §13.2.2, §13.5.3).
+    /// `GetPacketStatus`, DS §13.5.2, §13.2.4, §13.5.3).
     async fn read_frame(&mut self, buf: &mut [u8; MAX_FRAME])
         -> Result<(u8, i16, i8), Self::Error>;
 
@@ -984,7 +984,13 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
     pub async fn service(&mut self, buf: &mut [u8; MAX_FRAME]) -> Result<Heard, Error<C::Error>> {
         let sniffing = self.held.mode == Mode::Sniff;
         if sniffing {
-            // It may have gone back to sleep since its interrupt.
+            // It may have gone back to sleep since a packet's interrupt.
+            // Not after a preamble alone, which keeps it receiving for
+            // `2 rx + sleep` (DS §13.1.7), about 240 ms, against the
+            // interrupt's milliseconds, so the wake then ends no cycle;
+            // and a window that ends without a packet raises no flag to
+            // bring the driver here (every flag is on DIO1, and a sleepy
+            // board's `failed_timeout` stays 0 on the bench).
             self.held.note(self.chip.wake().await)?;
         }
         let flags = self.held.note(self.chip.irq_status().await)?;
@@ -1116,7 +1122,9 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
             (LbtRead::Inside, None) => crate::FAILED_RSSI_DBM,
             (LbtRead::After, _) => {
                 let t = self.clock.now();
-                self.listen(channel).await?;
+                // Not `listen`, whose probe of the oscillator, if due,
+                // would take milliseconds inside the check.
+                self.start_rx(channel).await?;
                 self.clock.at(self.clock.now() + RSSI_SETTLE).await;
                 let dbm = self.rssi().await?;
                 after = self.clock.now().since(t);
@@ -1520,6 +1528,8 @@ mod tests {
     struct Cycle {
         /// When the current or last receive window opened.
         window: Instant,
+        /// How long that window lasts: `rx`, or longer after a preamble.
+        listen: Duration,
         rx: Duration,
         sleep: Duration,
     }
@@ -1680,16 +1690,19 @@ mod tests {
         fn phase(&mut self) -> Option<Phase> {
             let mut cycle = self.cycle?;
             let now = self.clock.now();
-            let period = cycle.rx + SAVE + cycle.sleep + SAVE + self.delay;
-            while now >= cycle.window + period {
-                cycle.window += period;
+            let rest = SAVE + cycle.sleep + SAVE + self.delay;
+            let after = |listen| listen + rest;
+            while now >= cycle.window + after(cycle.listen) {
+                cycle.window += after(cycle.listen);
+                cycle.listen = cycle.rx;
                 self.errors |= XOSC_START_ERR;
                 self.clear_buffer();
             }
             self.cycle = Some(cycle);
-            let asleep = cycle.window + cycle.rx + SAVE;
+            let period = after(cycle.listen);
+            let asleep = cycle.window + cycle.listen + SAVE;
             let woken = asleep + cycle.sleep;
-            Some(if now < cycle.window + cycle.rx {
+            Some(if now < cycle.window + cycle.listen {
                 Phase::Window
             } else if now < asleep {
                 Phase::Saving(woken)
@@ -1702,8 +1715,9 @@ mod tests {
             })
         }
 
-        /// A packet, or a failed one, with these flags, in a receive window
-        /// of the cycle.
+        /// A packet, or a failed one, or only its start, with these flags,
+        /// in a receive window of the cycle. A start alone restarts the
+        /// window's timer at `2 rx + sleep` for the header (DS §13.1.7).
         fn packet(&mut self, flags: u16) {
             assert_eq!(self.phase(), Some(Phase::Window), "caught in a window");
             self.latched |= flags;
@@ -1722,8 +1736,13 @@ mod tests {
                 }
                 // A window from the packet's end, then its sleep.
                 _ => {
+                    let ended = irq::RX_DONE | irq::CRC_ERR | irq::HEADER_ERR | irq::TIMEOUT;
                     if let Some(c) = self.cycle.as_mut() {
                         c.window = now;
+                        c.listen = match flags & ended {
+                            0 => c.rx.mul(2) + c.sleep,
+                            _ => c.rx,
+                        };
                     }
                 }
             }
@@ -1895,6 +1914,7 @@ mod tests {
             self.mode = Mode::Sniff;
             self.cycle = Some(Cycle {
                 window: self.clock.now(),
+                listen: rx,
                 rx,
                 sleep,
             });
@@ -2612,12 +2632,16 @@ mod tests {
             assert_eq!(radio.held().mode, Mode::StandbyRc);
             assert_eq!(radio.chip().mode, Mode::StandbyRc);
         }
-        // A preamble and then nothing: the cycle goes on, and the driver,
-        // which waits out the longest frame, starts it again.
+        // A preamble and then nothing: the chip waits for the header far
+        // longer than any interrupt is late, so the wake ends nothing, the
+        // cycle goes on, and the driver, which waits out the longest frame,
+        // starts it again.
         sniff_for(&mut radio, &clock, 2, Duration::from_millis(1));
         radio.chip().packet(irq::PREAMBLE_DETECTED);
+        run(clock.at(clock.now() + Duration::from_millis(100)));
         assert_eq!(run(radio.service(&mut buf)), Ok(Heard::Started));
         assert_eq!(radio.held().mode, Mode::Sniff);
+        assert_eq!(radio.chip().phase(), Some(Phase::Window));
         run(clock.at(clock.now() + Duration::from_millis(373)));
         run(radio.sniff(ch(3))).expect("started again");
         // Late to a packet: the chip slept since, and its buffer is gone,
@@ -2918,7 +2942,9 @@ mod tests {
         let mut b = board();
         // The chip answers nothing inside a CAD.
         b.inside_dbm = NO_READING_DBM;
-        let (mut radio, cmds, _) = booted(b);
+        // A delay above the floor, which a probe can lower.
+        b.osc_start = Duration::from_micros(400);
+        let (mut radio, cmds, clock) = booted(b);
         assert_eq!(radio.lbt_read(), LbtRead::After);
         take(&cmds);
         let t = run(radio.lbt(ch(5))).unwrap();
@@ -2926,6 +2952,16 @@ mod tests {
         assert!(t.after > RSSI_SETTLE);
         assert_eq!(radio.held().mode, Mode::Rx);
         assert_eq!(radio.held().freq, Some(ch(5)));
+        // A probe of the oscillator that is due waits for the next
+        // listen, not inside the check.
+        radio.chip().board.borrow_mut().temp = Some(100 + tcxo::REPROBE_TEMP_QUARTERS);
+        let later = clock.now() + tcxo::REPROBE_FLOOR + tcxo::TEMP_EVERY;
+        run(clock.at(later));
+        let probes = radio.cold().probes;
+        run(radio.lbt(ch(5))).unwrap();
+        assert_eq!(radio.cold().probes, probes);
+        run(radio.listen(ch(3))).unwrap();
+        assert!(radio.cold().probes > probes);
         // A difference beyond the limit fails it too.
         let mut b = board();
         b.inside_dbm = -50;

@@ -114,11 +114,16 @@ impl Log {
             s.gps,
             s.bench
         );
-        let written = match w.erase {
+        let erased = match w.erase {
             Some(e) => ext_flash::erase(DISCHARGE.start + e).await,
             None => Ok(()),
         };
-        if let Err(e) = written.and(ext_flash::program(DISCHARGE.start + w.at, &w.bytes).await) {
+        // Not programmed over a sector whose erase failed.
+        let written = match erased {
+            Ok(()) => ext_flash::program(DISCHARGE.start + w.at, &w.bytes).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = written {
             log::warn!("discharge: sample not written: {:?}", e);
         }
     }

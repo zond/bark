@@ -21,8 +21,9 @@ impl<'a> Battery<'a> {
     /// The converter on the board's battery input. Eight samples averaged
     /// in hardware take a reading's noise below a step; 40 µs of
     /// acquisition suit a source of up to 800 kΩ (Product Specification,
-    /// SAADC, acquisition time), which a divider drawing 12 µA from 4 V,
-    /// about 330 kΩ, is.
+    /// SAADC, acquisition time). A 2:1 divider drawing 12 µA from 4 V is
+    /// about 330 kΩ in all, two halves of some 167 kΩ, and its source the
+    /// two in parallel, about 83 kΩ.
     pub fn new(saadc: Saadc<'a, 1>) -> Self {
         Battery { saadc }
     }

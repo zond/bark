@@ -1,6 +1,6 @@
-//! The phone link's update (spec "Phone link", Updates): the image
-//! staged as the app writes it, through the same [`Stager`] as the
-//! console's, committed through [`super::commit`].
+//! The phone link's update (spec "Phone link", Updates from the phone):
+//! the image staged as the app writes it, through the same [`Stager`] as
+//! the console's, committed through [`super::commit`].
 //!
 //! Its internal flash, the record and the loader's state page, is written
 //! through the MPSL's flash timeslots, between the BLE controller's radio
@@ -69,7 +69,7 @@ pub struct Asked {
 
 /// The reboot a phone asked for, from its answer: the node's loop
 /// closes and reboots as for an image gathered over the mesh (`node.rs`,
-/// spec "Phone link", Updates).
+/// spec "Phone link", Updates from the phone).
 static ASKED: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<Asked>>> =
     Mutex::new(core::cell::Cell::new(None));
 
@@ -207,7 +207,6 @@ impl Phone {
             log::warn!("update: begin refused=Busy: an image from the mesh is being staged");
             return Err(self.refuse(Refusal::Busy));
         }
-        self.staging = None;
         let internal = self.internal;
         let part = |r| internal.part(r);
         crate::at("stage");
@@ -219,6 +218,8 @@ impl Phone {
                     s.header().version,
                     s.header().length
                 );
+                // The image staged before is forgotten only now: the
+                // start reads the state page, and may fail.
                 self.staging = Some(s);
                 self.refused = None;
                 self.publish();

@@ -279,6 +279,15 @@ impl Latest for Phones {
     }
 }
 
+/// How a write that succeeded went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Written {
+    /// Into the page in use.
+    Appended,
+    /// By a turn, which wrote every kind's latest again.
+    Turned,
+}
+
 /// The store on `F`, the two pages from its start.
 pub struct Store<F> {
     flash: F,
@@ -301,7 +310,11 @@ impl<F: NorFlash> Store<F> {
     }
 
     /// Keep `stored`, in place of the state kept before.
-    pub async fn keep(&mut self, stored: Stored, phones: &impl Latest) -> Result<(), F::Error> {
+    pub async fn keep(
+        &mut self,
+        stored: Stored,
+        phones: &impl Latest,
+    ) -> Result<Written, F::Error> {
         self.stored = Some(stored);
         self.write(&stored.record(), phones).await
     }
@@ -311,22 +324,27 @@ impl<F: NorFlash> Store<F> {
         &mut self,
         offset_min: i16,
         phones: &impl Latest,
-    ) -> Result<(), F::Error> {
+    ) -> Result<Written, F::Error> {
         self.offset_min = Some(offset_min);
         self.write(&zone_entry(offset_min), phones).await
     }
 
     /// Write `entry`, of one slot or four, into the next slots; with no
-    /// room, turn instead, `phones` holding what `entry` says.
-    pub async fn write(&mut self, entry: &[u8], phones: &impl Latest) -> Result<(), F::Error> {
+    /// room, or after a write that failed, turn instead, `phones` holding
+    /// what `entry` says.
+    pub async fn write(&mut self, entry: &[u8], phones: &impl Latest) -> Result<Written, F::Error> {
         let slots = (entry.len() / SLOT_LEN) as u32;
         match self.log.page {
             Some((page, _)) if self.log.next + slots <= SLOTS => {
                 let at = page * PAGE + self.log.next * SLOT_LEN as u32;
                 self.log.next += slots;
-                self.flash.write(at, entry).await
+                let written = self.flash.write(at, entry).await;
+                if written.is_err() {
+                    self.log.next = SLOTS;
+                }
+                written.map(|()| Written::Appended)
             }
-            _ => self.turn(phones).await,
+            _ => self.turn(phones).await.map(|()| Written::Turned),
         }
     }
 
@@ -337,7 +355,8 @@ impl<F: NorFlash> Store<F> {
             Some((p, g)) => (1 - p, g.wrapping_add(1)),
             None => (0, 0),
         };
-        // Until the head is written, every write turns again.
+        // Until the head is written, every write turns again: a turn
+        // that fails is begun anew by the next.
         self.log.next = SLOTS;
         let base = page * PAGE;
         self.flash.erase(base, base + PAGE).await?;

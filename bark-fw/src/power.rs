@@ -3,12 +3,23 @@
 
 use embassy_nrf::interrupt::typelevel::{Handler, CLOCK_POWER};
 
-/// Built with `BARK_ON_BATTERY=1` for bench work: the node reports battery
-/// whatever USB says, so that a node on the bench's USB runs sleepy and
-/// logs (`scripts/measure.md` step 5).
+/// Built with `BARK_ON_BATTERY=1` for bench work, in a bench-only image:
+/// the node reports battery whatever USB says, so that a node on the
+/// bench's USB runs sleepy and logs (`scripts/measure.md` step 5). Any
+/// other value fails the build.
 pub const ON_BATTERY: bool = match option_env!("BARK_ON_BATTERY") {
-    Some(v) => matches!(v.as_bytes(), b"1"),
     None => false,
+    Some(v) => {
+        assert!(
+            matches!(v.as_bytes(), b"1"),
+            "BARK_ON_BATTERY is 1 or unset"
+        );
+        assert!(
+            bark_parts::update::BENCH_ONLY,
+            "BARK_ON_BATTERY needs BARK_BENCH_ONLY=1"
+        );
+        true
+    }
 };
 
 /// The power the node reports to its core: USB's, or battery for

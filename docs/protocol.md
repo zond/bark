@@ -422,7 +422,7 @@ retune home.
 
 | | |
 |---|---|
-| listen-before-talk | one channel activity detection with the channel's RSSI read four symbol periods into it ([busy estimate](#busy-estimate)): busy if the detection saw a preamble or the reading was above the channel's threshold. 3.1 ms from listening to listening, 2.18 ms of it the detection's 8 symbols and half a symbol of processing. The driver checks at boot that the reading taken during detection agrees with one taken in receive on the home channel, keeps the offset it finds, and reads after the detection if they do not agree (roadmap D88) |
+| listen-before-talk | one channel activity detection with the channel's RSSI read four symbol periods into it ([busy estimate](#busy-estimate)): busy if the detection saw a preamble or the reading was above the channel's threshold. 3.1 ms from listening to listening, 2.18 ms of it the detection's 8 symbols and half a symbol of processing. The driver checks at boot that the reading taken during detection agrees, within 12 dB, with one taken in receive on the home channel, and reads after the detection if they do not agree; either reading is used as read (roadmap D88, D270) |
 | transmission | its airtime and 2 ms, from listening to listening: the turn to transmit, 1.6 ms, and the return to listening, 0.4 ms (roadmap D88) |
 
 **Slots.** A relay's slots fall every T from its first, the channel moving
@@ -478,7 +478,7 @@ table](#neighbour-table)).
 **A radio that reads every channel busy.** A slot heartbeat (above) skipped for a
 busy channel on every channel, with no check found clear and followed by
 its transmission between: the driver resets the radio, measures its
-oscillator's start and the offset above again, and logs it. A receiver
+oscillator's start and checks the reading above again, and logs it. A receiver
 that reads every channel busy is so reset 13 slots after its fault,
 13 × T and the lateness, at most 195.9 s, where each of them is skipped
 for a busy channel. A skip for any other cause does not count, nor ends

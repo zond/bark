@@ -145,15 +145,29 @@ static AHEAD: Mutex<ThreadModeRawMutex, RefCell<Ahead>> = Mutex::new(RefCell::ne
 static TAKEN: AtomicU32 = AtomicU32::new(0);
 
 /// The store can work this boot: cleared when the node has no external
-/// flash, or the store's head could not be read, so that the policy takes
-/// no image no store can gather, and no seek waits for a proof nobody
-/// makes. Until the task has looked, as while a new image is on trial, it
-/// is taken to work: a proof then comes late, within the bound the
-/// interface states.
+/// flash, the store's head could not be read, or the task will not run
+/// ([`never_runs`]), so that the policy takes no image no store can
+/// gather, no seek waits for a proof nobody makes, and no ask waits for a
+/// task that takes none. Until the task has looked, as while a new image
+/// is on trial, it is taken to work: a proof then comes late, within the
+/// bound the interface states.
 static USABLE: AtomicBool = AtomicBool::new(true);
 
 fn unusable() {
     USABLE.store(false, Ordering::Relaxed);
+    // An ask made before is answered as one after would be: the task may
+    // never take it.
+    if let Some((mark, ())) = FORGET.take() {
+        FORGET.answer(mark, Some(false));
+    }
+}
+
+/// The task will not run this boot: the radio did not start, or a bench
+/// image is left unconfirmed, so the image is never kept, which the task
+/// waits for ([`run`]). Called at boot, before the phone link starts.
+pub fn never_runs() {
+    log::warn!("update: the image is not kept this boot; nothing gathered or served");
+    unusable();
 }
 
 /// The store forgets the image it gathers (`Store::forget`).
@@ -442,6 +456,7 @@ pub async fn forget() -> Option<bool> {
 
 /// Run the mesh's update for ever, once the running image is kept.
 pub async fn run(flash: &'static super::Flash, internal: &'static SharedFlash) -> ! {
+    crate::build::update_flashes(flash, internal);
     super::kept_for_mesh().await;
     if crate::ext_flash::with(|_| ()).is_none() {
         log::error!("update: no external flash; nothing gathered or served");
@@ -769,8 +784,9 @@ fn given_up(flash: &super::Flash, version: u32) -> bool {
 const KEEP_FAILING: u8 = 2;
 
 /// How long a whole image waits before the power is read again for its
-/// swap.
-const POWER_AGAIN: Duration = Duration::from_secs(60);
+/// swap: as often as the battery is read on battery, so that each look
+/// sees a new reading (`bark_driver::BATTERY_EVERY`).
+const POWER_AGAIN: Duration = Duration::from_micros(bark_driver::BATTERY_EVERY.as_micros());
 
 /// Tell the core, waiting for room.
 async fn tell(r: UpdateStore) {
@@ -914,7 +930,6 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
         })
         .await;
     }
-    crate::build::update_opened(flash, internal);
     // The gather the core asked for last, not yet begun.
     let mut asked: Option<Image> = None;
     // An ask to forget the image gathered, taken and not yet answered,

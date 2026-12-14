@@ -9,16 +9,17 @@
 //! reset wakes it, so each refresh starts from one. The panel has its own
 //! SPI (SPIM1) and never shares the radio's bus, and its refreshes run as
 //! a task of their own beside the radio's loop:
-//! every wait is on an interrupt, bounded, and the picture is drawn a line
-//! at a time with the executor given back between lines, so that the
-//! radio's loop waits on it for no more than one line's drawing.
+//! every wait is on an interrupt, bounded, and each of the picture's two
+//! planes goes out in one transfer by EasyDMA, the executor free
+//! meanwhile, so that the radio's loop does not wait on it.
 //!
 //! Not SPIM3, the nRF52840's fast instance: its transmitted data can be
 //! corrupted while the CPU or another EasyDMA master uses the same RAM
 //! block as its buffer (nRF52840 Errata, anomaly 198). The node, with the
 //! BLE controller and the radio busy beside the panel, sent the panel
 //! commands it did not act on, where the console drew. SPIM1 has no such
-//! erratum, and the panel needs no more than its 8 MHz.
+//! erratum, and its 8 MHz at most is more than the panel is driven at
+//! ([`Screen::new`]).
 
 use embassy_nrf::gpio::{Input, Level, Output, OutputDrive, Pull};
 use embassy_nrf::interrupt::typelevel::{Binding, TWISPI1};

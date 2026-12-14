@@ -92,7 +92,8 @@ Rules:
    the core issues `Lbt` or `Rssi` and decides. `Lbt(c)` is one channel activity detection
    on `c` with the instantaneous RSSI read while it samples, four symbol periods in
    (`radio::RSSI_SETTLE`), reported together in `LbtDone`: whether a preamble was seen, and
-   the reading on the footing of one taken while listening, which the driver puts it on
+   the reading as read; on a radio whose reading inside the detection the boot's check found
+   not to agree with one taken while listening, the reading is taken in receive after it
    (spec "Heartbeat"). From listening to listening it costs the CAD's preparation and
    sampling and the return, about 3 ms (spec "Heartbeat").
 6. **Duty cycle is the core's job.** The core keeps the duty-cycle budget (spec "Duty cycle cap") and

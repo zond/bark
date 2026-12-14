@@ -22,16 +22,18 @@ FAIL = "fail"
 UNCHECKED = "unchecked"
 
 # The uptime line's period: 20 half-periods of the LED's 500 ms blink
-# (bark-fw/src/main.rs, UPTIME_EVERY), logged while on USB, which every
-# board on the bench is.
+# (bark-fw/parts/src/power.rs, UPTIME_EVERY), logged while on USB, which
+# every board on the bench is.
 STATUS_PERIOD_S = 10.0
 # A USB power event restarts the blink's half-period without counting it
-# (main.rs, `on_usb_only`), so a line may come up to one half-period late.
+# (parts/src/power.rs, `on_usb_only`), so a line may come up to one
+# half-period late.
 STATUS_SLACK_S = 0.5
 # The longest a line waits in the board before the host can read it: the
-# log's 4096-byte ring drained at one 64-byte packet per 1 ms USB frame
-# (bark-fw/parts/src/usb_log.rs, RING and PIECE; update.rs, LOG_DRAIN).
-LOG_DRAIN_S = 4096 / 64 * 0.001
+# log's 4096-byte ring drained in 64-byte packets and the empty one that
+# ends their transfer, one per 1 ms USB frame (bark-fw/parts/src/usb_log.rs,
+# RING, PIECE and `Logger::drained`).
+LOG_DRAIN_S = (4096 / 64 + 1) * 0.001
 
 # The stack: what a node image must keep free beyond the most it has used,
 # for what the disassembly cannot show (bark-fw/README.md, "Tasks and the
@@ -58,7 +60,8 @@ HOST = re.compile(r"^(\d+\.\d+) (.*)$")
 # The firmware's line header (parts/src/usb_log.rs); found anywhere, so that two
 # records the host joined into one line are told apart.
 HEADER = re.compile(r"\[\s*(\d+\.\d+)\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s*\]\s?")
-BANNER = re.compile(r"^bark-fw \S+ on .*?, (node|console) image version (\d+), id=([0-9a-f]{12})")
+# A survey build is a console (console/src/main.rs, `IMAGE`).
+BANNER = re.compile(r"^bark-fw \S+ on .*?, (node|console|survey|quiet survey) image version (\d+), id=([0-9a-f]{12})")
 BOOT_FACTS = re.compile(r"^boot: .*\bimage_version=(\d+)")
 # Lines that are no record and no fault: the console's echo of what was
 # typed, and a reader's notes of its own.
@@ -142,7 +145,8 @@ def parse(raw: Iterable[str], name: str) -> Log:
                 boot = Boot()
                 log.boots.append(boot)
             if banner:
-                boot.kind, boot.version = banner.group(1), int(banner.group(2))
+                boot.kind = "node" if banner.group(1) == "node" else "console"
+                boot.version = int(banner.group(2))
             facts = BOOT_FACTS.match(x.text)
             if facts and boot.version is None:
                 boot.version = int(facts.group(1))
@@ -261,9 +265,12 @@ def gaps(log: Log, end: float | None = None, silent_at_end: bool = False) -> lis
 
 
 # What the firmware logs as it resets on purpose: every reboot it chooses
-# goes through `update::reboot` (bark-fw/src/update.rs), and the host's
-# 1200-baud touch through touch.rs.
+# goes through `update::reboot` (bark-fw/parts/src/update.rs), the
+# console's `clock mark watchdog` hangs for the watchdog to reset the chip
+# (console/src/clock_chip.rs, `mark`), and the host's 1200-baud touch goes
+# through touch.rs.
 REBOOT = re.compile(r"^reboot$")
+HANG = re.compile(r"^clock mark: hanging until the watchdog resets the chip$")
 TOUCH = re.compile(r"^touch: 1200 baud")
 PANIC = re.compile(r"^previous boot (panicked|faulted)")
 # How long after an action of the host that resets a board its next boot
@@ -278,14 +285,15 @@ REBOOT_LAG_S = 1.0
 
 
 def said_reboot(boot: Boot) -> bool:
-    """Whether the boot's last second holds the firmware's `reboot`."""
+    """Whether the boot's last second holds the firmware's `reboot`, or
+    its hang for the watchdog."""
     if not boot.lines:
         return False
     end = boot.lines[-1].board
     for x in reversed(boot.lines):
         if end - x.board > REBOOT_LAG_S:
             return False
-        if REBOOT.match(x.text):
+        if REBOOT.match(x.text) or HANG.match(x.text):
             return True
     return False
 

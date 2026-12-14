@@ -33,7 +33,7 @@ pub const EVERY_S: u32 = 3600;
 /// Seconds between samples on battery in a discharge bench build, a relay
 /// with its GPS tracking at about 35.4 mA: a sample then spans about as
 /// much charge as a relay's hour at 6.41 mA, 3600 s × 6.41 / 35.4 = 652 s,
-/// rounded. [`DISCHARGE`] holds 14 days of them.
+/// rounded down to ten minutes. [`DISCHARGE`] holds 14 days of them.
 ///
 /// [`DISCHARGE`]: crate::layout::external::DISCHARGE
 pub const BENCH_EVERY_S: u32 = 600;
@@ -176,9 +176,7 @@ impl Sample {
             why: Why::from_bits(flags >> 4 & 7)?,
         })
     }
-}
 
-impl Sample {
     /// The sample as the console prints it, one line ([`Line`]).
     pub fn line(&self) -> Line<'_> {
         Line(self)

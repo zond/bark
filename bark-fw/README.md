@@ -36,11 +36,12 @@ battery is low (spec "Sleepy nodes"; roadmap D152). A person at the
 board may force the other role by holding the user button 3 s, until
 USB is next plugged in or pulled (`Platform::ForceRole`; Display,
 below). For bench work,
-`BARK_ON_BATTERY=1` at build time reports battery whatever USB says,
-hands the core its stored record as a sleepy node's and leaves the
-battery levels off, since the readings are the charger's, so that a
-board on the bench's USB boots sleepy, stays so and still logs
-(`scripts/measure.md` step 5).
+`BARK_ON_BATTERY=1` at build time, in a bench-only image (below),
+reports battery whatever USB says, hands the core its stored record as
+a sleepy node's and leaves the battery levels off, since the readings
+are the charger's, so that a board on the bench's USB boots sleepy,
+stays so and still logs (`scripts/measure.md` step 5). Any other value
+fails the build.
 
 `BARK_IGNORE=<id>` at build time, twelve hex digits as the banner prints a
 node ID, makes a bench build deaf to that node: the driver drops each of
@@ -57,7 +58,8 @@ a board that leaves the bench; off, each costs nothing (`size`).
 it takes images signed by the bench key as well as the project's
 (Updates, below), writes the codes its screen shows for a pairing or a
 removal to its log (Phone link, below), and is the one build that takes
-`BARK_DISCHARGE_BENCH` and `BARK_PERSON_BOOT` (below), a bench loader
+`BARK_ON_BATTERY` (above), `BARK_DISCHARGE_BENCH` and `BARK_PERSON_BOOT`
+(below), a bench loader
 (Updates, below) and the console's `cut`. Without it none of these is there, so that no image
 leaves the bench with them by mistake; any other value fails the
 build. `scripts/bench.py` sets it, and the
@@ -548,7 +550,8 @@ withdrawn). One built without `BARK_OPEN=1`, that build's name for
 bench-only, wrote UICR.APPROTECT `Enabled`: a flash write only clears
 bits, so a board one of them ran on stays closed under any image, and only
 a probe's erase of the whole chip opens it, which also erases the board's
-bootloader and every key (`docs/approtect-2026-11-06.md`, "Recovery").
+bootloader and every key (`docs/approtect-2026-11-06.md`,
+"Recovery: a closed board back to open").
 Such a board takes UF2s as before, since the board's bootloader runs on
 the chip and writes its flash through the NVMC, which the protection does
 not touch; it loses only the pads, which the bench has no probe for. One
@@ -735,10 +738,10 @@ previous release's F, its files carried on unchanged, when it did not
 (`DEVELOPING.md`, "Releases"), so nodes gather a new image only for a new
 firmware.
 
-From the phone (spec "Phone link", Updates; roadmap D145): the app
-writes the header to Update, the image to Image in pieces of 240 bytes
-without a response, reads Update after every seven and goes on from the
-bytes the node holds, then commits and reboots (`bark-app/README.md`,
+From the phone (spec "Phone link", Updates from the phone; roadmap
+D145): the app writes the header to Update, the image to Image in pieces
+of 240 bytes without a response, reads Update after every seven and goes
+on from the bytes the node holds, then commits and reboots (`bark-app/README.md`,
 "Updating a node"). The node stages through the MPSL's flash timeslots
 for the record and the state page, as the store writes, and through the
 external flash's driver with the executor free while the chip erases or
@@ -1468,7 +1471,7 @@ SHA-256 among it, which the node build did not have before
 (2026-11-07, `llvm-size`, a bench-only build).
 
 Recipient and Public serve guests on a public node (spec "Phone link",
-Public; roadmap D150). A node is public unless a paired phone writes 0
+Public nodes; roadmap D150). A node is public unless a paired phone writes 0
 to Public, private, a setting of the node's, kept in the settings
 entry, so a node never paired is public; with the last bond gone it is
 public again. Each paired phone writes its person's tag at every

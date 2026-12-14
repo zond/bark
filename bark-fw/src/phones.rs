@@ -6,8 +6,9 @@
 //!
 //! Every change goes through [`with`], which then hands the store what
 //! changed, the mailbox each person as their record says them, the
-//! screen its phone line, and the phone link what Phones lists, so that
-//! none disagrees for longer than the call.
+//! screen its phone line, and the phone link what Phones lists and what
+//! its links follow of the records, so that none disagrees for longer
+//! than the call.
 
 use core::cell::RefCell;
 use core::mem::MaybeUninit;
@@ -71,10 +72,6 @@ pub fn fetched(i: usize, command: Option<bark_app_layer::command::Command>) {
         })
     });
     changed();
-    if command.is_some() {
-        // A record made or freed: the phone link follows.
-        crate::ble::records_changed();
-    }
 }
 
 /// Hand the store, the mailbox, the screen and the phone link what the
@@ -84,6 +81,7 @@ fn changed() {
     to_mailbox();
     crate::display::phone(line());
     crate::ble::phones_moved();
+    crate::ble::records_changed();
 }
 
 /// Hand the mailbox each person as their record says them; at its

@@ -1150,8 +1150,8 @@ impl Neighbours {
 /// counts.
 const AT_SLOT: usize = 0;
 const AT_ID: usize = AT_SLOT + 1;
-const AT_POSITION: usize = AT_ID + 6;
-const AT_HOME: usize = AT_POSITION + 7;
+const AT_POSITION: usize = AT_ID + NodeId::LEN;
+const AT_HOME: usize = AT_POSITION + Position::WIRE_LEN;
 const AT_FORMAT: usize = AT_HOME + 1;
 const AT_ROLE: usize = AT_FORMAT + 1;
 const AT_FLAGS: usize = AT_ROLE + 1;

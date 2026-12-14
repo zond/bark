@@ -14,7 +14,7 @@
 use bark_image::layout::external::{CARRY, SECTOR};
 use bark_image::layout::Region;
 use bark_node::app::App;
-use bark_node::carry::{decode, erased, put_back, slots, Back, SLOTS as WRITTEN, SLOT_LEN};
+use bark_node::carry::{after, decode, erased, put_back, slots, Back, SLOTS as WRITTEN, SLOT_LEN};
 use bark_proto::Held;
 use embedded_storage::nor_flash::ReadNorFlash;
 
@@ -108,16 +108,21 @@ pub async fn keep<'a>(own: Option<[u8; SLOT_LEN]>, held: impl Iterator<Item = He
     for s in slots(own, held) {
         let id = decode(&s).map_or(0, |m| m.msg_id().wire().0);
         let at = CARRY.start + (slot * SLOT_LEN) as u32;
-        match ext_flash::program(at, &s).await {
+        let wrote = match ext_flash::program(at, &s).await {
             Ok(()) => {
                 log::info!("carry: id={:08x} kept across the reboot", id);
                 kept += 1;
+                true
             }
-            Err(e) => log::error!("carry: id={:08x} lost: {:?}", id, e),
-        }
-        // A failed program may have written part of the slot, so the next
-        // takes a fresh one; the boot skips this one by its check.
-        slot += 1;
+            Err(e) => {
+                log::error!("carry: id={:08x} lost: {:?}", id, e);
+                false
+            }
+        };
+        // A failed program may have written part of the slot, which the
+        // boot skips by its check, or none, which would end the slots.
+        let mut back = [0; SLOT_LEN];
+        slot = after(slot, wrote, || read(slot, &mut back).then_some(back));
     }
     log::info!("carry: {} messages kept across the reboot", kept);
 }
