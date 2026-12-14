@@ -429,7 +429,7 @@ pub struct Power {
 }
 
 /// Whether a swap may start on `power`: on external power, or on a
-/// battery above the low level of spec "Sleepy nodes" (spec
+/// battery above the low level of spec "Sleepy nodes" (node.md
 /// "Implementation notes"; roadmap D143).
 pub fn swap_allowed(power: Power) -> bool {
     BatteryLevels::DESIGN.swap_allowed(power.external, power.battery_mv)

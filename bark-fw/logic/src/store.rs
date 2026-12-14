@@ -1,4 +1,4 @@
-//! The node's stored state in flash (roadmap D73, D188, D241; spec
+//! The node's stored state in flash (roadmap D73, D188, D241; node.md
 //! "Implementation notes"): the core's state, the UTC offset, and the
 //! phones' records and settings (`bark_link::phones`), as a log on one of
 //! two pages, [`bark_image::layout::STORE`], that take turns, so that a

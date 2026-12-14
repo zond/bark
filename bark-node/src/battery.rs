@@ -31,7 +31,7 @@ impl BatteryLevels {
         high_mv: cell_mv(BATTERY_HIGH_PERCENT),
     };
 
-    /// Whether a node may start swapping in a new image (spec
+    /// Whether a node may start swapping in a new image (node.md
     /// "Implementation notes"). `millivolts` is a calibrated reading; 0, no
     /// reading yet, is below the low level.
     pub fn swap_allowed(self, external_power: bool, millivolts: u16) -> bool {
