@@ -145,15 +145,24 @@ static AHEAD: Mutex<ThreadModeRawMutex, RefCell<Ahead>> = Mutex::new(RefCell::ne
 static TAKEN: AtomicU32 = AtomicU32::new(0);
 
 /// The store can work this boot: cleared when the node has no external
-/// flash, or the store's head could not be read, so that the policy takes
-/// no image no store can gather, and no seek waits for a proof nobody
-/// makes. Until the task has looked, as while a new image is on trial, it
-/// is taken to work: a proof then comes late, within the bound the
-/// interface states.
+/// flash, the store's head could not be read, or the task will not run
+/// ([`never_runs`]), so that the policy takes no image no store can
+/// gather, no seek waits for a proof nobody makes, and no ask waits for a
+/// task that takes none. Until the task has looked, as while a new image
+/// is on trial, it is taken to work: a proof then comes late, within the
+/// bound the interface states.
 static USABLE: AtomicBool = AtomicBool::new(true);
 
 fn unusable() {
     USABLE.store(false, Ordering::Relaxed);
+}
+
+/// The task will not run this boot: the radio did not start, or a bench
+/// image is left unconfirmed, so the image is never kept, which the task
+/// waits for ([`run`]). Called at boot, before the phone link starts.
+pub fn never_runs() {
+    log::warn!("update: the image is not kept this boot; nothing gathered or served");
+    unusable();
 }
 
 /// The store forgets the image it gathers (`Store::forget`).

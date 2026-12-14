@@ -627,6 +627,8 @@ async fn node_radio(n: NodeRadio) {
         // with the phones' records but without the ring.
         Err(e) => {
             log::error!("radio init failed: {}", e);
+            // The image is never kept, which the mesh's update waits for.
+            update::mesh::never_runs();
             mailbox::open();
             ble::MAY_START.signal(());
         }
