@@ -12,7 +12,7 @@ can be told to restart into the board's bootloader, which takes a new image.
 
 | | |
 |---|---|
-| IDs | vendor `1209`, product `0001`: a pid.codes test ID, not for a device that leaves the project (`bark-fw/src/main.rs`) |
+| IDs | vendor `1209`, product `0001`: a pid.codes test ID, not for a device that leaves the project (`bark-fw/parts/src/usb.rs`) |
 | serial number | the node's ID, twelve hex digits ([node identity](protocol.md#node-identity)) |
 | class | one CDC-ACM serial port |
 | on Linux | `/dev/serial/by-id/usb-bark_bark_T-Echo_<id>-if00` |
