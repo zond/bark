@@ -334,6 +334,7 @@ fn start_node(
     reset: Reset,
 ) {
     let mpsl = clocks.mpsl;
+    update::mesh::init();
     spawner.spawn(blink(board.green, mpsl).expect("spawned once"));
     spawner.spawn(mpsl_task(mpsl).expect("spawned once"));
     let (internal, shared) = flashes(mpsl, chip.nvmc);
