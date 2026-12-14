@@ -26,8 +26,9 @@ const MAGIC: [u8; 4] = *b"tabl";
 /// changes an entry's layout or the header's raises it. Headers written
 /// before it had the neighbour count's high byte, always 0, in its place;
 /// those of 1 had no phones, those of 2 no slot and no clock chip's
-/// reading.
-const VERSION: u8 = 3;
+/// reading, those of 3 no role byte and no rotations byte in a neighbour
+/// entry.
+const VERSION: u8 = 4;
 
 /// Bytes the application keeps of its phones in the header: each paired
 /// record's tag and what it was given back and has not read, and the next
@@ -445,6 +446,8 @@ mod tests {
         assert!(read(&b).is_none(), "a header from before the phones");
         b[4] = 2;
         assert!(read(&b).is_none(), "a header from before the clock chip");
+        b[4] = 3;
+        assert!(read(&b).is_none(), "a header from before the role byte");
         assert!(Header::of_another_layout(
             &b[..HEADER_LEN].try_into().unwrap()
         ));
