@@ -2,7 +2,9 @@
 //! `relay/power.rs`): the low level turns it sleepy, the high level or
 //! external power makes it a relay again, a carried relay on battery turns
 //! sleepy at once, a fixed relay that reboots on battery relays on, and
-//! without levels a fixed relay relays on.
+//! without levels a fixed relay relays on. The core is told low or not;
+//! the driver holds a reading between the levels low (`bark-node`'s
+//! `tests/battery.rs`).
 
 mod common;
 
@@ -75,8 +77,8 @@ fn pair(seed: u64) -> Harness<Node> {
 
 /// Unplugged, a fixed relay relays on while its battery is above the low
 /// level; at the low level it flushes and turns sleepy,
-/// saying so at once; a reading between the levels keeps it sleepy, and
-/// one at the high level makes it a relay again.
+/// saying so at once; told low again it stays sleepy, and told not low,
+/// at the high level, it is a relay again.
 #[test]
 fn a_fixed_relay_on_battery_relays_until_its_battery_is_low() {
     let (r, o) = (0, 1);
@@ -96,7 +98,7 @@ fn a_fixed_relay_on_battery_relays_until_its_battery_is_low() {
     assert_eq!(h.nodes[r].core.anchor().map(|a| a.id), Some(oid));
     battery(&mut h, r, true);
     h.run_for(secs(60));
-    assert!(h.nodes[r].core.sleepy(), "between the levels");
+    assert!(h.nodes[r].core.sleepy(), "told low again");
     battery(&mut h, r, false);
     h.run_for(secs(1));
     assert!(!h.nodes[r].core.sleepy(), "at the high level");
@@ -208,8 +210,8 @@ fn a_fixed_relay_rebooted_on_battery_relays_on() {
 }
 
 /// A relay its battery turned sleepy, rebooted on battery, boots sleepy
-/// with its battery low and keeps that until a reading: one between the
-/// levels keeps it sleepy, one at the high level makes it a relay again,
+/// with its battery low and keeps that until a reading: told low again it
+/// stays sleepy, told not low it is a relay again,
 /// as before the reboot. With its stored anchor it runs at once, without
 /// one once its first rotation has ended (spec "Sleepy nodes").
 #[test]
@@ -247,7 +249,7 @@ fn a_node_its_battery_turned_sleepy_knows_it_after_a_reboot() {
         h.run_for(secs(60));
         assert!(
             h.nodes[r].core.sleepy(),
-            "anchored {anchored}: between the levels"
+            "anchored {anchored}: told low again"
         );
         battery(&mut h, r, false);
         h.run_for(secs(1));
@@ -279,29 +281,29 @@ fn turned_sleepy_by_its_battery(seed: u64) -> (Harness<Node>, bark_proto::Stored
 
 /// Rebooted on battery, it reads its battery while it boots, right after
 /// the power is reported as a driver does, or before: a high reading makes
-/// it a relay once its first rotation has ended, and it keeps that; one
-/// between the levels keeps it sleepy (spec "Sleepy nodes").
+/// it a relay once its first rotation has ended, and it keeps that; told
+/// low again it stays sleepy (spec "Sleepy nodes").
 #[test]
 fn a_reading_during_its_boot_decides_at_the_boot_s_end() {
-    // Told high, or still low between the levels.
+    // Told not low, or low again.
     let cases = [
         (false, true, false),
         (true, false, false),
         (false, true, true),
     ];
-    for (mv, relays, before) in cases {
+    for (low, relays, before) in cases {
         let r = 0;
         let (mut h, stored) = turned_sleepy_by_its_battery(73);
         reboot_on_battery(&mut h, r, stored, 74);
         if before {
-            battery(&mut h, r, mv);
+            battery(&mut h, r, low);
         }
         h.run_for(secs(1));
         if !before {
-            battery(&mut h, r, mv);
+            battery(&mut h, r, low);
         }
         h.run_for(secs(1));
-        let case = (mv, before);
+        let case = (low, before);
         let core = &h.nodes[r].core;
         assert!(core.booting() && core.sleepy(), "{case:?}");
         let rotations = Config::default().numbers.boot_listen.mul(2);

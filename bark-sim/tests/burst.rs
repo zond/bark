@@ -186,7 +186,9 @@ fn grid(sim: &Sim, file: &std::path::Path, r: u32) -> (i64, i64, i64) {
         .collect();
     let (c0, t0) = slots[0];
     let (c1, t1) = slots[1];
-    let steps = (c1 - c0).rem_euclid(13).max(1);
+    let steps = (c1 - c0)
+        .rem_euclid(i64::from(bark_proto::radio::CHANNELS))
+        .max(1);
     (c0, t0, (t1 - t0) / steps)
 }
 
@@ -255,7 +257,7 @@ fn a_burst_heard_from_channels_nearby_sets_no_false_slots() {
             timed += 1;
             let at = n.beat_at.as_micros() as i64;
             let k = ((at - t0) as f64 / every as f64).round() as i64;
-            let on = (c0 + k).rem_euclid(13);
+            let on = (c0 + k).rem_euclid(i64::from(bark_proto::radio::CHANNELS));
             let label = sim.label(h);
             assert_eq!(i64::from(n.beat_on.index()), on, "seed {seed}: {label}");
             assert!(

@@ -3,35 +3,12 @@
 //! routed. Senders refused for want of room stand in a line, told a wait
 //! that counts each entry as often as it may still be sent (spec "Bans").
 
+use super::formats::quiet_relay;
 use super::*;
 use crate::event::Refused;
-use crate::node::{Numbers, Switches};
 use crate::tables::records::Record;
 use crate::tables::send_queue::{Message, State};
 use crate::wire::HeartbeatRole;
-
-/// A running relay that sends no heartbeat of its own for an hour.
-fn quiet_relay() -> (Node, Instant) {
-    let hour = Duration::from_secs(3600);
-    let config = Config {
-        numbers: Numbers {
-            boot_listen: Duration::from_secs(1),
-            sweep_interval: hour,
-            heartbeat_min: hour,
-            heartbeat_max: hour,
-            ..Numbers::DEFAULT
-        },
-        switches: Switches {
-            home_override: Channel::new(3),
-            ..Switches::DEFAULT
-        },
-        ..Config::default()
-    };
-    let mut r = Node::new(config, 1);
-    let mut now = Instant::ZERO;
-    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    (r, now)
-}
 
 /// `r` hears the neighbour `id` at `at`.
 fn heard_at(r: &mut Node, id: NodeId, at: Position, now: Instant) {

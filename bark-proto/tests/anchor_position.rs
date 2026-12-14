@@ -9,18 +9,14 @@ use bark_proto::node::NodeFacts;
 use bark_proto::radio::Channel;
 use bark_proto::store::Role;
 use bark_proto::wire::Packet;
-use bark_proto::{AppCommand, AppEvent, Config, Instant, MsgId, Node, Position, Stored, Trace};
-use common::{secs, Harness};
+use bark_proto::{AppCommand, AppEvent, Config, MsgId, Node, Position, Stored, Trace};
+use common::{at, secs, Harness};
 
 /// A position `east` metres from a point in Kyiv.
 fn pos(east: f64) -> Position {
     let (lat, lon) = (50.45, 30.52);
     let m_per_deg = 6_371_000.0 * core::f64::consts::PI / 180.0;
     Position::from_degrees(lat, lon + east / (m_per_deg * lat.to_radians().cos()))
-}
-
-fn at(s: u64) -> Instant {
-    Instant::ZERO + secs(s)
 }
 
 /// A fixed relay at `east`.

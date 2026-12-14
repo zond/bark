@@ -51,18 +51,27 @@ fn each_heartbeat_tells_the_slots() {
     assert_eq!(plan(Beat::Slot, c, min, at + last), slot(None, false));
     // Late: its lateness, to the lateness; past it no slot's,
     // and it does not go (`a_slot_heartbeat_checks_until_its_lateness`).
-    assert_eq!(plan(Beat::Slot, c, min, at + ms(12)), slot(Some(1), false));
-    assert_eq!(plan(Beat::Slot, c, min, at + lag), slot(Some(72), false));
+    assert_eq!(
+        plan(Beat::Slot, c, min, at + ms(12)),
+        slot(units(ms(12)), false)
+    );
+    assert_eq!(plan(Beat::Slot, c, min, at + lag), slot(units(lag), false));
     assert_eq!(plan(Beat::Slot, c, min, at + ms(2000)), timed(ms(2000)));
     for beat in [Beat::PingAnswer(name(5)), Beat::Tell, Beat::Change] {
         // From the slot to the lateness after it: the slot heartbeat.
         assert_eq!(plan(beat, c, min, at + on_time), slot(None, true));
-        assert_eq!(plan(beat, c, min, at + ms(100)), slot(Some(8), true));
-        assert_eq!(plan(beat, c, min, at + lag), slot(Some(72), true));
+        assert_eq!(plan(beat, c, min, at + ms(100)), slot(units(ms(100)), true));
+        assert_eq!(plan(beat, c, min, at + lag), slot(units(lag), true));
         // Before the slot or past the lateness: its timing.
         assert_eq!(plan(beat, c, min, at + lag + ms(1)), timed(lag + ms(1)));
-        assert_eq!(plan(beat, c, min, at - ms(1)), timed(t.mul(13) - ms(1)));
-        assert_eq!(plan(beat, c, min, at - on_time), timed(t.mul(13) - on_time));
+        assert_eq!(
+            plan(beat, c, min, at - ms(1)),
+            timed(t.mul(crate::radio::CHANNELS.into()) - ms(1))
+        );
+        assert_eq!(
+            plan(beat, c, min, at - on_time),
+            timed(t.mul(crate::radio::CHANNELS.into()) - on_time)
+        );
         // On another channel, from that channel's latest slot: the next
         // channel's comes an interval after this one's, so its latest was
         // 12 intervals before.
@@ -283,46 +292,60 @@ fn an_answer_on_the_slot_s_channel_after_it_is_the_slot_heartbeat() {
 /// (spec "Heartbeat", slots).
 #[test]
 fn an_answer_after_the_slot_heartbeat_is_no_slot_heartbeat() {
-    let (mut r, mut now) = before_a_slot(4, ms(50));
-    let s = r.slots().unwrap();
-    let after = s.next + ms(10);
-    let traces = drive_traces(&mut r, &mut now, after, Vec::new());
-    now = now.max(after);
-    assert!(
-        traces.iter().any(
-            |x| matches!(x, Trace::SlotHeartbeat { slot, promoted: false, .. } if *slot == s.next)
-        ),
-        "the slot heartbeat went: {traces:?}"
-    );
-    // Its answer comes 273 ms or more later.
-    let pending = ping_on(&mut r, name(5), s.channel, now);
-    let mut frames = Vec::new();
-    let mut slots = 0;
-    let until = now + Duration::from_secs(4);
-    drive_band(
-        &mut r,
-        &mut now,
-        until,
-        pending,
-        &|_| false,
-        &mut |t, a| match a {
-            Action::Transmit(f) => frames.push((t, f)),
-            Action::Trace(Trace::SlotHeartbeat { .. }) => slots += 1,
-            _ => {}
-        },
-    );
-    assert_eq!(
-        slots, 0,
-        "none in 4 s, the slot's gone and the next is later"
-    );
-    let answers: Vec<_> = heartbeats_in(&frames)
-        .into_iter()
-        .filter(|(_, f, hb)| f.channel == s.channel && !hb.ping)
-        .collect();
-    assert_eq!(answers.len(), 1, "{answers:?}");
-    let (t, _, hb) = answers[0];
-    assert_eq!(hb.timing, units((t + TX_START).since(s.next)));
-    assert!(hb.section.is_none());
+    let mut found = 0;
+    for seed in 1..=100 {
+        let (mut r, mut now) = before_a_slot(seed, ms(50));
+        let s = r.slots().unwrap();
+        let lag = heartbeat_lag(&r.config);
+        let after = s.next + ms(10);
+        let traces = drive_traces(&mut r, &mut now, after, Vec::new());
+        now = now.max(after);
+        assert!(
+            traces.iter().any(
+                |x| matches!(x, Trace::SlotHeartbeat { slot, promoted: false, .. } if *slot == s.next)
+            ),
+            "seed {seed}: the slot heartbeat went: {traces:?}"
+        );
+        // Its answer comes 273 ms or more later.
+        let pending = ping_on(&mut r, name(5), s.channel, now);
+        let mut frames = Vec::new();
+        let mut slots = 0;
+        let until = now + Duration::from_secs(4);
+        drive_band(
+            &mut r,
+            &mut now,
+            until,
+            pending,
+            &|_| false,
+            &mut |t, a| match a {
+                Action::Transmit(f) => frames.push((t, f)),
+                Action::Trace(Trace::SlotHeartbeat { .. }) => slots += 1,
+                _ => {}
+            },
+        );
+        assert_eq!(
+            slots, 0,
+            "seed {seed}: none in 4 s, the slot's gone and the next is later"
+        );
+        let answers: Vec<_> = heartbeats_in(&frames)
+            .into_iter()
+            .filter(|(_, f, hb)| f.channel == s.channel && !hb.ping)
+            .collect();
+        assert_eq!(answers.len(), 1, "seed {seed}: {answers:?}");
+        let (t, _, hb) = answers[0];
+        // Only an answer within the lateness could have been the slot's.
+        if t + TX_START > s.next + lag {
+            continue;
+        }
+        found += 1;
+        assert_eq!(
+            hb.timing,
+            units((t + TX_START).since(s.next)),
+            "seed {seed}"
+        );
+        assert!(hb.section.is_none(), "seed {seed}");
+    }
+    assert!(found >= 2, "{found}");
 }
 
 /// A relay whose slots were set anew while its slot heartbeat waited out a
@@ -1120,19 +1143,21 @@ fn slot_outcome(
 fn a_slot_heartbeat_checks_until_its_lateness() {
     let lag = heartbeat_lag(&Config::default());
     for seed in 1..=8 {
-        for busy_ms in [300, 450, 600, 950] {
+        // Busy to 0.3, 0.45 or 0.6 s, which leaves its 0–200 ms backoff
+        // and a check within the lateness; or past the lateness.
+        for busy_for in [ms(300), ms(450), ms(600), lag + ms(80)] {
             let (mut r, mut now) = before_a_slot(seed, ms(50));
             let s = r.slots().unwrap();
-            let busy = |c: Channel, t: Instant| c == s.channel && t < s.next + ms(busy_ms);
+            let busy = |c: Channel, t: Instant| c == s.channel && t < s.next + busy_for;
             let until = s.next + ms(2000);
             let (sent, skips) = slot_outcome(&mut r, &mut now, until, &busy, &|_| Duration::ZERO);
-            let case = std::format!("seed {seed}, busy {busy_ms} ms: {sent:?} {skips:?}");
-            if busy_ms < 900 {
+            let case = std::format!("seed {seed}, busy {busy_for:?}: {sent:?} {skips:?}");
+            if busy_for < lag {
                 assert!(skips.is_empty(), "{case}");
                 assert_eq!(sent.len(), 1, "{case}");
                 let (t, _, hb) = sent[0];
                 let start = t + TX_START;
-                assert!(start >= s.next + ms(busy_ms), "{case}");
+                assert!(start >= s.next + busy_for, "{case}");
                 assert!(start <= s.next + lag, "{case}");
                 assert_eq!(hb.timing, units(start.since(s.next)), "{case}");
             } else {

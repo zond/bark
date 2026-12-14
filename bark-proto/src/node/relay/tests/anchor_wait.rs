@@ -3,6 +3,7 @@
 //! it; the same anchor moved does not (spec "A sleepy node's own
 //! message", unanswered).
 
+use super::watch::secs;
 use super::*;
 use crate::ids::MsgId;
 use crate::node::FADE_RETRY;
@@ -12,17 +13,13 @@ use crate::wire::HeartbeatRole;
 const A: u32 = 61;
 const B: u32 = 62;
 
-fn s(n: u64) -> Duration {
-    Duration::from_secs(n)
-}
-
 /// A sleepy node anchored at A, past its choice. Its worst-case rotation
 /// is then an hour, so that it does not listen for a silent anchor, and
 /// leave it, within a test.
 fn anchored(seed: u64) -> (Node, Instant) {
     let config = Config {
         numbers: Numbers {
-            boot_listen: s(1),
+            boot_listen: secs(1),
             ..Numbers::DEFAULT
         },
         ..Config::default()
@@ -30,12 +27,12 @@ fn anchored(seed: u64) -> (Node, Instant) {
     let mut r = Node::new(config, seed);
     let pending = on_battery(&mut r);
     let mut now = Instant::ZERO;
-    drive_from(&mut r, &mut now, Instant::ZERO + s(2), pending);
+    drive_from(&mut r, &mut now, Instant::ZERO + secs(2), pending);
     hear_neighbour(&mut r, &mut now, name(A), false);
-    let until = now + s(5);
+    let until = now + secs(5);
     drive(&mut r, &mut now, until);
     assert_eq!(r.anchor().map(|a| a.id), Some(name(A)));
-    r.config.numbers.boot_listen = s(3600);
+    r.config.numbers.boot_listen = secs(3600);
     (r, now)
 }
 
@@ -73,12 +70,12 @@ fn silenced(r: &mut Node, now: &mut Instant) -> MsgId {
         let until = *now + Duration::from_millis(100);
         sent.extend(drive(r, now, until));
         *now = (*now).max(until);
-        assert!(*now < start + s(30), "no wait for the anchor");
+        assert!(*now < start + secs(30), "no wait for the anchor");
     }
     assert!(data_to(&sent)
         .iter()
         .all(|&(to, hops)| (to, hops) == (name(A), 0)));
-    assert!(entry(r, id).not_before >= *now + FADE_RETRY - s(1));
+    assert!(entry(r, id).not_before >= *now + FADE_RETRY - secs(1));
     id
 }
 
@@ -138,15 +135,15 @@ fn another_anchor_ends_the_wait() {
     let (mut r, mut now) = anchored(21);
     let id = silenced(&mut r, &mut now);
     let old_end = entry(&r, id).not_before;
-    now += s(5);
+    now += secs(5);
     let taken = now;
     know(&mut r, name(B), now);
     let pending = take(&mut r, name(B), now);
     assert!(!entry(&r, id).for_anchor);
-    let sent = drive_from(&mut r, &mut now, taken + s(3), pending);
+    let sent = drive_from(&mut r, &mut now, taken + secs(3), pending);
     let to_b = datas(&sent, name(B));
     assert!(!to_b.is_empty(), "handed to B at once");
-    assert!(to_b[0] < taken + s(3) && to_b[0] < old_end - s(40));
+    assert!(to_b[0] < taken + secs(3) && to_b[0] < old_end - secs(40));
     let beat = heartbeats_in(&sent).first().map(|&(t, _, _)| t);
     assert!(beat.is_some_and(|b| b < to_b[0]), "the beat first");
     assert!(datas(&sent, name(A)).is_empty());
@@ -158,7 +155,7 @@ fn another_anchor_ends_the_wait() {
         now = now.max(until);
     }
     let last = *datas(&sent, name(B)).last().unwrap();
-    let until = last + FADE_RETRY + s(5);
+    let until = last + FADE_RETRY + secs(5);
     let sent = drive(&mut r, &mut now, until);
     let again = datas(&sent, name(B));
     let first = again.first().copied();
@@ -180,7 +177,7 @@ fn the_same_anchor_moved_keeps_the_wait() {
     r.set_anchor(Some(a), now);
     assert_eq!(entry(&r, id).not_before, end);
     assert!(entry(&r, id).for_anchor);
-    let sent = drive(&mut r, &mut now, end - s(1));
+    let sent = drive(&mut r, &mut now, end - secs(1));
     assert!(datas(&sent, name(A)).is_empty(), "not before its wait ends");
 }
 
@@ -191,14 +188,14 @@ fn no_anchor_ends_the_wait() {
     let (mut r, mut now) = anchored(23);
     let id = silenced(&mut r, &mut now);
     let old_end = entry(&r, id).not_before;
-    now += s(5);
+    now += secs(5);
     r.leave_anchor(crate::event::AnchorlessWhy::Listen, now, &mut |_| {});
     assert!(r.anchor().is_none());
     assert!(!entry(&r, id).for_anchor && entry(&r, id).not_before <= now);
     let mut pending = Vec::new();
     r.handle(Event::Wakeup, now, &mut |a| pending.push(a));
     let left = now;
-    let sent = drive_from(&mut r, &mut now, left + s(3), pending);
+    let sent = drive_from(&mut r, &mut now, left + secs(3), pending);
     let data = data_to(&sent);
     assert!(!data.is_empty(), "sent at once");
     assert!(data.iter().all(|&(_, hops)| hops == 1), "as a relay sends");
@@ -206,7 +203,7 @@ fn no_anchor_ends_the_wait() {
         .iter()
         .find(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Data(_))))
         .map(|(t, _)| *t);
-    assert!(first.is_some_and(|t| t < old_end - s(40)));
+    assert!(first.is_some_and(|t| t < old_end - secs(40)));
 }
 
 /// A new anchor that is banned holds the message until its ban ends.
@@ -214,18 +211,18 @@ fn no_anchor_ends_the_wait() {
 fn the_new_anchor_s_ban_holds_the_message() {
     let (mut r, mut now) = anchored(24);
     let id = silenced(&mut r, &mut now);
-    now += s(5);
-    let ban = now + s(20);
+    now += secs(5);
+    let ban = now + secs(20);
     know(&mut r, name(B), now);
     r.neighbours.refused(name(B), ban);
     let pending = take(&mut r, name(B), now);
-    let sent = drive_from(&mut r, &mut now, ban + s(5), pending);
+    let sent = drive_from(&mut r, &mut now, ban + secs(5), pending);
     let to_b = datas(&sent, name(B));
     assert!(
         to_b.first().is_some_and(|&t| t >= ban),
         "{to_b:?} before {ban:?}"
     );
-    assert!(to_b.first().is_some_and(|&t| t < ban + s(5)));
+    assert!(to_b.first().is_some_and(|&t| t < ban + secs(5)));
     assert_eq!(entry(&r, id).kind, Kind::Forward);
 }
 
@@ -236,7 +233,7 @@ fn the_new_anchor_s_ban_holds_the_message() {
 fn another_wait_stands() {
     let (mut r, mut now) = anchored(25);
     let id = silenced(&mut r, &mut now);
-    let told = now + s(600);
+    let told = now + secs(600);
     for i in 0..r.queue.len() {
         if let Some(o) = r.queue.get_mut(i).filter(|o| o.msg_id() == id) {
             o.wait(told);
@@ -245,7 +242,7 @@ fn another_wait_stands() {
     know(&mut r, name(B), now);
     let pending = take(&mut r, name(B), now);
     assert_eq!(entry(&r, id).not_before, told);
-    let until = now + s(60);
+    let until = now + secs(60);
     let sent = drive_from(&mut r, &mut now, until, pending);
     assert!(datas(&sent, name(B)).is_empty());
 }
@@ -263,18 +260,18 @@ fn an_anchor_left_during_the_hand_over_begins_no_wait() {
         let until = now + Duration::from_millis(10);
         sent.extend(drive(&mut r, &mut now, until));
         now = now.max(until);
-        assert!(now < start + s(10), "nothing sent");
+        assert!(now < start + secs(10), "nothing sent");
     }
     assert!(entry(&r, id).in_flight());
     know(&mut r, name(B), now);
     let pending = take(&mut r, name(B), now);
     let taken = now;
-    let sent = drive_from(&mut r, &mut now, taken + s(10), pending);
+    let sent = drive_from(&mut r, &mut now, taken + secs(10), pending);
     let to_a = datas(&sent, name(A));
     let to_b = datas(&sent, name(B));
     let (last_a, first_b) = (to_a.last().copied(), to_b.first().copied());
     assert!(
-        first_b.is_some_and(|b| last_a.is_none_or(|a| b > a && b < a + s(2))),
+        first_b.is_some_and(|b| last_a.is_none_or(|a| b > a && b < a + secs(2))),
         "{to_a:?} then {to_b:?}"
     );
     // B's own silence then begins its wait.
@@ -286,7 +283,7 @@ fn an_anchor_left_during_the_hand_over_begins_no_wait() {
 fn turned_relay_the_wait_ends() {
     let (mut r, mut now) = anchored(27);
     let id = silenced(&mut r, &mut now);
-    now += s(5);
+    now += secs(5);
     let power = Platform::Power { external: true };
     r.handle(Event::Platform(power), now, &mut |_| {});
     assert!(!r.sleepy());
@@ -326,10 +323,19 @@ fn a_wait_ended_while_a_burst_is_due_waits_for_it() {
     assert!(!entry(&r, id).for_anchor);
     let wake = r.next_wakeup();
     assert!(wake.is_some_and(|t| t > now), "{wake:?} at {now:?}");
+    // Driven a millisecond at a time while the burst is due, which begins
+    // no hand-over.
     let taken = now;
-    let sent = drive_from(&mut r, &mut now, taken + s(30), pending);
-    assert!(heartbeats_in(&sent).iter().all(|(_, _, hb)| !hb.ping));
+    let mut sent = drive_from(&mut r, &mut now, taken, pending);
+    let mut step = taken;
+    while r.bursting() && step < taken + secs(30) {
+        assert!(r.handover_idle(), "no hand-over begun at {now:?}");
+        step += Duration::from_millis(1);
+        sent.extend(drive_from(&mut r, &mut now, step, Vec::new()));
+    }
     assert!(!r.bursting(), "given up for the bucket");
+    sent.extend(drive_from(&mut r, &mut now, taken + secs(30), Vec::new()));
+    assert!(heartbeats_in(&sent).iter().all(|(_, _, hb)| !hb.ping));
     assert!(!datas(&sent, name(B)).is_empty(), "handed to B");
 }
 
@@ -367,7 +373,7 @@ fn wait_ended_in_a_watch(late: bool) {
     let mut pending = Vec::new();
     r.handle(Event::App(AppCommand::Scan), now, &mut |a| pending.push(a));
     assert!(pending.is_empty(), "the burst waits for the watch");
-    let sent = drive_from(&mut r, &mut now, to + s(10), pending);
+    let sent = drive_from(&mut r, &mut now, to + secs(10), pending);
     let pings: Vec<_> = heartbeats_in(&sent)
         .into_iter()
         .filter(|(_, _, hb)| hb.ping)
@@ -378,7 +384,7 @@ fn wait_ended_in_a_watch(late: bool) {
     let ran = last + crate::node::burst_tail(&r.config);
     let to_a = datas(&sent, name(A));
     assert!(
-        to_a.first().is_some_and(|&t| t >= ran && t < ran + s(1)),
+        to_a.first().is_some_and(|&t| t >= ran && t < ran + secs(1)),
         "{to_a:?}, the burst run at {ran:?}"
     );
 }
@@ -399,7 +405,7 @@ fn a_burst_given_up_releases_the_queue() {
         let until = now + Duration::from_millis(1);
         sent.extend(drive(&mut r, &mut now, until));
         now = now.max(until);
-        assert!(now < start + s(30), "no last attempt");
+        assert!(now < start + secs(30), "no last attempt");
     }
     r.handle(Event::App(AppCommand::Scan), now, &mut |_| {});
     let spend = r.radio.budget().available(now);
@@ -412,7 +418,7 @@ fn a_burst_given_up_releases_the_queue() {
             failed |= matches!(a, Action::Trace(Trace::HandOverFailed { .. }));
         });
         now = now.max(until);
-        assert!(now < asked + s(10), "the hand-over fails");
+        assert!(now < asked + secs(10), "the hand-over fails");
     }
     assert!(!r.bursting(), "given up for the bucket");
     let again = entry(&r, id).not_before;
@@ -423,10 +429,10 @@ fn a_burst_given_up_releases_the_queue() {
         wake.is_some_and(|t| t <= again),
         "{wake:?}, again {again:?}"
     );
-    let sent = drive(&mut r, &mut now, again + s(5));
+    let sent = drive(&mut r, &mut now, again + secs(5));
     let to_a = datas(&sent, name(A));
     assert!(
-        to_a.first().is_some_and(|&t| t < again + s(5)),
+        to_a.first().is_some_and(|&t| t < again + secs(5)),
         "{to_a:?}, offered again from {again:?}"
     );
 }

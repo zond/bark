@@ -6007,9 +6007,11 @@ fn the_burst_says_the_turn_to_relay() {
             let want = (r.home.index() + 1 + k as u8) % crate::radio::CHANNELS;
             assert_eq!(f.channel.index(), want, "{k}");
             assert_eq!(f.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
-            let timing = hb.timing.expect("its timing");
-            let bytes = 1 + usize::from(timing >= 128);
-            assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN + bytes);
+            assert!(hb.timing.is_some(), "its timing");
+            assert_eq!(
+                usize::from(f.len),
+                crate::wire::HEARTBEAT_LEN + crate::wire::TIMING_LEN
+            );
         }
         let last = pings.last().unwrap().0;
         assert!(last - turned < Duration::from_millis(300), "{hbs:?}");
@@ -6564,33 +6566,9 @@ fn takes(sent: &[(Instant, Frame)]) -> Vec<crate::wire::Ack> {
 #[test]
 fn a_message_whose_id_collides_with_one_delivered_is_not_lost() {
     use crate::event::AppEvent;
-    let hour = Duration::from_secs(3600);
-    let config = Config {
-        numbers: Numbers {
-            boot_listen: Duration::from_secs(1),
-            sweep_interval: hour,
-            heartbeat_min: hour,
-            heartbeat_max: hour,
-            ..Numbers::DEFAULT
-        },
-        switches: Switches {
-            home_override: Channel::new(3),
-            ..Switches::DEFAULT
-        },
-        ..Config::default()
-    };
     let (pos, dst, pair) = sharing_an_id();
-    let mut r = Node::new(config, 1);
+    let (mut r, mut now) = alone_at_the_pair(1);
     assert_eq!((r.config.node.position, r.id()), (pos, dst));
-    let mut now = Instant::ZERO;
-    drive(&mut r, &mut now, Instant::ZERO + Duration::from_secs(2));
-    r.handle(
-        Event::Platform(Platform::Power { external: true }),
-        now,
-        &mut |_| {},
-    );
-    let until = now + Duration::from_secs(2);
-    drive(&mut r, &mut now, until);
     for (from, payload) in [(1, &pair[0]), (2, &pair[1])] {
         let d = data_for(&r, name(from), (pos, dst), payload);
         let f = mac::frame(&Packet::Data(d), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
@@ -6999,7 +6977,8 @@ fn a_check_under_a_preamble_gives_no_reading() {
     let c = check(&mut r, &mut now, true, -60);
     assert_eq!(r.radio.busy().threshold_dbm(c), None);
     let c = check(&mut r, &mut now, false, -92);
-    assert_eq!(r.radio.busy().threshold_dbm(c), Some(-86));
+    let over = i16::from(crate::tables::busy::BUSY_THRESHOLD_DB);
+    assert_eq!(r.radio.busy().threshold_dbm(c), Some(-92 + over));
     // Checks under a preamble on the channels in turn: none gains a reading.
     let mut checked = std::collections::HashSet::new();
     for _ in 0..20 {
@@ -7205,7 +7184,7 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
                 section: None,
             };
             hear(&mut r, &mut now, &Packet::Heartbeat(hb));
-            before.push(hb.id);
+            before.push((hb.id, now));
             beat = beats.next();
             continue;
         }
@@ -7236,6 +7215,21 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
         if r.home != old {
             assert_eq!(r.home, quiet);
             assert!(r.neighbours.iter().all(|n| n.slotted()));
+            // Each neighbour's latest slot on the new home came after it
+            // was heard and before the move.
+            for (id, heard) in &before {
+                let n = r.neighbours.iter().find(|n| n.id == *id).unwrap();
+                let interval = crate::node::heartbeat_interval(n.id, &r.config);
+                let rotation = interval.mul(u64::from(crate::radio::CHANNELS));
+                let mut slot = crate::tables::neighbours::Neighbours::next_beat(n, interval, quiet);
+                while slot >= now {
+                    slot = slot - rotation;
+                }
+                assert!(
+                    slot > *heard,
+                    "{id:?}: no slot on {quiet:?} since {heard:?}"
+                );
+            }
             // The next event, which counts the slots missed.
             let event = match pending.pop() {
                 Some(Action::Rssi(channel)) => Event::RssiSample { channel, dbm: -130 },
@@ -7571,7 +7565,7 @@ fn a_move_s_heartbeat_waits_for_the_bucket() {
     assert_eq!(tells[0].0, allowed);
     // Each of the others waits for the refill of the one before.
     let spent = mac::airtime(&tells[0].1);
-    let refill = Duration::from_micros(spent.as_micros() * 1000 / 99);
+    let refill = crate::tables::budget::refill_time(spent);
     assert!(tells[1].0.since(tells[0].0) >= refill, "{tells:?}");
 }
 
@@ -7585,7 +7579,7 @@ fn no_hand_over_begins_until_a_move_is_told() {
     let to = queue_forward(
         &mut r,
         &mut now,
-        Channel::new((old.index() + 6) % 13).unwrap(),
+        Channel::new((old.index() + 6) % crate::radio::CHANNELS).unwrap(),
     );
     let old = make_move_due(&mut r, now);
     let busy = old.next();
@@ -7620,7 +7614,7 @@ fn a_slot_during_a_move_is_on_time_with_a_hand_over_queued() {
     queue_forward(
         &mut r,
         &mut now,
-        Channel::new((old.index() + 6) % 13).unwrap(),
+        Channel::new((old.index() + 6) % crate::radio::CHANNELS).unwrap(),
     );
     let old = make_move_due(&mut r, now);
     let busy = old.next();

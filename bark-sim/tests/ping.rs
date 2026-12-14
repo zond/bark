@@ -259,6 +259,12 @@ fn a_crowd_reloads_its_maps() {
                     t += 60.0;
                 }
             }
+            // At least one relay a burst, of the 8 that answer from their
+            // buckets: about 5 are heard.
+            assert!(
+                learned >= bursts,
+                "{learned} answers heard in {bursts} bursts"
+            );
         }
         println!(
             "crowd, reloads {scans}: delivered {}/{} ({:.3}), latency p90 {} ms, airtime {:.1} s, \
@@ -346,7 +352,7 @@ fn nodes_that_reboot_into_an_update_together_burst_not() {
         );
         assert_eq!(bursts, 0);
         assert_eq!(checks, listens, "{away:?}");
-        assert_eq!(before, 21 * 13);
+        assert_eq!(before, 21 * usize::from(bark_proto::radio::CHANNELS));
         let rid = sim.node_id(0);
         for i in 1..sim.node_count() as u32 {
             assert_eq!(

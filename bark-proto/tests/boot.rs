@@ -349,8 +349,7 @@ fn a_sleepy_node_alone_is_anchorless_after_its_first_rotation() {
 
 /// A sleepy node switched on beside three relays takes none while its
 /// burst runs, though it hears their answers, and takes the strongest
-/// when the burst has run, then stays awake a rotation as after any first
-/// choice (spec "Relay choice"). Its burst says it has no anchor, with the
+/// when the burst has run (spec "Relay choice"). Its burst says it has no anchor, with the
 /// ordinary preamble, and is answered as a ping alone: no relay answers it
 /// with the long preamble (spec "Heartbeat", "Packet formats").
 #[test]
@@ -435,8 +434,7 @@ fn a_sleepy_node_beside_a_relay_in_its_first_rotation() {
 }
 
 /// A sleepy node switched on beside only a carried relay takes it not: no
-/// answer comes, its heartbeats hold no mail, and the node is anchorless
-/// two rotations after its boot
+/// answer comes, and the node is anchorless two rotations after its boot
 /// (spec "Relay choice", "Sleepy nodes alone").
 #[test]
 fn a_sleepy_node_beside_only_a_carried_relay_is_anchorless() {
@@ -468,12 +466,17 @@ fn a_sleepy_node_beside_only_a_carried_relay_is_anchorless() {
         .core
         .in_anchorless_mode()));
     assert!(h.now >= t0 + rotation);
+    let answers = h.nodes[d]
+        .traces
+        .iter()
+        .filter(|(t, x)| *t >= t0 && *x == Trace::Answer)
+        .count();
+    assert_eq!(answers, 0, "a carried relay answers not");
 }
 
 /// A sleepy node that reboots of its own beside a relay bursts not, and
-/// takes the relay at its first heartbeat heard, as before the change; one
-/// with no place bursts not, and owes none when it gets one (spec
-/// "Heartbeat").
+/// takes the relay; one with no place bursts not, and owes none when it
+/// gets one (spec "Heartbeat").
 #[test]
 fn a_sleepy_node_s_reboot_of_its_own_or_with_no_place_begins_no_burst() {
     for placed in [true, false] {
@@ -616,12 +619,11 @@ fn a_restarted_relay_comes_back_on_its_stored_home() {
 
 /// A sleepy node restarted with its stored anchor takes it at once, with
 /// no first rotation's listen, beats to it at once and once more within a
-/// heartbeat interval, checks it at once by a burst, and keeps it once it
-/// hears its heartbeat. Switched on by a person, its boot's burst serves
-/// the check, and that burst's last heartbeat, on its anchor's channel, is
-/// the beat at once; rebooted of its own, the beat goes first and the
-/// check's own burst, whose last is a beat too, within a burst's time on
-/// a clear band (spec "Relay choice", "Beats").
+/// heartbeat interval, and keeps it once it hears its heartbeat. Switched
+/// on by a person, it checks the anchor by its boot's burst, whose last
+/// heartbeat, on its anchor's channel, is the beat at once; rebooted of
+/// its own, it begins no burst, and its first beat goes at once (spec
+/// "Relay choice", "Beats").
 #[test]
 fn a_sleepy_node_resumes_its_stored_anchor() {
     for restarted in [false, true] {

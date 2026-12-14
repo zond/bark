@@ -466,6 +466,9 @@ fn a_reboot_s_listen_takes_no_relay_that_shares_no_format() {
         hear_speaking(&mut r, &mut now, name(81), true, false, None, formats);
         seen.extend(run(&mut r, &mut now, Instant::ZERO + secs(400), Vec::new()));
         assert_eq!(listens(&seen).1, [outcome], "{formats:?}");
-        assert_eq!(listens_ended_at(&seen), [Instant::ZERO + secs(390)]);
+        assert_eq!(
+            listens_ended_at(&seen),
+            [Instant::ZERO + r.config.numbers.boot_listen.mul(2)]
+        );
     }
 }

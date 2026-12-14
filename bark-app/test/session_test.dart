@@ -14,6 +14,7 @@ import 'package:bark_app/card.dart';
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/conversations.dart';
 import 'package:bark_app/emojis.dart';
+import 'package:bark_app/l10n.dart';
 
 import 'fake_ble.dart' show OtherNode;
 import 'fake_node.dart';
@@ -570,6 +571,7 @@ void main() {
       p.messenger.react(r, '👍').catchError((Object x) => e = x);
       async.flushMicrotasks();
       expect(e, isA<BadPayload>());
+      expect((e! as BadPayload).words(english), english.sendNoAddress('Bo'));
       expect(p.session.file.outbox, isEmpty);
     });
   });

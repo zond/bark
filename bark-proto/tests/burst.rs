@@ -254,8 +254,11 @@ fn the_button_turns_a_sleepy_node_relay_with_a_burst() {
             let answer = on_home[0];
             assert!(!answer.ping && answer.preamble == MIN_PREAMBLE_SYMBOLS);
             if !answer.promoted {
-                let timed = HEARTBEAT_LEN + 1..=HEARTBEAT_LEN + 2;
-                assert!(timed.contains(&answer.len), "no section, a timing");
+                assert_eq!(
+                    answer.len,
+                    HEARTBEAT_LEN + TIMING_LEN,
+                    "no section, a timing"
+                );
                 assert!(answer.timing.is_some());
             }
         }
@@ -557,12 +560,13 @@ fn a_slot_due_in_a_burst_goes_on_time() {
     h.run_until(t0 + secs(20), |_| false);
     let hbs = heartbeats(&h, s, t0);
     let beat = hbs.iter().find(|b| b.slot).unwrap();
-    // Behind the heartbeat of the burst under way at most.
+    // Behind the heartbeat of the burst under way at most: its check and
+    // its air.
     let late = beat.at.since(slot);
-    assert!(
-        beat.at >= slot && late < Duration::from_millis(25),
-        "{late:?}"
-    );
+    let one = bark_proto::radio::LBT_TIME
+        + bark_proto::radio::TX_START
+        + bark_proto::radio::time_on_air((HEARTBEAT_LEN + TIMING_LEN) as u8, MIN_PREAMBLE_SYMBOLS);
+    assert!(beat.at >= slot && late < one, "{late:?} {one:?}");
     let pings_after = hbs.iter().filter(|b| b.ping && b.at > beat.at).count();
     assert!(pings_after > 0, "the burst goes on: {hbs:?}");
     check_burst(&hbs, ch(3), false);
@@ -698,8 +702,8 @@ fn a_hand_over_under_way_goes_on_through_a_burst() {
 /// The app asks: a relay bursts at once and keeps its slots, and the
 /// relays in reach answer, its sleepy node not; a sleepy node bursts in its
 /// role, told sleepy, and listens until the answers are in; one
-/// whose burst goes or runs does not burst again; one with no place does
-/// not (spec "Heartbeat", "The neighbour map").
+/// whose burst goes or runs does not burst again; a relay with no place
+/// does not (spec "Heartbeat", "The neighbour map").
 #[test]
 fn the_app_begins_a_burst() {
     let (a, b, c, s) = (0, 1, 2, 3);
@@ -816,7 +820,8 @@ fn the_button_in_a_burst_ends_it_and_begins_another() {
         .into_iter()
         .filter(|b| b.ping)
         .collect();
-    assert!((13..=14).contains(&after.len()), "{after:?}");
+    let whole_or_one_more = CHANNELS as usize..=CHANNELS as usize + 1;
+    assert!(whole_or_one_more.contains(&after.len()), "{after:?}");
     let whole = &after[after.len() - CHANNELS as usize..];
     check_burst(whole, home, true);
     assert!(whole.iter().all(|b| !b.sleepy));

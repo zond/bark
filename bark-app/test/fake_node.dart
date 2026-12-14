@@ -1236,6 +1236,13 @@ class FakeNode implements NodeLink {
 
   /// The update: the header taken, the bytes held, and whether committed.
   Uint8List? _staging;
+
+  /// The image header the node has staged, if any.
+  Uint8List? get staged => _staging;
+
+  /// How many begins the node was written, from any phone, refused ones
+  /// among them.
+  int begins = 0;
   final List<int> _held = [];
   bool _committed = false;
   Refusal? _refused;
@@ -1306,6 +1313,7 @@ class FakeNode implements NodeLink {
   /// leaves an image staged before as it was, and only then the image
   /// staged before forgotten.
   void _begin(Uint8List h) {
+    begins++;
     if (_committed) _refuse(Refusal.busy);
     if (String.fromCharCodes(h.sublist(0, 4)) != 'bark' || h[4] != 2) {
       _refuse(Refusal.header);
@@ -1642,8 +1650,11 @@ class FakeNode implements NodeLink {
     if (_pairedPhone.connected) _pairedPhone.answer.add(Answer(id, s));
   }
 
-  /// How many bursts the app asked for.
+  /// How many bursts the node began at the app's ask.
   int pings = 0;
+
+  /// How many empty Asks the app wrote, refused ones among them.
+  int pingWrites = 0;
 
   /// The relays that answer a burst, each with how long after the app's
   /// ask its answer is heard, within the burst's run of about 4 s; a test
@@ -1658,6 +1669,7 @@ class FakeNode implements NodeLink {
   /// link", Ask).
   @override
   Future<void> ping() => _answer(() {
+    pingWrites++;
     if (pingFails case final e?) throw e;
     if (!_placed && !_anchored) {
       throw const AttException(AttError.notReady);
@@ -1741,8 +1753,8 @@ class FakeNode implements NodeLink {
   /// 30 s (spec "Phone link", Public).
   static const guestLinkTime = Duration(seconds: 30);
 
-  /// The guests' items of its ring, oldest first, as the node keeps them
-  /// in flash: on a public node every message not the paired phone's.
+  /// Every message for its phones, oldest first, as the node keeps them
+  /// in flash; each phone reads those with its tag.
   final List<RingItem> ring = [];
 
   /// The items its ring holds, as a home's (spec "Mailbox", The ring);

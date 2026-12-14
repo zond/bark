@@ -239,8 +239,11 @@ fn s1_parses_and_runs() {
         "A hears B"
     );
     let c = bark_proto::Config::default();
-    let settled =
-        bark_proto::Instant::ZERO + c.numbers.boot_listen + c.numbers.heartbeat_max.mul(13);
+    let settled = bark_proto::Instant::ZERO
+        + c.numbers.boot_listen
+        + c.numbers
+            .heartbeat_max
+            .mul(bark_proto::radio::CHANNELS.into());
     assert_eq!(
         settled.as_micros() as f64 / 1e6,
         sc.settle_s,
@@ -454,8 +457,12 @@ fn s2_block_smoke() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scenarios/s2-block.toml");
     let sc = Scenario::load(&path).expect("S2 parses");
     let c = bark_proto::Config::default();
-    let settled =
-        (c.numbers.boot_listen + c.numbers.heartbeat_max.mul(13)).as_micros() as f64 / 1e6;
+    let settled = (c.numbers.boot_listen
+        + c.numbers
+            .heartbeat_max
+            .mul(bark_proto::radio::CHANNELS.into()))
+    .as_micros() as f64
+        / 1e6;
     assert_eq!(settled, sc.settle_s, "settle time derived as in S1");
     let mut sim = Sim::new(&sc).expect("S2 builds");
     sim.run();
@@ -568,8 +575,8 @@ fn sleepy_nodes_with_no_relay_deliver_among_themselves() {
 /// four sleepy nodes in anchorless mode whose only way to a mesh of two
 /// relays is a sleepy node anchored there, known to them by its long
 /// beats on their channels (spec "Beats"). Texts cross both ways and
-/// within the pocket: seeds 1 to 5 deliver 59 or 60 of 60 in the settled
-/// phase.
+/// within the pocket: seeds 1 to 3 each deliver 0.9 or more of the 55 or
+/// more texts of the settled phase.
 #[test]
 fn a_pocket_of_lone_nodes_reaches_the_mesh_through_a_sleepy_one() {
     let sc = scenario("pocket.toml");
@@ -818,7 +825,11 @@ fn a_restarted_relay_boots_again_with_its_identity() {
         .link("A", "B", -100.0);
     let mut sim = Sim::new(&sc).unwrap();
     let c = bark_proto::Config::default();
-    let settled = Instant::ZERO + c.numbers.boot_listen + c.numbers.heartbeat_max.mul(13);
+    let settled = Instant::ZERO
+        + c.numbers.boot_listen
+        + c.numbers
+            .heartbeat_max
+            .mul(bark_proto::radio::CHANNELS.into());
     sim.run_until(settled);
     let position = sim.relay(0).config().node.position;
     assert!(!sim.relay(0).booting());
@@ -830,7 +841,12 @@ fn a_restarted_relay_boots_again_with_its_identity() {
     assert_eq!(sim.relay(0).neighbours().count(), 0);
     assert_eq!(sim.relay(0).config().node.position, position);
     sim.run_until(
-        settled + c.numbers.boot_listen + c.numbers.heartbeat_max.mul(13) + Duration::from_secs(1),
+        settled
+            + c.numbers.boot_listen
+            + c.numbers
+                .heartbeat_max
+                .mul(bark_proto::radio::CHANNELS.into())
+            + Duration::from_secs(1),
     );
     assert!(!sim.relay(0).booting());
     assert_eq!(sim.relay(0).neighbours().count(), 1);
