@@ -33,7 +33,8 @@ use crate::wire::{Packet, Update, PIECE_BYTES};
 const SLOT_START: Duration = Duration::from_millis(1);
 
 /// Other senders' pieces a node remembers, to count them against its own
-/// pace on its home channel.
+/// pace and run on its home channel: the specification's 8 (spec "Updates
+/// over the mesh", Sleepy nodes), which it states without a derivation.
 const OTHERS: usize = 8;
 
 /// What a section tells that starts a rotation of it when it changes: the
