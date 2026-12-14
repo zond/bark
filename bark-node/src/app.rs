@@ -53,7 +53,8 @@ pub trait Parts {
     fn kept_offered(&mut self, msg_id: MsgId);
 
     /// The kept message was given back for `why`, and is offered again if
-    /// `again`; if not, its sender is told.
+    /// `again`; if not, [`App::given_back`] tells its sender, as for any
+    /// other message, and this need not.
     fn kept_given_back(&mut self, msg_id: MsgId, why: Why, again: bool);
 
     /// The mailbox's reply was given back for `why`, to go again if
