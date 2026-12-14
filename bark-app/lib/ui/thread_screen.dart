@@ -654,7 +654,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final o = outs.first;
     final color = scheme.onSurfaceVariant;
     return [
-      if (o.toward != null) _where(o.toward!, small, color),
+      _where(o.toward, small, color),
       if (!partsAgree(outs)) ...[
         const SizedBox(width: 4),
         Flexible(
