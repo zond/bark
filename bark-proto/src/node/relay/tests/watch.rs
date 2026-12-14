@@ -1532,7 +1532,10 @@ fn a_reboot_keeps_its_anchor_at_the_anchor_s_heartbeat() {
     for at in [secs(5), secs(300), secs(389)] {
         let mut r = stored(true, 121);
         let pending = on_battery(&mut r);
-        assert_eq!(r.listen_ends(), Some(Instant::ZERO + secs(390)));
+        assert_eq!(
+            r.listen_ends(),
+            Some(Instant::ZERO + r.config.numbers.boot_listen.mul(2))
+        );
         assert!(r.watch().is_none(), "no watch");
         let mut now = Instant::ZERO;
         run(&mut r, &mut now, Instant::ZERO + at, pending);
@@ -1570,7 +1573,7 @@ fn a_reboot_s_listen_keeps_no_anchor_by_its_frames_to_others() {
         assert_eq!(listens(&seen).1, [outcome], "other {other}");
         assert_eq!(
             listens_ended_at(&seen),
-            [Instant::ZERO + secs(390)],
+            [Instant::ZERO + r.config.numbers.boot_listen.mul(2)],
             "other {other}"
         );
         let anchor = r.anchor().map(|a| a.id);
@@ -1667,7 +1670,11 @@ fn an_ack_of_the_node_s_hand_over_does_not_keep_the_listen_going() {
         hear(&mut r, &mut now, &Packet::Ack(ack));
         let ends = r.listen_ends().expect("listens");
         assert!(ends < acked + rotation, "from {from}");
-        assert_eq!(ends, at + secs(390), "from {from}");
+        assert_eq!(
+            ends,
+            at + r.config.numbers.boot_listen.mul(2),
+            "from {from}"
+        );
     }
 }
 
@@ -1684,7 +1691,10 @@ fn a_reboot_with_its_table_kept_does_not_retake_the_anchor_by_its_frames() {
     hear_data_from_anchor(&mut r, &mut now);
     seen.extend(run(&mut r, &mut now, at + secs(400), Vec::new()));
     assert_eq!(listens(&seen).1, [Listened::Anchorless]);
-    assert_eq!(listens_ended_at(&seen), [at + secs(390)]);
+    assert_eq!(
+        listens_ended_at(&seen),
+        [at + r.config.numbers.boot_listen.mul(2)]
+    );
     assert!(r.in_anchorless_mode());
 }
 

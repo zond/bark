@@ -7001,7 +7001,8 @@ fn a_check_under_a_preamble_gives_no_reading() {
     let c = check(&mut r, &mut now, true, -60);
     assert_eq!(r.radio.busy().threshold_dbm(c), None);
     let c = check(&mut r, &mut now, false, -92);
-    assert_eq!(r.radio.busy().threshold_dbm(c), Some(-86));
+    let over = i16::from(crate::tables::busy::BUSY_THRESHOLD_DB);
+    assert_eq!(r.radio.busy().threshold_dbm(c), Some(-92 + over));
     // Checks under a preamble on the channels in turn: none gains a reading.
     let mut checked = std::collections::HashSet::new();
     for _ in 0..20 {
@@ -7588,7 +7589,7 @@ fn a_move_s_heartbeat_waits_for_the_bucket() {
     assert_eq!(tells[0].0, allowed);
     // Each of the others waits for the refill of the one before.
     let spent = mac::airtime(&tells[0].1);
-    let refill = Duration::from_micros(spent.as_micros() * 1000 / 99);
+    let refill = crate::tables::budget::refill_time(spent);
     assert!(tells[1].0.since(tells[0].0) >= refill, "{tells:?}");
 }
 
@@ -7602,7 +7603,7 @@ fn no_hand_over_begins_until_a_move_is_told() {
     let to = queue_forward(
         &mut r,
         &mut now,
-        Channel::new((old.index() + 6) % 13).unwrap(),
+        Channel::new((old.index() + 6) % crate::radio::CHANNELS).unwrap(),
     );
     let old = make_move_due(&mut r, now);
     let busy = old.next();
@@ -7637,7 +7638,7 @@ fn a_slot_during_a_move_is_on_time_with_a_hand_over_queued() {
     queue_forward(
         &mut r,
         &mut now,
-        Channel::new((old.index() + 6) % 13).unwrap(),
+        Channel::new((old.index() + 6) % crate::radio::CHANNELS).unwrap(),
     );
     let old = make_move_due(&mut r, now);
     let busy = old.next();
