@@ -32,6 +32,23 @@ class MessageFile {
   final List<Outgoing> outbox = [];
   final List<Received> received = [];
 
+  /// The payloads taken, each by its hash ([takenHash]), kept for good: a
+  /// mailbox item may come again at any later fetch (spec "Phone link",
+  /// The payload, Records).
+  final Set<String> taken = {};
+
+  /// Hashes added to [taken] since the file last saved: the next save
+  /// carries them, with the change their payload made if it makes one.
+  final List<String> _takenUnsaved = [];
+
+  /// Takes the payload of hash `h` ([takenHash]): false if it was taken
+  /// already. Saved with the next change.
+  bool take(String h) {
+    if (!taken.add(h)) return false;
+    _takenUnsaved.add(h);
+    return true;
+  }
+
   /// How many times the person has reacted with each emoji, the one used
   /// last at the end, for the picker's first row (`emojis.dart`).
   final Map<String, int> reactionsUsed = {};
@@ -54,18 +71,23 @@ class MessageFile {
   /// Each line is a list of changes, kept whole or not at all:
   /// `{"out": k, "o": {…}}` a sent message `k`, new or changed, and
   /// `{"out": k}` one dropped; `{"in": k, "r": {…}}` a received one,
-  /// new or changed; `{"state": {…}}` the nodes, [stopped] and
-  /// [reactionsUsed]. The messages' own forms are [Outgoing.toJson] and
-  /// [Received.toJson], which an identity file carries too ([Messages]).
+  /// new or changed, and `{"in": k}` one dropped; `{"taken": […]}` hashes
+  /// of payloads taken ([taken]); `{"state": {…}}` the nodes, [stopped]
+  /// and [reactionsUsed]. The messages' own forms are [Outgoing.toJson]
+  /// and [Received.toJson], which an identity file carries too
+  /// ([Messages]).
   ///
   /// A node's record keeps since 5 the ID of the last message kept from
   /// it as a guest; 4 kept an item number in the node's ring, which [load]
-  /// reads as no ID ([NodeRecord.lastKept]).
-  static const version = 5;
+  /// reads as no ID ([NodeRecord.lastKept]). Since 6 a received message
+  /// may be dropped and the payloads taken are kept; a file of 5 has
+  /// neither, and [load] reads it as having taken none.
+  static const version = 6;
 
   /// The versions whose messages are in this app's forms: a file of 3
-  /// differs only in how it is laid out, one of 4 in a node's record.
-  static const messagesRead = {3, 4, version};
+  /// differs only in how it is laid out, one of 4 in a node's record, one
+  /// of 5 in what a log may say.
+  static const messagesRead = {3, 4, 5, version};
 
   /// Each message's number in the file.
   final _keys = Expando<int>();
@@ -79,9 +101,9 @@ class MessageFile {
   /// version yet, or an append failed and may have left half a line.
   bool _rewriteNext = true;
 
-  /// The changes that rewriting the file would write: one a message, and
-  /// the state.
-  int get _live => outbox.length + received.length + 1;
+  /// The changes that rewriting the file would write: one a message, the
+  /// payloads taken if any, and the state.
+  int get _live => outbox.length + received.length + (taken.isEmpty ? 1 : 2);
 
   /// Reads the file; whether there was one to read. [compact] then
   /// writes it whole, if it is due.
@@ -90,12 +112,14 @@ class MessageFile {
       version,
       _replay,
       older: {3: (j) => (messages: messagesOf(j), state: _stateOf(j))},
-      olderLogs: {4},
+      olderLogs: {4, 5},
     );
     if (r == null) return false;
     final (:messages, :state) = r.value;
     outbox.addAll(messages.outbox);
     received.addAll(messages.received);
+    taken.addAll(_takenRead);
+    _takenRead.clear();
     reactionsUsed.addAll(messages.reactionsUsed);
     nodes.load(state.nodes);
     stopped = state.stopped;
@@ -109,11 +133,16 @@ class MessageFile {
     if (_rewriteNext || _inFile > 2 * _live) await rewrite();
   }
 
+  /// The hashes [_replay] read, which [load] takes once the file is read
+  /// whole.
+  final Set<String> _takenRead = {};
+
   /// The messages and the state the changes of a log make, in order;
   /// throws for a change it cannot read.
   ({Messages messages, _State state}) _replay(List<Object?> lines) {
     final out = <int, Outgoing>{};
     final ins = <int, Received>{};
+    _takenRead.clear();
     Map<String, dynamic>? state;
     var n = 0;
     for (final line in lines) {
@@ -126,6 +155,10 @@ class MessageFile {
             out.remove(k);
           case {'in': final int k, 'r': final Map<String, dynamic> r}:
             ins[k] = Received.fromJson(r);
+          case {'in': final int k}:
+            ins.remove(k);
+          case {'taken': final List<dynamic> t}:
+            _takenRead.addAll(t.cast<String>());
           case {'state': final Map<String, dynamic> s}:
             state = s;
           default:
@@ -201,22 +234,30 @@ class MessageFile {
   };
 
   /// Saves what changed: the sent messages `dropped` from the queue, the
-  /// messages `out` and `received`, each in the queue or kept, and with
-  /// `state` the nodes, [stopped] and [reactionsUsed]. One line of the
+  /// received ones `forgotten`, the messages `out` and `received`, each in
+  /// the queue or kept, the hashes [take] added since the last save, and
+  /// with `state` the nodes, [stopped] and [reactionsUsed]. One line of the
   /// file, which a kill at any moment keeps whole or loses whole.
   Future<void> save({
     Iterable<Outgoing> dropped = const [],
+    Iterable<Received> forgotten = const [],
     Iterable<Outgoing> out = const [],
     Iterable<Received> received = const [],
     bool state = false,
   }) async {
     final changes = [
       for (final o in dropped) {'out': _key(o)},
+      for (final r in forgotten) {'in': _key(r)},
       for (final o in out) _outChange(o),
       for (final r in received) _inChange(r),
+      if (_takenUnsaved.isNotEmpty)
+        {
+          'taken': [..._takenUnsaved],
+        },
       if (state) _stateChange(),
     ];
     if (changes.isEmpty) return;
+    _takenUnsaved.clear();
     _inFile += changes.length;
     // Written whole once the changes in the file outnumber those that
     // rewriting it would write, so that it stays within about twice its
@@ -232,9 +273,16 @@ class MessageFile {
 
   /// Writes the file whole, in place of the old one at once.
   Future<void> rewrite() async {
+    _takenUnsaved.clear();
     final text = Store.logText(version, [
       for (final o in outbox) [_outChange(o)],
       for (final r in received) [_inChange(r)],
+      if (taken.isNotEmpty)
+        [
+          {
+            'taken': [...taken],
+          },
+        ],
       [_stateChange()],
     ]);
     _inFile = _live;

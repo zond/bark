@@ -215,7 +215,7 @@ void main() {
       expect(a.reaction, '❤️');
       final card = app.fakeNode!.friendCard;
       app.messenger.receive(fromFriend(app, 2, [CardRecord(card.encode())]));
-      app.messenger.receive(InboxMessage(3, [9, 9, 9]));
+      app.messenger.receive(InboxMessage(3, [0x20, 9, ...List.filled(30, 9)]));
       async.flushMicrotasks();
       expect(app.session.file.received.last.from, isNull);
       expect(n.log, isEmpty);

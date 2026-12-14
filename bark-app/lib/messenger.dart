@@ -31,6 +31,9 @@ class Messenger {
     session.name = () => me.name;
     session.admin.nextSent = me.nextSent;
     session.sending.foundNoWay = _noWay;
+    contacts.added = (_) => _tries = _tries
+        .then((_) => _tryUnopened())
+        .catchError((Object e) => session.note('Unopened: $e'));
   }
 
   /// Whether the thread with the contact of this identity, in hex, is on
@@ -310,12 +313,13 @@ class Messenger {
       command: command,
       about: about,
     );
-    await me.fetched(sent);
+    await me.fetched(sent, home);
   }
 
   /// Fetches from `home`, whose key is `key`, to `here`; the fetch's
   /// `sent`, which names its round. The fetch carries the person's tag at
-  /// the home, and inside, for the replies, their tag at `here`.
+  /// the home, and inside what came of a round before there ([Me.cameAt])
+  /// and, for the replies, their tag at `here`.
   Future<int> fetchFrom(
     Address home,
     SecureKey key,
@@ -328,7 +332,8 @@ class Messenger {
       sent,
       here,
       recipientTag(sodium, me.identity, here.id),
-      command,
+      came: me.cameAt(home),
+      command: command,
     );
     final p = f.seal(
       sodium,
@@ -380,27 +385,49 @@ class Messenger {
 
   (Leaving, SecureKey)? _left;
 
-  /// Reads one message from the node's inbox and keeps what it says.
+  /// Reads one message from the node's inbox and keeps what it says. A
+  /// summary or an item reply of no round the app keeps is dropped, as is
+  /// a fetch: none opens later.
   Future<void> receive(InboxMessage m) async {
-    if (!await _open(m, m.payload, mailbox: false)) {
-      if (session.file.received.any((r) => r.id == m.msgId && r.from == null)) {
-        return;
-      }
-      await session.receiving.addReceived(Received(m.msgId, m.payload, now()));
-    }
+    final p = m.payload;
+    final kept = switch (formOf(p)) {
+      Form.boxed || Form.introduction => await _take(m, p, mailbox: false),
+      Form.summary => await _summary(p),
+      Form.boxedItem || Form.introductionItem => await _item(m, p),
+      Form.fetch || null => false,
+    };
+    if (!kept) session.note('Inbox ${msgIdHex(m.msgId)}: of no round, dropped');
   }
 
-  /// Opens a payload; false if it opens for nobody here.
+  /// Takes a boxed payload or an introduction, once: one taken already is
+  /// dropped; one that opens for nobody here is kept to try again when a
+  /// card comes ([_tryUnopened]). Its hash is saved with the first change
+  /// it makes, or after. True: it is taken.
+  Future<bool> _take(
+    InboxMessage m,
+    List<int> p, {
+    required bool mailbox,
+  }) async {
+    final file = session.file;
+    if (!file.take(takenHash(sodium, p))) return true;
+    if (!await _open(m, p, mailbox: mailbox)) {
+      await session.receiving.keepUnopened(
+        Received(m.msgId, p, now(), mailbox: mailbox),
+      );
+    }
+    await file.save();
+    return true;
+  }
+
+  /// Opens a boxed payload or an introduction and keeps what it says,
+  /// unless a rule of the payload drops it; false if it opens for nobody
+  /// here.
   Future<bool> _open(
     InboxMessage m,
     List<int> p, {
     required bool mailbox,
   }) async {
     switch (formOf(p)) {
-      case Form.summary:
-        return _summary(p);
-      case Form.boxedItem || Form.introductionItem:
-        return _item(m, p);
       case Form.boxed:
         for (final c in [...contacts.list, null]) {
           final them = c?.card.identity ?? me.identity;
@@ -410,17 +437,43 @@ class Messenger {
           } on BadPayload {
             continue;
           }
-          return _boxed(m, them, c, plain, mailbox);
+          await _boxed(m, them, c, plain, mailbox);
+          return true;
         }
         return false;
       case Form.introduction:
+        final Uint8List plain;
         try {
-          return await _intro(m, openIntro(sodium, me.keys, p), mailbox);
+          plain = openIntro(sodium, me.keys, p);
         } on BadPayload {
           return false;
         }
-      case Form.fetch || null:
+        await _intro(m, plain, mailbox);
+        return true;
+      case _:
         return false;
+    }
+  }
+
+  /// The passes of [_tryUnopened], one at a time.
+  Future<void> _tries = Future.value();
+
+  /// Tries again each payload kept unopened, once a card new to the app
+  /// has come: one that opens takes its place, without the test of one
+  /// taken already, as it was taken, and confirmed, when it came.
+  Future<void> _tryUnopened() async {
+    final file = session.file;
+    for (final u in [...file.received.where((r) => r.from == null)]) {
+      if (!await _open(
+        InboxMessage(u.id, u.payload),
+        u.payload,
+        mailbox: u.mailbox,
+      )) {
+        continue;
+      }
+      file.received.remove(u);
+      session.changed();
+      await file.save(forgotten: [u]);
     }
   }
 
@@ -443,15 +496,17 @@ class Messenger {
     return false;
   }
 
-  /// An item from the mailbox: it carries no proof of its round, so each
-  /// round's stream is tried until the item opens, which answers that
-  /// round's fetch too, should its summary be lost. One that opens under
-  /// no round is kept as any payload that opens for nobody.
+  /// An item from the mailbox: its round is the one its check holds
+  /// under, which answers that round's fetch too, should its summary be
+  /// lost. The item is taken, and then its place kept, which the next
+  /// fetch confirms (spec "Mailbox", The answer, What came). One of no
+  /// round kept is dropped; it comes again.
   Future<bool> _item(InboxMessage m, List<int> p) async {
     for (final (round, key) in [..._rounds]) {
       final item = openItem(sodium, key, round, p);
-      if (item == null) return false;
-      if (!await _open(m, item, mailbox: true)) continue;
+      if (item == null) continue;
+      await _take(m, item, mailbox: true);
+      await me.took(round, placeOf(p)!);
       await session.sending.fetchAnswered(round, nothingNew: false);
       itemCame?.call(round);
       return true;
@@ -459,7 +514,10 @@ class Messenger {
     return false;
   }
 
-  Future<bool> _boxed(
+  /// A boxed payload opened, from `c`, or from the person if null: what
+  /// it says is kept, unless it is malformed or the person's own come
+  /// back.
+  Future<void> _boxed(
     InboxMessage m,
     Uint8List them,
     Contact? c,
@@ -471,10 +529,10 @@ class Messenger {
     try {
       (h, rs) = readPlain(plain);
     } on BadPayload {
-      return false;
+      return;
     }
     // A message of the person's own, sent back to them.
-    if (h.greater != greater(them, me.identity)) return false;
+    if (h.greater != greater(them, me.identity)) return;
     if (c != null) {
       await contacts.put(
         c
@@ -483,10 +541,11 @@ class Messenger {
       );
     }
     await _records(m, hex(them), h, rs, mailbox);
-    return true;
   }
 
-  Future<bool> _intro(InboxMessage m, Uint8List plain, bool mailbox) async {
+  /// An introduction opened: what it says is kept, unless it is malformed
+  /// or the person's own come back.
+  Future<void> _intro(InboxMessage m, Uint8List plain, bool mailbox) async {
     final Header h;
     final List<Record> rs;
     final PersonCard card;
@@ -494,9 +553,9 @@ class Messenger {
       (h, rs) = readPlain(plain);
       card = PersonCard.decode((rs.first as CardRecord).card);
     } catch (_) {
-      return false;
+      return;
     }
-    if (h.greater != greater(card.identity, me.identity)) return false;
+    if (h.greater != greater(card.identity, me.identity)) return;
     final known = contacts.byKey(card.key);
     if (known != null && known.verified) {
       // A first message of theirs that a box overtook on the way, or
@@ -511,7 +570,7 @@ class Messenger {
         mailbox,
         intro: true,
       );
-      return true;
+      return;
     }
     await contacts.put(
       (known ?? Contact(card, '', cameByMessage: true))
@@ -519,7 +578,6 @@ class Messenger {
           .heard(h.sent, h.address, now()),
     );
     await _records(m, card.key, h, rs.skip(1), mailbox, intro: true);
-    return true;
   }
 
   Future<void> _records(
@@ -533,29 +591,23 @@ class Messenger {
     for (final r in rs) {
       switch (r) {
         case TextRecord(:final text, :final part, :final of):
-          final dup = session.file.received.any(
-            (x) => x.from == from && x.sent == h.sent,
+          // A new text brings an archived conversation back before it is
+          // told, so the person finds it where the notification leads.
+          await contacts.unarchive(from);
+          await session.receiving.addReceived(
+            Received(
+              m.msgId,
+              m.payload,
+              now(),
+              from: from,
+              sent: h.sent,
+              body: text,
+              mailbox: mailbox,
+              part: part,
+              of: of,
+              intro: intro,
+            ),
           );
-          if (!dup) {
-            // A new text brings an archived conversation back before it
-            // is told, so the person finds it where the notification
-            // leads.
-            await contacts.unarchive(from);
-            await session.receiving.addReceived(
-              Received(
-                m.msgId,
-                m.payload,
-                now(),
-                from: from,
-                sent: h.sent,
-                body: text,
-                mailbox: mailbox,
-                part: part,
-                of: of,
-                intro: intro,
-              ),
-            );
-          }
         case ReactionRecord(:final sent, :final emoji):
           final parts = [
             for (final o in session.file.outbox)

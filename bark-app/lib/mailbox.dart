@@ -350,10 +350,16 @@ class Mailbox extends ChangeNotifier {
   /// The step of leaving under way, one at a time.
   Future<void>? _leaving;
 
+  /// Rounds in a row, each waited out, that took nothing, after which the
+  /// app gives up fetching from the home it leaves (spec "Mailbox", What
+  /// came; roadmap D296).
+  static const leaveAfterQuiet = 2;
+
   /// Takes the next step of leaving the old home, once the phone is on a
   /// node with a place for the answers: a fetch, again while the home
-  /// keeps more than a batch, once every item of the last has come or its
-  /// wait is over; then the leave. The leave's answer may be lost, and a
+  /// keeps more than a batch once every item of the last has come, or
+  /// once the last's wait is over, until [leaveAfterQuiet] rounds in a row
+  /// took nothing; then the leave. The leave's answer may be lost, and a
   /// leave asked again is not answered, as the home no longer holds the
   /// key, so it is sent once and the old home forgotten when its answer
   /// comes or its wait is over.
@@ -441,15 +447,20 @@ class Mailbox extends ChangeNotifier {
     final here = session.connected ? session.address : null;
     if (here == null) return;
     final got = l.items != null && l.got >= l.items!;
-    final fetch = l.round == null || (got && l.remaining > 0);
-    if (!fetch && !got && !over(l.at)) return;
+    if (!got && l.round != null && !over(l.at)) return;
+    // A round waited out that took nothing is quiet; the second in a row
+    // ends the fetches, as the first may have been lost whole on the air.
+    final quiet = !got && l.round != null && l.places == 0 ? l.quiet + 1 : 0;
+    final fetch =
+        l.round == null || (got ? l.remaining > 0 : quiet < leaveAfterQuiet);
     final key = SecureKey.fromList(sodium, l.key);
     try {
       if (fetch) {
         l.round = await messenger.fetchFrom(l.home, key, here);
         l.at = t;
         l.items = null;
-        l.got = 0;
+        l.places = 0;
+        l.quiet = quiet;
       } else {
         l.leaveRound = await messenger.fetchFrom(
           l.home,
@@ -481,12 +492,12 @@ class Mailbox extends ChangeNotifier {
     unawaited(_leaveStep());
   }
 
-  /// An item of the fetch of `round` came: one more of the old home's.
+  /// An item of the fetch of `round` was taken, its place kept
+  /// ([Me.took]): one more of the old home's.
   void _itemCame(int round) {
     final l = me.leaving;
     if (l == null || round != l.round) return;
-    l.got++;
-    unawaited(me.leavingChanged().then((_) => _leaveStep()));
+    unawaited(_leaveStep());
   }
 
   /// Takes the mailbox key from a connected node that is not the home,

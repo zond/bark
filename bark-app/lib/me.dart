@@ -57,9 +57,20 @@ class MeState {
   bool fetchQueued;
 
   /// The mailbox: the items its home last said it has not sent, and the
-  /// rounds of its latest fetches, newest first.
+  /// rounds of its latest fetches, newest first, to the home of
+  /// [roundsAt].
   int remaining;
   final List<int> rounds;
+
+  /// For each of [rounds], the places of the items whose check held under
+  /// it and which the app has taken, place p in bit p − 1: what the next
+  /// fetch to that home confirms (spec "Mailbox", What came). An optional
+  /// field, as `me.json` before it has none.
+  final List<int> places;
+
+  /// The node ID, in hex, of the home [rounds] went to; a fetch to
+  /// another starts them afresh, as a round is named only to its home.
+  String? roundsAt;
 
   /// The mailbox key the home holds when it is someone else's, who gave
   /// it to the person with the home; null for the person's own, made of
@@ -100,22 +111,35 @@ class MeState {
     this.fetchQueued = false,
     this.remaining = 0,
     List<int> rounds = const [],
+    List<int> places = const [],
+    this.roundsAt,
     this.givenKey,
     this.owner = false,
     this.homeReads,
     this.leaving,
     List<LeftHome> left = const [],
   }) : rounds = [...rounds],
+       places = [
+         for (var i = 0; i < rounds.length; i++) places.elementAtOrNull(i) ?? 0,
+       ],
        left = [...left];
 
   /// A file without the home's key, the owner's mark, what the home reads,
   /// a home being left or the homes left has the person's own home, if
   /// any, of which they are not known as the owner, and leaves and has
-  /// left none.
+  /// left none. One without places has none of its rounds' taken, and its
+  /// rounds went to its home.
   static MeState fromJson(Map<String, dynamic> j) => MeState(
     parseHex(j['seed'] as String)!,
     name: j['name'] as String,
     home: _address(j['home']),
+    places: (j['places'] as List? ?? const []).cast<int>(),
+    roundsAt:
+        j['roundsAt'] as String? ??
+        switch (_address(j['home'])) {
+          null => null,
+          final h => hex(h.id),
+        },
     nodeAddress: _address(j['nodeAddress']),
     nodeAt: j['nodeAt'] as int,
     cardTime: j['cardTime'] as int,
@@ -161,6 +185,8 @@ class MeState {
     'fetchQueued': fetchQueued,
     'remaining': remaining,
     'rounds': rounds,
+    'places': places,
+    'roundsAt': ?roundsAt,
     if (givenKey case final k?) 'homeKey': hex(k),
     'owner': owner,
     'homeReads': ?homeReads,
@@ -361,7 +387,13 @@ class Me extends ChangeNotifier {
         askedToNotify: askedToNotify,
         askedBluetooth: askedBluetooth,
         remaining: f.remaining,
+        // Without their places: the file keeps none, as it may not keep
+        // the messages they would confirm, and the next fetch names none.
         rounds: f.rounds,
+        roundsAt: switch (f.home?.address) {
+          null => null,
+          final h => hex(h.id),
+        },
       ),
       k,
     );
@@ -414,10 +446,55 @@ class Me extends ChangeNotifier {
     await _changed();
   }
 
-  /// A fetch of round `round` was sent.
-  Future<void> fetched(int round) async {
-    final r = _s.rounds..insert(0, round);
-    if (r.length > keptRounds) r.removeLast();
+  /// A fetch of round `round` was sent to `home`: the rounds to another
+  /// home before it are forgotten.
+  Future<void> fetched(int round, Address home) async {
+    final at = hex(home.id);
+    if (_s.roundsAt != at) {
+      _s
+        ..rounds.clear()
+        ..places.clear()
+        ..roundsAt = at;
+    }
+    _s.rounds.insert(0, round);
+    _s.places.insert(0, 0);
+    if (_s.rounds.length > keptRounds) {
+      _s.rounds.removeLast();
+      _s.places.removeLast();
+    }
+    await _changed();
+  }
+
+  /// What a fetch to `home` says came: the newest of the rounds kept at
+  /// that home, the leave's among them, under which an item was taken,
+  /// with the places taken; none if there is none (spec "Mailbox", What
+  /// came).
+  Came cameAt(Address home) {
+    final at = hex(home.id);
+    final kept = [
+      if (_s.roundsAt == at)
+        for (final (i, r) in _s.rounds.indexed) (r, _s.places[i]),
+      if (leaving case final l? when hex(l.home.id) == at && l.round != null)
+        (l.round!, l.places),
+    ].where((r) => r.$2 != 0).toList()..sort((a, b) => b.$1.compareTo(a.$1));
+    final newest = kept.firstOrNull;
+    return newest == null ? Came.none : Came(newest.$1, newest.$2);
+  }
+
+  /// The item at `place` of round `round` was taken: stored, kept
+  /// unopened or dropped by a rule. Saved after what took it, so that a
+  /// place is never confirmed for an item the phone does not hold.
+  Future<void> took(int round, int place) async {
+    final bit = 1 << (place - 1);
+    final i = _s.rounds.indexOf(round);
+    final l = leaving;
+    if (i >= 0) {
+      _s.places[i] |= bit;
+    } else if (l != null && l.round == round) {
+      l.places |= bit;
+    } else {
+      return;
+    }
     await _changed();
   }
 
@@ -501,10 +578,29 @@ class Leaving {
   DateTime? at;
 
   /// What that fetch's summary said, once it came: the items it carries
-  /// and those still kept after them; and the items of it opened so far.
+  /// and those still kept after them.
   int? items;
   int remaining = 0;
-  int got = 0;
+
+  /// The places of that fetch's items taken, which the next fetch to the
+  /// home confirms ([Me.cameAt]).
+  int places = 0;
+
+  /// The items of that fetch taken so far.
+  int get got => _bits(places);
+
+  static int _bits(int x) {
+    var n = 0;
+    for (; x != 0; x &= x - 1) {
+      n++;
+    }
+    return n;
+  }
+
+  /// The rounds in a row, each waited out, that confirmed nothing: the
+  /// second ends the fetches, as one round lost whole on the air would
+  /// give up what a second fetch brings (spec "Mailbox", What came).
+  int quiet = 0;
 
   /// The leave once sent, as `sent`, and when it was queued.
   int? leaveRound;
@@ -519,7 +615,8 @@ class Leaving {
     'at': at?.toIso8601String(),
     'items': items,
     'remaining': remaining,
-    'got': got,
+    'places': places,
+    'quiet': quiet,
     'leaveRound': leaveRound,
     'leaveAt': leaveAt?.toIso8601String(),
   };
@@ -534,7 +631,8 @@ class Leaving {
       ..at = time(j['at'])
       ..items = j['items'] as int?
       ..remaining = j['remaining'] as int
-      ..got = j['got'] as int
+      ..places = j['places'] as int? ?? 0
+      ..quiet = j['quiet'] as int? ?? 0
       ..leaveRound = j['leaveRound'] as int?
       ..leaveAt = time(j['leaveAt']);
   }

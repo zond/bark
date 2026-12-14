@@ -249,8 +249,8 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   goes again. The chip's tooltip names it, and a tap on it explains it
   with the bubble's other marks. Nothing answers by itself (roadmap
   D126, D185, D187). A sent text's long press still selects its words.
-  A text longer than one message holds, 199 bytes in a box without an
-  address, goes as parts of up to 198 bytes, 16 at most (roadmap D137;
+  A text longer than one message holds, 195 bytes in a box without an
+  address, goes as parts of up to 194 bytes, 16 at most (roadmap D137;
   spec "Phone link", Long texts):
   once the text in the field needs more than one, a line under it says
   how many, "2 parts", counted in the bytes that will go, one a letter
@@ -985,20 +985,21 @@ renamed to `<name>.old-<version>` or `<name>.old-bad`, with
 `-2`, `-3` and on added if that name is taken, so no file set aside is
 ever overwritten; the debug screen's log says so, and the app starts that
 file empty (for the person, with a new identity). The app reads only
-the forms it writes, and `bark.json` of the version before.
+the forms it writes, and `bark.json` of the versions before.
 `me.json`, `contacts.json` and `release.json` are each one JSON object, written whole
 to a file beside it and renamed over it, so that a kill leaves the old
 or the new. `bark.json`, which grows with every text, is a log: a first
-line `{"version":4}`, then a line for each change, a message queued,
-changed, dropped or received, or the nodes and the reactions used, so
-that saving costs what changed. A line is written whole or not at all;
+line `{"version":6}`, then a line for each change, a message queued,
+changed, dropped, received or forgotten, the payloads taken, or the
+nodes and the reactions used, so that saving costs what changed. A line is written whole or not at all;
 a kill mid-line loses that change alone, and the next start writes the
 file afresh without it. Once the lines outnumber twice what the file
 holds, it is written whole again, a line a message, the same way as the
-others. Version 3, before it, held everything as one object; the app
-reads it and writes it afresh as a log. A field added to a form that every file before
+others. Version 3 held everything as one object; the app reads it and
+writes it afresh as a log. Versions 4 and 5 differ only in a node's
+record and in what a line may say, and read as they are. A field added to a form that every file before
 lacks, such as a home's given key, the owner's mark, the home's newest
-payload version or a home being left
+payload version, a home being left or the places of a round taken
 in `me.json`, a share and a home given in `contacts.json`, a fetch's
 command, why a message was given back, the IDs a text sent again
 replaced, or the last Given back read from a node in `bark.json`, is
@@ -1313,9 +1314,19 @@ one, a reaction or a card. A fetch to your home node is sealed with a
 key from your identity that only your phones and your home node have,
 and the node's replies are opened with it: first one that says how many
 items come and how many stay at home, the count the inbox button shows,
-then one for each item, which opens as the message it is (spec
-"Mailbox"). A payload
-that opens for nobody is kept for the debug screen only. Each payload's
+then one for each item, whose check, 4 bytes, names the fetch it
+answers; the item then opens as the message it is. The next fetch to
+that home says which of them came, by their places in the round, and
+only then does the home stop sending them, so one lost on its way comes
+again (spec "Mailbox", What came; roadmap D296). The places are kept in
+`me.json` for the two latest fetches, written after what they confirm,
+and not in an identity file. A payload is taken once: the app keeps the
+first 8 bytes of a hash of each, in `bark.json`, and drops one that
+comes again, as a mailbox item may. A reply whose check holds for no
+fetch kept is dropped and comes again. A payload
+that opens for nobody is kept, the newest 1 024, and tried again when a
+new contact comes, whose card may open it (spec "Phone link", The
+payload). Each payload's
 second byte, in the clear, is its recipient's tag at the node it goes
 to, made from the recipient's identity and that node's ID, by which a
 public node tells whose it is (Public nodes, above); a fetch carries
@@ -1345,8 +1356,9 @@ leaves the old one by itself, and says "Your old home sends you its
 mail, then forgets you.": it keeps the old home's address and key
 (`me.json`, `leaving`), fetches from it, from the node the phone is on
 or the next with a place, again while its summary says more stays than
-a batch, once every item the summary counted has come or the fetch's
-wait (32 minutes) is over; then it sends a leave, a fetch whose command
+a batch, once every item the summary counted has come, and again when
+the fetch's wait (32 minutes) is over, until two fetches in a row,
+each waited out, brought nothing; then it sends a leave, a fetch whose command
 has the home forget the person's key (spec "Mailbox", The owner's
 commands). The leave goes after the mail because a later fetch ends a
 round, and a leave's round carries no item. The leave's summary may be
@@ -1499,7 +1511,7 @@ spinner; the memory, which is what each guess at the password costs, is the
 same. The contacts and the messages are in the forms of
 `contacts.json` and `bark.json`, each with that file's version, and the
 app reads only a file whose versions are its own, the messages also of
-`bark.json`'s version 3, as its messages had the same forms: another is
+`bark.json`'s versions 3 to 5, as their messages had the same forms: another is
 "from another version of the app". The cipher cannot tell a wrong password
 from a damaged file, and says both. The home carries its key as a
 field of its own, the one the identity makes or one given with the home

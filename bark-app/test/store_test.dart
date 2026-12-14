@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bark_app/app.dart';
+import 'package:bark_app/app_layer.dart' show Came;
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
@@ -82,7 +83,8 @@ void main() {
     await m.setAskedToNotify();
     await m.setAskedBluetooth();
     await m.setFetchQueued(true);
-    await m.fetched(9);
+    await m.fetched(9, home);
+    await m.took(9, 3);
     await m.setOwner(true);
     await m.setLeaving(Leaving(home, Uint8List(32))..round = 9);
     await m.addLeft(LeftHome(home, Uint8List(32)));
@@ -95,6 +97,7 @@ void main() {
     expect(again.home.toString(), home.toString());
     expect(again.givenKey, Uint8List(32));
     expect(again.rounds, [9]);
+    expect(again.cameAt(home), const Came(9, 4));
     expect(again.leaving!.round, 9);
     expect(again.left.single.home.toString(), home.toString());
     await again.setName('Ann');

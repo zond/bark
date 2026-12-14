@@ -42,10 +42,15 @@ class FakeNode implements NodeLink {
   /// The mailbox key of the person's home away, if they have one.
   final SecureKey? mailbox;
 
+  /// The numbers of the home's items a fetch confirmed came, and those of
+  /// the last fetch's round, by place, as the mailbox keeps them until
+  /// the next fetch says what came (spec "Mailbox", What came). Its ring
+  /// erases nothing, so the round's items stay where they were.
+  final Set<int> _homeCame = {};
+  List<int> _homeRound = [];
+
   /// What the home away holds, item n at n − 1: one message the fake
   /// friend left there.
-  /// The numbers of the home's items it has sent to a fetch.
-  final Set<int> _homeSent = {};
 
   late final List<Uint8List> homeRing = [
     _intro('Left at your home node while you were away.').payload,
@@ -439,9 +444,10 @@ class FakeNode implements NodeLink {
     }
   });
 
-  /// The home away's answer to a fetch, as its mailbox gives it: the
-  /// summary, how many come and how many stay unsent, then the newest
-  /// batch of the items it has not sent, newest first. `home` is the
+  /// The home away's answer to a fetch, as its mailbox gives it: what
+  /// came of the round before confirmed, the summary, how many come and
+  /// how many stay marked, then the newest batch of the marked items,
+  /// newest first. `home` is the
   /// node it was sent to.
   void _answerFetch(List<int> home, Uint8List payload) {
     if (!homeAnswers || formOf(payload) != Form.fetch) return;
@@ -460,6 +466,11 @@ class FakeNode implements NodeLink {
       }
     }
     if (from == null || f == null || f.sent <= from.lastFetch) return;
+    if (f.came.round != 0 && f.came.round == from.lastFetch) {
+      for (final (i, n) in _homeRound.indexed) {
+        if (f.came.places & (1 << i) != 0) _homeCame.add(n);
+      }
+    }
     from.lastFetch = f.sent;
     final key = SecureKey.fromList(sodium, from.key);
     final c = f.command;
@@ -472,13 +483,13 @@ class FakeNode implements NodeLink {
     // Only the person's own record has items here; a command that takes
     // the sender's own key is answered by its summary alone.
     final own = from == homeRecords.firstOrNull && homeRecords.contains(from);
-    final unsent = [
+    final marked = [
       if (own)
         for (var n = homeRing.length; n >= 1; n--)
-          if (!_homeSent.contains(n)) n,
+          if (!_homeCame.contains(n)) n,
     ];
-    final batch = unsent.take(maxReplies).toList();
-    _homeSent.addAll(batch);
+    final batch = marked.take(maxReplies).toList();
+    _homeRound = batch;
     final replies = [
       sealSummary(
         sodium,
@@ -487,7 +498,7 @@ class FakeNode implements NodeLink {
         f.sent,
         RoundSummary(
           batch.length,
-          unsent.length - batch.length,
+          marked.length - batch.length,
           owner: from.owner && homeRecords.contains(from),
           outcome: outcome,
           list: list,

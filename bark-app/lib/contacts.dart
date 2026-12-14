@@ -338,6 +338,9 @@ class Contacts extends ChangeNotifier {
     'archived': [...archived],
   });
 
+  /// Told of each identity new to the contacts, once it is saved.
+  void Function(Contact)? added;
+
   /// Adds a contact, or replaces the one with the same identity.
   Future<void> put(Contact c) async {
     final i = list.indexWhere((o) => o.key == c.key);
@@ -349,6 +352,7 @@ class Contacts extends ChangeNotifier {
     list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     notifyListeners();
     await _save();
+    if (i < 0) added?.call(c);
   }
 
   /// Adds the contact of a card scanned or pasted, named `name` if that

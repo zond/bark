@@ -3,6 +3,8 @@
 // (spec "Phone link", Receiving), and a guest's read resumed where its
 // last errand at that node left off (spec "Phone link", Public nodes).
 
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 
 import 'l10n.dart';
@@ -175,6 +177,24 @@ class Receiving {
     session.changed();
     kept?.call(r);
     await file.save(received: [r]);
+  }
+
+  /// Payloads that open for nobody here kept at most, the newest: as many
+  /// items as a home's ring holds (spec "Phone link", The payload,
+  /// Recipient tag).
+  static const unopenedKept = 1024;
+
+  /// Keeps a payload that opens for nobody here, to try again when a card
+  /// comes; the oldest such is dropped beyond [unopenedKept].
+  Future<void> keepUnopened(Received r) async {
+    final kept = file.received.where((x) => x.from == null).toList();
+    final drop = kept.take(max(0, kept.length + 1 - unopenedKept)).toList();
+    for (final d in drop) {
+      file.received.remove(d);
+    }
+    file.received.add(r);
+    session.changed();
+    await file.save(forgotten: drop, received: [r]);
   }
 
   /// The parts of `r`'s text that have come, by number from 1, null
