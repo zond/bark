@@ -934,7 +934,8 @@ fresh attempts, round the refuser ([next hop](#next-hop), Refusers;
 roadmap D110). A sleepy node's own message goes back to its application
 instead ([a sleepy node's own message](#a-sleepy-nodes-own-message)). A
 refused return goes on as a forward. A refused delivery waits the told
-wait and keeps the transmissions it has made.
+wait and keeps the unanswered transmissions it made before the refused
+one, which was answered.
 
 **The told wait.** Unit: a **ban**, 1.58 s = 155.5 ms / 9.83 %, the time
 the bucket takes to refill a full frame and its ACK
