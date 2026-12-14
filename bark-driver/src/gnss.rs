@@ -93,17 +93,6 @@ impl Cn0 {
     }
 }
 
-impl Fix {
-    /// What the node's status says of this second's reading: the mean
-    /// C/N0 of the satellites used, whether or not the fix passes
-    /// [`Cn0::real`], since it tells most where the sky is poor and is
-    /// what [`CN0_FLOOR`] is tuned by; 0 when none is used
-    /// (spec "Neighbour status").
-    pub fn signal(&self) -> u8 {
-        self.cn0.mean
-    }
-}
-
 /// What one second's sentences say.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fix {
@@ -126,6 +115,17 @@ pub struct Fix {
     pub course_tenths: Option<u16>,
     /// Their C/N0.
     pub cn0: Cn0,
+}
+
+impl Fix {
+    /// What the node's status says of this second's reading: the mean
+    /// C/N0 of the satellites used, whether or not the fix passes
+    /// [`Cn0::real`], since it tells most where the sky is poor and is
+    /// what [`CN0_FLOOR`] is tuned by; 0 when none is used
+    /// (spec "Neighbour status").
+    pub fn signal(&self) -> u8 {
+        self.cn0.mean
+    }
 }
 
 /// A fix's log line after its `gps: fix at`, for the bench
