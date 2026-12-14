@@ -1,7 +1,7 @@
 # A fetch that confirms what came (2026-12-14)
 
 **Status:** a protocol change, cleared in principle by the owner on
-2026-12-14 and not built: a fetch confirms what arrived of its round before
+2026-12-14, built the same day and not yet run on boards or a phone: a fetch confirms what arrived of its round before
 (roadmap D296). This note holds what goes wrong today, the list of
 changes, the reasons and the plan, the steps of `AGENTS.md`, "Changing
 the protocol", ticked as they are done.
@@ -206,7 +206,9 @@ and nobody speaks an older form (roadmap D208, D238); the fetch's
 plaintext and the item reply grow within it, and their test vectors
 change. The node's stored layouts stay: the round's number is in RAM,
 and a reboot forgets it by the rule above. The app's `me.json` and the
-identity file stay at their versions (above). The link's version stays:
+identity file stay at their versions (above); `bark.json` counts on
+from 5 to 6, as its log gains the hashes taken and a received message
+dropped, and the app reads 5 as having taken none. The link's version stays:
 no characteristic changes. The image version and the app's build number
 count as for any build.
 
@@ -252,18 +254,44 @@ simpler.
    not at a round that brings nothing new; a payload tried again at a new
    card skips the test of one taken already; identical bytes from two
    phones of one identity, one copy dropped, harmless.
-4. [ ] The code's plan: `bark-app-layer` `mailbox.rs` (the round's
-   number, places fixed at the take, the confirmation at the take,
-   forgetting; no clear at hand-over), `seal.rs` (the check) and the
-   `Fetch` codec, the largest payload 219, `vectors.json`; `bark-fw`
-   `mailbox.rs`; `bark-sim` `homes.rs`; `bark-app` `app_layer.dart`
-   (`Fetch`, the reply's check, 219 and 194), `me.dart` (places per round
-   and home), `messenger.dart` (the round by its check, the fetch's
-   confirmation of every item taken, the hash of every payload taken,
-   keeping and retrying only what does not open, `_item` no longer
-   keeping what opened and was dropped), `mailbox.dart` (the leave, the gift), the
-   identity file; `bark-app/README.md` and its figures (a part of up to
-   198 bytes becomes 194), changed with the code it describes; tests for
-   each path above.
+4. [x] The code's plan, 2026-12-14, as built on `d296-code`:
+   - `bark-app-layer` `seal.rs`: `Came` (round, places), 8 bytes after the
+     fetch's recipient tag; the item reply as place, check, then the item
+     under `crypto_secretbox_detached`, whose tag's first 4 bytes are the
+     check; `open_item` fails on a check that does not hold and leaves
+     nothing of the plaintext; `taken_hash`, the first 8 bytes of
+     `crypto_generichash` at its default 32 bytes over what follows the
+     payload's format byte and recipient tag. `MAX_APP_PAYLOAD` 219.
+   - `mailbox.rs`: each record's round in RAM, `rounds`, the newest item
+     it carries. A fetch taken first confirms: from that number down
+     through the record's marked items, the places named have their
+     marks cleared in the index at once, and on the flash as the writer's
+     queue has room (`unwritten`, `write_marks`, also run as each op is
+     done), as 32 clears do not fit the queue. A reboot before they are
+     written sends them again: duplicates only. The round is forgotten by
+     `forget`: at a change of the record's key, tag or last fetch but by
+     a fetch, at an Inbox confirmation that clears one of its bits, and
+     at any flash op that failed, since a mark read back wrong could move
+     a place. Deleted: the clear at hand-over (`mark`) and its check for
+     queue room in the reply loop; a reply now writes nothing to flash.
+   - `bark-fw`: unchanged; the mailbox's ops are the same kinds.
+   - `bark-sim` `homes.rs`: each round keeps the places whose check
+     held, and the next fetch names the newest kept round with any;
+     two rounds kept, as the app keeps.
+   - `bark-app`: `app_layer.dart` the same codec; `me.dart` the places of
+     the two latest rounds and the home they went to (`roundsAt`), and
+     the leaving round's places and its count of quiet rounds, all
+     optional fields of `me.json`, whose version stays; an identity file
+     restores rounds without places. `messenger.dart`: a reply's round is
+     the one its check holds under; the item is taken (hash test, opened
+     or kept unopened, or dropped by a rule) and saved, then its place
+     kept; a reply under no round and a summary of none are dropped, as
+     is a payload of a form the app does not know; the text test by
+     contact and `sent` deleted. `message_file.dart`: `bark.json` to
+     version 6, with the hashes taken and a received message forgotten;
+     5 still reads. `receiving.dart`: the newest 1 024 unopened kept.
+     `contacts.dart` tells of an identity new to it, and the unopened
+     are tried again then. `mailbox.dart`: the leave after two quiet
+     rounds in a row, each waited out.
 5. [ ] Agents build, each in its own checkout; reviews.
 6. [ ] Simulations, then the boards and a phone.
