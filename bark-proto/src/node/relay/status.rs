@@ -111,8 +111,7 @@ impl Node {
     /// rebuilt near it (spec "Beats", "Positions on the wire").
     fn anchor_told(&mut self, from: NodeId, status: Status, emit: &mut dyn FnMut(Action)) {
         let Some(a) = self
-            .sleep_mut()
-            .and_then(|s| s.anchor.as_mut())
+            .followed_mut()
             .filter(|a| a.anchor.id == from && a.asked)
         else {
             return;
@@ -259,8 +258,7 @@ impl Node {
         self.radio.send(Job::Status, f, now, emit);
         // The first answer from the anchor after it may tell its position.
         if let Some(a) = self
-            .sleep_mut()
-            .and_then(|s| s.anchor.as_mut())
+            .followed_mut()
             .filter(|a| !tell && a.anchor.id == to && !a.known)
         {
             a.asked = true;

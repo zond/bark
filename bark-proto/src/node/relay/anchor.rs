@@ -384,10 +384,7 @@ impl Node {
                     listened: to.since(from),
                 })),
                 None => {
-                    let unheard = self
-                        .sleep()
-                        .and_then(|s| s.anchor)
-                        .is_some_and(|a| a.unheard);
+                    let unheard = self.followed().is_some_and(|a| a.unheard);
                     emit(Action::Trace(Trace::AnchorRotationMissed { unheard }));
                 }
             }
@@ -558,11 +555,7 @@ impl Node {
     /// follows the anchor afresh as any node (spec "Relay choice", A node
     /// with no place).
     pub(super) fn unheard_ends(&mut self, now: Instant) {
-        if self
-            .sleep()
-            .and_then(|s| s.anchor)
-            .is_some_and(|a| a.unheard)
-        {
+        if self.followed().is_some_and(|a| a.unheard) {
             self.follow_afresh(false, now);
         }
     }
@@ -587,11 +580,7 @@ impl Node {
             // Heard while it listens: it is there (spec "Relay choice").
             self.listen_over(Listened::Heard, None, now, emit);
         }
-        if self
-            .sleep()
-            .and_then(|s| s.anchor)
-            .is_some_and(|a| a.unheard)
-        {
+        if self.followed().is_some_and(|a| a.unheard) {
             return;
         }
         let interval = heartbeat_interval(a.id, &self.config);
@@ -1061,14 +1050,8 @@ impl Node {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) {
-        let heard = self
-            .sleep()
-            .and_then(|s| s.anchor)
-            .is_some_and(|a| a.heard_at > since);
-        let unheard = self
-            .sleep()
-            .and_then(|s| s.anchor)
-            .is_some_and(|a| a.unheard);
+        let heard = self.followed().is_some_and(|a| a.heard_at > since);
+        let unheard = self.followed().is_some_and(|a| a.unheard);
         let reboot = why == ListenWhy::Reboot;
         // The anchor kept unheard, or after a reboot, is not another
         // relay: its frames that time nothing keep nothing.
