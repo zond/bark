@@ -165,6 +165,8 @@ impl FakeNode {
                 rssi_ddbm: -1000 + i as i16,
                 age_s: i as u16,
                 sleepy: i % 3 == 0,
+                // Every fifth speaks format 2 alone, which the node does not.
+                formats: if i % 5 == 0 { 0x02 } else { 0x01 },
                 ..Neighbour::default()
             });
             if i % 2 == 0 {
@@ -470,6 +472,7 @@ impl Link for FakeLink {
                     },
                     floor_dbm: n.floor_dbm,
                     own: n.status.address.unwrap_or_default(),
+                    formats: bark_proto::wire::Formats::OURS.0,
                 };
                 let mut b = [0; neighbours::MAX_LEN];
                 let len = neighbours::encode(&header, &page, &mut b);

@@ -538,8 +538,8 @@ fn status(core: &Node, now: Instant, battery_mv: u16, installing: Option<u32>) -
 }
 
 /// The page of the neighbour table of `core` from slot `from`, as the
-/// phone reads it, into `b`: the live neighbours from that slot on, as
-/// many as fit, and the slot to ask for next, 0 at the table's end (spec
+/// phone reads it, into `b`: the neighbours not expired from that slot
+/// on, live or not, as many as fit, and the slot to ask for next, 0 at the table's end (spec
 /// "Phone link", Neighbours); its length.
 fn neighbours_page(
     core: &Node,
@@ -556,7 +556,7 @@ fn neighbours_page(
     let mut page = [Neighbour::default(); PER_PAGE];
     let mut len = 0;
     let mut next = 0;
-    for (slot, n) in table.live(now).filter(|&(s, _)| s >= usize::from(from)) {
+    for (slot, n) in table.unexpired(now).filter(|&(s, _)| s >= usize::from(from)) {
         if len == page.len() {
             next = slot as u8;
             break;
@@ -579,6 +579,7 @@ fn neighbours_page(
             carried: n.carried,
             anchorless: n.anchorless(),
             proven: n.taken_at > Instant::ZERO,
+            formats: n.formats.0,
         };
         len += 1;
     }
@@ -592,6 +593,7 @@ fn neighbours_page(
             true => core.config().node.position,
             false => Position::default(),
         },
+        formats: bark_proto::wire::Formats::OURS.0,
     };
     encode(&header, &page[..len], b)
 }
