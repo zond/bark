@@ -56,14 +56,21 @@ pub(super) struct Anchored {
     /// the boot after a reboot.
     pub(super) heard_at: Instant,
     pub(super) follow: Follow,
-    /// Its watches are those kept across a reboot it closed for, its
-    /// misses counted from one: the second miss since the boot listens for
+    /// Its watches are those kept across a reboot it closed for: it has
+    /// missed none, but its watches are as wide, and a miss counts, as if
+    /// one more were missed; the second miss since the boot listens for
     /// the anchor, in place of a widened watch's rule (spec "Relay
     /// choice", After a reboot).
     pub(super) rebooted: bool,
 }
 
 impl Anchored {
+    /// `missed` misses in a row as the watch's width and a miss's rule
+    /// count them: one more after a reboot that kept the watches.
+    fn counted(&self, missed: u8) -> u8 {
+        missed.saturating_add(u8::from(self.rebooted))
+    }
+
     /// `anchor`, heard at `now`, whose position the node knows or not
     /// (`known`): missed first a worst-case `rotation` later until the
     /// node follows it by its entry or listens for it, as it does at once.
@@ -304,7 +311,7 @@ impl Node {
         let Follow::Asleep { missed, .. } = a.follow else {
             return None;
         };
-        self.wider_after(missed, a.anchor.id)
+        self.wider_after(a.counted(missed), a.anchor.id)
     }
 
     /// Whether the watch is wider for a miss.
@@ -382,9 +389,14 @@ impl Node {
                     emit(Action::Trace(Trace::AnchorRotationMissed { unheard }));
                 }
             }
-            let again = match self.follow_mut() {
+            let Some(a) = self.sleep().and_then(|s| s.anchor) else {
+                return;
+            };
+            let missed = match self.follow_mut() {
                 Some(Follow::Asleep { missed, since, .. }) => {
-                    if *missed == 0 {
+                    // After a reboot that kept the watches the boot stands
+                    // for the first missed watch's opening.
+                    if *missed == 0 && !a.rebooted {
                         *since = opened.unwrap_or(now);
                     }
                     *missed = missed.saturating_add(1);
@@ -392,13 +404,9 @@ impl Node {
                 }
                 Some(Follow::Choose { .. } | Follow::Listen { .. }) | None => return,
             };
+            let again = a.counted(missed);
             // The second miss since a reboot that kept the watches.
-            if again > 2
-                && self
-                    .sleep()
-                    .and_then(|s| s.anchor)
-                    .is_some_and(|a| a.rebooted)
-            {
+            if again > 2 && a.rebooted {
                 self.not_rebooted();
                 self.listen_for_anchor(ListenWhy::Reboot, now, emit);
                 return;
@@ -424,15 +432,18 @@ impl Node {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> bool {
-        let Some(Anchored {
-            anchor,
-            heard_at,
-            follow: Follow::Asleep { missed, since, .. },
-            ..
-        }) = self.sleep().and_then(|s| s.anchor)
+        let Some(
+            a @ Anchored {
+                anchor,
+                heard_at,
+                follow: Follow::Asleep { missed, since, .. },
+                ..
+            },
+        ) = self.sleep().and_then(|s| s.anchor)
         else {
             return false;
         };
+        let counted = a.counted(missed);
         let silent = heard_at < since;
         let other = opened
             .filter(|_| silent)
@@ -441,7 +452,7 @@ impl Node {
             self.take_anchor(&b, now, emit);
             return true;
         }
-        let listens = opened.is_none() || self.wider_after(missed, anchor.id).is_none();
+        let listens = opened.is_none() || self.wider_after(counted, anchor.id).is_none();
         if listens {
             self.listen_for_anchor(ListenWhy::Silent, now, emit);
         }

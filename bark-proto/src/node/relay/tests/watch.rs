@@ -187,9 +187,14 @@ fn unheard(seed: u64) -> (Node, Instant, Vec<(Instant, Action)>) {
 /// A sleepy node with the relay 80 stored as its anchor, which reboots by
 /// its power, or as its own reboot if `own`.
 fn stored(own: bool, seed: u64) -> Node {
+    stored_on(own, seed, Channel::new(3).unwrap())
+}
+
+/// [`stored`], its home stored as `home`.
+fn stored_on(own: bool, seed: u64, home: Channel) -> Node {
     let place = Config::default().node.position;
     let stored = Stored {
-        home: Channel::new(3).unwrap(),
+        home,
         place,
         carried: false,
         map_point: false,
@@ -1263,8 +1268,8 @@ fn only_the_anchor_s_slot_heartbeat_sent_here_is_followed() {
 
 /// A sleepy node back from a reboot it closed for, the time away measured
 /// within the allowance and its anchor's slots in the kept table, keeps
-/// its watches with its misses counted from one, and listens for the
-/// anchor at the second miss since the boot; with the ends wider apart,
+/// its watches, the first widened as after a miss and the next as after
+/// two, and listens for the anchor at the second miss since the boot; with the ends wider apart,
 /// the time away bounded only or not known, it listens at once (spec
 /// "Relay choice", After a reboot).
 #[test]
@@ -1301,6 +1306,7 @@ fn a_reboot_with_the_time_away_measured_keeps_the_watches() {
         let open = missed(&seen);
         assert_eq!(open.len(), 2, "{open:?}");
         assert!(open[0] >= secs(1), "the first watch is widened: {open:?}");
+        assert!(open[1] >= open[0] + secs(1), "and the next wider: {open:?}");
         assert_eq!(listens(&seen).0[0], ListenWhy::Reboot);
     }
     // Measured within the allowance, but no table kept: it listens.
@@ -1312,6 +1318,69 @@ fn a_reboot_with_the_time_away_measured_keeps_the_watches() {
     );
     boot_at(&mut b, Instant::ZERO);
     assert!(b.listen_since().is_some(), "no timing kept");
+}
+
+/// A node that watched its anchor 80, back from a reboot it closed for
+/// with the time away measured within the allowance, at the boot: the
+/// actions to drive.
+fn kept_watch_reboot(seed: u64) -> (Node, Instant, Vec<Action>) {
+    let away = secs(60);
+    let (r, heard) = watching(seed);
+    let kept: Vec<_> = r.remembered(heard).collect();
+    let t0 = heard + away;
+    // Its home is its anchor's, as it was before the reboot.
+    let mut b = stored_on(true, seed, r.home);
+    let given = crate::Away {
+        shorter: away,
+        longer: Some(away + Duration::from_millis(250)),
+    };
+    b.rebooted(given, None, t0);
+    for k in &kept {
+        b.remember(k, t0);
+    }
+    let pending = boot_at(&mut b, t0);
+    assert!(b.listen_since().is_none() && b.watch_at().is_some());
+    (b, t0, pending)
+}
+
+/// Back from a reboot that kept its watches, a node has missed no
+/// heartbeat of its anchor: until a watch misses, its own message begins
+/// no burst and goes to the anchor, which its status counts heard. The
+/// first watch that misses counts as the second in a row: the strongest
+/// relay heard since the boot is taken (spec "Relay choice", After a
+/// reboot).
+#[test]
+fn a_kept_watch_trusts_its_anchor_until_a_miss() {
+    let (mut b, t0, pending) = kept_watch_reboot(109);
+    let (from, to) = b.watch().expect("a watch");
+    let mut now = t0;
+    let t = from - Duration::from_millis(1);
+    assert!(t > t0 + secs(1), "room before the watch");
+    run(&mut b, &mut now, t, pending);
+    assert!(!b.anchor_in_doubt() && !b.anchor_silent());
+    assert_eq!(b.anchor_unheard(), None);
+    let live = b.neighbours.live(now).count();
+    assert!(b.neighbours.live(now).any(|(_, n)| n.id == name(80)));
+    assert_eq!(usize::from(b.neighbour_counts(now).heard), live);
+    let pending = send(&mut b, now);
+    assert_eq!(
+        pings(&run(
+            &mut b,
+            &mut now,
+            t + Duration::from_millis(500),
+            pending
+        )),
+        []
+    );
+    // Another relay heard since the boot, then the watch misses.
+    hear_from(&mut b, &mut now, name(81), false, false, None);
+    let seen = run(&mut b, &mut now, to + secs(1), Vec::new());
+    assert_eq!(missed(&seen).len(), 1);
+    assert_eq!(
+        b.anchor().map(|a| a.id),
+        Some(name(81)),
+        "taken at the first miss"
+    );
 }
 
 /// [`stored`], its own reboot, booted at `at` on its battery: the

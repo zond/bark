@@ -137,8 +137,9 @@ impl Node {
 
     /// A sleepy node back from a reboot it closed for: with the time away
     /// within the allowance and its anchor's slots timed in the kept
-    /// table, it keeps its watches, its misses counted from one; else it
-    /// listens for its anchor (spec "Relay choice", After a reboot).
+    /// table, it keeps its watches, having missed none, the first widened
+    /// as after a miss; else it listens for its anchor (spec "Relay
+    /// choice", After a reboot).
     pub(super) fn watches_back(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let keeps = self.back.away.is_some_and(|a| a.keeps_slots());
         let timed = self
@@ -148,8 +149,7 @@ impl Node {
         if keeps && timed && !self.config.switches.sleepy_listens {
             self.anchored(now);
             if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
-                if let Follow::Asleep { missed, since, .. } = &mut a.follow {
-                    *missed = 1;
+                if let Follow::Asleep { since, .. } = &mut a.follow {
                     *since = now;
                 }
                 a.rebooted = true;
