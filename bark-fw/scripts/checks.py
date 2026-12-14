@@ -22,16 +22,18 @@ FAIL = "fail"
 UNCHECKED = "unchecked"
 
 # The uptime line's period: 20 half-periods of the LED's 500 ms blink
-# (bark-fw/src/main.rs, UPTIME_EVERY), logged while on USB, which every
-# board on the bench is.
+# (bark-fw/parts/src/power.rs, UPTIME_EVERY), logged while on USB, which
+# every board on the bench is.
 STATUS_PERIOD_S = 10.0
 # A USB power event restarts the blink's half-period without counting it
-# (main.rs, `on_usb_only`), so a line may come up to one half-period late.
+# (parts/src/power.rs, `on_usb_only`), so a line may come up to one
+# half-period late.
 STATUS_SLACK_S = 0.5
 # The longest a line waits in the board before the host can read it: the
-# log's 4096-byte ring drained at one 64-byte packet per 1 ms USB frame
-# (bark-fw/parts/src/usb_log.rs, RING and PIECE; update.rs, LOG_DRAIN).
-LOG_DRAIN_S = 4096 / 64 * 0.001
+# log's 4096-byte ring drained in 64-byte packets and the empty one that
+# ends their transfer, one per 1 ms USB frame (bark-fw/parts/src/usb_log.rs,
+# RING, PIECE and `Logger::drained`).
+LOG_DRAIN_S = (4096 / 64 + 1) * 0.001
 
 # The stack: what a node image must keep free beyond the most it has used,
 # for what the disassembly cannot show (bark-fw/README.md, "Tasks and the

@@ -352,7 +352,7 @@ class Clock(unittest.TestCase):
 
     def test_the_mark_is_twice_the_cores_bound(self):
         self.assertEqual(checks.clocks([self.boot(-95, 2, name="a"), self.boot(95, 2, name="b")]), [])
-        # Over 8 h: a line may wait 64 ms in the board's ring, which over 2 h
+        # Over 8 h: a line may wait 65 ms in the board's ring, which over 2 h
         # leaves each rate 18 ppm unsure, and 220 apart not surely past 200.
         self.assertEqual(len(checks.clocks([self.boot(-110, 8, name="a"), self.boot(110, 8, name="b")])), 2)
 
