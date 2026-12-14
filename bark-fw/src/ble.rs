@@ -1831,22 +1831,41 @@ impl Serving<'_, '_, '_> {
         // What changed while no phone was connected is read, not notified.
         NOTIFY[self.slot].reset();
         refresh(self.slot, self.server, self.conn, self.update);
-        let ends = embassy_time::Instant::now() + GUEST_LINK;
+        let began = embassy_time::Instant::now();
+        // When the code of the pairing under way was shown.
+        let mut code = None;
         // The link was asked to close: its end takes a moment to come, and
         // the time that is up must not wake the loop again meanwhile.
         let mut closing = false;
         loop {
-            // A guest's link, on a public node, ends at `ends`: neither a
-            // paired phone's nor one that pairs.
+            // A link not a paired phone's ends in its time, a guest's and a
+            // stranger's on a private node alike, one that pairs in its
+            // pairing's (spec "Phone link", Pairing).
+            let now = embassy_time::Instant::now();
             let pairing = LINK.lock(|l| l.borrow().phones[self.slot].pairing);
-            let guest = link::guest(public(), pairing, record_of(self.conn).is_some()) && !closing;
-            if guest && embassy_time::Instant::now() >= ends {
-                log::info!("ble: the guest in slot {} closed after its time", self.slot);
+            code = pairing.then(|| code.unwrap_or(now));
+            let ends = link::ends_at(
+                record_of(self.conn).is_some(),
+                began.as_micros(),
+                code.map(|c: embassy_time::Instant| c.as_micros()),
+            )
+            .map(embassy_time::Instant::from_micros)
+            .filter(|_| !closing);
+            if ends.is_some_and(|e| now >= e) {
+                log::info!(
+                    "ble: the link in slot {} ended after its time, {}",
+                    self.slot,
+                    if pairing {
+                        "still pairing"
+                    } else {
+                        "not paired"
+                    }
+                );
                 self.conn.raw().disconnect();
                 closing = true;
             }
             let turn_ends = LINK.lock(|l| l.borrow().turn.ends());
-            let next = link::wake_at(turn_ends.map(crate::clock::embassy), guest.then_some(ends));
+            let next = link::wake_at(turn_ends.map(crate::clock::embassy), ends);
             let turn = async {
                 match next {
                     Some(t) => embassy_time::Timer::at(t).await,
@@ -1876,8 +1895,8 @@ impl Serving<'_, '_, '_> {
                     }
                 }
                 Either3::Second(n) => self.notified(n).await,
-                // The turn passed on unused, or a guest's time is up, which the
-                // loop's start sees.
+                // The turn passed on unused, or the link's time is up, which
+                // the loop's start sees.
                 Either3::Third(()) => turn_moved(),
             }
         }
@@ -2176,12 +2195,6 @@ impl Serving<'_, '_, '_> {
         })
     }
 }
-
-/// How long a guest's link lasts at most, the ATT transaction's timeout
-/// (Vol 3 Part F §3.3.3): longer than a guest's errand, a tag, a message
-/// and a few reads, so that a guest that stays holds the one guest link
-/// no longer (spec "Phone link", Public nodes).
-const GUEST_LINK: embassy_time::Duration = embassy_time::Duration::from_secs(30);
 
 /// The longest supervision timeout a link has, 32 s (Bluetooth Core
 /// Vol 6 Part B §4.5.2): by then a link whose end the phone does not

@@ -38,3 +38,17 @@ firmware's README (Updates, Flash layout), the loader, the firmware, tests in
 Done: the firmware's README (Hangs and faults, Bench build), the driver, the
 firmware, the bench build's `stall` and `bench/d253-hang.toml`, tests in
 `bark-driver` and `bark-fw/logic` (`watchdog`).
+
+## 3. A time limit on a link neither paired nor pairing (D305)
+
+| | was | to be |
+|---|---|---|
+| a guest's link on a public node | ends 30 s after it began | the same |
+| a link that never pairs on a private node | kept while in reach | ends 30 s after it began |
+| a link pairing | bounded by the Security Manager's 30 s between messages, which restarts at each | ends if not paired 60 s after its code was shown |
+| a link whose pairing failed, on a private node | kept | ends once its 30 s have passed |
+| a paired phone's link, before it encrypts | 30 s on a public node, kept on a private one | 30 s on either |
+| the app | tells a pairing not completed as not paired, a link ended as ended | the same; no sentence of its copy becomes false |
+
+Done: the specification (`phone-link.md`, Pairing and Public nodes), the
+firmware's README (Phone link), the firmware, tests in `bark-fw/logic` (`link`).

@@ -1512,8 +1512,10 @@ and serves nodes from version 3; this node speaks 2 and serves apps from
 roadmap D177). Each link is
 served by a task of its own (`slot`), so that its future lies in static
 storage and the stack holds one poll at a time; one slot advertises at a
-time. A guest's link ends 30 s after it began, and a second guest's as
-soon as it writes Recipient while one is up. Node, Status, Send, Inbox,
+time. A link neither paired nor pairing, a guest's or a stranger's on a
+private node, ends 30 s after it began, one pairing 60 s after its code
+was shown (`bark_fw_logic::link::ends_at`), and a second guest's as soon
+as it writes Recipient while one is up. Node, Status, Send, Inbox,
 Given back and Recipient have no permission in the attribute
 table, as the host cannot tell a public node from another, and
 `allowed` refuses them on a link that is no record's while the node is
@@ -1590,7 +1592,8 @@ public false`, `ble: record 1 unpaired by its phone; its home stays`,
 `ble: home of record 1 set`, `ble: removal, the code shown`, `ble:
 record 2 number 7 removed: bond true, home false`, `ring: id=...
 tag=Some(5a) kept` for each message kept, `ble: a second guest in slot
-1, closed`, and `ble: the guest in slot 1 closed after its time`.
+1, closed`, and `ble: the link in slot 1 ended after its time, not
+paired` or `still pairing`.
 
 Ask asks a neighbour for
 its status (spec "Neighbour status", "The neighbour map", Ask; roadmap

@@ -1,7 +1,7 @@
 //! The phone link's decisions (spec "Phone link"): what a link may ask
 //! of the attribute table, when the node takes another link, which link
-//! is a guest's and when it ends, and what the links are doing for a
-//! reboot (`bark_node::install::waits_for`).
+//! is a guest's, when a link not a paired phone's ends, and what the
+//! links are doing for a reboot (`bark_node::install::waits_for`).
 
 use bark_node::install::Links;
 
@@ -81,10 +81,41 @@ pub fn guest(public: bool, pairing: bool, paired: bool) -> bool {
     public && !pairing && !paired
 }
 
-/// When a link's task is to look again: when the turn ends, or a guest's
+/// How long a link neither paired nor pairing lasts, µs: the ATT
+/// transaction's timeout, 30 s (Bluetooth Core Vol 3 Part F §3.3.3),
+/// longer than a guest's errand, a tag, a message and a few reads, and
+/// than a phone takes from connecting to the code that starts its
+/// pairing (spec "Phone link", Pairing).
+pub const UNPAIRED_US: u64 = 30_000_000;
+
+/// The Security Manager's timeout, µs, 30 s (Vol 3 Part H §3.4): the
+/// longest a pairing waits for its next message. The timer starts again
+/// at each, so it bounds a pause, not a pairing.
+pub const SMP_TIMEOUT_US: u64 = 30_000_000;
+
+/// How long a link may go on pairing from its code shown, µs: the
+/// person's Security Manager timeout to type the code, and as long again
+/// for the exchange after it, some tens of messages that take some
+/// seconds at the connection intervals phones ask for.
+pub const PAIRING_US: u64 = 2 * SMP_TIMEOUT_US;
+
+/// When a link that `began`, its pairing's code shown at `code`, if one
+/// is, ends unless it is `paired`, µs on one clock: a link neither paired
+/// nor pairing [`UNPAIRED_US`] after it began, one pairing [`PAIRING_US`]
+/// after its code was shown, whatever the node's public setting; a
+/// paired phone's keeps its link.
+pub fn ends_at(paired: bool, began: u64, code: Option<u64>) -> Option<u64> {
+    match (paired, code) {
+        (true, _) => None,
+        (false, Some(c)) => Some(c + PAIRING_US),
+        (false, None) => Some(began + UNPAIRED_US),
+    }
+}
+
+/// When a link's task is to look again: when the turn ends, or the link's
 /// time does, whichever is first.
-pub fn wake_at<T: Ord>(turn_ends: Option<T>, guest_ends: Option<T>) -> Option<T> {
-    match (turn_ends, guest_ends) {
+pub fn wake_at<T: Ord>(turn_ends: Option<T>, link_ends: Option<T>) -> Option<T> {
+    match (turn_ends, link_ends) {
         (Some(t), Some(g)) => Some(t.min(g)),
         (t, g) => t.or(g),
     }
@@ -301,6 +332,28 @@ mod tests {
         ] {
             assert_eq!(guest(public, pairing, paired), g);
         }
+    }
+
+    #[test]
+    fn a_link_not_paired_ends_30_s_after_it_began_and_one_pairing_60_s_after_its_code() {
+        // (paired, began, code) -> ends
+        for (paired, began, code, ends) in [
+            (true, 0, None, None),
+            (true, 0, Some(5), None),
+            (false, 0, None, Some(30_000_000)),
+            (false, 7, None, Some(30_000_007)),
+            (false, 0, Some(4_000_000), Some(64_000_000)),
+        ] {
+            assert_eq!(ends_at(paired, began, code), ends);
+        }
+    }
+
+    #[test]
+    fn a_pairing_has_the_persons_30_s_and_as_long_again() {
+        assert_eq!(UNPAIRED_US, 30_000_000);
+        assert_eq!(PAIRING_US, 60_000_000);
+        // A pairing that fails is neither: its link's 30 s, long past.
+        assert_eq!(ends_at(false, 0, None), Some(UNPAIRED_US));
     }
 
     #[test]
