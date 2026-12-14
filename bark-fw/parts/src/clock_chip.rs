@@ -188,32 +188,10 @@ impl Bus {
         Ok(byte)
     }
 
-    /// Read `out.len()` registers from `register` in one transfer.
-    async fn read(&mut self, register: u8, out: &mut [u8]) -> Result<(), Error> {
-        let done = async {
-            self.start()?;
-            if !self.write_byte(ADDRESS << 1).await? {
-                return Err(Error::NoAnswer);
-            }
-            if !self.write_byte(register).await? {
-                return Err(Error::Refused);
-            }
-            self.restart()?;
-            if !self.write_byte(ADDRESS << 1 | 1).await? {
-                return Err(Error::NoAnswer);
-            }
-            let n = out.len();
-            for (i, b) in out.iter_mut().enumerate() {
-                *b = self.read_byte(i + 1 < n).await?;
-            }
-            Ok(())
-        }
-        .await;
-        self.end(done).await
-    }
-
-    /// Write `bytes` to the registers from `register` in one transfer.
-    async fn write(&mut self, register: u8, bytes: &[u8]) -> Result<(), Error> {
+    /// Write `bytes` to the registers from `register`, then read
+    /// `out.len()` from where that left the chip's address, in one
+    /// transfer.
+    async fn transfer(&mut self, register: u8, bytes: &[u8], out: &mut [u8]) -> Result<(), Error> {
         let done = async {
             self.start()?;
             if !self.write_byte(ADDRESS << 1).await? {
@@ -224,10 +202,30 @@ impl Bus {
                     return Err(Error::Refused);
                 }
             }
+            if !out.is_empty() {
+                self.restart()?;
+                if !self.write_byte(ADDRESS << 1 | 1).await? {
+                    return Err(Error::NoAnswer);
+                }
+                let n = out.len();
+                for (i, b) in out.iter_mut().enumerate() {
+                    *b = self.read_byte(i + 1 < n).await?;
+                }
+            }
             Ok(())
         }
         .await;
         self.end(done).await
+    }
+
+    /// Read `out.len()` registers from `register` in one transfer.
+    async fn read(&mut self, register: u8, out: &mut [u8]) -> Result<(), Error> {
+        self.transfer(register, &[], out).await
+    }
+
+    /// Write `bytes` to the registers from `register` in one transfer.
+    async fn write(&mut self, register: u8, bytes: &[u8]) -> Result<(), Error> {
+        self.transfer(register, bytes, &mut []).await
     }
 
     /// A stop after a transfer begun, whatever it came to.

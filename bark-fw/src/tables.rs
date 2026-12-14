@@ -10,7 +10,7 @@
 //! (`clock_chip.rs`; `docs/node.md`, "The board's clock chip"), and else
 //! taken at its longest (`bark_fw_logic::kept::away_us`), or not known.
 
-use bark_fw_logic::clock_chip::{Edge, Taken};
+use bark_fw_logic::clock_chip::{rc_held_us, Edge, Taken};
 use bark_fw_logic::kept::{awaits_reading, away_ends};
 use bark_fw_logic::reset::Cause;
 use bark_image::ext_flash::PROGRAM_PAGE;
@@ -144,9 +144,23 @@ impl Back {
     fn away(&self, c2: Option<Edge>, at: embassy_time::Instant) -> Away {
         let since_start = at.as_micros();
         let reading = Taken::decode(&self.header.clock).zip(c2);
+        let rc = rc_held_us(match crate::boot::facts().lfclk {
+            Some(bark_image::lfclk::Found {
+                source: bark_image::lfclk::Source::Crystal,
+                started_ms: Some(ms),
+                held: Some(bark_image::lfclk::Source::Rc),
+            }) => ms,
+            _ => 0,
+        });
         let h = &self.header;
-        let (shorter, longer) =
-            away_ends(self.cause, self.swapped, self.mark, h.written_us, reading);
+        let (shorter, longer) = away_ends(
+            self.cause,
+            self.swapped,
+            self.mark,
+            h.written_us,
+            reading,
+            rc,
+        );
         if longer.is_some() && shorter == 0 && self.mark.is_none() {
             log::warn!(
                 "tables: no mark of the reset; the watchdog's period added to the time away"

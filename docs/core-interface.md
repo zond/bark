@@ -500,7 +500,7 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   interval and channel plan, so the stored layout changes with either.
 
   The firmware learns the time away from the board's clock chip (`node.md`), and waits
-  for its reading, about a second, before the core's first event. The
+  for its reading, at most 2.02 s, before the core's first event. The
   simulator gives the two ends as a scenario chooses: measured, the true time away with
   an error drawn within a stated `e` on each side; bounded; or not known. `put_back` is
   false for the application's own message, which the driver offers again as

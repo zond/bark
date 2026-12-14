@@ -143,7 +143,10 @@ impl Node {
             // each report.
             match (turns, was) {
                 (true, true) => {}
-                (true, false) => self.mode = self.sleepy_by_power(),
+                (true, false) => {
+                    self.mode = self.sleepy_by_power();
+                    self.booted_sleepy();
+                }
                 (false, _) if sleepy => self.relay_on(Power::Battery(now)),
                 (false, _) => self.relay_on(Power::External),
             }

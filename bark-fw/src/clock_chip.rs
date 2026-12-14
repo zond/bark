@@ -8,8 +8,8 @@
 
 use core::cell::Cell;
 
-use bark_fw_logic::clock_chip::{at_boot, Edge, Rate, Taken, TAKEN_LEN, WAIT_US};
-use bark_parts::clock_chip::{ClockChip, Error};
+use bark_fw_logic::clock_chip::{at_boot, C1Poll, Edge, Rate, Taken, TAKEN_LEN, WAIT_US};
+use bark_parts::clock_chip::ClockChip;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::signal::Signal;
@@ -27,11 +27,14 @@ static START: Signal<CriticalSectionRawMutex, Start> = Signal::new();
 /// The edge found at this boot, for the rate at the next taking.
 static C0: Mutex<CriticalSectionRawMutex, Cell<Option<Edge>>> = Mutex::new(Cell::new(None));
 
-/// The node is about to reboot: poll for `c1`.
+/// The poll for `c1`, one at a time.
+static C1: Mutex<CriticalSectionRawMutex, Cell<C1Poll>> = Mutex::new(Cell::new(C1Poll::NEW));
+
+/// A poll for `c1` is to begin.
 static CLOSING: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-/// `c1`, or none if the poll found no edge.
-static C1: Signal<CriticalSectionRawMutex, Option<Edge>> = Signal::new();
+/// A poll for `c1` ended.
+static ENDED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// The boot's reading, for a node that waits for it: `c2`, or none where
 /// the boot has no reading.
@@ -42,12 +45,18 @@ pub fn start(s: Start) {
     START.signal(s);
 }
 
-/// The node closes for a reboot: the poll for `c1` begins beside the
-/// close, and an edge an earlier close found is forgotten
-/// (`update::mesh::ask_reboot`).
+/// The node closes for a reboot (`update::mesh::ask_reboot`): the poll
+/// for `c1` begins beside the close, unless one runs ([`C1Poll`]).
 pub fn closing() {
-    C1.reset();
-    CLOSING.signal(());
+    let begins = C1.lock(|c| {
+        let mut p = c.get();
+        let begins = p.closing();
+        c.set(p);
+        begins
+    });
+    if begins {
+        CLOSING.signal(());
+    }
 }
 
 /// The boot's reading, for a boot that told [`start`] it awaits it.
@@ -72,9 +81,10 @@ fn on_crystal() -> bool {
 pub async fn run(i2c: bark_board::I2c) {
     let start = START.wait().await;
     let mut chip = ClockChip::new(i2c).await;
-    let (edge, written) = boot(&mut chip).await;
+    let (edge, written) = boot(&mut chip, start.awaits).await;
     let (c0, c2) = at_boot(edge, written, on_crystal());
     C0.lock(|c| c.set(c0));
+    // Signalled already where the chip was written, which ends no wait.
     if start.awaits {
         READING.signal(c2);
     }
@@ -84,86 +94,78 @@ pub async fn run(i2c: bark_board::I2c) {
         if let Err(e) = c1 {
             log::warn!("clock chip: no edge at the close: {:?}", e);
         }
-        C1.signal(c1.ok().filter(|_| on_crystal()));
+        let c1 = c1.ok().filter(|_| on_crystal());
+        C1.lock(|c| {
+            let mut p = c.get();
+            p.ended(c1);
+            c.set(p);
+        });
+        ENDED.signal(());
     }
 }
 
 /// The boot's edge, and whether the chip's time was written first, which
 /// VL or STOP asks for, as the count then began afresh (`docs/node.md`,
-/// "The board's clock chip").
-async fn boot(chip: &mut ClockChip) -> (Option<Edge>, bool) {
-    let r = match chip.registers().await {
-        // Once more after the rail's settling and a recovery.
-        Err(Error::Busy) => {
-            embassy_time::Timer::after_micros(u64::from(bark_image::ext_flash::RAIL_SETTLE_US))
-                .await;
-            chip.recover().await;
-            chip.registers().await
+/// "The board's clock chip"); a boot that `awaits` a reading is then told
+/// at once that there is none.
+async fn boot(chip: &mut ClockChip, awaits: bool) -> (Option<Edge>, bool) {
+    let found = async {
+        let r = chip.registers().await?;
+        let written = r.vl() || r.stopped();
+        if written {
+            if awaits {
+                READING.signal(None);
+            }
+            chip.set().await?;
         }
-        r => r,
-    };
-    let r = match r {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("clock chip: {:?}", e);
-            return (None, true);
-        }
-    };
-    let written = r.vl() || r.stopped();
-    if written {
-        log::warn!(
-            "clock chip: vl={} stop={}; its time written",
-            u8::from(r.vl()),
-            u8::from(r.stopped())
-        );
-        if let Err(e) = chip.set().await {
-            log::warn!("clock chip: the write failed: {:?}", e);
-            return (None, true);
-        }
+        chip.clkout_off().await?;
+        Ok::<_, bark_parts::clock_chip::Error>((chip.edge(now_us, WAIT_US).await?, written))
     }
-    if let Err(e) = chip.clkout_off().await {
-        log::warn!("clock chip: CLKOUT not set off: {:?}", e);
-    }
-    match chip.edge(now_us, WAIT_US).await {
-        Ok(e) => {
-            log::info!("clock chip: c={} half_us={}", e.c, e.half_us);
+    .await;
+    match found {
+        Ok((e, written)) => {
+            log::info!(
+                "clock chip: c={} half_us={} written={}",
+                e.c,
+                e.half_us,
+                u8::from(written)
+            );
             (Some(e), written)
         }
         Err(e) => {
-            log::warn!("clock chip: no edge: {:?}", e);
-            (None, written)
+            log::warn!("clock chip: no edge at boot: {:?}", e);
+            (None, false)
         }
     }
 }
 
 /// What the tables' header keeps of the chip at `taken`: `c1` as the poll
 /// begun at the close found it, and the rate since this boot's edge; all
-/// ones, which hold no rate, where there is none. The reset waits for the
-/// poll at most [`WAIT_US`] after the taking: the poll began at the close,
-/// before the taking, so its first try has ended by then; a second, after
-/// a read whose seconds did not match, has what is left of that wait, and
-/// past it the node keeps no reading.
+/// ones, which hold no rate, where there is none. The reset waits for a
+/// running poll at most [`WAIT_US`] after the taking, so that it cuts no
+/// transfer: the poll began at the close, before the taking, so its first
+/// try has ended by then; a second, after reads that failed the edge's
+/// checks, has what is left of that wait, and past it the node keeps no
+/// reading, which a cut transfer cannot then spoil.
 pub async fn taken(taken: embassy_time::Instant) -> [u8; TAKEN_LEN] {
-    let wait = embassy_time::Duration::from_micros(WAIT_US);
-    let c1 = embassy_time::with_deadline(taken + wait, C1.wait())
-        .await
-        .ok()
-        .flatten();
+    let deadline = taken + embassy_time::Duration::from_micros(WAIT_US);
+    let c1 = loop {
+        if let Some(c1) = C1.lock(|c| c.get().taken()) {
+            break c1;
+        }
+        if embassy_time::with_deadline(deadline, ENDED.wait())
+            .await
+            .is_err()
+        {
+            break None;
+        }
+    };
     let c0 = C0.lock(Cell::get);
     let kept = c0
         .zip(c1)
         .and_then(|(c0, c1)| Taken::new(c1, Rate::measured(c0, c1)?, taken.as_micros()));
     match kept {
-        Some(t) => {
-            log::info!(
-                "clock chip: c1={} e1_us={} k_ns={} dk_ns={}",
-                t.c1,
-                t.e1_us,
-                t.rate.k_ns,
-                t.rate.dk_ns
-            );
-            t.encode()
-        }
+        Some(t) => t.encode(),
         None => {
             log::warn!("clock chip: nothing to keep");
             [0xFF; TAKEN_LEN]

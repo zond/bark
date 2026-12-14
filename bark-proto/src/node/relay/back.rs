@@ -57,12 +57,16 @@ pub(super) struct Back {
     /// The relay's kept slot, placed on this clock, and its channel, where
     /// the time away keeps the slots; taken at the boot.
     first: Option<(Instant, Channel)>,
+    /// The first slot the boot drew, which the kept one replaced, until
+    /// the node's role is known: a node that boots sleepy takes it back.
+    drawn: Option<(Instant, Channel)>,
 }
 
 impl Back {
     pub(super) const NONE: Back = Back {
         away: None,
         first: None,
+        drawn: None,
     };
 }
 
@@ -93,6 +97,7 @@ impl Node {
                 let (d, c) = step(ahead, s.channel, interval);
                 (at + d, c)
             }),
+            drawn: None,
         };
     }
 
@@ -103,15 +108,29 @@ impl Node {
     }
 
     /// At the boot, `now`: a relay's first slot is the kept one, stepped on
-    /// past `now` by whole intervals, its channel one place each.
+    /// past `now` by whole intervals, its channel one place each; a node
+    /// that boots sleepy beats as at any boot ([`Node::booted_sleepy`]).
     pub(super) fn first_slot_kept(&mut self, now: Instant) {
         let Some((at, channel)) = self.back.first.take() else {
             return;
         };
+        // A node that boots sleepy keeps no relay's slots.
+        if self.sleepy() {
+            return;
+        }
         let interval = heartbeat_interval(self.id, &self.config);
         let ahead = at.as_micros() as i64 - now.as_micros() as i64;
         let (d, c) = step(ahead, channel, interval);
+        self.back.drawn = Some(self.first_slot());
         self.set_first_slot(now + d, c);
+    }
+
+    /// The node turned sleepy as it booted: its first beat is the one the
+    /// boot drew, not a relay's kept slot.
+    pub(super) fn booted_sleepy(&mut self) {
+        if let Some((at, channel)) = self.back.drawn.take() {
+            self.set_first_slot(at, channel);
+        }
     }
 
     /// A sleepy node back from a reboot it closed for: with the time away
@@ -271,5 +290,47 @@ mod tests {
             kept_beyond += usize::from(drawn == got);
         }
         assert_eq!(kept_beyond, 0, "beyond the allowance no slot is kept");
+    }
+
+    /// A node that kept a relay's slot but boots sleepy does not take it.
+    #[test]
+    fn a_node_that_boots_sleepy_takes_no_kept_slot() {
+        use crate::store::{Role, Stored};
+        let kept = KeptSlot {
+            after: ms(4_000),
+            channel: ch(5),
+        };
+        let away = Away {
+            shorter: ms(1_000),
+            longer: Some(ms(1_100)),
+        };
+        let place = crate::node::Config::default().node.position;
+        let stored = Stored {
+            home: ch(3),
+            place,
+            carried: false,
+            map_point: false,
+            anchor: None,
+            role: Role::Sleepy { by_battery: false },
+            still_hours: 0,
+        };
+        for seed in 1..=10 {
+            let config = crate::node::Config {
+                node: crate::node::NodeFacts {
+                    own_reboot: true,
+                    stored: Some(stored),
+                    ..crate::node::NodeFacts::DEFAULT
+                },
+                ..crate::node::Config::default()
+            };
+            let mut r = Node::new(config, seed);
+            r.rebooted(away, Some(kept), at(0));
+            r.handle(crate::event::Event::Wakeup, at(0), &mut |_| {});
+            let power = crate::event::Platform::Power { external: false };
+            r.handle(crate::event::Event::Platform(power), at(0), &mut |_| {});
+            assert!(r.sleepy(), "seed {seed}");
+            // The kept slot would be 3 s after the boot.
+            assert_ne!(r.beat_due_at(), at(3_000), "seed {seed}");
+        }
     }
 }

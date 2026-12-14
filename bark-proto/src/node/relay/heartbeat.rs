@@ -964,6 +964,11 @@ impl Node {
         }
     }
 
+    /// The next slot and its channel, as the boot drew them.
+    pub(super) fn first_slot(&self) -> (Instant, Channel) {
+        (self.radio.beacon.next_at, self.radio.beacon.rotation)
+    }
+
     /// The first slot at `at` on `channel`, as a reboot gives it back
     /// (`relay/back.rs`); a boot's burst owed goes after it, as after any
     /// first slot (spec "Heartbeat").

@@ -1199,6 +1199,10 @@ fn nodes_reboot_into_a_staged_image_within_the_radio_s_wait() {
         assert!(back(2) * 4 >= back(0) * 3, "{} of {}", back(2), back(0));
         let [_, dropped, _, unaccounted] = sim.kept_fates();
         assert_eq!((dropped, unaccounted), (0, 0), "seed {seed}");
+        // A relay's kept slot is never early nor off its channel.
+        let [kept, early, _, off] = sim.first_slots_kept();
+        assert!(kept > 0, "seed {seed}");
+        assert_eq!((early, off), (0, 0), "seed {seed}");
         accounted(&sim, "mesh-spread installing");
     }
 }

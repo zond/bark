@@ -39,7 +39,8 @@ pub const SWAP_US: u64 = bark_image::boot::time::swap_us(bark_image::layout::ACT
 
 /// The most from the boot to the clock chip's reading, 1 005 ms: the wait
 /// for an edge, which comes before the core's first event (`docs/node.md`,
-/// "The board's clock chip").
+/// "The board's clock chip"). The model leaves out the rare second try
+/// after an edge's reads fail their checks.
 pub const READING_WAIT_US: u64 = 1_005_000;
 
 /// Where a kept message was, for the report.
@@ -583,6 +584,13 @@ impl Sim {
     /// Every node's reboot into its image, in the order they were staged.
     pub fn install_rows(&self) -> &[InstallRow] {
         self.install.as_ref().map_or(&[], |m| &m.rows)
+    }
+
+    /// First slots kept across a reboot: all, early on the schedule held
+    /// at the taking, late on it past twice the slots' allowance, and off
+    /// their channel.
+    pub fn first_slots_kept(&self) -> [u64; 4] {
+        self.install.as_ref().map_or([0; 4], |m| m.first_slots)
     }
 
     /// The kept message was given back, and offered again if `again`; if

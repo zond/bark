@@ -160,19 +160,20 @@ pub const fn away_us(
 /// The time away, µs, from taking what a reboot keeps to the image's
 /// clock's start, as its two ends: measured on the clock chip from what
 /// the tables' header kept of it and the boot's edge, `reading`, whatever
-/// the reset but a power-on or a brown-out; else 0 and [`away_us`]'s
-/// bound; else 0 and none, not known (`docs/node.md`, "The board's clock
-/// chip").
+/// the reset but a power-on or a brown-out, the new clock's own error
+/// `clock_us` counted; else 0 and [`away_us`]'s bound; else 0 and none,
+/// not known (`docs/node.md`, "The board's clock chip").
 pub fn away_ends(
     cause: Cause,
     swapped: Option<u32>,
     mark: Option<u32>,
     written_us: u32,
     reading: Option<(Taken, Edge)>,
+    clock_us: u64,
 ) -> (u64, Option<u64>) {
     let measured = reading
         .filter(|_| !cause.power_lost())
-        .and_then(|(t, c2)| t.away(c2));
+        .and_then(|(t, c2)| t.away(c2, clock_us));
     match measured {
         Some((shorter, longer)) => (shorter, Some(longer)),
         None => (0, away_us(cause, swapped, mark, written_us)),
@@ -446,19 +447,19 @@ mod tests {
             half_us: 0,
         };
         let reading = Some((taken, c2));
-        let (shorter, longer) = away_ends(PIN, None, None, 0, reading);
+        let (shorter, longer) = away_ends(PIN, None, None, 0, reading, 0);
         assert!(
             shorter < 60_000_000 && longer.unwrap() > 60_000_000,
             "the button's"
         );
         assert_eq!(
-            away_ends(Cause(0), None, Some(1), 0, reading),
+            away_ends(Cause(0), None, Some(1), 0, reading, 0),
             (0, None),
             "power-on"
         );
         let bound = away_us(SOFTWARE, Some(100_000), Some(700_000), 0);
         assert_eq!(
-            away_ends(SOFTWARE, Some(100_000), Some(700_000), 0, None),
+            away_ends(SOFTWARE, Some(100_000), Some(700_000), 0, None, 0),
             (0, bound)
         );
         let before = Edge { c: 99, ..c2 };
@@ -468,11 +469,12 @@ mod tests {
                 Some(100_000),
                 Some(700_000),
                 0,
-                Some((taken, before))
+                Some((taken, before)),
+                0
             ),
             (0, bound),
             "c2 before c1"
         );
-        assert_eq!(away_ends(PIN, None, None, 0, None), (0, None));
+        assert_eq!(away_ends(PIN, None, None, 0, None, 0), (0, None));
     }
 }

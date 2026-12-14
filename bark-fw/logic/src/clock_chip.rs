@@ -205,6 +205,19 @@ impl Edge {
 /// 20 ppm; an edge a minute off over a run under fifty minutes fails it.
 pub const RATE_SANE_NS: u64 = 20_000_000;
 
+/// The RC oscillator's tolerance, ppm: ±2 % before calibration (nRF52840
+/// Product Specification, LFRC, fTOL,LFRC).
+pub const RC_TOLERANCE_PPM: u64 = 20_000;
+
+/// The new boot's clock's own error, µs, after `ms` on the RC oscillator:
+/// a clock a running watchdog held on it runs on it while the crystal
+/// starts (`bark_image::lfclk::probe`, at most `START_MS`), at up to
+/// [`RC_TOLERANCE_PPM`]; one that stood still or ran on the crystal has
+/// none.
+pub fn rc_held_us(ms: u32) -> u64 {
+    (u64::from(ms) * 1_000 * RC_TOLERANCE_PPM).div_ceil(1_000_000)
+}
+
 /// What the boot's edge gives: `c0`, for the rate at the next taking, if
 /// the node's clock ran on its crystal (on the RC oscillator, to which the
 /// image falls back when the crystal does not start, its rate is known
@@ -226,6 +239,46 @@ pub fn at_boot(
 pub fn polls_for_c1(step: bark_proto::Reboot, last: Option<bark_proto::Reboot>) -> bool {
     use bark_proto::Reboot::Closing;
     step == Closing && last != Some(Closing)
+}
+
+/// The poll for `c1` across the closes of a run. One poll runs at a
+/// time: a close asked while one runs takes its edge, which is after this
+/// run's `c0` and so a true `c1`; a close after an open polls again, as an
+/// older `c1` lengthens `H` and with it `e`, by `(δk + D)` a second, some
+/// 9 ms a minute after a ten-minute run, and past 35 minutes before the
+/// taking no longer fits the header. The taking waits for a running poll,
+/// so that the reset never cuts a transfer: a cut access costs the chip
+/// up to a second (PCF8563 datasheet §9.6).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct C1Poll {
+    polling: bool,
+    c1: Option<Edge>,
+}
+
+impl C1Poll {
+    pub const NEW: C1Poll = C1Poll {
+        polling: false,
+        c1: None,
+    };
+
+    /// A close was asked: whether a poll begins.
+    pub fn closing(&mut self) -> bool {
+        let begins = !self.polling;
+        self.polling = true;
+        begins
+    }
+
+    /// The poll ended, with `c1` or none.
+    pub fn ended(&mut self, c1: Option<Edge>) {
+        self.polling = false;
+        self.c1 = c1;
+    }
+
+    /// At the taking: `c1`, or `None` while a poll runs, which the taking
+    /// waits for.
+    pub fn taken(&self) -> Option<Option<Edge>> {
+        (!self.polling).then_some(self.c1)
+    }
 }
 
 /// The node's seconds per second of the chip, measured between two edges:
@@ -310,18 +363,26 @@ impl Taken {
     }
 
     /// The time from the taking to the start of the new boot's clock, as
-    /// its two ends in µs, from the edge `c2` found on that clock:
-    /// `m = k × H + e1 − e2`, `e = W + h1 + h2 + (δk + D) × H` with
-    /// `H = c2 − c1`; the shorter end `m − e` rounded down and at least 0,
-    /// the longer `m + e` rounded up. None where `c2` is before `c1`, or
-    /// the longer end is below 0, which only a wrong reading gives.
-    pub fn away(&self, c2: Edge) -> Option<(u64, u64)> {
-        let h = i128::from(c2.c.checked_sub(self.c1)?);
-        let m_ns = i128::from(self.rate.k_ns) * h + i128::from(self.e1_us) * 1_000
-            - i128::from(c2.at_us) * 1_000;
-        let e_ns = i128::from(W_US + u64::from(self.h1_us) + u64::from(c2.half_us)) * 1_000
-            + (i128::from(self.rate.dk_ns) + i128::from(D_NS)) * h;
-        let longer = m_ns + e_ns;
+    /// its two ends in µs, from the edge `c2` found on that clock, whose
+    /// own error at `c2` is `clock_us` ([`rc_held_us`]):
+    /// `m = k × H + e1 − e2`, `e = W + h1 + h2 + (δk + D) × H` and that
+    /// error, with `H = c2 − c1`; the shorter end `m − e` rounded down and
+    /// at least 0, the longer `m + e` rounded up. None where `c2` is before
+    /// `c1`, or the longer end is below 0, which only a wrong reading gives.
+    pub fn away(&self, c2: Edge, clock_us: u64) -> Option<(u64, u64)> {
+        // In i64 ns: `H` below 3.2e9 s (a count to 2099), `k` at most
+        // 1.02e9 (`RATE_SANE_NS`) and `δk + D` held to 1.0001e9, so that
+        // `k × H` and `(δk + D) × H` are each below 3.3e18 and their sum
+        // with the µs terms below i64's 9.2e18. A `δk` of a second per
+        // second already makes `e` longer than the time away.
+        let h = i64::from(c2.c.checked_sub(self.c1)?);
+        let k = i64::from(self.rate.k_ns).min(1_000_000_000 + RATE_SANE_NS as i64);
+        let dk = i64::from(self.rate.dk_ns).min(1_000_000_000);
+        let e2_ns = i64::try_from(c2.at_us).ok()?.checked_mul(1_000)?;
+        let m_ns = k * h + i64::from(self.e1_us) * 1_000 - e2_ns;
+        let fixed_us = W_US + u64::from(self.h1_us) + u64::from(c2.half_us) + clock_us;
+        let e_ns = i64::try_from(fixed_us).ok()?.checked_mul(1_000)? + (dk + D_NS as i64) * h;
+        let longer = m_ns.checked_add(e_ns)?;
         if longer < 0 {
             return None;
         }
@@ -457,6 +518,29 @@ mod tests {
         assert!(!polls_for_c1(Off, Some(Closing)));
     }
 
+    /// A close asked while a poll runs begins none and takes its edge; a
+    /// close after it ended polls again, and the taking waits for the poll.
+    #[test]
+    fn one_poll_for_c1_at_a_time() {
+        let mut p = C1Poll::NEW;
+        assert_eq!(p.taken(), Some(None), "never closed: nothing to wait for");
+        assert!(p.closing());
+        assert_eq!(p.taken(), None, "the taking waits");
+        assert!(!p.closing(), "closed again within the poll");
+        let a = edge(100, 1_000, 260);
+        p.ended(Some(a));
+        assert_eq!(p.taken(), Some(Some(a)));
+        // Opened, and closed again later: a newer edge.
+        assert!(p.closing());
+        assert_eq!(p.taken(), None);
+        let b = edge(400, 301_000, 260);
+        p.ended(Some(b));
+        assert_eq!(p.taken(), Some(Some(b)));
+        p.closing();
+        p.ended(None);
+        assert_eq!(p.taken(), Some(None), "a poll that found none");
+    }
+
     #[test]
     fn the_rate_and_its_error_from_two_edges() {
         // 100 chip seconds over 99.68 s of the node's: the chip 3 210 ppm
@@ -516,7 +600,7 @@ mod tests {
                 dk_ns: 0,
             },
         };
-        let (shorter, longer) = t.away(edge(1_060, 300_000, 200)).unwrap();
+        let (shorter, longer) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
         let m = 60_100_000;
         // W, both half-windows, and D over 60 s, 6 ms.
         let e = 26_000 + 300 + 200 + 6_000;
@@ -526,7 +610,7 @@ mod tests {
             e1_us: -400_000,
             ..t
         };
-        let (shorter, _) = t.away(edge(1_060, 300_000, 200)).unwrap();
+        let (shorter, _) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
         assert_eq!(shorter, 59_300_000 - e);
         // δk over H.
         let t = Taken {
@@ -536,11 +620,37 @@ mod tests {
             },
             ..t
         };
-        let (s2, _) = t.away(edge(1_060, 300_000, 200)).unwrap();
+        let (s2, _) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
         assert_eq!(shorter - s2, 60);
-        assert_eq!(t.away(edge(999, 0, 0)), None, "c2 before c1");
+        assert_eq!(t.away(edge(999, 0, 0), 0), None, "c2 before c1");
         // H = 0 and the clocks' parts larger: below 0 at both ends.
-        assert_eq!(t.away(edge(1_000, 5_000_000, 0)), None);
+        assert_eq!(t.away(edge(1_000, 5_000_000, 0), 0), None);
+        // The new clock's own error widens both ends by itself.
+        let (s3, l3) = t.away(edge(1_060, 300_000, 200), 0).unwrap();
+        let (s4, l4) = t.away(edge(1_060, 300_000, 200), 20_000).unwrap();
+        assert_eq!((s3 - s4, l4 - l3), (20_000, 20_000));
+        // The largest values a header can hold neither overflow nor wrap.
+        let worst = Taken {
+            c1: 0,
+            e1_us: i32::MIN,
+            h1_us: u16::MAX,
+            rate: Rate {
+                k_ns: u32::MAX - 1,
+                dk_ns: u32::MAX,
+            },
+        };
+        let end = edge(3_200_000_000, u64::from(u32::MAX), u32::MAX);
+        let (s5, l5) = worst.away(end, 20_000).unwrap();
+        assert!(s5 < l5);
+    }
+
+    /// A clock held on the RC oscillator while the crystal started errs
+    /// by up to 2 % of that time.
+    #[test]
+    fn a_clock_held_on_the_rc_counts_its_tolerance() {
+        assert_eq!(rc_held_us(250), 5_000);
+        assert_eq!(rc_held_us(1_000), 20_000);
+        assert_eq!(rc_held_us(0), 0);
     }
 
     #[test]
@@ -556,7 +666,7 @@ mod tests {
         };
         // m = 0.999 999 999 s and e = 26.1 ms: m − e and m + e fall
         // between microseconds.
-        let (shorter, longer) = t.away(edge(1, 0, 0)).unwrap();
+        let (shorter, longer) = t.away(edge(1, 0, 0), 0).unwrap();
         assert_eq!((shorter, longer), (973_899, 1_026_100));
     }
 
@@ -602,7 +712,7 @@ mod tests {
                         at_us: c2.at_us - start_us,
                         ..c2
                     };
-                    let (shorter, longer) = t.away(c2).unwrap();
+                    let (shorter, longer) = t.away(c2, 0).unwrap();
                     let truly = start_us - taken_us;
                     assert!(
                         shorter <= truly && truly <= longer,
