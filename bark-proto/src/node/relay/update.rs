@@ -216,6 +216,29 @@ struct Answer {
     takes: Option<bool>,
 }
 
+/// Where the stream's sweep is on one channel.
+#[derive(Clone, Copy, Debug)]
+struct Sweep {
+    /// The block it is at; `u8::MAX` before the first.
+    block: u8,
+    /// The pieces of it sent.
+    sent: u8,
+    /// The pieces of it to send.
+    quota: u8,
+}
+
+impl Sweep {
+    const NONE: Sweep = Sweep {
+        block: u8::MAX,
+        sent: 0,
+        quota: 0,
+    };
+
+    fn within_quota(&self) -> bool {
+        self.sent < self.quota
+    }
+}
+
 /// What the node keeps of the images spreading
 /// (spec "Updates over the mesh", `docs/core-interface.md`, "Memory").
 pub(super) struct Spread {
@@ -243,11 +266,8 @@ pub(super) struct Spread {
     sent: [Option<(Channel, Instant)>; SERVED_CHANNELS],
     /// Frames of the send queue sent while a piece was due.
     passed: u8,
-    /// On each channel, the block its sweep is at (`u8::MAX` before the
-    /// first), the pieces of it sent, and the pieces of it to send.
-    cur: [u8; CHANNELS as usize],
-    sent_cur: [u8; CHANNELS as usize],
-    target: [u8; CHANNELS as usize],
+    /// On each channel, where its sweep is.
+    sweeps: [Sweep; CHANNELS as usize],
     /// The piece of each block it streams next: from a random start,
     /// climbing, so a block's pieces repeat only after [`PIECES`].
     index: [u8; MAX_BLOCKS],
@@ -303,9 +323,7 @@ impl Spread {
             look_at: None,
             sent: [None; SERVED_CHANNELS],
             passed: 0,
-            cur: [u8::MAX; CHANNELS as usize],
-            sent_cur: [0; CHANNELS as usize],
-            target: [0; CHANNELS as usize],
+            sweeps: [Sweep::NONE; CHANNELS as usize],
             index: [0; MAX_BLOCKS],
             section_to: 0,
             section_at: Instant::ZERO,
@@ -624,9 +642,7 @@ impl Spread {
     /// Each block's pieces from a random start, so that two holders of it
     /// seldom send the same, and every sweep from the first block.
     fn random_starts(&mut self, rng: &mut Rng) {
-        self.cur = [u8::MAX; CHANNELS as usize];
-        self.sent_cur = [0; CHANNELS as usize];
-        self.target = [0; CHANNELS as usize];
+        self.sweeps = [Sweep::NONE; CHANNELS as usize];
         for index in &mut self.index {
             *index = rng.range(0, PIECES as u64 - 1) as u8;
         }
@@ -1272,11 +1288,11 @@ impl Spread {
     fn stream_block(&self, v: &View<'_>, c: Channel, now: Instant) -> Option<u8> {
         let image = self.streams()?;
         let blocks = image.blocks;
-        let i = usize::from(c.index());
-        let cur = self.cur[i];
+        let sweep = self.sweeps[usize::from(c.index())];
+        let cur = sweep.block;
         let served = self.served(v, Some(c), now);
         let wanted = |b: u8| self.holds_block(b) && self.deficit(v, c, b, served, now) > 0;
-        if self.sent_cur[i] < self.target[i] && wanted(cur) {
+        if sweep.within_quota() && wanted(cur) {
             return Some(cur);
         }
         if let Some(b) = self.tail(v, c, served, now) {
@@ -1295,9 +1311,9 @@ impl Spread {
     /// is [`Spread::served`].
     fn tail(&self, v: &View<'_>, c: Channel, served: u64, now: Instant) -> Option<u8> {
         let image = self.streams()?;
-        let i = usize::from(c.index());
-        let cur = self.cur[i];
-        if cur == u8::MAX || self.sent_cur[i] < self.target[i] {
+        let sweep = self.sweeps[usize::from(c.index())];
+        let cur = sweep.block;
+        if cur == u8::MAX || sweep.within_quota() {
             return None;
         }
         let lowest = (0..image.blocks)
@@ -1602,16 +1618,18 @@ impl Spread {
         if let Some((b, deficit)) = block {
             let at = &mut self.index[usize::from(b)];
             *at = ((usize::from(*at) + 1) % PIECES) as u8;
-            let i = usize::from(c.index());
-            if self.cur[i] == b {
+            let sweep = &mut self.sweeps[usize::from(c.index())];
+            if sweep.block == b {
                 // Within the quota, or past it in the block's tail.
-                self.sent_cur[i] = self.sent_cur[i].saturating_add(1);
+                sweep.sent = sweep.sent.saturating_add(1);
             } else {
                 // A new block of the sweep: what the neighbour furthest
                 // behind on it lacks, and the margin for loss.
-                self.cur[i] = b;
-                self.sent_cur[i] = 1;
-                self.target[i] = sweep_pieces(deficit);
+                *sweep = Sweep {
+                    block: b,
+                    sent: 1,
+                    quota: sweep_pieces(deficit),
+                };
             }
         }
     }
