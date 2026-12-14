@@ -265,9 +265,12 @@ def gaps(log: Log, end: float | None = None, silent_at_end: bool = False) -> lis
 
 
 # What the firmware logs as it resets on purpose: every reboot it chooses
-# goes through `update::reboot` (bark-fw/src/update.rs), and the host's
-# 1200-baud touch through touch.rs.
+# goes through `update::reboot` (bark-fw/parts/src/update.rs), the
+# console's `clock mark watchdog` hangs for the watchdog to reset the chip
+# (console/src/clock_chip.rs, `mark`), and the host's 1200-baud touch goes
+# through touch.rs.
 REBOOT = re.compile(r"^reboot$")
+HANG = re.compile(r"^clock mark: hanging until the watchdog resets the chip$")
 TOUCH = re.compile(r"^touch: 1200 baud")
 PANIC = re.compile(r"^previous boot (panicked|faulted)")
 # How long after an action of the host that resets a board its next boot
@@ -282,14 +285,15 @@ REBOOT_LAG_S = 1.0
 
 
 def said_reboot(boot: Boot) -> bool:
-    """Whether the boot's last second holds the firmware's `reboot`."""
+    """Whether the boot's last second holds the firmware's `reboot`, or
+    its hang for the watchdog."""
     if not boot.lines:
         return False
     end = boot.lines[-1].board
     for x in reversed(boot.lines):
         if end - x.board > REBOOT_LAG_S:
             return False
-        if REBOOT.match(x.text):
+        if REBOOT.match(x.text) or HANG.match(x.text):
             return True
     return False
 

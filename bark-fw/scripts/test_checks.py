@@ -137,6 +137,10 @@ class Resets(unittest.TestCase):
     def test_after_the_firmwares_own_reboot(self):
         self.assertEqual(checks.resets(self.boots("reboot"), []), [])
 
+    def test_after_a_hang_for_the_watchdog(self):
+        log = self.boots("clock mark: hanging until the watchdog resets the chip")
+        self.assertEqual(checks.resets(log, []), [])
+
     def test_a_line_logged_after_the_reboot(self):
         def log(at: float) -> checks.Log:
             return board_log("x", [(1000.0, at, "reboot"), (1001.0, 51.0, "gps: fix"), (1010.0, 0.3, "stored None")])

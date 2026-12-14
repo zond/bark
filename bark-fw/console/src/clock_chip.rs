@@ -578,22 +578,27 @@ pub async fn mark(chip: &mut ClockChip, clock: &Clock, then: Then) {
         e.read,
         Sources
     );
-    let reset = match then {
-        Then::Stay => return,
-        Then::Reset => true,
-        Then::Watchdog => false,
-    };
-    if !reset {
-        log::info!("clock mark: hanging until the watchdog resets the chip");
-    }
-    crate::LOGGER.drained().await;
-    mark.left = (node_us() - e.at) as u32;
-    write_mark(mark.words());
-    if reset {
-        cortex_m::peripheral::SCB::sys_reset()
-    }
-    // The executor held, the watchdog's feeding starves.
-    loop {
-        core::hint::spin_loop()
+    match then {
+        Then::Stay => {}
+        // Through the firmware's own reboot, whose log line says the reset
+        // was asked for (`scripts/checks.py`, `resets`).
+        Then::Reset => {
+            bark_parts::update::reboot_then(&crate::LOGGER, || {
+                mark.left = (node_us() - e.at) as u32;
+                write_mark(mark.words());
+            })
+            .await
+        }
+        Then::Watchdog => {
+            // Its line, which `scripts/checks.py` takes as a reset asked for.
+            log::info!("clock mark: hanging until the watchdog resets the chip");
+            crate::LOGGER.drained().await;
+            mark.left = (node_us() - e.at) as u32;
+            write_mark(mark.words());
+            // The executor held, the watchdog's feeding starves.
+            loop {
+                core::hint::spin_loop()
+            }
+        }
     }
 }
