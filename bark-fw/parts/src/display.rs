@@ -8,10 +8,10 @@
 //! it draws nothing and keeps the picture on the glass; only a hardware
 //! reset wakes it, so each refresh starts from one. The panel has its own
 //! SPI (SPIM1) and never shares the radio's bus, and its refreshes run as
-//! a task of their own beside the radio's loop:
-//! every wait is on an interrupt, bounded, and each of the picture's two
-//! planes goes out in one transfer by EasyDMA, the executor free
-//! meanwhile, so that the radio's loop does not wait on it.
+//! a task of their own beside the radio's loop: every wait is on an
+//! interrupt, bounded, and each of the picture's two planes goes out in
+//! one transfer by EasyDMA, the executor free meanwhile, so that the
+//! radio's loop does not wait on it.
 //!
 //! Not SPIM3, the nRF52840's fast instance: its transmitted data can be
 //! corrupted while the CPU or another EasyDMA master uses the same RAM
@@ -91,7 +91,7 @@ const RAM_Y_COUNTER: u8 = 0x4F;
 /// How a picture went.
 #[derive(Clone, Copy, Debug)]
 pub enum Outcome {
-    /// On the glass, this long after boot.
+    /// On the glass, the draw having taken this long from its reset.
     Shown { ms: u32 },
     /// BUSY stayed high past [`BUSY_TIMEOUT`] at this step.
     Busy(&'static str),
@@ -101,7 +101,8 @@ pub enum Outcome {
     Spi,
 }
 
-/// The outcome of [`show`], once known.
+/// The outcome of the first picture's [`Screen::draw`], once known, as
+/// the node's screen task sets it, for the boot's line in the log.
 pub static OUTCOME: embassy_sync::blocking_mutex::Mutex<
     embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
     core::cell::Cell<Option<Outcome>>,
