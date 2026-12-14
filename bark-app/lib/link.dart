@@ -103,14 +103,15 @@ class AttError {
 }
 
 /// A value too short, or of a length it never has; `what` names the
-/// value as the spec does, in English in every language.
+/// value as the spec does, for the log alone: the person can do nothing
+/// with it.
 class Malformed implements Exception, Spoken {
   final String what;
   const Malformed(this.what);
   @override
-  String words(AppLocalizations w) => w.linkMalformed(what);
+  String words(AppLocalizations w) => w.linkMalformed;
   @override
-  String toString() => words(english);
+  String toString() => 'malformed $what';
 }
 
 /// Why a firmware file is not one the app sends.

@@ -158,13 +158,16 @@ Positions and IDs are in the radio's encodings
 are `bark-link`. A write is a write request, except Image's, which may be
 a write without response. A write that is not whole is answered with the
 ATT error 0x0D, invalid length; one with a field the node does not take
-with 0x13, value not allowed (Vol 3 Part F §3.4.1.1).
+with 0x13, value not allowed; a long write that begins past the value's
+start, or any long write of Image, with 0x07, invalid offset (Vol 3 Part
+F §3.4.1.1).
 
 **Node.** The link version and `oldest`, the oldest link version whose
 apps the node serves ([versions](#versions)); the node's ID; the version
 of its firmware image; `room`, how many more phones may pair: the records
-free, 0 when it would refuse a pairing, and 1 on a node nobody is paired
-with that has none free ([pairing](#pairing)).
+a pairing takes, free or holding only a removed key, or 1 on a node
+nobody is paired with that has none of these; 0 when it would refuse a
+pairing ([pairing](#pairing), Taking a record).
 
 **Recipient.** The app writes it as it connects, after reading Node: the
 person's recipient tag at this node ([the payload](#the-payload)); the
@@ -174,9 +177,12 @@ their card has it ([pairing](#pairing)). A guest writes no name, and the
 node keeps a guest's tag only for its link
 ([public nodes](#public-nodes)).
 
-**Status.** Notified at every change except the countdown of `boot_left`
-and the moves of `gps` and `gps_age`; one value is one notification and one read at a
-connection:
+**Status.** Notified at every change except the countdown of
+`boot_left`, the moves of `gps` and `gps_age`, and a move of `battery` of
+less than 8 mV from the value last notified: 1 % of the cell's charge on
+average between the low level and full, 3 504 to 4 128 mV
+([the battery](node.md#the-battery)). One value is one notification and
+one read at a connection:
 
 | | |
 |---|---|
@@ -254,9 +260,9 @@ error more, about 1.07 s. With the time away bounded only, the wait
 starts again at the boot, and the phone waits at most the time away's
 bound and 1 s more. After the reboot the node asked for, that bound is
 the time from the moment it took what it keeps, before it writes it and
-ends its links, to the reset, and 2 s, or 66.6 s with a swap; after a
+ends its links, to the reset, and 2 s, or 66.7 s with a swap; after a
 swap without that reboot, the time from that moment to the tables'
-write, and 1 333.2 s. The
+write, and 1 333.4 s. The
 message a node keeps across such a reboot, its application's own not yet
 taken, it offers again itself when it is given back busy or for no
 neighbour, and tells the phone that sent it only of no way; no other
@@ -409,14 +415,20 @@ SHA-256, then its bytes.
    image and as many bytes as one write carries, 240 at the MTU of 247,
    without a response; the node writes each into its external flash, and
    takes a piece only at the offset where the bytes it holds end. The app
-   reads Update after every seven pieces (the node's host queues 8 ATT
-   PDUs for a link) and goes on from the bytes held; a hash not its
-   image's is another image being staged, which it begins again.
+   reads Update before the first piece, and begins (step 1) unless Update
+   holds its image, by its hash, and after every seven pieces (the node's
+   host queues 8 ATT PDUs for a link), and goes on from the bytes held.
+   Found idle or with another hash after a piece, Update tells of a
+   flash that failed (below) or of another phone's begin in its place: the
+   app stops and tells the person, and does not begin again, so that two
+   phones do not take the node from each other in turn.
 3. With every byte held, the app writes 1 to commit: the node checks the
    image against the header's hashes, and every other check its console's
    commit makes, and asks the loader for the swap.
-4. The app writes 2 to reboot, into the image committed, or with none
-   into the image the node runs, which needs no power for a swap. The
+4. The app writes 2 to reboot, into the image committed; with none, into
+   an image gathered over the mesh and staged, whose version Status's
+   `installing` tells, as any reset swaps it in; else into the image the
+   node runs, which needs no power for a swap. The
    node answers and ends the link, which ends at once or within its
    supervision timeout, at most 32 s (Bluetooth Core Vol 6 Part B
    §4.5.2), and takes no link from then until it resets, so that a phone
@@ -433,9 +445,11 @@ SHA-256, then its bytes.
    start.
 
 Update's read: the state (0 idle, 1 receiving, 2 staged, 3 committed); why
-the last begin, commit or reboot was refused, 0 if it was not; the bytes
-held; the header's version and hash, zero while idle. A begin, commit or
-reboot the node refuses is answered with the ATT error 0x81, refused:
+the last begin, commit or reboot was refused, or 7, flash, when the flash
+failed under a piece since, which forgets the image, 0 if neither; the
+bytes held; the header's version and hash, zero while idle. A begin,
+commit or reboot the node refuses is answered with the ATT error 0x81,
+refused:
 
 | refused | |
 |---|---|

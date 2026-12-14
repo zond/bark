@@ -3843,11 +3843,11 @@ abstract class AppLocalizations {
   /// **'{node} needs a newer app. Update the app.'**
   String linkNeedsApp(String node);
 
-  /// Why a value the node sent could not be read, after a colon, as in sessionBadValue; lower case. {what} stays English.
+  /// Why a value the node sent could not be read, after a colon, as in sessionBadValue; lower case.
   ///
   /// In en, this message translates to:
-  /// **'malformed {what}'**
-  String linkMalformed(String what);
+  /// **'the app and the node do not understand each other; update both'**
+  String get linkMalformed;
 
   /// Why the node refused an update. Lower case, as it may follow other words, such as 'The node refused: '; so are the other linkRefused… reasons.
   ///
@@ -3894,14 +3894,14 @@ abstract class AppLocalizations {
   /// No description provided for @linkRefusedSignature.
   ///
   /// In en, this message translates to:
-  /// **'the firmware is not signed by a key the node holds: a file built here is signed with `{command}`, a release\'s is signed already'**
+  /// **'this firmware is not signed for this node; use a release\'s, or sign your own build with `{command}`'**
   String linkRefusedSignature(String command);
 
-  /// The node answered with a Bluetooth ATT error; it may follow other words, such as sendFailed's.
+  /// The node answered a request with an error the app does not expect; lower case, as it follows other words, such as sendFailed's.
   ///
   /// In en, this message translates to:
-  /// **'ATT error 0x{code}'**
-  String linkAttError(String code);
+  /// **'the node did not take it; try again'**
+  String get linkAttError;
 
   /// Why something failed: the node removed this phone. It may follow other words.
   ///
@@ -4677,11 +4677,11 @@ abstract class AppLocalizations {
   /// **'The node holds version {version}'**
   String updateHolds(int version);
 
-  /// No description provided for @updateLost.
+  /// While this phone sent firmware, another phone paired with the node began sending its own, which took its place.
   ///
   /// In en, this message translates to:
-  /// **'The node lost the firmware'**
-  String get updateLost;
+  /// **'Another phone began updating the node, so this update stopped. Try again later.'**
+  String get updateDisplaced;
 
   /// No description provided for @updateChecked.
   ///
@@ -4695,11 +4695,11 @@ abstract class AppLocalizations {
   /// **'Committing failed: {error}'**
   String updateCommitFailed(String error);
 
-  /// The node answered with an error, such as linkAttError.
+  /// The update failed, as the node answered with an error, such as linkAttError, or its flash failed.
   ///
   /// In en, this message translates to:
-  /// **'The node answered {error}'**
-  String updateAnswered(String error);
+  /// **'The update stopped: {error}'**
+  String updateStopped(String error);
 
   /// {reason} is one of the linkRefused… reasons.
   ///

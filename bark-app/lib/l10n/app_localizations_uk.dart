@@ -2372,9 +2372,8 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String linkMalformed(String what) {
-    return '$what має неправильний формат';
-  }
+  String get linkMalformed =>
+      'застосунок і вузол не розуміють одне одного; оновіть обидва';
 
   @override
   String get linkRefusedHeader =>
@@ -2404,13 +2403,11 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String linkRefusedSignature(String command) {
-    return 'прошивку не підписано ключем, який має вузол: файл, зібраний тут, підписують командою `$command`, а файл випуску вже підписано';
+    return 'цю прошивку не підписано для цього вузла; візьміть прошивку з випуску або підпишіть власну збірку командою `$command`';
   }
 
   @override
-  String linkAttError(String code) {
-    return 'помилка ATT 0x$code';
-  }
+  String get linkAttError => 'вузол цього не прийняв; спробуйте ще раз';
 
   @override
   String linkNotOurs(String node) {
@@ -2909,7 +2906,8 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get updateLost => 'Вузол утратив прошивку';
+  String get updateDisplaced =>
+      'Інший телефон почав оновлювати вузол, тож це оновлення зупинилося. Спробуйте пізніше.';
 
   @override
   String updateChecked(int version) {
@@ -2922,8 +2920,8 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String updateAnswered(String error) {
-    return 'Вузол відповів: $error';
+  String updateStopped(String error) {
+    return 'Оновлення зупинилося: $error';
   }
 
   @override

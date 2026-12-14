@@ -18,6 +18,7 @@ import 'package:bark_app/contacts.dart';
 import 'fake_ble.dart';
 import 'fake_node.dart';
 
+import 'package:bark_app/l10n.dart';
 import 'package:bark_app/link.dart';
 import 'package:bark_app/me.dart';
 import 'package:bark_app/releases.dart';
@@ -520,6 +521,33 @@ void main() {
         u.commit();
         async.flushMicrotasks();
         expect(u.phase, Phase.committed, reason: u.message);
+      });
+    });
+
+    test('an image another phone begins in its place stops the send, which '
+        'does not begin again', () {
+      run((async, s, node, u) {
+        final other = parseImage(imageFile(3, 5000));
+        node.otherHeader = Uint8List.fromList(other.header);
+        node.otherBeginsAfterPieces = 10;
+        u.choose(parseImage(imageFile(2, 20001)), 'file');
+        u.send();
+        async.flushMicrotasks();
+        expect(u.phase, Phase.failed);
+        expect(u.message, english.updateDisplaced);
+        // The other phone's image stays the node's.
+        expect(node.piecesWritten, lessThan(10 + window + 1));
+      });
+    });
+
+    test('a flash that fails under a piece is said so', () {
+      run((async, s, node, u) {
+        node.flashFailsAtPiece = 10;
+        u.choose(parseImage(imageFile(2, 20001)), 'file');
+        u.send();
+        async.flushMicrotasks();
+        expect(u.phase, Phase.failed);
+        expect(u.message, contains(Refusal.flash.why()));
       });
     });
 

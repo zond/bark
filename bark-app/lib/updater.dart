@@ -351,9 +351,16 @@ class Updater extends ChangeNotifier {
       case Step.reboot:
         _set(Phase.committed, (w) => w.updateHolds(img.version));
       case Step.begin || Step.send:
-        // The node forgot the image: a flash that failed.
-        final why = p.refused;
-        _set(Phase.failed, (w) => why?.why(w) ?? w.updateLost);
+        // The node no longer holds the image: the flash failed under a
+        // piece, or another phone began an image in its place. The app
+        // does not begin again, so that two phones do not take the node
+        // from each other in turn (spec "Phone link", Updates).
+        final flash = p.refused == Refusal.flash;
+        _set(
+          Phase.failed,
+          (w) =>
+              flash ? w.updateStopped(Refusal.flash.why(w)) : w.updateDisplaced,
+        );
     }
   }
 
@@ -386,7 +393,7 @@ class Updater extends ChangeNotifier {
   /// on USB or charged.
   Future<void> _refused(AttException e, Phase kept) async {
     if (e.code != AttError.refused) {
-      _set(Phase.failed, (w) => w.updateAnswered(said(e, w)));
+      _set(Phase.failed, (w) => w.updateStopped(said(e, w)));
       return;
     }
     Refusal? why;
