@@ -165,5 +165,9 @@ changes, so the link's version counts one past main's, 3 (phone-link
        `askNeighbours` skips them; the count of neighbours leaves them
        out; with neighbours heard and none sharing, `sentNoNeighbour`'s
        help, the status line and `hearsNoOne` say the update line.
-5. [ ] Agents build, each in its own checkout; reviews.
+5. [>] Agents build, each in its own checkout; reviews. Built 2026-12-14
+   on `d295-code`, reviews to come. Every node sends 0x01, so the
+   simulator's output on `review-s4-small` seeds 1 to 3 is the same, byte
+   for byte, as main's, but for the wall time. The node image grows by
+   552 bytes, from 39 blocks over the mesh to 40, the budget.
 6. [ ] Simulations, then the boards and a phone.
