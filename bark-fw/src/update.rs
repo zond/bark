@@ -142,9 +142,9 @@ pub async fn reboot_marked(taken: embassy_time::Instant) -> ! {
     .await
 }
 
-pub use phone::{reboot_asked, reboot_dropped, reboot_now, Asked};
-
-pub use phone::{begun, note_power, power, Phone, CHANGED};
+pub use phone::{
+    begun, note_power, power, reboot_asked, reboot_dropped, reboot_now, Asked, Phone, CHANGED,
+};
 
 mod phone;
 

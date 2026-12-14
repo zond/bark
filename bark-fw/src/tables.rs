@@ -16,11 +16,10 @@ use bark_fw_logic::reset::Cause;
 use bark_image::ext_flash::PROGRAM_PAGE;
 use bark_image::layout::external::TABLES;
 use bark_node::tables::{give_back, whole, Header, Writing, HEADER_LEN, MAX_LEN, USED_AT};
-use bark_proto::{Away, Duration};
+use bark_proto::{Away, Duration, Node};
 use embedded_storage::nor_flash::ReadNorFlash;
 
 use crate::ext_flash;
-use bark_proto::Node;
 
 // A full neighbour table and every record fit, so none is left out.
 const _: () = assert!(MAX_LEN as u32 <= TABLES.len);
