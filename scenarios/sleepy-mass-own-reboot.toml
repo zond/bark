@@ -1,6 +1,7 @@
 # As `sleepy-mass-reboot.toml`, with each of the 400 reboots the node's
-# own, as into a new image or after a fault, over a minute from 1800 s:
-# no boot begins a burst (spec "Heartbeat").
+# own, as after a fault, over a minute from 1800 s: no boot begins a
+# burst (spec "Heartbeat"). Each keeps only what it stored, not what an
+# install keeps (`bark-sim/src/install.rs`).
 name = "sleepy-mass-own-reboot"
 seed = 1
 duration_s = 3600.0

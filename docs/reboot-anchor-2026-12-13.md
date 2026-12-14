@@ -213,7 +213,8 @@ each 585 s; over the existing anchor tests, no node outside D276 is in
 within half the machine:
 
 - `sleepy-mass-own-reboot.toml` and `sleepy-mass-reboot.toml`: 400 fixed sleepy
-  nodes, which store their anchors, reboot together around relay C; no result of them
+  nodes, which store their anchors, reboot together around relay C, keeping only what
+  they stored, as after a fault, not what an install keeps; no result of them
   is recorded in `docs/`. Two variants: C reboots with them; and the likelier order of
   an update, the sleepy nodes first and C some minutes after. Count: anchors kept,
   changed and lost to anchorless mode at the listen's end, and why (heartbeat heard,
