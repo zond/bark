@@ -40,8 +40,7 @@ The pairing is LE Secure Connections with passkey entry (Vol 3 Part H
 §2.3.5.6.3): the node shows a six-digit passkey on its screen as soon as
 the pairing asks for it ([screen and buttons](node.md#screen-and-buttons)) and
 the person types it into the phone. The node also writes it to its USB
-log: a cable to the node is being at the node, as reading its screen is
-(roadmap D268). Every paired phone may do all that any paired
+log (roadmap D268). Every paired phone may do all that any paired
 phone does. The app pairs only once the phone holds no bond for the node:
 it has the phone remove any first, and where the phone keeps the bond it
 tells the person and does not pair (roadmap D194).
@@ -106,8 +105,7 @@ Part F). A link that a phone holding a bond for the node loses before its
 first read for that reason, or for a key missing, tells the app that the
 node is no longer the person's; the app says so and offers to pair again.
 A link lost or ended for any other reason, or a request that times out,
-is a failed connect: the phone keeps its bond and tries again, as a node
-that hangs or goes out of reach still holds the phone's record.
+is a failed connect: the phone keeps its bond and tries again.
 
 ### The service
 
@@ -258,11 +256,7 @@ away's shorter end where it was measured, so that the phone waits at
 least what it was told and at most 1 s and twice the measurement's
 error more, about 1.07 s. With the time away bounded only, the wait
 starts again at the boot, and the phone waits at most the time away's
-bound and 1 s more. After the reboot the node asked for, that bound is
-the time from the moment it took what it keeps, before it writes it and
-ends its links, to the reset, and 2 s, or 66.7 s with a swap; after a
-swap without that reboot, the time from that moment to the tables'
-write, and 1 333.4 s. The
+bound and 1 s more. The
 message a node keeps across such a reboot, its application's own not yet
 taken, it offers again itself when it is given back busy or for no
 neighbour, and tells the phone that sent it only of no way; no other
@@ -424,8 +418,7 @@ SHA-256, then its bytes.
    header if its version is above the node's own, a signature in it
    verifies under a key the node holds (roadmap D144), and no swap is
    asked for already, and only then forgets any image staged before. A
-   begin it refuses changes nothing but refused, so that one phone's
-   refused begin leaves another's upload as it was; an image staged before
+   begin it refuses changes nothing but refused; an image staged before
    stays until it is committed, a begin is taken in its place, or it is
    left (below).
 2. The app writes the image to Image in pieces, each its offset in the
@@ -437,8 +430,7 @@ SHA-256, then its bytes.
    host queues 8 ATT PDUs for a link), and goes on from the bytes held.
    Found idle or with another hash after a piece, Update tells of a
    flash that failed (below) or of another phone's begin taken in its
-   place: the app stops and tells the person, and does not begin again, so
-   that two phones do not take the node from each other in turn.
+   place: the app stops and tells the person, and does not begin again.
 3. With every byte held, the app writes 1 to commit: the node checks the
    image against the header's hashes, and every other check its console's
    commit makes, and asks the loader for the swap.
@@ -448,8 +440,7 @@ SHA-256, then its bytes.
    node runs, which needs no power for a swap. The
    node answers and ends the link, which ends at once or within its
    supervision timeout, at most 32 s (Bluetooth Core Vol 6 Part B
-   §4.5.2), and takes no link from then until it resets, so that a phone
-   back meanwhile does not find the old image. Then it closes as for an
+   §4.5.2), and takes no link from then until it resets. Then it closes as for an
    image gathered over the mesh, within 498.5 ms, writes what it keeps,
    ends any other phone's link within the same timeout, and resets
    ([updates over the mesh](protocol.md#updates-over-the-mesh), the install). If
@@ -457,9 +448,7 @@ SHA-256, then its bytes.
    reset, a reboot into a swap is dropped: the node opens again, the
    image stays committed, and Update reads refused, battery, until the
    next begin, commit or reboot, as for a reboot refused at once: refused
-   names the last ask's answer, not the present power, so that a phone
-   back after the power has come again still learns why the image did not
-   start.
+   names the last ask's answer, not the present power.
 
 Update's read: the state (0 idle, 1 receiving, 2 staged, 3 committed); why
 the last begin, commit or reboot was refused, or 7, flash, when the flash
@@ -483,9 +472,7 @@ An image begun and not committed lasts across connections, so that a phone
 that loses its link goes on from the bytes held (roadmap D145), while a
 paired phone, which may go on with it, is linked, and for the delivery
 TTL, 600 s ([nodes](protocol.md#nodes)), after the last one's link
-ended. Then the node forgets it and Update reads idle: the staged slot is
-the one an update over the mesh gathers into, and an upload a phone left
-must not keep the node from gathering until it resets. A phone that comes
+ended. Then the node forgets it and Update reads idle. A phone that comes
 back later begins again. A committed image lasts until the node resets.
 An image from the phone keeps itself once the node has started
 ([updates over the mesh](protocol.md#updates-over-the-mesh), the install); the app

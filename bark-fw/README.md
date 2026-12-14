@@ -450,10 +450,9 @@ step shows on the board as `longest_handle_us` in the 10 s line.
 over the mesh sends it in, the table's among them, and its static RAM,
 and fails past a budget of 40 blocks, under the 48 the update carries
 (`BUDGET_BLOCKS` in the script says why and what to do when it is
-reached); CI runs it on the release build. On 2026-11-21 the node image
-is 571 720 B of flash, 38 blocks, with 207 928 B of static RAM, which
-leaves the stack 53 192 B; it was 530 736 B on 2026-11-11 and 340 992 B
-on 2026-11-06.
+reached); CI runs it on the release build. On 2026-12-14 the node image
+is 592 384 B of flash, 39 blocks, with 215 832 B of static RAM, which
+leaves the stack 45 288 B.
 
 The same line counts what the radio heard since boot: `frames` passed
 their CRC, and `failed` began and gave no frame, split into

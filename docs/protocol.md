@@ -1541,19 +1541,7 @@ sends it on in turn, or back to the node, its parent, when it has no other
 candidate. The search ends as any search does: at an owner, which the
 place has again once a relay within the allowance hears the node sleepy,
 dropped at the wrong-hop cap ([hop count](#hop-count)), or back at its
-origin as no way ([return to parent](#return-to-parent)). The flush is short. At the
-design rate a relay holds mail for 714 / (16 + 7.7 + 167) = 3.7 users
-([capacity and sizing](#capacity-and-sizing)), each sent 23 texts a day
-that wait at most a beat period, 300 s, for their node: 3.7 × 23 × 300 /
-86 400 = 0.3 messages. So the flush is mostly one attempt or none, under
-a second: 500 ms of listen-before-talk, a 372.8 ms frame and the 100 ms
-ACK timeout. A full delivery queue is 15.3 s of airtime
-([delivery](#delivery)), which a bucket spent on forwarding refills in
-15.3 s / 9.83 % = 156 s ([duty cycle cap](#duty-cycle-cap)); whatever
-holds it, the flush ends at the delivery TTL, 600 s. This is stated, not
-mended: measured, a message whose place it was reached a leaving node
-about once in 54 000 texts at 64 times the design rate, and never at the
-design rate (roadmap D300).
+origin as no way ([return to parent](#return-to-parent); roadmap D300).
 
 What the flush did not deliver it **hands on**: each message goes into its
 send queue, oldest first, as a forward from here toward its address
@@ -1619,13 +1607,8 @@ missed watches opened, without the margin below, unless it has heard a
 frame of its anchor since then: an anchor whose slots moved, as at its restart, is
 there, and the watch widens until it hears where they are.
 
-A heartbeat missed is most often one lost, with the anchor still there
-(roadmap D274), and the next comes. One wider watch then costs a second. Where the anchor is gone, each
-relay in reach sends a heartbeat on the node's channel once a rotation,
-so a watch of w seconds hears one of k relays with a chance of about
-k × w / 195 with rotations of 195 s, and the node has another anchor the
-sooner the more relays there are. With none, and no frame of the anchor,
-it begins to listen for the anchor 9 × 195 + 64 = 1 819 s after the last
+With no relay heard and no frame of the anchor (roadmap D274), the node
+begins to listen for the anchor 9 × 195 + 64 = 1 819 s after the last
 heartbeat that timed the anchor's slots, and is in anchorless mode a
 worst-case rotation later, 2 014 s, 34 minutes, each at most but for the
 watches' late sides, a second or two. A node whose person
@@ -1655,10 +1638,9 @@ heartbeat interval. Then one of two things:
 - Back from a reboot it closed for, with the time away measured within
   the slots' allowance and its anchor's slots timed in the kept table
   ([updates over the mesh](#updates-over-the-mesh), the install), it
-  keeps its watches by that timing and begins no listen. It has missed
-  no heartbeat, so its anchor is not in doubt. Its first watch is
-  widened as after a miss all the same, half a second on each side
-  (above), for the error of the time away.
+  keeps its watches by that timing and begins no listen. Its first watch
+  is widened as after a miss, half a second on each side (above), for
+  the error of the time away.
 
   When that watch misses, the first miss since the boot, the rule of a
   widened watch that misses holds as at a second miss in a row. The boot
@@ -1669,24 +1651,11 @@ heartbeat interval. Then one of two things:
   watches in the listen below, which then decides in place of that
   rule.
 
-  Where the anchor came back from a reboot of its own with its slots
-  drawn afresh, both watches miss: the node receives in them 3 s more
-  than in two ordinary watches, 1 s in the first and 2 s in the second,
-  and begins the listen up to two rotations later, unless it took a
-  relay heard in its first watch.
-
   Where the anchor is gone at the boot, a message of the node's own
   written then waits for it at most about 430 s, as no burst asks for
-  another relay before a watch misses. Its hand-overs to the anchor
-  fail, each within 3.15 s: the first at once, the second 60 s after it
-  and the third 120 s after that, by 189.5 s after the boot ([a sleepy node's own
-  message](#a-sleepy-nodes-own-message)). The first watch closes up to a
-  rotation and its late side after the boot, about 196 s. Where it
-  closes after the third failure, the next try is 240 s later, by
-  429.5 s; the second miss, a rotation after the first, has by then
-  begun the listen, and the
-  message goes to its next hop as any node's, the anchor its last
-  resort.
+  another relay before a watch misses
+  ([a sleepy node's own message](#a-sleepy-nodes-own-message); roadmap
+  D297).
 - After any other reboot it listens for the anchor at once, with no
   watch: a power-on, a brown-out, the watchdog's, a fault's, one it
   closed for whose time away is bounded only or errs beyond the
@@ -1711,10 +1680,8 @@ restarts up to 194 s after the node, as in an update over the mesh. A
 DATA the anchor addresses to this node in the listen shows the anchor
 there and handing it mail: the listen then lasts at least a worst-case
 rotation after it, so it ends at the later of 390 s and 195 s after the
-last such DATA. The
-anchor's other frames, the ACKs of the node's own hand-overs among them,
-keep nothing: they answer the node's own sending, which would otherwise
-keep its receiver on.
+last such DATA. The anchor's other frames, the ACKs of the node's own
+hand-overs among them, keep nothing.
 
 At the listen's end the node takes the strongest other relay that holds
 mail of those it heard in the listen by a heartbeat that times its
@@ -1754,10 +1721,7 @@ it: it sleeps two worst-case rotations from the listen's end and then
 listens for the anchor again, and it goes on beating to it. This ends when a listen hears a heartbeat of the anchor
 that times its slots or takes another relay that holds mail, or when the
 node has a place. Meanwhile the node finds an anchor that comes back
-within 585 s, about 10 minutes, and receives 195 s of each 585 at
-5.8 mA: its radio draws about 2.1 mA, against 0.56 mA with an anchor it
-hears and at most 0.61 mA in anchorless mode ([delivery](#delivery)), and
-a full cell lasts it about 14 days against 54
+within 585 s, about 10 minutes, and receives 195 s of each 585
 ([the battery](node.md#the-battery)). A node with no place whose anchor
 turns carried or sleepy while it has heard no other relay that holds
 mail is in anchorless mode with no place: it sends nothing and hears
@@ -1850,7 +1814,7 @@ beat in its **heard table**:
 
 | | |
 |---|---|
-| size | 256 entries, by ID: the sleepy nodes whose beats a relay on a roof can decode at the design density ([capacity and sizing](#capacity-and-sizing)). A roof's 2 dB of noise leaves 127 dB of the budget; a beat sent indoors loses a wall, 14.4 dB, and 25.2 dB in its first metre, and the 87.4 dB left reach 10^(87.4 / 36) = 268 m. The spread of 7.2 dB widens the mean area by e^(2 (7.2 ln 10 / 36)²) = 1.53, to 1.53 × π × 0.268² = 0.35 km², where 714 users a km² have 246 nodes. 256 holds them all even when every one beats on the relay's own channel, as beside one building of 400 people, where a relay held 225; spread over the 13 channels, about one in 13 of them would (roadmap D300). The delivery queue is sized from it ([delivery queue](#delivery-queue)) |
+| size | 256 entries, by ID: the sleepy nodes whose beats a relay on a roof can decode at the design density ([capacity and sizing](#capacity-and-sizing)). A roof's 2 dB of noise leaves 127 dB of the budget; a beat sent indoors loses a wall, 14.4 dB, and 25.2 dB in its first metre, and the 87.4 dB left reach 10^(87.4 / 36) = 268 m. The spread of 7.2 dB widens the mean area by e^(2 (7.2 ln 10 / 36)²) = 1.53, to 1.53 × π × 0.268² = 0.35 km², where 714 users a km² have 246 nodes. 256 holds them all even when every one beats on the relay's own channel (roadmap D300). The delivery queue is sized from it ([delivery queue](#delivery-queue)) |
 | each entry | the node's home channel; until when it listens ([delivery](#delivery)); whether a delivery to it went unanswered since its last beat |
 | kept | two beat periods, the delivery TTL, after the last frame heard from the node: a beat, its own DATA, whose `aux` also names its home channel ([packet sender](#packet-sender)), or its ACK of a delivery (roadmap D53) |
 | when full | a newcomer takes the place of an expired entry, else of the one heard longest ago (roadmap D61). That node's messages then wait for its next beat, at most a beat period, 300 s, which takes a place again: a delay, no loss |
@@ -2077,10 +2041,7 @@ heartbeats and beats:
 | in the street | 0.46 % | 0.06 % | 0.21 % | 0.04 % | 0.8 % |
 | indoors | 0.01 % | 0.01 % | 0.02 % | 0.00 % | 0.04 % |
 
-A relay on a roof hears the most and binds first. The beats, which would
-take 10 % of every channel were each heard across the 28 km² within the
-hearing radius, take 0.04 % at a roof: a frame sent indoors stays near
-its sender.
+A relay on a roof hears the most and binds first.
 
 Mailbox fetches ([mailbox](phone-link.md#mailbox)) come when people ask,
 not with each text: at ten a day for each homed user, as the simulator
@@ -2089,17 +2050,9 @@ has it, their rounds take about 8 % at a roof.
 **What a text costs.** A hop between roof relays, a 129-byte DATA
 (74.6 ms) and its ACK (17.0 ms), takes 1.07 s·km² of a roof's channel; a
 hop sent indoors, 0.011 s·km². A text's cost at a roof is the sum over
-its frames. The simulator measures, for each text added, 9 s·km² in a
-patch of 4 km² and 16 s·km² over 28 km² at three times the design rate,
-as paths lengthen with the area: as much as 15 hops between roofs. This
-model takes 16. That is the mean. Half of all texts take at most 3 hops
-and 0.72 s of airtime; the 1 % whose search goes round longest carry
-half or more of all texts' airtime, and so of their cost. These costs
-were measured with a wrong-hop cap of 64. The default of 32
-([hop count](#hop-count)) takes a third off the texts' airtime in the
-4 km² patch and half over 28 km² at the design rate, and that 1 %'s share
-to under half (roadmap D290); the model is not measured again at 32, so
-its capacity below is on the safe side.
+its frames: 16 s·km² in the mean, as the simulator measures over 28 km²
+with a wrong-hop cap of 64 (`docs/capacity-2026-12-13.md`; roadmap
+D290).
 
 **The capacity.** A roof's channel reaches 35 % busy when the texts take
 G = 0.43 − 0.026 for heartbeats and beats − 0.08 for fetch rounds = 0.324
@@ -2121,15 +2074,6 @@ messages fetched from a mailbox, which cross the city twice, it is
 23 / (1 + f) texts a person a day. A text in a 100-byte payload holds 39
 to 52 bytes: the app's encryption and header take 48 to 61
 ([the payload](phone-link.md#the-payload)).
-
-What moves this most: the roofs' heard area, which grows by 14 % with
-each decibel less of noise or loss there; the texts' mean cost, which
-the longest searches set; and how often people fetch. A bound that takes
-every frame to be heard across the 28 km² within the hearing radius
-leaves half the design rate, but no listener hears so much: a roof hears
-12 km², a node indoors a few hundred metres. In the simulator delivery
-bends where this model puts the roofs at 35 % busy
-(`docs/capacity-2026-12-13.md`).
 
 **Loads that come with events**, counted in no figure above, each with
 its cost:
@@ -2219,9 +2163,7 @@ checked against its entry, and the header in block 1 against the proof's:
 its 80 bytes, its key and its signature, as above. A relay offers only
 an image it has proven (below), so a block fails by a piece that is not
 the image's. A block from 1 that fails is taken again from its first
-piece. A block 0 that fails ends its seek (rule 1), its pieces dropped:
-a table is one to three pieces, so taking it again at once would let
-pieces not of the image cost a signature's check each. A node
+piece. A block 0 that fails ends its seek (rule 1), its pieces dropped. A node
 whose blocks fail their check twice logs that two builds may carry one
 number. The firmware checks the table hash of an image staged from a
 phone or over USB as it checks the image's hash, and that of the image it
@@ -2236,8 +2178,7 @@ one whose proof it holds: its store keeps the image's blocks, block 0
 among them. Beside it a node **seeks** at most one image: it takes only
 that image's block 0, whose pieces its firmware keeps in memory, three of
 247 bytes at most, until it seeks another image or they fail the proof.
-A seek uses no store, so an image nobody can prove costs a node no store,
-and a signature's check a seek at most. When and what a node seeks is rule 1 below.
+A seek uses no store. When and what a node seeks is rule 1 below.
 
 **What a node tells.** A heartbeat may carry a **section** after its first
 13 bytes ([packet formats](#packet-formats)), 7.68 ms more: the version
@@ -2262,8 +2203,7 @@ sections starts:
   own last rotation of heartbeats.
 
 While a relay seeks, every slot heartbeat it sends carries the
-section, so that a heartbeat lost or held back costs the seek one
-holder's channel for a rotation and no more. While it gathers, every
+section. While it gathers, every
 slot heartbeat it sends on the home channel of its **helper** carries
 it too (roadmap D158). The helper is the relay it last took a piece from; before
 its first piece, or once that relay has left its neighbour table, the best
@@ -2447,8 +2387,8 @@ the swap, about a minute, the node is silent (roadmap D182, D286).
 | what it holds at the reboot | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its counts, its age and the time away (roadmap D201), a return held for a sleepy parent with that parent. Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's, and its phone is told if it comes back for no way ([sending](phone-link.md#sending), Given back) |
 | kept across the reboot | the neighbour table, and the records, each with its long ID and its sender's tag, of the messages active within the delivery TTL except that of its application's own message ([neighbour table](#neighbour-table), [message records](#message-records); roadmap D180); for each paired phone, its tag and what it was given back and has not read ([sending](phone-link.md#sending), Given back); a relay's slots, its next slot and that slot's channel, used only where the time away is measured within the slots' allowance (below). Every time in the tables is aged by the time away; a busy wait given back is aged by it too where it was measured, and else runs on from the boot. The bucket's level is kept as across any reset ([duty cycle cap](#duty-cycle-cap)) |
 | the time away | from the moment the node took what it keeps to its clock's start after the reboot. Where the board's clock chip, which counts through the reset and the swap, gave a reading, the time away is measured, `m`, with an error `e` the node computes for each reading, about 35 ms after an install ([implementation notes](node.md#implementation-notes)): the truth lies within `m − e` and `m + e`. Each use takes the end that errs safe: every age `m + e`, whatever `e`, so that nothing kept looks fresher than it is; a busy wait given back `m − e`, so that a phone waits at least what it was told; and, with `e` within the slots' allowance (below), a relay's next slot `m − e`, so that no heartbeat is early. The bucket is filled for no time ([duty cycle cap](#duty-cycle-cap)) |
-| the time away bounded | without a reading of the chip, after the reboot the node asked for or after a swap, but for the boots below. The time away is then bounded: below by none, so a busy wait given back runs on from the boot; above by its longest, which every age takes: the time to the reset, which the node leaves in the RAM with a mark just before it resets ([implementation notes](node.md#implementation-notes)); the board's bootloader's longest, 1 s, its half-second wait for a second press of the reset button and as much again for its start, provisional until the bench measures it; and the swap with every flash time at its datasheet's maximum and the clock's longest start, 58.3 s to 65.7 s by the image's length, rounded up, or with no swap the clock's start alone, 1 s. After a swap without the mark the reset was not the one the node asked for: a fault or the watchdog's after the tables' write, which the watchdog ends within its 600 s; or the new image took the mark and never confirmed, and the watchdog ended its trial within 600 s more, after which the loader swapped the old image back. Without the mark the bound is the time since the tables' write plus 1 333.4 s: two watchdog periods of 600 s and two swaps at the slot's longest with the bootloader, 66.7 s each. That outlasts the delivery TTL, so the node keeps its messages, stale, no record, and only the neighbours whose expiry is longer still. A relay draws its slots afresh |
-| the slots' allowance | the error at most 125 ms, which an install's, about 35 ms, or about 55 ms when the clock started on its RC oscillator, keeps with room; a time away of more than about 16 minutes after a long run, or 11 after a ten-minute one, passes it, as the rate may have changed meanwhile ([implementation notes](node.md#implementation-notes)). A relay's first slot falls late by at most twice the error, and a sleepy node back from its own reboot expects it up to twice the error early; its first watch after the install reaches half a second further on each side ([relay choice](#relay-choice), After a reboot), which holds both. A neighbour whose window is not so widened, a relay or a sleepy node that did not reboot, finds the kept slot up to twice the error late, and a relay back from its own reboot up to four times the error off; where that and the heartbeat's own lateness pass its window, it counts that heartbeat missed, as any heartbeat lost ([heartbeat](#heartbeat), a heartbeat due and not heard), and the next it hears times the slots again: one miss at most. With a greater error, or bounds only, a relay draws its slots afresh |
+| the time away bounded | without a reading of the chip, after the reboot the node asked for or after a swap, but for the boots below. The time away is then bounded: below by none, so a busy wait given back runs on from the boot; above by its longest, which every age takes: the time to the reset, which the node leaves in the RAM with a mark just before it resets ([implementation notes](node.md#implementation-notes)); the board's bootloader's longest, 1 s, its half-second wait for a second press of the reset button and as much again for its start, provisional until the bench measures it; and the swap with every flash time at its datasheet's maximum and the clock's longest start, 58.3 s to 65.7 s by the image's length, rounded up, or with no swap the clock's start alone, 1 s. After a swap without the mark the bound is the time since the tables' write plus 1 333.4 s: two watchdog periods of 600 s and two swaps at the slot's longest with the bootloader, 66.7 s each. That outlasts the delivery TTL, so the node keeps its messages, stale, no record, and only the neighbours whose expiry is longer still. A relay draws its slots afresh |
+| the slots' allowance | the error at most 125 ms, which an install's, about 35 ms, or about 55 ms when the clock started on its RC oscillator, keeps with room; a time away of more than about 16 minutes after a long run, or 11 after a ten-minute one, passes it, as the rate may have changed meanwhile ([implementation notes](node.md#implementation-notes)). A relay's first slot falls late by at most twice the error, and a sleepy node back from its own reboot expects it up to twice the error early; its first watch after the install reaches half a second further on each side ([relay choice](#relay-choice), After a reboot), which holds both. A neighbour whose window is not so widened may count that one heartbeat missed, as any heartbeat lost ([heartbeat](#heartbeat), a heartbeat due and not heard). With a greater error, or bounds only, a relay draws its slots afresh |
 | the time away not known | neither measured nor bounded: at a power-on or a brown-out, chip or not, as the power's fall may have cut the swap, which the loader then finishes, or the reboot, and may have slowed the chip before it reset the node ([implementation notes](node.md#implementation-notes)); after the reset button without a reading, as its second press holds the board's bootloader for as long as it is left; or without a reading, a swap or the mark. In each, the tables are erased unused, and its messages are put back aged by the delivery TTL, stale, never fresher than they are. Its own message goes as one of no phone's, as the phones' tags were not kept |
 
 At the reboot the loader swaps the image in and starts a watchdog of
@@ -2676,8 +2616,7 @@ The **message ID** is a 32-bit FNV-1a hash of
 message. DATA does not carry it; the ACK does. The app must keep payloads
 unique ([the payload](phone-link.md#the-payload)).
 
-Among n messages about n²/2³³ pairs share an ID, one pair among 93 000
-messages. A node therefore knows a message by its **long ID**: the
+A node knows a message by its **long ID**: the
 message ID and the top 16 bits of the 64-bit FNV-1a hash of the same
 bytes (offset basis 0xcbf29ce484222325, prime 2⁴⁰ + 0x1b3), 48 bits, kept
 in its own tables and never sent. A DATA whose ID a node knows under

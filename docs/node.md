@@ -66,6 +66,11 @@ below and is moved by samples:
 A full relay on battery shows 3 days and then sleeps about 11 more; a full
 sleepy node shows 54 days.
 
+A sleepy node with no place whose anchor is not heard listens a rotation
+in three ([relay choice](protocol.md#relay-choice), A node with no
+place): its radio draws about 2.1 mA, 195 s of each 585 at 5.8 mA, and a
+full cell lasts it about 14 days.
+
 ## A relay's GPS
 
 A relay's GPS runs all the time on external power, and for the first

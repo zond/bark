@@ -246,9 +246,7 @@ the step. A signal with nothing behind it, such as a power event that changed no
 the application takes and keeps waiting; a message that arrives while the core accepts
 none it holds for a later offer or refuses. A readiness for the driver that gives it
 nothing breaks this: the driver counts it, does not wait on the application again until
-its clock or its radio wakes it, and logs it at most once a minute. An application that kept saying it is ready and giving nothing would otherwise
-keep the loop from ever waiting: on a board that starves every other task of the
-processor and drains the battery.
+its clock or its radio wakes it, and logs it at most once a minute.
 
 `AppCommand::SetPosition` sets own position from a map point set in the app, which wins
 over GPS: the node takes it and is fixed (spec "Position"). `AppCommand::ClearMapPoint`
@@ -629,24 +627,19 @@ the same, 2 B that fit the entry's padding (roadmap D247), and the four images t
 name kept once in the table, 48 B (spec "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"; roadmap D278).
 There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
-(`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 53 192 B,
-`bark-fw/scripts/uf2.py --stack` on the release build of 2026-11-21,
+(`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 45 288 B,
+`bark-fw/scripts/uf2.py --stack` on the release build of 2026-12-14,
 against a floor of 24 576 B (`bark-fw/README.md`, "Tasks and the stack").
 The tests in `tables/mod.rs` and `node/relay/tests.rs` fix each entry's size and bound
 each table by its entries and the node outside its tables by 1 KiB; the totals above are
 those that `sizes` prints, copied by hand (2026-12-14).
 
-That holds only if the relay is not built on the stack. `Node::new` returns a relay by
-value, and on the board's target building one took 174 KiB of stack in the
-firmware's release build, more than the 88 KiB left beside a
-relay in static memory. So `Node::reset(config, seed)` sets up a relay in place, as
-`Node::new` would have, whatever it held before; it empties its large tables where they
-lie, since a table built and assigned passes through the stack, and the four largest
-together made a 28 KiB frame in the firmware's boot. A driver can keep the relay in a static
-holding `Node::UNSET`, a relay with empty tables built at compile time, or holding zero
-bytes, which are a valid relay. The firmware does the second: a static of zero bytes is in
-`.bss`, which takes no flash, where `Node::UNSET`, whose empty tables are not all zeros,
-would put the whole relay in flash, to be copied to RAM at boot. A constant in
+The relay is never built on the stack, which would not hold it:
+`Node::reset(config, seed)` sets up a relay in place, as `Node::new` would have,
+whatever it held before, emptying its large tables where they lie. A driver can keep
+the relay in a static holding `Node::UNSET`, a relay with empty tables built at compile
+time, or holding zero bytes, which are a valid relay and take no flash; the firmware
+does the second. A constant in
 `bark-fw/src/node.rs` stops the firmware building if zero bytes stop being a valid relay,
 and a test in `bark-driver` checks that a relay reset in zeroed memory runs as a new one.
 The simulator, on the host, uses `Node::new`.
