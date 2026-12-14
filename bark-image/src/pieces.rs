@@ -60,12 +60,12 @@
 //! ([`crate::boot::swap_requested`]): both write the same slot. Checking
 //! the signature and recording the image for the loader is the firmware's.
 //!
-//! **RAM.** The store is 4 216 B on a 64-bit host (`size_of`, 2026-12-04),
-//! 1.5 KiB of it the lanes' sets of pieces held and 741 B the table it
-//! began with; it was 3 968 B in the node image when its table was two
-//! pieces (`llvm-nm`, 2026-11-15). A table sought is 756 B more. Decoding
-//! two data pieces at a time, not eight, keeps 1.5 KB for the stack for
-//! 6 s more of reads a block.
+//! **RAM.** The store is 4 192 B in the node image with its cell's
+//! borrow flag (`llvm-nm`, 2026-12-14), 1.5 KiB of it the lanes' sets of
+//! pieces held and some 740 B the table it began with. A table sought,
+//! with what is sought, is 776 B more. Decoding two data pieces at a
+//! time, not eight, keeps 1.5 KB for the stack for 6 s more of reads a
+//! block.
 
 use core::cmp::min;
 
