@@ -1716,9 +1716,10 @@ impl Node {
 
     /// A sleepy node heard its anchor's slot heartbeat on time
     /// ([`Spread::helped_by`]).
-    pub(super) fn anchor_slot_heard(&mut self, now: Instant) {
+    pub(super) fn anchor_slot_heard(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let anchor = self.anchor().and_then(|a| self.neighbours.get(a.id));
         if self.spread.helped_by(&self.neighbours, anchor) {
+            emit(Action::Trace(Trace::PieceListen));
             self.awake_until_at_least(now + SLOT_LISTEN);
         }
     }

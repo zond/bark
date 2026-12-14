@@ -1601,6 +1601,7 @@ impl Sim {
         self.handover_trace(node, &t);
         self.holders_trace(node, &t);
         self.sleepy_data_trace(node, &t);
+        self.update_trace(node, &t);
         if let Trace::Role { sleepy } = t {
             self.battery_turn(sleepy);
         }

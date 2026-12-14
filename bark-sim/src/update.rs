@@ -86,10 +86,8 @@ pub struct UpdateRun {
     /// When each relay last sent a heartbeat on its home channel.
     home_beats: std::collections::HashMap<u32, Instant>,
     /// Sleepy nodes' listens for a piece after their anchor's slot
-    /// heartbeat on time, as the simulator reckons the core's rule from
-    /// what it knows each holds: all, and those a piece came in. A node
-    /// the core did not have listen counts as one no piece came to, so
-    /// the difference is an upper bound.
+    /// heartbeat on time (`Trace::PieceListen`): all, and those a piece
+    /// came in.
     listens: [u64; 2],
     /// The sleepy nodes that listen now, since when.
     listening: HashMap<u32, Instant>,
@@ -489,7 +487,7 @@ impl UpdateRun {
     /// A sleepy node `node` listens for a piece after its anchor's slot
     /// heartbeat on time, heard at `now`; it ends with the piece, or
     /// without one once the piece could no longer have come.
-    fn listen(&mut self, node: u32, now: Instant) {
+    pub(crate) fn listen(&mut self, node: u32, now: Instant) {
         self.listens[0] += 1;
         self.listening.insert(node, now);
     }
@@ -736,7 +734,7 @@ impl UpdateRun {
         );
         let _ = writeln!(
             out,
-            "# sleepy nodes' listens for a piece after their anchor's slot heartbeat on time, as the simulator reckons them {}, no piece came {} (at most)",
+            "# sleepy nodes' listens for a piece after their anchor's slot heartbeat on time {}, no piece came {}",
             self.listens[0],
             self.listens[0] - self.listens[1]
         );
@@ -959,32 +957,19 @@ impl Sim {
             }
             Ok(Packet::Heartbeat(hb)) => {
                 u.beat_from.insert(node, (key(hb.id), self.now));
-                // What the core does after its anchor's slot heartbeat on
-                // time: it listens while it seeks or gathers and the anchor
-                // holds a block it lacks (spec "Updates over the mesh").
-                let r = &self.relays[node as usize];
-                let anchor = self.relay_index.get(&key(hb.id)).copied();
-                let lacks = anchor.filter(|_| {
-                    r.sleepy()
-                        && hb.on_time_slot()
-                        && r.anchor().is_some_and(|a| a.id == hb.id)
-                        && (r.seeking().is_some() || r.gathering().is_some())
-                });
-                if let Some(a) = lacks {
-                    let whole = self.relays[a as usize].image().is_some();
-                    let image = u.image;
-                    let helps = (0..image.blocks)
-                        .any(|b| (whole || u.has.contains(&(a, b))) && !u.has.contains(&(node, b)));
-                    if helps {
-                        u.listen(node, self.now);
-                    }
-                }
                 let forger = u.forger.map(|(f, _)| self.relays[f as usize].id());
                 if forger == Some(hb.id) && hb.section.and_then(|s| s.image) == Some(u.forged) {
                     u.heard_forged(node);
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A trace of `node`'s core, as far as the update goes.
+    pub(crate) fn update_trace(&mut self, node: u32, t: &Trace) {
+        if let (Trace::PieceListen, Some(u)) = (t, self.update.as_mut()) {
+            u.listen(node, self.now);
         }
     }
 
