@@ -625,39 +625,49 @@ pub fn decode_status(b: &[u8; STATUS_LEN]) -> Status {
     }
 }
 
+// A heartbeat's section, from its start (spec "Packet formats").
+const SECTION_RUNS: usize = 0;
+const SECTION_VERSION: usize = SECTION_RUNS + VERSION_LEN;
+const SECTION_KEY: usize = SECTION_VERSION + VERSION_LEN;
+const SECTION_BLOCKS: usize = SECTION_KEY + 1;
+const SECTION_LAST: usize = SECTION_BLOCKS + 1;
+const SECTION_COMPLETE: usize = SECTION_LAST + 1;
+const SECTION_HAVE: usize = SECTION_COMPLETE + 1;
+const _: () = assert!(SECTION_HAVE + 1 == SECTION_LEN);
+
 /// Encode `s` as a heartbeat's section, into the [`SECTION_LEN`] bytes
 /// after its first [`HEARTBEAT_LEN`]: multi-byte numbers big-endian.
 fn encode_section(s: &Section, b: &mut [u8]) {
-    b[0..4].copy_from_slice(&s.runs.to_be_bytes());
+    put(b, SECTION_RUNS, &s.runs.to_be_bytes());
     match s.image {
         Some(i) => {
-            b[4..8].copy_from_slice(&i.version.to_be_bytes());
-            b[8] = i.key;
-            b[9] = i.blocks;
-            b[10] = i.last;
+            put(b, SECTION_VERSION, &i.version.to_be_bytes());
+            b[SECTION_KEY] = i.key;
+            b[SECTION_BLOCKS] = i.blocks;
+            b[SECTION_LAST] = i.last;
         }
-        None => b[4..11].fill(0),
+        None => b[SECTION_VERSION..SECTION_COMPLETE].fill(0),
     }
-    b[11] = s.complete;
-    b[12] = s.have;
+    b[SECTION_COMPLETE] = s.complete;
+    b[SECTION_HAVE] = s.have;
 }
 
 /// The heartbeat's section in its [`SECTION_LEN`] bytes `b`; a version of
 /// 0 names no image.
 fn decode_section(b: &[u8]) -> Section {
-    let word = |at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-    let version = word(4);
+    let word = |at: usize| u32::from_be_bytes(get4(b, at));
+    let version = word(SECTION_VERSION);
     let image = (version != 0).then(|| Image {
         version,
-        key: b[8],
-        blocks: b[9],
-        last: b[10],
+        key: b[SECTION_KEY],
+        blocks: b[SECTION_BLOCKS],
+        last: b[SECTION_LAST],
     });
     Section {
-        runs: word(0),
+        runs: word(SECTION_RUNS),
         image,
-        complete: b[11],
-        have: b[12],
+        complete: b[SECTION_COMPLETE],
+        have: b[SECTION_HAVE],
     }
 }
 
