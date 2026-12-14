@@ -123,7 +123,7 @@ fn hear_ping(r: &mut Node, now: &mut Instant, id: u32) {
 
 /// `r` hears at `now` the relay `id` answer another node's hand-over: a
 /// frame of it that times nothing.
-fn hear_untimed(r: &mut Node, now: &mut Instant, id: u32) {
+pub(super) fn hear_untimed(r: &mut Node, now: &mut Instant, id: u32) {
     let ack = crate::wire::Ack {
         msg_id: crate::ids::WireId(7),
         from: name(id),
@@ -225,7 +225,7 @@ pub(super) fn stored(own: bool, seed: u64) -> Node {
 }
 
 /// How long each watch for the anchor in `seen` that missed was open.
-fn missed(seen: &[(Instant, Action)]) -> Vec<Duration> {
+pub(super) fn missed(seen: &[(Instant, Action)]) -> Vec<Duration> {
     seen.iter()
         .filter_map(|&(_, a)| match a {
             Action::Trace(Trace::AnchorWatch {
@@ -1344,7 +1344,7 @@ fn boot_at(r: &mut Node, at: Instant) -> Vec<Action> {
 }
 
 /// When the listens in `seen` ended.
-fn listens_ended_at(seen: &[(Instant, Action)]) -> Vec<Instant> {
+pub(super) fn listens_ended_at(seen: &[(Instant, Action)]) -> Vec<Instant> {
     seen.iter()
         .filter_map(|&(t, a)| match a {
             Action::Trace(Trace::AnchorListened { .. }) => Some(t),

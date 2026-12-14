@@ -1897,7 +1897,8 @@ mod tests {
                 have: 0,
             };
             hear(&mut r, (hb, at), gathering, now);
-            assert!(!r.neighbours.get(hb.id).unwrap().shares() || byte == 0x01);
+            let shares = r.neighbours.get(hb.id).unwrap().shares();
+            assert_eq!(shares, byte == 0x01, "{byte:#x}: the setup");
             let lacking = r.spread.needs(&view!(r), now)[5].count;
             assert_eq!(lacking, 1, "{byte:#x}");
         }

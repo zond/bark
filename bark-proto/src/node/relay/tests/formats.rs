@@ -4,7 +4,10 @@
 //! beats unanswered; its pings answered and its heartbeats read as any
 //! (spec "Neighbour table", Live; "Packet formats"; roadmap D295).
 
-use super::watch::{anchored_by_its_burst, hear_speaking, listens, run, secs, stored, watching};
+use super::watch::{
+    anchored_by_its_burst, hear_speaking, hear_untimed, listening, listens, listens_ended_at,
+    missed, run, secs, stored, watching,
+};
 use super::*;
 use crate::event::Listened;
 use crate::wire::Formats;
@@ -18,10 +21,15 @@ const TWO_AND_ONE: Formats = Formats(0x22);
 /// A relay past its first rotation, at home on channel 3, its heartbeats
 /// an hour apart, so that it sends nothing a test does not ask for.
 fn quiet_relay() -> (Node, Instant) {
+    relay_booting_for(Duration::from_secs(1))
+}
+
+/// A quiet relay whose first rotation lasts `boot_listen`, 2 s into it.
+fn relay_booting_for(boot_listen: Duration) -> (Node, Instant) {
     let hour = Duration::from_secs(3600);
     let config = Config {
         numbers: Numbers {
-            boot_listen: Duration::from_secs(1),
+            boot_listen,
             sweep_interval: hour,
             heartbeat_min: hour,
             heartbeat_max: hour,
@@ -103,6 +111,38 @@ fn a_neighbour_that_shares_no_format_is_no_next_hop() {
     let sent = until_sent(&mut r, &mut now, pending);
     assert_eq!(data_to(&sent), [(b, 1)]);
     assert_eq!(r.highest_count_for(id_of(north(&r, 10_000)), now), None);
+}
+
+/// In its first rotation a node takes its application's message only with
+/// a live relay among its live neighbours: a relay that shares no format
+/// is none, though the boot's count of relays heard counts it (spec
+/// "Receiving DATA"; "Channel at boot").
+#[test]
+fn a_relay_that_shares_no_format_lets_no_message_in_in_the_first_rotation() {
+    let (mut r, mut now) = relay_booting_for(Duration::from_secs(3600));
+    assert!(r.booting(), "its first rotation runs");
+    hear_at(
+        &mut r,
+        &mut now,
+        5_000,
+        HeartbeatRole::Anchorless,
+        Formats::OURS,
+        false,
+    );
+    hear_at(&mut r, &mut now, 10_000, HeartbeatRole::Relay, TWO, false);
+    assert!(r.neighbours.ways_on(now).next().is_some(), "a live way on");
+    assert_eq!(r.relays_known(now), 1);
+    assert!(!r.accepts_send(now), "no live relay");
+    hear_at(
+        &mut r,
+        &mut now,
+        20_000,
+        HeartbeatRole::Relay,
+        TWO_AND_ONE,
+        false,
+    );
+    assert!(r.booting());
+    assert!(r.accepts_send(now));
 }
 
 /// A relay owns a destination within 50 m with a relay nearer it that
@@ -367,5 +407,65 @@ fn a_stored_anchor_that_shares_no_format_is_not_taken_at_a_boot() {
             taken,
             "{formats:?}: kept whatever its age only as the anchor"
         );
+    }
+}
+
+/// At the second miss of a silent anchor, the strongest relay heard since
+/// the first miss's watch opened is taken at once, if it shares a format
+/// (spec "Relay choice").
+#[test]
+fn a_relay_that_shares_no_format_is_not_taken_at_a_second_miss() {
+    for (formats, takes) in [(Formats::OURS, true), (TWO, false)] {
+        let (mut r, heard) = watching(111);
+        let mut now = heard;
+        let mut seen = Vec::new();
+        while missed(&seen).is_empty() {
+            assert!(now < heard + secs(3600), "no miss");
+            let t = now + secs(1);
+            seen.extend(run(&mut r, &mut now, t, Vec::new()));
+        }
+        hear_speaking(&mut r, &mut now, name(81), false, false, None, formats);
+        while missed(&seen).len() < 2 {
+            assert!(now < heard + secs(7200), "no second miss");
+            let t = now + secs(1);
+            seen.extend(run(&mut r, &mut now, t, Vec::new()));
+        }
+        let anchor = r.anchor().map(|a| a.id);
+        assert_eq!(anchor == Some(name(81)), takes, "{formats:?}: {anchor:?}");
+    }
+}
+
+/// A listen for a silent anchor takes the strongest relay heard in it
+/// only if it shares a format; else a placed node is in anchorless mode
+/// (spec "Relay choice").
+#[test]
+fn a_listen_takes_no_relay_that_shares_no_format() {
+    for (formats, outcome) in [(Formats::OURS, Listened::Took), (TWO, Listened::Anchorless)] {
+        let (mut r, since) = listening(75);
+        let rotation = r.config.numbers.boot_listen;
+        let mut now = since + secs(60);
+        let t = now;
+        run(&mut r, &mut now, t, Vec::new());
+        hear_speaking(&mut r, &mut now, name(81), true, false, None, formats);
+        let seen = run(&mut r, &mut now, since + rotation + secs(1), Vec::new());
+        assert_eq!(listens(&seen).1, [outcome], "{formats:?}");
+    }
+}
+
+/// A reboot's listen hears the anchor only by its frames to others and a
+/// relay's heartbeat: at its end it takes the relay only if it shares a
+/// format (spec "Relay choice", after a reboot).
+#[test]
+fn a_reboot_s_listen_takes_no_relay_that_shares_no_format() {
+    for (formats, outcome) in [(Formats::OURS, Listened::Took), (TWO, Listened::Anchorless)] {
+        let mut r = stored(true, 123);
+        let pending = on_battery(&mut r);
+        let mut now = Instant::ZERO;
+        let mut seen = run(&mut r, &mut now, Instant::ZERO + secs(60), pending);
+        hear_untimed(&mut r, &mut now, 80);
+        hear_speaking(&mut r, &mut now, name(81), true, false, None, formats);
+        seen.extend(run(&mut r, &mut now, Instant::ZERO + secs(400), Vec::new()));
+        assert_eq!(listens(&seen).1, [outcome], "{formats:?}");
+        assert_eq!(listens_ended_at(&seen), [Instant::ZERO + secs(390)]);
     }
 }

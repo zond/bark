@@ -1663,7 +1663,7 @@ impl Node {
     // --- The relay's own application (spec "Routing") ---
 
     /// Whether the application may send now: it holds no message of the
-    /// application's, it has a live way on, in its first rotation a
+    /// application's, it has a live way on, in its first rotation a live
     /// relay, it knows a position or has an anchor, which routes the
     /// message, its send queue takes a full frame, and the way on is not
     /// banned (spec "Receiving DATA", "Channel at boot").
@@ -1673,7 +1673,7 @@ impl Node {
             && self.reboot() == Reboot::Off
             && now >= self.own.retry_at
             && self.neighbours.ways_on(now).next().is_some()
-            && (!self.booting() || self.relays_known(now) > 0)
+            && (!self.booting() || self.neighbours.live(now).any(|(_, n)| n.relay()))
             && self.alone_ends().is_none_or(|t| now >= t)
             && self
                 .no_room(
