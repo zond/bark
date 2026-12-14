@@ -525,7 +525,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get statusNoPlace =>
-      'Ще немає місця: вузлу потрібна позиція з GPS або точка на мапі, перш ніж він зможе надсилати.';
+      'Ще немає місця: вузлу потрібна позиція з GPS або точка на карті, перш ніж він зможе надсилати.';
 
   @override
   String statusHears(int count) {
@@ -1538,7 +1538,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get mapNeighboursListed =>
-      'Вузол ще не знає, де він, тож його сусідів подано списком, а не на мапі.';
+      'Вузол ще не знає, де він, тож його сусідів подано списком, а не на карті.';
 
   @override
   String get mapAttribution => '© учасники OpenStreetMap';
@@ -2768,7 +2768,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get placeDeniedForever =>
-      'bark не має дозволу на місцезнаходження. Дозвольте його в налаштуваннях телефона.';
+      'bark не має дозволу на місцезнаходження. Дозвольте його в налаштуваннях телефону.';
 
   @override
   String get placeOpenSettings => 'Налаштування';
