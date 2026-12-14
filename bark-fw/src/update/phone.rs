@@ -207,7 +207,6 @@ impl Phone {
             log::warn!("update: begin refused=Busy: an image from the mesh is being staged");
             return Err(self.refuse(Refusal::Busy));
         }
-        self.staging = None;
         let internal = self.internal;
         let part = |r| internal.part(r);
         crate::at("stage");
@@ -219,6 +218,8 @@ impl Phone {
                     s.header().version,
                     s.header().length
                 );
+                // The image staged before is forgotten only now: the
+                // start reads the state page, and may fail.
                 self.staging = Some(s);
                 self.refused = None;
                 self.publish();
