@@ -233,7 +233,7 @@ impl Outcome {
 pub struct Summary {
     /// The round's items.
     pub items: u8,
-    /// The requester's items still unsent after the round.
+    /// The requester's other items still marked after the round.
     pub remaining: u16,
     /// The requester's key is the owner's.
     pub owner: bool,

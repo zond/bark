@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:bark_app/app.dart';
-import 'package:bark_app/app_layer.dart' show Keys, seedLen;
+import 'package:bark_app/app_layer.dart' show Came, Keys, seedLen;
 import 'package:bark_app/contacts.dart';
 import 'package:bark_app/identity_file.dart';
 import 'package:bark_app/link.dart';
@@ -285,10 +285,19 @@ void main() {
       return r as T;
     }
 
-    test('with the messages: the same person, contacts and texts', () {
+    test('with the messages: the same person, contacts and texts; no place '
+        'the old phone took', () {
       run((async, old, fresh) {
+        final home = old.me.home!;
+        done(async, old.me.fetched(old.me.lastSent + 1, home));
+        done(async, old.me.took(old.me.lastSent + 1, 1));
+        expect(old.me.cameAt(home), Came(old.me.lastSent + 1, 1));
         final file = done(async, old.moving.identityFile('pw', messages: true));
         done(async, fresh.moving.restoreFile(file, 'pw'));
+        // Its first fetch names no round: a place would confirm what the
+        // file may not hold.
+        expect(fresh.me.rounds, old.me.rounds);
+        expect(fresh.me.cameAt(home), Came.none);
         expect(fresh.me.key, old.me.key);
         expect(fresh.me.name, 'Ann');
         expect(fresh.me.lastSent, old.me.lastSent);

@@ -47,7 +47,8 @@ const _: () = assert!(VERSION < EXTENDED);
 pub const MAX_PAYLOAD: usize = bark_proto::wire::MAX_PAYLOAD;
 
 /// The longest payload the app writes: what a mailbox can still send on
-/// as a reply, which adds [`seal::REPLY_OVERHEAD`], its place.
+/// as a reply, which adds [`seal::REPLY_OVERHEAD`], its place and its
+/// check.
 pub const MAX_APP_PAYLOAD: usize = MAX_PAYLOAD - seal::REPLY_OVERHEAD;
 
 /// `sent` counts seconds from 2026-01-01 00:00 UTC, this Unix time.

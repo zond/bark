@@ -1606,7 +1606,7 @@ the rounds of several records in turn. An item sent to a record, or
 confirmed by its phone, has that record's bit cleared, a program of
 one byte without an erase; it stays in the ring. A phone that confirms
 an item past others of its own has their bits cleared too, a mark at a
-time. Every mark, a reply's as well, is queued only while more than an
+time. Every mark, a fetch's confirmation's as well, is queued only while more than an
 arrival's erase and write are free, and an item arrives only once the one
 before is written (`bark_app_layer::mailbox::ARRIVAL_OPS`,
 `flash_ring::OPS`), so that no op is ever dropped. While a long

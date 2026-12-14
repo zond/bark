@@ -269,7 +269,12 @@ void main() {
 
   test('a fetch: made and opened', () {
     final m = at('fetch');
-    final f = Fetch(m['sent'] as int, away, tag(alice, away));
+    final f = Fetch(
+      m['sent'] as int,
+      away,
+      tag(alice, away),
+      came: Came(m['came_round'] as int, m['came_places'] as int),
+    );
     expect(f.recipient, m['recipient']);
     final homeTag = tag(alice, home);
     expect(homeTag, m['home']);
@@ -278,8 +283,8 @@ void main() {
     expect(Fetch.len, boxOverhead + Fetch.plainLen);
     final g = Fetch.open(s, alice.mailbox, home.id, h(m, 'payload'));
     expect(
-      (g.sent, g.address.toString(), g.recipient),
-      (f.sent, f.address.toString(), f.recipient),
+      (g.sent, g.address.toString(), g.recipient, g.came),
+      (f.sent, f.address.toString(), f.recipient, f.came),
     );
     expect(
       () => Fetch.open(s, bob.mailbox, home.id, h(m, 'payload')),
@@ -297,7 +302,13 @@ void main() {
     ]) {
       final m = at(name);
       expect(hex(c.encode()), m['command'], reason: name);
-      final fetch = Fetch(m['sent'] as int, away, tag(alice, away), c);
+      final fetch = Fetch(
+        m['sent'] as int,
+        away,
+        tag(alice, away),
+        came: Came(f['came_round'] as int, f['came_places'] as int),
+        command: c,
+      );
       expect(
         hex(fetch.seal(s, alice.mailbox, home.id, homeTag)),
         m['fetch'],
@@ -445,23 +456,30 @@ void main() {
         m['payload'],
       );
       expect(h(m, 'payload').length, h(m, 'item').length + replyOverhead);
+      expect(hex(h(m, 'payload').sublist(3, 3 + checkLen)), m['check']);
+      expect(placeOf(h(m, 'payload')), place);
       final item = openItem(s, alice.mailbox, round, h(m, 'payload'))!;
       expect(hex(item), m['opened']);
+      // The item is known by the same hash as the payload it was.
+      expect(takenHash(s, item), m['taken']);
+      expect(takenHash(s, h(m, 'item')), m['taken']);
       expect(item[1], to);
       expect(item[0], h(m, 'item')[0]);
       Uint8List open(List<int> p) =>
           name == 'reply_box' ? openBox(ab, p) : openIntro(s, alice, p);
       final (_, rs) = readPlain(open(item));
       expect(rs.last, isA<TextRecord>());
-      // Another round, or another key, gives what does not open.
+      // Under another round or key, or with a byte changed, the check
+      // fails.
       for (final (key, r) in [
         (alice.mailbox, round + 1),
         (bob.mailbox, round),
       ]) {
-        expect(
-          () => open(openItem(s, key, r, h(m, 'payload'))!),
-          throwsA(isA<BadPayload>()),
-        );
+        expect(openItem(s, key, r, h(m, 'payload')), isNull);
+      }
+      for (final at in [3, 6, h(m, 'payload').length - 1]) {
+        final p = h(m, 'payload')..[at] ^= 1;
+        expect(openItem(s, alice.mailbox, round, p), isNull, reason: '$at');
       }
     }
     // No place 0 nor past the batch, and no other form, goes as an item.
@@ -526,7 +544,7 @@ void main() {
     // The room of a whole text in a box without an address, as the Rust
     // side has it: one byte more than a part's.
     expect(room + 1, maxAppPayload - boxOverhead - 5 - 1);
-    expect((maxAppPayload, room + 1), (223, 199));
+    expect((maxAppPayload, room + 1), (219, 195));
     expect(splitText(m['text'] as String, room + 1), [
       for (final p in parts) p['text'],
     ]);

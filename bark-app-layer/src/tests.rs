@@ -30,21 +30,23 @@ fn vectors_file_is_current() {
 
 #[test]
 fn the_sizes_are_the_notes() {
-    assert_eq!(MAX_APP_PAYLOAD, 223);
+    assert_eq!(MAX_APP_PAYLOAD, 219);
     assert_eq!(seal::BOX_OVERHEAD, 18);
     assert_eq!(seal::INTRO_OVERHEAD, 50);
-    assert_eq!(seal::REPLY_OVERHEAD, 1);
+    assert_eq!(seal::REPLY_OVERHEAD, 5);
     assert_eq!(seal::SUMMARY_LEN, 22);
-    assert_eq!(Fetch::LEN, 36);
-    assert_eq!(Fetch::MAX_LEN, 36 + 66);
+    assert_eq!(Fetch::PLAIN_LEN, 26);
+    assert_eq!(Fetch::LEN, 44);
+    assert_eq!(Fetch::MAX_LEN, 44 + 66);
     assert_eq!(crate::command::LIST_LEN, 201);
     assert_eq!(card::FIXED_LEN, 38);
     assert_eq!(card::MAX_LEN, 100);
     assert_eq!(card::MAX_TEXT_LEN, 5 + 160);
-    // The longest text: 223 less the box, the header and the record's type.
-    assert_eq!(seal::MAX_BOX_PLAIN - plain::HEADER_LEN - 1, 199);
-    // A part's: one byte more, its number and the count.
-    assert_eq!(seal::MAX_BOX_PLAIN - plain::HEADER_LEN - 2, 198);
+    // The longest text: 219 less the box, the header and the record's type.
+    assert_eq!(seal::MAX_BOX_PLAIN - plain::HEADER_LEN - 1, 195);
+    // A part's: one byte more, its number and the count; 16 parts.
+    assert_eq!(seal::MAX_BOX_PLAIN - plain::HEADER_LEN - 2, 194);
+    assert_eq!(16 * (seal::MAX_BOX_PLAIN - plain::HEADER_LEN - 2), 3_104);
 }
 
 #[test]
@@ -263,9 +265,16 @@ fn a_fetch_opens_under_its_key_only() {
         sent: 3,
         address: f.away,
         recipient: 9,
+        came: seal::Came {
+            round: 2,
+            places: 0x8000_0005,
+        },
         command: None,
     };
+    assert!(fetch.came.has(1) && fetch.came.has(3) && fetch.came.has(32));
+    assert!(!fetch.came.has(2) && !fetch.came.has(0) && !fetch.came.has(33));
     let p = fetch.seal(&f.alice.mailbox, f.home.node, 7);
+    assert_eq!(p.len(), Fetch::LEN);
     assert_eq!(seal::recipient_of(&p), Some(7));
     assert_eq!(Fetch::open(&f.alice.mailbox, f.home.node, &p), Ok(fetch));
     assert_eq!(
@@ -420,8 +429,9 @@ fn a_summary_opens_in_its_round_only_and_tells_what_comes_and_what_remains() {
 }
 
 /// A reply gives back the item the mailbox kept, its form from the
-/// reply's, its tag the reply's; at another round or place, or under
-/// another key, it gives bytes that do not open.
+/// reply's, its tag the reply's, once its check holds; at another round
+/// or place, or under another key, the check does not hold, and a reply
+/// of an older round, a straggler, is known as not this round's.
 #[test]
 fn a_reply_gives_back_its_item_which_proves_itself() {
     let f = fixture();
@@ -443,22 +453,38 @@ fn a_reply_gives_back_its_item_which_proves_itself() {
     assert_eq!(got[seal::HEAD_LEN..m], item[seal::HEAD_LEN..]);
     let mut plain = [0u8; MAX_PAYLOAD];
     assert!(seal::open_box(&alice, &got[..m], &mut plain).is_ok());
-    let other_place = {
+    assert_eq!(seal::place_of(&reply), Some(seal::MAX_REPLIES));
+    let changed = |at: usize| {
         let mut r = reply.clone();
-        r[seal::HEAD_LEN] = 1;
+        r[at] ^= 1;
         r
     };
+    // A straggler of round 9, the place changed, the check changed, the
+    // item changed, another key: the check holds for none, and nothing of
+    // the item is given.
+    let straggler = {
+        let n = seal::seal_item(&k, 9, 9, seal::MAX_REPLIES, &item, &mut out).unwrap();
+        out[..n].to_vec()
+    };
     for (key, round, r) in [
+        (k, 10, &straggler),
         (k, 11, &reply),
         (f.bob.mailbox, 10, &reply),
-        (k, 10, &other_place),
+        (k, 10, &{
+            let mut r = reply.clone();
+            r[seal::HEAD_LEN] = 1;
+            r
+        }),
+        (k, 10, &changed(seal::HEAD_LEN + seal::PLACE_LEN)),
+        (k, 10, &changed(reply.len() - 1)),
     ] {
-        let m = seal::open_item(&key, round, r, &mut got).unwrap();
-        assert_eq!(
-            seal::open_box(&alice, &got[..m], &mut plain),
-            Err(Error::Open)
-        );
+        let mut got = [0xaau8; MAX_PAYLOAD];
+        assert_eq!(seal::open_item(&key, round, r, &mut got), Err(Error::Open));
+        assert!(got[seal::HEAD_LEN..r.len() - seal::REPLY_OVERHEAD]
+            .iter()
+            .all(|&b| b == 0));
     }
+    assert!(seal::open_item(&k, 9, &straggler, &mut got).is_ok());
     // Place 0 is the summary's, and no place passes the batch.
     for place in [0, seal::MAX_REPLIES + 1] {
         assert_eq!(
@@ -488,6 +514,7 @@ fn a_reply_gives_back_its_item_which_proves_itself() {
         sent: 1,
         address: f.away,
         recipient: 9,
+        came: seal::Came::NONE,
         command: None,
     }
     .seal(&k, f.home.node, 7);
@@ -499,6 +526,28 @@ fn a_reply_gives_back_its_item_which_proves_itself() {
             Err(Error::Malformed)
         );
     }
+}
+
+/// A payload delivered and the same item a reply carries are known by
+/// the same bytes, whatever their recipient tags; another payload by
+/// others.
+#[test]
+fn a_payload_is_known_by_the_same_hash_on_both_routes() {
+    let f = fixture();
+    let k = f.alice.mailbox;
+    let item = boxed_text(&f.bob, &f.alice, "kept");
+    let mut out = [0u8; MAX_PAYLOAD];
+    let n = seal::seal_item(&k, 9, 10, 3, &item, &mut out).unwrap();
+    let mut got = [0u8; MAX_PAYLOAD];
+    let m = seal::open_item(&k, 10, &out[..n], &mut got).unwrap();
+    assert_ne!(got[seal::RECIPIENT_AT], item[seal::RECIPIENT_AT]);
+    assert_eq!(seal::taken_hash(&got[..m]), seal::taken_hash(&item));
+    let other = boxed_text(&f.bob, &f.alice, "kepT");
+    assert_ne!(seal::taken_hash(&other), seal::taken_hash(&item));
+    // `crypto_generichash` at its default 32 bytes, its first 8.
+    use blake2::Digest;
+    let full = blake2::Blake2b::<blake2::digest::consts::U32>::digest(&item[seal::HEAD_LEN..]);
+    assert_eq!(seal::taken_hash(&item), full[..seal::TAKEN_LEN]);
 }
 
 #[test]
@@ -842,7 +891,7 @@ mod mailbox {
     use crate::mailbox::{
         Arrival, Confirming, Found, Mailbox, Person, RamRing, Ring, Search, Step,
     };
-    use crate::seal::{self, Fetch, Form};
+    use crate::seal::{self, Came, Fetch, Form};
     use crate::vectors::fixture;
     use crate::MAX_PAYLOAD;
 
@@ -956,19 +1005,42 @@ mod mailbox {
     }
 
     fn fetch(key: &[u8; 32], sent: u32) -> crate::seal::FetchPayload {
+        fetch_came(key, sent, Came::NONE)
+    }
+
+    /// A fetch that says `came` of an earlier round.
+    fn fetch_came(key: &[u8; 32], sent: u32, came: Came) -> crate::seal::FetchPayload {
         Fetch {
             sent,
             address: fixture().away,
             recipient: 9,
+            came,
             command: None,
         }
         .seal(key, fixture().home.node, 7)
     }
 
+    /// Round `round`'s places in `places`, 1 to 32.
+    fn came(round: u32, places: &[u8]) -> Came {
+        Came {
+            round,
+            places: places.iter().fold(0, |b, &p| b | 1 << (p - 1)),
+        }
+    }
+
+    /// Every place of round `round`, as a phone that had all its replies
+    /// says.
+    fn all_of(round: u32) -> Came {
+        Came {
+            round,
+            places: u32::MAX,
+        }
+    }
+
     /// What a requester gets from a reply.
     #[derive(Debug, PartialEq)]
     enum Got {
-        /// The summary: the round's items and those unsent after them.
+        /// The summary: the round's items and the marked ones after them.
         Summary(u8, u16),
         /// The item's number, as the node handed it over, and the item as
         /// the requester rebuilds it.
@@ -1679,7 +1751,7 @@ mod mailbox {
         b
     }
 
-    /// The items unsent after the batch, as its summary, first, says.
+    /// The marked items after the batch, as its summary, first, says.
     fn remaining(got: &[Got]) -> u16 {
         match got.first() {
             Some(Got::Summary(_, r)) => *r,
@@ -1689,10 +1761,19 @@ mod mailbox {
 
     /// A fetch from Alice as `round`, and every reply it gets: the summary
     /// first, counting the items after it.
+    /// The fetch says that every reply of Alice's last round came, as when
+    /// her phone had them all.
     fn fetch_all<R: Ring>(m: &mut Mailbox<R>, round: u32) -> Vec<Got> {
+        let last = m.person(0).map_or(0, |p| p.last_fetch);
+        fetch_saying(m, round, all_of(last))
+    }
+
+    /// A fetch from Alice as `round` that says `came`, and every reply it
+    /// gets.
+    fn fetch_saying<R: Ring>(m: &mut Mailbox<R>, round: u32, came: Came) -> Vec<Got> {
         let k = fixture().alice.mailbox;
         assert_eq!(
-            m.arrive(WireId(0), &fetch(&k, round)),
+            m.arrive(WireId(0), &fetch_came(&k, round, came)),
             Arrival::Fetch {
                 person: 0,
                 command: None,
@@ -1706,7 +1787,7 @@ mod mailbox {
     }
 
     #[test]
-    fn a_fetch_gets_the_unsent_newest_first_once() {
+    fn a_fetch_gets_the_marked_newest_first() {
         let mut m = home();
         for i in 1..=5 {
             assert_eq!(m.arrive(WireId(i), &item(i)), Arrival::Kept(i));
@@ -1807,7 +1888,7 @@ mod mailbox {
         for i in 1..=70 {
             m.arrive(WireId(i), &item(i));
         }
-        // Item 65 erased the page of 1 to 16: 17 to 70 are unsent.
+        // Item 65 erased the page of 1 to 16: 17 to 70 are marked.
         let got = fetch_all(&mut m, 100);
         assert_eq!(numbers(&got), (39..=70).rev().collect::<Vec<_>>());
         assert_eq!(remaining(&got), 22);
@@ -1877,19 +1958,24 @@ mod mailbox {
         let got = fetch_all(&mut m, 100);
         assert_eq!(numbers(&got), (9..=40).rev().collect::<Vec<_>>());
         assert_eq!(remaining(&got), 8);
+        // The round is forgotten at the reboot: the fetch after it
+        // confirms nothing, and the round goes again.
         let kept = m.person(0);
         let mut m = Mailbox::new(Box::new(clone_ring(m.ring())), fixture().home.node);
         m.set_person(0, kept);
         assert_eq!(m.newest(), 40);
         let got = fetch_all(&mut m, 101);
+        assert_eq!(numbers(&got), (9..=40).rev().collect::<Vec<_>>());
+        assert_eq!(remaining(&got), 8);
+        let got = fetch_all(&mut m, 102);
         assert_eq!(numbers(&got), (1..=8).rev().collect::<Vec<_>>());
         assert_eq!(remaining(&got), 0);
     }
 
-    /// A reboot ends the round: what it had handed over is sent, the rest
-    /// waits for the next fetch, and no place seals a second item.
+    /// A reboot ends the round and forgets it: what it had handed over
+    /// keeps its marks too, and all of it goes in the next fetch.
     #[test]
-    fn a_reboot_in_a_round_leaves_the_rest_for_the_next_fetch() {
+    fn a_reboot_in_a_round_forgets_it() {
         let mut m = home();
         for i in 1..=3 {
             m.arrive(WireId(i), &item(i));
@@ -1903,7 +1989,210 @@ mod mailbox {
         let mut m = Mailbox::new(Box::new(clone_ring(m.ring())), fixture().home.node);
         m.set_person(0, kept);
         assert!(!m.reply_due());
-        assert_eq!(numbers(&fetch_all(&mut m, 101)), [2, 1]);
+        assert_eq!(
+            numbers(&fetch_saying(&mut m, 101, came(100, &[1]))),
+            [3, 2, 1]
+        );
+    }
+
+    /// A fetch clears the items at the places it names of the round
+    /// before, and those alone: one whose reply did not come, lost or
+    /// given back for no way, keeps its mark and goes in the next round.
+    #[test]
+    fn a_fetch_clears_only_what_came() {
+        let mut m = home();
+        for i in 1..=5 {
+            m.arrive(WireId(i), &item(i));
+        }
+        assert_eq!(numbers(&fetch_all(&mut m, 100)), [5, 4, 3, 2, 1]);
+        // Places 1 and 3, items 5 and 3, came.
+        let got = fetch_saying(&mut m, 101, came(100, &[1, 3]));
+        assert_eq!(numbers(&got), [4, 2, 1]);
+        // In this round 4, 2 and 1 are at places 1 to 3; a place past the
+        // round names no item.
+        let got = fetch_saying(&mut m, 102, came(101, &[2, 4, 32]));
+        assert_eq!(numbers(&got), [4, 1]);
+        assert_eq!(fetch_all(&mut m, 103), [Got::Summary(0, 0)]);
+    }
+
+    /// The replies carry their places as ranked when the fetch was taken,
+    /// newest first, and every reply of the round keeps its place.
+    #[test]
+    fn a_reply_s_place_is_its_rank_in_the_round() {
+        let mut m = home();
+        for i in 1..=4 {
+            m.arrive(WireId(i), &item(i));
+        }
+        m.arrive(WireId(0), &fetch(&fixture().alice.mailbox, 100));
+        let mut out = [0u8; MAX_PAYLOAD];
+        let mut places = Vec::new();
+        while let Some(o) = m.next(&mut out) {
+            places.extend(seal::place_of(&out[..o.len]).map(|p| (o.number, p)));
+        }
+        assert_eq!(places, [(4, 1), (3, 2), (2, 3), (1, 4)]);
+    }
+
+    /// Two fetches in flight: the second confirms what had come of the
+    /// first, and carries the rest again. A late reply of the first then
+    /// confirms nothing for the second's round, as the phone names a round
+    /// by the check its replies carry.
+    #[test]
+    fn a_second_fetch_before_the_first_s_replies_came() {
+        let mut m = home();
+        for i in 1..=5 {
+            m.arrive(WireId(i), &item(i));
+        }
+        assert_eq!(numbers(&fetch_all(&mut m, 100)), [5, 4, 3, 2, 1]);
+        // Of round 100 places 1 and 2 came, then 101 was sent.
+        let got = fetch_saying(&mut m, 101, came(100, &[1, 2]));
+        assert_eq!(numbers(&got), [3, 2, 1]);
+        // None of 101's came; place 3 of 100 came late. The phone names
+        // 100, the newest round under which a check held: the home took
+        // 101 since, and clears nothing.
+        let got = fetch_saying(&mut m, 102, came(100, &[1, 2, 3]));
+        assert_eq!(numbers(&got), [3, 2, 1]);
+        // 102's came whole.
+        assert_eq!(
+            fetch_saying(&mut m, 103, came(102, &[1, 2, 3])),
+            [Got::Summary(0, 0)]
+        );
+    }
+
+    /// A fetch lost on its way: the next names the round before it, which
+    /// is still the home's last, and confirms it.
+    #[test]
+    fn a_lost_fetch_loses_nothing() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(WireId(i), &item(i));
+        }
+        assert_eq!(numbers(&fetch_all(&mut m, 100)), [3, 2, 1]);
+        // 101 never reached the home.
+        let got = fetch_saying(&mut m, 102, came(100, &[1, 2, 3]));
+        assert_eq!(got, [Got::Summary(0, 0)]);
+    }
+
+    /// A fetch naming a round the home no longer knows, an old one or none,
+    /// clears nothing: what came goes again, a duplicate, never a loss.
+    #[test]
+    fn an_old_round_named_clears_nothing() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(WireId(i), &item(i));
+        }
+        fetch_all(&mut m, 100);
+        fetch_saying(&mut m, 101, Came::NONE);
+        for (round, named) in [(102, 100), (103, 0), (104, 5)] {
+            let got = fetch_saying(&mut m, round, all_of(named));
+            assert_eq!(numbers(&got), [3, 2, 1], "{round}");
+        }
+    }
+
+    /// The ring erases its oldest page under a round: places count from
+    /// the newest, so every item left keeps its place, and the erased
+    /// ones' places name nothing.
+    #[test]
+    fn the_ring_s_erasure_under_a_round_moves_no_place() {
+        let mut m = home();
+        for i in 1..=20 {
+            m.arrive(WireId(i), &item(i));
+        }
+        assert_eq!(
+            numbers(&fetch_all(&mut m, 100)),
+            (1..=20).rev().collect::<Vec<_>>()
+        );
+        // Item 33 erases the page of 1 to 16.
+        for i in 21..=33 {
+            m.arrive(WireId(i), &item(i));
+        }
+        assert_eq!(m.oldest(), 17);
+        // Places 1, 2 and 20: items 20, 19 and the erased 1.
+        let got = fetch_saying(&mut m, 101, came(100, &[1, 2, 20]));
+        let want: Vec<u32> = (21..=33).rev().chain([18, 17]).collect();
+        assert_eq!(numbers(&got), want);
+    }
+
+    /// A confirmation through Inbox on the record's phone's own link
+    /// forgets the round, whichever item it was: the fetch after it
+    /// confirms nothing.
+    #[test]
+    fn an_inbox_confirmation_forgets_the_round() {
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(WireId(i), &item(i));
+        }
+        assert_eq!(numbers(&fetch_all(&mut m, 100)), [3, 2, 1]);
+        assert!(confirm(&mut m, 0, 1));
+        assert_eq!(numbers(&fetch_saying(&mut m, 101, all_of(100))), [3, 2]);
+        // The next round is not forgotten.
+        assert_eq!(fetch_all(&mut m, 102), [Got::Summary(0, 0)]);
+    }
+
+    /// A change to the record's tag, or to its last fetch but by a fetch,
+    /// forgets its round; a change to what the mailbox does not read of
+    /// the record does not.
+    #[test]
+    fn a_record_s_change_forgets_its_round() {
+        let changes: [fn(Person) -> Person; 3] = [
+            |p| Person {
+                tag: Some(b'n'),
+                ..p
+            },
+            |p| Person {
+                number: p.number + 1,
+                ..p
+            },
+            |p| Person {
+                last_fetch: p.last_fetch + 1,
+                ..p
+            },
+        ];
+        for (k, change) in changes.into_iter().enumerate() {
+            let mut m = home();
+            for i in 1..=3 {
+                m.arrive(WireId(i), &item(i));
+            }
+            fetch_all(&mut m, 100);
+            let p = m.person(0).unwrap();
+            m.set_person(0, Some(change(p)));
+            // Back as it was, under its round's `sent`.
+            m.set_person(0, Some(p));
+            let got = fetch_saying(&mut m, 101, all_of(100));
+            assert_eq!(numbers(&got), [3, 2, 1], "change {k}");
+        }
+        let mut m = home();
+        for i in 1..=3 {
+            m.arrive(WireId(i), &item(i));
+        }
+        fetch_all(&mut m, 100);
+        let p = m.person(0).unwrap();
+        m.set_person(0, Some(Person { owner: true, ..p }));
+        assert_eq!(fetch_saying(&mut m, 101, all_of(100)), [Got::Summary(0, 0)]);
+    }
+
+    /// The summary counts the round's items and the record's other marked
+    /// items, as they stand once what came is cleared.
+    #[test]
+    fn the_summary_counts_what_stays_marked() {
+        let mut m = Mailbox::new(Box::new(RamRing::<64>::new()), fixture().home.node);
+        m.set_person(0, Some(alice()));
+        for i in 1..=40 {
+            m.arrive(WireId(i), &item(i));
+        }
+        let got = fetch_all(&mut m, 100);
+        assert_eq!(got[0], Got::Summary(32, 8));
+        // All but place 5, item 36.
+        let all_but = !(1 << 4);
+        let got = fetch_saying(
+            &mut m,
+            101,
+            Came {
+                round: 100,
+                places: all_but,
+            },
+        );
+        assert_eq!(numbers(&got), [36, 8, 7, 6, 5, 4, 3, 2, 1]);
+        assert_eq!(remaining(&got), 0);
     }
 
     /// A key changed ends the round under the old one.
@@ -1999,7 +2288,7 @@ mod mailbox {
         assert_eq!(again, first);
         assert_eq!(numbers(&drain(&mut m, 100)), [1]);
         // Nothing new, given back, goes again too.
-        m.arrive(WireId(0), &fetch(&k, 101));
+        m.arrive(WireId(0), &fetch_came(&k, 101, all_of(100)));
         let nothing = m.next(&mut out).unwrap();
         assert_eq!(nothing.number, 0);
         assert_eq!(m.next(&mut out), None);
@@ -2039,7 +2328,7 @@ mod flash_ring {
     use super::mailbox::{confirming, find, Reads};
     use crate::flash_ring::{FlashRing, Op, Region, PAGE_LEN};
     use crate::mailbox::{Arrival, Mailbox, Person, Ring, Search, Step};
-    use crate::seal::Fetch;
+    use crate::seal::{Came, Fetch};
     use crate::vectors::fixture;
     use crate::MAX_PAYLOAD;
     use bark_link::phones::HomeKey;
@@ -2130,13 +2419,27 @@ mod flash_ring {
     }
 
     fn fetch(sent: u32) -> crate::seal::FetchPayload {
+        fetch_came(sent, Came::NONE)
+    }
+
+    /// A fetch that says `came` of an earlier round.
+    fn fetch_came(sent: u32, came: Came) -> crate::seal::FetchPayload {
         Fetch {
             sent,
             address: fixture().away,
             recipient: 9,
+            came,
             command: None,
         }
         .seal(&fixture().alice.mailbox, fixture().home.node, 7)
+    }
+
+    /// Every place of round `round`.
+    fn all_of(round: u32) -> Came {
+        Came {
+            round,
+            places: u32::MAX,
+        }
     }
 
     fn alice() -> Person {
@@ -2148,12 +2451,13 @@ mod flash_ring {
         }
     }
 
-    /// The ops the mailbox has queued, taken from it in order.
+    /// The ops the mailbox has queued, taken from it in order, each done
+    /// as the flash took it, so that marks waiting for room follow.
     fn take_ops<G: Region>(m: &mut Mailbox<FlashRing<G>>) -> Vec<Op> {
         let mut q = Vec::new();
         while let Some(op) = m.ring().op() {
             q.push(op);
-            m.ring_mut().op_done();
+            m.op_done(true);
         }
         assert_eq!(m.ring().lost(), 0);
         q
@@ -2472,20 +2776,22 @@ mod flash_ring {
                 removed: false,
             }
         );
-        let mut ops = take_ops(&mut m);
         let mut out = [0u8; MAX_PAYLOAD];
         let mut sent = Vec::new();
         while let Some(o) = m.next(&mut out) {
             sent.extend((o.number != 0).then_some(o.number));
-            ops.extend(take_ops(&mut m));
         }
         assert_eq!(sent, (9..=40).rev().collect::<Vec<_>>());
+        assert!(m.ring().idle(), "a reply marks nothing");
+        // The next fetch confirms them all: a mark each, as the queue has
+        // room beside an arrival's two ops.
+        m.arrive(WireId(0), &fetch_came(101, all_of(100)));
+        assert_eq!(m.ring().free(), crate::mailbox::ARRIVAL_OPS);
+        let ops = take_ops(&mut m);
+        assert_eq!(ops.len(), 32);
+        // Each the byte as the index holds it: Alice's bit cleared.
+        assert!(ops.iter().all(|o| o.data() == [0]));
         let alice = m.person(0).unwrap();
-        // Each a byte with one bit clear.
-        assert!(ops
-            .iter()
-            .filter(|o| o.data().len() == 1)
-            .all(|o| o.data() == [!1]));
         for op in &ops {
             flash.apply(op, None);
         }
@@ -2494,10 +2800,51 @@ mod flash_ring {
         let mut b = [0u8; MAX_PAYLOAD];
         assert_eq!(m.item(40, &mut b), Some(item(40).len()));
         assert_eq!(&b[..item(40).len()], item(40).as_slice());
-        m.arrive(WireId(0), &fetch(101));
+        m.arrive(WireId(0), &fetch(102));
         let mut out = [0u8; MAX_PAYLOAD];
         assert_eq!(m.next(&mut out).map(|o| o.number), Some(0));
         assert_eq!(m.next(&mut out).map(|o| o.number), Some(8));
+    }
+
+    /// A confirmation's marks not yet written when the node reboots: the
+    /// round they were of is forgotten, and their items go again, a
+    /// duplicate, never a loss. The index takes them at once, so the
+    /// round after the confirmation leaves them out.
+    #[test]
+    fn a_confirmation_s_marks_cut_by_a_reboot_go_again() {
+        let mut flash = Ram::erased(PAGES);
+        let mut alice = alice();
+        for i in 1..=10 {
+            alice = step(&mut flash, alice, |m| {
+                m.arrive(WireId(i), &item(i));
+            });
+        }
+        let view = flash.clone();
+        let mut m = view.open();
+        m.set_person(0, Some(alice));
+        m.arrive(WireId(0), &fetch(100));
+        let mut out = [0u8; MAX_PAYLOAD];
+        while m.next(&mut out).is_some() {}
+        m.arrive(WireId(0), &fetch_came(101, all_of(100)));
+        let mut sent = Vec::new();
+        while let Some(o) = m.next(&mut out) {
+            sent.push(o.number);
+        }
+        assert_eq!(sent, [0], "the index took every mark");
+        // Two of the ten written before the power went.
+        let alice = m.person(0).unwrap();
+        for op in take_ops(&mut m).iter().take(2) {
+            flash.apply(op, None);
+        }
+        let mut m = flash.open();
+        m.set_person(0, Some(alice));
+        m.arrive(WireId(0), &fetch_came(102, all_of(101)));
+        let mut sent = Vec::new();
+        while let Some(o) = m.next(&mut out) {
+            sent.extend((o.number != 0).then_some(o.number));
+        }
+        // The marks go to the flash by slot, the oldest items' first.
+        assert_eq!(sent, (3..=10).rev().collect::<Vec<_>>());
     }
 
     #[test]
@@ -2521,10 +2868,11 @@ mod flash_ring {
         assert_eq!(m.next(&mut out), None);
     }
 
-    /// A confirmation's marks and a reply's wait while the queue has no
-    /// more room than an arrival's erase and write, which stay free for
-    /// it: no op is ever dropped. The place moves only once the last mark
-    /// is on the flash.
+    /// A confirmation's marks wait while the queue has no more room than
+    /// an arrival's erase and write, which stay free for it: no op is ever
+    /// dropped. The place moves only once the last mark is on the flash.
+    /// A reply writes nothing, and goes; the confirmation's next mark ends
+    /// its round.
     #[test]
     fn marks_leave_an_arrival_its_room() {
         let mut flash = Ram::erased(PAGES);
@@ -2543,12 +2891,12 @@ mod flash_ring {
         assert_eq!(m.clear(&mut c), Step::Waiting);
         m.arrive(WireId(0), &fetch(100));
         let mut out = [0u8; MAX_PAYLOAD];
+        assert_eq!(m.next(&mut out).map(|o| o.number), Some(0));
         assert_eq!(
             m.next(&mut out).map(|o| o.number),
-            Some(0),
-            "a summary marks nothing"
+            Some(16),
+            "a reply writes nothing"
         );
-        assert_eq!(m.next(&mut out), None, "a reply's mark waits");
         // Item 17 begins a page: its erase and write take the two.
         assert_eq!(m.arrive(WireId(17), &item(17)), Arrival::Kept(17));
         assert_eq!(m.ring().free(), 0);
@@ -2565,11 +2913,7 @@ mod flash_ring {
         }
         assert!(m.confirm_read(c));
         assert_eq!(done, 7);
-        assert_eq!(
-            m.next(&mut out).map(|o| o.number),
-            Some(16),
-            "the round, from before 17"
-        );
+        assert_eq!(m.next(&mut out), None, "the round is forgotten");
         assert_eq!(m.ring().lost(), 0);
     }
 
@@ -2710,6 +3054,7 @@ mod commands {
             sent,
             address: fixture().away,
             recipient: 9,
+            came: seal::Came::NONE,
             command,
         }
         .seal(key, fixture().home.node, 7)
@@ -3253,7 +3598,9 @@ mod commands {
             Arrival::Refused
         );
         let (s, items) = ask(&mut m, &mut p, &bob, 31, None);
-        assert_eq!((s.outcome, s.items, items), (None, 1, 1));
+        // The round of 10 was forgotten with his key: its two items wait
+        // too.
+        assert_eq!((s.outcome, s.items, items), (None, 3, 3));
     }
 
     /// The owner who removes their own home is answered as any command

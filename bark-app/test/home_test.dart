@@ -34,6 +34,12 @@ class KeylessNode extends FakeNode {
   Future<NodeHome> readHome() async => const NodeHome(false, 0, 0);
 }
 
+/// The fetches, without a command, queued to `home`.
+int fetchesTo(AppModel app, Address home) => app.session.file.outbox
+    .whereType<OutFetch>()
+    .where((o) => o.command == null && hex(o.dst.id) == hex(home.id))
+    .length;
+
 void main() {
   late Sodium sodium;
   setUpAll(() async => sodium = await SodiumInit.init());
@@ -225,12 +231,15 @@ void main() {
       async.flushMicrotasks();
       // The home never hears the fetch or the leave: it keeps the key.
       f.homeAnswers = false;
+      final before = fetchesTo(app, home);
       said(async, app.mailbox.noHome());
       app.connectFake();
       async.flushMicrotasks();
       // While the leave is under way nothing is asked of the person.
       expect(app.mailbox.holdsOtherKey, isFalse);
-      async.elapse(Sending.fetchAnswerWait * 2 + const Duration(minutes: 1));
+      // Two fetches waited out that took nothing, then the leave's wait.
+      async.elapse(Sending.fetchAnswerWait * 3 + const Duration(minutes: 1));
+      expect(fetchesTo(app, home) - before, 2);
       expect(app.me.leaving, isNull);
       expect(app.me.left.single.home.toString(), home.toString());
       expect(f.homeRecords, isNotEmpty);

@@ -42,9 +42,15 @@ const int introOverhead = headLen + keyLen + tagLen;
 /// A reply's place in its round, in the clear before the item it carries.
 const int placeLen = 1;
 
+/// A reply's check: the first bytes of the tag `crypto_secretbox_detached`
+/// makes over the item, by which the app knows the reply's round whether
+/// the item opens or not (spec "Mailbox", The answer).
+const int checkLen = 4;
+
 /// What a reply adds to the item it carries: its own format byte and
-/// recipient tag stand for the item's, and the place is added.
-const int replyOverhead = placeLen;
+/// recipient tag stand for the item's, and the place and the check are
+/// added.
+const int replyOverhead = placeLen + checkLen;
 
 /// The summary's counts, the round's items and those still unsent after
 /// them, and its flags.
@@ -448,18 +454,45 @@ class LeaveCommand extends Command {
   Uint8List encode() => Uint8List.fromList([op]);
 }
 
-/// A fetch: send the newest batch of the items not yet sent to
-/// [address], for the requester's [recipient] tag at that address's node,
-/// which the home cannot make as it does not know the identity; it may
-/// end in a [command].
+/// A round a fetch confirms, by its `sent`, and the places of it whose
+/// replies came, place p in bit p − 1; round 0 names none (spec
+/// "Mailbox", What came).
+class Came {
+  final int round;
+  final int places;
+  const Came(this.round, this.places);
+  static const none = Came(0, 0);
+  static const len = 8;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Came && other.round == round && other.places == places;
+  @override
+  int get hashCode => Object.hash(round, places);
+  @override
+  String toString() => 'Came($round, ${places.toRadixString(2)})';
+}
+
+/// A fetch: says what [came] of an earlier round, and asks for the newest
+/// batch of the items not known to have reached the requester, to be sent
+/// to [address] for the requester's [recipient] tag at that address's
+/// node, which the home cannot make as it does not know the identity; it
+/// may end in a [command].
 class Fetch {
   final int sent;
   final Address address;
   final int recipient;
+  final Came came;
   final Command? command;
-  const Fetch(this.sent, this.address, this.recipient, [this.command]);
+  const Fetch(
+    this.sent,
+    this.address,
+    this.recipient, {
+    this.came = Came.none,
+    this.command,
+  });
 
-  static const plainLen = 4 + Address.len + 1;
+  static const plainLen = 4 + Address.len + 1 + Came.len;
   static const len = boxOverhead + plainLen;
 
   /// The fetch as a payload under the mailbox key's keys, for the home
@@ -473,6 +506,8 @@ class Fetch {
         ...be(sent, 4),
         ...address.encode(),
         recipient,
+        ...be(came.round, 4),
+        ...be(came.places, 4),
         ...?command?.encode(),
       ], bound: home);
     } finally {
@@ -498,11 +533,18 @@ class Fetch {
       keys.dispose();
     }
     final a = b.sublist(4, 4 + Address.len);
+    const at = 5 + Address.len;
     return Fetch(
       fromBe(b.sublist(0, 4)),
       Address(Position.decode(a), a.sublist(Position.wireLen)),
       b[4 + Address.len],
-      b.length == plainLen ? null : Command.decode(b.sublist(plainLen)),
+      came: Came(
+        fromBe(b.sublist(at, at + 4)),
+        fromBe(b.sublist(at + 4, at + 8)),
+      ),
+      command: b.length == plainLen
+          ? null
+          : Command.decode(b.sublist(plainLen)),
     );
   }
 }
@@ -680,9 +722,10 @@ RoundSummary? openSummary(
 }
 
 /// A kept boxed payload or introduction at [place] in [round], as the home
-/// sends it for the fetch's [recipient] tag: its form says the item's, and
-/// the item without its format byte and tag goes under the reply key's
-/// stream alone, as it proves itself.
+/// sends it for the fetch's [recipient] tag: its form says the item's;
+/// the place, then the check, which names the round; then the item
+/// without its format byte and tag under the reply key's stream, as it
+/// proves itself.
 Uint8List sealItem(
   Sodium s,
   SecureKey key,
@@ -699,50 +742,88 @@ Uint8List sealItem(
   if (place < 1 || place > maxReplies || item.length > maxAppPayload) {
     throw const BadPayload('not an item a reply carries');
   }
+  final sealed = _underReplyKey(
+    s,
+    key,
+    (k) => s.crypto.secretBox.detached(
+      message: Uint8List.fromList(item.sublist(headLen)),
+      nonce: replyNonce(round, place),
+      key: k,
+    ),
+  );
   return Uint8List.fromList([
     formatByte(form),
     recipient,
     place,
-    ..._underReplyKey(
-      s,
-      key,
-      (k) => stream(s, k, replyNonce(round, place), item.sublist(headLen)),
-    ),
+    ...sealed.mac.sublist(0, checkLen),
+    ...sealed.cipherText,
   ]);
+}
+
+/// The place of an item reply, 1 to 32, in the clear; null for any other
+/// payload.
+int? placeOf(List<int> payload) {
+  final f = formOf(payload);
+  if (f != Form.boxedItem && f != Form.introductionItem) return null;
+  if (payload.length <= headLen) return null;
+  final place = payload[headLen];
+  return place < 1 || place > maxReplies ? null : place;
 }
 
 /// The item a reply of [round] carries, its format byte from the reply's
 /// form and the reply's recipient tag in place of its own; null if it is
-/// not an item reply. Under another round the bytes are noise: only the
-/// item opening says it was this round's.
+/// not an item reply or its check does not hold under [round], as for a
+/// reply of another round. The item is then opened as any payload.
 Uint8List? openItem(Sodium s, SecureKey key, int round, List<int> payload) {
   final form = switch (formOf(payload)) {
     Form.boxedItem => Form.boxed,
     Form.introductionItem => Form.introduction,
     _ => null,
   };
+  const at = headLen + replyOverhead;
+  final place = placeOf(payload);
   if (form == null ||
-      payload.length < headLen + placeLen ||
+      place == null ||
+      payload.length < at ||
       payload.length > maxPayload) {
     return null;
   }
-  final place = payload[headLen];
-  if (place < 1 || place > maxReplies) return null;
-  return Uint8List.fromList([
-    formatByte(form),
-    payload[1],
-    ..._underReplyKey(
-      s,
-      key,
-      (k) => stream(
-        s,
-        k,
-        replyNonce(round, place),
-        payload.sublist(headLen + placeLen),
-      ),
-    ),
-  ]);
+  final nonce = replyNonce(round, place);
+  return _underReplyKey(s, key, (k) {
+    final plain = stream(s, k, nonce, payload.sublist(at));
+    // The tag is made over the ciphertext: the plaintext sealed again
+    // makes it again.
+    final mac = s.crypto.secretBox
+        .detached(message: plain, nonce: nonce, key: k)
+        .mac;
+    var d = 0;
+    for (var i = 0; i < checkLen; i++) {
+      d |= mac[i] ^ payload[headLen + placeLen + i];
+    }
+    if (d != 0) {
+      plain.fillRange(0, plain.length, 0);
+      return null;
+    }
+    return Uint8List.fromList([formatByte(form), payload[1], ...plain]);
+  });
 }
+
+/// Bytes by which the app knows a payload it has taken.
+const int takenLen = 8;
+
+/// What the app knows a payload by, to take it once, in hex: the first
+/// [takenLen] bytes of `crypto_generichash`, at its default 32 bytes,
+/// over what follows the format byte and the recipient tag, the same for
+/// a payload delivered and for the item a reply carries (spec "Phone
+/// link", The payload, Records).
+String takenHash(Sodium s, List<int> payload) => hex(
+  s.crypto
+      .genericHash(
+        message: Uint8List.fromList(payload.skip(headLen).toList()),
+        outLen: s.crypto.genericHash.bytes,
+      )
+      .sublist(0, takenLen),
+);
 
 List<int> be(int v, int n) => [
   for (var i = n - 1; i >= 0; i--) (v >> (8 * i)) & 0xff,

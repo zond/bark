@@ -99,10 +99,10 @@
   },
   "box_parts": {
     "text": "Привіт! Ми на місці біля старої школи, вода є, світла немає з ранку. Генератор працює дві години ввечері, тож заряджаємо телефони по черзі. Приходьте до сьомої, візьміть ковдри й ліхтарик. Дорогою обходьте міст — там ями 🙏",
-    "room": 198,
+    "room": 194,
     "parts": [
-      {"text": "Привіт! Ми на місці біля старої школи, вода є, світла немає з ранку. Генератор працює дві години ввечері, тож заряджаємо телефони по черзі. Приходьте до сьомої, візьміть ковдри й ліхтарик. Дорогою ", "sent": 1000200, "plaintext": "00000f43080601cff0e8e2b3f22120cce820ede020ecb3f1f6b320e1b3ebff20f1f2e0f0eebf20f8eaeeebe82c20e2eee4e020ba2c20f1e2b3f2ebe020ede5ece0ba20e720f0e0edeaf32e20c3e5ede5f0e0f2eef020eff0e0f6feba20e4e2b320e3eee4e8ede820e2e2e5f7e5f0b32c20f2eee620e7e0f0ffe4e6e0baecee20f2e5ebe5f4eeede820efee20f7e5f0e7b32e20cff0e8f5eee4fcf2e520e4ee20f1fceeeceebf2c20e2b3e7fcecb3f2fc20eaeee2e4f0e820e920ebb3f5f2e0f0e8ea2e20c4eef0eee3eefe20", "payload": "20885bed0352dd4de2d5b0e03b8372c5cae0e3bf2c0bc396757a9b4d0f3e22353485871ada58bc93e7f1b73e3f05f16cfcadb925afc3e82abad3a39d82d10c7ba2b45ea76cc4c94b019ef7459064e5fb7d2464abd2b79feb31b059b99442421724a01ffc41f6861474ad6b4a291b0a80c5fb28faa74518bd232af01833235659e8a29117294fd50de07c80bfb5b7299f1bf9ff571f1a9a67d3ba7ae66d2ebc4e00ff563e110b26916f9b8eaebcdb572ac6af07a6ea287ac1f7132a096a27a927f738ed53686b5c346b5a0b8a5b050ca4357011e83cb6a02ccc6bee4a2716"},
-      {"text": "обходьте міст — там ями 🙏", "sent": 1000201, "plaintext": "00000f43090511d0bed0b1d185d0bed0b4d18cd182d0b520d0bcd196d181d18220e2809420d182d0b0d0bc20d18fd0bcd0b820f09f998f", "payload": "20880eb7c72b66d67a6315e6d21c3723c50044318fd3c3e4e1656510363c7b4d121b24105130ceb9fdaab4305364ced3d50fdeed4a021713a80208d5e18f921a47b51f422758249d71"}
+      {"text": "Привіт! Ми на місці біля старої школи, вода є, світла немає з ранку. Генератор працює дві години ввечері, тож заряджаємо телефони по черзі. Приходьте до сьомої, візьміть ковдри й ліхтарик. ", "sent": 1000200, "plaintext": "00000f43080601cff0e8e2b3f22120cce820ede020ecb3f1f6b320e1b3ebff20f1f2e0f0eebf20f8eaeeebe82c20e2eee4e020ba2c20f1e2b3f2ebe020ede5ece0ba20e720f0e0edeaf32e20c3e5ede5f0e0f2eef020eff0e0f6feba20e4e2b320e3eee4e8ede820e2e2e5f7e5f0b32c20f2eee620e7e0f0ffe4e6e0baecee20f2e5ebe5f4eeede820efee20f7e5f0e7b32e20cff0e8f5eee4fcf2e520e4ee20f1fceeeceebf2c20e2b3e7fcecb3f2fc20eaeee2e4f0e820e920ebb3f5f2e0f0e8ea2e20", "payload": "2088a981f42c42fa334c5782c8469fe23b90829892c6008ae9bd17df8434a5486114fc2cdb63f09eade5eecb031d0365adaf03ffa434ada8666c62754ccb7aee1425d941aecdbcb330f7c3b53aa1307e0c806a0fb8f61abde3b2aeb2d34602c891b5c41accc2827ea0a9bd0758fbc21111244b28bb98f518a54b96f3b99e373da38db5e60513a6c2a50f9c00e895cb4d9797b2691284fcc39468e352df53ccd312fb7673d5b3e4035e76436e4bcd99b905d828a3235244c37ff9bbb513ee3e1464038fdf09792b824fe20014e2eea10f6c9ddd702f92"},
+      {"text": "Дорогою обходьте міст — там ями 🙏", "sent": 1000201, "plaintext": "00000f43090511d094d0bed180d0bed0b3d0bed18e20d0bed0b1d185d0bed0b4d18cd182d0b520d0bcd196d181d18220e2809420d182d0b0d0bc20d18fd0bcd0b820f09f998f", "payload": "20884b7df666b6f001d10d5539f012056f1b5219b75144d4e544181379f112149d0782591bfd18601f87b138743396f0790a9cbde770e7a12028091a3f73523b85f252395e7c99806ded3b19bc979e62d9d885382cd529f9"}
     ]
   },
   "intro": {
@@ -116,14 +116,16 @@
     "sent": 1000500,
     "address": "47ae148ae147a0010203040506",
     "recipient": 207,
+    "came_round": 1000440,
+    "came_places": 5,
     "home": 170,
-    "payload": "22aa60997177ab079938c3a79b06027218b8eb9c9b0a158ccddfa76dc06f37500b33319a"
+    "payload": "22aa796199c6e019c0a3895c6868115503adca334e8d76f3e015bfcd70c17ace395dc40baf2d1d1c585d343c"
   },
   "fetch_refused": {
-    "forged_siv": "22aa61997177ab079938c3a79b06027218b8eb9c9b0a158ccddfa76dc06f37500b33319a",
-    "flipped": "22aa60997177ab079938c3a79b06027218b8eb9c9b0a158ccddfa76dc06f37500b33319b",
-    "other_key": "22aaa9589f760eb06dc05c5ab6e041dadf7e8355a9fef93e8d125485359a21d3f5d97afd",
-    "other_node": "22aa297226eedf8ef0139308930ecf2de55950095a72b8efc81d4cae6fdd24048cb4eb3f"
+    "forged_siv": "22aa786199c6e019c0a3895c6868115503adca334e8d76f3e015bfcd70c17ace395dc40baf2d1d1c585d343c",
+    "flipped": "22aa796199c6e019c0a3895c6868115503adca334e8d76f3e015bfcd70c17ace395dc40baf2d1d1c585d343d",
+    "other_key": "22aa668be5468f13168cfda9439c28457e77fb567ade98d27f7fc06dfd83cfce55e615579beaf46bb50c0fe3",
+    "other_node": "22aa92a43dfd9a59d2071d2553256c8e6b572c4d8dcab1c638cc07a0ed63be7ef202b41e757bca5b2bbc2e93"
   },
   "summary": {
     "round": 1000500,
@@ -139,16 +141,20 @@
     "place": 1,
     "nonce": "000f44340100000000000000000000000000000000000000",
     "item": "20aa84acf1b67e1d65ca5fd8d17b7b5a76ca750aabb259af74fb0ceabbee46ea1c081e375082485d",
-    "payload": "24cf0131e99ace60270f96dcd7032a01e5473034addfee53f49f8ecbf5a255164dfa4aa8b039ffc515",
-    "opened": "20cf84acf1b67e1d65ca5fd8d17b7b5a76ca750aabb259af74fb0ceabbee46ea1c081e375082485d"
+    "check": "5ec82aa8",
+    "payload": "24cf015ec82aa831e99ace60270f96dcd7032a01e5473034addfee53f49f8ecbf5a255164dfa4aa8b039ffc515",
+    "opened": "20cf84acf1b67e1d65ca5fd8d17b7b5a76ca750aabb259af74fb0ceabbee46ea1c081e375082485d",
+    "taken": "8c881fc06e32bbb8"
   },
   "reply_intro": {
     "round": 1000500,
     "place": 2,
     "nonce": "000f44340200000000000000000000000000000000000000",
     "item": "21aa38ab664bd86f77d7e66bdd9ae0792913a94fd8b33a1260027e4b46c1f4884c67e60744e6737374b1832dc216006eb72ed00df9f0a257b941b8062cae383e0250df4fc1958d3a5fa3507b2716460e7a6ce49a441e7a0b6e082f4bd2c55e61ff39f7e1f29173f1e35b79be2dcd3a07faccad1cb1ab6bd82db15f89762e6ef359",
-    "payload": "25cf02dfed9402570fbf3bae7a72a37a8d038d9d95ce9686adb2cad494720c09ba311e79f4be4b7a7a446e0a81f7441e4a98d5ce55d706d37ee48f11069e40897721d6c4ae6fc59e7dd787f3c29077b25d12ffcb5ffed745790ea1ed567a82f1489656b7fc25c0445d10e272c0643082180cd056983845305454a1687cb331c8840c",
-    "opened": "21cf38ab664bd86f77d7e66bdd9ae0792913a94fd8b33a1260027e4b46c1f4884c67e60744e6737374b1832dc216006eb72ed00df9f0a257b941b8062cae383e0250df4fc1958d3a5fa3507b2716460e7a6ce49a441e7a0b6e082f4bd2c55e61ff39f7e1f29173f1e35b79be2dcd3a07faccad1cb1ab6bd82db15f89762e6ef359"
+    "check": "f8d1de25",
+    "payload": "25cf02f8d1de25dfed9402570fbf3bae7a72a37a8d038d9d95ce9686adb2cad494720c09ba311e79f4be4b7a7a446e0a81f7441e4a98d5ce55d706d37ee48f11069e40897721d6c4ae6fc59e7dd787f3c29077b25d12ffcb5ffed745790ea1ed567a82f1489656b7fc25c0445d10e272c0643082180cd056983845305454a1687cb331c8840c",
+    "opened": "21cf38ab664bd86f77d7e66bdd9ae0792913a94fd8b33a1260027e4b46c1f4884c67e60744e6737374b1832dc216006eb72ed00df9f0a257b941b8062cae383e0250df4fc1958d3a5fa3507b2716460e7a6ce49a441e7a0b6e082f4bd2c55e61ff39f7e1f29173f1e35b79be2dcd3a07faccad1cb1ab6bd82db15f89762e6ef359",
+    "taken": "bcb842b260a2435a"
   },
   "nothing_new": {
     "round": 1000560,
@@ -158,14 +164,14 @@
   "command_add": {
     "sent": 1000620,
     "command": "0191128d63af8d43e96e4b42d3d07658e8c6b3d26a85f4722c644e1078fe2a997388426f62",
-    "fetch": "22aa573e2381badade43b6a703b670bbfac5bffac8ee4c01cc4442196e064fa162e801008f719d4f4eb4e86ae91440c81dec443f12c2dfb7a1da8596dbebe69b3877f2e2c50328c771",
+    "fetch": "22aa4485656ac5d0aa9a3205bd1d2792aca1a7ca94816e15a303f509234b0688ccd913764d9af59fe1113bb1300195891959e2be4202cf7fba95b62fd39025e24b0f19ae8d1eca7806318968e91548c919",
     "outcome": "00",
     "summary": "23cf511214e62af38cd3f307322ed7eca39fb65e835f39"
   },
   "command_list": {
     "sent": 1000680,
     "command": "03",
-    "fetch": "22aa42091880b7cea0d8bd0a07c2f42bf7204d0579cde713ab734f8fefad1a791d0a4ec640",
+    "fetch": "22aa9b45c07616f4e0f52d1be4534d63755c8dec912fa1f363711bab95749f58fff40976964e69ddf55b89730c",
     "outcome": "0000013f0000aa05416c696365000212014a8803426f62",
     "summary": "23cf3793c4818dff4fc81e834a47fc3e3c9820fc32e4ca8cee334293eceb8a99db96fb6cb19122fbecdabad735"
   },

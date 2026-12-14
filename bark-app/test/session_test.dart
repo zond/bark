@@ -4,6 +4,9 @@
 // the mailbox's replies; and the node paired with, and whether the person
 // stopped looking for it, kept across a restart.
 
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bark_app/app_layer.dart';
@@ -22,6 +25,7 @@ import 'package:bark_app/node_admin.dart';
 import 'package:bark_app/node_link.dart';
 import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/received.dart';
+import 'package:bark_app/receiving.dart';
 import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
 import 'package:bark_app/ui/common.dart';
@@ -36,6 +40,33 @@ class LateRefusal extends FakeNode {
   LateRefusal({required super.now, required super.sodium, required super.app});
   @override
   Future<NodeInfo> readNode() async => NodeInfo(FakeNode.id, 1, room: 7);
+}
+
+/// A store whose writes wait while [gate] is set, throw while [fail] is,
+/// and are shown to [onWrite] first.
+class GateStore extends MemoryStore {
+  Completer<void>? gate;
+  bool fail = false;
+  void Function(String)? onWrite;
+
+  Future<void> _wait(String t) async {
+    onWrite?.call(t);
+    if (fail) throw const FileSystemException('full');
+    final g = gate;
+    if (g != null) await g.future;
+  }
+
+  @override
+  Future<void> write(String t) async {
+    await _wait(t);
+    await super.write(t);
+  }
+
+  @override
+  Future<void> append(String t) async {
+    await _wait(t);
+    await super.append(t);
+  }
 }
 
 /// One phone: its person, contacts, session and messenger, with stores
@@ -87,10 +118,19 @@ void main() {
     6,
   ]);
 
-  void run(void Function(FakeAsync, Phone, FakeNode) body) {
+  void run(
+    void Function(FakeAsync, Phone, FakeNode) body, {
+    MemoryStore? meStore,
+    MemoryStore? contactStore,
+  }) {
     fakeAsync((async) {
       DateTime now() => start.add(async.elapsed);
-      final p = Phone(sodium, now);
+      final p = Phone(
+        sodium,
+        now,
+        meStore: meStore,
+        contactStore: contactStore,
+      );
       async.flushMicrotasks();
       final node = FakeNode(now: now, sodium: sodium, app: p.me.identity);
       p.session.attach(node.connect());
@@ -723,8 +763,9 @@ void main() {
       final before = p.session.file.received.length;
       p.messenger.receive(InboxMessage(2, mine));
       async.flushMicrotasks();
-      expect(p.session.file.received.length, before + 1);
-      expect(p.session.file.received.last.from, isNull);
+      // It opens, and a rule drops it: not kept, even as one that does
+      // not open.
+      expect(p.session.file.received.length, before);
     });
   });
 
@@ -768,6 +809,7 @@ void main() {
       // round's summary after its items.
       final news = <String?>[];
       var lastSent = 0;
+      var came = Came.none;
       for (final (top, bottom) in [(70, 39), (38, 7), (6, 1)]) {
         p.messenger.fetch(elsewhere);
         async.flushMicrotasks();
@@ -777,7 +819,10 @@ void main() {
         expect(f.address.toString(), elsewhere.toString());
         // Each a later round, so that the home takes it.
         expect(f.sent, greaterThan(lastSent));
+        // It confirms every place of the round before.
+        expect(f.came, came);
         lastSent = f.sent;
+        came = Came(f.sent, (1 << (top - bottom + 1)) - 1);
         for (var n = bottom; n <= top; n++) {
           final inner = fromFriend(node, p, 1000 + n, [TextRecord('t$n')]);
           final reply = sealItem(
@@ -820,7 +865,9 @@ void main() {
       );
       async.flushMicrotasks();
       expect(p.session.file.received.where((r) => r.body == 't6').length, 1);
-      // A reply under another key opens for nobody.
+      // A reply under another key holds under no round: dropped, as its
+      // item comes again.
+      final before = p.session.file.received.length;
       final other = Keys.fromSeed(sodium, List.filled(16, 7));
       final stray = sealItem(
         sodium,
@@ -832,7 +879,224 @@ void main() {
       );
       p.messenger.receive(InboxMessage(200, stray));
       async.flushMicrotasks();
-      expect(p.session.file.received.last.from, isNull);
+      expect(p.session.file.received.length, before);
+    });
+  });
+
+  test('the mailbox: what came is confirmed, a payload that does not open '
+      'too; an item that comes again is taken once; one kept unopened opens '
+      'when its sender\'s card comes', () {
+    run((async, p, node) {
+      final home = Address(Position.fromDegrees(50.5, 30.5), [
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+      ]);
+      p.me.setHome(home);
+      async.flushMicrotasks();
+      final stranger = Keys.fromSeed(sodium, List.filled(16, 5));
+      final fromStranger = sealBox(
+        SivKeys.pair(sodium, p.me.identity, stranger.pair.secretKey),
+        0,
+        writePlain(Header(greater(stranger.identity, p.me.identity), 77), [
+          const TextRecord('hello'),
+        ]),
+      );
+      final known = fromFriend(node, p, 1001, [const TextRecord('t1')]);
+      Fetch fetch() {
+        p.messenger.fetch(elsewhere);
+        async.flushMicrotasks();
+        final o = p.session.file.outbox.last as OutFetch;
+        return Fetch.open(sodium, p.me.keys.mailbox, home.id, o.payload);
+      }
+
+      void reply(Fetch f, int place, Uint8List item, int id) {
+        p.messenger.receive(
+          InboxMessage(
+            id,
+            sealItem(
+              sodium,
+              p.me.keys.mailbox,
+              f.recipient,
+              f.sent,
+              place,
+              item,
+            ),
+          ),
+        );
+        async.flushMicrotasks();
+      }
+
+      List<Received> unopened() =>
+          p.session.file.received.where((r) => r.from == null).toList();
+      int t1() => p.session.file.received.where((r) => r.body == 't1').length;
+
+      final f1 = fetch();
+      expect(f1.came, Came.none);
+      reply(f1, 1, fromStranger, 1);
+      reply(f1, 2, known, 2);
+      expect(t1(), 1);
+      expect(unopened().single.mailbox, isTrue);
+      // The next fetch confirms both. It is lost, and the one after names
+      // the same round, whose items come again: each taken once.
+      final f2 = fetch();
+      expect(f2.came, Came(f1.sent, 3));
+      final f3 = fetch();
+      expect(f3.came, Came(f1.sent, 3));
+      reply(f3, 1, fromStranger, 3);
+      reply(f3, 2, known, 4);
+      expect((t1(), unopened().length), (1, 1));
+      // Dropped as taken already, they are confirmed again.
+      expect(fetch().came, Came(f3.sent, 3));
+      // The sender's card comes: the payload kept opens, in its place.
+      p.contacts.add(PersonCard(stranger.identity, null, 0, 'Stranger'));
+      async.flushMicrotasks();
+      expect(unopened(), isEmpty);
+      final hello = p.session.file.received.singleWhere(
+        (r) => r.body == 'hello',
+      );
+      expect((hello.from, hello.mailbox), (hex(stranger.identity), true));
+      // So it stays when read again.
+      final again = p.again(sodium, () => start);
+      async.flushMicrotasks();
+      expect(again.session.file.received.where((r) => r.from == null), isEmpty);
+      expect(again.session.file.taken, p.session.file.taken);
+      again.session.dispose();
+    });
+  });
+
+  /// A first message from someone new, with their card and `text`.
+  Uint8List fromStranger(Phone p, String text) {
+    final k = Keys.fromSeed(sodium, List.filled(16, 6));
+    return sealIntro(
+      sodium,
+      p.me.identity,
+      0,
+      writePlain(Header(greater(k.identity, p.me.identity), 77), [
+        CardRecord(PersonCard(k.identity, null, 0, 'Stranger').encode()),
+        TextRecord(text),
+      ]),
+    );
+  }
+
+  bool hasText(Phone p, String text) =>
+      p.session.file.received.any((r) => r.body == text);
+
+  test('a payload whose keeping fails is not taken: its next copy is kept', () {
+    final contacts = GateStore()..fail = true;
+    run((async, p, node) {
+      final intro = fromStranger(p, 'hi');
+      final h = takenHash(sodium, intro);
+      Object? failed;
+      p.messenger
+          .receive(InboxMessage(1, intro))
+          .catchError((Object e) => failed = e);
+      async.flushMicrotasks();
+      expect(failed, isA<FileSystemException>());
+      expect(p.session.file.taken, isNot(contains(h)));
+      expect(p.sessionStore.text, isNot(contains(h)));
+      contacts.fail = false;
+      p.messenger.receive(InboxMessage(2, intro));
+      async.flushMicrotasks();
+      expect(hasText(p, 'hi'), isTrue);
+      expect(p.sessionStore.text, contains(h));
+    }, contactStore: contacts);
+  });
+
+  test('a payload\'s hash reaches the disk after it, not with a save made '
+      'while it is kept: killed then, its next copy is kept', () {
+    final contacts = GateStore()..gate = Completer();
+    run((async, p, node) {
+      final intro = fromStranger(p, 'hi');
+      final h = takenHash(sodium, intro);
+      unawaited(p.messenger.receive(InboxMessage(1, intro)));
+      async.flushMicrotasks();
+      // Its contact waits on the disk; another change is saved meanwhile.
+      unawaited(p.session.file.save(state: true));
+      async.flushMicrotasks();
+      expect(hasText(p, 'hi'), isFalse);
+      expect(p.sessionStore.text, isNot(contains(h)));
+      // Killed here: the restarted app keeps the copy that comes again.
+      final again = Phone(
+        sodium,
+        () => start,
+        meStore: p.meStore,
+        sessionStore: p.sessionStore,
+      );
+      async.flushMicrotasks();
+      again.messenger.receive(InboxMessage(1, intro));
+      async.flushMicrotasks();
+      expect(hasText(again, 'hi'), isTrue);
+      again.session.dispose();
+      contacts.gate!.complete();
+      async.flushMicrotasks();
+    }, contactStore: contacts);
+  });
+
+  test('an item\'s place is kept after the item and its hash are on disk', () {
+    final meStore = GateStore();
+    final seen = <String?>[];
+    late MemoryStore sessionStore;
+    meStore.onWrite = (t) {
+      final j = jsonDecode(t) as Map<String, dynamic>;
+      final places = (j['places'] as List? ?? const []).cast<int>();
+      if (places.any((x) => x != 0)) seen.add(sessionStore.text);
+    };
+    run((async, p, node) {
+      sessionStore = p.sessionStore;
+      final home = Address(Position.fromDegrees(50.5, 30.5), [
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+      ]);
+      p.me.setHome(home);
+      async.flushMicrotasks();
+      p.messenger.fetch(elsewhere);
+      async.flushMicrotasks();
+      final o = p.session.file.outbox.last as OutFetch;
+      final f = Fetch.open(sodium, p.me.keys.mailbox, home.id, o.payload);
+      final item = fromFriend(node, p, 1009, [const TextRecord('t9')]);
+      p.messenger.receive(
+        InboxMessage(
+          9,
+          sealItem(sodium, p.me.keys.mailbox, f.recipient, f.sent, 1, item),
+        ),
+      );
+      async.flushMicrotasks();
+      expect(hasText(p, 't9'), isTrue);
+      expect(seen, isNotEmpty);
+      expect(seen.first, contains('t9'));
+      expect(seen.first, contains(takenHash(sodium, item)));
+    }, meStore: meStore);
+  });
+
+  test('what does not open is kept, the newest 1 024', () {
+    run((async, p, node) {
+      final first = p.session.file.received.length;
+      for (var i = 0; i <= Receiving.unopenedKept; i++) {
+        p.session.receiving.keepUnopened(
+          Received(i, [0x20, 0, i & 255, i >> 8], start),
+        );
+        async.flushMicrotasks();
+      }
+      List<int> ids(Iterable<Received> rs) => [
+        for (final r in rs)
+          if (r.from == null) r.id,
+      ];
+      expect(ids(p.session.file.received), [
+        for (var i = 1; i <= Receiving.unopenedKept; i++) i,
+      ]);
+      expect(p.session.file.received.length - first, Receiving.unopenedKept);
+      final again = p.again(sodium, () => start);
+      async.flushMicrotasks();
+      expect(ids(again.session.file.received), ids(p.session.file.received));
+      again.session.dispose();
     });
   });
 
