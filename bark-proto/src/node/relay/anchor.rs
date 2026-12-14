@@ -504,7 +504,7 @@ impl Node {
         };
         let interval = heartbeat_interval(a.id, &self.config);
         match self.neighbours.get(a.id) {
-            Some(n) if n.slotted => {
+            Some(n) if n.slotted() => {
                 let mut at = Neighbours::next_beat(n, interval, self.home);
                 // A slot that came to this channel before the node
                 // listened here, as after it followed its anchor to a new

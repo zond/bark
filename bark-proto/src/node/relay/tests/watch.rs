@@ -154,7 +154,7 @@ pub(super) fn anchored_by_its_burst(placed: bool, seed: u64) -> (Node, Instant) 
     assert!(r.in_anchorless_mode());
     hear_ping(&mut r, &mut now, 80);
     assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
-    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted));
+    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted()));
     (r, t)
 }
 
@@ -1625,7 +1625,7 @@ fn rebooted_with_its_table(seed: u64) -> (Node, Instant, Vec<Action>) {
     for k in &kept {
         r.remember(k, at);
     }
-    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted));
+    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted()));
     let pending = boot_at(&mut r, at);
     assert_eq!(r.listen_since(), Some(at));
     (r, at, pending)
@@ -1729,7 +1729,7 @@ fn the_anchor_heard_with_a_full_table_is_admitted() {
     assert!(r.neighbours.get(name(81)).is_none(), "another turned away");
     assert!(r.listen_since().is_some());
     hear_from(&mut r, &mut now, name(80), false, false, None);
-    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted));
+    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted()));
     assert!(r.neighbours.get(name(200)).is_none(), "the oldest gave way");
     assert!(r.listen_since().is_none());
     assert!(r.watch_at().is_some());

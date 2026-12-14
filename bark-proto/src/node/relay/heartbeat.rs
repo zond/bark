@@ -1597,7 +1597,7 @@ impl Node {
     /// The window in which the next heartbeat of `n` is due on this node's
     /// channel, if its slots are known (spec "Heartbeat").
     pub(super) fn slot_window(&self, n: &Neighbour) -> Option<(Instant, Instant)> {
-        if !n.slotted || !n.relay() {
+        if !n.slotted() || !n.relay() {
             return None;
         }
         let interval = heartbeat_interval(n.id, &self.config);

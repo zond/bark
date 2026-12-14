@@ -704,7 +704,7 @@ fn a_heartbeat_heard_on_another_channel_times_that_channel() {
     };
     r.handle(event, now, &mut |_| {});
     let n = r.neighbours.get(name(9)).expect("an entry");
-    assert!(n.slotted);
+    assert!(n.slotted());
     assert_eq!(n.beat_on, other);
     assert_eq!(n.beat_at, now - mac::airtime(&f));
 }

@@ -245,7 +245,7 @@ fn a_burst_heard_from_channels_nearby_sets_no_false_slots() {
                 leaks[usize::from(off.min(4 - off))] += 1;
             }
             let n = sim.relay(h).neighbours().find(|n| n.id == id).unwrap();
-            if !n.slotted {
+            if !n.slotted() {
                 continue;
             }
             timed += 1;

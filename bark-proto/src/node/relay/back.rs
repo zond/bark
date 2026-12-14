@@ -145,7 +145,7 @@ impl Node {
         let timed = self
             .anchor()
             .and_then(|a| self.neighbours.get(a.id))
-            .is_some_and(|n| n.slotted);
+            .is_some_and(|n| n.slotted());
         if keeps && timed && !self.config.switches.sleepy_listens {
             // Followed afresh from now, `since` the boot.
             self.anchored(now);

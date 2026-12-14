@@ -2630,7 +2630,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
     hear(&mut r, &mut now, &heartbeat, -100);
     let entry = |r: &Node| *r.neighbours.get(f).unwrap();
     let n = entry(&r);
-    assert!(n.slotted && n.rssi == -100.0);
+    assert!(n.slotted() && n.rssi == -100.0);
     let interval = heartbeat_interval(f, &r.config);
     let rotation = interval.mul(CHANNELS as u64);
     let first = n.beat_at;
@@ -7252,7 +7252,7 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
         r.handle(event, now, &mut |a| keep(&mut pending, a));
         if r.home != old {
             assert_eq!(r.home, quiet);
-            assert!(r.neighbours.iter().all(|n| n.slotted));
+            assert!(r.neighbours.iter().all(|n| n.slotted()));
             // The next event, which counts the slots missed.
             let event = match pending.pop() {
                 Some(Action::Rssi(channel)) => Event::RssiSample { channel, dbm: -130 },
