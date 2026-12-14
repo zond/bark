@@ -1,6 +1,6 @@
 //! What the driver tells the core and what the core asks the driver to do;
 //! the contract is `docs/core-interface.md`. In short: the radio listens on
-//! the channel of the last [`Action::Listen`]; `Lbt`, `Rssi` and `Transmit`
+//! the channel of the last [`Action::Listen`]; `Lbt`, `Rssi`, `Transmit` and `Serve`
 //! are excursions, at most one outstanding, each reported by exactly one
 //! completion event, after which the radio listens again.
 
