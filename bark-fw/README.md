@@ -995,7 +995,8 @@ confirmed itself.
   passes its checks gives up an image the node gathers and tells the
   core, `update: version N gathered no more: the staged slot is taken`
   (`UpdateStore::Dropped`); the version is not given up, and the node may
-  seek it again. A begin refused on its header costs the gather nothing.
+  seek it again. A begin refused costs the gather nothing, and leaves an
+  image a phone staged before as it was.
   The slot is the phone's from that forget until its staging has begun
   or failed. A begin is refused, Busy, while a gathered image is being
   staged or is staged; the store begins no image over the mesh while the

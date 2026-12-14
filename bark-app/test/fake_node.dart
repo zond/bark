@@ -1175,9 +1175,14 @@ class FakeNode implements NodeLink {
   int? closeAfterPieces;
 
   /// For a test: once this many pieces are written, another phone begins
-  /// an image of this header in place of the one sent.
+  /// an image of this header, which the node takes in place of the one
+  /// sent or refuses as it would this phone's begin.
   int? otherBeginsAfterPieces;
   Uint8List? otherHeader;
+
+  /// What the node answered the other phone's begin: why it was refused,
+  /// or null if it was taken.
+  Refusal? otherRefused;
 
   /// For a test: the flash fails under the piece of this count, and the
   /// node forgets the image, refused for the flash.
@@ -1247,21 +1252,7 @@ class FakeNode implements NodeLink {
     if (value.isEmpty) throw const AttException(AttError.invalidLength);
     switch (value[0]) {
       case 0 when value.length == 1 + FirmwareImage.headerLen:
-        final h = value.sublist(1);
-        if (_committed) _refuse(Refusal.busy);
-        _staging = null;
-        _held.clear();
-        if (String.fromCharCodes(h.sublist(0, 4)) != 'bark' || h[4] != 2) {
-          _refuse(Refusal.header);
-        }
-        if (_le32(h, 8) <= image) _refuse(Refusal.version);
-        // A node verifies each slot's Ed25519 signature; the fake takes a
-        // header with any slot naming a key as signed.
-        if (![for (var s = 0; s < 2; s++) h[80 + 65 * s]].any((k) => k != 0)) {
-          _refuse(Refusal.signature);
-        }
-        _staging = h;
-        _refused = null;
+        _begin(value.sublist(1));
       case 1 when value.length == 1:
         if (_staging == null || _committed) _refuse(Refusal.incomplete);
         if (_held.length != _length) _refuse(Refusal.incomplete);
@@ -1290,6 +1281,25 @@ class FakeNode implements NodeLink {
     }
   });
 
+  /// A begin of the image header `h`: checked first, so that one refused
+  /// leaves an image staged before as it was, and only then the image
+  /// staged before forgotten.
+  void _begin(Uint8List h) {
+    if (_committed) _refuse(Refusal.busy);
+    if (String.fromCharCodes(h.sublist(0, 4)) != 'bark' || h[4] != 2) {
+      _refuse(Refusal.header);
+    }
+    if (_le32(h, 8) <= image) _refuse(Refusal.version);
+    // A node verifies each slot's Ed25519 signature; the fake takes a
+    // header with any slot naming a key as signed.
+    if (![for (var s = 0; s < 2; s++) h[80 + 65 * s]].any((k) => k != 0)) {
+      _refuse(Refusal.signature);
+    }
+    _staging = h;
+    _held.clear();
+    _refused = null;
+  }
+
   @override
   Future<void> writePiece(Uint8List value) => _answer(() {
     if (value.length <= pieceHeader) {
@@ -1300,10 +1310,13 @@ class FakeNode implements NodeLink {
     final drop = dropEvery;
     if (drop != null && _pieces % drop == 0) return;
     if (_pieces == otherBeginsAfterPieces) {
-      _staging = otherHeader;
-      _held.clear();
-      _refused = null;
-      return;
+      // The other phone's begin, on its own link, comes before this piece.
+      try {
+        _begin(otherHeader!);
+        otherRefused = null;
+      } on AttException {
+        otherRefused = _refused;
+      }
     }
     if (_pieces == flashFailsAtPiece) {
       _staging = null;

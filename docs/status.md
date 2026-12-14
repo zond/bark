@@ -202,6 +202,7 @@ Each is now in the specification, the code or the scenarios.
 | A mailbox reply lost on its way, or given back for no way, was gone: the home cleared an item's mark as it handed the reply over. 20 and 91 items in `s4-capacity` against some 1 600 fetches. | built 2026-12-14 (roadmap D296, `docs/floor-and-fetch-2026-12-14.md`): a fetch says which places of the round before came, and only those are cleared; an item reply carries a 4-byte check naming its round; the app takes a payload once by a hash and keeps what does not open. In the core, the simulator and the app, with tests; not yet run on boards or a phone |
 | The simulator built for speed does not notice a wakeup that changes nothing: it runs for ever. | simulator: a guard |
 | An owner cannot see whether a node reaches the greater mesh or only a neighbour that reaches nothing. | the app and the screen, later |
+| A second phone's begin of an update that the node refused wiped the first phone's upload, and the first phone said another phone had begun updating. | fixed 2026-12-14 on `begin-checked-first` (roadmap D299): the node checks a begin before it forgets the image staged before |
 
 ## Branches
 
