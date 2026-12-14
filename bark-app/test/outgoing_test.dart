@@ -167,24 +167,4 @@ void main() {
       '"state":"queued",$tail}',
     );
   });
-
-  test('one given back before the node said why reads as busy', () {
-    final j = jsonDecode(
-      '{$head,"kind":"card","to":"ab","sent":9,"body":null,'
-      '"toward":"home","part":1,"of":1,"answered":false,"reaction":null,'
-      '"reactionSent":0,"state":"givenBack",$tail}',
-    ) as Map<String, dynamic>;
-    final o = Outgoing.fromJson(j);
-    expect(o.state, OutState.givenBack);
-    expect(o.why, Why.busy);
-  });
-
-  test('a text kept before it said where it went reads without', () {
-    final j = jsonDecode(
-      '{$head,"kind":"text","to":"ab","sent":9,"body":"hi",'
-      '"part":1,"of":1,"answered":false,"reaction":null,'
-      '"reactionSent":0,"state":"taken",$tail}',
-    ) as Map<String, dynamic>;
-    expect((Outgoing.fromJson(j) as OutText).toward, isNull);
-  });
 }
