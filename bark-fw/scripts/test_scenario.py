@@ -295,6 +295,9 @@ class Kept(unittest.TestCase):
         ]
         log = scenario.checks.parse(text[:3], "x")
         self.assertEqual(scenario.kept(rule, log, None, None), ("pass", "1 reboots"))
+        # A boot alone shows nothing kept.
+        log = scenario.checks.parse(text[:2], "x")
+        self.assertEqual(scenario.kept(rule, log, None, None)[0], "fail")
         log = scenario.checks.parse(text, "x")
         kind, what = scenario.kept(rule, log, None, None)
         self.assertEqual((kind, what), ("fail", "line 5: 5 before the reboot, 6 after"))

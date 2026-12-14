@@ -77,7 +77,8 @@ without a package (tomllib):
     # or: kept = { before = '...(?P<v>..)', after = '...(?P<v>..)', compare = "same" }
     #     at each reboot, the last `before` of the old boot against the
     #     first `after` of the new one, "same" or "not_less"; with
-    #     unless = '...', not at a reboot whose old boot logged that
+    #     unless = '...', not at a reboot whose old boot logged that;
+    #     it fails if no reboot is so compared
 
     [checks]
     skip = { heartbeat = "why" }  # a standing check the scenario defeats by design
@@ -496,6 +497,9 @@ def kept(k: dict, log: checks.Log, lo: float | None, hi: float | None) -> tuple[
         if not ok:
             return checks.FAIL, f"line {boot.lines[0].n}: {old[-1]} before the reboot, {new} after"
         checked += 1
+    if not checked:
+        # Kept across no reboot is not shown kept.
+        return checks.FAIL, f"no reboot after /{k['before']}/"
     return "pass", f"{checked} reboots"
 
 
