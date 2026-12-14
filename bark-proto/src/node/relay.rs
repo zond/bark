@@ -1033,14 +1033,14 @@ impl Node {
     }
 
     /// Start `job` if it is ready by `now` ([`Self::ready_at`]); the
-    /// update whenever it is not held and no ACK is awaited.
+    /// update whenever it may go ([`Self::may_go`]).
     fn start_job(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
         let ready = match job {
             // The update looks for a piece whenever its backoff and the
             // bucket allow, though none is due: a look that finds none holds
             // the next off a pace ([`Spread::start`]), and how fast an image
             // spreads hangs on it.
-            Job::Update => !self.job_held(job) && !self.awaiting_ack(),
+            Job::Update => self.may_go(job),
             _ => self.ready_at(job).is_some_and(|t| t <= now),
         };
         ready && self.begin(job, now, emit)
@@ -1059,51 +1059,44 @@ impl Node {
         }
     }
 
-    /// When `job` is next ready of its own accord. Jobs that need the radio
-    /// free say so only while it is: its completion event wakes the core
-    /// otherwise.
+    /// Whether `job` may go now, its own time aside: it is not held, the
+    /// radio is free, and, but for a reply or a hand-over, no ACK is
+    /// awaited. Jobs say they are ready only while the radio is free: its
+    /// completion event wakes the core otherwise. The heartbeats'
+    /// completions wake the core, and a move's wait for the bucket is the
+    /// heartbeat job's own time.
+    fn may_go(&self, job: Job) -> bool {
+        let listens = match job {
+            Job::Reply | Job::HandOver => false,
+            Job::Heartbeat | Job::Sweep | Job::Update | Job::Status => self.awaiting_ack(),
+        };
+        !self.job_held(job) && self.radio.idle() && !listens
+    }
+
+    /// When `job` is next ready of its own accord, if it may go
+    /// ([`Self::may_go`]).
     fn ready_at(&self, job: Job) -> Option<Instant> {
-        let free = self.radio.idle();
-        // The heartbeats' completions wake the core, and a move's wait for
-        // the bucket is the heartbeat job's own time.
-        if self.job_held(job) {
+        if !self.may_go(job) {
             return None;
         }
         match job {
             // Owed, a reply is ready at once: a time past is now.
-            Job::Reply => (free && self.radio.replies.pending()).then_some(Instant::ZERO),
-            Job::Heartbeat => {
-                if !free || self.awaiting_ack() {
-                    return None;
-                }
-                self.heartbeat_ready_at()
-            }
+            Job::Reply => self.radio.replies.pending().then_some(Instant::ZERO),
+            Job::Heartbeat => self.heartbeat_ready_at(),
             Job::HandOver => {
-                let flight = self.flight_wake().filter(|_| free);
                 // A waiting entry, once nothing else is under way and no
                 // burst runs or is due, which begins no hand-over (spec
                 // "Heartbeat"): `prepare` looks at the queue then.
                 let queued = self
                     .forwarding
                     .wake
-                    .filter(|_| self.handover_idle() && free)
+                    .filter(|_| self.handover_idle())
                     .and_then(|at| self.handover_after_burst(at));
-                earlier(flight, queued)
+                earlier(self.flight_wake(), queued)
             }
-            Job::Sweep => (free && !self.awaiting_ack() && self.sweeping())
-                .then_some(self.radio.sweep.next_at()),
-            Job::Update => {
-                if !free || self.awaiting_ack() {
-                    return None;
-                }
-                self.update_ready_at()
-            }
-            Job::Status => {
-                if !free || self.awaiting_ack() {
-                    return None;
-                }
-                self.status_ready_at()
-            }
+            Job::Sweep => self.sweeping().then_some(self.radio.sweep.next_at()),
+            Job::Update => self.update_ready_at(),
+            Job::Status => self.status_ready_at(),
         }
     }
 
