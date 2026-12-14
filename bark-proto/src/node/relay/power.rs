@@ -427,8 +427,8 @@ impl Node {
         self.radio.sweep.clear_move();
         self.radio.beacon.sleepy();
         emit(Action::Trace(Trace::Role { sleepy: true }));
-        // Said on the channel its neighbours and sleepy nodes know it by.
         let old = self.home;
+        // Said on the channel its neighbours and sleepy nodes know it by.
         self.radio.beacon.no_change();
         self.changed();
         if !self.anchor_turned_sleepy(now, emit) {

@@ -7,7 +7,8 @@
 //! (spec "Heartbeat"), `anchor.rs` (spec "Sleepy nodes"), `forward.rs`
 //! (spec "Forwarding"), `delivery.rs`, `power.rs`, `battery.rs`,
 //! `motion.rs`, `gps.rs`, `radio.rs`, `status.rs` (spec "Neighbour status"),
-//! `update.rs`, `reboot.rs` and `remember.rs` (spec "Updates over the mesh").
+//! `update.rs`, `reboot.rs`, `remember.rs` and `back.rs` (spec "Updates over
+//! the mesh").
 //!
 //! Each use of the radio is a job, one excursion at a time (`mac::Excursion`,
 //! `docs/core-interface.md`, "Radio", rule 1). When the radio is free the
@@ -1021,8 +1022,8 @@ impl Node {
         burst || tells || closing
     }
 
-    /// Start `job` if it is ready by `now` ([`Self::ready_at`]), but the
-    /// update.
+    /// Start `job` if it is ready by `now` ([`Self::ready_at`]); the
+    /// update whenever it is not held and no ACK is awaited.
     fn start_job(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
         let ready = match job {
             // The update looks for a piece whenever its backoff and the

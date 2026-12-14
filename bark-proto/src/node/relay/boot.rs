@@ -123,8 +123,9 @@ impl Node {
         busy.fraction(self.home) <= busy.quietest().saturating_add(percent(1))
     }
 
-    /// A sleepy node takes back its stored anchor at boot and listens for it
-    /// usual (spec "Relay choice").
+    /// A sleepy node takes back its stored anchor at boot and listens for
+    /// it, or keeps its watches after a reboot it closed for (spec "Relay
+    /// choice", After a reboot).
     pub(super) fn resume_anchor(&mut self, a: Anchor, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.stage = Stage::Running;
         emit(Action::App(AppEvent::Boot {
