@@ -16,7 +16,7 @@ protocol rule needs the user's approval before it is built.
 | Phone link | Node's and Recipient's `version` and `oldest` (spec "Versions") | each side serves the other if its version is at least the other's `oldest`; values the node writes only grow at the end; a change of meaning takes a new service UUID |
 | Message payload | the format byte's high four bits; a card and a mailbox summary say the newest version their side reads (spec "The payload") | a sender writes no newer than its reader is known to read |
 | The node's stored state | the layout in each page's head (node.md "Implementation notes") | a page of another layout holds nothing: before the first deployment every board is updated together, and the readers of older layouts were removed on 2026-12-14 |
-| The app's stored files | a version in each file | `bark.json` version 4 reads version 3; an identity file's messages likewise |
+| The app's stored files | a version in each file | a file of another version is set aside and started empty, and an identity file of another version refused: the readers of older versions were removed on 2026-12-14 |
 | Firmware over the mesh | the image header's format, the key a signature names, the block table (spec "Updates over the mesh") | none: there has been one form |
 
 ## What each costs
