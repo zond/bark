@@ -38,7 +38,7 @@ deaf_to = "B"
 at_s = 240.0
 board = "B"
 do = "say"
-command = "text ${C.id} ${C.lat} ${C.lon} from B"
+command = "text ${C.id} ${C.lat} ${C.lon} from B ${n}"
 expect = '^bench: send id=(?P<id>[0-9a-f]{8}) '
 every_s = [20.0, 60.0]
 until_s = 18600.0
@@ -47,7 +47,7 @@ until_s = 18600.0
 at_s = 250.0
 board = "C"
 do = "say"
-command = "text ${B.id} ${B.lat} ${B.lon} from C"
+command = "text ${B.id} ${B.lat} ${B.lon} from C ${n}"
 expect = '^bench: send id=(?P<id>[0-9a-f]{8}) '
 every_s = [20.0, 60.0]
 until_s = 18600.0
@@ -65,7 +65,7 @@ until_s = 18600.0
 at_s = 1175.0
 board = "B"
 do = "say"
-command = "text ${D.id} ${D.lat} ${D.lon} spending B's bucket: a long text, so that each frame takes much of the air the bucket refills, before the reboot just after; this one is padded out to near the most a message holds........"
+command = "text ${D.id} ${D.lat} ${D.lon} spending B's bucket: a long text, so that each frame takes much of the air the bucket refills, before the reboot just after; this one is padded out to near the most a message holds..... ${n}"
 expect = '^bench: send id=(?P<id>[0-9a-f]{8}) .*taken'
 expect_s = 30.0
 every_s = [0.25, 0.25]

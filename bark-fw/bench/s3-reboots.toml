@@ -31,7 +31,7 @@ every_s = [300.0, 900.0]
 until_s = 14400.0
 board = "A"
 do = "say"
-command = "text ${B.id} ${B.lat} ${B.lon} mail for B"
+command = "text ${B.id} ${B.lat} ${B.lon} mail for B ${n}"
 
 [[actions]]
 at_s = 450.0
@@ -39,7 +39,7 @@ every_s = [300.0, 900.0]
 until_s = 14400.0
 board = "B"
 do = "say"
-command = "text ${A.id} ${A.lat} ${A.lon} mail for A"
+command = "text ${A.id} ${A.lat} ${A.lon} mail for A ${n}"
 
 [[actions]]
 at_s = 900.0
