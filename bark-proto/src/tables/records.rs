@@ -380,18 +380,15 @@ impl Records {
 /// channel; the two hop counts, three bytes each; the wrong hops; the
 /// flags; the tried set; and when it was last active.
 const AT_ID: usize = 0;
-const AT_PARENT: usize = AT_ID + ID;
-const AT_LAST_FROM: usize = AT_PARENT + ID;
-const AT_PARENT_HOME: usize = AT_LAST_FROM + ID;
+const AT_PARENT: usize = AT_ID + MsgId::LEN;
+const AT_LAST_FROM: usize = AT_PARENT + NodeId::LEN;
+const AT_PARENT_HOME: usize = AT_LAST_FROM + NodeId::LEN;
 const AT_HIGHEST_HOPS: usize = AT_PARENT_HOME + 1;
 const AT_LAST_HOPS: usize = AT_HIGHEST_HOPS + HOPS;
 const AT_HIGHEST_WRONG: usize = AT_LAST_HOPS + HOPS;
 const AT_FLAGS: usize = AT_HIGHEST_WRONG + 1;
 const AT_HANDED: usize = AT_FLAGS + 1;
 const AT_LAST_ACTIVE: usize = AT_HANDED + 8;
-
-/// Bytes of an ID, a message's or a node's.
-const ID: usize = 6;
 
 /// Bytes of a hop count as kept.
 const HOPS: usize = 3;
@@ -455,9 +452,9 @@ impl Records {
             return false;
         };
         let (Ok(id), Ok(parent), Ok(last_from), Ok(handed)) = (
-            b[AT_ID..AT_ID + ID].try_into(),
-            b[AT_PARENT..AT_PARENT + ID].try_into(),
-            b[AT_LAST_FROM..AT_LAST_FROM + ID].try_into(),
+            b[AT_ID..AT_PARENT].try_into(),
+            b[AT_PARENT..AT_LAST_FROM].try_into(),
+            b[AT_LAST_FROM..AT_PARENT_HOME].try_into(),
             b[AT_HANDED..AT_HANDED + 8].try_into(),
         ) else {
             return false;
