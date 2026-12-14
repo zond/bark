@@ -63,6 +63,12 @@ class Parse(unittest.TestCase):
         self.assertEqual(log.boots[-1].kind, "node")
         self.assertEqual(log.boots[-1].version, 9)
 
+    def test_a_survey_build_is_a_console(self):
+        for name in ("survey", "quiet survey", "console"):
+            banner = f"bark-fw 0.1.0 on LILYGO T-Echo, {name} image version 3, id=0123456789ab"
+            log = board_log("x", [(1000.0, 1.0, banner)])
+            self.assertEqual((log.boots[-1].kind, log.boots[-1].version), ("console", 3), name)
+
     def test_a_boot_starts_at_a_banner_or_where_the_uptime_goes_back(self):
         log = fixture("stack-high.log")
         self.assertEqual(len(log.boots), 3)

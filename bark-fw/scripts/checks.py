@@ -60,7 +60,8 @@ HOST = re.compile(r"^(\d+\.\d+) (.*)$")
 # The firmware's line header (parts/src/usb_log.rs); found anywhere, so that two
 # records the host joined into one line are told apart.
 HEADER = re.compile(r"\[\s*(\d+\.\d+)\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s*\]\s?")
-BANNER = re.compile(r"^bark-fw \S+ on .*?, (node|console) image version (\d+), id=([0-9a-f]{12})")
+# A survey build is a console (console/src/main.rs, `IMAGE`).
+BANNER = re.compile(r"^bark-fw \S+ on .*?, (node|console|survey|quiet survey) image version (\d+), id=([0-9a-f]{12})")
 BOOT_FACTS = re.compile(r"^boot: .*\bimage_version=(\d+)")
 # Lines that are no record and no fault: the console's echo of what was
 # typed, and a reader's notes of its own.
@@ -144,7 +145,8 @@ def parse(raw: Iterable[str], name: str) -> Log:
                 boot = Boot()
                 log.boots.append(boot)
             if banner:
-                boot.kind, boot.version = banner.group(1), int(banner.group(2))
+                boot.kind = "node" if banner.group(1) == "node" else "console"
+                boot.version = int(banner.group(2))
             facts = BOOT_FACTS.match(x.text)
             if facts and boot.version is None:
                 boot.version = int(facts.group(1))
