@@ -829,7 +829,7 @@ fn a_sleepy_node_waits_for_its_anchor_s_channel() {
 fn a_refused_message_goes_back_to_the_application_with_its_wait() {
     use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS};
     use bark_proto::tables::budget::told;
-    use bark_proto::wire::Ack;
+    use bark_proto::wire::{Ack, Outcome};
     use bark_proto::{Frame, MAX_FRAME};
     let (r, s) = (0, 1);
     let mut h = Harness::powered(vec![node(0.0, false, 75), node(50.0, true, 76)]);
@@ -857,9 +857,7 @@ fn a_refused_message_goes_back_to_the_application_with_its_wait() {
         msg_id: id.wire(),
         from: h.nodes[r].core.id(),
         to: h.nodes[s].core.id(),
-        refused: true,
-        wait: bans,
-        seen: false,
+        outcome: Outcome::Refused(bans),
     };
     let mut frame = Frame {
         channel: h.resting(s).unwrap(),
@@ -906,7 +904,7 @@ fn a_refused_message_goes_back_to_the_application_with_its_wait() {
 fn a_refused_message_goes_back_though_another_relay_is_in_reach() {
     use bark_proto::radio::{time_on_air, MIN_PREAMBLE_SYMBOLS};
     use bark_proto::tables::budget::told;
-    use bark_proto::wire::Ack;
+    use bark_proto::wire::{Ack, Outcome};
     use bark_proto::{Frame, MAX_FRAME};
     let s = 2;
     let mut h = Harness::powered(vec![
@@ -952,9 +950,7 @@ fn a_refused_message_goes_back_though_another_relay_is_in_reach() {
         msg_id: id.wire(),
         from: a,
         to: h.nodes[s].core.id(),
-        refused: true,
-        wait: bans,
-        seen: false,
+        outcome: Outcome::Refused(bans),
     };
     let mut frame = Frame {
         channel: h.resting(s).unwrap(),

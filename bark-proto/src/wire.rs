@@ -465,13 +465,21 @@ pub struct Ack {
     pub from: NodeId,
     /// The answered node.
     pub to: NodeId,
-    /// The offer is refused (spec "Receiving DATA"): `from` does not take it.
-    pub refused: bool,
-    /// For a refusal, the code of the wait the refuser asks for, 1 to
-    /// [`AUX_MASK`] (`tables/budget.rs` `told`); else 0.
-    pub wait: u8,
-    /// Seen, not taken (spec "The ACK"). Never with `refused`.
-    pub seen: bool,
+    /// What it answers.
+    pub outcome: Outcome,
+}
+
+/// What an ACK answers to an offer (spec "The ACK").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Taken.
+    Taken,
+    /// Refused (spec "Receiving DATA"): the ACK's sender does not take it,
+    /// and asks for a wait of this code, 1 to [`AUX_MASK`]
+    /// (`tables/budget.rs` `told`).
+    Refused(u8),
+    /// Seen, not taken.
+    Seen,
 }
 
 impl Ack {
@@ -809,18 +817,13 @@ impl Packet<'_> {
                 Ok(len)
             }
             Packet::Ack(a) => {
-                debug_assert!(
-                    !(a.seen && a.refused),
-                    "seen takes nothing and refuses nothing"
-                );
-                // A refusal is never told as 0, which means taken.
-                let wait = if a.refused {
-                    a.wait.clamp(1, AUX_MASK)
-                } else {
-                    0
-                };
-                let seen = if a.seen { SEEN_BIT } else { 0 };
-                buf[FIRST] = seen | ANSWER_BIT | wait;
+                buf[FIRST] = ANSWER_BIT
+                    | match a.outcome {
+                        Outcome::Taken => 0,
+                        // Never told as 0, which means taken.
+                        Outcome::Refused(wait) => wait.clamp(1, AUX_MASK),
+                        Outcome::Seen => SEEN_BIT,
+                    };
                 buf[VERSION] = FORMAT;
                 put(buf, ACK_ID, &a.msg_id.0.to_be_bytes());
                 put(buf, ACK_FROM, &a.from.0);
@@ -906,19 +909,20 @@ impl<'a> Packet<'a> {
         }
         let first = *b.first().ok_or(DecodeError::Short)?;
         if first & ANSWER_BIT != 0 {
-            let (aux, seen) = (first & AUX_MASK, first & SEEN_BIT != 0);
-            if seen && aux != 0 {
-                return Err(DecodeError::Kind(first));
-            }
+            // Seen and refused at once is of no kind.
+            let outcome = match (first & SEEN_BIT != 0, first & AUX_MASK) {
+                (false, 0) => Outcome::Taken,
+                (false, wait) => Outcome::Refused(wait),
+                (true, 0) => Outcome::Seen,
+                (true, _) => return Err(DecodeError::Kind(first)),
+            };
             exact(b, ACK_LEN)?;
             format(b)?;
             return Ok(Packet::Ack(Ack {
                 msg_id: get_msg_id(b, ACK_ID),
                 from: get_id(b, ACK_FROM),
                 to: get_id(b, ACK_TO),
-                refused: aux != 0,
-                wait: aux,
-                seen,
+                outcome,
             }));
         }
         if first & HEARTBEAT_BIT != 0 {
@@ -1255,12 +1259,14 @@ mod tests {
             answer in 0..3u8,
             step in 1..=AUX_MASK,
         ) {
-            let (refused, seen) = (answer == 1, answer == 2);
-            let wait = if refused { step } else { 0 };
-            let ack = Ack { msg_id, from, to, refused, wait, seen };
+            let outcome = [Outcome::Taken, Outcome::Refused(step), Outcome::Seen][usize::from(answer)];
+            let ack = Ack { msg_id, from, to, outcome };
             round_trip(&Packet::Ack(ack));
             prop_assert_eq!(Packet::Ack(ack).sender(), Some(from));
-            let flipped = Ack { refused: !refused, seen: false, ..ack };
+            let flipped = match outcome {
+                Outcome::Taken => Ack { outcome: Outcome::Refused(step), ..ack },
+                _ => Ack { outcome: Outcome::Taken, ..ack },
+            };
             prop_assert!(ack.answers(&flipped));
             // A seen ACK with a wait is of no kind.
             let mut buf = [0; MAX_FRAME];
@@ -1883,9 +1889,7 @@ mod tests {
             msg_id: WireId(0x0102_0304),
             from: NodeId([5, 6, 7, 8, 9, 10]),
             to: NodeId([11, 12, 13, 14, 15, 16]),
-            refused: false,
-            wait: 0,
-            seen: false,
+            outcome: Outcome::Taken,
         };
         let len = Packet::Ack(ack).encode(&mut buf).unwrap();
         assert_eq!(
@@ -1898,8 +1902,7 @@ mod tests {
             "66.25 symbols at SF5"
         );
         let refused = Ack {
-            refused: true,
-            wait: 24,
+            outcome: Outcome::Refused(24),
             ..ack
         };
         let len = Packet::Ack(refused).encode(&mut buf).unwrap();
@@ -1909,13 +1912,21 @@ mod tests {
             "the wait in aux"
         );
         let unsaid = Ack {
-            refused: true,
-            wait: 0,
+            outcome: Outcome::Refused(0),
             ..ack
         };
         Packet::Ack(unsaid).encode(&mut buf).unwrap();
         assert_eq!(buf[0], 0x41, "a refusal is never told as taken");
-        let seen = Ack { seen: true, ..ack };
+        let longest = Ack {
+            outcome: Outcome::Refused(u8::MAX),
+            ..ack
+        };
+        Packet::Ack(longest).encode(&mut buf).unwrap();
+        assert_eq!(buf[0], 0x7f, "nor past the longest wait");
+        let seen = Ack {
+            outcome: Outcome::Seen,
+            ..ack
+        };
         let len = Packet::Ack(seen).encode(&mut buf).unwrap();
         assert_eq!(buf[0], 0xc0, "the seen flag over the ACK kind, wait 0");
         assert_eq!(Packet::decode(&buf[..len]), Ok(Packet::Ack(seen)));

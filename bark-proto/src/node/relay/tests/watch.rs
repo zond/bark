@@ -128,9 +128,7 @@ pub(super) fn hear_untimed(r: &mut Node, now: &mut Instant, id: u32) {
         msg_id: crate::ids::WireId(7),
         from: name(id),
         to: name(78),
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     };
     hear(r, now, &Packet::Ack(ack));
 }
@@ -1663,9 +1661,7 @@ fn an_ack_of_the_node_s_hand_over_does_not_keep_the_listen_going() {
             msg_id: id.wire(),
             from: name(from),
             to: r.id(),
-            refused: false,
-            wait: 0,
-            seen: false,
+            outcome: Outcome::Taken,
         };
         let acked = now;
         hear(&mut r, &mut now, &Packet::Ack(ack));

@@ -44,7 +44,7 @@ use crate::tables::neighbours::{Neighbour, Neighbours};
 use crate::tables::records::{Record, HELD};
 use crate::tables::send_queue::{Kind, Message, Outgoing, State, ENTRIES, HOP_WAIT, SEND_QUEUE};
 use crate::time::{earlier, Duration, Instant, Mark};
-use crate::wire::{data_header_len, Ack, Data, Hops, Packet, MAX_HOPS, MAX_PAYLOAD};
+use crate::wire::{data_header_len, Ack, Data, Hops, Outcome, Packet, MAX_HOPS, MAX_PAYLOAD};
 
 /// What a received DATA packet is (spec "Receiving DATA").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1021,17 +1021,19 @@ impl Node {
                 refused: g.over,
             }));
         }
-        let wait = v.refusal.map_or(0, |why| {
-            let told = self.refusal_wait(why, air, v.pushback, v.way, v.gate, now, emit);
-            wait_units(told)
-        });
+        let outcome = match v.refusal {
+            Some(why) => {
+                let told = self.refusal_wait(why, air, v.pushback, v.way, v.gate, now, emit);
+                Outcome::Refused(wait_units(told))
+            }
+            None if v.arrival.case == Case::Seen => Outcome::Seen,
+            None => Outcome::Taken,
+        };
         let reply = Ack {
             msg_id: id.wire(),
             from: self.id,
             to: d.src_hop,
-            refused: v.refusal.is_some(),
-            wait,
-            seen: v.arrival.case == Case::Seen,
+            outcome,
         };
         if !self.radio.can_owe(reply, id, d.sender_home, now) {
             // Unanswered, its sender's retry brings it again
@@ -2533,12 +2535,14 @@ impl Node {
 
     /// An ACK arrived (spec "The ACK", "Bans").
     pub(super) fn ack_received(&mut self, ack: Ack, now: Instant, emit: &mut dyn FnMut(Action)) {
-        if ack.refused {
-            self.refused(ack, now, emit);
-        } else if ack.seen {
-            self.seen(ack, now, emit);
-        } else if self.handover().is_some_and(|(mut h, _)| h.acked(ack)) {
-            self.handover_done(now, emit);
+        match ack.outcome {
+            Outcome::Refused(wait) => self.refused(ack, wait, now, emit),
+            Outcome::Seen => self.seen(ack, now, emit),
+            Outcome::Taken => {
+                if self.handover().is_some_and(|(mut h, _)| h.acked(ack)) {
+                    self.handover_done(now, emit);
+                }
+            }
         }
     }
 
@@ -2612,8 +2616,9 @@ impl Node {
         }
     }
 
-    /// The receiver of the current hand-over refused it (spec "Bans").
-    fn refused(&mut self, ack: Ack, now: Instant, emit: &mut dyn FnMut(Action)) {
+    /// The receiver of the current hand-over refused it with `ack`, asking
+    /// for the wait of code `wait` (spec "Bans").
+    fn refused(&mut self, ack: Ack, wait: u8, now: Instant, emit: &mut dyn FnMut(Action)) {
         if !self
             .in_flight()
             .is_some_and(|o| o.answered_by(ack, self.id))
@@ -2628,7 +2633,7 @@ impl Node {
         emit(Action::Trace(Trace::TurnedAway { msg_id, by }));
         // As long as the refuser asks: its pushback, learned per neighbour
         // and ending with the ban (spec "Bans").
-        let wait = told(ack.wait);
+        let wait = told(wait);
         let slot = self.neighbours.slot_of(by);
         if slot.is_some() {
             self.answer_from(by, now, emit);

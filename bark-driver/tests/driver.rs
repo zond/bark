@@ -23,7 +23,7 @@ use bark_driver::{
 use bark_proto::radio::{time_on_air, Channel, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::update::{Image, Piece};
 use bark_proto::wire::{
-    Ack, Data, Heartbeat, Packet, Update, MAX_PAYLOAD, PIECE_BYTES, PIECE_HEADER_LEN,
+    Ack, Data, Heartbeat, Outcome, Packet, Update, MAX_PAYLOAD, PIECE_BYTES, PIECE_HEADER_LEN,
 };
 use bark_proto::{
     Action, AppEvent, Config, Core, Duration, Event, Frame, Instant, MsgId, Node, NodeId, Position,
@@ -971,9 +971,7 @@ fn a_deaf_radio_drops_every_frame_of_its_node() {
         msg_id: bark_proto::WireId(7),
         from: DEAF,
         to: other,
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     }));
     let heard = heartbeat(other);
     let bench = [bark_proto::wire::BENCH_FIRST, 1, 0];
