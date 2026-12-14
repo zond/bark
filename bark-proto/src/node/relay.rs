@@ -1131,25 +1131,6 @@ impl Node {
         if decoded.as_ref().is_ok_and(|p| p.sender() != Some(self.id)) && self.radio.first_heard() {
             emit(Action::App(AppEvent::Heard));
         }
-        // A node's DATA says where it listens now (spec "Packet sender"),
-        // a sleepy node's that it is still in reach (spec "Heard table"). Its
-        // DATA and ACKs show how well it is heard (spec "Neighbour table").
-        // A DATA addressed here: its sender hands this node its mail
-        // (spec "Relay choice", after a reboot).
-        if let Ok(Packet::Data(d)) = decoded {
-            if d.dst_hop == self.id {
-                self.anchor_sent_here(d.src_hop, now);
-            }
-        }
-        match decoded {
-            Ok(Packet::Data(d)) => {
-                self.neighbours.home_heard(d.src_hop, d.sender_home);
-                self.neighbours.frame_heard(d.src_hop, rssi);
-                self.heard.sent(d.src_hop, d.sender_home, now);
-            }
-            Ok(Packet::Ack(a)) => self.neighbours.frame_heard(a.from, rssi),
-            _ => {}
-        }
         match decoded {
             Ok(Packet::Heartbeat(hb)) => {
                 self.spread.beat_heard(now);
@@ -1162,16 +1143,35 @@ impl Node {
                     self.anchor_slot_heard(now);
                 }
             }
-            Ok(Packet::Ack(ack)) => self.ack_received(ack, now, emit),
+            Ok(Packet::Ack(ack)) => {
+                // Its ACKs show how well it is heard (spec "Neighbour table").
+                self.neighbours.frame_heard(ack.from, rssi);
+                self.ack_received(ack, now, emit);
+            }
             Ok(Packet::Update(u)) => self.update_heard(u, now, emit),
             Ok(Packet::Status(f)) => self.status_heard(f, now, emit),
-            Ok(Packet::Data(d)) if d.dst_hop == self.id => {
-                // It chose this node from heartbeats it heard: it hears us
-                // (spec "Neighbour table").
-                self.answer_from(d.src_hop, now, emit);
-                self.data(d, now, emit)
+            Ok(Packet::Data(d)) => {
+                let here = d.dst_hop == self.id;
+                if here {
+                    // Its sender hands this node its mail (spec "Relay
+                    // choice", after a reboot).
+                    self.anchor_sent_here(d.src_hop, now);
+                }
+                // A node's DATA says where it listens now (spec "Packet
+                // sender"), a sleepy node's that it is still in reach (spec
+                // "Heard table"), and how well it is heard (spec
+                // "Neighbour table").
+                self.neighbours.home_heard(d.src_hop, d.sender_home);
+                self.neighbours.frame_heard(d.src_hop, rssi);
+                self.heard.sent(d.src_hop, d.sender_home, now);
+                if here {
+                    // It chose this node from heartbeats it heard: it hears
+                    // us (spec "Neighbour table").
+                    self.answer_from(d.src_hop, now, emit);
+                    self.data(d, now, emit)
+                }
             }
-            _ => {}
+            Err(_) => {}
         }
         if let Some(sender) = decoded.ok().and_then(|p| p.sender()) {
             self.frame_heard(sender, now);
