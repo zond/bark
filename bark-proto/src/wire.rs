@@ -357,7 +357,7 @@ pub enum HeartbeatRole {
 
 impl HeartbeatRole {
     /// The role of these two bits.
-    const fn of(bits: u8) -> HeartbeatRole {
+    pub(crate) const fn of(bits: u8) -> HeartbeatRole {
         match bits & 3 {
             0 => HeartbeatRole::Relay,
             1 => HeartbeatRole::Leaving,

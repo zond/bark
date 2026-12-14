@@ -1146,13 +1146,15 @@ impl Neighbours {
 
 /// Where each field of a neighbour entry kept across a reset begins
 /// ([`Neighbours::kept`]): its slot, its ID, its position, its home channel,
-/// its formats' byte, its flags, [`KEPT_TIMES`] times, and what it counts.
+/// its formats' byte, its role, its flags, [`KEPT_TIMES`] times, and what it
+/// counts.
 const AT_SLOT: usize = 0;
 const AT_ID: usize = AT_SLOT + 1;
 const AT_POSITION: usize = AT_ID + 6;
 const AT_HOME: usize = AT_POSITION + 7;
 const AT_FORMAT: usize = AT_HOME + 1;
-const AT_FLAGS: usize = AT_FORMAT + 1;
+const AT_ROLE: usize = AT_FORMAT + 1;
+const AT_FLAGS: usize = AT_ROLE + 1;
 const AT_TIMES: usize = AT_FLAGS + 1;
 const AT_RSSI: usize = AT_TIMES + KEPT_TIMES * super::kept::LEN;
 const AT_FAIL_COUNT: usize = AT_RSSI + 4;
@@ -1176,15 +1178,12 @@ const LINE_END: usize = 5;
 /// Bytes of a neighbour entry kept across a reset ([`Neighbours::kept`]).
 pub const KEPT_LEN: usize = AT_TOLD + 4;
 
-const _: () = assert!(KEPT_LEN == 58);
+const _: () = assert!(KEPT_LEN == 59);
 
 const MAP_POINT: u8 = 1;
-const SLEEPY: u8 = 2;
-const ANCHORLESS: u8 = 4;
-const CARRIED: u8 = 8;
-const SLOTTED: u8 = 16;
-const UNANSWERED: u8 = 32;
-const LEAVING: u8 = 64;
+const CARRIED: u8 = 2;
+const SLOTTED: u8 = 4;
+const UNANSWERED: u8 = 8;
 
 impl Neighbours {
     /// Every entry as kept across a reset, taken at `now`, with its slot,
@@ -1202,14 +1201,12 @@ impl Neighbours {
             b[AT_POSITION..AT_HOME].copy_from_slice(&n.position.encode());
             b[AT_HOME] = n.home.index();
             b[AT_FORMAT] = n.formats.0;
+            b[AT_ROLE] = n.role as u8;
             let flags = [
                 (n.map_point, MAP_POINT),
-                (n.sleepy(), SLEEPY),
-                (n.anchorless(), ANCHORLESS),
                 (n.carried, CARRIED),
                 (n.slotted(), SLOTTED),
                 (n.unanswered, UNANSWERED),
-                (n.leaving(), LEAVING),
             ];
             b[AT_FLAGS] = flags
                 .iter()
@@ -1271,12 +1268,7 @@ impl Neighbours {
             rssi: f32::from_bits(word(AT_RSSI)),
             fail_count: b[AT_FAIL_COUNT],
             // Until its next heartbeat, as any.
-            role: match (flag(SLEEPY), flag(ANCHORLESS), flag(LEAVING)) {
-                (true, true, _) => HeartbeatRole::Anchorless,
-                (true, false, _) => HeartbeatRole::Sleepy,
-                (false, _, true) => HeartbeatRole::Leaving,
-                (false, _, false) => HeartbeatRole::Relay,
-            },
+            role: HeartbeatRole::of(b[AT_ROLE]),
             carried: flag(CARRIED),
             beats: b[AT_BEATS],
             rotations: b[AT_ROTATIONS],
