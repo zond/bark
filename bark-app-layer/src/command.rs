@@ -260,7 +260,9 @@ impl Summary {
 
     /// The plaintext `b` holds whole.
     pub fn decode(b: &[u8]) -> Result<Summary, Error> {
-        if b.len() < SUMMARY_PLAIN_LEN {
+        // A newest version of 15 says the number follows elsewhere, which
+        // no summary holds (spec "The payload", Forms).
+        if b.len() < SUMMARY_PLAIN_LEN || b[3] >> 4 == crate::EXTENDED {
             return Err(Error::Malformed);
         }
         let rest = &b[SUMMARY_PLAIN_LEN..];

@@ -7,7 +7,7 @@ use blake2::{Blake2b, Blake2bMac, Digest};
 use crypto_box::aead::generic_array::GenericArray;
 use crypto_box::aead::AeadCore;
 use crypto_box::aead::{AeadInPlace, KeyInit};
-use crypto_box::{PublicKey, SalsaBox, SecretKey};
+use crypto_box::{PublicKey, SecretKey};
 use crypto_secretbox::XSalsa20Poly1305;
 use curve25519_dalek::montgomery::MontgomeryPoint;
 use subtle::ConstantTimeEq;
@@ -319,7 +319,7 @@ pub fn seal_intro(
     let epk = ephemeral.public_key();
     let head: [u8; HEAD_LEN + KEY_LEN] = head(Form::Introduction, recipient, epk.as_bytes());
     seal_into(
-        &SalsaBox::new(to, ephemeral),
+        &secretbox(&beforenm(to, ephemeral)?),
         &seal_nonce(&epk, to),
         &head,
         plain,
@@ -341,7 +341,7 @@ pub fn open_intro(me: &SecretKey, payload: &[u8], out: &mut [u8]) -> Result<usiz
     let epk = PublicKey::from(e);
     let nonce = seal_nonce(&epk, &me.public_key());
     open_into(
-        &SalsaBox::new(&epk, me),
+        &secretbox(&beforenm(&epk, me)?),
         &nonce,
         &payload[HEAD_LEN + KEY_LEN..],
         out,
@@ -545,8 +545,8 @@ pub fn forwardable(item: &[u8]) -> bool {
 }
 
 /// The summary of the fetch of `round`, for its `recipient` tag, sealed
-/// under the mailbox `key` at place 0, into `out`; its length. Zero items
-/// says nothing is new.
+/// under the reply key of the mailbox `key` at place 0, into `out`; its
+/// length. Zero items says nothing is new.
 pub fn seal_summary(
     key: &[u8; KEY_LEN],
     recipient: u8,

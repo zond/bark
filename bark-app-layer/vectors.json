@@ -183,5 +183,11 @@
     "not_allowed_summary": "23cf1b4d9a265e6ca2413a5d1f1347c02f0a8ef37f5c89",
     "removed_round": 1000800,
     "removed_summary": "23cf32a404c1df43d2fc12cefbdf44387123b1b49d5a13"
+  },
+  "newest_15_refused": {
+    "card_bytes": "03f2fef19434542c1c95ed80adac18433e54e70ccfe0fa801ace9d297cf99524372e0000000047ae148ae147a001020304050600000e10426f62",
+    "card_text": "BARK:APZP54MUGRKCYHEV5WAK3LAYIM7FJZYMZ7QPVAA2Z2OSS7HZSUSDOLQAAAAAAR5OCSFOCR5AAEBAGBAFAYAAADQQIJXWE",
+    "summary_round": 1000860,
+    "summary": "23cf4ebdbbe726ead8b1604733afeb1f02595b546e5e"
   }
 }

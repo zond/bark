@@ -587,5 +587,36 @@ pub fn json() -> String {
     rest.push(("removed_summary", h(&summary(round, 0, false, removed))));
     parts.push(entry("commands", &rest));
 
+    // A card and a summary whose newest version is 15, which says the
+    // number follows elsewhere: each is dropped (spec "The payload",
+    // Forms).
+    let card_15 = Card {
+        reads: crate::EXTENDED,
+        ..bob_card
+    };
+    let mut cb = [0u8; card::MAX_LEN];
+    let n = card_15.encode(&mut cb).unwrap();
+    let mut ct = [0u8; card::MAX_TEXT_LEN];
+    let tn = card_15.to_text(&mut ct).unwrap();
+    let round = fetch.sent + 360;
+    let s = Summary {
+        newest: crate::EXTENDED,
+        items: 0,
+        remaining: 0,
+        owner: false,
+        outcome: None,
+    };
+    let mut out = [0u8; MAX_PAYLOAD];
+    let sn = seal::seal_summary(&f.alice.mailbox, to, round, &s, &mut out);
+    parts.push(entry(
+        "newest_15_refused",
+        &[
+            ("card_bytes", h(&cb[..n])),
+            ("card_text", q(core::str::from_utf8(&ct[..tn]).unwrap())),
+            ("summary_round", format!("{round}")),
+            ("summary", h(&out[..sn])),
+        ],
+    ));
+
     format!("{{\n{}\n}}\n", parts.join(",\n"))
 }
