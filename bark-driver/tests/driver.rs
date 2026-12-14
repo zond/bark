@@ -1471,7 +1471,7 @@ fn a_relay_runs_through_the_loop() {
 
     let other = Position::from_degrees(50.46, 30.52);
     let hb = Packet::Heartbeat(Heartbeat {
-        sent: 0,
+        sent: bark_proto::wire::sent_bits(ch(3)),
         role: HeartbeatRole::Relay,
         carried: false,
         home: ch(6),

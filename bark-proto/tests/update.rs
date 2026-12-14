@@ -920,12 +920,14 @@ fn forge(h: &mut Harness<Node>, i: usize, section: bark_proto::update::Section) 
     let Ok(Packet::Heartbeat(hb)) = Packet::decode(sent.payload()) else {
         unreachable!()
     };
+    let home = h.nodes[1].core.home();
     let forged = Packet::Heartbeat(bark_proto::wire::Heartbeat {
         section: Some(section),
+        sent: bark_proto::wire::sent_bits(home),
         ..hb
     });
     f.len = forged.encode(&mut f.bytes).expect("a heartbeat encodes") as u8;
-    f.channel = h.nodes[1].core.home();
+    f.channel = home;
     let before = h.nodes[1].received.len();
     let heard = |h: &Harness<Node>| {
         h.nodes[1].received[before..]
