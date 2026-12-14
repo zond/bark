@@ -254,7 +254,9 @@ impl Node {
 }
 
 /// Status, read and notify: how the node stands now. Notified whenever a
-/// field changes but [`Status::boot_left_s`] counting down. Fits a
+/// field changes but [`Status::boot_left_s`] counting down, the GPS's
+/// signal and its age moving, and the battery moving less than 8 mV from
+/// the value last notified (spec "Phone link", Status). Fits a
 /// notification at the default MTU.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
@@ -840,7 +842,8 @@ impl Ask {
 
 /// Ask, read and notify: the last answer the node was given, in the radio's
 /// encoding; empty before the first since boot. A notification at the
-/// default MTU carries all but the image the neighbour gathers.
+/// default MTU carries all but the image the neighbour gathers and its
+/// address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Answer {
     /// The neighbour that answered.

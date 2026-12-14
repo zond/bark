@@ -81,10 +81,11 @@ class AppModel {
     Releases? releases,
     this.apks = const NoApks(),
     PasswordKey passwordKey = argon2id,
-    this.place = const AndroidPlace(),
+    PhonePlace? place,
     Future<bool> Function()? bluetoothAllowed,
     Future<void> Function()? requestBluetooth,
-  }) : releases = releases ?? Releases(MemoryStore('release'), now: now) {
+  }) : releases = releases ?? Releases(MemoryStore('release'), now: now),
+       place = place ?? AndroidPlace(noted: session.note) {
     this.releases.noted = session.note;
     moving = Moving(
       sodium: sodium,

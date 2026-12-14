@@ -12,7 +12,7 @@
 
   "conversationsNoBrowser": "No browser to open the page",
   "conversationsBackupTitle": "Write down your 12 backup words",
-  "conversationsBackupWhy": "If you lose this phone, they are the only way back to your contacts.",
+  "conversationsBackupWhy": "If you lose this phone, they bring your identity back on a new one.",
   "conversationsNone": "No conversations yet. Add a contact, or show your card.",
   "conversationsArchived": "{count} archived",
   "@conversationsArchived": {
@@ -57,12 +57,16 @@
   },
   "barDownloaded": "Downloaded. Tap to install.",
   "barDownloadFailed": "Download failed. Tap to try again.",
+  "barInstallerFailed": "The installer did not open. Tap to try again.",
+  "@barInstallerFailed": {
+    "description": "The newer app is downloaded, but Android's installer did not open for it."
+  },
   "barFirmwareOut": "Node firmware {version} is out",
   "@barFirmwareOut": {
     "placeholders": {"version": {"type": "int"}}
   },
   "barTapToUpdate": "Tap to update the node.",
-  "barNotThisVersion": "Not for this version",
+  "barHide": "Hide",
 
   "archivedNothing": "Nothing archived. Swipe a conversation or contact aside to archive it.",
   "archivedConversations": "Conversations",
@@ -194,6 +198,10 @@
   "commonFetchWaiting": "Waiting for your home node to answer, {wait} at most",
   "@commonFetchWaiting": {
     "placeholders": {"wait": {"type": "String", "example": "0:42"}}
+  },
+  "commonFetchToGo": "Your fetch waits to be sent",
+  "@commonFetchToGo": {
+    "description": "The fetch button's tooltip while a fetch is queued and the node has not taken it yet: no node is connected, or the network gave it back to go again."
   },
   "commonFetch": "Fetch my mail",
   "commonFetchFailed": "Fetching failed: {error}",
@@ -650,23 +658,14 @@
     "placeholders": {"what": {"type": "String"}}
   },
   "sessionHomeTaken": "Your home no longer keeps your mail. Set it again in Settings.",
-  "sessionGivenBackUnknown": "The node gave back message {id}, which this app did not send.",
-  "@sessionGivenBackUnknown": {
-    "description": "{id} is a message ID in hex.",
-    "placeholders": {"id": {"type": "String"}}
-  },
   "sendFailed": "Sending failed: {error}",
   "@sendFailed": {
     "description": "A text, or a command to the home node, could not be sent.",
     "placeholders": {"error": {"type": "String"}}
   },
-  "sessionConfirmLate": "The node did not confirm a message in time: {error}",
-  "@sessionConfirmLate": {
-    "placeholders": {"error": {"type": "String"}}
-  },
-  "sessionConfirmRefused": "The node refused the inbox confirmation: {error}",
-  "@sessionConfirmRefused": {
-    "placeholders": {"error": {"type": "String"}}
+  "sessionConfirmFailed": "Your mail could not be marked as read on the node.",
+  "@sessionConfirmFailed": {
+    "description": "The node did not take the confirmation of a message read from its inbox, which it then gives again; the app shows each message once."
   },
   "sessionInboxFailed": "Reading the inbox failed: {error}",
   "@sessionInboxFailed": {
@@ -748,7 +747,7 @@
   "@homeNode": {
     "description": "A heading: the heading of Settings' section on the person's home, and a pasted card's home node, with its address under it. Also a row's label on the debug screen."
   },
-  "contactsNoHomeNoNode": "none, and no node yet: ask them for a new card",
+  "contactsNoHomeNoNode": "none yet: ask them for a new card",
   "@contactsNoHomeNoNode": {
     "description": "Under homeNode: the card names no home node and no node at all. Lower case, as it follows that title."
   },
@@ -795,10 +794,10 @@
   "@cardCopyIdentity": {
     "description": "A button's tooltip; cardIdentityCopied says it is done. The other cardCopy… and …Copied messages are the same for the other rows."
   },
-  "cardIdentityCopied": "The identity copied",
+  "cardIdentityCopied": "Identity copied",
   "cardHomeAddress": "Home address",
   "cardCopyAddress": "Copy the address",
-  "cardAddressCopied": "The address copied",
+  "cardAddressCopied": "Address copied",
   "cardNodeNow": "The node I use now",
   "@cardNodeNow": {
     "description": "The address of the node the person's phone uses now, which a temporary card names."
@@ -808,9 +807,9 @@
     "description": "As cardNodeNow, while the phone is linked to no node: the node it was linked to last."
   },
   "cardCopyNode": "Copy the node",
-  "cardNodeCopied": "The node copied",
+  "cardNodeCopied": "Node copied",
   "cardCopyCard": "Copy the card",
-  "cardCardCopied": "The card copied",
+  "cardCardCopied": "Card copied",
   "cardNameFirst": "Set your name first: whoever scans your card needs to know it.",
   "cardSetName": "Set my name",
   "cardTemporaryHow": "Temporary card: with no home node, it names the node you use now. Set a home in Settings.",
@@ -832,15 +831,7 @@
   "@cardNot": {
     "description": "Why a scanned or pasted text was not read as a card; it may be followed by other words, as in contactsBadPaste. So are the other card… reasons."
   },
-  "cardNewer": "A card from a newer app (card version {version})",
-  "@cardNewer": {
-    "placeholders": {"version": {"type": "int"}}
-  },
-  "cardOlder": "A card from an older app (card version {version})",
-  "@cardOlder": {
-    "placeholders": {"version": {"type": "int"}}
-  },
-  "cardNameNotUtf8": "Not a card: the name is not UTF-8",
+  "cardNewer": "This card is from a newer bark. Update the app to add it.",
   "cardNameTooLong": "The name is too long",
   "@cardNameTooLong": {
     "description": "Why the person's card cannot be made: their name is longer than a card holds."
@@ -1106,7 +1097,7 @@
   "@mapLooking": {
     "description": "The tooltip of the map's refresh button while the node asks the nodes in reach to answer, a few seconds."
   },
-  "mapNoAirtime": "Airtime used up. Try again soon.",
+  "mapNoAirtime": "The node must wait before sending. Try again soon.",
   "@mapNoAirtime": {
     "description": "Shown briefly when the node refuses the map's refresh because it has used its allowed radio time; it refills within a minute."
   },
@@ -1164,7 +1155,7 @@
     "description": "The node the phone is on does not know yet where it is, so it cannot tell where its neighbours are; 'it' is this node.",
     "placeholders": {"count": {"type": "int"}}
   },
-  "mapNoTiles": "No street map here: the phone has no internet and has not kept this area from before. The nodes and links are drawn on a blank background.",
+  "mapNoTiles": "No street map: no internet, and this area was not saved.",
   "mapLastReadFailed": "The last read failed: {error}",
   "@mapLastReadFailed": {
     "placeholders": {"error": {"type": "String"}}
@@ -1489,11 +1480,6 @@
   "@settingsPlaceHere": {
     "description": "A button that sets the node's place to where the phone is."
   },
-  "settingsPlaceSet": "Place set to {place}.",
-  "@settingsPlaceSet": {
-    "description": "Under settingsPlaceHere, once it has set the node's place.",
-    "placeholders": {"place": {"type": "String", "example": "59.329300, 18.068600", "description": "Latitude and longitude in degrees."}}
-  },
   "settingsDegreesPlease": "Latitude and longitude in degrees, please",
   "@settingsDegreesPlease": {
     "description": "The place typed is not two numbers in degrees."
@@ -1687,6 +1673,7 @@
   },
 
   "nodeConnecting": "Connecting…",
+  "settingsStillBusy": "Still busy with the last tap. Wait a moment.",
   "nodeTypeCode": "Type the code on the node's screen",
   "@nodeTypeCode": {
     "description": "While the phone pairs with a node."
@@ -1843,7 +1830,7 @@
     "description": "When the node last saw the phone.",
     "placeholders": {"when": {"type": "String", "description": "A day, such as timeToday, timeYesterday or timeDaysAgo."}}
   },
-  "peopleNeverSeen": "seen never",
+  "peopleNeverSeen": "never seen",
   "@peopleNeverSeen": {
     "description": "The node has not yet seen the phone."
   },
@@ -1969,15 +1956,12 @@
     "description": "Why the node refused an update. Lower case, as it may follow other words, such as 'The node refused: '; so are the other linkRefused… reasons."
   },
   "linkRefusedVersion": "the firmware is not newer than the version the node runs",
-  "linkRefusedBusy": "the node holds checked new firmware already: reboot it first",
+  "linkRefusedBusy": "the node already has new firmware waiting: reboot it first",
   "linkRefusedIncomplete": "the node does not hold every byte of the firmware",
   "linkRefusedHash": "the bytes the node holds are not the firmware's; send it again",
   "linkRefusedBattery": "the node is on a low battery; it keeps the firmware, to go on once it is on USB or charged",
   "linkRefusedFlash": "the node's flash memory failed",
-  "linkRefusedSignature": "this firmware is not signed for this node; use a release's, or sign your own build with `{command}`",
-  "@linkRefusedSignature": {
-    "placeholders": {"command": {"type": "String", "example": "image.py sign", "description": "The command that signs a firmware file, as it is typed."}}
-  },
+  "linkRefusedSignature": "this firmware is not signed for this node; use a release's firmware",
   "linkAttError": "the node did not take it; try again",
   "@linkAttError": {
     "description": "The node answered a request with an error the app does not expect; lower case, as it follows other words, such as sendFailed's."
@@ -2276,11 +2260,9 @@
   "@placeDenied": {
     "description": "The phone's location was asked for, to set a node's place or to show the phone on the map, and the person did not allow it."
   },
-  "placeNone": "No location: {error}",
-  "@placeNone": {
-    "description": "The phone could not tell where it is. {error} is the phone's own reason, in English.",
-    "placeholders": {"error": {"type": "String"}}
-  },
+  "placeNone": "Could not find this phone's location",
+  "placeDeniedForever": "bark may not use the location. Allow it in the phone's settings.",
+  "placeOpenSettings": "Settings",
 
   "version": "Version {version}",
   "@version": {
@@ -2360,10 +2342,15 @@
   "@updateHearsNoOne": {
     "description": "The title of a warning: since the update, the node hears no other node."
   },
-  "updateHearsNoOneWarning": "Since version {version} it hears no other node: the new firmware may have broken its radio. To go back, double-tap its reset button and copy {file} from that release to it over USB; the phone cannot send an older version.",
+  "updateHearsNoOneWarning": "Since version {version} it hears no other node.",
   "@updateHearsNoOneWarning": {
-    "description": "Under updateHearsNoOne. 'It' is the node; 'that release' is the release of the version the node ran before, whose file {file} is.",
-    "placeholders": {"version": {"type": "int"}, "file": {"type": "String", "example": "bark-fw-1.uf2"}}
+    "description": "Under updateHearsNoOne. 'It' is the node.",
+    "placeholders": {"version": {"type": "int"}}
+  },
+  "updateHearsNoOneHelp": "The new firmware may have broken its radio. To go back, press the node's reset button twice, then copy {file}, from the release it ran before, to it over USB. The phone cannot send an older version.",
+  "@updateHearsNoOneHelp": {
+    "description": "The help behind updateHearsNoOne: the way back to the firmware the node ran before. {file} is that version's firmware file.",
+    "placeholders": {"file": {"type": "String", "example": "bark-fw-1.uf2"}}
   },
   "updateNoRelease": "No release known yet.",
   "@updateNoRelease": {
@@ -2516,7 +2503,11 @@
   "@updatesAppFailed": {
     "placeholders": {"version": {"type": "int"}, "latest": {"type": "int"}}
   },
-  "updatesNodeNewer": "Update it for the node's new features",
+  "updatesAppNotStarted": "Version {version}; {latest} is downloaded, but the installer did not open",
+  "@updatesAppNotStarted": {
+    "placeholders": {"version": {"type": "int"}, "latest": {"type": "int"}}
+  },
+  "updatesNodeNewer": "Update the app for the node's new features",
   "@updatesNodeNewer": {
     "description": "A sentence after the line on the app's version, when the node runs newer firmware than this app knows; 'it' is the app. The app adds the full stop before it."
   },
@@ -2557,7 +2548,7 @@
     "description": "This app is the latest release's. It begins releaseLine, so it has a capital.",
     "placeholders": {"version": {"type": "int"}}
   },
-  "releaseNoNode": "no node linked",
+  "releaseNoNode": "no node connected",
   "@releaseNoNode": {
     "description": "Follows a releaseApp… clause in releaseLine, so lower case; so do the other release… clauses on the node."
   },
@@ -2565,10 +2556,7 @@
   "@releaseNotYours": {
     "description": "The phone uses the node as a guest; only its paired phones update it."
   },
-  "releaseBench": "node firmware is a bench build",
-  "@releaseBench": {
-    "description": "The node runs firmware built by hand and loaded over USB, which has no version."
-  },
+  "releaseFirmwareDev": "node firmware is a development build",
   "releaseNoneCarried": "node firmware {version}; the release carries none",
   "@releaseNoneCarried": {
     "description": "The node runs version {version}; the latest release has no node firmware.",

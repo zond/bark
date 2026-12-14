@@ -142,26 +142,25 @@ class NodeAdmin {
   static Future<bool> _ends(NodeLink link) =>
       link.closed.then((_) => true).timeout(unpairEnd, onTimeout: () => false);
 
-  /// Gives the person's home its key, silently, and reads Home. A home
-  /// may have been reflashed, or the identity restored from its words;
-  /// the node changes nothing when it holds that key already.
-  ///
-  /// The node says whether the home is this phone's person's, and the key
-  /// goes silently only where a record with the person's `tag` holds a
-  /// home: one their phone left by unpairing, which the write joins to
-  /// this phone's, or another phone of theirs. With none, a phone paired
-  /// with the node removed the home (spec "Phone link", Phones), and the
-  /// person is told rather than overruled.
+  /// Reads Home, and on the person's home that does not say it is this
+  /// phone's person's, gives it their key again, silently, where a
+  /// record with the person's `tag` holds a home: one their phone left by
+  /// unpairing, which the write joins to this phone's, or another phone of
+  /// theirs. With none, a phone paired with the node removed the home
+  /// (spec "Phone link", Phones), and the person is told rather than
+  /// overruled. While the records are unknown, their read having failed,
+  /// nothing is written or said.
   Future<void> keepHome(NodeLink link, NodeInfo n, int? tag) async {
     try {
       var key = homeKey?.call(n);
+      final rs = phones;
       if (key != null) {
         final h = await link.readHome();
-        final kept = (phones ?? const <PhoneRecord>[]).any(
-          (r) => r.home && !r.mine && r.tag != null && r.tag == tag,
-        );
+        final kept =
+            rs != null &&
+            rs.any((r) => r.home && !r.mine && r.tag != null && r.tag == tag);
         if (h.mine || !kept) key = null;
-        if (!h.mine && !kept) _homeTaken();
+        if (!h.mine && rs != null && !kept) _homeTaken();
       }
       if (key != null) await link.setHome(await _homeSet(key));
       nodeHome = await link.readHome();
@@ -337,15 +336,11 @@ class NodeAdmin {
     session.changed();
   }
 
+  /// Sets the node's map point, or clears it with null; Status then says
+  /// the place. Throws, [NotOwned] off the paired phone's link.
   Future<void> setMapPoint(Position? p) async {
-    final link = session.link;
-    if (link == null || session.guest) return;
-    try {
-      await link.setMapPoint(p);
-      session.note('Map point: ${p ?? 'cleared'}');
-    } catch (e) {
-      session.tellIn((w) => w.sessionPlaceFailed(said(e, w)));
-    }
+    await session.owned('Map point').setMapPoint(p);
+    session.note('Map point: ${p ?? 'cleared'}');
   }
 
   /// The link ended: what was read of the node was its.

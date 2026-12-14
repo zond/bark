@@ -526,23 +526,64 @@ void main() {
     });
   });
 
-  test('a fetch\'s wait ends by the clock, which the session tells', () {
+  test('a fetch\'s wait counts from when the node took it, and ends by '
+      'the clock, which the session tells', () {
     fakeAsync((async) {
       DateTime now() => start.add(async.elapsed);
-      final s = Session(store: MemoryStore(), now: now);
+      final p = Phone(sodium, now);
+      async.flushMicrotasks();
+      final s = p.session;
       final f = OutFetch(elsewhere, Uint8List(8), at: now(), sent: 1);
       s.sending.queue(f);
       async.flushMicrotasks();
+      // No node yet: it waits to go, with no wait for an answer counting.
+      async.elapse(Sending.fetchAnswerWait * 2);
+      expect(s.sending.fetchWaiting, f);
+      expect(s.sending.fetchWaitLeftS(f), isNull);
+      final node = FakeNode(now: now, sodium: sodium, app: p.me.identity);
+      s.attach(node.connect());
+      async.elapse(const Duration(seconds: 1));
+      expect(f.state, OutState.taken);
       expect(s.sending.fetchWaiting, f);
       var told = 0;
       s.addListener(() => told++);
-      async.elapse(Sending.fetchAnswerWait - const Duration(seconds: 1));
-      expect(told, 0);
-      async.elapse(const Duration(seconds: 1));
-      expect(told, 1);
+      async.elapse(Sending.fetchAnswerWait - const Duration(seconds: 2));
+      expect(s.sending.fetchWaiting, f);
+      async.elapse(const Duration(seconds: 2));
+      expect(told, greaterThan(0));
       expect(s.sending.fetchWaiting, isNull);
+      node.dispose();
       s.dispose();
     });
+  });
+
+  test('a reaction to a contact with no address now is refused, said why', () {
+    fakeAsync((async) {
+      DateTime now() => start.add(async.elapsed);
+      final p = Phone(sodium, now);
+      async.flushMicrotasks();
+      final bo = Contact(PersonCard(List.filled(32, 5), null, 0, 'Bo'), 'Bo');
+      p.contacts.put(bo);
+      async.flushMicrotasks();
+      final r = Received(1, [1], now(), from: bo.key, sent: 5, body: 'hi');
+      Object? e;
+      p.messenger.react(r, '👍').catchError((Object x) => e = x);
+      async.flushMicrotasks();
+      expect(e, isA<BadPayload>());
+      expect(p.session.file.outbox, isEmpty);
+    });
+  });
+
+  test('me.json reads the last release\'s form, without places, and not '
+      'an older one without the owner\'s mark', () {
+    final j = MeState(Uint8List(32), rounds: const [7]).toJson()
+      ..remove('places')
+      ..remove('roundsAt');
+    expect(MeState.fromJson(j).places, [0]);
+    expect(
+      () => MeState.fromJson(j..remove('owner')),
+      throwsA(isA<TypeError>()),
+    );
   });
 
   test('the screens\' second ticks only while shown and in front', () {
@@ -1554,9 +1595,15 @@ void main() {
     // A home flag without room for the address.
     final short = PersonCard(k.identity, null, 7, 'abc').encode()..[1] = 1;
     expect(() => PersonCard.decode(short), throwsA(isA<BadCard>()));
-    // A card of version 1, before the flags, and an unknown flag.
+    // A card of an older version, which only old builds made; one of a
+    // newer; an unknown flag; a newest payload version of 15, reserved.
     final b = PersonCard(k.identity, elsewhere, 7, '').encode();
-    for (final (at, v, why) in [(0, 1, 'older'), (1, 4, 'Not a card')]) {
+    for (final (at, v, why) in [
+      (0, 1, 'Not a card'),
+      (0, PersonCard.version + 1, 'from a newer bark'),
+      (1, 4, 'Not a card'),
+      (1, 15 << 4 | b[1] & 0x0f, 'Not a card'),
+    ]) {
       final bad = Uint8List.fromList(b)..[at] = v;
       expect(
         () => PersonCard.decode(bad),

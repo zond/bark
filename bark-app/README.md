@@ -114,6 +114,12 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
 
 ## Screens
 
+A button whose work takes a moment, such as **Send my card**, **Use
+it**, **Save** on a new contact or **Fetch**, is off from the tap until
+that work ends, so a second tap does not do it twice; a second tap on a
+node to connect to, while the first connection asked for has not
+ended, says "Still busy with the last tap. Wait a moment."
+
 - **Conversations**, the first screen. At the first start the app asks
   for Bluetooth at once, after one sentence on why: it finds and talks
   to a node over Bluetooth. Until the person has a name, a node (found
@@ -143,7 +149,7 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   Settings' Node section shows the same line and button. Tapping the
   line opens Settings. Once there is a contact and
   until the backup words are written down, a card says "If you lose
-  this phone, they are the only way back to your contacts"; a tap opens Settings scrolled to the backup, which
+  this phone, they bring your identity back on a new one"; a tap opens Settings scrolled to the backup, which
   shows tinted for a moment and is announced.
   A row swiped aside either way archives its conversation, with
   **Undo**; a line at the bottom then counts the archived ones, "2
@@ -151,16 +157,19 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   The pen button starts a conversation from the contacts. With a home
   node, away from it, the inbox button in the bar, **Fetch my mail**, sends a fetch to
   it, which the app does only when asked, and says "Fetching your
-  mail". The button is then off, an hourglass that says it waits for
-  the home's answer and how long at most (32 minutes, the spec's
-  bounds on the way there and back), until a reply comes, "No new mail"
-  if the home has nothing new, or the network finds no way to the
-  home, which says "No way found to your home", or the wait ends with
-  no answer, "Your home did not answer"; a fetch given back busy or with no neighbour goes again by
-  itself and the button goes on waiting. With
-  no node connected the fetch waits, the button saying "Fetch waits for
-  a node", and goes from the next node the phone links to, addressed to
-  it. On the home it sends nothing and says "At your home, your mail
+  mail". The button is then off: until the node has taken the fetch,
+  "Your fetch waits to be sent", as when the link ends first or the
+  fetch is given back busy or with no neighbour, which goes again by
+  itself; then an hourglass that says it waits for the home's answer
+  and how long at most (32 minutes from the take, the spec's bounds on
+  the way there and back; after a restart of the app, from the
+  restart, as the time of the take is not kept), until a reply comes,
+  "No new mail" if the home has nothing new, or the network finds no
+  way to the home, which says "No way found to your home", or the wait
+  ends with no answer, "Your home did not answer". With no node
+  connected the fetch is not made yet, the button saying "Fetch waits
+  for a node", and goes from the next node the phone links to,
+  addressed to it. On the home it sends nothing and says "At your home, your mail
   comes by itself", through Inbox: paired there, or as a guest there, as
   after a restore or an unpairing, at each errand, as a node gives a
   guest every item of its ring with the guest's tag, those its own
@@ -378,8 +387,10 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   - **This node**, on a paired node: the switch **Public**, "Any phone
     near it can text through it", on unless its paired phones turn it off
     (Public nodes, below); **Place**, from its GPS or set by a person,
-    set from typed degrees or **Use this phone's location**, which says
-    the coordinates it set, or cleared; and the node's phones (Phones
+    set from typed degrees or **Use this phone's location**, which
+    shows a spinner in place of its icon, off, while the phone finds
+    itself, for at most 60 s, the limit the node gives its own GPS's
+    search, and then fills in the coordinates it set; or cleared; and the node's phones (Phones
     at the node, below), whose own row has **Unpair**: its dialog says
     "The node and this phone forget each other; texts and contacts
     stay", adds "With no phone left, it turns public" when this is the
@@ -406,7 +417,8 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
     refused file says why in the dialog, which stays open: "Wrong
     password, or the file is damaged.", "This is not a bark identity
     file." or "This file is from another version of the app.", each
-    with "Nothing changed." A restore ends the link and says "Identity
+    with "Nothing changed." While the file is made or read, neither a
+    tap beside the dialog nor Back closes it. A restore ends the link and says "Identity
     restored", adding "Pair again with your nodes." when the old phone
     was paired with some (The identity file, below).
 
@@ -499,7 +511,8 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   what it means for the person, all in `lib/ui/fact_help.dart`. Its power, neighbours and version
   come from its answer (below); before one, what it is comes from its
   heartbeats. This node's own sheet says the same of it from its
-  status, its neighbours counted from the table read. The map reads Neighbours when it opens, and
+  status as it changes, its neighbours counted from the table read
+  last, and closes when the link ends. The map reads Neighbours when it opens, and
   again at every status the node gives, read or notified, as Status is
   notified at every change and a neighbour's flags, place and signal
   change without its counts moving. A read asked for while one runs
@@ -578,14 +591,18 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   says `its anchor's` and that place, where others reach it. A node with
   a position of its own stays there, apart from the dot. The refresh
   button reads the position again once it is shown. With no permission
-  or no fix it says why, "Location permission denied" or "No location: …",
-  and the map is as before. The position comes from the geolocator
+  or no fix it says why, "Location permission denied" or "Could not
+  find this phone's location", the plugin's reason going to the log,
+  and the map is as before; refused for good, it says "bark may not use
+  the location. Allow it in the phone's settings." with **Settings**,
+  which opens the app's page there. The position comes from the geolocator
   plugin the app has for **Use this phone's location**, behind one
   interface for both (`lib/phone_place.dart`), with the foreground
   location permissions it had; no background location. Tiles come from the network and are
   kept on the phone for a year, so an area seen once draws again
   without internet; without either, the markers and lines are drawn on
-  a blank background and a line says why. A neighbour's position is
+  a blank background and a line says "No street map: no internet, and
+  this area was not saved.", until a tile loads. A neighbour's position is
   zero while the node knows no position to read it near (spec "Phone
   link", Neighbours): it is drawn with this node, without a line, and a
   line says how many, "2 neighbours are drawn at this node until it
@@ -753,7 +770,7 @@ person at their next link there, or at their next fetch from elsewhere
 (A home removed, below). A wrong code, or one after 30 s, says "Not removed" or "Not
 changed", "Wrong code, or too late. Each code works once.", and offers
 **New code**; a record the node no longer holds says "Already gone" and
-reads the list again. While no record under the homes is the owner's,
+reads the list again; any other fault says "It failed: …". While no record under the homes is the owner's,
 "This node has no owner"; at the person's home it has **Become
 owner**, which writes Home again with their key, as a key written takes
 the empty seat (spec "Phone link", Settings), and says "You are its
@@ -1053,7 +1070,9 @@ later than 15 s.
 Each new text notifies, with the system's sound and vibration, under the
 contact's name; a text in parts notifies once, at its first part, and
 each later part changes what the notification shows, without a sound. Texts from one contact collect in one notification until
-their thread is opened; tapping it opens the thread. Reactions and
+their thread is opened or the notification is swiped away, which the
+app learns from Android's list of the notifications still shown as the
+next text comes; tapping it opens the thread. Reactions and
 cards do not notify, nor a text in a thread open in front of the person.
 
 At the first connection the app says why it notifies, and Android asks
@@ -1221,11 +1240,11 @@ whatever the node hears, since the node may stand alone
 (spec "Phone link", Updates). So if the node still hears no other node,
 sleepy ones counted, 585.9 s after it came back, as long as an image
 from the mesh would listen, the update screen and a bar at the top of
-the conversations say that the node hears no one and that the new
-firmware may have broken its radio; the update screen says how to go
-back: a double tap of its reset button and the release it ran before,
-`bark-fw-<M>.uf2`, copied to it over USB, as the phone cannot send an
-older version. A newer release, once there is one, can be sent as
+the conversations say that the node hears no one since the new
+version; on the update screen its help says that the new firmware may
+have broken its radio and how to go back: two presses of its reset
+button and the release it ran before, `bark-fw-<M>.uf2`, copied to it
+over USB, as the phone cannot send an older version. A newer release, once there is one, can be sent as
 usual. The bar's × hides it until the next update.
 
 A node also installs an image it gathered over the mesh by itself
@@ -1273,7 +1292,9 @@ app's cache, the bar saying "Downloading…" and the percent done,
 and hands it to Android's installer, which asks the person before it
 installs it over the app (`lib/app_update.dart`). A tap while it
 downloads does nothing; a failed download says so, and a tap tries
-again. Only the latest APK is kept, and only once whole, so a tap after
+again, as does an installer that did not open. A download waits at
+most 30 s for the server to connect, to answer, and for each piece of
+the file, then fails as any error does. Only the latest APK is kept, and only once whole, so a tap after
 the installer was left installs it again at once. The first time,
 Android sends the person to allow the app to install apps; if the
 installer does not come back by itself, a tap on the bar starts it
@@ -1282,13 +1303,13 @@ installed app's (Building). When
 the connected node runs a version below F, a bar says "Node firmware F
 is out", "Tap to update the node"; a tap opens **Update firmware**
 with the release's image downloaded and chosen (Updating a node). A
-bar's × hides it until a newer version, the node's for that
+bar's ×, **Hide**, hides it until a newer version, the node's for that
 node alone. The app learns its own version from the release workflow,
 which builds it with `--dart-define=BARK_VERSION=<N>` and names it A in
 the manifests of that release and of those that carry it on; a build without
 it is a development build, which Debug says, and which never asks for
-a newer app. A node of version 0, a bench build flashed by USB, gets no
-bar either: any signed image replaces it, and the bench updates it by
+a newer app. A node of version 0, a development build flashed by USB,
+gets no bar either, and Settings calls it "A development build": any signed image replaces it, and the bench updates it by
 USB. Without a network nothing shows, and the app asks again at its
 next start. The last answer, its time and the versions hidden are kept
 in `release.json`, so the bars show at once at the next start while the
@@ -1299,7 +1320,7 @@ once by the same check, with a spinner while it runs, and then says in
 one line how this app and the node stand against the latest release,
 such as "App up to date (22); node firmware 21, up to date", "App up to
 date (22); node firmware 23 is out: send it below", "App 22 is out: install
-it below; no node linked", or "Could not reach the release list"
+it below; no node connected", or "Could not reach the release list"
 without a network. Under it the **App** row gives the app's version and,
 when the release is newer, **Install**, which downloads and installs it
 as the bar does; the **Node firmware** row
@@ -2031,7 +2052,8 @@ a phone (Trying it).
     with a thin line to its anchor, and its details' Place says
     `its anchor's`; on a relay with a GPS fix, its marker stays at its
     own place, apart from the dot. Denied, it says "Location permission
-    denied" and the map is as before.
+    denied" and the map is as before; denied for good, its **Settings**
+    opens the app's page in the phone's settings.
 
 ## The phone test
 

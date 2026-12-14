@@ -22,7 +22,7 @@ const Duration guestCheck = Duration(minutes: 1);
 
 /// How often the phone, on a paired node that is not the home, scans for
 /// the home, and moves to it once heard (roadmap D172): [guestCheck]'s
-/// minute, the span the spec takes for a person on foot to stay within a
+/// minute, the span the app takes for a person on foot to stay within a
 /// relay's reach, so a home that comes into reach is taken within about
 /// as long as the person stays near it. Not every round of [lookRound]: on
 /// a standing link a scan serves only this, and a scan of [lookScan] a

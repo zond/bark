@@ -153,6 +153,19 @@ void main() {
       expect(installed, ['/apk/bark-5.apk']);
     });
 
+    test('an installer that does not open is said, and tried again', () async {
+      final apks = FakeApks()..whole[5] = '/apk/bark-5.apk';
+      var fail = true;
+      final u = AppUpdate(apks, (p) async {
+        if (fail) throw StateError('no installer');
+      });
+      await u.get(release);
+      expect(u.state(5), AppGet.notStarted);
+      fail = false;
+      await u.get(release);
+      expect(u.state(5), AppGet.ready);
+    });
+
     test('kept from an earlier run: no download', () async {
       final apks = FakeApks()..whole[5] = '/apk/bark-5.apk';
       final installed = <String>[];
@@ -271,6 +284,16 @@ void main() {
 Future<void> _overHttp(Directory dir) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((rq) {
+    // A server that stalls: it answers nothing, or a head and part of
+    // the body.
+    if (rq.uri.path == '/silent') return;
+    if (rq.uri.path == '/stalls') {
+      rq.response
+        ..contentLength = 3
+        ..add([7]);
+      rq.response.flush();
+      return;
+    }
     if (rq.uri.path == '/apk') {
       rq.response
         ..contentLength = 3
@@ -290,5 +313,19 @@ Future<void> _overHttp(Directory dir) async {
     httpGetTo('$url/none', to, (_, _) {}),
     throwsA(isA<HttpException>()),
   );
-  await server.close();
+  // A stall fails as any error does, within its time.
+  const stall = Duration(milliseconds: 300);
+  for (final path in ['/silent', '/stalls']) {
+    final watch = Stopwatch()..start();
+    await expectLater(
+      httpGetTo('$url$path', to, (_, _) {}, stall: stall),
+      throwsA(isA<TimeoutException>()),
+    );
+    await expectLater(
+      httpGet('$url$path', stall: stall),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(watch.elapsed, lessThan(stall * 10));
+  }
+  await server.close(force: true);
 }

@@ -43,6 +43,11 @@ abstract interface class Notifier {
   /// Removes the notification of the contact of identity `key`.
   Future<void> clear(String key);
 
+  /// Whether the notification of the contact of identity `key` still
+  /// shows: the person may have swiped it away. True where that cannot be
+  /// known.
+  Future<bool> showing(String key);
+
   /// The identity of each contact whose notification the person tapped.
   Stream<String> get tapped;
 
@@ -105,6 +110,8 @@ class NoNotifier implements Notifier {
   }) async {}
   @override
   Future<void> clear(String key) async {}
+  @override
+  Future<bool> showing(String key) async => true;
   @override
   Stream<String> get tapped => const Stream.empty();
   @override
@@ -179,6 +186,10 @@ class Alerts {
     final from = r.from;
     if (from == null || r.body == null) return;
     if (_front && _open == from) return;
+    // Swiped away, its texts were seen: the next shows from itself on.
+    if (_unread.containsKey(from) && !await notifier.showing(from)) {
+      _unread.remove(from);
+    }
     final unread = _unread[from] ??= [];
     final i = unread.indexWhere(
       (u) => u.nonNulls.any((x) => identical(x, r) || x.sameText(r)),

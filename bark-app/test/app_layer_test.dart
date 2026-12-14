@@ -442,6 +442,14 @@ void main() {
     }
   });
 
+  test('a summary whose newest version is 15, reserved, is dropped', () {
+    expect(RoundSummary.decode(const RoundSummary(1, 0).encode()).newest, 2);
+    expect(
+      () => RoundSummary.decode(const RoundSummary(1, 0, newest: 15).encode()),
+      throwsA(isA<BadPayload>()),
+    );
+  });
+
   test('an item reply: made and opened as the Rust side does, and it opens '
       'only in its round', () {
     final to = at('fetch')['recipient'] as int;

@@ -229,9 +229,11 @@ class _AddContactScreenState extends State<AddContactScreen> {
           const SizedBox(height: 16),
           Align(
             alignment: Alignment.centerLeft,
-            child: FilledButton(
-              onPressed: card == null ? null : _save,
-              child: Text(tr.save),
+            child: OneAtATime(
+              (context, once, _) => FilledButton(
+                onPressed: card == null ? null : once(_save),
+                child: Text(tr.save),
+              ),
             ),
           ),
         ],

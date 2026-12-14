@@ -443,7 +443,7 @@ void main() {
       await t.pump();
       await t.pump();
       expect(n.installed, ['/apk/bark-5.apk']);
-      await t.tap(find.byTooltip('Not for this version'));
+      await t.tap(find.byTooltip('Hide'));
       await t.pump();
       expect(find.text(appBar), findsNothing);
       expect(app.releases.dismissedApp, 5);
@@ -466,7 +466,7 @@ void main() {
       expect(find.text('Version 5'), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('Not for this version'));
+      await t.tap(find.byTooltip('Hide'));
       await t.pump();
       expect(find.text(nodeBar), findsNothing);
       expect(app.releases.dismissedNodes, {nodeName(app.session.node!.id): 5});
@@ -543,10 +543,25 @@ void main() {
       await shut(t, a);
     });
 
-    testWidgets('a newer app, and no node linked', (t) async {
+    testWidgets('development builds, of the app and of the node, are said '
+        'so, in one word', (t) async {
+      final a = await settings(t, app: 0, image: 0);
+      expect(
+        find.text(
+          'App is a development build; node firmware is a development build',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('A development build'), findsNWidgets(2));
+      expect(find.text('Version 0'), findsNothing);
+      expect(find.text('Send to the node'), findsNothing);
+      await shut(t, a);
+    });
+
+    testWidgets('a newer app, and no node connected', (t) async {
       final a = await settings(t, app: 3);
       expect(
-        find.text('App 5 is out: install it below; no node linked'),
+        find.text('App 5 is out: install it below; no node connected'),
         findsOneWidget,
       );
       expect(find.text('Version 3; 5 is out'), findsOneWidget);

@@ -12,6 +12,7 @@ import '../card.dart';
 import '../l10n.dart';
 import '../link.dart';
 import '../node_link.dart';
+import '../phone_place.dart';
 import '../outgoing.dart';
 import '../session.dart';
 
@@ -117,6 +118,29 @@ class Ticking extends StatelessWidget {
 
 void say(BuildContext context, String s) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+
+/// The phone's position, asked as the person tapped for it; null, with
+/// the person told why, and the way to the phone's settings where only
+/// they can allow it, without one.
+Future<Position?> phonePosition(BuildContext context, AppModel app) async {
+  try {
+    return await app.place.here();
+  } on NoPlace catch (e) {
+    if (!context.mounted) return null;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(said(e)),
+        action: e.settings
+            ? SnackBarAction(
+                label: tr.placeOpenSettings,
+                onPressed: app.place.openSettings,
+              )
+            : null,
+      ),
+    );
+    return null;
+  }
+}
 
 String clock(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 
@@ -502,18 +526,20 @@ class GiftLines extends StatelessWidget {
                         onPressed: () => app.mailbox.declineGift(c),
                         child: Text(tr.notNow),
                       ),
-                      TextButton(
-                        onPressed: () async {
-                          try {
-                            final r = await app.mailbox.useGift(c);
-                            if (context.mounted) say(context, r);
-                          } catch (e) {
-                            if (context.mounted) {
-                              say(context, tr.failed(said(e)));
+                      OneAtATime(
+                        (context, once, _) => TextButton(
+                          onPressed: once(() async {
+                            try {
+                              final r = await app.mailbox.useGift(c);
+                              if (context.mounted) say(context, r);
+                            } catch (e) {
+                              if (context.mounted) {
+                                say(context, tr.failed(said(e)));
+                              }
                             }
-                          }
-                        },
-                        child: Text(tr.commonUseGift),
+                          }),
+                          child: Text(tr.commonUseGift),
+                        ),
                       ),
                     ],
                   ),
@@ -702,30 +728,33 @@ class _FetchButtonState extends State<FetchButton> {
     }
     final waiting = s.sending.fetchWaiting;
     if (waiting != null) {
+      final left = s.sending.fetchWaitLeftS(waiting);
       return IconButton(
-        tooltip: tr.commonFetchWaiting(
-          clock(s.sending.fetchWaitLeftS(waiting)),
-        ),
+        tooltip: left == null
+            ? tr.commonFetchToGo
+            : tr.commonFetchWaiting(clock(left)),
         icon: const Icon(Icons.hourglass_top),
         onPressed: null,
       );
     }
     final more = app.me.remaining;
-    return IconButton(
-      tooltip: tr.commonFetch,
-      icon: Badge(
-        label: Text('$more'),
-        isLabelVisible: more > 0,
-        child: const Icon(Icons.move_to_inbox),
+    return OneAtATime(
+      (context, once, _) => IconButton(
+        tooltip: tr.commonFetch,
+        icon: Badge(
+          label: Text('$more'),
+          isLabelVisible: more > 0,
+          child: const Icon(Icons.move_to_inbox),
+        ),
+        onPressed: once(() async {
+          try {
+            final r = await app.mailbox.fetchNow();
+            if (context.mounted) say(context, r);
+          } catch (e) {
+            if (context.mounted) say(context, tr.commonFetchFailed(said(e)));
+          }
+        }),
       ),
-      onPressed: () async {
-        try {
-          final r = await app.mailbox.fetchNow();
-          if (context.mounted) say(context, r);
-        } catch (e) {
-          if (context.mounted) say(context, tr.commonFetchFailed(said(e)));
-        }
-      },
     );
   }
 }
@@ -746,16 +775,18 @@ class SendCardLine extends StatelessWidget {
       leading: const Icon(Icons.badge_outlined),
       title: Text(app.cardChange),
       subtitle: Text(tr.commonCardOld(n)),
-      trailing: FilledButton(
-        onPressed: () async {
-          try {
-            await app.messenger.sendCardToAll();
-            if (context.mounted) say(context, tr.commonCardQueued);
-          } catch (e) {
-            if (context.mounted) say(context, tr.commonCardFailed(said(e)));
-          }
-        },
-        child: Text(tr.commonSendCard),
+      trailing: OneAtATime(
+        (context, once, _) => FilledButton(
+          onPressed: once(() async {
+            try {
+              await app.messenger.sendCardToAll();
+              if (context.mounted) say(context, tr.commonCardQueued);
+            } catch (e) {
+              if (context.mounted) say(context, tr.commonCardFailed(said(e)));
+            }
+          }),
+          child: Text(tr.commonSendCard),
+        ),
       ),
     );
   }
@@ -780,47 +811,76 @@ Future<String?> askText(
   String initial, {
   bool secret = false,
   int? maxBytes,
-}) {
-  final c = TextEditingController(text: initial);
-  return showDialog<String>(
-    context: context,
-    builder: (context) {
-      final ask = AlertDialog(
-        // Its field stays in reach above the keyboard on a phone held sideways.
-        scrollable: true,
-        title: Text(label),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          // The keyboard keeps no word of a secret.
-          enableSuggestions: !secret,
-          autocorrect: !secret,
-          enableIMEPersonalizedLearning: !secret,
-          // What would not fit is not typed, so the person sees the limit.
-          inputFormatters: [
-            if (maxBytes != null)
-              TextInputFormatter.withFunction(
-                (was, now) =>
-                    utf8.encode(now.text).length <= maxBytes ? now : was,
-              ),
-          ],
-          onSubmitted: (v) => Navigator.pop(context, v.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(tr.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, c.text.trim()),
-            child: Text(tr.save),
-          ),
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => _TextAsk(label, initial, secret: secret, maxBytes: maxBytes),
+);
+
+/// [askText]'s dialog, which owns its field's controller.
+class _TextAsk extends StatefulWidget {
+  final String label;
+  final String initial;
+  final bool secret;
+  final int? maxBytes;
+  const _TextAsk(
+    this.label,
+    this.initial, {
+    required this.secret,
+    required this.maxBytes,
+  });
+
+  @override
+  State<_TextAsk> createState() => _TextAskState();
+}
+
+class _TextAskState extends State<_TextAsk> {
+  late final _c = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final secret = widget.secret;
+    final maxBytes = widget.maxBytes;
+    final ask = AlertDialog(
+      // Its field stays in reach above the keyboard on a phone held sideways.
+      scrollable: true,
+      title: Text(widget.label),
+      content: TextField(
+        controller: _c,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        // The keyboard keeps no word of a secret.
+        enableSuggestions: !secret,
+        autocorrect: !secret,
+        enableIMEPersonalizedLearning: !secret,
+        // What would not fit is not typed, so the person sees the limit.
+        inputFormatters: [
+          if (maxBytes != null)
+            TextInputFormatter.withFunction(
+              (was, now) =>
+                  utf8.encode(now.text).length <= maxBytes ? now : was,
+            ),
         ],
-      );
-      return secret ? Secret(child: ask) : ask;
-    },
-  );
+        onSubmitted: (v) => Navigator.pop(context, v.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(tr.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _c.text.trim()),
+          child: Text(tr.save),
+        ),
+      ],
+    );
+    return secret ? Secret(child: ask) : ask;
+  }
 }
 
 /// The search's line while the phone is on no node and looks for its
@@ -895,6 +955,43 @@ String connectionHelp(AppModel app) {
     return '${tr.connectionLookPaired}$others';
   }
   return '${tr.connectionNotLooking}$others';
+}
+
+/// A button whose action runs one at a time: `once` gives the button its
+/// action, or null, the button off, from the tap until that work ends,
+/// so that a second tap meanwhile does not do it twice; `busy` while it
+/// runs, for a progress mark.
+class OneAtATime extends StatefulWidget {
+  final Widget Function(
+    BuildContext context,
+    VoidCallback? Function(Future<void> Function() f) once,
+    bool busy,
+  )
+  builder;
+  const OneAtATime(this.builder, {super.key});
+
+  @override
+  State<OneAtATime> createState() => _OneAtATimeState();
+}
+
+class _OneAtATimeState extends State<OneAtATime> {
+  bool _busy = false;
+
+  VoidCallback? _once(Future<void> Function() f) => _busy
+      ? null
+      : () async {
+          // A second tap before the button is built again.
+          if (_busy) return;
+          setState(() => _busy = true);
+          try {
+            await f();
+          } finally {
+            if (mounted) setState(() => _busy = false);
+          }
+        };
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _once, _busy);
 }
 
 /// An info button that opens `body` under `title`, for whoever asks.

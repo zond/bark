@@ -48,8 +48,8 @@ class ConnectAsk {
   final AppModel app;
   ConnectAsk(this.app);
 
-  /// A connection asked for has not ended: a second tap meanwhile does
-  /// nothing, as it would close the link the first is making.
+  /// A connection asked for has not ended: a second tap meanwhile is
+  /// only answered, as it would close the link the first is making.
   bool _asked = false;
 
   /// Connects by `f`, at the first connection after asking to notify;
@@ -63,7 +63,10 @@ class ConnectAsk {
     bool pairs = false,
     bool asGuest = false,
   }) async {
-    if (_asked) return;
+    if (_asked) {
+      say(context, tr.settingsStillBusy);
+      return;
+    }
     _asked = true;
     try {
       await _once(context, f, pairs: pairs, asGuest: asGuest);

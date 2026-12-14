@@ -62,11 +62,24 @@ class FakeNotifier implements Notifier {
     String name,
     List<Unread> texts, {
     bool quiet = false,
-  }) async => log.add(
-    '${quiet ? '(quiet) ' : ''}$name: ${texts.map((t) => t.text).join(' | ')}',
-  );
+  }) async {
+    swiped.remove(key);
+    log.add(
+      '${quiet ? '(quiet) ' : ''}$name: '
+      '${texts.map((t) => t.text).join(' | ')}',
+    );
+  }
+
   @override
-  Future<void> clear(String key) async => log.add('clear $key');
+  Future<void> clear(String key) async {
+    log.add('clear $key');
+    swiped.remove(key);
+  }
+
+  /// The contacts whose notification the person swiped away.
+  final Set<String> swiped = {};
+  @override
+  Future<bool> showing(String key) async => !swiped.contains(key);
   @override
   Stream<String> get tapped => taps.stream;
   @override
@@ -171,6 +184,13 @@ void main() {
       app.messenger.receive(fromFriend(app, 9, [TextRecord('three')]));
       async.flushMicrotasks();
       expect(n.log, ['Fake friend: three']);
+
+      // Swiped away, what it showed does not come back with the next.
+      n.log.clear();
+      n.swiped.add(f);
+      app.messenger.receive(fromFriend(app, 10, [TextRecord('four')]));
+      async.flushMicrotasks();
+      expect(n.log, ['Fake friend: four']);
     });
   });
 

@@ -163,6 +163,16 @@ class PhoneNotifier implements Notifier {
   Future<void> clear(String key) => _plugin.cancel(id: _textsId, tag: key);
 
   @override
+  Future<bool> showing(String key) async {
+    try {
+      final shown = await _plugin.getActiveNotifications();
+      return shown.any((n) => n.id == _textsId && n.payload == key);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  @override
   Future<bool?> batteryExempt() => _power.invokeMethod<bool>('exempt');
 
   @override

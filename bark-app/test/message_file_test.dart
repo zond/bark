@@ -116,46 +116,20 @@ void main() {
     expect(third.outbox.map((o) => o.text), ['kept', 'after']);
   });
 
-  test('a bark.json of version 3, the whole state as one object, reads '
-      'and is written afresh as a log', () async {
+  test('a bark.json of version 3, older than any release still holds, is '
+      'set aside', () async {
     final old = jsonEncode({
       'version': 3,
       'outbox': [text(7, 'hello').toJson()],
-      'received': [
-        Received(
-          1,
-          [1, 2, 3],
-          at,
-          from: 'cd',
-          sent: 5,
-          reaction: '👍',
-        ).toJson(),
-      ],
-      'nodes': [
-        {
-          'name': 'bark-fa4e00000001',
-          'paired': true,
-          'lost': false,
-          'ringAfter': 0,
-        },
-      ],
+      'received': [],
+      'nodes': [],
       'stopped': true,
-      'reactionsUsed': {'👍': 2},
+      'reactionsUsed': {},
     });
     final store = MemoryStore('bark.json')..text = old;
     final s = await opened(store);
-    expect(store.fault, isNull);
-    expect(store.aside, isEmpty);
-    expect(s.outbox.single.text, 'hello');
-    expect(s.received.single.reaction, '👍');
-    expect(s.nodes.paired, {'bark-fa4e00000001'});
-    expect(s.stopped, isTrue);
-    expect(s.reactionsUsed, {'👍': 2});
-    expect(lines(store).first, '{"version":${MessageFile.version}}');
-    final again = await opened(store);
-    expect(again.outbox.single.text, 'hello');
-    expect(again.nodes.paired, {'bark-fa4e00000001'});
-    expect(again.reactionsUsed, {'👍': 2});
+    expect(store.aside, {'bark.json.old-3': old});
+    expect(s.outbox, isEmpty);
   });
 
   test(

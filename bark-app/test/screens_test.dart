@@ -20,6 +20,8 @@
 // pairing that ends without one, told in a dialog; and the home dialog
 // on a home that lost its key while the changed card waits.
 
+import 'dart:async';
+
 import 'package:bark_app/app.dart';
 import 'package:bark_app/links.dart' show Linking;
 import 'package:bark_app/card.dart';
@@ -29,6 +31,7 @@ import 'package:bark_app/emojis.dart';
 
 import 'fake_ble.dart';
 import 'fake_node.dart';
+import 'fake_place.dart';
 
 import 'package:bark_app/link.dart';
 import 'package:bark_app/main.dart';
@@ -40,13 +43,15 @@ import 'package:bark_app/session.dart';
 import 'package:bark_app/store.dart';
 import 'package:bark_app/app_layer.dart';
 import 'package:bark_app/ble_link.dart' show FoundNode, strongDbm, weakDbm;
+import 'package:bark_app/node_link.dart' show AttException;
 import 'package:universal_ble/universal_ble.dart' show UniversalBle;
 import 'package:bark_app/ui/common.dart'
-    show Secret, lookingLine, receivedMarks, signalWord;
+    show OneAtATime, Secret, askText, lookingLine, receivedMarks, signalWord;
 import 'package:bark_app/ui/card_screen.dart';
 import 'package:bark_app/ui/contacts_screen.dart';
 import 'package:bark_app/ui/debug_screen.dart';
 import 'package:bark_app/ui/conversations_screen.dart';
+import 'package:bark_app/ui/settings_parts.dart' show ConnectAsk;
 import 'package:bark_app/ui/settings_screen.dart';
 import 'package:bark_app/ui/thread_screen.dart';
 import 'package:flutter/material.dart';
@@ -85,6 +90,93 @@ void main() {
     await t.runAsync(app.load);
     return app;
   }
+
+  testWidgets('a button\'s action runs once at a time: off until its work '
+      'ends, a second tap meanwhile doing nothing', (t) async {
+    var runs = 0;
+    var work = Completer<void>();
+    await t.pumpWidget(
+      MaterialApp(
+        home: OneAtATime(
+          (context, once, _) => FilledButton(
+            onPressed: once(() {
+              runs++;
+              return work.future;
+            }),
+            child: const Text('Go'),
+          ),
+        ),
+      ),
+    );
+    final go = find.widgetWithText(FilledButton, 'Go');
+    await t.tap(go);
+    await t.tap(go);
+    await t.pump();
+    expect(runs, 1);
+    expect(t.widget<FilledButton>(go).onPressed, isNull);
+    work.complete();
+    await t.pump();
+    expect(t.widget<FilledButton>(go).onPressed, isNotNull);
+    work = Completer<void>()..complete();
+    await t.tap(go);
+    await t.pump();
+    expect(runs, 2);
+  });
+
+  testWidgets('a line asked for: its answer, trimmed', (t) async {
+    String? got;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => got = await askText(context, 'Name', 'Ann'),
+            child: const Text('Ask'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Ask'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), ' Bo ');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(got, 'Bo');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a second connection asked for before the first ends is '
+      'answered, not made', (t) async {
+    final app = await model(t);
+    await t.runAsync(app.me.setAskedToNotify);
+    final ask = ConnectAsk(app);
+    final first = Completer<void>();
+    var runs = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => ask(context, () {
+                runs++;
+                return first.future;
+              }),
+              child: const Text('Connect'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Connect'));
+    await t.pump();
+    await t.tap(find.text('Connect'));
+    await t.pump();
+    expect(runs, 1);
+    expect(find.text('Still busy with the last tap. Wait a moment.'), findsOne);
+    first.complete();
+    await t.pumpAndSettle();
+    await t.pumpWidget(const SizedBox());
+    app.dispose();
+  });
 
   testWidgets('conversations, a thread, settings, card and debug', (t) async {
     final app = await model(t);
@@ -794,6 +886,56 @@ void main() {
     app.disposeWithNode();
   });
 
+  testWidgets('the phone\'s location for the node\'s place: a progress mark '
+      'and the button off while it is found', (t) async {
+    final gate = Completer<void>();
+    final place = FakePlace(Position.fromDegrees(50.45, 30.52))
+      ..gate = gate.future;
+    final app = AppModel(
+      sodium: sodium,
+      me: Me(MemoryStore(), sodium, DateTime.now),
+      session: Session(store: MemoryStore(), now: DateTime.now),
+      contacts: Contacts(MemoryStore()),
+      now: DateTime.now,
+      place: place,
+    );
+    await t.runAsync(app.load);
+    await app.connectFake();
+    await t.pump();
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    final here = find.text("Use this phone's location");
+    await t.scrollUntilVisible(
+      here,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.tap(here);
+    await t.pump();
+    final button = find.ancestor(
+      of: here,
+      matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+    );
+    expect(t.widget<ButtonStyleButton>(button).enabled, isFalse);
+    expect(
+      find.descendant(
+        of: button,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    await t.tap(here);
+    expect(place.asked, 1);
+    gate.complete();
+    await t.pump();
+    await t.pump();
+    expect(t.widget<ButtonStyleButton>(button).enabled, isTrue);
+    expect(app.session.status?.mapPoint, isTrue);
+    await t.pumpWidget(const SizedBox());
+    await app.session.disconnect();
+    await t.pump();
+    app.disposeWithNode();
+  });
+
   testWidgets('the backup banner shows once there is a contact, and lands '
       'on the backup, tinted for a moment', (t) async {
     final app = await model(t);
@@ -805,10 +947,7 @@ void main() {
     );
     await t.pump();
     expect(find.text(banner), findsOneWidget);
-    expect(
-      find.textContaining('the only way back to your contacts'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('bring your identity back'), findsOneWidget);
     await t.tap(find.text(banner));
     await t.pump();
     await t.pump(const Duration(milliseconds: 100));
@@ -1904,7 +2043,7 @@ void main() {
     expect(find.text('Paired too, seen yesterday'), findsOneWidget);
     expect(find.text('A phone with no name'), findsOneWidget);
     expect(find.text('Seen 3 days ago'), findsOneWidget);
-    expect(find.text('Seen never'), findsOneWidget);
+    expect(find.text('Never seen'), findsOneWidget);
     // A paired phone's row has Remove; a home's has Make owner too.
     expect(find.widgetWithText(TextButton, 'Remove'), findsNWidgets(2));
     final choices = find.byTooltip('Choices');
@@ -1934,7 +2073,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Cy is the owner'), findsOneWidget);
     expect(f.others.singleWhere((r) => r.number == 4).owner, isTrue);
-    expect(find.text('Owner, seen never'), findsOneWidget);
+    expect(find.text('Owner, never seen'), findsOneWidget);
     expect(find.text('This node has no owner'), findsNothing);
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
@@ -2029,6 +2168,30 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('The code on the node'), findsNothing);
     expect(find.text('Already gone.'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+    }
+    expect(find.text('Already gone.'), findsNothing);
+
+    // A change the node did not finish in time is not one gone.
+    f.others.add(const PhoneRecord(number: 4, paired: true, name: 'Di'));
+    f.changed();
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(TextButton, 'Remove'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Show the code'));
+    await t.pumpAndSettle();
+    await t.enterText(
+      find.byKey(const Key('node code')),
+      f.shownCode!.toString().padLeft(6, '0'),
+    );
+    await t.pump();
+    f.nextByCodeFault = const AttException(AttError.unlikelyError);
+    await t.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await t.pumpAndSettle();
+    expect(find.text('Already gone.'), findsNothing);
+    expect(find.textContaining('It failed: '), findsOneWidget);
 
     await t.pumpWidget(const SizedBox());
     await app.session.disconnect();
@@ -2081,7 +2244,7 @@ void main() {
       greaterThan(t.getTopLeft(find.text('ID 0CE400000002')).dy),
     );
     await t.scrollUntilVisible(
-      find.textContaining('Update it for the node\'s new features'),
+      find.textContaining('Update the app for the node\'s new features'),
       100,
       scrollable: find.byType(Scrollable).first,
     );
@@ -2552,12 +2715,20 @@ void main() {
     final fetches = app.session.file.outbox.whereType<OutFetch>();
     expect(fetches.last.state, OutState.givenBack);
     expect(fetches.last.why, Why.busy);
-    expect(waiting, findsOneWidget);
+    // Its wait for an answer counts from the take that is to come.
+    expect(find.byTooltip('Your fetch waits to be sent'), findsOneWidget);
 
     // Given back for no way, it waits no more, and the news says why.
-    app.fakeNode!.noWayFor = (dst, _) => hex(dst.id) == hex(app.me.home!.id);
+    // Taken again once its wait is over: its wait for an answer starts.
+    for (var i = 0; i < 60 && fetches.last.state != OutState.taken; i++) {
+      clock = clock.add(const Duration(seconds: 1));
+      await t.pump(const Duration(seconds: 1));
+    }
+    expect(fetches.last.state, OutState.taken);
+    expect(waiting, findsOneWidget);
     clock = clock.add(Sending.fetchAnswerWait);
-    await t.pump(FakeNode.givenBackWait);
+    await t.pump(const Duration(seconds: 1));
+    app.fakeNode!.noWayFor = (dst, _) => hex(dst.id) == hex(app.me.home!.id);
     await t.tap(idle);
     final news = find.text('No way found to your home');
     // Within the turn waits of the writes the fake answers not ready.

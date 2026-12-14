@@ -71,16 +71,14 @@ abstract class Store {
   /// value a line, each ended by a newline and each one change, so that a
   /// change costs a line and not the file. `parse` reads the lines after
   /// the first; a last line without its newline is a write cut off, and
-  /// is left out. A file of a version in `older` is a whole JSON object,
-  /// as files were before they were logs, which its function reads; one
-  /// of a version in `olderLogs` is a log whose lines `parse` reads too.
+  /// is left out. A file of a version in `olderLogs` is a log whose lines
+  /// `parse` reads too.
   /// Null, with the file set aside, as [load] does, for any other version
   /// or a fault; else what was read and whether to write the file afresh:
   /// it is of an older version or its last line was cut off.
   Future<({T value, bool afresh})?> loadLog<T>(
     int version,
     T Function(List<Object?> lines) parse, {
-    Map<int, T Function(Map<String, dynamic>)> older = const {},
     Set<int> olderLogs = const {},
   }) async {
     final text = await read();
@@ -93,7 +91,6 @@ abstract class Store {
       ) as Map<String, dynamic>;
       v = head['version'];
       if (v is! int) throw FormatException('version $v');
-      if (older[v] case final read?) return (value: read(head), afresh: true);
       if (v == version || olderLogs.contains(v)) {
         final lines = nl < 0 ? <String>[] : text.substring(nl + 1).split('\n');
         // What follows the last newline: nothing, or a line cut off.

@@ -13,7 +13,6 @@ import '../app.dart';
 import '../app_layer.dart';
 import '../l10n.dart';
 import '../link.dart';
-import '../phone_place.dart';
 import 'common.dart';
 import 'debug_screen.dart';
 import 'home_section.dart';
@@ -101,50 +100,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
-  /// The phone's position, after asking for location if needed; null,
-  /// with the person told why, without one.
-  Future<Position?> _phonePosition() async {
-    try {
-      return await app.place.here();
-    } on NoPlace catch (e) {
-      if (mounted) say(context, said(e));
-      return null;
-    }
-  }
-
-  /// The coordinates the phone's location last set as the node's place,
-  /// for the line that confirms it.
-  String? _placeSet;
+  /// Sets or clears the node's map point; the line above the fields,
+  /// from Status, says the place that results, and a write that fails
+  /// says why.
+  Future<void> _writePlace(Position? p) => trySay(
+    context,
+    () => app.session.admin.setMapPoint(p),
+    tr.sessionPlaceFailed,
+  );
 
   /// Gives the node the phone's location as its place at once.
   Future<void> _placeHere() async {
-    final p = await _phonePosition();
-    if (p == null) return;
-    final la = p.latDeg.toStringAsFixed(6);
-    final lo = p.lonDeg.toStringAsFixed(6);
-    lat.text = la;
-    lon.text = lo;
-    await app.session.admin.setMapPoint(p);
-    if (mounted) setState(() => _placeSet = '$la, $lo');
+    final p = await phonePosition(context, app);
+    if (p == null || !mounted) return;
+    lat.text = p.latDeg.toStringAsFixed(6);
+    lon.text = p.lonDeg.toStringAsFixed(6);
+    await _writePlace(p);
   }
-
-  /// The one action that sets the node's place from the phone, the same
-  /// wherever it shows, with the line that says what it set.
-  List<Widget> _placeHereButton() => [
-    Align(
-      alignment: Alignment.centerLeft,
-      child: OutlinedButton.icon(
-        icon: const Icon(Icons.my_location),
-        label: Text(tr.settingsPlaceHere),
-        onPressed: _placeHere,
-      ),
-    ),
-    if (_placeSet != null)
-      Text(
-        tr.settingsPlaceSet(_placeSet!),
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-  ];
 
   Future<void> _setMapPoint() async {
     final la = double.tryParse(lat.text.trim());
@@ -153,7 +125,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       say(context, tr.settingsDegreesPlease);
       return;
     }
-    await app.session.admin.setMapPoint(Position.fromDegrees(la, lo));
+    await _writePlace(Position.fromDegrees(la, lo));
   }
 
   @override
@@ -473,7 +445,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
       const SizedBox(height: 8),
-      ..._placeHereButton(),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OneAtATime(
+          (context, once, busy) => OutlinedButton.icon(
+            icon: busy ? const _Waiting() : const Icon(Icons.my_location),
+            label: Text(tr.settingsPlaceHere),
+            onPressed: once(_placeHere),
+          ),
+        ),
+      ),
       const SizedBox(height: 8),
       Wrap(
         spacing: 8,
@@ -484,7 +465,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           if (st?.mapPoint ?? false)
             OutlinedButton(
-              onPressed: () => s.admin.setMapPoint(null),
+              onPressed: () => _writePlace(null),
               child: Text(tr.settingsPlaceClear),
             ),
         ],
@@ -499,5 +480,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       signed: true,
       decimal: true,
     ),
+  );
+}
+
+/// A small progress mark in place of a button's icon.
+class _Waiting extends StatelessWidget {
+  const _Waiting();
+  @override
+  Widget build(BuildContext context) => const SizedBox.square(
+    dimension: 18,
+    child: CircularProgressIndicator(strokeWidth: 2),
   );
 }

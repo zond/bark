@@ -227,12 +227,14 @@ class Messenger {
   /// Sends the person's reaction, one emoji, to the text of `r`, naming
   /// it by its first part's `sent`; one replaces the one before, and goes
   /// again even if the same, as the person asked. Throws [BadPayload] if
-  /// `emoji` is not one character.
+  /// `emoji` is not one character, or the contact has no address now.
   Future<void> react(Received r, String emoji) async {
     final c = contacts.byKey(r.from);
-    final t = c?.unasked(now());
     final first = r.first;
-    if (c == null || t == null || first == null) return;
+    // A thread offers reactions only on a contact's texts.
+    if (c == null || first == null) return;
+    final t = c.unasked(now());
+    if (t == null) throw BadPayload.said((w) => w.sendNoAddress(c.name));
     final dst = c.addressOf(t);
     final (p, sent) = await _seal(c, dst, [ReactionRecord(first, emoji)]);
     final parts = session.receiving.partsOf(r).nonNulls.toList();
@@ -478,9 +480,15 @@ class Messenger {
     }
   }
 
-  /// A round's summary: the fetch is answered, and the latest round's
-  /// count of what stays at home is what the inbox button shows.
+  /// A round's summary, taken once as any payload is ([_take]), as one
+  /// read again after its confirmation was lost would act again, such as
+  /// sending a contact a home a second time: the fetch is answered, and
+  /// the latest round's count of what stays at home is what the inbox
+  /// button shows.
   Future<bool> _summary(List<int> p) async {
+    final file = session.file;
+    final h = takenHash(sodium, p);
+    if (file.taken.contains(h)) return true;
     for (final (round, key) in [..._rounds]) {
       final o = openSummary(sodium, key, round, p);
       if (o == null) continue;
@@ -492,6 +500,7 @@ class Messenger {
       );
       await me.gotSummary(round, o);
       await summarised?.call(round, o);
+      await file.take(h);
       return true;
     }
     return false;

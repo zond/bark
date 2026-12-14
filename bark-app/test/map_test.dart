@@ -16,6 +16,9 @@
 // disconnect or a shut map during a burst leaves nothing running. Last, nodes a finger cannot tell apart: one marker with
 // their count, which lists them.
 
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'dart:io';
 
 import 'package:bark_app/app_layer.dart' show sentOf;
@@ -406,6 +409,7 @@ void main() {
     FakeNode Function(DateTime Function(), List<int>)? make,
     int loseEvery = 0,
     PhonePlace place = const NoPhonePlace(),
+    TileProvider Function()? tiles,
   }) async {
     // The test's clock, which its timers follow.
     DateTime now() => t.binding.clock.now();
@@ -427,9 +431,11 @@ void main() {
       MaterialApp(
         home: MapScreen(
           app,
-          tiles: () => NetworkTileProvider(
-            cachingProvider: const DisabledMapCachingProvider(),
-          ),
+          tiles:
+              tiles ??
+              () => NetworkTileProvider(
+                cachingProvider: const DisabledMapCachingProvider(),
+              ),
         ),
       ),
     );
@@ -891,7 +897,11 @@ void main() {
   // battery out of airtime, a relay on USB that flushes to turn sleepy,
   // and a write its loop did not take in time.
   for (final (code, sleepy, line) in [
-    (AttError.noAirtime, true, 'Airtime used up. Try again soon.'),
+    (
+      AttError.noAirtime,
+      true,
+      'The node must wait before sending. Try again soon.',
+    ),
     (AttError.notReady, false, "The node can't look now. Try again later."),
     (
       AttError.unlikelyError,
@@ -1283,6 +1293,53 @@ void main() {
     debugPrint = print;
   });
 
+  testWidgets('the no-street-map line goes once a tile loads', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    final tiles = _SwitchedTiles();
+    final app = await openMap(t, tiles: () => tiles);
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await t.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    await settle();
+    expect(find.textContaining('No street map'), findsOneWidget);
+    tiles.ok = true;
+    await t.drag(find.byType(FlutterMap), const Offset(-400, -300));
+    await settle();
+    expect(find.textContaining('No street map'), findsNothing);
+    await shut(t, app);
+    debugPrint = print;
+  });
+
+  testWidgets('this node\'s sheet follows its status, and closes as the '
+      'link ends', (t) async {
+    final print = debugPrint;
+    debugPrint = (_, {wrapWidth}) {};
+    final app = await openMap(t);
+    final fake = app.fakeNode!;
+    await openThisNode(t);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    final usb = find.textContaining('USB');
+    final onUsb = usb.evaluate().isNotEmpty;
+    fake.externalPower = !onUsb;
+    fake.changed();
+    await t.pump(FakeNode.answerAfter);
+    expect(usb.evaluate().isNotEmpty, !onUsb);
+    await app.session.disconnect();
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.byType(BottomSheet), findsNothing);
+    await shut(t, app);
+    debugPrint = print;
+  });
+
   testWidgets('a sleepy node\'s own sheet names its anchor', (t) async {
     final print = debugPrint;
     debugPrint = (_, {wrapWidth}) {};
@@ -1656,7 +1713,27 @@ void main() {
     await t.tap(find.byTooltip('Show where I am'));
     await t.pump();
     expect(find.text('Location permission denied'), findsOneWidget);
+    expect(find.text('Settings'), findsNothing);
     expect(youDot, findsNothing);
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+    // Refused for good: the way to the phone's settings, where only the
+    // person can allow it.
+    none.forever = true;
+    await t.tap(find.byTooltip('Show where I am'));
+    await t.pump();
+    expect(
+      find.text(
+        "bark may not use the location. Allow it in the phone's settings.",
+      ),
+      findsOneWidget,
+    );
+    // Once it has slid in.
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Settings'));
+    await t.pump();
+    expect(none.settingsOpened, 1);
     await t.pumpAndSettle();
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
@@ -1725,7 +1802,7 @@ void main() {
     final sleepy = fake.firstWhere((n) => n.sleepy && !n.carried);
     expect(t.widget<Icon>(icon(nodeLabel(sleepy.id))).icon, Icons.bedtime);
     expect(find.byIcon(Icons.battery_std), findsNothing);
-    expect(find.textContaining('No street map here'), findsOneWidget);
+    expect(find.textContaining('No street map'), findsOneWidget);
 
     // The legend: closed as the map opens, the count of neighbours read
     // on its line; a tap opens the link's colours in plain words, with
@@ -1821,4 +1898,18 @@ Future<void> openThisNode(WidgetTester t) async {
   final tap = find.ancestor(of: icon, matching: find.byType(GestureDetector));
   t.widget<GestureDetector>(tap.first).onTap!();
   await t.pumpAndSettle();
+}
+
+/// Tiles that fail until `ok`, then load: a phone back on the internet.
+class _SwitchedTiles extends TileProvider {
+  bool ok = false;
+
+  /// A transparent PNG of one pixel.
+  static final _png = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  );
+
+  @override
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
+      MemoryImage(ok ? _png : Uint8List(0));
 }

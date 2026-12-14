@@ -41,7 +41,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get conversationsBackupWhy =>
-      'Якщо ви втратите цей телефон, лише вони допоможуть повернути ваші контакти.';
+      'Якщо ви втратите телефон, вони повернуть вашу особу на новому.';
 
   @override
   String get conversationsNone =>
@@ -126,6 +126,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Не вдалося завантажити. Натисніть, щоб спробувати знову.';
 
   @override
+  String get barInstallerFailed =>
+      'Не вдалося відкрити встановлення. Натисніть, щоб спробувати знову.';
+
+  @override
   String barFirmwareOut(int version) {
     return 'Вийшла прошивка вузла $version';
   }
@@ -134,7 +138,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get barTapToUpdate => 'Натисніть, щоб оновити вузол.';
 
   @override
-  String get barNotThisVersion => 'Не для цієї версії';
+  String get barHide => 'Сховати';
 
   @override
   String get archivedNothing =>
@@ -358,6 +362,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String commonFetchWaiting(String wait) {
     return 'Чекаємо відповіді вашого домашнього вузла, щонайбільше $wait';
   }
+
+  @override
+  String get commonFetchToGo => 'Запит на пошту чекає надсилання';
 
   @override
   String get commonFetch => 'Забрати мою пошту';
@@ -964,24 +971,13 @@ class AppLocalizationsUk extends AppLocalizations {
       'Ваш дім більше не зберігає вашу пошту. Задайте його знову в Налаштуваннях.';
 
   @override
-  String sessionGivenBackUnknown(String id) {
-    return 'Вузол повернув повідомлення $id, якого застосунок не надсилав.';
-  }
-
-  @override
   String sendFailed(String error) {
     return 'Не вдалося надіслати: $error';
   }
 
   @override
-  String sessionConfirmLate(String error) {
-    return 'Вузол не підтвердив повідомлення вчасно: $error';
-  }
-
-  @override
-  String sessionConfirmRefused(String error) {
-    return 'Вузол відхилив підтвердження вхідних: $error';
-  }
+  String get sessionConfirmFailed =>
+      'Не вдалося позначити вашу пошту на вузлі як прочитану.';
 
   @override
   String sessionInboxFailed(String error) {
@@ -1063,7 +1059,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get homeNode => 'Домашній вузол';
 
   @override
-  String get contactsNoHomeNoNode => 'немає, як і вузла: попросіть нову картку';
+  String get contactsNoHomeNoNode => 'поки немає: попросіть нову картку';
 
   @override
   String get contactsNoHomeTemporary => 'немає: тимчасова картка';
@@ -1163,17 +1159,8 @@ class AppLocalizationsUk extends AppLocalizations {
   String get cardNot => 'Це не картка';
 
   @override
-  String cardNewer(int version) {
-    return 'Картка з новішого застосунку (версія картки $version)';
-  }
-
-  @override
-  String cardOlder(int version) {
-    return 'Картка зі старішого застосунку (версія картки $version)';
-  }
-
-  @override
-  String get cardNameNotUtf8 => 'Це не картка: ім\'я не в UTF-8';
+  String get cardNewer =>
+      'Ця картка з новішого bark. Оновіть застосунок, щоб її додати.';
 
   @override
   String get cardNameTooLong => 'Ім\'я задовге';
@@ -1501,7 +1488,8 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mapLooking => 'Шукаємо вузли поблизу…';
 
   @override
-  String get mapNoAirtime => 'Ефірний час вичерпано. Спробуйте трохи згодом.';
+  String get mapNoAirtime =>
+      'Вузол мусить зачекати, перш ніж надсилати. Спробуйте трохи згодом.';
 
   @override
   String get mapCannotLook => 'Вузол зараз не може шукати. Спробуйте пізніше.';
@@ -1582,7 +1570,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get mapNoTiles =>
-      'Карти тут немає: телефон не має інтернету й раніше не зберіг цю місцевість. Вузли та зв\'язки показано на порожньому тлі.';
+      'Карти немає: немає інтернету, а цю місцевість не збережено.';
 
   @override
   String mapLastReadFailed(String error) {
@@ -1902,11 +1890,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get settingsPlaceHere => 'Використати місцезнаходження телефону';
 
   @override
-  String settingsPlaceSet(String place) {
-    return 'Місце задано: $place.';
-  }
-
-  @override
   String get settingsDegreesPlease => 'Введіть широту й довготу в градусах';
 
   @override
@@ -2105,6 +2088,10 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get nodeConnecting => 'Підключення…';
+
+  @override
+  String get settingsStillBusy =>
+      'Ще виконується попередня дія. Зачекайте трохи.';
 
   @override
   String get nodeTypeCode => 'Введіть код з екрана вузла';
@@ -2406,7 +2393,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get linkRefusedBusy =>
-      'вузол уже має нову перевірену прошивку: спершу перезапустіть його';
+      'на вузлі вже чекає нова прошивка: спершу перезапустіть його';
 
   @override
   String get linkRefusedIncomplete => 'вузол отримав не всі байти прошивки';
@@ -2423,9 +2410,8 @@ class AppLocalizationsUk extends AppLocalizations {
   String get linkRefusedFlash => 'збій флешпам\'яті вузла';
 
   @override
-  String linkRefusedSignature(String command) {
-    return 'цю прошивку не підписано для цього вузла; візьміть прошивку з випуску або підпишіть власну збірку командою `$command`';
-  }
+  String get linkRefusedSignature =>
+      'цю прошивку не підписано для цього вузла; візьміть прошивку з випуску';
 
   @override
   String get linkAttError => 'вузол цього не прийняв; спробуйте ще раз';
@@ -2778,9 +2764,14 @@ class AppLocalizationsUk extends AppLocalizations {
   String get placeDenied => 'Немає дозволу на доступ до місцезнаходження';
 
   @override
-  String placeNone(String error) {
-    return 'Не вдалося визначити місцезнаходження: $error';
-  }
+  String get placeNone => 'Не вдалося визначити, де цей телефон';
+
+  @override
+  String get placeDeniedForever =>
+      'bark не має дозволу на місцезнаходження. Дозвольте його в налаштуваннях телефона.';
+
+  @override
+  String get placeOpenSettings => 'Налаштування';
 
   @override
   String version(int version) {
@@ -2860,8 +2851,13 @@ class AppLocalizationsUk extends AppLocalizations {
   String get updateHearsNoOne => 'Вузол нікого не чує';
 
   @override
-  String updateHearsNoOneWarning(int version, String file) {
-    return 'Після оновлення до версії $version вузол не чує нікого іншого: нова прошивка могла вивести з ладу радіо. Щоб повернутися, двічі натисніть на вузлі кнопку скидання й скопіюйте на нього через USB файл $file з того випуску; телефон не може надіслати старішу версію.';
+  String updateHearsNoOneWarning(int version) {
+    return 'Після оновлення до версії $version вузол не чує нікого іншого.';
+  }
+
+  @override
+  String updateHearsNoOneHelp(String file) {
+    return 'Нова прошивка могла вивести з ладу радіо. Щоб повернутися, двічі натисніть на вузлі кнопку скидання, а тоді скопіюйте на нього через USB файл $file з випуску, на якому він працював раніше. Телефон не може надіслати старішу версію.';
   }
 
   @override
@@ -3020,6 +3016,11 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String updatesAppNotStarted(int version, int latest) {
+    return 'Версія $version; версію $latest завантажено, але встановлення не відкрилося';
+  }
+
+  @override
   String get updatesNodeNewer =>
       'Оновіть застосунок, щоб користуватися новими можливостями вузла';
 
@@ -3063,7 +3064,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get releaseNotYours => 'ви не можете оновити цей вузол';
 
   @override
-  String get releaseBench => 'прошивка вузла — тестова збірка';
+  String get releaseFirmwareDev => 'прошивка вузла — збірка для розробки';
 
   @override
   String releaseNoneCarried(int version) {

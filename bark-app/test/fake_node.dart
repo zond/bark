@@ -786,14 +786,28 @@ class FakeNode implements NodeLink {
   }
 
   @override
-  Future<void> send(Uint8List value) => _answer(() {
-    _send(this, value);
-    if (!loseNextAnswer) return;
-    // Taken, and the link ends before its answer reaches the phone.
-    loseNextAnswer = false;
-    close();
-    throw StateError('the link ended before the answer');
-  });
+  Future<void> send(Uint8List value) async {
+    final id = await _answer(() {
+      final id = _send(this, value);
+      if (!loseNextAnswer) return id;
+      // Taken, and the link ends before its answer reaches the phone.
+      loseNextAnswer = false;
+      close();
+      throw StateError('the link ended before the answer');
+    });
+    final why = giveBackBeforeAnswer;
+    if (why == null) return;
+    // Given back, and notified, before the write's answer reaches the
+    // phone, as Bluetooth may order them.
+    giveBackBeforeAnswer = null;
+    giveBack(id, why);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+
+  /// The next message the paired phone writes is taken and given back for
+  /// this, the notification coming before the write's answer; a test may
+  /// set it.
+  Why? giveBackBeforeAnswer;
 
   /// The next message the paired phone writes is taken, and the link ends
   /// before the phone hears so; a test may set it.
@@ -807,8 +821,9 @@ class FakeNode implements NodeLink {
   /// and nothing comes back of it.
   final Set<int> _searched = {};
 
-  /// A Send from the phone `p`, this fake for the paired phone or a guest.
-  void _send(Object p, Uint8List value) {
+  /// A Send from the phone `p`, this fake for the paired phone or a guest;
+  /// the ID of the message taken.
+  int _send(Object p, Uint8List value) {
     if (value.length < Address.len || value.length > Address.len + maxPayload) {
       throw const AttException(AttError.invalidLength);
     }
@@ -859,7 +874,7 @@ class FakeNode implements NodeLink {
       _freeAfter(handOver + givenBackWait);
     } else {
       _freeAfter(handOver);
-      if (p != this) return;
+      if (p != this) return id;
       _answerFetch(dst.id, payload);
       // Once its first hop has it, unless it was given back meanwhile
       // ([loseNeighbours]).
@@ -870,6 +885,7 @@ class FakeNode implements NodeLink {
         if (text != null) _echo('Echo: $text');
       });
     }
+    return id;
   }
 
   _Phone _phoneOf(Object p) => p is FakeGuest ? p._phone : _pairedPhone;
@@ -1516,8 +1532,14 @@ class FakeNode implements NodeLink {
   /// not hold, or a record without a home to make the owner's, is 0x13 and
   /// leaves the code untried; another code, or one past its 30 s, is 0x81;
   /// either way a code is tried once.
+  /// What the next change by code fails with; a test may set it.
+  Object? nextByCodeFault;
+
   @override
   Future<void> byCode(int number, RecordChange change, int code) => _answer(() {
+    final fault = nextByCodeFault;
+    nextByCodeFault = null;
+    if (fault != null) throw fault;
     encodeByCode(number, change, code);
     final bond = change.removesBond, home = change.removesHome;
     final r = records.where((r) => r.number == number).firstOrNull;

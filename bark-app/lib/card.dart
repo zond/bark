@@ -107,12 +107,12 @@ class PersonCard {
   static PersonCard decode(List<int> b) {
     if (b.isEmpty) throw BadCard((w) => w.cardNot);
     if (b[0] > version) {
-      throw BadCard((w) => w.cardNewer(b[0]));
+      throw BadCard((w) => w.cardNewer);
     }
-    if (b[0] < version) {
-      throw BadCard((w) => w.cardOlder(b[0]));
-    }
-    if (b.length < fixedLen || b[1] & 0x0f & ~(_flagHome | _flagNow) != 0) {
+    if (b[0] < version) throw BadCard((w) => w.cardNot);
+    if (b.length < fixedLen ||
+        b[1] & 0x0f & ~(_flagHome | _flagNow) != 0 ||
+        b[1] >> 4 == escapeVersion) {
       throw BadCard((w) => w.cardNot);
     }
     var at = fixedLen;
@@ -142,7 +142,7 @@ class PersonCard {
         reads: b[1] >> 4,
       );
     } on FormatException {
-      throw BadCard((w) => w.cardNameNotUtf8);
+      throw BadCard((w) => w.cardNot);
     }
   }
 

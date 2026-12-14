@@ -18,7 +18,9 @@ import 'fake_ble.dart';
 import 'fake_node.dart';
 
 import 'package:bark_app/link.dart';
+import 'package:bark_app/l10n.dart' as l10n;
 import 'package:bark_app/me.dart';
+import 'package:bark_app/on_link.dart';
 import 'package:bark_app/outgoing.dart';
 import 'package:bark_app/sending.dart';
 import 'package:bark_app/session.dart';
@@ -368,6 +370,32 @@ void main() {
     });
   });
 
+  test('a home whose records did not read is not judged: nothing written, '
+      'nothing said', () {
+    run((async, app) {
+      final f = app.fakeNode!;
+      said(async, app.mailbox.makeHome(app.session.address!));
+      app.session.disconnect();
+      async.flushMicrotasks();
+      // Left by the person's phone, as by unpairing: not this phone's now.
+      f.homeKey = null;
+      f.others.add(
+        PhoneRecord(
+          number: 9,
+          home: true,
+          tag: recipientTag(sodium, app.me.identity, f.nodeId),
+        ),
+      );
+      f.onPhonesRead = () => throw StateError('the read failed');
+      app.connectFake();
+      async.flushMicrotasks();
+      expect(app.session.admin.phones, isNull);
+      expect(app.session.notice, isNull);
+      expect(app.mailbox.homeKeyGone, isFalse);
+      expect(f.homeKey, isNull);
+    });
+  });
+
   test('a new name reaches the node the phone is paired with at once', () {
     run((async, app) {
       final f = app.fakeNode!;
@@ -418,6 +446,20 @@ void main() {
       expect(app.me.home.toString(), here.toString());
       expect(app.me.cardTime, greaterThan(card));
       expect(app.mailbox.atHome, isTrue);
+    });
+  });
+
+  test('a map point that cannot be written says why, not nothing', () {
+    run((async, app) {
+      app.session.disconnect();
+      async.flushMicrotasks();
+      Object? e;
+      app.session.admin
+          .setMapPoint(Position.fromDegrees(50.46, 30.53))
+          .catchError((Object x) => e = x);
+      async.flushMicrotasks();
+      expect(e, isA<NotOwned>());
+      expect(l10n.said(e!), 'not connected');
     });
   });
 

@@ -41,7 +41,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get conversationsBackupWhy =>
-      'If you lose this phone, they are the only way back to your contacts.';
+      'If you lose this phone, they bring your identity back on a new one.';
 
   @override
   String get conversationsNone =>
@@ -124,6 +124,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get barDownloadFailed => 'Download failed. Tap to try again.';
 
   @override
+  String get barInstallerFailed =>
+      'The installer did not open. Tap to try again.';
+
+  @override
   String barFirmwareOut(int version) {
     return 'Node firmware $version is out';
   }
@@ -132,7 +136,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get barTapToUpdate => 'Tap to update the node.';
 
   @override
-  String get barNotThisVersion => 'Not for this version';
+  String get barHide => 'Hide';
 
   @override
   String get archivedNothing =>
@@ -352,6 +356,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String commonFetchWaiting(String wait) {
     return 'Waiting for your home node to answer, $wait at most';
   }
+
+  @override
+  String get commonFetchToGo => 'Your fetch waits to be sent';
 
   @override
   String get commonFetch => 'Fetch my mail';
@@ -941,24 +948,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your home no longer keeps your mail. Set it again in Settings.';
 
   @override
-  String sessionGivenBackUnknown(String id) {
-    return 'The node gave back message $id, which this app did not send.';
-  }
-
-  @override
   String sendFailed(String error) {
     return 'Sending failed: $error';
   }
 
   @override
-  String sessionConfirmLate(String error) {
-    return 'The node did not confirm a message in time: $error';
-  }
-
-  @override
-  String sessionConfirmRefused(String error) {
-    return 'The node refused the inbox confirmation: $error';
-  }
+  String get sessionConfirmFailed =>
+      'Your mail could not be marked as read on the node.';
 
   @override
   String sessionInboxFailed(String error) {
@@ -1038,8 +1034,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeNode => 'Home node';
 
   @override
-  String get contactsNoHomeNoNode =>
-      'none, and no node yet: ask them for a new card';
+  String get contactsNoHomeNoNode => 'none yet: ask them for a new card';
 
   @override
   String get contactsNoHomeTemporary => 'none: a temporary card';
@@ -1078,7 +1073,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cardCopyIdentity => 'Copy the identity';
 
   @override
-  String get cardIdentityCopied => 'The identity copied';
+  String get cardIdentityCopied => 'Identity copied';
 
   @override
   String get cardHomeAddress => 'Home address';
@@ -1087,7 +1082,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cardCopyAddress => 'Copy the address';
 
   @override
-  String get cardAddressCopied => 'The address copied';
+  String get cardAddressCopied => 'Address copied';
 
   @override
   String get cardNodeNow => 'The node I use now';
@@ -1099,13 +1094,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cardCopyNode => 'Copy the node';
 
   @override
-  String get cardNodeCopied => 'The node copied';
+  String get cardNodeCopied => 'Node copied';
 
   @override
   String get cardCopyCard => 'Copy the card';
 
   @override
-  String get cardCardCopied => 'The card copied';
+  String get cardCardCopied => 'Card copied';
 
   @override
   String get cardNameFirst =>
@@ -1139,17 +1134,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cardNot => 'Not a card';
 
   @override
-  String cardNewer(int version) {
-    return 'A card from a newer app (card version $version)';
-  }
-
-  @override
-  String cardOlder(int version) {
-    return 'A card from an older app (card version $version)';
-  }
-
-  @override
-  String get cardNameNotUtf8 => 'Not a card: the name is not UTF-8';
+  String get cardNewer =>
+      'This card is from a newer bark. Update the app to add it.';
 
   @override
   String get cardNameTooLong => 'The name is too long';
@@ -1477,7 +1463,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mapLooking => 'Looking for nearby nodes…';
 
   @override
-  String get mapNoAirtime => 'Airtime used up. Try again soon.';
+  String get mapNoAirtime =>
+      'The node must wait before sending. Try again soon.';
 
   @override
   String get mapCannotLook => 'The node can\'t look now. Try again later.';
@@ -1554,7 +1541,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mapNoTiles =>
-      'No street map here: the phone has no internet and has not kept this area from before. The nodes and links are drawn on a blank background.';
+      'No street map: no internet, and this area was not saved.';
 
   @override
   String mapLastReadFailed(String error) {
@@ -1868,11 +1855,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPlaceHere => 'Use this phone\'s location';
 
   @override
-  String settingsPlaceSet(String place) {
-    return 'Place set to $place.';
-  }
-
-  @override
   String get settingsDegreesPlease =>
       'Latitude and longitude in degrees, please';
 
@@ -2068,6 +2050,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nodeConnecting => 'Connecting…';
 
   @override
+  String get settingsStillBusy =>
+      'Still busy with the last tap. Wait a moment.';
+
+  @override
   String get nodeTypeCode => 'Type the code on the node\'s screen';
 
   @override
@@ -2219,7 +2205,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get peopleNeverSeen => 'seen never';
+  String get peopleNeverSeen => 'never seen';
 
   @override
   String get peopleChoices => 'Choices';
@@ -2362,7 +2348,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkRefusedBusy =>
-      'the node holds checked new firmware already: reboot it first';
+      'the node already has new firmware waiting: reboot it first';
 
   @override
   String get linkRefusedIncomplete =>
@@ -2380,9 +2366,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get linkRefusedFlash => 'the node\'s flash memory failed';
 
   @override
-  String linkRefusedSignature(String command) {
-    return 'this firmware is not signed for this node; use a release\'s, or sign your own build with `$command`';
-  }
+  String get linkRefusedSignature =>
+      'this firmware is not signed for this node; use a release\'s firmware';
 
   @override
   String get linkAttError => 'the node did not take it; try again';
@@ -2724,9 +2709,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get placeDenied => 'Location permission denied';
 
   @override
-  String placeNone(String error) {
-    return 'No location: $error';
-  }
+  String get placeNone => 'Could not find this phone\'s location';
+
+  @override
+  String get placeDeniedForever =>
+      'bark may not use the location. Allow it in the phone\'s settings.';
+
+  @override
+  String get placeOpenSettings => 'Settings';
 
   @override
   String version(int version) {
@@ -2806,8 +2796,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateHearsNoOne => 'The node hears no one';
 
   @override
-  String updateHearsNoOneWarning(int version, String file) {
-    return 'Since version $version it hears no other node: the new firmware may have broken its radio. To go back, double-tap its reset button and copy $file from that release to it over USB; the phone cannot send an older version.';
+  String updateHearsNoOneWarning(int version) {
+    return 'Since version $version it hears no other node.';
+  }
+
+  @override
+  String updateHearsNoOneHelp(String file) {
+    return 'The new firmware may have broken its radio. To go back, press the node\'s reset button twice, then copy $file, from the release it ran before, to it over USB. The phone cannot send an older version.';
   }
 
   @override
@@ -2965,7 +2960,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get updatesNodeNewer => 'Update it for the node\'s new features';
+  String updatesAppNotStarted(int version, int latest) {
+    return 'Version $version; $latest is downloaded, but the installer did not open';
+  }
+
+  @override
+  String get updatesNodeNewer => 'Update the app for the node\'s new features';
 
   @override
   String get updatesNodeFirmware => 'Node firmware';
@@ -3000,13 +3000,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get releaseNoNode => 'no node linked';
+  String get releaseNoNode => 'no node connected';
 
   @override
   String get releaseNotYours => 'the node is not yours to update';
 
   @override
-  String get releaseBench => 'node firmware is a bench build';
+  String get releaseFirmwareDev => 'node firmware is a development build';
 
   @override
   String releaseNoneCarried(int version) {

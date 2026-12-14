@@ -277,8 +277,13 @@ Future<void> _byCode(
       return;
     } on AttException catch (e) {
       if (!context.mounted) return;
-      if (e.code != AttError.refused) {
+      // 0x13: the node no longer holds the record or its part.
+      if (e.code == AttError.valueNotAllowed) {
         say(context, tr.peopleGone);
+        return;
+      }
+      if (e.code != AttError.refused) {
+        say(context, tr.peopleItFailed(said(e)));
         return;
       }
       final again = await confirm(

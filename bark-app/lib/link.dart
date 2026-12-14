@@ -984,7 +984,7 @@ enum Refusal {
       Refusal.hash => w.linkRefusedHash,
       Refusal.battery => w.linkRefusedBattery,
       Refusal.flash => w.linkRefusedFlash,
-      Refusal.signature => w.linkRefusedSignature('image.py sign'),
+      Refusal.signature => w.linkRefusedSignature,
     };
   }
 }
