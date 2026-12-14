@@ -44,6 +44,8 @@ pub(crate) struct Round {
     /// The places whose replies came, which the next fetch confirms
     /// (spec "Mailbox", What came).
     places: u32,
+    /// Items that came whose text had come before.
+    again: u32,
 }
 
 /// A person with a home.
@@ -119,10 +121,13 @@ pub struct HomesSummary {
     pub fetch_no_way: u64,
     pub fetch_no_address: u64,
     /// Items the answered summaries said, those that came, and those that
-    /// did not.
+    /// did not; and of those that came, those whose text had come before,
+    /// sent again as no fetch had confirmed them (spec "Mailbox", What
+    /// came).
     pub items_said: u64,
     pub items_came: u64,
     pub items_lost: u64,
+    pub items_again: u64,
     /// From the fetch's taking to its last item, of the rounds with
     /// items: median and 90th percentile, s.
     pub last_item_s: (Option<f64>, Option<f64>),
@@ -304,6 +309,7 @@ impl Sim {
             got: 0,
             last: None,
             places: 0,
+            again: 0,
         });
         let id = MsgId::of(to.position, to.node, &f);
         homes.ids.insert(id, (true, p));
@@ -435,15 +441,20 @@ impl Sim {
             let Some(t) = crate::contacts::read(&out[..n]) else {
                 return;
             };
-            let first = self
+            let Some(o) = self
                 .texts
                 .records
                 .get_mut(t.tag as usize)
-                .filter(|o| o.to_home && o.dst == node && o.fetched_at.is_none());
-            if let Some(o) = first {
-                o.fetched_at = Some(now);
-                self.contact_text(t.tag, t.from);
+                .filter(|o| o.to_home && o.dst == node)
+            else {
+                return;
+            };
+            if o.fetched_at.is_some() {
+                self.homed_mut(p).rounds[i].again += 1;
+                return;
             }
+            o.fetched_at = Some(now);
+            self.contact_text(t.tag, t.from);
             return;
         }
     }
@@ -487,6 +498,7 @@ impl Sim {
             items_said: 0,
             items_came: 0,
             items_lost: 0,
+            items_again: 0,
             last_item_s: (None, None),
             airtime_s: homes.air_us.map(|us| us as f64 / 1e6),
         };
@@ -503,6 +515,7 @@ impl Sim {
         for r in homed.flat_map(|h| &h.rounds) {
             s.fetches += 1;
             s.items_came += u64::from(r.got);
+            s.items_again += u64::from(r.again);
             if let Some(n) = r.items {
                 s.answered += 1;
                 s.items_said += u64::from(n);
