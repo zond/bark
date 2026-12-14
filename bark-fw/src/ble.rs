@@ -2099,18 +2099,10 @@ impl Serving<'_, '_, '_> {
             // Asked once the answer is sent and before the link ends, so
             // that no link is taken from then on; the node's loop closes,
             // keeps what it holds and ends every link before it resets
-            // (spec "Phone link", Updates).
+            // (spec "Phone link", Updates). Its end comes to [`serve`] as
+            // any link's does, which the host tells once.
             crate::update::reboot_now(asked);
             conn.raw().disconnect();
-            let closed = async {
-                loop {
-                    if let GattConnectionEvent::Disconnected { reason } = conn.next().await {
-                        log::info!("ble: disconnected 0x{:02x}", u8::from(reason));
-                        break;
-                    }
-                }
-            };
-            let _ = embassy_time::with_timeout(SUPERVISION_MAX, closed).await;
         }
     }
 
