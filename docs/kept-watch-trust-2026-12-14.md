@@ -7,14 +7,14 @@ node's watches across a reboot it closed for (spec "Relay choice", After a reboo
 
 A sleepy node back from such a reboot counts its misses from one, so that its first
 watch is widened as after a miss. The count also says that the anchor was missed. So
-from the boot until a frame of the anchor is heard, up to a rotation of 195 s, the node:
+from the boot, up to a rotation of 195 s, the node:
 
 - begins a burst with each message of its own, as a node in doubt of its anchor does
-  (spec "Heartbeat");
-- hands its own message to its anchor only as a last resort (spec "A sleepy node's own
-  message");
-- leaves its anchor out of the heard count in its status (spec "Neighbour status");
-- tells its GPS and its motion that its anchor is unheard.
+  (spec "Heartbeat"), until it hears a heartbeat of the anchor that times its slots;
+- until it hears any frame of the anchor, hands its own message to the anchor only as
+  a last resort (spec "A sleepy node's own message"), leaves the anchor out of the
+  heard count in its status (spec "Neighbour status"), and tells its GPS and its
+  motion that the anchor is unheard.
 
 The anchor was not missed. The watch is widened because the clocks may be off by the
 error of the time away, not because a heartbeat failed to come.
@@ -69,7 +69,10 @@ of the node's install, as messages / began a burst / anchor a last resort / deli
 | 2 | 44 / 15 / 13 / 42 | 43 / 1 / 1 / 40 |
 | 3 | 44 / 14 / 11 / 44 | 43 / 2 / 2 / 43 |
 
-The bursts left after the change follow a watch that missed. Over the whole run:
+The bursts left after the change are those of nodes that missed a watch, listen for
+their anchor or have none. The messages delivered, 131 of 134 after against 138 of 140
+before, are too few to conclude from; this is where the wait on an anchor gone at the
+boot (below) would show. Over the whole run:
 
 | | before | after |
 |---|---|---|
@@ -79,5 +82,37 @@ The bursts left after the change follow a watch that missed. Over the whole run:
 | sleepy nodes' radio, mA | 0.343 / 0.348 / 0.356 | 0.346 / 0.350 / 0.355 |
 | first slots kept, none early, late or off channel | 1 059 / 1 052 / 1 059 | the same |
 
-The delivered share moves within the spread between seeds. The listen after two misses
-still comes as often.
+The delivered share and the anchor changes are not distinguishable in three seeds:
+the delivered share fell in two of them, by 1.1 points in seed 2, and rose in the
+third. The listen after two misses still comes as often.
+
+## The wait on an anchor gone at the boot
+
+Found in review. Where the anchor is gone at the boot, a message the person writes
+then is no longer sent on by a burst within about 4 s: it waits on the anchor. Its
+hand-overs to the anchor fail, each within 3.15 s, the first at once, the second 60 s
+later and the third 120 s after that, by 189.5 s. The first watch misses by about
+196 s, but takes no relay unless one was heard since the boot, and a miss does not end
+the wait on the anchor, which only a change of anchor ends. Where the first watch
+closes after the third failure, the fourth try is 240 s later, by 429.5 s, in the
+listen the second miss began, where the anchor is a last resort. The bound, about
+430 s, is in the specification ("Relay choice", After a reboot). Nothing is lost.
+
+Measured, own messages of sleepy nodes written within 195 s of their install, from
+written to taken by a first hop (its first DATA sent on, or its delivery if sooner)
+and to delivered, in seconds, as median / 90th percentile / greatest; on `main` at
+81a89a73 against this branch, seeds 1 to 3:
+
+| seed | taken, before | taken, after | delivered, before | delivered, after |
+|---|---|---|---|---|
+| 1 | 0.1 / 185.5 / 911.8 | 0.1 / 61.1 / 1 416.7 | 9.9 / 185.8 / 968.3 | 8.8 / 193.6 / 2 113.9 |
+| 2 | 0.1 / 4.2 / 388.8 | 0.1 / 1.2 / 624.9 | 6.1 / 54.5 / 2 183.1 | 1.7 / 61.9 / 2 179.4 |
+| 3 | 0.1 / 61.4 / 446.8 | 0.1 / 182.5 / 1 849.1 | 13.8 / 249.6 / 645.0 | 9.6 / 314.1 / 1 852.8 |
+
+In these runs no anchor is unplugged; an anchor is gone at a message's writing only
+while it installs itself, once in seeds 2 and 3 each. That message was taken after
+4.1 and 61.4 s before, by a burst in seed 2, and after 61.5 and 61.4 s after, at the
+second try. With some 45 messages a seed the percentiles are rough: the 90th until
+taken moves both ways, and the 90th until delivered rose in all three seeds, by 7 to
+65 s, and the greatest grew in seeds 1 and 3; worth a run with more seeds.
+
