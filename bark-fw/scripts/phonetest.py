@@ -103,7 +103,7 @@ def passkey(text: str) -> str | None:
 
     >>> passkey("1731489201.512 ble: pairing, the code shown: 042113")
     '042113'
-    >>> passkey("1731489201.512 ble: removal, the code shown: 123456") is None
+    >>> passkey("1731489201.512 ble: phones, the code shown: 123456") is None
     True
     """
     m = re.search(r"ble: pairing, the code shown: (\d{6})\s*$", text)
