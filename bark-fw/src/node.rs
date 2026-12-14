@@ -556,7 +556,10 @@ fn neighbours_page(
     let mut page = [Neighbour::default(); PER_PAGE];
     let mut len = 0;
     let mut next = 0;
-    for (slot, n) in table.unexpired(now).filter(|&(s, _)| s >= usize::from(from)) {
+    for (slot, n) in table
+        .unexpired(now)
+        .filter(|&(s, _)| s >= usize::from(from))
+    {
         if len == page.len() {
             next = slot as u8;
             break;

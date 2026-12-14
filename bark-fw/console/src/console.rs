@@ -1702,15 +1702,15 @@ fn dbm(reading: i16) -> i8 {
     reading.clamp(i8::MIN.into(), i8::MAX.into()) as i8
 }
 
-/// A heartbeat's sender, the newest format it speaks and whether it stands
-/// on a map point, so that a person at the console learns them of a
-/// planted node.
+/// A heartbeat's sender, the formats it speaks as its byte says them, and
+/// whether it stands on a map point, so that a person at the console
+/// learns them of a planted node.
 fn report_heartbeat(frame: &[u8]) {
     if let Ok(Packet::Heartbeat(h)) = Packet::decode(frame) {
         log::info!(
-            "heartbeat id={} format={} map_point={} home={}",
+            "heartbeat id={} formats={:#04x} map_point={} home={}",
             Hex(&h.id.0),
-            h.format,
+            h.formats.0,
             h.map_point,
             h.home.index()
         );
