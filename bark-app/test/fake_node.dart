@@ -1532,8 +1532,14 @@ class FakeNode implements NodeLink {
   /// not hold, or a record without a home to make the owner's, is 0x13 and
   /// leaves the code untried; another code, or one past its 30 s, is 0x81;
   /// either way a code is tried once.
+  /// What the next change by code fails with; a test may set it.
+  Object? nextByCodeFault;
+
   @override
   Future<void> byCode(int number, RecordChange change, int code) => _answer(() {
+    final fault = nextByCodeFault;
+    nextByCodeFault = null;
+    if (fault != null) throw fault;
     encodeByCode(number, change, code);
     final bond = change.removesBond, home = change.removesHome;
     final r = records.where((r) => r.number == number).firstOrNull;

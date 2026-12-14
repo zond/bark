@@ -23,7 +23,6 @@ import '../link.dart';
 import '../looking_around.dart';
 import '../node_link.dart' show AttException;
 import '../session.dart';
-import '../phone_place.dart';
 import 'common.dart';
 import 'fact_help.dart';
 
@@ -125,9 +124,6 @@ class Fact {
   final String value;
   final Color? color;
 
-  /// Said on a long press, for a value whose parts need naming.
-  final String? tooltip;
-
   /// This node's own figures, shown under the row's help.
   final String? detail;
   const Fact(
@@ -136,7 +132,6 @@ class Fact {
     this.name,
     this.value, {
     this.color,
-    this.tooltip,
     this.detail,
   });
 
@@ -373,7 +368,8 @@ class _MapScreenState extends State<MapScreen> {
   /// Why the last read failed, if it did.
   Object? _error;
 
-  /// A tile could not be had: no internet, and not kept on the phone.
+  /// A tile could not be had: no internet, and not kept on the phone;
+  /// until one loads.
   bool _noTiles = false;
 
   Session get _s => widget.app.session;
@@ -581,6 +577,17 @@ class _MapScreenState extends State<MapScreen> {
                 _s.note('Map: no tile: $error');
                 setState(() => _noTiles = true);
               },
+              // A tile that loads ends what the banner said.
+              tileBuilder: (context, child, tile) {
+                if (_noTiles &&
+                    tile.loadFinishedAt != null &&
+                    !tile.loadError) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && _noTiles) setState(() => _noTiles = false);
+                  });
+                }
+                return child;
+              },
             ),
             if (own != null)
               PolylineLayer(
@@ -719,17 +726,33 @@ class _MapScreenState extends State<MapScreen> {
           icon: _NodeMarker.icon,
           color: Theme.of(context).colorScheme.primary,
           look: (count) => _NodeMarker.look(context, count),
-          sheet: () => _Sheet(
-            peopleLines(app, id),
-            nodeLabel(id),
-            _NodeMarker(widget.app, t).facts(),
-          ),
+          sheet: () => Watch(app, (context) => _ownSheet(context, id)),
         ),
       for (final m in t.list)
         if (!m.sleepy) neighbour(m),
       for (final m in t.list)
         if (m.sleepy) neighbour(m),
     ];
+  }
+
+  /// This node's sheet as it stands now, from its Status and the table
+  /// read last; closed once the link ends, as what it said was the
+  /// node's as the link read it.
+  Widget _ownSheet(BuildContext context, List<int> id) {
+    final t = _s.around.neighbours;
+    if (!_s.connected || _s.node == null || t == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        final route = ModalRoute.of(context);
+        if (route != null && route.isCurrent) Navigator.pop(context);
+      });
+      return const SizedBox.shrink();
+    }
+    return _Sheet(
+      peopleLines(widget.app, id),
+      nodeLabel(id),
+      _NodeMarker(widget.app, t).facts(),
+    );
   }
 
   /// Asks `m` alone, as its sheet opens or the person asks again; by the
@@ -980,12 +1003,8 @@ class _MapScreenState extends State<MapScreen> {
   /// Asks the phone where it is, which asks for the location permission
   /// the first time; without one the map stays as it was.
   Future<void> _showMe() async {
-    try {
-      final p = await widget.app.place.here();
-      if (mounted) setState(() => _you = _at(p));
-    } on NoPlace catch (e) {
-      if (mounted) say(context, said(e));
-    }
+    final p = await phonePosition(context, widget.app);
+    if (p != null && mounted) setState(() => _you = _at(p));
   }
 }
 
@@ -1289,47 +1308,42 @@ class _Sheet extends StatelessWidget {
   }
 
   /// A row, tapped anywhere, opens what its fact means.
-  Widget _row(BuildContext context, Fact f) {
-    final row = InkWell(
-      onTap: () => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (context) => SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(f.label, style: Theme.of(context).textTheme.titleLarge),
+  Widget _row(BuildContext context, Fact f) => InkWell(
+    onTap: () => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(f.label, style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Text(factHelp(f.kind)),
+              if (f.detail != null) ...[
                 const SizedBox(height: 8),
-                Text(factHelp(f.kind)),
-                if (f.detail != null) ...[
-                  const SizedBox(height: 8),
-                  Text(f.detail!),
-                ],
+                Text(f.detail!),
               ],
-            ),
+            ],
           ),
         ),
       ),
-      // The least tap target Material asks for.
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
-        child: Row(
-          children: [
-            Icon(f.icon, color: f.color, semanticLabel: f.name),
-            const SizedBox(width: 12),
-            // The icon names the fact to a screen reader already.
-            ExcludeSemantics(child: Text(f.label)),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(f.value, textAlign: TextAlign.end, maxLines: 3),
-            ),
-          ],
-        ),
+    ),
+    // The least tap target Material asks for.
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
+      child: Row(
+        children: [
+          Icon(f.icon, color: f.color, semanticLabel: f.name),
+          const SizedBox(width: 12),
+          // The icon names the fact to a screen reader already.
+          ExcludeSemantics(child: Text(f.label)),
+          const SizedBox(width: 16),
+          Expanded(child: Text(f.value, textAlign: TextAlign.end, maxLines: 3)),
+        ],
       ),
-    );
-    return f.tooltip == null ? row : Tooltip(message: f.tooltip, child: row);
-  }
+    ),
+  );
 }

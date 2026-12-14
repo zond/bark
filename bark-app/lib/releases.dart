@@ -30,50 +30,76 @@ const releasesUrl = 'https://api.github.com/repos/zond/bark/releases/latest';
 /// "Rate limits"); once a day is plenty for releases made by hand.
 const checkEvery = Duration(days: 1);
 
-/// The answer to a GET of `url` from `client`; an HTTP status other than
-/// 200 throws.
-Future<HttpClientResponse> _get(
+/// How long a request may wait for the connection, for the answer's
+/// head, or for the next piece of its body before it fails as stalled: a
+/// choice, many times the few seconds GitHub takes on a slow mobile link,
+/// and short enough that a check or a download that hangs ends while the
+/// person still looks.
+const httpStall = Duration(seconds: 30);
+
+/// A client whose connection waits at most `stall`.
+HttpClient _client(Duration stall) => HttpClient()..connectionTimeout = stall;
+
+/// The body of a GET of `url` from `client`, the answer's head within
+/// `stall` and each piece of the body at most `stall` after the last,
+/// which fails as any error does; `length` is told the body's
+/// length, if the server gave it. An HTTP status other than 200 throws.
+Future<Stream<List<int>>> _get(
   HttpClient client,
   String url, {
+  required Duration stall,
   bool json = false,
+  void Function(int? length)? length,
 }) async {
   final rq = await client.getUrl(Uri.parse(url));
   // GitHub's API refuses a request without a user agent.
   rq.headers.set(HttpHeaders.userAgentHeader, 'bark-app');
   if (json) rq.headers.set(HttpHeaders.acceptHeader, 'application/json');
-  final rs = await rq.close();
+  final rs = await rq.close().timeout(stall);
   if (rs.statusCode != HttpStatus.ok) {
     throw HttpException('$url: HTTP ${rs.statusCode}');
   }
-  return rs;
+  length?.call(rs.contentLength < 0 ? null : rs.contentLength);
+  return rs.timeout(stall);
 }
 
-/// The body of a GET of `url`; an HTTP status other than 200 throws.
-Future<List<int>> httpGet(String url, {bool json = false}) async {
-  final client = HttpClient();
+/// The body of a GET of `url`; an HTTP status other than 200, or a stall
+/// ([httpStall]), throws.
+Future<List<int>> httpGet(
+  String url, {
+  bool json = false,
+  Duration stall = httpStall,
+}) async {
+  final client = _client(stall);
   try {
-    final rs = await _get(client, url, json: json);
-    return [for (final chunk in await rs.toList()) ...chunk];
+    final body = await _get(client, url, stall: stall, json: json);
+    return [for (final chunk in await body.toList()) ...chunk];
   } finally {
-    client.close();
+    client.close(force: true);
   }
 }
 
 /// Writes the body of a GET of `url` to `to`, telling `progress` the
 /// bytes come so far and the whole length, if the server gave it. A body
-/// shorter than that length throws.
+/// shorter than that length, or a stall ([httpStall]), throws.
 Future<void> httpGetTo(
   String url,
   File to,
-  void Function(int got, int? total) progress,
-) async {
-  final client = HttpClient();
+  void Function(int got, int? total) progress, {
+  Duration stall = httpStall,
+}) async {
+  final client = _client(stall);
   final sink = to.openWrite();
   try {
-    final rs = await _get(client, url);
-    final total = rs.contentLength < 0 ? null : rs.contentLength;
+    int? total;
+    final body = await _get(
+      client,
+      url,
+      stall: stall,
+      length: (n) => total = n,
+    );
     var got = 0;
-    await for (final chunk in rs) {
+    await for (final chunk in body) {
       sink.add(chunk);
       got += chunk.length;
       progress(got, total);
@@ -83,7 +109,7 @@ Future<void> httpGetTo(
     }
   } finally {
     await sink.close();
-    client.close();
+    client.close(force: true);
   }
 }
 
@@ -293,25 +319,36 @@ class Releases extends ChangeNotifier {
   /// A check runs.
   bool get checking => _fetching;
 
-  /// The latest release if it carries a newer app than this one, and the
-  /// person has not dismissed it. A development build is never older.
-  Release? get newerApp {
+  /// The latest release if it carries a newer app than this one. A
+  /// development build, version 0, is never older.
+  Release? get appOut {
     final r = latest;
     if (app == 0 || r == null || r.apk == null) return null;
-    return r.app > app && r.app > dismissedApp ? r : null;
+    return r.app > app ? r : null;
   }
 
-  /// The latest release if it carries a newer image than `node` runs, and
-  /// the person has not dismissed it for that node. A node of version 0,
-  /// a bench build flashed by USB, is never older.
-  Release? newerImage(NodeInfo? node) {
+  /// The latest release if it carries a newer image than `node` runs. A
+  /// node of version 0, a development build flashed by USB, is never
+  /// older.
+  Release? imageOut(NodeInfo? node) {
     final r = latest;
     if (node == null || node.image == 0 || r == null || r.image == null) {
       return null;
     }
-    final dismissed = dismissedNodes[nodeName(node.id)] ?? 0;
-    return r.firmware > node.image && r.firmware > dismissed ? r : null;
+    return r.firmware > node.image ? r : null;
   }
+
+  /// [appOut], unless the person dismissed it.
+  Release? get newerApp => switch (appOut) {
+    final r? when r.app > dismissedApp => r,
+    _ => null,
+  };
+
+  /// [imageOut] for `node`, unless the person dismissed it for that node.
+  Release? newerImage(NodeInfo? node) => switch (imageOut(node)) {
+    final r? when r.firmware > (dismissedNodes[nodeName(node!.id)] ?? 0) => r,
+    _ => null,
+  };
 
   /// No more word of an app of version `n` or older.
   Future<void> dismissApp(int n) async {
@@ -336,20 +373,21 @@ String updatesLine(Releases r, NodeInfo? node, {bool guest = false}) {
   final l = r.latest;
   final app = r.app == 0
       ? tr.releaseAppDev
-      : l != null && l.apk != null && l.app > r.app
-      ? tr.releaseAppOut(l.app)
-      : tr.releaseAppUpToDate(r.app);
+      : switch (r.appOut) {
+          final o? => tr.releaseAppOut(o.app),
+          null => tr.releaseAppUpToDate(r.app),
+        };
   final String image;
   if (node == null) {
     image = tr.releaseNoNode;
   } else if (guest) {
     image = tr.releaseNotYours;
   } else if (node.image == 0) {
-    image = tr.releaseBench;
+    image = tr.releaseFirmwareDev;
   } else if (l == null || l.image == null) {
     image = tr.releaseNoneCarried(node.image);
-  } else if (l.firmware > node.image) {
-    image = tr.releaseFirmwareOut(l.firmware);
+  } else if (r.imageOut(node) case final o?) {
+    image = tr.releaseFirmwareOut(o.firmware);
   } else {
     image = tr.releaseFirmwareUpToDate(node.image);
   }

@@ -41,7 +41,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get conversationsBackupWhy =>
-      'Якщо ви втратите цей телефон, лише вони допоможуть повернути ваші контакти.';
+      'Якщо ви втратите телефон, вони повернуть вашу особу на новому.';
 
   @override
   String get conversationsNone =>
@@ -126,6 +126,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Не вдалося завантажити. Натисніть, щоб спробувати знову.';
 
   @override
+  String get barInstallerFailed =>
+      'Не вдалося відкрити встановлення. Натисніть, щоб спробувати знову.';
+
+  @override
   String barFirmwareOut(int version) {
     return 'Вийшла прошивка вузла $version';
   }
@@ -134,7 +138,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get barTapToUpdate => 'Натисніть, щоб оновити вузол.';
 
   @override
-  String get barNotThisVersion => 'Не для цієї версії';
+  String get barHide => 'Сховати';
 
   @override
   String get archivedNothing =>
@@ -1055,7 +1059,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get homeNode => 'Домашній вузол';
 
   @override
-  String get contactsNoHomeNoNode => 'немає, як і вузла: попросіть нову картку';
+  String get contactsNoHomeNoNode => 'поки немає: попросіть нову картку';
 
   @override
   String get contactsNoHomeTemporary => 'немає: тимчасова картка';
@@ -1155,17 +1159,8 @@ class AppLocalizationsUk extends AppLocalizations {
   String get cardNot => 'Це не картка';
 
   @override
-  String cardNewer(int version) {
-    return 'Картка з новішого застосунку (версія картки $version)';
-  }
-
-  @override
-  String cardOlder(int version) {
-    return 'Картка зі старішого застосунку (версія картки $version)';
-  }
-
-  @override
-  String get cardNameNotUtf8 => 'Це не картка: ім\'я не в UTF-8';
+  String get cardNewer =>
+      'Ця картка з новішого bark. Оновіть застосунок, щоб її додати.';
 
   @override
   String get cardNameTooLong => 'Ім\'я задовге';
@@ -1493,7 +1488,8 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mapLooking => 'Шукаємо вузли поблизу…';
 
   @override
-  String get mapNoAirtime => 'Ефірний час вичерпано. Спробуйте трохи згодом.';
+  String get mapNoAirtime =>
+      'Вузол мусить зачекати, перш ніж надсилати. Спробуйте трохи згодом.';
 
   @override
   String get mapCannotLook => 'Вузол зараз не може шукати. Спробуйте пізніше.';
@@ -1574,7 +1570,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get mapNoTiles =>
-      'Карти тут немає: телефон не має інтернету й раніше не зберіг цю місцевість. Вузли та зв\'язки показано на порожньому тлі.';
+      'Карти немає: немає інтернету, а цю місцевість не збережено.';
 
   @override
   String mapLastReadFailed(String error) {
@@ -2092,6 +2088,10 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get nodeConnecting => 'Підключення…';
+
+  @override
+  String get settingsStillBusy =>
+      'Ще виконується попередня дія. Зачекайте трохи.';
 
   @override
   String get nodeTypeCode => 'Введіть код з екрана вузла';
@@ -2764,9 +2764,14 @@ class AppLocalizationsUk extends AppLocalizations {
   String get placeDenied => 'Немає дозволу на доступ до місцезнаходження';
 
   @override
-  String placeNone(String error) {
-    return 'Не вдалося визначити місцезнаходження: $error';
-  }
+  String get placeNone => 'Не вдалося визначити, де цей телефон';
+
+  @override
+  String get placeDeniedForever =>
+      'bark не має дозволу на місцезнаходження. Дозвольте його в налаштуваннях телефона.';
+
+  @override
+  String get placeOpenSettings => 'Налаштування';
 
   @override
   String version(int version) {
@@ -3011,6 +3016,11 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String updatesAppNotStarted(int version, int latest) {
+    return 'Версія $version; версію $latest завантажено, але встановлення не відкрилося';
+  }
+
+  @override
   String get updatesNodeNewer =>
       'Оновіть застосунок, щоб користуватися новими можливостями вузла';
 
@@ -3054,7 +3064,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get releaseNotYours => 'ви не можете оновити цей вузол';
 
   @override
-  String get releaseBench => 'прошивка вузла — тестова збірка';
+  String get releaseFirmwareDev => 'прошивка вузла — збірка для розробки';
 
   @override
   String releaseNoneCarried(int version) {

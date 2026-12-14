@@ -168,84 +168,88 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
     }
   }
 
+  // Not dismissed while it runs: a restore half done is no state to leave.
   @override
-  Widget build(BuildContext context) => Secret(
-    child: AlertDialog(
-      title: Text(widget.title),
-      // Its fields stay in reach above the keyboard on a phone held sideways.
-      scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            key: const Key('password'),
-            controller: _password,
-            autofocus: true,
-            obscureText: true,
-            enableSuggestions: false,
-            autocorrect: false,
-            enableIMEPersonalizedLearning: false,
-            enabled: !_running,
-            decoration: InputDecoration(labelText: tr.identityPassword),
-            onChanged: (_) => setState(() {}),
-          ),
-          if (widget.twice) ...[
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_running,
+    child: Secret(
+      child: AlertDialog(
+        title: Text(widget.title),
+        // Its fields stay in reach above the keyboard on a phone held sideways.
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             TextField(
-              key: const Key('password again'),
-              controller: _again,
+              key: const Key('password'),
+              controller: _password,
+              autofocus: true,
               obscureText: true,
               enableSuggestions: false,
               autocorrect: false,
               enableIMEPersonalizedLearning: false,
               enabled: !_running,
-              decoration: InputDecoration(
-                labelText: tr.identityPasswordAgain,
-                errorText: _differ && _again.text.isNotEmpty
-                    ? tr.identityNotSame
-                    : null,
-              ),
+              decoration: InputDecoration(labelText: tr.identityPassword),
               onChanged: (_) => setState(() {}),
             ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              title: Text(tr.identityAddMessages),
-              value: _messages,
-              onChanged: _running
-                  ? null
-                  : (v) => setState(() => _messages = v ?? false),
-            ),
-            Text(
-              tr.identityOnePhone,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-          if (_refused case final r?)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                r,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+            if (widget.twice) ...[
+              TextField(
+                key: const Key('password again'),
+                controller: _again,
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
+                enableIMEPersonalizedLearning: false,
+                enabled: !_running,
+                decoration: InputDecoration(
+                  labelText: tr.identityPasswordAgain,
+                  errorText: _differ && _again.text.isNotEmpty
+                      ? tr.identityNotSame
+                      : null,
+                ),
+                onChanged: (_) => setState(() {}),
               ),
-            ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(tr.identityAddMessages),
+                value: _messages,
+                onChanged: _running
+                    ? null
+                    : (v) => setState(() => _messages = v ?? false),
+              ),
+              Text(
+                tr.identityOnePhone,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (_refused case final r?)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  r,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: _running ? null : () => Navigator.pop(context),
+            child: Text(tr.cancel),
+          ),
+          FilledButton(
+            onPressed: _ready ? _go : null,
+            child: _running
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(widget.action),
+          ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _running ? null : () => Navigator.pop(context),
-          child: Text(tr.cancel),
-        ),
-        FilledButton(
-          onPressed: _ready ? _go : null,
-          child: _running
-              ? const SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(widget.action),
-        ),
-      ],
     ),
   );
 }

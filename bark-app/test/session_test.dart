@@ -1595,9 +1595,15 @@ void main() {
     // A home flag without room for the address.
     final short = PersonCard(k.identity, null, 7, 'abc').encode()..[1] = 1;
     expect(() => PersonCard.decode(short), throwsA(isA<BadCard>()));
-    // A card of version 1, before the flags, and an unknown flag.
+    // A card of an older version, which only old builds made; one of a
+    // newer; an unknown flag; a newest payload version of 15, reserved.
     final b = PersonCard(k.identity, elsewhere, 7, '').encode();
-    for (final (at, v, why) in [(0, 1, 'older'), (1, 4, 'Not a card')]) {
+    for (final (at, v, why) in [
+      (0, 1, 'Not a card'),
+      (0, PersonCard.version + 1, 'from a newer bark'),
+      (1, 4, 'Not a card'),
+      (1, 15 << 4 | b[1] & 0x0f, 'Not a card'),
+    ]) {
       final bad = Uint8List.fromList(b)..[at] = v;
       expect(
         () => PersonCard.decode(bad),

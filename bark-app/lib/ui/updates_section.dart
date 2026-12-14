@@ -45,34 +45,24 @@ class _UpdatesSectionState extends State<UpdatesSection> {
     final r = app.releases;
     final s = app.session;
     final n = s.node;
-    final latest = r.latest;
-    final newerApp =
-        latest != null &&
-        latest.apk != null &&
-        r.app != 0 &&
-        latest.app > r.app;
-    final paired = n != null && !s.guest;
-    final newerImage =
-        paired &&
-        latest != null &&
-        latest.image != null &&
-        n.image != 0 &&
-        latest.firmware > n.image;
+    final appOut = r.appOut;
+    final imageOut = s.guest ? null : r.imageOut(n);
     final reached = _reached;
-    final get = newerApp ? app.appUpdate.state(latest.app) : AppGet.idle;
+    final get = appOut == null ? AppGet.idle : app.appUpdate.state(appOut.app);
     final percent = app.appUpdate.percent;
     final appLine = r.app == 0
         ? tr.updatesDevBuild
-        : !newerApp
+        : appOut == null
         ? tr.version(r.app)
         : switch (get) {
-            AppGet.idle => tr.updatesAppOut(r.app, latest.app),
+            AppGet.idle => tr.updatesAppOut(r.app, appOut.app),
             AppGet.downloading =>
               percent == null
-                  ? tr.updatesAppDownloading(r.app, latest.app)
-                  : tr.updatesAppDownloadingPercent(r.app, latest.app, percent),
-            AppGet.ready => tr.updatesAppReady(r.app, latest.app),
-            AppGet.failed => tr.updatesAppFailed(r.app, latest.app),
+                  ? tr.updatesAppDownloading(r.app, appOut.app)
+                  : tr.updatesAppDownloadingPercent(r.app, appOut.app, percent),
+            AppGet.ready => tr.updatesAppReady(r.app, appOut.app),
+            AppGet.failed => tr.updatesAppFailed(r.app, appOut.app),
+            AppGet.notStarted => tr.updatesAppNotStarted(r.app, appOut.app),
           };
     return [
       SettingsHeading(tr.updatesHeading),
@@ -104,11 +94,13 @@ class _UpdatesSectionState extends State<UpdatesSection> {
         subtitle: Text(
           s.nodeNewer ? '$appLine. ${tr.updatesNodeNewer}' : appLine,
         ),
-        trailing: newerApp && get != AppGet.downloading
+        trailing: appOut != null && get != AppGet.downloading
             ? FilledButton(
-                onPressed: () => app.appUpdate.get(latest),
+                onPressed: () => app.appUpdate.get(appOut),
                 child: Text(
-                  get == AppGet.failed ? tr.updateTryAgain : tr.updatesInstall,
+                  get == AppGet.failed || get == AppGet.notStarted
+                      ? tr.updateTryAgain
+                      : tr.updatesInstall,
                 ),
               )
             : null,
@@ -121,15 +113,17 @@ class _UpdatesSectionState extends State<UpdatesSection> {
               ? tr.nodeNotConnected
               : s.guest
               ? tr.updatesGuest
-              : newerImage
-              ? tr.updatesFirmwareOut(n.image, latest.firmware)
+              : imageOut != null
+              ? tr.updatesFirmwareOut(n.image, imageOut.firmware)
+              : n.image == 0
+              ? tr.updatesDevBuild
               : tr.version(n.image),
         ),
-        trailing: newerImage
+        trailing: imageOut != null
             ? FilledButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => UpdateScreen(app, release: latest),
+                    builder: (_) => UpdateScreen(app, release: imageOut),
                   ),
                 ),
                 child: Text(tr.sendToNode),

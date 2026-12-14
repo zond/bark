@@ -14,7 +14,26 @@ class FakePlace implements PhonePlace {
   @override
   Future<Position> here() async {
     asked++;
-    return at ?? (throw NoPlace((w) => w.placeDenied));
+    final g = gate;
+    if (g != null) await g;
+    return at ??
+        (throw forever
+            ? NoPlace((w) => w.placeDeniedForever, settings: true)
+            : NoPlace((w) => w.placeDenied));
+  }
+
+  /// The answer waits for it, when set.
+  Future<void>? gate;
+
+  /// A refusal only the phone's settings can lift.
+  bool forever = false;
+
+  int settingsOpened = 0;
+
+  @override
+  Future<bool> openSettings() async {
+    settingsOpened++;
+    return true;
   }
 }
 
@@ -23,4 +42,6 @@ class NoPhonePlace implements PhonePlace {
   const NoPhonePlace();
   @override
   Future<Position> here() => throw StateError('the position was asked for');
+  @override
+  Future<bool> openSettings() => throw StateError('settings opened');
 }

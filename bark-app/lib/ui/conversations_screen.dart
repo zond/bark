@@ -217,9 +217,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     final node = app.session.node;
     // Only the paired phone updates a node.
     final i = app.session.guest ? null : r.newerImage(node);
-    final updated = app.updater.updated;
     return [
-      if (updated != null && app.updater.hearsNoOne && node != null)
+      if (app.updater.hearsNoOne && node != null)
         _bar(
           context,
           title: app.updater.sharesNone ?? tr.barHearsNoOne(nodeName(node.id)),
@@ -240,6 +239,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             },
             AppGet.ready => tr.barDownloaded,
             AppGet.failed => tr.barDownloadFailed,
+            AppGet.notStarted => tr.barInstallerFailed,
           },
           onTap: app.appUpdate.state(a.app) == AppGet.downloading
               ? null
@@ -274,7 +274,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       subtitle: subtitle == null ? null : Text(subtitle),
       onTap: onTap,
       trailing: IconButton(
-        tooltip: tr.barNotThisVersion,
+        tooltip: tr.barHide,
         icon: const Icon(Icons.close),
         onPressed: dismiss,
       ),

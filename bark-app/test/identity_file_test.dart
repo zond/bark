@@ -3,6 +3,7 @@
 // layout; and a person moved from one phone to another, with their
 // messages and without, their home's key and the nodes to pair again.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -540,6 +541,52 @@ void main() {
         });
       },
     );
+  });
+
+  testWidgets('the password dialog is not dismissed while it runs', (t) async {
+    final gate = Completer<void>();
+    Future<Uint8List> slowKey(String password, Uint8List salt) async {
+      await gate.future;
+      return quickKey(password, salt);
+    }
+
+    final files = FileNotifier();
+    final app = AppModel(
+      sodium: sodium,
+      me: Me(MemoryStore(), sodium, DateTime.now),
+      session: Session(store: MemoryStore(), now: DateTime.now),
+      contacts: Contacts(MemoryStore()),
+      now: DateTime.now,
+      notifier: files,
+      passwordKey: slowKey,
+    );
+    await t.runAsync(app.load);
+    await t.pumpWidget(MaterialApp(home: SettingsScreen(app)));
+    await t.scrollUntilVisible(
+      find.text('Save to a file'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save to a file'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('password')), 'pw');
+    await t.enterText(find.byKey(const Key('password again')), 'pw');
+    await t.pump();
+    await t.tap(find.widgetWithText(FilledButton, 'Save'));
+    await t.pump();
+    // A tap beside it, and Back, while it runs.
+    await t.tapAt(const Offset(5, 5));
+    await t.pump();
+    await t.binding.handlePopRoute();
+    await t.pump();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(files.saved, hasLength(1));
+    await t.pumpWidget(const SizedBox());
+    app.dispose();
   });
 
   testWidgets('Settings: save to a file, then restore it on another phone', (

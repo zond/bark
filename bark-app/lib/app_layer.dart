@@ -20,6 +20,12 @@ import 'words.dart';
 /// since the recipient tag.
 const int formatVersion = 2;
 
+/// The version and the form reserved to say that the number follows in
+/// a byte of its own: nothing writes it, and a receiver drops it as
+/// unknown, a card's or a summary's newest too (spec "The payload",
+/// Forms).
+const int escapeVersion = 15;
+
 /// The longest payload the app writes, so that a mailbox can send it on
 /// with [replyOverhead] more.
 const int maxAppPayload = maxPayload - replyOverhead;
@@ -643,6 +649,9 @@ class RoundSummary {
   static RoundSummary decode(List<int> b) {
     const fixed = itemsLen + remainingLen + flagsLen;
     if (b.length < fixed) throw const BadPayload('not a summary');
+    if (b[itemsLen + remainingLen] >> 4 == escapeVersion) {
+      throw const BadPayload('newest version 15');
+    }
     final rest = b.sublist(fixed);
     final code = rest.firstOrNull;
     if (code != null && code >= Outcome.values.length) {

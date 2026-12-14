@@ -163,7 +163,7 @@ abstract class AppLocalizations {
   /// No description provided for @conversationsBackupWhy.
   ///
   /// In en, this message translates to:
-  /// **'If you lose this phone, they are the only way back to your contacts.'**
+  /// **'If you lose this phone, they bring your identity back on a new one.'**
   String get conversationsBackupWhy;
 
   /// No description provided for @conversationsNone.
@@ -298,6 +298,12 @@ abstract class AppLocalizations {
   /// **'Download failed. Tap to try again.'**
   String get barDownloadFailed;
 
+  /// The newer app is downloaded, but Android's installer did not open for it.
+  ///
+  /// In en, this message translates to:
+  /// **'The installer did not open. Tap to try again.'**
+  String get barInstallerFailed;
+
   /// No description provided for @barFirmwareOut.
   ///
   /// In en, this message translates to:
@@ -310,11 +316,11 @@ abstract class AppLocalizations {
   /// **'Tap to update the node.'**
   String get barTapToUpdate;
 
-  /// No description provided for @barNotThisVersion.
+  /// No description provided for @barHide.
   ///
   /// In en, this message translates to:
-  /// **'Not for this version'**
-  String get barNotThisVersion;
+  /// **'Hide'**
+  String get barHide;
 
   /// No description provided for @archivedNothing.
   ///
@@ -1663,7 +1669,7 @@ abstract class AppLocalizations {
   /// Under homeNode: the card names no home node and no node at all. Lower case, as it follows that title.
   ///
   /// In en, this message translates to:
-  /// **'none, and no node yet: ask them for a new card'**
+  /// **'none yet: ask them for a new card'**
   String get contactsNoHomeNoNode;
 
   /// Under homeNode: the card names no home node. Lower case, as it follows that title.
@@ -1729,7 +1735,7 @@ abstract class AppLocalizations {
   /// No description provided for @cardIdentityCopied.
   ///
   /// In en, this message translates to:
-  /// **'The identity copied'**
+  /// **'Identity copied'**
   String get cardIdentityCopied;
 
   /// No description provided for @cardHomeAddress.
@@ -1747,7 +1753,7 @@ abstract class AppLocalizations {
   /// No description provided for @cardAddressCopied.
   ///
   /// In en, this message translates to:
-  /// **'The address copied'**
+  /// **'Address copied'**
   String get cardAddressCopied;
 
   /// The address of the node the person's phone uses now, which a temporary card names.
@@ -1771,7 +1777,7 @@ abstract class AppLocalizations {
   /// No description provided for @cardNodeCopied.
   ///
   /// In en, this message translates to:
-  /// **'The node copied'**
+  /// **'Node copied'**
   String get cardNodeCopied;
 
   /// No description provided for @cardCopyCard.
@@ -1783,7 +1789,7 @@ abstract class AppLocalizations {
   /// No description provided for @cardCardCopied.
   ///
   /// In en, this message translates to:
-  /// **'The card copied'**
+  /// **'Card copied'**
   String get cardCardCopied;
 
   /// No description provided for @cardNameFirst.
@@ -1843,20 +1849,8 @@ abstract class AppLocalizations {
   /// No description provided for @cardNewer.
   ///
   /// In en, this message translates to:
-  /// **'A card from a newer app (card version {version})'**
-  String cardNewer(int version);
-
-  /// No description provided for @cardOlder.
-  ///
-  /// In en, this message translates to:
-  /// **'A card from an older app (card version {version})'**
-  String cardOlder(int version);
-
-  /// No description provided for @cardNameNotUtf8.
-  ///
-  /// In en, this message translates to:
-  /// **'Not a card: the name is not UTF-8'**
-  String get cardNameNotUtf8;
+  /// **'This card is from a newer bark. Update the app to add it.'**
+  String get cardNewer;
 
   /// Why the person's card cannot be made: their name is longer than a card holds.
   ///
@@ -2406,7 +2400,7 @@ abstract class AppLocalizations {
   /// Shown briefly when the node refuses the map's refresh because it has used its allowed radio time; it refills within a minute.
   ///
   /// In en, this message translates to:
-  /// **'Airtime used up. Try again soon.'**
+  /// **'The node must wait before sending. Try again soon.'**
   String get mapNoAirtime;
 
   /// Shown briefly when the node begins no search for the map's refresh for another reason than its radio time, such as being about to turn sleepy, or did not answer in time.
@@ -2514,7 +2508,7 @@ abstract class AppLocalizations {
   /// No description provided for @mapNoTiles.
   ///
   /// In en, this message translates to:
-  /// **'No street map here: the phone has no internet and has not kept this area from before. The nodes and links are drawn on a blank background.'**
+  /// **'No street map: no internet, and this area was not saved.'**
   String get mapNoTiles;
 
   /// No description provided for @mapLastReadFailed.
@@ -3387,6 +3381,12 @@ abstract class AppLocalizations {
   /// **'Connecting…'**
   String get nodeConnecting;
 
+  /// No description provided for @settingsStillBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'Still busy with the last tap. Wait a moment.'**
+  String get settingsStillBusy;
+
   /// While the phone pairs with a node.
   ///
   /// In en, this message translates to:
@@ -3660,7 +3660,7 @@ abstract class AppLocalizations {
   /// The node has not yet seen the phone.
   ///
   /// In en, this message translates to:
-  /// **'seen never'**
+  /// **'never seen'**
   String get peopleNeverSeen;
 
   /// The tooltip of a phone row's menu.
@@ -4479,11 +4479,23 @@ abstract class AppLocalizations {
   /// **'Location permission denied'**
   String get placeDenied;
 
-  /// The phone could not tell where it is. {error} is the phone's own reason, in English.
+  /// No description provided for @placeNone.
   ///
   /// In en, this message translates to:
-  /// **'No location: {error}'**
-  String placeNone(String error);
+  /// **'Could not find this phone\'s location'**
+  String get placeNone;
+
+  /// No description provided for @placeDeniedForever.
+  ///
+  /// In en, this message translates to:
+  /// **'bark may not use the location. Allow it in the phone\'s settings.'**
+  String get placeDeniedForever;
+
+  /// No description provided for @placeOpenSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get placeOpenSettings;
 
   /// A version of the app or of a node's firmware, standing alone: Settings' line on the app or the node, or the title of a firmware file chosen to send.
   ///
@@ -4839,10 +4851,16 @@ abstract class AppLocalizations {
   /// **'Version {version}; {latest} did not download'**
   String updatesAppFailed(int version, int latest);
 
+  /// No description provided for @updatesAppNotStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version}; {latest} is downloaded, but the installer did not open'**
+  String updatesAppNotStarted(int version, int latest);
+
   /// A sentence after the line on the app's version, when the node runs newer firmware than this app knows; 'it' is the app. The app adds the full stop before it.
   ///
   /// In en, this message translates to:
-  /// **'Update it for the node\'s new features'**
+  /// **'Update the app for the node\'s new features'**
   String get updatesNodeNewer;
 
   /// The row on the connected node's firmware; releaseFirmwareOut names it too.
@@ -4896,7 +4914,7 @@ abstract class AppLocalizations {
   /// Follows a releaseApp… clause in releaseLine, so lower case; so do the other release… clauses on the node.
   ///
   /// In en, this message translates to:
-  /// **'no node linked'**
+  /// **'no node connected'**
   String get releaseNoNode;
 
   /// The phone uses the node as a guest; only its paired phones update it.
@@ -4905,11 +4923,11 @@ abstract class AppLocalizations {
   /// **'the node is not yours to update'**
   String get releaseNotYours;
 
-  /// The node runs firmware built by hand and loaded over USB, which has no version.
+  /// No description provided for @releaseFirmwareDev.
   ///
   /// In en, this message translates to:
-  /// **'node firmware is a bench build'**
-  String get releaseBench;
+  /// **'node firmware is a development build'**
+  String get releaseFirmwareDev;
 
   /// The node runs version {version}; the latest release has no node firmware.
   ///

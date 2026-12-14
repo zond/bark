@@ -41,7 +41,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get conversationsBackupWhy =>
-      'Om du tappar bort telefonen är de enda sättet att få tillbaka dina kontakter.';
+      'Om du tappar bort telefonen ger de dig tillbaka din identitet på en ny.';
 
   @override
   String get conversationsNone =>
@@ -131,6 +131,10 @@ class AppLocalizationsSv extends AppLocalizations {
       'Nedladdningen misslyckades. Tryck för att försöka igen.';
 
   @override
+  String get barInstallerFailed =>
+      'Installationen öppnades inte. Tryck för att försöka igen.';
+
+  @override
   String barFirmwareOut(int version) {
     return 'Nodprogramvara $version finns nu';
   }
@@ -139,7 +143,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get barTapToUpdate => 'Tryck för att uppdatera noden.';
 
   @override
-  String get barNotThisVersion => 'Inte för den här versionen';
+  String get barHide => 'Dölj';
 
   @override
   String get archivedNothing =>
@@ -1051,8 +1055,7 @@ class AppLocalizationsSv extends AppLocalizations {
   String get homeNode => 'Hemnod';
 
   @override
-  String get contactsNoHomeNoNode =>
-      'ingen, och ingen nod än: be om ett nytt kort';
+  String get contactsNoHomeNoNode => 'ingen än: be om ett nytt kort';
 
   @override
   String get contactsNoHomeTemporary => 'ingen: ett tillfälligt kort';
@@ -1152,17 +1155,8 @@ class AppLocalizationsSv extends AppLocalizations {
   String get cardNot => 'Inte ett kort';
 
   @override
-  String cardNewer(int version) {
-    return 'Ett kort från en nyare app (kortversion $version)';
-  }
-
-  @override
-  String cardOlder(int version) {
-    return 'Ett kort från en äldre app (kortversion $version)';
-  }
-
-  @override
-  String get cardNameNotUtf8 => 'Inte ett kort: namnet är inte UTF-8';
+  String get cardNewer =>
+      'Kortet kommer från en nyare bark. Uppdatera appen för att lägga till det.';
 
   @override
   String get cardNameTooLong => 'Namnet är för långt';
@@ -1491,7 +1485,8 @@ class AppLocalizationsSv extends AppLocalizations {
   String get mapLooking => 'Letar efter noder i närheten…';
 
   @override
-  String get mapNoAirtime => 'Sändtiden är slut. Försök igen snart.';
+  String get mapNoAirtime =>
+      'Noden måste vänta innan den sänder. Försök igen snart.';
 
   @override
   String get mapCannotLook =>
@@ -1569,7 +1564,7 @@ class AppLocalizationsSv extends AppLocalizations {
 
   @override
   String get mapNoTiles =>
-      'Ingen karta här: telefonen har inget internet och har inte sparat det här området sedan tidigare. Noderna och länkarna visas på en tom bakgrund.';
+      'Ingen karta: inget internet, och området är inte sparat.';
 
   @override
   String mapLastReadFailed(String error) {
@@ -2082,6 +2077,9 @@ class AppLocalizationsSv extends AppLocalizations {
   String get nodeConnecting => 'Ansluter…';
 
   @override
+  String get settingsStillBusy => 'Upptagen med förra trycket. Vänta lite.';
+
+  @override
   String get nodeTypeCode => 'Skriv koden från nodens skärm';
 
   @override
@@ -2234,7 +2232,7 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String get peopleNeverSeen => 'har aldrig setts';
+  String get peopleNeverSeen => 'aldrig sedd';
 
   @override
   String get peopleChoices => 'Alternativ';
@@ -2743,9 +2741,14 @@ class AppLocalizationsSv extends AppLocalizations {
   String get placeDenied => 'Appen får inte använda platsen';
 
   @override
-  String placeNone(String error) {
-    return 'Ingen plats: $error';
-  }
+  String get placeNone => 'Kunde inte hitta telefonens plats';
+
+  @override
+  String get placeDeniedForever =>
+      'bark får inte använda platsen. Tillåt det i telefonens inställningar.';
+
+  @override
+  String get placeOpenSettings => 'Inställningar';
 
   @override
   String version(int version) {
@@ -2990,8 +2993,12 @@ class AppLocalizationsSv extends AppLocalizations {
   }
 
   @override
-  String get updatesNodeNewer =>
-      'Uppdatera appen för att få nodens nya funktioner';
+  String updatesAppNotStarted(int version, int latest) {
+    return 'Version $version; $latest är nedladdad, men installationen öppnades inte';
+  }
+
+  @override
+  String get updatesNodeNewer => 'Uppdatera appen för nodens nya funktioner';
 
   @override
   String get updatesNodeFirmware => 'Nodens programvara';
@@ -3033,7 +3040,8 @@ class AppLocalizationsSv extends AppLocalizations {
   String get releaseNotYours => 'du kan inte uppdatera noden';
 
   @override
-  String get releaseBench => 'nodens programvara är en testversion';
+  String get releaseFirmwareDev =>
+      'nodens programvara är en utvecklingsversion';
 
   @override
   String releaseNoneCarried(int version) {

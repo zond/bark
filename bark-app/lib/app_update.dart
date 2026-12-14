@@ -87,8 +87,9 @@ class ApkDir implements Apks {
   }
 }
 
-/// How far the newer app has come.
-enum AppGet { idle, downloading, ready, failed }
+/// How far the newer app has come: `failed` its download, `notStarted`
+/// Android's installer for it, downloaded.
+enum AppGet { idle, downloading, ready, failed, notStarted }
 
 /// The download and the start of the installer of a newer app.
 class AppUpdate extends ChangeNotifier {
@@ -140,6 +141,7 @@ class AppUpdate extends ChangeNotifier {
         await install(path);
       } catch (e) {
         noted('Starting the installer failed: $e');
+        _set(AppGet.notStarted, null);
       }
     } finally {
       _busy = false;

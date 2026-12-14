@@ -12,7 +12,7 @@
 
   "conversationsNoBrowser": "No browser to open the page",
   "conversationsBackupTitle": "Write down your 12 backup words",
-  "conversationsBackupWhy": "If you lose this phone, they are the only way back to your contacts.",
+  "conversationsBackupWhy": "If you lose this phone, they bring your identity back on a new one.",
   "conversationsNone": "No conversations yet. Add a contact, or show your card.",
   "conversationsArchived": "{count} archived",
   "@conversationsArchived": {
@@ -57,12 +57,16 @@
   },
   "barDownloaded": "Downloaded. Tap to install.",
   "barDownloadFailed": "Download failed. Tap to try again.",
+  "barInstallerFailed": "The installer did not open. Tap to try again.",
+  "@barInstallerFailed": {
+    "description": "The newer app is downloaded, but Android's installer did not open for it."
+  },
   "barFirmwareOut": "Node firmware {version} is out",
   "@barFirmwareOut": {
     "placeholders": {"version": {"type": "int"}}
   },
   "barTapToUpdate": "Tap to update the node.",
-  "barNotThisVersion": "Not for this version",
+  "barHide": "Hide",
 
   "archivedNothing": "Nothing archived. Swipe a conversation or contact aside to archive it.",
   "archivedConversations": "Conversations",
@@ -743,7 +747,7 @@
   "@homeNode": {
     "description": "A heading: the heading of Settings' section on the person's home, and a pasted card's home node, with its address under it. Also a row's label on the debug screen."
   },
-  "contactsNoHomeNoNode": "none, and no node yet: ask them for a new card",
+  "contactsNoHomeNoNode": "none yet: ask them for a new card",
   "@contactsNoHomeNoNode": {
     "description": "Under homeNode: the card names no home node and no node at all. Lower case, as it follows that title."
   },
@@ -790,10 +794,10 @@
   "@cardCopyIdentity": {
     "description": "A button's tooltip; cardIdentityCopied says it is done. The other cardCopy… and …Copied messages are the same for the other rows."
   },
-  "cardIdentityCopied": "The identity copied",
+  "cardIdentityCopied": "Identity copied",
   "cardHomeAddress": "Home address",
   "cardCopyAddress": "Copy the address",
-  "cardAddressCopied": "The address copied",
+  "cardAddressCopied": "Address copied",
   "cardNodeNow": "The node I use now",
   "@cardNodeNow": {
     "description": "The address of the node the person's phone uses now, which a temporary card names."
@@ -803,9 +807,9 @@
     "description": "As cardNodeNow, while the phone is linked to no node: the node it was linked to last."
   },
   "cardCopyNode": "Copy the node",
-  "cardNodeCopied": "The node copied",
+  "cardNodeCopied": "Node copied",
   "cardCopyCard": "Copy the card",
-  "cardCardCopied": "The card copied",
+  "cardCardCopied": "Card copied",
   "cardNameFirst": "Set your name first: whoever scans your card needs to know it.",
   "cardSetName": "Set my name",
   "cardTemporaryHow": "Temporary card: with no home node, it names the node you use now. Set a home in Settings.",
@@ -827,15 +831,7 @@
   "@cardNot": {
     "description": "Why a scanned or pasted text was not read as a card; it may be followed by other words, as in contactsBadPaste. So are the other card… reasons."
   },
-  "cardNewer": "A card from a newer app (card version {version})",
-  "@cardNewer": {
-    "placeholders": {"version": {"type": "int"}}
-  },
-  "cardOlder": "A card from an older app (card version {version})",
-  "@cardOlder": {
-    "placeholders": {"version": {"type": "int"}}
-  },
-  "cardNameNotUtf8": "Not a card: the name is not UTF-8",
+  "cardNewer": "This card is from a newer bark. Update the app to add it.",
   "cardNameTooLong": "The name is too long",
   "@cardNameTooLong": {
     "description": "Why the person's card cannot be made: their name is longer than a card holds."
@@ -1101,7 +1097,7 @@
   "@mapLooking": {
     "description": "The tooltip of the map's refresh button while the node asks the nodes in reach to answer, a few seconds."
   },
-  "mapNoAirtime": "Airtime used up. Try again soon.",
+  "mapNoAirtime": "The node must wait before sending. Try again soon.",
   "@mapNoAirtime": {
     "description": "Shown briefly when the node refuses the map's refresh because it has used its allowed radio time; it refills within a minute."
   },
@@ -1159,7 +1155,7 @@
     "description": "The node the phone is on does not know yet where it is, so it cannot tell where its neighbours are; 'it' is this node.",
     "placeholders": {"count": {"type": "int"}}
   },
-  "mapNoTiles": "No street map here: the phone has no internet and has not kept this area from before. The nodes and links are drawn on a blank background.",
+  "mapNoTiles": "No street map: no internet, and this area was not saved.",
   "mapLastReadFailed": "The last read failed: {error}",
   "@mapLastReadFailed": {
     "placeholders": {"error": {"type": "String"}}
@@ -1677,6 +1673,7 @@
   },
 
   "nodeConnecting": "Connecting…",
+  "settingsStillBusy": "Still busy with the last tap. Wait a moment.",
   "nodeTypeCode": "Type the code on the node's screen",
   "@nodeTypeCode": {
     "description": "While the phone pairs with a node."
@@ -1833,7 +1830,7 @@
     "description": "When the node last saw the phone.",
     "placeholders": {"when": {"type": "String", "description": "A day, such as timeToday, timeYesterday or timeDaysAgo."}}
   },
-  "peopleNeverSeen": "seen never",
+  "peopleNeverSeen": "never seen",
   "@peopleNeverSeen": {
     "description": "The node has not yet seen the phone."
   },
@@ -2263,11 +2260,9 @@
   "@placeDenied": {
     "description": "The phone's location was asked for, to set a node's place or to show the phone on the map, and the person did not allow it."
   },
-  "placeNone": "No location: {error}",
-  "@placeNone": {
-    "description": "The phone could not tell where it is. {error} is the phone's own reason, in English.",
-    "placeholders": {"error": {"type": "String"}}
-  },
+  "placeNone": "Could not find this phone's location",
+  "placeDeniedForever": "bark may not use the location. Allow it in the phone's settings.",
+  "placeOpenSettings": "Settings",
 
   "version": "Version {version}",
   "@version": {
@@ -2508,7 +2503,11 @@
   "@updatesAppFailed": {
     "placeholders": {"version": {"type": "int"}, "latest": {"type": "int"}}
   },
-  "updatesNodeNewer": "Update it for the node's new features",
+  "updatesAppNotStarted": "Version {version}; {latest} is downloaded, but the installer did not open",
+  "@updatesAppNotStarted": {
+    "placeholders": {"version": {"type": "int"}, "latest": {"type": "int"}}
+  },
+  "updatesNodeNewer": "Update the app for the node's new features",
   "@updatesNodeNewer": {
     "description": "A sentence after the line on the app's version, when the node runs newer firmware than this app knows; 'it' is the app. The app adds the full stop before it."
   },
@@ -2549,7 +2548,7 @@
     "description": "This app is the latest release's. It begins releaseLine, so it has a capital.",
     "placeholders": {"version": {"type": "int"}}
   },
-  "releaseNoNode": "no node linked",
+  "releaseNoNode": "no node connected",
   "@releaseNoNode": {
     "description": "Follows a releaseApp… clause in releaseLine, so lower case; so do the other release… clauses on the node."
   },
@@ -2557,10 +2556,7 @@
   "@releaseNotYours": {
     "description": "The phone uses the node as a guest; only its paired phones update it."
   },
-  "releaseBench": "node firmware is a bench build",
-  "@releaseBench": {
-    "description": "The node runs firmware built by hand and loaded over USB, which has no version."
-  },
+  "releaseFirmwareDev": "node firmware is a development build",
   "releaseNoneCarried": "node firmware {version}; the release carries none",
   "@releaseNoneCarried": {
     "description": "The node runs version {version}; the latest release has no node firmware.",
