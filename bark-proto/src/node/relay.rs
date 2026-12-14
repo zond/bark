@@ -1422,8 +1422,8 @@ impl Core for Node {
         Node::gps_tracks(self)
     }
 
-    fn fix_in_reach(&self, position: Position) -> bool {
-        Node::fix_in_reach(self, position)
+    fn fix_in_reach(&self, position: Position, now: Instant) -> bool {
+        Node::fix_in_reach(self, position, now)
     }
 
     fn offered(&self) -> Option<crate::update::Image> {

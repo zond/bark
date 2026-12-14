@@ -205,6 +205,7 @@ Each is now in the specification, the code or the scenarios.
 | The simulator built for speed does not notice a wakeup that changes nothing: it runs for ever. | simulator: a guard |
 | An owner cannot see whether a node reaches the greater mesh or only a neighbour that reaches nothing. | the app and the screen, later |
 | A second phone's begin of an update that the node refused wiped the first phone's upload, and the first phone said another phone had begun updating. | fixed 2026-12-14 on `begin-checked-first` (roadmap D299): the node checks a begin before it forgets the image staged before |
+| The check of a GPS fix against the relays a node knows counted every entry of its neighbour table: sleepy nodes, whose position is their anchor's, carried relays, whose position is their own fix, and entries expired but not yet removed. | fixed 2026-12-14 on `position-update-mends`: only relays that hold mail and have not expired count, as spec "Position" now says; tests of the core for each kind left out. The simulator's `[gps] checks` runs the same check; not measured, not yet on boards |
 
 ## Branches
 

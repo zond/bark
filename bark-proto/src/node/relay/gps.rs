@@ -543,15 +543,20 @@ impl Node {
         }
     }
 
-    /// Whether a fix at `position` passes the check against the relays this
-    /// node knows (spec "Position"); with no place it cannot rebuild where
-    /// they are, so it passes.
-    pub fn fix_in_reach(&self, position: Position) -> bool {
+    /// Whether a fix at `position` passes the check against the fixed
+    /// relays this node knows at `now` (spec "Position"); with no place it
+    /// cannot rebuild where they are, so it passes. A sleepy node's
+    /// position is its anchor's and a carried relay's its own latest fix,
+    /// so neither says where it was heard from.
+    pub fn fix_in_reach(&self, position: Position, now: Instant) -> bool {
         if !self.placed() {
             return true;
         }
         let plane = LocalPlane::new(position);
-        let mut known = self.neighbours().map(|n| n.position).peekable();
+        let mut known = (self.neighbours.unexpired(now))
+            .filter(|(_, n)| n.holds_mail())
+            .map(|(_, n)| n.position)
+            .peekable();
         known.peek().is_none()
             || known.any(|p| plane.point(p).distance_m(Default::default()) <= HEARING_RADIUS_M)
     }

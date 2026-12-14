@@ -1183,8 +1183,8 @@ impl Core for Static {
         self.core.gps_tracks()
     }
 
-    fn fix_in_reach(&self, position: Position) -> bool {
-        self.core.fix_in_reach(position)
+    fn fix_in_reach(&self, position: Position, now: Instant) -> bool {
+        self.core.fix_in_reach(position, now)
     }
 
     fn offered(&self) -> Option<bark_proto::update::Image> {

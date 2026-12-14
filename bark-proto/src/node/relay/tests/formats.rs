@@ -20,7 +20,7 @@ const TWO_AND_ONE: Formats = Formats(0x22);
 
 /// A relay past its first rotation, at home on channel 3, its heartbeats
 /// an hour apart, so that it sends nothing a test does not ask for.
-fn quiet_relay() -> (Node, Instant) {
+pub(super) fn quiet_relay() -> (Node, Instant) {
     relay_booting_for(Duration::from_secs(1))
 }
 

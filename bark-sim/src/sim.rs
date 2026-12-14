@@ -1591,7 +1591,8 @@ impl Sim {
 
     /// `node` takes a GPS fix: where it is, or where a fault says. With
     /// the checks on (spec "Position"), a fix the core finds out of reach
-    /// of every relay it knows (`Node::fix_in_reach`) is not handed over.
+    /// of every fixed relay it knows (`Node::fix_in_reach`) is not handed
+    /// over.
     /// The check of the satellites' C/N0 cannot be modelled: the
     /// simulator has no satellites.
     fn fix(&mut self, n: u32) {
@@ -1637,7 +1638,7 @@ impl Sim {
         let k = usize::from(n >= self.n_relays);
         // The check of spec "Position" the core answers, unchecked while
         // the node has no place.
-        if self.gps.checks && !self.relays[n as usize].fix_in_reach(position) {
+        if self.gps.checks && !self.relays[n as usize].fix_in_reach(position, self.now) {
             if fault.is_some() {
                 self.metrics.research.fixes[k][1] += 1;
             }
