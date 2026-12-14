@@ -175,9 +175,12 @@ their card has it ([pairing](#pairing)). A guest writes no name, and the
 node keeps a guest's tag only for its link
 ([public nodes](#public-nodes)).
 
-**Status.** Notified at every change except the countdown of `boot_left`
-and the moves of `gps` and `gps_age`; one value is one notification and one read at a
-connection:
+**Status.** Notified at every change except the countdown of
+`boot_left`, the moves of `gps` and `gps_age`, and a move of `battery` of
+less than 8 mV from the value last notified: 1 % of the cell's charge on
+average between the low level and full, 3 504 to 4 128 mV
+([the battery](node.md#the-battery)). One value is one notification and
+one read at a connection:
 
 | | |
 |---|---|
