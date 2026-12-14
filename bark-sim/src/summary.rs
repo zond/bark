@@ -1215,7 +1215,7 @@ impl Summary {
             );
             let _ = writeln!(
                 s,
-                "fetches: {} sent, {} answered, {} given back for no way, {} not made for want of an address; items said {}, came {}, lost on the way back {} (never sent again: the home clears an item's mark as it hands its reply to the core); fetch to last item p50 {} s, p90 {} s; airtime of fetches {:.1} s, of replies {:.1} s",
+                "fetches: {} sent, {} answered, {} given back for no way, {} not made for want of an address; items said {}, came {}, lost on the way back {} (sent again in a later round: only a fetch that says it came clears an item's mark); fetch to last item p50 {} s, p90 {} s; airtime of fetches {:.1} s, of replies {:.1} s",
                 h.fetches,
                 h.answered,
                 h.fetch_no_way,

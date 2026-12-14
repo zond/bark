@@ -18,7 +18,7 @@
 use crate::rng::{Purpose, Stream};
 use crate::sim::{Ev, Sim};
 use crate::texts::Fate;
-use bark_app_layer::seal::{self, recipient, Fetch, Form};
+use bark_app_layer::seal::{self, recipient, Came, Fetch, Form};
 use bark_app_layer::Address;
 use bark_link::phones::RECORDS;
 use bark_node::app::Outgoing;
@@ -26,8 +26,9 @@ use bark_proto::wire::MAX_PAYLOAD;
 use bark_proto::{Instant, MsgId, Why, WireId};
 use std::collections::HashMap;
 
-/// Rounds a person's app tries an item under: its latest fetches.
-const ROUNDS_TRIED: usize = 4;
+/// Rounds a person's app keeps and places a reply in: its latest
+/// fetches, as the app keeps two (`bark-app/lib/me.dart`, `keptRounds`).
+const ROUNDS_TRIED: usize = 2;
 
 /// A fetch sent, and what came back of it.
 #[derive(Clone, Copy, Debug)]
@@ -40,6 +41,9 @@ pub(crate) struct Round {
     /// Items that came, and when the last did.
     got: u32,
     last: Option<Instant>,
+    /// The places whose replies came, which the next fetch confirms
+    /// (spec "Mailbox", What came).
+    places: u32,
 }
 
 /// A person with a home.
@@ -273,10 +277,22 @@ impl Sim {
         // Later than any fetch before, as the app's clock is.
         let sent = (h.last_sent + 1).max((now.as_micros() / 1_000_000) as u32);
         h.last_sent = sent;
+        // The newest of its kept rounds under which a reply came.
+        let came = h
+            .rounds
+            .iter()
+            .rev()
+            .take(ROUNDS_TRIED)
+            .find(|r| r.places != 0)
+            .map_or(Came::NONE, |r| Came {
+                round: r.sent,
+                places: r.places,
+            });
         let f = Fetch {
             sent,
             address,
             recipient: recipient(&identity, me),
+            came,
             command: None,
         }
         .seal(&h.key, to.node, h.tag);
@@ -287,6 +303,7 @@ impl Sim {
             items: None,
             got: 0,
             last: None,
+            places: 0,
         });
         let id = MsgId::of(to.position, to.node, &f);
         homes.ids.insert(id, (true, p));
@@ -376,8 +393,10 @@ impl Sim {
     }
 
     /// A mailbox's reply reached `node`: its person's app opens it under
-    /// their latest rounds, the summary for its count, an item as the
-    /// text it carries, which they read.
+    /// their latest rounds, the summary for its count, an item under the
+    /// round its check holds in as the text it carries, which they read
+    /// once; its place then counts as come, read before or not. A reply
+    /// under no round kept is dropped, and its item comes again.
     pub(crate) fn mail_reply(&mut self, node: u32, payload: &[u8]) {
         let Some(p) = self.person(node) else { return };
         let Some(h) = self.homes.as_ref().and_then(|m| m.home(p)) else {
@@ -408,23 +427,20 @@ impl Sim {
             let Ok(n) = seal::open_item(&key, sent, payload, &mut out) else {
                 continue;
             };
-            // Another round's item opens to noise: no text of theirs.
-            let Some(t) = crate::contacts::read(&out[..n]) else {
-                continue;
-            };
-            let ours = self
-                .texts
-                .records
-                .get(t.tag as usize)
-                .is_some_and(|o| o.to_home && o.dst == node);
-            if !ours {
-                continue;
-            }
+            let place = seal::place_of(payload).expect("an item's place");
             let h = self.homed_mut(p);
             h.rounds[i].got += 1;
             h.rounds[i].last = Some(now);
-            let o = &mut self.texts.records[t.tag as usize];
-            if o.fetched_at.is_none() {
+            h.rounds[i].places |= 1 << (place - 1);
+            let Some(t) = crate::contacts::read(&out[..n]) else {
+                return;
+            };
+            let first = self
+                .texts
+                .records
+                .get_mut(t.tag as usize)
+                .filter(|o| o.to_home && o.dst == node && o.fetched_at.is_none());
+            if let Some(o) = first {
                 o.fetched_at = Some(now);
                 self.contact_text(t.tag, t.from);
             }

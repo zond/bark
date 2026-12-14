@@ -359,7 +359,7 @@ mod tests {
     /// the home's application send slot (spec "Mailbox").
     #[test]
     fn a_fetch_from_another_node_gets_the_mailbox_items() {
-        use bark_app_layer::seal::{self, Fetch, Form};
+        use bark_app_layer::seal::{self, Came, Fetch, Form};
         use bark_app_layer::Address;
         let mut sc = Scenario::new("mailbox", 1, 1800.0)
             .point("A", RoleSpec::Relay, 0.0, 0.0)
@@ -400,16 +400,17 @@ mod tests {
             node: sim.node_id(2),
         };
         let home = sim.node_id(0);
-        let fetch = |sent: u32| {
+        let fetch = |sent: u32, came: Came| {
             Fetch {
                 sent,
                 address,
                 recipient: 0,
+                came,
                 command: None,
             }
             .seal(&key, home, 0)
         };
-        send(&mut sim, 2, &fetch(7));
+        send(&mut sim, 2, &fetch(7, Came::NONE));
         let t = sim.now + Duration::from_secs(300);
         sim.run_until(t);
         // The summary counts three; each item comes back as it was kept,
@@ -440,8 +441,19 @@ mod tests {
             })
             .collect();
         assert_eq!(got, want);
-        // Asked again, the home has nothing new and says so.
-        send(&mut sim, 2, &fetch(8));
+        // Asked again, saying all three came, the home has nothing new and
+        // says so.
+        send(
+            &mut sim,
+            2,
+            &fetch(
+                8,
+                Came {
+                    round: 7,
+                    places: 0b111,
+                },
+            ),
+        );
         let t = sim.now + Duration::from_secs(300);
         sim.run_until(t);
         let answers: Vec<_> = sim
@@ -460,7 +472,7 @@ mod tests {
     #[test]
     fn the_owner_s_commands_are_answered_over_the_mesh() {
         use bark_app_layer::command::{Code, Command, Outcome};
-        use bark_app_layer::seal::{self, Fetch};
+        use bark_app_layer::seal::{self, Came, Fetch};
         use bark_app_layer::Address;
         use bark_link::phones::RECORDS;
         let mut sc = Scenario::new("owner", 1, 1800.0)
@@ -485,6 +497,7 @@ mod tests {
                 sent,
                 address,
                 recipient: 0,
+                came: Came::NONE,
                 command,
             }
             .seal(key, home, 0);
