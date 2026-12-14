@@ -9,6 +9,7 @@ use super::{gps, Config, Mode, Node, Power, Sleep, Stage};
 use crate::event::{Action, AnchorlessWhy, AppEvent, Trace};
 use crate::store::Role;
 use crate::tables::delivery::{Holds, Queued};
+use crate::tables::records::Record;
 use crate::tables::send_queue::{Outgoing, State};
 use crate::time::Instant;
 use crate::wire::HeartbeatRole;
@@ -396,8 +397,16 @@ impl Node {
         self.heard.clear();
         let held = self.queue.iter().position(Outgoing::held);
         if let Some(h) = held.and_then(|i| self.queue.remove(i)) {
-            // Its own message for a node it held for: routed on, as a
-            // sleepy node owns no other node's message.
+            // Its application's message for a node it owned: routed on, as
+            // a sleepy node owns no other node's message, and its own
+            // afresh, not arrived, so that a return of it goes back to the
+            // application.
+            let id = h.msg_id();
+            if let Some(r) = self.records.get_mut(id) {
+                if let Some(tag) = r.tag() {
+                    *r = Record::own(id, tag, now);
+                }
+            }
             let _ = self.queue.push(Outgoing {
                 state: State::Queued,
                 ..h

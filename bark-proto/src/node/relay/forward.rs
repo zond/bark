@@ -2661,7 +2661,7 @@ impl Node {
                 }
             }
             // It has no other receiver: it waits the told wait, keeping
-            // its transmissions.
+            // its transmissions but the refused one, which was answered.
             Refusal::Waits => {
                 let tries = self.handover().map_or(0, |(mut h, _)| h.refused());
                 if let Some(current) = self.queue.current_mut() {

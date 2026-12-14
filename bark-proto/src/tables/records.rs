@@ -71,7 +71,8 @@ pub struct Record {
     /// With `last_hops`, the last packet received (spec "Receiving DATA").
     last_from: NodeId,
     /// The parent's home channel when the message arrived, used only if
-    /// the parent has left the table (spec "Return to parent").
+    /// the parent is in neither the neighbour nor the heard table (spec
+    /// "Return to parent").
     parent_home: Channel,
     /// The largest wrong-hop count received or sent (spec "Hop count").
     highest_wrong: u8,

@@ -9,8 +9,8 @@ use crate::tables::fixed::FixedVec;
 use crate::tables::{attempt_span, retry_waits};
 use crate::time::{Duration, Instant};
 
-/// Table capacity: three times the ≈80 sleepy nodes per relay expected
-/// at indoor density with 10 % adoption (spec "Heard table").
+/// Table capacity: a figure chosen, not derived; the delivery queue is
+/// sized from it (spec "Heard table").
 pub const HEARD: usize = 256;
 
 /// The longest interval between two heartbeats of a sleepy node: half the

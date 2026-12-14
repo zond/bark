@@ -185,7 +185,8 @@ acknowledgement (spec "Addresses"), so whether the message arrived is for the ap
 out inside its payload. A message the node drops is reported only as `Trace::Dropped`
 (§3 rule 9).
 
-A node holds one message of its application's at a time, until its first hop takes it.
+A node holds one message of its application's at a time, until its first hop takes it or it
+goes to wait for a refuser about to turn sleepy (spec "Delivery queue").
 It accepts a message while it has a live neighbour that is a way on, which a sleepy node
 heard without an anchor only in its burst is not (spec "Neighbour table"), in its first
 rotation a relay among them (spec "Channel at boot"), for a delivery TTL after it turns anchorless none (spec
@@ -585,20 +586,19 @@ simulator keeps the last one across a `restart` and drops it at a `wipe`.
 
 ## 6. Memory
 
-`Node` holds its tables inline (node.md "Implementation notes"). Their sizes, checked by the
-test in `tables/mod.rs`:
+`Node` holds its tables inline (node.md "Implementation notes"). Their sizes:
 
 | Table | Entries × size | Total |
 |---|---|---|
-| Neighbours (spec "Neighbour table") | 64 × 128 B, and 4 × 12 B for the images their sections name | 8.1 KiB |
-| Heard sleepy nodes (spec "Heard table") | 256 × 32 B | 8.0 KiB |
-| Delivery queue (spec "Delivery queue") | 41 × 272 B | 10.9 KiB |
-| Message records (spec "Message records") | 649 × 48 B | 30.4 KiB |
-| Send queue (spec "Send queue") | (39 + 64) × 304 B | 30.6 KiB |
-| Inbox (spec "Delivery queue", "Phone link") | 23 × 272 B | 6.1 KiB |
-| Delivered window (spec "Delivery queue") | 41 × 16 B | 0.6 KiB |
-| Duty budget (spec "Duty cycle cap") and busy estimate (spec "Busy estimate"), a histogram of readings for each channel | 16 B + 1 976 B | 1.9 KiB |
-| **All** | | **96.8 KiB** |
+| Neighbours (spec "Neighbour table") | 64 × 128 B, and 4 × 12 B for the images their sections name | 8 304 B |
+| Heard sleepy nodes (spec "Heard table") | 256 × 24 B | 6 176 B |
+| Delivery queue (spec "Delivery queue") | 41 × 280 B | 11 496 B |
+| Message records (spec "Message records") | 649 × 48 B | 31 160 B |
+| Send queue (spec "Send queue") | (39 + 64) × 304 B | 31 336 B |
+| Inbox (spec "Delivery queue", "Phone link") | 23 × 280 B | 6 456 B |
+| Delivered window (spec "Delivery queue") | 41 × 16 B | 664 B |
+| Duty budget (spec "Duty cycle cap") and busy estimate (spec "Busy estimate"), a histogram of readings for each channel | 16 B + 1 976 B | 1 992 B |
+| **All** | | **97 584 B (95.3 KiB)** |
 
 The send queue's 39 regular places follow from the duty bucket, and its 254 hop places,
 numbered in a byte and taken at min(count, 254), keep overload from dropping messages
@@ -607,26 +607,26 @@ hold the 546 messages a relay can handle in the 162.9 s a full send queue takes 
 ban per place, plus the 103 the send queue
 holds, whose records are never given up (spec "Message records"). The delivery queue's 41 places hold what
 arrives in one delivery TTL for a full heard table (spec "Delivery queue"). The whole `Node` is
-100 728 B (98.4 KiB) on a 64-bit host: the tables and, in under 1 KiB around them, the
+100 832 B (98.5 KiB) on a 64-bit host: the tables; in under 1 KiB around them, 1 016 B, the
 medium access, the hand-over in flight, its owed reply with the DATA it takes (roadmap D93),
 a neighbour's status asked or told, 16 B, with two marks in each neighbour's entry that fit
-its padding (roadmap D157),
-and its stored state as handed back and as last kept, 72 B, its burst and the answer it
-owes another's, 56 B (spec "Heartbeat"), what it learns of its
-battery's drain, 16 B (spec "Sleepy nodes"), its GPS's latest reading and when it came,
-8 B (spec "Neighbour status"), and beside them what it keeps
-of the update, 2 024 B, most of it a bit for each piece of each block of a gather but its
-table and of the table sought, with 18 B of each neighbour's entry for its heartbeats' section,
-when it was heard and how long it had told the same, 2 B that fit the entry's padding
-(roadmap D247), and the four images the sections name kept once in the table, 48 B (spec
-"Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"; roadmap D278).
+its padding (roadmap D157), and what it learns of its battery's drain, 16 B (spec "Sleepy
+nodes"); and beside them its stored state as handed back and as last kept, 72 B, and what
+else the reboot gave back, with the time away, 72 B, its burst and the answer it owes
+another's, 56 B (spec "Heartbeat"), its GPS's latest reading and when it came, 8 B (spec
+"Neighbour status"), and what it keeps of the update, 2 024 B, most of it a bit for each
+piece of each block of a gather but its table and of the table sought, with 18 B of each
+neighbour's entry for its heartbeats' section, when it was heard and how long it had told
+the same, 2 B that fit the entry's padding (roadmap D247), and the four images the sections
+name kept once in the table, 48 B (spec "Updates over the mesh"); its application's message waits in the send queue. Every board runs it, since every node may be a relay (spec "Nodes"; roadmap D278).
 There is no fixed target;
 the sizes follow from the design. The board's application has 255 KiB of RAM
 (`bark-image/src/layout.rs`), 261 120 B. The node image leaves its call stack 53 192 B,
 `bark-fw/scripts/uf2.py --stack` on the release build of 2026-11-21,
 against a floor of 24 576 B (`bark-fw/README.md`, "Tasks and the stack").
-Checked by the tests in `tables/mod.rs` and `node/relay/tests.rs`, whose `sizes`
-prints the figures (2026-12-04).
+The tests in `tables/mod.rs` and `node/relay/tests.rs` fix each entry's size and bound
+each table by its entries and the node outside its tables by 1 KiB; the totals above are
+those that `sizes` prints, copied by hand (2026-12-14).
 
 That holds only if the relay is not built on the stack. `Node::new` returns a relay by
 value, and on the board's target building one took 174 KiB of stack in the

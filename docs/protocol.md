@@ -851,9 +851,10 @@ seen the packet ([the ACK](#the-ack)).
    ([next hop](#next-hop)). A return: [return to parent](#return-to-parent).
    The delivery queue keeps a delivery whatever its hand-over does
    ([delivery queue](#delivery-queue)). A node closing for a reboot
-   ([updates over the mesh](#updates-over-the-mesh), the install) makes
-   no further check or attempt: the hand-over stays queued, and a late
-   ACK is not heard. Should the node open again before the reset, its
+   ([updates over the mesh](#updates-over-the-mesh), the install) begins
+   no further check: a check under way that finds the channel clear still
+   sends its frame, and an attempt awaits its ACK to the end; then the
+   hand-over stays queued, and a late ACK is not heard. Should the node open again before the reset, its
    retry goes on with the attempts it has made. (Roadmap D34, D36, D89,
    D102, D106, D286.)
 
@@ -934,7 +935,8 @@ fresh attempts, round the refuser ([next hop](#next-hop), Refusers;
 roadmap D110). A sleepy node's own message goes back to its application
 instead ([a sleepy node's own message](#a-sleepy-nodes-own-message)). A
 refused return goes on as a forward. A refused delivery waits the told
-wait and keeps the transmissions it has made.
+wait and keeps the unanswered transmissions it made before the refused
+one, which was answered.
 
 **The told wait.** Unit: a **ban**, 1.58 s = 155.5 ms / 9.83 %, the time
 the bucket takes to refill a full frame and its ACK
@@ -1017,7 +1019,7 @@ originated:
 | Field | Content |
 |---|---|
 | long ID | the message's long ID ([packet formats](#packet-formats)) |
-| parent | `src_hop` and `aux` of the packet that created the record. The channel is used only if that node is no longer in the neighbour table ([return to parent](#return-to-parent)). None at the origin, whose record keeps which of its phones sent the message ([sending](phone-link.md#sending), Given back) |
+| parent | `src_hop` and `aux` of the packet that created the record. The channel is used only if that node is in neither the neighbour table nor the heard table ([return to parent](#return-to-parent)). None at the origin, whose record keeps which of its phones sent the message ([sending](phone-link.md#sending), Given back) |
 | handed | one bit per neighbour-table slot: the neighbours that took a hand-over of it, forward or return, by ACKing it ([hand-over](#hand-over)), those that answered seen, and those whose copy this relay answered seen ([the ACK](#the-ack)) |
 | last packet | `src_hop` and `hops` of the last DATA of the message received, and whether it was answered seen: the same pair again is a retransmission, answered as the first was ([receiving DATA](#receiving-data)) |
 | highest counts | the largest `hops` and the largest `wrong` ([hop count](#hop-count)) received for the message, or sent in a hand-over of it that was taken or answered seen |
@@ -1199,7 +1201,7 @@ radio is free, the relay considers the queued messages in this order:
 1. a delivery ([delivery](#delivery));
 2. a packet that has waited since it was queued: for a ban of its next
    hop or parent, where its search began with no neighbour to take it
-   ([sleepy nodes alone](#sleepy-nodes-alone)), or for an anchor that did
+   ([sleepy nodes](#sleepy-nodes), Turning sleepy), or for an anchor that did
    not answer ([a sleepy node's own message](#a-sleepy-nodes-own-message)):
    the most travelled first, of equals the one that arrived first. It goes
    so for as long as it is queued, after its offer too and whatever next
@@ -1234,7 +1236,9 @@ depends on what the packet gives it to do:
   only live neighbour is the sleepy node that offers it takes it, and the
   search ends as in [return to parent](#return-to-parent).
   - From its own application a node takes one message at a time, until its
-    first hop takes it; its phones take turns ([sending](phone-link.md#sending)). It
+    first hop takes it or it goes to wait in the delivery queue for a
+    refuser about to turn sleepy
+    ([delivery queue](#delivery-queue)); its phones take turns ([sending](phone-link.md#sending)). It
     takes one while it holds none, is not about to reboot into a new
     image ([updates over the mesh](#updates-over-the-mesh), the install), has a live neighbour,
     in its first rotation a relay among them
@@ -1299,9 +1303,11 @@ D90).
 When [next hop](#next-hop) finds no candidate, the relay sends the message
 back to its parent: DATA with `dst_hop` the parent's ID from the record,
 on the parent's home channel as the neighbour table has it at the moment
-of sending ([channel moves](#channel-moves)); only a parent no longer in
-the table is sent to on the channel in the record, with the long preamble
-if the relay is in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)).
+of sending ([channel moves](#channel-moves)); a parent no longer in
+the table, on the home channel the heard table has for it
+([heard table](#heard-table)), and one in neither on the channel in the
+record; a parent not in the table with the long preamble if the relay is
+in anchorless mode ([sleepy nodes alone](#sleepy-nodes-alone)).
 The return is routed
 like any message, the parent its only candidate: it waits while the parent
 is banned, and a neighbour that arrives meanwhile, untried, takes it
@@ -1375,9 +1381,12 @@ bytes hold ([packet formats](#packet-formats)), drops the message.
 
 `wrong`: the sender of a hand-over adds one to its highest
 `wrong` when the receiver's position, as the sender's neighbour table has
-it, is not strictly nearer to `dst_pos` than the sender's own, or the
-sender does not know it (a return to a parent no longer in its table).
-Both distances are measured in the plane centred on `dst_pos`
+it, is not strictly nearer to `dst_pos` than the sender's place
+([position](#position), A node's place), or the sender does not know it
+(a return to a parent no longer in its table). A sender with no place
+measures from the position it reads near
+([positions on the wire](#positions-on-the-wire)), and one that knows no
+position counts every hop wrong. Both distances are measured in the plane centred on `dst_pos`
 ([positions on the wire](#positions-on-the-wire)). A return is judged by
 the same rule. Two hand-overs add nothing: the own message of a sleepy
 node with an anchor, sent with `wrong` 0, and any hand-over to the node
@@ -1416,6 +1425,8 @@ banned it keeps its place in the send queue, its airtime still counted
 - for its place in the delivery queue
   ([delivery queue](#delivery-queue), [owner](#owner));
 - at a cap ([hop count](#hop-count));
+- taken, when no place is left for it once the ACK has gone out
+  ([the ACK](#the-ack));
 - handed on by a node that turns sleepy, with no candidate left
   ([sleepy nodes](#sleepy-nodes));
 - when a node holding it dies (roadmap D31, D44, D106).
@@ -1530,11 +1541,18 @@ What the flush did not deliver it **hands on**: each message goes into its
 send queue, oldest first, as a forward from here toward its address
 received with its queued counts ([delivery queue](#delivery-queue)),
 admitted ([send queue](#send-queue)) and routed ([next hop](#next-hop))
-as any other; one that finds no room waits in the
-delivery queue until a hand-over ends. Its search starts here, with no
-parent: with no neighbour at all it waits for one, routed again every
-60 s, and with no candidate left it is dropped
-([overload waits](#overload-waits); roadmap D31).
+as any other, but that the node's anchor, while the node would hand its
+own message there, is its one candidate
+([a sleepy node's own message](#a-sleepy-nodes-own-message)); one that
+finds no room waits in the delivery queue until a hand-over ends. Its
+search starts here, with no parent: with no neighbour at all it waits for
+one, routed again every 60 s, and with no candidate left, as when the
+anchor returns it, it is dropped
+([overload waits](#overload-waits); roadmap D31). A message from its own
+application kept aside for a full delivery queue
+([receiving DATA](#receiving-data)) goes back into its send queue in the
+place it kept, and is searched for from here as a sleepy node's own
+([a sleepy node's own message](#a-sleepy-nodes-own-message)).
 
 ### Relay choice
 
@@ -1783,7 +1801,7 @@ beat in its **heard table**:
 
 | | |
 |---|---|
-| size | 256 entries, by ID ([capacity and sizing](#capacity-and-sizing)) |
+| size | 256 entries, by ID: a figure chosen, not derived; the delivery queue is sized from it ([delivery queue](#delivery-queue)) |
 | each entry | the node's home channel; until when it listens ([delivery](#delivery)); whether a delivery to it went unanswered since its last beat |
 | kept | two beat periods, the delivery TTL, after the last frame heard from the node: a beat, its own DATA, whose `aux` also names its home channel ([packet sender](#packet-sender)), or its ACK of a delivery (roadmap D53) |
 | when full | a newcomer takes the place of an expired entry, else of the one heard longest ago (roadmap D61) |
@@ -2033,16 +2051,21 @@ to under half (roadmap D290); the model is not measured again at 32, so
 its capacity below is on the safe side.
 
 **The capacity.** A roof's channel reaches 35 % busy when the texts take
-G = 0.43 − 0.026 for heartbeats and beats − 0.08 for fetch rounds = 0.32
-of it: 13 × 0.32 / 16 s·km² ≈ 0.26 texts a second for each km².
+G = 0.43 − 0.026 for heartbeats and beats − 0.08 for fetch rounds = 0.324
+of it: 13 × 0.324 / 16 s·km² = 0.263 texts a second for each km². Over
+the city's 714 users a km², above, that
+is 0.263 × 86 400 / 714 = 31.8 texts a user a day; over the built-up city,
+0.263 × 400 = 105 texts a second.
 
 | | texts a second for each km² | for 28 km², the area within the hearing radius | the built-up city, ≈400 km² | a user a day |
 |---|---|---|---|---|
-| at 35 % busy at a roof | 0.26 | 7.4 | 106 | ≈32 |
-| the same, without fetch rounds | 0.33 | 9.2 | 132 | ≈40 |
-| **design rate** | 0.19 | 5.3 | 80 | **23** |
+| at 35 % busy at a roof | 0.26 | 7.4 | 105 | ≈32 |
+| the same, without fetch rounds | 0.33 | 9.2 | 131 | ≈40 |
+| **design rate** | 0.19 | 5.3 | 76 | **23** |
 
-The design rate has a margin of 1.4 to 1.7 times. With a share f of
+The design rate is 23 texts a user a day, a margin of 31.8 / 23 = 1.4
+times below 35 % busy, and 39.7 / 23 = 1.7 times without fetch rounds:
+23 × 714 / 86 400 = 0.19 texts a second for each km². With a share f of
 messages fetched from a mailbox, which cross the city twice, it is
 23 / (1 + f) texts a person a day. A text in a 100-byte payload holds 39
 to 52 bytes: the app's encryption and header take 48 to 61
@@ -2315,8 +2338,8 @@ steps:
 2. Then it is **closing**: it sends nothing but the ACKs it owes and the
    attempt under way, begins no hand-over and no further attempt of one
    ([hand-over](#hand-over), step 6), and places no more messages in its
-   mailbox. It reboots once no attempt of its own is on the air or
-   awaiting its ACK, it owes no ACK, and its mailbox's write under way
+   mailbox. It reboots once no attempt of its own is checking its
+   channel, on the air or awaiting its ACK, it owes no ACK, and its mailbox's write under way
    has ended and its message is confirmed to the core, or the wait for
    it is over (below). A message whose
    write the reset cuts stays in the inbox and is placed again after the
