@@ -23,7 +23,7 @@ use crate::walk::MovingLink;
 use bark_proto::radio::{header_end, CHANNELS, MIN_PREAMBLE_SYMBOLS, SYMBOL_TIME};
 use bark_proto::sniff;
 use bark_proto::tables::neighbours::NEIGHBOURS;
-use bark_proto::wire::Packet as WirePacket;
+use bark_proto::wire::{Outcome as AckOutcome, Packet as WirePacket};
 use bark_proto::{Channel, Duration, Event, Instant, MAX_FRAME};
 
 /// Tolerance for threshold comparisons in dB, so that an exact 5.0 dB
@@ -212,10 +212,10 @@ impl Sim {
         let msg = match decoded {
             Some(WirePacket::Data(d)) => Some((self.msg_tag(d.msg_id()), d.hops, FrameKind::Data)),
             Some(WirePacket::Ack(a)) => {
-                let kind = match (a.refused, a.seen) {
-                    (true, _) => FrameKind::Refused,
-                    (_, true) => FrameKind::Seen,
-                    _ => FrameKind::Taken,
+                let kind = match a.outcome {
+                    AckOutcome::Refused(_) => FrameKind::Refused,
+                    AckOutcome::Seen => FrameKind::Seen,
+                    AckOutcome::Taken => FrameKind::Taken,
                 };
                 Some((self.wire_tag(a.msg_id), 0, kind))
             }
@@ -257,14 +257,14 @@ impl Sim {
         };
         let m = &mut self.metrics;
         if let Some(WirePacket::Ack(a)) = decoded {
-            if a.refused {
-                let w = a.wait as usize;
+            if let AckOutcome::Refused(wait) = a.outcome {
+                let w = wait as usize;
                 if m.told_waits.len() <= w {
                     m.told_waits.resize(w + 1, 0);
                 }
                 m.told_waits[w] += 1;
             }
-            m.seen_acks_sent += u64::from(a.seen);
+            m.seen_acks_sent += u64::from(a.outcome == AckOutcome::Seen);
         }
         m.nodes[src as usize].tx_frames += 1;
         m.nodes[src as usize].airtime_us += air;

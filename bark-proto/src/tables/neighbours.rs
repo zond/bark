@@ -70,26 +70,20 @@ pub struct Neighbour {
     pub fail_count: u8,
     /// The heartbeat's carried flag ([`Neighbour::holds_mail`]).
     pub carried: bool,
-    /// Heartbeats heard from it, up to [`BEATS`]; of an anchorless one,
-    /// the consecutive rotations of its beats in which one was heard here,
-    /// up to [`BEATS`] ([`Neighbour::stays_anchorless`]), 0 while none has
-    /// been, as when its burst said it anchorless.
+    /// Heartbeats heard from it, up to [`BEATS`].
     pub beats: u8,
-    /// One of its slots, the latest at or before its last heartbeat heard
-    /// that times them, or a slot of its that passed unheard, and on which
-    /// channel
-    /// ([`Neighbours::next_beat`]); of a sleepy one, which has no slots,
-    /// when its last beat started.
+    /// Of an anchorless one, the consecutive rotations of its beats in
+    /// which one was heard here, up to [`BEATS`]
+    /// ([`Neighbour::stays_anchorless`]): 0 while none has been, as when
+    /// its burst said it anchorless, and for any other.
+    pub rotations: u8,
+    /// When its last heartbeat or beat heard started, or one of its slots,
+    /// as `beat` says, and on which channel ([`Neighbours::next_beat`]).
     pub beat_at: Instant,
     /// See `beat_at`.
     pub beat_on: Channel,
-    /// Whether `beat_at` is one of its slots, so that they can be timed:
-    /// not since it was heard sleepy.
-    pub slotted: bool,
-    /// Whether that slot is still to come, as when it was heard before
-    /// this node's clock had run an interval: the next on `beat_on` is
-    /// then that slot, not one a rotation later.
-    pub slot_ahead: bool,
+    /// What `beat_at` is.
+    pub beat: Beat,
     /// How long the radio had been away from listening, in all, when the
     /// window of its next heartbeat on this channel opened: what it is
     /// away beyond this is the share of the window it may have missed.
@@ -129,7 +123,28 @@ pub struct Neighbour {
     pub(crate) beat_in_listen: bool,
 }
 
+/// What a neighbour's `beat_at` is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Beat {
+    /// The start of a heartbeat or beat that times no slot: of a sleepy
+    /// one, which has no slots, or one not heard to time them yet.
+    Heard,
+    /// One of its slots, so that they can be timed: the latest at or
+    /// before its last heartbeat heard that times them, or a slot of its
+    /// that passed unheard.
+    Slot,
+    /// One of its slots still to come, as when it was heard before this
+    /// node's clock had run an interval: the next on `beat_on` is then that
+    /// slot, not one a rotation later.
+    SlotAhead,
+}
+
 impl Neighbour {
+    /// Whether its slots are timed: `beat_at` is one of them.
+    pub fn slotted(&self) -> bool {
+        self.beat != Beat::Heard
+    }
+
     /// Whether it is a sleepy node.
     pub fn sleepy(&self) -> bool {
         self.role.sleepy()
@@ -156,7 +171,7 @@ impl Neighbour {
     /// next hop like any other, answered and sent beats with the long
     /// preamble (spec "Neighbour table", "Sleepy nodes alone").
     pub fn in_anchorless_mode(&self) -> bool {
-        self.anchorless() && self.beats > 0
+        self.anchorless() && self.rotations > 0
     }
 
     /// Whether it is a way on: a relay, a sleepy node with an anchor or one
@@ -199,7 +214,7 @@ impl Neighbour {
     /// rotations of its beats: not switching on, about to anchor, but in a
     /// pocket with no relay (spec "Beats").
     pub fn stays_anchorless(&self) -> bool {
-        self.in_anchorless_mode() && self.beats >= BEATS
+        self.in_anchorless_mode() && self.rotations >= BEATS
     }
 }
 
@@ -442,7 +457,7 @@ impl Neighbours {
 
     /// The slot of `id`.
     pub fn slot_of(&self, id: NodeId) -> Option<usize> {
-        self.slots().find(|(_, n)| n.id == id).map(|(i, _)| i)
+        self.by_id(id).map(|(i, _)| i)
     }
 
     /// A heartbeat of `id` carried `section`, at `now`.
@@ -549,7 +564,7 @@ impl Neighbours {
 
     /// The entry for `id`.
     pub fn get(&self, id: NodeId) -> Option<&Neighbour> {
-        self.slot(self.slot_of(id)?)
+        self.by_id(id).map(|(_, n)| n)
     }
 
     /// The slot and entry of `id`.
@@ -667,15 +682,17 @@ impl Neighbours {
                 // anchorless node it is no beat, counted for its rotations
                 // or answered with the long preamble, and it does not put
                 // the node in anchorless mode (spec "Heartbeat", "Beats").
-                n.beats = match (anchorless, hb.ping) {
-                    (true, true) if !alone => 0,
-                    (true, true) => n.beats,
+                n.beats = (n.beats + 1).min(BEATS);
+                n.rotations = match (anchorless, hb.ping) {
+                    (false, _) => 0,
+                    // As it was: 0 unless it is in anchorless mode.
+                    (true, true) => n.rotations,
                     (true, false) if !alone => 1,
                     // On this channel twice in one rotation: no new one.
-                    (true, false) if gap < min => n.beats,
+                    (true, false) if gap < min => n.rotations,
                     // A rotation missed: not consecutive.
                     (true, false) if gap > max => 1,
-                    _ => (n.beats + 1).min(BEATS),
+                    _ => (n.rotations + 1).min(BEATS),
                 };
                 n.role = hb.role;
                 n.carried = hb.carried;
@@ -710,10 +727,10 @@ impl Neighbours {
             fail_count: 0,
             carried: hb.carried,
             beats: 1,
+            rotations: u8::from(hb.anchorless()),
             beat_at: now,
             beat_on: hb.home,
-            slotted: false,
-            slot_ahead: false,
+            beat: Beat::Heard,
             away_base: None,
             answered: 0,
             service: FIRST_SERVICE,
@@ -783,8 +800,10 @@ impl Neighbours {
         if let Some(n) = self.entry_mut(id) {
             n.beat_at = Instant::from_micros(at);
             n.beat_on = Channel::new(beat_on as u8).unwrap_or(on);
-            n.slotted = true;
-            n.slot_ahead = ahead;
+            n.beat = match ahead {
+                true => Beat::SlotAhead,
+                false => Beat::Slot,
+            };
             n.away_base = None;
         }
     }
@@ -795,19 +814,20 @@ impl Neighbours {
         if let Some(n) = self.entry_mut(id) {
             n.beat_at = now;
             n.beat_on = on;
-            n.slotted = false;
-            n.slot_ahead = false;
+            n.beat = Beat::Heard;
             n.away_base = None;
         }
     }
 
-    /// The slot of `id`'s heartbeat on this node's channel, due at `at`,
-    /// has passed: its next comes a rotation of its `interval` later.
+    /// The slot of `id`'s heartbeat on channel `on`, due at `at`, has
+    /// passed: its next there comes a rotation later.
     pub fn slot_passed(&mut self, id: NodeId, at: Instant, on: Channel) {
         if let Some(n) = self.entry_mut(id) {
             n.beat_at = at;
             n.beat_on = on;
-            n.slot_ahead = false;
+            if n.slotted() {
+                n.beat = Beat::Slot;
+            }
             n.away_base = None;
         }
     }
@@ -834,7 +854,7 @@ impl Neighbours {
     /// channel `ch`, after the last one heard.
     pub fn next_beat(n: &Neighbour, interval: Duration, ch: Channel) -> Instant {
         let steps = (ch.index() + CHANNELS - n.beat_on.index()) % CHANNELS;
-        let steps = if steps == 0 && !n.slot_ahead {
+        let steps = if steps == 0 && n.beat != Beat::SlotAhead {
             CHANNELS
         } else {
             steps
@@ -1126,18 +1146,21 @@ impl Neighbours {
 
 /// Where each field of a neighbour entry kept across a reset begins
 /// ([`Neighbours::kept`]): its slot, its ID, its position, its home channel,
-/// its formats' byte, its flags, [`KEPT_TIMES`] times, and what it counts.
+/// its formats' byte, its role, its flags, [`KEPT_TIMES`] times, and what it
+/// counts.
 const AT_SLOT: usize = 0;
 const AT_ID: usize = AT_SLOT + 1;
 const AT_POSITION: usize = AT_ID + NodeId::LEN;
 const AT_HOME: usize = AT_POSITION + Position::WIRE_LEN;
 const AT_FORMAT: usize = AT_HOME + 1;
-const AT_FLAGS: usize = AT_FORMAT + 1;
+const AT_ROLE: usize = AT_FORMAT + 1;
+const AT_FLAGS: usize = AT_ROLE + 1;
 const AT_TIMES: usize = AT_FLAGS + 1;
 const AT_RSSI: usize = AT_TIMES + KEPT_TIMES * super::kept::LEN;
 const AT_FAIL_COUNT: usize = AT_RSSI + 4;
 const AT_BEATS: usize = AT_FAIL_COUNT + 1;
-const AT_BEAT_ON: usize = AT_BEATS + 1;
+const AT_ROTATIONS: usize = AT_BEATS + 1;
+const AT_BEAT_ON: usize = AT_ROTATIONS + 1;
 const AT_ANSWERED: usize = AT_BEAT_ON + 1;
 const AT_SERVICE: usize = AT_ANSWERED + 1;
 const AT_TOLD: usize = AT_SERVICE + 4;
@@ -1155,15 +1178,12 @@ const LINE_END: usize = 5;
 /// Bytes of a neighbour entry kept across a reset ([`Neighbours::kept`]).
 pub const KEPT_LEN: usize = AT_TOLD + 4;
 
-const _: () = assert!(KEPT_LEN == 57);
+const _: () = assert!(KEPT_LEN == 59);
 
 const MAP_POINT: u8 = 1;
-const SLEEPY: u8 = 2;
-const ANCHORLESS: u8 = 4;
-const CARRIED: u8 = 8;
-const SLOTTED: u8 = 16;
-const UNANSWERED: u8 = 32;
-const LEAVING: u8 = 64;
+const CARRIED: u8 = 2;
+const SLOTTED: u8 = 4;
+const UNANSWERED: u8 = 8;
 
 impl Neighbours {
     /// Every entry as kept across a reset, taken at `now`, with its slot,
@@ -1181,14 +1201,12 @@ impl Neighbours {
             b[AT_POSITION..AT_HOME].copy_from_slice(&n.position.encode());
             b[AT_HOME] = n.home.index();
             b[AT_FORMAT] = n.formats.0;
+            b[AT_ROLE] = n.role as u8;
             let flags = [
                 (n.map_point, MAP_POINT),
-                (n.sleepy(), SLEEPY),
-                (n.anchorless(), ANCHORLESS),
                 (n.carried, CARRIED),
-                (n.slotted, SLOTTED),
+                (n.slotted(), SLOTTED),
                 (n.unanswered, UNANSWERED),
-                (n.leaving(), LEAVING),
             ];
             b[AT_FLAGS] = flags
                 .iter()
@@ -1207,6 +1225,7 @@ impl Neighbours {
             b[AT_RSSI..AT_FAIL_COUNT].copy_from_slice(&n.rssi.to_bits().to_be_bytes());
             b[AT_FAIL_COUNT] = n.fail_count;
             b[AT_BEATS] = n.beats;
+            b[AT_ROTATIONS] = n.rotations;
             b[AT_BEAT_ON] = n.beat_on.index();
             b[AT_ANSWERED] = n.answered;
             b[AT_SERVICE..AT_TOLD].copy_from_slice(&n.service.to_be_bytes());
@@ -1249,19 +1268,25 @@ impl Neighbours {
             rssi: f32::from_bits(word(AT_RSSI)),
             fail_count: b[AT_FAIL_COUNT],
             // Until its next heartbeat, as any.
-            role: match (flag(SLEEPY), flag(ANCHORLESS), flag(LEAVING)) {
-                (true, true, _) => HeartbeatRole::Anchorless,
-                (true, false, _) => HeartbeatRole::Sleepy,
-                (false, _, true) => HeartbeatRole::Leaving,
-                (false, _, false) => HeartbeatRole::Relay,
-            },
+            role: HeartbeatRole::of(b[AT_ROLE]),
             carried: flag(CARRIED),
             beats: b[AT_BEATS],
+            rotations: b[AT_ROTATIONS],
             beat_at: at(BEAT_AT).unwrap_or(Instant::ZERO),
             beat_on: Channel::new(b[AT_BEAT_ON])?,
-            // Its slots are timed from a heartbeat the clock still holds.
-            slotted: flag(SLOTTED) && at(BEAT_AT).is_some(),
-            slot_ahead: false,
+            // Its slots are timed from a heartbeat the clock still holds. A
+            // slot still ahead is kept as one passed, as that never matters
+            // where tables are kept: it is ahead only on a clock that has run
+            // less than an interval, at most 15 s, and a driver that keeps
+            // tables starts its clock 1 200.9 s before the boot
+            // (`remembered_within`). The simulator's clocks start at zero,
+            // but its swap, at least 51.6 s, outlasts the interval, so the
+            // slot has passed by the boot, and `Node::remember` steps it on
+            // as it would have.
+            beat: match flag(SLOTTED) && at(BEAT_AT).is_some() {
+                true => Beat::Slot,
+                false => Beat::Heard,
+            },
             away_base: None,
             answered: b[AT_ANSWERED],
             service: word(AT_SERVICE),
@@ -1438,7 +1463,7 @@ mod tests {
                 let n = *t.get(id(1)).unwrap();
                 assert_eq!(n.beat_at, slot + interval.mul(steps), "{steps} {part_ms}");
                 assert_eq!(n.beat_on.index() as u64, (3 + steps) % CHANNELS as u64);
-                assert!(n.slotted);
+                assert!(n.slotted());
                 for c in 0..CHANNELS {
                     // The first slot on `c` after the one kept.
                     let ahead = (u64::from(c) + 2 * CHANNELS as u64 - 3 - steps) % CHANNELS as u64;
@@ -1471,7 +1496,7 @@ mod tests {
             let since = interval.mul(steps) + Duration::from_secs(5);
             t.slot_heard(id(1), on, at(3), since, interval);
             let n = *t.get(id(1)).unwrap();
-            assert!(n.slotted);
+            assert!(n.slotted());
             assert_eq!(n.beat_at, at(8), "{steps}");
             let first_on = (3 + steps + 1) % CHANNELS as u64;
             assert_eq!(u64::from(n.beat_on.index()), first_on, "{steps}");
@@ -1654,9 +1679,9 @@ mod tests {
         ping(&mut t, 0, 30);
         ping(&mut t, 0, 400);
         assert_eq!(t.answer_due(every, 20), due, "the answers to its beat");
-        assert_eq!(t.get(id(0)).unwrap().beats, 1, "no rotation counted");
+        assert_eq!(t.get(id(0)).unwrap().rotations, 1, "no rotation counted");
         hear_anchorless(&mut t, 0, -80, at(450));
-        assert_eq!(t.get(id(0)).unwrap().beats, 2, "its beat counts");
+        assert_eq!(t.get(id(0)).unwrap().rotations, 2, "its beat counts");
         // A sleepy node with an anchor, heard to burst without one; node 0
         // owes no more.
         t.answer_sent(id(0), at(3000), every);
@@ -1665,11 +1690,11 @@ mod tests {
         t.beat_heard(id(1), ch0, at(200));
         ping(&mut t, 1, 300);
         let n = *t.get(id(1)).unwrap();
-        assert!(n.anchorless() && !n.in_anchorless_mode() && n.beats == 0);
+        assert!(n.anchorless() && !n.in_anchorless_mode() && n.rotations == 0);
         assert_eq!(t.answer_due(every, 20), None);
         hear_anchorless(&mut t, 1, -80, at(320));
         t.beat_heard(id(1), ch0, at(320));
-        assert_eq!(t.get(id(1)).unwrap().beats, 1, "its first beat");
+        assert_eq!(t.get(id(1)).unwrap().rotations, 1, "its first beat");
         assert_eq!(t.answer_due(every, 20), Some((id(1), ch0, at(320))));
     }
 

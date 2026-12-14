@@ -9,7 +9,7 @@ use bark_proto::store::Role;
 use bark_proto::tables::budget::{hold, BAN};
 use bark_proto::tables::neighbours::{Neighbour, Neighbours};
 use bark_proto::wire::HeartbeatRole;
-use bark_proto::wire::{Packet, ACK_LEN};
+use bark_proto::wire::{Ack, Outcome, Packet, ACK_LEN};
 use bark_proto::{
     AppCommand, AppEvent, Config, DropReason, Duration, Instant, MsgId, Node, NodeId, Position,
     Refused, Trace, Why,
@@ -1880,9 +1880,12 @@ fn a_relay_origin_alone_with_its_refuser_offers_once_a_told_wait() {
             .sent
             .iter()
             .filter_map(|(t, fr)| match Packet::decode(fr.payload()) {
-                Ok(Packet::Ack(a)) if a.refused && a.to == no && a.msg_id == id.wire() => {
-                    Some((*t, told(a.wait)))
-                }
+                Ok(Packet::Ack(Ack {
+                    outcome: Outcome::Refused(wait),
+                    to,
+                    msg_id,
+                    ..
+                })) if to == no && msg_id == id.wire() => Some((*t, told(wait))),
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -2401,7 +2404,7 @@ fn replies_stay_within_the_reserve() {
     let sent = &h.nodes[f].sent;
     let busy = sent
         .iter()
-        .filter(|(_, fr)| matches!(Packet::decode(fr.payload()), Ok(Packet::Ack(a)) if a.refused))
+        .filter(|(_, fr)| matches!(Packet::decode(fr.payload()), Ok(Packet::Ack(a)) if matches!(a.outcome, Outcome::Refused(_))))
         .count();
     let refused = traces(&h, f)
         .iter()
@@ -2716,7 +2719,7 @@ fn duty_budget_defers_forwarding_and_never_drops() {
     let busy_sent = h.nodes[f]
         .sent
         .iter()
-        .filter(|(_, fr)| matches!(Packet::decode(fr.payload()), Ok(Packet::Ack(a)) if a.refused))
+        .filter(|(_, fr)| matches!(Packet::decode(fr.payload()), Ok(Packet::Ack(a)) if matches!(a.outcome, Outcome::Refused(_))))
         .count();
     let turned_away = traces(&h, o)
         .iter()

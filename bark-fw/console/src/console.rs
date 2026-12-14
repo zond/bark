@@ -51,7 +51,7 @@
 //! index or none (`bark_image::boot::cut::choose`), for
 //! `scripts/cutbench.py`.
 //! `commit`, and `reboot` with a swap asked for, are refused on battery at
-//! or below the low level of spec "Sleepy nodes", as spec
+//! or below the low level of spec "Sleepy nodes", as node.md
 //! "Implementation notes" says.
 //!
 //! Bench frames start with a heartbeat's first byte on channel 15, which no

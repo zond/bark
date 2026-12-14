@@ -833,7 +833,7 @@ fn a_relay_keeps_a_neighbour_s_slots_through_its_burst() {
     h.run_until(at(400), |_| false);
     let bid = h.nodes[b].core.id();
     let entry = |h: &Harness<Node>| *h.nodes[a].core.neighbours().find(|n| n.id == bid).unwrap();
-    assert!(entry(&h).slotted);
+    assert!(entry(&h).slotted());
     let t0 = h.now;
     h.command(b, AppCommand::Scan);
     let pinged = |h: &Harness<Node>| {
@@ -843,7 +843,7 @@ fn a_relay_keeps_a_neighbour_s_slots_through_its_burst() {
     };
     assert!(h.run_until(t0 + secs(1), pinged));
     let told = entry(&h);
-    assert!(told.slotted);
+    assert!(told.slotted());
     let slot_heard = |h: &Harness<Node>| {
         h.nodes[a]
             .received
@@ -858,7 +858,7 @@ fn a_relay_keeps_a_neighbour_s_slots_through_its_burst() {
     let rotation = Config::default().numbers.boot_listen;
     assert!(h.run_until(t0 + rotation + secs(1), |h| slot_heard(h).is_some()));
     let heard = entry(&h);
-    assert!(heard.slotted);
+    assert!(heard.slotted());
     // The slot heard is one of those told: whole intervals on, a channel
     // an interval, within the timing's unit and the slot's start.
     let every = heartbeat_interval(bid, &Config::default()).as_micros();

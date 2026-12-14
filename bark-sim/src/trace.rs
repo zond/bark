@@ -95,7 +95,11 @@ impl Tracer {
                     label(tags.of_wire(a.msg_id), a.msg_id),
                     n.node(a.from),
                     n.node(a.to),
-                    if a.refused { ", refused" } else { "" }
+                    if matches!(a.outcome, bark_proto::wire::Outcome::Refused(_)) {
+                        ", refused"
+                    } else {
+                        ""
+                    }
                 )
             }
             Ok(Packet::Update(u)) => format!("UPDATE {u:?}"),

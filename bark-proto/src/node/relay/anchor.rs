@@ -201,7 +201,7 @@ impl Node {
     /// node asleep always has. Only a node with no place keeps an anchor
     /// unheard, as a place gained ends it.
     pub(super) fn follow_timed(&self) -> bool {
-        let Some(a) = self.sleep().and_then(|s| s.anchor) else {
+        let Some(a) = self.followed() else {
             return true;
         };
         let f = a.follow;
@@ -276,7 +276,7 @@ impl Node {
 
     /// Its misses count afresh: the rule after a reboot is over.
     fn not_rebooted(&mut self) {
-        if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
+        if let Some(a) = self.followed_mut() {
             a.rebooted = false;
         }
     }
@@ -384,14 +384,11 @@ impl Node {
                     listened: to.since(from),
                 })),
                 None => {
-                    let unheard = self
-                        .sleep()
-                        .and_then(|s| s.anchor)
-                        .is_some_and(|a| a.unheard);
+                    let unheard = self.followed().is_some_and(|a| a.unheard);
                     emit(Action::Trace(Trace::AnchorRotationMissed { unheard }));
                 }
             }
-            let Some(a) = self.sleep().and_then(|s| s.anchor) else {
+            let Some(a) = self.followed() else {
                 return;
             };
             let missed = match self.follow_mut() {
@@ -440,7 +437,7 @@ impl Node {
             heard_at,
             follow: Follow::Asleep { missed, since, .. },
             ..
-        }) = self.sleep().and_then(|s| s.anchor)
+        }) = self.followed()
         else {
             return false;
         };
@@ -504,7 +501,7 @@ impl Node {
         };
         let interval = heartbeat_interval(a.id, &self.config);
         match self.neighbours.get(a.id) {
-            Some(n) if n.slotted => {
+            Some(n) if n.slotted() => {
                 let mut at = Neighbours::next_beat(n, interval, self.home);
                 // A slot that came to this channel before the node
                 // listened here, as after it followed its anchor to a new
@@ -547,7 +544,7 @@ impl Node {
     /// A frame decoded from `sender` at `now`: if it is the anchor's, it
     /// was heard then (spec "Relay choice").
     pub(super) fn frame_heard(&mut self, sender: NodeId, now: Instant) {
-        if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
+        if let Some(a) = self.followed_mut() {
             if a.anchor.id == sender {
                 a.heard_at = now;
             }
@@ -558,11 +555,7 @@ impl Node {
     /// follows the anchor afresh as any node (spec "Relay choice", A node
     /// with no place).
     pub(super) fn unheard_ends(&mut self, now: Instant) {
-        if self
-            .sleep()
-            .and_then(|s| s.anchor)
-            .is_some_and(|a| a.unheard)
-        {
+        if self.followed().is_some_and(|a| a.unheard) {
             self.follow_afresh(false, now);
         }
     }
@@ -587,11 +580,7 @@ impl Node {
             // Heard while it listens: it is there (spec "Relay choice").
             self.listen_over(Listened::Heard, None, now, emit);
         }
-        if self
-            .sleep()
-            .and_then(|s| s.anchor)
-            .is_some_and(|a| a.unheard)
-        {
+        if self.followed().is_some_and(|a| a.unheard) {
             return;
         }
         let interval = heartbeat_interval(a.id, &self.config);
@@ -877,7 +866,7 @@ impl Node {
             },
             false => self.expect_from_entry(now),
         };
-        if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
+        if let Some(a) = self.followed_mut() {
             a.unheard = unheard;
             a.follow = match a.follow {
                 Follow::Choose { since } => Follow::Choose { since },
@@ -939,7 +928,7 @@ impl Node {
                 (_, None) => None,
             };
         }
-        if let Some(a) = self.sleep().and_then(|s| s.anchor).filter(|a| a.known) {
+        if let Some(a) = self.followed().filter(|a| a.known) {
             self.last_anchor = Some(a.anchor.position);
         }
         if self.reads_near() != was {
@@ -985,7 +974,7 @@ impl Node {
     /// opened or the listen began: its own message then goes to its next
     /// hop as any node's (spec "A sleepy node's own message").
     pub(super) fn anchor_silent(&self) -> bool {
-        self.sleep().and_then(|s| s.anchor).is_some_and(|a| {
+        self.followed().is_some_and(|a| {
             let since = match a.follow {
                 Follow::Asleep {
                     missed: 1.., since, ..
@@ -1061,14 +1050,8 @@ impl Node {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) {
-        let heard = self
-            .sleep()
-            .and_then(|s| s.anchor)
-            .is_some_and(|a| a.heard_at > since);
-        let unheard = self
-            .sleep()
-            .and_then(|s| s.anchor)
-            .is_some_and(|a| a.unheard);
+        let heard = self.followed().is_some_and(|a| a.heard_at > since);
+        let unheard = self.followed().is_some_and(|a| a.unheard);
         let reboot = why == ListenWhy::Reboot;
         // The anchor kept unheard, or after a reboot, is not another
         // relay: its frames that time nothing keep nothing.

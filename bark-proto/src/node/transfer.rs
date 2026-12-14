@@ -15,7 +15,7 @@ use crate::radio::Channel;
 use crate::tables::send_queue::{Message, Outgoing, State, Wait};
 use crate::tables::{retry_window, HOP_BACKOFF_MAX, LBT_GIVE_UP};
 use crate::time::{Duration, Instant};
-use crate::wire::{Ack, Data, Hops};
+use crate::wire::{Ack, Data, Hops, Outcome};
 
 /// What the radio side keeps of the hand-over in flight. There is one at
 /// most, so the radio listens at home for the ACK of the frame it sent
@@ -73,9 +73,7 @@ pub(crate) fn expect(msg_id: MsgId, from: NodeId, me: NodeId) -> Ack {
         msg_id: msg_id.wire(),
         from,
         to: me,
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     }
 }
 
@@ -200,7 +198,7 @@ impl<'a> HandOver<'a> {
     /// An ACK arrived. Returns whether it takes this hand-over's frame,
     /// which ends the hand-over.
     pub(crate) fn acked(&mut self, ack: Ack) -> bool {
-        let taken = self.answered_by(ack) && !ack.refused && !ack.seen;
+        let taken = self.answered_by(ack) && ack.outcome == Outcome::Taken;
         if taken {
             self.out.state = State::Queued;
         }
@@ -327,11 +325,10 @@ impl Take {
 pub(crate) struct Owed {
     /// The message it answers.
     pub(crate) msg: MsgId,
+    /// The ACK's nodes and outcome.
     from: NodeId,
     to: NodeId,
-    refused: bool,
-    wait: u8,
-    seen: bool,
+    outcome: Outcome,
     /// The channel the sender listens on.
     pub(crate) channel: Channel,
     /// When the sender stops waiting; an ACK after that is useless.
@@ -354,9 +351,7 @@ impl Owed {
             msg,
             from: reply.from,
             to: reply.to,
-            refused: reply.refused,
-            wait: reply.wait,
-            seen: reply.seen,
+            outcome: reply.outcome,
             channel,
             deadline,
             takes,
@@ -369,9 +364,7 @@ impl Owed {
             msg_id: self.msg.wire(),
             from: self.from,
             to: self.to,
-            refused: self.refused,
-            wait: self.wait,
-            seen: self.seen,
+            outcome: self.outcome,
         }
     }
 
@@ -536,9 +529,7 @@ mod tests {
             msg_id: MsgId::test(id).wire(),
             from: NodeId([1, 2, 3, 4, 5, 6]),
             to: NodeId([7, 8, 9, 10, 11, 12]),
-            refused: false,
-            wait: 0,
-            seen: false,
+            outcome: Outcome::Taken,
         }
     }
 
@@ -639,13 +630,13 @@ mod tests {
             "same message and receiver, answering another sender (D32)"
         );
         let refused = Ack {
-            refused: true,
+            outcome: Outcome::Refused(1),
             ..expect
         };
         assert!(t.answered_by(refused) && !t.acked(refused), "a refusal");
         assert!(t.out.in_flight(), "a refusal is the node's to act on");
         let seen = Ack {
-            seen: true,
+            outcome: Outcome::Seen,
             ..expect
         };
         assert!(t.answered_by(seen) && !t.acked(seen), "seen, not taken");
@@ -839,7 +830,7 @@ mod tests {
         assert_eq!(a.due(at(301)), None);
         // One refusal answers a retransmission too, but not another message.
         let busy = |id| Ack {
-            refused: true,
+            outcome: Outcome::Refused(1),
             ..ack(id)
         };
         a.owe(
@@ -968,7 +959,7 @@ mod tests {
         assert_eq!(a.untaken(), Some(MsgId::test(9)));
         // A refusal takes nothing to leave.
         let busy = Ack {
-            refused: true,
+            outcome: Outcome::Refused(1),
             ..ack(9)
         };
         a.owe(

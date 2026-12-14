@@ -39,16 +39,6 @@ mod update;
 
 use anchor::Anchored;
 pub use anchor::CLOCK_DRIFT_PPM;
-
-/// A sleepy node's anchor as it may be read outside the core: its ID, and
-/// its position only where the node knows it (spec "Beats").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AnchorView {
-    /// The anchor's ID.
-    pub id: NodeId,
-    /// Its position, if the node knows it.
-    pub position: Option<Position>,
-}
 use back::Back;
 pub use back::{Away, KeptSlot, SLOTS_ALLOWANCE};
 use boot::random_channel;
@@ -78,6 +68,16 @@ use crate::tables::records::Records;
 use crate::tables::send_queue::{Kind, SendQueue, State};
 use crate::time::{earlier, Duration, Instant, Mark};
 use crate::wire::Packet;
+
+/// A sleepy node's anchor as it may be read outside the core: its ID, and
+/// its position only where the node knows it (spec "Beats").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnchorView {
+    /// The anchor's ID.
+    pub id: NodeId,
+    /// Its position, if the node knows it.
+    pub position: Option<Position>,
+}
 use motion::Motion;
 
 /// A use of the radio: what owns the outstanding excursion.
@@ -560,7 +560,7 @@ impl Node {
     /// `NodeFacts::position` stays its own position, for when it relays
     /// again.
     pub fn address(&self) -> Option<Position> {
-        match self.sleep().and_then(|s| s.anchor) {
+        match self.followed() {
             Some(a) => a.known.then_some(a.anchor.position),
             None => self.motion.placed().then_some(self.config.node.position),
         }
@@ -571,7 +571,7 @@ impl Node {
     /// anchor's while it has one and knows it; else its own place; else,
     /// with no place, the last anchor's it knew.
     pub fn reads_near(&self) -> Option<Position> {
-        if let Some(a) = self.sleep().and_then(|s| s.anchor).filter(|a| a.known) {
+        if let Some(a) = self.followed().filter(|a| a.known) {
             return Some(a.anchor.position);
         }
         if self.motion.placed() {
@@ -617,7 +617,7 @@ impl Node {
     /// A sleepy node's anchor, if it has chosen one, with its position
     /// where the node knows it (spec "Beats").
     pub fn anchor(&self) -> Option<AnchorView> {
-        let a = self.sleep()?.anchor?;
+        let a = self.followed()?;
         Some(AnchorView {
             id: a.anchor.id,
             position: a.known.then_some(a.anchor.position),
@@ -627,7 +627,7 @@ impl Node {
     /// The anchor as the node holds it: a position it does not know is the
     /// short position heard, kept unread (spec "Positions on the wire").
     pub(super) fn anchor_held(&self) -> Option<Anchor> {
-        Some(self.sleep()?.anchor?.anchor)
+        Some(self.followed()?.anchor)
     }
 
     /// What the node keeps as a sleepy node, if it is one.
@@ -643,6 +643,16 @@ impl Node {
             Mode::Sleepy(s) => Some(s),
             Mode::Relay(..) => None,
         }
+    }
+
+    /// A sleepy node's anchor, and how it follows it, if it has one.
+    fn followed(&self) -> Option<Anchored> {
+        self.sleep()?.anchor
+    }
+
+    /// See [`Node::followed`].
+    fn followed_mut(&mut self) -> Option<&mut Anchored> {
+        self.sleep_mut()?.anchor.as_mut()
     }
 
     /// Whether this is a sleepy node with an anchor: it beats on its
@@ -1023,14 +1033,14 @@ impl Node {
     }
 
     /// Start `job` if it is ready by `now` ([`Self::ready_at`]); the
-    /// update whenever it is not held and no ACK is awaited.
+    /// update whenever it may go ([`Self::may_go`]).
     fn start_job(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
         let ready = match job {
             // The update looks for a piece whenever its backoff and the
             // bucket allow, though none is due: a look that finds none holds
             // the next off a pace ([`Spread::start`]), and how fast an image
             // spreads hangs on it.
-            Job::Update => !self.job_held(job) && !self.awaiting_ack(),
+            Job::Update => self.may_go(job),
             _ => self.ready_at(job).is_some_and(|t| t <= now),
         };
         ready && self.begin(job, now, emit)
@@ -1049,51 +1059,44 @@ impl Node {
         }
     }
 
-    /// When `job` is next ready of its own accord. Jobs that need the radio
-    /// free say so only while it is: its completion event wakes the core
-    /// otherwise.
+    /// Whether `job` may go now, its own time aside: it is not held, the
+    /// radio is free, and, but for a reply or a hand-over, no ACK is
+    /// awaited. Jobs say they are ready only while the radio is free: its
+    /// completion event wakes the core otherwise. The heartbeats'
+    /// completions wake the core, and a move's wait for the bucket is the
+    /// heartbeat job's own time.
+    fn may_go(&self, job: Job) -> bool {
+        let listens = match job {
+            Job::Reply | Job::HandOver => false,
+            Job::Heartbeat | Job::Sweep | Job::Update | Job::Status => self.awaiting_ack(),
+        };
+        !self.job_held(job) && self.radio.idle() && !listens
+    }
+
+    /// When `job` is next ready of its own accord, if it may go
+    /// ([`Self::may_go`]).
     fn ready_at(&self, job: Job) -> Option<Instant> {
-        let free = self.radio.idle();
-        // The heartbeats' completions wake the core, and a move's wait for
-        // the bucket is the heartbeat job's own time.
-        if self.job_held(job) {
+        if !self.may_go(job) {
             return None;
         }
         match job {
             // Owed, a reply is ready at once: a time past is now.
-            Job::Reply => (free && self.radio.replies.pending()).then_some(Instant::ZERO),
-            Job::Heartbeat => {
-                if !free || self.awaiting_ack() {
-                    return None;
-                }
-                self.heartbeat_ready_at()
-            }
+            Job::Reply => self.radio.replies.pending().then_some(Instant::ZERO),
+            Job::Heartbeat => self.heartbeat_ready_at(),
             Job::HandOver => {
-                let flight = self.flight_wake().filter(|_| free);
                 // A waiting entry, once nothing else is under way and no
                 // burst runs or is due, which begins no hand-over (spec
                 // "Heartbeat"): `prepare` looks at the queue then.
                 let queued = self
                     .forwarding
                     .wake
-                    .filter(|_| self.handover_idle() && free)
+                    .filter(|_| self.handover_idle())
                     .and_then(|at| self.handover_after_burst(at));
-                earlier(flight, queued)
+                earlier(self.flight_wake(), queued)
             }
-            Job::Sweep => (free && !self.awaiting_ack() && self.sweeping())
-                .then_some(self.radio.sweep.next_at()),
-            Job::Update => {
-                if !free || self.awaiting_ack() {
-                    return None;
-                }
-                self.update_ready_at()
-            }
-            Job::Status => {
-                if !free || self.awaiting_ack() {
-                    return None;
-                }
-                self.status_ready_at()
-            }
+            Job::Sweep => self.sweeping().then_some(self.radio.sweep.next_at()),
+            Job::Update => self.update_ready_at(),
+            Job::Status => self.status_ready_at(),
         }
     }
 
@@ -1128,25 +1131,6 @@ impl Node {
         if decoded.as_ref().is_ok_and(|p| p.sender() != Some(self.id)) && self.radio.first_heard() {
             emit(Action::App(AppEvent::Heard));
         }
-        // A node's DATA says where it listens now (spec "Packet sender"),
-        // a sleepy node's that it is still in reach (spec "Heard table"). Its
-        // DATA and ACKs show how well it is heard (spec "Neighbour table").
-        // A DATA addressed here: its sender hands this node its mail
-        // (spec "Relay choice", after a reboot).
-        if let Ok(Packet::Data(d)) = decoded {
-            if d.dst_hop == self.id {
-                self.anchor_sent_here(d.src_hop, now);
-            }
-        }
-        match decoded {
-            Ok(Packet::Data(d)) => {
-                self.neighbours.home_heard(d.src_hop, d.sender_home);
-                self.neighbours.frame_heard(d.src_hop, rssi);
-                self.heard.sent(d.src_hop, d.sender_home, now);
-            }
-            Ok(Packet::Ack(a)) => self.neighbours.frame_heard(a.from, rssi),
-            _ => {}
-        }
         match decoded {
             Ok(Packet::Heartbeat(hb)) => {
                 self.spread.beat_heard(now);
@@ -1159,16 +1143,35 @@ impl Node {
                     self.anchor_slot_heard(now);
                 }
             }
-            Ok(Packet::Ack(ack)) => self.ack_received(ack, now, emit),
+            Ok(Packet::Ack(ack)) => {
+                // Its ACKs show how well it is heard (spec "Neighbour table").
+                self.neighbours.frame_heard(ack.from, rssi);
+                self.ack_received(ack, now, emit);
+            }
             Ok(Packet::Update(u)) => self.update_heard(u, now, emit),
             Ok(Packet::Status(f)) => self.status_heard(f, now, emit),
-            Ok(Packet::Data(d)) if d.dst_hop == self.id => {
-                // It chose this node from heartbeats it heard: it hears us
-                // (spec "Neighbour table").
-                self.answer_from(d.src_hop, now, emit);
-                self.data(d, now, emit)
+            Ok(Packet::Data(d)) => {
+                let here = d.dst_hop == self.id;
+                if here {
+                    // Its sender hands this node its mail (spec "Relay
+                    // choice", after a reboot).
+                    self.anchor_sent_here(d.src_hop, now);
+                }
+                // A node's DATA says where it listens now (spec "Packet
+                // sender"), a sleepy node's that it is still in reach (spec
+                // "Heard table"), and how well it is heard (spec
+                // "Neighbour table").
+                self.neighbours.home_heard(d.src_hop, d.sender_home);
+                self.neighbours.frame_heard(d.src_hop, rssi);
+                self.heard.sent(d.src_hop, d.sender_home, now);
+                if here {
+                    // It chose this node from heartbeats it heard: it hears
+                    // us (spec "Neighbour table").
+                    self.answer_from(d.src_hop, now, emit);
+                    self.data(d, now, emit)
+                }
             }
-            _ => {}
+            Err(_) => {}
         }
         if let Some(sender) = decoded.ok().and_then(|p| p.sender()) {
             self.frame_heard(sender, now);

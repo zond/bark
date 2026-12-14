@@ -9,7 +9,7 @@ use crate::metrics::{AddrFate, AddrKind, LostHow, Outcome, Reply};
 use crate::sim::{AirTx, Sim};
 use bark_proto::radio::Channel;
 use bark_proto::sniff;
-use bark_proto::wire::Packet;
+use bark_proto::wire::{Outcome as AckOutcome, Packet};
 use bark_proto::{Duration, Instant, NodeId};
 use std::collections::HashMap;
 
@@ -112,18 +112,22 @@ impl Sim {
                 }
             }
             Some(Packet::Ack(a)) if src < self.relays() => {
+                let refused = match a.outcome {
+                    AckOutcome::Refused(wait) => Some(wait),
+                    AckOutcome::Taken | AckOutcome::Seen => None,
+                };
                 let hops = self.addressed.data_hops.remove(&(a.msg_id.0, key(a.from)));
                 if hops == Some(0) {
                     let c = &mut self.metrics.nodes[src as usize].core;
-                    if a.refused {
+                    if refused.is_some() {
                         c.fresh_refused += 1;
                     } else {
                         c.fresh_taken += 1;
                     }
                 }
-                if a.refused {
+                if let Some(wait) = refused {
                     use bark_proto::tables::budget::{told, BAN};
-                    let bans = told(a.wait).as_micros() / BAN.as_micros();
+                    let bans = told(wait).as_micros() / BAN.as_micros();
                     let w = (u64::BITS - bans.leading_zeros()).min(7) as usize;
                     self.metrics.addressed.refusal_steps[w] += 1;
                     if let Some(h) = hops {
@@ -140,7 +144,7 @@ impl Sim {
                 if let Some((deadline, leaf)) = self.addressed.awaiting.remove(&k) {
                     let answer = if self.now > deadline {
                         Reply::Late
-                    } else if a.refused {
+                    } else if refused.is_some() {
                         Reply::Refused
                     } else {
                         Reply::Taken

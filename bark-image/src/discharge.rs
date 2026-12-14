@@ -24,7 +24,7 @@ pub const PER_SECTOR: u32 = SECTOR / LEN as u32;
 
 /// Seconds between samples on battery: an hour. A sleepy node's 54 days
 /// are 1296 samples, which [`DISCHARGE`] holds; the battery estimate's
-/// 13 h (`bark_proto::drain::SAMPLE`) spans 13. A finer interval would
+/// 13 h (`bark_node::drain::SAMPLE`) spans 13. A finer interval would
 /// show the readings' noise, a step of the level being 6 to 10 mV.
 ///
 /// [`DISCHARGE`]: crate::layout::external::DISCHARGE

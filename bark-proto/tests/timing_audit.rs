@@ -133,7 +133,7 @@ fn reckonings(h: &Harness<Node>) -> Vec<Reckoning> {
             if node.sleepy() {
                 continue;
             }
-            let Some(nb) = node.neighbours().find(|x| x.id == core.id() && x.slotted) else {
+            let Some(nb) = node.neighbours().find(|x| x.id == core.id() && x.slotted()) else {
                 continue;
             };
             let home = node.home();
@@ -143,7 +143,8 @@ fn reckonings(h: &Harness<Node>) -> Vec<Reckoning> {
                 of,
                 home,
                 next: Neighbours::next_beat(nb, interval, home),
-                ahead: nb.beat_on == home && nb.slot_ahead,
+                ahead: nb.beat_on == home
+                    && nb.beat == bark_proto::tables::neighbours::Beat::SlotAhead,
             });
         }
     }

@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 pub const HEADER_LEN: usize = crate::carry::SLOT_LEN;
 
 /// The most the tables take: the header, a full neighbour table and every
-/// record. 29 215 bytes.
+/// record. 29 343 bytes.
 pub const MAX_LEN: usize = HEADER_LEN + NEIGHBOURS * NEIGHBOUR_LEN + RECORDS * RECORD_LEN;
 
 const MAGIC: [u8; 4] = *b"tabl";
@@ -26,8 +26,9 @@ const MAGIC: [u8; 4] = *b"tabl";
 /// changes an entry's layout or the header's raises it. Headers written
 /// before it had the neighbour count's high byte, always 0, in its place;
 /// those of 1 had no phones, those of 2 no slot and no clock chip's
-/// reading.
-const VERSION: u8 = 3;
+/// reading, those of 3 no role byte and no rotations byte in a neighbour
+/// entry.
+const VERSION: u8 = 4;
 
 /// Bytes the application keeps of its phones in the header: each paired
 /// record's tag and what it was given back and has not read, and the next
@@ -445,6 +446,8 @@ mod tests {
         assert!(read(&b).is_none(), "a header from before the phones");
         b[4] = 2;
         assert!(read(&b).is_none(), "a header from before the clock chip");
+        b[4] = 3;
+        assert!(read(&b).is_none(), "a header from before the role byte");
         assert!(Header::of_another_layout(
             &b[..HEADER_LEN].try_into().unwrap()
         ));
@@ -459,8 +462,8 @@ mod tests {
 
     #[test]
     fn the_most_it_takes() {
-        assert_eq!(MAX_LEN, 256 + 64 * 57 + 649 * 39);
-        assert_eq!(MAX_LEN, 29_215);
+        assert_eq!(MAX_LEN, 256 + 64 * 59 + 649 * 39);
+        assert_eq!(MAX_LEN, 29_343);
     }
 
     fn bytes_at(written: &[u8]) -> impl FnMut(usize, &mut [u8]) -> bool + '_ {

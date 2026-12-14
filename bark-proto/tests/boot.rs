@@ -140,7 +140,7 @@ fn a_relay_bursts_and_is_answered() {
     let slotted = h.nodes[a]
         .core
         .neighbours()
-        .any(|n| n.id == id && n.slotted);
+        .any(|n| n.id == id && n.slotted());
     assert!(slotted, "A knows B's slots from its burst");
     // A's answer: one heartbeat on B's channel, out of A's slots.
     let home_b = h.nodes[b].core.home().index();

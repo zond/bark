@@ -44,7 +44,7 @@ use crate::tables::neighbours::{Neighbour, Neighbours};
 use crate::tables::records::{Record, HELD};
 use crate::tables::send_queue::{Kind, Message, Outgoing, State, ENTRIES, HOP_WAIT, SEND_QUEUE};
 use crate::time::{earlier, Duration, Instant, Mark};
-use crate::wire::{data_header_len, Ack, Data, Hops, Packet, MAX_HOPS, MAX_PAYLOAD};
+use crate::wire::{data_header_len, Ack, Data, Hops, Outcome, Packet, MAX_HOPS, MAX_PAYLOAD};
 
 /// What a received DATA packet is (spec "Receiving DATA").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +81,16 @@ impl Arrival {
     fn acts(&self) -> bool {
         matches!(self.case, Case::New | Case::Search)
     }
+}
+
+/// How a frame admitted to the send queue stands (`Node::admit`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Taking {
+    /// Offered, not yet taken: this relay spends this first, the ACK that
+    /// takes it or nothing, and it may be refused for want of budget.
+    Offered(Duration),
+    /// Taken already: no want of budget turns it away.
+    Taken,
 }
 
 /// Where a packet taken goes.
@@ -657,15 +667,14 @@ impl Node {
     }
 
     /// The place in the send queue for a frame of `airtime`, received with
-    /// `hops`; 0 is the regular room (spec "Receiving DATA", "Send queue").
-    /// `spend`: what this relay spends first, the ACK that takes the frame;
-    /// `None` for a frame already taken, which no want of budget turns
-    /// away: with no hop place free it waits in the regular room. `freed`:
-    /// the current hand-over ends first, giving up its place.
+    /// `hops`, as `taking` stands; 0 is the regular room (spec "Receiving
+    /// DATA", "Send queue"). A frame taken already, which no want of budget
+    /// turns away, waits in the regular room with no hop place free.
+    /// `freed`: the current hand-over ends first, giving up its place.
     pub(super) fn admit(
         &self,
         airtime: Duration,
-        spend: Option<Duration>,
+        taking: Taking,
         hops: Hops,
         freed: bool,
         now: Instant,
@@ -674,7 +683,11 @@ impl Node {
         let current_air = current.map_or(Duration::ZERO, Outgoing::airtime);
         let queued = self.queue.airtime() - current_air;
         let regular = self.regular() - usize::from(current.is_some_and(|o| o.place == 0));
-        let needs = queued + airtime + spend.unwrap_or(Duration::ZERO) + REPLY_RESERVE;
+        let spend = match taking {
+            Taking::Offered(spend) => spend,
+            Taking::Taken => Duration::ZERO,
+        };
+        let needs = queued + airtime + spend + REPLY_RESERVE;
         let why = if regular >= SEND_QUEUE {
             Refused::SendQueueFull
         } else if self.radio.budget().available(now) < needs {
@@ -685,7 +698,7 @@ impl Node {
         let freed_place = current.map(|o| o.place).filter(|&k| k > 0);
         match self.queue.free_place(hops, freed_place) {
             Some(place) => Ok(place),
-            None if spend.is_none() && why == Refused::Budget => Ok(0),
+            None if taking == Taking::Taken && why == Refused::Budget => Ok(0),
             None => Err(why),
         }
     }
@@ -698,7 +711,8 @@ impl Node {
         spend: Duration,
         now: Instant,
     ) -> Option<Refused> {
-        self.admit(airtime, Some(spend), 0, false, now).err()
+        self.admit(airtime, Taking::Offered(spend), 0, false, now)
+            .err()
     }
 
     /// Why a DATA to a sleepy node in its window, of `airtime`, cannot enter
@@ -1021,17 +1035,19 @@ impl Node {
                 refused: g.over,
             }));
         }
-        let wait = v.refusal.map_or(0, |why| {
-            let told = self.refusal_wait(why, air, v.pushback, v.way, v.gate, now, emit);
-            wait_units(told)
-        });
+        let outcome = match v.refusal {
+            Some(why) => {
+                let told = self.refusal_wait(why, air, v.pushback, v.way, v.gate, now, emit);
+                Outcome::Refused(wait_units(told))
+            }
+            None if v.arrival.case == Case::Seen => Outcome::Seen,
+            None => Outcome::Taken,
+        };
         let reply = Ack {
             msg_id: id.wire(),
             from: self.id,
             to: d.src_hop,
-            refused: v.refusal.is_some(),
-            wait,
-            seen: v.arrival.case == Case::Seen,
+            outcome,
         };
         if !self.radio.can_owe(reply, id, d.sender_home, now) {
             // Unanswered, its sender's retry brings it again
@@ -1101,8 +1117,16 @@ impl Node {
         let refusal = if !arrival.acts() {
             None
         } else {
-            self.room(d, &arrival, heads, gate, Some(ACK_AIRTIME), completes, now)
-                .err()
+            self.room(
+                d,
+                &arrival,
+                heads,
+                gate,
+                Taking::Offered(ACK_AIRTIME),
+                completes,
+                now,
+            )
+            .err()
         };
         Verdict {
             arrival,
@@ -1131,7 +1155,7 @@ impl Node {
         }
         let heads = self.way_on(d, &arrival, now);
         let toward = heads.map_or(0, |(to, _)| self.toward(to));
-        self.room(d, &arrival, heads, None, None, false, now)
+        self.room(d, &arrival, heads, None, Taking::Taken, false, now)
             .map(|room| (arrival, Room { toward, ..room }))
     }
 
@@ -1178,9 +1202,9 @@ impl Node {
     }
 
     /// The room a packet with work takes, or why there is none (spec
-    /// "Receiving DATA"). `spend`: the ACK that takes it, if it has not gone
-    /// out; `gate`, the bucket and the bans: asked only then; `completes`:
-    /// as for [`Self::verdict`].
+    /// "Receiving DATA"), as `taking` stands; `gate`, the bucket and the
+    /// bans: asked only for a frame offered; `completes`: as for
+    /// [`Self::verdict`].
     #[allow(clippy::too_many_arguments)]
     fn room(
         &self,
@@ -1188,7 +1212,7 @@ impl Node {
         a: &Arrival,
         heads: Option<(NodeId, Instant)>,
         gate: Option<Gate>,
-        spend: Option<Duration>,
+        taking: Taking,
         completes: bool,
         now: Instant,
     ) -> Result<Room, Refused> {
@@ -1206,7 +1230,7 @@ impl Node {
             if !self.has_room_for(d.dst_id, now) {
                 return Err(Refused::DeliveryFull);
             }
-            if spend.is_some_and(|spend| !self.affordable(spend, now)) {
+            if matches!(taking, Taking::Offered(spend) if !self.affordable(spend, now)) {
                 return Err(Refused::Budget);
             }
             return Ok(Room {
@@ -1215,12 +1239,12 @@ impl Node {
             });
         }
         let air = self.data_airtime(d.payload.len(), d.hops.saturating_add(1));
-        let place = self.admit(air, spend, d.hops, completes, now)?;
+        let place = self.admit(air, taking, d.hops, completes, now)?;
         // Only fresh work is refused for a banned way on: a message already
         // in the network would be sent round the pushback, and around a
         // ring of relays the refusals would keep each other up.
         let banned = heads.is_some_and(|(_, ban)| ban > now);
-        if spend.is_some() && a.fresh && (self.bans_end(now).is_some() || banned) {
+        if taking != Taking::Taken && a.fresh && (self.bans_end(now).is_some() || banned) {
             return Err(Refused::Banned);
         }
         Ok(Room {
@@ -1508,8 +1532,13 @@ impl Node {
                 continue;
             }
             let out = self.onward(q.message(), (hops, q.wrong));
-            let Ok(place) = self.admit(out.airtime(), Some(Duration::ZERO), hops, false, now)
-            else {
+            let Ok(place) = self.admit(
+                out.airtime(),
+                Taking::Offered(Duration::ZERO),
+                hops,
+                false,
+                now,
+            ) else {
                 return;
             };
             self.records.forget(id);
@@ -1606,8 +1635,13 @@ impl Node {
                 continue;
             }
             let out = self.onward(q.message(), (hops, q.wrong));
-            let Ok(place) = self.admit(out.airtime(), Some(Duration::ZERO), hops, false, now)
-            else {
+            let Ok(place) = self.admit(
+                out.airtime(),
+                Taking::Offered(Duration::ZERO),
+                hops,
+                false,
+                now,
+            ) else {
                 return;
             };
             if self.records.get(id).is_none() {
@@ -2328,11 +2362,9 @@ impl Node {
         let airtime = out.airtime();
         // Never none: any frame fits the bucket with the reserve after it
         // (`tables/budget.rs`).
-        let until = self
-            .radio
-            .budget()
-            .allowed_at(airtime, REPLY_RESERVE, now)
-            .unwrap_or(Instant::MAX);
+        let until = self.radio.budget().allowed_at(airtime, REPLY_RESERVE, now);
+        debug_assert!(until.is_some(), "a frame the bucket never allows");
+        let until = until.unwrap_or(Instant::MAX);
         if let Some((mut h, _)) = self.handover() {
             h.defer(until);
         }
@@ -2533,12 +2565,14 @@ impl Node {
 
     /// An ACK arrived (spec "The ACK", "Bans").
     pub(super) fn ack_received(&mut self, ack: Ack, now: Instant, emit: &mut dyn FnMut(Action)) {
-        if ack.refused {
-            self.refused(ack, now, emit);
-        } else if ack.seen {
-            self.seen(ack, now, emit);
-        } else if self.handover().is_some_and(|(mut h, _)| h.acked(ack)) {
-            self.handover_done(now, emit);
+        match ack.outcome {
+            Outcome::Refused(wait) => self.refused(ack, wait, now, emit),
+            Outcome::Seen => self.seen(ack, now, emit),
+            Outcome::Taken => {
+                if self.handover().is_some_and(|(mut h, _)| h.acked(ack)) {
+                    self.handover_done(now, emit);
+                }
+            }
         }
     }
 
@@ -2612,8 +2646,9 @@ impl Node {
         }
     }
 
-    /// The receiver of the current hand-over refused it (spec "Bans").
-    fn refused(&mut self, ack: Ack, now: Instant, emit: &mut dyn FnMut(Action)) {
+    /// The receiver of the current hand-over refused it with `ack`, asking
+    /// for the wait of code `wait` (spec "Bans").
+    fn refused(&mut self, ack: Ack, wait: u8, now: Instant, emit: &mut dyn FnMut(Action)) {
         if !self
             .in_flight()
             .is_some_and(|o| o.answered_by(ack, self.id))
@@ -2628,7 +2663,7 @@ impl Node {
         emit(Action::Trace(Trace::TurnedAway { msg_id, by }));
         // As long as the refuser asks: its pushback, learned per neighbour
         // and ending with the ban (spec "Bans").
-        let wait = told(ack.wait);
+        let wait = told(wait);
         let slot = self.neighbours.slot_of(by);
         if slot.is_some() {
             self.answer_from(by, now, emit);

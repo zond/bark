@@ -145,11 +145,11 @@ impl Node {
         let timed = self
             .anchor()
             .and_then(|a| self.neighbours.get(a.id))
-            .is_some_and(|n| n.slotted);
+            .is_some_and(|n| n.slotted());
         if keeps && timed && !self.config.switches.sleepy_listens {
             // Followed afresh from now, `since` the boot.
             self.anchored(now);
-            if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
+            if let Some(a) = self.followed_mut() {
                 a.rebooted = true;
             }
         } else {

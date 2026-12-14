@@ -342,7 +342,7 @@ const FILL_WITHIN: Duration = Duration::from_micros(bark_driver::MAX_AIRTIME.as_
 /// Write the bytes of the piece `frame` names into it (`Action::Serve`);
 /// whether they came in time.
 pub async fn serve(frame: &mut Frame) -> bool {
-    let Ok(Packet::Update(Update::Piece {
+    let Ok(Packet::Update(Update {
         version,
         block,
         index,

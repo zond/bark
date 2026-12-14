@@ -87,13 +87,7 @@ fn update_frames(h: &Harness<Node>, i: usize) -> Vec<(Instant, bark_proto::Chann
         .sent
         .iter()
         .filter_map(|(t, f)| match Packet::decode(f.payload()) {
-            Ok(Packet::Update(u)) => Some((
-                *t,
-                f.channel,
-                match u {
-                    Update::Piece { block, .. } => block,
-                },
-            )),
+            Ok(Packet::Update(u)) => Some((*t, f.channel, u.block)),
             _ => None,
         })
         .collect()
@@ -367,7 +361,7 @@ fn a_block_that_fails_its_hash_is_gathered_again_and_not_served() {
     assert!(h.nodes[1].sent.iter().all(|(t, f)| {
         !matches!(
             Packet::decode(f.payload()),
-            Ok(Packet::Update(Update::Piece { block: 1, .. }))
+            Ok(Packet::Update(Update { block: 1, .. }))
         ) || *t > passed
     }));
 }
@@ -565,7 +559,7 @@ fn a_quota_short_by_lost_pieces_is_made_up() {
     h.lose = Some(Box::new(move |_, from, to, bytes| {
         let piece = matches!(
             Packet::decode(bytes),
-            Ok(Packet::Update(Update::Piece { block: 1, .. }))
+            Ok(Packet::Update(Update { block: 1, .. }))
         );
         if from == 0 && to == 1 && piece && lost < 30 {
             lost += 1;
@@ -840,7 +834,7 @@ fn a_gatherer_does_not_flee_the_pieces_sent_to_it() {
             let air = bark_proto::radio::time_on_air(f.len, f.preamble_symbols);
             let read = reads.iter().find(|&&r| r >= *t && r < *t + air)?;
             let packet = Packet::decode(f.payload());
-            let piece = matches!(packet, Ok(Packet::Update(Update::Piece { .. })));
+            let piece = matches!(packet, Ok(Packet::Update(Update { .. })));
             let heartbeat = matches!(packet, Ok(Packet::Heartbeat(_)));
             (!piece).then_some((*read, heartbeat))
         })
@@ -1367,7 +1361,7 @@ fn a_holder_sends_a_seeker_its_table_and_nothing_more() {
             .iter()
             .filter(|(t, _)| *t >= from)
             .filter_map(|(_, f)| match Packet::decode(f.payload()) {
-                Ok(Packet::Update(Update::Piece { block, .. })) => Some(block),
+                Ok(Packet::Update(Update { block, .. })) => Some(block),
                 _ => None,
             })
             .collect()

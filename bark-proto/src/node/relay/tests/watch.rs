@@ -128,9 +128,7 @@ pub(super) fn hear_untimed(r: &mut Node, now: &mut Instant, id: u32) {
         msg_id: crate::ids::WireId(7),
         from: name(id),
         to: name(78),
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     };
     hear(r, now, &Packet::Ack(ack));
 }
@@ -154,7 +152,7 @@ pub(super) fn anchored_by_its_burst(placed: bool, seed: u64) -> (Node, Instant) 
     assert!(r.in_anchorless_mode());
     hear_ping(&mut r, &mut now, 80);
     assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
-    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted));
+    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted()));
     (r, t)
 }
 
@@ -165,7 +163,7 @@ fn until_unheard(r: &mut Node, now: &mut Instant) -> Vec<(Instant, Action)> {
     let rotation = r.config.numbers.boot_listen;
     let mut seen = Vec::new();
     for _ in 0..20 {
-        if r.sleep().and_then(|s| s.anchor).is_some_and(|a| a.unheard) {
+        if r.followed().is_some_and(|a| a.unheard) {
             return seen;
         }
         let t = *now + rotation;
@@ -1625,7 +1623,7 @@ fn rebooted_with_its_table(seed: u64) -> (Node, Instant, Vec<Action>) {
     for k in &kept {
         r.remember(k, at);
     }
-    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted));
+    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted()));
     let pending = boot_at(&mut r, at);
     assert_eq!(r.listen_since(), Some(at));
     (r, at, pending)
@@ -1663,9 +1661,7 @@ fn an_ack_of_the_node_s_hand_over_does_not_keep_the_listen_going() {
             msg_id: id.wire(),
             from: name(from),
             to: r.id(),
-            refused: false,
-            wait: 0,
-            seen: false,
+            outcome: Outcome::Taken,
         };
         let acked = now;
         hear(&mut r, &mut now, &Packet::Ack(ack));
@@ -1729,7 +1725,7 @@ fn the_anchor_heard_with_a_full_table_is_admitted() {
     assert!(r.neighbours.get(name(81)).is_none(), "another turned away");
     assert!(r.listen_since().is_some());
     hear_from(&mut r, &mut now, name(80), false, false, None);
-    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted));
+    assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted()));
     assert!(r.neighbours.get(name(200)).is_none(), "the oldest gave way");
     assert!(r.listen_since().is_none());
     assert!(r.watch_at().is_some());

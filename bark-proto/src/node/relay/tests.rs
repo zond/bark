@@ -11,6 +11,7 @@ use crate::tables::budget::BAN;
 use crate::tables::send_queue::HOP_WAIT;
 use crate::wire::Heartbeat;
 use crate::wire::HeartbeatRole;
+use crate::wire::Outcome;
 use std::vec::Vec;
 
 /// The ID a test gives the relay heard at `p`.
@@ -1202,9 +1203,10 @@ fn waiting_entries_keep_arrival_order_through_bans() {
                         msg_id: id.wire(),
                         from: id_of(b),
                         to: r.id(),
-                        refused: offers.len() <= refusals,
-                        wait: 0,
-                        seen: false,
+                        outcome: match offers.len() <= refusals {
+                            true => Outcome::Refused(1),
+                            false => Outcome::Taken,
+                        },
                     });
                     pending.extend(hear(&mut r, now, &reply));
                 }
@@ -1365,9 +1367,10 @@ fn a_message_that_waited_keeps_its_turn() {
                         msg_id: id.wire(),
                         from,
                         to: r.id(),
-                        refused: from == d,
-                        wait: 8,
-                        seen: false,
+                        outcome: match from == d {
+                            true => Outcome::Refused(8),
+                            false => Outcome::Taken,
+                        },
                     });
                     pending.extend(answer(&mut r, now, &reply));
                 }
@@ -1581,9 +1584,7 @@ fn an_answer_to_another_sender_is_not_ours() {
         msg_id: id.wire(),
         from: id_of(d_pos),
         to: r.id(),
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     };
     let to_c = Ack {
         to: name(0x0c0c_0c0c),
@@ -1597,7 +1598,7 @@ fn an_answer_to_another_sender_is_not_ours() {
     for answer in [
         to_c,
         Ack {
-            refused: true,
+            outcome: Outcome::Refused(1),
             ..to_c
         },
     ] {
@@ -1719,9 +1720,10 @@ fn a_neighbour_that_answers_stays_live() {
             msg_id: id.wire(),
             from: id_of(d_pos),
             to: r.id(),
-            refused,
-            wait: 0,
-            seen: false,
+            outcome: match refused {
+                true => Outcome::Refused(1),
+                false => Outcome::Taken,
+            },
         };
         let pending = hear(r, *now, &Packet::Ack(ack));
         r.queue.retain(|_, _| false);
@@ -1982,9 +1984,7 @@ fn a_hand_over_stamps_its_count_at_its_first_transmission() {
         msg_id: id.wire(),
         from: id_of(near),
         to: r.id(),
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     };
     let f = mac::frame(&Packet::Ack(ack), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
@@ -2036,7 +2036,7 @@ fn a_retransmission_or_a_copy_while_holding_is_only_acked() {
         let held = r.queue.iter().filter(|o| o.msg_id() == d.msg_id());
         (acks, held.count())
     };
-    let taken = |acks: &[crate::wire::Ack]| acks.len() == 1 && !acks[0].refused;
+    let taken = |acks: &[crate::wire::Ack]| acks.len() == 1 && acks[0].outcome == Outcome::Taken;
     let (acks, held) = offer(&mut r, &mut now, 1, 2);
     assert!(taken(&acks) && held == 1, "the first is taken");
     let (acks, held) = offer(&mut r, &mut now, 1, 2);
@@ -2110,9 +2110,7 @@ fn a_copy_after_the_addressed_relay_took_it_is_only_acked() {
         msg_id: id.wire(),
         from: id_of(addressed),
         to: r.id(),
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     };
     hear(&mut r, &mut now, &Packet::Ack(ack));
     assert!(r.records.get(id).unwrap().arrived());
@@ -2132,7 +2130,10 @@ fn a_copy_after_the_addressed_relay_took_it_is_only_acked() {
             _ => None,
         })
         .collect();
-    assert!(acks.len() == 1 && !acks[0].refused, "{acks:?}");
+    assert!(
+        acks.len() == 1 && acks[0].outcome == Outcome::Taken,
+        "{acks:?}"
+    );
     assert!(r.queue.is_empty(), "taken");
 }
 
@@ -2312,9 +2313,7 @@ fn a_seen_ack_tries_the_neighbour_and_sends_on() {
         msg_id: id.wire(),
         from: id_of(d_pos),
         to: r.id(),
-        refused: false,
-        wait: 0,
-        seen: true,
+        outcome: Outcome::Seen,
     };
     now += Duration::from_millis(5);
     let f = mac::frame(&Packet::Ack(seen), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
@@ -2386,9 +2385,7 @@ fn a_return_answered_seen_is_dropped() {
         msg_id: id.wire(),
         from: parent,
         to: r.id(),
-        refused: false,
-        wait: 0,
-        seen: true,
+        outcome: Outcome::Seen,
     };
     now += Duration::from_millis(5);
     let f = mac::frame(&Packet::Ack(seen), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
@@ -2473,7 +2470,7 @@ fn a_return_from_the_node_handed_to_is_taken_without_a_slot() {
     let takes = pending.iter().any(|a| match a {
         Action::Transmit(f) => matches!(
             Packet::decode(f.payload()),
-            Ok(Packet::Ack(a)) if a.msg_id == id.wire() && !a.refused && !a.seen
+            Ok(Packet::Ack(a)) if a.msg_id == id.wire() && a.outcome == Outcome::Taken
         ),
         _ => false,
     });
@@ -2630,7 +2627,7 @@ fn a_heartbeat_due_and_not_heard_is_a_reading_at_the_floor() {
     hear(&mut r, &mut now, &heartbeat, -100);
     let entry = |r: &Node| *r.neighbours.get(f).unwrap();
     let n = entry(&r);
-    assert!(n.slotted && n.rssi == -100.0);
+    assert!(n.slotted() && n.rssi == -100.0);
     let interval = heartbeat_interval(f, &r.config);
     let rotation = interval.mul(CHANNELS as u64);
     let first = n.beat_at;
@@ -2860,9 +2857,7 @@ fn an_answer_to_this_relay_lifts_a_demotion() {
         msg_id: id.wire(),
         from: d,
         to: r.id(),
-        refused: true,
-        wait: 1,
-        seen: false,
+        outcome: Outcome::Refused(1),
     };
     hear(&mut r, &mut now, &Packet::Ack(refusal));
     assert!(!demoted(&r, now), "a refusal is an answer");
@@ -2918,9 +2913,7 @@ fn a_refused_forward_goes_round_the_refuser() {
         msg_id: id.wire(),
         from: id_of(d_pos),
         to: r.id(),
-        refused: true,
-        wait: 8,
-        seen: false,
+        outcome: Outcome::Refused(8),
     };
     now += Duration::from_millis(5);
     let refused_at = now;
@@ -3072,8 +3065,7 @@ fn a_second_message_for_a_banned_neighbour_waits_at_its_sender() {
             .iter()
             .find_map(|(_, f)| match Packet::decode(f.payload()) {
                 Ok(Packet::Ack(Ack {
-                    refused: true,
-                    wait,
+                    outcome: Outcome::Refused(wait),
                     ..
                 })) => Some(told(wait)),
                 _ => None,
@@ -3155,8 +3147,7 @@ fn refusals_at_the_gate_are_told_a_line() {
             .iter()
             .find_map(|(_, f)| match Packet::decode(f.payload()) {
                 Ok(Packet::Ack(Ack {
-                    refused: true,
-                    wait,
+                    outcome: Outcome::Refused(wait),
                     ..
                 })) => Some(told(wait)),
                 _ => None,
@@ -3324,9 +3315,10 @@ fn answered(r: &mut Node, now: &mut Instant, id: MsgId, from: NodeId, seen: bool
         msg_id: id.wire(),
         from,
         to: r.id(),
-        refused: false,
-        wait: 0,
-        seen,
+        outcome: match seen {
+            true => Outcome::Seen,
+            false => Outcome::Taken,
+        },
     };
     *now += Duration::from_millis(5);
     let f = mac::frame(&Packet::Ack(ack), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
@@ -3647,9 +3639,7 @@ fn own_refused(lats: &[i32], bans: u8) -> (Node, Instant, Vec<(Instant, Frame)>)
         msg_id: id.wire(),
         from: nearest,
         to: r.id(),
-        refused: true,
-        wait: bans,
-        seen: false,
+        outcome: Outcome::Refused(bans),
     };
     let refused_at = now;
     let mut sent = hear(&mut r, &mut now, &Packet::Ack(refusal));
@@ -3714,9 +3704,7 @@ fn the_application_s_message_refused_by_two_waits_for_each_ban_alone() {
         msg_id: id.wire(),
         from: e,
         to: r.id(),
-        refused: true,
-        wait: 1,
-        seen: false,
+        outcome: Outcome::Refused(1),
     };
     let mut sent = hear(&mut r, &mut now, &Packet::Ack(refusal));
     if data_to(&sent).is_empty() {
@@ -3767,9 +3755,7 @@ fn the_application_s_refused_message_alone_waits_for_the_refuser() {
             msg_id: id.wire(),
             from: d,
             to: r.id(),
-            refused: true,
-            wait: 1,
-            seen: false,
+            outcome: Outcome::Refused(1),
         };
         refused_at = now;
         sent = hear(&mut r, &mut now, &Packet::Ack(refusal));
@@ -4972,9 +4958,7 @@ fn the_application_s_message_in_flight_waits_for_its_hand_over() {
         msg_id: id.wire(),
         from: name(77),
         to: r.id(),
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     };
     let f = mac::frame(&Packet::Ack(ack), r.home, MIN_PREAMBLE_SYMBOLS).unwrap();
     let event = Event::Received {
@@ -5694,7 +5678,11 @@ fn a_leaving_neighbour_is_gone_round_while_another_is_left() {
 fn a_node_s_heartbeat_says_it_is_leaving_to_turn_sleepy_alone() {
     let mut r = Node::new(Config::default(), 1);
     let now = Instant::ZERO + Duration::from_secs(10);
-    let leaving = |r: &Node| r.heartbeat().0.leaving();
+    let leaving = |r: &Node| {
+        r.heartbeat((r.home, super::heartbeat::Beat::Slot))
+            .0
+            .leaving()
+    };
     assert!(!leaving(&r));
     for step in [Reboot::Soon, Reboot::Closing, Reboot::Off] {
         r.set_reboot(step);
@@ -6561,7 +6549,7 @@ fn data_for<'a>(
 fn takes(sent: &[(Instant, Frame)]) -> Vec<crate::wire::Ack> {
     sent.iter()
         .filter_map(|(_, f)| match Packet::decode(f.payload()) {
-            Ok(Packet::Ack(a)) if !a.refused && !a.seen => Some(a),
+            Ok(Packet::Ack(a)) if a.outcome == Outcome::Taken => Some(a),
             _ => None,
         })
         .collect()
@@ -6709,9 +6697,7 @@ fn a_message_sharing_the_id_of_one_arrived_is_sent_on() {
         msg_id: first.wire(),
         from: dst,
         to: r.id(),
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     };
     hear(&mut r, &mut now, &Packet::Ack(ack));
     assert!(r.records.get(first).unwrap().arrived());
@@ -6851,9 +6837,7 @@ fn a_sleepy_node_s_messages_sharing_the_id_are_both_delivered() {
             msg_id: d.wire(),
             from: dst,
             to: r.id(),
-            refused: false,
-            wait: 0,
-            seen: false,
+            outcome: Outcome::Taken,
         };
         let traces = hear_traces(&mut r, &mut now, &Packet::Ack(ack));
         delivered.extend(traces.iter().filter_map(|t| match t {
@@ -6881,9 +6865,7 @@ fn an_own_message_sharing_the_id_of_a_record_is_sent() {
         msg_id: first.wire(),
         from: dst,
         to: r.id(),
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     };
     hear(&mut r, &mut now, &Packet::Ack(ack));
     assert!(r.records.get(first).unwrap().arrived());
@@ -6937,9 +6919,7 @@ fn a_data_sharing_the_id_of_one_handed_on_is_taken() {
         msg_id: first.wire(),
         from: next,
         to: r.id(),
-        refused: false,
-        wait: 0,
-        seen: false,
+        outcome: Outcome::Taken,
     };
     hear(&mut r, &mut now, &Packet::Ack(ack));
     assert!(!r.records.get(first).unwrap().arrived() && r.queue.is_empty());
@@ -6947,7 +6927,7 @@ fn a_data_sharing_the_id_of_one_handed_on_is_taken() {
     let copy = data_for(&r, name(9), (pos, dst), &pair[0]);
     let seen = |sent: &[(Instant, Frame)]| {
         sent.iter()
-            .any(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Ack(a)) if a.seen))
+            .any(|(_, f)| matches!(Packet::decode(f.payload()), Ok(Packet::Ack(a)) if a.outcome == Outcome::Seen))
     };
     let sent = hear(&mut r, &mut now, &Packet::Data(copy));
     assert!(seen(&sent), "the first's copy is seen");
@@ -7252,7 +7232,7 @@ fn a_move_counts_no_slot_it_did_not_listen_to() {
         r.handle(event, now, &mut |a| keep(&mut pending, a));
         if r.home != old {
             assert_eq!(r.home, quiet);
-            assert!(r.neighbours.iter().all(|n| n.slotted));
+            assert!(r.neighbours.iter().all(|n| n.slotted()));
             // The next event, which counts the slots missed.
             let event = match pending.pop() {
                 Some(Action::Rssi(channel)) => Event::RssiSample { channel, dbm: -130 },

@@ -1,4 +1,4 @@
-//! The node's stored state in flash (roadmap D73, D241; spec
+//! The node's stored state in flash (roadmap D73, D241; node.md
 //! "Implementation notes"): what the core asks to keep (`Action::Store`),
 //! handed back at the next boot in `NodeFacts::stored`; the phone's UTC
 //! offset (`utc.rs`); and the node's phones (`phones.rs`), their records,

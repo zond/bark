@@ -332,7 +332,7 @@ fn offer_full(
     dst: Position,
 ) -> (Option<Refused>, Option<Duration>) {
     use crate::tables::budget::told;
-    use crate::wire::{Ack, Data, MAX_PAYLOAD};
+    use crate::wire::{Ack, Data, Outcome, MAX_PAYLOAD};
     let payload = [from as u8; MAX_PAYLOAD];
     let d = Data {
         wrong: 0,
@@ -364,8 +364,7 @@ fn offer_full(
         .iter()
         .find_map(|(_, f)| match Packet::decode(f.payload()) {
             Ok(Packet::Ack(Ack {
-                refused: true,
-                wait,
+                outcome: Outcome::Refused(wait),
                 ..
             })) => Some(told(wait)),
             _ => None,

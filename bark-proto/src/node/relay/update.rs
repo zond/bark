@@ -52,19 +52,25 @@ fn bit(c: Channel) -> u16 {
 }
 
 /// A set of piece indices, a bit each.
-type Seen = [u8; PIECES.div_ceil(8)];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Seen([u8; PIECES.div_ceil(8)]);
 
-/// Marks piece `index` in `seen`: whether it was new.
-fn mark(seen: &mut Seen, index: u8) -> bool {
-    let (byte, bit) = (usize::from(index / 8), 1 << (index % 8));
-    let new = seen[byte] & bit == 0;
-    seen[byte] |= bit;
-    new
-}
+impl Seen {
+    const EMPTY: Seen = Seen([0; PIECES.div_ceil(8)]);
 
-fn count(seen: &Seen) -> u8 {
-    let n: u32 = seen.iter().map(|x| x.count_ones()).sum();
-    n.min(255) as u8
+    /// Marks piece `index`: whether it was new.
+    fn mark(&mut self, index: u8) -> bool {
+        let (byte, bit) = (usize::from(index / 8), 1 << (index % 8));
+        let new = self.0[byte] & bit == 0;
+        self.0[byte] |= bit;
+        new
+    }
+
+    /// The pieces marked.
+    fn count(&self) -> u8 {
+        let n: u32 = self.0.iter().map(|x| x.count_ones()).sum();
+        n.min(255) as u8
+    }
 }
 
 /// The order of the images that count, newest first: by version, then
@@ -104,7 +110,7 @@ impl Gather {
         let mut g = Gather {
             image,
             block: 0,
-            seen: [[0; PIECES.div_ceil(8)]; MAX_BLOCKS - 1],
+            seen: [Seen::EMPTY; MAX_BLOCKS - 1],
             done: 1,
             fed: now,
         };
@@ -120,6 +126,11 @@ impl Gather {
             b => (1 << b) - 1,
         };
         self.done |= held & blocks;
+        self.past_held();
+    }
+
+    /// The first block it lacks moves past those it holds.
+    fn past_held(&mut self) {
         while self.block < self.image.blocks && self.holds(self.block) {
             self.block += 1;
         }
@@ -140,7 +151,7 @@ impl Gather {
     /// Whether piece `index` of block `b` is new for a block it lacks; it
     /// marks it.
     fn take(&mut self, b: u8, index: u8) -> bool {
-        self.seen(b).is_some_and(|seen| mark(seen, index))
+        self.seen(b).is_some_and(|seen| seen.mark(index))
     }
 
     /// Block `b` decoded, or failed its check (`!ok`) and its pieces are
@@ -150,13 +161,11 @@ impl Gather {
             return false;
         };
         if !ok {
-            *seen = [0; PIECES.div_ceil(8)];
+            *seen = Seen::EMPTY;
             return false;
         }
         self.done |= 1 << b;
-        while self.block < self.image.blocks && self.holds(self.block) {
-            self.block += 1;
-        }
+        self.past_held();
         true
     }
 }
@@ -180,7 +189,7 @@ impl Seek {
     fn new(image: Image) -> Seek {
         Seek {
             image,
-            seen: [0; PIECES.div_ceil(8)],
+            seen: Seen::EMPTY,
             ends: None,
             proven: false,
         }
@@ -189,7 +198,7 @@ impl Seek {
     /// Whether the driver checks a table decoded from the pieces handed:
     /// it answers at once, and a seek ends at its lease only once it has.
     fn checking(&self) -> bool {
-        !self.proven && count(&self.seen) >= self.image.pieces(0)
+        !self.proven && self.seen.count() >= self.image.pieces(0)
     }
 
     /// Whether a piece of its table goes to the driver: not once they are
@@ -205,6 +214,29 @@ impl Seek {
 struct Answer {
     image: Image,
     takes: Option<bool>,
+}
+
+/// Where the stream's sweep is on one channel.
+#[derive(Clone, Copy, Debug)]
+struct Sweep {
+    /// The block it is at; `u8::MAX` before the first.
+    block: u8,
+    /// The pieces of it sent.
+    sent: u8,
+    /// The pieces of it to send.
+    quota: u8,
+}
+
+impl Sweep {
+    const NONE: Sweep = Sweep {
+        block: u8::MAX,
+        sent: 0,
+        quota: 0,
+    };
+
+    fn within_quota(&self) -> bool {
+        self.sent < self.quota
+    }
 }
 
 /// What the node keeps of the images spreading
@@ -234,11 +266,8 @@ pub(super) struct Spread {
     sent: [Option<(Channel, Instant)>; SERVED_CHANNELS],
     /// Frames of the send queue sent while a piece was due.
     passed: u8,
-    /// On each channel, the block its sweep is at (`u8::MAX` before the
-    /// first), the pieces of it sent, and the pieces of it to send.
-    cur: [u8; CHANNELS as usize],
-    sent_cur: [u8; CHANNELS as usize],
-    target: [u8; CHANNELS as usize],
+    /// On each channel, where its sweep is.
+    sweeps: [Sweep; CHANNELS as usize],
     /// The piece of each block it streams next: from a random start,
     /// climbing, so a block's pieces repeat only after [`PIECES`].
     index: [u8; MAX_BLOCKS],
@@ -294,9 +323,7 @@ impl Spread {
             look_at: None,
             sent: [None; SERVED_CHANNELS],
             passed: 0,
-            cur: [u8::MAX; CHANNELS as usize],
-            sent_cur: [0; CHANNELS as usize],
-            target: [0; CHANNELS as usize],
+            sweeps: [Sweep::NONE; CHANNELS as usize],
             index: [0; MAX_BLOCKS],
             section_to: 0,
             section_at: Instant::ZERO,
@@ -406,7 +433,7 @@ impl Spread {
         };
         let (image, complete, have) = match (self.active().filter(|_| seek), self.gather, self.own)
         {
-            (Some(s), _, _) => (Some(s.image), 0, count(&s.seen)),
+            (Some(s), _, _) => (Some(s.image), 0, s.seen.count()),
             (None, Some(g), _) => (Some(g.image), g.block, Self::have(&g)),
             (None, None, Some(o)) => (Some(o), o.blocks, 0),
             (None, None, None) if runs == 0 => return None,
@@ -422,7 +449,7 @@ impl Spread {
 
     fn have(g: &Gather) -> u8 {
         let at = usize::from(g.block).checked_sub(1);
-        at.and_then(|b| g.seen.get(b)).map_or(0, count)
+        at.and_then(|b| g.seen.get(b)).map_or(0, Seen::count)
     }
 
     pub(super) fn gathering_status(&self) -> Gathering {
@@ -615,9 +642,7 @@ impl Spread {
     /// Each block's pieces from a random start, so that two holders of it
     /// seldom send the same, and every sweep from the first block.
     fn random_starts(&mut self, rng: &mut Rng) {
-        self.cur = [u8::MAX; CHANNELS as usize];
-        self.sent_cur = [0; CHANNELS as usize];
-        self.target = [0; CHANNELS as usize];
+        self.sweeps = [Sweep::NONE; CHANNELS as usize];
         for index in &mut self.index {
             *index = rng.range(0, PIECES as u64 - 1) as u8;
         }
@@ -649,7 +674,7 @@ impl Spread {
             // The driver dropped the table with its pieces, and the seek
             // ends, so that pieces not of the image cost one signature's
             // check a seek (spec "Updates over the mesh", the proof).
-            s.seen = [0; PIECES.div_ceil(8)];
+            s.seen = Seen::EMPTY;
             self.end_seek(now);
             return;
         }
@@ -707,8 +732,8 @@ impl Spread {
     }
 
     /// `UpdateStore::Rejected`: the image gathered, of `version`, failed its
-    /// check as it was staged, or cannot fit the slot. The gather ends, and no image of
-    /// that version counts any more.
+    /// check as it was staged, or cannot fit the slot. The gather ends, and
+    /// no image of that version counts any more.
     pub(super) fn rejected(&mut self, v: &View<'_>, version: u32, now: Instant) {
         if self.gather.is_some_and(|g| g.image.version == version) {
             self.gather = None;
@@ -976,9 +1001,9 @@ impl Spread {
         core::mem::take(&mut self.slot_heard)
     }
 
-    /// A sleepy node heard its anchor's slot heartbeat on time, the anchor `n`:
-    /// whether it listens for the piece after it, as it does while it
-    /// seeks or gathers and its anchor holds a block it lacks.
+    /// A sleepy node heard the slot heartbeat on time of its `anchor`:
+    /// whether it listens for the piece after it, as it does while it seeks
+    /// or gathers and its anchor holds a block it lacks.
     pub(super) fn helped_by(&self, neighbours: &Neighbours, anchor: Option<&Neighbour>) -> bool {
         let Some((i, complete)) = anchor
             .and_then(|n| neighbours.section(n))
@@ -1012,7 +1037,7 @@ impl Spread {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) -> bool {
-        let Update::Piece {
+        let Update {
             version,
             block,
             index,
@@ -1035,7 +1060,7 @@ impl Spread {
             .filter(|s| s.takes() && s.image.version == version && block == 0);
         let gathered = self.gather.as_mut().filter(|g| g.image.version == version);
         let new = match (sought, gathered) {
-            (Some(s), _) => mark(&mut s.seen, index),
+            (Some(s), _) => s.seen.mark(index),
             (None, Some(g)) => {
                 let new = g.take(block, index);
                 if new {
@@ -1142,7 +1167,7 @@ impl Spread {
     /// and one whose restatement was lost once goes on
     /// (spec "Updates over the mesh").
     fn gatherer(v: &View<'_>, n: &Neighbour, image: Image, now: Instant) -> Option<Section> {
-        let lease = Self::lease(v, n);
+        let lease = Self::lease_of(v, n);
         let at = Neighbours::section_at(n)?;
         if now > at + lease {
             return None;
@@ -1156,11 +1181,11 @@ impl Spread {
     /// on to the end of the block sent more pieces twice in the simulator
     /// (roadmap D247).
     fn stalled(v: &View<'_>, n: &Neighbour, now: Instant) -> bool {
-        Neighbours::section_still(n, now).is_some_and(|still| still > Self::lease(v, n))
+        Neighbours::section_still(n, now).is_some_and(|still| still > Self::lease_of(v, n))
     }
 
-    /// A gatherer's lease ([`lease`]).
-    fn lease(v: &View<'_>, n: &Neighbour) -> Duration {
+    /// Gatherer `n`'s lease ([`lease`]).
+    fn lease_of(v: &View<'_>, n: &Neighbour) -> Duration {
         lease(v.config, n.id, n.sleepy())
     }
 
@@ -1263,11 +1288,11 @@ impl Spread {
     fn stream_block(&self, v: &View<'_>, c: Channel, now: Instant) -> Option<u8> {
         let image = self.streams()?;
         let blocks = image.blocks;
-        let i = usize::from(c.index());
-        let cur = self.cur[i];
+        let sweep = self.sweeps[usize::from(c.index())];
+        let cur = sweep.block;
         let served = self.served(v, Some(c), now);
         let wanted = |b: u8| self.holds_block(b) && self.deficit(v, c, b, served, now) > 0;
-        if self.sent_cur[i] < self.target[i] && wanted(cur) {
+        if sweep.within_quota() && wanted(cur) {
             return Some(cur);
         }
         if let Some(b) = self.tail(v, c, served, now) {
@@ -1286,9 +1311,9 @@ impl Spread {
     /// is [`Spread::served`].
     fn tail(&self, v: &View<'_>, c: Channel, served: u64, now: Instant) -> Option<u8> {
         let image = self.streams()?;
-        let i = usize::from(c.index());
-        let cur = self.cur[i];
-        if cur == u8::MAX || self.sent_cur[i] < self.target[i] {
+        let sweep = self.sweeps[usize::from(c.index())];
+        let cur = sweep.block;
+        if cur == u8::MAX || sweep.within_quota() {
             return None;
         }
         let lowest = (0..image.blocks)
@@ -1398,7 +1423,7 @@ impl Spread {
             .find(|(d, _)| *d == c)?;
         let block = self.stream_block(v, c, now)?;
         let image = self.streams()?;
-        let packet = Update::Piece {
+        let packet = Update {
             version: image.version,
             block,
             index: self.index[usize::from(block)],
@@ -1593,16 +1618,18 @@ impl Spread {
         if let Some((b, deficit)) = block {
             let at = &mut self.index[usize::from(b)];
             *at = ((usize::from(*at) + 1) % PIECES) as u8;
-            let i = usize::from(c.index());
-            if self.cur[i] == b {
+            let sweep = &mut self.sweeps[usize::from(c.index())];
+            if sweep.block == b {
                 // Within the quota, or past it in the block's tail.
-                self.sent_cur[i] = self.sent_cur[i].saturating_add(1);
+                sweep.sent = sweep.sent.saturating_add(1);
             } else {
                 // A new block of the sweep: what the neighbour furthest
                 // behind on it lacks, and the margin for loss.
-                self.cur[i] = b;
-                self.sent_cur[i] = 1;
-                self.target[i] = sweep_pieces(deficit);
+                *sweep = Sweep {
+                    block: b,
+                    sent: 1,
+                    quota: sweep_pieces(deficit),
+                };
             }
         }
     }
@@ -2002,7 +2029,7 @@ mod tests {
     fn piece(r: &mut crate::Node, version: u32, block: u8, index: u8, t: Instant) -> bool {
         let v = view!(r);
         let bytes = [0; PIECE_BYTES];
-        let piece = Update::Piece {
+        let piece = Update {
             version,
             block,
             index,
@@ -2755,7 +2782,7 @@ mod tests {
         hear(&mut r, gatherer, told(1, 0), t0);
         let lease = {
             let v = view!(r);
-            Spread::lease(&v, r.neighbours.get(gatherer.0.id).unwrap())
+            Spread::lease_of(&v, r.neighbours.get(gatherer.0.id).unwrap())
         };
         hear(&mut r, better, told(5, 0), t0);
         assert!(!served(&r, t0), "it stands back");

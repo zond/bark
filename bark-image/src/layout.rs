@@ -167,7 +167,7 @@ pub mod external {
     const DISCHARGE_SECTORS: u32 = 8;
 
     /// Sectors for the tables kept across a reboot into a new image
-    /// (`bark_node::tables`): 29 215 bytes at most, 7.1 sectors; the 8
+    /// (`bark_node::tables`): 29 343 bytes at most, 7.2 sectors; the 8
     /// the chip had left.
     const TABLES_SECTORS: u32 = 8;
 

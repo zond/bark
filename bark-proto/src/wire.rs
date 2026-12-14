@@ -321,22 +321,23 @@ const _: () = assert!(MAX_HOPS == 2_097_151);
 const _: () = assert!(MAX_PAYLOAD == 224);
 
 /// Whether a frame of `len` bytes takes as long on air as one `less`
-/// bytes shorter.
+/// bytes shorter: the bytes fill a block of symbols already begun. The
+/// version and flags bytes were placed so (roadmap D77).
 const fn free(len: usize, less: usize) -> bool {
     time_on_air(len as u8, MIN_PREAMBLE_SYMBOLS).as_micros()
         == time_on_air((len - less) as u8, MIN_PREAMBLE_SYMBOLS).as_micros()
 }
 const _: () = assert!(
     free(HEARTBEAT_LEN, FORMAT_LEN + FLAGS_LEN) && free(ACK_LEN, FORMAT_LEN),
-    "spec \"Packet formats\": the version and flags bytes cost no airtime"
+    "the version and flags bytes cost no airtime"
 );
 const _: () = assert!(
     !free(HEARTBEAT_LEN + 1, 1),
-    "spec \"Packet formats\": a byte appended to the heartbeat costs a block"
+    "the heartbeat's 13 bytes fill their blocks: a byte appended costs one"
 );
 const _: () = assert!(
     free(HEARTBEAT_LEN + TIMING_LEN, 1) && free(HEARTBEAT_MAX, TIMING_LEN),
-    "spec \"Packet formats\": the timing's second byte costs nothing, and the timing nothing after the section"
+    "the timing's second byte costs nothing, and the timing nothing after the section"
 );
 const _: () = assert!(HEARTBEAT_MAX == 28);
 
@@ -357,7 +358,7 @@ pub enum HeartbeatRole {
 
 impl HeartbeatRole {
     /// The role of these two bits.
-    const fn of(bits: u8) -> HeartbeatRole {
+    pub(crate) const fn of(bits: u8) -> HeartbeatRole {
         match bits & 3 {
             0 => HeartbeatRole::Relay,
             1 => HeartbeatRole::Leaving,
@@ -465,13 +466,21 @@ pub struct Ack {
     pub from: NodeId,
     /// The answered node.
     pub to: NodeId,
-    /// The offer is refused (spec "Receiving DATA"): `from` does not take it.
-    pub refused: bool,
-    /// For a refusal, the code of the wait the refuser asks for, 1 to
-    /// [`AUX_MASK`] (`tables/budget.rs` `told`); else 0.
-    pub wait: u8,
-    /// Seen, not taken (spec "The ACK"). Never with `refused`.
-    pub seen: bool,
+    /// What it answers.
+    pub outcome: Outcome,
+}
+
+/// What an ACK answers to an offer (spec "The ACK").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Taken.
+    Taken,
+    /// Refused (spec "Receiving DATA"): the ACK's sender does not take it,
+    /// and asks for a wait of this code, 1 to [`AUX_MASK`]
+    /// (`tables/budget.rs` `told`).
+    Refused(u8),
+    /// Seen, not taken.
+    Seen,
 }
 
 impl Ack {
@@ -511,20 +520,18 @@ impl Data<'_> {
     }
 }
 
-/// An update frame (spec "Updates over the mesh").
+/// An update frame, one coded piece of a block of an image (spec "Updates
+/// over the mesh").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Update<'a> {
-    /// One coded piece of a block of an image.
-    Piece {
-        /// The image's version.
-        version: u32,
-        /// The block.
-        block: u8,
-        /// Which of the block's pieces, 0 to 254.
-        index: u8,
-        /// Its [`PIECE_BYTES`] bytes.
-        bytes: &'a [u8],
-    },
+pub struct Update<'a> {
+    /// The image's version.
+    pub version: u32,
+    /// The block.
+    pub block: u8,
+    /// Which of the block's pieces, 0 to 254.
+    pub index: u8,
+    /// Its [`PIECE_BYTES`] bytes.
+    pub bytes: &'a [u8],
 }
 
 /// A neighbour's status asked or told (spec "Neighbour status").
@@ -618,39 +625,49 @@ pub fn decode_status(b: &[u8; STATUS_LEN]) -> Status {
     }
 }
 
+// A heartbeat's section, from its start (spec "Packet formats").
+const SECTION_RUNS: usize = 0;
+const SECTION_VERSION: usize = SECTION_RUNS + VERSION_LEN;
+const SECTION_KEY: usize = SECTION_VERSION + VERSION_LEN;
+const SECTION_BLOCKS: usize = SECTION_KEY + 1;
+const SECTION_LAST: usize = SECTION_BLOCKS + 1;
+const SECTION_COMPLETE: usize = SECTION_LAST + 1;
+const SECTION_HAVE: usize = SECTION_COMPLETE + 1;
+const _: () = assert!(SECTION_HAVE + 1 == SECTION_LEN);
+
 /// Encode `s` as a heartbeat's section, into the [`SECTION_LEN`] bytes
 /// after its first [`HEARTBEAT_LEN`]: multi-byte numbers big-endian.
 fn encode_section(s: &Section, b: &mut [u8]) {
-    b[0..4].copy_from_slice(&s.runs.to_be_bytes());
+    put(b, SECTION_RUNS, &s.runs.to_be_bytes());
     match s.image {
         Some(i) => {
-            b[4..8].copy_from_slice(&i.version.to_be_bytes());
-            b[8] = i.key;
-            b[9] = i.blocks;
-            b[10] = i.last;
+            put(b, SECTION_VERSION, &i.version.to_be_bytes());
+            b[SECTION_KEY] = i.key;
+            b[SECTION_BLOCKS] = i.blocks;
+            b[SECTION_LAST] = i.last;
         }
-        None => b[4..11].fill(0),
+        None => b[SECTION_VERSION..SECTION_COMPLETE].fill(0),
     }
-    b[11] = s.complete;
-    b[12] = s.have;
+    b[SECTION_COMPLETE] = s.complete;
+    b[SECTION_HAVE] = s.have;
 }
 
 /// The heartbeat's section in its [`SECTION_LEN`] bytes `b`; a version of
 /// 0 names no image.
 fn decode_section(b: &[u8]) -> Section {
-    let word = |at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-    let version = word(4);
+    let word = |at: usize| u32::from_be_bytes(get4(b, at));
+    let version = word(SECTION_VERSION);
     let image = (version != 0).then(|| Image {
         version,
-        key: b[8],
-        blocks: b[9],
-        last: b[10],
+        key: b[SECTION_KEY],
+        blocks: b[SECTION_BLOCKS],
+        last: b[SECTION_LAST],
     });
     Section {
-        runs: word(0),
+        runs: word(SECTION_RUNS),
         image,
-        complete: b[11],
-        have: b[12],
+        complete: b[SECTION_COMPLETE],
+        have: b[SECTION_HAVE],
     }
 }
 
@@ -811,18 +828,13 @@ impl Packet<'_> {
                 Ok(len)
             }
             Packet::Ack(a) => {
-                debug_assert!(
-                    !(a.seen && a.refused),
-                    "seen takes nothing and refuses nothing"
-                );
-                // A refusal is never told as 0, which means taken.
-                let wait = if a.refused {
-                    a.wait.clamp(1, AUX_MASK)
-                } else {
-                    0
-                };
-                let seen = if a.seen { SEEN_BIT } else { 0 };
-                buf[FIRST] = seen | ANSWER_BIT | wait;
+                buf[FIRST] = ANSWER_BIT
+                    | match a.outcome {
+                        Outcome::Taken => 0,
+                        // Never told as 0, which means taken.
+                        Outcome::Refused(wait) => wait.clamp(1, AUX_MASK),
+                        Outcome::Seen => SEEN_BIT,
+                    };
                 buf[VERSION] = FORMAT;
                 put(buf, ACK_ID, &a.msg_id.0.to_be_bytes());
                 put(buf, ACK_FROM, &a.from.0);
@@ -850,25 +862,16 @@ impl Packet<'_> {
                 Ok(header + d.payload.len())
             }
             Packet::Update(u) => {
-                buf[VERSION] = Formats::OURS.0;
-                match u {
-                    Update::Piece {
-                        version,
-                        block,
-                        index,
-                        bytes,
-                    } => {
-                        if bytes.len() != PIECE_BYTES {
-                            return Err(EncodeError::PayloadTooLong);
-                        }
-                        buf[FIRST] = PIECE_AUX;
-                        put(buf, PIECE_VERSION, &version.to_be_bytes());
-                        buf[PIECE_BLOCK] = *block;
-                        buf[PIECE_INDEX] = *index;
-                        put(buf, PIECE_HEADER_LEN, bytes);
-                        Ok(MAX_FRAME)
-                    }
+                if u.bytes.len() != PIECE_BYTES {
+                    return Err(EncodeError::PayloadTooLong);
                 }
+                buf[FIRST] = PIECE_AUX;
+                buf[VERSION] = Formats::OURS.0;
+                put(buf, PIECE_VERSION, &u.version.to_be_bytes());
+                buf[PIECE_BLOCK] = u.block;
+                buf[PIECE_INDEX] = u.index;
+                put(buf, PIECE_HEADER_LEN, u.bytes);
+                Ok(MAX_FRAME)
             }
             Packet::Status(f) => {
                 buf[VERSION] = FORMAT;
@@ -917,19 +920,20 @@ impl<'a> Packet<'a> {
         }
         let first = *b.first().ok_or(DecodeError::Short)?;
         if first & ANSWER_BIT != 0 {
-            let (aux, seen) = (first & AUX_MASK, first & SEEN_BIT != 0);
-            if seen && aux != 0 {
-                return Err(DecodeError::Kind(first));
-            }
+            // Seen and refused at once is of no kind.
+            let outcome = match (first & SEEN_BIT != 0, first & AUX_MASK) {
+                (false, 0) => Outcome::Taken,
+                (false, wait) => Outcome::Refused(wait),
+                (true, 0) => Outcome::Seen,
+                (true, _) => return Err(DecodeError::Kind(first)),
+            };
             exact(b, ACK_LEN)?;
             format(b)?;
             return Ok(Packet::Ack(Ack {
                 msg_id: get_msg_id(b, ACK_ID),
                 from: get_id(b, ACK_FROM),
                 to: get_id(b, ACK_TO),
-                refused: aux != 0,
-                wait: aux,
-                seen,
+                outcome,
             }));
         }
         if first & HEARTBEAT_BIT != 0 {
@@ -1033,7 +1037,7 @@ impl<'a> Packet<'a> {
         // (spec "Packet formats").
         exact(b, MAX_FRAME)?;
         let v = PIECE_VERSION;
-        Ok(Update::Piece {
+        Ok(Update {
             version: u32::from_be_bytes([b[v], b[v + 1], b[v + 2], b[v + 3]]),
             block: b[PIECE_BLOCK],
             index: b[PIECE_INDEX],
@@ -1100,7 +1104,7 @@ mod tests {
             Packet::Data(d) => {
                 29 + usize::from(d.hops >= 128) + usize::from(d.hops >= 16_384) + d.payload.len()
             }
-            Packet::Update(Update::Piece { .. }) => 255,
+            Packet::Update(Update { .. }) => 255,
             Packet::Status(StatusFrame::Ask { .. }) => 14,
             Packet::Status(StatusFrame::Tell { .. }) => 39,
         };
@@ -1161,7 +1165,7 @@ mod tests {
             index: u8,
             bytes in proptest::collection::vec(any::<u8>(), PIECE_BYTES),
         ) {
-            let piece = Packet::Update(Update::Piece { version: piece_version, block, index, bytes: &bytes });
+            let piece = Packet::Update(Update { version: piece_version, block, index, bytes: &bytes });
             round_trip(&piece);
             prop_assert_eq!(piece.sender(), None);
             let image = Image { version, blocks, last, key };
@@ -1266,12 +1270,14 @@ mod tests {
             answer in 0..3u8,
             step in 1..=AUX_MASK,
         ) {
-            let (refused, seen) = (answer == 1, answer == 2);
-            let wait = if refused { step } else { 0 };
-            let ack = Ack { msg_id, from, to, refused, wait, seen };
+            let outcome = [Outcome::Taken, Outcome::Refused(step), Outcome::Seen][usize::from(answer)];
+            let ack = Ack { msg_id, from, to, outcome };
             round_trip(&Packet::Ack(ack));
             prop_assert_eq!(Packet::Ack(ack).sender(), Some(from));
-            let flipped = Ack { refused: !refused, seen: false, ..ack };
+            let flipped = match outcome {
+                Outcome::Taken => Ack { outcome: Outcome::Refused(step), ..ack },
+                _ => Ack { outcome: Outcome::Taken, ..ack },
+            };
             prop_assert!(ack.answers(&flipped));
             // A seen ACK with a wait is of no kind.
             let mut buf = [0; MAX_FRAME];
@@ -1894,9 +1900,7 @@ mod tests {
             msg_id: WireId(0x0102_0304),
             from: NodeId([5, 6, 7, 8, 9, 10]),
             to: NodeId([11, 12, 13, 14, 15, 16]),
-            refused: false,
-            wait: 0,
-            seen: false,
+            outcome: Outcome::Taken,
         };
         let len = Packet::Ack(ack).encode(&mut buf).unwrap();
         assert_eq!(
@@ -1909,8 +1913,7 @@ mod tests {
             "66.25 symbols at SF5"
         );
         let refused = Ack {
-            refused: true,
-            wait: 24,
+            outcome: Outcome::Refused(24),
             ..ack
         };
         let len = Packet::Ack(refused).encode(&mut buf).unwrap();
@@ -1920,13 +1923,21 @@ mod tests {
             "the wait in aux"
         );
         let unsaid = Ack {
-            refused: true,
-            wait: 0,
+            outcome: Outcome::Refused(0),
             ..ack
         };
         Packet::Ack(unsaid).encode(&mut buf).unwrap();
         assert_eq!(buf[0], 0x41, "a refusal is never told as taken");
-        let seen = Ack { seen: true, ..ack };
+        let longest = Ack {
+            outcome: Outcome::Refused(u8::MAX),
+            ..ack
+        };
+        Packet::Ack(longest).encode(&mut buf).unwrap();
+        assert_eq!(buf[0], 0x7f, "nor past the longest wait");
+        let seen = Ack {
+            outcome: Outcome::Seen,
+            ..ack
+        };
         let len = Packet::Ack(seen).encode(&mut buf).unwrap();
         assert_eq!(buf[0], 0xc0, "the seen flag over the ACK kind, wait 0");
         assert_eq!(Packet::decode(&buf[..len]), Ok(Packet::Ack(seen)));

@@ -73,7 +73,7 @@ impl Node {
     /// "Beats"). Its anchor's entry is kept whatever its age, so it is a
     /// live neighbour.
     pub(super) fn ask_anchor(&mut self, now: Instant) {
-        let Some(a) = self.sleep().and_then(|s| s.anchor).filter(|a| !a.known) else {
+        let Some(a) = self.followed().filter(|a| !a.known) else {
             return;
         };
         if self.neighbours.status_due(a.anchor.id, false, now) {
@@ -111,8 +111,7 @@ impl Node {
     /// rebuilt near it (spec "Beats", "Positions on the wire").
     fn anchor_told(&mut self, from: NodeId, status: Status, emit: &mut dyn FnMut(Action)) {
         let Some(a) = self
-            .sleep_mut()
-            .and_then(|s| s.anchor.as_mut())
+            .followed_mut()
             .filter(|a| a.anchor.id == from && a.asked)
         else {
             return;
@@ -219,11 +218,9 @@ impl Node {
         if !self.affordable(airtime, now) {
             // Never none: any frame fits the bucket with the reserve
             // after it (`tables/budget.rs`).
-            self.radio.asking.ready_at = self
-                .radio
-                .budget()
-                .allowed_at(airtime, REPLY_RESERVE, now)
-                .unwrap_or(Instant::MAX);
+            let until = self.radio.budget().allowed_at(airtime, REPLY_RESERVE, now);
+            debug_assert!(until.is_some(), "a frame the bucket never allows");
+            self.radio.asking.ready_at = until.unwrap_or(Instant::MAX);
             return false;
         }
         self.radio.check(Job::Status, f.channel, emit);
@@ -261,8 +258,7 @@ impl Node {
         self.radio.send(Job::Status, f, now, emit);
         // The first answer from the anchor after it may tell its position.
         if let Some(a) = self
-            .sleep_mut()
-            .and_then(|s| s.anchor.as_mut())
+            .followed_mut()
             .filter(|a| !tell && a.anchor.id == to && !a.known)
         {
             a.asked = true;
