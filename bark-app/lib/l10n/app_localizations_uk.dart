@@ -1534,6 +1534,21 @@ class AppLocalizationsUk extends AppLocalizations {
   String get neighbourNeedsUpdate => 'Цей сусід потребує оновлення.';
 
   @override
+  String get neighboursNeedUpdate => 'Сусіди потребують оновлення.';
+
+  @override
+  String get sentNodeNeedsUpdate =>
+      'вузол потребує оновлення, надішлемо, щойно зможе';
+
+  @override
+  String get sentNeighboursNeedUpdate =>
+      'сусіди потребують оновлення, надішлемо, щойно зможуть';
+
+  @override
+  String get sentAgainWhenItCan =>
+      'Застосунок сам надішле його знову, щойно вузол зможе.';
+
+  @override
   String get mapNeighboursListed =>
       'Вузол ще не знає, де він, тож його сусідів подано списком, а не на мапі.';
 

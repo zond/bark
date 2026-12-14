@@ -64,33 +64,54 @@ class LookingAround {
   /// The asks being written, one after another.
   Future<void> _asking = Future.value();
 
-  /// The table was read for a Status that counted no neighbour, and none
-  /// has been counted since.
-  bool _readForNone = false;
+  /// The relays Status counted when the table was last read for a Status
+  /// that counted no neighbour heard; null while one is heard.
+  int? _readAtRelays;
 
-  /// Where the node, by the table read last on this link, hears
-  /// neighbours and shares a format with none of them, the line that says
-  /// which side needs an update, the node's first; else null. Its count
-  /// of neighbours is then 0, and "hears no other" would be false (spec
-  /// "The neighbour map").
-  String? get updateInstead {
+  /// The neighbours heard, as Status last counted them.
+  int _heard = 0;
+
+  /// Where the node hears no neighbour it shares a format with, and the
+  /// table read last on this link holds some it shares none with: whether
+  /// the node is behind any of them, so that it needs the update, else
+  /// they do; null otherwise. Its count of neighbours is then 0, and
+  /// "hears no other" would be false (spec "The neighbour map").
+  bool? get _nodeBehind {
     final t = neighbours;
-    if (t == null || t.list.isEmpty || sharing(t).isNotEmpty) return null;
-    return t.list.any((n) => nodeBehind(t, n))
-        ? tr.nodeNeedsUpdate
-        : tr.neighbourNeedsUpdate;
+    if (_heard > 0 || t == null || t.list.isEmpty) return null;
+    if (sharing(t).isNotEmpty) return null;
+    return t.list.any((n) => nodeBehind(t, n));
   }
 
-  /// Status said what the node hears: when it counts no neighbour, the
-  /// table is read once, to tell whether it hears only neighbours that
-  /// share no format with it ([updateInstead]).
+  /// In place of "hears no other" ([_nodeBehind]): which side needs an
+  /// update, as a sentence.
+  String? get updateInstead => switch (_nodeBehind) {
+    null => null,
+    true => tr.nodeNeedsUpdate,
+    false => tr.neighboursNeedUpdate,
+  };
+
+  /// In place of [AppLocalizations.sentNoNeighbour] ([_nodeBehind]): which
+  /// side needs an update, as a sent text's state.
+  String? get sentInstead => switch (_nodeBehind) {
+    null => null,
+    true => tr.sentNodeNeedsUpdate,
+    false => tr.sentNeighboursNeedUpdate,
+  };
+
+  /// Status said what the node hears: while it counts no neighbour heard,
+  /// the table is read at its first such Status and again whenever its
+  /// count of relays moves, to tell whether the node hears only
+  /// neighbours that share no format with it ([updateInstead]).
   void statusChanged(Status s) {
+    _heard = s.heard;
     if (s.heard > 0) {
-      _readForNone = false;
+      _readAtRelays = null;
       return;
     }
-    if (_readForNone || session.guest || session.link == null) return;
-    _readForNone = true;
+    if (s.relays == _readAtRelays) return;
+    if (session.guest || session.link == null) return;
+    _readAtRelays = s.relays;
     readNeighbours().catchError((Object e) {
       session.note('Neighbours: $e');
       return neighbours!;
@@ -304,7 +325,8 @@ class LookingAround {
   /// The link ended: what was known of the node's neighbours was its.
   void detached() {
     neighbours = null;
-    _readForNone = false;
+    _readAtRelays = null;
+    _heard = 0;
     answers.clear();
     stopAsking();
     _asks.clear();

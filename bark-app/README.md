@@ -436,10 +436,15 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   and a banner on the map saying which side needs an update, "The node
   needs an update." or "This neighbour needs an update.", the side whose
   newest format is the lower (phone-link "The neighbour map"); where the
-  node hears only such neighbours, Status counts none, and the line
-  stands in for "hears no other" in Settings, a text given back for no
-  neighbour and the warning after an update, the table read once for it
-  at a Status that counts none;
+  node hears only such neighbours, Status counts none heard, and "The
+  node needs an update." or "Its neighbours need an update." stands in
+  for "hears no other" in Settings, the bar and the update screen's
+  warning after an update, and "the node needs an update, sending when
+  it can" or "its neighbours need an update, sending when they can" for
+  a text given back for no neighbour, the sheet's help "The app sends it
+  again by itself once the node can."; while Status counts none heard,
+  the table is read at the first such Status and again whenever its
+  relays move, so that the line comes and goes with them;
   the node itself is a target. Nodes too close on the screen to tap
   apart, their 48 dp tap targets (Material's least) overlapping, share
   one marker with their count, which the legend explains. It is drawn

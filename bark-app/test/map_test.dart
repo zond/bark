@@ -185,6 +185,66 @@ void main() {
     });
   });
 
+  test('while the node counts none heard, the table is read again as its '
+      'relays move, and the update line comes and goes with them', () {
+    run((async, app) {
+      final fake = app.fakeNode!;
+      final around = app.session.around;
+      Neighbour relay(int n, int byte) => Neighbour(
+        [0xfa, 0x4e, 0, 0, 4, n],
+        FakeNode.gps,
+        rssiDdbm: -900,
+        ageS: 0,
+        formats: Formats(byte),
+      );
+      void status(int relays, {int heard = 0}) {
+        around.statusChanged(Status(relays: relays, heard: heard));
+        async.flushMicrotasks();
+      }
+
+      // The node heard some, then none.
+      status(3, heard: 3);
+      fake.neighbours.clear();
+      status(0);
+      expect(around.neighbours!.list, isEmpty);
+      expect(around.updateInstead, isNull);
+      // A relay of a newer format heard: Status's relays move, and the
+      // table is read again.
+      fake.neighbours[0] = relay(1, 0x02);
+      status(0);
+      expect(around.neighbours!.list, isEmpty, reason: 'no move, no read');
+      status(1);
+      expect(around.updateInstead, 'The node needs an update.');
+      expect(
+        around.sentInstead,
+        'the node needs an update, sending when it can',
+      );
+      // The node newer than its neighbours.
+      fake.formats = const Formats(2);
+      fake.neighbours
+        ..clear()
+        ..[1] = relay(2, 0x01);
+      status(2);
+      expect(around.updateInstead, 'Its neighbours need an update.');
+      expect(
+        around.sentInstead,
+        'its neighbours need an update, sending when they can',
+      );
+      // One it shares a format with heard: no line, whatever the table.
+      status(3, heard: 1);
+      expect(around.updateInstead, isNull);
+      expect(around.sentInstead, isNull);
+      // None heard again: read again.
+      status(2);
+      expect(around.updateInstead, 'Its neighbours need an update.');
+      // They expire: the relays move again, and the line goes.
+      fake.neighbours.clear();
+      status(0);
+      expect(around.neighbours!.list, isEmpty);
+      expect(around.updateInstead, isNull);
+    });
+  });
+
   test('each neighbour asked, the silent one again every 2 s, three times '
       'at most', () {
     run((async, app) {

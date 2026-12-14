@@ -1533,6 +1533,21 @@ class AppLocalizationsSv extends AppLocalizations {
   String get neighbourNeedsUpdate => 'Den här grannen behöver uppdateras.';
 
   @override
+  String get neighboursNeedUpdate => 'Grannarna behöver uppdateras.';
+
+  @override
+  String get sentNodeNeedsUpdate =>
+      'noden behöver uppdateras, skickas när den kan';
+
+  @override
+  String get sentNeighboursNeedUpdate =>
+      'grannarna behöver uppdateras, skickas när de kan';
+
+  @override
+  String get sentAgainWhenItCan =>
+      'Appen skickar det igen av sig själv så fort noden kan.';
+
+  @override
   String get mapNeighboursListed =>
       'Noden vet inte var den är än, så dess grannar listas här i stället för att ritas ut.';
 

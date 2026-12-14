@@ -624,8 +624,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
             // It hears only nodes it shares no format with.
             (final icon, _, _)
                 when m == SentMark.noNeighbour &&
-                    s.around.updateInstead != null =>
-              (icon, s.around.updateInstead!, s.around.updateInstead!),
+                    s.around.sentInstead != null =>
+              (icon, capital(s.around.sentInstead!), tr.sentAgainWhenItCan),
             final h => h,
           },
       ],

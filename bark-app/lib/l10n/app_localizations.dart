@@ -2463,6 +2463,30 @@ abstract class AppLocalizations {
   /// **'This neighbour needs an update.'**
   String get neighbourNeedsUpdate;
 
+  /// In place of 'hears no other node' where the paired node hears only neighbours that speak no version of the radio's packets that it speaks, and each of their newest is the older: they must be updated to be reached.
+  ///
+  /// In en, this message translates to:
+  /// **'Its neighbours need an update.'**
+  String get neighboursNeedUpdate;
+
+  /// A sent text's state, in the form of sentNoNeighbour, where the node hears only neighbours it shares no packet version with and it is the one behind.
+  ///
+  /// In en, this message translates to:
+  /// **'the node needs an update, sending when it can'**
+  String get sentNodeNeedsUpdate;
+
+  /// A sent text's state, in the form of sentNoNeighbour, where the node hears only neighbours it shares no packet version with and they are the ones behind.
+  ///
+  /// In en, this message translates to:
+  /// **'its neighbours need an update, sending when they can'**
+  String get sentNeighboursNeedUpdate;
+
+  /// The help under sentNodeNeedsUpdate or sentNeighboursNeedUpdate on a sent text's sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'The app sends it again by itself once the node can.'**
+  String get sentAgainWhenItCan;
+
   /// Above a list of the node's neighbours, shown in place of the map while there is no position to draw them at.
   ///
   /// In en, this message translates to:

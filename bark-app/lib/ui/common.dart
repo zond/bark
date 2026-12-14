@@ -171,7 +171,7 @@ String stateLabel(Session s, Outgoing o) => switch (o.state) {
 /// hears no other, or, where it hears only nodes it shares no packet
 /// format with, which side needs an update (spec "The neighbour map").
 String noNeighbourLabel(Session s) =>
-    s.around.updateInstead ?? tr.sentNoNeighbour;
+    s.around.sentInstead ?? tr.sentNoNeighbour;
 
 /// The day a record's person was last seen, as a node counts it
 /// ([dayOf]), in words against `now`: "today", "yesterday", "N days ago",
