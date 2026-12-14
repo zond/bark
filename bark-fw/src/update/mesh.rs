@@ -784,8 +784,9 @@ fn given_up(flash: &super::Flash, version: u32) -> bool {
 const KEEP_FAILING: u8 = 2;
 
 /// How long a whole image waits before the power is read again for its
-/// swap.
-const POWER_AGAIN: Duration = Duration::from_secs(60);
+/// swap: as often as the battery is read on battery, so that each look
+/// sees a new reading (`bark_driver::BATTERY_EVERY`).
+const POWER_AGAIN: Duration = Duration::from_micros(bark_driver::BATTERY_EVERY.as_micros());
 
 /// Tell the core, waiting for room.
 async fn tell(r: UpdateStore) {
