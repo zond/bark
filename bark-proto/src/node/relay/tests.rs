@@ -6201,7 +6201,10 @@ fn a_hold_ends_a_leave() {
     assert!(!r.leaving() && !r.sleepy());
     assert_eq!(r.forced(), Some(Forced::Relay));
     assert!(r.bursting());
-    assert_eq!(traces, [Trace::Forced { sleepy: false }]);
+    assert_eq!(
+        traces,
+        [Trace::Forced { sleepy: false }, Trace::BurstBegins]
+    );
     assert!(r.delivery.iter().any(|q| q.msg_id == id), "kept");
     assert_eq!(r.beat_due_at(), slot, "its slots go on");
     let turned = now;
