@@ -1327,7 +1327,18 @@ impl Sim {
         if let Some(t) = &mut self.tracer {
             t.event(now, node, &ev, &self.texts.tags);
         }
-        self.note_beat(node, &ev);
+        // A heartbeat sent on another channel the core rejects whole (spec
+        // "Heartbeat"): what is noted of heartbeats heard leaves it too.
+        let off = match &ev {
+            Event::Received { bytes, channel, .. } => matches!(
+                bark_proto::wire::Packet::decode(bytes),
+                Ok(bark_proto::wire::Packet::Heartbeat(hb)) if !hb.sent_on(*channel)
+            ),
+            _ => false,
+        };
+        if !off {
+            self.note_beat(node, &ev);
+        }
         if let Event::Received { bytes, .. } = &ev {
             if let Ok(bark_proto::wire::Packet::Data(d)) = bark_proto::wire::Packet::decode(bytes) {
                 if d.dst_hop == self.relays[node as usize].id() {
@@ -1341,7 +1352,7 @@ impl Sim {
                 }
             }
         }
-        if let Event::Received { bytes, .. } = &ev {
+        if let (Event::Received { bytes, .. }, false) = (&ev, off) {
             self.update_received(node, bytes);
         }
         self.handover_before(node, &ev);

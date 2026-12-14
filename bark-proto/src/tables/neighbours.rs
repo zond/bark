@@ -123,10 +123,9 @@ pub struct Neighbour {
     /// time, it needs no aging; it stops at 18 h, far past any lease; it
     /// fits the entry's padding.
     pub(crate) still_s: u16,
-    /// A heartbeat of it sent on the channel heard was heard since this
-    /// node's last listen for its anchor began
-    /// ([`Neighbours::listen_begins`]): a reboot's listen takes only a
-    /// relay heard so (spec "Relay choice", after a reboot).
+    /// A heartbeat of it was heard since this node's last listen for its
+    /// anchor began ([`Neighbours::listen_begins`]): a reboot's listen
+    /// takes only a relay heard so (spec "Relay choice", after a reboot).
     pub(crate) beat_in_listen: bool,
 }
 
@@ -639,19 +638,14 @@ impl Neighbours {
     }
 
     /// A heartbeat from `hb.id` at `position` was heard at `now` with
-    /// packet RSSI `rssi`, by a node that is as `by` says, on the channel
-    /// it was sent on or, not `here`, on another. Refreshes its entry, or
-    /// adds it; a sleepy node with an anchor only into a free slot, and a
-    /// sleepy node's burst not at all (spec "Neighbour table"). A reading
-    /// from another channel, low by the filter's rejection, only starts
-    /// an entry.
-    #[allow(clippy::too_many_arguments)]
+    /// packet RSSI `rssi`, by a node that is as `by` says. Refreshes its
+    /// entry, or adds it; a sleepy node with an anchor only into a free
+    /// slot, and a sleepy node's burst not at all (spec "Neighbour table").
     pub fn heard(
         &mut self,
         hb: &Heartbeat,
         position: Position,
         rssi: i16,
-        here: bool,
         plane: &LocalPlane,
         now: Instant,
         by: Hearer,
@@ -690,10 +684,8 @@ impl Neighbours {
                 }
                 n.unanswered = false;
                 n.last_heard = now;
-                if here {
-                    n.beat_in_listen = true;
-                    n.rssi = average(n.rssi, rssi);
-                }
+                n.beat_in_listen = true;
+                n.rssi = average(n.rssi, rssi);
             }
             return Heard::Refreshed(i);
         }
@@ -732,7 +724,7 @@ impl Neighbours {
             ask: false,
             still_s: 0,
             tell: false,
-            beat_in_listen: here,
+            beat_in_listen: true,
         };
         if let Some(i) = self.slots.iter().position(Option::is_none) {
             self.slots[i] = Some(new);
@@ -1369,7 +1361,7 @@ mod tests {
             carried: false,
             ..hb
         };
-        t.heard(&hb, p, rssi, true, &plane(), now, RELAY)
+        t.heard(&hb, p, rssi, &plane(), now, RELAY)
     }
 
     /// A neighbour's entry says it is leaving the air while its last
@@ -1393,7 +1385,6 @@ mod tests {
                 },
                 p,
                 -90,
-                true,
                 &plane(),
                 at,
                 RELAY,
@@ -1410,7 +1401,7 @@ mod tests {
     fn the_next_heartbeat_follows_the_rotation() {
         let mut t = Neighbours::new(params());
         let (hb, p) = hb(1, 0);
-        t.heard(&hb, p, -90, true, &plane(), Instant::ZERO, RELAY);
+        t.heard(&hb, p, -90, &plane(), Instant::ZERO, RELAY);
         let at = Instant::from_micros(7_000_000);
         let interval = Duration::from_secs(10);
         t.slot_heard(
@@ -1441,7 +1432,7 @@ mod tests {
             for part_ms in [0, 4, 900, 9_999] {
                 let mut t = Neighbours::new(params());
                 let (hb, p) = hb(1, 0);
-                t.heard(&hb, p, -90, true, &plane(), Instant::ZERO, RELAY);
+                t.heard(&hb, p, -90, &plane(), Instant::ZERO, RELAY);
                 let since = interval.mul(steps) + Duration::from_millis(part_ms);
                 t.slot_heard(id(1), on, slot + since, since, interval);
                 let n = *t.get(id(1)).unwrap();
@@ -1476,7 +1467,7 @@ mod tests {
         for steps in 0..CHANNELS as u64 {
             let mut t = Neighbours::new(params());
             let (hb, p) = hb(1, 0);
-            t.heard(&hb, p, -90, true, &plane(), Instant::ZERO, RELAY);
+            t.heard(&hb, p, -90, &plane(), Instant::ZERO, RELAY);
             let since = interval.mul(steps) + Duration::from_secs(5);
             t.slot_heard(id(1), on, at(3), since, interval);
             let n = *t.get(id(1)).unwrap();
@@ -1512,7 +1503,7 @@ mod tests {
     /// Hear neighbour `i`'s heartbeat on channel `home`.
     fn hear(t: &mut Neighbours, i: i32, home: u8, rssi: i16, now: Instant) -> Heard {
         let (hb, p) = hb(i, home);
-        t.heard(&hb, p, rssi, true, &plane(), now, RELAY)
+        t.heard(&hb, p, rssi, &plane(), now, RELAY)
     }
 
     fn at(s: u64) -> Instant {
@@ -1652,7 +1643,7 @@ mod tests {
                 ping: true,
                 ..hb
             };
-            t.heard(&hb, p, -80, true, &plane(), at(s), RELAY);
+            t.heard(&hb, p, -80, &plane(), at(s), RELAY);
         };
         let every = Duration::from_secs(60);
         hear_anchorless(&mut t, 0, -80, at(0));
@@ -1698,7 +1689,7 @@ mod tests {
                 ping: true,
                 ..hb
             };
-            t.heard(&hb, p, -80, true, &plane(), at(s), RELAY);
+            t.heard(&hb, p, -80, &plane(), at(s), RELAY);
         };
         hear(&mut t, 0, 0, -80, at(0));
         assert!(t.get(id(0)).unwrap().way_on());
@@ -1742,7 +1733,7 @@ mod tests {
                 formats: Formats(byte),
                 ..relay
             };
-            t.heard(&relay, p, -80, true, &plane(), at(0), RELAY);
+            t.heard(&relay, p, -80, &plane(), at(0), RELAY);
             let (alone, q) = hb(2, 0);
             let alone = Heartbeat {
                 role: HeartbeatRole::Anchorless,
@@ -1750,7 +1741,7 @@ mod tests {
                 formats: Formats(byte),
                 ..alone
             };
-            t.heard(&alone, q, -80, true, &plane(), at(0), RELAY);
+            t.heard(&alone, q, -80, &plane(), at(0), RELAY);
             t.beat_heard(id(2), Channel::new(0).unwrap(), at(0));
             let n = *t.get(id(1)).unwrap();
             assert_eq!(n.formats, Formats(byte), "{byte:#x}");
@@ -1789,7 +1780,7 @@ mod tests {
             role: HeartbeatRole::Sleepy,
             ..hb
         };
-        t.heard(&hb, p, rssi, true, &plane(), now, RELAY)
+        t.heard(&hb, p, rssi, &plane(), now, RELAY)
     }
 
     /// A sleepy node with an anchor is in the table, marked sleepy, a last
@@ -1854,7 +1845,7 @@ mod tests {
             carried,
             ..hb
         };
-        t.heard(&hb, p, -80, true, &plane(), now, by)
+        t.heard(&hb, p, -80, &plane(), now, by)
     }
 
     /// A table full of sleepy nodes with an anchor, heard at 0..63 s by
@@ -2005,7 +1996,7 @@ mod tests {
                 ping: true,
                 ..hb
             };
-            t.heard(&hb, p, -80, true, &plane(), at(s), RELAY)
+            t.heard(&hb, p, -80, &plane(), at(s), RELAY)
         };
         assert_eq!(ping(&mut t, 0, HeartbeatRole::Sleepy, 0), Heard::Rejected);
         assert_eq!(

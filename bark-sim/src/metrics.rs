@@ -231,6 +231,9 @@ pub struct CoreCounts {
     pub heartbeats_skipped: u64,
     /// Heartbeats the bucket held back (spec "Duty cycle cap").
     pub heartbeats_deferred: u64,
+    /// Heartbeats heard that were sent on another channel, rejected
+    /// (spec "Heartbeat").
+    pub heartbeats_rejected: u64,
     /// DATA this relay refused, by what it lacked (spec "Receiving DATA").
     pub refused: DropCounts,
     /// Refusals this node received, each a ban on the refuser (spec "Bans").

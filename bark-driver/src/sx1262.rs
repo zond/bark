@@ -418,6 +418,24 @@ pub struct Stats {
     /// Restarts within [`tcxo::STILL_RUNNING`] of stopping, with the
     /// restart's delay.
     pub restarts: u32,
+    /// Frames the receiver had ended and nobody had read when it was
+    /// left for another channel or a fresh start, lost (`leave_receive`).
+    pub lost_moving: u32,
+    /// The same, left for a check: a CAD, or a probe of the oscillator.
+    pub lost_checking: u32,
+    /// The same, left for a transmission.
+    pub lost_sending: u32,
+    /// The same, at a duty cycle's end, whatever came next.
+    pub lost_sniff_end: u32,
+}
+
+/// Why a receive is left, for [`Stats`].
+#[derive(Clone, Copy)]
+enum Left {
+    Moving,
+    Checking,
+    Sending,
+    SniffEnd,
 }
 
 /// A start of the oscillator, as the driver programmed it.
@@ -626,7 +644,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
                 self.last_start = Start::Running;
                 self.unread = Start::Running;
             }
-            Mode::Sniff => self.leave_cycle().await?,
+            Mode::Sniff => self.leave_receive(Left::SniffEnd, false).await?,
             _ => {}
         }
         if self.held.slept {
@@ -684,30 +702,46 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         Ok(())
     }
 
-    /// From receiving into a standby with the oscillator running.
-    async fn standby_xosc(&mut self) -> Result<(), Error<C::Error>> {
-        if self.held.mode == Mode::Rx {
-            self.held.note(self.chip.standby(true).await)?;
-            self.held.mode = Mode::StandbyXosc;
+    /// The one way out of a receive: into STDBY_XOSC from a continuous
+    /// one, or STDBY_RC if `stop`, and STDBY_RC from a duty cycle;
+    /// nothing from any other mode.
+    /// What the receiver flagged is read and cleared in the standby, where
+    /// no new packet can be flagged: a preamble seen as it was left holds
+    /// DIO1 high, and the CAD or transmission after would read no done flag
+    /// (the bench's `NotDone(4)` and `NotDone(20)`); a frame it had ended
+    /// and nobody read would be reported as heard on the channel the chip
+    /// moves to, so it is lost here, and counted.
+    async fn leave_receive(&mut self, why: Left, stop: bool) -> Result<(), Error<C::Error>> {
+        match self.held.mode {
+            Mode::Rx => {
+                // It stops no sooner than the command is sent.
+                let sent = self.clock.now();
+                self.held.note(self.chip.standby(!stop).await)?;
+                (self.held.mode, self.held.osc_stopped) = match stop {
+                    true => (Mode::StandbyRc, Some(sent)),
+                    false => (Mode::StandbyXosc, None),
+                };
+            }
+            Mode::Sniff => self.leave_cycle().await?,
+            _ => return Ok(()),
         }
-        debug_assert!(matches!(
-            self.held.mode,
-            Mode::StandbyRc | Mode::StandbyXosc
-        ));
+        let flags = self.held.note(self.chip.irq_status().await)?;
+        self.held.note(self.chip.clear_irq().await)?;
+        if flags & (irq::RX_DONE | irq::CRC_ERR | irq::HEADER_ERR) == irq::RX_DONE {
+            *match why {
+                Left::Moving => &mut self.stats.lost_moving,
+                Left::Checking => &mut self.stats.lost_checking,
+                Left::Sending => &mut self.stats.lost_sending,
+                Left::SniffEnd => &mut self.stats.lost_sniff_end,
+            } += 1;
+        }
         Ok(())
     }
 
-    /// Clear what the receiver flagged before it stopped: a preamble seen
-    /// as the receive was left holds DIO1 high, and the CAD or transmission
-    /// would read no done flag (the bench's `NotDone(4)` and `NotDone(20)`).
-    /// From a standby, where no new packet can be flagged.
-    async fn clear_stale_irq(&mut self) -> Result<(), Error<C::Error>> {
-        self.held.note(self.chip.clear_irq().await)
-    }
-
-    /// Into STDBY_RC, the oscillator stopped.
+    /// From a standby or a receive left (`leave_receive`) into STDBY_RC,
+    /// the oscillator stopped.
     async fn standby_rc(&mut self) -> Result<(), Error<C::Error>> {
-        if matches!(self.held.mode, Mode::Rx | Mode::StandbyXosc) {
+        if self.held.mode == Mode::StandbyXosc {
             // It stops no sooner than the command is sent.
             let sent = self.clock.now();
             self.held.note(self.chip.standby(false).await)?;
@@ -861,21 +895,8 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         if self.remeasure {
             self.measure(channel).await?;
         }
-        self.leave_rx_for(channel).await?;
-        self.standby_xosc().await?;
+        self.leave_receive(Left::Moving, false).await?;
         self.receive(channel).await.map(drop)
-    }
-
-    /// From a receive on another channel than `channel`, into a standby
-    /// with the receiver's flags cleared: a frame it ended there that
-    /// nobody read would be reported as heard on `channel`. Lost instead,
-    /// as one at a check is (`clear_stale_irq`).
-    async fn leave_rx_for(&mut self, channel: Channel) -> Result<(), Error<C::Error>> {
-        if matches!(self.held.mode, Mode::Rx | Mode::Sniff) && self.held.freq != Some(channel) {
-            self.standby_xosc().await?;
-            self.clear_stale_irq().await?;
-        }
-        Ok(())
     }
 
     /// Listen on `channel` from any state, with what was measured; whether
@@ -885,7 +906,6 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         if self.held.mode == Mode::Rx && self.held.freq == Some(channel) {
             return Ok(false);
         }
-        self.leave_rx_for(channel).await?;
         // A probe that is due ends receiving on `channel`, started.
         self.reprobe_if_due(channel).await?;
         if self.held.mode == Mode::Rx && self.held.freq == Some(channel) {
@@ -899,7 +919,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
     /// it is started again cold with the stepped-up delay, and reset only
     /// if that fails too.
     async fn start_rx(&mut self, channel: Channel) -> Result<(), Error<C::Error>> {
-        self.standby_xosc().await?;
+        self.leave_receive(Left::Moving, false).await?;
         self.set_frequency(channel).await?;
         self.set_packet_params(RX_PACKET).await?;
         let mut last = None;
@@ -930,6 +950,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         if self.remeasure {
             self.measure(channel).await?;
         }
+        self.leave_receive(Left::Moving, true).await?;
         self.standby_rc().await?;
         self.set_frequency(channel).await?;
         self.set_packet_params(RX_PACKET).await?;
@@ -980,12 +1001,16 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         } else if flags & irq::TIMEOUT != 0 {
             Heard::Failed(Failure::Timeout)
         } else if flags & irq::RX_DONE != 0 {
+            // Every receive is started on a frequency set, and left only
+            // with its flags cleared (`leave_receive`).
+            let channel = self.held.freq.expect("a receive's frequency");
             let (len, rssi_dbm, snr_db) = self.held.note(self.chip.read_frame(buf).await)?;
             Heard::Frame {
                 len,
                 rssi_dbm,
                 snr_db,
                 ended: seen,
+                channel,
             }
         } else if flags & (irq::PREAMBLE_DETECTED | irq::HEADER_VALID) != 0 {
             Heard::Started
@@ -993,6 +1018,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
             Heard::Nothing
         };
         if sniffing && matches!(heard, Heard::Frame { .. } | Heard::Failed(_)) {
+            // Its flags were read and cleared above.
             self.leave_cycle().await?;
         }
         Ok(heard)
@@ -1007,12 +1033,8 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
     /// Leaves the chip in STDBY_RC.
     async fn cad(&mut self, channel: Channel, read: bool) -> Result<CadRun, Error<C::Error>> {
         let t0 = self.clock.now();
-        let receiving = matches!(self.held.mode, Mode::Rx | Mode::Sniff);
         self.ready().await?;
-        self.standby_xosc().await?;
-        if receiving {
-            self.clear_stale_irq().await?;
-        }
+        self.leave_receive(Left::Checking, false).await?;
         self.set_frequency(channel).await?;
         self.held.note(self.chip.cad_params().await)?;
         let start = self.before_start().await?;
@@ -1128,12 +1150,8 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
     /// Send `frame` at `dbm` conducted. Leaves the chip in STDBY_XOSC.
     pub async fn transmit(&mut self, frame: &Frame, dbm: i8) -> Result<TxTiming, Error<C::Error>> {
         let t0 = self.clock.now();
-        let receiving = matches!(self.held.mode, Mode::Rx | Mode::Sniff);
         self.ready().await?;
-        self.standby_xosc().await?;
-        if receiving {
-            self.clear_stale_irq().await?;
-        }
+        self.leave_receive(Left::Sending, false).await?;
         self.set_frequency(frame.channel).await?;
         self.set_packet_params((frame.preamble_symbols, frame.len))
             .await?;
@@ -1167,6 +1185,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
     /// errors cleared, a receive, and the error word read.
     async fn probe_cold(&mut self, delay: Duration) -> Result<bool, Error<C::Error>> {
         self.ready().await?;
+        self.leave_receive(Left::Checking, true).await?;
         self.standby_rc().await?;
         let off_since = self.held.osc_stopped.unwrap_or(self.clock.now());
         self.clock.at(off_since + tcxo::COLD_WAIT).await;
@@ -1178,6 +1197,7 @@ impl<C: Chip, K: Clock> Sx1262<C, K> {
         let (errors, _) = self.held.note(self.chip.errors().await)?;
         let ok = errors & START_ERRORS == 0;
         self.held.note(self.chip.clear_errors().await)?;
+        self.leave_receive(Left::Checking, true).await?;
         self.standby_rc().await?;
         let temp = self.chip.die_temperature().await;
         self.cold.probed(tcxo::Probe {
@@ -1961,7 +1981,8 @@ mod tests {
                     end.max(now) + self.board.borrow().irq_late
                 }
                 Mode::Tx => now + Duration::from_millis(15),
-                _ => now,
+                // Nothing raised and nothing under way: DIO1 stays low.
+                _ => return core::future::pending().await,
             };
             if timeout.is_some_and(|t| ends.since(now) > t) {
                 return Err("dio1 timeout");
@@ -2102,25 +2123,82 @@ mod tests {
         run(radio.listen(ch(7))).unwrap();
         assert_eq!(
             take(&cmds),
-            [Cmd::Standby(true), Cmd::ClearIrq, Cmd::Freq(7), Cmd::Rx]
+            [
+                Cmd::Standby(true),
+                Cmd::IrqStatus,
+                Cmd::ClearIrq,
+                Cmd::Freq(7),
+                Cmd::Rx
+            ]
         );
     }
 
-    /// A frame the receiver ended on one channel and nobody read is not
-    /// reported as heard on the next, whichever way the receiver moves.
+    /// A frame the receiver ended on one channel and nobody read is never
+    /// reported on the next, however the receive is left: it is lost and
+    /// counted by why it was left, a duty cycle's end whatever followed;
+    /// a failed one is not counted; the flags are cleared either way.
     #[test]
-    fn a_frame_ended_before_a_move_is_not_heard_on_the_new_channel() {
+    fn a_frame_ended_as_the_receive_is_left_is_lost_and_counted() {
         let (mut radio, _, _) = booted(board());
         let mut buf = [0; MAX_FRAME];
-        for afresh in [false, true] {
-            run(radio.listen(ch(3))).unwrap();
-            radio.chip().latched = irq::HEADER_VALID | irq::RX_DONE;
-            match afresh {
-                false => run(radio.listen(ch(7))).map(drop),
-                true => run(radio.listen_afresh(ch(7))),
+        let tx = Frame {
+            channel: ch(7),
+            preamble_symbols: MIN_PREAMBLE_SYMBOLS,
+            len: 13,
+            bytes: [0; MAX_FRAME],
+        };
+        let frame = irq::HEADER_VALID | irq::RX_DONE;
+        let failed = frame | irq::CRC_ERR;
+        let lost = |r: &Radio| {
+            let s = r.stats();
+            [
+                s.lost_moving,
+                s.lost_checking,
+                s.lost_sending,
+                s.lost_sniff_end,
+            ]
+        };
+        for sniffing in [false, true] {
+            for way in 0..5 {
+                for (flags, counted) in [(frame, true), (failed, false)] {
+                    match sniffing {
+                        false => run(radio.listen(ch(3))).map(drop),
+                        true => run(radio.sniff(ch(3))),
+                    }
+                    .unwrap();
+                    radio.chip().latched = flags;
+                    let before = lost(&radio);
+                    match way {
+                        0 => run(radio.listen(ch(7))).map(drop),
+                        1 => run(radio.listen_afresh(ch(7))),
+                        2 => run(radio.sniff(ch(7))),
+                        3 => run(radio.lbt(ch(7))).map(drop),
+                        _ => run(radio.transmit(&tx, 10)).map(drop),
+                    }
+                    .unwrap();
+                    let what = (sniffing, way, counted);
+                    assert_eq!(radio.chip().latched, 0, "{what:?}");
+                    if way < 3 {
+                        // Receiving on 7 with nothing raised: the wait waits.
+                        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+                        let wait =
+                            core::future::Future::poll(std::pin::pin!(radio.wait()), &mut cx);
+                        assert!(wait.is_pending(), "{what:?}");
+                    }
+                    let mut want = before;
+                    if counted {
+                        want[match (sniffing, way) {
+                            (true, _) => 3,
+                            (false, 0..=2) => 0,
+                            (false, 3) => 1,
+                            (false, _) => 2,
+                        }] += 1;
+                    }
+                    assert_eq!(lost(&radio), want, "{what:?}");
+                    run(radio.listen(ch(7))).unwrap();
+                    assert_eq!(run(radio.service(&mut buf)), Ok(Heard::Nothing), "{what:?}");
+                }
             }
-            .unwrap();
-            assert_eq!(run(radio.service(&mut buf)), Ok(Heard::Nothing), "{afresh}");
         }
     }
 
@@ -2134,6 +2212,7 @@ mod tests {
             take(&cmds),
             [
                 Cmd::Standby(true),
+                Cmd::IrqStatus,
                 Cmd::ClearIrq,
                 Cmd::Freq(5),
                 Cmd::CadParams,
@@ -2315,6 +2394,7 @@ mod tests {
             take(&cmds),
             [
                 Cmd::Standby(true),
+                Cmd::IrqStatus,
                 Cmd::ClearIrq,
                 Cmd::Packet(MIN_PREAMBLE_SYMBOLS, 13),
                 Cmd::Power(10),
@@ -2335,9 +2415,10 @@ mod tests {
         frame.channel = ch(4);
         run(radio.transmit(&frame, 10)).unwrap();
         assert_eq!(
-            take(&cmds)[..5],
+            take(&cmds)[..6],
             [
                 Cmd::Standby(true),
+                Cmd::IrqStatus,
                 Cmd::ClearIrq,
                 Cmd::Freq(4),
                 Cmd::Packet(MIN_PREAMBLE_SYMBOLS, 13),
@@ -2374,6 +2455,8 @@ mod tests {
             take(&cmds),
             [
                 Cmd::Standby(false),
+                Cmd::IrqStatus,
+                Cmd::ClearIrq,
                 Cmd::Tcxo(500),
                 Cmd::RxDutyCycle(3_750, 233_625)
             ]
@@ -2415,8 +2498,15 @@ mod tests {
         take(&cmds);
         run(radio.listen(ch(3))).unwrap();
         assert_eq!(
-            &take(&cmds)[..4],
-            &[Cmd::Wake, Cmd::Standby(false), Cmd::Errors, Cmd::Configure]
+            &take(&cmds)[..6],
+            &[
+                Cmd::Wake,
+                Cmd::Standby(false),
+                Cmd::Errors,
+                Cmd::IrqStatus,
+                Cmd::ClearIrq,
+                Cmd::Configure
+            ]
         );
     }
 
@@ -2603,7 +2693,9 @@ mod tests {
         // Once: the next listen sends nothing.
         run(radio.listen(ch(3))).unwrap();
         assert_eq!(take_cmds(&radio), []);
-        // An interrupt without its done flag is an error too.
+        // An interrupt without its done flag is an error too, from a
+        // standby so that the flags read are the CAD's.
+        run(radio.cad_only(ch(5))).unwrap();
         radio.chip().board.borrow_mut().flags = Some(0);
         assert_eq!(run(radio.lbt(ch(5))), Err(Error::NotDone(0)));
         assert_eq!(radio.held().mode, Mode::Unknown);
@@ -2917,6 +3009,8 @@ mod tests {
             take(&cmds),
             [
                 Cmd::Standby(false),
+                Cmd::IrqStatus,
+                Cmd::ClearIrq,
                 Cmd::Tcxo(750),
                 Cmd::RxDutyCycle(3_875, 233_375)
             ]

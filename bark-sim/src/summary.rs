@@ -487,6 +487,9 @@ pub struct Summary {
     /// without one.
     #[serde(skip_serializing_if = "crate::metrics::NeighbourLocks::none")]
     pub neighbour_locks: crate::metrics::NeighbourLocks,
+    /// Heartbeats heard that were sent on another channel, rejected
+    /// (spec "Heartbeat").
+    pub heartbeats_rejected: u64,
     /// Hand-overs taken, by the transmission that was answered: index 1
     /// the first (spec "Hand-over").
     pub taken_at_attempt: Vec<u64>,
@@ -722,6 +725,7 @@ impl Sim {
                 acted: m.nodes.iter().map(|n| n.core.seen_acted).sum(),
             },
             neighbour_locks: m.neighbour,
+            heartbeats_rejected: m.nodes.iter().map(|n| n.core.heartbeats_rejected).sum(),
             taken_at_attempt: m.taken_at_attempt.clone(),
             holds: HoldsSummary::of(&m.holds),
             pressure: m.pressure.clone(),
@@ -1543,8 +1547,15 @@ impl Summary {
                 s,
                 "locks to frames on a neighbouring channel: {}, failed at the header {}, \
                  corrupted {}, handed to the core {}, ended otherwise {}; frames on the \
-                 channel lost to them {}",
-                n.locks, n.header_fails, n.corrupted, n.decoded, n.broken, n.wanted_lost
+                 channel lost to them {}; heartbeats handed over rejected as sent on \
+                 another channel {}",
+                n.locks,
+                n.header_fails,
+                n.corrupted,
+                n.decoded,
+                n.broken,
+                n.wanted_lost,
+                self.heartbeats_rejected
             );
         }
         if !self.seen.none() {

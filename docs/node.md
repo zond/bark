@@ -87,8 +87,7 @@ with no back-off, at boot, when it turns relay, and when the radio says
 it may have moved: over each worst-case rotation it sums the squared
 **surprises** of the heartbeats of its fixed relay neighbours, each
 heartbeat's RSSI less that neighbour's averaged RSSI before it
-([neighbour table](protocol.md#neighbour-table)), but of one sent on
-another channel, which the filter weakens ([heartbeat](protocol.md#heartbeat)), and searches when the sum passes
+([neighbour table](protocol.md#neighbour-table)), and searches when the sum passes
 the point below. A search that finds a far fix keeps the GPS running
 until the node is carried or a fix is near again.
 

@@ -113,8 +113,7 @@ fn know(r: &mut Node, id: NodeId, now: Instant) {
         short: at.short(),
         section: None,
     };
-    r.neighbours
-        .heard(&hb, at, -80, true, &r.plane, now, r.hearer());
+    r.neighbours.heard(&hb, at, -80, &r.plane, now, r.hearer());
     // Its slot heartbeat, on time: every relay's heartbeat times its slots.
     let interval = crate::node::heartbeat_interval(id, &r.config);
     r.neighbours

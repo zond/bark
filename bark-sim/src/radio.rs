@@ -542,8 +542,9 @@ impl Sim {
             let snr = (phy::dbm(s_mw) - phy::dbm(noise_mw + i_mw))
                 .round()
                 .clamp(-128.0, 127.0) as i8;
+            // One sent on another channel is rejected, not turned away.
             let heartbeat = match WirePacket::decode(&bytes[..len]) {
-                Ok(WirePacket::Heartbeat(h)) => Some(h),
+                Ok(WirePacket::Heartbeat(h)) if h.sent_on(ch) => Some(h),
                 _ => None,
             };
             let before = heartbeat.map(|h| self.table_holds(b, h.id));

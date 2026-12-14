@@ -1111,7 +1111,7 @@ fn latest_slot(h: &Harness<Node>, r: usize, c: bark_proto::Channel, t: Instant) 
 /// (spec "Relay choice", "Heartbeat").
 #[test]
 fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
-    use bark_proto::wire::Heartbeat;
+    use bark_proto::wire::{sent_bits, Heartbeat};
     use bark_proto::{Frame, MAX_FRAME};
     let (r, s) = (0, 1);
     let mut h = Harness::powered(vec![node(0.0, false, 131), node(50.0, true, 132)]);
@@ -1120,8 +1120,9 @@ fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
     h.run_until(at(1000), |_| false);
     let home = h.resting(s).unwrap();
     let relay = &h.nodes[r].core;
+    let rid = relay.id();
     let hb = Heartbeat {
-        sent: 0,
+        sent: sent_bits(home),
         role: HeartbeatRole::Relay,
         carried: false,
         home: relay.home(),
@@ -1139,9 +1140,12 @@ fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
     // Answers as a relay sends them to a node without an anchor that
     // does not hear them: at once and a fade later, each time the node's
     // beat comes to the relay's channel, about every 450 s, for an hour.
+    // Each is heard and taken: the relay was last heard by it.
+    let mut taken = 0;
     for k in 0..8 {
         for fade in [0, 60] {
             h.run_until(at(1000 + 450 * k + fade), |_| false);
+            let sent_at = h.now;
             let start = h.now + long;
             let since = start.since(latest_slot(&h, r, home, start));
             let unit = bark_proto::wire::TIMING_UNIT.as_micros();
@@ -1155,8 +1159,23 @@ fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
             let hb = Heartbeat { timing, ..hb };
             answer.len = Packet::Heartbeat(hb).encode(&mut answer.bytes).unwrap() as u8;
             h.inject(r, answer);
+            h.run_for(bark_proto::radio::time_on_air(
+                answer.len,
+                LONG_PREAMBLE_SYMBOLS,
+            ));
+            let heard = h.nodes[s].received.iter().rev().find(|(t, b)| {
+                *t >= sent_at
+                    && matches!(Packet::decode(b),
+                        Ok(Packet::Heartbeat(x)) if x.id == rid && x.timing == timing)
+            });
+            if let Some(&(t, _)) = heard {
+                let entry = h.nodes[s].core.neighbours().find(|n| n.id == rid);
+                assert_eq!(entry.map(|n| n.last_heard), Some(t), "answer {k} {fade}");
+                taken += 1;
+            }
         }
     }
+    assert_eq!(taken, 16, "answers taken");
     h.run_until(at(4800), |_| false);
     let listens = h.nodes[s]
         .traces
