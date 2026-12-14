@@ -1385,7 +1385,7 @@ fn a_heartbeat_the_bucket_turns_back_lets_a_change_go_at_once() {
         let (mut r, now) = before_a_slot(1, ms(2000));
         let other = Channel::new((r.home.index() + 1) % crate::CHANNELS).unwrap();
         if beat == Beat::Tell {
-            r.telling_from(other);
+            r.moved_from(other, now);
         }
         r.heartbeat_under_way(other, beat);
         r.changed();

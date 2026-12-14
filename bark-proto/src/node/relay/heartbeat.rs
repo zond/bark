@@ -339,7 +339,9 @@ impl Node {
     }
 
     /// The pending slot heartbeat found its channel busy and checks again
-    /// at `at`, as after a busy check.
+    /// at `at`, as after a busy check. Set here, as a busy check draws the
+    /// time of the next at random, and the tests need it at a set instant
+    /// beside what else is due.
     #[cfg(test)]
     pub(super) fn slot_checks_again_at(&mut self, at: Instant) {
         let b = &mut self.radio.beacon;
@@ -347,16 +349,13 @@ impl Node {
         b.current = None;
     }
 
-    /// `beat` on `c` is the heartbeat under way, as once taken.
+    /// `beat` on `c` is the heartbeat under way, as once taken. Set here,
+    /// as the beacon takes each kind only once its own course leads to it:
+    /// a move's at its turn, an answer once a ping is heard and its time
+    /// comes.
     #[cfg(test)]
     pub(super) fn heartbeat_under_way(&mut self, c: Channel, beat: Beat) {
         self.radio.beacon.current = Some((c, beat));
-    }
-
-    /// A move from `old` has its heartbeats to send.
-    #[cfg(test)]
-    pub(super) fn telling_from(&mut self, old: Channel) {
-        self.radio.beacon.moved_from(old);
     }
 
     /// The heartbeat the beacon takes at `now`, if any is due.
