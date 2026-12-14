@@ -8,7 +8,8 @@ description = "The log crate, with lines that carry no file, line or module."
 publish = false
 
 [dependencies]
-# Debug and trace lines are left out of every build: the USB log's
+# Debug and trace lines are left out of every build, the driver's tests
+# on the host too: the USB log's
 # filter is info (`bark-fw/src/main.rs`), and the BLE host's would cost
 # flash.
 log = { version = "=0.4.34", features = ["max_level_info", "release_max_level_info"] }
