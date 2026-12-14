@@ -451,6 +451,21 @@ impl SendQueue {
     /// The highest free hop place for a packet received with `hops`,
     /// counting `freed` as free: none while [`HOP_SLOTS`] are held.
     pub fn free_place(&self, hops: Hops, freed: Option<u8>) -> Option<u8> {
+        let taken = self.places_taken(freed)?;
+        let top = (hops as usize).min(HOP_PLACES);
+        (1..=top).rev().find(|&k| !taken[k]).map(|k| k as u8)
+    }
+
+    /// The lowest free hop place: a packet received with this count or
+    /// higher finds one.
+    pub fn lowest_free_place(&self) -> Option<u8> {
+        let taken = self.places_taken(None)?;
+        (1..=HOP_PLACES).find(|&k| !taken[k]).map(|k| k as u8)
+    }
+
+    /// Which hop places are held, by index, counting `freed` as free;
+    /// `None` while [`HOP_SLOTS`] are held.
+    fn places_taken(&self, freed: Option<u8>) -> Option<[bool; HOP_PLACES + 1]> {
         let mut taken = [false; HOP_PLACES + 1];
         let mut held = 0;
         for o in self.iter().filter(|o| o.place > 0) {
@@ -461,26 +476,7 @@ impl SendQueue {
             taken[k as usize] = false;
             held -= 1;
         }
-        if held >= HOP_SLOTS {
-            return None;
-        }
-        let top = (hops as usize).min(HOP_PLACES);
-        (1..=top).rev().find(|&k| !taken[k]).map(|k| k as u8)
-    }
-
-    /// The lowest free hop place: a packet received with this count or
-    /// higher finds one.
-    pub fn lowest_free_place(&self) -> Option<u8> {
-        let mut taken = [false; HOP_PLACES + 1];
-        let mut held = 0;
-        for o in self.iter().filter(|o| o.place > 0) {
-            taken[o.place as usize] = true;
-            held += 1;
-        }
-        if held >= HOP_SLOTS {
-            return None;
-        }
-        (1..=HOP_PLACES).find(|&k| !taken[k]).map(|k| k as u8)
+        (held < HOP_SLOTS).then_some(taken)
     }
 
     /// The airtime of every queued message, sent once each: what

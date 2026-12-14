@@ -1,6 +1,6 @@
 //! What the driver tells the core and what the core asks the driver to do;
 //! the contract is `docs/core-interface.md`. In short: the radio listens on
-//! the channel of the last [`Action::Listen`]; `Lbt`, `Rssi` and `Transmit`
+//! the channel of the last [`Action::Listen`]; `Lbt`, `Rssi`, `Transmit` and `Serve`
 //! are excursions, at most one outstanding, each reported by exactly one
 //! completion event, after which the radio listens again.
 
@@ -69,8 +69,10 @@ pub enum Event<'a> {
         channel: Channel,
         /// Whether the channel activity detection saw a LoRa preamble.
         busy: bool,
-        /// The instantaneous RSSI in dBm read while it sampled, put on the
-        /// footing of a reading taken while listening.
+        /// The instantaneous RSSI in dBm read while it sampled, as read; on
+        /// a radio whose reading there does not agree with one taken while
+        /// listening, read in receive after it (`docs/core-interface.md`,
+        /// "Radio", rule 5).
         dbm: i16,
     },
     /// Completion of [`Action::Rssi`].

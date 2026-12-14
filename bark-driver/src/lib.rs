@@ -51,9 +51,10 @@ pub const MAX_AIRTIME: Duration = time_on_air(MAX_FRAME as u8, LONG_PREAMBLE_SYM
 pub const RSSI_DWELL: Duration = RSSI_SETTLE;
 
 /// How long a reading kept from a start on the resting channel stands
-/// for it: one round of the busy sweep, each channel read every 13 s (spec
-/// "Busy estimate"). An older one belongs to the round before.
-pub const KEPT_FOR: Duration = Duration::from_secs(CHANNELS as u64);
+/// for it: one round of the busy sweep (spec "Busy estimate"). An older one
+/// belongs to the round before. The design's round: a test that sets
+/// another only changes how often the core asks.
+pub const KEPT_FOR: Duration = bark_proto::node::SWEEP_INTERVAL;
 
 /// RSSI reported for a failed reading: the top of the scale (GetRssiInst
 /// gives −raw/2 dBm, raw ≥ 0; DS §13.5.4), so the core takes the channel as

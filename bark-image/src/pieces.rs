@@ -313,11 +313,13 @@ fn gathered_len(image: &Image) -> u32 {
 
 /// Whether `image` has a header and fits the running slot behind it.
 fn fits(image: &Image) -> bool {
+    if !(2..=MAX_BLOCKS).contains(&usize::from(image.blocks))
+        || !(1..=DATA).contains(&usize::from(image.last))
+    {
+        return false;
+    }
     let len = gathered_len(image);
-    (2..=MAX_BLOCKS).contains(&usize::from(image.blocks))
-        && (1..=DATA).contains(&usize::from(image.last))
-        && len > HEADER_LEN as u32
-        && len - (PIECE as u32) < HEADER_LEN as u32 + ACTIVE.len
+    len > HEADER_LEN as u32 && len - (PIECE as u32) < HEADER_LEN as u32 + ACTIVE.len
 }
 
 /// The sectors of [`DFU`] `image` writes.

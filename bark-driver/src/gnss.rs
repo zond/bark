@@ -95,6 +95,30 @@ impl Cn0 {
     }
 }
 
+/// What one second's sentences say.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fix {
+    /// The position, if the receiver has a fix: RMC's status `A`.
+    pub position: Option<Position>,
+    /// Seconds since 1970-01-01 00:00 UTC, if the fix gives the date and
+    /// time.
+    pub utc_s: Option<u64>,
+    /// Satellites used, GGA's count.
+    pub satellites: u8,
+    /// GGA's horizontal dilution of precision, in tenths; 0 if not given.
+    pub hdop_tenths: u16,
+    /// RMC's mode: `A` autonomous, `D` differential, `E` estimated (dead
+    /// reckoning), `N` none (NMEA 0183 4.10); 0 if not given.
+    pub mode: u8,
+    /// RMC's speed over ground in cm/s, rounded from hundredths of a knot.
+    /// For the bench (spec "Open items", O16).
+    pub speed_cm_s: Option<u16>,
+    /// RMC's course over ground, degrees from true north, in tenths.
+    pub course_tenths: Option<u16>,
+    /// Their C/N0.
+    pub cn0: Cn0,
+}
+
 /// A fix whose satellites passed the C/N0 check, as the board reports it
 /// for the driver's check against the relays the node knows (spec
 /// "Position", Checks).
@@ -125,30 +149,6 @@ impl Fix {
     pub fn signal(&self) -> u8 {
         self.cn0.mean
     }
-}
-
-/// What one second's sentences say.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Fix {
-    /// The position, if the receiver has a fix: RMC's status `A`.
-    pub position: Option<Position>,
-    /// Seconds since 1970-01-01 00:00 UTC, if the fix gives the date and
-    /// time.
-    pub utc_s: Option<u64>,
-    /// Satellites used, GGA's count.
-    pub satellites: u8,
-    /// GGA's horizontal dilution of precision, in tenths; 0 if not given.
-    pub hdop_tenths: u16,
-    /// RMC's mode: `A` autonomous, `D` differential, `E` estimated (dead
-    /// reckoning), `N` none (NMEA 0183 4.10); 0 if not given.
-    pub mode: u8,
-    /// RMC's speed over ground in cm/s, rounded from hundredths of a knot.
-    /// For the bench (spec "Open items", O16).
-    pub speed_cm_s: Option<u16>,
-    /// RMC's course over ground, degrees from true north, in tenths.
-    pub course_tenths: Option<u16>,
-    /// Their C/N0.
-    pub cn0: Cn0,
 }
 
 /// A fix's log line after its `gps: fix at`, for the bench
@@ -344,15 +344,20 @@ const HALF_CIRCLE_UMIN: u64 = 180 * 60 * 1_000_000;
 
 /// A position's counts from `dddmm.mmmm` and its hemisphere letter,
 /// rounded to the nearest count and clamped to a field of `bits`, as
-/// `Position::from_degrees` does. In integers: the board's processor has
-/// no double-precision unit.
-fn counts(f: &[u8], hemisphere: &[u8], negative: u8, bits: u32) -> Option<i32> {
+/// `Position::from_degrees` does; `None` past `max_deg` or with minutes
+/// of 60 or more, which a corrupt sentence with a good checksum can carry.
+/// In integers: the board's processor has no double-precision unit.
+fn counts(f: &[u8], hemisphere: &[u8], negative: u8, max_deg: u64, bits: u32) -> Option<i32> {
     let dot = f.iter().position(|&c| c == b'.').unwrap_or(f.len());
     if dot < 3 {
         return None;
     }
     let deg = u64::from(number(&f[..dot - 2])?);
-    let mut umin = (deg * 60 + u64::from(number(&f[dot - 2..dot])?)) * 1_000_000;
+    let min = u64::from(number(&f[dot - 2..dot])?);
+    if deg > max_deg || min >= 60 {
+        return None;
+    }
+    let mut umin = (deg * 60 + min) * 1_000_000;
     let mut scale = 100_000;
     for &c in f.get(dot + 1..).unwrap_or(&[]) {
         if !c.is_ascii_digit() {
@@ -360,6 +365,9 @@ fn counts(f: &[u8], hemisphere: &[u8], negative: u8, bits: u32) -> Option<i32> {
         }
         umin += u64::from(c - b'0') * scale;
         scale /= 10;
+    }
+    if umin > max_deg * 60 * 1_000_000 {
+        return None;
     }
     let n = ((umin << 26) + HALF_CIRCLE_UMIN) / (2 * HALF_CIRCLE_UMIN);
     let half = 1u64 << (bits - 1);
@@ -518,8 +526,8 @@ impl Nmea {
             }
             b"RMC" => {
                 let position = match f[1] {
-                    b"A" => counts(f[2], f[3], b'S', 25)
-                        .zip(counts(f[4], f[5], b'W', 26))
+                    b"A" => counts(f[2], f[3], b'S', 90, 25)
+                        .zip(counts(f[4], f[5], b'W', 180, 26))
                         .map(|(lat, lon)| Position { lat, lon }),
                     _ => None,
                 };
@@ -933,6 +941,30 @@ $GPTXT,01,01,01,ANTENNA OPEN*25\r\n";
         assert!((lon + 151_209_333).abs() <= 3, "{lon}");
         // 2024-02-29 01:02:03 UTC, a leap day.
         assert_eq!(f.utc_s, Some(1_709_168_523));
+    }
+
+    /// The poles and the date line are taken; past them, or minutes of 60
+    /// or more, the fix has no position, and nothing overflows.
+    #[test]
+    fn a_coordinate_out_of_range_gives_no_position() {
+        let at = |lat: &str, lon: &str| {
+            let text = s(&std::format!("GPRMC,010203,A,{lat},{lon},0,0,290224,,,A"));
+            fixes(&mut <Nmea>::default(), &text)[0].position
+        };
+        assert_eq!(
+            at("9000.0000,S", "18000.0000,W"),
+            Some(Position::from_degrees(-90.0, -180.0))
+        );
+        for (lat, lon) in [
+            ("9000.0001,N", "00000.0000,E"),
+            ("0000.0000,N", "18000.0001,E"),
+            ("0060.0000,N", "00000.0000,E"),
+            ("0000.0000,N", "00099.0000,E"),
+            ("0000.0000,N", "99999.0000,E"),
+            ("999999999.0000,N", "00000.0000,E"),
+        ] {
+            assert_eq!(at(lat, lon), None, "{lat} {lon}");
+        }
     }
 
     #[test]
