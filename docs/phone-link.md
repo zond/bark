@@ -158,7 +158,9 @@ Positions and IDs are in the radio's encodings
 are `bark-link`. A write is a write request, except Image's, which may be
 a write without response. A write that is not whole is answered with the
 ATT error 0x0D, invalid length; one with a field the node does not take
-with 0x13, value not allowed (Vol 3 Part F §3.4.1.1).
+with 0x13, value not allowed; a long write that begins past the value's
+start, or any long write of Image, with 0x07, invalid offset (Vol 3 Part
+F §3.4.1.1).
 
 **Node.** The link version and `oldest`, the oldest link version whose
 apps the node serves ([versions](#versions)); the node's ID; the version
