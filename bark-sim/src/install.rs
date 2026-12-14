@@ -392,9 +392,10 @@ impl Sim {
         let plan = m.policy[i].plan(Some(0), seen, self.now, |now, t| {
             now.since(t).as_micros() / 1000
         });
-        let want = plan.step;
-        // The core takes the ask at once.
-        if m.policy[i].ask(want, now_step).is_some() {
+        // Asked as the firmware asks, until the core takes it; the ask
+        // always finds room in the core's requests here.
+        if let Some(want) = m.policy[i].ask(plan.step, now_step) {
+            m.policy[i].asked(want, now_step);
             if want == Reboot::Closing {
                 let row = m.row[i].expect("staged");
                 m.rows[row].closing_from = Some(self.now);
@@ -810,6 +811,23 @@ mod tests {
         sim.kept_given_back(false);
         sim.kept_given_back(true);
         assert_eq!(sim.install.as_ref().unwrap().offered_again, [0, 1]);
+    }
+
+    /// The ask of the reboot's step is recorded as made, as the firmware
+    /// records it, so that it is not asked again while the core is where
+    /// it was.
+    #[test]
+    fn the_reboot_s_ask_is_recorded_as_made() {
+        let sc = Scenario::new("ask", 1, 60.0).point("A", RoleSpec::Relay, 0.0, 0.0);
+        let mut sim = Sim::new(&sc).unwrap();
+        sim.install = Some(InstallModel::new(1, (AwayForm::Bounded, Duration::ZERO)));
+        sim.nodes[0].alive = true;
+        let before = sim.relays[0].reboot();
+        sim.stage(0, None);
+        let taken = sim.relays[0].reboot();
+        assert_ne!(taken, before, "the core took the ask");
+        let m = sim.install.as_mut().unwrap();
+        assert_eq!(m.policy[0].ask(taken, before), None);
     }
 
     /// A node that spent part of its bucket before the reboot comes back
