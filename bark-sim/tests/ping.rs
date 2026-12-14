@@ -43,6 +43,16 @@ fn count(lines: &[(f64, String)], label: &str, from: f64, to: f64, what: &str) -
         .count()
 }
 
+/// Burst heartbeats sent by `label` in `[from, to)`: `Trace::Burst`, one
+/// each, and not the `BurstBegins` that opens a burst.
+fn burst_heartbeats(lines: &[(f64, String)], label: &str, from: f64, to: f64) -> usize {
+    let who = format!("{label}: ");
+    lines
+        .iter()
+        .filter(|(t, l)| *t >= from && *t < to && l.contains(&who) && l.ends_with(": Burst"))
+        .count()
+}
+
 /// An answer received: a heartbeat with a timing, a relay's but its slot
 /// heartbeat's on time. A heartbeat at a change or a move's would count too: none of the
 /// first comes here, and a window near a move is left out ([`near_a_move`]).
@@ -314,7 +324,7 @@ fn nodes_that_reboot_into_an_update_together_burst_not() {
             .expect("rebooted");
         let from = first.as_micros() as f64 / 1e6;
         let l = lines(&file);
-        let bursts = count(&l, &sim.label(0), from, sc.duration_s, ": Burst");
+        let bursts = burst_heartbeats(&l, &sim.label(0), from, sc.duration_s);
         let checks: usize = (1..sim.node_count() as u32)
             .map(|i| {
                 count(
@@ -327,7 +337,7 @@ fn nodes_that_reboot_into_an_update_together_burst_not() {
             })
             .sum();
         let before: usize = (0..sim.node_count() as u32)
-            .map(|i| count(&l, &sim.label(i), 0.0, from, ": Burst"))
+            .map(|i| burst_heartbeats(&l, &sim.label(i), 0.0, from))
             .sum();
         println!(
             "21 nodes rebooted into an update from {from:.1} s, the time away {away:?}: the \
