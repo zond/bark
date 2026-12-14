@@ -254,8 +254,7 @@ fn the_button_turns_a_sleepy_node_relay_with_a_burst() {
             let answer = on_home[0];
             assert!(!answer.ping && answer.preamble == MIN_PREAMBLE_SYMBOLS);
             if !answer.promoted {
-                let timed = HEARTBEAT_LEN + 1..=HEARTBEAT_LEN + 2;
-                assert!(timed.contains(&answer.len), "no section, a timing");
+                assert_eq!(answer.len, HEARTBEAT_LEN + TIMING_LEN, "no section, a timing");
                 assert!(answer.timing.is_some());
             }
         }

@@ -6007,9 +6007,11 @@ fn the_burst_says_the_turn_to_relay() {
             let want = (r.home.index() + 1 + k as u8) % crate::radio::CHANNELS;
             assert_eq!(f.channel.index(), want, "{k}");
             assert_eq!(f.preamble_symbols, MIN_PREAMBLE_SYMBOLS);
-            let timing = hb.timing.expect("its timing");
-            let bytes = 1 + usize::from(timing >= 128);
-            assert_eq!(usize::from(f.len), crate::wire::HEARTBEAT_LEN + bytes);
+            assert!(hb.timing.is_some(), "its timing");
+            assert_eq!(
+                usize::from(f.len),
+                crate::wire::HEARTBEAT_LEN + crate::wire::TIMING_LEN
+            );
         }
         let last = pings.last().unwrap().0;
         assert!(last - turned < Duration::from_millis(300), "{hbs:?}");
