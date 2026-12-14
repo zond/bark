@@ -2037,16 +2037,21 @@ to under half (roadmap D290); the model is not measured again at 32, so
 its capacity below is on the safe side.
 
 **The capacity.** A roof's channel reaches 35 % busy when the texts take
-G = 0.43 − 0.026 for heartbeats and beats − 0.08 for fetch rounds = 0.32
-of it: 13 × 0.32 / 16 s·km² ≈ 0.26 texts a second for each km².
+G = 0.43 − 0.026 for heartbeats and beats − 0.08 for fetch rounds = 0.324
+of it: 13 × 0.324 / 16 s·km² = 0.263 texts a second for each km². Over
+the city's 714 users a km², above, that
+is 0.263 × 86 400 / 714 = 31.8 texts a user a day; over the built-up city,
+0.263 × 400 = 105 texts a second.
 
 | | texts a second for each km² | for 28 km², the area within the hearing radius | the built-up city, ≈400 km² | a user a day |
 |---|---|---|---|---|
-| at 35 % busy at a roof | 0.26 | 7.4 | 106 | ≈32 |
-| the same, without fetch rounds | 0.33 | 9.2 | 132 | ≈40 |
-| **design rate** | 0.19 | 5.3 | 80 | **23** |
+| at 35 % busy at a roof | 0.26 | 7.4 | 105 | ≈32 |
+| the same, without fetch rounds | 0.33 | 9.2 | 131 | ≈40 |
+| **design rate** | 0.19 | 5.3 | 76 | **23** |
 
-The design rate has a margin of 1.4 to 1.7 times. With a share f of
+The design rate is 23 texts a user a day, a margin of 31.8 / 23 = 1.4
+times below 35 % busy, and 39.7 / 23 = 1.7 times without fetch rounds:
+23 × 714 / 86 400 = 0.19 texts a second for each km². With a share f of
 messages fetched from a mailbox, which cross the city twice, it is
 23 / (1 + f) texts a person a day. A text in a 100-byte payload holds 39
 to 52 bytes: the app's encryption and header take 48 to 61
