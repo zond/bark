@@ -1614,7 +1614,7 @@ fn a_carried_neighbour_is_a_next_hop_only_while_fresh() {
         role: HeartbeatRole::Relay,
         carried: true,
         home: h.resting(w).unwrap(),
-        format: bark_proto::wire::FORMAT,
+        formats: bark_proto::wire::Formats::OURS,
         map_point: false,
         ping: false,
         timing: None,

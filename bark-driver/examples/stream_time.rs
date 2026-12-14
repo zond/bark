@@ -130,7 +130,7 @@ fn run(neighbours: usize) -> (Vec<Call>, u64) {
                 role: HeartbeatRole::Relay,
                 carried: false,
                 home: nhome,
-                format: bark_proto::wire::FORMAT,
+                formats: bark_proto::wire::Formats::OURS,
                 map_point: false,
                 ping: false,
                 timing: None,

@@ -1574,10 +1574,10 @@ impl Node {
     }
 
     /// Whether a message that waits for `id` waits no longer at `now`: `id`
-    /// no longer says it is leaving, or it is no live neighbour.
+    /// no longer says it is leaving, or its entry has expired.
     fn waited(&self, id: NodeId, now: Instant) -> bool {
         self.neighbours
-            .live(now)
+            .unexpired(now)
             .find(|(_, n)| n.id == id)
             .is_none_or(|(_, n)| !n.leaving())
     }
@@ -3225,7 +3225,7 @@ mod tests {
                     role: HeartbeatRole::Relay,
                     carried: false,
                     home: r.home,
-                    format: crate::wire::FORMAT,
+                    formats: crate::wire::Formats::OURS,
                     map_point: false,
                     ping: true,
                     timing: Some(0),

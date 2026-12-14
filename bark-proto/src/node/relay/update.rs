@@ -538,7 +538,7 @@ impl Spread {
     fn holder_of<'a>(&self, v: &View<'a>, b: u8, now: Instant) -> Option<&'a Neighbour> {
         let image = self.gather?.image;
         v.neighbours
-            .live(now)
+            .unexpired(now)
             .map(|(_, m)| m)
             .filter(|m| !m.sleepy() && Self::complete_of(v, m, image) > b)
             .max_by_key(|m| {
@@ -848,7 +848,7 @@ impl Spread {
     /// took it, and a neighbour that may stream to this node offers it.
     fn counts(&self, v: &View<'_>, image: &Image, now: Instant) -> bool {
         self.wanted(v, image)
-            && v.neighbours.live(now).any(|(_, n)| {
+            && v.neighbours.unexpired(now).any(|(_, n)| {
                 Self::offerer(v, n)
                     && v.neighbours
                         .section(n)
@@ -1097,7 +1097,7 @@ impl Spread {
             return true;
         }
         let far = n.local.distance2(Point::default());
-        !v.neighbours.live(now).any(|(j, m)| {
+        !v.neighbours.unexpired(now).any(|(j, m)| {
             let k = complete[j];
             !m.sleepy()
                 && m.home != n.home
@@ -1116,14 +1116,14 @@ impl Spread {
             return 0;
         };
         let mut complete = [0; NEIGHBOURS];
-        for (j, m) in v.neighbours.live(now) {
+        for (j, m) in v.neighbours.unexpired(now) {
             complete[j] = Self::complete_of(v, m, image);
         }
         let mine = self
             .section(v.config.node.version, false)
             .map_or(0, |s| s.complete);
         v.neighbours
-            .live(now)
+            .unexpired(now)
             .filter(|(_, n)| {
                 on.is_none_or(|c| n.home == c)
                     && Self::gatherer(v, n, image, now).is_some()
@@ -1167,7 +1167,7 @@ impl Spread {
             return need;
         };
         let served = self.served(v, None, now);
-        for (j, n) in v.neighbours.live(now) {
+        for (j, n) in v.neighbours.unexpired(now) {
             let Some(u) = Self::gatherer(v, n, image, now) else {
                 continue;
             };
@@ -1229,7 +1229,7 @@ impl Spread {
             return 0;
         };
         v.neighbours
-            .live(now)
+            .unexpired(now)
             .filter(|&(j, n)| n.home == c && served & 1 << j != 0)
             .filter_map(|(_, n)| Self::gatherer(v, n, image, now))
             .map(|u| Self::lacking(image, &u, b))
@@ -1861,6 +1861,48 @@ mod tests {
         );
     }
 
+    /// A relay that shares no format with this node offers its image as
+    /// any: the section is read in every format (spec "Updates over the
+    /// mesh"; roadmap D295).
+    #[test]
+    fn a_relay_that_shares_no_format_offers_as_any() {
+        let now = Instant::ZERO + Duration::from_secs(10);
+        let section = Section {
+            complete: 1,
+            ..holding(image(9, 1))
+        };
+        for byte in [0x01, 0x02, 0x00] {
+            let mut r = holder_of_2();
+            let (mut hb, at) = neighbour(&r, 7, 5, 5_000);
+            hb.formats = crate::wire::Formats(byte);
+            let offered = hear(&mut r, (hb, at), section, now).map(|i| i.version);
+            assert_eq!(offered, Some(9), "{byte:#x}");
+        }
+    }
+
+    /// A gatherer that shares no format with this node is streamed to as
+    /// any: what updates over the mesh count is every entry not expired
+    /// (spec "Neighbour table", Live; roadmap D295).
+    #[test]
+    fn a_gatherer_that_shares_no_format_is_streamed_to() {
+        let now = Instant::ZERO + Duration::from_secs(10);
+        for byte in [0x01, 0x02] {
+            let mut r = holder_of_2();
+            let (mut hb, at) = neighbour(&r, 7, 5, 5_000);
+            hb.formats = crate::wire::Formats(byte);
+            let gathering = Section {
+                runs: 1,
+                image: Some(image(2, 0)),
+                complete: 1,
+                have: 0,
+            };
+            hear(&mut r, (hb, at), gathering, now);
+            assert!(!r.neighbours.get(hb.id).unwrap().shares() || byte == 0x01);
+            let lacking = r.spread.needs(&view!(r), now)[5].count;
+            assert_eq!(lacking, 1, "{byte:#x}");
+        }
+    }
+
     /// A relay at home on channel 3 that holds version 2 whole, with the
     /// boot listen short.
     fn holder_of_2() -> crate::Node {
@@ -1902,7 +1944,7 @@ mod tests {
             role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(home).unwrap(),
-            format: crate::wire::FORMAT,
+            formats: crate::wire::Formats::OURS,
             map_point: false,
             ping: false,
             timing: None,
@@ -2527,7 +2569,7 @@ mod tests {
             role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(5).unwrap(),
-            format: crate::wire::FORMAT,
+            formats: crate::wire::Formats::OURS,
             map_point: false,
             ping: false,
             timing: None,
@@ -2600,7 +2642,7 @@ mod tests {
             role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(5).unwrap(),
-            format: crate::wire::FORMAT,
+            formats: crate::wire::Formats::OURS,
             map_point: false,
             ping: false,
             timing: None,
@@ -2682,7 +2724,7 @@ mod tests {
                 role: HeartbeatRole::Relay,
                 carried: false,
                 home: Channel::new(home).unwrap(),
-                format: crate::wire::FORMAT,
+                formats: crate::wire::Formats::OURS,
                 map_point: false,
                 ping: false,
                 timing: None,
@@ -2761,7 +2803,7 @@ mod tests {
             .section(v.config.node.version, false)
             .map_or(0, |s| s.complete);
         let far = n.local.distance2(Point::default());
-        !v.neighbours.live(now).any(|(_, m)| {
+        !v.neighbours.unexpired(now).any(|(_, m)| {
             let k = Spread::complete_of(v, m, image);
             !m.sleepy()
                 && m.home != n.home
@@ -2824,7 +2866,7 @@ mod tests {
                     },
                     carried: false,
                     home: Channel::new(rng.range(0, 5) as u8).unwrap(),
-                    format: crate::wire::FORMAT,
+                    formats: crate::wire::Formats::OURS,
                     map_point: false,
                     ping: false,
                     timing: (!sleepy).then_some(0),
@@ -2851,7 +2893,7 @@ mod tests {
             let served = r.spread.served(&v, None, now);
             let on: [u64; CHANNELS as usize] =
                 core::array::from_fn(|c| r.spread.served(&v, Channel::new(c as u8), now));
-            for (j, n) in v.neighbours.live(now) {
+            for (j, n) in v.neighbours.unexpired(now) {
                 let alone = Spread::gatherer(&v, n, image, now).is_some()
                     && streams_to_alone(&r.spread, &v, n, image, now);
                 assert_eq!(served & 1 << j != 0, alone, "round {round}, slot {j}");

@@ -105,7 +105,7 @@ fn know(r: &mut Node, id: NodeId, now: Instant) {
         role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
-        format: crate::wire::FORMAT,
+        formats: crate::wire::Formats::OURS,
         map_point: false,
         ping: false,
         timing: Some(0),

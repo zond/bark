@@ -7,16 +7,16 @@ use crate::event::{ListenWhy, Listened};
 use crate::node::heartbeat_interval;
 use crate::store::{Role, Stored};
 use crate::tables::neighbours::NEIGHBOURS;
-use crate::wire::HeartbeatRole;
+use crate::wire::{Formats, HeartbeatRole};
 use std::vec;
 
-fn secs(n: u64) -> Duration {
+pub(super) fn secs(n: u64) -> Duration {
     Duration::from_secs(n)
 }
 
 /// What `r` did, driven from `pending` until `until`: each trace and each
 /// frame it sent, with when.
-fn run(
+pub(super) fn run(
     r: &mut Node,
     now: &mut Instant,
     until: Instant,
@@ -33,7 +33,7 @@ fn run(
 }
 
 /// Why the listens in `seen` began, and how they ended.
-fn listens(seen: &[(Instant, Action)]) -> (Vec<ListenWhy>, Vec<Listened>) {
+pub(super) fn listens(seen: &[(Instant, Action)]) -> (Vec<ListenWhy>, Vec<Listened>) {
     let why = seen
         .iter()
         .filter_map(|&(_, a)| match a {
@@ -84,12 +84,25 @@ fn hear_from(
     carried: bool,
     home: Option<Channel>,
 ) {
+    hear_speaking(r, now, id, ping, carried, home, Formats::OURS);
+}
+
+/// [`hear_from`], the relay speaking `formats`.
+pub(super) fn hear_speaking(
+    r: &mut Node,
+    now: &mut Instant,
+    id: NodeId,
+    ping: bool,
+    carried: bool,
+    home: Option<Channel>,
+    formats: Formats,
+) {
     let hb = Heartbeat {
         sent: 0,
         role: HeartbeatRole::Relay,
         carried,
         home: home.unwrap_or(r.home),
-        format: crate::wire::FORMAT,
+        formats,
         map_point: false,
         ping,
         timing: ping.then_some(0),
@@ -125,7 +138,7 @@ fn hear_untimed(r: &mut Node, now: &mut Instant, id: u32) {
 /// A sleepy node, `placed` or not, alone past its boot until 1000 s,
 /// which then takes the relay 80 as its first anchor on hearing its
 /// burst's heartbeat, which times its slots (spec "Heartbeat").
-fn anchored_by_its_burst(placed: bool, seed: u64) -> (Node, Instant) {
+pub(super) fn anchored_by_its_burst(placed: bool, seed: u64) -> (Node, Instant) {
     let config = Config {
         node: NodeFacts {
             placed,
@@ -186,7 +199,7 @@ fn unheard(seed: u64) -> (Node, Instant, Vec<(Instant, Action)>) {
 
 /// A sleepy node with the relay 80 stored as its anchor, which reboots by
 /// its power, or as its own reboot if `own`.
-fn stored(own: bool, seed: u64) -> Node {
+pub(super) fn stored(own: bool, seed: u64) -> Node {
     let place = Config::default().node.position;
     let stored = Stored {
         home: Channel::new(3).unwrap(),
@@ -228,7 +241,7 @@ fn missed(seen: &[(Instant, Action)]) -> Vec<Duration> {
 /// [`anchored_by_its_burst`], placed, past its first choice, which then
 /// hears the anchor's slot heartbeat on time, and so watches for the
 /// next. The node and when it heard that heartbeat.
-fn watching(seed: u64) -> (Node, Instant) {
+pub(super) fn watching(seed: u64) -> (Node, Instant) {
     let (mut r, taken) = anchored_by_its_burst(true, seed);
     let rotation = r.config.numbers.boot_listen;
     let mut now = taken;
@@ -392,7 +405,7 @@ fn a_burst_goes_at_once_in_a_widened_watch() {
 
 /// [`watching`], in the listen that the miss after its widest watch
 /// began. The node and when the listen began.
-fn listening(seed: u64) -> (Node, Instant) {
+pub(super) fn listening(seed: u64) -> (Node, Instant) {
     let (mut r, heard) = watching(seed);
     let mut now = heard;
     let mut seen = Vec::new();
@@ -984,7 +997,7 @@ fn positions_heard_before_the_answer_are_rebuilt_right_after_it() {
         role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
-        format: crate::wire::FORMAT,
+        formats: crate::wire::Formats::OURS,
         map_point: false,
         ping: true,
         timing: Some(0),
@@ -1145,7 +1158,7 @@ fn an_answered_node_plugged_in_reads_near_its_old_anchor_and_sends() {
         role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
-        format: crate::wire::FORMAT,
+        formats: crate::wire::Formats::OURS,
         map_point: false,
         ping: false,
         timing: Some(0),
@@ -1197,7 +1210,7 @@ fn a_sleepy_node_takes_a_relay_about_to_turn_sleepy_as_its_anchor() {
             role: HeartbeatRole::Leaving,
             carried: false,
             home: r.home,
-            format: crate::wire::FORMAT,
+            formats: crate::wire::Formats::OURS,
             map_point: false,
             ping: false,
             timing: None,
@@ -1247,7 +1260,7 @@ fn only_the_anchor_s_slot_heartbeat_sent_here_is_followed() {
             role: HeartbeatRole::Relay,
             carried: false,
             home,
-            format: crate::wire::FORMAT,
+            formats: crate::wire::Formats::OURS,
             map_point: false,
             ping: false,
             timing: None,
@@ -1574,7 +1587,7 @@ fn hear_from_next_channel(r: &mut Node, now: &mut Instant, id: NodeId) -> Vec<(I
         role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
-        format: crate::wire::FORMAT,
+        formats: crate::wire::Formats::OURS,
         map_point: false,
         ping: false,
         timing: None,
