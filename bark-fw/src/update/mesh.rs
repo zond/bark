@@ -88,12 +88,7 @@ struct Running {
 /// radio's task puts block 0's pieces into it, this task decodes and
 /// checks it.
 static SOUGHT: Mutex<ThreadModeRawMutex, RefCell<Sought>> = Mutex::new(RefCell::new(Sought {
-    table: Table::seek(Image {
-        version: 0,
-        blocks: 0,
-        last: 0,
-        key: 0,
-    }),
+    table: Table::NONE,
     seek: Seek::NONE,
 }));
 
@@ -898,10 +893,6 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
     // The hash's end, the line above and the store's opening, each a
     // stretch of its own.
     embassy_futures::yield_now().await;
-    let idle = || match held_image {
-        Some((i, _)) => Phase::Holds(i.version),
-        None => Phase::Idle,
-    };
     STORE.lock(|s| s.borrow_mut().reopen());
     while !STORE.lock(|s| s.borrow().opened()) {
         match step() {
@@ -919,7 +910,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
     // A gather a reset left is told before any ask is taken, so that the
     // core and the store name one image from the start. A store that
     // could not open gathers none.
-    let mut gather = match USABLE.load(Ordering::Relaxed) {
+    let gather = match USABLE.load(Ordering::Relaxed) {
         true => kept_gather(flash).await,
         false => None,
     };
@@ -930,171 +921,240 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
         })
         .await;
     }
-    // The gather the core asked for last, not yet begun.
-    let mut asked: Option<Image> = None;
-    // An ask to forget the image gathered, taken and not yet answered,
-    // and whether an image was held.
-    let mut forgetting: Option<(Mark, bool)> = None;
+    let mut pass = Pass {
+        flash,
+        internal,
+        held: held_image.map(|(i, _)| i),
+        gather,
+        asked: None,
+        forgetting: None,
+        failing: Failing::default(),
+    };
     // Each part of a pass ends in an await, so that none runs on into the
     // next within one poll (`README.md`, "Work beside the radio").
     loop {
         // The core's asks first, at every pass.
-        let sought = seeking();
-        match sought {
-            Seeking::Idle => {}
-            Seeking::Again => embassy_futures::yield_now().await,
-            Seeking::Sought(image) => {
-                embassy_futures::yield_now().await;
-                log::info!(
-                    "update: seeking version={} blocks={} key={}",
-                    image.version,
-                    image.blocks,
-                    image.key
-                );
-            }
-            Seeking::Checked(image, checked) => {
-                embassy_futures::yield_now().await;
-                match checked {
-                    Ok(()) => log::info!("update: table of version {} proven", image.version),
-                    Err(e) => log::warn!(
-                        "update: table of version {} not proven ({:?}); its seek ends",
-                        image.version,
-                        e
-                    ),
-                }
-                tell(UpdateStore::Proof {
-                    image,
-                    ok: checked.is_ok(),
-                })
-                .await;
-            }
-        }
-        if let Some(i) = GATHER.try_take() {
-            asked = Some(i);
-        }
-        if let Some(i) = asked.take() {
-            let store = gather.as_ref().map(|g| g.image);
-            let proven = SOUGHT.lock(|s| s.borrow().seek.proven());
-            match logic::gather(i, busy(flash), store, proven) {
-                logic::Gather::NotNow(why) => log::info!(
-                    "update: table of version {} proven; not gathered now: {}",
-                    i.version,
-                    why.text()
-                ),
-                logic::Gather::NotProven => log::info!(
-                    "update: gather of version {} asked, its table not held proven; not answered",
-                    i.version
-                ),
-                logic::Gather::Older => log::warn!(
-                    "update: gather of version {} asked while the store gathers a newer one; not answered",
-                    i.version
-                ),
-                logic::Gather::Gathers => {
-                    tell(UpdateStore::Gather {
-                        image: i,
-                        held: held(),
-                    })
-                    .await;
-                }
-                logic::Gather::Begin => {
-                    let begun = STORE.lock(|st| {
-                        SOUGHT.lock(|s| st.borrow_mut().begin(&s.borrow().table))
-                    });
-                    match begun {
-                        // Not reached: the store opens before the loop, and
-                        // one that could not is not used, nor offered to.
-                        Begin::Opening => {}
-                        Begin::Unfit => {
-                            log::warn!("update: version {} does not fit the slot", i.version);
-                            give_up(flash, internal, i.version, Unstaged::Image).await;
-                        }
-                        b => {
-                            // The store holds the table now.
-                            SOUGHT.lock(|s| s.borrow_mut().seek.begun());
-                            AHEAD.lock(|a| a.borrow_mut().forget());
-                            gather = Some(Gathering::new(i));
-                            set_phase(gathering(&i));
-                            // Told at once, so that the core gathers what
-                            // the store does; the pieces handed while the
-                            // store clears its regions are refused.
-                            tell(UpdateStore::Gather {
-                                image: i,
-                                held: held(),
-                            })
-                            .await;
-                            embassy_futures::yield_now().await;
-                            log::info!(
-                                "update: gathering version={} blocks={} ({:?})",
-                                i.version,
-                                i.blocks,
-                                b
-                            );
-                        }
-                    }
-                }
-            }
-            embassy_futures::yield_now().await;
-        }
-        let whole = gather
-            .as_ref()
-            .filter(|_| STORE.lock(|s| s.borrow().whole()))
-            .map(|g| (g.image, g.power_at));
-        if let Some((i, power_at)) = whole {
-            let now = Instant::now();
-            if power_at.is_none_or(|t| now >= t) {
-                let power = super::power();
-                if super::swap_allowed(power) {
-                    match install(internal, &i, power).await {
-                        Ok(()) => {
-                            // The store keeps the image until the reboot,
-                            // which forgets it as no longer above the
-                            // running one: the node holds it, and serves it.
-                            gather = None;
-                            set_phase(Phase::Staged(i.version));
-                            tell(UpdateStore::Holds(i)).await;
-                        }
-                        Err(why) if why.gives_up() => {
-                            gather = None;
-                            forget_gathered();
-                            set_phase(idle());
-                            give_up(flash, internal, i.version, why).await;
-                        }
-                        Err(why) => {
-                            // No verdict on the image: it stays whole in
-                            // the store, and is staged again.
-                            set_phase(gathering(&i));
-                            let wait = gather.as_mut().map_or(0, |g| {
-                                g.unstaged = g.unstaged.saturating_add(1);
-                                let s = logic::staging_again_s(g.unstaged);
-                                g.power_at = Some(Instant::now() + Duration::from_secs(s.into()));
-                                s
-                            });
-                            embassy_futures::yield_now().await;
-                            log::warn!(
-                                "update: version {} not staged ({:?}); staged again in {} s",
-                                i.version,
-                                why,
-                                wait
-                            );
-                        }
-                    }
-                } else {
-                    if power_at.is_none() {
-                        log::info!(
-                            "update: version {} whole; waiting for the power a swap needs",
-                            i.version
-                        );
-                    }
-                    if let Some(g) = gather.as_mut() {
-                        g.power_at = Some(now + POWER_AGAIN);
-                    }
-                }
-            }
-            embassy_futures::yield_now().await;
-        }
+        let sought = seek_step().await;
+        pass.gather_asked().await;
+        pass.stage_whole().await;
         if let Some(asked) = SERVE.take() {
             answer(flash, asked).await;
         }
+        pass.forget().await;
+        pass.step_store(sought).await;
+    }
+}
+
+/// What the task's loop keeps from one pass to the next.
+struct Pass {
+    flash: &'static super::Flash,
+    internal: &'static SharedFlash,
+    /// The image the node runs, if it holds it to serve.
+    held: Option<Image>,
+    /// What the store gathers.
+    gather: Option<Gathering>,
+    /// The gather the core asked for last, not yet begun.
+    asked: Option<Image>,
+    /// An ask to forget the image gathered, taken and not yet answered,
+    /// and whether an image was held.
+    forgetting: Option<(Mark, bool)>,
+    failing: Failing,
+}
+
+/// The store's flash failing: when it was last logged, and the failures
+/// since, so that one that keeps failing logs a line at most every
+/// [`bark_driver::FAULT_LOG_EVERY`], as the driver's faults do.
+#[derive(Default)]
+struct Failing {
+    logged: Option<Instant>,
+    unlogged: u32,
+}
+
+/// How often a store whose flash keeps failing is logged.
+const FAULT_LOG_EVERY: Duration = Duration::from_micros(bark_driver::FAULT_LOG_EVERY.as_micros());
+
+/// The table sought's step, and its log or its proof told the core:
+/// whether it did anything.
+async fn seek_step() -> bool {
+    let sought = seeking();
+    let stepped = !matches!(sought, Seeking::Idle);
+    match sought {
+        Seeking::Idle => {}
+        Seeking::Again => embassy_futures::yield_now().await,
+        Seeking::Sought(image) => {
+            embassy_futures::yield_now().await;
+            log::info!(
+                "update: seeking version={} blocks={} key={}",
+                image.version,
+                image.blocks,
+                image.key
+            );
+        }
+        Seeking::Checked(image, checked) => {
+            embassy_futures::yield_now().await;
+            match checked {
+                Ok(()) => log::info!("update: table of version {} proven", image.version),
+                Err(e) => log::warn!(
+                    "update: table of version {} not proven ({:?}); its seek ends",
+                    image.version,
+                    e
+                ),
+            }
+            tell(UpdateStore::Proof {
+                image,
+                ok: checked.is_ok(),
+            })
+            .await;
+        }
+    }
+    stepped
+}
+
+impl Pass {
+    /// The phase with nothing gathered.
+    fn idle(&self) -> Phase {
+        match self.held {
+            Some(i) => Phase::Holds(i.version),
+            None => Phase::Idle,
+        }
+    }
+
+    /// The core's ask to gather an image, answered or begun.
+    async fn gather_asked(&mut self) {
+        if let Some(i) = GATHER.try_take() {
+            self.asked = Some(i);
+        }
+        let Some(i) = self.asked.take() else {
+            return;
+        };
+        let store = self.gather.as_ref().map(|g| g.image);
+        let proven = SOUGHT.lock(|s| s.borrow().seek.proven());
+        match logic::gather(i, busy(self.flash), store, proven) {
+            logic::Gather::NotNow(why) => log::info!(
+                "update: table of version {} proven; not gathered now: {}",
+                i.version,
+                why.text()
+            ),
+            logic::Gather::NotProven => log::info!(
+                "update: gather of version {} asked, its table not held proven; not answered",
+                i.version
+            ),
+            logic::Gather::Older => log::warn!(
+                "update: gather of version {} asked while the store gathers a newer one; not answered",
+                i.version
+            ),
+            logic::Gather::Gathers => {
+                tell(UpdateStore::Gather {
+                    image: i,
+                    held: held(),
+                })
+                .await;
+            }
+            logic::Gather::Begin => {
+                let begun = STORE
+                    .lock(|st| SOUGHT.lock(|s| st.borrow_mut().begin(&s.borrow().table)));
+                match begun {
+                    // Not reached: the store opens before the loop, and
+                    // one that could not is not used, nor offered to.
+                    Begin::Opening => {}
+                    Begin::Unfit => {
+                        log::warn!("update: version {} does not fit the slot", i.version);
+                        give_up(self.flash, self.internal, i.version, Unstaged::Image).await;
+                    }
+                    b => {
+                        // The store holds the table now.
+                        SOUGHT.lock(|s| s.borrow_mut().seek.begun());
+                        AHEAD.lock(|a| a.borrow_mut().forget());
+                        self.gather = Some(Gathering::new(i));
+                        set_phase(gathering(&i));
+                        // Told at once, so that the core gathers what
+                        // the store does; the pieces handed while the
+                        // store clears its regions are refused.
+                        tell(UpdateStore::Gather {
+                            image: i,
+                            held: held(),
+                        })
+                        .await;
+                        embassy_futures::yield_now().await;
+                        log::info!(
+                            "update: gathering version={} blocks={} ({:?})",
+                            i.version,
+                            i.blocks,
+                            b
+                        );
+                    }
+                }
+            }
+        }
+        embassy_futures::yield_now().await;
+    }
+
+    /// The whole image staged, once the power allows its swap.
+    async fn stage_whole(&mut self) {
+        let whole = self
+            .gather
+            .as_ref()
+            .filter(|_| STORE.lock(|s| s.borrow().whole()))
+            .map(|g| (g.image, g.power_at));
+        let Some((i, power_at)) = whole else {
+            return;
+        };
+        let now = Instant::now();
+        if power_at.is_none_or(|t| now >= t) {
+            let power = super::power();
+            if super::swap_allowed(power) {
+                match install(self.internal, &i, power).await {
+                    Ok(()) => {
+                        // The store keeps the image until the reboot,
+                        // which forgets it as no longer above the
+                        // running one: the node holds it, and serves it.
+                        self.gather = None;
+                        set_phase(Phase::Staged(i.version));
+                        tell(UpdateStore::Holds(i)).await;
+                    }
+                    Err(why) if why.gives_up() => {
+                        self.gather = None;
+                        forget_gathered();
+                        set_phase(self.idle());
+                        give_up(self.flash, self.internal, i.version, why).await;
+                    }
+                    Err(why) => {
+                        // No verdict on the image: it stays whole in
+                        // the store, and is staged again.
+                        set_phase(gathering(&i));
+                        let wait = self.gather.as_mut().map_or(0, |g| {
+                            g.unstaged = g.unstaged.saturating_add(1);
+                            let s = logic::staging_again_s(g.unstaged);
+                            g.power_at = Some(Instant::now() + Duration::from_secs(s.into()));
+                            s
+                        });
+                        embassy_futures::yield_now().await;
+                        log::warn!(
+                            "update: version {} not staged ({:?}); staged again in {} s",
+                            i.version,
+                            why,
+                            wait
+                        );
+                    }
+                }
+            } else {
+                if power_at.is_none() {
+                    log::info!(
+                        "update: version {} whole; waiting for the power a swap needs",
+                        i.version
+                    );
+                }
+                if let Some(g) = self.gather.as_mut() {
+                    g.power_at = Some(now + POWER_AGAIN);
+                }
+            }
+        }
+        embassy_futures::yield_now().await;
+    }
+
+    /// An ask to forget the image gathered, taken; answered once the
+    /// store has let go of the slot.
+    async fn forget(&mut self) {
         if let Some((mark, ())) = FORGET.take() {
             if staged().is_some() {
                 // The slot is the mesh's.
@@ -1103,11 +1163,11 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                 let held = STORE.lock(|s| s.borrow().image().is_some());
                 if held {
                     forget_gathered();
-                    set_phase(idle());
+                    set_phase(self.idle());
                 }
                 // The core was told of the gather as the store began it,
                 // and is told it ends: the version is not given up.
-                if let Some(g) = gather.take() {
+                if let Some(g) = self.gather.take() {
                     tell(UpdateStore::Dropped(g.image)).await;
                     embassy_futures::yield_now().await;
                     log::info!(
@@ -1115,39 +1175,54 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                         g.image.version
                     );
                 }
-                forgetting = Some((mark, held));
+                self.forgetting = Some((mark, held));
             }
         }
-        // Answered once the store has let go of the slot.
         if !STORE.lock(|s| s.borrow().busy()) {
-            if let Some((mark, held)) = forgetting.take() {
+            if let Some((mark, held)) = self.forgetting.take() {
                 FORGET.answer(mark, Some(held));
             }
         }
+    }
+
+    /// One step of the store, and what it ended told; with nothing to do
+    /// and nothing `sought` this pass, a wait for the next ask.
+    async fn step_store(&mut self, sought: bool) {
         // A store that could not open is not stepped: it would fail again
         // each pass.
         let stepped = USABLE.load(Ordering::Relaxed).then(step).flatten();
         let polled = match stepped {
             Some(Ok(p)) => p,
             Some(Err(e)) => {
-                log::error!("update: the store's flash failed: {:?}", e);
+                let now = Instant::now();
+                let f = &mut self.failing;
+                if f.logged.is_none_or(|t| now >= t + FAULT_LOG_EVERY) {
+                    log::error!(
+                        "update: the store's flash failed: {:?} ({} more since the last line)",
+                        e,
+                        f.unlogged
+                    );
+                    *f = Failing {
+                        logged: Some(now),
+                        unlogged: 0,
+                    };
+                } else {
+                    f.unlogged = f.unlogged.saturating_add(1);
+                }
                 Timer::after_secs(1).await;
-                continue;
+                return;
             }
             None => Poll::Idle,
         };
         if let Some(more) = crate::build::update_stepped(|| STORE.lock(|s| s.borrow().decoding())) {
             more.await;
         }
-        match polled {
-            Poll::Again => embassy_futures::yield_now().await,
+        match (polled, self.gather.as_mut()) {
+            (Poll::Again, _) => embassy_futures::yield_now().await,
             // A program of a part may end well before a page's typical
             // time, which is all the datasheet gives.
-            Poll::Busy => Timer::after_micros(POLL_US.into()).await,
-            Poll::Decoded(b) => {
-                let Some(g) = gather.as_ref() else {
-                    continue;
-                };
+            (Poll::Busy, _) => Timer::after_micros(POLL_US.into()).await,
+            (Poll::Decoded(b), Some(g)) => {
                 let image = g.image;
                 let p = gathering(&image);
                 set_phase(p);
@@ -1172,10 +1247,7 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                 .await;
                 embassy_futures::yield_now().await;
             }
-            Poll::Failed(b) => {
-                let Some(g) = gather.as_mut() else {
-                    continue;
-                };
+            (Poll::Failed(b), Some(g)) => {
                 let image = g.image;
                 g.failed = g.failed.saturating_add(1);
                 let failing = g.failed == KEEP_FAILING;
@@ -1196,14 +1268,16 @@ async fn work(flash: &'static super::Flash, internal: &'static SharedFlash) -> !
                 .await;
                 embassy_futures::yield_now().await;
             }
-            Poll::Idle => {
+            // A block of no gather: nothing to tell.
+            (Poll::Decoded(_) | Poll::Failed(_), None) => embassy_futures::yield_now().await,
+            (Poll::Idle, _) => {
                 // More of the table sought, or an ask, waits.
-                let more = !matches!(sought, Seeking::Idle) || GATHER.signaled() || asked.is_some();
+                let more = sought || GATHER.signaled() || self.asked.is_some();
                 if more {
                     embassy_futures::yield_now().await;
-                    continue;
+                    return;
                 }
-                let power_at = gather.as_ref().and_then(|g| g.power_at);
+                let power_at = self.gather.as_ref().and_then(|g| g.power_at);
                 let timer = async {
                     match power_at {
                         Some(t) => Timer::at(t).await,

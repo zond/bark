@@ -566,8 +566,8 @@ pub struct Table {
 }
 
 impl Table {
-    /// No image's table, in a store that holds none.
-    const NONE: Table = Table::seek(Image {
+    /// No image's table: a store's or a seeker's that holds none.
+    pub const NONE: Table = Table::seek(Image {
         version: 0,
         blocks: 0,
         last: 0,
