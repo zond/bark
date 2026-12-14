@@ -722,13 +722,13 @@ const BATTERY_STEP_MV: u16 = (bark_node::battery::BATTERY_FULL_MV
 // The step spec "Phone link", Status, states.
 const _: () = assert!(BATTERY_STEP_MV == 8);
 
-/// The node's side: publish the status and, for each record, the count
-/// of its person's items its phone has not confirmed (spec "Phone link",
-/// Receiving; "Mailbox"), after a step, the last counts standing while
-/// none are given, and
-/// notify the phones of a change of the flags, the relays, the neighbours
-/// heard, a count, the address or the version it is about to install, or of
-/// the battery by a step (spec "Phone link", Status).
+/// The node's side, after a step: publish the status and, for each
+/// record, the count of its person's items its phone has not confirmed
+/// (spec "Phone link", Receiving; "Mailbox"), the last counts standing
+/// while none are given. The phones are notified of a change of the
+/// flags, the relays, the neighbours heard, a count, the address or the
+/// version it is about to install, or of the battery by a step (spec
+/// "Phone link", Status).
 pub fn publish(status: Status, counts: Option<[u8; RECORDS]>) {
     let counts = PUBLISHED.lock(|p| {
         let mut p = p.borrow_mut();
@@ -2948,12 +2948,7 @@ fn write_phones(
             if crate::phones::read(|p| p.holding(number, parts)).is_none() {
                 return Err(malformed(Malformed::Value));
             }
-            let taken = LINK.lock(|l| Code::take(&mut l.borrow_mut().confirm, code, ms_now()));
-            crate::display::confirm(None);
-            if !taken {
-                log::info!("ble: removal refused: not the code shown, or too late");
-                return Err(REFUSED);
-            }
+            take_code(code, "removal")?;
             let Some(removed) = crate::phones::with(|p| p.remove(number, parts)) else {
                 return Err(malformed(Malformed::Value));
             };
@@ -2990,12 +2985,7 @@ fn write_phones(
             if crate::phones::read(|p| p.holding(number, home)).is_none() {
                 return Err(malformed(Malformed::Value));
             }
-            let taken = LINK.lock(|l| Code::take(&mut l.borrow_mut().confirm, code, ms_now()));
-            crate::display::confirm(None);
-            if !taken {
-                log::info!("ble: owner refused: not the code shown, or too late");
-                return Err(REFUSED);
-            }
+            take_code(code, "owner")?;
             if crate::phones::with(|p| p.make_owner(number)).is_none() {
                 return Err(malformed(Malformed::Value));
             }
@@ -3003,6 +2993,19 @@ fn write_phones(
             Ok(())
         }
     }
+}
+
+/// The code shown on the screen, taken by a write of `what` that gives
+/// `code`, and cleared from the screen, taken or not: one try.
+fn take_code(code: u32, what: &str) -> Result<(), AttErrorCode> {
+    let taken =
+        LINK.lock(|l| bark_link::phones::Code::take(&mut l.borrow_mut().confirm, code, ms_now()));
+    crate::display::confirm(None);
+    if !taken {
+        log::info!("ble: {} refused: not the code shown, or too late", what);
+        return Err(REFUSED);
+    }
+    Ok(())
 }
 
 /// Neighbours, written: the next read on the link in `slot` starts at
