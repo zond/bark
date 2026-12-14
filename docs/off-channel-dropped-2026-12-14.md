@@ -33,13 +33,13 @@ nothing true but up to a rotation's earliness.
 
 | | is (D292) | will be |
 |---|---|---|
-| a heartbeat whose channel bits differ from those of the channel it is heard on | times no slot or beat, its reading not averaged in, else used as any heartbeat: starts an entry with its reading, refreshes the time heard, its role, home and position, a ping answered, its section read | rejected whole, as a frame not sent for this channel; the core traces it (`Trace::OffChannel`) and uses nothing of it |
+| a heartbeat whose channel bits differ from those of the channel it is heard on | times no slot or beat, its reading not averaged in, else used as any heartbeat: starts an entry with its reading, refreshes the time heard, its role, home and position, a ping answered, its section read, the anchor's time heard (`heard_at`), the update's note of a beat (`spread.beat_heard`), the first frame since boot told the application (`AppEvent::Heard`) | rejected whole, as a frame not sent for this channel; the core traces it (`Trace::OffChannel`) and uses nothing of it, none of these |
 | `Neighbours::heard` | takes `here`, starts an entry from another channel, averages only `here` | no `here`: every heartbeat it is given was sent on the channel heard |
 | the anchor's heartbeat in a watch or a reboot's listen | ends the listen and times the watch only `here` | as any heartbeat heard |
 | the update's run after the anchor's slot heartbeat | followed only `here` | as any heartbeat heard |
 | a relay's surprise at a fixed neighbour's level | only `here` | as any heartbeat heard |
 | the specification | "Heartbeat" said what such a heartbeat does not do | "Heartbeat" says it is rejected, and what the bits cannot tell: a channel eight away, and a DATA or an ACK, which carry no channel; "Rejected" lists it; the `rssi_ema` and `last_beat` rows and "Updates over the mesh" lose their qualifications |
-| the simulator | notes a heard heartbeat's beat and section from any channel | notes only what the core uses; counts the rejected in `off_channel` |
+| the simulator | notes a heard heartbeat's beat and section from any channel, and counts one from a sender a full table does not hold as turned away | notes only what the core uses; counts the rejected in `heartbeats_rejected`, in the text summary with the locks to the next channel, and never as turned away |
 
 The air's format does not change: the same bits, read more strictly. No version
 moves.
@@ -69,19 +69,43 @@ the front door too.
 
 ## Measured
 
-Main against the branch, three seeds, the next channel's model on; each difference
-the mean of the seeds' paired differences ± its standard error:
+Main against the branch, the next channel's model on; each difference the mean of
+the seeds' paired differences ± its standard error. `district` on ten seeds, by the
+review; `district-install` on three:
 
-| | `district` | `district-install` |
+| | `district`, ten seeds | `district-install`, three seeds |
 |---|---|---|
-| heartbeats rejected a run | 644, 570, 616 | 1 652, 1 511, 1 720 |
-| delivered | 92.45 → 91.73 %, −0.73 ± 0.43, not told apart | 93.44 → 93.56 %, +0.12 ± 0.18 |
-| within 60 s | +0.29 ± 1.23 | −0.07 ± 0.53 |
-| anchor changes a 1 000 h | 666 → 670, +3 ± 15 | 847 → 837, −10 ± 12 |
-| airtime | +8 ± 237 s | +131 ± 339 s |
+| heartbeats rejected a run | 591 | 1 652, 1 511, 1 720 |
+| delivered | −0.31 ± 0.32, not told apart | 93.44 → 93.56 %, +0.12 ± 0.18 |
+| delivered in the cohort | +0.10 ± 0.55, not told apart | |
+| anchor changes a 1 000 h | +18.5 ± 11.8, not told apart | 847 → 837, −10 ± 12 |
 
-`district` delivers some 450 texts a run, so 0.73 points is about three texts; the
-probe's variant with no entry from another channel had +0.16 there, and nothing in
-the change reaches a text but by which relay is heard first. `review-s4-small`,
-seeds 1 to 3, the model off: every event count the same as main's, and none
-rejected. The firmware's image 599 808 → 599 728 B, 39 blocks as before.
+`review-s4-small`, seeds 1 to 3, the model off: every event count the same as main's,
+and none rejected. The firmware's image: IMAGE_SIZES.
+
+## Review
+
+The review found nothing blocking, and these, mended:
+
+- The driver could report a frame on the wrong channel, which the rejection then
+  dropped. A frame the receiver had ended and nobody had read was cleared when the
+  receive was left for another channel, but not when it was left for a duty-cycled
+  receive (a sleepy node whose anchor moved) nor when a duty-cycled receive was left;
+  read after the move, it was reported as heard on the new channel. A DATA or an
+  ACK so reported was used as any, as neither carries a channel; a heartbeat lost
+  its timing before this change and was rejected after it. Now every way out of a
+  receive, a standby from it or the end of a duty cycle, reads and clears the
+  receiver's flags in one place, and keeps a frame it had ended, reported at the next
+  step on the channel it was heard on (`Heard::Frame::channel`), after the
+  completion of a check or a transmission it left for. Such a frame was lost before,
+  at every check and transmission too.
+- `a_long_preamble_answer_keeps_the_watch_on_the_slot` injected answers with the
+  wrong bits, so they were rejected and it tested nothing; it now sends them with the
+  right bits and checks each is taken. With the rejection made to panic, every test
+  passes but those that send such heartbeats on purpose: the core's six about them,
+  and the simulator's three that turn the next channel's model on (two scenarios and
+  `a_burst_heard_from_channels_nearby_sets_no_false_slots`).
+- The simulator counted a rejected heartbeat from a sender a full table does not
+  hold as turned away.
+- The counter's name `off_channel` was taken by a sleepy node's count of its anchor
+  on another channel; now `heartbeats_rejected`.

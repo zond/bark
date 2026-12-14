@@ -1250,8 +1250,9 @@ fn an_anchor_taken_by_its_burst_is_watched_by_its_timing() {
 
 /// A heartbeat sent on another channel and taken on the node's own is
 /// rejected whole: the node says so in its trace and nothing else, its
-/// sender's entry is as it was, with no level, slot, time heard or
-/// section, a sender it has none of gets none, and no run of pieces is
+/// sender's entry is as it was, with no level, slot, time heard, section
+/// or mark in a listen, a sender it has none of gets none, and no run of
+/// pieces is
 /// followed (spec "Heartbeat"; "Updates over the mesh").
 #[test]
 fn a_heartbeat_from_another_channel_changes_nothing() {
@@ -1261,7 +1262,10 @@ fn a_heartbeat_from_another_channel_changes_nothing() {
         let Some(sent_on) = Channel::new((home.index() as i8 + d) as u8) else {
             continue;
         };
+        // As in a listen for its anchor that has heard it not yet.
+        r.neighbours.listen_begins();
         let before = *r.neighbours.get(name(80)).expect("the anchor's entry");
+        assert!(!before.beat_in_listen);
         let section = crate::update::Section {
             runs: 0,
             image: None,
