@@ -442,14 +442,12 @@ impl Records {
     /// it was, not if the message has a record, the table is full, or the
     /// message was last active `ttl` or more before `now` or before the
     /// clock's epoch. Its tried set names the slots the neighbour table
-    /// kept across the reset, each moved to the slot `slots` gives it now,
-    /// and left out where it gives none.
+    /// keeps across the reset.
     pub fn restore(
         &mut self,
         b: &[u8; KEPT_LEN],
         then: super::kept::Then,
         ttl: Duration,
-        slots: impl Fn(usize) -> Option<usize>,
         now: Instant,
     ) -> bool {
         let Some(last_active) = super::kept::get(&b[AT_LAST_ACTIVE..], then) else {
@@ -478,10 +476,7 @@ impl Records {
             flags: b[AT_FLAGS],
             highest_hops: hops(AT_HIGHEST_HOPS),
             last_hops: hops(AT_LAST_HOPS),
-            handed: (0..NEIGHBOURS)
-                .filter(|&k| u64::from_be_bytes(handed) & 1 << k != 0)
-                .filter_map(&slots)
-                .fold(0, |h, s| h | 1 << s),
+            handed: u64::from_be_bytes(handed),
             last_active,
         };
         if now.since(last_active) >= ttl || self.is_full() || self.get(r.id).is_some() {
@@ -658,7 +653,7 @@ mod tests {
         assert!(kept.next().is_none());
         let mut back = Records::new();
         let then = Then::before(at(5_000), Duration::from_secs(3));
-        assert!(back.restore(&k, then, ttl, Some, at(5_000)));
+        assert!(back.restore(&k, then, ttl, at(5_000)));
         assert_eq!(back.get(a).map(Record::id), Some(a));
         assert!(back.get(a).unwrap().arrived());
         assert!(back.get(b).is_none(), "another message with the same ID");
