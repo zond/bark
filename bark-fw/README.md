@@ -412,6 +412,20 @@ On the external flash, in sectors of 4 KiB:
 | discharge log | `0x1F0000` | 32 KiB, 8 sectors | a bench build's samples of the battery, 2048 at most, a sample an hour on battery (Discharge log, below) |
 | tables | `0x1F8000` | 32 KiB, 8 sectors | the neighbour table and message records the node keeps across a reboot into an image gathered over the mesh, 25 248 bytes at most, given back to the core after it, aged by the swap's length, then erased (Updates, below; roadmap D180) |
 
+**Without the external flash.** A chip that does not answer its ID at
+boot, asked three times as the loader asks it (Updates, below), is not
+used until the next boot, which logs `ext flash: absent`. The node runs
+on: it relays, sends and pairs as any node, and refuses honestly what
+needs the chip.
+
+| What | Without the chip |
+|---|---|
+| an image over the mesh | none taken, `no store this boot` (Updates, below) |
+| an image from a phone | a begin refused, 7, flash (spec "Updates from the phone") |
+| the mailbox | none: no phone makes the node its home, a write of one answered 0x80, not ready; what arrives for the node stays in the core's inbox, and once that is full the core refuses what else comes for it (spec "Receiving DATA"); what the inbox holds is lost if the node reboots |
+| carried and tables | at a reboot what the core holds and its tables are lost, each message logged by its ID |
+| the discharge log | no samples kept |
+
 RAM, 256 KiB: `0x20000000..0x20000008` is left to the MBR;
 `0x20000008..0x200003D8` holds a panic message for the next boot
 (`panic-persist`) and `0x200003D8..0x20000400` a fault's record (Hangs
@@ -614,9 +628,20 @@ A bench build, version 0, takes any signed version.
    flash unpowered.
 2. With one asked for, it raises the switched rail, waits 10 ms for it
    and 70 µs for the chip (tVSL), and reads the chip's ID
-   (`bark-image/src/ext_flash.rs`). A chip that does not answer `BA 60 15`
-   cancels a swap not yet started; one under way waits for a boot that
-   finds the chip.
+   (`bark-image/src/ext_flash.rs`), three times at most, 12 ms apart: a
+   chip whose supply stayed up through a reset may be finishing an erase,
+   up to 12 ms (ZD25WQ16B datasheet, Table 4-3, tSE), during which it
+   gives no ID, and the third try keeps one misread on the bus, which has
+   no check, from passing for a dead chip (`ext_flash::TRIES`). A chip
+   that does not answer `BA 60 15` swaps nothing, and the image the
+   internal flash holds whole boots: the running one, the swap cancelled,
+   while the copy has not yet reached the running slot, its record's
+   magic cleared if the loader had checked it; the new one, again on
+   trial, once the swap is whole and before the swap back has reached
+   the slot, which waits for a boot that finds the chip. A swap stopped
+   between, whose slot holds part of each image, waits for a boot that
+   finds the chip, resetting until then: there is no image to run
+   (`bark_image::boot`, `without_chip`).
 3. It checks the staged slot's first `length` bytes against the record's
    SHA-256. If they differ, or the record holds no header, it cancels the
    swap and the running firmware boots, which logs `update: the staged
@@ -999,7 +1024,8 @@ confirmed itself.
   the node finds no gather at its next boot.
 - *Without a store.* A node with no external flash, or whose store's head
   cannot be read at boot, takes no image offered, `update: offered
-  version=N: not taken, no store this boot`, so that it seeks none.
+  version=N: not taken, no store this boot`, so that it seeks none
+  (Flash layout, "Without the external flash").
 - *A staging cut short.* It is tried again after a minute, then after
   twice as long each time (`bark_fw_logic::mesh::staging_again_s`): each
   try hashes the image, and one cut short after the hash may have erased

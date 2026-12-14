@@ -20,8 +20,11 @@ use embedded_storage::nor_flash::{ErrorType, NorFlash, ReadNorFlash};
 
 static CHIP: Mutex<ThreadModeRawMutex, RefCell<Option<Chip>>> = Mutex::new(RefCell::new(None));
 
-/// Take the chip's pins, check the chip is there, put it in deep
-/// power-down and keep it for [`with`]; log what it answered.
+/// Take the chip's pins, check the chip is there, asked up to
+/// [`bark_image::ext_flash::TRIES`] times, put it in deep power-down and
+/// keep it for [`with`]; log what it answered. A chip that does not
+/// answer is not used this boot: the node runs without what it holds
+/// (`bark-fw/README.md`, Flash layout, "Without the external flash").
 ///
 /// Call only while the switched rail that feeds the chip is up (after
 /// `radio::boot` succeeds): a pin driven high into an unpowered chip
@@ -31,7 +34,7 @@ pub fn init(pins: bark_board::Flash) {
     let (mut chip, held) = bark_board::flash::on(pins);
     // Held high for good.
     core::mem::forget(held);
-    match chip.init() {
+    match chip.find() {
         Ok(status) => {
             log::info!(
                 "ext flash: id {:02x?}, status {:#04x}, asleep",
@@ -42,7 +45,11 @@ pub fn init(pins: bark_board::Flash) {
         }
         Err(e) => {
             match e {
-                Error::Absent(id) => log::error!("ext flash: no chip, id {:02x?}", id),
+                Error::Absent(id) => log::error!(
+                    "ext flash: absent, id {:02x?} after {} tries; no update staged, mailbox or carry this boot",
+                    id,
+                    bark_image::ext_flash::TRIES
+                ),
                 e => log::error!("ext flash: {:?}", e),
             }
             // Not used, but its pins held where its current needs them,
@@ -50,6 +57,11 @@ pub fn init(pins: bark_board::Flash) {
             core::mem::forget(chip);
         }
     }
+}
+
+/// Whether [`init`] found the chip.
+pub fn present() -> bool {
+    with(|_| ()).is_some()
 }
 
 /// Use the chip, if [`init`] found it.

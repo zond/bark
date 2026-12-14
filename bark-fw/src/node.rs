@@ -234,7 +234,10 @@ impl Parts for OnBoard {
     fn arrive(&mut self, msg_id: MsgId, payload: &[u8]) -> Placed {
         use bark_app_layer::mailbox::Arrival;
         let placed = match crate::mailbox::arrive(msg_id.wire(), payload) {
-            Some(Arrival::Busy) => return Placed::Busy,
+            // With no mailbox this boot the core keeps it, and once its
+            // inbox is full refuses what else comes for the node (spec
+            // "Receiving DATA").
+            None | Some(Arrival::Busy) => return Placed::Busy,
             Some(Arrival::Kept(n)) => Placed::Kept(n),
             _ => Placed::Taken,
         };

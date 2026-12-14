@@ -2864,6 +2864,11 @@ fn write_home(from: From, w: &WriteEvent<'_, '_, DefaultPacketPool>) -> Result<(
     let Some(i) = from.record else {
         return Err(AttErrorCode::INSUFFICIENT_AUTHENTICATION);
     };
+    // No mailbox this boot, its external flash absent: the node is
+    // nobody's home.
+    if matches!(set, SetHome::Set { .. }) && crate::mailbox::with(|_| ()).is_none() {
+        return Err(NOT_READY);
+    }
     let (key, sent) = match set {
         SetHome::Set { key, sent } => (Some(key), sent),
         SetHome::Clear => (None, 0),
