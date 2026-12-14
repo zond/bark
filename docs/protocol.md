@@ -379,14 +379,17 @@ D219). Which fixes become its position:
 When a relay's GPS runs and when it rests: [a relay's GPS](node.md#a-relays-gps).
 
 **Time.** No network time: every timer is local and monotonic. A node
-keeps the time of day for its display and the phone: UTC from a fix, or
-from the phone while it has none ([settings](phone-link.md#settings)), carried on by its
-own clock while its error, up to a second when the time is taken plus
-the clock's drift since, can be under a minute: 59 s at ±250 ppm, 2.7
-days, on the 32.768 kHz crystal; 59 s at ±500 ppm, 1.4 days, on the
-calibrated RC oscillator a board runs on when its crystal does not start;
-and the phone's UTC offset (roadmap D129, D130). Past that it shows no
-time.
+keeps the time of day for its display and the phone: UTC from a fix the
+checks above did not drop, whether or not the fix becomes its position,
+since a fix not trusted for where the node is is not trusted for when;
+or from the phone while it has none ([settings](phone-link.md#settings)).
+It carries the time on by its own clock while its error can be under a
+minute: up to a second as the time is read, a fix's counted from when
+its sentences arrived however much later the fix passes the checks, plus
+the clock's drift since: 59 s at ±250 ppm, 2.7 days, on the 32.768 kHz
+crystal; 59 s at ±500 ppm, 1.4 days, on the calibrated RC oscillator a
+board runs on when its crystal does not start. It keeps the phone's UTC
+offset too (roadmap D129, D130, D301). Past that it shows no time.
 
 ## Heartbeat
 

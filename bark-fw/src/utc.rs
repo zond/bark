@@ -1,12 +1,13 @@
-//! The time of day, for the display and the phone: UTC from the GPS
-//! (`gps.rs`), or from the phone while the node has none, carried on by
+//! The time of day, for the display and the phone: UTC from a fix the
+//! driver accepted (`gps.rs`, `bark_driver::Board::fix_time`), or from
+//! the phone while the node has none, carried on by
 //! the embassy clock on RTC1 (`bark_driver::utc`); and the phone's UTC
 //! offset, kept across a reboot (`store.rs`). The protocol reads none of
 //! it (spec "Position").
 
 use core::cell::Cell;
 
-use bark_driver::utc::{Source, Utc};
+use bark_driver::utc::{FixTime, Source, Utc};
 use bark_proto::Instant;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
@@ -25,7 +26,8 @@ pub fn ppm(source: bark_image::lfclk::Source) -> u32 {
 static KEPT: Mutex<CriticalSectionRawMutex, Cell<(Utc, Option<i16>)>> =
     Mutex::new(Cell::new((Utc::new(500), None)));
 
-fn now() -> Instant {
+/// The clock the time is kept on.
+pub fn now() -> Instant {
     Instant::from_micros(embassy_time::Instant::now().as_micros())
 }
 
@@ -46,16 +48,15 @@ pub fn init(ppm: u32, offset_min: Option<i16>) {
     });
 }
 
-/// A GPS fix said `utc_s`; the first time since none is logged.
-pub fn gps(utc_s: u64) {
-    let t = now();
+/// An accepted fix gave `time`; the first time since none is logged.
+pub fn gps(time: FixTime) {
     let had = with(|u, _| {
-        let had = matches!(u.now(t), Some((_, Source::Gps)));
-        u.gps(utc_s, t);
+        let had = matches!(u.now(now()), Some((_, Source::Gps)));
+        u.gps(time);
         had
     });
     if !had {
-        log::info!("utc: {} s from the gps", utc_s);
+        log::info!("utc: {} s from the gps", time.utc_s);
     }
 }
 

@@ -13,19 +13,19 @@
 //! send (`bark_driver::gnss::OUTPUT`).
 //!
 //! The task is its own and touches nothing of the radio's: it parses the
-//! sentences (`bark_driver::gnss`), keeps the time (`utc.rs`), and hands
-//! each fix whose satellites pass the C/N0 check to the node, which hands
-//! it to the core if it is in reach of a known relay. Its UART's
-//! interrupt runs at the priority of the node's others, below the MPSL's
-//! (`main.rs`).
+//! sentences (`bark_driver::gnss`) and hands each fix whose satellites
+//! pass the C/N0 check, with its time, to the node, whose driver accepts
+//! it if it is in reach of a known relay: keeps its time (`utc.rs`) and
+//! hands it to the core. Its UART's interrupt runs at the priority of the
+//! node's others, below the MPSL's (`main.rs`).
 
 use core::cell::Cell;
 use core::fmt::Write as _;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use bark_driver::gnss::{Fix, FixLine, Nmea, OUTPUT};
+use bark_driver::gnss::{Checked, Fix, FixLine, Nmea, OUTPUT};
 use bark_driver::Gps;
-use bark_proto::Position;
+use bark_proto::Instant;
 use embassy_futures::select::{select3, Either3};
 use embassy_nrf::gpio::{Level, Output, OutputDrive};
 use embassy_nrf::{peripherals, uarte, Peri};
@@ -55,8 +55,8 @@ static WANT: Signal<CriticalSectionRawMutex, Gps> = Signal::new();
 /// What the receiver has for the node, until the node takes it.
 #[derive(Clone, Copy)]
 struct News {
-    /// The last fix that passed the receiver's checks.
-    fix: Option<Position>,
+    /// The last fix that passed the receiver's check.
+    fix: Option<Checked>,
     /// The receiver lost its fix since the node last took one.
     lost: bool,
     /// The latest reading's signal not yet taken (`Fix::signal`), 0 as
@@ -97,7 +97,7 @@ pub fn want(gps: Gps) {
 }
 
 /// The node's side: the fix waiting, if any.
-pub fn take_fix() -> Option<Position> {
+pub fn take_fix() -> Option<Checked> {
     news(|n| n.fix.take())
 }
 
@@ -124,6 +124,20 @@ pub fn take_lost() -> bool {
 /// so that a signal whose fix was taken wakes no one.
 pub fn waiting() -> bool {
     news(|n| n.fix.is_some() || n.lost || n.signal.is_some())
+}
+
+/// Fixes that passed the C/N0 check, and of them those whose satellites
+/// used reported no C/N0, which the check cannot judge and takes
+/// (`Cn0::real`), for the 10 s line: how often the second happens.
+static FIXES: AtomicU32 = AtomicU32::new(0);
+static FIXES_NO_CN0: AtomicU32 = AtomicU32::new(0);
+
+/// The node's side: [`FIXES`] and [`FIXES_NO_CN0`] since boot.
+pub fn fixes() -> (u32, u32) {
+    (
+        FIXES.load(Ordering::Relaxed),
+        FIXES_NO_CN0.load(Ordering::Relaxed),
+    )
 }
 
 /// What the task takes.
@@ -199,6 +213,9 @@ async fn work(mut p: Parts) {
             };
             match select3(rx.read_until_idle(&mut buf), WANT.wait(), until).await {
                 Either3::First(Ok(n)) => {
+                    // A fix's time is of the read that brought its RMC,
+                    // which ends in the pause after its second's sentences.
+                    let read = crate::utc::now();
                     // Told once it is heard, so that it is up, and in the
                     // pause after a second's sentences, so that nothing
                     // arrives while the UART sends.
@@ -216,7 +233,7 @@ async fn work(mut p: Parts) {
                         embassy_futures::yield_now().await;
                         if let Some(f) = heard {
                             let was = state;
-                            state = fixed(f, state).await;
+                            state = fixed(f, state, read).await;
                             if was != State::Fixed && state == State::Fixed {
                                 first = Some(f);
                             }
@@ -285,12 +302,12 @@ fn note(state: &'static str) {
     crate::boot::note(|f| f.gps = state);
 }
 
-/// Take a second's [`Fix`]: keep its time, hand its position to the node
-/// if its satellites look like a real sky's, and log it and a change of
-/// state. Each line is in a poll of its own: a line holds the processor
+/// Take a second's [`Fix`], its sentences read at `read`: hand it to the
+/// node if its satellites look like a real sky's, and log it and a change
+/// of state. Each line is in a poll of its own: a line holds the processor
 /// some 0.2 ms, and more with each value it formats (README, "Work
 /// beside the radio").
-async fn fixed(f: Fix, state: State) -> State {
+async fn fixed(f: Fix, state: State, read: Instant) -> State {
     signal(f.signal());
     let Some(position) = f.position else {
         if state != State::Searching {
@@ -301,12 +318,8 @@ async fn fixed(f: Fix, state: State) -> State {
         embassy_futures::yield_now().await;
         return State::Searching;
     };
-    if let Some(s) = f.utc_s {
-        crate::utc::gps(s);
-        embassy_futures::yield_now().await;
-    }
     let c = f.cn0;
-    if !c.real() {
+    let Some(checked) = f.checked(read) else {
         if state != State::Dropped {
             log::warn!(
                 "gps: fix dropped, mean c/n0 {} dB-Hz under the floor, {}",
@@ -317,6 +330,10 @@ async fn fixed(f: Fix, state: State) -> State {
         lose(state);
         embassy_futures::yield_now().await;
         return State::Dropped;
+    };
+    FIXES.fetch_add(1, Ordering::Relaxed);
+    if c.count == 0 {
+        FIXES_NO_CN0.fetch_add(1, Ordering::Relaxed);
     }
     // Every fix, for the bench: how a still board's fixes wander, with
     // what quality, and what speed its receiver measures meanwhile,
@@ -334,7 +351,7 @@ async fn fixed(f: Fix, state: State) -> State {
         note("fix");
     }
     if HANDS_FIXES {
-        news(|n| n.fix = Some(position));
+        news(|n| n.fix = Some(checked));
         crate::node::WAKE.gps_has_news();
     }
     State::Fixed

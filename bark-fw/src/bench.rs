@@ -613,6 +613,10 @@ impl<A: bark_driver::Board> bark_driver::Board for App<A> {
     fn gps(&mut self, gps: bark_driver::Gps) {
         self.inner.gps(gps)
     }
+
+    fn fix_time(&mut self, time: bark_driver::utc::FixTime) {
+        self.inner.fix_time(time)
+    }
 }
 
 impl<A: bark_driver::Updates> bark_driver::Updates for App<A> {
