@@ -660,8 +660,10 @@ implementation's own:
   decoded DATA; every call, event and trace names a message by it. The 32-bit ID that the
   ACK, the phone link and the mailbox carry is `WireId`, `MsgId::wire()`: a driver passes
   it to a phone, the flash or a log, and nothing turns it back into a message.
-- The core writes the format byte and keeps each neighbour's in `Neighbour::format`; a
-  driver neither sets nor reads it.
+- The core writes the format byte, and keeps the formats each neighbour's heartbeat
+  says in `Neighbour::formats`, by which `Neighbours::live` leaves out one that shares
+  none; a driver neither sets nor reads them, and the firmware's Neighbours page shows
+  them.
 - The core sets the map point flag from its own position's source and keeps each
   neighbour's in `Neighbour::map_point`.
 - The firmware's bench frames put channel 15 in a heartbeat's first byte, which nodes

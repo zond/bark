@@ -1,7 +1,7 @@
 # The formats a node speaks, in the heartbeat's byte (2026-12-14)
 
-Roadmap D295, cleared 2026-12-14 in this form. The change is to the
-specification only; nothing is built yet.
+Roadmap D295, cleared 2026-12-14 in this form; built 2026-12-14 on
+branch `d295-code`, not yet on boards or a phone.
 
 ## What goes wrong today
 
@@ -85,7 +85,7 @@ changes, so the link's version counts one past main's, 3 (phone-link
    catches up; "share" defined once; the boot with a stored anchor that
    shares none; the app's copy and its count; an anchorless beat's
    answer qualified in "Sleepy nodes alone".
-4. [ ] The code's plan:
+4. [x] The code's plan:
    - **`live`, by name.** On `main` `Neighbours::live()` means "not
      expired", and the update code (`relay/update.rs`: counts,
      `holder_of`, `served`, need per channel, `streams_to`), `boot.rs`,
@@ -159,7 +159,7 @@ changes, so the link's version counts one past main's, 3 (phone-link
        239; `VERSION` 3. The firmware fills both bytes; the CLI prints
        them and which side needs an update; its fake node sends them.
      - The app: `linkVersion` 3; `Formats` as in `wire.rs`; the page's
-       and each neighbour's byte; `Neighbour.sharesWith`; the map marks
+       and each neighbour's byte; `shares(table, n)`; the map marks
        a neighbour that shares none, its sheet says the update line and
        asks nothing, the map's banner says each line that holds once;
        `askNeighbours` skips them; the count of neighbours leaves them
