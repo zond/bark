@@ -5678,7 +5678,11 @@ fn a_leaving_neighbour_is_gone_round_while_another_is_left() {
 fn a_node_s_heartbeat_says_it_is_leaving_to_turn_sleepy_alone() {
     let mut r = Node::new(Config::default(), 1);
     let now = Instant::ZERO + Duration::from_secs(10);
-    let leaving = |r: &Node| r.heartbeat().0.leaving();
+    let leaving = |r: &Node| {
+        r.heartbeat((r.home, super::heartbeat::Beat::Slot))
+            .0
+            .leaving()
+    };
     assert!(!leaving(&r));
     for step in [Reboot::Soon, Reboot::Closing, Reboot::Off] {
         r.set_reboot(step);

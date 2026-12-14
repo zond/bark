@@ -822,16 +822,11 @@ impl Node {
         self.heartbeats() && self.may_answer()
     }
 
-    /// The heartbeat in progress, without an update's section or its
-    /// timing: what it says, its channel and its preamble. Built when
-    /// sent, so that one after a move names the new home even if the move
-    /// came during its backoff.
-    pub(super) fn heartbeat(&self) -> (Heartbeat, Channel, u16) {
-        let (channel, beat) = self
-            .radio
-            .beacon
-            .current
-            .unwrap_or((self.radio.beacon.rotation, Beat::Slot));
+    /// The heartbeat `taken`, `beat` on `channel`, without an update's
+    /// section or its timing: what it says, its channel and its preamble.
+    /// Built when sent, so that one after a move names the new home even if
+    /// the move came during its backoff.
+    pub(super) fn heartbeat(&self, (channel, beat): (Channel, Beat)) -> (Heartbeat, Channel, u16) {
         let anchored = self.anchored_sleepy();
         let channel = match beat {
             Beat::Sleepy if anchored => self.home,
@@ -934,16 +929,21 @@ impl Node {
         }
     }
 
-    /// The heartbeat in progress as `plan` makes it, with the update's
+    /// The heartbeat `taken` as `plan` makes it, with the update's
     /// section when it carries one: a relay's slot heartbeats, and a
     /// sleepy node's beats but a burst's (spec "Updates over the mesh").
-    fn heartbeat_frame(&self, plan: Plan, now: Instant) -> (Heartbeat, Channel, u16) {
-        let (mut hb, channel, preamble) = self.heartbeat();
+    fn heartbeat_frame(
+        &self,
+        taken: (Channel, Beat),
+        plan: Plan,
+        now: Instant,
+    ) -> (Heartbeat, Channel, u16) {
+        let (mut hb, channel, preamble) = self.heartbeat(taken);
         let carries = plan.slot.is_some()
-            || match self.radio.beacon.current {
-                Some((_, Beat::Burst | Beat::PingAnswer(_) | Beat::Answer(_))) => false,
-                Some((_, Beat::Slot)) | None => true,
-                Some(_) => self.sleepy(),
+            || match taken.1 {
+                Beat::Burst | Beat::PingAnswer(_) | Beat::Answer(_) => false,
+                Beat::Slot => true,
+                _ => self.sleepy(),
             };
         hb.section = self.heartbeat_section(now, channel).filter(|_| carries);
         hb.timing = plan.timing;
@@ -1070,32 +1070,36 @@ impl Node {
             b.busy_checks = 0;
             return false;
         }
-        if self.radio.beacon.current.is_none() {
-            let Some(next) = self.take_heartbeat(now) else {
-                return false;
-            };
-            self.radio.beacon.current = Some(next);
-            if next.1 == Beat::Slot {
-                self.radio.beacon.retry = None;
+        let taken = match self.radio.beacon.current {
+            Some(taken) => taken,
+            None => {
+                let Some(next) = self.take_heartbeat(now) else {
+                    return false;
+                };
+                self.radio.beacon.current = Some(next);
+                if next.1 == Beat::Slot {
+                    self.radio.beacon.retry = None;
+                }
+                if let (_, Beat::Answer(_)) = next {
+                    // Every relay that heard the beat answers it: spread
+                    // them so they do not all check the channel at once.
+                    let wait = self.rng.duration(Duration::ZERO, LBT_BACKOFF_MAX);
+                    self.radio.beacon.ready_at = now + wait;
+                    return false;
+                }
+                next
             }
-            if let (_, Beat::Answer(_)) = next {
-                // Every relay that heard the beat answers it: spread them
-                // so they do not all check the channel at once.
-                let wait = self.rng.duration(Duration::ZERO, LBT_BACKOFF_MAX);
-                self.radio.beacon.ready_at = now + wait;
-                return false;
-            }
-        }
+        };
         // Held by the bucket or the radio's own sends past the lateness,
         // or come due too late for a check: skipped, not sent later.
-        if let Some(d) = self.slot_deadline().filter(|&d| now > d) {
+        if let Some(d) = self.slot_deadline(taken).filter(|&d| now > d) {
             // Its own checks never leave it past the deadline: a busy one
             // gives it up when the next would begin too late.
             let cause = match self.radio.beacon.held {
                 Some((until, cause)) if until > d => cause,
                 _ => SkipCause::Sending,
             };
-            self.slot_skipped(cause, now, emit);
+            self.slot_skipped(taken, cause, now, emit);
             return true;
         }
         // Asked before the channel as the heartbeat would go if the check
@@ -1103,19 +1107,18 @@ impl Node {
         // longer: a section fallen due, or a slot come meanwhile.
         // None only for a heartbeat too long to frame, a bug
         // ([`mac::frame`]): no test can reach it.
-        let Some((_, _, _, f)) = self.heartbeat_going(now) else {
+        let Some((_, _, _, f)) = self.heartbeat_going(taken, now) else {
             self.heartbeat_done(now, false);
             return true;
         };
-        let taken = self.radio.beacon.current;
-        if !self.heartbeat_paid(mac::airtime(&f), now, emit) {
+        if !self.heartbeat_paid(taken, mac::airtime(&f), now, emit) {
             // An answer given up, or a move's heartbeat sent back to wait
             // for the bucket, which is not due again before it keeps the
             // reserve, leaves what else is due to go now.
             return self.radio.beacon.current.is_none()
                 && match taken {
-                    Some((_, Beat::PingAnswer(_))) => true,
-                    Some((c, Beat::Tell)) => self.tell_paid_at(c) > now,
+                    (_, Beat::PingAnswer(_)) => true,
+                    (c, Beat::Tell) => self.tell_paid_at(c) > now,
                     _ => false,
                 };
         }
@@ -1123,8 +1126,8 @@ impl Node {
         true
     }
 
-    /// Whether the bucket pays for the heartbeat in progress, `airtime`
-    /// long, at `now`. A move's heartbeat and an answer to a ping must
+    /// Whether the bucket pays for the heartbeat `taken`, `airtime` long,
+    /// at `now`. A move's heartbeat and an answer to a ping must
     /// leave the reply reserve: the one goes back to wait for the bucket,
     /// behind a slot or a burst due meanwhile, the other is given up, as
     /// it takes on no work and costs the asker no more than waiting for a
@@ -1132,6 +1135,7 @@ impl Node {
     /// bucket allows it.
     fn heartbeat_paid(
         &mut self,
+        taken: (Channel, Beat),
         airtime: Duration,
         now: Instant,
         emit: &mut dyn FnMut(Action),
@@ -1140,14 +1144,14 @@ impl Node {
             .radio
             .budget()
             .would_allow_keeping(airtime, REPLY_RESERVE, now);
-        match self.radio.beacon.current {
-            Some((_, Beat::Tell)) if !keeps => {
+        match taken.1 {
+            Beat::Tell if !keeps => {
                 let b = &mut self.radio.beacon;
                 b.current = None;
                 b.busy_checks = 0;
                 return false;
             }
-            Some((_, Beat::PingAnswer(_))) if !keeps => {
+            Beat::PingAnswer(_) if !keeps => {
                 self.heartbeat_done(now, false);
                 return false;
             }
@@ -1160,7 +1164,7 @@ impl Node {
                 .budget()
                 .allowed_at(airtime, Duration::ZERO, now)
                 .unwrap_or(Instant::MAX);
-            let slot = matches!(self.radio.beacon.current, Some((_, Beat::Slot)));
+            let slot = taken.1 == Beat::Slot;
             let b = &mut self.radio.beacon;
             b.ready_at = until;
             b.busy_checks = 0;
@@ -1173,21 +1177,24 @@ impl Node {
         true
     }
 
-    /// The heartbeat in progress as it goes if its channel's check, at
-    /// `now`, finds it clear: what it says of the slots, its start and its
+    /// The heartbeat `taken` as it goes if its channel's check, at `now`,
+    /// finds it clear: what it says of the slots, its start and its
     /// frame. The start is the one it would have with the ordinary
     /// preamble: the driver's lead to the air after `now`
     /// (`docs/core-interface.md`, "Radio") and a long preamble's extra
     /// symbols (spec "Heartbeat", slots). None if it cannot be framed, a
     /// bug ([`mac::frame`]).
-    fn heartbeat_going(&self, now: Instant) -> Option<(Plan, Instant, Heartbeat, Frame)> {
-        let (_, channel, preamble) = self.heartbeat();
-        let beat = self.radio.beacon.current.map_or(Beat::Slot, |(_, b)| b);
+    fn heartbeat_going(
+        &self,
+        taken: (Channel, Beat),
+        now: Instant,
+    ) -> Option<(Plan, Instant, Heartbeat, Frame)> {
+        let (_, channel, preamble) = self.heartbeat(taken);
         let long = time_on_air(HEARTBEAT_LEN as u8, preamble)
             - time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
         let start = now + TX_START + long;
-        let plan = self.heartbeat_plan(beat, channel, preamble, start);
-        let (hb, channel, preamble) = self.heartbeat_frame(plan, now);
+        let plan = self.heartbeat_plan(taken.1, channel, preamble, start);
+        let (hb, channel, preamble) = self.heartbeat_frame(taken, plan, now);
         let f = mac::frame(&Packet::Heartbeat(hb), channel, preamble)?;
         Some((plan, start, hb, f))
     }
@@ -1213,9 +1220,15 @@ impl Node {
         now: Instant,
         emit: &mut dyn FnMut(Action),
     ) {
-        let (hb, channel, _) = self.heartbeat();
-        let beat = self.radio.beacon.current.map_or(Beat::Slot, |(_, b)| b);
-        let slot = self.slot_deadline();
+        // A check is asked only for a heartbeat taken, and nothing between
+        // gives it up.
+        let Some(taken) = self.radio.beacon.current else {
+            debug_assert!(false, "a heartbeat's check with none taken");
+            return;
+        };
+        let (hb, channel, _) = self.heartbeat(taken);
+        let beat = taken.1;
+        let slot = self.slot_deadline(taken);
         if busy {
             let b = &mut self.radio.beacon;
             b.busy_checks = b.busy_checks.saturating_add(1);
@@ -1229,7 +1242,7 @@ impl Node {
                     b.busy_checks = 0;
                 }
                 (Some(at), None) => self.radio.beacon.ready_at = at,
-                (None, Some(_)) => self.slot_skipped(SkipCause::Busy, now, emit),
+                (None, Some(_)) => self.slot_skipped(taken, SkipCause::Busy, now, emit),
                 (None, None) => {
                     emit(Action::Trace(Trace::HeartbeatSkipped {
                         channel,
@@ -1247,16 +1260,16 @@ impl Node {
             self.heartbeat_done(now, false);
             return;
         }
-        let Some((plan, start, hb, f)) = self.heartbeat_going(now) else {
+        let Some((plan, start, hb, f)) = self.heartbeat_going(taken, now) else {
             self.heartbeat_done(now, false);
             return;
         };
-        if slot.is_some() && self.slot_late(start) {
+        if slot.is_some() && self.slot_late(taken, start) {
             // A check that cleared too late, held for a reception.
-            self.slot_skipped(SkipCause::Reception, now, emit);
+            self.slot_skipped(taken, SkipCause::Reception, now, emit);
             return;
         }
-        if !self.heartbeat_paid(mac::airtime(&f), now, emit) {
+        if !self.heartbeat_paid(taken, mac::airtime(&f), now, emit) {
             return;
         }
         let channel = f.channel;
@@ -1290,13 +1303,13 @@ impl Node {
     /// The latest a relay's slot heartbeat may start a check: one that
     /// finds the channel clear then starts it, with the driver's lead and
     /// its preamble's extra symbols, within the lateness after its slot
-    /// (spec "Heartbeat", slots). None for any other heartbeat.
-    fn slot_deadline(&self) -> Option<Instant> {
-        if !matches!(self.radio.beacon.current, Some((_, Beat::Slot))) {
+    /// (spec "Heartbeat", slots). None for any other heartbeat `taken`.
+    fn slot_deadline(&self, taken: (Channel, Beat)) -> Option<Instant> {
+        if taken.1 != Beat::Slot {
             return None;
         }
         let s = self.slots()?;
-        let (_, _, preamble) = self.heartbeat();
+        let (_, _, preamble) = self.heartbeat(taken);
         let long = time_on_air(HEARTBEAT_LEN as u8, preamble)
             - time_on_air(HEARTBEAT_LEN as u8, MIN_PREAMBLE_SYMBOLS);
         let start = s.next + heartbeat_lag(&self.config);
@@ -1310,19 +1323,25 @@ impl Node {
         !self.sleepy() && self.slots().is_some() && b.retry.unwrap_or(b.next_at) <= now
     }
 
-    /// Whether the slot heartbeat in progress, starting at `start` with
-    /// the ordinary preamble's reckoning, would start past the lateness
-    /// after its slot. False for any other heartbeat.
-    fn slot_late(&self, start: Instant) -> bool {
-        self.slot_deadline().is_some()
+    /// Whether the slot heartbeat `taken`, starting at `start` with the
+    /// ordinary preamble's reckoning, would start past the lateness after
+    /// its slot. False for any other heartbeat.
+    fn slot_late(&self, taken: (Channel, Beat), start: Instant) -> bool {
+        self.slot_deadline(taken).is_some()
             && self
                 .slots()
                 .is_some_and(|s| start > s.next + heartbeat_lag(&self.config))
     }
 
-    /// The slot heartbeat in progress is skipped, for `cause`.
-    fn slot_skipped(&mut self, cause: SkipCause, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let (_, channel, _) = self.heartbeat();
+    /// The slot heartbeat `taken` is skipped, for `cause`.
+    fn slot_skipped(
+        &mut self,
+        taken: (Channel, Beat),
+        cause: SkipCause,
+        now: Instant,
+        emit: &mut dyn FnMut(Action),
+    ) {
+        let (_, channel, _) = self.heartbeat(taken);
         emit(Action::Trace(Trace::HeartbeatSkipped {
             channel,
             slot: true,
