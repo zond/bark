@@ -39,16 +39,6 @@ mod update;
 
 use anchor::Anchored;
 pub use anchor::CLOCK_DRIFT_PPM;
-
-/// A sleepy node's anchor as it may be read outside the core: its ID, and
-/// its position only where the node knows it (spec "Beats").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AnchorView {
-    /// The anchor's ID.
-    pub id: NodeId,
-    /// Its position, if the node knows it.
-    pub position: Option<Position>,
-}
 use back::Back;
 pub use back::{Away, KeptSlot, SLOTS_ALLOWANCE};
 use boot::random_channel;
@@ -78,6 +68,16 @@ use crate::tables::records::Records;
 use crate::tables::send_queue::{Kind, SendQueue, State};
 use crate::time::{earlier, Duration, Instant, Mark};
 use crate::wire::Packet;
+
+/// A sleepy node's anchor as it may be read outside the core: its ID, and
+/// its position only where the node knows it (spec "Beats").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnchorView {
+    /// The anchor's ID.
+    pub id: NodeId,
+    /// Its position, if the node knows it.
+    pub position: Option<Position>,
+}
 use motion::Motion;
 
 /// A use of the radio: what owns the outstanding excursion.
