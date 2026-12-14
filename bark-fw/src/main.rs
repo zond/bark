@@ -589,22 +589,21 @@ async fn node_radio(n: NodeRadio) {
             let back = tables::Back::read(n.reset, boot.swapped, n.mark).await;
             let awaits = back.as_ref().is_some_and(tables::Back::awaits);
             clock_chip::start(clock_chip::Start { awaits });
+            // A reboot the node closed for is measured on the clock chip
+            // before the core's first event: at most a second, in which a
+            // relay would send nothing anyway (spec "Heartbeat", first
+            // slot).
+            let c2 = match awaits {
+                true => clock_chip::reading().await,
+                false => None,
+            };
             // The loop's, held here so that one copy lies in this task's
             // future, not one in each of the two futures.
             let mut kept = node::Kept {
                 carry: carry::Carry::new(),
                 app: bark_node::app::App::new(),
-                back: None,
             };
-            // Given back once the clock chip's reading ends where the
-            // header asks for it, else now.
-            match (back, awaits) {
-                (Some(b), true) => {
-                    n.core.awaits_kept();
-                    kept.back = Some(b);
-                }
-                (b, _) => tables::Back::give(b, n.core, None, &mut kept).await,
-            }
+            tables::Back::give(back, n.core, c2, &mut kept).await;
             let node = node::Static {
                 core: n.core,
                 cell: n.cell,

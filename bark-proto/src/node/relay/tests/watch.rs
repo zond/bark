@@ -1301,13 +1301,6 @@ fn a_reboot_with_the_time_away_measured_keeps_the_watches() {
         let away = secs(60);
         let t0 = heard + away;
         let mut b = stored(true, 109);
-        b.awaits_kept();
-        let mut pending = Vec::new();
-        b.handle(Event::Wakeup, t0, &mut |a| pending.push(a));
-        let power = Platform::Power { external: false };
-        b.handle(Event::Platform(power), t0, &mut |a| pending.push(a));
-        assert!(b.sleepy());
-        assert!(b.listen_since().is_none(), "it waits for what it kept");
         let given = crate::Away {
             shorter: away,
             longer: Some(away + spread),
@@ -1316,7 +1309,11 @@ fn a_reboot_with_the_time_away_measured_keeps_the_watches() {
         for k in &kept {
             b.remember(k, t0);
         }
+        let mut pending = Vec::new();
         b.handle(Event::Wakeup, t0, &mut |a| pending.push(a));
+        let power = Platform::Power { external: false };
+        b.handle(Event::Platform(power), t0, &mut |a| pending.push(a));
+        assert!(b.sleepy());
         assert_eq!(b.listen_since().is_none(), keeps, "spread {spread:?}");
         if !keeps {
             continue;

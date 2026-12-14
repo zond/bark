@@ -365,7 +365,7 @@ pub struct Node {
     /// What the node last told its driver to keep across a reboot, or was
     /// handed back at boot.
     stored: Option<Stored>,
-    /// What a reboot the node closed for gives back, and whether it has.
+    /// What a reboot the node closed for gave back.
     back: Back,
     id: NodeId,
     home: Channel,
@@ -1275,7 +1275,6 @@ impl Core for Node {
         if self.stage == Stage::Off {
             self.start(now, emit);
         }
-        self.apply_back(now, emit);
         // A frame received now took the radio since it started; a
         // heartbeat due meanwhile is counted first, against that. The
         // receiver is not told the preamble's length, so the start assumes
@@ -1429,7 +1428,7 @@ impl Core for Node {
     }
 
     fn next_wakeup(&self) -> Option<Instant> {
-        if self.stage == Stage::Off || self.back_pending() {
+        if self.stage == Stage::Off {
             return Some(Instant::ZERO);
         }
         self.due_at()

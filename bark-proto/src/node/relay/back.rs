@@ -1,18 +1,17 @@
-//! What a reboot the node closed for gives back, and when (spec "Updates
-//! over the mesh", the install): the time away, once, as its two ends; a
-//! relay's slots; a sleepy node's watches (spec "Heartbeat", first slot;
-//! "Relay choice", After a reboot).
+//! What a reboot the node closed for gives back (spec "Updates over the
+//! mesh", the install): the time away, once, as its two ends; a relay's
+//! slots; a sleepy node's watches (spec "Heartbeat", first slot; "Relay
+//! choice", After a reboot). The driver gives them before the first event.
 
 use super::anchor::Follow;
 use super::Node;
 use crate::event::Action;
 use crate::node::heartbeat_interval;
-use crate::radio::{Channel, CHANNELS};
-use crate::tables::neighbours::NEIGHBOURS;
+use crate::radio::Channel;
 use crate::time::{Duration, Instant};
 
-/// The time away from the taking to the moment it is given, at its two
-/// ends: measured, the measurement less and plus its error; bounded,
+/// The time away from the taking to the instant it is given at, at its
+/// two ends: measured, the measurement less and plus its error; bounded,
 /// nothing before the clock's start and the bound; not known, no longer
 /// end (spec "Updates over the mesh", the install, the time away).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,14 +23,6 @@ pub struct Away {
 }
 
 impl Away {
-    /// The time away not known: only the time since the clock's start.
-    pub const fn unknown(since_start: Duration) -> Away {
-        Away {
-            shorter: since_start,
-            longer: None,
-        }
-    }
-
     /// Whether its two ends are close enough to keep the slots and the
     /// watches: no more than twice [`SLOTS_ALLOWANCE`] apart.
     pub fn keeps_slots(&self) -> bool {
@@ -48,8 +39,8 @@ impl Away {
 /// "Updates over the mesh", the slots' allowance).
 pub const SLOTS_ALLOWANCE: Duration = Duration::from_millis(125);
 
-/// A relay's next slot kept across a reboot: `after` the moment it was
-/// taken, rounded up, and its channel.
+/// A relay's first slot after the taking, kept across a reboot: `after`
+/// the taking, rounded up, and its channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeptSlot {
     /// From the taking to the slot.
@@ -58,68 +49,51 @@ pub struct KeptSlot {
     pub channel: Channel,
 }
 
-/// What the driver gives back across a reboot, and whether it has yet.
+/// What the driver gave back across a reboot.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Back {
-    /// The driver gives the kept state later: until it is applied the node
-    /// sets no first slot and begins no listen for its anchor.
-    awaits: bool,
     /// The time away, which `remember` and `put_back` age by.
     away: Option<Away>,
-    /// Given and to apply at the next event, with the slot kept.
-    pending: Option<Option<KeptSlot>>,
-    /// Where each neighbour entry kept in a slot was put back, which the
-    /// records' tried sets kept name it by: a neighbour heard while the
-    /// node waited may hold its slot (`remember`).
-    pub(super) slots: [Option<u8>; NEIGHBOURS],
+    /// The relay's kept slot, placed on this clock, and its channel, where
+    /// the time away keeps the slots; taken at the boot.
+    first: Option<(Instant, Channel)>,
 }
 
 impl Back {
     pub(super) const NONE: Back = Back {
-        awaits: false,
         away: None,
-        pending: None,
-        slots: [None; NEIGHBOURS],
+        first: None,
     };
 }
 
 impl Node {
-    /// The driver will give the kept state with [`Node::rebooted`] later,
-    /// as once the board's clock chip has been read: until then the node
-    /// sets no first slot and a sleepy node begins no listen for its
-    /// anchor. Call before the first event.
-    pub fn awaits_kept(&mut self) {
-        self.back.awaits = true;
-    }
-
-    /// Whether the node waits for the kept state ([`Node::awaits_kept`]).
-    pub(super) fn awaiting_kept(&self) -> bool {
-        self.back.awaits
-    }
-
-    /// The kept state is given and waits for the next event.
-    pub(super) fn back_pending(&self) -> bool {
-        self.back.pending.is_some()
-    }
-
-    /// A relay's next slot at the taking, `now`, and its channel: none for
-    /// a sleepy node, nor for one with no slots yet. A burst moves no
-    /// slot.
+    /// A relay's first slot strictly after `now`, the taking, and its
+    /// channel: a slot pending at `now`, held by a close or late on a busy
+    /// channel, is stepped on as its passing steps it. None for a sleepy
+    /// node, nor for one with no slots yet.
     pub fn kept_slot(&self, now: Instant) -> Option<KeptSlot> {
         let s = self.slots()?;
-        Some(KeptSlot {
-            after: s.next.since(now),
-            channel: s.channel,
-        })
+        let ahead = s.next.as_micros() as i64 - now.as_micros() as i64;
+        let (after, channel) = step(ahead, s.channel, s.interval);
+        Some(KeptSlot { after, channel })
     }
 
-    /// The time away, given once after the reboot, before
-    /// [`Node::remember`] and [`Node::put_back`], with the relay's slot
-    /// kept. The node applies it at its next event, when what it kept is
-    /// back.
-    pub fn rebooted(&mut self, away: Away, slot: Option<KeptSlot>, _now: Instant) {
-        self.back.away = Some(away);
-        self.back.pending = Some(slot);
+    /// The time away, given once after the reboot and before the first
+    /// event, measured to `at`, with the relay's slot kept; then each entry
+    /// with [`Node::remember`] and each message with [`Node::put_back`].
+    /// With the ends within the allowance the slot is placed from `at`
+    /// less the shorter end, never early, and its first slot is the first
+    /// of that schedule after the boot.
+    pub fn rebooted(&mut self, away: Away, slot: Option<KeptSlot>, at: Instant) {
+        let interval = heartbeat_interval(self.id, &self.config);
+        self.back = Back {
+            away: Some(away),
+            first: slot.filter(|_| away.keeps_slots()).map(|s| {
+                let ahead = s.after.as_micros() as i64 - away.shorter.as_micros() as i64;
+                let (d, c) = step(ahead, s.channel, interval);
+                (at + d, c)
+            }),
+        };
     }
 
     /// The time away's longer end, which every age takes: `None` before
@@ -128,34 +102,16 @@ impl Node {
         self.back.away.and_then(|a| a.longer)
     }
 
-    /// The kept state given at [`Node::rebooted`], applied at `now`, after
-    /// the entries and the messages: a relay's first slot, the kept one
-    /// stepped on where the time away keeps the slots, else, if it waited,
-    /// drawn now; a sleepy node's watches or its listen.
-    pub(super) fn apply_back(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
-        let Some(slot) = self.back.pending.take() else {
+    /// At the boot, `now`: a relay's first slot is the kept one, stepped on
+    /// past `now` by whole intervals, its channel one place each.
+    pub(super) fn first_slot_kept(&mut self, now: Instant) {
+        let Some((at, channel)) = self.back.first.take() else {
             return;
         };
-        let away = self.back.away.unwrap_or(Away::unknown(Duration::ZERO));
-        let waited = core::mem::replace(&mut self.back.awaits, false);
-        if self.sleepy() {
-            if waited {
-                self.watches_back(now, emit);
-            }
-            return;
-        }
         let interval = heartbeat_interval(self.id, &self.config);
-        let first = match slot.filter(|_| away.keeps_slots()) {
-            Some(s) => {
-                let (d, c) = step_on(s, away.shorter, interval);
-                Some((d, Some(c)))
-            }
-            None if waited => Some((self.rng.duration(Duration::ZERO, interval), None)),
-            None => None,
-        };
-        if let Some((d, channel)) = first {
-            self.set_first_slot(d, channel, now);
-        }
+        let ahead = at.as_micros() as i64 - now.as_micros() as i64;
+        let (d, c) = step(ahead, channel, interval);
+        self.set_first_slot(now + d, c);
     }
 
     /// A sleepy node back from a reboot it closed for: with the time away
@@ -183,54 +139,61 @@ impl Node {
     }
 }
 
-/// The first slot after now, as the time to it and its channel, from `slot` kept
-/// `away` before (the shorter end): stepped on by whole `interval`s, its
-/// channel one place each.
-fn step_on(slot: KeptSlot, away: Duration, interval: Duration) -> (Duration, Channel) {
-    let ahead = slot.after.as_micros() as i128 - away.as_micros() as i128;
-    let every = interval.as_micros().max(1) as i128;
+/// The first slot strictly after now, as the time to it and its channel,
+/// of a schedule whose slot `ahead` µs from now (negative where it has
+/// passed) is on `channel`: stepped on by whole `interval`s, the channel
+/// one place each, as a slot's passing steps it.
+fn step(ahead: i64, channel: Channel, interval: Duration) -> (Duration, Channel) {
+    let every = interval.as_micros().max(1) as i64;
     let k = match ahead > 0 {
         true => 0,
         false => -ahead / every + 1,
     };
-    let at = ahead + k * every;
-    let i = (i128::from(slot.channel.index()) + k) % i128::from(CHANNELS);
-    let channel = Channel::new(i as u8).unwrap_or(slot.channel);
-    (Duration::from_micros(at as u64), channel)
+    let mut c = channel;
+    for _ in 0..k % i64::from(crate::radio::CHANNELS) {
+        c = c.next();
+    }
+    (Duration::from_micros((ahead + k * every) as u64), c)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::node::Core;
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
     }
 
+    fn ch(i: u8) -> Channel {
+        Channel::new(i).unwrap()
+    }
+
     #[test]
     fn a_slot_ahead_stays_on_its_channel() {
-        let s = KeptSlot {
-            after: ms(9_000),
-            channel: Channel::new(4).unwrap(),
-        };
-        let (d, c) = step_on(s, ms(2_000), ms(10_000));
-        assert_eq!(d, ms(7_000));
-        assert_eq!(Some(c), Channel::new(4));
+        let (d, c) = step(7_000_000, ch(4), ms(10_000));
+        assert_eq!((d, c), (ms(7_000), ch(4)));
     }
 
     #[test]
     fn a_slot_passed_steps_on_by_whole_intervals_and_channels() {
-        let s = KeptSlot {
-            after: ms(3_000),
-            channel: Channel::new(12).unwrap(),
-        };
-        // 63 s away, 10 s interval: 3 − 63 = −60 s, seven steps to +10 s.
-        let (d, c) = step_on(s, ms(63_000), ms(10_000));
-        assert_eq!(d, ms(10_000));
-        assert_eq!(Some(c), Channel::new((12 + 7) % 13));
+        // 3 − 63 = −60 s, 10 s interval: seven steps to +10 s.
+        let (d, c) = step(-60_000_000, ch(12), ms(10_000));
+        assert_eq!((d, c), (ms(10_000), ch((12 + 7) % 13)));
         // Exactly on a slot now: the next, never now.
-        let (d, _) = step_on(s, ms(13_000), ms(10_000));
-        assert_eq!(d, ms(10_000));
+        let (d, c) = step(0, ch(3), ms(10_000));
+        assert_eq!((d, c), (ms(10_000), ch(4)));
+    }
+
+    #[test]
+    fn the_allowance_is_twice_either_way() {
+        let a = |s: u64, l: Option<u64>| Away {
+            shorter: ms(s),
+            longer: l.map(ms),
+        };
+        assert!(a(1_000, Some(1_250)).keeps_slots());
+        assert!(!a(1_000, Some(1_251)).keeps_slots());
+        assert!(!a(1_000, None).keeps_slots());
     }
 
     fn relay(seed: u64) -> Node {
@@ -244,72 +207,69 @@ mod tests {
         Node::new(config, seed)
     }
 
-    fn wake(r: &mut Node, now: Instant) {
-        use crate::node::Core;
-        r.handle(crate::event::Event::Wakeup, now, &mut |_| {});
+    fn at(t: u64) -> Instant {
+        Instant::ZERO + ms(t)
     }
 
-    /// A relay that waits for what it kept sets no slot until it is given,
-    /// then takes the kept one, stepped on by whole intervals with its
-    /// channel, never early; with wider ends it draws one within an
-    /// interval (spec "Heartbeat", first slot).
+    /// A relay whose slots were kept: the slot pending at the taking, given
+    /// strictly after it on its stepped channel.
     #[test]
-    fn a_relay_waits_then_keeps_its_slot_or_draws_one() {
-        use crate::node::Core;
-        let at = |t: u64| Instant::ZERO + ms(t);
+    fn the_slot_kept_is_strictly_after_the_taking() {
+        let mut r = relay(3);
+        r.handle(crate::event::Event::Wakeup, at(0), &mut |_| {});
+        let s = r.slots().expect("slots");
+        // A slot held past its time by a close: kept as the next one.
+        let k = r.kept_slot(s.next + ms(1)).unwrap();
+        assert_eq!(k.after, s.interval - ms(1));
+        assert_eq!(k.channel, s.channel.next());
+        let k = r.kept_slot(s.next).unwrap();
+        assert_eq!((k.after, k.channel), (s.interval, s.channel.next()));
+        let k = r.kept_slot(s.next - ms(1)).unwrap();
+        assert_eq!((k.after, k.channel), (ms(1), s.channel));
+    }
+
+    /// The kept slot is placed from the instant the time away was measured
+    /// to, less its shorter end, and stepped on past the boot, never early;
+    /// with the ends wider than the allowance the relay draws its first
+    /// slot as at any boot (spec "Heartbeat", first slot).
+    #[test]
+    fn a_relay_keeps_its_slot_within_the_allowance_and_draws_one_beyond() {
+        let kept = KeptSlot {
+            after: ms(4_000),
+            channel: ch(5),
+        };
+        let mut kept_beyond = 0;
         for seed in 1..=10 {
             let mut r = relay(seed);
-            r.awaits_kept();
-            wake(&mut r, at(100));
-            assert_eq!(r.kept_slot(at(100)), None, "no slot while it waits");
             let interval = heartbeat_interval(r.id, &r.config);
-            let kept = KeptSlot {
-                after: ms(4_000),
-                channel: Channel::new(5).unwrap(),
-            };
-            // 70 s away at the shorter end, 70.2 s at the longer.
+            // 70 s away at the shorter end, measured to 900 ms; the boot,
+            // the first event, 200 ms later.
             let away = Away {
                 shorter: ms(70_000),
                 longer: Some(ms(70_200)),
             };
             r.rebooted(away, Some(kept), at(900));
-            assert_eq!(r.next_wakeup(), Some(Instant::ZERO), "applied at once");
-            wake(&mut r, at(900));
-            let got = r.kept_slot(at(900)).expect("kept");
-            // The taking 70 s before now, the slot 4 s after it, stepped.
-            let behind: i64 = 66_000_000;
+            r.handle(crate::event::Event::Wakeup, at(1_100), &mut |_| {});
+            let got = r.kept_slot(at(1_100)).expect("kept");
+            // The taking at 900 − 70 000 ms, the slot 4 s after it.
+            let slot0 = 900 * 1_000 - 66_000_000i64;
             let every = interval.as_micros() as i64;
-            let k = behind / every + 1;
-            let first = (k * every - behind) as u64;
+            let k = (1_100_000 - slot0) / every + 1;
+            let first = (slot0 + k * every - 1_100_000) as u64;
             assert_eq!(got.after, Duration::from_micros(first), "seed {seed}");
-            assert_eq!(
-                got.channel,
-                Channel::new(((5 + k) % 13) as u8).unwrap(),
-                "seed {seed}"
-            );
+            assert_eq!(got.channel, ch(((5 + k) % 13) as u8), "seed {seed}");
 
-            let mut r = relay(seed);
-            r.awaits_kept();
-            wake(&mut r, at(100));
             let wide = Away {
                 shorter: ms(70_000),
-                longer: Some(ms(70_300)),
+                longer: Some(ms(70_251)),
             };
+            let mut r = relay(seed);
             r.rebooted(wide, Some(kept), at(900));
-            wake(&mut r, at(900));
-            let got = r.kept_slot(at(900)).expect("drawn");
-            assert!(got.after <= interval, "seed {seed}");
+            r.handle(crate::event::Event::Wakeup, at(1_100), &mut |_| {});
+            let drawn = r.kept_slot(at(1_100)).expect("drawn");
+            assert!(drawn.after <= interval, "seed {seed}");
+            kept_beyond += usize::from(drawn == got);
         }
-    }
-
-    #[test]
-    fn the_allowance_is_twice_either_way() {
-        let a = |s: u64, l: Option<u64>| Away {
-            shorter: ms(s),
-            longer: l.map(ms),
-        };
-        assert!(a(1_000, Some(1_250)).keeps_slots());
-        assert!(!a(1_000, Some(1_251)).keeps_slots());
-        assert!(!a(1_000, None).keeps_slots());
+        assert_eq!(kept_beyond, 0, "beyond the allowance no slot is kept");
     }
 }

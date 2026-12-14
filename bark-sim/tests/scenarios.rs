@@ -1151,8 +1151,9 @@ fn the_install_run_is_its_baseline_with_installs() {
 /// Every node of a mesh reboots into a new image over its settled half
 /// hour (spec "Updates over the mesh", the install): each closes, with no
 /// phone or mailbox to wait for, and reboots within the radio's wait of
-/// its close, comes back after the swap with its relays and records, and
-/// what it kept, if anything, is put back, none of it lost.
+/// its close, comes back after the swap and the clock chip's reading with
+/// its relays and records, and what it kept, if anything, is put back,
+/// none of it lost.
 #[test]
 fn nodes_reboot_into_a_staged_image_within_the_radio_s_wait() {
     for seed in 1..=4 {
@@ -1178,7 +1179,12 @@ fn nodes_reboot_into_a_staged_image_within_the_radio_s_wait() {
                 rebooted.since(closed) <= bark_sim::install::RADIO_WAIT,
                 "{r:?}"
             );
-            assert_eq!(r.back, Some(rebooted + swap), "{r:?}");
+            // Back after the swap and the clock chip's reading.
+            let back = r.back.expect("back").since(rebooted + swap);
+            assert!(
+                back.as_micros() <= bark_sim::install::READING_WAIT_US,
+                "{r:?}"
+            );
             // What was kept comes back, but what expired in the swap.
             assert!(r.tables[2] <= r.tables[0] && r.tables[3] <= r.tables[1]);
         }

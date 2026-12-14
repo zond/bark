@@ -179,10 +179,44 @@ pub fn away_ends(
     }
 }
 
+/// Whether the boot waits for the clock chip's reading before the core's
+/// first event: the tables' header holds `clock`, what was taken of the
+/// chip, not `used` by an earlier boot, and the reset of `cause` kept the
+/// chip's supply (`docs/node.md`, "The board's clock chip").
+pub fn awaits_reading(
+    clock: &[u8; crate::clock_chip::TAKEN_LEN],
+    used: bool,
+    cause: Cause,
+) -> bool {
+    !used && Taken::decode(clock).is_some() && !cause.power_lost()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bark_image::boot::time::{BOOTLOADER_MAX_US, CLOCK_START_US};
+
+    /// A reading is awaited once, after a reset that kept the chip's
+    /// supply, and only where something was taken of the chip.
+    #[test]
+    fn a_reading_is_awaited_once_and_not_after_a_power_loss() {
+        let taken = Taken {
+            c1: 100,
+            e1_us: -3,
+            h1_us: 260,
+            rate: crate::clock_chip::Rate {
+                k_ns: 996_800_000,
+                dk_ns: 300,
+            },
+        }
+        .encode();
+        assert!(awaits_reading(&taken, false, SOFTWARE));
+        assert!(awaits_reading(&taken, false, PIN), "the reset button");
+        assert!(!awaits_reading(&taken, true, SOFTWARE), "used");
+        assert!(!awaits_reading(&taken, false, Cause(0)), "power lost");
+        let none = [0xFF; crate::clock_chip::TAKEN_LEN];
+        assert!(!awaits_reading(&none, false, SOFTWARE), "nothing taken");
+    }
 
     const SOFTWARE: Cause = Cause(1 << 2);
     const WATCHDOG: Cause = Cause(1 << 1);

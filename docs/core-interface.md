@@ -475,11 +475,13 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   queue or the inbox with its age, a return held for a sleepy parent with that parent
   (spec "Return to parent"). `remembered(now)` is the neighbour table and the
   message records as `Kept` entries in the core's own encoding, and `kept_slot(now)` a relay's
-  next slot as `KeptSlot { after, channel }`, `after` the time from `now` to it, rounded
-  up; a burst moves no slot, so a relay in one gives it too; a sleepy node has none. The
+  first slot strictly after `now` as `KeptSlot { after, channel }`, `after` the time from
+  `now` to it, rounded up, a slot still pending at `now`, held by the close or late on a
+  busy channel, stepped on by an interval and its channel by one, as its passing would; a burst moves no slot, so a relay in one gives it too; a sleepy node has none. The
   driver keeps them all.
 
-  After the reboot the driver gives the time away once, `rebooted(away, slot, now)`, then
+  After the reboot, before the first event, the driver gives the time away once,
+  `rebooted(away, slot, now)`, then
   each entry with `remember(&kept, now)` and each message with `put_back(&held, now)`,
   which age them by it (roadmap D180, D201). `Away { shorter, longer }` is the time from
   the taking to `now` at its two ends, `longer` an `Option`: measured, `m − e` and
@@ -491,17 +493,14 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   driver's clock started. Every age takes the longer end. With the two ends no more than
   twice the slots' allowance apart, a relay puts the taking at `now` less the shorter end
   and the slot `after` past it, then steps the slot by whole heartbeat intervals, its
-  channel one place each, to the first after `now`; and a sleepy node keeps its watches by
+  channel one place each, to the first after its first event; and a sleepy node keeps its watches by
   its anchor's kept timing. Else a relay draws its first slot within an interval after
   `now` and a sleepy node listens for its anchor. Only durations cross the reboot, so no
   instant falls before the clock's epoch. The slots hold only for the same heartbeat
   interval and channel plan, so the stored layout changes with either.
 
-  The firmware learns the time away from the board's clock chip (`node.md`), up to a
-  second after its boot, so the core may have run meanwhile: a core told `awaits_kept()`
-  before its first event sets no first slot and begins no listen for its anchor until
-  `rebooted`, and an entry `remember`
-  brings for a neighbour heard since the boot is not taken, the newer standing. The
+  The firmware learns the time away from the board's clock chip (`node.md`), and waits
+  for its reading, about a second, before the core's first event. The
   simulator gives the two ends as a scenario chooses: measured, the true time away with
   an error drawn within a stated `e` on each side; bounded; or not known. `put_back` is
   false for the application's own message, which the driver offers again as

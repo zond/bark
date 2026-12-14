@@ -606,9 +606,8 @@ impl Node {
     /// would carry the long preamble (spec "Channel at boot"); only its
     /// burst may go before.
     pub(super) fn heartbeats(&self) -> bool {
-        // Every heartbeat carries a short position (spec "Position"), and
-        // none goes before what a reboot kept is back (`relay/back.rs`).
-        if !self.sends_position() || self.awaiting_kept() {
+        // Every heartbeat carries a short position (spec "Position").
+        if !self.sends_position() {
             return false;
         }
         match self.stage {
@@ -965,23 +964,16 @@ impl Node {
         }
     }
 
-    /// The first slot `after` now, on `channel` where given, as a reboot
-    /// gives it back (`relay/back.rs`); a boot's burst owed goes after
-    /// it, as after any first slot (spec "Heartbeat").
-    pub(super) fn set_first_slot(
-        &mut self,
-        after: Duration,
-        channel: Option<Channel>,
-        now: Instant,
-    ) {
+    /// The first slot at `at` on `channel`, as a reboot gives it back
+    /// (`relay/back.rs`); a boot's burst owed goes after it, as after any
+    /// first slot (spec "Heartbeat").
+    pub(super) fn set_first_slot(&mut self, at: Instant, channel: Channel) {
         let b = &mut self.radio.beacon;
-        b.next_at = now + after;
-        if let Some(c) = channel {
-            b.rotation = c;
-        }
+        b.next_at = at;
+        b.rotation = channel;
         if let Burst::Owed { from, marks } = &mut b.ping.burst {
             if marks.boot {
-                *from = b.next_at;
+                *from = at;
             }
         }
     }

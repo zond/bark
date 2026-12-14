@@ -179,7 +179,7 @@ impl ClockChip {
     /// chip's next edge with the processor held.
     pub fn new(i2c: bark_board::I2c, clock: &Clock) -> ClockChip {
         let mut chip = ClockChip {
-            chip: bark_parts::clock_chip::ClockChip::new(i2c),
+            chip: embassy_futures::block_on(bark_parts::clock_chip::ClockChip::new(i2c)),
             boot: AtBoot::None,
         };
         let kept = read_mark();
@@ -195,7 +195,7 @@ impl ClockChip {
                 let edge = match chip.edge(clock) {
                     Err(Error::Busy) => {
                         wait_us(bark_image::ext_flash::RAIL_SETTLE_US);
-                        chip.chip.recover();
+                        embassy_futures::block_on(chip.chip.recover());
                         chip.edge(clock)
                     }
                     edge => edge,

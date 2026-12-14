@@ -51,10 +51,16 @@ impl Registers {
         self.0[0] & STOP != 0
     }
 
-    /// The time, or none if a register holds what no time does.
+    /// The time, or none if a register holds what no time does, or a year
+    /// past 2099: the node sets the chip to 2000 when it finds it unset,
+    /// so a set century bit says a reading is wrong, and the seconds since
+    /// 2000 fit in a `u32` until 2136.
     pub fn time(&self) -> Option<Time> {
         let r = &self.0;
-        let year = 2000 + u16::from(bcd(r[8])?) + if r[7] & CENTURY != 0 { 100 } else { 0 };
+        if r[7] & CENTURY != 0 {
+            return None;
+        }
+        let year = 2000 + u16::from(bcd(r[8])?);
         let t = Time {
             year,
             month: bcd(r[7] & 0x1F)?,
@@ -165,14 +171,22 @@ pub struct Edge {
 
 impl Edge {
     /// The edge between the start of the last poll that read the old
-    /// second, `old_us`, and the end of the first that read the new,
-    /// `new_end_us`, if `registers`, read after that poll, hold a time
-    /// whose seconds are `polled`, the poll's new second, and VL is clear:
-    /// a pause between the poll and the read would otherwise put `c` a
-    /// second off.
-    pub fn found(old_us: u64, new_end_us: u64, polled: u8, registers: &Registers) -> Option<Edge> {
+    /// second, `old`, at `old_us`, and the end of the first that read the
+    /// new, `polled`, at `new_end_us`, if the new is the old's next, and
+    /// `registers`, read twice alike after that poll, hold a time whose
+    /// seconds are the poll's new second, and VL is clear: a pause between
+    /// the poll and the read would otherwise put `c` a second off, and a
+    /// bit read wrong anywhere a time away a minute or more.
+    pub fn found(
+        (old_us, old): (u64, u8),
+        (new_end_us, polled): (u64, u8),
+        registers: &Registers,
+        again: &Registers,
+    ) -> Option<Edge> {
         let t = registers.time()?;
-        if registers.vl() || t.second != seconds(polled)? || new_end_us < old_us {
+        let (old, new) = (seconds(old)?, seconds(polled)?);
+        let next = new == (old + 1) % 60;
+        if !next || registers != again || registers.vl() || t.second != new || new_end_us < old_us {
             return None;
         }
         let window = new_end_us - old_us;
@@ -182,6 +196,36 @@ impl Edge {
             half_us: u32::try_from(window.div_ceil(2)).ok()?,
         })
     }
+}
+
+/// The most the node's second may differ from the chip's, ns, for a rate
+/// to be taken: 2 %. A check that the edges were read right, not a bound
+/// of the parts: the boards' chips ran 0.32 % fast (`docs/node.md`, "The
+/// board's clock chip"), six times less, and the node's crystal is within
+/// 20 ppm; an edge a minute off over a run under fifty minutes fails it.
+pub const RATE_SANE_NS: u64 = 20_000_000;
+
+/// What the boot's edge gives: `c0`, for the rate at the next taking, if
+/// the node's clock ran on its crystal (on the RC oscillator, to which the
+/// image falls back when the crystal does not start, its rate is known
+/// only to 2 %, nRF52840 Product Specification, LFRC); and `c2`, for the
+/// time away, if besides the chip's count was not written afresh at this
+/// boot.
+pub fn at_boot(
+    edge: Option<Edge>,
+    written: bool,
+    on_crystal: bool,
+) -> (Option<Edge>, Option<Edge>) {
+    let c0 = edge.filter(|_| on_crystal);
+    (c0, c0.filter(|_| !written))
+}
+
+/// Whether an ask of the core about the reboot, `step`, that went in
+/// begins a poll for `c1`: a close after none or after an open, not
+/// another ask of the same close, whose edge the poll begun has.
+pub fn polls_for_c1(step: bark_proto::Reboot, last: Option<bark_proto::Reboot>) -> bool {
+    use bark_proto::Reboot::Closing;
+    step == Closing && last != Some(Closing)
 }
 
 /// The node's seconds per second of the chip, measured between two edges:
@@ -196,7 +240,8 @@ impl Rate {
     /// `k = (t1 − t0) / (c1 − c0)`, to the nearest ns, and
     /// `δk = (W + h0 + h1) / (c1 − c0)` with the half ns of `k`'s rounding,
     /// rounded up and all ones where larger; none where `c1` is not after
-    /// `c0`, or the node's clock went back.
+    /// `c0`, the node's clock went back, or `k` is further than
+    /// [`RATE_SANE_NS`] from a second.
     pub fn measured(c0: Edge, c1: Edge) -> Option<Rate> {
         let n = u64::from(c1.c.checked_sub(c0.c).filter(|&n| n > 0)?);
         let t_ns = c1.at_us.checked_sub(c0.at_us)? * 1_000;
@@ -204,7 +249,9 @@ impl Rate {
         let spread_ns = (W_US + u64::from(c0.half_us) + u64::from(c1.half_us)) * 1_000;
         let dk = spread_ns.div_ceil(n) + 1;
         Some(Rate {
-            k_ns: u32::try_from(k).ok().filter(|&k| k > 0 && k < u32::MAX)?,
+            k_ns: u32::try_from(k)
+                .ok()
+                .filter(|&k| u64::from(k).abs_diff(1_000_000_000) <= RATE_SANE_NS)?,
             dk_ns: u32::try_from(dk).unwrap_or(u32::MAX),
         })
     }
@@ -366,14 +413,48 @@ mod tests {
 
     #[test]
     fn an_edge_is_taken_only_if_the_registers_seconds_are_the_polls() {
-        let e = Edge::found(1_000, 1_516, 0x07, &at(7)).unwrap();
+        let found = |old: u8, polled: u8, r: &Registers, again: &Registers| {
+            Edge::found((1_000, old), (1_516, polled), r, again)
+        };
+        let e = found(0x06, 0x07, &at(7), &at(7)).unwrap();
         assert_eq!(e, edge(7, 1_258, 258));
         // The registers read a second later than the poll saw.
-        assert_eq!(Edge::found(1_000, 1_516, 0x07, &at(8)), None);
+        assert_eq!(found(0x06, 0x07, &at(8), &at(8)), None);
         let mut vl = at(7);
         vl.0[2] |= 0x80;
-        assert_eq!(Edge::found(1_000, 1_516, 0x07, &vl), None, "VL");
-        assert_eq!(Edge::found(1_000, 1_516, 0x0A, &at(7)), None, "not BCD");
+        assert_eq!(found(0x06, 0x07, &vl, &vl), None, "VL");
+        assert_eq!(found(0x06, 0x0A, &at(7), &at(7)), None, "not BCD");
+        // The seconds wrap at the minute; a step of two is no edge.
+        assert!(found(0x59, 0x00, &at(0), &at(0)).is_some());
+        assert_eq!(found(0x05, 0x07, &at(7), &at(7)), None, "two seconds");
+        // A bit of the minutes read wrong once.
+        let mut flipped = at(7);
+        flipped.0[3] ^= 0x10;
+        assert_eq!(found(0x06, 0x07, &at(7), &flipped), None, "unalike");
+    }
+
+    #[test]
+    fn the_boot_s_edge_times_the_rate_on_the_crystal_and_the_time_away_unwritten() {
+        let e = Some(edge(7, 1_000, 260));
+        assert_eq!(at_boot(e, false, true), (e, e));
+        assert_eq!(at_boot(e, true, true), (e, None), "the count begun afresh");
+        assert_eq!(at_boot(e, false, false), (None, None), "on the RC");
+        assert_eq!(at_boot(None, false, true), (None, None));
+    }
+
+    /// Every path to the close polls once: a phone's reboot asks for it
+    /// directly, the mesh's install after it is about to reboot; an ask
+    /// again, as the loop's after a phone's, polls not again; a close
+    /// after an open does.
+    #[test]
+    fn a_close_polls_for_c1_once() {
+        use bark_proto::Reboot::{Closing, Off, Soon};
+        assert!(polls_for_c1(Closing, None), "a phone's");
+        assert!(polls_for_c1(Closing, Some(Soon)), "the mesh's");
+        assert!(!polls_for_c1(Closing, Some(Closing)), "asked again");
+        assert!(polls_for_c1(Closing, Some(Off)), "closed again");
+        assert!(!polls_for_c1(Soon, None));
+        assert!(!polls_for_c1(Off, Some(Closing)));
     }
 
     #[test]
@@ -390,6 +471,14 @@ mod tests {
             "c1 = c0"
         );
         assert_eq!(Rate::measured(edge(11, 0, 0), edge(10, 5, 0)), None);
+        // Over 100 chip seconds, 98 s and 102 s pass; 97.9 s does not.
+        assert!(Rate::measured(edge(10, 0, 0), edge(110, 98_000_000, 0)).is_some());
+        assert!(Rate::measured(edge(10, 0, 0), edge(110, 102_000_000, 0)).is_some());
+        assert_eq!(
+            Rate::measured(edge(10, 0, 0), edge(110, 97_900_000, 0)),
+            None,
+            "an edge a few seconds off"
+        );
     }
 
     #[test]
@@ -569,6 +658,14 @@ mod tests {
         assert_eq!(Registers(r).time(), None);
         assert_eq!(seconds(0xD9), Some(59));
         assert_eq!(seconds(0x0A), None);
+        // A century passed: 2100 or later, which the chip set to 2000
+        // does not reach.
+        let mut r = START;
+        r[7] |= 0x80;
+        assert_eq!(Registers(r).time(), None);
+        let last = Registers([0, 0, 0x59, 0x59, 0x23, 0x31, 0, 0x12, 0x99]);
+        assert_eq!(last.time().map(|t| t.year), Some(2099));
+        assert!(last.time().unwrap().since_2000() > 3_150_000_000);
     }
 
     #[test]

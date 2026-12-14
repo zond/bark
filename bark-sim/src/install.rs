@@ -38,8 +38,9 @@ pub const RADIO_WAIT: Duration = Duration::from_micros(498_500);
 pub const SWAP_US: u64 = bark_image::boot::time::swap_us(bark_image::layout::ACTIVE.len);
 
 /// The most from the boot to the clock chip's reading, 1 005 ms: the wait
-/// for an edge (`docs/node.md`, "The board's clock chip").
-const READING_WAIT_US: u64 = 1_005_000;
+/// for an edge, which comes before the core's first event (`docs/node.md`,
+/// "The board's clock chip").
+pub const READING_WAIT_US: u64 = 1_005_000;
 
 /// Where a kept message was, for the report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,11 +120,18 @@ pub(crate) struct InstallModel {
     /// When the node took what it keeps, on its clock, and its next slot
     /// then, as the tables' header keeps them.
     taken: Vec<(Instant, Option<KeptSlot>)>,
+    /// A relay's schedule of slots as its core held it at the taking: its
+    /// pending slot, unstepped, on the node's clock, and that slot's
+    /// channel.
+    schedule: Vec<Option<(Instant, u8)>>,
     /// How the time away is learnt, and the measurement's error.
     away: (AwayForm, Duration),
-    /// First slots kept across a reboot, those before the schedule kept,
+    /// First slots kept across a reboot, those before the schedule held
+    /// at the taking, those later on it than twice the slots' allowance,
     /// and those off its channel.
-    pub(crate) first_slots: [u64; 3],
+    pub(crate) first_slots: [u64; 4],
+    /// The latest of those on the schedule, µs.
+    pub(crate) latest_slot_us: i64,
     /// Per node, its row in `rows` while it installs.
     row: Vec<Option<usize>>,
     /// Per node, the loop's state for its install.
@@ -146,8 +154,10 @@ impl InstallModel {
     fn new(n: usize, away: (AwayForm, Duration)) -> InstallModel {
         InstallModel {
             taken: vec![(Instant::ZERO, None); n],
+            schedule: vec![None; n],
             away,
-            first_slots: [0; 3],
+            first_slots: [0; 4],
+            latest_slot_us: 0,
             phase: vec![Phase::Running; n],
             image: vec![None; n],
             due: vec![false; n],
@@ -383,6 +393,13 @@ impl Sim {
         r.tables[..2].copy_from_slice(&counts);
         m.tables[i] = written;
         m.taken[i] = (local, core.kept_slot(local));
+        // The first slot after an instant an interval earlier is the one
+        // pending at the taking, however late, not stepped past it.
+        let interval = bark_proto::node::heartbeat_interval(core.id(), core.config());
+        let before = local - interval;
+        m.schedule[i] = core
+            .kept_slot(before)
+            .map(|k| (before + k.after, k.channel.index()));
         m.bucket[i] = core.bucket(local);
         for s in &slots {
             if let Some(h) = decode(s) {
@@ -391,8 +408,24 @@ impl Sim {
         }
         m.carry[i].extend(slots);
         m.phase[i] = Phase::Swapping;
+        // Measured, the clock chip's reading comes within the wait for an
+        // edge after the swap, and the core starts after it.
+        let wait = match m.away.0 {
+            AwayForm::Measured => {
+                let u = uniform_at(
+                    stream_seed(self.seed, Purpose::Away, 0),
+                    node as u64,
+                    row as u64,
+                );
+                (u * READING_WAIT_US as f64) as u64
+            }
+            _ => 0,
+        };
         self.power_off(node, "rebooting into the staged image");
-        self.push(self.now + Duration::from_micros(SWAP_US), Ev::Swapped(node));
+        self.push(
+            self.now + Duration::from_micros(SWAP_US + wait),
+            Ev::Swapped(node),
+        );
     }
 
     /// The swap is done: the node starts the new image, with what it kept
@@ -430,42 +463,14 @@ impl Sim {
         let local = self.clocks[i].local(self.now);
         let m = self.install.as_mut().expect("installs");
         r.set_bucket(m.bucket[i], local);
-        let measured = m.away.0 == AwayForm::Measured;
-        if measured {
-            // The clock chip's reading arrives within the wait for an edge;
-            // until then the core sets no first slot and begins no listen.
-            r.awaits_kept();
-            let wait = uniform_at(
-                stream_seed(self.seed, Purpose::Away, 0),
-                node as u64,
-                row as u64,
-            );
-            let at = self.now + Duration::from_micros((wait * READING_WAIT_US as f64) as u64);
-            self.push(at, Ev::Reading(node));
-        } else {
-            self.give_back(node);
-        }
+        self.give_back(node);
         self.power_on(node);
-        if !measured {
-            self.read_back(node);
-        }
+        self.first_slot_kept(node);
+        self.read_back(node);
         if let Some(im) = image {
             self.deliver(node, Event::UpdateStore(UpdateStore::Holds(im)));
         }
         self.set_presence(node);
-    }
-
-    /// The clock chip's reading has arrived after `node`'s swap: what it
-    /// kept is given back.
-    pub(crate) fn reading(&mut self, node: u32) {
-        if !self.nodes[node as usize].alive {
-            return;
-        }
-        self.give_back(node);
-        // The core applies it at its next event.
-        self.deliver(node, Event::Wakeup);
-        self.first_slot_kept(node);
-        self.read_back(node);
     }
 
     /// Give `node`'s core, new after the swap, the time away, its tables
@@ -536,14 +541,16 @@ impl Sim {
         self.offer(node);
     }
 
-    /// Check a relay's first slot after the reading against the schedule
-    /// it kept: on it, never before it (spec "Heartbeat", first slot).
+    /// Check a relay's first slot after the boot against the schedule its
+    /// core held at the taking, not the slot the tables kept: on it, never
+    /// before it, late by no more than the ends' spread allows (spec
+    /// "Heartbeat", first slot).
     fn first_slot_kept(&mut self, node: u32) {
         let i = node as usize;
         let local = self.clocks[i].local(self.now);
         let r = &self.relays[i];
         let m = self.install.as_mut().expect("installs");
-        let (taken, Some(kept)) = m.taken[i] else {
+        let (Some((due, on)), (_, Some(_))) = (m.schedule[i], m.taken[i]) else {
             return;
         };
         let Some(first) = r.kept_slot(local) else {
@@ -553,15 +560,17 @@ impl Sim {
             return;
         }
         let interval = bark_proto::node::heartbeat_interval(r.id(), r.config()).as_micros() as i64;
-        let since =
-            (local + first.after).as_micros() as i64 - (taken + kept.after).as_micros() as i64;
+        let since = (local + first.after).as_micros() as i64 - due.as_micros() as i64;
         let steps = (since + interval / 2).div_euclid(interval);
         let off = since - steps * interval;
         let channels = i64::from(bark_proto::radio::CHANNELS);
-        let on = (i64::from(kept.channel.index()) + steps).rem_euclid(channels);
+        let on = (i64::from(on) + steps).rem_euclid(channels);
+        let late = 2 * bark_proto::SLOTS_ALLOWANCE.as_micros() as i64;
         m.first_slots[0] += 1;
         m.first_slots[1] += u64::from(off < 0);
-        m.first_slots[2] += u64::from(on != i64::from(first.channel.index()));
+        m.first_slots[2] += u64::from(off > late);
+        m.first_slots[3] += u64::from(on != i64::from(first.channel.index()));
+        m.latest_slot_us = m.latest_slot_us.max(off);
     }
 
     /// A node's own kept message is offered again.
@@ -636,8 +645,9 @@ impl Sim {
         }
         let _ = writeln!(
             out,
-            "  first slots kept across a reboot: {}, early {}, off their channel {}",
-            m.first_slots[0], m.first_slots[1], m.first_slots[2],
+            "  first slots kept across a reboot: {}, early {}, late {}, off their channel {}; the latest {:.1} ms after the schedule",
+            m.first_slots[0], m.first_slots[1], m.first_slots[2], m.first_slots[3],
+            m.latest_slot_us as f64 / 1e3,
         );
         let sum = |k: usize| m.rows.iter().map(|r| r.tables[k]).sum::<usize>();
         let _ = writeln!(

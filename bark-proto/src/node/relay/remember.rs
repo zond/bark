@@ -77,19 +77,14 @@ impl Node {
         };
         let then = Then::before(now, ago);
         match kept {
-            Kept::Record(b) => {
-                let slots = self.back.slots;
-                let moved = |k: usize| slots.get(k).copied().flatten().map(usize::from);
-                let ttl = self.config.numbers.delivery_ttl;
-                self.records.restore(b, then, ttl, moved, now)
-            }
+            Kept::Record(b) => self
+                .records
+                .restore(b, then, self.config.numbers.delivery_ttl, now),
             Kept::Neighbour(b) => {
-                let Some((kept, slot)) = self.neighbours.restore(b, then, &self.plane, now) else {
+                let Some(mut n) = self.neighbours.restore(b, then, &self.plane, now).copied()
+                else {
                     return false;
                 };
-                // The records that follow name it by the slot it was kept in.
-                self.back.slots[kept] = Some(slot as u8);
-                let mut n = *self.neighbours.slot(slot).expect("just put back");
                 let interval = heartbeat_interval(n.id, &self.config);
                 while self.slot_window(&n).is_some_and(|(from, _)| from <= now) {
                     let next =
@@ -220,44 +215,6 @@ mod tests {
                 back.records.get(MsgId::test(k))
             );
         }
-    }
-
-    /// A neighbour heard while the node waited for what it kept holds the
-    /// slot a kept entry had: the kept entry goes to a free slot, and a
-    /// kept record's tried set follows it there, naming neither the
-    /// newcomer nor a slot whose entry did not come back.
-    #[test]
-    fn a_kept_entry_whose_slot_is_held_moves_with_its_records_tried_set() {
-        let config = Config::default();
-        let mut r = Node::new(config, 5);
-        let now = at(1_000);
-        hear(&mut r, 0, now);
-        hear(&mut r, 1, now);
-        // Handed to the neighbour in slot 1, then to the one in slot 0.
-        record(&mut r, 1, now);
-        r.records.get_mut(MsgId::test(1)).unwrap().handed_to(0);
-        // A slot whose entry is not kept.
-        r.records.get_mut(MsgId::test(1)).unwrap().handed_to(5);
-        let kept = taken(&r, now);
-        let mut back = Node::new(config, 6);
-        // Heard since the boot, in slot 0.
-        hear(&mut back, 7, now);
-        assert_eq!(put_back(&mut back, &kept, Duration::ZERO, now), kept.len());
-        let slot_of = |id: u64| {
-            (0..NEIGHBOURS).find(|&s| {
-                back.neighbours
-                    .slot(s)
-                    .is_some_and(|n| n.id == NodeId::from_u64(id))
-            })
-        };
-        assert_eq!(slot_of(107), Some(0), "the newcomer stays");
-        assert_eq!(slot_of(101), Some(1), "its own slot free");
-        let moved = slot_of(100).expect("put back");
-        assert_eq!(moved, NEIGHBOURS - 1, "the last free slot");
-        let rec = back.records.get(MsgId::test(1)).unwrap();
-        assert!(rec.handed(1) && rec.handed(moved));
-        assert!(!rec.handed(0), "not the newcomer");
-        assert!(!rec.handed(5));
     }
 
     #[test]

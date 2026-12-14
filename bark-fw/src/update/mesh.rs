@@ -361,11 +361,21 @@ const _: () = assert!(
             / 1000
 );
 
+/// The latest ask of [`ask_reboot`] that went in.
+static ASKED_REBOOT: Mutex<CriticalSectionRawMutex, Cell<Option<Reboot>>> =
+    Mutex::new(Cell::new(None));
+
 /// Tell the core how near the reboot is, through the requests, which
-/// wakes the driver's step; whether the ask went in.
+/// wakes the driver's step; whether the ask went in. Every path to the
+/// close passes here, a phone's and the install's, and a close begins the
+/// clock chip's poll for `c1` (`clock_chip.rs`).
 pub fn ask_reboot(step: Reboot) -> bool {
     let sent = REQUESTS.try_send(UpdateStore::Reboot(step)).is_ok();
     if sent {
+        let last = ASKED_REBOOT.lock(|a| a.replace(Some(step)));
+        if bark_fw_logic::clock_chip::polls_for_c1(step, last) {
+            crate::clock_chip::closing();
+        }
         match step {
             Reboot::Soon => log::info!(
                 "update: about to reboot: the node takes no message from its application"

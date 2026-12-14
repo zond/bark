@@ -171,10 +171,13 @@ read until the read ends (PCF8563 datasheet §8.5), so a pause inside a
 read moves no edge out of the window. The bus yields after each byte
 (roadmap D218), so whatever runs meanwhile widens a poll's window; the
 node places the edge at the window's middle and counts half the window
-as its error. Then it reads the seven time registers in one access, and
-takes the edge only if their seconds are the ones the poll saw arrive; a
-pause between the poll and the read would put the edge's second one off,
-so it takes the next edge, and with none no reading. The wait for an edge
+as its error. Then it reads the seven time registers in one access,
+twice, and takes the edge only if the poll's new second is the old one's
+next, the two reads are alike, and their seconds are the ones the poll
+saw arrive: a pause between the poll and the read would put the edge's
+second one off, and a bit read wrong in the minutes or the hours the time
+away by a minute or more, so it takes the next edge, and with none no
+reading. The wait for an edge
 is the chip's longest plausible second and a poll, 1 005 ms: 1 s at the
 nominal rate, slower by both crystals' tolerance and their temperature
 (below), and longer by the most one second strays, doubled as `W` is; a
@@ -190,8 +193,10 @@ for a reboot, the first edge `c1` after it becomes about to reboot, at
 `k = (t1 − t0) / (c1 − c0)`, over the whole time the image ran, with
 the error `δk = (W + h0 + h1) / (c1 − c0)`, `h0` and `h1` the
 half-windows. Without `c0`, or with `c1` the same second, there is no
-reading. A short span gives a large error, which the slots' allowance
-then refuses; no rate is assumed.
+reading; nor where `k` is more than 2 % from a second, a check that the
+edges were read right, not a bound of the parts: the boards' chips ran
+0.32 % fast, six times less. A short span gives a large error, which the
+slots' allowance then refuses; no rate is assumed.
 
 *The time away.* The tables' header ([updates over the
 mesh](protocol.md#updates-over-the-mesh), the install) keeps `c1`, `e1`,
@@ -233,9 +238,10 @@ the install), when:
   of it;
 - the chip does not answer, shows no edge within the wait, has its
   voltage-low flag set (PCF8563 datasheet §8.4.1.1) at any of its reads,
-  or reads seconds other than those its poll saw arrive at both tries;
+  or fails the edge's checks above at both tries;
 - a register holds what is not a time, a digit over 9 once the bits the
-  datasheet leaves unused are masked;
+  datasheet leaves unused are masked, or a year past 2099, which a chip
+  the node set to 2000 does not reach in the life of a board;
 - the header holds no rate, `c1` is marked used already, as when a boot
   was reset during its poll and the chip may have lost a second to its
   bus's watchdog (PCF8563 datasheet §9.6), or `c2` is before `c1`;
@@ -246,12 +252,32 @@ reset button's included, and whatever its error: every age takes
 `m + e`. Only the slots and the watches ask that `e` be within the
 slots' allowance.
 
-*Where it runs.* The polls run in a task of their own, not the radio's,
-so that the radio is never held for the wait. A boot whose tables'
-header holds an unused `c1` begins as any other, but its kept state, the
-tables, the messages and a relay's slots, is given back when the reading
-ends, at most the wait and a read after the rail is up; a relay draws
-no first slot until then ([heartbeat](protocol.md#heartbeat), first slot).
+*Where it runs.* The polls run in a task of their own. A boot whose
+tables' header holds an unused `c1`, and whose reset kept the chip's
+supply, waits for the reading before the core's first event: about half
+a second after the rail is up on average, at most the wait and a read,
+twice where the first edge's reads fail the checks, 2.01 s. The kept
+state, the tables, the messages and a relay's slots, then goes back once,
+with the time away measured to one instant, and the node starts its radio
+work; a relay sends nothing in that second anyway, its first slot a
+random time within its interval at any other boot
+([heartbeat](protocol.md#heartbeat), first slot). Every other boot finds
+`c0` beside the radio's work, which does not wait for it. The poll for
+`c1` begins as the node closes for a reboot, by a phone's ask or an
+install's, beside the close, so that the radio is not held; the reset
+waits for it at most the wait after the taking, by which the poll begun
+at the close has had its first try whole, and a second try after reads
+that failed the checks what is left of it; past that the node keeps no
+reading.
+
+*What it costs.* The bus is driven in software, and a poll yields to
+other tasks between bytes but never sleeps, so the processor stays awake
+through it: 3 to 6 mA for up to a second, at each boot and each close for
+a reboot, under 2 µAh each, what a sleepy node's radio spends in
+about 20 s. A
+clock the bus finds held is freed by nine clocks, yielding after each,
+which holds the processor at most 50 µs at a time; every other step of
+the bus at most a byte, about 90 µs.
 
 *The chip's own state.* A boot that finds the voltage-low flag or the
 STOP bit set writes, in one access from Control_status_1, that register

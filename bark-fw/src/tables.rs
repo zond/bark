@@ -11,7 +11,7 @@
 //! taken at its longest (`bark_fw_logic::kept::away_us`), or not known.
 
 use bark_fw_logic::clock_chip::{Edge, Taken};
-use bark_fw_logic::kept::away_ends;
+use bark_fw_logic::kept::{awaits_reading, away_ends};
 use bark_fw_logic::reset::Cause;
 use bark_image::ext_flash::PROGRAM_PAGE;
 use bark_image::layout::external::TABLES;
@@ -93,10 +93,11 @@ pub struct Back {
 
 impl Back {
     /// At boot, after `update::started`: the tables' header, if one of this
-    /// layout is kept, its clock chip's reading marked used, as the boot
-    /// that reads the chip after it takes it; tables of another layout are
-    /// erased. The reset was of `cause`, after a swap of an image of
-    /// `swapped` bytes, and left `mark` (`bark_fw_logic::kept`).
+    /// layout is kept whole, its clock chip's reading marked used, as the
+    /// boot that reads the chip after it takes it; tables of another
+    /// layout, or cut short, are erased. The reset was of `cause`, after a
+    /// swap of an image of `swapped` bytes, and left `mark`
+    /// (`bark_fw_logic::kept`).
     pub async fn read(cause: Cause, swapped: Option<u32>, mark: Option<u32>) -> Option<Back> {
         let mut buf = [0u8; PAGE];
         if ext_flash::with(|c| c.read(TABLES.start, &mut buf)) != Some(Ok(())) {
@@ -109,6 +110,13 @@ impl Back {
             }
             return None;
         };
+        // A torn write fails the check: nothing of it is read, its clock
+        // chip's bytes neither.
+        if whole(&header, read) != Some(true) {
+            log::warn!("tables: the write was cut short; erased unused");
+            erase().await;
+            return None;
+        }
         let b = Back {
             header,
             cause,
@@ -125,18 +133,16 @@ impl Back {
         Some(b)
     }
 
-    /// The header holds an unused reading of the clock chip, and the reset
-    /// kept the chip's supply, so that the boot's reading measures the
-    /// time away.
+    /// The boot waits for the clock chip's reading.
     pub fn awaits(&self) -> bool {
-        !self.header.used && Taken::decode(&self.header.clock).is_some() && !self.cause.power_lost()
+        awaits_reading(&self.header.clock, self.header.used, self.cause)
     }
 
-    /// The time from the taking to now, from the clock chip's edge `c2`
+    /// The time from the taking to `at`, from the clock chip's edge `c2`
     /// on this boot's clock where it measures it, else the bound
     /// (`bark_fw_logic::kept::away_us`), else not known.
-    fn away(&self, c2: Option<Edge>) -> Away {
-        let since_start = embassy_time::Instant::now().as_micros();
+    fn away(&self, c2: Option<Edge>, at: embassy_time::Instant) -> Away {
+        let since_start = at.as_micros();
         let reading = Taken::decode(&self.header.clock).zip(c2);
         let h = &self.header;
         let (shorter, longer) =
@@ -176,17 +182,15 @@ impl Back {
     /// [`Back::give`]'s time away and tables: whether the time away is
     /// known.
     async fn give_tables(self, core: &mut Node, c2: Option<Edge>) -> bool {
-        let now = crate::clock::core_now();
-        let away = self.away(c2);
+        // The ends measured to one instant, the slot placed from it.
+        let at = embassy_time::Instant::now();
+        let now = crate::clock::core(at);
+        let away = self.away(c2, at);
         let known = away.longer.is_some();
         let h = &self.header;
         core.rebooted(away, h.slot.filter(|_| known), now);
         match away.longer {
             None => log::info!("tables: kept, but the time away is not known; erased unused"),
-            // A torn write fails the check and gives nothing back.
-            Some(_) if whole(h, read) != Some(true) => {
-                log::warn!("tables: the write was cut short; erased unused")
-            }
             Some(longer) => {
                 let back = give_back(core, h, read, now);
                 crate::ble::given_backs_restore(&h.phones, now, away.shorter);

@@ -242,7 +242,11 @@ packet for the node that fails its CRC among them (roadmap D24, D55).
 
 ### Channel at boot
 
-A node takes part from switch-on. Its **first rotation** is a worst-case
+A node takes part from switch-on; back from a reboot it closed for
+([updates over the mesh](#updates-over-the-mesh), the install), on a
+board whose clock chip measures the time away, from that chip's reading,
+about half a second after the boot and at most 2.01 s
+([implementation notes](node.md#implementation-notes)). Its **first rotation** is a worst-case
 rotation of heartbeats ([heartbeat](#heartbeat)), 195 s; a sleepy node's
 is two, 390 s (roadmap D51, D73).
 
@@ -391,7 +395,7 @@ one more block of five symbols, and nothing on 26
 | | |
 |---|---|
 | interval | fixed per node, from the last byte b of its ID: T = 5 s + 10 s × b / 256, mean 10 s (roadmap D47, D230) |
-| first slot | set before the node sends: at boot, a random time within T after it (roadmap D73), or its first position to send if that comes later ([position](#position)); for a relay back from a reboot it closed for, with the time away measured within the slots' allowance, its next slot on the schedule it had, never early ([updates over the mesh](#updates-over-the-mesh), the install); such a relay sets no first slot until the clock chip's reading ends, at most 1 005 ms and a read after its rail is up ([implementation notes](node.md#implementation-notes)), and without the slots kept draws it then; at a turn to relay, the next of the slots it has told since its boot, as its hearers keep them, or with none a random time within T after it |
+| first slot | set before the node sends: at boot, a random time within T after it (roadmap D73), or its first position to send if that comes later ([position](#position)); for a relay back from a reboot it closed for, with the time away measured within the slots' allowance, its next slot on the schedule it had, never early ([updates over the mesh](#updates-over-the-mesh), the install); at a turn to relay, the next of the slots it has told since its boot, as its hearers keep them, or with none a random time within T after it |
 | channel | `k ← (k + 1) mod 13` every slot, whether the heartbeat went or not, from a random start, or, with its slots kept, the channel its old rotation reaches at that slot |
 | **rotation** | 13 heartbeats: ≈130 s, at most 13 × 15 s = 195 s |
 | lateness | none early; at most 872.8 ms after it is due: a full frame with the long preamble, 372.8 ms, the ACK timeout, 100 ms, and two backoffs of 200 ms. A check held for a reception in progress waits at most that frame |
@@ -1586,9 +1590,7 @@ it has never heard such a heartbeat (Asleep, above).
 **After a reboot.** A sleepy node that boots with a stored anchor
 ([implementation notes](node.md#implementation-notes)) takes it at once, with no
 first rotation; it beats to it at once and once more within a heartbeat
-interval, and listens for it at once; where its kept state waits for the
-clock chip's reading, "at once" is when the reading ends, at most about a
-second after the boot ([implementation notes](node.md#implementation-notes)). Back from a reboot it closed for,
+interval, and listens for it at once. Back from a reboot it closed for,
 with the time away measured within the slots' allowance and its anchor's
 slots timed in the kept table
 ([updates over the mesh](#updates-over-the-mesh), the install), it keeps its
@@ -2295,7 +2297,7 @@ the swap, about a minute, the node is silent (roadmap D182, D286).
 | the wait for a phone, step 1 | at most 30 s (Bluetooth Core Vol 3 Part F §3.3.3, Part H §3.4) |
 | the wait for the mailbox, step 2 | at most 72 ms from the close, within the radio's wait: six writes at a 12 ms erase (ZD25WQ16B datasheet, tSE) |
 | the radio's wait, step 2 | at most 498.5 ms: an attempt whose channel check has begun, the retune 0.39 ms, the check 3.1 ms, the longest frame, 372.8 ms with the long preamble, and its 2 ms of turns, the retune home 0.39 ms and the ACK timeout 100 ms ([heartbeat](#heartbeat), [hand-over](#hand-over)); then an ACK owed, 17.0 ms, its 2 ms of turns and two retunes, 0.78 ms ([the ACK](#the-ack)) |
-| from about to reboot to the reset | at most 30 s + 498.5 ms, and, where the board's clock chip has shown no edge by the taking, its poll, at most 1 005 ms and a read ([implementation notes](node.md#implementation-notes)), each time the power allows the swap |
+| from about to reboot to the reset | at most 30 s + 498.5 ms, and, where the board's clock chip has shown no edge by the taking, at most 1 005 ms more for its poll, one second of the chip at its slowest and a read ([implementation notes](node.md#implementation-notes)), each time the power allows the swap |
 | what it holds at the reboot | written to flash, each message's ID logged, and put back after the reboot: a message to send on into the send queue with its count and parent ([return to parent](#return-to-parent)); one in the delivery queue or inbox there, with its counts, its age and the time away (roadmap D201), a return held for a sleepy parent with that parent. Its application's own message, not yet taken by a first hop, is offered again as the application's, ahead of its phone's and its mailbox's, and its phone is told if it comes back for no way ([sending](phone-link.md#sending), Given back) |
 | kept across the reboot | the neighbour table, and the records, each with its long ID and its sender's tag, of the messages active within the delivery TTL except that of its application's own message ([heartbeat](#heartbeat); roadmap D180); for each paired phone, its tag and what it was given back and has not read ([sending](phone-link.md#sending), Given back); a relay's slots, its next slot and that slot's channel, used only where the time away is measured within the slots' allowance (below). Every time in the tables is aged by the time away; a busy wait given back is aged by it too where it was measured, and else runs on from the boot. The bucket's level is kept as across any reset ([duty cycle cap](#duty-cycle-cap)) |
 | the time away | from the moment the node took what it keeps to its clock's start after the reboot. Where the board's clock chip, which counts through the reset and the swap, gave a reading, the time away is measured, `m`, with an error `e` the node computes for each reading, about 35 ms after an install ([implementation notes](node.md#implementation-notes)): the truth lies within `m − e` and `m + e`. Each use takes the end that errs safe: every age `m + e`, whatever `e`, so that nothing kept looks fresher than it is; a busy wait given back `m − e`, so that a phone waits at least what it was told; and, with `e` within the slots' allowance (below), a relay's next slot `m − e`, so that no heartbeat is early. The bucket is filled for no time ([duty cycle cap](#duty-cycle-cap)) |
