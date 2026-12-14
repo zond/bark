@@ -1416,6 +1416,8 @@ banned it keeps its place in the send queue, its airtime still counted
 - for its place in the delivery queue
   ([delivery queue](#delivery-queue), [owner](#owner));
 - at a cap ([hop count](#hop-count));
+- taken, when no place is left for it once the ACK has gone out
+  ([the ACK](#the-ack));
 - handed on by a node that turns sleepy, with no candidate left
   ([sleepy nodes](#sleepy-nodes));
 - when a node holding it dies (roadmap D31, D44, D106).
