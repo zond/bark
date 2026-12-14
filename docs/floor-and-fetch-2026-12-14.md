@@ -262,9 +262,10 @@ simpler.
      nothing of the plaintext; `taken_hash`, the first 8 bytes of
      `crypto_generichash` at its default 32 bytes over what follows the
      payload's format byte and recipient tag. `MAX_APP_PAYLOAD` 219.
-   - `mailbox.rs`: each record's round in RAM, `rounds`, the newest item
-     it carries. A fetch taken first confirms: from that number down
-     through the record's marked items, the places named have their
+   - `mailbox.rs`: each record's round in RAM, `rounds`, the newest and
+     the oldest item it carries. A fetch taken first confirms: from the
+     newest down to the oldest, through the record's marked items, which
+     stand as they stood at the take, the places named have their
      marks cleared in the index at once, and on the flash as the writer's
      queue has room (`unwritten`, `write_marks`, also run as each op is
      done), as 32 clears do not fit the queue. A reboot before they are
@@ -293,5 +294,25 @@ simpler.
      `contacts.dart` tells of an identity new to it, and the unopened
      are tried again then. `mailbox.dart`: the leave after two quiet
      rounds in a row, each waited out.
+   - The leave keeps one round, not the two the home's fetches keep:
+     its fields are its own (`Leaving`), and two would be a second copy
+     of `MeState`'s for one use. It costs duplicates only: a reply of
+     the round before that comes after the next fetch is dropped and
+     comes again; a fetch lost on the air leaves the home's round the one
+     before, which the next fetch, naming the lost one or none, does not
+     confirm, so its items come again and are dropped by their hash.
+   - The check is made by sealing the opened item again under the same
+     nonce, in Rust and in Dart, rather than by Poly1305 over the
+     ciphertext: neither library offers the tag of a ciphertext alone
+     (the Dart `sodium` package exposes neither `crypto_onetimeauth` nor
+     the XSalsa20 stream), and a second, hand-built path would be two
+     rules where one will do. It costs one more pass of XSalsa20 over at
+     most 219 bytes.
+   - Review, 2026-12-14: the taken hash went to disk with the first
+     save after the payload was opened, which could be another's while
+     the payload's own work waited, so that a kill then dropped the
+     message's next copy as taken, confirmed it, and lost it. Mended:
+     the hash is kept only once what the payload changed is saved, and
+     the place after the hash; a kill between them costs a duplicate.
 5. [ ] Agents build, each in its own checkout; reviews.
 6. [ ] Simulations, then the boards and a phone.

@@ -840,7 +840,12 @@ cleared, from 1. Then it runs the
 fetch's command (below) and counts the new round. An item whose reply
 did not come, given back for no way or lost on its way, keeps its bit
 and goes in a later round; one given back for no way every time goes in
-every round until the ring erases it (roadmap D296).
+every round until the ring erases it (roadmap D296). The node writes the
+cleared bits to flash after the index, as its writer has room beside an
+arrival's; a confirmation through Inbox ([receiving](#receiving)) waits
+behind them, at most one program of a byte for each slot of the ring,
+1 024 × 3 ms = 3.1 s (ZD25WQ16B datasheet, page program), within the
+30 s of an ATT transaction (Bluetooth Core Vol 3 Part F §3.3.3).
 
 A round also ends, and is **forgotten**, its number set to 0 so that
 nothing of it is confirmed and what it carried goes again: at a reboot;
