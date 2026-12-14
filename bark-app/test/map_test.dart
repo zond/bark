@@ -122,6 +122,69 @@ void main() {
     });
   });
 
+  test('a neighbour that shares no format is asked nothing, left out of '
+      'the count, and says which side needs an update', () {
+    run((async, app) {
+      final fake = app.fakeNode!..loseEvery = 0;
+      final s = app.session;
+      Neighbour speaking(int n, int byte) => Neighbour(
+        [0xfa, 0x4e, 0, 0, 3, n],
+        FakeNode.gps,
+        rssiDdbm: -900,
+        ageS: 0,
+        formats: Formats(byte),
+      );
+      fake.neighbours[40] = speaking(1, 0x02);
+      fake.neighbours[41] = speaking(2, 0x00);
+      final t = read(async, app)!;
+      expect(t.formats, const Formats(1));
+      final newer = t.list.singleWhere((n) => n.formats.byte == 0x02);
+      final none = t.list.singleWhere((n) => n.formats.byte == 0x00);
+      expect(shares(t, newer) || shares(t, none), isFalse);
+      // A node of format 1 is always the one behind: a newest of 0 is a
+      // format after 31.
+      expect(updateLine(t, newer), 'The node needs an update.');
+      expect(updateLine(t, none), 'The node needs an update.');
+      final older = (
+        floorDbm: t.floorDbm,
+        own: t.own,
+        formats: const Formats(2),
+        list: t.list,
+        at: t.at,
+      );
+      final one = t.list.firstWhere((n) => n.formats.byte == 0x01);
+      expect(updateLine(older, one), 'This neighbour needs an update.');
+      expect(sharing(t).length, t.list.length - 2);
+      expect(
+        knownOf(t).value,
+        knownOf((
+          floorDbm: t.floorDbm,
+          own: t.own,
+          formats: t.formats,
+          list: sharing(t).toList(),
+          at: t.at,
+        )).value,
+      );
+      // Some share a format: the node hears them.
+      expect(s.around.updateInstead, isNull);
+      s.around.askNeighbours(t.list);
+      async.flushMicrotasks();
+      expect(fake.asked, [
+        for (final n in t.list)
+          if (shares(t, n)) hex(n.id),
+      ]);
+      // Only those that share none: the update line, the node's first.
+      fake.neighbours
+        ..clear()
+        ..[0] = none;
+      read(async, app);
+      expect(s.around.updateInstead, 'The node needs an update.');
+      fake.neighbours[1] = speaking(3, 0x01);
+      read(async, app);
+      expect(s.around.updateInstead, isNull);
+    });
+  });
+
   test('each neighbour asked, the silent one again every 2 s, three times '
       'at most', () {
     run((async, app) {

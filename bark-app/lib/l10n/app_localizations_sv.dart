@@ -1527,6 +1527,12 @@ class AppLocalizationsSv extends AppLocalizations {
       'Noden har ingen plats än och har inte hört någon granne: det finns inget att visa.';
 
   @override
+  String get nodeNeedsUpdate => 'Noden behöver uppdateras.';
+
+  @override
+  String get neighbourNeedsUpdate => 'Den här grannen behöver uppdateras.';
+
+  @override
   String get mapNeighboursListed =>
       'Noden vet inte var den är än, så dess grannar listas här i stället för att ritas ut.';
 

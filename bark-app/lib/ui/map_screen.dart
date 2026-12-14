@@ -102,12 +102,16 @@ Fact known(int heard, int strong, int exchanged) => Fact(
   detail: tr.factKnownDetail(heard, strong, exchanged),
 );
 
-/// [known] of the table read.
-Fact knownOf(NeighbourTable t) => known(
-  t.list.length,
-  t.list.where((n) => n.quality(t.floorDbm) != Quality.fragile).length,
-  t.list.where((n) => n.proven).length,
-);
+/// [known] of the table read, as the node's own count leaves out a
+/// neighbour that shares no format with it (spec "The neighbour map").
+Fact knownOf(NeighbourTable t) {
+  final live = sharing(t);
+  return known(
+    live.length,
+    live.where((n) => n.quality(t.floorDbm) != Quality.fragile).length,
+    live.where((n) => n.proven).length,
+  );
+}
 
 /// One fact of a sheet: an icon named for screen readers and a short
 /// label, which a newcomer reads where an icon alone would leave them
@@ -654,6 +658,11 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               if (unplaced > 0 && drawn != null)
                 _banner(tr.mapNeighboursUnknown(unplaced)),
+              for (final line in {
+                for (final m in t.list)
+                  if (!shares(t, m)) updateLine(t, m),
+              })
+                _banner(line),
               if (_noTiles) _banner(tr.mapNoTiles),
               if (_error case final e?) _banner(tr.mapLastReadFailed(said(e))),
               _legend(t),
@@ -753,6 +762,8 @@ class _MapScreenState extends State<MapScreen> {
     final sleepy = said?.sleepy ?? n.sleepy;
     final line = kept == null
         ? _Line(tr.mapNoLongerHeard)
+        : !shares(table, n)
+        ? _Line(updateLine(table, n))
         : said != null
         ? null
         : switch (_s.around.askState(n.id)) {
@@ -1169,7 +1180,9 @@ class _NeighbourMarker {
     ];
   }
 
-  IconData get icon => n.carried
+  IconData get icon => !shares(t, n)
+      ? Icons.system_update
+      : n.carried
       ? Icons.directions_walk
       : n.sleepy
       ? Icons.bedtime

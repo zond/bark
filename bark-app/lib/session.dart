@@ -370,6 +370,7 @@ class Session extends ChangeNotifier implements OnLink {
     if (s.inbox > 0 && !guest) receiving.drain();
     admin.statusChanged(s);
     sending.statusChanged(s);
+    around.statusChanged(s);
   }
 
   @override

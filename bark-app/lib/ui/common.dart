@@ -157,7 +157,7 @@ String stateLabel(Session s, Outgoing o) => switch (o.state) {
   OutState.taken => tr.sentTaken,
   // Given back, it always has a why.
   OutState.givenBack => switch (o.why!) {
-    Why.noNeighbour => tr.sentNoNeighbour,
+    Why.noNeighbour => noNeighbourLabel(s),
     Why.noWay => tr.sentNoWay,
     Why.busy => switch (s.sending.waitLeftS(o)) {
       0 => tr.sentBusyNow,
@@ -166,6 +166,12 @@ String stateLabel(Session s, Outgoing o) => switch (o.state) {
   },
   OutState.refused => tr.sentRefused,
 };
+
+/// What a text given back for want of a neighbour says: that the node
+/// hears no other, or, where it hears only nodes it shares no packet
+/// format with, which side needs an update (spec "The neighbour map").
+String noNeighbourLabel(Session s) =>
+    s.around.updateInstead ?? tr.sentNoNeighbour;
 
 /// The day a record's person was last seen, as a node counts it
 /// ([dayOf]), in words against `now`: "today", "yesterday", "N days ago",
@@ -1003,6 +1009,8 @@ String health(Session s) {
   }
   final n = st?.heard ?? 0;
   if (n > 0) return tr.statusHears(n);
+  final update = s.around.updateInstead;
+  if (update != null) return update;
   return takes ? tr.statusHearsNoneNow : tr.statusHearsNone;
 }
 

@@ -621,6 +621,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
               capital(stateLabel(s, busy!)),
               words,
             ),
+            // It hears only nodes it shares no format with.
+            (final icon, _, _)
+                when m == SentMark.noNeighbour &&
+                    s.around.updateInstead != null =>
+              (icon, s.around.updateInstead!, s.around.updateInstead!),
             final h => h,
           },
       ],
@@ -724,7 +729,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         Why.noNeighbour => _stateMark(
           help,
           Icons.wifi_tethering_off,
-          capital(tr.sentNoNeighbour),
+          capital(noNeighbourLabel(app.session)),
           small,
           color,
         ),

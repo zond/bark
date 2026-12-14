@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'l10n.dart';
 
 /// The link version this app speaks.
-const int linkVersion = 2;
+const int linkVersion = 3;
 
 /// The oldest node link version this app still serves (spec "Phone link",
 /// Versions): its own, as no node of another is kept (roadmap D188).
@@ -666,9 +666,42 @@ enum Quality { fragile, fair, good }
 const double fairAboveFloorDb = 4.08;
 const double goodAboveFloorDb = 6.92;
 
+/// The packet formats a node speaks, as its heartbeat's second byte says
+/// them (spec "Packet formats"): the newest of formats 1 to 31 in the low
+/// five bits, 0 for none of them, and in the high three how many formats
+/// just below it it speaks too, never below format 1.
+class Formats {
+  final int byte;
+  const Formats(this.byte);
+
+  /// The newest format spoken; 0 for none.
+  int get newest => byte & 0x1f;
+
+  /// The oldest format spoken.
+  int get oldest => (newest - (byte >> 5)).clamp(1, 31);
+
+  /// Whether the two share a format: each speaks it.
+  bool shares(Formats other) {
+    final top = newest < other.newest ? newest : other.newest;
+    final low = oldest > other.oldest ? oldest : other.oldest;
+    return top != 0 && top >= low;
+  }
+
+  /// Of two that share none, whether this one needs an update: its newest
+  /// is the lower, a newest of 0 above any (spec "The neighbour map").
+  bool behind(Formats other) =>
+      ((newest - 1) & 0xff) < ((other.newest - 1) & 0xff);
+
+  @override
+  bool operator ==(Object other) => other is Formats && other.byte == byte;
+
+  @override
+  int get hashCode => byte;
+}
+
 /// One neighbour of the node, as Neighbours gives it.
 class Neighbour {
-  static const len = nodeIdLen + Position.wireLen + 2 + 2 + 1;
+  static const len = nodeIdLen + Position.wireLen + 2 + 2 + 1 + 1;
   final Uint8List id;
 
   /// Zero while the node knows no position to read it near (spec
@@ -693,6 +726,9 @@ class Neighbour {
   /// It has taken a message from this node, so it hears this node too.
   final bool proven;
 
+  /// The formats it speaks, from its last heartbeat.
+  final Formats formats;
+
   Neighbour(
     List<int> id,
     this.position, {
@@ -706,6 +742,7 @@ class Neighbour {
     this.carried = false,
     this.anchorless = false,
     this.proven = false,
+    this.formats = const Formats(1),
   }) : id = Uint8List.fromList(id);
 
   double get rssiDbm => rssiDdbm / 10;
@@ -724,6 +761,7 @@ class Neighbour {
     carried: carried,
     anchorless: anchorless,
     proven: proven,
+    formats: formats,
   );
 
   int get _flags => [
@@ -743,6 +781,7 @@ class Neighbour {
     ..._be16(rssiDdbm & 0xffff),
     ..._be16(ageS),
     _flags,
+    formats.byte,
   ];
 
   static Neighbour decode(List<int> b) {
@@ -761,6 +800,7 @@ class Neighbour {
       carried: flag(5),
       anchorless: flag(6),
       proven: flag(7),
+      formats: Formats(b[nodeIdLen + Position.wireLen + 5]),
     );
   }
 
@@ -775,7 +815,7 @@ class Neighbour {
 
 /// Neighbours, read: one page of the table.
 class NeighbourPage {
-  static const header = 1 + 1 + Position.wireLen + 1;
+  static const header = 1 + 1 + Position.wireLen + 1 + 1;
 
   /// Neighbours in a full page, as many as fit one PDU at [attMtu].
   static const perPage = (attMtu - 3 - header) ~/ Neighbour.len;
@@ -788,9 +828,18 @@ class NeighbourPage {
 
   /// The node's own position; zero while it has none.
   final Position own;
+
+  /// The formats the node speaks.
+  final Formats formats;
   final List<Neighbour> neighbours;
 
-  const NeighbourPage(this.floorDbm, this.next, this.own, this.neighbours);
+  const NeighbourPage(
+    this.floorDbm,
+    this.next,
+    this.own,
+    this.neighbours, {
+    this.formats = const Formats(1),
+  });
 
   Uint8List encode() {
     if (neighbours.length > perPage) throw const Malformed('Neighbours');
@@ -798,6 +847,7 @@ class NeighbourPage {
       next,
       floorDbm & 0xff,
       ...own.encode(),
+      formats.byte,
       Neighbour.len,
       for (final n in neighbours) ...n.encode(),
     ]);
@@ -819,6 +869,7 @@ class NeighbourPage {
         for (var at = header; at < b.length; at += each)
           Neighbour.decode(b.sublist(at, at + each)),
       ],
+      formats: Formats(b[header - 2]),
     );
   }
 }

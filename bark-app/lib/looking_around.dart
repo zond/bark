@@ -6,18 +6,39 @@
 import 'dart:async';
 
 import 'asks.dart';
+import 'l10n.dart';
 import 'link.dart';
 import 'node_link.dart';
 import 'on_link.dart';
 
 /// The node's neighbour table: its noise floor, its own position, zero
-/// while it has none, its neighbours, and when it was read.
+/// while it has none, the formats it speaks, its neighbours, and when it
+/// was read.
 typedef NeighbourTable = ({
   int floorDbm,
   Position own,
+  Formats formats,
   List<Neighbour> list,
   DateTime at,
 });
+
+/// Whether `n` shares a packet format with the node of `t`: one that
+/// shares none is no live neighbour, asked nothing and not counted (spec
+/// "The neighbour map").
+bool shares(NeighbourTable t, Neighbour n) => t.formats.shares(n.formats);
+
+/// Which side needs an update for `n`, which shares no format with the
+/// node of `t`: the node if true, else the neighbour.
+bool nodeBehind(NeighbourTable t, Neighbour n) => t.formats.behind(n.formats);
+
+/// The neighbours of `t` that share a format with its node.
+Iterable<Neighbour> sharing(NeighbourTable t) =>
+    t.list.where((n) => shares(t, n));
+
+/// The line that says which side needs an update, for a neighbour of `t`
+/// that shares no format with its node.
+String updateLine(NeighbourTable t, Neighbour n) =>
+    nodeBehind(t, n) ? tr.nodeNeedsUpdate : tr.neighbourNeedsUpdate;
 
 class LookingAround {
   final OnLink session;
@@ -42,6 +63,39 @@ class LookingAround {
 
   /// The asks being written, one after another.
   Future<void> _asking = Future.value();
+
+  /// The table was read for a Status that counted no neighbour, and none
+  /// has been counted since.
+  bool _readForNone = false;
+
+  /// Where the node, by the table read last on this link, hears
+  /// neighbours and shares a format with none of them, the line that says
+  /// which side needs an update, the node's first; else null. Its count
+  /// of neighbours is then 0, and "hears no other" would be false (spec
+  /// "The neighbour map").
+  String? get updateInstead {
+    final t = neighbours;
+    if (t == null || t.list.isEmpty || sharing(t).isNotEmpty) return null;
+    return t.list.any((n) => nodeBehind(t, n))
+        ? tr.nodeNeedsUpdate
+        : tr.neighbourNeedsUpdate;
+  }
+
+  /// Status said what the node hears: when it counts no neighbour, the
+  /// table is read once, to tell whether it hears only neighbours that
+  /// share no format with it ([updateInstead]).
+  void statusChanged(Status s) {
+    if (s.heard > 0) {
+      _readForNone = false;
+      return;
+    }
+    if (_readForNone || session.guest || session.link == null) return;
+    _readForNone = true;
+    readNeighbours().catchError((Object e) {
+      session.note('Neighbours: $e');
+      return neighbours!;
+    }, test: (_) => neighbours != null).ignore();
+  }
 
   /// Reads the node's neighbour table, page by page (spec "Phone link",
   /// Neighbours). A read asked for while one runs gets one more read after
@@ -79,6 +133,7 @@ class LookingAround {
     final t = (
       floorDbm: page.floorDbm,
       own: page.own,
+      formats: page.formats,
       list: list,
       at: session.now(),
     );
@@ -125,9 +180,12 @@ class LookingAround {
   /// asks ([Asks]). An ask and its answer are single frames on a shared
   /// channel and are lost under load, so the one who looks asks again,
   /// not the node. An older answer stays until a new one replaces it.
+  /// One that shares no format is not asked: it could not read the ask.
   Future<void> askNeighbours(Iterable<Neighbour> list) {
     final link = session.owned('Ask');
-    final ids = _asks.look(list.map((n) => hex(n.id)), session.now());
+    final t = neighbours;
+    final asked = t == null ? list : list.where((n) => shares(t, n));
+    final ids = _asks.look(asked.map((n) => hex(n.id)), session.now());
     session.changed();
     return _send(link, ids);
   }
@@ -246,6 +304,7 @@ class LookingAround {
   /// The link ended: what was known of the node's neighbours was its.
   void detached() {
     neighbours = null;
+    _readForNone = false;
     answers.clear();
     stopAsking();
     _asks.clear();

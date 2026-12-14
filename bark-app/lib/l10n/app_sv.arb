@@ -415,6 +415,8 @@
   "mapGuest": "Ansluten som gäst: bara telefonen som är parkopplad med noden ser dess grannar.",
   "mapReadFailed": "Det gick inte att läsa grannarna: {error}",
   "mapNothing": "Noden har ingen plats än och har inte hört någon granne: det finns inget att visa.",
+  "nodeNeedsUpdate": "Noden behöver uppdateras.",
+  "neighbourNeedsUpdate": "Den här grannen behöver uppdateras.",
   "mapNeighboursListed": "Noden vet inte var den är än, så dess grannar listas här i stället för att ritas ut.",
   "mapAttribution": "© OpenStreetMap-bidragsgivare",
   "mapNoPlaceNoLines": "Noden har ingen egen plats: dess grannar visas utan linjer till den.",

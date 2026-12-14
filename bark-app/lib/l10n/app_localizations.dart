@@ -2451,6 +2451,18 @@ abstract class AppLocalizations {
   /// **'The node has no place yet and has heard no neighbour: nothing to draw.'**
   String get mapNothing;
 
+  /// Said of a neighbour that speaks no version of the radio's packets that the paired node speaks, where the paired node's newest is the older: the paired node must be updated to reach it. Also in place of 'hears no other node' where the node hears only such neighbours.
+  ///
+  /// In en, this message translates to:
+  /// **'The node needs an update.'**
+  String get nodeNeedsUpdate;
+
+  /// Said of a neighbour that speaks no version of the radio's packets that the paired node speaks, where the neighbour's newest is the older: the neighbour must be updated to be reached.
+  ///
+  /// In en, this message translates to:
+  /// **'This neighbour needs an update.'**
+  String get neighbourNeedsUpdate;
+
   /// Above a list of the node's neighbours, shown in place of the map while there is no position to draw them at.
   ///
   /// In en, this message translates to:

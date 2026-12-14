@@ -430,6 +430,16 @@ in the instrumental in Ukrainian ("вузол відхилив", not "відхи
   good, fair and weak link in their colours, the dashes as "skipped for
   now", and the icons: a
   relay is a tower; a sleepy node a moon; a carried one a walker; each in its link's colour;
+  a neighbour that shares no packet format with the node (each side's
+  byte from Neighbours, spec "Packet formats") an update icon, asked
+  nothing and left out of the node's count of neighbours, its details
+  and a banner on the map saying which side needs an update, "The node
+  needs an update." or "This neighbour needs an update.", the side whose
+  newest format is the lower (phone-link "The neighbour map"); where the
+  node hears only such neighbours, Status counts none, and the line
+  stands in for "hears no other" in Settings, a text given back for no
+  neighbour and the warning after an update, the table read once for it
+  at a Status that counts none;
   the node itself is a target. Nodes too close on the screen to tap
   apart, their 48 dp tap targets (Material's least) overlapping, share
   one marker with their count, which the legend explains. It is drawn
