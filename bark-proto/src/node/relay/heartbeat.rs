@@ -1502,10 +1502,6 @@ impl Node {
         if hb.id == self.id {
             return;
         }
-        // Sent on another channel and taken on this one by the radio, it
-        // times nothing and its reading is low by the filter's rejection
-        // (spec "Heartbeat", slots).
-        let here = hb.sent_on(channel);
         // Rebuilt near the position the node reads near, which with an
         // anchor is within reach of every node it hears (spec "Beats");
         // kept unread, its short position whole, while it knows none.
@@ -1516,12 +1512,12 @@ impl Node {
             .watches()
             .then(|| self.neighbours.get(hb.id))
             .flatten()
-            .filter(|n| here && n.holds_mail() && !hb.sleepy() && !hb.carried)
+            .filter(|n| n.holds_mail() && !hb.sleepy() && !hb.carried)
             .map(|n| n.rssi);
         let by = self.hearer();
         let heard = self
             .neighbours
-            .heard(&hb, position, rssi, here, &self.plane, now, by);
+            .heard(&hb, position, rssi, &self.plane, now, by);
         if let Heard::Replaced(_, old, step) = heard {
             emit(Action::Trace(Trace::GaveWay {
                 neighbour: old.id,
@@ -1543,10 +1539,10 @@ impl Node {
             // A sleepy node has no slots: its last beat, not a burst's
             // heartbeat, which may be on another channel, times the answers
             // to it and its rotations (spec "Sleepy nodes alone", "Beats").
-            if !hb.ping && here {
+            if !hb.ping {
                 self.neighbours.beat_heard(hb.id, channel, started);
             }
-        } else if here {
+        } else {
             // Its slot on this channel was its timing before its start, or
             // up to a unit more (spec "Heartbeat", slots).
             let since = TIMING_UNIT.mul(u64::from(hb.timing.unwrap_or(0)));
@@ -1570,7 +1566,7 @@ impl Node {
             // A beat is a sleepy heartbeat on its sender's home channel: one
             // sent elsewhere, a burst's or one that reaches an anchorless
             // neighbour, is not (spec "Beats").
-            let beat = !hb.anchorless() && here && hb.home == channel;
+            let beat = !hb.anchorless() && hb.home == channel;
             if !self.sleepy() && beat && self.heard.heard(hb.id, hb.home, now) {
                 self.deliver_now(hb.id, now);
             }
@@ -1603,13 +1599,10 @@ impl Node {
                     }));
                 }
             }
-            // One decoded from another channel times nothing.
-            if here {
-                self.anchor_timed(now, emit);
-            }
+            self.anchor_timed(now, emit);
             // A run of pieces follows only a slot heartbeat on time, on its
             // channel (spec "Updates over the mesh").
-            if self.sleepy() && hb.on_time_slot() && here {
+            if self.sleepy() && hb.on_time_slot() {
                 self.spread.slot_heard();
             }
         }

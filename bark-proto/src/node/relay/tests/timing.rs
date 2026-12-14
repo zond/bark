@@ -710,12 +710,12 @@ fn a_heartbeat_heard_on_another_channel_times_that_channel() {
 }
 
 /// A heartbeat sent one to seven channels either way from its hearer's
-/// and taken by the radio as on its own names that it came from there: it times no
-/// slots of a relay and no beat of a sleepy node, and its reading, low by
-/// the filter's rejection, is not averaged in; eight apart it reads alike
-/// (spec "Heartbeat", slots; "Neighbour table").
+/// and taken by the radio as on its own names that it came from there and
+/// is rejected whole: its sender's entry is as it was, no slot, no beat,
+/// no reading, no time heard. Eight apart it reads alike and is taken
+/// (spec "Heartbeat").
 #[test]
-fn a_heartbeat_from_another_channel_times_nothing() {
+fn a_heartbeat_one_to_seven_channels_off_is_rejected_eight_off_taken() {
     for sleepy in [false, true] {
         for d in (-8i8..=8).filter(|&d| d != 0) {
             let (mut r, mut now) = before_a_slot(3, Duration::from_secs(3));
@@ -763,18 +763,11 @@ fn a_heartbeat_from_another_channel_times_nothing() {
             now += Duration::from_secs(1);
             hear(&mut r, now, sent_on, 40 + 650, -78);
             let n = *r.neighbours.get(name(9)).unwrap();
-            let alike = d.unsigned_abs() == 8;
-            assert_eq!(
-                (n.beat_at, n.beat_on, n.rssi == own.rssi),
-                match alike {
-                    false => (own.beat_at, own.beat_on, true),
-                    true => (n.beat_at, n.beat_on, false),
-                },
-                "sleepy {sleepy}, {d} channels off"
-            );
-            assert_eq!(n.last_heard, now, "heard all the same");
-            if alike {
-                assert_ne!(n.beat_at, own.beat_at, "eight apart is taken as its own");
+            if d.unsigned_abs() == 8 {
+                assert_eq!(n.last_heard, now, "eight apart is taken as its own");
+                assert_ne!(n.beat_at, own.beat_at, "sleepy {sleepy}");
+            } else {
+                assert_eq!(n, own, "sleepy {sleepy}, {d} channels off");
             }
         }
     }
@@ -787,11 +780,15 @@ fn heard_from(r: &mut Node, hb: Heartbeat, sent_on: Channel, rssi_dbm: i16, now:
         sent: crate::wire::sent_bits(sent_on),
         ..hb
     };
-    let len = Packet::Heartbeat(hb)
-        .encode(&mut [0; crate::event::MAX_FRAME])
-        .unwrap();
-    let home = r.home;
-    r.heard(hb, len, home, rssi_dbm, now, &mut |_| {});
+    let mut buf = [0; crate::event::MAX_FRAME];
+    let len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
+    let event = Event::Received {
+        channel: r.home,
+        rssi_dbm,
+        snr_db: 10,
+        bytes: &buf[..len],
+    };
+    r.handle(event, now, &mut |_| {});
 }
 
 /// A relay `id` on `home`'s heartbeat, on time, or of a sleepy node's
@@ -818,8 +815,8 @@ fn plain(r: &Node, id: NodeId, home: Channel, sleepy: bool) -> Heartbeat {
 
 /// A relay that watches its radio for a sign that it moves sums the
 /// surprises of its fixed neighbours' heartbeats; one sent on another
-/// channel, low by the filter's rejection, is none (node.md "A relay's
-/// GPS").
+/// channel is rejected and is none (node.md "A relay's GPS"; spec
+/// "Heartbeat").
 #[test]
 fn a_heartbeat_from_another_channel_is_no_surprise() {
     for d in [-3i8, -2, -1, 1, 2, 3] {
@@ -844,7 +841,8 @@ fn a_heartbeat_from_another_channel_is_no_surprise() {
 
 /// A sleepy node's burst heartbeat is a beat, which opens its window to
 /// a relay, only if sent on its home channel (spec "Beats"): one sent
-/// on the next channels and heard on the home is not.
+/// on the next channels and heard on the home is rejected (spec
+/// "Heartbeat").
 #[test]
 fn a_burst_heartbeat_from_another_channel_is_no_beat() {
     for d in [-3i8, -2, -1, 0, 1, 2, 3] {

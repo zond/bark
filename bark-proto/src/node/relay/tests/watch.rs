@@ -1230,34 +1230,64 @@ fn an_anchor_taken_by_its_burst_is_watched_by_its_timing() {
     assert!(off < 20_000, "{at:?}: {off} us off a slot");
 }
 
-/// A sleepy node listens for its anchor's run of pieces after the
-/// anchor's slot heartbeat on time only if sent on the channel heard: one
-/// from another channel begins its run there (spec "Updates over the
-/// mesh").
+/// A heartbeat sent on another channel and taken on the node's own is
+/// rejected whole: the node says so in its trace and nothing else, its
+/// sender's entry is as it was, with no level, slot, time heard or
+/// section, a sender it has none of gets none, and no run of pieces is
+/// followed (spec "Heartbeat"; "Updates over the mesh").
 #[test]
-fn only_the_anchor_s_slot_heartbeat_sent_here_is_followed() {
-    for d in [-3i8, -2, -1, 0, 1, 2, 3] {
+fn a_heartbeat_from_another_channel_changes_nothing() {
+    for d in [-3i8, -2, -1, 1, 2, 3] {
         let (mut r, now) = anchored_by_its_burst(true, 1);
         let home = r.home;
         let Some(sent_on) = Channel::new((home.index() as i8 + d) as u8) else {
             continue;
         };
-        let hb = Heartbeat {
-            sent: crate::wire::sent_bits(sent_on),
-            role: HeartbeatRole::Relay,
-            carried: false,
-            home,
-            format: crate::wire::FORMAT,
-            map_point: false,
-            ping: false,
-            timing: None,
-            id: name(80),
-            short: r.config.node.position.short(),
-            section: None,
+        let before = *r.neighbours.get(name(80)).expect("the anchor's entry");
+        let section = crate::update::Section {
+            runs: 0,
+            image: None,
+            complete: 0,
+            have: 0,
         };
-        assert!(hb.on_time_slot());
-        r.heard(hb, crate::wire::HEARTBEAT_LEN, home, -60, now, &mut |_| {});
-        assert_eq!(r.spread.take_slot_heard(), d == 0, "{d} channels off");
+        for id in [name(80), name(81)] {
+            let hb = Heartbeat {
+                sent: crate::wire::sent_bits(sent_on),
+                role: HeartbeatRole::Relay,
+                carried: false,
+                home,
+                format: crate::wire::FORMAT,
+                map_point: false,
+                ping: false,
+                timing: None,
+                id,
+                short: r.config.node.position.short(),
+                section: Some(section),
+            };
+            assert!(hb.on_time_slot());
+            let mut buf = [0; crate::event::MAX_FRAME];
+            let len = Packet::Heartbeat(hb).encode(&mut buf).unwrap();
+            let event = Event::Received {
+                channel: home,
+                rssi_dbm: -60,
+                snr_db: 10,
+                bytes: &buf[..len],
+            };
+            let mut seen = Vec::new();
+            r.handle(event, now + Duration::from_millis(5), &mut |a| seen.push(a));
+            assert_eq!(
+                seen,
+                [Action::Trace(Trace::OffChannel { id, channel: home })],
+                "{d} channels off"
+            );
+        }
+        assert_eq!(
+            r.neighbours.get(name(80)),
+            Some(&before),
+            "{d} channels off"
+        );
+        assert!(r.neighbours.get(name(81)).is_none(), "{d} channels off");
+        assert!(!r.spread.take_slot_heard(), "{d} channels off");
     }
 }
 
@@ -1596,9 +1626,9 @@ fn hear_from_next_channel(r: &mut Node, now: &mut Instant, id: NodeId) -> Vec<(I
 }
 
 /// The anchor's heartbeat decoded from another channel, in the listen
-/// after a reboot, times nothing: the listen goes on, with no watch, until
+/// after a reboot, is rejected: the listen goes on, with no watch, until
 /// a heartbeat sent on the node's channel keeps the anchor (spec "Relay
-/// choice", after a reboot; "Heartbeat", slots).
+/// choice", after a reboot; "Heartbeat").
 #[test]
 fn a_reboot_s_listen_is_not_ended_by_the_anchor_s_heartbeat_from_another_channel() {
     let mut r = stored(true, 131);
@@ -1615,9 +1645,9 @@ fn a_reboot_s_listen_is_not_ended_by_the_anchor_s_heartbeat_from_another_channel
 }
 
 /// A relay heard in the listen after a reboot only by a heartbeat decoded
-/// from another channel was not heard by one that times its slots: at
-/// 390 s the node does not take it, and a placed node is in anchorless
-/// mode (spec "Relay choice", after a reboot).
+/// from another channel was not heard: at 390 s the node does not take
+/// it, and a placed node is in anchorless mode (spec "Relay choice",
+/// after a reboot; "Heartbeat").
 #[test]
 fn a_reboot_s_listen_takes_no_relay_heard_only_from_another_channel() {
     let mut r = stored(true, 133);
@@ -1625,28 +1655,11 @@ fn a_reboot_s_listen_takes_no_relay_heard_only_from_another_channel() {
     let mut now = Instant::ZERO;
     let mut seen = run(&mut r, &mut now, Instant::ZERO + secs(60), pending);
     seen.extend(hear_from_next_channel(&mut r, &mut now, name(81)));
-    assert!(r.neighbours.get(name(81)).is_some(), "an entry");
+    assert!(r.neighbours.get(name(81)).is_none(), "no entry");
     seen.extend(run(&mut r, &mut now, Instant::ZERO + secs(400), Vec::new()));
     assert_eq!(listens(&seen).1, [Listened::Anchorless]);
     assert_eq!(r.anchor().map(|a| a.id), None);
     assert!(r.in_anchorless_mode());
-}
-
-/// As above, for a relay whose entry already stands when its heartbeat
-/// from another channel is heard again in the listen.
-#[test]
-fn a_reboot_s_listen_takes_no_known_relay_heard_again_only_from_another_channel() {
-    let mut r = stored(true, 133);
-    let pending = on_battery(&mut r);
-    let mut now = Instant::ZERO;
-    let mut seen = run(&mut r, &mut now, Instant::ZERO + secs(60), pending);
-    seen.extend(hear_from_next_channel(&mut r, &mut now, name(81)));
-    seen.extend(run(&mut r, &mut now, Instant::ZERO + secs(70), Vec::new()));
-    assert!(r.neighbours.get(name(81)).is_some(), "an entry");
-    seen.extend(hear_from_next_channel(&mut r, &mut now, name(81)));
-    seen.extend(run(&mut r, &mut now, Instant::ZERO + secs(400), Vec::new()));
-    assert_eq!(listens(&seen).1, [Listened::Anchorless]);
-    assert_eq!(r.anchor().map(|a| a.id), None);
 }
 
 /// A sleepy node whose anchor was last heard longer ago than a relay's

@@ -662,6 +662,14 @@ pub enum Trace {
         /// It was an answer; else an ask.
         answer: bool,
     },
+    /// A heartbeat heard on `channel` whose channel bits say it was sent on
+    /// another was rejected whole (spec "Heartbeat").
+    OffChannel {
+        /// Its sender.
+        id: NodeId,
+        /// The channel it was heard on.
+        channel: Channel,
+    },
     /// The duty-cycle budget held a heartbeat back (spec "Duty cycle cap").
     HeartbeatDeferred {
         /// When the budget may next allow it.

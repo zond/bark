@@ -319,8 +319,8 @@ pub struct Heartbeat {
     /// What the sender is.
     pub role: HeartbeatRole,
     /// The low three bits of the channel it is sent on, [`sent_bits`]: a
-    /// hearer on another channel tells by them that it came from there
-    /// (spec "Heartbeat", slots).
+    /// hearer on another channel tells by them that it came from there,
+    /// and rejects it (spec "Heartbeat").
     pub sent: u8,
     /// Carried: the sender moves (spec "Nodes").
     pub carried: bool,
@@ -363,7 +363,7 @@ pub const fn sent_bits(channel: Channel) -> u8 {
 impl Heartbeat {
     /// Whether it was sent on `channel`, as far as its bits tell: a
     /// channel eight apart reads alike, and the filter's rejection keeps
-    /// those out (spec "Heartbeat", slots).
+    /// those out (spec "Heartbeat").
     pub fn sent_on(&self, channel: Channel) -> bool {
         self.sent == sent_bits(channel)
     }
