@@ -40,8 +40,7 @@ Not designed against deliberate jamming.
 
 **LILYGO T-Echo, 433 MHz build.** nRF52840, SX1262, Quectel L76K GNSS,
 1.54" e-ink, BLE 5.0, a Li-ion cell labelled 850 mAh, USB-C charging, UF2
-bootloader. The
-LoRa module must be the 433 MHz build.
+bootloader.
 
 Rooftop relays, same chipset and firmware: **RAK WisBlock** RAK4631 EU433
 (PN 111000) + RAK19003/19007 base + RAK12500 GPS in a solar enclosure, or
@@ -336,11 +335,7 @@ or the bucket holds a heartbeat back (roadmap D282).
 - it is farther than the hearing radius, 3 km
   ([physical layer](#physical-layer)), from every relay that holds mail
   ([nodes](#nodes)) in the node's neighbour table and not expired
-  ([neighbour table](#neighbour-table)); a node that knows none takes it.
-  Only such a relay's position says where the node can be heard from: a
-  sleepy node's is its anchor's, up to a hearing radius away, and a
-  carried relay's is its own last fix, which a false signal may have
-  moved as it moves this node's;
+  ([neighbour table](#neighbour-table)); a node that knows none takes it;
 - the mean carrier-to-noise density (C/N0) of the satellites used in it is
   under 22 dB-Hz (provisional: O18, roadmap D234).
 
@@ -445,9 +440,9 @@ Every heartbeat of a relay tells where its slots are, by its
 | | |
 |---|---|
 | the timing | the time from the sender's latest slot on the heartbeat's channel to the heartbeat's start, in units of 12 ms, rounded down; a time from 0 to 13 × T. Its two bytes reach 65 535 units, 786 s, past the longest rotation, 195 s; a hearer takes any value, as a slot puts one on its channel every rotation before it |
-| the unit | 12 ms: longer than a slot heartbeat on a clear channel takes to start (below), so that one on time carries none. A finer unit, down to the start's spread of 1.4 ms on the boards, would put two bytes, a block, on each slot heartbeat on time, 97 % of them and 1 % of all airtime in `review-s4-small`, or need on time set by a figure of its own, and would narrow only the early side of a watch after a late heartbeat |
+| the unit | 12 ms: longer than a slot heartbeat on a clear channel takes to start (below), so that one on time carries none |
 | the start | when the frame would have begun with an ordinary preamble: its end less the airtime it has with one, so that a hearer need not know its preamble |
-| a slot heartbeat **on time** | one that starts less than 12 ms after its slot: it carries no timing, and no other heartbeat of a relay goes without. On a clear channel it starts 4.7 ms after its slot by these figures: the listen-before-talk, 3.1 ms, and the turn to transmit, 1.6 ms (roadmap D88); four boards measured 5.6 to 7 ms, 6.6 ms at the median (2026-12-08) |
+| a slot heartbeat **on time** | one that starts less than 12 ms after its slot: it carries no timing, and no other heartbeat of a relay goes without. On a clear channel it starts 4.7 ms after its slot by these figures: the listen-before-talk, 3.1 ms, and the turn to transmit, 1.6 ms (roadmap D88) |
 | a slot heartbeat late | carries its lateness |
 | another heartbeat (an answer, one at a change or at a channel move, one of its burst) | carries its timing, 0 written out. One with the ordinary preamble, not a burst's, that starts on a channel from that channel's slot to the lateness after it, before the slot heartbeat has gone or been skipped, is the slot heartbeat, the only one of that slot: it carries what the slot heartbeat would, and is the answer too |
 
@@ -466,33 +461,13 @@ with none, d = 0, its slot on c was at t − d × 12 ms or up to a unit
 before; the next is on c + j, j × T later, and on c again 13 × T later.
 
 A radio may decode a frame sent on a channel nearby as if sent on its
-own: the channels are spaced by the bandwidth, so the frame's samples are
-those of one on its own channel, weaker by the filter's rejection, and the
-radio does not tell the two apart. A heartbeat so taken would name a slot
-on another channel and read its sender weaker by the rejection. So every
+own, weaker by its filter's rejection. Every
 heartbeat, a sleepy node's beat among them, carries the low three bits of
 the channel it is sent on, and one heard on a channel whose low three
 bits differ was not sent for this channel and is rejected whole
-([packet formats](#packet-formats)): its sender is heard on its own
-channels too, so nothing is lost but the time to the next of them (roadmap
-D298). Channels one to seven apart differ in those bits. Eight apart they
+([packet formats](#packet-formats); roadmap D298). Channels one to seven apart differ in those bits. Eight apart they
 do not, channels 0 to 4 against 8 to 12, and there the filter is the
-guard.
-The boards measured a frame 18, 30 and 45 dB down one, two and three
-channels away (`docs/simulator-realism-2026-12-09.md`), 12 to 15 dB more
-each channel. Carried on by those steps, an extrapolation that no
-measurement reaches, a frame eight channels away is 105 to 120 dB down,
-and reaches the sensitivity only over a path loss of the 129 dB budget
-less that, 9 to 24 dB: less than free space gives at 1 m, 25.2 dB
-([capacity and sizing](#capacity-and-sizing)), so within 0.9 m of a
-sender at full power, if at all. A node that near a relay takes the
-relay's slots eight slots off from its slot heartbeat eight channels from
-the node's own, until it hears the relay's next sent on its own channel:
-for up to 8 of every 13 slots, the slot eight channels below coming 8
-slots before that one. A relay, which listens all the time, hears that
-next one before it expects it, and the error costs nothing. A sleepy
-node so near its anchor sleeps through it, watches eight slots off and
-misses its anchor there ([relay choice](#relay-choice)). A DATA or an ACK
+only guard. A DATA or an ACK
 carries no channel and is not so told apart: one taken from a channel
 nearby counts as heard, its reading low by the rejection ([neighbour
 table](#neighbour-table)).
@@ -506,10 +481,7 @@ that reads every channel busy is so reset 13 slots after its fault,
 for a busy channel. A skip for any other cause does not count, nor ends
 the run: a slot heartbeat held past its lateness by an answer, a change
 or the relay's own sends puts the reset off until its channel comes
-round again, 13 slots later, and the reset still comes. Each skip counted follows a busy check, five or more where
-nothing held its checks; a working radio reads 13 slots so only where
-each slot's channel was busy to its lateness, or a reception or the
-node's own sending held each slot's checks until near it. Not applied to a sleepy node
+round again, 13 slots later, and the reset still comes. Not applied to a sleepy node
 (roadmap D192, D291).
 
 **A heartbeat due and not heard.** A relay expects each neighbour's
@@ -567,9 +539,8 @@ what is held for it after its next beat.
 A node with no position to send ([position](#position)) begins no
 burst, and refuses the app's.
 
-Each burst is begun by a person. A burst costs 13 heartbeats and their
-answers, most where many nodes ask together, so a node's own doubt of its
-anchor is met by listening ([relay choice](#relay-choice)).
+Each burst is begun by a person; a node's own doubt of its anchor is met
+by listening ([relay choice](#relay-choice)).
 
 A burst begins only if the bucket keeps the reply reserve after its 13
 heartbeats ([duty cycle cap](#duty-cycle-cap)): this is asked when its
@@ -647,13 +618,9 @@ anchor. Its heartbeats are read and timed as any other's, and where a
 rule asks only that an entry has not expired, as updates over the mesh
 and the phone link's Neighbours do, it counts (roadmap D295).
 
-Not handled: a message whose next hop, owner, parent or addressed node
-shares no format with the relay that holds it, or whose formats that
-relay does not know, may wait there and go stale, and nobody is told.
-Nor does the table's eviction (below) weigh formats: a newcomer that
-holds mail and shares none may take the place of an entry that shares
-one, and an entry that shares none is not the first to go. Neither can
-happen while every node speaks format 1 (open item O28).
+Not handled, and not possible while every node speaks format 1: a
+message that must pass a node sharing no format with the relay that holds
+it, and an eviction (below) that weighs no formats (open item O28).
 
 **Expiry.** After a time without a heartbeat or an answer (demotion,
 below):
@@ -700,24 +667,15 @@ heard entry, as after a reboot that kept no table. Any other newcomer
 takes the place of the least recently heard entry of the first of these
 that has one, this node's own anchor never among them:
 
-1. a demoted entry: it does not answer;
-2. an entry that has missed a worst-case rotation: it has fallen silent;
+1. a demoted entry;
+2. an entry that has missed a worst-case rotation;
 3. at a sleepy node, if the newcomer is a relay that holds mail: a sleepy
-   node with an anchor. A sleepy node takes its anchor among such relays
-   and hands its own messages to them
-   ([a sleepy node's own message](#a-sleepy-nodes-own-message)); a sleepy
-   neighbour with an anchor serves it only as a last resort
-   ([next hop](#next-hop)). A relay turned away at boot leaves it with no
-   anchor, and one with no place out of reach (roadmap D277);
+   node with an anchor (roadmap D277);
 4. if the newcomer is a relay that holds mail, within 50 m, the
-   owner radius ([owner](#owner)): an entry beyond 50 m, as a relay turned
-   away would have its messages claimed by this node (roadmap D68, D70).
+   owner radius ([owner](#owner)): an entry beyond 50 m (roadmap D68, D70).
 
-Failing all four it is not added: entries that work are kept (roadmap
-D12, D69). A relay keeps a sleepy node with an anchor until it falls
-silent: it is most often one of the relay's own, which the relay hears
-beat on its channel, and its entry tells what update it gathers
-([updates over the mesh](#updates-over-the-mesh); roadmap D69, D277). A
+Failing all four it is not added (roadmap D12, D69). A relay keeps a
+sleepy node with an anchor until it falls silent (roadmap D69, D277). A
 sleepy node with an anchor takes no place: it is added only into a free
 one. A node that knows no position reads no distance, and takes no
 step 4 ([positions on the wire](#positions-on-the-wire)).
@@ -825,17 +783,10 @@ Any interval L carries at most 6 s + 9.83% × L on air: any hour at most
 360 s, the 10% of ERC/REC 70-03 band g1 (proof in `tables/budget.rs`).
 The bound holds across a reset that keeps the RAM, the node's own among
 them: the node keeps the bucket's level there with a check, and after
-such a reset takes it back, filled for no time: the reset's length has
-no lower bound the node can prove but after a reboot it closed for, where
-the clock chip measures it ([implementation notes](node.md#implementation-notes)), and there the refill so
-lost is regained within the longest wait, 61 s, so one rule serves every
-reset.
+such a reset takes it back, filled for no time.
 A level that fails its check, or lies beyond the depth, is taken as a
 full bucket. A power-on or a brown-out keeps no RAM, and the bucket starts
-full: each may add up to 6 s to that hour. Power comes on by a person's
-act or by a cell's return; a supply too weak for the node's own sends may
-brown it out again and again, which the bench is to show
-(`bark-fw/README.md`, "Verified and unverified").
+full: each may add up to 6 s to that hour.
 
 **Out of budget.** A hand-over the bucket cannot fit waits; it is not
 dropped. Two reserves stay in the bucket:
@@ -991,9 +942,7 @@ place, rounded up to a code, places at least a ban apart. The wait told:
   the reply reserve left, the refused frame and its ACK and every queued
   frame as many times as its hand-over may still send it, three for a
   forward not yet tried ([hand-over](#hand-over)); past the bucket's
-  depth, the refill of what it lacks of that. The wait counts long, and
-  the room may free sooner: a wait that counted each frame once brought
-  the sender back before the queue had gone. A sender so refused takes
+  depth, the refill of what it lacks of that. A sender so refused takes
   the later of that time and a ban after the place before; a place in the
   past counts as now. Above code 16 places a ban apart may be told the
   same wait (roadmap D262).
@@ -1082,11 +1031,10 @@ once 546 newer records have come during the wait, the most a full send
 queue's drain carries ([bounds](#bounds), Records). Released, it then
 starts with a record made afresh, with no parent and no tried set, and is
 dropped here, unknown to its origin, if its search runs out. A wait
-lasts the refuser's flush, at most a delivery TTL, 600 s, and until a heartbeat of it or the
-end of its entry, 390 s later, tells the waiter: 990 s at most. The record
-would go only where new records come faster than 546 / 990 s = 0.55 a
-second; the busiest relay measured made at most 88 in ten minutes at the
-design rate and 319, 0.53 a second, at 64 times it (roadmap D300).
+lasts the refuser's flush, at most a delivery TTL, 600 s, and until a
+heartbeat of it or the end of its entry, 390 s later, tells the waiter:
+990 s at most, so the record goes only where new records come faster
+than 546 / 990 s = 0.55 a second (roadmap D300).
 
 #### Owner
 
@@ -1448,17 +1396,7 @@ would have to send a `wrong` above its cap drops the message, but for an
 owner's delivery to its node, which the cap does not bind (roadmap D256).
 
 The cap is a node's setting, 32 by default; the byte holds 255 (roadmap
-D220, D290). 32 is measured, not derived. Nearly every text arrives within a
-few wrong hops, while each copy a split leaves searching
-([why the search finds a path](#why-the-search-finds-a-path)) and each
-search for a node no relay reaches spends the whole cap. In the
-simulated cities of 2.8, 4 and 28 km² a cap of 32 delivers as many texts
-as one of 64 and spends a quarter to a half less airtime on texts. What
-it costs is the rare search that needs more: in a sparse mesh of 25
-relays, texts to a node no chain of steady links reaches arrived after
-41 to 48 wrong hops at 64 and are lost at 32. A search round a gap wider
-than those networks hold may need more, and a larger deployment may
-raise the cap by an update (roadmap D290). Nodes with different caps
+D220, D290). 32 is measured, not derived. Nodes with different caps
 work together: a relay drops a message by its own cap, so a search ends
 at the first relay whose cap it would pass.
 
