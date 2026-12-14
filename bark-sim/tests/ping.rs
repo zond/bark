@@ -352,7 +352,7 @@ fn nodes_that_reboot_into_an_update_together_burst_not() {
         );
         assert_eq!(bursts, 0);
         assert_eq!(checks, listens, "{away:?}");
-        assert_eq!(before, 21 * 13);
+        assert_eq!(before, 21 * usize::from(bark_proto::radio::CHANNELS));
         let rid = sim.node_id(0);
         for i in 1..sim.node_count() as u32 {
             assert_eq!(

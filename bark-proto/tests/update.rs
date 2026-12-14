@@ -632,7 +632,10 @@ fn sectioned(h: &Harness<Node>, i: usize) -> Vec<(Instant, bark_proto::Channel)>
 /// the most a heartbeat waits behind its slot (spec "Heartbeat").
 fn longest_rotation() -> bark_proto::Duration {
     let c = Config::default();
-    c.numbers.heartbeat_max.mul(13) + bark_proto::node::heartbeat_lag(&c)
+    c.numbers
+        .heartbeat_max
+        .mul(bark_proto::radio::CHANNELS.into())
+        + bark_proto::node::heartbeat_lag(&c)
 }
 
 /// Boot is a change: a node that knows the version it runs and holds no
@@ -1588,7 +1591,7 @@ fn a_late_slot_heartbeat_begins_no_run_of_pieces() {
         }
         lates += 1;
         assert_eq!(pieces_on_home(&h, t, t + secs(4)), 0, "seed {seed}: no run");
-        let slot_listen = Duration::from_micros(163_600);
+        let slot_listen = bark_proto::update::SLOT_LISTEN;
         assert!(
             listened(&h, t) < slot_listen,
             "seed {seed}: {:?}",

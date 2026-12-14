@@ -560,12 +560,13 @@ fn a_slot_due_in_a_burst_goes_on_time() {
     h.run_until(t0 + secs(20), |_| false);
     let hbs = heartbeats(&h, s, t0);
     let beat = hbs.iter().find(|b| b.slot).unwrap();
-    // Behind the heartbeat of the burst under way at most.
+    // Behind the heartbeat of the burst under way at most: its check and
+    // its air.
     let late = beat.at.since(slot);
-    assert!(
-        beat.at >= slot && late < Duration::from_millis(25),
-        "{late:?}"
-    );
+    let one = bark_proto::radio::LBT_TIME
+        + bark_proto::radio::TX_START
+        + bark_proto::radio::time_on_air((HEARTBEAT_LEN + TIMING_LEN) as u8, MIN_PREAMBLE_SYMBOLS);
+    assert!(beat.at >= slot && late < one, "{late:?} {one:?}");
     let pings_after = hbs.iter().filter(|b| b.ping && b.at > beat.at).count();
     assert!(pings_after > 0, "the burst goes on: {hbs:?}");
     check_burst(&hbs, ch(3), false);
@@ -819,7 +820,8 @@ fn the_button_in_a_burst_ends_it_and_begins_another() {
         .into_iter()
         .filter(|b| b.ping)
         .collect();
-    assert!((13..=14).contains(&after.len()), "{after:?}");
+    let whole_or_one_more = CHANNELS as usize..=CHANNELS as usize + 1;
+    assert!(whole_or_one_more.contains(&after.len()), "{after:?}");
     let whole = &after[after.len() - CHANNELS as usize..];
     check_burst(whole, home, true);
     assert!(whole.iter().all(|b| !b.sleepy));

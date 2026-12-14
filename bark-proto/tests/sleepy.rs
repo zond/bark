@@ -168,7 +168,10 @@ fn a_sleepy_node_anchors_at_the_first_relay_and_then_takes_the_strongest() {
         let anchored = |h: &Harness<Node>| h.nodes[s].core.anchor().is_some();
         // The weak relay's heartbeat visits the node's channel within a
         // rotation of the node's start.
-        let rotation = Config::default().numbers.heartbeat_max.mul(13);
+        let rotation = Config::default()
+            .numbers
+            .heartbeat_max
+            .mul(bark_proto::radio::CHANNELS.into());
         assert!(h.run_until(at(10) + rotation + secs(1), anchored));
         let first = h.now;
         let id_of = |h: &Harness<Node>, i: usize| h.nodes[i].core.id();
@@ -1131,8 +1134,9 @@ fn a_long_preamble_answer_keeps_the_watch_on_the_slot() {
         section: None,
     };
     // Its start, as a hearer takes it: as with the ordinary preamble.
-    let long = bark_proto::radio::time_on_air(14, LONG_PREAMBLE_SYMBOLS)
-        - bark_proto::radio::time_on_air(14, bark_proto::radio::MIN_PREAMBLE_SYMBOLS);
+    let len = bark_proto::wire::HEARTBEAT_LEN as u8;
+    let long = bark_proto::radio::time_on_air(len, LONG_PREAMBLE_SYMBOLS)
+        - bark_proto::radio::time_on_air(len, bark_proto::radio::MIN_PREAMBLE_SYMBOLS);
     // Answers as a relay sends them to a node without an anchor that
     // does not hear them: at once and a fade later, each time the node's
     // beat comes to the relay's channel, about every 450 s, for an hour.
@@ -1287,7 +1291,10 @@ fn a_node_whose_anchor_is_gone_chooses_again() {
     // the listen after the widest: nine rotations at the longest interval,
     // half the widest watch and the listen.
     let c = Config::default();
-    let rotation = c.numbers.heartbeat_max.mul(13);
+    let rotation = c
+        .numbers
+        .heartbeat_max
+        .mul(bark_proto::radio::CHANNELS.into());
     let most = rotation.mul(10) + secs(64 + 10);
     assert!(h.run_until(gone + most, moved), "{:?}", h.now.since(gone));
     assert_eq!(pings_of(&h, s, gone), 0, "it asks nothing");
@@ -1338,7 +1345,11 @@ fn a_sleeping_node_follows_its_anchor_to_a_new_channel() {
     assert!(h.run_until(at_move + secs(600), follows));
     let c = Config::default();
     assert!(
-        h.now.since(at_move) <= c.numbers.heartbeat_max.mul(13) + secs(1),
+        h.now.since(at_move)
+            <= c.numbers
+                .heartbeat_max
+                .mul(bark_proto::radio::CHANNELS.into())
+                + secs(1),
         "{:?}",
         h.now.since(at_move)
     );

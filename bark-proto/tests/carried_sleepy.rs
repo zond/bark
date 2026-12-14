@@ -502,7 +502,13 @@ fn a_map_point_fixes_any_node() {
         // beat period, 300 s, from a sleepy node (spec "Position").
         let changes = traced(&h, n, Trace::Changed);
         h.command(n, AppCommand::ClearMapPoint);
-        let bound = secs(if external { 195 } else { 300 });
+        let numbers = Config::default().numbers;
+        let bound = match external {
+            true => numbers
+                .heartbeat_max
+                .mul(bark_proto::radio::CHANNELS.into()),
+            false => bark_proto::tables::heard::beat_period(numbers.delivery_ttl),
+        };
         let until = h.now + bound;
         h.run_until(until, |h| !pinned(h));
         assert!(!pinned(&h), "external: {external}");
