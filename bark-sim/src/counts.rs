@@ -10,6 +10,7 @@ impl Sim {
     /// Count a trace of `node`'s core.
     pub(crate) fn count_trace(&mut self, node: u32, t: &Trace) {
         self.checks_trace(node, t);
+        self.skips_trace(node, t);
         // The core's instant is on its own clock.
         let busy_wait = match *t {
             Trace::ChannelBusy { until, .. } => self.clocks[node as usize]

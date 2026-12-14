@@ -438,6 +438,8 @@ pub struct Summary {
     /// The people's homes, if any (`homes.rs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub homes: Option<crate::homes::HomesSummary>,
+    /// The relays' slot heartbeats given up to listen-before-talk.
+    pub skips: crate::skips::SkipSummary,
     /// The relays' GPS, if any node was a relay after the settle time.
     pub relay_gps: Option<RelayGpsSummary>,
     /// Heartbeats at full neighbour tables, if a sleepy node's filled.
@@ -690,6 +692,7 @@ impl Sim {
             sleep: self.sleep_summary(),
             checks: self.check_summary(),
             homes: self.homes_summary(),
+            skips: self.skip_summary(),
             relay_gps: self.relay_gps_summary(),
             full_tables: self.full_tables_summary(),
             heartbeats: m.heartbeats,
@@ -1321,6 +1324,7 @@ impl Summary {
             self.home_moves,
             self.relay_changes
         );
+        self.skips.write(&mut s);
         if let Some(g) = &self.relay_gps {
             let _ = writeln!(
                 s,

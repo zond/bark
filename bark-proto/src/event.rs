@@ -584,6 +584,26 @@ pub enum AnchorlessWhy {
     TurnedSleepy,
 }
 
+/// Why a heartbeat was skipped ([`Trace::HeartbeatSkipped`]). A relay's
+/// slot heartbeat is skipped once it cannot start within the lateness
+/// after its slot (spec "Heartbeat", slots), for what held it last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkipCause {
+    /// Its last check found the channel busy, and the next would begin
+    /// too late.
+    Busy,
+    /// Its last check was held for a reception in progress and cleared
+    /// too late.
+    Reception,
+    /// The bucket deferred it past the lateness.
+    Bucket,
+    /// Another heartbeat held the radio past the lateness.
+    Heartbeat,
+    /// The node's own other sends held the radio past the lateness: a
+    /// hand-over awaiting its ACK, an ACK, a piece or a status ask.
+    Sending,
+}
+
 /// A protocol event worth recording, emitted where it happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trace {
@@ -597,13 +617,19 @@ pub enum Trace {
         /// New home.
         to: Channel,
     },
-    /// A heartbeat found its channel busy and was skipped (spec "Heartbeat").
+    /// A heartbeat was skipped: it found its channel busy, or a relay's
+    /// slot heartbeat could not start within its lateness (spec
+    /// "Heartbeat").
     HeartbeatSkipped {
         /// The channel it was for.
         channel: Channel,
-        /// It was a relay's slot heartbeat: only such skips count toward the
-        /// reset of a radio that reads every channel busy (spec "Heartbeat").
+        /// It was a relay's slot heartbeat.
         slot: bool,
+        /// Why: only a slot heartbeat skipped for a busy channel counts
+        /// toward the reset of a radio that reads every channel busy
+        /// (spec "Heartbeat"). Any other heartbeat is skipped for a busy
+        /// channel only.
+        cause: SkipCause,
     },
     /// A relay's slot heartbeat goes to the radio (spec "Heartbeat",
     /// slots), its instants on this node's clock. A bench pairs `start`

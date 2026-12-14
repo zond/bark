@@ -441,6 +441,8 @@ pub struct Sim {
     pub(crate) beat_losses: HashMap<u64, Vec<(u32, crate::metrics::Outcome)>>,
     /// The sleepy nodes' checks of their anchors (`checks.rs`).
     pub(crate) checks: crate::checks::Checks,
+    /// The relays' slot heartbeats given up to listen-before-talk (`skips.rs`).
+    pub(crate) skips: crate::skips::Skips,
     /// Per dark group, whether its members stay in reach of each other.
     groups_together: Vec<bool>,
     /// Per reboot group, its members and whether their reboots are their
@@ -716,6 +718,7 @@ impl Sim {
             beat_losses: HashMap::new(),
             groups_together: Vec::new(),
             checks: crate::checks::Checks::new(n),
+            skips: crate::skips::Skips::new(n),
             reboot_groups: Vec::new(),
             ids,
             pairs,
