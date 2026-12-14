@@ -1574,10 +1574,10 @@ impl Node {
     }
 
     /// Whether a message that waits for `id` waits no longer at `now`: `id`
-    /// no longer says it is leaving, or it is no live neighbour.
+    /// no longer says it is leaving, or its entry has expired.
     fn waited(&self, id: NodeId, now: Instant) -> bool {
         self.neighbours
-            .live(now)
+            .unexpired(now)
             .find(|(_, n)| n.id == id)
             .is_none_or(|(_, n)| !n.leaving())
     }
@@ -1663,7 +1663,7 @@ impl Node {
     // --- The relay's own application (spec "Routing") ---
 
     /// Whether the application may send now: it holds no message of the
-    /// application's, it has a live way on, in its first rotation a
+    /// application's, it has a live way on, in its first rotation a live
     /// relay, it knows a position or has an anchor, which routes the
     /// message, its send queue takes a full frame, and the way on is not
     /// banned (spec "Receiving DATA", "Channel at boot").
@@ -1673,7 +1673,7 @@ impl Node {
             && self.reboot() == Reboot::Off
             && now >= self.own.retry_at
             && self.neighbours.ways_on(now).next().is_some()
-            && (!self.booting() || self.relays_known(now) > 0)
+            && (!self.booting() || self.neighbours.live(now).any(|(_, n)| n.relay()))
             && self.alone_ends().is_none_or(|t| now >= t)
             && self
                 .no_room(
@@ -3225,7 +3225,7 @@ mod tests {
                     role: HeartbeatRole::Relay,
                     carried: false,
                     home: r.home,
-                    format: crate::wire::FORMAT,
+                    formats: crate::wire::Formats::OURS,
                     map_point: false,
                     ping: true,
                     timing: Some(0),

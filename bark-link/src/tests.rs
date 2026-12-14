@@ -76,18 +76,19 @@ proptest! {
 
     #[test]
     fn neighbours_round_trip(
-        floor_dbm: i8, next: u8, own in pos(),
-        page in proptest::collection::vec((id(), pos(), any::<i16>(), any::<u16>(), any::<u8>()), 0..=neighbours::PER_PAGE),
+        floor_dbm: i8, next: u8, own in pos(), formats: u8,
+        page in proptest::collection::vec((id(), pos(), any::<i16>(), any::<u16>(), any::<u8>(), any::<u8>()), 0..=neighbours::PER_PAGE),
     ) {
-        let h = neighbours::Header { floor_dbm, next, own };
+        let h = neighbours::Header { floor_dbm, next, own, formats };
         let page: std::vec::Vec<_> = page
             .into_iter()
-            .map(|(id, position, rssi_ddbm, age_s, f)| {
+            .map(|(id, position, rssi_ddbm, age_s, f, formats)| {
                 let bit = |b: u8| f & (1 << b) != 0;
                 neighbours::Neighbour {
                     id, position, rssi_ddbm, age_s,
                     sleepy: bit(0), map_point: bit(1), demoted: bit(2), banned: bit(3),
                     anchor: bit(4), carried: bit(5), anchorless: bit(6), proven: bit(7),
+                    formats,
                 }
             })
             .collect();
@@ -178,7 +179,7 @@ fn vectors() {
         image: 7,
         room: 3,
     };
-    assert_eq!(node.encode(), [2, 2, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3]);
+    assert_eq!(node.encode(), [3, 3, 1, 2, 3, 4, 5, 6, 0, 0, 0, 7, 3]);
 
     // 2026-11-05 12:35:19 UTC, at UTC+01:00 and UTC−03:30.
     let clock = Clock {
@@ -474,14 +475,14 @@ fn recipient_and_public_are_taken_whole() {
     // The tag, the versions and the person's name; a guest's, no name.
     let named = Recipient {
         tag: 0xab,
-        version: 2,
-        oldest: 2,
+        version: 3,
+        oldest: 3,
         name: phones::Name::new("Åsa".as_bytes()).unwrap(),
     };
     assert!(named.compatible());
     let mut b = [0; Recipient::MAX_LEN];
     let n = named.encode(&mut b);
-    assert_eq!(&b[..n], &[0xab, 2, 2, 0xc3, 0x85, b's', b'a']);
+    assert_eq!(&b[..n], &[0xab, 3, 3, 0xc3, 0x85, b's', b'a']);
     assert_eq!(Recipient::decode(&b[..n]), Ok(named));
     assert_eq!(
         Recipient::decode(&b[..3]).map(|r| r.name),

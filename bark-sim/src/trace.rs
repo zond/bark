@@ -71,7 +71,7 @@ impl Tracer {
         let n = &self.names;
         match Packet::decode(bytes) {
             Ok(Packet::Heartbeat(h)) => format!(
-                "HEARTBEAT {} home {} sent bits {} format {}{}{}{}{}",
+                "HEARTBEAT {} home {} sent bits {} formats {:#04x}{}{}{}{}",
                 match h.role {
                     HeartbeatRole::Relay => "relay",
                     HeartbeatRole::Leaving => "leaving",
@@ -80,7 +80,7 @@ impl Tracer {
                 },
                 h.home.index(),
                 h.sent,
-                h.format,
+                h.formats.0,
                 if h.map_point { ", map point" } else { "" },
                 if h.carried { ", carried" } else { "" },
                 if h.ping { ", ping" } else { "" },

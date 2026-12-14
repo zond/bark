@@ -3,7 +3,6 @@
 //! slots; a sleepy node's watches (spec "Heartbeat", first slot; "Relay
 //! choice", After a reboot). The driver gives them before the first event.
 
-use super::anchor::Follow;
 use super::Node;
 use crate::event::Action;
 use crate::node::heartbeat_interval;
@@ -137,8 +136,9 @@ impl Node {
 
     /// A sleepy node back from a reboot it closed for: with the time away
     /// within the allowance and its anchor's slots timed in the kept
-    /// table, it keeps its watches, its misses counted from one; else it
-    /// listens for its anchor (spec "Relay choice", After a reboot).
+    /// table, it keeps its watches, having missed none, the first widened
+    /// as after a miss; else it listens for its anchor (spec "Relay
+    /// choice", After a reboot).
     pub(super) fn watches_back(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         let keeps = self.back.away.is_some_and(|a| a.keeps_slots());
         let timed = self
@@ -146,12 +146,9 @@ impl Node {
             .and_then(|a| self.neighbours.get(a.id))
             .is_some_and(|n| n.slotted);
         if keeps && timed && !self.config.switches.sleepy_listens {
+            // Followed afresh from now, `since` the boot.
             self.anchored(now);
             if let Some(a) = self.sleep_mut().and_then(|s| s.anchor.as_mut()) {
-                if let Follow::Asleep { missed, since, .. } = &mut a.follow {
-                    *missed = 1;
-                    *since = now;
-                }
                 a.rebooted = true;
             }
         } else {

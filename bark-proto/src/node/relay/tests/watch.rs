@@ -7,16 +7,16 @@ use crate::event::{ListenWhy, Listened};
 use crate::node::heartbeat_interval;
 use crate::store::{Role, Stored};
 use crate::tables::neighbours::NEIGHBOURS;
-use crate::wire::HeartbeatRole;
+use crate::wire::{Formats, HeartbeatRole};
 use std::vec;
 
-fn secs(n: u64) -> Duration {
+pub(super) fn secs(n: u64) -> Duration {
     Duration::from_secs(n)
 }
 
 /// What `r` did, driven from `pending` until `until`: each trace and each
 /// frame it sent, with when.
-fn run(
+pub(super) fn run(
     r: &mut Node,
     now: &mut Instant,
     until: Instant,
@@ -33,7 +33,7 @@ fn run(
 }
 
 /// Why the listens in `seen` began, and how they ended.
-fn listens(seen: &[(Instant, Action)]) -> (Vec<ListenWhy>, Vec<Listened>) {
+pub(super) fn listens(seen: &[(Instant, Action)]) -> (Vec<ListenWhy>, Vec<Listened>) {
     let why = seen
         .iter()
         .filter_map(|&(_, a)| match a {
@@ -84,12 +84,25 @@ fn hear_from(
     carried: bool,
     home: Option<Channel>,
 ) {
+    hear_speaking(r, now, id, ping, carried, home, Formats::OURS);
+}
+
+/// [`hear_from`], the relay speaking `formats`.
+pub(super) fn hear_speaking(
+    r: &mut Node,
+    now: &mut Instant,
+    id: NodeId,
+    ping: bool,
+    carried: bool,
+    home: Option<Channel>,
+    formats: Formats,
+) {
     let hb = Heartbeat {
         sent: 0,
         role: HeartbeatRole::Relay,
         carried,
         home: home.unwrap_or(r.home),
-        format: crate::wire::FORMAT,
+        formats,
         map_point: false,
         ping,
         timing: ping.then_some(0),
@@ -110,7 +123,7 @@ fn hear_ping(r: &mut Node, now: &mut Instant, id: u32) {
 
 /// `r` hears at `now` the relay `id` answer another node's hand-over: a
 /// frame of it that times nothing.
-fn hear_untimed(r: &mut Node, now: &mut Instant, id: u32) {
+pub(super) fn hear_untimed(r: &mut Node, now: &mut Instant, id: u32) {
     let ack = crate::wire::Ack {
         msg_id: crate::ids::WireId(7),
         from: name(id),
@@ -125,7 +138,7 @@ fn hear_untimed(r: &mut Node, now: &mut Instant, id: u32) {
 /// A sleepy node, `placed` or not, alone past its boot until 1000 s,
 /// which then takes the relay 80 as its first anchor on hearing its
 /// burst's heartbeat, which times its slots (spec "Heartbeat").
-fn anchored_by_its_burst(placed: bool, seed: u64) -> (Node, Instant) {
+pub(super) fn anchored_by_its_burst(placed: bool, seed: u64) -> (Node, Instant) {
     let config = Config {
         node: NodeFacts {
             placed,
@@ -186,10 +199,15 @@ fn unheard(seed: u64) -> (Node, Instant, Vec<(Instant, Action)>) {
 
 /// A sleepy node with the relay 80 stored as its anchor, which reboots by
 /// its power, or as its own reboot if `own`.
-fn stored(own: bool, seed: u64) -> Node {
+pub(super) fn stored(own: bool, seed: u64) -> Node {
+    stored_on(own, seed, Channel::new(3).unwrap())
+}
+
+/// [`stored`], its home stored as `home`.
+fn stored_on(own: bool, seed: u64, home: Channel) -> Node {
     let place = Config::default().node.position;
     let stored = Stored {
-        home: Channel::new(3).unwrap(),
+        home,
         place,
         carried: false,
         map_point: false,
@@ -212,7 +230,7 @@ fn stored(own: bool, seed: u64) -> Node {
 }
 
 /// How long each watch for the anchor in `seen` that missed was open.
-fn missed(seen: &[(Instant, Action)]) -> Vec<Duration> {
+pub(super) fn missed(seen: &[(Instant, Action)]) -> Vec<Duration> {
     seen.iter()
         .filter_map(|&(_, a)| match a {
             Action::Trace(Trace::AnchorWatch {
@@ -228,7 +246,7 @@ fn missed(seen: &[(Instant, Action)]) -> Vec<Duration> {
 /// [`anchored_by_its_burst`], placed, past its first choice, which then
 /// hears the anchor's slot heartbeat on time, and so watches for the
 /// next. The node and when it heard that heartbeat.
-fn watching(seed: u64) -> (Node, Instant) {
+pub(super) fn watching(seed: u64) -> (Node, Instant) {
     let (mut r, taken) = anchored_by_its_burst(true, seed);
     let rotation = r.config.numbers.boot_listen;
     let mut now = taken;
@@ -392,7 +410,7 @@ fn a_burst_goes_at_once_in_a_widened_watch() {
 
 /// [`watching`], in the listen that the miss after its widest watch
 /// began. The node and when the listen began.
-fn listening(seed: u64) -> (Node, Instant) {
+pub(super) fn listening(seed: u64) -> (Node, Instant) {
     let (mut r, heard) = watching(seed);
     let mut now = heard;
     let mut seen = Vec::new();
@@ -984,7 +1002,7 @@ fn positions_heard_before_the_answer_are_rebuilt_right_after_it() {
         role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
-        format: crate::wire::FORMAT,
+        formats: crate::wire::Formats::OURS,
         map_point: false,
         ping: true,
         timing: Some(0),
@@ -1145,7 +1163,7 @@ fn an_answered_node_plugged_in_reads_near_its_old_anchor_and_sends() {
         role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
-        format: crate::wire::FORMAT,
+        formats: crate::wire::Formats::OURS,
         map_point: false,
         ping: false,
         timing: Some(0),
@@ -1197,7 +1215,7 @@ fn a_sleepy_node_takes_a_relay_about_to_turn_sleepy_as_its_anchor() {
             role: HeartbeatRole::Leaving,
             carried: false,
             home: r.home,
-            format: crate::wire::FORMAT,
+            formats: crate::wire::Formats::OURS,
             map_point: false,
             ping: false,
             timing: None,
@@ -1256,7 +1274,7 @@ fn a_heartbeat_from_another_channel_changes_nothing() {
                 role: HeartbeatRole::Relay,
                 carried: false,
                 home,
-                format: crate::wire::FORMAT,
+                formats: crate::wire::Formats::OURS,
                 map_point: false,
                 ping: false,
                 timing: None,
@@ -1293,8 +1311,8 @@ fn a_heartbeat_from_another_channel_changes_nothing() {
 
 /// A sleepy node back from a reboot it closed for, the time away measured
 /// within the allowance and its anchor's slots in the kept table, keeps
-/// its watches with its misses counted from one, and listens for the
-/// anchor at the second miss since the boot; with the ends wider apart,
+/// its watches, the first widened as after a miss and the next as after
+/// two, and listens for the anchor at the second miss since the boot; with the ends wider apart,
 /// the time away bounded only or not known, it listens at once (spec
 /// "Relay choice", After a reboot).
 #[test]
@@ -1331,6 +1349,7 @@ fn a_reboot_with_the_time_away_measured_keeps_the_watches() {
         let open = missed(&seen);
         assert_eq!(open.len(), 2, "{open:?}");
         assert!(open[0] >= secs(1), "the first watch is widened: {open:?}");
+        assert!(open[1] >= open[0] + secs(1), "and the next wider: {open:?}");
         assert_eq!(listens(&seen).0[0], ListenWhy::Reboot);
     }
     // Measured within the allowance, but no table kept: it listens.
@@ -1342,6 +1361,81 @@ fn a_reboot_with_the_time_away_measured_keeps_the_watches() {
     );
     boot_at(&mut b, Instant::ZERO);
     assert!(b.listen_since().is_some(), "no timing kept");
+}
+
+/// A node that watched its anchor 80, back from a reboot it closed for
+/// with the time away measured within the allowance, at the boot: the
+/// actions to drive.
+fn kept_watch_reboot(seed: u64) -> (Node, Instant, Vec<Action>) {
+    let away = secs(60);
+    let (r, heard) = watching(seed);
+    let kept: Vec<_> = r.remembered(heard).collect();
+    let t0 = heard + away;
+    // Its home is its anchor's, as it was before the reboot.
+    let mut b = stored_on(true, seed, r.home);
+    let given = crate::Away {
+        shorter: away,
+        longer: Some(away + Duration::from_millis(250)),
+    };
+    b.rebooted(given, None, t0);
+    for k in &kept {
+        b.remember(k, t0);
+    }
+    let pending = boot_at(&mut b, t0);
+    assert!(b.listen_since().is_none() && b.watch_at().is_some());
+    (b, t0, pending)
+}
+
+/// Back from a reboot that kept its watches, a node has missed no
+/// heartbeat of its anchor: until a watch misses, its own message begins
+/// no burst and goes to the anchor, which its status counts heard (spec
+/// "Relay choice", After a reboot).
+#[test]
+fn a_kept_watch_trusts_its_anchor_until_a_miss() {
+    let (mut b, t0, pending) = kept_watch_reboot(109);
+    let (from, _) = b.watch().expect("a watch");
+    let mut now = t0;
+    let t = from - Duration::from_millis(1);
+    assert!(t > t0 + secs(1), "room before the watch");
+    run(&mut b, &mut now, t, pending);
+    assert!(!b.anchor_in_doubt() && !b.anchor_silent());
+    assert_eq!(b.anchor_unheard(), None);
+    let live = b.neighbours.live(now).count();
+    assert!(b.neighbours.live(now).any(|(_, n)| n.id == name(80)));
+    assert_eq!(usize::from(b.neighbour_counts(now).heard), live);
+    let pending = send(&mut b, now);
+    let seen = run(&mut b, &mut now, t + Duration::from_millis(500), pending);
+    assert_eq!(pings(&seen), []);
+    assert_eq!(handed(&seen).first(), Some(&name(80)), "to the anchor");
+}
+
+/// The first watch after a reboot that kept the watches counts as the
+/// second miss in a row, reckoned from the boot: a relay heard between
+/// the boot and that watch's opening is taken when it misses, unless a
+/// frame of the anchor came there too, which keeps the anchor, counted
+/// heard (spec "Relay choice", After a reboot).
+#[test]
+fn a_kept_watch_reckons_its_first_miss_from_the_boot() {
+    for anchor_heard in [false, true] {
+        let (mut b, t0, pending) = kept_watch_reboot(109);
+        let (from, to) = b.watch().expect("a watch");
+        let mut now = t0;
+        let t = from - secs(1);
+        assert!(t > t0 + secs(1), "room before the watch");
+        run(&mut b, &mut now, t, pending);
+        hear_from(&mut b, &mut now, name(81), false, false, None);
+        if anchor_heard {
+            hear_data_from_anchor(&mut b, &mut now);
+        }
+        assert!(now < from, "both before the watch");
+        let seen = run(&mut b, &mut now, to + secs(1), Vec::new());
+        assert_eq!(missed(&seen).len(), 1, "{anchor_heard}");
+        let taken = if anchor_heard { name(80) } else { name(81) };
+        assert_eq!(b.anchor().map(|a| a.id), Some(taken), "{anchor_heard}");
+        assert_eq!(b.anchor_unheard(), None, "{anchor_heard}");
+        let live = b.neighbours.live(now).count();
+        assert_eq!(usize::from(b.neighbour_counts(now).heard), live);
+    }
 }
 
 /// [`stored`], its own reboot, booted at `at` on its battery: the
@@ -1361,7 +1455,7 @@ fn boot_at(r: &mut Node, at: Instant) -> Vec<Action> {
 }
 
 /// When the listens in `seen` ended.
-fn listens_ended_at(seen: &[(Instant, Action)]) -> Vec<Instant> {
+pub(super) fn listens_ended_at(seen: &[(Instant, Action)]) -> Vec<Instant> {
     seen.iter()
         .filter_map(|&(t, a)| match a {
             Action::Trace(Trace::AnchorListened { .. }) => Some(t),
@@ -1604,7 +1698,7 @@ fn hear_from_next_channel(r: &mut Node, now: &mut Instant, id: NodeId) -> Vec<(I
         role: HeartbeatRole::Relay,
         carried: false,
         home: r.home,
-        format: crate::wire::FORMAT,
+        formats: crate::wire::Formats::OURS,
         map_point: false,
         ping: false,
         timing: None,

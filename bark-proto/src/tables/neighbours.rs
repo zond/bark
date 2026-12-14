@@ -21,7 +21,7 @@ use crate::tables::budget::{hold, BAN, LONGEST_BAN, LONGEST_TOLD};
 use crate::tables::heard::beat_period;
 use crate::tables::DEMOTE_AFTER_FAILURES;
 use crate::time::{Duration, Instant};
-use crate::wire::{Heartbeat, HeartbeatRole};
+use crate::wire::{Formats, Heartbeat, HeartbeatRole};
 
 /// Table capacity (spec "Neighbour table").
 pub const NEIGHBOURS: usize = 64;
@@ -44,9 +44,9 @@ pub struct Neighbour {
     pub local: Point,
     /// Its home channel, where to transmit to it.
     pub home: Channel,
-    /// The newest wire format it speaks; shown to a person, used by no
-    /// rule while format 1 is the only one.
-    pub format: u8,
+    /// The formats it speaks, from its heartbeat: one that shares none
+    /// with this node is not live ([`Neighbours::live`]).
+    pub formats: Formats,
     /// Whether its position is a map point a person set: shown to a person;
     /// the check of GPS fixes is to trust it, and no rule reads it yet.
     pub map_point: bool,
@@ -182,6 +182,17 @@ impl Neighbour {
     /// (spec "Relay choice", "Owner").
     pub fn holds_mail(&self) -> bool {
         !self.sleepy() && !self.carried
+    }
+
+    /// Whether it shares a format with this node (spec "Packet formats").
+    pub fn shares(&self) -> bool {
+        self.formats.shares(Formats::OURS)
+    }
+
+    /// Whether a sleepy node may have it as its anchor: it holds mail and
+    /// shares a format (spec "Relay choice").
+    pub fn may_anchor(&self) -> bool {
+        self.holds_mail() && self.shares()
     }
 
     /// Whether it is anchorless and was heard so in two consecutive
@@ -601,9 +612,23 @@ impl Neighbours {
             .filter(move |(_, n)| !self.is_demoted(n, now))
     }
 
-    /// Entries not expired at `now`, demoted or not, with their slots.
-    pub fn live(&self, now: Instant) -> impl Iterator<Item = (usize, &Neighbour)> {
+    /// Entries not expired at `now`, demoted or not, live or not, with
+    /// their slots: what updates over the mesh and the phone link's
+    /// Neighbours count.
+    pub fn unexpired(&self, now: Instant) -> impl Iterator<Item = (usize, &Neighbour)> {
         self.slots().filter(move |(_, n)| !self.is_expired(n, now))
+    }
+
+    /// Live entries at `now`, demoted or not, with their slots: not
+    /// expired, and sharing a format with this node, so that it can read
+    /// what this node sends it (spec "Neighbour table", Live).
+    pub fn live(&self, now: Instant) -> impl Iterator<Item = (usize, &Neighbour)> {
+        self.unexpired(now).filter(|(_, n)| n.shares())
+    }
+
+    /// Whether `n` is live at `now` ([`Neighbours::live`]).
+    pub fn is_live(&self, n: &Neighbour, now: Instant) -> bool {
+        !self.is_expired(n, now) && n.shares()
     }
 
     /// The live entries that are a way on ([`Neighbour::way_on`]): those
@@ -632,7 +657,7 @@ impl Neighbours {
                     n.local = plane.point(position);
                 }
                 n.home = hb.home;
-                n.format = hb.format;
+                n.formats = hb.formats;
                 n.map_point = hb.map_point;
                 let anchorless = hb.anchorless();
                 let (min, max) = self.params.anchorless_rotations();
@@ -674,7 +699,7 @@ impl Neighbours {
             position,
             local: plane.point(position),
             home: hb.home,
-            format: hb.format,
+            formats: hb.formats,
             map_point: hb.map_point,
             role: hb.role,
             update: Told::NONE,
@@ -821,11 +846,12 @@ impl Neighbours {
     /// "Heartbeat", "Sleepy nodes alone"): the `k`-th, counted from 0,
     /// `k` × `every` after the start of its last beat, for the first
     /// `answers`. Its ID, its home, where it listens, and when; none before
-    /// its first anchorless beat. The answers end long before the entry
-    /// expires, so expiry is not checked.
+    /// its first anchorless beat, and none to a node that shares no
+    /// format. The answers end long before the entry expires, so expiry
+    /// is not checked.
     pub fn answer_due(&self, every: Duration, answers: u8) -> Option<(NodeId, Channel, Instant)> {
         self.iter()
-            .filter(|n| n.in_anchorless_mode() && n.answered < answers)
+            .filter(|n| n.in_anchorless_mode() && n.shares() && n.answered < answers)
             .map(|n| (n.id, n.home, n.beat_at + every.mul(n.answered as u64)))
             .min_by_key(|&(_, _, at)| at)
     }
@@ -1009,7 +1035,7 @@ impl Neighbours {
     /// one is kept whatever its age, and the start of time with none.
     pub fn last_way_expiry(&self) -> Option<Instant> {
         let mut last = Instant::ZERO;
-        for n in self.iter().filter(|n| n.way_on()) {
+        for n in self.iter().filter(|n| n.way_on() && n.shares()) {
             if self.is_pinned(n) {
                 return None;
             }
@@ -1045,7 +1071,7 @@ impl Neighbours {
     /// or told this node's, `tell` true (spec "Neighbour status"); whether it is
     /// one.
     pub fn status_due(&mut self, id: NodeId, tell: bool, now: Instant) -> bool {
-        let live = self.get(id).is_some_and(|n| !self.is_expired(n, now));
+        let live = self.get(id).is_some_and(|n| self.is_live(n, now));
         match self.entry_mut(id).filter(|_| live) {
             Some(n) if tell => n.tell = true,
             Some(n) => n.ask = true,
@@ -1061,14 +1087,14 @@ impl Neighbours {
 
     /// The next status frame due: to a live neighbour, an answer before a
     /// question, and a question only if `asks`, as `(id, tell)`. Marks of
-    /// neighbours expired are cleared.
+    /// neighbours no longer live are cleared.
     pub fn next_status(&mut self, now: Instant, asks: bool) -> Option<(NodeId, bool)> {
         let mut next = None;
         for i in 0..NEIGHBOURS {
             let Some(n) = self.slots[i].as_ref().filter(|n| n.ask || n.tell) else {
                 continue;
             };
-            if self.is_expired(n, now) {
+            if !self.is_live(n, now) {
                 let n = self.slots[i].as_mut().expect("an entry");
                 (n.ask, n.tell) = (false, false);
                 continue;
@@ -1100,7 +1126,7 @@ impl Neighbours {
 
 /// Where each field of a neighbour entry kept across a reset begins
 /// ([`Neighbours::kept`]): its slot, its ID, its position, its home channel,
-/// its format, its flags, [`KEPT_TIMES`] times, and what it counts.
+/// its formats' byte, its flags, [`KEPT_TIMES`] times, and what it counts.
 const AT_SLOT: usize = 0;
 const AT_ID: usize = AT_SLOT + 1;
 const AT_POSITION: usize = AT_ID + 6;
@@ -1154,7 +1180,7 @@ impl Neighbours {
             b[AT_ID..AT_POSITION].copy_from_slice(&n.id.0);
             b[AT_POSITION..AT_HOME].copy_from_slice(&n.position.encode());
             b[AT_HOME] = n.home.index();
-            b[AT_FORMAT] = n.format;
+            b[AT_FORMAT] = n.formats.0;
             let flags = [
                 (n.map_point, MAP_POINT),
                 (n.sleepy(), SLEEPY),
@@ -1214,7 +1240,7 @@ impl Neighbours {
             position,
             local: plane.point(position),
             home: Channel::new(b[AT_HOME])?,
-            format: b[AT_FORMAT],
+            formats: Formats(b[AT_FORMAT]),
             map_point: flag(MAP_POINT),
             update: Told::NONE,
             last_heard: at(LAST_HEARD)?,
@@ -1316,7 +1342,7 @@ mod tests {
             role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(home).unwrap(),
-            format: crate::wire::FORMAT,
+            formats: crate::wire::Formats::OURS,
             map_point: false,
             ping: false,
             timing: Some(0),
@@ -1689,6 +1715,62 @@ mod tests {
         ping(&mut t, 100);
         assert!(t.get(id(0)).unwrap().in_anchorless_mode());
         assert_eq!(t.ways_on(at(100)).count(), 1);
+    }
+
+    /// A neighbour that shares no format is not live: no way on, no
+    /// candidate, owed no answer, asked nothing, and no way on that keeps
+    /// the node's own message; it is in the table, not expired, its byte
+    /// kept as heard and across a reboot. One that shares one, as by 0x22,
+    /// is live (spec "Neighbour table", Live; "Packet formats").
+    #[test]
+    fn a_neighbour_that_shares_no_format_is_not_live() {
+        use crate::wire::Formats;
+        let every = Duration::from_secs(60);
+        for (byte, shares) in [(0x01, true), (0x22, true), (0x02, false), (0x00, false)] {
+            let mut t = Neighbours::new(params());
+            let (relay, p) = hb(1, 0);
+            let relay = Heartbeat {
+                formats: Formats(byte),
+                ..relay
+            };
+            t.heard(&relay, p, -80, &plane(), at(0), RELAY);
+            let (alone, q) = hb(2, 0);
+            let alone = Heartbeat {
+                role: HeartbeatRole::Anchorless,
+                timing: None,
+                formats: Formats(byte),
+                ..alone
+            };
+            t.heard(&alone, q, -80, &plane(), at(0), RELAY);
+            t.beat_heard(id(2), Channel::new(0).unwrap(), at(0));
+            let n = *t.get(id(1)).unwrap();
+            assert_eq!(n.formats, Formats(byte), "{byte:#x}");
+            assert_eq!(n.shares(), shares, "{byte:#x}");
+            assert_eq!(n.may_anchor(), shares, "{byte:#x}");
+            assert_eq!(t.unexpired(at(1)).count(), 2, "{byte:#x}");
+            let live = if shares { 2 } else { 0 };
+            assert_eq!(t.live(at(1)).count(), live, "{byte:#x}");
+            assert_eq!(t.ways_on(at(1)).count(), live, "{byte:#x}");
+            assert_eq!(t.candidates(at(1)).count(), live, "{byte:#x}");
+            assert_eq!(t.is_live(&n, at(1)), shares, "{byte:#x}");
+            assert_eq!(
+                t.answer_due(every, 20).map(|d| d.0),
+                shares.then_some(id(2)),
+                "{byte:#x}"
+            );
+            assert_eq!(t.status_due(id(1), false, at(1)), shares, "{byte:#x}");
+            assert_eq!(t.status_due(id(1), true, at(1)), shares, "{byte:#x}");
+            assert_eq!(t.next_status(at(1), true).is_some(), shares, "{byte:#x}");
+            let last = t.last_way_expiry();
+            assert_eq!(last == Some(Instant::ZERO), !shares, "{byte:#x}");
+            let kept: [_; 2] = core::array::from_fn(|k| t.kept(at(1)).nth(k).unwrap());
+            let mut back = Neighbours::new(params());
+            let then = crate::tables::kept::Then::before(at(1), Duration::ZERO);
+            for b in &kept {
+                back.restore(b, then, &plane(), at(1));
+            }
+            assert_eq!(back.get(id(1)).unwrap().formats, Formats(byte));
+        }
     }
 
     /// Hear sleepy node `i`'s beat, with an anchor.

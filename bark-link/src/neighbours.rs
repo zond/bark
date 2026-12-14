@@ -4,7 +4,7 @@
 //! | | value | bytes |
 //! |---|---|---|
 //! | write | the slot to read from | 1 |
-//! | read | [`Header`], then up to [`PER_PAGE`] [`Neighbour`]s | 10 + 18 n |
+//! | read | [`Header`], then up to [`PER_PAGE`] [`Neighbour`]s | 11 + 19 n |
 
 use bark_proto::radio::{
     full_frame_rssi_above_noise_db, full_frame_rssi_through_db, FADE_DEPTH_DB,
@@ -33,6 +33,9 @@ pub struct Header {
     /// The node's own position, which for a sleepy node is not its
     /// address; zero while it has none.
     pub own: Position,
+    /// The formats the node speaks, as its heartbeat's second byte
+    /// (spec "Packet formats").
+    pub formats: u8,
 }
 
 /// One neighbour, as the table holds it.
@@ -64,16 +67,21 @@ pub struct Neighbour {
     /// It has taken a message from this node, so it hears this node: a
     /// heartbeat shows only the way to it.
     pub proven: bool,
+    /// The formats it speaks, from its last heartbeat: one that shares
+    /// none with the node is not live (spec "Neighbour table").
+    pub formats: u8,
 }
 
 /// Bytes before the first neighbour: the next slot, the noise floor, the
-/// node's position, and the bytes of each neighbour.
-pub const HEADER: usize = 1 + 1 + POS + 1;
+/// node's position, its formats, and the bytes of each neighbour.
+pub const HEADER: usize = 1 + 1 + POS + 1 + 1;
+/// Where the header says the node's formats.
+const AT_FORMATS: usize = HEADER - 2;
 /// Where the header says the bytes of each neighbour.
 const AT_ENTRY: usize = HEADER - 1;
 /// Bytes of one neighbour in this version; a later version may append
 /// fields, so the header says how long each is.
-pub const ENTRY: usize = ID + POS + 2 + 2 + 1;
+pub const ENTRY: usize = ID + POS + 2 + 2 + 1 + 1;
 /// Neighbours in one page: as many as fit one PDU at the node's MTU.
 pub const PER_PAGE: usize = (crate::value_room(crate::ATT_MTU) - HEADER) / ENTRY;
 /// Bytes in the longest value.
@@ -102,6 +110,7 @@ impl Neighbour {
         b[ID + POS..ID + POS + 2].copy_from_slice(&self.rssi_ddbm.to_be_bytes());
         b[ID + POS + 2..ID + POS + 4].copy_from_slice(&self.age_s.to_be_bytes());
         b[ID + POS + 4] = self.flags();
+        b[ID + POS + 5] = self.formats;
     }
 
     fn decode(b: &[u8]) -> Neighbour {
@@ -119,6 +128,7 @@ impl Neighbour {
             carried: flag(5),
             anchorless: flag(6),
             proven: flag(7),
+            formats: b[ID + POS + 5],
         }
     }
 }
@@ -128,7 +138,8 @@ pub fn encode(header: &Header, page: &[Neighbour], b: &mut [u8; MAX_LEN]) -> usi
     assert!(page.len() <= PER_PAGE, "page too long");
     b[0] = header.next;
     b[1] = header.floor_dbm as u8;
-    b[2..AT_ENTRY].copy_from_slice(&header.own.encode());
+    b[2..AT_FORMATS].copy_from_slice(&header.own.encode());
+    b[AT_FORMATS] = header.formats;
     b[AT_ENTRY] = ENTRY as u8;
     for (n, chunk) in page.iter().zip(b[HEADER..].as_chunks_mut::<ENTRY>().0) {
         n.encode(chunk);
@@ -150,6 +161,7 @@ pub fn decode(b: &[u8]) -> Result<(Header, impl Iterator<Item = Neighbour> + '_)
         next: b[0],
         floor_dbm: b[1] as i8,
         own: position(&b[2..]),
+        formats: b[AT_FORMATS],
     };
     Ok((
         header,
@@ -209,14 +221,15 @@ mod tests {
 
     #[test]
     fn a_page_fills_one_pdu() {
-        assert_eq!(HEADER, 10);
-        assert_eq!(ENTRY, 18);
-        assert_eq!(PER_PAGE, 13);
-        assert_eq!(MAX_LEN, 244);
-        // 64 slots in five reads.
+        assert_eq!(HEADER, 11);
+        assert_eq!(ENTRY, 19);
+        assert_eq!(PER_PAGE, 12);
+        assert_eq!(MAX_LEN, 239);
+        assert!(MAX_LEN <= crate::value_room(crate::ATT_MTU));
+        // 64 slots in six reads.
         assert_eq!(
             bark_proto::tables::neighbours::NEIGHBOURS.div_ceil(PER_PAGE),
-            5
+            6
         );
     }
 
@@ -227,6 +240,7 @@ mod tests {
             floor_dbm: -118,
             next: 20,
             own: kyiv,
+            formats: 0x01,
         };
         let n = Neighbour {
             id: NodeId([1, 2, 3, 4, 5, 6]),
@@ -236,6 +250,7 @@ mod tests {
             sleepy: true,
             anchor: true,
             proven: true,
+            formats: 0x22,
             ..Neighbour::default()
         };
         let mut b = [0; MAX_LEN];
@@ -243,9 +258,9 @@ mod tests {
         assert_eq!(
             &b[..len],
             [
-                20, 0x8a, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 18, //
+                20, 0x8a, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 0x01, 19, //
                 1, 2, 3, 4, 5, 6, 0x47, 0xc0, 0x49, 0x0a, 0xd9, 0xff, 0x80, 0xfb, 0xaf, 0x01, 0x2c,
-                0x91,
+                0x91, 0x22,
             ]
         );
         let (got, mut page) = decode(&b[..len]).unwrap();
@@ -255,6 +270,29 @@ mod tests {
         assert_eq!(decode_from(&[7]), Ok(7));
         assert_eq!(decode_from(&[]), Err(Malformed::Length));
         assert_eq!(decode_from(&[1, 2]), Err(Malformed::Length));
+    }
+
+    /// A full page, 12 neighbours, is one read at the node's MTU, and
+    /// decodes back to them.
+    #[test]
+    fn a_full_page_is_one_read() {
+        let page: [Neighbour; PER_PAGE] = core::array::from_fn(|i| Neighbour {
+            id: NodeId([i as u8; 6]),
+            formats: i as u8,
+            age_s: i as u16,
+            ..Neighbour::default()
+        });
+        let h = Header {
+            next: 12,
+            formats: 0x01,
+            ..Header::default()
+        };
+        let mut b = [0; MAX_LEN];
+        let len = encode(&h, &page, &mut b);
+        assert_eq!(len, MAX_LEN);
+        let (got, read) = decode(&b[..len]).unwrap();
+        assert_eq!(got, h);
+        assert!(read.eq(page));
     }
 
     #[test]

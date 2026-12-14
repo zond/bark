@@ -137,7 +137,7 @@ mod tests {
             ping: false,
             timing: (i % 5 != 1).then_some(0),
             home: Channel::new((i % 13) as u8).unwrap(),
-            format: crate::wire::FORMAT,
+            formats: crate::wire::Formats::OURS,
             map_point: i.is_multiple_of(3),
             id: NodeId::from_u64(100 + i as u64),
             short: position.short(),

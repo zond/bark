@@ -189,6 +189,11 @@ class Updater extends ChangeNotifier {
     return session.now().difference(u.at) >= hearsNoOneAfter;
   }
 
+  /// Where the node, past its update, hears only nodes it shares no
+  /// packet format with, the line that says which side needs an update,
+  /// in place of [hearsNoOne]'s title and warning: its radio works.
+  String? get sharesNone => session.around.updateInstead;
+
   /// The person has read [hearsNoOne]'s warning: it goes until the next
   /// update.
   void dismissHearsNoOne() {

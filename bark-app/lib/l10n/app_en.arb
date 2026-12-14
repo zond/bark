@@ -1125,6 +1125,30 @@
     "placeholders": {"error": {"type": "String"}}
   },
   "mapNothing": "The node has no place yet and has heard no neighbour: nothing to draw.",
+  "nodeNeedsUpdate": "The node needs an update.",
+  "@nodeNeedsUpdate": {
+    "description": "Said of a neighbour that speaks no version of the radio's packets that the paired node speaks, where the paired node's newest is the older: the paired node must be updated to reach it. Also in place of 'hears no other node' where the node hears only such neighbours."
+  },
+  "neighbourNeedsUpdate": "This neighbour needs an update.",
+  "@neighbourNeedsUpdate": {
+    "description": "Said of a neighbour that speaks no version of the radio's packets that the paired node speaks, where the neighbour's newest is the older: the neighbour must be updated to be reached."
+  },
+  "neighboursNeedUpdate": "Its neighbours need an update.",
+  "@neighboursNeedUpdate": {
+    "description": "In place of 'hears no other node' where the paired node hears only neighbours that speak no version of the radio's packets that it speaks, and each of their newest is the older: they must be updated to be reached."
+  },
+  "sentNodeNeedsUpdate": "the node needs an update, sending when it can",
+  "@sentNodeNeedsUpdate": {
+    "description": "A sent text's state, in the form of sentNoNeighbour, where the node hears only neighbours it shares no packet version with and it is the one behind."
+  },
+  "sentNeighboursNeedUpdate": "its neighbours need an update, sending when they can",
+  "@sentNeighboursNeedUpdate": {
+    "description": "A sent text's state, in the form of sentNoNeighbour, where the node hears only neighbours it shares no packet version with and they are the ones behind."
+  },
+  "sentAgainWhenItCan": "The app sends it again by itself once the node can.",
+  "@sentAgainWhenItCan": {
+    "description": "The help under sentNodeNeedsUpdate or sentNeighboursNeedUpdate on a sent text's sheet."
+  },
   "mapNeighboursListed": "This node doesn't know where it is yet, so its neighbours are listed here, not drawn.",
   "@mapNeighboursListed": {
     "description": "Above a list of the node's neighbours, shown in place of the map while there is no position to draw them at."

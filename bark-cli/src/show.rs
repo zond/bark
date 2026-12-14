@@ -4,6 +4,7 @@
 use bark_link::neighbours::{self, Header, Neighbour, Quality};
 use bark_link::{Answer, Node, NodeTime, Status, TimeSource};
 use bark_proto::status::{Battery, ReadingAge};
+use bark_proto::wire::Formats;
 use bark_proto::Position;
 
 use crate::link::{id_text, Found};
@@ -47,11 +48,13 @@ fn named(flags: &[(bool, &str)]) -> String {
 
 /// The table's header, then a line for each neighbour: its ID, position,
 /// averaged RSSI in dBm, the link's quality (spec "The neighbour map"),
-/// seconds since heard, and its flags by name.
+/// seconds since heard, its formats' byte, its flags by name, and, if it
+/// shares no format with the node, which of the two needs an update.
 pub fn neighbours(h: &Header, list: &[Neighbour]) -> Vec<String> {
     let mut lines = vec![
         format!("floor_dbm {}", h.floor_dbm),
         format!("own {}", place(h.own)),
+        format!("formats {:#04x}", h.formats),
         format!("neighbours {}", list.len()),
     ];
     for n in list {
@@ -70,12 +73,22 @@ pub fn neighbours(h: &Header, list: &[Neighbour]) -> Vec<String> {
             (n.anchorless, "anchorless"),
             (n.proven, "proven"),
         ]);
+        let (own, theirs) = (Formats(h.formats), Formats(n.formats));
+        // The side whose newest is lower, a newest of 0 above any (spec
+        // "The neighbour map").
+        let behind = |f: Formats| f.newest().wrapping_sub(1);
+        let update = match own.shares(theirs) {
+            true => "",
+            false if behind(own) < behind(theirs) => " update node",
+            false => " update neighbour",
+        };
         lines.push(format!(
-            "{} position {} rssi {:.1} quality {quality} age_s {} flags {flags}",
+            "{} position {} rssi {:.1} quality {quality} age_s {} formats {:#04x} flags {flags}{update}",
             id_text(n.id),
             place(n.position),
             f32::from(n.rssi_ddbm) / 10.0,
             n.age_s,
+            n.formats,
         ));
     }
     lines

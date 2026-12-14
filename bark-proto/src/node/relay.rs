@@ -757,7 +757,7 @@ impl Node {
     /// the forwards that could go to it (spec "Next hop", "Hop count").
     pub fn highest_count_for(&self, to: NodeId, now: Instant) -> Option<crate::wire::Hops> {
         let (slot, n) = self.neighbours.by_id(to)?;
-        if self.neighbours.is_expired(n, now) {
+        if !self.neighbours.is_live(n, now) {
             return None;
         }
         self.queue

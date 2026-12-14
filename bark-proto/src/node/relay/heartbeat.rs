@@ -16,7 +16,7 @@ use crate::tables::heard::beat_period;
 use crate::tables::neighbours::{Heard, Neighbour, Neighbours, NEIGHBOURS};
 use crate::time::{Duration, Instant};
 use crate::wire::{
-    Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX, MAX_TIMING, TIMING_LEN, TIMING_UNIT,
+    Formats, Heartbeat, Packet, HEARTBEAT_LEN, HEARTBEAT_MAX, MAX_TIMING, TIMING_LEN, TIMING_UNIT,
 };
 
 /// The heartbeat job's state.
@@ -629,7 +629,7 @@ impl Node {
         if !self.sleepy() {
             return;
         }
-        let heard = self.neighbours.live(now).any(|(_, n)| n.holds_mail());
+        let heard = self.neighbours.live(now).any(|(_, n)| n.may_anchor());
         match self.stage {
             Stage::Booting { .. } if heard => self.finish_boot(now, emit),
             Stage::Running => {
@@ -851,7 +851,7 @@ impl Node {
             sent: 0,
             carried: self.motion.carried(),
             home: self.home,
-            format: crate::wire::FORMAT,
+            formats: crate::wire::Formats::OURS,
             map_point: self.motion.map_point(),
             ping: beat == Beat::Burst,
             timing: None,
@@ -1579,10 +1579,12 @@ impl Node {
         if !self.sleepy() && !hb.leaving() {
             self.heard_as_relay(hb.id, hb.home);
         }
-        if self.sleepy() && self.booting() && !hb.carried && self.chooses(now) {
-            // The first fixed relay ends the first rotation, which chooses
-            // a home for a node that hears none; one that bursts chooses
-            // once the burst has run (spec "Channel at boot", "Relay choice").
+        let shares = hb.formats.shares(Formats::OURS);
+        if self.sleepy() && self.booting() && !hb.carried && shares && self.chooses(now) {
+            // The first fixed relay it shares a format with ends the first
+            // rotation, which chooses a home for a node that hears none;
+            // one that bursts chooses once the burst has run (spec "Channel
+            // at boot", "Relay choice").
             self.finish_boot(now, emit);
         }
         // Its watch and its misses go by the anchor's

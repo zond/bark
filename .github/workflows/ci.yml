@@ -110,7 +110,7 @@ jobs:
       - name: Match libclang to clang
         run: echo "LIBCLANG_PATH=$(dirname "$(readlink -f "$(command -v clang)")")/../lib" >> "$GITHUB_ENV"
 
-      - run: cargo fmt -p bark-fw -p bark-fw-logic -p bark-fw-log -p bark-board -p bark-parts -p bark-console -- --check
+      - run: cargo fmt -p bark-fw -p bark-fw-logic -p bark-board -p bark-parts -p bark-console -- --check
         working-directory: bark-fw
 
       - run: cargo fmt -- --check

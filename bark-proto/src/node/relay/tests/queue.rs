@@ -40,7 +40,7 @@ fn heard_at(r: &mut Node, id: NodeId, at: Position, now: Instant) {
         role: HeartbeatRole::Relay,
         carried: false,
         home: Channel::new(5).unwrap(),
-        format: crate::wire::FORMAT,
+        formats: crate::wire::Formats::OURS,
         map_point: false,
         ping: false,
         timing: None,

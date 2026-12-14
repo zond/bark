@@ -24,7 +24,7 @@ case "$3" in
   # the firmware.
   fw)
     paths=(bark-fw bark-loader bark-proto bark-node bark-image bark-driver bark-link
-      bark-app-layer bark-screen Cargo.toml Cargo.lock) ;;
+      bark-app-layer bark-screen bark-log Cargo.toml Cargo.lock) ;;
   # The app, and of bark-app-layer what the app's tests check it against:
   # the app layer is one format on both ends, the firmware's in Rust and
   # the app's in Dart, and a changed vector or word list is a change the

@@ -2,9 +2,10 @@
 //! choices the spec leaves open are listed in `docs/core-interface.md`,
 //! "The wire formats".
 //!
-//! This code speaks format [`FORMAT`] only: it rejects a DATA or ACK of any
-//! other, and reads every heartbeat, whose first [`HEARTBEAT_LEN`] bytes,
-//! section and timing never change, keeping the sender's format. Lengths, in bytes:
+//! This code speaks format [`FORMAT`] only: it rejects a DATA, ACK, ask or
+//! status of any other, and reads every heartbeat, whose first
+//! [`HEARTBEAT_LEN`] bytes, section and timing never change, keeping the
+//! formats its sender speaks ([`Formats`]), and every piece. Lengths, in bytes:
 //!
 //! ```text
 //! HEARTBEAT  first format flags id pos                            = 13
@@ -32,6 +33,64 @@ use crate::update::{Image, Section, SECTION_LEN};
 
 /// The wire format this code speaks, and so sends and reads.
 pub const FORMAT: u8 = 1;
+
+/// The packet formats a node speaks, as the second byte of its heartbeat
+/// or piece tells them (spec "Packet formats"): of formats 1 to 31, the
+/// newest in the low five bits, 0 for none of them, and in the high three
+/// how many formats just below it the node speaks too, a count that
+/// reaches below format 1 read as reaching down to 1. Every byte means
+/// something, so none is rejected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Formats(pub u8);
+
+/// The bits of [`Formats`] that hold the newest.
+const NEWEST_MASK: u8 = 0x1f;
+/// Where the count of older formats begins.
+const OLDER_SHIFT: u32 = 5;
+
+impl Formats {
+    /// What this node speaks: [`FORMAT`] alone.
+    pub const OURS: Formats = Formats(FORMAT);
+
+    /// The newest format spoken, 0 for none of formats 1 to 31.
+    pub const fn newest(self) -> u8 {
+        self.0 & NEWEST_MASK
+    }
+
+    /// The oldest format spoken: the newest less the count, not below 1;
+    /// above the newest when that is 0.
+    pub const fn oldest(self) -> u8 {
+        let low = self.newest().saturating_sub(self.0 >> OLDER_SHIFT);
+        if low < 1 {
+            1
+        } else {
+            low
+        }
+    }
+
+    /// Whether format `f` is spoken.
+    pub const fn speaks(self, f: u8) -> bool {
+        f >= self.oldest() && f <= self.newest()
+    }
+
+    /// The newest format both speak, if any: the one two nodes use.
+    pub const fn shared(self, other: Formats) -> Option<u8> {
+        let (a, b) = (self.newest(), other.newest());
+        let newest = if a < b { a } else { b };
+        let (a, b) = (self.oldest(), other.oldest());
+        let oldest = if a > b { a } else { b };
+        if newest >= oldest {
+            Some(newest)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the two share a format: each speaks it.
+    pub const fn shares(self, other: Formats) -> bool {
+        self.shared(other).is_some()
+    }
+}
 
 // Field widths.
 const FIRST_LEN: usize = 1;
@@ -326,8 +385,8 @@ pub struct Heartbeat {
     pub carried: bool,
     /// The sender's home channel.
     pub home: Channel,
-    /// The newest wire format the sender speaks: its capability.
-    pub format: u8,
+    /// The formats the sender speaks.
+    pub formats: Formats,
     /// The sender's position is a map point a person set, not a GPS fix:
     /// shown to a person; the check of GPS fixes is to trust it as no
     /// receiver's, and no rule reads it yet (spec "Packet formats").
@@ -684,7 +743,7 @@ fn get_msg_id(b: &[u8], at: usize) -> WireId {
     WireId(u32::from_be_bytes(get4(b, at)))
 }
 
-/// The format of a DATA or ACK, if this code speaks it.
+/// The format of a DATA, ACK, ask or status, if this code speaks it.
 fn format(b: &[u8]) -> Result<(), DecodeError> {
     match b[VERSION] {
         FORMAT => Ok(()),
@@ -725,7 +784,7 @@ impl Packet<'_> {
                     return Err(EncodeError::Sent);
                 }
                 buf[FIRST] = HEARTBEAT_BIT | (h.role as u8) << ROLE_SHIFT | h.home.index();
-                buf[VERSION] = h.format;
+                buf[VERSION] = h.formats.0;
                 buf[HEARTBEAT_FLAGS] = flag(h.section.is_some(), SECTION)
                     | flag(h.timing.is_some(), TIMING)
                     | flag(h.ping, PING)
@@ -778,6 +837,8 @@ impl Packet<'_> {
                     return Err(EncodeError::Hops);
                 }
                 buf[FIRST] = d.sender_home.index();
+                // The newest it shares with any neighbour that shares one,
+                // as it speaks no other (spec "Hand-over", Format).
                 buf[VERSION] = FORMAT;
                 put(buf, DATA_DST_HOP, &d.dst_hop.0);
                 put(buf, DATA_SRC_HOP, &d.src_hop.0);
@@ -789,7 +850,7 @@ impl Packet<'_> {
                 Ok(header + d.payload.len())
             }
             Packet::Update(u) => {
-                buf[VERSION] = FORMAT;
+                buf[VERSION] = Formats::OURS.0;
                 match u {
                     Update::Piece {
                         version,
@@ -905,7 +966,7 @@ impl<'a> Packet<'a> {
                 sent: flags & SENT_BITS,
                 carried: flags & CARRIED != 0,
                 home,
-                format: b[VERSION],
+                formats: Formats(b[VERSION]),
                 map_point: flags & MAP_POINT != 0,
                 ping: flags & PING != 0,
                 timing,
@@ -968,10 +1029,8 @@ impl<'a> Packet<'a> {
         if aux != PIECE_AUX {
             return Err(DecodeError::Reserved(aux));
         }
-        if b.len() < BODY {
-            return Err(DecodeError::Short);
-        }
-        format(b)?;
+        // Its second byte, the formats its sender speaks, rejects none
+        // (spec "Packet formats").
         exact(b, MAX_FRAME)?;
         let v = PIECE_VERSION;
         Ok(Update::Piece {
@@ -1019,7 +1078,7 @@ mod tests {
             role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(4).unwrap(),
-            format: FORMAT,
+            formats: Formats::OURS,
             map_point: false,
             ping: false,
             timing: None,
@@ -1175,7 +1234,7 @@ mod tests {
             carried: bool,
             home in chan(),
             sent in 0..=SENT_BITS,
-            format: u8,
+            byte: u8,
             map_point: bool,
             ping: bool,
             timing in proptest::option::of(0..=MAX_TIMING),
@@ -1193,7 +1252,7 @@ mod tests {
                 (false, true) => Some(timing.unwrap_or(0)),
                 (false, false) => timing,
             };
-            let hb = Heartbeat { role, sent, carried, home, format, map_point, ping, timing, id, short: position.short(), section };
+            let hb = Heartbeat { role, sent, carried, home, formats: Formats(byte), map_point, ping, timing, id, short: position.short(), section };
             round_trip(&Packet::Heartbeat(hb));
             prop_assert_eq!(Packet::Heartbeat(hb).sender(), Some(id));
             prop_assert_eq!(hb.position(position), position);
@@ -1447,22 +1506,38 @@ mod tests {
 
     #[test]
     fn formats() {
-        // A DATA or ACK in a format this code does not speak is rejected;
-        // a heartbeat is read whatever its sender speaks.
+        // A DATA, ACK, ask or status in a format this code does not speak
+        // is rejected; a heartbeat and a piece are read whatever their
+        // sender speaks.
         let mut data = [0u8; DATA_HEADER_LEN + 1];
         let mut ack = [ANSWER_BIT; ACK_LEN];
+        let mut ask = [ASK_AUX; ASK_LEN];
+        let mut status = [STATUS_AUX; STATUS_FRAME_LEN];
         let mut hb = [0; HEARTBEAT_LEN];
         hb[FIRST] = HEARTBEAT_BIT;
-        for f in [0, 2, 0xff] {
+        let mut piece = [0u8; MAX_FRAME];
+        piece[FIRST] = PIECE_AUX;
+        for f in 0..=u8::MAX {
             data[VERSION] = f;
             ack[VERSION] = f;
+            ask[VERSION] = f;
+            status[VERSION] = f;
             hb[VERSION] = f;
-            assert_eq!(Packet::decode(&data), Err(DecodeError::Format(f)));
-            assert_eq!(Packet::decode(&ack), Err(DecodeError::Format(f)));
+            piece[VERSION] = f;
             let Ok(Packet::Heartbeat(h)) = Packet::decode(&hb) else {
-                panic!("a heartbeat of format {f}")
+                panic!("a heartbeat of byte {f:#x}")
             };
-            assert_eq!(h.format, f);
+            assert_eq!(h.formats, Formats(f));
+            assert!(
+                matches!(Packet::decode(&piece), Ok(Packet::Update(_))),
+                "a piece of byte {f:#x}"
+            );
+            if f == FORMAT {
+                continue;
+            }
+            for frame in [&data[..], &ack, &ask, &status] {
+                assert_eq!(Packet::decode(frame), Err(DecodeError::Format(f)));
+            }
         }
         // Another format's DATA is reported as such, whatever its hop count
         // or length would mean in this one.
@@ -1477,6 +1552,62 @@ mod tests {
         assert_eq!(Packet::decode(&long[..1]), Err(DecodeError::Short));
     }
 
+    /// Every value of the byte, by the rule: the newest in the low five
+    /// bits, how many below it in the high three, never below format 1
+    /// (spec "Packet formats").
+    #[test]
+    fn every_formats_byte_reads_as_the_rule_says() {
+        for b in 0..=u8::MAX {
+            let f = Formats(b);
+            let (newest, older) = (b & 0x1f, b >> 5);
+            assert_eq!(f.newest(), newest, "{b:#x}");
+            for k in 0..=u8::MAX {
+                let spoken = newest != 0 && k >= 1 && k <= newest && k + older >= newest;
+                assert_eq!(f.speaks(k), spoken, "{b:#x} speaks {k}");
+            }
+        }
+        assert_eq!(Formats::OURS, Formats(1));
+        assert!((0..=u8::MAX).filter(|&k| Formats::OURS.speaks(k)).eq([1]));
+        assert!((0..=u8::MAX)
+            .filter(|&k| Formats(0x22).speaks(k))
+            .eq([1, 2]));
+        assert!((0..=u8::MAX).filter(|&k| Formats(0xe3).speaks(k)).eq(1..=3));
+        assert!((0..=u8::MAX)
+            .filter(|&k| Formats(0xff).speaks(k))
+            .eq(24..=31));
+        assert!(!(0..=u8::MAX).any(|k| Formats(0xe0).speaks(k)));
+    }
+
+    /// The format two nodes use is the newest both speak; with none, they
+    /// share none (spec "Packet formats").
+    #[test]
+    fn the_format_shared_is_the_newest_both_speak() {
+        let f = Formats;
+        for (a, b, shared) in [
+            (0x01, 0x01, Some(1)),
+            (0x22, 0x01, Some(1)),
+            (0x22, 0x22, Some(2)),
+            (0x02, 0x01, None),
+            (0x02, 0x22, Some(2)),
+            (0x00, 0x01, None),
+            (0x00, 0x00, None),
+            (0xe0, 0xe0, None),
+            (0x45, 0x23, Some(3)),
+            (0x45, 0x02, None),
+        ] {
+            assert_eq!(f(a).shared(f(b)), shared, "{a:#x} {b:#x}");
+            assert_eq!(f(b).shared(f(a)), shared, "{b:#x} {a:#x}");
+            assert_eq!(f(a).shares(f(b)), shared.is_some());
+        }
+        // Against every byte, the rule by enumeration.
+        for a in 0..=u8::MAX {
+            for b in 0..=u8::MAX {
+                let both = (1..=31).rev().find(|&k| f(a).speaks(k) && f(b).speaks(k));
+                assert_eq!(f(a).shared(f(b)), both, "{a:#x} {b:#x}");
+            }
+        }
+    }
+
     /// Each flag in its bit, read whatever the others say; the flags
     /// that say what follows the 13 bytes are read as they say, and
     /// what follows beyond is ignored (spec "Packet formats").
@@ -1484,7 +1615,7 @@ mod tests {
     fn every_flags_byte_reads_as_it_says() {
         let mut hb = [0u8; HEARTBEAT_MAX + 3];
         hb[FIRST] = HEARTBEAT_BIT;
-        hb[VERSION] = FORMAT;
+        hb[VERSION] = Formats::OURS.0;
         for flags in 0..=u8::MAX {
             hb[HEARTBEAT_FLAGS] = flags;
             let follows = (flags & SECTION != 0) as usize * SECTION_LEN
@@ -1693,7 +1824,7 @@ mod tests {
             role: HeartbeatRole::Relay,
             carried: false,
             home: Channel::new(12).unwrap(),
-            format: FORMAT,
+            formats: Formats::OURS,
             map_point: false,
             ping: false,
             timing: None,

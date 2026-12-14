@@ -1504,6 +1504,27 @@ class AppLocalizationsEn extends AppLocalizations {
       'The node has no place yet and has heard no neighbour: nothing to draw.';
 
   @override
+  String get nodeNeedsUpdate => 'The node needs an update.';
+
+  @override
+  String get neighbourNeedsUpdate => 'This neighbour needs an update.';
+
+  @override
+  String get neighboursNeedUpdate => 'Its neighbours need an update.';
+
+  @override
+  String get sentNodeNeedsUpdate =>
+      'the node needs an update, sending when it can';
+
+  @override
+  String get sentNeighboursNeedUpdate =>
+      'its neighbours need an update, sending when they can';
+
+  @override
+  String get sentAgainWhenItCan =>
+      'The app sends it again by itself once the node can.';
+
+  @override
   String get mapNeighboursListed =>
       'This node doesn\'t know where it is yet, so its neighbours are listed here, not drawn.';
 

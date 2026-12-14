@@ -124,7 +124,7 @@ impl Bench {
                 role: HeartbeatRole::Relay,
                 carried: false,
                 home,
-                format: crate::wire::FORMAT,
+                formats: crate::wire::Formats::OURS,
                 map_point: false,
                 ping: false,
                 timing: None,

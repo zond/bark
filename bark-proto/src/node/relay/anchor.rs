@@ -56,14 +56,21 @@ pub(super) struct Anchored {
     /// the boot after a reboot.
     pub(super) heard_at: Instant,
     pub(super) follow: Follow,
-    /// Its watches are those kept across a reboot it closed for, its
-    /// misses counted from one: the second miss since the boot listens for
+    /// Its watches are those kept across a reboot it closed for: it has
+    /// missed none, but its watches are as wide, and a miss counts, as if
+    /// one more were missed; the second miss since the boot listens for
     /// the anchor, in place of a widened watch's rule (spec "Relay
     /// choice", After a reboot).
     pub(super) rebooted: bool,
 }
 
 impl Anchored {
+    /// `missed` misses in a row as the watch's width and a miss's rule
+    /// count them: one more after a reboot that kept the watches.
+    fn counted(&self, missed: u8) -> u8 {
+        missed.saturating_add(u8::from(self.rebooted))
+    }
+
     /// `anchor`, heard at `now`, whose position the node knows or not
     /// (`known`): missed first a worst-case `rotation` later until the
     /// node follows it by its entry or listens for it, as it does at once.
@@ -98,7 +105,8 @@ pub(super) enum Follow {
     /// It watches for the anchor's heartbeat, or counts rotations; it has
     /// missed the last `missed` in a row, the first of them a watch that
     /// opened, or a rotation that ended, at `since`, which says nothing
-    /// with none missed.
+    /// with none missed but after a reboot that kept the watches, where it
+    /// is the boot.
     Asleep {
         expect: Expect,
         missed: u8,
@@ -297,14 +305,15 @@ impl Node {
 
     /// How much wider the watch is for the misses in a row before it:
     /// [`WIDER`] after the first and twice as much after each further one
-    /// (spec "Relay choice"). `None` with no miss, and once it would be a
-    /// rotation of the anchor's, which is the listen's.
+    /// (spec "Relay choice"), a reboot that kept the watches counted as
+    /// one. `None` with none, and once it would be a rotation of the
+    /// anchor's, which is the listen's.
     fn widened(&self) -> Option<Duration> {
         let a = self.sleep()?.anchor?;
         let Follow::Asleep { missed, .. } = a.follow else {
             return None;
         };
-        self.wider_after(missed, a.anchor.id)
+        self.wider_after(a.counted(missed), a.anchor.id)
     }
 
     /// Whether the watch is wider for a miss.
@@ -382,9 +391,14 @@ impl Node {
                     emit(Action::Trace(Trace::AnchorRotationMissed { unheard }));
                 }
             }
-            let again = match self.follow_mut() {
+            let Some(a) = self.sleep().and_then(|s| s.anchor) else {
+                return;
+            };
+            let missed = match self.follow_mut() {
                 Some(Follow::Asleep { missed, since, .. }) => {
-                    if *missed == 0 {
+                    // After a reboot that kept the watches the boot stands
+                    // for the first missed watch's opening.
+                    if *missed == 0 && !a.rebooted {
                         *since = opened.unwrap_or(now);
                     }
                     *missed = missed.saturating_add(1);
@@ -392,13 +406,9 @@ impl Node {
                 }
                 Some(Follow::Choose { .. } | Follow::Listen { .. }) | None => return,
             };
+            let again = a.counted(missed);
             // The second miss since a reboot that kept the watches.
-            if again > 2
-                && self
-                    .sleep()
-                    .and_then(|s| s.anchor)
-                    .is_some_and(|a| a.rebooted)
-            {
+            if again > 2 && a.rebooted {
                 self.not_rebooted();
                 self.listen_for_anchor(ListenWhy::Reboot, now, emit);
                 return;
@@ -441,6 +451,9 @@ impl Node {
             self.take_anchor(&b, now, emit);
             return true;
         }
+        // After a reboot that kept the watches this is the first miss, the
+        // next watch 2 s wide where `missed` gives 1 s: both well within a
+        // rotation, so the raw count decides the same.
         let listens = opened.is_none() || self.wider_after(missed, anchor.id).is_none();
         if listens {
             self.listen_for_anchor(ListenWhy::Silent, now, emit);
@@ -449,11 +462,11 @@ impl Node {
     }
 
     /// The strongest relay that holds mail heard since `since`, but
-    /// `except`.
+    /// `except`, of those it shares a format with.
     fn heard_since(&self, since: Instant, except: NodeId) -> Option<Neighbour> {
         self.neighbours
             .iter()
-            .filter(|n| n.id != except && n.holds_mail() && n.last_heard >= since)
+            .filter(|n| n.id != except && n.may_anchor() && n.last_heard >= since)
             .max_by(|a, b| a.rssi.total_cmp(&b.rssi))
             .copied()
     }
@@ -553,13 +566,13 @@ impl Node {
         }
     }
 
-    /// Whether the anchor's last heartbeat told neither a sleepy role nor
-    /// the carried flag; a listen keeps it only then (spec "Relay
-    /// choice").
+    /// Whether the anchor's last heartbeat told neither a sleepy role, nor
+    /// the carried flag, nor formats it shares none of; a listen keeps it
+    /// only then (spec "Relay choice").
     pub(super) fn anchor_holds_mail(&self) -> bool {
         self.anchor()
             .and_then(|a| self.neighbours.get(a.id))
-            .is_none_or(|n| n.holds_mail())
+            .is_none_or(|n| n.may_anchor())
     }
 
     /// A heartbeat of the anchor that times its slots was heard, and its
@@ -656,7 +669,7 @@ impl Node {
         let Some(current) = self.neighbours.get(a.id).copied() else {
             return false;
         };
-        if !current.holds_mail() {
+        if !current.may_anchor() {
             return self.anchor_left(&current, now, emit);
         }
         let to = match chosen {
@@ -689,7 +702,8 @@ impl Node {
 
     /// The strongest relay live at `now` that holds mail, but `except`,
     /// heard over at least `beats` heartbeats. Any node that is neither
-    /// sleepy nor carried can hold a sleepy node's messages.
+    /// sleepy nor carried, and shares a format, can hold a sleepy node's
+    /// messages.
     fn strongest_relay(
         &self,
         except: Option<NodeId>,
@@ -731,7 +745,8 @@ impl Node {
         true
     }
 
-    /// The anchor `current` holds mail no more, carried or sleepy: another
+    /// The anchor `current` holds mail no more, carried or sleepy, or
+    /// shares no format: another
     /// at once if one is live, else a listen, which keeps no such anchor. A
     /// node in its first choice or a listen goes on, and its end decides
     /// (spec "Relay choice").
@@ -1060,7 +1075,7 @@ impl Node {
         let best = self
             .neighbours
             .iter()
-            .filter(|n| n.holds_mail() && Some(n.id) != kept)
+            .filter(|n| n.may_anchor() && Some(n.id) != kept)
             .filter(|n| match reboot {
                 true => n.beat_in_listen,
                 false => n.last_heard >= since,
