@@ -208,7 +208,7 @@ pub const ANSWER_WINDOW: (Duration, Duration) = (
 /// answer may be a slot heartbeat with an update's section:
 /// 2 873 + 872.8 + 22.08 ms = 3 767.88 ms.
 pub const fn burst_tail(config: &Config) -> Duration {
-    let airtime = time_on_air(HEARTBEAT_MAX_LEN as u8, crate::radio::MIN_PREAMBLE_SYMBOLS);
+    let airtime = time_on_air(HEARTBEAT_MAX_LEN as u8, MIN_PREAMBLE_SYMBOLS);
     Duration::from_micros(
         ANSWER_WINDOW.1.as_micros() + heartbeat_lag(config).as_micros() + airtime.as_micros(),
     )
@@ -234,7 +234,7 @@ pub const fn timing_reaches(config: &Config) -> bool {
 const _: () = {
     let unit = TIMING_UNIT.as_micros();
     assert!(timing_reaches(&Config::DEFAULT));
-    assert!(unit > crate::radio::LBT_TIME.as_micros() + crate::radio::TX_START.as_micros());
+    assert!(unit > LBT_TIME.as_micros() + TX_START.as_micros());
 };
 
 /// The most wrong hops a search may take by default (spec "Hop count",
@@ -308,6 +308,23 @@ pub const BUSY_EMA_INVERSE: u16 =
 
 const _: () = assert!(BUSY_EMA_INVERSE == 138);
 
+/// The delivery TTL (spec "Nodes": 600 s).
+const DELIVERY_TTL: Duration = Duration::from_secs(600);
+
+/// How long the home channel stays busier before a move, and the most a
+/// node then waits at random (spec "Channel moves": 10 and 5 minutes).
+const MOVE_DWELL: Duration = Duration::from_secs(10 * 60);
+/// See [`MOVE_DWELL`].
+const MOVE_WAIT_MAX: Duration = Duration::from_secs(5 * 60);
+
+/// How long a carried node's fixes stay near one place before it is fixed
+/// again (spec "Position": four hours).
+const FIXED_AFTER: Duration = Duration::from_secs(4 * 3600);
+
+/// How long a relay's GPS runs on battery before it rests (node.md "A
+/// relay's GPS": an hour).
+const GPS_AFTER_POWER: Duration = Duration::from_secs(3600);
+
 impl Config {
     /// The design's values, as a constant.
     pub const DEFAULT: Config = Config {
@@ -340,13 +357,13 @@ impl Numbers {
         ack_timeout: crate::tables::ACK_TIMEOUT,
         hop_attempts: crate::tables::HOP_ATTEMPTS,
         retry_backoff: crate::tables::RETRY_BACKOFF,
-        delivery_ttl: Duration::from_secs(600),
+        delivery_ttl: DELIVERY_TTL,
         sweep_interval: SWEEP_INTERVAL,
-        move_dwell: Duration::from_secs(600),
-        move_wait_max: Duration::from_secs(300),
+        move_dwell: MOVE_DWELL,
+        move_wait_max: MOVE_WAIT_MAX,
         boot_listen: HEARTBEAT_MAX.mul(CHANNELS as u64),
-        fixed_after: Duration::from_secs(4 * 3600),
-        gps_after_power: Duration::from_secs(3600),
+        fixed_after: FIXED_AFTER,
+        gps_after_power: GPS_AFTER_POWER,
         wrong_hop_cap: WRONG_HOP_CAP,
     };
 }
