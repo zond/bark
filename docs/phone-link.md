@@ -439,9 +439,11 @@ SHA-256, then its bytes.
    start.
 
 Update's read: the state (0 idle, 1 receiving, 2 staged, 3 committed); why
-the last begin, commit or reboot was refused, 0 if it was not; the bytes
-held; the header's version and hash, zero while idle. A begin, commit or
-reboot the node refuses is answered with the ATT error 0x81, refused:
+the last begin, commit or reboot was refused, or 7, flash, when the flash
+failed under a piece since, which forgets the image, 0 if neither; the
+bytes held; the header's version and hash, zero while idle. A begin,
+commit or reboot the node refuses is answered with the ATT error 0x81,
+refused:
 
 | refused | |
 |---|---|
