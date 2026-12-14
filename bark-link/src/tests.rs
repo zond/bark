@@ -286,6 +286,7 @@ fn uuids_are_one_base_counted() {
     // In the table's order, `000f` unused: the characteristic it was is
     // gone (roadmap D257).
     let counted = (0x0001..=0x0011).filter(|&n| n != 0x000f);
+    assert_eq!(all.len(), counted.clone().count());
     for (u, n) in all.into_iter().zip(counted) {
         assert_eq!(u & !(0xffff << 96), uuid::SERVICE & !(0xffff << 96));
         assert_eq!((u >> 96) & 0xffff, n);
