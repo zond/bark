@@ -2326,11 +2326,13 @@ impl Node {
 
     fn defer_handover(&mut self, out: &Outgoing, now: Instant, emit: &mut dyn FnMut(Action)) {
         let airtime = out.airtime();
+        // Never none: any frame fits the bucket with the reserve after it
+        // (`tables/budget.rs`).
         let until = self
             .radio
             .budget()
             .allowed_at(airtime, REPLY_RESERVE, now)
-            .unwrap_or(now + self.config.numbers.heartbeat_max);
+            .unwrap_or(Instant::MAX);
         if let Some((mut h, _)) = self.handover() {
             h.defer(until);
         }

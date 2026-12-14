@@ -687,6 +687,47 @@ fn a_node_that_turns_sleepy_takes_an_anchor_and_asks_nothing() {
     assert!(r.listen_since().is_none());
 }
 
+/// A relay plugged in and forced sleepy within a search's limit of the
+/// plug-in takes an anchor, and then no fix: a far one does not move its
+/// place (spec "Position", Fixed and carried).
+#[test]
+fn a_node_forced_sleepy_after_a_plug_in_takes_no_fix_with_an_anchor() {
+    let mut r = Node::new(Config::default(), 88);
+    let pending = on_battery(&mut r);
+    let mut now = Instant::ZERO;
+    // Past its boot: a node plugged in while it boots takes no plug-in's fix.
+    run(&mut r, &mut now, Instant::ZERO + secs(2000), pending);
+    let power = Event::Platform(Platform::Power { external: true });
+    let mut pending = Vec::new();
+    r.handle(power, now, &mut |a| pending.push(a));
+    let t = now + secs(1);
+    run(&mut r, &mut now, t, pending);
+    assert!(!r.sleepy());
+    hear_from(&mut r, &mut now, name(80), false, false, None);
+    let mut pending = Vec::new();
+    r.handle(Event::Platform(Platform::ForceRole), now, &mut |a| {
+        pending.push(a)
+    });
+    let t = now + secs(5);
+    run(&mut r, &mut now, t, pending);
+    assert!(r.sleepy());
+    assert_eq!(r.anchor().map(|a| a.id), Some(name(80)));
+    let place = r.motion.place().expect("a place");
+    let far = Position {
+        lat: place.lat + 100_000,
+        lon: place.lon,
+    };
+    let mut pending = Vec::new();
+    r.handle(
+        Event::Platform(Platform::Fix { position: far }),
+        now,
+        &mut |a| pending.push(a),
+    );
+    let t = now + secs(1);
+    run(&mut r, &mut now, t, pending);
+    assert_eq!(r.motion.place(), Some(place));
+}
+
 /// An anchor heard carried, with no other relay live, is listened for at
 /// once, and that listen does not keep it (spec "Relay choice").
 #[test]

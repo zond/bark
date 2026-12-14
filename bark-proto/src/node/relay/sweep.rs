@@ -205,11 +205,8 @@ impl Node {
 
     /// `busy[home] − min busy` above the move threshold (spec "Channel moves").
     pub(super) fn excess(&self) -> bool {
-        let min = Channel::all()
-            .map(|c| self.radio.busy().fraction(c))
-            .min()
-            .unwrap_or(0);
-        self.radio.busy().fraction(self.home).saturating_sub(min) > percent(MOVE_THRESHOLD_PERCENT)
+        let busy = self.radio.busy();
+        busy.fraction(self.home).saturating_sub(busy.quietest()) > percent(MOVE_THRESHOLD_PERCENT)
     }
 
     /// The random wait before a move is over: the node moves its home to

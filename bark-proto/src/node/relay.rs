@@ -7,7 +7,8 @@
 //! (spec "Heartbeat"), `anchor.rs` (spec "Sleepy nodes"), `forward.rs`
 //! (spec "Forwarding"), `delivery.rs`, `power.rs`, `battery.rs`,
 //! `motion.rs`, `gps.rs`, `radio.rs`, `status.rs` (spec "Neighbour status"),
-//! `update.rs`, `reboot.rs` and `remember.rs` (spec "Updates over the mesh").
+//! `update.rs`, `reboot.rs`, `remember.rs` and `back.rs` (spec "Updates over
+//! the mesh").
 //!
 //! Each use of the radio is a job, one excursion at a time (`mac::Excursion`,
 //! `docs/core-interface.md`, "Radio", rule 1). When the radio is free the
@@ -285,10 +286,6 @@ enum Stage {
 }
 
 impl Stage {
-    fn booting(self) -> bool {
-        matches!(self, Stage::Booting { .. })
-    }
-
     /// When the first rotation ends, while it runs.
     fn boot_ends(self) -> Option<Instant> {
         match self {
@@ -692,7 +689,9 @@ impl Node {
         &self.heard
     }
 
-    /// Whether the first rotation (spec "Channel at boot") is still running.
+    /// Whether its first rotation (spec "Channel at boot") has not ended:
+    /// it runs, or the node has not started, which the driver's first
+    /// event does. Within an event, it runs.
     pub fn booting(&self) -> bool {
         !matches!(self.stage, Stage::Running)
     }
@@ -783,8 +782,8 @@ impl Node {
 
     /// The send queue's entries in its regular room and in hop places.
     pub fn queue_use(&self) -> (usize, usize) {
-        let places = self.queue.iter().filter(|o| o.place > 0).count();
-        (self.queue.len() - places, places)
+        let regular = self.queue.regular();
+        (regular, self.queue.len() - regular)
     }
 
     /// How loaded the relay is at `now`.
@@ -795,13 +794,9 @@ impl Node {
             delivery_queue: self.delivery.len(),
             heard: self.heard.len(),
             neighbours: self.neighbours.len(),
-            hop_places: self.queue.iter().filter(|o| o.place > 0).count(),
+            hop_places: self.queue_use().1,
             waiting: self.queue.iter().filter(|o| o.not_before > now).count(),
-            returns: self
-                .queue
-                .iter()
-                .filter(|o| o.kind == crate::tables::send_queue::Kind::Return)
-                .count(),
+            returns: self.queue.iter().filter(|o| o.kind == Kind::Return).count(),
             candidates: self
                 .neighbours
                 .ways_on(now)
@@ -1027,8 +1022,8 @@ impl Node {
         burst || tells || closing
     }
 
-    /// Start `job` if it is ready by `now` ([`Self::ready_at`]), but the
-    /// update.
+    /// Start `job` if it is ready by `now` ([`Self::ready_at`]); the
+    /// update whenever it is not held and no ACK is awaited.
     fn start_job(&mut self, job: Job, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
         let ready = match job {
             // The update looks for a piece whenever its backoff and the

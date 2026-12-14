@@ -6,8 +6,8 @@
 //! A hand-over lives in its send-queue place ([`Outgoing`]); what the radio
 //! side keeps of the one in flight is [`Flight`]. The node owns the radio
 //! (`mac.rs`) and the duty-cycle budget, starts each excursion and reports
-//! its completion here. The role decides what a listen-before-talk give-up,
-//! a refusal or a failure leads to.
+//! its completion here, and decides what a listen-before-talk give-up, a
+//! refusal or a failure leads to.
 
 use crate::ids::{MsgId, NodeId};
 use crate::node::Rng;
@@ -15,7 +15,7 @@ use crate::radio::Channel;
 use crate::tables::send_queue::{Message, Outgoing, State, Wait};
 use crate::tables::{retry_window, HOP_BACKOFF_MAX, LBT_GIVE_UP};
 use crate::time::{Duration, Instant};
-use crate::wire::{Ack, Data};
+use crate::wire::{Ack, Data, Hops};
 
 /// What the radio side keeps of the hand-over in flight. There is one at
 /// most, so the radio listens at home for the ACK of the frame it sent
@@ -284,7 +284,7 @@ pub(crate) struct Take {
     /// Its sender's home channel.
     pub(crate) home: Channel,
     /// Its counts.
-    pub(crate) hops: crate::wire::Hops,
+    pub(crate) hops: Hops,
     pub(crate) wrong: u8,
     /// It came from the node this one was handing the message to: a return,
     /// known only on arrival, since that hand-over then ends
@@ -375,8 +375,9 @@ impl Owed {
         }
     }
 
-    /// The message a reply that was not sent leaves untaken, if it took one.
-    fn untaken(&self) -> Option<MsgId> {
+    /// The message whose DATA the reply takes, if it takes one: held while
+    /// the reply is owed, and left untaken if it is given up unsent.
+    fn taken(&self) -> Option<MsgId> {
         self.takes.map(|_| self.msg)
     }
 }
@@ -473,7 +474,7 @@ impl Replies {
 
     /// Remove the owed reply unsent, noting the DATA it leaves untaken.
     fn give_up(&mut self) {
-        if let Some(id) = self.owed.take().and_then(|o| o.untaken()) {
+        if let Some(id) = self.owed.take().and_then(|o| o.taken()) {
             self.untaken = Some(id);
         }
     }
@@ -487,7 +488,7 @@ impl Replies {
     /// The messages whose DATA an owed reply takes: held from the reply
     /// on, until it has gone or been given up.
     pub(crate) fn takes(&self) -> impl Iterator<Item = MsgId> + '_ {
-        self.owed.iter().filter_map(Owed::untaken)
+        self.owed.iter().filter_map(Owed::taken)
     }
 
     /// The reply to start sending now; asked only while
@@ -642,13 +643,13 @@ mod tests {
             ..expect
         };
         assert!(t.answered_by(refused) && !t.acked(refused), "a refusal");
-        assert!(t.out.in_flight(), "a refusal is the role's to act on");
+        assert!(t.out.in_flight(), "a refusal is the node's to act on");
         let seen = Ack {
             seen: true,
             ..expect
         };
         assert!(t.answered_by(seen) && !t.acked(seen), "seen, not taken");
-        assert!(t.out.in_flight(), "seen is the role's to act on");
+        assert!(t.out.in_flight(), "seen is the node's to act on");
         // Late, during the retry backoff: still the receiver's ACK.
         assert_eq!(t.timeout(at(102), 3, &mut rng, ms(50)), Some(Missed::Retry));
         assert!(t.acked(expect));

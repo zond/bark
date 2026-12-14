@@ -329,6 +329,19 @@ impl Motion {
             }
         }
     }
+
+    /// Turned sleepy: the far fix a turn to relay takes as its place is a
+    /// relay's; a sleepy node takes fixes as one, none with an anchor
+    /// (spec "Position", Fixed and carried).
+    pub(super) fn turned_sleepy(&mut self) {
+        if let Motion::Fixed {
+            by: By::Fixes { plugged, .. },
+            ..
+        } = self
+        {
+            *plugged = None;
+        }
+    }
 }
 
 impl Node {

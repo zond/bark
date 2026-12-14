@@ -130,7 +130,7 @@ impl Node {
         if self.battery.forced().is_some() {
             return;
         }
-        if self.stage.booting() {
+        if self.booting() {
             // A fixed relay rebooted on battery relays on, its GPS's hour
             // counted from the boot.
             let kept = self
@@ -222,11 +222,12 @@ impl Node {
         let Some(role) = self.hold() else {
             return;
         };
-        let booting = self.stage.booting();
+        let booting = self.booting();
         match role {
             // Nobody depends on a node that boots (`power`).
             Forced::Sleepy if booting => {
                 self.mode = Mode::Sleepy(Sleep::new(false));
+                self.booted_sleepy();
                 self.boot_burst_sleepy(now);
             }
             Forced::Sleepy => self.leave(now),
@@ -404,6 +405,7 @@ impl Node {
     /// first rotation.
     pub(super) fn turn_sleepy(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) {
         self.mode = self.sleepy_by_power();
+        self.motion.turned_sleepy();
         self.heard.clear();
         let held = self.queue.iter().position(Outgoing::held);
         if let Some(h) = held.and_then(|i| self.queue.remove(i)) {
@@ -425,8 +427,8 @@ impl Node {
         self.radio.sweep.clear_move();
         self.radio.beacon.sleepy();
         emit(Action::Trace(Trace::Role { sleepy: true }));
-        // Said on the channel its neighbours and sleepy nodes know it by.
         let old = self.home;
+        // Said on the channel its neighbours and sleepy nodes know it by.
         self.radio.beacon.no_change();
         self.changed();
         if !self.anchor_turned_sleepy(now, emit) {

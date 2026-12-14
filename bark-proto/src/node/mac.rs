@@ -8,8 +8,6 @@ use crate::radio::{time_on_air, Channel};
 use crate::time::{Duration, Instant};
 use crate::wire::{sent_bits, Heartbeat, Packet};
 
-/// Encode `packet` as a frame. Only for packets whose payload the caller
-/// has bounded, which is every packet the MAC sends.
 /// `packet` framed for the radio; none if it does not encode, which is a
 /// bug of the core's: nothing is then sent.
 pub(crate) fn frame(packet: &Packet<'_>, channel: Channel, preamble_symbols: u16) -> Option<Frame> {

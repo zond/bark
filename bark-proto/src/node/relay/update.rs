@@ -33,7 +33,8 @@ use crate::wire::{Packet, Update, PIECE_BYTES};
 const SLOT_START: Duration = Duration::from_millis(1);
 
 /// Other senders' pieces a node remembers, to count them against its own
-/// pace on its home channel.
+/// pace and run on its home channel: the specification's 8 (spec "Updates
+/// over the mesh", Sleepy nodes), which it states without a derivation.
 const OTHERS: usize = 8;
 
 /// What a section tells that starts a rotation of it when it changes: the
@@ -849,7 +850,7 @@ impl Spread {
     fn counts(&self, v: &View<'_>, image: &Image, now: Instant) -> bool {
         self.wanted(v, image)
             && v.neighbours.unexpired(now).any(|(_, n)| {
-                Self::offerer(v, n)
+                Self::offerer(v, n.id, n.sleepy())
                     && v.neighbours
                         .section(n)
                         .is_some_and(|u| u.offers() == Some(*image))
@@ -879,10 +880,12 @@ impl Spread {
         self.seek_counts(v, now);
     }
 
-    /// Whether `n`'s section may offer this node an image: a relay's, and
-    /// to a sleepy node only its anchor's, as they alone stream to it.
-    fn offerer(v: &View<'_>, n: &Neighbour) -> bool {
-        !n.sleepy() && (!v.sleepy || v.anchor == Some(n.id))
+    /// Whether the section of `id`, `sleepy` if its flag says so, may
+    /// offer this node an image: a relay's, as a sleepy node serves
+    /// nothing, and to a sleepy node only its anchor's, as it alone
+    /// streams to it.
+    fn offerer(v: &View<'_>, id: NodeId, sleepy: bool) -> bool {
+        !sleepy && (!v.sleepy || v.anchor == Some(id))
     }
 
     /// A heartbeat of `from`, a relay that may stream to this node if
@@ -1700,8 +1703,7 @@ impl Node {
     ) {
         self.neighbours.section_heard(from, section, now);
         let v = view!(self);
-        // A sleepy node serves nothing, so it offers nothing.
-        let offerer = !sleepy && (!v.sleepy || v.anchor == Some(from));
+        let offerer = Spread::offerer(&v, from, sleepy);
         self.spread.section_heard(&v, section, offerer, now);
     }
 

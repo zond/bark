@@ -56,8 +56,9 @@ pub(super) struct Back {
     /// The relay's kept slot, placed on this clock, and its channel, where
     /// the time away keeps the slots; taken at the boot.
     first: Option<(Instant, Channel)>,
-    /// The first slot the boot drew, which the kept one replaced, until
-    /// the node's role is known: a node that boots sleepy takes it back.
+    /// The first slot the boot drew, which the kept one replaced: a node
+    /// that turns sleepy as it boots takes it back. Left after the boot,
+    /// when nothing reads it.
     drawn: Option<(Instant, Channel)>,
 }
 
@@ -328,6 +329,32 @@ mod tests {
             let power = crate::event::Platform::Power { external: false };
             r.handle(crate::event::Event::Platform(power), at(0), &mut |_| {});
             assert!(r.sleepy(), "seed {seed}");
+            // The kept slot would be 3 s after the boot.
+            assert_ne!(r.beat_due_at(), at(3_000), "seed {seed}");
+        }
+    }
+
+    /// A relay that kept its slot and is forced sleepy while it boots
+    /// does not take it either.
+    #[test]
+    fn a_relay_forced_sleepy_as_it_boots_takes_no_kept_slot() {
+        use crate::event::{Event, Platform};
+        let kept = KeptSlot {
+            after: ms(4_000),
+            channel: ch(5),
+        };
+        let away = Away {
+            shorter: ms(1_000),
+            longer: Some(ms(1_100)),
+        };
+        for seed in 1..=10 {
+            let mut r = relay(seed);
+            r.rebooted(away, Some(kept), at(0));
+            r.handle(Event::Wakeup, at(0), &mut |_| {});
+            let power = Platform::Power { external: true };
+            r.handle(Event::Platform(power), at(0), &mut |_| {});
+            r.handle(Event::Platform(Platform::ForceRole), at(0), &mut |_| {});
+            assert!(r.sleepy() && r.booting(), "seed {seed}");
             // The kept slot would be 3 s after the boot.
             assert_ne!(r.beat_due_at(), at(3_000), "seed {seed}");
         }
