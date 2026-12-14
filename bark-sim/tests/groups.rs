@@ -71,3 +71,25 @@ fn a_group_that_walks_out_together_still_hears_itself() {
         assert_eq!(out, together, "together {together}");
     }
 }
+
+/// A node is in one group that stays together at a time: two such groups
+/// that share a node while both are out are refused, and the same two
+/// apart in time, or one of them not together, are not.
+#[test]
+fn two_groups_together_that_share_a_node_at_once_are_refused() {
+    let second = |at_s: f64, together: bool| {
+        let mut sc = walk_out(true);
+        sc.dark_groups.push(DarkGroup {
+            near: "S2".into(),
+            count: 1,
+            at_s,
+            for_s: 600.0,
+            together,
+        });
+        Sim::new(&sc).err()
+    };
+    let refused = second(900.0, true).expect("refused");
+    assert!(refused.contains("dark groups 0 and 1"), "{refused}");
+    assert_eq!(second(2400.0, true), None);
+    assert_eq!(second(900.0, false), None);
+}

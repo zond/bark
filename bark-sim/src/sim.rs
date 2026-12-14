@@ -1021,6 +1021,22 @@ impl Sim {
             let c = self
                 .nearest_still_sleepy(near, g.count, n as u32)
                 .ok_or(format!("dark group {k}: too few sleepy nodes"))?;
+            // A node keeps one group it stays together with
+            // (`NodeState::group_together`).
+            let (from, to) = (g.at_s, g.at_s + g.for_s);
+            let groups = &self.metrics.research.groups;
+            for (j, h) in groups.iter().enumerate() {
+                let at_once = h.from_s < to && from < h.to_s;
+                let shared = c.iter().find(|m| h.members.contains(m));
+                if let (true, true, true, Some(&m)) =
+                    (g.together, self.groups_together[j], at_once, shared)
+                {
+                    return Err(format!(
+                        "dark groups {j} and {k} both stay together and hold node {} at once; a node can be in one such group at a time",
+                        self.label(m)
+                    ));
+                }
+            }
             self.groups_together.push(g.together);
             self.metrics.research.groups.push(crate::metrics::Group {
                 near,
