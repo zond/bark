@@ -786,8 +786,19 @@ type NodeRadio<'a> = crate::build::Radio<Radio<'a>>;
 /// under the bench's commands (`bench.rs`).
 type NodeApp<'a> = crate::build::App<LinkApp<'a>>;
 
+// The loop's feeds of the watchdog come at most a step's longest wait and
+// the reboot after it apart, which holds it with as long again to spare
+// (README, "Hangs and faults").
+const _: () = assert!(bark_fw_logic::watchdog::fed_in_time(
+    bark_fw_logic::watchdog::crv(bark_image::TRIAL_SECONDS),
+    bark_fw_logic::watchdog::loop_gap_us(
+        bark_driver::MAX_WAIT.as_micros(),
+        crate::ble::SUPERVISION_MAX.as_micros()
+    )
+));
+
 /// Run the core forever: after each step of the driver, the node's loop
-/// places the core's inbox's head in the ring, publishes what the phones
+/// feeds the watchdog, places the core's inbox's head in the ring, publishes what the phones
 /// and the screen show, serves the phone's read, reboots into an image
 /// gathered over the mesh, keeps its flash tidy and logs its
 /// counters every [`REPORT_EVERY`].
@@ -820,6 +831,9 @@ pub async fn run<'a>(
         if driver.step().await.is_err() {
             Timer::after(RETRY_PAUSE).await;
         }
+        // A step ends at least every `bark_driver::MAX_WAIT`, so the
+        // watchdog resets a node whose loop has stopped.
+        crate::update::fed();
         let now = bark_driver::Clock::now(&clock);
         place_inbox_head(&mut driver);
         if let Some(version) = publish(&mut driver, &mut install, now) {

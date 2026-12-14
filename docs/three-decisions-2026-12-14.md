@@ -22,3 +22,19 @@ be, and what was done. The reasons and figures are in the roadmap's rows.
 Done: the specification (`phone-link.md`, Settings and Updates from the phone), the
 firmware's README (Updates, Flash layout), the loader, the firmware, tests in
 `bark-image` (`ext_flash`, `boot`).
+
+## 2. The watchdog fed from the node's loop (D304)
+
+| | was | to be |
+|---|---|---|
+| who feeds it | a task of its own, every 300 s | the node's loop, after each step |
+| a step's wait | unbounded, when the core asks for no wakeup and nothing comes | at most `bark_driver::MAX_WAIT`, 60 s, the battery's period |
+| the timeout | 600 s, the trial's | the same: a trial needs it and a running watchdog cannot change |
+| a node whose loop stops, its tasks running | never reset | reset within 600 s |
+| a boot whose radio fails | fed for ever if it started its watchdog | reset after 600 s, and the radio tried again |
+| the console | a task feeds it | the same |
+| the loader's swap | fed at each flash operation | the same |
+
+Done: the firmware's README (Hangs and faults, Bench build), the driver, the
+firmware, the bench build's `stall` and `bench/d253-hang.toml`, tests in
+`bark-driver` and `bark-fw/logic` (`watchdog`).

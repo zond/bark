@@ -2186,7 +2186,7 @@ const GUEST_LINK: embassy_time::Duration = embassy_time::Duration::from_secs(30)
 /// The longest supervision timeout a link has, 32 s (Bluetooth Core
 /// Vol 6 Part B §4.5.2): by then a link whose end the phone does not
 /// acknowledge has ended anyway.
-const SUPERVISION_MAX: embassy_time::Duration = embassy_time::Duration::from_secs(32);
+pub const SUPERVISION_MAX: embassy_time::Duration = embassy_time::Duration::from_secs(32);
 
 /// Update as the phone reads it.
 fn progress(update: &crate::update::Phone) -> heapless::Vec<u8, { Progress::LEN }> {

@@ -76,7 +76,6 @@ pub enum Task {
     Led,
     Button,
     Touch,
-    Watchdog,
     ClockChip,
 }
 
@@ -154,9 +153,9 @@ async fn main(spawner: Spawner) {
     bark_parts::start::causes(cause, previous_panic, previous_fault);
     boot::note(|f| f.reset = Some(cause));
     spawner.spawn(touch_task().expect("spawned once"));
-    // After the 32.768 kHz clock's probe, as the watchdog holds the clock.
-    let dog = update::watchdog(p.WDT);
-    spawner.spawn(watchdog(dog).expect("spawned once"));
+    // After the 32.768 kHz clock's probe, as the watchdog holds the clock;
+    // the node's loop feeds it (`node::run`).
+    update::fed_by_loop(update::watchdog(p.WDT));
     let battery = bark_parts::battery::Battery::new(embassy_nrf::saadc::Saadc::new(
         p.SAADC,
         Irqs,
@@ -463,12 +462,6 @@ async fn log_sink(class: CdcAcmClass<'static, UsbDriver>) {
 #[embassy_executor::task]
 async fn touch_task() {
     crate::build::timed(crate::Task::Touch, bark_parts::touch::run()).await
-}
-
-/// The watchdog's feeding (`update::feed`).
-#[embassy_executor::task]
-async fn watchdog(dog: update::Watchdog) {
-    crate::build::timed(crate::Task::Watchdog, update::feed(dog)).await
 }
 
 /// The LED and the crystal while on USB (`bark_parts::power::on_usb_only`):
