@@ -3,6 +3,7 @@
 //! ([`Node::closed`]), what the driver keeps across the reboot
 //! ([`Node::held`]) and puts back ([`Node::put_back`]).
 
+use super::forward::Taking;
 use super::Node;
 use crate::event::Reboot;
 use crate::ids::{MsgId, NodeId};
@@ -231,7 +232,13 @@ impl Node {
                 let place = match free {
                     true => place,
                     false => {
-                        match self.admit(out.airtime(), Some(Duration::ZERO), m.hops, false, now) {
+                        match self.admit(
+                            out.airtime(),
+                            Taking::Offered(Duration::ZERO),
+                            m.hops,
+                            false,
+                            now,
+                        ) {
                             Ok(k) => k,
                             Err(_) => return false,
                         }
