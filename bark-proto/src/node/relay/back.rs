@@ -87,9 +87,15 @@ impl Node {
     /// with [`Node::remember`] and each message with [`Node::put_back`].
     /// With the ends within the allowance the slot is placed from `at`
     /// less the shorter end, never early, and its first slot is the first
-    /// of that schedule after the boot.
+    /// of that schedule after the boot. A stored anchor's entry, which
+    /// never expires, is kept before the entries are put back (spec "Relay
+    /// choice").
     pub fn rebooted(&mut self, away: Away, slot: Option<KeptSlot>, at: Instant) {
         let interval = heartbeat_interval(self.id, &self.config);
+        let anchor = self.config.node.stored.and_then(|s| s.anchor);
+        if !self.config.switches.sleepy_listens {
+            self.neighbours.pin(anchor.map(|a| a.id));
+        }
         self.back = Back {
             away: Some(away),
             first: slot.filter(|_| away.keeps_slots()).map(|s| {

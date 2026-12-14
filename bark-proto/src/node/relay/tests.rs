@@ -7933,7 +7933,15 @@ fn an_anchor_with_a_full_neighbour_table_answers_from_its_heard_table() {
         short: r.config.node.position.short(),
         section: None,
     };
-    hear(&mut r, &mut now, &Packet::Heartbeat(hb));
+    // Heard on that channel, as a beat is.
+    let f = mac::frame(&Packet::Heartbeat(hb), home, MIN_PREAMBLE_SYMBOLS).unwrap();
+    let event = Event::Received {
+        channel: home,
+        rssi_dbm: -80,
+        snr_db: 10,
+        bytes: &f.bytes[..f.len as usize],
+    };
+    r.handle(event, now, &mut |_| {});
     assert!(r.neighbours.get(s).is_none(), "not a neighbour");
     assert!(r.heard.get(s).is_some(), "in the heard table");
     let sent = hear(&mut r, &mut now, &Packet::Status(Ask { to: me, from: s }));

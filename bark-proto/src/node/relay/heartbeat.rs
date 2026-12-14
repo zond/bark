@@ -1567,9 +1567,10 @@ impl Node {
             }
         }
         if hb.sleepy() {
-            // A burst's heartbeat is a beat only sent on the sender's home
-            // channel (spec "Beats").
-            let beat = !hb.anchorless() && (!hb.ping || (here && hb.home == channel));
+            // A beat is a sleepy heartbeat on its sender's home channel: one
+            // sent elsewhere, a burst's or one that reaches an anchorless
+            // neighbour, is not (spec "Beats").
+            let beat = !hb.anchorless() && here && hb.home == channel;
             if !self.sleepy() && beat && self.heard.heard(hb.id, hb.home, now) {
                 self.deliver_now(hb.id, now);
             }

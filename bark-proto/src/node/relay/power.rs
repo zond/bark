@@ -150,6 +150,10 @@ impl Node {
                 (false, _) if sleepy => self.relay_on(Power::Battery(now)),
                 (false, _) => self.relay_on(Power::External),
             }
+            // A relay keeps no anchor's entry, the stored one's neither.
+            if !turns {
+                self.neighbours.pin(None);
+            }
             if !sleepy {
                 self.gps_plugged();
             }
