@@ -131,61 +131,7 @@ impl Node {
             return;
         }
         if self.booting() {
-            // A fixed relay rebooted on battery relays on, its GPS's hour
-            // counted from the boot.
-            let kept = self
-                .config
-                .node
-                .stored
-                .is_some_and(|s| s.role == Role::Relay && !s.carried);
-            let turns = sleepy && !kept;
-            let was = self.sleepy();
-            // Nobody depends on a node that boots, so its mode follows
-            // each report.
-            match (turns, was) {
-                (true, true) => {}
-                (true, false) => {
-                    self.mode = self.sleepy_by_power();
-                    self.booted_sleepy();
-                }
-                (false, _) if sleepy => self.relay_on(Power::Battery(now)),
-                (false, _) => self.relay_on(Power::External),
-            }
-            // A relay keeps no anchor's entry, the stored one's neither.
-            if !turns {
-                self.neighbours.pin(None);
-            }
-            if !sleepy {
-                self.gps_plugged();
-            }
-            if turns {
-                self.boot_burst_sleepy(now);
-            } else if was {
-                self.begin_slots(now);
-            }
-            let told = self.stage.boot_ends();
-            let ends = self.boot_ends_again();
-            let anchor = (self.config.node.stored)
-                .and_then(|s| s.anchor)
-                .filter(|_| sleepy && self.anchor().is_none());
-            // A stored anchor whose kept entry shares no format is not
-            // taken, nor its entry kept: the node chooses as at its first
-            // choice (spec "Relay choice", after a reboot).
-            let shares =
-                anchor.is_some_and(|a| self.neighbours.get(a.id).is_none_or(|n| n.shares()));
-            if anchor.is_some() && !shares {
-                self.neighbours.pin(None);
-            }
-            if let Some(a) = anchor.filter(|_| shares) {
-                self.resume_anchor(a, now, emit);
-            } else if told != Some(ends) {
-                // Told again only when its end moved: the boot told the
-                // rest.
-                emit(Action::App(AppEvent::Boot {
-                    relays: self.relays_known(now),
-                    ends: Some(ends),
-                }));
-            }
+            self.power_at_boot(sleepy, now, emit);
             return;
         }
         match (sleepy, self.mode) {
@@ -199,6 +145,71 @@ impl Node {
             (true, Mode::Relay(Power::External, _)) => self.relay_on(Power::Battery(now)),
             (true, _) => {}
         }
+    }
+
+    /// The power reported while the node boots, on battery if `sleepy`.
+    /// Nobody depends on a node that boots, so its mode follows each
+    /// report.
+    fn power_at_boot(&mut self, sleepy: bool, now: Instant, emit: &mut dyn FnMut(Action)) {
+        // A fixed relay rebooted on battery relays on, its GPS's hour
+        // counted from the boot.
+        let kept = self
+            .config
+            .node
+            .stored
+            .is_some_and(|s| s.role == Role::Relay && !s.carried);
+        let turns = sleepy && !kept;
+        let was = self.sleepy();
+        match (turns, was) {
+            (true, true) => {}
+            (true, false) => {
+                self.mode = self.sleepy_by_power();
+                self.booted_sleepy();
+            }
+            (false, _) if sleepy => self.relay_on(Power::Battery(now)),
+            (false, _) => self.relay_on(Power::External),
+        }
+        // A relay keeps no anchor's entry, the stored one's neither.
+        if !turns {
+            self.neighbours.pin(None);
+        }
+        if !sleepy {
+            self.gps_plugged();
+        }
+        if turns {
+            self.boot_burst_sleepy(now);
+        } else if was {
+            self.begin_slots(now);
+        }
+        let told = self.stage.boot_ends();
+        let ends = self.boot_ends_again();
+        if !(sleepy && self.resume_stored_anchor(now, emit)) && told != Some(ends) {
+            // Told again only when its end moved: the boot told the
+            // rest.
+            emit(Action::App(AppEvent::Boot {
+                relays: self.relays_known(now),
+                ends: Some(ends),
+            }));
+        }
+    }
+
+    /// A sleepy node that boots with no anchor takes the one stored, if
+    /// any: whether it did. A stored anchor whose kept entry shares no
+    /// format is not taken, nor its entry kept: the node chooses as at its
+    /// first choice (spec "Relay choice", after a reboot).
+    fn resume_stored_anchor(&mut self, now: Instant, emit: &mut dyn FnMut(Action)) -> bool {
+        let Some(a) = (self.config.node.stored)
+            .and_then(|s| s.anchor)
+            .filter(|_| self.anchor().is_none())
+        else {
+            return false;
+        };
+        if !self.neighbours.get(a.id).is_none_or(|n| n.shares()) {
+            self.neighbours.pin(None);
+            return false;
+        }
+        self.resume_anchor(a, now, emit);
+        true
     }
 
     /// The role a hold of the button gives now, if one would be taken
