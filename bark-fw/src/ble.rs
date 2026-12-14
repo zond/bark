@@ -545,16 +545,13 @@ struct State {
     given_back: GivenBacks<LINKS>,
     /// The records' numbers as last followed ([`records_changed`]).
     numbers: [Option<u16>; RECORDS],
-    /// The node's Node value but for `room`, which [`refresh`] reads from
-    /// the records.
-    node: Option<Node>,
+    /// What else of the records was last followed.
+    followed: Followed,
     /// The phones, by their links' slots.
     phones: [Peer; LINKS],
     /// Whose turn it is at the one message the node holds for its phones,
     /// and so whose Ready is set (spec "Phone link", Sending).
     turn: Turn<LINKS>,
-    /// The node is public, as it is unless its records say private.
-    public: bool,
     /// The code of a change to the phones on the screen, if one is (spec "Phone link",
     /// Phones).
     confirm: Option<bark_link::phones::Code>,
@@ -568,11 +565,21 @@ struct State {
     abandoned: Abandoned,
 }
 
+/// What the links follow of the records besides their numbers
+/// ([`records_changed`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Followed {
+    /// Whether the node is public.
+    public: bool,
+    /// Phones paired, which the advertising follows.
+    paired: usize,
+}
+
 impl State {
     /// Whether `slot` is a guest's link: the node is public and the link
     /// is not a paired phone's.
     fn guest(&self, slot: usize) -> bool {
-        self.public && self.phones[slot].record.is_none()
+        public() && self.phones[slot].record.is_none()
     }
 
     /// The live links of record `i`'s phone: one, as a link is known by
@@ -634,10 +641,13 @@ pub fn init() {
         *l.borrow_mut() = State {
             given_back: GivenBacks::new(),
             numbers: [None; RECORDS],
-            node: None,
+            // As no records say.
+            followed: Followed {
+                public: true,
+                paired: 0,
+            },
             phones: [Peer::NONE; LINKS],
             turn: Turn::new(),
-            public: true,
             confirm: None,
             listed: (0, 0),
             phones_told: 0,
@@ -779,7 +789,7 @@ pub fn status() -> Status {
 
 /// Whether the node is public (spec "Phone link", Public).
 pub fn public() -> bool {
-    LINK.lock(|l| l.borrow().public)
+    crate::phones::read(|p| p.public())
 }
 
 /// The node's side: the value a phone reads now, if one asks
@@ -1144,12 +1154,10 @@ type Advertising = crate::turn::Shared<
 pub async fn run(
     spawner: embassy_executor::Spawner,
     controller: SoftdeviceController<'static>,
-    id: NodeId,
-    image: u32,
     internal: &'static crate::store::SharedFlash,
     flash: &'static crate::update::Flash,
 ) {
-    let stack = start(spawner, controller, id, image, internal, flash);
+    let stack = start(spawner, controller, internal, flash);
     let mut runner = stack.runner();
     loop {
         if let Err(e) = runner.run().await {
@@ -1166,8 +1174,6 @@ pub async fn run(
 fn start(
     spawner: embassy_executor::Spawner,
     controller: SoftdeviceController<'static>,
-    id: NodeId,
-    image: u32,
     internal: &'static crate::store::SharedFlash,
     flash: &'static crate::update::Flash,
 ) -> &'static Stack {
@@ -1201,16 +1207,9 @@ fn start(
     }
     records_changed();
     static NAME: StaticCell<[u8; bark_link::NAME_LEN]> = StaticCell::new();
-    let name = core::str::from_utf8(NAME.init(bark_link::name(id))).expect("the name is ASCII");
+    let name = core::str::from_utf8(NAME.init(bark_link::name(crate::node_id())))
+        .expect("the name is ASCII");
     let (server, gatt) = server(name);
-    let node = Node {
-        version: bark_link::VERSION,
-        oldest: bark_link::OLDEST,
-        id,
-        image,
-        room: 0,
-    };
-    LINK.lock(|l| l.borrow_mut().node = Some(node));
     static ADVERTISING: StaticCell<Advertising> = StaticCell::new();
     let advertising = ADVERTISING.init(Advertising::new(stack.peripheral()));
     static UPDATE: StaticCell<Update> = StaticCell::new();
@@ -1464,25 +1463,35 @@ pub fn given_backs_hold(tag: u8) {
 }
 
 pub fn records_changed() {
-    let (public, numbers) =
-        crate::phones::read(|p| (p.public(), p.records.map(|r| r.map(|r| r.number))));
-    let was = LINK.lock(|l| {
+    let (followed, numbers) = crate::phones::read(|p| {
+        let followed = Followed {
+            public: p.public(),
+            paired: p.paired(),
+        };
+        (followed, p.records.map(|r| r.map(|r| r.number)))
+    });
+    let (was, renumbered) = LINK.lock(|l| {
         let mut l = l.borrow_mut();
         // A message given back to a record's phone is not a new record's.
         let l = &mut *l;
+        let mut renumbered = false;
         for (i, (was, now)) in l.numbers.iter().zip(numbers).enumerate() {
             if *was != now {
                 l.given_back.record_changed(i);
+                renumbered = true;
             }
         }
         l.numbers = numbers;
-        core::mem::replace(&mut l.public, public)
+        (core::mem::replace(&mut l.followed, followed), renumbered)
     });
+    if was == followed && !renumbered {
+        return;
+    }
     ADVERTISE.signal(());
     crate::node::WAKE.mailbox_changed();
     notify(Notify {
         status: true,
-        close_guests: was && !public,
+        close_guests: was.public && !followed.public,
         ..Notify::default()
     });
 }
@@ -1578,7 +1587,6 @@ fn unpair(stack: &Stack, i: usize) {
     crate::phones::with(|p| p.unpair(i));
     hold_records(stack);
     log::info!("ble: record {} unpaired by its phone; its home stays", i);
-    records_changed();
 }
 
 /// The controller's resolving list, which holds each bonded phone's
@@ -1839,8 +1847,7 @@ impl Serving<'_, '_, '_> {
                 closing = true;
             }
             let turn_ends = LINK.lock(|l| l.borrow().turn.ends());
-            let waits = guest && !closing;
-            let next = link::wake_at(turn_ends.map(crate::clock::embassy), waits.then_some(ends));
+            let next = link::wake_at(turn_ends.map(crate::clock::embassy), guest.then_some(ends));
             let turn = async {
                 match next {
                     Some(t) => embassy_time::Timer::at(t).await,
@@ -2324,7 +2331,6 @@ fn settle(
             match crate::phones::with(|p| p.pair(keys, newest)) {
                 Ok(how) => {
                     log::info!("ble: paired, {:?}, {}", how, Whose(&keys));
-                    records_changed();
                 }
                 Err(bark_link::phones::Full) => {
                     log::warn!("ble: paired, but every record is in use; refused and closed");
@@ -2802,7 +2808,6 @@ fn write_public(
     if crate::phones::read(|p| p.public()) != set.0 {
         crate::phones::with(|p| p.set_private(!set.0));
         log::info!("ble: public {}", set.0);
-        records_changed();
     }
     Ok(false)
 }
@@ -2810,9 +2815,14 @@ fn write_public(
 /// Node as the phone reads it: what the node is, and how many more
 /// phones may pair with it.
 fn node_now() -> [u8; Node::LEN] {
-    let node = LINK.lock(|l| l.borrow().node);
-    let room = crate::phones::read(|p| p.room());
-    node.map_or([0; Node::LEN], |n| Node { room, ..n }.encode())
+    Node {
+        version: bark_link::VERSION,
+        oldest: bark_link::OLDEST,
+        id: crate::node_id(),
+        image: crate::update::BARK_IMAGE_VERSION,
+        room: crate::phones::read(|p| p.room()),
+    }
+    .encode()
 }
 
 /// Home as the phone of record `record` reads it: whether the node is
@@ -2867,9 +2877,6 @@ fn write_home(from: From, w: &WriteEvent<'_, '_, DefaultPacketPool>) -> Result<(
             now
         );
         LINK.lock(|l| l.borrow_mut().phones[from.slot].record = Some(now));
-        // A record freed and the phone's mail now another's: the phones
-        // are told, this one of its person's count.
-        records_changed();
     }
     crate::node::WAKE.mailbox_changed();
     log::info!(
@@ -2956,7 +2963,6 @@ fn write_phones(
                     );
                 }
             }
-            records_changed();
             Ok(())
         }
         PhonesWrite::Owner { number, code } => {
