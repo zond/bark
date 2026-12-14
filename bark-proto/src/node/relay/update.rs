@@ -713,8 +713,8 @@ impl Spread {
     }
 
     /// `UpdateStore::Rejected`: the image gathered, of `version`, failed its
-    /// check as it was staged, or cannot fit the slot. The gather ends, and no image of
-    /// that version counts any more.
+    /// check as it was staged, or cannot fit the slot. The gather ends, and
+    /// no image of that version counts any more.
     pub(super) fn rejected(&mut self, v: &View<'_>, version: u32, now: Instant) {
         if self.gather.is_some_and(|g| g.image.version == version) {
             self.gather = None;
@@ -982,9 +982,9 @@ impl Spread {
         core::mem::take(&mut self.slot_heard)
     }
 
-    /// A sleepy node heard its anchor's slot heartbeat on time, the anchor `n`:
-    /// whether it listens for the piece after it, as it does while it
-    /// seeks or gathers and its anchor holds a block it lacks.
+    /// A sleepy node heard the slot heartbeat on time of its `anchor`:
+    /// whether it listens for the piece after it, as it does while it seeks
+    /// or gathers and its anchor holds a block it lacks.
     pub(super) fn helped_by(&self, neighbours: &Neighbours, anchor: Option<&Neighbour>) -> bool {
         let Some((i, complete)) = anchor
             .and_then(|n| neighbours.section(n))
@@ -1148,7 +1148,7 @@ impl Spread {
     /// and one whose restatement was lost once goes on
     /// (spec "Updates over the mesh").
     fn gatherer(v: &View<'_>, n: &Neighbour, image: Image, now: Instant) -> Option<Section> {
-        let lease = Self::lease(v, n);
+        let lease = Self::lease_of(v, n);
         let at = Neighbours::section_at(n)?;
         if now > at + lease {
             return None;
@@ -1162,11 +1162,11 @@ impl Spread {
     /// on to the end of the block sent more pieces twice in the simulator
     /// (roadmap D247).
     fn stalled(v: &View<'_>, n: &Neighbour, now: Instant) -> bool {
-        Neighbours::section_still(n, now).is_some_and(|still| still > Self::lease(v, n))
+        Neighbours::section_still(n, now).is_some_and(|still| still > Self::lease_of(v, n))
     }
 
-    /// A gatherer's lease ([`lease`]).
-    fn lease(v: &View<'_>, n: &Neighbour) -> Duration {
+    /// Gatherer `n`'s lease ([`lease`]).
+    fn lease_of(v: &View<'_>, n: &Neighbour) -> Duration {
         lease(v.config, n.id, n.sleepy())
     }
 
