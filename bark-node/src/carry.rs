@@ -12,8 +12,6 @@ use bark_proto::tables::send_queue::{HOP_SLOTS, SEND_QUEUE};
 use bark_proto::wire::MAX_PAYLOAD;
 use bark_proto::{Channel, Duration, Held, HeldAt, Instant, MsgId, Node, NodeId, Position, WireId};
 
-use crate::sender::Sender;
-
 /// Bytes of a slot: a program page of the external flash (ZD25WQ16B
 /// datasheet, "Page Program"), so that each is one write.
 pub const SLOT_LEN: usize = 256;
@@ -58,9 +56,8 @@ const FLUSHED: u8 = 4;
 /// A delivery that returns to the sleepy parent in `NODE`.
 const RETURN: u8 = 8;
 
-/// The page's layout, in `AT`'s high four bits: 0 for pages written before
-/// they had one, which kept no return and no sender; a page of another
-/// layout is not taken. Raised by a change to the page.
+/// The page's layout, in `AT`'s high four bits; a page of another layout
+/// is not taken. Raised by a change to the page.
 const LAYOUT: u8 = 1;
 const LAYOUT_SHIFT: u32 = 4;
 
@@ -146,8 +143,7 @@ pub fn erased(s: &[u8; SLOT_LEN]) -> bool {
 /// its check.
 pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
     let len = usize::from(s[LEN]);
-    let layout = s[AT] >> LAYOUT_SHIFT;
-    if len > MAX_PAYLOAD || s[CHECK] != check(s) || layout > LAYOUT {
+    if len > MAX_PAYLOAD || s[CHECK] != check(s) || s[AT] >> LAYOUT_SHIFT != LAYOUT {
         return None;
     }
     let pos: [u8; Position::WIRE_LEN] = s[POS..DST].try_into().ok()?;
@@ -156,12 +152,7 @@ pub fn decode(s: &[u8; SLOT_LEN]) -> Option<Held<'_>> {
     let id_bytes: [u8; 4] = s[ID..POS].try_into().ok()?;
     let more = &s[MORE..PAYLOAD];
     let at = match s[AT] & 3 {
-        OWN => HeldAt::Own {
-            tag: match layout {
-                0 => Sender::Unknown.tag(),
-                _ => more[0],
-            },
-        },
+        OWN => HeldAt::Own { tag: more[0] },
         FORWARD => HeldAt::Forward {
             parent: match node {
                 NodeId::NONE => None,
@@ -349,22 +340,17 @@ mod tests {
         assert!(!erased(&torn), "a torn slot does not end the slots");
     }
 
-    /// A page written before pages had a layout reads as it was, its own
-    /// message's sender unknown; one of a later layout is not taken.
+    /// A page of another layout is not taken.
     #[test]
-    fn a_pages_layout_is_read() {
+    fn a_page_of_another_layout_is_not_taken() {
         let m = held(b"a text", HeldAt::Own { tag: 9 });
         let mut s = encode(&m).unwrap();
         assert_eq!(s[AT] >> LAYOUT_SHIFT, LAYOUT);
-        s[AT] = OWN;
-        s[CHECK] = check(&s);
-        let unknown = HeldAt::Own {
-            tag: Sender::Unknown.tag(),
-        };
-        assert_eq!(decode(&s).map(|m| m.at), Some(unknown));
-        s[AT] = OWN | (LAYOUT + 1) << LAYOUT_SHIFT;
-        s[CHECK] = check(&s);
-        assert_eq!(decode(&s), None);
+        for layout in [LAYOUT - 1, LAYOUT + 1] {
+            s[AT] = OWN | layout << LAYOUT_SHIFT;
+            s[CHECK] = check(&s);
+            assert_eq!(decode(&s), None, "layout {layout}");
+        }
     }
 
     #[test]
