@@ -2764,7 +2764,7 @@ mod tests {
         hear(&mut r, gatherer, told(1, 0), t0);
         let lease = {
             let v = view!(r);
-            Spread::lease(&v, r.neighbours.get(gatherer.0.id).unwrap())
+            Spread::lease_of(&v, r.neighbours.get(gatherer.0.id).unwrap())
         };
         hear(&mut r, better, told(5, 0), t0);
         assert!(!served(&r, t0), "it stands back");
