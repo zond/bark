@@ -13,14 +13,17 @@
 //! ch <k>                     set the home channel
 //! tx <k> <hex|len>           send one frame
 //! rx <k> [ms]                listen on k for ms (default 10 s), reporting every frame
+//! rxr <k> [ms] [on] [every_ms] as rx, the receiver started again on the causes `on` names
 //! cad <k>                    one channel activity detection alone, nothing read inside it
 //! lbt <k>                    one listen-before-talk: its phases and its reading
 //! tcxo                       the oscillator's two probed delays, their probes and schedules
 //! probe                      probe both of the oscillator's delays now, below those in use
+//! recover                    reset the radio and measure again what the boot measured
 //! rssi <k> [dwell_us]        one RSSI reading
 //! sweep                      one RSSI reading on each channel
 //! noise <k> <n> [gap_us]     n RSSI readings: min, p10, median, max
 //! power <dbm>                transmit power, clamped to the ERP limit
+//! preamble <short|long|n>    the preamble of tx and beacon frames, in symbols
 //! beacon <k> <ms> [len]      send a frame every ms; stop with `stop`
 //! ping <k>                   send a ping on k, wait home for the pong
 //! status [reset]             uptime, battery, settings, counters
@@ -353,7 +356,7 @@ const PING_WAIT: Duration = Duration::from_micros(10 * ACK_TIMEOUT_US as u64);
 /// The per-hop ACK timeout the pong is measured against (spec "Hand-over").
 const ACK_TIMEOUT_US: u32 = bark_proto::Config::DEFAULT.numbers.ack_timeout.as_micros() as u32;
 
-const HELP: &str = "ch <k> | tx <k> <hex|len> | rx <k> [ms] | rxr <k> [ms] [on] [every_ms] | cad <k> | lbt <k> | tcxo | probe | rssi <k> [dwell_us] | sweep | \
+const HELP: &str = "ch <k> | tx <k> <hex|len> | rx <k> [ms] | rxr <k> [ms] [on] [every_ms] | cad <k> | lbt <k> | tcxo | probe | recover | rssi <k> [dwell_us] | sweep | \
 noise <k> <n> [gap_us] | power <dbm> | preamble <short|long|n> | beacon <k> <ms> [len] | stop | ping <k> | status [reset] | \
 survey [n] | discharge [erase] | stage <header hex> | chunk <offset> <hex> | commit | reboot | \
 clock [set | pins | edge [n] | mark [reset|watchdog]]";
