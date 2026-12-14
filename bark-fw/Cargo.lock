@@ -199,6 +199,7 @@ version = "0.1.0"
 dependencies = [
  "bark-board",
  "bark-driver",
+ "bark-fw-log",
  "bark-fw-logic",
  "bark-image",
  "bark-node",
@@ -214,7 +215,6 @@ dependencies = [
  "embedded-hal-async",
  "embedded-storage",
  "embedded-storage-async",
- "log",
  "lora-phy",
  "static_cell",
 ]

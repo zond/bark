@@ -20,6 +20,7 @@ mod boot;
 mod button;
 mod carry;
 mod clock;
+mod clock_chip;
 mod display;
 mod ext_flash;
 mod gps;
@@ -76,6 +77,7 @@ pub enum Task {
     Button,
     Touch,
     Watchdog,
+    ClockChip,
 }
 
 // The MPSL's interrupts beside ours (`ble.rs`); TEMP is the MPSL's. The
@@ -182,6 +184,7 @@ async fn main(spawner: Spawner) {
         eink: board.eink,
         green: board.leds.green,
         user: board.buttons.user,
+        i2c: board.i2c,
     };
     start_node(spawner, clocks, chip, parts, battery, hex, reset);
 }
@@ -312,6 +315,7 @@ struct NodeBoard {
     eink: bark_board::Eink,
     green: embassy_nrf::Peri<'static, peripherals::P1_01>,
     user: embassy_nrf::Peri<'static, peripherals::P1_10>,
+    i2c: bark_board::I2c,
 }
 
 /// The node: every long-lived part a task of its own, so that none passes
@@ -349,6 +353,9 @@ fn start_node(
     spawner.spawn(store::run(store).expect("spawned once"));
     // Its own task, so that its UART's bytes wake nothing else.
     spawner.spawn(gps::run(chip.gps).expect("spawned once"));
+    // Its own task, so that its polls never hold the radio; it waits for
+    // the rail, which the radio's task raises.
+    spawner.spawn(clock_chip(board.i2c).expect("spawned once"));
     spawner.spawn(
         node_radio(NodeRadio {
             radio: board.radio,
@@ -506,6 +513,12 @@ async fn mesh(flash: &'static update::Flash, internal: &'static store::SharedFla
     crate::build::timed(crate::Task::Update, update::mesh::run(flash, internal)).await
 }
 
+/// The board's clock chip (`clock_chip.rs`).
+#[embassy_executor::task]
+async fn clock_chip(i2c: bark_board::I2c) {
+    crate::build::timed(crate::Task::ClockChip, clock_chip::run(i2c)).await
+}
+
 /// A gathered image's trial (`update::trial`).
 #[embassy_executor::task]
 async fn trial(internal: &'static store::SharedFlash) {
@@ -573,23 +586,25 @@ async fn node_radio(n: NodeRadio) {
                 n.core.set_bucket(i64::from(us), clock::core_now());
                 log::info!("radio: the duty bucket holds {} ms, as kept", us / 1000);
             }
-            let ago = tables::restore(n.core, n.reset, boot.swapped, n.mark).await;
-            // The phones' tags came back with the tables, so the carried
-            // message's tag still names its phone.
-            let tags_kept = ago.is_some();
-            // Unknown, the time away is taken as the delivery TTL: a queued
-            // message is then stale, never fresher than it is.
-            let ago = ago.unwrap_or(n.core.config().numbers.delivery_ttl);
+            let back = tables::Back::read(n.reset, boot.swapped, n.mark).await;
+            let awaits = back.as_ref().is_some_and(tables::Back::awaits);
+            clock_chip::start(clock_chip::Start { awaits });
+            // A reboot the node closed for is measured on the clock chip
+            // before the core's first event: about half a second, at most
+            // 2.02 s (`docs/node.md`, "Where it runs"), in which a
+            // relay would send nothing anyway (spec "Heartbeat", first
+            // slot).
+            let c2 = match awaits {
+                true => clock_chip::reading().await,
+                false => None,
+            };
             // The loop's, held here so that one copy lies in this task's
             // future, not one in each of the two futures.
             let mut kept = node::Kept {
                 carry: carry::Carry::new(),
                 app: bark_node::app::App::new(),
             };
-            kept.carry
-                .put_back(n.core, ago, tags_kept, &mut kept.app)
-                .await;
-            ble::MAY_START.signal(());
+            tables::Back::give(back, n.core, c2, &mut kept).await;
             let node = node::Static {
                 core: n.core,
                 cell: n.cell,

@@ -474,16 +474,39 @@ the pieces carry no bytes and a block decodes when its count of distinct pieces 
   a forward with its parent and its place in the send queue, or a message in the delivery
   queue or the inbox with its age, a return held for a sleepy parent with that parent
   (spec "Return to parent"). `remembered(now)` is the neighbour table and the
-  message records as `Kept` entries in the core's own encoding. The driver keeps both;
-  after the reboot, before the first event, it hands each entry back with
-  `remember(&kept, ago, now)` and then each message with `put_back(&held, ago, now)`,
-  `ago` the time since both were taken, and the core ages them by it (roadmap D180,
-  D201). `put_back` is false for the application's own message, which the driver offers
-  again as `AppCommand::Send`, ahead of what is new. A driver that does not know the time
-  away gives the delivery TTL, so that no queued message is taken as fresher than it is.
-  An instant before the clock's
-  epoch cannot be put back, so a driver whose clock starts at its boot sets the epoch at
-  least `remembered_within(config)`, the swap and the tables' write before the boot
+  message records as `Kept` entries in the core's own encoding, and `kept_slot(now)` a relay's
+  first slot strictly after `now` as `KeptSlot { after, channel }`, `after` the time from
+  `now` to it, rounded up, a slot still pending at `now`, held by the close or late on a
+  busy channel, stepped on by an interval and its channel by one, as its passing would; a burst moves no slot, so a relay in one gives it too; a sleepy node has none. The
+  driver keeps them all.
+
+  After the reboot, before the first event, the driver gives the time away once,
+  `rebooted(away, slot, now)`, then
+  each entry with `remember(&kept, now)` and each message with `put_back(&held, now)`,
+  which age them by it (roadmap D180, D201). `Away { shorter, longer }` is the time from
+  the taking to `now` at its two ends, `longer` an `Option`: measured, `m − e` and
+  `m + e` with the time since the clock's start added; bounded, that time and the bound
+  added to it; not known, `longer` none, and the driver erases the tables and gives back
+  only the messages, which the core ages by the delivery TTL, so that none is taken as
+  fresher than it is (spec "Updates over the mesh", the install, the time away). The
+  shorter end is rounded down and the longer up. The core never learns where the
+  driver's clock started. Every age takes the longer end. With the two ends no more than
+  twice the slots' allowance apart, a relay puts the taking at `now` less the shorter end
+  and the slot `after` past it, then steps the slot by whole heartbeat intervals, its
+  channel one place each, to the first after its first event; and a sleepy node keeps its watches by
+  its anchor's kept timing. Else a relay draws its first slot within an interval after
+  `now` and a sleepy node listens for its anchor. Only durations cross the reboot, so no
+  instant falls before the clock's epoch. The slots hold only for the same heartbeat
+  interval and channel plan, so the stored layout changes with either.
+
+  The firmware learns the time away from the board's clock chip (`node.md`), and waits
+  for its reading, at most 2.02 s, before the core's first event. The
+  simulator gives the two ends as a scenario chooses: measured, the true time away with
+  an error drawn within a stated `e` on each side; bounded; or not known. `put_back` is
+  false for the application's own message, which the driver offers again as
+  `AppCommand::Send`, ahead of what is new. An instant before the clock's epoch cannot be
+  put back, so a driver whose clock starts at its boot sets the epoch at least
+  `remembered_within(config)`, the swap and the tables' write before the boot
   (`bark-fw/src/clock.rs`).
 
 `bark-driver` asks its update's store's policy, `Updates::takes`, of each image

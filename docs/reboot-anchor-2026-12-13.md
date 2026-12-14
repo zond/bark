@@ -436,3 +436,17 @@ Three faults mended, each with a test in `relay/tests/watch.rs`:
   later of 390 s and 195 s after the last; the ACKs answer the node's own sending and keep nothing.
 - **Wording.** An anchor with no entry is one "as after any reboot but one into a new
   image, which keeps the table".
+
+## With D294, 2026-12-14
+
+Merged with D294's code, the boot of a sleepy node with a stored anchor
+reads as one rule (spec "Relay choice", After a reboot): back from a
+reboot it closed for, with the time away measured within the slots'
+allowance and its anchor's slots timed in the kept table, it keeps its
+watches and begins no listen, and a second miss since the boot begins
+this listen; after every other reboot, a bounded or wider time away, no
+table kept, the watchdog's, a power-on, and the reset button's but
+between the keeping of the tables and the boot, it begins this listen at once. The
+switching rule's "an anchor with no neighbour entry" now names the
+reboots that keep no table: all but one the node closed for with the
+time away known.

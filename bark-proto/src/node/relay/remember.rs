@@ -65,12 +65,16 @@ impl Node {
         )
     }
 
-    /// Put back an entry [`Node::remembered`] gave, taken `ago` before
-    /// `now`, after the reset and before the first event: whether it was
-    /// kept. Expired entries and those from before the clock's epoch are
-    /// dropped. Heartbeat slots that passed meanwhile pass unheard with no
-    /// reading, as any the radio was away for (spec "Heartbeat").
-    pub fn remember(&mut self, kept: &Kept, ago: Duration, now: Instant) -> bool {
+    /// Put back an entry [`Node::remembered`] gave, after
+    /// [`Node::rebooted`], aged by the time away's longer end: whether it
+    /// was kept. None is where the time away is not known. Expired entries
+    /// and those from before the clock's epoch are dropped. Heartbeat
+    /// slots that passed meanwhile pass unheard with no reading, as any the
+    /// radio was away for (spec "Heartbeat").
+    pub fn remember(&mut self, kept: &Kept, now: Instant) -> bool {
+        let Some(ago) = self.away_longer() else {
+            return false;
+        };
         let then = Then::before(now, ago);
         match kept {
             Kept::Record(b) => self
@@ -172,7 +176,12 @@ mod tests {
     }
 
     fn put_back(r: &mut Node, kept: &[Kept], ago: Duration, now: Instant) -> usize {
-        kept.iter().filter(|k| r.remember(k, ago, now)).count()
+        let exactly = crate::Away {
+            shorter: ago,
+            longer: Some(ago),
+        };
+        r.rebooted(exactly, None, now);
+        kept.iter().filter(|k| r.remember(k, now)).count()
     }
 
     #[test]

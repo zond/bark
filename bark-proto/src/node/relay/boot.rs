@@ -29,6 +29,8 @@ impl Node {
         // its first rotation has ended.
         self.radio.beacon.next_at(at);
         self.boot_burst(at, now);
+        // Or the slot a reboot it closed for kept.
+        self.first_slot_kept(now);
         // A sleepy node searches once it is anchorless (`relay/gps.rs`).
         if !self.sleepy() && !self.gps_tracks() {
             self.gps_due();
@@ -132,7 +134,9 @@ impl Node {
         // If its boot bursts, the burst goes first, and its heartbeat on
         // the home channel is this beat (`burst_sent`).
         self.radio.beacon.beat(now, 1);
-        self.listen_after_reboot(now, emit);
+        // Back from a reboot it closed for, it may keep its watches
+        // (`relay/back.rs`).
+        self.watches_back(now, emit);
     }
 
     pub(super) fn retune(&mut self, to: Channel, now: Instant, emit: &mut dyn FnMut(Action)) {

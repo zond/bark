@@ -170,10 +170,25 @@ static LED: Longest = Longest::new("led");
 static BUTTON: Longest = Longest::new("button");
 static TOUCH: Longest = Longest::new("touch");
 static WATCHDOG: Longest = Longest::new("watchdog");
+static CLOCK_CHIP: Longest = Longest::new("clock_chip");
 
-static TASKS: [&Longest; 15] = [
-    &UPDATE, &PHONE, &LINK, &GPS, &SCREEN, &STORE, &MAILBOX, &LOG, &USB, &MPSL, &TRIAL, &LED,
-    &BUTTON, &TOUCH, &WATCHDOG,
+static TASKS: [&Longest; 16] = [
+    &UPDATE,
+    &PHONE,
+    &LINK,
+    &GPS,
+    &SCREEN,
+    &STORE,
+    &MAILBOX,
+    &LOG,
+    &USB,
+    &MPSL,
+    &TRIAL,
+    &LED,
+    &BUTTON,
+    &TOUCH,
+    &WATCHDOG,
+    &CLOCK_CHIP,
 ];
 
 /// The poll under way: when it began, the place it is at and since
@@ -276,6 +291,7 @@ pub fn timed<F: Future>(task: Task, run: F) -> Timed<F> {
         Task::Button => &BUTTON,
         Task::Touch => &TOUCH,
         Task::Watchdog => &WATCHDOG,
+        Task::ClockChip => &CLOCK_CHIP,
     };
     Timed { task, run }
 }

@@ -222,16 +222,16 @@ pub enum Back {
     Torn,
 }
 
-/// Put the message kept in slot `s` back into `core`, new after the swap,
-/// at `now`, `ago` after it was taken.
-pub fn put_back(core: &mut Node, s: &[u8; SLOT_LEN], ago: Duration, now: Instant) -> Back {
+/// Put the message kept in slot `s` back into `core`, new after the swap
+/// and told the time away ([`Node::rebooted`]), at `now`.
+pub fn put_back(core: &mut Node, s: &[u8; SLOT_LEN], now: Instant) -> Back {
     match decode(s) {
         None => Back::Torn,
         Some(Held {
             at: HeldAt::Own { tag },
             ..
         }) => Back::Own(tag),
-        Some(m) if core.put_back(&m, ago, now) => Back::Core,
+        Some(m) if core.put_back(&m, now) => Back::Core,
         Some(m) => Back::NoRoom(m.msg_id()),
     }
 }

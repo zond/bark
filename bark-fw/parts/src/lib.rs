@@ -5,6 +5,7 @@
 #![no_std]
 
 pub mod battery;
+pub mod clock_chip;
 pub mod discharge;
 pub mod display;
 pub mod ext_flash;

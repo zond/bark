@@ -11,6 +11,7 @@
 #![no_main]
 
 mod clock;
+mod clock_chip;
 mod console;
 mod discharge;
 mod radio;
@@ -119,7 +120,18 @@ async fn main(spawner: Spawner) {
         Some(_) => HfclkSource::Internal,
     };
     let p = embassy_nrf::init(start::chip_config(hfclk));
-    let board = bark_board::take_board!(p);
+    let mut board = bark_board::take_board!(p);
+    // The 32.768 kHz clock on the crystal if it starts, as the node's
+    // (`bark-fw/src/main.rs`), so that the embassy clock is the node's.
+    // It stands still while the crystal starts, so the wait counts the
+    // CPU's cycles.
+    let lf_found = bark_image::lfclk::probe(&mut bark_board::Cycles);
+    // The stopwatch and the clock chip's probe first, so that a mark kept
+    // across the reset is met as close to the boot's start as can be
+    // (`clock_chip.rs`).
+    let clock = clock::Clock::new(console::SURVEY.is_none().then_some(p.TIMER1));
+    clock_chip::rail_up(&mut board.power);
+    let clock_chip = clock_chip::ClockChip::new(board.i2c, &clock);
     // The GPS rests in standby, its WAKEUP line low, as a node's does while
     // its core wants no fix (`src/gps.rs`): left floating, the receiver
     // may run, drawing tens of mA beside the radio. Held for good.
@@ -145,6 +157,8 @@ async fn main(spawner: Spawner) {
 
     start::banner(IMAGE, serial);
     start::causes(reset, previous_panic, previous_fault);
+    log_lfclk(lf_found);
+    clock_chip.log_boot();
     spawner.spawn(touch_task().expect("spawned once"));
     let dog = bark_parts::update::watchdog(p.WDT);
     spawner.spawn(watchdog(dog).expect("spawned once"));
@@ -157,7 +171,6 @@ async fn main(spawner: Spawner) {
 
     let shared = bark_parts::update::flash(embassy_nrf::nvmc::Nvmc::new(p.NVMC));
     let external = update::external();
-    let clock = clock::Clock::new(console::SURVEY.is_none().then_some(p.TIMER1));
     let mut lines = console::Lines::new();
     let channel = console::SURVEY.unwrap_or(bark_proto::Channel::new(0).expect("in the plan"));
     let flash = board.flash;
@@ -179,7 +192,7 @@ async fn main(spawner: Spawner) {
                 bark_parts::radio::log_up(&radio, clock.since(t0));
                 bark_parts::ext_flash::init(flash);
                 update::started(shared);
-                console::Console::new(radio, &clock, battery, shared, external)
+                console::Console::new(radio, &clock, battery, shared, external, clock_chip, reset)
                     .run(&mut lines)
                     .await;
             }
@@ -226,6 +239,17 @@ impl Drop for Crystal {
         if console::SURVEY.is_some() {
             embassy_nrf::pac::CLOCK.tasks_hfclkstop().write_value(1);
         }
+    }
+}
+
+/// The 32.768 kHz clock's source, as the node logs it; with no radio
+/// stack to calibrate it, the RC oscillator runs uncalibrated here.
+fn log_lfclk(found: bark_image::lfclk::Found) {
+    use bark_image::lfclk::Source::{Crystal, Rc};
+    match (found.source, found.started_ms) {
+        (Crystal, Some(ms)) => log::info!("lfclk: crystal, started in {} ms", ms),
+        (Crystal, None) => log::info!("lfclk: crystal, already running under the watchdog"),
+        (Rc, _) => log::warn!("lfclk: no crystal started; RC oscillator, uncalibrated"),
     }
 }
 

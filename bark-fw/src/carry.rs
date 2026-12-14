@@ -15,7 +15,7 @@ use bark_image::layout::external::{CARRY, SECTOR};
 use bark_image::layout::Region;
 use bark_node::app::App;
 use bark_node::carry::{decode, erased, put_back, slots, Back, SLOTS as WRITTEN, SLOT_LEN};
-use bark_proto::{Duration, Held};
+use bark_proto::Held;
 use embedded_storage::nor_flash::ReadNorFlash;
 
 use crate::ext_flash;
@@ -44,22 +44,16 @@ impl Carry {
         Carry { written: 0 }
     }
 
-    /// At boot, after the tables (`tables::restore`): put back into `core`
-    /// what the region keeps, taken `ago` before now, and give `app` the
-    /// application's own message to offer, under its phone's tag if
-    /// `tags_kept`; no phone draws that tag until the next reboot.
-    pub async fn put_back(
-        &mut self,
-        core: &mut Node,
-        ago: Duration,
-        tags_kept: bool,
-        app: &mut App<usize>,
-    ) {
+    /// After the tables (`tables::Back`): put back into `core`, told the
+    /// time away, what the region keeps, and give `app` the application's
+    /// own message to offer, under its phone's tag if `tags_kept`; no
+    /// phone draws that tag until the next reboot.
+    pub async fn put_back(&mut self, core: &mut Node, tags_kept: bool, app: &mut App<usize>) {
         let now = crate::clock::core_now();
         let mut s = [0; SLOT_LEN];
         let (mut back, mut lost) = (0, 0);
         while self.written < SLOTS && read(self.written, &mut s) && !erased(&s) {
-            match put_back(core, &s, ago, now) {
+            match put_back(core, &s, now) {
                 Back::Own(tag) => {
                     app.keep(self.written, tags_kept);
                     crate::ble::given_backs_hold(tag);
@@ -78,10 +72,9 @@ impl Carry {
         }
         if self.written > 0 {
             log::info!(
-                "carry: {} messages put back, {} not, {} ms away at most, own to offer: {}",
+                "carry: {} messages put back, {} not, own to offer: {}",
                 back,
                 lost,
-                ago.as_millis(),
                 app.own().is_some()
             );
         }

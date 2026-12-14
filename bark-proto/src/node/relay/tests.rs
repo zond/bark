@@ -32,7 +32,9 @@ fn sizes() {
     // under 1 KiB, beside what it keeps across a reboot.
     let relay = core::mem::size_of::<Node>();
     let tables = crate::tables::sizes::tables();
-    let kept = 2 * core::mem::size_of::<Option<Stored>>();
+    // What a reboot gave back and the time away it was given.
+    let kept =
+        2 * core::mem::size_of::<Option<Stored>>() + core::mem::size_of::<super::back::Back>();
     // Most of the spread is a bit for each piece of each of the 48 blocks
     // an image can have.
     let spread = core::mem::size_of::<update::Spread>();
@@ -4714,7 +4716,12 @@ fn a_held_return_is_kept_across_a_reboot() {
     let mut back = Node::new(Config::default(), 2);
     let later = Instant::ZERO + Duration::from_secs(100);
     let away = Duration::from_secs(60);
-    assert!(back.put_back(&held[0], away, later));
+    let exactly = crate::Away {
+        shorter: away,
+        longer: Some(away),
+    };
+    back.rebooted(exactly, None, later);
+    assert!(back.put_back(&held[0], later));
     let p = back
         .delivery
         .iter()

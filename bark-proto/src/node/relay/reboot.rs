@@ -182,11 +182,15 @@ impl Node {
         queued.chain(delivery).chain(inbox)
     }
 
-    /// Put back a message [`Node::held`] gave, taken `ago` before `now`;
-    /// call after [`Node::remember`] and before the first event. Returns
-    /// whether it was put back; the application's own never is, as the
-    /// driver offers it again.
-    pub fn put_back(&mut self, m: &Held<'_>, ago: Duration, now: Instant) -> bool {
+    /// Put back a message [`Node::held`] gave, after [`Node::rebooted`]
+    /// and [`Node::remember`], aged by the time away's longer end, or by
+    /// the delivery TTL where it is not known, so that none is taken as
+    /// fresher than it is. Returns whether it was put back; the
+    /// application's own never is, as the driver offers it again.
+    pub fn put_back(&mut self, m: &Held<'_>, now: Instant) -> bool {
+        let ago = self
+            .away_longer()
+            .unwrap_or(self.config.numbers.delivery_ttl);
         let id = m.msg_id();
         // For `node`, its destination or the sleepy parent it returns to.
         let queued = |age: Duration, node: NodeId, holds: Holds| {
@@ -321,7 +325,12 @@ mod tests {
         assert_eq!(age, Duration::from_secs(100));
         let mut back = Node::new(config, 2);
         let away = Duration::from_secs(59);
-        assert!(back.put_back(&held[0], away, at(5_000)));
+        let exactly = crate::Away {
+            shorter: away,
+            longer: Some(away),
+        };
+        back.rebooted(exactly, None, at(5_000));
+        assert!(back.put_back(&held[0], at(5_000)));
         let stale = at(5_000) + ttl - Duration::from_secs(159);
         assert_eq!(back.delivery.stale_from(), Some(stale));
         for i in 2..=crate::tables::delivery::DELIVERY_QUEUE as u32 {

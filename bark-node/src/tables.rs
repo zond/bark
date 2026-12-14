@@ -9,7 +9,7 @@
 
 use bark_proto::tables::neighbours::{KEPT_LEN as NEIGHBOUR_LEN, NEIGHBOURS};
 use bark_proto::tables::records::{KEPT_LEN as RECORD_LEN, RECORDS};
-use bark_proto::{Duration, Instant, Kept, Node};
+use bark_proto::{Channel, Duration, Instant, Kept, KeptSlot, Node};
 use sha2::{Digest, Sha256};
 
 /// Bytes of the header: a program page of the external flash
@@ -25,8 +25,9 @@ const MAGIC: [u8; 4] = *b"tabl";
 /// The tables' layout: tables of another are not taken, so an image that
 /// changes an entry's layout or the header's raises it. Headers written
 /// before it had the neighbour count's high byte, always 0, in its place;
-/// those of 1 had no phones.
-const VERSION: u8 = 2;
+/// those of 1 had no phones, those of 2 no slot and no clock chip's
+/// reading.
+const VERSION: u8 = 3;
 
 /// Bytes the application keeps of its phones in the header: each paired
 /// record's tag and what it was given back and has not read, and the next
@@ -35,7 +36,21 @@ const VERSION: u8 = 2;
 pub const PHONES_LEN: usize = 1 + bark_link::phones::RECORDS * 10;
 
 const PHONES: usize = 13 + CHECK_LEN;
-const _: () = assert!(PHONES + PHONES_LEN <= HEADER_LEN);
+
+/// Bytes of the clock chip's reading at the taking, which the firmware
+/// encodes (`bark_fw_logic::clock_chip::Taken`).
+pub const CLOCK_LEN: usize = 18;
+
+/// The relay's next slot, µs after the taking, all ones for none, and its
+/// channel; then the clock chip's reading.
+const KEPT: usize = PHONES + PHONES_LEN;
+const KEPT_LEN: usize = 5 + CLOCK_LEN;
+
+/// The byte the boot programs to 0 as it reads the clock chip, outside the
+/// check: 0xFF as written, and anything else reads as used, so that a
+/// program a reset cut reads as used (node.md, "Implementation notes").
+pub const USED_AT: usize = KEPT + KEPT_LEN;
+const _: () = assert!(USED_AT < HEADER_LEN);
 
 /// Bytes of the check: the first of the entries' SHA-256.
 const CHECK_LEN: usize = 8;
@@ -52,6 +67,13 @@ pub struct Header {
     pub written_us: u32,
     /// What the application keeps of its phones ([`PHONES_LEN`]).
     pub phones: [u8; PHONES_LEN],
+    /// The relay's next slot at the taking.
+    pub slot: Option<KeptSlot>,
+    /// The clock chip's reading at the taking ([`CLOCK_LEN`]).
+    pub clock: [u8; CLOCK_LEN],
+    /// The clock chip's reading has been used, by a boot that read the
+    /// chip after it.
+    pub used: bool,
     check: [u8; CHECK_LEN],
 }
 
@@ -62,14 +84,20 @@ impl Header {
         records: u16,
         written_us: u32,
         phones: [u8; PHONES_LEN],
+        slot: Option<KeptSlot>,
+        clock: [u8; CLOCK_LEN],
         check: Check,
     ) -> Header {
+        let kept = kept_bytes(slot, &clock);
         Header {
             neighbours,
             records,
             written_us,
             phones,
-            check: check.finish(&phones),
+            slot,
+            clock,
+            used: false,
+            check: check.finish(&phones, &kept),
         }
     }
 
@@ -83,17 +111,31 @@ impl Header {
         b[9..13].copy_from_slice(&self.written_us.to_be_bytes());
         b[13..PHONES].copy_from_slice(&self.check);
         b[PHONES..PHONES + PHONES_LEN].copy_from_slice(&self.phones);
+        b[KEPT..KEPT + KEPT_LEN].copy_from_slice(&kept_bytes(self.slot, &self.clock));
+        b[USED_AT] = if self.used { 0 } else { 0xFF };
         b
     }
 
     /// The header in `b`: `None` for an erased or torn one, one of
     /// another layout, or counts beyond the tables'.
     pub fn decode(b: &[u8; HEADER_LEN]) -> Option<Header> {
+        let k = &b[KEPT..KEPT + KEPT_LEN];
+        let after = u32::from_be_bytes([k[0], k[1], k[2], k[3]]);
+        let slot = match (after, Channel::new(k[4])) {
+            (u32::MAX, _) | (_, None) => None,
+            (after, Some(channel)) => Some(KeptSlot {
+                after: Duration::from_micros(u64::from(after)),
+                channel,
+            }),
+        };
         let h = Header {
             neighbours: u16::from_be_bytes([b[5], b[6]]),
             records: u16::from_be_bytes([b[7], b[8]]),
             written_us: u32::from_be_bytes([b[9], b[10], b[11], b[12]]),
             phones: b[PHONES..PHONES + PHONES_LEN].try_into().ok()?,
+            slot,
+            clock: k[5..].try_into().ok()?,
+            used: b[USED_AT] != 0xFF,
             check: b[13..PHONES].try_into().ok()?,
         };
         let fits = usize::from(h.neighbours) <= NEIGHBOURS && usize::from(h.records) <= RECORDS;
@@ -131,10 +173,25 @@ impl Header {
         }
     }
 
-    /// Whether `check`, fed the entries read, matches, with the phones.
+    /// Whether `check`, fed the entries read, matches, with the phones,
+    /// the slot and the clock chip's reading.
     pub fn matches(&self, check: Check) -> bool {
-        check.finish(&self.phones) == self.check
+        check.finish(&self.phones, &kept_bytes(self.slot, &self.clock)) == self.check
     }
+}
+
+/// The slot and the clock chip's reading as the header holds them: the
+/// slot's time after the taking in µs, rounded up and all ones for none,
+/// and its channel.
+fn kept_bytes(slot: Option<KeptSlot>, clock: &[u8; CLOCK_LEN]) -> [u8; KEPT_LEN] {
+    let mut b = [0xFF; KEPT_LEN];
+    if let Some(s) = slot {
+        let us = s.after.as_micros().min(u64::from(u32::MAX - 1)) as u32;
+        b[0..4].copy_from_slice(&us.to_be_bytes());
+        b[4] = s.channel.index();
+    }
+    b[5..].copy_from_slice(clock);
+    b
 }
 
 /// An entry's bytes, as they are written.
@@ -160,9 +217,10 @@ impl Check {
         self.0.update(b);
     }
 
-    /// The check of what was fed and then `phones`.
-    fn finish(mut self, phones: &[u8; PHONES_LEN]) -> [u8; CHECK_LEN] {
+    /// The check of what was fed and then `phones` and `kept`.
+    fn finish(mut self, phones: &[u8; PHONES_LEN], kept: &[u8; KEPT_LEN]) -> [u8; CHECK_LEN] {
         self.0.update(phones);
+        self.0.update(kept);
         let full = self.0.finalize();
         let mut c = [0; CHECK_LEN];
         c.copy_from_slice(&full[..CHECK_LEN]);
@@ -198,13 +256,22 @@ impl Writing {
     }
 
     /// The header of what was written, `written_us` after the core gave
-    /// the tables, with `phones`.
-    pub fn header(self, written_us: u32, phones: [u8; PHONES_LEN]) -> Header {
+    /// the tables, with `phones`, the relay's `slot` and the clock chip's
+    /// reading.
+    pub fn header(
+        self,
+        written_us: u32,
+        phones: [u8; PHONES_LEN],
+        slot: Option<KeptSlot>,
+        clock: [u8; CLOCK_LEN],
+    ) -> Header {
         Header::new(
             self.counts[0],
             self.counts[1],
             written_us,
             phones,
+            slot,
+            clock,
             self.check,
         )
     }
@@ -234,13 +301,13 @@ pub fn whole(h: &Header, mut read: impl FnMut(usize, &mut [u8]) -> bool) -> Opti
     Some(h.matches(check))
 }
 
-/// Give `core`, new after the swap, the entries `h` heads, at `now`, `ago`
-/// after they were taken: the neighbour entries and the records it took.
+/// Give `core`, new after the swap and told the time away
+/// ([`Node::rebooted`]), the entries `h` heads, at `now`: the neighbour
+/// entries and the records it took.
 pub fn give_back(
     core: &mut Node,
     h: &Header,
     mut read: impl FnMut(usize, &mut [u8]) -> bool,
-    ago: Duration,
     now: Instant,
 ) -> [u16; 2] {
     let mut buf = [0u8; ENTRY_MAX];
@@ -253,7 +320,7 @@ pub fn give_back(
         let Some(k) = h.entry(i, &buf[..len]) else {
             continue;
         };
-        if core.remember(&k, ago, now) {
+        if core.remember(&k, now) {
             back[usize::from(matches!(k, Kept::Record(_)))] += 1;
         }
     }
@@ -281,6 +348,8 @@ mod tests {
             (entries.len() - n) as u16,
             written_us,
             PHONES_OF,
+            SLOT_OF,
+            CLOCK_OF,
             check,
         );
         let mut out = h.encode().to_vec();
@@ -302,6 +371,14 @@ mod tests {
     }
 
     const PHONES_OF: [u8; PHONES_LEN] = [0x5A; PHONES_LEN];
+    const CLOCK_OF: [u8; CLOCK_LEN] = [0x3C; CLOCK_LEN];
+    const SLOT_OF: Option<KeptSlot> = Some(KeptSlot {
+        after: Duration::from_micros(7_654_321),
+        channel: match Channel::new(9) {
+            Some(c) => c,
+            None => unreachable!(),
+        },
+    });
 
     fn entries() -> Vec<Kept> {
         let mut v = Vec::new();
@@ -320,7 +397,27 @@ mod tests {
         let (h, back) = read(&written(&e, 123_456)).expect("whole");
         assert_eq!((h.neighbours, h.records, h.written_us), (3, 5, 123_456));
         assert_eq!(h.phones, PHONES_OF);
+        assert_eq!((h.slot, h.clock, h.used), (SLOT_OF, CLOCK_OF, false));
         assert_eq!(back, e);
+    }
+
+    /// The used byte lies outside the check: programmed to 0 the tables
+    /// still read, and any value but 0xFF, as a program cut short leaves,
+    /// reads as used; a changed slot or reading fails the check.
+    #[test]
+    fn the_used_byte_is_outside_the_check() {
+        let mut b = written(&entries(), 0);
+        b[USED_AT] = 0;
+        let (h, _) = read(&b).expect("whole");
+        assert!(h.used);
+        b[USED_AT] = 0xF7;
+        assert!(read(&b).expect("whole").0.used, "a torn program");
+        let mut b = written(&entries(), 0);
+        b[USED_AT - 1] ^= 1;
+        assert!(read(&b).is_none(), "the reading's bytes torn");
+        let mut b = written(&entries(), 0);
+        b[KEPT] ^= 1;
+        assert!(read(&b).is_none(), "the slot's bytes torn");
     }
 
     #[test]
@@ -346,6 +443,8 @@ mod tests {
         assert!(read(&b).is_none(), "a header from before the version");
         b[4] = 1;
         assert!(read(&b).is_none(), "a header from before the phones");
+        b[4] = 2;
+        assert!(read(&b).is_none(), "a header from before the clock chip");
         assert!(Header::of_another_layout(
             &b[..HEADER_LEN].try_into().unwrap()
         ));
@@ -387,7 +486,7 @@ mod tests {
             body.extend_from_slice(writing.entry(k));
         }
         assert_eq!(writing.counts(), [2, 1]);
-        let h = writing.header(5, PHONES_OF);
+        let h = writing.header(5, PHONES_OF, SLOT_OF, CLOCK_OF);
         let mut written = h.encode().to_vec();
         written.extend(body);
         let h = Header::decode(written[..HEADER_LEN].try_into().unwrap()).expect("a header");

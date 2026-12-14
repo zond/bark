@@ -1426,12 +1426,16 @@ pub fn given_backs_kept(now: bark_proto::Instant) -> [u8; bark_node::tables::PHO
 
 /// At boot, before the links start: what [`given_backs_kept`] kept, read
 /// at `now` against the records as they are now.
-pub fn given_backs_restore(kept: &[u8; bark_node::tables::PHONES_LEN], now: bark_proto::Instant) {
+pub fn given_backs_restore(
+    kept: &[u8; bark_node::tables::PHONES_LEN],
+    now: bark_proto::Instant,
+    away: bark_proto::Duration,
+) {
     let numbers = crate::phones::read(|p| p.records.map(|r| r.map(|r| r.number)));
     LINK.lock(|l| {
         let mut l = l.borrow_mut();
         let held = l.given_back.held();
-        l.given_back = GivenBacks::kept(kept, numbers, now);
+        l.given_back = GivenBacks::kept(kept, numbers, now, away);
         l.given_back.hold(held);
         l.numbers = numbers;
     });

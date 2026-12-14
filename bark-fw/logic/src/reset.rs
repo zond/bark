@@ -40,6 +40,13 @@ impl Cause {
         self.0 == 0 || self.0 & PIN != 0
     }
 
+    /// A power-on or a brown-out, which leave no bit: the board's supply
+    /// fell, and the clock chip's with it, which may then have counted
+    /// slowly with VL clear (`docs/node.md`, "The board's clock chip").
+    pub const fn power_lost(self) -> bool {
+        self.0 == 0
+    }
+
     /// The boot is a reboot of the node's own, which begins no burst
     /// (spec "Heartbeat"; `bark_proto::NodeFacts::own_reboot`): a soft
     /// reset, which the firmware asks for to reboot into a new image or

@@ -1012,6 +1012,25 @@ impl Node {
         }
     }
 
+    /// The next slot and its channel, as the boot drew them.
+    pub(super) fn first_slot(&self) -> (Instant, Channel) {
+        (self.radio.beacon.next_at, self.radio.beacon.rotation)
+    }
+
+    /// The first slot at `at` on `channel`, as a reboot gives it back
+    /// (`relay/back.rs`); a boot's burst owed goes after it, as after any
+    /// first slot (spec "Heartbeat").
+    pub(super) fn set_first_slot(&mut self, at: Instant, channel: Channel) {
+        let b = &mut self.radio.beacon;
+        b.next_at = at;
+        b.rotation = channel;
+        if let Burst::Owed { from, marks } = &mut b.ping.burst {
+            if marks.boot {
+                *from = at;
+            }
+        }
+    }
+
     /// A node that turns relay has no slots: its first is at a random
     /// phase of its interval, as at boot, so that nodes turned together do
     /// not heartbeat in step (spec "Heartbeat", first slot). What it sends

@@ -1261,6 +1261,59 @@ fn only_the_anchor_s_slot_heartbeat_sent_here_is_followed() {
     }
 }
 
+/// A sleepy node back from a reboot it closed for, the time away measured
+/// within the allowance and its anchor's slots in the kept table, keeps
+/// its watches with its misses counted from one, and listens for the
+/// anchor at the second miss since the boot; with the ends wider apart,
+/// the time away bounded only or not known, it listens at once (spec
+/// "Relay choice", After a reboot).
+#[test]
+fn a_reboot_with_the_time_away_measured_keeps_the_watches() {
+    let away = secs(60);
+    let ends = |shorter: Duration, longer: Option<Duration>| crate::Away { shorter, longer };
+    for (given, keeps) in [
+        (ends(away, Some(away + Duration::from_millis(250))), true),
+        (ends(away, Some(away + secs(2))), false),
+        (ends(Duration::ZERO, Some(away)), false),
+        (ends(Duration::ZERO, None), false),
+    ] {
+        let (r, heard) = watching(109);
+        let kept: Vec<_> = r.remembered(heard).collect();
+        let t0 = heard + away;
+        let mut b = stored(true, 109);
+        b.rebooted(given, None, t0);
+        for k in &kept {
+            b.remember(k, t0);
+        }
+        let mut pending = Vec::new();
+        b.handle(Event::Wakeup, t0, &mut |a| pending.push(a));
+        let power = Platform::Power { external: false };
+        b.handle(Event::Platform(power), t0, &mut |a| pending.push(a));
+        assert!(b.sleepy());
+        assert_eq!(b.listen_since().is_none(), keeps, "{given:?}");
+        if !keeps {
+            continue;
+        }
+        assert!(b.watch_at().is_some(), "it watches");
+        let rotation = rotation_of(&b);
+        let mut now = t0;
+        let seen = run(&mut b, &mut now, t0 + rotation.mul(3), pending);
+        let open = missed(&seen);
+        assert_eq!(open.len(), 2, "{open:?}");
+        assert!(open[0] >= secs(1), "the first watch is widened: {open:?}");
+        assert_eq!(listens(&seen).0[0], ListenWhy::Reboot);
+    }
+    // Measured within the allowance, but no table kept: it listens.
+    let mut b = stored(true, 109);
+    b.rebooted(
+        ends(away, Some(away + Duration::from_millis(250))),
+        None,
+        Instant::ZERO,
+    );
+    boot_at(&mut b, Instant::ZERO);
+    assert!(b.listen_since().is_some(), "no timing kept");
+}
+
 /// [`stored`], its own reboot, booted at `at` on its battery: the
 /// actions to drive.
 fn boot_at(r: &mut Node, at: Instant) -> Vec<Action> {
@@ -1385,17 +1438,23 @@ fn a_working_anchor_whose_heartbeats_are_lost_is_kept() {
     assert!(r.watch_at().is_some());
 }
 
-/// [`watching`], rebooted into a new image, which keeps its neighbour
-/// table with the anchor's entry, 10 s later: the node, when it booted,
-/// and the actions to drive. It listens for the anchor.
+/// [`watching`], rebooted into a new image 10 s later, its time away
+/// bounded only, which keeps its neighbour table with the anchor's entry:
+/// the node, when it booted, and the actions to drive. It listens for the
+/// anchor.
 fn rebooted_with_its_table(seed: u64) -> (Node, Instant, Vec<Action>) {
     let (old, heard) = watching(seed);
     let kept: Vec<crate::Kept> = old.remembered(heard).collect();
     let mut r = stored(true, seed);
     let away = secs(10);
     let at = heard + away;
+    let bounded = crate::Away {
+        shorter: Duration::ZERO,
+        longer: Some(away),
+    };
+    r.rebooted(bounded, None, at);
     for k in &kept {
-        r.remember(k, away, at);
+        r.remember(k, at);
     }
     assert!(r.neighbours.get(name(80)).is_some_and(|n| n.slotted));
     let pending = boot_at(&mut r, at);
